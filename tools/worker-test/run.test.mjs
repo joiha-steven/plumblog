@@ -23,6 +23,12 @@ for (const [reporter, summary] of [["tap", /# duration_ms/], ["spec", /duration_
     assert.match(r.stdout, /marker-expected-one-got-two/);
     assert.match(r.stdout, /passes/);
     assert.match(r.stdout, summary);
+    // The timing table goes to stderr; stdout stays what the reporter wrote.
+    assert.match(r.stderr, /per-file wall time, slowest first/);
+    assert.match(r.stderr, /bad\.test\.mjs +\d+\.\d s/);
+    assert.match(r.stderr, /ok\.test\.mjs +\d+\.\d s/);
+    assert.match(r.stderr, /2\/2 files, run [\d.]+ s, sum of files [\d.]+ s, concurrency \d+, availableParallelism \d+/);
+    assert.doesNotMatch(r.stdout, /per-file wall time/);
   });
 }
 
