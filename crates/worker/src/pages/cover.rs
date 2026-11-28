@@ -101,6 +101,7 @@ pub(super) fn build(c: &ReaderCover) -> Image {
             width: u32::try_from(c.width).unwrap_or(0),
             height: u32::try_from(c.height).unwrap_or(0),
             alt: c.alt.clone(),
+            sources: Vec::new(),
         };
     };
     let mut same: Vec<&Size> = all.iter().filter(|o| o.mime == s.mime).collect();
@@ -117,6 +118,7 @@ pub(super) fn build(c: &ReaderCover) -> Image {
         width: u32::try_from(s.width).unwrap_or(0),
         height: u32::try_from(s.height).unwrap_or(0),
         alt: c.alt.clone(),
+        sources: Vec::new(),
     }
 }
 

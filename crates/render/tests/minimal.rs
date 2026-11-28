@@ -6,7 +6,8 @@ mod common;
 use common::runtime;
 use plumblog_markdown::Rendered;
 use plumblog_render::{
-    Alternate, Body, CommentItem, Comments, Image, Link, PageInfo, Post, Site, Theme, ThemeFiles,
+    Alternate, Body, CommentItem, Comments, Image, ImageSource, ImageVariant, Link, PageInfo, Post,
+    PostImage, Site, Theme, ThemeFiles,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -87,6 +88,7 @@ fn post(slug: &str, title: &str, at: i64, pinned: bool) -> Post {
         }],
         cover: None,
         thumb: None,
+        media: std::collections::BTreeMap::default(),
         translations: vec![],
         series: None,
     }
@@ -427,6 +429,7 @@ fn post_seo_uses_cover_translations_and_absolute_urls() {
         width: 1200,
         height: 630,
         alt: String::new(),
+        sources: vec![],
     });
     p.translations = vec![Alternate {
         lang: "vi".into(),
@@ -654,6 +657,7 @@ fn a_cover_alt_is_printed_and_an_unset_origin_prints_no_image() {
         width: 960,
         height: 480,
         alt: "A \"view\"".into(),
+        sources: vec![],
     });
     let render = |origin: &str| {
         let mut info = page("en");
@@ -678,4 +682,92 @@ fn a_cover_alt_is_printed_and_an_unset_origin_prints_no_image() {
     assert!(!none.contains("og:image") && !none.contains("twitter:image"));
     assert!(!none.contains("\"image\":["));
     assert!(none.contains("<meta name=\"twitter:card\" content=\"summary\">"));
+}
+
+fn render_post(p: &Post) -> String {
+    load(&theme_files(), &BTreeMap::new())
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Post {
+                post: p,
+                prev: None,
+                next: None,
+                comments: None,
+            },
+        )
+        .unwrap()
+}
+
+#[test]
+fn post_body_images_are_sized_and_responsive_with_the_themes_sizes() {
+    let mut p = post("pics", "Pics", 1_790_942_400, false);
+    p.body.html = "<figure><img src=\"/media/3/cat.jpg\" alt=\"Cat\" loading=\"lazy\" decoding=\"async\">\
+<figcaption>Nap</figcaption></figure>\n<p><img src=\"/media/4/dog.png\" alt=\"Dog\" loading=\"lazy\" decoding=\"async\"></p>"
+        .into();
+    let v = |name: &str, mime: &str, width| ImageVariant {
+        name: name.into(),
+        mime: mime.into(),
+        width,
+    };
+    p.media.insert(
+        3,
+        PostImage {
+            name: "cat.jpg".into(),
+            width: 1200,
+            height: 800,
+            variants: vec![
+                v("480-a.avif", "image/avif", 480),
+                v("480-a.webp", "image/webp", 480),
+            ],
+        },
+    );
+    p.media.insert(
+        4,
+        PostImage {
+            name: "dog.png".into(),
+            width: 640,
+            height: 480,
+            variants: vec![],
+        },
+    );
+    let html = render_post(&p);
+    let sizes = "(min-width: 42rem) 38rem, calc(100vw - 2rem)";
+    assert!(html.contains(&format!(
+        "<source type=\"image/avif\" srcset=\"/media/3/480-a.avif 480w\" sizes=\"{sizes}\">"
+    )));
+    assert!(html.contains("<source type=\"image/webp\" srcset=\"/media/3/480-a.webp 480w\""));
+    assert!(html.contains(
+        "<img src=\"/media/3/cat.jpg\" alt=\"Cat\" width=\"1200\" height=\"800\" decoding=\"async\"></picture><figcaption>Nap</figcaption>"
+    ));
+    // Not in a `picture`, and lazy because it is not the first.
+    assert!(html.contains(
+        "<p><img src=\"/media/4/dog.png\" alt=\"Dog\" width=\"640\" height=\"480\" loading=\"lazy\" decoding=\"async\"></p>"
+    ));
+}
+
+#[test]
+fn cover_with_sources_is_a_sized_picture_and_preloads_the_best_format() {
+    let mut p = post("cover", "Cover", 1_790_942_400, false);
+    p.cover = Some(Image {
+        src: "/media/9/cover.jpg".into(),
+        srcset: None,
+        width: 1600,
+        height: 900,
+        alt: "Cover".into(),
+        sources: vec![ImageSource {
+            mime: "image/avif".into(),
+            srcset: "/media/9/480-a.avif 480w, /media/9/960-a.avif 960w".into(),
+        }],
+    });
+    let html = render_post(&p);
+    let set = "/media/9/480-a.avif 480w, /media/9/960-a.avif 960w";
+    assert!(html.contains(&format!(
+        "<link rel=\"preload\" as=\"image\" type=\"image/avif\" imagesrcset=\"{set}\""
+    )));
+    assert!(html.contains(&format!(
+        "<picture><source type=\"image/avif\" srcset=\"{set}\""
+    )));
+    assert!(html.contains("width=\"1600\" height=\"900\" alt=\"Cover\""));
+    assert!(html.contains("</picture>"));
 }
