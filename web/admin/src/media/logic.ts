@@ -160,3 +160,40 @@ export class Pool {
     }
   }
 }
+
+// ---- sizes for pictures stored before the encoder (the backfill) -----------------------
+
+/** Items asked per request while looking for pictures without sizes (the API's largest page). */
+export const SCAN_PAGE = 100;
+
+/** Whether a stored picture has no AVIF or WebP size at all. */
+export const lacksSizes = (m: Pick<MediaItem, "variants">): boolean => (m.variants ?? []).length === 0;
+
+/**
+ * Splits the pictures that lack sizes into those this person may add sizes to (the server's rule
+ * is the delete rule: the uploader, or `media.delete_any`) and those that are someone else's.
+ */
+export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants">>(items: readonly T[], me: { id: number; role: Role }): { todo: T[]; notYours: number } {
+  const todo: T[] = [];
+  let notYours = 0;
+  for (const m of items) {
+    if (!lacksSizes(m)) continue;
+    if (canDelete(m, me)) todo.push(m);
+    else notYours++;
+  }
+  return { todo, notYours };
+}
+
+/** Why one picture's sizes failed in a backfill; each is the locale key `admin.media.bf_why_<why>`. */
+export type BackfillWhy = "original" | "store" | "none" | "big" | "slow" | "unreadable";
+
+/**
+ * How one picture ended: "done" when at least one size is stored (a missing AVIF or a partial
+ * set still serves, and the picture is not asked for again), else why not. A cancel is not an outcome.
+ */
+export function backfillOutcome(r: { storeFailed: boolean; made: number; skipped: readonly { reason: string; mime?: string }[] }): "done" | BackfillWhy {
+  const note = sizesNote({ cancelled: false, ...r });
+  if (r.made > 0 && !r.storeFailed) return "done";
+  if (note === "store" || note === "none" || note === "big" || note === "slow" || note === "unreadable") return note;
+  return "done";
+}

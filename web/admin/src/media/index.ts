@@ -11,6 +11,7 @@ import { lang, t } from "../i18n";
 import { editHref } from "../router";
 import { closePop, empty, failed, openPop, toast } from "../ui";
 import { FILTERS, type Filter, canDelete, canUpload, dimensions, filterOf, formatBytes, kindOf, mergePage, nameOf, queryFor } from "./logic";
+import { mountBackfill } from "./backfill";
 import { guardFileDrops, mountUpload } from "./upload";
 
 const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(ms);
@@ -44,6 +45,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   let scrolled = 0;
   /** The "drop pictures here" line, for those who may upload. */
   let hint: HTMLElement | undefined;
+  /** Starts the "Make sizes" count after the first page is drawn; undefined without `media.upload` or once started. */
+  let startBackfill: (() => void) | undefined;
   /** The first page failed and shows Try again; an upload must not replace that. */
   let loadFailed = false;
   /** Pictures uploaded while the first page was loading (or after it failed); merged on top when a page lands. */
@@ -83,6 +86,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     const up = mountUpload({ api, box, main, added: addNew, existing: showExisting, show: (m) => select(m) });
     bar.append(up.button);
     bar.after(up.list);
+    startBackfill = mountBackfill({ api, me, box, place: (el, where) => (where === "top" ? bar.after(el) : tail.after(el)) });
     hint = up.hint;
   }
 
@@ -198,6 +202,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     show(undefined, append ? before : undefined);
     // Added once the first page is drawn, below it, so it never moves anything on screen.
     if (hint && !hint.isConnected) tail.after(hint);
+    startBackfill?.();
+    startBackfill = undefined;
   }
 
   // ---- details --------------------------------------------------------------------------

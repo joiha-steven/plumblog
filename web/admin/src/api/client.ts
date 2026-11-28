@@ -98,6 +98,8 @@ export interface MediaItem {
   width: number;
   height: number;
   alt: string;
+  /** The stored AVIF and WebP sizes; empty for a picture added before sizes were made. */
+  variants?: unknown[];
   uploaded_by: number | null;
   created_at: number;
   usage?: number[];
