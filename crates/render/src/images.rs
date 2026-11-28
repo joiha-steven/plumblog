@@ -131,7 +131,8 @@ fn sources(id: i64, image: &PostImage, sizes: &str) -> String {
 }
 
 /// A file name that is one URL segment and one `srcset` candidate as written.
-fn safe(name: &str) -> bool {
+#[must_use]
+pub fn safe(name: &str) -> bool {
     !name.is_empty()
         && name
             .bytes()
