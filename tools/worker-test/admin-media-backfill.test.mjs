@@ -153,13 +153,23 @@ test("three pictures without sizes get them, one at a time, and the count goes t
     assert.equal(variantPosts(requests), 0);
     await click(page, "admin.media.bf_button");
     await running(page, 1, 3).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), tx("admin.media.bf_stop"), "Stop has focus while it runs");
+    assert.equal(await page.locator(".bf [role=status]").count(), 0, "the picture's name is not a live region");
+    assert.equal(await page.locator(".bf [role=progressbar]").count(), 1);
     await finished(page);
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), tx("admin.media.up_dismiss"), "Dismiss has focus at the end");
+    assert.equal(await page.locator(".bf [role=status]").count(), 1, "the summary is the live region");
     for (const n of ["a-one.jpg", "a-two.jpg", "a-three.jpg"]) assert.deepEqual(kinds(variantsOf(n)), WANTED, n);
     assert.equal(pendingCount(), 0);
     assert.ok((await panel(page).innerText()).includes(tx("admin.media.bf_done", { made: 3 })));
     assert.equal(originals(requests).length, 3);
-    await page.locator(".bf .btn", { hasText: tx("admin.media.up_dismiss") }).click();
-    await page.waitForFunction(() => document.querySelector(".bf")?.hidden === true);
+    // Dismiss hides the panel inside the click and puts focus on the screen's first filter.
+    const hidden = await page.evaluate(() => {
+      const bf = document.querySelector(".bf");
+      [...bf.querySelectorAll("button")].find((b) => b.textContent === "Dismiss").click();
+      return { hidden: bf.hidden, focus: document.activeElement?.closest(".filters") !== null };
+    });
+    assert.deepEqual(hidden, { hidden: true, focus: true });
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -255,9 +265,17 @@ test("a writer's run skips the owner's pictures, counts them as not theirs and n
 });
 
 test("a writer with nothing of their own to do sees the count but no button; the owner then does the rest", async () => {
+  await w.exec("DELETE FROM media");
+  const seeder = await open();
+  try {
+    await seed(seeder.page, OWNER, "n-owner-1.jpg", { n: 50 });
+    await seed(seeder.page, OWNER, "n-owner-2.jpg", { n: 51 });
+  } finally {
+    await seeder.context.close();
+  }
   const { context, page, problems } = await open({ as: WRITER });
   try {
-    await page.locator(".bf .up-msg").waitFor();
+    await page.locator(".bf .up-msg", { hasText: tx("admin.media.bf_others", { n: 2 }) }).waitFor();
     assert.equal(await page.locator(".bf .btn").count(), 0);
     assert.deepEqual(problems, []);
   } finally {
@@ -315,6 +333,111 @@ test("without media.upload the control is not on the screen and nothing looks fo
     await page.waitForTimeout(500);
     assert.equal(await page.locator(".bf").count(), 0);
     assert.equal(requests.filter((r) => r === "GET /api/v1/media").length, 1, "the grid's page only");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+/** Rows straight into D1 (no R2 object): enough for the library walk, which reads rows only. */
+function insertRows(n, { variants = "[]", from = 0 } = {}) {
+  const rows = Array.from({ length: n }, (_, i) => `('media/bulk${from + i}/b-${from + i}.jpg', 'image/jpeg', 100, 1000, 700, '${variants}', 1, ${T + from + i})`);
+  return w.exec(`INSERT INTO media (r2_key, mime, bytes, width, height, variants_json, uploaded_by, created_at) VALUES ${rows.join(",")}`);
+}
+
+test("the count walks every page of the library: 230 pictures over three requests, complete ones left out", async () => {
+  await w.exec("DELETE FROM media");
+  const complete = JSON.stringify(["avif", "webp"].flatMap((f) => [480, 960].map((x) => ({ key: `k${f}${x}`, width: x, height: 1, bytes: 1, mime: `image/${f}`, sha256: "0" }))));
+  await insertRows(130, { from: 0 });
+  await insertRows(40, { from: 130, variants: complete });
+  await insertRows(60, { from: 170 });
+  const { context, page, problems, requests } = await open();
+  try {
+    await count(page, 190);
+    assert.equal(requests.filter((r) => r === "GET /api/v1/media").length, 1 + 3, "the grid's page and three pages of 100");
+    assert.equal(await page.locator(".bf .btn").count(), 1);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a failed count says so with Try again, which counts again", async () => {
+  await w.exec("DELETE FROM media");
+  await insertRows(2);
+  let fail = true;
+  const { context, page, problems, logged } = await open({
+    setup: (c) => c.route("**/api/v1/media?limit=100*", (r) => (fail ? r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "internal" }) }) : r.continue())),
+  });
+  try {
+    await page.locator(".bf .up-msg", { hasText: tx("admin.media.bf_scan_failed") }).waitFor();
+    assert.ok(logged.some((l) => /looking for pictures without sizes failed: internal/.test(l)), "logged with its code");
+    fail = false;
+    await click(page, "admin.state.retry");
+    await count(page, 2);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a 401 mid-run stops the run, starts nothing more and shows the sign-in page", async () => {
+  await w.exec("DELETE FROM media");
+  let seen = 0;
+  const { context, page, requests } = await open({
+    setup: (c) =>
+      c.route("**/api/v1/media/*/original", (r) => (++seen === 2 ? r.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "auth.unauthenticated" }) }) : r.continue())),
+  });
+  try {
+    for (const [i, n] of ["u-one.jpg", "u-two.jpg", "u-three.jpg"].entries()) await seed(page, OWNER, n, { n: i + 60 });
+    await page.reload();
+    await count(page, 3);
+    await click(page, "admin.media.bf_button");
+    await page.waitForSelector("form #login");
+    await page.waitForTimeout(1000);
+    assert.equal(originals(requests).length, 2, "no third picture was asked for");
+    assert.equal(pendingCount(), 2, "only the first picture was finished");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Stop between two stores leaves part of the sizes; a rerun stores only the missing ones", async () => {
+  await w.exec("DELETE FROM media");
+  let posts = 0;
+  let release;
+  const held = new Promise((r) => (release = r));
+  const { context, page, problems, requests } = await open({
+    setup: (c) =>
+      c.route("**/api/v1/media/*/variants*", async (route) => {
+        if (++posts === 2) await held;
+        await route.continue().catch(() => {});
+      }),
+  });
+  try {
+    await seed(page, OWNER, "p-part.jpg", { n: 70 });
+    await page.reload();
+    await count(page, 1);
+    await click(page, "admin.media.bf_button");
+    await page.waitForFunction(() => document.querySelector(".bf .up-name"));
+    // The second store is held at the browser; the first has reached the server.
+    while (posts < 2) await page.waitForTimeout(100);
+    await click(page, "admin.media.bf_stop");
+    release();
+    await finished(page);
+    // The held request may still reach the server after the abort; what counts is that the set is part-way.
+    const stored = () => variantsOf("p-part.jpg").length;
+    assert.ok(stored() >= 1 && stored() < 4, `part of the sizes is stored (${stored()})`);
+    // A reload: the picture is not complete, so it is counted again.
+    await page.reload();
+    await count(page, 1);
+    const before = variantPosts(requests);
+    const had = stored();
+    await click(page, "admin.media.bf_button");
+    await finished(page);
+    assert.deepEqual(kinds(variantsOf("p-part.jpg")), WANTED);
+    assert.equal(variantPosts(requests) - before, 4 - had, "sizes already stored are not sent again");
+    assert.equal(pendingCount(), 0);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

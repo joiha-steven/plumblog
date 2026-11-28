@@ -3,6 +3,7 @@
 import type { MediaItem, MediaListQuery, MediaPage } from "../api/client";
 import type { Role } from "../api/model.gen";
 import { PERMISSION_ROLES } from "../api/model.gen";
+import { pickWidths } from "../encode/plan";
 
 export const FILTERS = ["all", "missing_alt", "unused"] as const;
 export type Filter = (typeof FILTERS)[number];
@@ -167,14 +168,29 @@ export class Pool {
 /** Items asked per request while looking for pictures without sizes (the API's largest page). */
 export const SCAN_PAGE = 100;
 
-/** Whether a stored picture has no AVIF or WebP size at all. */
-export const lacksSizes = (m: Pick<MediaItem, "variants">): boolean => (m.variants ?? []).length === 0;
+/** The sizes `makeVariants` makes for a picture `width` wide: each width it picks, in AVIF and in WebP. */
+const expectedSizes = (width: number): string[] => pickWidths(width).flatMap((w) => [`image/avif ${w}`, `image/webp ${w}`]);
+
+/**
+ * Whether a picture is missing any of its sizes: none at all, or a set left part-way (a stop, a
+ * failed store, a cancelled upload). A JPEG or AVIF may be stored in header order while the encoder
+ * works in display order (EXIF turn); a stored size whose shape matches the turned picture says so,
+ * and then the sizes are counted for the turned width.
+ */
+export function lacksSizes(m: Pick<MediaItem, "variants" | "width" | "height">): boolean {
+  const list = m.variants ?? [];
+  if (list.length === 0) return true;
+  const fits = (v: { width: number; height?: number }, w: number, h: number): boolean => v.height !== undefined && Math.abs(v.height * w - v.width * h) <= w;
+  const turned = list.some((v) => !fits(v, m.width, m.height) && fits(v, m.height, m.width));
+  const have = new Set(list.map((v) => `${v.mime} ${v.width}`));
+  return !expectedSizes(turned ? m.height : m.width).every((k) => have.has(k));
+}
 
 /**
  * Splits the pictures that lack sizes into those this person may add sizes to (the server's rule
  * is the delete rule: the uploader, or `media.delete_any`) and those that are someone else's.
  */
-export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants">>(items: readonly T[], me: { id: number; role: Role }): { todo: T[]; notYours: number } {
+export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants" | "width" | "height">>(items: readonly T[], me: { id: number; role: Role }): { todo: T[]; notYours: number } {
   const todo: T[] = [];
   let notYours = 0;
   for (const m of items) {
@@ -184,6 +200,12 @@ export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants
   }
   return { todo, notYours };
 }
+
+/** What ends a whole run at once: the session is gone, or the blog cannot be reached. */
+export type BackfillHalt = "session" | "offline";
+
+/** The run-ending reason for an API error, or null when only that picture is affected. */
+export const haltOf = (e: { code: string }): BackfillHalt | null => (e.code === "auth.unauthenticated" ? "session" : e.code === "network" ? "offline" : null);
 
 /** Why one picture's sizes failed in a backfill; each is the locale key `admin.media.bf_why_<why>`. */
 export type BackfillWhy = "original" | "store" | "none" | "big" | "slow" | "unreadable";

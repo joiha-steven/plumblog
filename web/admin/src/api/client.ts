@@ -99,7 +99,7 @@ export interface MediaItem {
   height: number;
   alt: string;
   /** The stored AVIF and WebP sizes; empty for a picture added before sizes were made. */
-  variants?: unknown[];
+  variants?: { mime: string; width: number; height?: number }[];
   uploaded_by: number | null;
   created_at: number;
   usage?: number[];
@@ -158,6 +158,8 @@ export interface Api {
    * 403 `auth.forbidden` for an item that is not the caller's.
    */
   addVariant(id: number, v: Variant, signal?: AbortSignal): Promise<Result<MediaItem>>;
+  /** The stored original's bytes (`GET /api/v1/media/{id}/original`); 403 `auth.forbidden` for an item the caller may not change. */
+  original(id: number, signal?: AbortSignal): Promise<Result<Blob>>;
   /** Only the mock sets this: an encoder that needs no wasm. The real screen loads `encode/index.ts`. */
   encoder?: () => Promise<Encoder>;
 }
@@ -381,6 +383,41 @@ async function addVariant(id: number, v: Variant, signal: AbortSignal | undefine
   }
 }
 
+/** `GET /api/v1/media/{id}/original`, bounded like the other calls; a 401 reaches `session.expired`. */
+async function original(id: number, signal: AbortSignal | undefined, ms: number): Promise<Result<Blob>> {
+  if (signal?.aborted) return fail("cancelled", 0);
+  const path = `/api/v1/media/${id}/original`;
+  const stop = new AbortController();
+  const timer = ms > 0 ? setTimeout(() => stop.abort(), ms) : undefined;
+  signal?.addEventListener("abort", () => stop.abort(), { once: true });
+  try {
+    const res = await fetch(path, { credentials: "same-origin", headers: { accept: "image/*,application/json" }, signal: stop.signal });
+    if (res.ok) return { ok: true, value: await res.blob() };
+    let err: { error?: unknown } | null = null;
+    try {
+      err = (await res.json()) as { error?: unknown } | null;
+    } catch {
+      // Not JSON: the status alone is reported.
+    }
+    const code: unknown = err?.error;
+    console.warn(`api: GET ${path}: ${res.status} ${String(code)}`);
+    if (res.status === 401 && code === "auth.unauthenticated") {
+      try {
+        session.expired();
+      } catch (e) {
+        console.error("api: session.expired hook failed", e);
+      }
+    }
+    return fail(isCode(code) ? code : "bad_response", res.status);
+  } catch (e) {
+    if (signal?.aborted) return fail("cancelled", 0);
+    console.error(`api: GET ${path}: ${stop.signal.aborted ? `no answer within ${ms} ms` : "no response"}`, e);
+    return fail("network", 0);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function sendVariant(id: number, v: Variant, signal: AbortSignal | undefined, bound: AbortSignal, ms: number): Promise<Result<MediaItem>> {
   const q = new URLSearchParams({ mime: v.mime, width: String(v.width), height: String(v.height), sha256: v.sha256 });
   const path = `/api/v1/media/${id}/variants?${q}`;
@@ -439,5 +476,6 @@ export function httpApi(ms = REQUEST_MS): Api {
     deleteMedia: (id) => request<undefined>("DELETE", `/api/v1/media/${id}`, undefined, true, ms),
     upload,
     addVariant: (id, v, signal) => addVariant(id, v, signal, ms),
+    original: (id, signal) => original(id, signal, ms),
   };
 }
