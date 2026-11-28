@@ -145,6 +145,17 @@ up_bad_hash = "{name} bị thay đổi trên đường tới blog. Hãy thử l�
 up_bad_size = "Kích thước của {name} không khớp với ảnh. Hãy thử tệp khác."
 up_bad_type = "{name} không đúng loại ảnh như khai báo. Hãy thử tệp khác."
 up_failed = "Không thêm được {name}. Hãy thử lại."
+up_sizing = "Đang tạo các cỡ ảnh…"
+up_sizing_n = "Đang tạo cỡ ảnh {done}/{total}"
+up_storing = "Đang lưu cỡ ảnh {done}/{total}"
+up_sizes_cancelled = "Đã lưu {name} nhưng không có cỡ nhỏ hơn."
+up_sizes_store = "Đã lưu {name}. Một số cỡ nhỏ hơn chưa lưu được; ảnh vẫn dùng bình thường."
+up_sizes_none = "Đã lưu {name}. Không tạo được các cỡ nhỏ hơn; ảnh được phát đúng như đã tải lên."
+up_sizes_big = "Đã lưu {name}. Ảnh quá lớn để tạo cỡ nhỏ hơn; ảnh được phát đúng như đã tải lên."
+up_sizes_slow = "Đã lưu {name}. Tạo cỡ nhỏ hơn mất quá lâu; ảnh được phát đúng như đã tải lên."
+up_sizes_unreadable = "Đã lưu {name}. Trình duyệt không đọc được ảnh để tạo cỡ nhỏ hơn; ảnh được phát đúng như đã tải lên."
+up_sizes_no_avif = "Đã lưu {name}. Không tạo được các cỡ AVIF; ảnh chỉ có các cỡ WebP."
+up_sizes_some = "Đã lưu {name}. Một số cỡ nhỏ hơn không tạo được; các cỡ còn lại đã lưu."
 
 [admin.state]
 loading = "Đang tải"

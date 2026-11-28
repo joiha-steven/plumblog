@@ -85,3 +85,17 @@ test("the queue runs at most N jobs at once, in order, and goes on after a faili
   assert.equal(peak, 2);
   assert.equal(pool.idle, true);
 });
+
+test("a sizes run ends in at most one message: cancel, refused size, nothing made (by reason), or a partial run", () => {
+  const run = (o) => m.sizesNote({ cancelled: false, storeFailed: false, made: 6, skipped: [], ...o });
+  assert.equal(run({}), null, "everything made and stored: no message");
+  assert.equal(run({ cancelled: true, storeFailed: true, made: 0 }), "cancelled", "a cancel wins");
+  assert.equal(run({ cancelled: true, made: 2 }), "some", "a cancel after some sizes were stored does not say there are none");
+  assert.equal(run({ storeFailed: true }), "store");
+  for (const [reason, note] of [["too_large", "big"], ["timeout", "slow"], ["decode_failed", "unreadable"], ["encoder_unavailable", "none"], ["worker_failed", "none"]]) {
+    assert.equal(run({ made: 0, skipped: [{ reason }] }), note, reason);
+  }
+  assert.equal(run({ made: 0, skipped: [] }), "none", "no sizes and no reason is still a message");
+  assert.equal(run({ made: 3, skipped: [{ reason: "encoder_unavailable", mime: "image/avif" }] }), "no_avif");
+  assert.equal(run({ made: 3, skipped: [{ reason: "native_unsupported", mime: "image/webp" }] }), "some");
+});

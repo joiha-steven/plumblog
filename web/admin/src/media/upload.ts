@@ -10,7 +10,7 @@ import { h } from "../dom";
 import { icon } from "../icons";
 import { t } from "../i18n";
 import { toast } from "../ui";
-import { Pool, UPLOAD_PARALLEL, UPLOAD_TYPES, faultOf, refuseFile, sha256Of } from "./logic";
+import { Pool, UPLOAD_PARALLEL, UPLOAD_TYPES, faultOf, refuseFile, sha256Of, sizesNote } from "./logic";
 
 export interface UploadHost {
   api: Api;
@@ -156,10 +156,70 @@ export function mountUpload(host: UploadHost): Uploader {
         host.existing(item, live > 0);
         return;
       }
-      row.el.remove();
       host.added(item);
       toast(t("admin.media.up_added", { name: file.name }));
+      // The picture is usable now. The sizes go on after the pool slot is free, so the next
+      // file's original is not held back by encoding (the encoder queues its own work).
+      void sizes(file, item, row, ctl);
     }
+  }
+
+  /**
+   * Makes and stores the AVIF and WebP sizes of a picture just stored. Never throws and never
+   * leaves the original in doubt: whatever fails ends as one plain message in the row.
+   */
+  async function sizes(file: File, item: MediaItem, row: ReturnType<typeof rowFor>, ctl: AbortController): Promise<void> {
+    const bar = h("i", {});
+    bar.style.transform = "scaleX(0)";
+    const track = h("div", { class: "up-bar", role: "progressbar", "aria-label": file.name, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": 0 }, bar);
+    const status = h("span", { class: "up-state" }, t("admin.media.up_sizing"));
+    const cancel = h("button", { type: "button", class: "btn quiet", onclick: () => ctl.abort() }, t("admin.media.up_cancel"));
+    row.el.className = "up-row";
+    row.set(h("div", { class: "up-head" }, h("b", { class: "up-name" }, file.name), status), track, h("div", { class: "up-acts" }, cancel));
+    const show = (done: number, total: number, storing: boolean): void => {
+      const share = total > 0 ? done / total : 0;
+      bar.style.transform = `scaleX(${share})`;
+      track.setAttribute("aria-valuenow", pct(share));
+      const n = { done: String(done), total: String(total) };
+      status.textContent = storing ? t("admin.media.up_storing", n) : t("admin.media.up_sizing_n", n);
+    };
+    let made = 0;
+    let skipped: { reason: string; mime?: string; width?: number }[] = [];
+    let storeFailed = false;
+    try {
+      // The encoder is its own chunk (and its wasm a file of its own), fetched only here.
+      const make = host.api.encoder ? await host.api.encoder() : (await import("../encode/index")).makeVariants;
+      const r = await make(file, { signal: ctl.signal, onProgress: (p) => show(p.done, p.total, false) });
+      skipped = r.skipped;
+      if (skipped.length) console.warn(`admin media: ${file.name}: sizes skipped: ${skipped.map((s) => `${s.reason}${s.mime ? ` ${s.mime}` : ""}${s.width ? ` ${s.width}` : ""}`).join(", ")}`);
+      for (const [i, v] of r.variants.entries()) {
+        if (ctl.signal.aborted) break;
+        show(i, r.variants.length, true);
+        const res = await host.api.addVariant(item.id, v, ctl.signal);
+        if (ctl.signal.aborted) break;
+        // 409 on the width: that slot already holds these sizes' place, which is as good as stored.
+        if (res.ok || (res.error.code === "store.conflict" && res.error.field === "width")) {
+          made++;
+          continue;
+        }
+        console.error(`admin media: storing the ${v.mime} ${v.width} size of ${file.name} failed: ${res.error.code} (${res.error.status})${res.error.field ? ` on ${res.error.field}` : ""}`);
+        storeFailed = true;
+        break;
+      }
+    } catch (e) {
+      if (!ctl.signal.aborted) {
+        // A chunk that would not load, or a bug: the original stays and the row says so.
+        console.error(`admin media: making the sizes of ${file.name} failed`, e);
+        skipped = [{ reason: "encoder_unavailable" }];
+      }
+    }
+    const note = sizesNote({ cancelled: ctl.signal.aborted, storeFailed, made, skipped });
+    if (!note) return row.el.remove();
+    // i18n: admin.media.up_sizes_cancelled admin.media.up_sizes_store admin.media.up_sizes_none admin.media.up_sizes_big admin.media.up_sizes_slow admin.media.up_sizes_unreadable admin.media.up_sizes_no_avif admin.media.up_sizes_some
+    const text = t(`admin.media.up_sizes_${note}`, { name: file.name });
+    if (!row.el.isConnected) return toast(text, 8000);
+    row.el.className = "up-row is-note";
+    row.set(h("p", { class: "up-msg", role: "status" }, icon("alert"), text), h("div", { class: "up-acts" }, dismissBtn(row.el)));
   }
 
   /** Checks each file, then queues it; a refused one says why and nothing is sent. */

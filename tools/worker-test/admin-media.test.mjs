@@ -611,6 +611,8 @@ const posts3 = (page) => {
   page.on("request", (r) => r.method() === "POST" && /\/api\/v1\/media\?/.test(r.url()) && seen.push(new URL(r.url())));
   return seen;
 };
+/** A new picture keeps its row while its sizes are made; a finished file leaves none. */
+const rowsDone = (page) => page.waitForFunction(() => !document.querySelector(".up-row"), null, { timeout: 60_000 });
 const tilesAre = (page, n) => page.waitForFunction((n) => document.querySelectorAll(".media .tile").length === n, n);
 const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (_, k) => vars[k]);
 const UP = { allow: /status of 400|status of 413|admin media: uploading|api: POST|net::ERR_FAILED/ };
@@ -639,7 +641,7 @@ test("the picker uploads a PNG with its sha256: a row, an R2 object, and the new
     assert.equal(rows[0].sha256, hex(a.buffer), "the stored hash is the file's");
     const orig = await fetch(`${w3.url}/api/v1/media/${rows[0].id}/original`, { headers: { cookie: `${COOKIE}=${S.will}` } });
     assert.ok(Buffer.from(await orig.arrayBuffer()).equals(a.buffer), "the R2 object is the file");
-    assert.equal(await page.locator(".ups .up-row").count(), 0, "a finished file leaves no row");
+    await rowsDone(page);
     assert.equal(await page.locator(".toast").innerText(), fill(tx("admin.media.up_added"), { name: "pick-b.png" }));
     assert.deepEqual(problems, []);
   } finally {
@@ -849,7 +851,7 @@ test("a server 400 names the field, a 413 and a lost connection each have their 
     await tilesAre(page, 5);
     assert.equal((await names(page))[0], "offline.png");
     assert.equal(media3().length, 5);
-    assert.equal(await page.locator(".up-row").count(), 0);
+    await rowsDone(page);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -877,7 +879,7 @@ test("several files all upload, never more than two at once, and each gets its o
     assert.equal(peak, 2, "two at a time");
     assert.deepEqual((await names(page)).slice(0, 6).sort(), files.map((f) => f.name).sort());
     assert.equal(media3().length, 11);
-    assert.equal(await page.locator(".up-row").count(), 0);
+    await rowsDone(page);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

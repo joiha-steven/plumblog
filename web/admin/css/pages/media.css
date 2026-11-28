@@ -22,7 +22,7 @@
 .up-msg { grid-column: 1; display: flex; align-items: flex-start; gap: var(--sp-8); margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .up-msg svg { flex: none; }
 .up-row.is-err { color: var(--st-err); background: var(--st-err-bg); border-color: transparent; }
-.up-row.is-dup { color: var(--text); }
+.up-row.is-dup, .up-row.is-note { color: var(--text); }
 @media (max-width: 599px) {
   .up-row { grid-template-columns: minmax(0, 1fr); }
   .up-acts { grid-column: 1; grid-row: auto; justify-content: flex-end; }

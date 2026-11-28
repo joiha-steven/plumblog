@@ -51,7 +51,7 @@ import settingsFixture from "../../fixtures/settings.json";
 import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
-import { type Api, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
+import { type Api, type Encoder, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
 import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type Post, type PostCreateInput, type PostPage, type PostUpdateInput, type RenderWarning, type User } from "./model.gen";
 
 /** Cloudflare's public always-pass Turnstile key: the real widget works in dev. */
@@ -406,6 +406,22 @@ export function mockApi(params: URLSearchParams): Api {
   const mode = params.get("mock");
   const up = params.get("upload");
   let mediaId = 100;
+  const sizes = params.get("sizes");
+  const encoder: Encoder = async (_file, { signal, onProgress }) => {
+    const total = 4;
+    for (let done = 1; done <= total; done++) {
+      await new Promise((r) => {
+        const id = setTimeout(r, sizes === "slow" ? 5000 : 200);
+        signal?.addEventListener("abort", () => (clearTimeout(id), r(undefined)), { once: true });
+      });
+      if (signal?.aborted) throw new DOMException("aborted", "AbortError");
+      if (sizes === "none") return { variants: [], skipped: [{ reason: "encoder_unavailable" }] };
+      onProgress?.({ done, total });
+    }
+    const v = (mime: "image/avif" | "image/webp", width: number) => ({ mime, width, height: width, bytes: new Uint8Array(4), sha256: "0".repeat(64) });
+    if (sizes === "part") return { variants: [v("image/webp", 480), v("image/webp", 960)], skipped: [{ reason: "encoder_unavailable", mime: "image/avif" }] };
+    return { variants: [v("image/avif", 480), v("image/webp", 480)], skipped: [] };
+  };
   const role = params.get("role") === "writer" ? "writer" : "owner";
   const store: Post[] = (posts as Post[]).map((p) => structuredClone(p));
   // Fixed times in the fixture, shifted once so the newest entry is 20 minutes old.
@@ -673,5 +689,14 @@ export function mockApi(params: URLSearchParams): Api {
       library.unshift(item);
       return { ok: true, value: { id: item.id, url, width: size[0], height: size[1], item, existing: false } };
     },
+    async addVariant(id, _v, signal) {
+      await new Promise((r) => setTimeout(r, 150));
+      if (signal?.aborted) return fail("cancelled", 0);
+      if (sizes === "store") return fail("internal", 500);
+      const m = library.find((x) => x.id === id);
+      return m ? { ok: true, value: structuredClone(m) } : fail("store.not_found", 404);
+    },
+    // `?sizes=slow` makes sizes for 20 s, `none` finds no encoder, `part` makes WebP only, `store` fails every size's POST.
+    encoder: async () => encoder,
   };
 }

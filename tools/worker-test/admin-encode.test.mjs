@@ -334,14 +334,19 @@ test("opening the admin never fetches the encoder, and no bundle of the admin sc
   const main = JSON.parse(readFileSync(new URL("target/admin.meta.json", root), "utf8"));
   const codec = Object.keys(enc).filter((f) => /node_modules\/@jsquash\//.test(f));
   assert.ok(codec.length > 0 && Object.keys(enc).some((f) => /encode\/worker\.ts$/.test(f)), "the worker bundle holds the codec");
-  for (const f of Object.keys(enc)) assert.ok(!(f in main.inputs), `${f} is in the admin script bundle`);
+  // plan.ts and protocol.ts are the small shared rules and types the main-thread module also uses.
+  for (const f of Object.keys(enc)) assert.ok(/encode\/(plan|protocol)\.ts$/.test(f) || !(f in main.inputs), `${f} is in the admin script bundle`);
   for (const [out, info] of Object.entries(main.outputs)) {
     assert.ok(!Object.keys(info.inputs).some((f) => /node_modules\/@jsquash\/|encode\/worker\.ts$/.test(f)), `${out} holds encoder code`);
   }
-  // Nor does any script the admin loads name the wasm file (until the upload code imports the
-  // encode module, which then carries only the URLs, never the codec).
+  // Nor does any script the admin loads name the wasm file, except the encode module's own chunk
+  // (the media screen imports it on the first upload): it carries only the URLs, never the codec,
+  // and no other chunk, the media one included, holds it.
+  const own = Object.entries(main.outputs).filter(([, info]) => Object.keys(info.inputs).some((f) => /encode\/index\.ts$/.test(f)));
+  assert.equal(own.length, 1, "one chunk holds the encode module");
+  assert.ok(!Object.keys(own[0][1].inputs).some((f) => /\/media\//.test(f)), "the encode chunk holds no media code");
   for (const out of Object.keys(main.outputs)) {
-    if (!out.endsWith(".js")) continue;
+    if (!out.endsWith(".js") || out === own[0][0]) continue;
     assert.ok(!readFileSync(new URL(out, root), "utf8").includes(wasmFile), `${out} names the wasm`);
   }
 });
