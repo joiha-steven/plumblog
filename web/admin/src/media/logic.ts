@@ -39,6 +39,19 @@ export function canDelete(m: Pick<MediaItem, "uploaded_by">, me: { id: number; r
   return m.uploaded_by === me.id || PERMISSION_ROLES["media.delete_any"].includes(me.role);
 }
 
+/**
+ * The address of a stored WebP size at least `want` pixels wide (the widest when none is), for
+ * screens that show the picture small: the original can be several megabytes, and a grid of them
+ * is what made the library slow on a phone. The original when no size is stored yet.
+ */
+export function sizedSrc(m: Pick<MediaItem, "src" | "variants">, want: number): string {
+  const webp = (m.variants ?? []).filter((v) => v.mime === "image/webp" && v.key).sort((a, b) => a.width - b.width);
+  const pick = webp.find((v) => v.width >= want) ?? webp[webp.length - 1];
+  if (!pick?.key) return m.src;
+  // Sizes are served next to the original: `/media/<id>/` plus the last part of their key.
+  return m.src.slice(0, m.src.lastIndexOf("/") + 1) + pick.key.slice(pick.key.lastIndexOf("/") + 1);
+}
+
 /** The file name from `/media/<id>/<name>`. */
 export function nameOf(src: string): string {
   const last = src.slice(src.lastIndexOf("/") + 1);
