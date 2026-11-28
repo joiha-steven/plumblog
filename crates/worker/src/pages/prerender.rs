@@ -14,8 +14,8 @@
 //!
 //! Subrequests, counted as the rest of the cron counts them (every D1, R2 and fetch call is
 //! one): steady state 2 (`content_version` and the done head; plus the theme fetch on a fresh
-//! isolate with a pushed theme). Worst case: never more than the earlier jobs left (47 on a
-//! normal run, whose publish and delivery checks take 3): [`FIXED`] 3 + [`LOG_RESERVE`] 2 +
+//! isolate with a pushed theme). Worst case: never more than the earlier jobs left (45 on a
+//! normal run, whose JS gate, publish and delivery checks take 5): [`FIXED`] 3 + [`LOG_RESERVE`] 2 +
 //! [`DONE_PUT`] 1 + marker, post list and handled list 4 + the pages (6 + 3 x 11 + 6 + 7 = 52 with comments
 //! open and no plugin; [`page_cost`]) + cleanup (at most [`CLEANUP_LISTS`] 16 lists and one
 //! delete) = 79 for everything at once, so after a change a full pre-render can take two

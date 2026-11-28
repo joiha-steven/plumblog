@@ -1,7 +1,8 @@
 // Shared by the cron subrequest tests (r2cron.test.mjs, subreq.test.mjs): fire the cron, seed
 // worst-case rows, and read what each job counted against what it budgeted. Test builds log
 // `job.subrequests <job> counted=N budgeted=M` per job (crates/worker/src/subrequests.rs `lap`)
-// and one `job.run subrequests counted=N budgeted=M` per run, written last.
+// and one `job.run subrequests counted=N budgeted=M gate=G` per run, written last; the JS
+// entry logs `cron.gate ... calls=N` before it (crongate.test.mjs).
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 
@@ -68,11 +69,43 @@ export function dueDeliveries(w, hook, n) {
   }
 }
 
-/** The n-th (1-based) `job.run subrequests` line of this Worker's log: the whole run. */
+/**
+ * The JS cron gate's line of each run, in order (crates/worker/js/entry.mjs): `idle` or the
+ * reasons it loaded wasm, and the D1/R2 calls it made, which share the run's 50.
+ */
+export const gateRuns = (w) =>
+  [...w.log().matchAll(/cron\.gate (idle|due (\S+)) calls=(\d+)/g)].map((m) => ({ idle: m[1] === "idle", why: m[2] ?? "", calls: Number(m[3]) }));
+
+/** Waits for the n-th (1-based) gate line; the log arrives a moment after the run. */
+export async function gate(w, n) {
+  for (let i = 0; i < 50; i++) {
+    const all = gateRuns(w);
+    if (all.length >= n) return all[n - 1];
+    await sleep(100);
+  }
+  assert.fail(`no cron.gate line ${n} in the log`);
+}
+
+/**
+ * The n-th (1-based) run that reached the wasm, whole: its `job.run subrequests` line (the jobs'
+ * calls and budget, the gate's reserve included) plus the calls of the gate line before it,
+ * which may not exceed the reserve (`gate=`, webhooks::GATE_SUBREQUESTS or 0 when daily).
+ */
 export async function subrequests(w, n) {
   for (let i = 0; i < 50; i++) {
-    const all = [...w.log().matchAll(/job\.run subrequests counted=(\d+) budgeted=(\d+)/g)];
-    if (all.length >= n) return { counted: Number(all[n - 1][1]), budgeted: Number(all[n - 1][2]) };
+    const runs = [];
+    let calls = null;
+    for (const m of w.log().matchAll(/cron\.gate (?:idle|due \S+) calls=(\d+)|job\.run subrequests counted=(\d+) budgeted=(\d+) gate=(\d+)/g)) {
+      if (m[1] !== undefined) {
+        calls = Number(m[1]);
+        continue;
+      }
+      assert.notEqual(calls, null, "a wasm cron run without a cron.gate line before it");
+      assert.ok(calls <= Number(m[4]), `the gate made ${calls} calls, over its reserve ${m[4]}`);
+      runs.push({ counted: Number(m[2]) + calls, budgeted: Number(m[3]), gate: calls });
+      calls = null;
+    }
+    if (runs.length >= n) return runs[n - 1];
     await sleep(100);
   }
   assert.fail(`no subrequest line ${n} in the log`);
