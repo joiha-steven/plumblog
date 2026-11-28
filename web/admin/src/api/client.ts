@@ -3,6 +3,7 @@
  * and logs what failed, so no error is silent and every screen can show a plain message.
  */
 
+import type { Variant } from "../encode/protocol";
 import {
   ERROR_CODES,
   type ErrorCode,
@@ -149,7 +150,21 @@ export interface Api {
   deleteMedia(id: number): Promise<Result<undefined>>;
   /** Stores a picture; `progress` follows the upload. `sha256` (lowercase hex of the file's bytes) makes a repeat of the same file answer with the stored item. */
   upload(file: File, progress: Progress, signal?: AbortSignal, sha256?: string): Promise<Result<Media>>;
+  /**
+   * Stores one size of a picture (`POST /api/v1/media/{id}/variants`). 201 added, 200 the same bytes were there;
+   * 409 `store.conflict` with `field` `width` (that slot holds other bytes) or `variants` (the list is full);
+   * 403 `auth.forbidden` for an item that is not the caller's.
+   */
+  addVariant(id: number, v: Variant, signal?: AbortSignal): Promise<Result<MediaItem>>;
+  /** Only the mock sets this: an encoder that needs no wasm. The real screen loads `encode/index.ts`. */
+  encoder?: () => Promise<Encoder>;
 }
+
+/** What the media screen needs of the image encoder (`encode/index.ts`); the mock swaps in its own. */
+export type Encoder = (
+  file: Blob,
+  opts: { signal?: AbortSignal; onProgress?: (p: { done: number; total: number }) => void },
+) => Promise<{ variants: Variant[]; skipped: { reason: string; mime?: string; width?: number }[] }>;
 
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -350,6 +365,35 @@ async function upload(file: File, progress: Progress, signal?: AbortSignal, sha2
   });
 }
 
+/** `POST /api/v1/media/{id}/variants`: the encoded bytes as the body, their description in the query. */
+async function addVariant(id: number, v: Variant, signal?: AbortSignal): Promise<Result<MediaItem>> {
+  if (signal?.aborted) return fail("cancelled", 0);
+  const q = new URLSearchParams({ mime: v.mime, width: String(v.width), height: String(v.height), sha256: v.sha256 });
+  const path = `/api/v1/media/${id}/variants?${q}`;
+  let res: Response;
+  try {
+    const init: RequestInit = { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": v.mime }, body: new Blob([v.bytes.slice()], { type: v.mime }) };
+    if (signal) init.signal = signal;
+    res = await fetch(path, init);
+  } catch (e) {
+    if (signal?.aborted) return fail("cancelled", 0);
+    console.error(`api: POST ${path}: no response`, e);
+    return fail("network", 0);
+  }
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch (e) {
+    if (signal?.aborted) return fail("cancelled", 0);
+    console.error(`api: POST ${path}: ${res.status}, body is not JSON`, e);
+    return fail("bad_response", res.status);
+  }
+  if (res.ok && body && typeof (body as MediaItem).src === "string") return { ok: true, value: body as MediaItem };
+  const err = body as { error?: unknown; field?: unknown } | null;
+  console.warn(`api: POST ${path}: ${res.status} ${String(err?.error)}`);
+  return fail(isCode(err?.error) ? err.error : "bad_response", res.status, typeof err?.field === "string" ? { field: err.field } : {});
+}
+
 /** `ms`: the request bound (REQUEST_MS); tests pass a short one. */
 export function httpApi(ms = REQUEST_MS): Api {
   const getJson = <T>(path: string): Promise<Result<T>> => request<T>("GET", path, undefined, false, ms);
@@ -375,5 +419,6 @@ export function httpApi(ms = REQUEST_MS): Api {
     setMediaAlt: (id, alt) => request<MediaItem>("PATCH", `/api/v1/media/${id}`, { alt }, false, ms),
     deleteMedia: (id) => request<undefined>("DELETE", `/api/v1/media/${id}`, undefined, true, ms),
     upload,
+    addVariant,
   };
 }

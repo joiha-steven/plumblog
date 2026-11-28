@@ -103,6 +103,32 @@ export function faultOf(e: { code: string; status: number }): UploadFault {
   return "failed";
 }
 
+/** Which single message a picture's sizes end with; each is the locale key `admin.media.up_sizes_<note>`. */
+export type SizesNote = "cancelled" | "store" | "none" | "big" | "slow" | "unreadable" | "no_avif" | "some";
+
+/**
+ * The one message for a finished sizes run, or null when every size was made and stored.
+ * Order: a cancel, then a size the server would not take, then nothing made, then a partial run.
+ */
+export function sizesNote(r: { cancelled: boolean; storeFailed: boolean; made: number; skipped: readonly { reason: string; mime?: string }[] }): SizesNote | null {
+  if (r.cancelled) return "cancelled";
+  if (r.storeFailed) return "store";
+  if (r.made === 0) {
+    switch (r.skipped[0]?.reason) {
+      case "too_large":
+        return "big";
+      case "timeout":
+        return "slow";
+      case "decode_failed":
+        return "unreadable";
+      default:
+        return "none";
+    }
+  }
+  if (!r.skipped.length) return null;
+  return r.skipped.every((s) => s.mime === "image/avif") ? "no_avif" : "some";
+}
+
 /** First in, first out, at most `limit` jobs running; `count` is how many run or wait. */
 export class Pool {
   private running = 0;
