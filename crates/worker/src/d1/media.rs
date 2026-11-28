@@ -8,10 +8,10 @@ use super::{
     not_found, opt_int, opt_text, probe_limit, storage, text,
 };
 
-const MEDIA_COLS: &str =
+pub(super) const MEDIA_COLS: &str =
     "id, r2_key, mime, bytes, width, height, alt, variants_json, uploaded_by, created_at, sha256";
 
-fn read_media(r: &mut Row) -> Result<Media> {
+pub(super) fn read_media(r: &mut Row) -> Result<Media> {
     Ok(Media {
         id: MediaId(r.int()?),
         r2_key: r.text()?,
