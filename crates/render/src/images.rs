@@ -35,25 +35,58 @@ const PREFIX: &str = "<img src=\"/media/";
 /// Formats a browser can be offered, best first.
 const FORMATS: [&str; 2] = ["image/avif", "image/webp"];
 
+/// Visible text before an image, in characters, up to which the image still counts as in the
+/// first screen. A phone shows about 15 lines of about 40 characters before the fold, so 600
+/// is roughly one screen of intro; past it the image is below the fold and lazy.
+const FIRST_SCREEN_TEXT: usize = 600;
+
+/// Characters of text (outside tags) in `html`, stopping once past `FIRST_SCREEN_TEXT`.
+fn text_len(html: &str) -> usize {
+    let (mut n, mut in_tag) = (0, false);
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => n += 1,
+            _ => {}
+        }
+        if n > FIRST_SCREEN_TEXT {
+            break;
+        }
+    }
+    n
+}
+
 /// `html` with each `<img>` of a known media item sized (`width`, `height`) and, when it has
-/// variants, wrapped in a `<picture>`. The first `<img>` of the body, whatever its source, is
-/// not lazy: it may be the LCP element; the rest are. A media image that is not rewritten
-/// (unknown id, other name) keeps its tag as written.
+/// variants, wrapped in a `<picture>`. Every image is lazy except, on a post without a cover
+/// (`cover` false), the first `<img>` of the body, whatever its source, when at most
+/// `FIRST_SCREEN_TEXT` characters of text come before it: it may be the LCP element. With a
+/// cover, the cover is the LCP element and no body image is eager. A media image that is not
+/// rewritten (unknown id, other name) keeps its tag as written.
 #[must_use]
-pub fn sized<'a>(html: &'a str, media: &BTreeMap<i64, PostImage>, sizes: &str) -> Cow<'a, str> {
-    if media.is_empty() || !html.contains(PREFIX) {
+pub fn sized<'a>(
+    html: &'a str,
+    media: &BTreeMap<i64, PostImage>,
+    sizes: &str,
+    cover: bool,
+) -> Cow<'a, str> {
+    if !html.contains("<img") {
         return Cow::Borrowed(html);
     }
     let mut out = String::with_capacity(html.len() + 256);
-    let (mut rest, mut first) = (html, true);
+    let (mut rest, mut first) = (html, !cover);
     while let Some(at) = rest.find("<img") {
         let (before, tag_on) = rest.split_at(at);
         let Some(end) = tag_on.find('>') else { break };
+        // Only the first image can be eager, and only near the top of the body.
+        if first && text_len(&html[..html.len() - rest.len() + at]) > FIRST_SCREEN_TEXT {
+            first = false;
+        }
         out.push_str(before);
         let (tag, after) = tag_on.split_at(end + 1);
         match rewrite(tag, media, sizes, first) {
             Some(new) => out.push_str(&new),
-            // A foreign first image is eager too: it is the LCP candidate, not the later ones.
+            // A foreign image follows the same rule: eager only when it is the first-screen one.
             None if first && !tag.starts_with(PREFIX) && tag.ends_with(TAIL) => {
                 out.push_str(&tag[..tag.len() - TAIL.len()]);
                 out.push_str(" decoding=\"async\">");
@@ -182,7 +215,7 @@ mod tests {
 
     #[test]
     fn sizes_an_image_without_variants() {
-        let out = sized(IMG, &one(vec![]), "100vw");
+        let out = sized(IMG, &one(vec![]), "100vw", false);
         assert_eq!(
             out,
             "<img src=\"/media/7/cat.jpg\" alt=\"A cat\" width=\"1200\" height=\"800\" decoding=\"async\">"
@@ -197,7 +230,7 @@ mod tests {
             variant("480-a.avif", "image/avif", 480),
             variant("480-b.webp", "image/webp", 480),
         ]);
-        let out = sized(IMG, &m, "(min-width: 48rem) 46rem, 100vw");
+        let out = sized(IMG, &m, "(min-width: 48rem) 46rem, 100vw", false);
         assert_eq!(
             out,
             "<picture>\
@@ -214,6 +247,7 @@ mod tests {
             IMG,
             &one(vec![variant("480-a.avif", "image/avif", 480)]),
             "100vw",
+            false,
         );
         assert!(out.contains("<source type=\"image/avif\""));
         assert!(!out.contains("image/webp"));
@@ -222,14 +256,14 @@ mod tests {
     #[test]
     fn old_eight_hex_names_work() {
         let m = one(vec![variant("a1b2c3d4.avif", "image/avif", 480)]);
-        assert!(sized(IMG, &m, "100vw").contains("/media/7/a1b2c3d4.avif 480w"));
+        assert!(sized(IMG, &m, "100vw", false).contains("/media/7/a1b2c3d4.avif 480w"));
     }
 
     #[test]
     fn figure_with_caption_keeps_its_shape() {
         let html = format!("<figure>{IMG}<figcaption>Nap time</figcaption></figure>\n");
         let m = one(vec![variant("480-a.avif", "image/avif", 480)]);
-        let out = sized(&html, &m, "100vw");
+        let out = sized(&html, &m, "100vw", false);
         assert!(out.starts_with("<figure><picture><source"));
         assert!(out.ends_with("</picture><figcaption>Nap time</figcaption></figure>\n"));
     }
@@ -237,7 +271,7 @@ mod tests {
     #[test]
     fn only_the_first_image_is_eager() {
         let html = format!("<p>{IMG}</p><p>{IMG}</p>");
-        let out = sized(&html, &one(vec![]), "100vw");
+        let out = sized(&html, &one(vec![]), "100vw", false);
         let (a, b) = out.split_once("</p>").unwrap();
         assert!(!a.contains("loading"));
         assert!(b.contains("loading=\"lazy\""));
@@ -249,14 +283,14 @@ mod tests {
 <img src=\"https://x.test/media/7/cat.jpg\" alt=\"\" loading=\"lazy\" decoding=\"async\">\
 <img src=\"/media/7/other.jpg\" alt=\"\" loading=\"lazy\" decoding=\"async\">\
 <img src=\"/media/07/cat.jpg\" alt=\"\" loading=\"lazy\" decoding=\"async\">";
-        assert_eq!(sized(html, &one(vec![]), "100vw"), html);
+        assert_eq!(sized(html, &one(vec![]), "100vw", false), html);
     }
 
     #[test]
     fn a_failed_row_size_changes_nothing() {
         let mut m = one(vec![]);
         m.get_mut(&7).unwrap().height = 0;
-        assert_eq!(sized(IMG, &m, "100vw"), IMG);
+        assert_eq!(sized(IMG, &m, "100vw", false), IMG);
     }
 
     #[test]
@@ -266,7 +300,7 @@ mod tests {
             variant("a,b.avif", "image/avif", 960),
             variant("ok.webp", "image/webp", 480),
         ]);
-        let out = sized(IMG, &m, "x\" onload=\"y");
+        let out = sized(IMG, &m, "x\" onload=\"y", false);
         assert!(!out.contains("a b"));
         assert!(!out.contains("a,b"));
         assert!(out.contains("sizes=\"x&quot; onload=&quot;y\""));
@@ -274,13 +308,13 @@ mod tests {
         let mut odd = one(vec![]);
         odd.get_mut(&7).unwrap().name = "a&b.jpg".into();
         let tag = "<img src=\"/media/7/a&amp;b.jpg\" alt=\"\" loading=\"lazy\" decoding=\"async\">";
-        assert!(sized(tag, &odd, "100vw").contains("width=\"1200\""));
+        assert!(sized(tag, &odd, "100vw", false).contains("width=\"1200\""));
     }
 
     #[test]
     fn an_unclosed_tag_is_written_once() {
         let html = "abc<img src=\"/media/1/x";
-        assert_eq!(sized(html, &one(vec![]), "100vw"), html);
+        assert_eq!(sized(html, &one(vec![]), "100vw", false), html);
     }
 
     #[test]
@@ -288,16 +322,62 @@ mod tests {
         let html = format!(
             "<p><img src=\"https://x.test/a.jpg\" alt=\"\" loading=\"lazy\" decoding=\"async\"></p><p>{IMG}</p>"
         );
-        let out = sized(&html, &one(vec![]), "100vw");
+        let out = sized(&html, &one(vec![]), "100vw", false);
         assert!(out.contains("<img src=\"https://x.test/a.jpg\" alt=\"\" decoding=\"async\">"));
         assert!(out.contains("height=\"800\" loading=\"lazy\" decoding=\"async\">"));
     }
 
     #[test]
-    fn no_media_borrows() {
+    fn no_image_borrows() {
         assert!(matches!(
-            sized(IMG, &BTreeMap::new(), "100vw"),
+            sized("<p>text</p>", &BTreeMap::new(), "100vw", false),
             Cow::Borrowed(_)
         ));
+    }
+
+    const FOREIGN: &str =
+        "<img src=\"https://x.test/a.jpg\" alt=\"\" loading=\"lazy\" decoding=\"async\">";
+
+    #[test]
+    fn a_cover_makes_every_body_image_lazy() {
+        let html = format!("<p>{IMG}</p><p>{FOREIGN}</p>");
+        let out = sized(&html, &one(vec![]), "100vw", true);
+        assert_eq!(out.matches("loading=\"lazy\"").count(), 2);
+    }
+
+    #[test]
+    fn without_a_cover_an_image_at_the_top_is_eager() {
+        let html = format!("<p>Hi.</p>{IMG}");
+        let out = sized(&html, &one(vec![]), "100vw", false);
+        assert!(!out.contains("loading"));
+    }
+
+    #[test]
+    fn without_a_cover_an_image_after_a_long_intro_is_lazy() {
+        let intro = format!("<p>{}</p>", "word ".repeat(150));
+        let html = format!("{intro}{IMG}");
+        let out = sized(&html, &one(vec![]), "100vw", false);
+        assert!(out.contains("loading=\"lazy\""));
+        // Markup is not text: many short tags before the image do not count.
+        let tags = "<div></div>".repeat(200);
+        let html = format!("{tags}{IMG}");
+        let out = sized(&html, &one(vec![]), "100vw", false);
+        assert!(!out.contains("loading"));
+    }
+
+    #[test]
+    fn a_foreign_first_image_follows_the_same_rules() {
+        let eager = "<img src=\"https://x.test/a.jpg\" alt=\"\" decoding=\"async\">";
+        let m = &one(vec![]);
+        assert!(sized(FOREIGN, m, "100vw", false).contains(eager));
+        assert_eq!(sized(FOREIGN, m, "100vw", true), FOREIGN);
+        let html = format!("<p>{}</p>{FOREIGN}", "word ".repeat(150));
+        assert_eq!(sized(&html, m, "100vw", false), html);
+    }
+
+    #[test]
+    fn no_media_still_makes_the_first_foreign_image_eager() {
+        let out = sized(FOREIGN, &BTreeMap::new(), "100vw", false);
+        assert!(!out.contains("loading"));
     }
 }
