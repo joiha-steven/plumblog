@@ -6,9 +6,10 @@ use plumblog_model::{PostId, Result, SeriesId, TagId};
 
 use super::{MemoryStore, State, count};
 use crate::{
-    Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderCover,
-    ReaderFilter, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRow, ReaderSeries,
-    ReaderSitemapRow, ReaderStore, ReaderTag, ReaderTaxonPage, Tag, page_len, year_bounds, year_of,
+    Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_SITEMAP_MAX,
+    ReaderCover, ReaderFilter, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRow,
+    ReaderSeries, ReaderSitemapRow, ReaderStore, ReaderTag, ReaderTaxonPage, Tag, page_len,
+    year_bounds, year_of,
 };
 
 fn listed(p: &Post) -> bool {
@@ -122,6 +123,16 @@ impl ReaderStore for MemoryStore {
                             variants_json: m.variants_json.clone(),
                         }),
                 })
+        }))
+    }
+
+    async fn reader_post_media(&self, post: PostId) -> Result<Vec<Media>> {
+        Ok(self.read(|s| {
+            s.post_media
+                .iter()
+                .filter(|(p, _)| *p == post)
+                .filter_map(|(_, m)| s.media.get(m).cloned())
+                .collect()
         }))
     }
 

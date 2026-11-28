@@ -499,6 +499,7 @@ fn whole_numbers_stored_as_floats_still_count() {
         tags: vec![],
         cover: None,
         thumb: None,
+        media: std::collections::BTreeMap::default(),
         translations: vec![],
         series: None,
     };

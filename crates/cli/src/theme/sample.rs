@@ -92,6 +92,7 @@ impl Sample {
                         .collect(),
                     cover: None,
                     thumb: None,
+                    media: std::collections::BTreeMap::default(),
                     translations: Vec::new(),
                     series: None,
                 };

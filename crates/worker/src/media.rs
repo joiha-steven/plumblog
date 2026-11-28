@@ -49,7 +49,7 @@ struct Target {
     bytes: i64,
 }
 
-fn last_segment(key: &str) -> &str {
+pub(crate) fn last_segment(key: &str) -> &str {
     key.rsplit('/').next().unwrap_or_default()
 }
 

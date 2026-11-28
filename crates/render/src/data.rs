@@ -11,6 +11,16 @@ pub struct Image {
     pub width: u32,
     pub height: u32,
     pub alt: String,
+    /// Other formats of the same image, best first; a template wraps the `<img>` in a
+    /// `<picture>` with one `<source>` each.
+    pub sources: Vec<ImageSource>,
+}
+
+/// One `<source>` of a `<picture>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ImageSource {
+    pub mime: String,
+    pub srcset: String,
 }
 
 /// A named link: tags, navigation, archive years.
@@ -97,6 +107,9 @@ pub struct Post {
     pub tags: Vec<Link>,
     pub cover: Option<Image>,
     pub thumb: Option<Image>,
+    /// The media items the body uses, by id; sizes and responsive sources are added to the
+    /// body's images when the page is rendered.
+    pub media: std::collections::BTreeMap<i64, crate::images::PostImage>,
     /// Other language versions of this post (hreflang, sitemap).
     pub translations: Vec<Alternate>,
     /// Set on the post page only.
