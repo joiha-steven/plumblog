@@ -121,6 +121,8 @@ impl ReaderStore for MemoryStore {
                             height: m.height,
                             alt: m.alt.clone(),
                             variants_json: m.variants_json.clone(),
+                            mime: m.mime.clone(),
+                            bytes: m.bytes,
                         }),
                 })
         }))

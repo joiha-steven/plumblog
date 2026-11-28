@@ -20,7 +20,7 @@ pub use data::{
     Alternate, Body, CommentItem, Comments, Image, ImageSource, Link, NavItem, PageInfo, Post,
     SeriesRef, Site, UNSET_ORIGIN,
 };
-pub use images::{ImageVariant, PostImage};
+pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::Plugin;
 pub use pushed::{PushedTheme, THEME_API};
 pub use theme::{Report, Theme, ThemeError, ThemeFiles};

@@ -1,4 +1,4 @@
-// Body images on a post page (issues #13, #133) against the real Worker with local D1 and R2:
+// Body images and the cover on a post page (issues #13, #133) against the real Worker with local D1 and R2:
 // every image is sized, and one whose item has stored sizes is a <picture> whose srcset URLs all
 // answer 200. The rewrite is made when the page is rendered, so sizes added after publishing
 // show up (they bump the content version).
@@ -63,9 +63,9 @@ const addVariant = async (id, bytes, mime, width, height) => {
   const r = await api("POST", `/api/v1/media/${id}/variants?${q}`, { raw: bytes });
   assert.equal(r.status, 201, r.text);
 };
-const publish = async (markdown) => {
+const publish = async (markdown, cover_media_id) => {
   const slug = `pictures-${++n}`;
-  const r = await api("POST", "/api/v1/posts", { body: { lang: "en", slug, title: "Pictures", markdown, status: "published" } });
+  const r = await api("POST", "/api/v1/posts", { body: { lang: "en", slug, title: "Pictures", markdown, status: "published", cover_media_id } });
   assert.equal(r.status, 201, r.text);
   return slug;
 };
@@ -115,5 +115,33 @@ describe("body images on a post page", () => {
     const html = body(await page(slug));
     assert.match(html, /<picture><source type="image\/avif" srcset="\/media\/\d+\/late-480-[0-9a-f]{64}\.avif 480w"/);
     assert.ok(html.includes('<img src="https://example.com/far.jpg" alt="Far" loading="lazy" decoding="async">'), html);
+  });
+});
+
+describe("the cover of a post page", () => {
+  test("a cover with sizes is a picture with a preload, every URL answers 200", async () => {
+    const id = await upload("Cover.jpg", 1600, 1200);
+    await addVariant(id, AVIF480, "image/avif", 480, 360);
+    await addVariant(id, AVIF960, "image/avif", 960, 720);
+    await addVariant(id, WEBP480, "image/webp", 480, 360);
+    const slug = await publish("Text only.", id);
+    const html = await page(slug);
+    const fig = html.slice(html.indexOf('<figure class="cover">'), html.indexOf("</figure>"));
+    assert.match(fig, /<picture><source type="image\/avif" srcset="[^"]+" sizes="[^"]+"><source type="image\/webp" srcset="[^"]+" sizes="[^"]+">/);
+    // The img is the card file: the widest WebP up to 1600 px, here the 480 one, sized as stored.
+    assert.match(fig, /<img src="\/media\/\d+\/cover-480-[0-9a-f]{64}\.webp" width="480" height="360"/);
+    const link = html.match(/<link rel="preload" as="image" type="image\/avif" imagesrcset="([^"]+)"/);
+    assert.ok(link, "preload link with imagesrcset");
+    const urls = [...fig.matchAll(/srcset="([^"]+)"/g)].flatMap((m) => m[1].split(", ").map((c) => c.split(" ")[0]));
+    assert.equal(urls.length, 3);
+    assert.equal(link[1].split(", ").length, 2);
+    for (const u of urls) assert.equal((await fetch(w.url + u)).status, 200, u);
+  });
+
+  test("a cover without sizes is a plain img", async () => {
+    const id = await upload("Bare.jpg", 800, 600);
+    const html = await page(await publish("Text only.", id));
+    assert.ok(!html.includes("<picture"), "no picture");
+    assert.ok(html.includes(`<link rel="preload" as="image" href="/media/${id}/bare.jpg"`), html);
   });
 });

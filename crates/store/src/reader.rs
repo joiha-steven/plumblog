@@ -86,6 +86,9 @@ pub struct ReaderCover {
     pub alt: String,
     /// JSON the store never parses.
     pub variants_json: String,
+    /// The original's type.
+    pub mime: String,
+    pub bytes: i64,
 }
 
 /// A published post or page with its tags.

@@ -113,7 +113,7 @@ pub(super) fn rows_series(from: &str) -> String {
 pub(super) fn post() -> String {
     format!(
         "SELECT {POST_COLS}, {TAGS_COL}, {SERIES_COLS}, \
-         m.id, m.r2_key, m.width, m.height, m.alt, m.variants_json \
+         m.id, m.r2_key, m.width, m.height, m.alt, m.variants_json, m.mime, m.bytes \
          FROM posts p LEFT JOIN media m ON m.id = p.cover_media_id \
          WHERE p.lang = ? AND p.slug = ? AND p.status = 'published'"
     )
