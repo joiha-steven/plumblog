@@ -1270,6 +1270,12 @@ alt_hint = "Say what it shows, for people who cannot see it and for search engin
 alt_save = "Save description"
 alt_skip = "Later"
 
+[admin.editor.pic]
+title = "Add a picture"
+upload = "Upload new"
+library = "From the library"
+empty = "No pictures in the library yet."
+
 [admin.editor.conflict]
 server_title = "This post changed since your draft on this device."
 server_hint = "Choose the text to keep; the other is replaced."

@@ -1,7 +1,7 @@
 /** Admin entry: reads the shell's boot data, then draws the signed-out page or the route for the signed-in user. */
 
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
-import type { Post } from "./api/model.gen";
+import { PERMISSION_ROLES, type Post } from "./api/model.gen";
 import { mockApi } from "./api/mock";
 import { loadText, readBoot } from "./boot";
 import { h } from "./dom";
@@ -68,7 +68,7 @@ async function editor(route: Route): Promise<void> {
   try {
     const { mountEditor } = await import("./editor/index");
     const user = me?.ok ? me.value.id : 0;
-    await mountEditor({ root, api, post, user, lang: boot.lang, nonce: boot.nonce, offline: () => forceOffline || !navigator.onLine });
+    await mountEditor({ root, api, post, user, upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role), lang: boot.lang, nonce: boot.nonce, offline: () => forceOffline || !navigator.onLine });
   } catch (e) {
     // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
     console.error("admin: editor failed to load", e);

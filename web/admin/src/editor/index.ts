@@ -8,7 +8,7 @@
 
 import { redo, undo } from "@codemirror/commands";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
-import { type Api, session } from "../api/client";
+import { type Api, type MediaItem, session } from "../api/client";
 import type { Post } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { type IconName, icon } from "../icons";
@@ -18,6 +18,7 @@ import { closePop, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
 import { createEditor, inCode, removeCard, showCard } from "./cm";
 import { countWords, heading, link, linePrefix, wrap } from "./commands";
+import { libraryContent } from "./library";
 import { mdAlt, mdUrl } from "./md-text";
 import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey, startState } from "./drafts";
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
@@ -34,6 +35,8 @@ export interface EditorOptions {
   lang: string;
   /** The page's CSP nonce (boot data), for CodeMirror's `<style>` element. */
   nonce: string;
+  /** The `media.upload` permission: without it the picture popover offers the library only. */
+  upload: boolean;
   /** Whether the network is gone (or the mock says so). */
   offline: () => boolean;
 }
@@ -708,9 +711,28 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     fileInput.value = "";
     if (files.length) void addPictures(files, pickAt);
   });
+  /** A library picture, on its own line; with no description the writer is asked, as after an upload. */
+  const insertLibrary = (m: MediaItem, at: number) => {
+    const alt = mdAlt(m.alt);
+    insertOwnLine(Math.min(at, view.state.doc.length), `![${alt}](${m.src})`);
+    if (!alt) requestAnimationFrame(() => requestAnimationFrame(() => altPrompt(m.src)));
+  };
   picker.open = (at) => {
     pickAt = at;
-    fileInput.click();
+    const c = view.coordsAtPos(at);
+    const back = (e: KeyboardEvent) => {
+      if (e.key === "Escape") view.focus();
+      if (e.key === "Escape" || !openPopEl()) document.removeEventListener("keydown", back, true);
+    };
+    const content = libraryContent({
+      api: o.api,
+      canUpload: o.upload,
+      onUpload: () => (closePop(false), fileInput.click()),
+      onPick: (m) => (closePop(false), view.focus(), insertLibrary(m, at)),
+    });
+    openPop(cmHost, content, t("admin.editor.pic.title"), c ? { at: new DOMRect(c.left, c.top, 0, c.bottom - c.top) } : {});
+    // After the popover's own Escape handler (same phase, registered first): it closes, this returns focus.
+    document.addEventListener("keydown", back, true);
   };
 
   const onPaste = (e: ClipboardEvent, v: EditorView): boolean => {
