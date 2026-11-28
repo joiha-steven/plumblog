@@ -10,7 +10,7 @@ import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
 import { closePop, empty, failed, openPop, toast } from "../ui";
-import { FILTERS, type Filter, canDelete, canUpload, dimensions, filterOf, formatBytes, kindOf, mergePage, nameOf, queryFor } from "./logic";
+import { FILTERS, type Filter, canDelete, canUpload, dimensions, filterOf, formatBytes, kindOf, mergePage, nameOf, queryFor, sizedSrc } from "./logic";
 import { mountBackfill } from "./backfill";
 import { guardFileDrops, mountUpload } from "./upload";
 
@@ -27,6 +27,12 @@ const filterName = (f: Filter): string =>
 const narrow = (): boolean => matchMedia("(max-width: 1099px)").matches;
 
 /** Placeholder tiles while the first page loads. */
+/** Widths asked of the stored sizes: a tile is at most about 240 CSS px, the details pane about 400, both shown at up to 2x density. */
+const TILE_PX = 480;
+const DETAIL_PX = 960;
+/** Tiles loaded first: two rows on a phone, the first row on a wide screen. */
+const FIRST_TILES = 4;
+
 function loadingTiles(): HTMLElement {
   const tiles = Array.from({ length: 8 }, () => {
     return h("div", { class: "tile-w", "aria-hidden": "true" }, h("div", { class: "tile-ph" }), h("div", { class: "skel tile-line" }));
@@ -91,7 +97,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   }
 
   // ---- grid -----------------------------------------------------------------------------
-  function tile(m: MediaItem): HTMLElement {
+  /** `first`: one of the tiles in view when the screen opens, so one of them is what the page is judged by (LCP); lazy loading would hold it back. */
+  function tile(m: MediaItem, first = false): HTMLElement {
     const name = nameOf(m.src);
     const open = h(
       "button",
@@ -99,7 +106,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       h(
         "span",
         { class: "tile-img" },
-        h("img", { src: m.src, width: m.width, height: m.height, loading: "lazy", alt: "" }),
+        // `loading` before `src`: an image starts loading the moment it gets a source, detached or not.
+        h("img", { ...(first ? { fetchpriority: "high" } : { loading: "lazy" }), src: sizedSrc(m, TILE_PX), width: m.width, height: m.height, alt: "" }),
         m.alt === "" ? lamp("badge-na") : null,
       ),
       h("span", { class: "tile-txt" }, h("span", { class: "fname" }, name), h("span", { class: "fmeta" }, metaOf(m))),
@@ -128,7 +136,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     }
     for (const m of items) {
       if (tiles.has(m.id)) continue;
-      const el = tile(m);
+      const el = tile(m, grid.childElementCount < FIRST_TILES);
       tiles.set(m.id, el);
       grid.append(el);
     }
@@ -202,8 +210,10 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     show(undefined, append ? before : undefined);
     // Added once the first page is drawn, below it, so it never moves anything on screen.
     if (hint && !hint.isConnected) tail.after(hint);
-    startBackfill?.();
+    const start = startBackfill;
     startBackfill = undefined;
+    // The count walks the whole library: after the first tiles are on screen, so it never competes with them.
+    if (start) void Promise.all([...body.querySelectorAll<HTMLImageElement>(".tile img[fetchpriority]")].map((i) => i.decode().catch(() => undefined))).then(start);
   }
 
   // ---- details --------------------------------------------------------------------------
@@ -249,7 +259,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     const stage = h(
       "button",
       { type: "button", class: "stage", "aria-label": t("admin.media.view", { name }), onclick: () => viewer(m, stage) },
-      h("img", { src: m.src, width: m.width, height: m.height, alt: "" }),
+      h("img", { src: sizedSrc(m, DETAIL_PX), width: m.width, height: m.height, alt: "" }),
       h("span", { class: "stage-ico ib glass" }, icon("eye")),
     );
     const usage = h("dd", {}, t("admin.state.loading"));
