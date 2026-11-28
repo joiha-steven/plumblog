@@ -13,7 +13,20 @@ if [ "${1:-}" = "--mark-loaded" ]; then mark=true; shift; fi
 dir=$1
 [ -f "$dir/index.js" ] && [ -f "$dir/package.json" ] || fail "$dir is not a worker-build output (no index.js or package.json)"
 
-cp crates/worker/js/entry.mjs "$dir/entry.mjs"
+# Ships without whole-line comments: every fresh isolate parses this file (budget in
+# scripts/check), while the source keeps its "why". Only lines that are nothing but a `//`
+# comment, and `/** ... */` blocks whose lines are all comment, go; a string or regex holding
+# `//` or `/*` is never on such a line. Anything else that looks like a block fails the build.
+awk '
+  blk { if ($0 !~ /^[[:space:]]*\*/) { print "unexpected line in a /** block: " $0 > "/dev/stderr"; exit 1 }
+        if ($0 ~ /\*\/[[:space:]]*$/) blk = 0; next }
+  /^[[:space:]]*\/\*\*.*\*\/[[:space:]]*$/ { next }
+  /^[[:space:]]*\/\*\*[[:space:]]*$/ { blk = 1; next }
+  /^[[:space:]]*\/\*/ { print "comment block not stripped safely: " $0 > "/dev/stderr"; exit 1 }
+  /^[[:space:]]*\/\// { next }
+  { print }
+  END { if (blk) { print "unclosed /** block" > "/dev/stderr"; exit 1 } }
+' crates/worker/js/entry.mjs > "$dir/entry.mjs" || fail "stripping comments from crates/worker/js/entry.mjs"
 # Plain text edit: the file is worker-build's fixed shape and there is no jq/node requirement here.
 if ! grep -q '"main": "entry.mjs"' "$dir/package.json"; then
   grep -q '"main": "index.js"' "$dir/package.json" || fail "$dir/package.json has no \"main\": \"index.js\" to replace"

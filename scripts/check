@@ -77,6 +77,8 @@ echo "check: worker.wasm raw = $raw bytes (budget $WASM_RAW_BUDGET_BYTES)"
 [ "$raw" -le "$WASM_RAW_BUDGET_BYTES" ] || fail "worker wasm raw $raw > budget $WASM_RAW_BUDGET_BYTES"
 # The JS entry is what every fresh isolate parses before the wasm loads: keep it tiny.
 scripts/worker-entry target/worker-release || fail "worker entry (above)"
+# Shipped with its comments stripped (scripts/worker-entry): it must still parse.
+node --check target/worker-release/entry.mjs || fail "the shipped entry.mjs does not parse"
 size=$(gzip -9 -c target/worker-release/entry.mjs | wc -c | tr -d ' ')
 echo "check: entry.mjs gzip = $size bytes (budget $ENTRY_GZIP_BUDGET_BYTES)"
 [ "$size" -le "$ENTRY_GZIP_BUDGET_BYTES" ] || fail "entry.mjs gzip $size > budget $ENTRY_GZIP_BUDGET_BYTES"

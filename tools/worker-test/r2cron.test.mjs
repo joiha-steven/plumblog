@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { seedSample, startWorker } from "./harness.mjs";
-import { DAILY, assertWithinBudget, cron, duePosts, jobRuns, receiver, subrequests } from "./subreq.mjs";
+import { DAILY, assertWithinBudget, cron, duePosts, gate, jobRuns, receiver, subrequests } from "./subreq.mjs";
 import { contentVersion, emptyCache, pageKeys, r2, r2Body, r2Row, seed, versionId } from "./r2.mjs";
 
 const CACHE = "x-plumblog-cache";
@@ -252,11 +252,11 @@ test("a post rendered without its comments (not cacheable) is never stored, is m
     const skip = `pages/${id}/.skip-v${contentVersion(w)}`;
     const handled = pageKeys(w).filter((k) => k.startsWith(`${skip}/`)).map((k) => k.slice(skip.length));
     assert.deepEqual(handled.sort(), [...posts].sort(), "each post marked handled");
-    // A further run renders nothing: no new comment read, no put.
+    // A further run renders nothing: no new comment read, no put (the gate keeps it idle).
     const reads = (w.log().match(/comments\.read_failed/g) ?? []).length;
     const before = snapshot(w);
     await cron(w);
-    await subrequests(w, runs + 1);
+    assert.equal((await gate(w, runs + 1)).idle, true, "the run after done is idle");
     assert.equal((w.log().match(/comments\.read_failed/g) ?? []).length, reads, "a post was rendered again");
     assert.deepEqual(snapshot(w), before);
     // A reader still gets the post, rendered.

@@ -4,7 +4,9 @@
 // or failure here hands the request to wasm, which does its own lookup, rendering and logging.
 // After a Cache API miss (it is per data centre) it reads the page wasm stored in R2. The key
 // formats and the theme tag rule duplicate crates/worker pages/cache.rs and theme_runtime.rs;
-// tools/worker-test/entry.test.mjs and r2pages.test.mjs pin them to the Rust side.
+// tools/worker-test/entry.test.mjs and r2pages.test.mjs pin them to the Rust side. Cron runs
+// load wasm only when a job has work (`due`, pinned by crongate.test.mjs).
+// scripts/worker-entry ships this file with whole-line comments stripped.
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 // A failed import is not retried: ES modules cache a failed evaluation, so a retry would get
@@ -103,6 +105,34 @@ async function stored(req, env, ctx, key, cacheKey) {
   return res;
 }
 
+/**
+ * Why the cron run at `t` must load wasm ([] when nothing is due), mirroring crates/worker:
+ * the daily slot (jobs::is_daily; NaN counts as daily), publish_due's and claim_deliveries'
+ * due rows (both read the clock, not `t`), and pages::prerender's done marker, which it writes
+ * only once pre-render and cleanup both finished. When unsure it names a reason. `c.n` counts
+ * its D1 and R2 calls, reserved in the wasm's budget as webhooks::GATE_SUBREQUESTS.
+ */
+async function due(t, env, c) {
+  const m = Math.floor((t % 864e5) / 6e4);
+  if (!(m < 190 || m >= 200)) return ["daily"];
+  const id = env.CF_VERSION_METADATA?.id;
+  if (typeof id !== "string") throw new Error("no version id");
+  c.n++;
+  const r = await env.DB.prepare(
+    "SELECT content_version v, EXISTS (SELECT 1 FROM posts WHERE status = 'scheduled' AND published_at <= ?1) p, " +
+      "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d FROM site WHERE id = 1",
+  ).bind(Date.now()).first();
+  if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
+  const why = [r.p && "posts", r.d && "deliveries"].filter(Boolean);
+  const tag = themeTag(env);
+  if (tag === null) why.push("theme");
+  if (why.length) return why;
+  // pages::cache::bucket_name: test builds may name another bucket.
+  const bucket = env[(env.PLUMBLOG_CONTRACT_TESTS && env.PLUMBLOG_TEST_PAGE_BUCKET) || "MEDIA"];
+  c.n++;
+  return (await bucket.head(`pages/${id}/.done-v${r.v}${tag}`)) ? [] : ["pages"];
+}
+
 export default class extends WorkerEntrypoint {
   async fetch(req) {
     const url = new URL(req.url);
@@ -118,7 +148,18 @@ export default class extends WorkerEntrypoint {
     return withLoadedMark(await new (await wasm())(this.ctx, this.env).fetch(req), this.env);
   }
 
+  // Cron gate (issue #124): most */10 runs have nothing to do and a cold wasm start costs
+  // ~50 ms CPU, so wasm runs only when due() names a reason; a failure is one (logged).
   async scheduled(event) {
-    return new (await wasm())(this.ctx, this.env).scheduled(event);
+    const c = { n: 0 };
+    let why;
+    try {
+      why = await due(event.scheduledTime, this.env, c);
+    } catch (e) {
+      console.warn(`cron.gate failed, wasm runs the jobs: ${e}`);
+      why = ["error"];
+    }
+    console.log(`cron.gate ${why.length ? `due ${why}` : "idle"} calls=${c.n}`);
+    if (why.length) return new (await wasm())(this.ctx, this.env).scheduled(event);
   }
 }

@@ -46,10 +46,26 @@ pub const RETENTION_USED: u32 = 2;
 pub const PRUNE_USED: u32 = 2;
 /// The daily jobs together.
 pub const DAILY_JOBS: u32 = RETENTION_USED + PRUNE_USED;
+/// Calls the JS cron gate (`crates/worker/js/entry.mjs`, `due`) makes before it hands a
+/// normal run to the wasm: one D1 query and at most one R2 head. On the daily run it makes
+/// none ([`gate_used`]). They share the run's [`SUBREQUESTS`], so every run starts with them
+/// counted; tools/worker-test adds the gate's logged calls to each run's count.
+pub const GATE_SUBREQUESTS: u32 = 2;
+/// The gate's calls before this run's jobs.
+#[must_use]
+pub const fn gate_used(daily: bool) -> u32 {
+    if daily { 0 } else { GATE_SUBREQUESTS }
+}
+/// What a run spends besides publishing, at most: the daily jobs, or the gate on other runs.
+const DAILY_OR_GATE: u32 = if DAILY_JOBS > GATE_SUBREQUESTS {
+    DAILY_JOBS
+} else {
+    GATE_SUBREQUESTS
+};
 /// Most posts one cron run publishes: (50 - 3 - 4) / 3 = 14, so publishing plus the daily
-/// jobs always fit, whatever deliveries are left. Further due posts go live 10 min later
-/// with their events; none is published without its `post.published` being queued.
-pub const PUBLISH_PER_RUN: u32 = (SUBREQUESTS - PUBLISH_FIXED - DAILY_JOBS) / PER_PUBLISHED;
+/// jobs (or the gate) always fit, whatever deliveries are left. Further due posts go live
+/// 10 min later with their events; none is published without its `post.published` queued.
+pub const PUBLISH_PER_RUN: u32 = (SUBREQUESTS - PUBLISH_FIXED - DAILY_OR_GATE) / PER_PUBLISHED;
 
 /// Subrequests the publish job uses when it published `n` posts.
 #[must_use]
@@ -66,8 +82,8 @@ pub const fn publish_used(n: u32) -> u32 {
 pub const AFTER_RESPONSE: u32 = 2;
 
 /// How many deliveries fit after `used` subrequests: never more than
-/// [`plumblog_webhook::MAX_PER_RUN`]. A normal cron run uses 1 (`publish_due`), so it sends
-/// up to (50 - 1 - 2) / 3 = 15; the daily run 5 more (retention 2, prune 2, publish 1), 14.
+/// [`plumblog_webhook::MAX_PER_RUN`]. A normal cron run uses 3 (gate 2, `publish_due` 1), so
+/// it sends up to (50 - 3 - 2) / 3 = 15; the daily run 5 (retention 2, prune 2, publish 1), 14.
 #[must_use]
 pub fn delivery_limit(used: u32) -> u32 {
     (SUBREQUESTS
@@ -265,8 +281,8 @@ pub async fn deliver_job(
 #[cfg(test)]
 mod tests {
     use super::{
-        DAILY_JOBS, DELIVERY_FIXED, PER_DELIVERY, PUBLISH_PER_RUN, SUBREQUESTS, delivery_limit,
-        publish_used,
+        DAILY_JOBS, DELIVERY_FIXED, GATE_SUBREQUESTS, PER_DELIVERY, PUBLISH_PER_RUN, SUBREQUESTS,
+        delivery_limit, gate_used, publish_used,
     };
 
     #[test]
@@ -278,19 +294,20 @@ mod tests {
                 "{used}"
             );
         }
-        assert_eq!(delivery_limit(1), 15, "normal cron run");
-        assert_eq!(delivery_limit(5), 14, "daily cron run");
+        assert_eq!(delivery_limit(gate_used(false) + 1), 15, "normal cron run");
+        assert_eq!(delivery_limit(gate_used(true) + 5), 14, "daily cron run");
         assert_eq!(delivery_limit(60), 0);
     }
 
-    /// The whole cron run, worst case: the most posts published, the daily jobs, then
-    /// deliveries in what is left (none claimed when nothing is left).
+    /// The whole cron run, worst case: the JS gate, the most posts published, the daily jobs,
+    /// then deliveries in what is left (none claimed when nothing is left).
     #[test]
     fn a_cron_run_stays_inside_the_cap_on_the_publish_path() {
         assert_eq!(PUBLISH_PER_RUN, 14);
         for n in 0..=PUBLISH_PER_RUN {
-            for daily in [0, DAILY_JOBS] {
-                let used = publish_used(n) + daily;
+            for is_daily in [false, true] {
+                let daily = if is_daily { DAILY_JOBS } else { 0 };
+                let used = gate_used(is_daily) + publish_used(n) + daily;
                 let d = delivery_limit(used);
                 let deliver = if d == 0 {
                     0
@@ -301,5 +318,6 @@ mod tests {
             }
         }
         assert_eq!(publish_used(PUBLISH_PER_RUN) + DAILY_JOBS, 49);
+        assert_eq!(GATE_SUBREQUESTS + publish_used(PUBLISH_PER_RUN), 47);
     }
 }
