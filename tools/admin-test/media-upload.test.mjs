@@ -90,6 +90,7 @@ test("a sizes run ends in at most one message: cancel, refused size, nothing mad
   const run = (o) => m.sizesNote({ cancelled: false, storeFailed: false, made: 6, skipped: [], ...o });
   assert.equal(run({}), null, "everything made and stored: no message");
   assert.equal(run({ cancelled: true, storeFailed: true, made: 0 }), "cancelled", "a cancel wins");
+  assert.equal(run({ cancelled: true, made: 2 }), "some", "a cancel after some sizes were stored does not say there are none");
   assert.equal(run({ storeFailed: true }), "store");
   for (const [reason, note] of [["too_large", "big"], ["timeout", "slow"], ["decode_failed", "unreadable"], ["encoder_unavailable", "none"], ["worker_failed", "none"]]) {
     assert.equal(run({ made: 0, skipped: [{ reason }] }), note, reason);

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { crc32 } from "node:zlib";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { startWorker } from "./harness.mjs";
@@ -73,9 +74,9 @@ async function open({ width = 1440, height = 900, setup = null } = {}) {
 }
 
 /** A photo-like JPEG made by the browser's canvas: `seed` makes pictures of the same size differ. */
-async function jpeg(page, width, height, seed) {
+async function jpeg(page, width, height, seed, type = "image/jpeg") {
   const b64 = await page.evaluate(
-    async ([w, h, s]) => {
+    async ([w, h, s, type]) => {
       const c = new OffscreenCanvas(w, h);
       const g = c.getContext("2d");
       const grad = g.createLinearGradient(0, 0, w, h);
@@ -89,14 +90,14 @@ async function jpeg(page, width, height, seed) {
         g.arc(((i * 7919 + s) % w) | 0, ((i * 104729) % h) | 0, 20 + ((i * 31) % 120), 0, 7);
         g.fill();
       }
-      const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+      const blob = await c.convertToBlob({ type, quality: 0.9 });
       return await new Promise((r) => {
         const f = new FileReader();
         f.onload = () => r(String(f.result).split(",")[1]);
         f.readAsDataURL(blob);
       });
     },
-    [width, height, seed],
+    [width, height, seed, type],
   );
   return Buffer.from(b64, "base64");
 }
@@ -243,6 +244,126 @@ test("two files at once: both originals are stored while the first encodes, and 
     assert.ok((await page.locator(".up-row").count()) >= 1, "sizes are still being made when both tiles are there");
     await rowsGone(page);
     for (const name of ["two-a.jpg", "two-b.jpg"]) assert.deepEqual(kinds(variantsOf(name)), wanted([480, 960]), name);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("encoding is outside the upload pool: with three files the third original is stored while the first still makes its sizes", async () => {
+  const { context, page, problems } = await open();
+  try {
+    const a = await jpeg(page, 3000, 2000, 8);
+    const b = await jpeg(page, 600, 400, 9);
+    const c = await jpeg(page, 600, 400, 10);
+    await page.locator(".up-add input[type=file]").setInputFiles([file("three-a.jpg", a), file("three-b.jpg", b), file("three-c.jpg", c)]);
+    await page.locator(".media .tile", { hasText: "three-c.jpg" }).waitFor();
+    const first = await page.locator(".up-row", { hasText: "three-a.jpg" }).innerText();
+    assert.match(first, /Making sizes|Saving sizes/, "the first file is still making its sizes");
+    await rowsGone(page);
+    for (const name of ["three-a.jpg", "three-b.jpg", "three-c.jpg"]) assert.ok(variantsOf(name).length > 0, name);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a 409 on the width (the slot is taken) counts as stored: no message", async () => {
+  const { context, page, problems, requests } = await open({
+    setup: (c) => c.route("**/api/v1/media/*/variants*", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "store.conflict", field: "width" }) })),
+  });
+  try {
+    const pic = await jpeg(page, 1200, 800, 11);
+    await page.locator(".up-add input[type=file]").setInputFiles(file("taken.jpg", pic));
+    await rowsGone(page);
+    assert.equal(variantPosts(requests), 4, "every size was tried");
+    assert.equal(await page.locator(".up-row").count(), 0, "no message");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("leaving the screen while the sizes are made: the message comes as a toast", async () => {
+  const { context, page, problems } = await open({
+    setup: (c) => c.route("**/api/v1/media/*/variants*", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "internal" }) })),
+  });
+  try {
+    const pic = await jpeg(page, 3000, 2000, 12);
+    await page.locator(".up-add input[type=file]").setInputFiles(file("leaving.jpg", pic));
+    await page.locator(".up-row .up-state", { hasText: /Making sizes/ }).waitFor();
+    await page.locator('a[href="/admin/"]').first().click();
+    await page.locator(".media").waitFor({ state: "detached" });
+    await page.locator(".toast", { hasText: tx("admin.media.up_sizes_store", { name: "leaving.jpg" }) }).waitFor({ timeout: 90_000 });
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Cancel after some sizes are stored does not say there are none", async () => {
+  let held;
+  const { context, page, problems, requests } = await open({
+    setup: (c) => {
+      let n = 0;
+      return c.route("**/api/v1/media/*/variants*", (r) => (++n === 1 ? r.continue() : (held = r)));
+    },
+  });
+  try {
+    const pic = await jpeg(page, 1200, 800, 13);
+    await page.locator(".up-add input[type=file]").setInputFiles(file("half.jpg", pic));
+    await page.waitForFunction(() => /Saving sizes 1 of/.test(document.querySelector(".up-state")?.textContent ?? ""), null, { timeout: 90_000 });
+    await page.locator(".up-row .btn", { hasText: tx("admin.media.up_cancel") }).click();
+    await page.locator(".up-row.is-note").waitFor();
+    const text = await rowText(page);
+    assert.ok(text.includes(tx("admin.media.up_sizes_some", { name: "half.jpg" })), text);
+    assert.ok(!text.includes("without smaller sizes"));
+    assert.equal(variantsOf("half.jpg").length, 1, "the stored size stays");
+    assert.equal(variantPosts(requests), 2, "nothing after the cancel");
+    await held?.abort();
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a PNG with an EXIF turn: Chrome turns it in every mode, so the library refuses it before any size is made", async () => {
+  const { context, page, problems, logged, requests } = await open();
+  try {
+    const b64 = await page.evaluate(async () => {
+      const c = new OffscreenCanvas(1200, 800);
+      c.getContext("2d").fillRect(0, 0, 600, 400);
+      const bytes = new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer());
+      return btoa(String.fromCharCode(...bytes));
+    });
+    const plain = Buffer.from(b64, "base64");
+    // An eXIf chunk (orientation 6, a quarter turn) right after IHDR.
+    const tiff = Buffer.from("4d4d002a00000008000101120003000000010006000000000000", "hex");
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(tiff.length);
+    head.write("eXIf", 4, "latin1");
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), tiff])));
+    const at = 8 + 8 + 13 + 4; // signature, then the IHDR chunk
+    const turned = Buffer.concat([plain.subarray(0, at), head, tiff, crc, plain.subarray(at)]);
+    // Evidence: Chrome turns this PNG with "from-image" and also with "none", so the encoder cannot
+    // get the header's order back, and the upload's own size check (browser size vs IHDR) refuses it.
+    const sizes = await page.evaluate(async (bytes) => {
+      const blob = new Blob([new Uint8Array(bytes)], { type: "image/png" });
+      const out = {};
+      for (const mode of ["from-image", "none"]) {
+        const b = await createImageBitmap(blob, { imageOrientation: mode });
+        out[mode] = [b.width, b.height];
+      }
+      return out;
+    }, [...turned]);
+    assert.deepEqual(sizes, { "from-image": [800, 1200], none: [800, 1200] });
+    await page.locator(".up-add input[type=file]").setInputFiles({ name: "turned.png", mimeType: "image/png", buffer: turned });
+    await page.locator(".up-row.is-err").waitFor();
+    assert.ok((await rowText(page)).includes(tx("admin.media.up_bad_size", { name: "turned.png" })));
+    assert.equal(w.query("SELECT COUNT(*) AS n FROM media WHERE r2_key LIKE '%/turned.png'")[0].n, 0, "nothing stored");
+    assert.equal(encodeFetches(requests), 0);
+    assert.ok(logged.length > 0, "the refusal is logged");
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
