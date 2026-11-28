@@ -56,3 +56,16 @@ test("sizes use 1024 steps and the page language", () => {
   assert.equal(m.formatBytes(5 * 1024 * 1024, "en"), "5 MB");
   assert.equal(m.formatBytes(1536, "vi"), "1,5 kB");
 });
+
+test("small screens take a stored WebP size, the original when there is none", () => {
+  const v = (mime, width) => ({ mime, width, key: `media/2026/11/ab/pic-${width}-f00.${mime.slice(6)}` });
+  const pic = { src: "/media/7/pic.jpg", variants: [v("image/avif", 480), v("image/webp", 960), v("image/webp", 480), v("image/avif", 960)] };
+  assert.equal(m.sizedSrc(pic, 480), "/media/7/pic-480-f00.webp");
+  assert.equal(m.sizedSrc(pic, 600), "/media/7/pic-960-f00.webp");
+  // None wide enough: the widest there is, still far smaller than the original.
+  assert.equal(m.sizedSrc(pic, 2000), "/media/7/pic-960-f00.webp");
+  assert.equal(m.sizedSrc({ src: "/media/7/pic.jpg", variants: [] }, 480), "/media/7/pic.jpg");
+  assert.equal(m.sizedSrc({ src: "/media/7/pic.jpg" }, 480), "/media/7/pic.jpg");
+  // Only AVIF stored, or an entry without its key: the original.
+  assert.equal(m.sizedSrc({ src: "/media/7/pic.jpg", variants: [v("image/avif", 480), { mime: "image/webp", width: 480 }] }, 480), "/media/7/pic.jpg");
+});

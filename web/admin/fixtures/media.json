@@ -11,6 +11,24 @@
   "created_at": 1789740800000,
   "usage": [
    2
+  ],
+  "variants": [
+   {
+    "mime": "image/avif",
+    "width": 480
+   },
+   {
+    "mime": "image/webp",
+    "width": 480
+   },
+   {
+    "mime": "image/avif",
+    "width": 960
+   },
+   {
+    "mime": "image/webp",
+    "width": 960
+   }
   ]
  },
  {
@@ -23,7 +41,8 @@
   "alt": "",
   "uploaded_by": 2,
   "created_at": 1789481600000,
-  "usage": []
+  "usage": [],
+  "variants": []
  },
  {
   "id": 7,
@@ -37,6 +56,24 @@
   "created_at": 1789222400000,
   "usage": [
    1
+  ],
+  "variants": [
+   {
+    "mime": "image/avif",
+    "width": 480
+   },
+   {
+    "mime": "image/webp",
+    "width": 480
+   },
+   {
+    "mime": "image/avif",
+    "width": 960
+   },
+   {
+    "mime": "image/webp",
+    "width": 960
+   }
   ]
  },
  {
@@ -49,7 +86,25 @@
   "alt": "",
   "uploaded_by": 1,
   "created_at": 1788963200000,
-  "usage": []
+  "usage": [],
+  "variants": [
+   {
+    "mime": "image/avif",
+    "width": 480
+   },
+   {
+    "mime": "image/webp",
+    "width": 480
+   },
+   {
+    "mime": "image/avif",
+    "width": 960
+   },
+   {
+    "mime": "image/webp",
+    "width": 960
+   }
+  ]
  },
  {
   "id": 5,
@@ -63,6 +118,24 @@
   "created_at": 1788704000000,
   "usage": [
    1
+  ],
+  "variants": [
+   {
+    "mime": "image/avif",
+    "width": 480
+   },
+   {
+    "mime": "image/webp",
+    "width": 480
+   },
+   {
+    "mime": "image/avif",
+    "width": 960
+   },
+   {
+    "mime": "image/webp",
+    "width": 960
+   }
   ]
  },
  {
@@ -75,7 +148,8 @@
   "alt": "Cổng làng buổi sớm",
   "uploaded_by": 2,
   "created_at": 1788444800000,
-  "usage": []
+  "usage": [],
+  "variants": []
  },
  {
   "id": 3,
@@ -87,7 +161,25 @@
   "alt": "",
   "uploaded_by": null,
   "created_at": 1788185600000,
-  "usage": []
+  "usage": [],
+  "variants": [
+   {
+    "mime": "image/avif",
+    "width": 480
+   },
+   {
+    "mime": "image/webp",
+    "width": 480
+   },
+   {
+    "mime": "image/avif",
+    "width": 960
+   },
+   {
+    "mime": "image/webp",
+    "width": 960
+   }
+  ]
  },
  {
   "id": 2,
@@ -99,7 +191,25 @@
   "alt": "Sương mù",
   "uploaded_by": 1,
   "created_at": 1787926400000,
-  "usage": []
+  "usage": [],
+  "variants": [
+   {
+    "mime": "image/avif",
+    "width": 480
+   },
+   {
+    "mime": "image/webp",
+    "width": 480
+   },
+   {
+    "mime": "image/avif",
+    "width": 960
+   },
+   {
+    "mime": "image/webp",
+    "width": 960
+   }
+  ]
  },
  {
   "id": 1,
@@ -111,6 +221,24 @@
   "alt": "Một tách cà phê đen",
   "uploaded_by": 1,
   "created_at": 1787667200000,
-  "usage": []
+  "usage": [],
+  "variants": [
+   {
+    "mime": "image/avif",
+    "width": 480
+   },
+   {
+    "mime": "image/webp",
+    "width": 480
+   },
+   {
+    "mime": "image/avif",
+    "width": 960
+   },
+   {
+    "mime": "image/webp",
+    "width": 960
+   }
+  ]
  }
 ]

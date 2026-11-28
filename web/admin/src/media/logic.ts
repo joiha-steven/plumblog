@@ -3,6 +3,7 @@
 import type { MediaItem, MediaListQuery, MediaPage } from "../api/client";
 import type { Role } from "../api/model.gen";
 import { PERMISSION_ROLES } from "../api/model.gen";
+import { pickWidths } from "../encode/plan";
 
 export const FILTERS = ["all", "missing_alt", "unused"] as const;
 export type Filter = (typeof FILTERS)[number];
@@ -36,6 +37,19 @@ export function mergePage(items: readonly MediaItem[], page: MediaPage): MediaIt
  */
 export function canDelete(m: Pick<MediaItem, "uploaded_by">, me: { id: number; role: Role }): boolean {
   return m.uploaded_by === me.id || PERMISSION_ROLES["media.delete_any"].includes(me.role);
+}
+
+/**
+ * The address of a stored WebP size at least `want` pixels wide (the widest when none is), for
+ * screens that show the picture small: the original can be several megabytes, and a grid of them
+ * is what made the library slow on a phone. The original when no size is stored yet.
+ */
+export function sizedSrc(m: Pick<MediaItem, "src" | "variants">, want: number): string {
+  const webp = (m.variants ?? []).filter((v) => v.mime === "image/webp" && v.key).sort((a, b) => a.width - b.width);
+  const pick = webp.find((v) => v.width >= want) ?? webp[webp.length - 1];
+  if (!pick?.key) return m.src;
+  // Sizes are served next to the original: `/media/<id>/` plus the last part of their key.
+  return m.src.slice(0, m.src.lastIndexOf("/") + 1) + pick.key.slice(pick.key.lastIndexOf("/") + 1);
 }
 
 /** The file name from `/media/<id>/<name>`. */
@@ -160,4 +174,62 @@ export class Pool {
         });
     }
   }
+}
+
+// ---- sizes for pictures stored before the encoder (the backfill) -----------------------
+
+/** Items asked per request while looking for pictures without sizes (the API's largest page). */
+export const SCAN_PAGE = 100;
+
+/** The sizes `makeVariants` makes for a picture `width` wide: each width it picks, in AVIF and in WebP. */
+const expectedSizes = (width: number): string[] => pickWidths(width).flatMap((w) => [`image/avif ${w}`, `image/webp ${w}`]);
+
+/**
+ * Whether a picture is missing any of its sizes: none at all, or a set left part-way (a stop, a
+ * failed store, a cancelled upload). A JPEG or AVIF may be stored in header order while the encoder
+ * works in display order (EXIF turn); a stored size whose shape matches the turned picture says so,
+ * and then the sizes are counted for the turned width.
+ */
+export function lacksSizes(m: Pick<MediaItem, "variants" | "width" | "height">): boolean {
+  const list = m.variants ?? [];
+  if (list.length === 0) return true;
+  const fits = (v: { width: number; height?: number }, w: number, h: number): boolean => v.height !== undefined && Math.abs(v.height * w - v.width * h) <= w;
+  const turned = list.some((v) => !fits(v, m.width, m.height) && fits(v, m.height, m.width));
+  const have = new Set(list.map((v) => `${v.mime} ${v.width}`));
+  return !expectedSizes(turned ? m.height : m.width).every((k) => have.has(k));
+}
+
+/**
+ * Splits the pictures that lack sizes into those this person may add sizes to (the server's rule
+ * is the delete rule: the uploader, or `media.delete_any`) and those that are someone else's.
+ */
+export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants" | "width" | "height">>(items: readonly T[], me: { id: number; role: Role }): { todo: T[]; notYours: number } {
+  const todo: T[] = [];
+  let notYours = 0;
+  for (const m of items) {
+    if (!lacksSizes(m)) continue;
+    if (canDelete(m, me)) todo.push(m);
+    else notYours++;
+  }
+  return { todo, notYours };
+}
+
+/** What ends a whole run at once: the session is gone, or the blog cannot be reached. */
+export type BackfillHalt = "session" | "offline";
+
+/** The run-ending reason for an API error, or null when only that picture is affected. */
+export const haltOf = (e: { code: string }): BackfillHalt | null => (e.code === "auth.unauthenticated" ? "session" : e.code === "network" ? "offline" : null);
+
+/** Why one picture's sizes failed in a backfill; each is the locale key `admin.media.bf_why_<why>`. */
+export type BackfillWhy = "original" | "store" | "none" | "big" | "slow" | "unreadable";
+
+/**
+ * How one picture ended: "done" when at least one size is stored (a missing AVIF or a partial
+ * set still serves, and the picture is not asked for again), else why not. A cancel is not an outcome.
+ */
+export function backfillOutcome(r: { storeFailed: boolean; made: number; skipped: readonly { reason: string; mime?: string }[] }): "done" | BackfillWhy {
+  const note = sizesNote({ cancelled: false, ...r });
+  if (r.made > 0 && !r.storeFailed) return "done";
+  if (note === "store" || note === "none" || note === "big" || note === "slow" || note === "unreadable") return note;
+  return "done";
 }

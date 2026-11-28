@@ -77,6 +77,8 @@ before(async () => {
   await upload(w, "lamp.png", "A lamp");
   for (let i = 2; i <= 12; i++) await upload(w, `fill-${i}.png`, `Filler ${i}`);
   await upload(w, "quiet.png", "");
+  // The lamp has a stored WebP size: its tile shows that, never the original (the bytes are not needed for the address).
+  await w.exec(`UPDATE media SET variants_json = '[{"key":"media/x/lamp-480-${"a".repeat(64)}.webp","mime":"image/webp","width":480,"height":360}]' WHERE id = 1`);
   browser = await chromium.launch({ channel: "chrome", headless: true });
 });
 after(async () => {
@@ -122,6 +124,9 @@ test("a library picture lands on its own line at the cursor, one undo removes it
       await page.locator(".cm-content").click();
       await page.keyboard.type("Hello");
     });
+    // The lamp's size row is written straight to D1 with no object behind it: answer its address with a tiny WebP.
+    const webp = Buffer.from("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==", "base64");
+    await page.route("**/media/1/lamp-480-*.webp", (r) => r.fulfill({ contentType: "image/webp", body: webp }));
     await pictureButton(page).click();
     const pop = popover(page);
     await pop.waitFor();
@@ -134,6 +139,8 @@ test("a library picture lands on its own line at the cursor, one undo removes it
     assert.equal(await pop.getByRole("button", { name: tx("admin.list.more") }).count(), 0);
     const img = pop.getByRole("button", { name: "A lamp" }).locator("img");
     assert.deepEqual(await img.evaluate((i) => [i.getAttribute("width"), i.getAttribute("height"), i.getAttribute("loading")]), ["16", "12", "lazy"]);
+    assert.equal(await img.getAttribute("src"), `/media/1/lamp-480-${"a".repeat(64)}.webp`, "the tile shows the stored size");
+    assert.equal(await pop.getByRole("button", { name: "Filler 2" }).locator("img").getAttribute("src"), "/media/2/fill-2.png", "no size stored: the original");
     await savedAfter(page, () => pop.getByRole("button", { name: "A lamp" }).click());
     await pop.waitFor({ state: "detached" });
     assert.equal(markdown(w), "Hello\n\n![A lamp](/media/1/lamp.png)\n");

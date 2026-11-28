@@ -10,9 +10,9 @@
 .media-bar-f { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .up-add { display: inline-flex; flex: none; margin-inline-start: auto; padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-16) 0; }
 /* One row per file being added or refused. */
-.ups { display: grid; gap: var(--sp-8); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-16) max(var(--gutter), env(safe-area-inset-left, 0px)); }
+.ups, .bf { display: grid; gap: var(--sp-8); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-16) max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .ups:empty { display: none; }
-.up-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-8) var(--sp-12); padding: var(--sp-12) var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background: var(--field); font: var(--type-small); color: var(--muted); }
+.up-row, .bf-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-8) var(--sp-12); padding: var(--sp-12) var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background: var(--field); font: var(--type-small); color: var(--muted); }
 .up-head { grid-column: 1; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-12); min-width: 0; }
 .up-name { min-width: 0; overflow-wrap: anywhere; color: var(--text); font: var(--type-item-strong); }
 .up-state { flex: none; font-variant-numeric: tabular-nums; }
@@ -22,11 +22,18 @@
 .up-msg { grid-column: 1; display: flex; align-items: flex-start; gap: var(--sp-8); margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .up-msg svg { flex: none; }
 .up-row.is-err { color: var(--st-err); background: var(--st-err-bg); border-color: transparent; }
-.up-row.is-dup, .up-row.is-note { color: var(--text); }
+.up-row.is-dup, .up-row.is-note, .bf-row.is-note { color: var(--text); }
 @media (max-width: 599px) {
-  .up-row { grid-template-columns: minmax(0, 1fr); }
+  .up-row, .bf-row { grid-template-columns: minmax(0, 1fr); }
   .up-acts { grid-column: 1; grid-row: auto; justify-content: flex-end; }
 }
+/* The "Make sizes" panel reuses the upload rows; its end summary adds a failure list. */
+.bf[hidden] { display: none; }
+.bf { padding-block: var(--sp-16) var(--sp-32); }
+.bf-top { padding-block: 0 var(--sp-16); }
+.bf-text { grid-column: 1; display: grid; gap: var(--sp-8); min-width: 0; }
+.bf-line { margin: 0; }
+.bf-list { margin: 0; padding-inline-start: var(--sp-20); display: grid; gap: var(--sp-4); overflow-wrap: anywhere; }
 @media (hover: none) { .drop-hint { display: none; } }
 .inspector { position: sticky; top: var(--head-h); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--gutter) 0; }
 .inspector[hidden] { display: none; }

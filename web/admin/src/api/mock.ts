@@ -685,16 +685,26 @@ export function mockApi(params: URLSearchParams): Api {
       // `?upload=dup`: the caller's own first picture answers, as the server does for a known hash.
       const known = up === "dup" ? library[0] : undefined;
       if (known) return { ok: true, value: { id: known.id, url: known.src, width: known.width, height: known.height, item: known, existing: true } };
-      const item: MediaItem = { id: ++mediaId, src: url, mime: file.type, bytes: file.size, width: size[0], height: size[1], alt: "", uploaded_by: me.user.id, created_at: Date.now() };
+      const item: MediaItem = { id: ++mediaId, src: url, mime: file.type, bytes: file.size, width: size[0], height: size[1], alt: "", variants: [], uploaded_by: me.user.id, created_at: Date.now() };
       library.unshift(item);
       return { ok: true, value: { id: item.id, url, width: size[0], height: size[1], item, existing: false } };
     },
-    async addVariant(id, _v, signal) {
+    async addVariant(id, v, signal) {
       await new Promise((r) => setTimeout(r, 150));
       if (signal?.aborted) return fail("cancelled", 0);
       if (sizes === "store") return fail("internal", 500);
       const m = library.find((x) => x.id === id);
-      return m ? { ok: true, value: structuredClone(m) } : fail("store.not_found", 404);
+      if (!m) return fail("store.not_found", 404);
+      m.variants = [...(m.variants ?? []).filter((x) => !(x.mime === v.mime && x.width === v.width)), { mime: v.mime, width: v.width }];
+      return { ok: true, value: structuredClone(m) };
+    },
+    async original(id, signal) {
+      if (signal?.aborted) return fail("cancelled", 0);
+      const m = library.find((x) => x.id === id);
+      if (!m) return fail("store.not_found", 404);
+      if (m.uploaded_by !== me.user.id && role !== "owner") return fail("auth.forbidden", 403);
+      // The mock's encoder needs no real picture.
+      return { ok: true, value: new Blob([], { type: m.mime }) };
     },
     // `?sizes=slow` makes sizes for 20 s, `none` finds no encoder, `part` makes WebP only, `store` fails every size's POST.
     encoder: async () => encoder,

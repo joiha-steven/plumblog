@@ -6,7 +6,7 @@
 import type { Api, ApiError, MediaItem } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
-import { nameOf } from "../media/logic";
+import { nameOf, sizedSrc } from "../media/logic";
 
 export interface LibraryOptions {
   api: Api;
@@ -17,6 +17,8 @@ export interface LibraryOptions {
 }
 
 const PAGE = 12;
+/** A tile is 72 CSS px wide; at 2x the smallest stored size (480) is plenty. */
+const THUMB_PX = 144;
 
 export function libraryContent(o: LibraryOptions): HTMLElement {
   let cursor: string | null = null;
@@ -32,7 +34,8 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
     return h(
       "button",
       { type: "button", "aria-label": m.alt || name, title: m.alt || name, onclick: () => o.onPick(m) },
-      h("img", { src: m.src, width: m.width, height: m.height, loading: "lazy", alt: "" }),
+      // A stored size, not the original (which can be megabytes for a 72 px tile); `loading` before `src`, which starts the load.
+      h("img", { loading: "lazy", src: sizedSrc(m, THUMB_PX), width: m.width, height: m.height, alt: "" }),
     );
   };
   // Fixed-size tiles, so the popover does not jump when the pictures arrive.
