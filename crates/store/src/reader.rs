@@ -7,7 +7,7 @@
 
 use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId};
 
-use crate::{Post, PostSummary};
+use crate::{Media, Post, PostSummary};
 
 /// Largest OFFSET a reader listing runs, whatever the count says: a crawler asking for
 /// `/page/9999999` gets an empty page after one count, never a deep scan.
@@ -86,6 +86,9 @@ pub struct ReaderCover {
     pub alt: String,
     /// JSON the store never parses.
     pub variants_json: String,
+    /// The original's type.
+    pub mime: String,
+    pub bytes: i64,
 }
 
 /// A published post or page with its tags.
@@ -173,6 +176,8 @@ pub trait ReaderStore {
     /// The published post or page at `/<lang>/<slug>` with its tags; `None` for any other
     /// status. 1 query.
     async fn reader_post(&self, lang: &str, slug: &str) -> Result<Option<ReaderPost>>;
+    /// The media rows a post body uses (`post_media`), by id. 1 query.
+    async fn reader_post_media(&self, post: PostId) -> Result<Vec<Media>>;
     /// Published posts and pages of a translation group, ordered by lang. 1 query.
     async fn reader_translations(&self, group: PostId) -> Result<Vec<ReaderLink>>;
     /// The published posts (kind `post`, same language) just before and after `post` by

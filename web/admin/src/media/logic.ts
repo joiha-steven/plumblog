@@ -111,7 +111,8 @@ export type SizesNote = "cancelled" | "store" | "none" | "big" | "slow" | "unrea
  * Order: a cancel, then a size the server would not take, then nothing made, then a partial run.
  */
 export function sizesNote(r: { cancelled: boolean; storeFailed: boolean; made: number; skipped: readonly { reason: string; mime?: string }[] }): SizesNote | null {
-  if (r.cancelled) return "cancelled";
+  // A cancel after some sizes were stored must not claim there are none.
+  if (r.cancelled) return r.made > 0 ? "some" : "cancelled";
   if (r.storeFailed) return "store";
   if (r.made === 0) {
     switch (r.skipped[0]?.reason) {

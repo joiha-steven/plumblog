@@ -8,7 +8,7 @@ import { test } from "node:test";
 
 import { seedSample, startWorker } from "./harness.mjs";
 import { contentVersion, seed, versionId } from "./r2.mjs";
-import { DAILY, NORMAL, assertWithinBudget, createHook, cron, dueDeliveries, duePosts, jobRuns, receiver, subrequests, withinBudget } from "./subreq.mjs";
+import { DAILY, NORMAL, assertWithinBudget, createHook, cron, dueDeliveries, duePosts, gate, jobRuns, receiver, subrequests, withinBudget } from "./subreq.mjs";
 
 // webhooks::DELIVERY_FIXED, PER_DELIVERY, RETENTION_USED, PRUNE_USED, PUBLISH_PER_RUN,
 // PER_PUBLISHED, PUBLISH_FIXED.
@@ -49,19 +49,26 @@ test("webhook delivery with more due rows than fit: sends what the budget allows
   await withWorker(async (w, recv) => {
     const hook = await createHook(w, recv);
     dueDeliveries(w, hook, 20);
+    // Runs 1 and 2 have deliveries due, so the JS gate lets them into wasm. Run 3 has none:
+    // it enters wasm only if other work is left (pre-render), else the gate keeps it idle.
+    let entered = 0;
     for (const n of [1, 2, 3]) {
       await cron(w);
-      withinBudget(await subrequests(w, n), `run ${n}`);
+      const g = await gate(w, n);
+      if (n < 3) assert.match(g.why, /deliveries/, `run ${n}`);
+      if (!g.idle) withinBudget(await subrequests(w, ++entered), `run ${n}`);
     }
     const runs = assertWithinBudget(jobRuns(w, "webhook_deliveries.send"), "webhook_deliveries.send");
     console.log("webhook_deliveries.send:", JSON.stringify(runs));
-    assert.equal(runs.length, 3);
-    // A normal run has 1 call used before deliveries: (50 - 1 - 2) / 3 = 15 claimed, then 5, then none.
-    assert.deepEqual(runs.map((r) => r.budgeted), [DELIVERY_FIXED + 15 * PER_DELIVERY, DELIVERY_FIXED + 5 * PER_DELIVERY, DELIVERY_FIXED]);
+    assert.equal(runs.length, entered);
+    // A normal run has 3 calls used before deliveries (gate 2, publish 1): (50 - 3 - 2) / 3 =
+    // 15 claimed, then 5, then none (when run 3 reaches wasm at all).
+    const budgets = [DELIVERY_FIXED + 15 * PER_DELIVERY, DELIVERY_FIXED + 5 * PER_DELIVERY, DELIVERY_FIXED];
+    assert.deepEqual(runs.map((r) => r.budgeted), budgets.slice(0, entered));
     // With rows claimed it counts exactly what it calls; with none the claim alone is made,
     // one under the fixed cost it budgets (it does not know that before claiming).
     for (const r of runs.slice(0, 2)) assert.equal(r.counted, r.budgeted, "the delivery job counts exactly what it calls");
-    assert.equal(runs[2].counted, DELIVERY_FIXED - 1, "nothing due: the claim only");
+    if (entered === 3) assert.equal(runs[2].counted, DELIVERY_FIXED - 1, "nothing due: the claim only");
     assert.equal((runs[0].counted - runs[1].counted) / 10, PER_DELIVERY, "calls per delivery");
     assert.equal(w.query("SELECT count(*) AS n FROM webhook_deliveries WHERE next_at_ms IS NULL")[0].n, 20);
   });

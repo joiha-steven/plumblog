@@ -198,12 +198,13 @@ test("unpublishing makes the post a 404 and removes it from every listing", asyn
 test("a cover is the social card: absolute og:image and twitter:image with real size and alt", async () => {
   await create({ lang: "en", slug: "with-cover", title: "With cover", status: "published", cover_media_id: 1 });
   await create({ lang: "en", slug: "without-cover", title: "Without cover", status: "published" });
-  const img = "https://blog.test/media/1/cover-960.webp";
+  // Widest WebP up to 1600 px.
+  const img = "https://blog.test/media/1/cover-1600.webp";
   const { body } = await text("/with-cover");
   for (const tag of [
     `<meta property="og:image" content="${img}">`,
-    '<meta property="og:image:width" content="960">',
-    '<meta property="og:image:height" content="480">',
+    '<meta property="og:image:width" content="1600">',
+    '<meta property="og:image:height" content="800">',
     '<meta property="og:image:alt" content="A &quot;plum&quot; tree">',
     '<meta name="twitter:card" content="summary_large_image">',
     `<meta name="twitter:image" content="${img}">`,

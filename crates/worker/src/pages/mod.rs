@@ -529,6 +529,7 @@ pub async fn preview(
         tags: Vec::new(),
         cover: None,
         thumb: None,
+        media: std::collections::BTreeMap::default(),
         translations: Vec::new(),
         series: None,
     };
@@ -933,6 +934,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             return Ok(None);
         };
         let mut post = self.to_render(&n.post);
+        post.media = n.media;
         self.relink_unlisted(&mut post, &n.post).await?;
         let older = n.older.as_ref().map(|p| self.to_render(p));
         let newer = n.newer.as_ref().map(|p| self.to_render(p));
@@ -1328,6 +1330,7 @@ fn to_render(p: &StoredPost, default_lang: &str) -> Post {
             .collect(),
         cover: p.cover.clone(),
         thumb: None,
+        media: std::collections::BTreeMap::default(),
         translations: p
             .translations
             .iter()

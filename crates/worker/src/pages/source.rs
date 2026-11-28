@@ -4,6 +4,8 @@
 
 use plumblog_markdown::Rendered;
 use plumblog_model::{PostId, Result, SeriesId, TagId};
+use plumblog_render::PostImage;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
 pub struct StoredPost {
@@ -115,6 +117,8 @@ pub struct Neighbours {
     pub post: StoredPost,
     pub older: Option<StoredPost>,
     pub newer: Option<StoredPost>,
+    /// The media items the post body uses, by id.
+    pub media: BTreeMap<i64, PostImage>,
 }
 
 // Workers are single-threaded, so futures need not be `Send` (see auth::Crypto).

@@ -2,7 +2,9 @@
 //! dispatched here by the scheduled time: every run publishes due posts and sends due
 //! webhook deliveries, then pre-renders reader pages into R2 and deletes retired ones
 //! (`pages::prerender`); the run scheduled 03:10-03:19 UTC also prunes the system log and old
-//! deliveries. Each job stands alone: one failing never skips the others.
+//! deliveries. Each job stands alone: one failing never skips the others. The JS entry's
+//! cron gate (`js/entry.mjs`, `due`) runs this only when one of these has work: a change to
+//! when a job has work must change the gate too (tools/worker-test/crongate.test.mjs).
 
 use plumblog_store::{RETENTION_JOB, retention_job};
 use plumblog_syslog::{Retention, Scope, request_id};
@@ -53,11 +55,14 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
             return;
         }
     };
-    // Subrequests used so far (see webhooks::SUBREQUESTS); deliveries get what is left.
-    let mut used = webhooks::publish_job(&store, &scope).await;
-    // Test builds: each job logs its own count (`crate::subrequests::lap`).
-    crate::subrequests::lap(PUBLISH_JOB, used);
     let daily = is_daily(scheduled_ms);
+    // Subrequests used so far (see webhooks::SUBREQUESTS), starting with the JS gate's in
+    // entry.mjs (webhooks::GATE_SUBREQUESTS); deliveries get what is left.
+    let gate = webhooks::gate_used(daily);
+    let published = webhooks::publish_job(&store, &scope).await;
+    // Test builds: each job logs its own count (`crate::subrequests::lap`).
+    crate::subrequests::lap(PUBLISH_JOB, published);
+    let mut used = gate + published;
     if daily {
         let now = worker::Date::now().as_millis();
         let report = |m: &str| console_error!("{m}");
@@ -94,11 +99,12 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     )
     .await;
     crate::subrequests::lap(PRERENDER_JOB, pages);
-    // Test builds: the calls this run made next to the jobs' own count, which
-    // tools/worker-test/r2cron.test.mjs and subreq.test.mjs hold to webhooks::SUBREQUESTS.
+    // Test builds: the calls this run made next to the jobs' own count (the gate's reserve
+    // included), which tools/worker-test/r2cron.test.mjs and subreq.test.mjs hold to
+    // webhooks::SUBREQUESTS after adding the gate's logged calls (at most `gate`).
     #[cfg(feature = "contract-tests")]
     console_log!(
-        "{prefix} job.run subrequests counted={} budgeted={}",
+        "{prefix} job.run subrequests counted={} budgeted={} gate={gate}",
         crate::subrequests::take(),
         used + pages
     );

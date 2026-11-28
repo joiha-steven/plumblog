@@ -3,9 +3,9 @@
 
 use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId};
 use plumblog_store::{
-    READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderCover, ReaderFilter, ReaderLink, ReaderNeighbours,
-    ReaderPage, ReaderPost, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderStore, ReaderTag,
-    ReaderTaxonPage, year_bounds,
+    Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderCover, ReaderFilter, ReaderLink,
+    ReaderNeighbours, ReaderPage, ReaderPost, ReaderRow, ReaderSeries, ReaderSitemapRow,
+    ReaderStore, ReaderTag, ReaderTaxonPage, year_bounds,
 };
 use worker::js_sys::{Array, JSON};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -36,8 +36,8 @@ fn read_tags(name: &'static str, r: &mut Row) -> Result<Vec<ReaderTag>> {
 /// The cover columns of [`sql::post`]; all NULL (so `None`) without a cover.
 fn read_cover(r: &mut Row) -> Result<Option<ReaderCover>> {
     let Some(id) = r.opt_int()? else {
-        // Still consume the other five columns of the join.
-        for _ in 0..5 {
+        // Still consume the other seven columns of the join.
+        for _ in 0..7 {
             r.opt_text()?;
         }
         return Ok(None);
@@ -49,6 +49,8 @@ fn read_cover(r: &mut Row) -> Result<Option<ReaderCover>> {
         height: r.int()?,
         alt: r.text()?,
         variants_json: r.text()?,
+        mime: r.text()?,
+        bytes: r.int()?,
     }))
 }
 
@@ -145,6 +147,24 @@ impl ReaderStore for D1Store {
             })),
             None => Ok(None),
         }
+    }
+
+    // 1 query: the media rows of a post body, by `post_media` primary key.
+    async fn reader_post_media(&self, post: PostId) -> Result<Vec<Media>> {
+        let s = self.stmt(
+            "reader_post_media",
+            &format!(
+                "SELECT {} FROM post_media pm JOIN media ON media.id = pm.media_id \
+                 WHERE pm.post_id = ? ORDER BY media.id",
+                super::media::MEDIA_COLS
+            ),
+            &[bound(post.0)],
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(super::media::read_media)
+            .collect()
     }
 
     // 1 query (translation switcher, hreflang), by posts_group_lang.

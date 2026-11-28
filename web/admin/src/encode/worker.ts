@@ -66,7 +66,8 @@ async function variant(mime: Mime, width: number, height: number, bytes: Uint8Ar
 async function run(job: Job): Promise<void> {
   // The size the header declares, checked before any decoder allocates for it: a small file
   // can declare a picture of tens of gigapixels.
-  const head = imageSize(new Uint8Array(await job.file.slice(0, HEADER_BYTES).arrayBuffer()));
+  const headBytes = new Uint8Array(await job.file.slice(0, HEADER_BYTES).arrayBuffer());
+  const head = imageSize(headBytes);
   const declared = head && refuse(head.width, head.height, job.maxPixels);
   if (head && declared) {
     say({ type: "fatal", skipped: { reason: declared, detail: `${head.width}x${head.height} declared` } });
@@ -74,7 +75,12 @@ async function run(job: Job): Promise<void> {
   }
   let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(job.file, { imageOrientation: "from-image" });
+    // The Worker accepts a quarter turn against the stored size only for JPEG and AVIF, so the
+    // turn is asked for those alone; any other type asks for the header's order. Chrome turns an
+    // eXIf PNG in both modes (admin-media-encode.test.mjs), but the upload's size check already
+    // refuses such a file, so this only matters to browsers that honour "none".
+    const kind = sniff(headBytes);
+    bitmap = await createImageBitmap(job.file, { imageOrientation: kind === "image/jpeg" || kind === "image/avif" ? "from-image" : "none" });
   } catch (err) {
     say({ type: "fatal", skipped: { reason: "decode_failed", detail: String(err) } });
     return;

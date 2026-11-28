@@ -368,18 +368,28 @@ async function upload(file: File, progress: Progress, signal?: AbortSignal, sha2
 }
 
 /** `POST /api/v1/media/{id}/variants`: the encoded bytes as the body, their description in the query. */
-async function addVariant(id: number, v: Variant, signal?: AbortSignal): Promise<Result<MediaItem>> {
+async function addVariant(id: number, v: Variant, signal: AbortSignal | undefined, ms: number): Promise<Result<MediaItem>> {
   if (signal?.aborted) return fail("cancelled", 0);
+  // The caller's cancel and the request bound both stop the fetch; only the first is a cancel.
+  const stop = new AbortController();
+  const timer = ms > 0 ? setTimeout(() => stop.abort(), ms) : undefined;
+  signal?.addEventListener("abort", () => stop.abort(), { once: true });
+  try {
+    return await sendVariant(id, v, signal, stop.signal, ms);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendVariant(id: number, v: Variant, signal: AbortSignal | undefined, bound: AbortSignal, ms: number): Promise<Result<MediaItem>> {
   const q = new URLSearchParams({ mime: v.mime, width: String(v.width), height: String(v.height), sha256: v.sha256 });
   const path = `/api/v1/media/${id}/variants?${q}`;
   let res: Response;
   try {
-    const init: RequestInit = { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": v.mime }, body: new Blob([v.bytes.slice()], { type: v.mime }) };
-    if (signal) init.signal = signal;
-    res = await fetch(path, init);
+    res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": v.mime }, body: new Blob([v.bytes.slice()], { type: v.mime }), signal: bound });
   } catch (e) {
     if (signal?.aborted) return fail("cancelled", 0);
-    console.error(`api: POST ${path}: no response`, e);
+    console.error(`api: POST ${path}: ${bound.aborted ? `no answer within ${ms} ms` : "no response"}`, e);
     return fail("network", 0);
   }
   let body: unknown;
@@ -387,12 +397,19 @@ async function addVariant(id: number, v: Variant, signal?: AbortSignal): Promise
     body = await res.json();
   } catch (e) {
     if (signal?.aborted) return fail("cancelled", 0);
-    console.error(`api: POST ${path}: ${res.status}, body is not JSON`, e);
-    return fail("bad_response", res.status);
+    console.error(`api: POST ${path}: ${res.status}, body is not JSON${bound.aborted ? ` (not read within ${ms} ms)` : ""}`, e);
+    return bound.aborted ? fail("network", 0) : fail("bad_response", res.status);
   }
   if (res.ok && body && typeof (body as MediaItem).src === "string") return { ok: true, value: body as MediaItem };
   const err = body as { error?: unknown; field?: unknown } | null;
   console.warn(`api: POST ${path}: ${res.status} ${String(err?.error)}`);
+  if (res.status === 401 && err?.error === "auth.unauthenticated") {
+    try {
+      session.expired();
+    } catch (e) {
+      console.error("api: session.expired hook failed", e);
+    }
+  }
   return fail(isCode(err?.error) ? err.error : "bad_response", res.status, typeof err?.field === "string" ? { field: err.field } : {});
 }
 
@@ -421,6 +438,6 @@ export function httpApi(ms = REQUEST_MS): Api {
     setMediaAlt: (id, alt) => request<MediaItem>("PATCH", `/api/v1/media/${id}`, { alt }, false, ms),
     deleteMedia: (id) => request<undefined>("DELETE", `/api/v1/media/${id}`, undefined, true, ms),
     upload,
-    addVariant,
+    addVariant: (id, v, signal) => addVariant(id, v, signal, ms),
   };
 }
