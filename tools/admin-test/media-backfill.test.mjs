@@ -1,0 +1,71 @@
+// The "Make sizes" backfill's pure parts (web/admin/src/media/logic.ts): which pictures are the
+// work, which are someone else's, and how one picture's run ends.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { build } from "esbuild";
+
+const root = new URL("../../", import.meta.url);
+const out = await build({ entryPoints: [new URL("web/admin/src/media/logic.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
+const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+
+const full = (...widths) => widths.flatMap((width) => ["image/avif", "image/webp"].map((mime) => ({ mime, width })));
+const pic = (id, uploaded_by, variants, width = 1000, height = 700) => ({ id, uploaded_by, width, height, ...(variants ? { variants } : {}) });
+const writer = { id: 2, role: "writer" };
+const owner = { id: 1, role: "owner" };
+
+test("a picture lacks sizes when none are stored, or its set is left part-way", () => {
+  const lacks = (variants, width = 1000, height = 700) => m.lacksSizes({ variants, width, height });
+  assert.equal(lacks([]), true);
+  assert.equal(m.lacksSizes({ width: 1000, height: 700 }), true, "an absent list counts as none");
+  assert.equal(lacks(full(480, 960)), false, "1000 px wide: 480 and 960, each in AVIF and WebP");
+  assert.equal(lacks(full(480)), true, "a stop after the first width");
+  assert.equal(lacks(full(480, 960).slice(0, 3)), true, "the WebP 960 is missing");
+  assert.equal(lacks(full(480, 960).filter((v) => v.mime === "image/avif")), true, "AVIF only");
+  assert.equal(lacks(full(480, 960, 1600)), false, "extra sizes do not matter");
+  assert.equal(lacks(full(480, 960, 1600, 2400), 2400, 1600), false);
+  assert.equal(lacks(full(480, 960, 1600), 2400, 1600), true, "2400 is expected too");
+  // Narrower than every width: the picture's own width.
+  assert.equal(lacks(full(300), 300, 200), false);
+  assert.equal(lacks([{ mime: "image/webp", width: 300 }], 300, 200), true);
+  // Header order vs display order: stored 1000x700, shown turned (700 wide, 1000 tall), the sizes are 480 wide.
+  const turned = (widths) => full(...widths).map((v) => ({ ...v, height: Math.round((v.width * 1000) / 700) }));
+  assert.equal(lacks(turned([480]), 1000, 700), false, "complete for the turned width");
+  assert.equal(lacks(turned([480, 960]), 1000, 700), false, "extra sizes are fine");
+  const straight = (widths) => full(...widths).map((v) => ({ ...v, height: Math.round((v.width * 700) / 1000) }));
+  assert.equal(lacks(straight([480]), 1000, 700), true, "a straight picture also needs 960");
+  assert.equal(lacks(straight([480, 960]), 1000, 700), false);
+});
+
+test("only pictures that lack sizes are the work", () => {
+  const { todo, notYours } = m.planBackfill([pic(1, 2, full(480, 960)), pic(2, 2, []), pic(3, 2), pic(4, 2, full(480))], writer);
+  assert.deepEqual(todo.map((x) => x.id), [2, 3, 4]);
+  assert.equal(notYours, 0);
+});
+
+test("a writer's work is their own uploads; the rest is counted as not theirs; the owner may do any", () => {
+  const items = [pic(1, 2), pic(2, 1), pic(3, null), pic(4, 3), pic(5, 1, full(480, 960))];
+  const w = m.planBackfill(items, writer);
+  assert.deepEqual(w.todo.map((x) => x.id), [1]);
+  assert.equal(w.notYours, 3, "an owner's, a deleted user's and another writer's; the one with sizes is not counted");
+  const o = m.planBackfill(items, owner);
+  assert.deepEqual(o.todo.map((x) => x.id), [1, 2, 3, 4]);
+  assert.equal(o.notYours, 0);
+  assert.deepEqual(m.planBackfill([], owner), { todo: [], notYours: 0 });
+});
+
+test("an API error ends the whole run only when the session is gone or the blog is unreachable", () => {
+  assert.equal(m.haltOf({ code: "auth.unauthenticated" }), "session");
+  assert.equal(m.haltOf({ code: "network" }), "offline");
+  for (const code of ["auth.forbidden", "store.not_found", "internal", "bad_response"]) assert.equal(m.haltOf({ code }), null, code);
+});
+
+test("a picture is done when a size is stored, else it fails for a reason a person can read", () => {
+  const ok = { storeFailed: false, made: 6, skipped: [] };
+  assert.equal(m.backfillOutcome(ok), "done");
+  assert.equal(m.backfillOutcome({ ...ok, made: 3, skipped: [{ reason: "x", mime: "image/avif" }] }), "done", "no AVIF is still sizes");
+  assert.equal(m.backfillOutcome({ storeFailed: true, made: 2, skipped: [] }), "store");
+  assert.equal(m.backfillOutcome({ storeFailed: false, made: 0, skipped: [{ reason: "too_large" }] }), "big");
+  assert.equal(m.backfillOutcome({ storeFailed: false, made: 0, skipped: [{ reason: "timeout" }] }), "slow");
+  assert.equal(m.backfillOutcome({ storeFailed: false, made: 0, skipped: [{ reason: "decode_failed" }] }), "unreadable");
+  assert.equal(m.backfillOutcome({ storeFailed: false, made: 0, skipped: [{ reason: "encoder_unavailable" }] }), "none");
+});
