@@ -36,8 +36,8 @@ fn read_tags(name: &'static str, r: &mut Row) -> Result<Vec<ReaderTag>> {
 /// The cover columns of [`sql::post`]; all NULL (so `None`) without a cover.
 fn read_cover(r: &mut Row) -> Result<Option<ReaderCover>> {
     let Some(id) = r.opt_int()? else {
-        // Still consume the other six columns of the join.
-        for _ in 0..6 {
+        // Still consume the other seven columns of the join.
+        for _ in 0..7 {
             r.opt_text()?;
         }
         return Ok(None);
@@ -50,6 +50,7 @@ fn read_cover(r: &mut Row) -> Result<Option<ReaderCover>> {
         alt: r.text()?,
         variants_json: r.text()?,
         mime: r.text()?,
+        bytes: r.int()?,
     }))
 }
 

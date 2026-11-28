@@ -282,14 +282,14 @@ fn a_cover_becomes_an_absolute_social_card() {
     published(&db, PostKind::Post, "with-cover", Some(id));
     published(&db, PostKind::Page, "about-cover", Some(id));
     published(&db, PostKind::Post, "no-cover", None);
-    // A PNG original is a type every network reads, so the card keeps it, with its own size.
-    let img = format!("https://blog.example/media/{}/cover.png", id.0);
+    // Widest WebP up to 1600 px, with its own size.
+    let img = format!("https://blog.example/media/{}/cover-1600.webp", id.0);
     for slug in ["with-cover", "about-cover"] {
         let html = get(&db, &format!("/{slug}")).1;
         for tag in [
             format!("<meta property=\"og:image\" content=\"{img}\">"),
-            "<meta property=\"og:image:width\" content=\"3000\">".to_owned(),
-            "<meta property=\"og:image:height\" content=\"1500\">".to_owned(),
+            "<meta property=\"og:image:width\" content=\"1600\">".to_owned(),
+            "<meta property=\"og:image:height\" content=\"800\">".to_owned(),
             "<meta property=\"og:image:alt\" content=\"A &quot;quoted&quot; view\">".to_owned(),
             "<meta name=\"twitter:card\" content=\"summary_large_image\">".to_owned(),
             format!("<meta name=\"twitter:image\" content=\"{img}\">"),

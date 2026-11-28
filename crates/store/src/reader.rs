@@ -88,6 +88,7 @@ pub struct ReaderCover {
     pub variants_json: String,
     /// The original's type.
     pub mime: String,
+    pub bytes: i64,
 }
 
 /// A published post or page with its tags.

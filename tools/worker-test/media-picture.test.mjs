@@ -119,7 +119,7 @@ describe("body images on a post page", () => {
 });
 
 describe("the cover of a post page", () => {
-  test("a cover with sizes is a picture with a preload, every URL answers 200, og:image stays the original", async () => {
+  test("a cover with sizes is a picture with a preload, every URL answers 200", async () => {
     const id = await upload("Cover.jpg", 1600, 1200);
     await addVariant(id, AVIF480, "image/avif", 480, 360);
     await addVariant(id, AVIF960, "image/avif", 960, 720);
@@ -128,13 +128,14 @@ describe("the cover of a post page", () => {
     const html = await page(slug);
     const fig = html.slice(html.indexOf('<figure class="cover">'), html.indexOf("</figure>"));
     assert.match(fig, /<picture><source type="image\/avif" srcset="[^"]+" sizes="[^"]+"><source type="image\/webp" srcset="[^"]+" sizes="[^"]+">/);
-    assert.ok(fig.includes(`<img src="/media/${id}/cover.jpg"`) && fig.includes('width="1600" height="1200"'), fig);
+    // The img is the card file: the widest WebP up to 1600 px, here the 480 one, sized as stored.
+    assert.match(fig, /<img src="\/media\/\d+\/cover-480-[0-9a-f]{64}\.webp" width="480" height="360"/);
     const link = html.match(/<link rel="preload" as="image" type="image\/avif" imagesrcset="([^"]+)"/);
     assert.ok(link, "preload link with imagesrcset");
     const urls = [...fig.matchAll(/srcset="([^"]+)"/g)].flatMap((m) => m[1].split(", ").map((c) => c.split(" ")[0]));
     assert.equal(urls.length, 3);
     assert.equal(link[1].split(", ").length, 2);
-    for (const u of [...urls, `/media/${id}/cover.jpg`]) assert.equal((await fetch(w.url + u)).status, 200, u);
+    for (const u of urls) assert.equal((await fetch(w.url + u)).status, 200, u);
   });
 
   test("a cover without sizes is a plain img", async () => {

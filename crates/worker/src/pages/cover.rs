@@ -66,19 +66,29 @@ fn stored(c: &ReaderCover) -> Vec<Variant> {
     })
 }
 
-/// The original when a social network reads its type; else the widest WebP (AVIF and the
-/// like are not read everywhere), else the original anyway. `sources` hold the sized files.
+/// Widest card width, and the largest original a network is sure to fetch.
+const CARD_MAX_WIDTH: i64 = 1600;
+const CARD_MAX_BYTES: i64 = 5 * 1024 * 1024;
+
+/// The og:image file, by this order: the widest WebP up to [`CARD_MAX_WIDTH`]; the original
+/// when it is a card type and at most [`CARD_MAX_BYTES`]; the widest WebP of any width; the
+/// original. `sources` hold the sized files for the `<picture>`.
 pub(super) fn build(c: &ReaderCover) -> Image {
     let all = stored(c);
     let id = c.id.0;
-    let webp = if CARD_MIMES.contains(&c.mime.as_str()) {
-        None
-    } else {
+    let webp = |fits: bool| {
         all.iter()
-            .filter(|v| v.mime == "image/webp" && v.width > 0 && v.height > 0)
+            .filter(|v| {
+                v.mime == "image/webp"
+                    && v.width > 0
+                    && v.height > 0
+                    && (!fits || v.width <= CARD_MAX_WIDTH)
+            })
             .max_by_key(|v| v.width)
     };
-    let (name, width, height) = webp.map_or_else(
+    let original_ok = CARD_MIMES.contains(&c.mime.as_str()) && c.bytes <= CARD_MAX_BYTES;
+    let chosen = webp(true).or_else(|| if original_ok { None } else { webp(false) });
+    let (name, width, height) = chosen.map_or_else(
         || (url_name(&c.r2_key), c.width, c.height),
         |v| (url_name(&v.key), v.width, v.height),
     );
@@ -106,6 +116,7 @@ mod tests {
             alt: "alt".into(),
             variants_json: variants.into(),
             mime: mime.into(),
+            bytes: 100,
         }
     }
 
@@ -185,24 +196,60 @@ mod tests {
         assert_eq!(img.sources[0].srcset, "/media/7/ok-960.webp 960w");
     }
 
+    fn big(mime: &str, bytes: i64, variants: &str) -> ReaderCover {
+        ReaderCover {
+            width: 6000,
+            height: 4000,
+            bytes,
+            ..cover(mime, variants)
+        }
+    }
+
+    fn webps(widths: &[i64]) -> String {
+        let items: Vec<String> = widths
+            .iter()
+            .map(|w| v(&format!("a-{w}.webp"), *w, "image/webp"))
+            .collect();
+        format!("[{}]", items.join(","))
+    }
+
+    const MIB: i64 = 1024 * 1024;
+
     #[test]
-    fn card_image_keeps_a_jpeg_original() {
-        let img = build(&cover("image/jpeg", &both()));
-        assert_eq!(img.src, "/media/7/my%20photo.png");
-        assert_eq!((img.width, img.height), (3000, 1500));
+    fn card_image_is_the_widest_webp_up_to_1600() {
+        let c = big("image/jpeg", 9 * MIB, &webps(&[480, 960, 1600, 2400]));
+        let img = build(&c);
+        assert_eq!(img.src, "/media/7/a-1600.webp");
+        assert_eq!((img.width, img.height), (1600, 800));
     }
 
     #[test]
-    fn card_image_of_an_avif_original_is_the_largest_webp() {
-        let img = build(&cover("image/avif", &both()));
-        assert_eq!(img.src, "/media/7/a-1600.webp");
-        assert_eq!((img.width, img.height), (1600, 800));
-        // No WebP at all: the original, as before.
-        let avif = format!("[{}]", v("a-960.avif", 960, "image/avif"));
-        let img = build(&cover("image/avif", &avif));
-        assert_eq!(
-            (img.src.as_str(), img.width),
-            ("/media/7/my%20photo.png", 3000)
-        );
+    fn card_image_is_the_original_when_no_variant_fits_and_it_is_small() {
+        let img = build(&big("image/jpeg", 3 * MIB, "[]"));
+        assert_eq!(img.src, "/media/7/my%20photo.png");
+        assert_eq!((img.width, img.height), (6000, 4000));
+        // Too wide a WebP only: a small original still beats it.
+        let img = build(&big("image/jpeg", 3 * MIB, &webps(&[2400])));
+        assert_eq!(img.src, "/media/7/my%20photo.png");
+    }
+
+    #[test]
+    fn card_image_is_the_original_when_nothing_else_exists_even_over_5_mib() {
+        // 7 MiB is more than a network is sure to fetch, but there is no other file to offer.
+        let img = build(&big("image/jpeg", 7 * MIB, "[]"));
+        assert_eq!(img.src, "/media/7/my%20photo.png");
+        assert_eq!((img.width, img.height), (6000, 4000));
+    }
+
+    #[test]
+    fn card_image_of_a_big_original_or_an_avif_one_falls_to_the_widest_webp() {
+        for c in [
+            big("image/jpeg", 7 * MIB, &webps(&[2400])),
+            big("image/avif", MIB, &webps(&[2400])),
+        ] {
+            let img = build(&c);
+            assert_eq!(img.src, "/media/7/a-2400.webp");
+            assert_eq!((img.width, img.height), (2400, 1200));
+        }
     }
 }

@@ -198,13 +198,13 @@ test("unpublishing makes the post a 404 and removes it from every listing", asyn
 test("a cover is the social card: absolute og:image and twitter:image with real size and alt", async () => {
   await create({ lang: "en", slug: "with-cover", title: "With cover", status: "published", cover_media_id: 1 });
   await create({ lang: "en", slug: "without-cover", title: "Without cover", status: "published" });
-  // The original is a PNG, a type every network reads, so the card keeps it.
-  const img = "https://blog.test/media/1/cover.png";
+  // Widest WebP up to 1600 px.
+  const img = "https://blog.test/media/1/cover-1600.webp";
   const { body } = await text("/with-cover");
   for (const tag of [
     `<meta property="og:image" content="${img}">`,
-    '<meta property="og:image:width" content="3000">',
-    '<meta property="og:image:height" content="1500">',
+    '<meta property="og:image:width" content="1600">',
+    '<meta property="og:image:height" content="800">',
     '<meta property="og:image:alt" content="A &quot;plum&quot; tree">',
     '<meta name="twitter:card" content="summary_large_image">',
     `<meta name="twitter:image" content="${img}">`,
@@ -241,7 +241,7 @@ const PNG = Buffer.concat([
   pngChunk("IEND", Buffer.alloc(0)),
 ]);
 
-test("the og:image URL of an uploaded cover is served: 200, image/png, the stored bytes", async () => {
+test("the og:image URL of an uploaded cover is served: 200, image/webp, the stored bytes", async () => {
   const headers = { authorization: `Bearer ${TOKEN}`, origin: worker.url, "content-type": "application/octet-stream" };
   const up = await fetch(`${worker.url}/api/v1/media?${new URLSearchParams({ name: "real.png", mime: "image/png", width: 1600, height: 1200 })}`, {
     method: "POST",
@@ -259,11 +259,11 @@ test("the og:image URL of an uploaded cover is served: 200, image/png, the store
   const { body } = await text("/real-cover");
   const url = body.match(/<meta property="og:image" content="([^"]+)">/)?.[1];
   assert.ok(url?.startsWith(`https://blog.test/media/${id}/`), url);
-  assert.match(body, /<meta property="og:image:width" content="1600">/);
-  assert.match(body, /<meta property="og:image:height" content="1200">/);
+  assert.match(body, /<meta property="og:image:width" content="480">/);
+  assert.match(body, /<meta property="og:image:height" content="360">/);
   // The origin is a made-up host; the path is what this Worker serves.
   const res = await get(new URL(url).pathname);
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get("content-type"), "image/png");
-  assert.deepEqual(Buffer.from(await res.arrayBuffer()), PNG);
+  assert.equal(res.headers.get("content-type"), "image/webp");
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()), webp);
 });
