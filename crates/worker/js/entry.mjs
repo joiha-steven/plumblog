@@ -1,11 +1,13 @@
-// Worker entry: answers /healthz and page-cache hits itself and loads the wasm Worker
+// Worker entry: answers /healthz and page and search cache hits itself and loads the wasm Worker
 // (./index.js) only for everything else. workers-rs's index.js instantiates the whole wasm at
 // import time, which costs a fresh isolate 8-40 ms CPU (Free plan limit: 10 ms). Any doubt
 // or failure here hands the request to wasm, which does its own lookup, rendering and logging.
 // After a Cache API miss (it is per data centre) it reads the page wasm stored in R2. The key
 // formats and the theme tag rule duplicate crates/worker pages/cache.rs and theme_runtime.rs;
 // tools/worker-test/entry.test.mjs and r2pages.test.mjs pin them to the Rust side. Cron runs
-// load wasm only when a job has work (`due`, pinned by crongate.test.mjs).
+// load wasm only when a job has work (`due`, pinned by crongate.test.mjs). Anonymous searches
+// are kept under the page key plus `?q=<norm(q)>`, stored by this file after a wasm miss
+// (search-cache.test.mjs).
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { WorkerEntrypoint } from "cloudflare:workers";
 
@@ -29,7 +31,7 @@ const wasm = async () => (await load()).default;
 const MARK = "x-plumblog-entry";
 
 // What lib.rs routes to pages::serve (media::serve owns /media/) besides search (/search and
-// /<lang>/search), which is never cached.
+// /<lang>/search), which `searchQ` takes.
 // First segments the router owns (pages::routes::RESERVED): never a language, so /tag/search is a page. (`/series` alone may still be a post: see routes.rs.)
 const OWNED = new Set(["page", "tag", "series", "archive", "search", "theme", "plugin", "media", "admin", "api", "healthz"]);
 const isLangSearch = (p) => {
@@ -38,6 +40,19 @@ const isLangSearch = (p) => {
 };
 const isReaderPath = (p) =>
   !(p.startsWith("/api/") || p === "/mcp" || p.startsWith("/media/") || p === "/admin" || p.startsWith("/admin/") || p === "/healthz" || p === "/search" || isLangSearch(p));
+
+// Rust's pages::search::clean, so a key's variants render the same page: Rust's whitespace
+// (White_Space: U+0085 yes, U+FEFF no, unlike \s) as one space, trimmed, 100 code points; case
+// kept, as the page echoes it.
+const norm = (q) => [...q.replace(/(?:[^\S\ufeff]|\x85)+/g, " ").replace(/^ | $/g, "")].slice(0, 100).join("").replace(/ $/, "");
+// The query of a search the cache may answer, else undefined: anonymous only, and
+// /<lang>/search only with `q` (without it a post stored as `search` may be served there).
+const searchQ = (req, url) => {
+  const p = url.pathname;
+  const q = url.searchParams.get("q");
+  if (req.headers.has("cookie") || req.headers.has("authorization") || !(p === "/search" || (q !== null && isLangSearch(p)))) return;
+  return norm(q ?? "");
+};
 
 /** "" (embedded theme), "-t<16 hex>" (pushed theme with its tag binding), or null (ask wasm). */
 function themeTag(env) {
@@ -58,10 +73,15 @@ function healthz(env) {
   return new Response("ok", { headers });
 }
 
+const put = (ctx, key, res) => ctx.waitUntil(caches.default.put(key, res.clone()).catch((e) => console.warn(`entry: cache store failed: ${e}`)));
+
 const notModified = (etag) => new Response(null, { status: 304, headers: { etag, [MARK]: "js" } });
 
-/** The cached or R2-stored page (a 304 when its ETag matches), or null to let wasm handle it. */
-async function cached(req, url, env, ctx) {
+/**
+ * The cached or R2-stored page (a 304 when its ETag matches), or null to let wasm handle it.
+ * For a search (`q` set) a miss is `[key, tag]`, for fetch to store wasm's answer under.
+ */
+async function cached(req, url, env, ctx, q) {
   const tag = themeTag(env);
   if (tag === null) return null;
   const row = await env.DB.prepare("SELECT content_version FROM site WHERE id = 1").first();
@@ -69,9 +89,9 @@ async function cached(req, url, env, ctx) {
   if (!Number.isSafeInteger(version) || version < 0) throw new Error(`content_version is ${JSON.stringify(version)}`);
   const id = env.CF_VERSION_METADATA?.id;
   const page = `/v${version}${tag}${url.pathname}`;
-  const cacheKey = `${url.origin}/__page${typeof id === "string" ? `/${id}` : ""}${page}`;
+  const cacheKey = `${url.origin}/__page${typeof id === "string" ? `/${id}` : ""}${page}${q === undefined ? "" : `?q=${encodeURIComponent(q)}`}`;
   const hit = await caches.default.match(cacheKey);
-  if (!hit) return typeof id === "string" ? stored(req, env, ctx, `pages/${id}${page}`, cacheKey) : null;
+  if (!hit) return q !== undefined ? [cacheKey, tag] : typeof id === "string" ? stored(req, env, ctx, `pages/${id}${page}`, cacheKey) : null;
   const etag = hit.headers.get("etag");
   if (etag !== null && req.headers.get("if-none-match") === etag) return notModified(etag);
   const headers = new Headers();
@@ -99,7 +119,7 @@ async function stored(req, env, ctx, key, cacheKey) {
   const m = obj.customMetadata ?? {};
   const res = new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "" } });
   for (const k of ["etag", "cache-control", "x-plumblog-theme"]) if (m[k] !== undefined) res.headers.set(k, m[k]);
-  ctx.waitUntil(caches.default.put(cacheKey, res.clone()).catch((e) => console.warn(`entry: cache store failed: ${e}`)));
+  put(ctx, cacheKey, res);
   res.headers.set("x-plumblog-cache", "store");
   res.headers.set(MARK, "js");
   return res;
@@ -136,16 +156,24 @@ async function due(t, env, c) {
 export default class extends WorkerEntrypoint {
   async fetch(req) {
     const url = new URL(req.url);
-    if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(healthz(this.env), this.env);
-    if ((req.method === "GET" || req.method === "HEAD") && isReaderPath(url.pathname)) {
+    const { env, ctx } = this;
+    if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(healthz(env), env);
+    let q, miss;
+    if ((req.method === "GET" || req.method === "HEAD") && (isReaderPath(url.pathname) || (q = searchQ(req, url)) !== undefined)) {
       try {
-        const res = await cached(req, url, this.env, this.ctx);
-        if (res) return withLoadedMark(res, this.env);
+        const res = await cached(req, url, env, ctx, q);
+        if (res instanceof Response) return withLoadedMark(res, env);
+        miss = res;
       } catch (e) {
         console.warn(`entry: cache or R2 fast path failed, wasm takes over: ${e}`);
       }
     }
-    return withLoadedMark(await new (await wasm())(this.ctx, this.env).fetch(req), this.env);
+    const res = await new (await wasm())(ctx, env).fetch(req);
+    // A search wasm marked public (a 200 the store fully answered), rendered by the theme the
+    // key names (a pushed theme that failed to load renders the default, untagged).
+    const h = res.headers;
+    if (miss && req.method === "GET" && res.status === 200 && /^public/.test(h.get("cache-control")) && (h.get("x-plumblog-theme") ?? "") === miss[1].slice(2)) put(ctx, miss[0], res);
+    return withLoadedMark(res, env);
   }
 
   // Cron gate (issue #124): most */10 runs have nothing to do and a cold wasm start costs

@@ -112,6 +112,10 @@ async fn configured(
     Ok((theme, complete))
 }
 
+/// A cacheable search page. No validator, so browsers refetch as before. The key holds the
+/// content version, so a day only bounds how long the edge keeps queries nobody repeats.
+const SEARCH_CACHE_CONTROL: &str = "public, max-age=0, must-revalidate, s-maxage=86400";
+
 /// `(etag and edge copy allowed, cache-control)` for a rendered page.
 fn cache_policy(status: u16, cacheable: bool) -> (bool, &'static str) {
     if status == 200 && cacheable {
@@ -148,10 +152,10 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     };
     let db = Db(&d1);
     let src = &db;
-    // Search results depend on the query string and on the store, neither of which is in
-    // the cache key or the ETag, so they skip both. `/<lang>/search` without `q` is not a
-    // search yet: a post stored with the slug `search` is served there (cached like any post);
-    // when there is none, `route` answers the form and marks it uncached.
+    // Search results depend on the query string, which is in no page key or ETag: wasm never
+    // caches them, entry.mjs keys them by the query (see `live`). `/<lang>/search` without `q`
+    // is not a search yet: a post stored with the slug `search` is served there (cached like
+    // any post); when there is none, `route` answers the form and marks it uncached.
     if let Some(query) = live_search_query(&url, &path) {
         return live(src, &db, &origin, &path, &query).await;
     }
@@ -323,9 +327,9 @@ async fn render_stored(
     }))
 }
 
-/// The `q` of a request the search page answers live (never cached), else `None`: `/search`
-/// always, `/<lang>/search` only with a `q` parameter, so one without it can still serve a post
-/// stored with the slug `search`. `?q=` is a search even when empty; a blank keeps `route` from
+/// The `q` of a request the search page answers live (never cached by wasm; entry.mjs may keep
+/// it under the query's key, see `live`), else `None`: `/search` always, `/<lang>/search` only
+/// with a `q` parameter, so one without it can still serve a post stored with the slug `search`. `?q=` is a search even when empty; a blank keeps `route` from
 /// reading it as "no q".
 fn live_search_query(url: &worker::Url, path: &str) -> Option<String> {
     let q = url
@@ -344,7 +348,9 @@ fn live_search_query(url: &worker::Url, path: &str) -> Option<String> {
     })
 }
 
-/// A page rendered for this request only: no `ETag`, no Cache API, never stored by browsers.
+/// A search page: no `ETag` (it would need the query). A 200 the store fully answered says
+/// `public` with [`SEARCH_CACHE_CONTROL`], which entry.mjs takes as leave to keep it under the
+/// query's key; anything else is `no-store`.
 async fn live<S: ExtSource + SearchSource>(
     src: &impl ReaderSource,
     db: &S,
@@ -356,13 +362,13 @@ async fn live<S: ExtSource + SearchSource>(
         Ok(o) => o,
         Err(e) => return Ok(failure(e.detail())),
     };
-    let (status, content_type, body) = match outcome {
+    let (status, content_type, body, cacheable) = match outcome {
         Outcome::Page {
             status,
             content_type,
             body,
-            ..
-        } => (status, content_type, body),
+            cacheable,
+        } => (status, content_type, body, cacheable),
         // Built by `search_redirect` from a constant path: never leaves the site.
         Outcome::Redirect(to) if to.starts_with("/search") => {
             let url = worker::Url::parse(&format!("{origin}{to}"))?;
@@ -372,8 +378,21 @@ async fn live<S: ExtSource + SearchSource>(
     };
     let h = Headers::new();
     h.set("content-type", content_type)?;
-    h.set("cache-control", "no-store")?;
-    h.set("x-plumblog-cache", cache::Lookup::Bypass.label())?;
+    let keep = status == 200 && cacheable;
+    h.set(
+        "cache-control",
+        if keep {
+            SEARCH_CACHE_CONTROL
+        } else {
+            "no-store"
+        },
+    )?;
+    let label = if keep {
+        cache::Lookup::Miss
+    } else {
+        cache::Lookup::Bypass
+    };
+    h.set("x-plumblog-cache", label.label())?;
     if let Some(t) = tag {
         h.set(plumblog_render::pushed::THEME_HEADER, t)?;
     }
