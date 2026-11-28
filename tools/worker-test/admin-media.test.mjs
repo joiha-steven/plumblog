@@ -384,6 +384,8 @@ test("a failing API shows an error with Try again, not a blank screen; a slow on
     assert.ok(logged.some((l) => /loading the library failed: network \(0\)/.test(l)), logged.join("\n"));
     assert.deepEqual(problems, []);
   } finally {
+    // The "Make sizes" count walks the library after the grid draws; its request may still be in this route.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await context.close();
   }
 });
