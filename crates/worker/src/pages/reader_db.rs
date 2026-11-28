@@ -10,12 +10,15 @@ use super::source::{
 use super::{core_text, warn};
 use crate::api::body::json_string;
 use crate::keys;
+use crate::media;
 use plumblog_markdown::Rendered;
 use plumblog_model::{PostId, Result, TagId};
+use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
-    ORIGIN_KEY, PostKind, PostSummary, ReaderFilter, ReaderLink, ReaderPost, ReaderStore,
+    Media, ORIGIN_KEY, PostKind, PostSummary, ReaderFilter, ReaderLink, ReaderPost, ReaderStore,
     ReaderTag, ReaderTaxonPage, SettingsStore, TaxonomyStore,
 };
+use std::collections::BTreeMap;
 
 /// Site settings keys (JSON values). Every one has a default, so a fresh site renders.
 pub const SITE_TITLE_KEY: &str = "site_title";
@@ -213,6 +216,42 @@ fn pages(rows: Vec<ReaderTaxonPage>) -> Vec<TaxonPage> {
         .collect()
 }
 
+/// The media a body uses as the renderer wants them. Unreadable `variants_json` is logged and
+/// the image is still sized, just without sources; a row with no usable size is left out.
+fn post_images(rows: Vec<Media>) -> BTreeMap<i64, PostImage> {
+    rows.into_iter()
+        .filter_map(|m| {
+            let (width, height) = (u32::try_from(m.width).ok()?, u32::try_from(m.height).ok()?);
+            let variants = match media::variants(&m.variants_json) {
+                Ok(v) => v
+                    .into_iter()
+                    .filter_map(|v| {
+                        Some(ImageVariant {
+                            name: media::last_segment(&v.key).to_owned(),
+                            mime: v.mime,
+                            width: u32::try_from(v.width).ok()?,
+                        })
+                    })
+                    .collect(),
+                Err(why) => {
+                    warn(&format!(
+                        "reader.media_variants_bad id={} detail={why}",
+                        m.id.0
+                    ));
+                    Vec::new()
+                }
+            };
+            let image = PostImage {
+                name: media::last_segment(&m.r2_key).to_owned(),
+                width,
+                height,
+                variants,
+            };
+            Some((m.id.0, image))
+        })
+        .collect()
+}
+
 fn clamp(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -252,8 +291,8 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
         })
     }
 
-    // 1 query when there is no such post; else 3 (post, translations, neighbours); 2 for a
-    // page, which has no neighbours.
+    // 1 query when there is no such post; else 4 (post, media, translations, neighbours); 3
+    // for a page, which has no neighbours.
     async fn post(&self, lang: &str, slug: &str) -> Result<Option<Neighbours>> {
         let Some(found) = self.0.reader_post(lang, slug).await? else {
             return Ok(None);
@@ -261,6 +300,7 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
         let group = found.post.translation_group;
         let is_post = found.post.kind == PostKind::Post;
         let mut post = from_full(found);
+        let media = post_images(self.0.reader_post_media(post.id).await?);
         post.translations = self
             .0
             .reader_translations(group)
@@ -275,7 +315,12 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
         } else {
             (None, None)
         };
-        Ok(Some(Neighbours { post, older, newer }))
+        Ok(Some(Neighbours {
+            post,
+            older,
+            newer,
+            media,
+        }))
     }
 
     // 1 query.

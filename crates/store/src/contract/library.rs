@@ -996,3 +996,35 @@ pub async fn public_media_follows_live_posts<S: Store>(db: &S) -> Check {
     eq!("unpublished: cover", public(cover).await?, None)?;
     eq!("unpublished: shared", public(later).await?, None)
 }
+
+/// `reader_post_media`: the rows of the media a post body uses, by id; the cover and other
+/// posts' media are not in it, and a post with none gets an empty list.
+pub async fn reader_post_media_lists_body_media<S: Store>(db: &S) -> Check {
+    let alice = user(db, "alice").await?;
+    let mut ids = Vec::new();
+    for i in 0..4 {
+        let key = format!("r{i}.png");
+        ids.push(ok("create_media", db.create_media(media(&key, i)).await)?);
+    }
+    let [a, b, cover, other] = ids[..] else {
+        return Err("four media".into());
+    };
+    let mut p = post(alice, "en", "with-images", PostStatus::Published);
+    p.media_ids = vec![b, a];
+    p.cover_media_id = Some(cover);
+    let pid = save(db, p).await?;
+    let mut o = post(alice, "en", "other", PostStatus::Published);
+    o.media_ids = vec![other];
+    let oid = save(db, o).await?;
+    let bare = save(db, post(alice, "en", "bare", PostStatus::Published)).await?;
+
+    let rows = ok("reader_post_media", db.reader_post_media(pid).await)?;
+    let got: Vec<MediaId> = rows.iter().map(|m| m.id).collect();
+    eq!("body media only, by id", got, vec![a, b])?;
+    let want = ok("get_media", db.get_media(a).await)?;
+    eq!("the whole row", rows.first(), Some(&want))?;
+    let rows = ok("reader_post_media other", db.reader_post_media(oid).await)?;
+    eq!("another post's", rows.len(), 1)?;
+    let none = ok("reader_post_media bare", db.reader_post_media(bare).await)?;
+    eq!("no media", none.len(), 0)
+}

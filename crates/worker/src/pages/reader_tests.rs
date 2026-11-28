@@ -282,14 +282,14 @@ fn a_cover_becomes_an_absolute_social_card() {
     published(&db, PostKind::Post, "with-cover", Some(id));
     published(&db, PostKind::Page, "about-cover", Some(id));
     published(&db, PostKind::Post, "no-cover", None);
-    // Largest WebP up to 1200 px (AVIF is not a card type for most networks).
-    let img = format!("https://blog.example/media/{}/cover-960.webp", id.0);
+    // Widest WebP up to 1600 px, with its own size.
+    let img = format!("https://blog.example/media/{}/cover-1600.webp", id.0);
     for slug in ["with-cover", "about-cover"] {
         let html = get(&db, &format!("/{slug}")).1;
         for tag in [
             format!("<meta property=\"og:image\" content=\"{img}\">"),
-            "<meta property=\"og:image:width\" content=\"960\">".to_owned(),
-            "<meta property=\"og:image:height\" content=\"480\">".to_owned(),
+            "<meta property=\"og:image:width\" content=\"1600\">".to_owned(),
+            "<meta property=\"og:image:height\" content=\"800\">".to_owned(),
             "<meta property=\"og:image:alt\" content=\"A &quot;quoted&quot; view\">".to_owned(),
             "<meta name=\"twitter:card\" content=\"summary_large_image\">".to_owned(),
             format!("<meta name=\"twitter:image\" content=\"{img}\">"),
@@ -299,6 +299,16 @@ fn a_cover_becomes_an_absolute_social_card() {
             assert!(html.contains(&tag), "{slug}: missing {tag}");
         }
     }
+    // The cover figure is a <picture>: AVIF first, then WebP.
+    let html = get(&db, "/with-cover").1;
+    let avif = html
+        .find("<source type=\"image/avif\"")
+        .expect("avif source");
+    let webp = html
+        .find("<source type=\"image/webp\"")
+        .expect("webp source");
+    assert!(avif < webp);
+    assert!(html.contains("/media/1/cover-480.avif 480w, /media/1/cover-960.avif 960w\""));
     let plain = get(&db, "/no-cover").1;
     for gone in ["og:image", "twitter:image", "\"image\":"] {
         assert!(!plain.contains(gone), "{gone} without a cover");

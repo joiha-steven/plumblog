@@ -49,7 +49,7 @@ struct Target {
     bytes: i64,
 }
 
-fn last_segment(key: &str) -> &str {
+pub(crate) fn last_segment(key: &str) -> &str {
     key.rsplit('/').next().unwrap_or_default()
 }
 
@@ -86,6 +86,8 @@ pub(crate) struct Variant {
     pub key: String,
     pub mime: String,
     pub width: i64,
+    /// 0 when absent.
+    pub height: i64,
     pub bytes: Option<i64>,
     /// `""` when absent.
     pub sha256: String,
@@ -116,6 +118,7 @@ pub(crate) fn variants(text: &str) -> std::result::Result<Vec<Variant>, String> 
                     ("key", Value::Str(t)) => (v.key, seen) = (t, seen | 1),
                     ("mime", Value::Str(t)) => (v.mime, seen) = (t, seen | 2),
                     ("width", Value::Int(n)) => (v.width, seen) = (n, seen | 4),
+                    ("height", Value::Int(n)) => v.height = n,
                     ("bytes", Value::Int(n)) => v.bytes = Some(n),
                     ("sha256", Value::Str(t)) => v.sha256 = t,
                     _ => {}

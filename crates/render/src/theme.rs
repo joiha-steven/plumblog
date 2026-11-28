@@ -83,6 +83,9 @@ pub(crate) struct Manifest {
     /// other slot is not shown.
     #[serde(default)]
     slots: Vec<String>,
+    /// The `sizes` attribute of body images: how wide the theme draws them.
+    #[serde(default)]
+    image_sizes: Option<String>,
     #[serde(default)]
     groups: BTreeMap<String, Group>,
     #[serde(default)]
@@ -119,6 +122,7 @@ struct Shared {
     env: Environment<'static>,
     schema: Schema,
     slots: Vec<String>,
+    image_sizes: String,
     colors: Colors,
     /// Minified `faces.css` (font URLs filled in) and `style.css`.
     faces_css: String,
@@ -304,6 +308,10 @@ impl Theme {
             version: manifest.version,
             schema,
             slots: manifest.slots,
+            image_sizes: manifest
+                .image_sizes
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| crate::images::DEFAULT_SIZES.to_owned()),
             colors: manifest.colors,
             faces_css,
             style_css,
@@ -494,6 +502,7 @@ impl Theme {
                 preload,
                 colors: &self.look.colors,
                 options: &self.look.options,
+                image_sizes: &self.shared.image_sizes,
             },
         };
         self.run(kind, ser(&ctx), data)
@@ -605,9 +614,15 @@ impl Theme {
     ) -> (PageKind, String, Value) {
         let entry = self.entry(post);
         let description = entry.excerpt.clone();
+        let html = crate::images::sized(
+            &post.body.html,
+            &post.media,
+            &self.shared.image_sizes,
+            post.cover.is_some(),
+        );
         let data = PostData {
             entry,
-            html: &post.body.html,
+            html: &html,
             has_code: post.body.has_code,
             has_math: post.body.has_math,
             has_embed: post.body.has_embed,
@@ -770,6 +785,8 @@ struct ThemeData<'a> {
     preload: Vec<&'a str>,
     colors: &'a Colors,
     options: &'a BTreeMap<String, Json>,
+    /// The theme's `image_sizes`: the `sizes` of its images.
+    image_sizes: &'a str,
 }
 
 /// One render and what the Worker should log about it.

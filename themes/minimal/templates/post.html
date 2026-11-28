@@ -7,7 +7,11 @@
 {%- endif %}
 {%- if post.cover %}
 {#- The cover is the largest thing on screen; fetch it alongside the fonts, not after layout. #}
-<link rel="preload" as="image" href="{{ post.cover.src }}"{% if post.cover.srcset %} imagesrcset="{{ post.cover.srcset }}" imagesizes="(min-width: 52rem) 52rem, 100vw"{% endif %} fetchpriority="high">
+{%- if post.cover.sources %}
+<link rel="preload" as="image" type="{{ post.cover.sources[0].mime }}" imagesrcset="{{ post.cover.sources[0].srcset }}" imagesizes="{{ theme.image_sizes }}" fetchpriority="high">
+{%- else %}
+<link rel="preload" as="image" href="{{ post.cover.src }}"{% if post.cover.srcset %} imagesrcset="{{ post.cover.srcset }}" imagesizes="{{ theme.image_sizes }}"{% endif %} fetchpriority="high">
+{%- endif %}
 {%- endif %}
 {%- endblock %}
 {% block main %}
@@ -24,7 +28,9 @@
     {%- endif %}
     {%- if post.cover %}
     <figure class="cover">
-      <img src="{{ post.cover.src }}"{% if post.cover.srcset %} srcset="{{ post.cover.srcset }}" sizes="(min-width: 52rem) 52rem, 100vw"{% endif %} width="{{ post.cover.width }}" height="{{ post.cover.height }}" alt="{{ post.cover.alt }}" fetchpriority="high" decoding="async">
+      {%- if post.cover.sources %}<picture>{% for s in post.cover.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ theme.image_sizes }}">{% endfor %}{% endif %}
+      <img src="{{ post.cover.src }}"{% if post.cover.srcset %} srcset="{{ post.cover.srcset }}" sizes="{{ theme.image_sizes }}"{% endif %} width="{{ post.cover.width }}" height="{{ post.cover.height }}" alt="{{ post.cover.alt }}" fetchpriority="high" decoding="async">
+      {%- if post.cover.sources %}</picture>{% endif %}
     </figure>
     {%- endif %}
   </header>

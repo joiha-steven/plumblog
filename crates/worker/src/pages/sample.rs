@@ -264,6 +264,7 @@ impl ReaderSource for SampleSource {
             post: all[i].clone(),
             newer: i.checked_sub(1).map(|j| all[j].clone()),
             older: all.get(i + 1).map(|p| (*p).clone()),
+            media: std::collections::BTreeMap::default(),
         }))
     }
 
