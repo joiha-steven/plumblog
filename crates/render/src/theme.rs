@@ -614,7 +614,12 @@ impl Theme {
     ) -> (PageKind, String, Value) {
         let entry = self.entry(post);
         let description = entry.excerpt.clone();
-        let html = crate::images::sized(&post.body.html, &post.media, &self.shared.image_sizes);
+        let html = crate::images::sized(
+            &post.body.html,
+            &post.media,
+            &self.shared.image_sizes,
+            post.cover.is_some(),
+        );
         let data = PostData {
             entry,
             html: &html,
