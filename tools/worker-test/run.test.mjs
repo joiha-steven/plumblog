@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const { NODE_TEST_CONTEXT, ...BASE_ENV } = process.env; // else node treats the child as a test worker
+const { NODE_TEST_CONTEXT, WORKER_TEST_SHARD, ...BASE_ENV } = process.env; // else node treats the child as a test worker
 const runner = (fixture, env) =>
   spawnSync(process.execPath, [join(HERE, "run.mjs")], {
     encoding: "utf8",
@@ -23,6 +23,12 @@ for (const [reporter, summary] of [["tap", /# duration_ms/], ["spec", /duration_
     assert.match(r.stdout, /marker-expected-one-got-two/);
     assert.match(r.stdout, /passes/);
     assert.match(r.stdout, summary);
+    // The timing table goes to stderr; stdout stays what the reporter wrote.
+    assert.match(r.stderr, /per-file wall time, slowest first/);
+    assert.match(r.stderr, /bad\.test\.mjs +\d+\.\d s/);
+    assert.match(r.stderr, /ok\.test\.mjs +\d+\.\d s/);
+    assert.match(r.stderr, /2\/2 files, run [\d.]+ s, sum of files [\d.]+ s, concurrency \d+, availableParallelism \d+/);
+    assert.doesNotMatch(r.stdout, /per-file wall time/);
   });
 }
 
@@ -32,4 +38,19 @@ test("the whole-run bound names the unfinished file, kills it and exits non-zero
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /run exceeded 3 s/);
   assert.match(r.stderr, /stuck\.test\.mjs/);
+});
+
+test("WORKER_TEST_SHARD runs only that shard's files; the shards together run all", () => {
+  const ran = (k) => {
+    const r = runner("run-fail", { WORKER_TEST_REPORTER: "tap", WORKER_TEST_SHARD: `${k}/2` });
+    return [...r.stderr.matchAll(/^ {2}(\S+\.test\.mjs) /gm)].map((m) => m[1]);
+  };
+  const [a, b] = [ran(1), ran(2)];
+  assert.deepEqual([...a, ...b].sort(), ["bad.test.mjs", "ok.test.mjs"]);
+});
+
+test("a malformed WORKER_TEST_SHARD fails the run instead of running everything", () => {
+  const r = runner("run-fail", { WORKER_TEST_SHARD: "3/2" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /WORKER_TEST_SHARD/);
 });

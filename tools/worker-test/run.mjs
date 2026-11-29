@@ -2,30 +2,72 @@
 // parallel), with a bound on the whole run: when it is exceeded, the files that have not
 // finished are named and the run fails, instead of sitting idle until CI cancels the job.
 // A single stuck test is named sooner by the per-test timer in harness.mjs.
-import { readdirSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { run } from "node:test";
 import { spec, tap } from "node:test/reporters";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseShard, shardOf } from "./shards.mjs";
 
+// Measured on CI (4 cores, concurrency 3): 486 s for the whole suite, sum of files 1403 s; the
+// run is CPU-bound, so CI splits it in two jobs with WORKER_TEST_SHARD=k/2 (shards.mjs), each
+// about 40% / 60% of that. 16 idle cores: about 95 s.
 // A hang guard, not a speed gate: a hang is normally caught much sooner by the per-test timer,
 // so this only backstops what that cannot see. 15 min since 2026-11-29: main's CI run took 564 s
 // of the old 600 s and a PR's run hit the cap with nothing failing (speed-up: issue #168);
 // lower it again once the suite is faster.
+// The cap applies per shard.
 // WORKER_TEST_TOTAL_MS, WORKER_TEST_DIR and WORKER_TEST_REPORTER exist for run.test.mjs only.
 const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? 900_000);
 
 const dir = process.env.WORKER_TEST_DIR ?? dirname(fileURLToPath(import.meta.url));
+const shard = parseShard(process.env.WORKER_TEST_SHARD);
 const files = readdirSync(dir)
   .filter((f) => f.endsWith(".test.mjs"))
+  .filter((f) => shard === undefined || shardOf(f) === shard)
   .sort()
   .map((f) => join(dir, f));
+
+const concurrency = Math.max(1, availableParallelism() - 1);
+const startedAt = Date.now();
+const timingDir = mkdtempSync(join(tmpdir(), "plumblog-worker-timing."));
+const timingFile = join(timingDir, "times.tsv");
+process.env.WORKER_TEST_TIMING_FILE = timingFile; // inherited by the file processes
+
+// One line per finished file (slowest first), then the totals. On stderr so the TAP on stdout
+// stays exactly what the reporter wrote. Files cut off by the bound have no line.
+function printTiming() {
+  let rows = [];
+  try {
+    rows = readFileSync(timingFile, "utf8").trim().split("\n").filter(Boolean).map((l) => {
+      const [f, ms] = l.split("\t");
+      return { name: f.startsWith(dir) ? f.slice(dir.length + 1) : f, ms: Number(ms) };
+    });
+  } catch {
+    // No file finished, nothing to print.
+  }
+  rows.sort((a, b) => b.ms - a.ms);
+  const w = Math.max(0, ...rows.map((r) => r.name.length));
+  const lines = rows.map((r) => `  ${r.name.padEnd(w)}  ${(r.ms / 1000).toFixed(1).padStart(6)} s`);
+  const sum = rows.reduce((t, r) => t + r.ms, 0);
+  console.error(
+    `\nworker-test: per-file wall time, slowest first\n${lines.join("\n")}\n` +
+      `worker-test: ${rows.length}/${files.length} files, run ${((Date.now() - startedAt) / 1000).toFixed(1)} s, ` +
+      `sum of files ${(sum / 1000).toFixed(1)} s, concurrency ${concurrency}, availableParallelism ${availableParallelism()}`,
+  );
+  rmSync(timingDir, { recursive: true, force: true });
+}
 
 const unfinished = new Set(files);
 let failed = false;
 const controller = new AbortController();
-const stream = run({ files, concurrency: Math.max(1, availableParallelism() - 1), signal: controller.signal });
+const stream = run({
+  files,
+  concurrency,
+  signal: controller.signal,
+  execArgv: ["--import", pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "timing-hook.mjs")).href],
+});
 stream.on("test:summary", (d) => unfinished.delete(d.file));
 stream.on("test:fail", () => (failed = true));
 const reporter = (process.env.WORKER_TEST_REPORTER ?? (process.stdout.isTTY ? "spec" : "tap")) === "spec" ? spec : tap;
@@ -34,6 +76,7 @@ out.pipe(process.stdout);
 // Leave when the reporter has written its last byte (summary included); exiting on the test
 // stream's own end would cut the output short.
 out.on("end", () => {
+  printTiming();
   process.exitCode = failed ? 1 : 0;
   process.stdout.write("", () => process.exit());
 });
@@ -42,6 +85,7 @@ setTimeout(() => {
   const names = [...unfinished].map((f) => `  ${f.slice(dir.length + 1)}`).join("\n");
   console.error(`\nworker-test: FAIL: run exceeded ${TOTAL_MS / 1000} s; files not yet reported finished (reports arrive in file order, so a later file may be done):\n${names}`);
   controller.abort();
+  printTiming();
   // scripts/worker-test's exit trap kills any wrangler group the aborted files left behind.
   setTimeout(() => process.exit(1), 2_000);
 }, TOTAL_MS).unref();
