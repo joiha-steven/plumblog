@@ -14,8 +14,9 @@ blog guide options
 
 ## Enable, configure, disable
 
-Bundled plugins are the folders in `plugins/` of the deployed version. The API accepts any
-well-formed name without checking it exists, so take names from that folder.
+Bundled plugins are the folders in `plugins/` of the deployed version (none yet: tell the owner
+there is nothing to enable). The API accepts any well-formed name without checking it exists,
+so take names from that folder.
 
 | Do | Request |
 |---|---|
@@ -25,10 +26,10 @@ well-formed name without checking it exists, so take names from that folder.
 | Set one option | `PUT /api/v1/plugins/{name}/options/{key}` `{"value": ...}` |
 | Reset all options to defaults | `DELETE /api/v1/plugins/{name}/options` |
 
-Option keys and value shapes come from the plugin's `plugin.toml`; `blog guide options` gives
-the rules each value must pass. A value that fails them is not refused by the API: the page
-uses the default and logs `option.invalid`. Read the plugin's `plugin.toml` and check values
-yourself before writing.
+Option keys and value shapes: `GET /api/v1/plugins/{name}/declarations` (from its
+`plugin.toml`); `blog guide options` gives the rules each value must pass. A value that fails
+them is not refused by the API: the page uses the default and logs `option.invalid`. Check
+values yourself before writing.
 
 After a change, load a page that has the plugin's slot and confirm it shows. A plugin whose
 partial fails is left out of the page and logged as `plugin.broken`; the blog keeps working.
