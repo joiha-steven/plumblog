@@ -155,4 +155,52 @@ describe("media without sizes", () => {
     const mixed = await post({ status: "published", markdown: `![a](/media/${y}/a.jpg) ![b](/media/${x}/b.jpg)`, cover_media_id: y });
     assert.deepEqual(mixed.json.notices, [{ code: CODE, ids: [y] }]);
   });
+
+  test("a create replayed with the same client_id answers the notice again and logs nothing more", async () => {
+    const id = await upload();
+    const body = { client_id: "retry-1", markdown: `![Heron](/media/${id}/heron.jpg)`, status: "published" };
+    const before = logLines().length;
+    const first = await post(body);
+    assert.equal(first.status, 201, first.text);
+    assert.deepEqual(first.json.notices, [{ code: CODE, ids: [id] }]);
+    assert.equal(logLines().length, before + 1);
+    const again = await post(body);
+    assert.equal(again.status, 201, again.text);
+    assert.equal(again.json.id, first.json.id, "the same post");
+    assert.deepEqual(again.json.notices, [{ code: CODE, ids: [id] }], "the lost answer is not told sizes are fine");
+    assert.equal(logLines().length, before + 1, "a replay writes no log line");
+  });
+
+  test("an update resent with the same version and body answers the notice again and logs nothing more", async () => {
+    const id = await upload();
+    const live = await post({ markdown: `![Heron](/media/${id}/heron.jpg)`, status: "published" });
+    const before = logLines().length;
+    const patch = { expected_version: live.json.version, title: "Herons resent" };
+    const first = await api("PATCH", `/api/v1/posts/${live.json.id}`, { body: patch });
+    assert.equal(first.status, 200, first.text);
+    assert.deepEqual(first.json.notices, [{ code: CODE, ids: [id] }]);
+    assert.equal(logLines().length, before + 1);
+    const again = await api("PATCH", `/api/v1/posts/${live.json.id}`, { body: patch });
+    assert.equal(again.status, 200, again.text);
+    assert.equal(again.json.version, first.json.version, "nothing was written");
+    assert.deepEqual(again.json.notices, [{ code: CODE, ids: [id] }]);
+    assert.equal(logLines().length, before + 1, "the stale-but-equal answer writes no log line");
+  });
+
+  test("GET of a post shows the notice, logs nothing, and is empty once the sizes exist; lists carry no notices", async () => {
+    const id = await upload();
+    const live = await post({ markdown: `![Heron](/media/${id}/heron.jpg)`, status: "published" });
+    const before = logLines().length;
+    const got = await api("GET", `/api/v1/posts/${live.json.id}`);
+    assert.equal(got.status, 200, got.text);
+    assert.deepEqual(got.json.notices, [{ code: CODE, ids: [id] }]);
+    const draft = await post({ markdown: `![Heron](/media/${id}/heron.jpg)` });
+    assert.deepEqual((await api("GET", `/api/v1/posts/${draft.json.id}`)).json.notices, [], "a draft has none");
+    const list = await api("GET", "/api/v1/posts?limit=100");
+    assert.ok(list.json.posts.length > 0);
+    assert.ok(list.json.posts.every((p) => !("notices" in p)), "lists do no per-row reads");
+    assert.equal(logLines().length, before, "GET logs nothing");
+    await addSizes(id);
+    assert.deepEqual((await api("GET", `/api/v1/posts/${live.json.id}`)).json.notices, []);
+  });
 });
