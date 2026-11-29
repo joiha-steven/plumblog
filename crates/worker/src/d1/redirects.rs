@@ -1,7 +1,7 @@
 use plumblog_model::Result;
 use plumblog_store::{Redirect, RedirectStore};
 
-use super::{D1Store, Stmt, bump, bump_if, int, invalid, text};
+use super::{D1Store, Stmt, bound, bump, bump_if, int, invalid, text};
 
 /// The statements of `put_redirect`, for its own batch and for `save_post`'s.
 pub(super) fn put_redirect_stmts(
@@ -32,6 +32,73 @@ pub(super) fn put_redirect_stmts(
              ON CONFLICT (from_path) DO UPDATE SET to_path = excluded.to_path, \
              created_at = excluded.created_at",
             &[text(from), text(to), int(now)?],
+        )?,
+    ])
+}
+
+/// The statements that keep a user's old author URLs working when their slug changes, run in
+/// the same batch and BEFORE the `UPDATE users` (they read the old slug from the row). Nothing
+/// happens when the slug is unchanged or the user has no published post. Rows:
+/// `/author/<old>` -> `/author/<new>` and, for each language the user has published posts in,
+/// `/<lang>/author/<old>` -> `/<lang>/author/<new>` (the store does not know the default
+/// language, so the root form is written whenever any language has posts). Like a post's move:
+/// no loops (nothing redirects away from the new URLs) and no chains (rows that pointed at an
+/// old URL now point at the new one). 4 statements.
+pub(super) fn author_slug_stmts(
+    store: &D1Store,
+    id: i64,
+    new_slug: &str,
+    now: i64,
+) -> Result<Vec<Stmt>> {
+    let old = "(SELECT slug FROM users WHERE id = ?)";
+    let live = "EXISTS (SELECT 1 FROM posts INDEXED BY posts_author_listing WHERE author_id = ? \
+                AND status = 'published' AND kind = 'post')";
+    let upsert = "ON CONFLICT (from_path) DO UPDATE SET to_path = excluded.to_path, \
+                  created_at = excluded.created_at";
+    Ok(vec![
+        store.stmt(
+            "author_slug_unloop",
+            &format!(
+                "DELETE FROM redirects WHERE {old} <> ? AND \
+                 (from_path = '/author/' || ? OR from_path GLOB '/*/author/' || ?)"
+            ),
+            &[bound(id), text(new_slug), text(new_slug), text(new_slug)],
+        )?,
+        store.stmt(
+            "author_slug_unchain",
+            &format!(
+                "UPDATE redirects SET to_path = replace(to_path, '/author/' || {old}, \
+                 '/author/' || ?) WHERE {old} <> ? AND \
+                 (to_path = '/author/' || {old} OR to_path GLOB '/*/author/' || {old})"
+            ),
+            &[
+                bound(id),
+                text(new_slug),
+                bound(id),
+                text(new_slug),
+                bound(id),
+                bound(id),
+            ],
+        )?,
+        store.stmt(
+            "author_slug_redirect",
+            &format!(
+                "INSERT INTO redirects (from_path, to_path, created_at) \
+                 SELECT '/author/' || u.slug, '/author/' || ?, ? FROM users u \
+                 WHERE u.id = ? AND u.slug <> ? AND {live} {upsert}"
+            ),
+            &[text(new_slug), int(now)?, bound(id), text(new_slug), bound(id)],
+        )?,
+        store.stmt(
+            "author_slug_redirect_langs",
+            &format!(
+                "INSERT INTO redirects (from_path, to_path, created_at) \
+                 SELECT '/' || l.lang || '/author/' || u.slug, '/' || l.lang || '/author/' || ?, ? \
+                 FROM users u JOIN (SELECT DISTINCT lang FROM posts INDEXED BY posts_author_listing \
+                 WHERE author_id = ? AND status = 'published' AND kind = 'post') l \
+                 WHERE u.id = ? AND u.slug <> ? {upsert}"
+            ),
+            &[text(new_slug), int(now)?, bound(id), bound(id), text(new_slug)],
         )?,
     ])
 }

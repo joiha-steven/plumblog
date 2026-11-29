@@ -133,8 +133,6 @@ pub struct ReaderSitemapRow {
     pub translation_group: PostId,
     /// A static page (kind `page`), not a post.
     pub is_page: bool,
-    /// The author's page slug: author pages come from these rows, with no query of their own.
-    pub author_slug: String,
 }
 
 /// The posts around one post in date order.
@@ -210,6 +208,10 @@ pub trait ReaderStore {
     /// The author with page slug `slug`, whatever their state; `None` if there is none.
     /// 1 query.
     async fn reader_author(&self, slug: &str) -> Result<Option<ReaderAuthor>>;
+    /// Every (user, language) among `langs` with a published post (kind `post`): the author
+    /// pages that exist. `slug` is the page slug and `name` the display name; ordered by slug,
+    /// user id, then the order of `langs`. 1 query; none for an empty list.
+    async fn reader_author_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>>;
     /// The `langs` in which the author has a published post (kind `post`), in the order
     /// given. 1 query; none for an empty list.
     async fn reader_author_langs(&self, author: UserId, langs: &[String]) -> Result<Vec<String>>;

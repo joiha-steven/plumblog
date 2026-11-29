@@ -276,8 +276,8 @@ impl ReaderStore for D1Store {
             .collect()
     }
 
-    // 2 queries: the newest posts and the newest pages, each by posts_by_date (no sort), merged
-    // here (at most 2 x limit rows, and pages are few); then the users' slugs (one row per user).
+    // 1 query: the newest posts and the newest pages, each by posts_by_date (no sort), merged
+    // here; at most 2 x limit rows, and pages are few.
     async fn reader_sitemap(&self, limit_n: u32) -> Result<Vec<ReaderSitemapRow>> {
         let n = limit_n.min(READER_SITEMAP_MAX);
         let s = self.stmt(
@@ -293,34 +293,26 @@ impl ReaderStore for D1Store {
                 updated_at: r.int()?,
                 translation_group: PostId(r.int()?),
                 is_page: false,
-                author_slug: String::new(),
             };
             let (at, id) = (r.int()?, r.int()?);
             row.is_page = r.int()? == 1;
-            let author = r.int()?;
-            rows.push((at, id, author, row));
+            rows.push((at, id, row));
         }
         // Newest first, like every reader list: published_at DESC, id DESC.
-        rows.sort_by_key(|(at, id, _, _)| std::cmp::Reverse((*at, *id)));
+        rows.sort_by_key(|(at, id, _)| std::cmp::Reverse((*at, *id)));
         rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));
-        // The second query: one row per user, to name each row's author.
-        let s = self.stmt("reader_sitemap_authors", sql::AUTHOR_SLUGS, &[])?;
-        let mut slugs = std::collections::HashMap::new();
-        for r in &mut self.rows(s).await? {
-            slugs.insert(r.int()?, r.text()?);
-        }
-        Ok(rows
-            .into_iter()
-            .map(|(_, _, author, mut row)| {
-                row.author_slug = slugs.get(&author).cloned().unwrap_or_default();
-                row
-            })
-            .collect())
+        Ok(rows.into_iter().map(|(_, _, row)| row).collect())
     }
 
     // 1 query (none for an empty list): an EXISTS on post_tags_tag per tag and language.
     async fn reader_tag_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>> {
         self.taxon_pages("reader_tag_pages", sql::tag_pages(langs.len()), langs)
+            .await
+    }
+
+    // 1 query (none for an empty list): an EXISTS on posts_author_listing per user and language.
+    async fn reader_author_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>> {
+        self.taxon_pages("reader_author_pages", sql::author_pages(langs.len()), langs)
             .await
     }
 

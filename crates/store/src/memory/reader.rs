@@ -251,11 +251,6 @@ impl ReaderStore for MemoryStore {
                     updated_at: p.updated_at,
                     translation_group: p.translation_group,
                     is_page: p.kind == PostKind::Page,
-                    author_slug: s
-                        .users
-                        .get(&p.author_id)
-                        .map(|u| u.slug.clone())
-                        .unwrap_or_default(),
                 })
                 .collect()
         }))
@@ -317,6 +312,29 @@ impl ReaderStore for MemoryStore {
                     slug: u.slug.clone(),
                     display_name: u.display_name.clone(),
                 })
+        }))
+    }
+
+    async fn reader_author_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>> {
+        Ok(self.read(|s| {
+            let mut users: Vec<_> = s.users.values().collect();
+            users.sort_by(|a, b| (&a.slug, a.id).cmp(&(&b.slug, b.id)));
+            let mut out = Vec::new();
+            for u in users {
+                for l in langs {
+                    if s.posts
+                        .values()
+                        .any(|p| listed(p) && p.lang == *l && p.author_id == u.id)
+                    {
+                        out.push(ReaderTaxonPage {
+                            slug: u.slug.clone(),
+                            name: u.display_name.clone(),
+                            lang: l.clone(),
+                        });
+                    }
+                }
+            }
+            out
         }))
     }
 

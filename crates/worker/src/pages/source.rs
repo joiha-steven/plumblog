@@ -129,8 +129,6 @@ pub struct SitemapPost {
     pub group: i64,
     /// A static page, not a post: it makes no language home.
     pub is_page: bool,
-    /// The author's page slug: the author pages are read off these rows.
-    pub author_slug: String,
 }
 
 /// A post with its chronological neighbours.
@@ -171,6 +169,9 @@ pub trait ReaderSource {
     async fn tag_langs(&self, tag: &Tag, langs: &[String]) -> Result<Vec<String>>;
     /// Which of `langs` have a published post in the series, in order. 1 query.
     async fn series_langs(&self, series: &SeriesInfo, langs: &[String]) -> Result<Vec<String>>;
+    /// Every (author, language) among `langs` with a published post: the author pages that
+    /// exist (sitemap), by slug; `name` is the display name. 1 query.
+    async fn author_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>>;
     /// Which of `langs` have a published post by the author, in order. 1 query.
     async fn author_langs(&self, author: &AuthorInfo, langs: &[String]) -> Result<Vec<String>>;
     /// Years that have posts, newest first.

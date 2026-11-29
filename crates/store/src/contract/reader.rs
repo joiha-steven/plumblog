@@ -652,14 +652,46 @@ pub async fn reader_author_filter_and_lookup<S: Store>(db: &S) -> Check {
             .map(|a| (a.slug, a.display_name)),
         Some(("alice".to_owned(), "alice".to_owned()))
     )?;
-    let map = ok("reader_sitemap", db.reader_sitemap(10).await)?;
+    Ok(())
+}
+
+/// Author pages (sitemap) come from their own read, not from the newest-posts window: an
+/// author whose only post is older than the window still has a page.
+pub async fn reader_author_pages_ignore_the_sitemap_window<S: Store>(db: &S) -> Check {
+    let alice = user(db, "alice").await?;
+    let bob = user(db, "bob").await?;
+    let carol = user(db, "carol").await?;
+    user(db, "dave").await?;
+    save(db, at(alice, "en", "a1", 100)).await?;
+    save(db, at(alice, "vi", "a2", 300)).await?;
+    save(db, at(bob, "en", "b1", 250)).await?;
+    save(db, post(bob, "fr", "draft", PostStatus::Draft)).await?;
+    save(db, at(carol, "vi", "old", 1)).await?;
+    let window = ok("reader_sitemap", db.reader_sitemap(3).await)?;
     eq!(
-        "sitemap rows name the author slug",
-        map.iter()
-            .map(|r| format!("{}:{}", r.slug, r.author_slug))
+        "a small sitemap window leaves the oldest post out",
+        window.iter().any(|r| r.slug == "old"),
+        false
+    )?;
+    let langs = ["en".to_owned(), "vi".to_owned(), "fr".to_owned()];
+    eq!(
+        "author pages: by slug then language order, only with published posts, however old",
+        ok("author pages", db.reader_author_pages(&langs).await)?
+            .into_iter()
+            .map(|p| format!("{}:{}:{}", p.slug, p.name, p.lang))
             .collect::<Vec<_>>(),
-        ["about:alice", "a2:alice", "b1:bob", "a3:alice", "a1:alice"]
-            .map(str::to_owned)
-            .to_vec()
+        [
+            "alice:alice:en",
+            "alice:alice:vi",
+            "bob:bob:en",
+            "carol:carol:vi"
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    )?;
+    eq!(
+        "no languages, no author pages",
+        ok("author pages", db.reader_author_pages(&[]).await)?.len(),
+        0
     )
 }

@@ -161,6 +161,8 @@ impl UserStore for MemoryStore {
         self.write(|s| {
             s.user_mut(id)?;
             s.check_user_unique(&profile.login, &profile.slug, Some(id))?;
+            let old_slug = s.user_mut(id)?.slug.clone();
+            s.redirect_author_slug(id, &old_slug, &profile.slug, now);
             let u = s.user_mut(id)?;
             u.login = profile.login;
             u.slug = profile.slug;
@@ -216,6 +218,10 @@ impl UserStore for MemoryStore {
                 return Err(conflict("session token hash already exists"));
             }
             let bump = profile.is_some();
+            if let Some(p) = &profile {
+                let old_slug = s.user_mut(id)?.slug.clone();
+                s.redirect_author_slug(id, &old_slug, &p.slug, now);
+            }
             let u = s.user_mut(id)?;
             if let Some(p) = profile {
                 u.login = p.login;

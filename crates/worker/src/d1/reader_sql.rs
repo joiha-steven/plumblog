@@ -172,18 +172,13 @@ pub(super) fn feed() -> String {
     )
 }
 
-/// Author id and page slug of every user, to name the sitemap rows' authors: one row per
-/// user (a scan of the small `users` table), instead of a lookup per post row.
-pub(super) const AUTHOR_SLUGS: &str = "SELECT id, slug FROM users";
-
 /// Sitemap: the newest posts and the newest pages, each an ordered read of `posts_by_date`
 /// (one `kind` per arm, so no sort); the caller merges them by (`published_at`, id).
 pub(super) fn sitemap() -> String {
     let arm = |kind: &str| {
         format!(
             "SELECT * FROM (SELECT p.lang, p.slug, p.updated_at, p.translation_group, \
-             p.published_at, p.id, p.kind = 'page', \
-             p.author_id \
+             p.published_at, p.id, p.kind = 'page' \
              FROM posts p WHERE p.status = 'published' \
              AND p.kind = '{kind}' ORDER BY p.published_at DESC, p.id DESC LIMIT ?)"
         )
@@ -274,6 +269,18 @@ pub(super) fn series_langs(n: usize) -> String {
 
 /// An author by page slug: the unique autoindex on `users.slug`, public columns only.
 pub(super) const AUTHOR: &str = "SELECT id, slug, display_name FROM users WHERE slug = ?";
+
+/// Author pages that exist: each (user, language) stops at its first published post
+/// (`posts_author_listing`, covering). Binds the `n` languages. `users` is read whole (one row
+/// per user); the name column is the display name.
+pub(super) fn author_pages(n: usize) -> String {
+    format!(
+        "SELECT u.slug, u.display_name, l.v FROM users u CROSS JOIN ({}) l WHERE EXISTS (SELECT 1 \
+         FROM posts p INDEXED BY posts_author_listing WHERE p.author_id = u.id AND {LISTED} \
+         AND p.lang = l.v) ORDER BY u.slug, u.id, l.o",
+        lang_values(n)
+    )
+}
 
 /// As [`tag_langs`] for author `?`, on `posts_author_listing`.
 pub(super) fn author_langs(n: usize) -> String {
@@ -602,7 +609,6 @@ mod plans {
         // The sitemap also reads each row's kind (language homes skip pages): same plan.
         assert!(sitemap().contains("p.kind = 'page'"));
         check(&c, "sitemap", &sitemap(), &["posts_by_date"], false);
-        check_scans(&c, "sitemap authors", AUTHOR_SLUGS, &[], false, &["users"]);
 
         // API pages of tags and series: a SEARCH on the slug's unique autoindex, no sort.
         for (table, cols, index) in [
@@ -709,6 +715,16 @@ mod plans {
             AUTHOR,
             &["sqlite_autoindex_users"],
             false,
+        );
+        check_scans(
+            &c,
+            "author pages",
+            &author_pages(3),
+            &[
+                "COVERING INDEX posts_author_listing (author_id=? AND status=? AND kind=? AND lang=?)",
+            ],
+            true,
+            &["u", "l", "CONSTANT ROW"],
         );
         check_scans(
             &c,

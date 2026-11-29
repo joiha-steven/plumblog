@@ -371,3 +371,110 @@ pub async fn restore_removes_redirect<S: Store>(db: &S) -> Check {
         1,
     )
 }
+
+async fn redirect_lines<S: Store>(db: &S) -> Got<Vec<String>> {
+    Ok(ok("list_redirects", db.list_redirects().await)?
+        .into_iter()
+        .map(|r| format!("{} -> {}", r.from_path, r.to_path))
+        .collect())
+}
+
+/// A user's slug change keeps their old author URLs working: one redirect per author page
+/// that existed (the root form and each language with published posts), chains collapse, and
+/// a draft-only author or an unchanged slug writes nothing.
+pub async fn author_slug_change_redirects<S: Store>(db: &S) -> Check {
+    let mai = user(db, "mai").await?;
+    let bob = user(db, "bob").await?;
+    let mut en = post(mai, "en", "a1", PostStatus::Published);
+    en.published_at = Some(1);
+    save(db, en).await?;
+    let mut vi = post(mai, "vi", "a2", PostStatus::Published);
+    vi.published_at = Some(1);
+    save(db, vi).await?;
+    save(db, post(bob, "en", "b1", PostStatus::Draft)).await?;
+    let profile = |slug: &str, login: &str| crate::ProfileUpdate {
+        login: login.to_owned(),
+        slug: slug.to_owned(),
+        display_name: "Mai".to_owned(),
+        bio: String::new(),
+    };
+    ok(
+        "same slug",
+        db.update_profile(mai, profile("mai", "mai"), 5).await,
+    )?;
+    eq!(
+        "an unchanged slug writes nothing",
+        redirect_lines(db).await?.len(),
+        0
+    )?;
+    ok(
+        "rename",
+        db.update_profile(mai, profile("mai-tran", "mai"), 6).await,
+    )?;
+    eq!(
+        "old author URLs redirect, per language with posts",
+        redirect_lines(db).await?,
+        [
+            "/author/mai -> /author/mai-tran",
+            "/en/author/mai -> /en/author/mai-tran",
+            "/vi/author/mai -> /vi/author/mai-tran",
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    )?;
+    ok(
+        "rename again",
+        db.update_profile(mai, profile("mai-t", "mai"), 7).await,
+    )?;
+    eq!(
+        "no chains: the first rows follow the author",
+        redirect_lines(db).await?,
+        [
+            "/author/mai -> /author/mai-t",
+            "/author/mai-tran -> /author/mai-t",
+            "/en/author/mai -> /en/author/mai-t",
+            "/en/author/mai-tran -> /en/author/mai-t",
+            "/vi/author/mai -> /vi/author/mai-t",
+            "/vi/author/mai-tran -> /vi/author/mai-t",
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    )?;
+    ok(
+        "back",
+        db.update_profile(mai, profile("mai", "mai"), 8).await,
+    )?;
+    eq!(
+        "going back to an old slug drops its rows (no loops)",
+        redirect_lines(db)
+            .await?
+            .iter()
+            .filter(|p| p.starts_with("/author/mai "))
+            .count(),
+        0
+    )?;
+    ok(
+        "draft-only author",
+        db.update_profile(
+            bob,
+            crate::ProfileUpdate {
+                login: "bob".to_owned(),
+                slug: "robert".to_owned(),
+                display_name: "B".to_owned(),
+                bio: String::new(),
+            },
+            9,
+        )
+        .await,
+    )?;
+    eq!(
+        "an author with no published post gets no rows",
+        redirect_lines(db)
+            .await?
+            .iter()
+            .filter(|p| p.contains("robert"))
+            .count(),
+        0
+    )?;
+    Ok(())
+}

@@ -249,7 +249,6 @@ impl ReaderSource for SampleSource {
                     })
                     .map_or(0, |i| i64::try_from(i).unwrap_or(0) + 1),
                 is_page: p.is_page,
-                author_slug: String::new(),
             })
             .collect())
     }
@@ -286,6 +285,10 @@ impl ReaderSource for SampleSource {
 
     async fn author(&self, _slug: &str) -> Result<Option<AuthorInfo>> {
         Ok(None)
+    }
+
+    async fn author_pages(&self, _langs: &[String]) -> Result<Vec<TaxonPage>> {
+        Ok(Vec::new())
     }
 
     async fn author_langs(&self, _author: &AuthorInfo, _langs: &[String]) -> Result<Vec<String>> {

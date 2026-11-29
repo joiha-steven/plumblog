@@ -352,14 +352,24 @@ impl UserStore for D1Store {
                 bound(id.0),
             ],
         )?;
-        // Bump only if the user exists; a conflict rolls back both.
+        // Bump only if the user exists; a conflict rolls back everything. The author URL
+        // redirects read the old slug, so they run before the update.
         let bump = bump_if(
             self,
             "EXISTS (SELECT 1 FROM users WHERE id = ?)",
             &[bound(id.0)],
         )?;
-        let results = self.batch("update_profile", vec![bump, s]).await?;
-        if Self::changes("update_profile", &results[1])? == 0 {
+        let mut stmts = vec![bump];
+        stmts.extend(super::redirects::author_slug_stmts(
+            self,
+            id.0,
+            &profile.slug,
+            now,
+        )?);
+        stmts.push(s);
+        let at = stmts.len() - 1;
+        let results = self.batch("update_profile", stmts).await?;
+        if Self::changes("update_profile", &results[at])? == 0 {
             return Err(user_not_found(id));
         }
         Ok(())
@@ -403,6 +413,9 @@ impl UserStore for D1Store {
         ];
         let write = if let Some(p) = &profile {
             stmts.push(bump(self)?);
+            stmts.extend(super::redirects::author_slug_stmts(
+                self, id.0, &p.slug, now,
+            )?);
             self.stmt(
                 "change_password",
                 "UPDATE users SET login = ?, slug = ?, display_name = ?, bio = ?, \

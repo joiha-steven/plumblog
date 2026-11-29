@@ -358,7 +358,6 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
                 updated_at: r.updated_at.div_euclid(1000),
                 group: r.translation_group.0,
                 is_page: r.is_page,
-                author_slug: r.author_slug,
             })
             .collect())
     }
@@ -409,6 +408,11 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
     // 1 query.
     async fn series_langs(&self, series: &SeriesInfo, langs: &[String]) -> Result<Vec<String>> {
         self.0.reader_series_langs(series.id, langs).await
+    }
+
+    // 1 query.
+    async fn author_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+        Ok(pages(self.0.reader_author_pages(langs).await?))
     }
 
     // 1 query.
