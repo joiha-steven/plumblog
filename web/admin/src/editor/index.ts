@@ -17,7 +17,7 @@ import { HREF, editHref, go } from "../router";
 import { closePop, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
 import { createEditor, inCode, removeCard, showCard } from "./cm";
-import { countWords, heading, link, linePrefix, wrap } from "./commands";
+import { HIGHLIGHTS, countWords, heading, highlight, link, linePrefix, wrap } from "./commands";
 import { libraryContent } from "./library";
 import { mdAlt, mdUrl } from "./md-text";
 import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey, startState } from "./drafts";
@@ -58,7 +58,11 @@ const TOOLS: Tool[][] = [
   [
     { id: "bold", icon: "bold", show: "all", key: `${MOD}B` },
     { id: "italic", icon: "italic", show: "all", key: `${MOD}I` },
-    { id: "strike", icon: "strike", show: "mid" },
+    { id: "highlight", icon: "highlight", show: "mid", key: `\u21e7${MOD}H` },
+    // Highlight takes strikethrough's place so the bar keeps its width; strikethrough stays in
+    // the selection bubble and, with underline, in "More".
+    { id: "underline", icon: "underline", show: "menu", key: `${MOD}U` },
+    { id: "strike", icon: "strike", show: "menu" },
     { id: "code", icon: "code", show: "mid" },
   ],
   [
@@ -88,7 +92,7 @@ const MAX_PICTURE = 20 * 1024 * 1024;
 const SHOW_CLASS: Record<Show, string> = { all: "", wide: " wide-only", mid: " wide-only mid", menu: " menu-only" };
 
 const toolName = (id: string): string =>
-  // i18n: admin.editor.tool.heading admin.editor.tool.bold admin.editor.tool.italic admin.editor.tool.strike admin.editor.tool.code admin.editor.tool.link admin.editor.tool.quote admin.editor.tool.picture admin.editor.tool.list admin.editor.tool.numbered admin.editor.tool.task admin.editor.tool.table admin.editor.tool.math admin.editor.tool.footnote admin.editor.tool.divider admin.editor.tool.undo admin.editor.tool.redo
+  // i18n: admin.editor.tool.heading admin.editor.tool.bold admin.editor.tool.italic admin.editor.tool.strike admin.editor.tool.code admin.editor.tool.link admin.editor.tool.quote admin.editor.tool.picture admin.editor.tool.list admin.editor.tool.numbered admin.editor.tool.task admin.editor.tool.table admin.editor.tool.math admin.editor.tool.footnote admin.editor.tool.divider admin.editor.tool.undo admin.editor.tool.redo admin.editor.tool.highlight admin.editor.tool.underline
   t(`admin.editor.tool.${id}`);
 
 const modeName = (m: Mode): string =>
@@ -551,6 +555,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       const items: [string, IconName][] = [
         ["bold", "bold"],
         ["italic", "italic"],
+        ["highlight", "highlight"],
         ["strike", "strike"],
         ["code", "code"],
         ["link", "link"],
@@ -965,6 +970,21 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     menu.addEventListener("mousedown", (e) => e.preventDefault());
     openPop(btn, menu, toolName("heading"), { below: true });
   };
+  const highlightMenu = (btn: HTMLElement) => {
+    const pots = h(
+      "div",
+      { class: "pots", role: "menu", "aria-label": toolName("highlight") },
+      ...HIGHLIGHTS.map((c) => {
+        // i18n: admin.editor.color.yellow admin.editor.color.green admin.editor.color.pink
+        const name = t(`admin.editor.color.${c}`);
+        const pot = h("button", { class: "pot", type: "button", role: "menuitem", "aria-label": name, title: name, onclick: () => (closePop(false), highlight(view, c)) });
+        pot.style.setProperty("--pot-color", `var(--hl-${c})`);
+        return pot;
+      }),
+    );
+    pots.addEventListener("mousedown", (e) => e.preventDefault());
+    openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots" });
+  };
   const moreMenu = (btn: HTMLElement) => {
     const hidden = TOOLS.flat().filter((x) => x.id !== "heading" && !toolbar.querySelector<HTMLElement>(`[data-tool="${x.id}"]`)?.offsetParent);
     const toggle = (id: "focus" | "typewriter", on: boolean, ic: IconName, label: string) =>
@@ -1006,6 +1026,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       bold: () => wrap(view, "**"),
       italic: () => wrap(view, "*"),
       strike: () => wrap(view, "~~"),
+      highlight: () => (btn ? highlightMenu(btn) : highlight(view, HIGHLIGHTS[0])),
+      underline: () => wrap(view, "++"),
       code: () => wrap(view, "`"),
       link: () => linkPrompt(view, btn),
       picture: () => picker.open(view.state.selection.main.head),
@@ -1031,6 +1053,13 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   };
   const toolButton = (x: Tool): HTMLElement => {
     const name = x.key ? `${toolName(x.id)} (${x.key})` : toolName(x.id);
+    if (x.id === "highlight") {
+      return h(
+        "button",
+        { class: `ib${SHOW_CLASS[x.show]}`, type: "button", "data-tool": x.id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": toolName(x.id), title: name },
+        icon(x.icon),
+      );
+    }
     if (x.id === "heading") {
       return h(
         "button",

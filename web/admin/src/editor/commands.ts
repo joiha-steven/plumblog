@@ -38,6 +38,48 @@ export function wrap(view: EditorView, open: string, close = open): void {
   view.focus();
 }
 
+/** Marker colors, as the renderer names them (`HIGHLIGHT_COLORS`); the first needs no tag. */
+export const HIGHLIGHTS = ["yellow", "green", "pink"] as const;
+export type Highlight = (typeof HIGHLIGHTS)[number];
+
+const OPEN_MARK = /==(?:\{([a-z]{1,16})\})?$/;
+
+/**
+ * Highlights each selection in `color` (`==text==`, `=={green}text==`). On text that is already
+ * highlighted, the same color removes it and another color replaces the tag.
+ */
+export function highlight(view: EditorView, color: Highlight): void {
+  const { state } = view;
+  const open = color === HIGHLIGHTS[0] ? "==" : `=={${color}}`;
+  view.dispatch(
+    state.changeByRange((r) => {
+      const m = state.sliceDoc(Math.max(0, r.from - 20), r.from).match(OPEN_MARK);
+      if (m && state.sliceDoc(r.to, r.to + 2) === "==") {
+        const at = r.from - m[0].length;
+        if ((m[1] ?? HIGHLIGHTS[0]) === color) {
+          return {
+            changes: [
+              { from: at, to: r.from },
+              { from: r.to, to: r.to + 2 },
+            ],
+            range: EditorSelection.range(at, r.to - m[0].length),
+          };
+        }
+        const shift = open.length - m[0].length;
+        return { changes: { from: at, to: r.from, insert: open }, range: EditorSelection.range(r.from + shift, r.to + shift) };
+      }
+      return {
+        changes: [
+          { from: r.from, insert: open },
+          { from: r.to, insert: "==" },
+        ],
+        range: EditorSelection.range(r.from + open.length, r.to + open.length),
+      };
+    }),
+  );
+  view.focus();
+}
+
 const PREFIX = /^(#{1,6} |> |- \[[ x]\] |- |\d+\. )/;
 
 /** Sets the current line's block prefix (`> `, `- `, `## `...), or removes it if it is the same. */
@@ -83,7 +125,7 @@ export function link(view: EditorView, from: number, to: number, url: string, fa
 /** Words for the counter: Markdown syntax and URLs do not count. */
 export function countWords(text: string): number {
   return text
-    .replace(/!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|[#>*_`~|[\]^:$-]+/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|==\{[a-z]{1,16}\}|[#>*_`~|[\]^:$=+-]+/g, " ")
     .split(/\s+/)
     .filter(Boolean).length;
 }

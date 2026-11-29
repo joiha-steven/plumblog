@@ -1347,6 +1347,9 @@ footnote = "Chú thích"
 divider = "Đường kẻ"
 undo = "Hoàn tác"
 redo = "Làm lại"
+# Highlight and underline
+highlight = "Tô màu"
+underline = "Gạch chân"
 
 [admin.editor.heading]
 paragraph = "Đoạn văn"
@@ -1368,6 +1371,17 @@ math = "Công thức"
 table = "Bảng"
 footnote = "Chú thích"
 divider = "Đường kẻ"
+# Highlight and underline
+highlight = "Tô màu"
+highlight_green = "Tô màu xanh lá"
+highlight_pink = "Tô màu hồng"
+underline = "Gạch chân"
+
+# Highlight and underline: marker colors
+[admin.editor.color]
+yellow = "Vàng"
+green = "Xanh lá"
+pink = "Hồng"
 
 [admin.syslog]
 title = "Nhật ký hệ thống"

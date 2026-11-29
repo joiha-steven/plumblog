@@ -241,6 +241,13 @@ fn pairs(palette: &BTreeMap<String, String>) -> Vec<(String, String)> {
             .filter(|k| k.starts_with("syn-"))
             .map(|k| (k.clone(), "surface".to_owned())),
     );
+    // Highlighter colors are optional (browsers draw `mark` themselves); text sits on them.
+    v.extend(
+        palette
+            .keys()
+            .filter(|k| k.starts_with("mark-"))
+            .map(|k| ("text".to_owned(), k.clone())),
+    );
     v
 }
 
@@ -276,6 +283,8 @@ fn contrast_findings(src: &str, manifest: &toml::Table) -> Vec<Finding> {
                 let line = match origin.get(&fg).or_else(|| origin.get(&bg)) {
                     Some(opt) => line_of(src, &format!("options.{opt}"), "default")
                         .or_else(|| line_of(src, &format!("options.{opt}"), "token")),
+                    // A highlighter pair is fixed by changing the highlighter color.
+                    None if bg.starts_with("mark-") => line_of(src, &format!("colors.{mode}"), &bg),
                     None => line_of(src, &format!("colors.{mode}"), &fg),
                 };
                 out.push(
