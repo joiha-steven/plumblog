@@ -41,6 +41,9 @@ pub struct NewMedia {
     pub sha256: Option<String>,
 }
 
+/// Most ids [`MediaStore::media_by_ids`] reads in its one query (D1 binds at most 100 values).
+pub const MEDIA_BY_IDS_MAX: usize = 90;
+
 /// One page of the media library, newest first (`created_at` DESC, id DESC).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MediaQuery {
@@ -73,6 +76,9 @@ pub trait MediaStore {
     /// apart. "Published" is the reader's own test (status alone). One read.
     async fn public_media(&self, id: MediaId) -> Result<Option<Media>>;
     async fn list_media(&self, query: MediaQuery) -> Result<Vec<Media>>;
+    /// The items with these ids, any order; unknown ids are skipped. 1 query for at most
+    /// [`MEDIA_BY_IDS_MAX`] ids (more are ignored: callers only warn about the first ones).
+    async fn media_by_ids(&self, ids: &[MediaId]) -> Result<Vec<Media>>;
     /// `NotFound`. Bumps the content version (alt text shows on reader pages).
     async fn set_media_alt(&self, id: MediaId, alt: &str) -> Result<()>;
     /// Posts that use the item in their body (`SavePost::media_ids`) or as cover, any

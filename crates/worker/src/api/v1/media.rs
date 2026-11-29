@@ -9,6 +9,7 @@
 
 use plumblog_auth::{Crypto, base64url};
 use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT, MAX_MEDIA_BODY, MEDIA_MIMES};
+use plumblog_model::sizes::{self, Stored};
 use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, image};
 use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia};
 use worker::js_sys::Reflect;
@@ -94,11 +95,32 @@ fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> String {
             m.uploaded_by.map_or(Out::Null, |u| Out::Int(u.0)),
         ),
         ("created_at", Out::Int(m.created_at)),
+        // Computed from `variants`, never stored: the rule is `plumblog_model::sizes`.
+        ("missing_sizes", Out::Bool(lacks_sizes(m))),
     ];
     if let Some(ids) = usage {
         fields.push(("usage", ids_json(ids)));
     }
     object(&fields)
+}
+
+/// Whether the item lacks sizes by the shared rule. A `variants_json` this code cannot read
+/// counts as lacking (the response shows it as `null` and logs it): the owner can make sizes again.
+pub(crate) fn lacks_sizes(m: &Media) -> bool {
+    match variants(&m.variants_json) {
+        Ok(list) => {
+            let stored: Vec<Stored> = list
+                .iter()
+                .map(|v| Stored {
+                    mime: &v.mime,
+                    width: v.width,
+                    height: (v.height > 0).then_some(v.height),
+                })
+                .collect();
+            sizes::lacks_sizes(m.width, m.height, &stored)
+        }
+        Err(_) => true,
+    }
 }
 
 fn decode_cursor(text: &str) -> Result<(i64, MediaId)> {
@@ -113,29 +135,79 @@ fn decode_cursor(text: &str) -> Result<(i64, MediaId)> {
     Ok((at, MediaId(id)))
 }
 
-/// `GET /api/v1/media`: newest first, keyset-paged; `missing_alt` and `unused` filter.
+/// Rows read per query while looking for items without sizes, and the most queries one request
+/// makes: the rule needs the JSON, so rows are filtered here, and a request stays cheap
+/// (at most 3 reads, 300 rows) however few rows match.
+const SCAN_PAGE: u32 = MAX_LIMIT;
+const SCAN_READS: usize = 3;
+
+fn cursor_of(m: &Media) -> (i64, MediaId) {
+    (m.created_at, m.id)
+}
+
+/// Up to `limit` items that lack sizes, newest first, from `base` on, and the keyset position
+/// to continue from (`None` when nothing is left). The position is the last row looked at, so
+/// a page can be short or empty while more follow: the caller follows the cursor.
+async fn scan_missing<S: MediaStore>(
+    store: &S,
+    base: MediaQuery,
+    limit: usize,
+) -> Result<(Vec<Media>, Option<(i64, MediaId)>)> {
+    let mut q = MediaQuery {
+        // One more row says whether the page was the last.
+        limit: SCAN_PAGE + 1,
+        ..base
+    };
+    let mut items = Vec::new();
+    for _ in 0..SCAN_READS {
+        let mut rows = store.list_media(q).await?;
+        let more = rows.len() > SCAN_PAGE as usize;
+        rows.truncate(SCAN_PAGE as usize);
+        for (i, m) in rows.iter().enumerate() {
+            if lacks_sizes(m) {
+                items.push(m.clone());
+                if items.len() == limit {
+                    let rest = more || i + 1 < rows.len();
+                    return Ok((items, rest.then(|| cursor_of(m))));
+                }
+            }
+        }
+        match rows.last() {
+            Some(last) if more => q.before = Some(cursor_of(last)),
+            _ => return Ok((items, None)),
+        }
+    }
+    Ok((items, q.before))
+}
+
+/// `GET /api/v1/media`: newest first, keyset-paged; `missing_alt`, `unused` and
+/// `missing_sizes` filter. With `missing_sizes` a page may hold fewer than `limit` items (even
+/// none) while `next_cursor` is set: follow it until it is null.
 pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let limit = input.int("limit").unwrap_or(i64::from(DEFAULT_LIMIT));
     let limit = u32::try_from(limit)
         .ok()
         .filter(|l| (1..=MAX_LIMIT).contains(l))
         .ok_or_else(|| invalid("limit", "1-100"))?;
-    let q = MediaQuery {
+    let mut q = MediaQuery {
         before: input.str("cursor").map(decode_cursor).transpose()?,
         missing_alt_only: input.bool("missing_alt").unwrap_or(false),
         unused_only: input.bool("unused").unwrap_or(false),
         // One more row than asked says whether another page exists.
         limit: limit + 1,
     };
-    let mut rows = ctx.store.list_media(q).await?;
-    let more = rows.len() > limit as usize;
-    rows.truncate(limit as usize);
-    let next = match rows.last() {
-        Some(m) if more => Out::Str(base64url::encode(
-            format!("{}.{}", m.created_at, m.id.0).as_bytes(),
-        )),
-        _ => Out::Null,
+    let (rows, next) = if input.bool("missing_sizes").unwrap_or(false) {
+        scan_missing(&ctx.store, q, limit as usize).await?
+    } else {
+        let mut rows = ctx.store.list_media(q).await?;
+        let more = rows.len() > limit as usize;
+        rows.truncate(limit as usize);
+        q.before = rows.last().filter(|_| more).map(cursor_of);
+        (rows, q.before)
     };
+    let next = next.map_or(Out::Null, |(at, id)| {
+        Out::Str(base64url::encode(format!("{at}.{}", id.0).as_bytes()))
+    });
     let items: Vec<String> = rows.iter().map(|m| media_json(ctx, m, None)).collect();
     Ok(Reply::json(
         200,
@@ -144,6 +216,24 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
             ("next_cursor", next),
         ]),
     ))
+}
+
+/// Ids among `ids` (media a published post shows) whose item lacks sizes, ascending. One read;
+/// ids with no row are skipped.
+pub async fn missing_sizes_of<S: MediaStore>(store: &S, ids: &[i64]) -> Result<Vec<i64>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<MediaId> = ids.iter().copied().map(MediaId).collect();
+    let mut out: Vec<i64> = store
+        .media_by_ids(&ids)
+        .await?
+        .iter()
+        .filter(|m| lacks_sizes(m))
+        .map(|m| m.id.0)
+        .collect();
+    out.sort_unstable();
+    Ok(out)
 }
 
 /// `GET /api/v1/media/<id>`, with the posts that use it.
@@ -299,8 +389,6 @@ async fn existing(ctx: &Ctx, m: &Media) -> Result<Reply> {
 const MAX_VARIANTS: usize = 8;
 /// The types a size may be, with the extension its R2 key gets.
 const VARIANT_TYPES: &[(&str, &str)] = &[("image/avif", "avif"), ("image/webp", "webp")];
-/// The widths the admin encoder makes (docs/ARCHITECTURE.md, Images).
-const VARIANT_WIDTHS: [i64; 4] = [480, 960, 1600, 2400];
 
 /// Where a new size would go in an item's list.
 #[derive(Debug, PartialEq, Eq)]
@@ -427,7 +515,7 @@ fn new_variant(m: &Media, input: &Input, body: &[u8]) -> Result<NewVariant> {
         .map(|(w, _)| w)
         .max()
         .ok_or_else(|| invalid("height", "not the original's aspect"))?;
-    if width > max || (width != max && !VARIANT_WIDTHS.contains(&width)) {
+    if width > max || (width != max && !sizes::WIDTHS.contains(&width)) {
         return Err(invalid(
             "width",
             "480, 960, 1600 or 2400, at most the original's width, or exactly it",
@@ -836,7 +924,9 @@ mod insert_tests {
     use plumblog_store::memory::MemoryStore;
     use plumblog_store::{MediaStore, NewMedia, NewUser, UserStore};
 
-    use super::{Inserted, insert_row};
+    use super::{Inserted, SCAN_PAGE, SCAN_READS, insert_row, missing_sizes_of, scan_missing};
+    use plumblog_model::MediaId;
+    use plumblog_store::MediaQuery;
 
     /// The memory store never awaits, so one poll finishes.
     fn run<F: Future>(f: F) -> F::Output {
@@ -927,5 +1017,146 @@ mod insert_tests {
         .unwrap_err();
         assert_eq!((err.code, err.field), (ErrorCode::Conflict, None));
         assert_eq!(removed.get(), 1);
+    }
+
+    /// A 1000 x 700 item at `at`, sized (480 and 960, both types) or not.
+    fn sized_item(key: &str, at: i64, sized: bool) -> NewMedia {
+        let mut m = upload(key, plumblog_model::UserId(1), None);
+        (m.width, m.height, m.created_at) = (1000, 700, at);
+        if sized {
+            let one = |mime: &str, w: i64, h: i64| {
+                format!(r#"{{"key":"k","mime":"{mime}","width":{w},"height":{h}}}"#)
+            };
+            m.variants_json = format!(
+                "[{}]",
+                [
+                    one("image/avif", 480, 336),
+                    one("image/webp", 480, 336),
+                    one("image/avif", 960, 672),
+                    one("image/webp", 960, 672),
+                ]
+                .join(",")
+            );
+        }
+        m
+    }
+
+    fn idx(i: usize) -> i64 {
+        i64::try_from(i).unwrap()
+    }
+
+    fn all() -> MediaQuery {
+        MediaQuery {
+            before: None,
+            missing_alt_only: false,
+            unused_only: false,
+            limit: 0,
+        }
+    }
+
+    /// Following the cursor lists every unsized item once, in order, however the pages fall.
+    #[test]
+    fn missing_sizes_pages_follow_the_cursor() {
+        let (db, _) = store();
+        // Newest first: S U S U U S U (S = sized, U = unsized).
+        let pattern = [true, false, true, false, false, true, false];
+        let mut unsized_ids = Vec::new();
+        for (i, sized) in pattern.iter().enumerate() {
+            let at = 100 - idx(i);
+            let id = run(db.create_media(sized_item(&format!("m/{i}.png"), at, *sized))).unwrap();
+            if !sized {
+                unsized_ids.push(id);
+            }
+        }
+        for limit in [1, 2, 3, 10] {
+            let (mut seen, mut before, mut pages) = (Vec::new(), None, 0);
+            loop {
+                let q = MediaQuery { before, ..all() };
+                let (items, next) = run(scan_missing(&db, q, limit)).unwrap();
+                assert!(
+                    items.len() <= limit,
+                    "limit {limit}: page of {}",
+                    items.len()
+                );
+                seen.extend(items.iter().map(|m| m.id));
+                pages += 1;
+                match next {
+                    Some(c) => before = Some(c),
+                    None => break,
+                }
+                assert!(pages < 20, "limit {limit}: the cursor does not advance");
+            }
+            assert_eq!(seen, unsized_ids, "limit {limit}");
+        }
+    }
+
+    /// A request reads at most `SCAN_READS` pages of rows: a sea of sized items gives a short
+    /// (here empty) page with a cursor at the last row scanned, and the next call goes on.
+    #[test]
+    fn missing_sizes_scan_is_bounded() {
+        let (db, _) = store();
+        let sized = SCAN_PAGE as usize * SCAN_READS + 50;
+        for i in 0..sized {
+            run(db.create_media(sized_item(&format!("s/{i}.png"), 10_000 - idx(i), true))).unwrap();
+        }
+        let old = run(db.create_media(sized_item("u/old.png", 1, false))).unwrap();
+        let (items, next) = run(scan_missing(&db, all(), 5)).unwrap();
+        assert!(items.is_empty(), "the unsized one is past the bound");
+        let (at, id) = next.expect("more rows follow, so a cursor");
+        assert_eq!(
+            at,
+            10_000 - (i64::from(SCAN_PAGE) * idx(SCAN_READS) - 1),
+            "last row scanned"
+        );
+        assert!(id.0 > 0);
+        let (items, next) = run(scan_missing(
+            &db,
+            MediaQuery {
+                before: next,
+                ..all()
+            },
+            5,
+        ))
+        .unwrap();
+        assert_eq!(items.iter().map(|m| m.id).collect::<Vec<_>>(), vec![old]);
+        assert_eq!(next, None);
+    }
+
+    /// Stopping at `limit` inside a page continues right after the last item returned.
+    #[test]
+    fn missing_sizes_cursor_is_the_last_item_returned() {
+        let (db, _) = store();
+        let ids: Vec<MediaId> = (0..4usize)
+            .map(|i| {
+                run(db.create_media(sized_item(&format!("m/{i}.png"), 50 - idx(i), false))).unwrap()
+            })
+            .collect();
+        let (items, next) = run(scan_missing(&db, all(), 2)).unwrap();
+        assert_eq!(items.iter().map(|m| m.id).collect::<Vec<_>>(), ids[..2]);
+        assert_eq!(next, Some((49, ids[1])));
+        let (items, next) = run(scan_missing(
+            &db,
+            MediaQuery {
+                before: next,
+                ..all()
+            },
+            2,
+        ))
+        .unwrap();
+        assert_eq!(items.iter().map(|m| m.id).collect::<Vec<_>>(), ids[2..]);
+        assert_eq!(next, None, "the second page ends the list");
+    }
+
+    /// Only the unsized among the asked ids come back; unknown ids are skipped.
+    #[test]
+    fn the_unsized_among_a_posts_media() {
+        let (db, _) = store();
+        let a = run(db.create_media(sized_item("a.png", 3, true))).unwrap();
+        let b = run(db.create_media(sized_item("b.png", 2, false))).unwrap();
+        let c = run(db.create_media(sized_item("c.png", 1, false))).unwrap();
+        let got = run(missing_sizes_of(&db, &[c.0, 9_999, a.0, b.0])).unwrap();
+        assert_eq!(got, vec![b.0, c.0]);
+        assert!(run(missing_sizes_of(&db, &[a.0])).unwrap().is_empty());
+        assert!(run(missing_sizes_of(&db, &[])).unwrap().is_empty());
     }
 }
