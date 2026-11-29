@@ -592,6 +592,7 @@ dependencies = [
 name = "plumblog-markdown"
 version = "0.1.0"
 dependencies = [
+ "plumblog-model",
  "pulldown-cmark",
  "pulldown-latex",
  "unicode-normalization",

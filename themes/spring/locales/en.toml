@@ -118,3 +118,25 @@ excerpt_words = "Excerpt length (words)"
 excerpt_words_help = "Used when a post has no excerpt of its own. 0 hides excerpts."
 sidenotes = "Notes beside the text"
 sidenotes_help = "Off: notes stay at the end of the post."
+
+# reader: language switcher and untranslated notice
+[lang]
+en = "English"
+vi = "Tiếng Việt"
+fr = "Français"
+de = "Deutsch"
+es = "Español"
+pt = "Português"
+it = "Italiano"
+ja = "日本語"
+ko = "한국어"
+zh = "中文"
+ru = "Русский"
+
+[switcher]
+label = "Languages"
+not_translated = "Not translated into {language} yet. Showing the original."
+
+# reader: table of contents
+[toc]
+title = "Contents"

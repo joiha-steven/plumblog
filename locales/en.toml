@@ -870,6 +870,10 @@ fix = "Trim the scripts, or load rare ones only on the pages that need them with
 what = "Fixed color {text} in a stylesheet; styles use colors from theme.toml only."
 fix = "Define the color in [colors.light] and [colors.dark], and use var(--c-<name>) here."
 
+[cli.finding.theme_id_name]
+what = "Template id \"{text}\" has no underscore and is not a core anchor (comments, c<number>), so a post heading named like it would take its place."
+fix = "Rename it with an underscore, e.g. \"{text}\" -> \"my_{text}\" (and every #link, label for= and script that uses it); heading ids never contain one."
+
 [cli.finding.theme_locale_key]
 what = "Text key `{key}` has no text in language {lang}, or in English."
 fix = "Add the key to locales/en.toml, and to the other language files the theme ships."
