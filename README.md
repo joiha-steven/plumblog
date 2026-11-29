@@ -1,73 +1,79 @@
 # plumblog
 
-A blog that runs on Cloudflare's free plan and that your AI agent can run for you.
+A blog that runs on your own Cloudflare account, on the free plan. Posts live in Cloudflare's
+database (D1), images in its storage (R2), and the site itself is one Worker written in Rust.
+You can write in the browser, or let an AI agent run the blog for you through the `blog`
+command and the API.
 
-**It doesn't work yet.** This is the start of the project. No release has been published yet,
-so there is nothing to install today. Watch the repo if you want to know when there is.
+**Live demo:** https://demo-plumblog.stevensdesk.com
 
-## The idea
+## What works today
 
-Most blogs need a server, or a paid plan, or both. plumblog needs neither. It runs on your own
-Cloudflare account: your posts go in a small database there, your images go in storage there,
-and the free plan is enough.
+- Writing in the browser: posts and pages in Markdown, with a toolbar, drafts, scheduled
+  posts, tags, series, and drag-and-drop images (resized for you).
+- Sign-in with a password or a passkey; inviting other people as writers or owners.
+- Posts in several languages, linked to each other for search engines.
+- One theme, `minimal`, with light and dark modes; you can copy it and make your own.
+- Search, RSS/Atom/JSON feeds, redirects for old links, a system log in the admin.
+- An HTTP API and an MCP server, so an AI client can read and write the blog.
+- Backups of the database and the images to your computer, and restoring the database.
 
-You don't need to know how any of that works. You clone this repo, give your AI agent a
-Cloudflare token, and ask it to set up your blog. After that you can write in the browser like
-any other blog, or ask your agent to write, translate, change the look, or back everything up.
+## What doesn't work yet
 
-Your posts never live in this repo. It only holds the code. Updating to a new version is a
-`git pull` and one command, and it can't touch your posts.
+- **No release is published.** You build plumblog from this repo (steps below).
+- Readers can send comments, but there is no screen to approve them yet, so none appear.
+- No language switcher on the public site.
+- Webhooks are sent by the system, but there is no way to create one yet.
+- No bundled plugins (the plugin system works; the `plugins/` folder is empty).
+- Images in a backup cannot be put back with a `blog` command yet.
 
-## Installing
+## Deploy your own
 
-You need no programming tools. Everything comes as one program, `blog`.
+You need a Cloudflare account (free plan is enough), and on your computer:
+[Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer, and git.
 
-1. On the [Releases page](https://github.com/joiha-steven/plumblog/releases), download the file
-   for your computer (for example `blog-v0.2.0-aarch64-apple-darwin.tar.gz` for a recent Mac),
-   plus `SHA256SUMS` and `SHA256SUMS.minisig`.
-2. Check that the download is the real one. With [minisign](https://jedisct1.github.io/minisign/)
-   and this repo's `release/minisign.pub`:
+1. Get the code and build the `blog` command:
    ```sh
-   minisign -V -p release/minisign.pub -m SHA256SUMS
-   grep blog-v0.2.0-aarch64-apple-darwin.tar.gz SHA256SUMS | shasum -a 256 -c
+   git clone https://github.com/joiha-steven/plumblog.git
+   cd plumblog
+   cargo install --path crates/cli --locked
    ```
-   Or, with the GitHub CLI: `gh attestation verify <file> --repo joiha-steven/plumblog`.
-3. Unpack it and put `blog` in a folder on your PATH (for example `~/.local/bin`).
+2. Create a Cloudflare API token. This prints exactly which permissions to pick:
+   ```sh
+   blog guide token
+   ```
+   Copy `.env.example` to `.env` and put the token (and your account id) in it. Git ignores
+   `.env`. Then check it:
+   ```sh
+   blog setup --check-token
+   ```
+3. Create the blog on Cloudflare (database, image storage, Worker, secrets, spam check). Add
+   `--domain blog.example.com` to use your own domain. It prints the site address and a
+   one-time setup code.
+   ```sh
+   blog setup
+   ```
+4. Build and put the site online. The first build takes a few minutes.
+   ```sh
+   blog deploy --build
+   ```
+5. Open `<your site>/admin/setup`, enter the setup code, and create your account.
 
-`blog deploy` then fetches the matching website files by itself and checks them too.
+Run every `blog` command in this folder. Its records (`site.local.toml`) and database backups
+(`backups/`) are ignored by git; your posts never live in the repo.
 
-## Updating
+To update later: `git pull`, `cargo install --path crates/cli --locked`, `blog deploy --build`.
+Every deploy backs up first and goes back to the previous version by itself if the new one
+fails its check.
 
-```sh
-blog update
-git pull
-blog deploy
-```
+## Next
 
-`blog update` replaces `blog` with the newest release, but only if its signature checks out.
-`git pull` brings the newest guides for your agent, and `blog deploy` puts the new version
-online. `blog update --check` only tells you whether there is a newer one.
-
-## What it will have
-
-- A clean writing screen with a toolbar, full Markdown, and drag-and-drop images
-- Posts in several languages, linked to each other
-- Three themes, each with a light and a dark mode, and an easy way to make your own
-- Pages that load fast and score 100 on Google PageSpeed
-- Sign-in with a password or a passkey, for you and the people who write with you
-
-## Working on it
-
-To change plumblog itself you need Rust, `jq` (`brew install jq` on a Mac) and Node.js 22 or newer (Node only runs the local Worker tests; people running a blog never need it). Then:
-
-```sh
-scripts/check
-```
-
-A build from source has no release files of its own: deploy it with `blog deploy --build`
-inside this repo.
-
-If you are an AI agent, start with `AGENTS.md`.
+- `blog guide` lists the guides; `blog guide <topic>` prints one (setup, write, theme,
+  backup, import, export, connect an AI client over MCP, ...). They are written for an AI
+  agent, so you can hand them to yours.
+- `blog --help` lists every command.
+- To change plumblog itself, start with `AGENTS.md` and `docs/ARCHITECTURE.md`. The one check
+  is `scripts/check` (it also needs `jq`).
 
 ## License
 

@@ -11,29 +11,9 @@ blog guide
 blog --version
 ```
 
-`blog guide` lists every guide with a one-line summary. `blog guide <topic>` prints one.
+`blog guide` lists every guide with a one-line summary; `blog guide <topic>` prints one. Start
+with `setup` for a new site and `write` for the API conventions every other guide uses.
 Guides are embedded in the binary, so they always match the version you are running.
-
-## Which guide
-
-| Job | Guide |
-|---|---|
-| Create the site, deploy, roll back, first owner | `blog guide setup` |
-| Write, edit, publish posts and media; API token | `blog guide write` |
-| Connect an AI client over MCP | `blog guide connect` |
-| Site title, languages, post URLs | `blog guide site` |
-| Translate posts | `blog guide translate` |
-| Change the look | `blog guide theme` |
-| Turn plugins on and configure them | `blog guide plugin` |
-| Keep data safe and restore it | `blog guide backup` |
-| Bring posts in from another blog | `blog guide import` |
-| Copy content out as files | `blog guide export` |
-| Every API route; option schema; Cloudflare token | `blog guide api`, `options`, `token` |
-
-```sh
-blog guide setup
-blog guide write
-```
 
 ## Rules
 

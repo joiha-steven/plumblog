@@ -2,13 +2,11 @@
 
 Change how the blog looks: theme options, styles and colors through the API.
 
-The blog ships the `minimal` theme (sans-serif, light and dark). Its options are declared in
-`themes/minimal/theme.toml`; read that file for the keys, types, choices and defaults. Needs a
-token with `theme.manage` (owner); see `blog guide write` for the token and request conventions.
+The blog ships one theme, `minimal` (sans-serif, light and dark). Writing options needs a token
+with `theme.manage` (owner); see `blog guide write` for the token and request conventions.
 
 ```sh
 blog guide options
-blog guide api
 ```
 
 `blog guide options` gives every field type and the checks a value must pass.
@@ -17,17 +15,19 @@ blog guide api
 
 | Do | Request |
 |---|---|
+| List themes, see which is active | `GET /api/v1/themes` |
+| Read the option keys, types, choices and defaults | `GET /api/v1/themes/minimal/declarations` |
 | Read the stored values | `GET /api/v1/themes/minimal/options` |
 | Set one option | `PUT /api/v1/themes/minimal/options/{key}` `{"value": ...}` |
 | Reset all to defaults | `DELETE /api/v1/themes/minimal/options` |
 
-Only stored values come back; anything missing uses its default from `theme.toml`. Values by
+Only stored values come back; anything missing uses its declared default. Values by
 type: `choice` the choice's `value` string; `color` a hex string that overrides the token the
 option names; `toggle` `true`/`false`; `number` within its limits; `image` a media id from
 `blog guide write`. Choices marked `draft` are not offered: do not set them.
 
 The API checks only the key's shape, not the declaration. A value that fails it is not refused:
-pages use the default and log `option.invalid`. So check each value against `theme.toml`
+pages use the default and log `option.invalid`. So check each value against the declarations
 before writing, then load the home page and a post and confirm the change shows.
 
 Every option write bumps the content version, so cached pages refresh at once.
@@ -35,7 +35,7 @@ Every option write bumps the content version, so cached pages refresh at once.
 ## Making or changing a theme
 
 A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets/`, `locales/`.
-Work in the site folder, never inside the plumblog checkout.
+Work in the site folder; never edit `themes/` of the plumblog code (a `git pull` must not conflict).
 
 1. `blog theme new paper` copies the default theme into `paper/` as theme `paper`.
 2. `blog theme dev paper` previews it at http://127.0.0.1:4321/ with sample posts and, like the
@@ -43,7 +43,8 @@ Work in the site folder, never inside the plumblog checkout.
 3. `blog theme check paper` must end with no errors (warnings are allowed). It lists each
    problem with file, line and a fix.
 4. `blog theme push paper` checks again, then deploys a new version with the theme and checks
-   that the site serves it; if not, the previous version comes back by itself.
+   that the site serves it; if not, the previous version comes back by itself (built from
+   source: add `--build`, as for `blog deploy`).
 5. `blog theme rollback` goes back to the version before the last push (`blog theme list` shows
    the versions; `--to <version-id>` picks one). `blog theme push --default` returns to the
    default theme.
