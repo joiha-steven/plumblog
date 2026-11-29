@@ -22,6 +22,21 @@ for a in "$@"; do
 done
 if $serve; then out=target/worker-dev; else out=target/worker-test; fi
 
+# A CI shard with no test files (shard 1 runs the rest of scripts/check instead, see
+# tools/worker-test/shards.mjs) has nothing to build or run.
+if ! $serve && [ -n "${WORKER_TEST_SHARD:-}" ]; then
+  n=$(node --input-type=module -e '
+    import { readdirSync } from "node:fs";
+    import { parseShard, shardOf } from "./tools/worker-test/shards.mjs";
+    const k = parseShard(process.env.WORKER_TEST_SHARD);
+    console.log(readdirSync("tools/worker-test").filter((f) => f.endsWith(".test.mjs") && shardOf(f) === k).length);
+  ') || fail "reading the shard list (above)"
+  if [ "$n" = 0 ]; then
+    echo "worker-test: shard $WORKER_TEST_SHARD has no test files; nothing to build or run"
+    exit 0
+  fi
+fi
+
 # Pinned Node tools (wrangler, esbuild...) from tools/package-lock.json.
 scripts/tools-install || fail "contributor tools (above)"
 
