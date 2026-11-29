@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const { NODE_TEST_CONTEXT, ...BASE_ENV } = process.env; // else node treats the child as a test worker
+const { NODE_TEST_CONTEXT, WORKER_TEST_SHARD, ...BASE_ENV } = process.env; // else node treats the child as a test worker
 const runner = (fixture, env) =>
   spawnSync(process.execPath, [join(HERE, "run.mjs")], {
     encoding: "utf8",
@@ -38,4 +38,19 @@ test("the whole-run bound names the unfinished file, kills it and exits non-zero
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /run exceeded 3 s/);
   assert.match(r.stderr, /stuck\.test\.mjs/);
+});
+
+test("WORKER_TEST_SHARD runs only that shard's files; the shards together run all", () => {
+  const ran = (k) => {
+    const r = runner("run-fail", { WORKER_TEST_REPORTER: "tap", WORKER_TEST_SHARD: `${k}/2` });
+    return [...r.stderr.matchAll(/^ {2}(\S+\.test\.mjs) /gm)].map((m) => m[1]);
+  };
+  const [a, b] = [ran(1), ran(2)];
+  assert.deepEqual([...a, ...b].sort(), ["bad.test.mjs", "ok.test.mjs"]);
+});
+
+test("a malformed WORKER_TEST_SHARD fails the run instead of running everything", () => {
+  const r = runner("run-fail", { WORKER_TEST_SHARD: "3/2" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /WORKER_TEST_SHARD/);
 });

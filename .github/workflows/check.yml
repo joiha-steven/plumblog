@@ -14,11 +14,21 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  # Two jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
+  # all of scripts/check with its share of the Worker tests; shard 2 builds and runs the rest of
+  # them. Every step runs in exactly one job.
+  shard:
+    name: check shard ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     # A normal run takes ~5 min; a hung Worker test must fail fast, not hold the PR for hours.
     # worker-test alone may take up to 15 min (tools/worker-test/run.mjs); the rest of the job about 8.
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      WORKER_TEST_SHARD: ${{ matrix.shard }}/2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain (reads rust-toolchain.toml)
@@ -40,12 +50,26 @@ jobs:
             ~/.cargo/git
             ~/.cache/worker-build
             target
-          key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/worker-test') }}
+          key: cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/worker-test') }}-s${{ matrix.shard }}
           restore-keys: cargo-
-      - run: scripts/check
+      - name: scripts/check (all steps, shard 1's Worker tests)
+        if: matrix.shard == 1
+        run: scripts/check
+      - name: Worker tests (shard 2)
+        if: matrix.shard == 2
+        run: scripts/worker-test
       # The real CPU budgets, for the log. Over-budget never fails (wall time on a shared runner
       # is noisy; scripts/check gates on work and scaling instead), but a perf test that does not
       # build or run, so no numbers, does.
       - name: Perf report
-        if: always()
+        if: always() && matrix.shard == 1
         run: scripts/perf
+
+  # The one required check, still named "check": it passes only when both shards did.
+  check:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.shard.result }}" = success
