@@ -277,6 +277,29 @@ test("media after every migration: sha256 unique per uploader, NULLs distinct, l
   }
 });
 
+// 0011 (daily upload cap): applied and recorded like every migration (`blog deploy` tracks them
+// the way wrangler does), one row per day, never negative, and a re-run changes nothing.
+test("upload_usage after every migration: recorded, one row per day, bytes >= 0", () => {
+  const db = makeStateDir();
+  try {
+    wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", db.dir]);
+    const names = query(db.dir, "SELECT name FROM d1_migrations").map((r) => r.name);
+    assert.ok(names.includes("0011_upload_usage.sql"), JSON.stringify(names));
+    assert.deepEqual(
+      query(db.dir, "PRAGMA table_info(upload_usage)").map((c) => [c.name, c.type, c.pk]),
+      [["day", "INTEGER", 1], ["bytes", "INTEGER", 0]],
+    );
+    const run = (sql) => d1Exec(db.dir, sql);
+    run("INSERT INTO upload_usage (day, bytes) VALUES (20000, 5)");
+    assert.throws(() => run("INSERT INTO upload_usage (day, bytes) VALUES (20000, 6)"), /UNIQUE|PRIMARY/i);
+    assert.throws(() => run("INSERT INTO upload_usage (day, bytes) VALUES (20001, -1)"), /CHECK/i);
+    executeFile(db.dir, join(MIGRATIONS, "0011_upload_usage.sql"));
+    assert.deepEqual(query(db.dir, "SELECT day, bytes FROM upload_usage"), [{ day: 20000, bytes: 5 }], "a re-run keeps the rows");
+  } finally {
+    db.remove();
+  }
+});
+
 // The default theme was renamed `minimal` -> `spring` after schema 8: a site that saved theme
 // options under `minimal` must find them under `spring` once the later migrations ran.
 test("theme options saved under minimal are under spring after the upgrade", () => {

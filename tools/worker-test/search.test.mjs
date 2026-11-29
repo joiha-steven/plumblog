@@ -5,6 +5,12 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { startWorker } from "./harness.mjs";
 
+// Each request from its own IPv6 /64: these tests are about results, and this file sends more
+// searches a minute than the per-address limit allows (that limit: rate-limits.test.mjs).
+let client = 0;
+const fetch = (url, init = {}) =>
+  globalThis.fetch(url, { ...init, headers: { "cf-connecting-ip": `2001:db8:5e:${(++client).toString(16)}::1`, ...init.headers } });
+
 let worker;
 before(async () => {
   worker = await startWorker();

@@ -140,6 +140,17 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
         site::parse(&text).map_err(|why| invalid("value", &why))?;
     }
+    if let Some(decl) = api::INT_SETTINGS.iter().find(|d| d.key == key) {
+        let n = value
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|n| (decl.min..=decl.max).contains(n));
+        if n.is_none() {
+            let why = format!("an integer from {} to {}", decl.min, decl.max);
+            return Err(invalid("value", &why));
+        }
+    }
     ctx.store.put_setting(key, &value, ctx.now).await?;
     changed(ctx, p, "setting.put", key).await;
     Ok(Reply::empty())

@@ -484,6 +484,22 @@ fn upload_assets(run: &mut Run, site: &Site, b: &Bundle) -> Result<ApiToken, Fai
     }
 }
 
+/// The rate limit `namespace_id` of `binding` on the site with script marker `marker`: a
+/// positive integer (as text, `1..=i32::MAX`) from FNV-1a over both, so it is the same on
+/// every deploy of the site and differs between sites and bindings (a collision needs two
+/// random markers to meet in 2^31). A lost state file means a new marker and fresh counters,
+/// which is harmless.
+#[must_use]
+pub fn ratelimit_namespace(marker: &str, binding: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in marker.bytes().chain([0]).chain(binding.bytes()) {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    let max = u64::from(i32::MAX.unsigned_abs());
+    (h % max + 1).to_string()
+}
+
 /// A new version, not deployed: multipart with `metadata` and every module (part name and
 /// file name = module name, types as wrangler's `moduleTypeMimeType`). Secrets are kept by
 /// `keep_bindings`, never re-sent.
@@ -544,6 +560,16 @@ fn upload_version(
                     )
                 })?;
             list.push(json!({"type": "plain_text", "name": THEME_TAG_BINDING, "text": tag}));
+        }
+        // As wrangler 4.160.0 sends `[[ratelimits]]`. Counters are per namespace on the
+        // account, so each site gets its own ids (from its marker) and never shares them.
+        for l in plumblog_model::api::RATE_LIMITS {
+            list.push(json!({
+                "type": "ratelimit",
+                "name": l.binding,
+                "namespace_id": ratelimit_namespace(&marker, l.binding),
+                "simple": {"limit": l.limit, "period": l.period},
+            }));
         }
         for name in secrets {
             list.push(json!({"type": "inherit", "name": name}));
@@ -1921,6 +1947,26 @@ fn restore_db(run: &mut Run, site: &Site, bookmark: &str, clear: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stable per (site, binding), different across both, always a positive i32 as text.
+    #[test]
+    fn ratelimit_namespaces_are_stable_distinct_and_in_range() {
+        let a = ratelimit_namespace("marker-a", "SEARCH_LIMIT");
+        assert_eq!(a, ratelimit_namespace("marker-a", "SEARCH_LIMIT"));
+        assert_ne!(a, ratelimit_namespace("marker-a", "WRITE_LIMIT"));
+        assert_ne!(a, ratelimit_namespace("marker-b", "SEARCH_LIMIT"));
+        // The separator keeps ("ab", "C") apart from ("a", "bC").
+        assert_ne!(
+            ratelimit_namespace("ab", "C"),
+            ratelimit_namespace("a", "bC")
+        );
+        for i in 0..2000 {
+            let n: i64 = ratelimit_namespace(&format!("m{i}"), "WRITE_LIMIT")
+                .parse()
+                .unwrap();
+            assert!((1..=i64::from(i32::MAX)).contains(&n), "{n}");
+        }
+    }
 
     /// The tag follows the uploaded `theme.json`, whatever a record says; a file changed after
     /// listing, or a missing one, is refused.

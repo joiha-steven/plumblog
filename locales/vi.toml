@@ -5,6 +5,7 @@ title_fallback = "Trang chưa đặt tên"
 [error]
 page_failed = "Trang này tạm thời chưa hiện được. Bạn thử lại sau một phút nhé."
 page_not_found = "Trang này không tồn tại."
+search_rate_limited = "Mạng của bạn tìm kiếm quá nhiều trong một lúc. Bạn thử lại sau một phút nhé."
 
 [error.theme]
 unavailable = "Giao diện đã đẩy lên của trang không tải được, nên chưa kiểm được các thiết lập của nó. Hãy đẩy lại giao diện rồi đổi thiết lập."
@@ -17,6 +18,12 @@ last_owner = "Trang cần ít nhất một chủ đang hoạt động. Hãy cho 
 
 [error.post]
 published_in_future = "Bài đã đăng không thể có ngày ở tương lai. Hãy hẹn giờ đăng, hoặc đăng ngay."
+
+[error.api]
+rate_limited = "Quá nhiều thao tác trong một lúc. Chờ một phút rồi thử lại nhé."
+
+[error.media]
+daily_quota = "Mỗi ngày trang này nhận tối đa {limit} dữ liệu tải lên, hôm nay còn {left}. Giới hạn đặt lại lúc 00:00 UTC. Chủ trang có thể nâng giới hạn bằng cài đặt upload_daily_bytes, chỉ khi đã đăng nhập, không đổi được bằng API token."
 
 [syslog]
 redacted = "[đã ẩn]"
@@ -1444,6 +1451,7 @@ webhook_delivery = "Gửi webhook"
 error = "Lỗi"
 comment_created = "Có bình luận mới"
 comment_moderated = "Bình luận được duyệt"
+api_limit_refused = "Chạm giới hạn"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -1487,4 +1495,6 @@ pages_store_failed = "Trang vẫn hiện bình thường nhưng chưa lưu đư�
 user_last_owner = "Giữ lại chủ blog cuối cùng"
 pages_prerender_failed = "Chưa chuẩn bị sẵn được các trang; người đọc vẫn xem được, chỉ lần xem đầu chậm hơn"
 pages_cleanup_failed = "Chưa xoá được các bản sao cũ của trang; lần chạy sau sẽ thử lại"
+api_rate_limited = "Một token hay phiên đăng nhập thao tác quá nhiều trong một phút"
+media_daily_quota = "Đã chạm giới hạn tải lên trong ngày"
 

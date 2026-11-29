@@ -21,6 +21,7 @@ with the defaults. A malformed value falls back to its default.
 | `site_lang` | language code (`en`, `pt-br`) | `en` |
 | `site_languages` | array of language codes | `[site_lang]` |
 | `site_per_page` | integer 1-50 | 10 |
+| `upload_daily_bytes` | integer 0 to 2^40: bytes of uploads a UTC day; a signed-in owner only, never a token (403) | 2147483648 (2 GiB) |
 
 Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.

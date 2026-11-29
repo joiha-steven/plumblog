@@ -83,6 +83,8 @@ struct State {
     /// `webhook_deliveries`; removed with their webhook (ON DELETE CASCADE).
     deliveries: BTreeMap<i64, Delivery>,
     log: BTreeMap<i64, Event>,
+    /// `upload_usage`: UTC day -> bytes.
+    upload_usage: BTreeMap<i64, i64>,
 }
 
 impl Default for State {
@@ -114,6 +116,7 @@ impl Default for State {
             webhooks: BTreeMap::new(),
             deliveries: BTreeMap::new(),
             log: BTreeMap::new(),
+            upload_usage: BTreeMap::new(),
         }
     }
 }

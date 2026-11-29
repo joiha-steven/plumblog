@@ -41,7 +41,66 @@ pub const DEFAULT_LIMIT: u32 = 20;
 /// `auth.forbidden`. The origin is what browser writes and passkeys are checked against, so
 /// changing it can lock the owner out, like the `/api/auth` routes tokens may not use. The
 /// Turnstile site key guards sign-in: a leaked owner token must not be able to turn it off.
-pub const SESSION_ONLY_SETTINGS: &[&str] = &["origin", "turnstile_site_key"];
+/// The daily upload cap joins them: a leaked owner token must not lift it and fill R2.
+pub const SESSION_ONLY_SETTINGS: &[&str] =
+    &["origin", "turnstile_site_key", UPLOAD_DAILY_BYTES_SETTING];
+
+/// Setting: most bytes the API stores in a UTC day, originals and sizes together.
+pub const UPLOAD_DAILY_BYTES_SETTING: &str = "upload_daily_bytes";
+/// R2's free tier holds 10 GB, so at 2 GiB a day a leaked token needs at least five days to
+/// fill it, time for the owner to see the log and revoke it. Sizes count too: a tiny
+/// original can carry eight 8 MB sizes.
+pub const DEFAULT_UPLOAD_DAILY_BYTES: i64 = 2 * 1024 * 1024 * 1024;
+
+/// A setting whose value the API checks: an integer in `min..=max`, `default` while unset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IntSetting {
+    pub key: &'static str,
+    pub min: i64,
+    pub max: i64,
+    pub default: i64,
+}
+
+/// Every setting with a checked value; any other key takes any JSON value.
+pub const INT_SETTINGS: &[IntSetting] = &[IntSetting {
+    key: UPLOAD_DAILY_BYTES_SETTING,
+    // 0 stops uploads; 1 TiB is far past any blog's day and well inside D1's exact integers.
+    min: 0,
+    max: 1 << 40,
+    default: DEFAULT_UPLOAD_DAILY_BYTES,
+}];
+
+/// A Cloudflare Workers rate limiting binding: at most `limit` calls per key in `period`
+/// seconds, counted per data centre and approximately (docs/ARCHITECTURE.md, Rate limits).
+/// `blog deploy` and tools/wrangler.dev.toml declare each of [`RATE_LIMITS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RateLimit {
+    pub binding: &'static str,
+    pub limit: u32,
+    pub period: u32,
+}
+
+/// Anonymous searches the cache did not answer, per client address.
+pub const SEARCH_LIMIT: RateLimit = RateLimit {
+    binding: "SEARCH_LIMIT",
+    limit: 30,
+    period: 60,
+};
+/// API and MCP writes, uploads included, per token or session user.
+pub const WRITE_LIMIT: RateLimit = RateLimit {
+    binding: "WRITE_LIMIT",
+    limit: 300,
+    period: 60,
+};
+/// Whether a refusal (the write limit, the daily upload cap) is written to the system log: once
+/// a minute per caller and error code, so a client retrying past a limit does not turn each
+/// refusal into a D1 write.
+pub const REFUSAL_LOG_LIMIT: RateLimit = RateLimit {
+    binding: "REFUSAL_LOG_LIMIT",
+    limit: 1,
+    period: 60,
+};
+pub const RATE_LIMITS: &[RateLimit] = &[SEARCH_LIMIT, WRITE_LIMIT, REFUSAL_LOG_LIMIT];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {

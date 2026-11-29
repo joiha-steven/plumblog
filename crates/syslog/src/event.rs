@@ -40,6 +40,10 @@ stable_codes! {
         CommentCreated => "comment.created",
         // Someone approved, spammed, trashed or deleted a comment.
         CommentModerated => "comment.moderated",
+        // A limit refused an API caller: the error code says which (`api.rate_limited`, the
+        // per-minute write limit; `media.daily_quota`, the daily upload cap). At most one a
+        // minute per caller. The actor is the user; never the address.
+        LimitRefused => "api.limit_refused",
     }
 }
 
@@ -102,7 +106,8 @@ impl EventKind {
             | Self::SignInLocked
             | Self::GlobalCap
             | Self::PluginDisabled
-            | Self::OwnerReset => Severity::Warning,
+            | Self::OwnerReset
+            | Self::LimitRefused => Severity::Warning,
             Self::Error => Severity::Error,
         }
     }
@@ -343,6 +348,7 @@ mod tests {
                 (EventKind::Error, "error"),
                 (EventKind::CommentCreated, "comment.created"),
                 (EventKind::CommentModerated, "comment.moderated"),
+                (EventKind::LimitRefused, "api.limit_refused"),
             ]
         );
         for k in EventKind::ALL {

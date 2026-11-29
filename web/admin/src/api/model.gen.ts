@@ -42,6 +42,8 @@ export const ERROR_CODES = [
   "pages.store_failed",
   "pages.prerender_failed",
   "pages.cleanup_failed",
+  "api.rate_limited",
+  "media.daily_quota",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -157,6 +159,7 @@ export const LOG_KINDS = [
   "error",
   "comment.created",
   "comment.moderated",
+  "api.limit_refused",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 

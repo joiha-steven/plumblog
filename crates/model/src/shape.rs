@@ -53,6 +53,7 @@ pub const LOG_KINDS: &[&str] = &[
     "error",
     "comment.created",
     "comment.moderated",
+    "api.limit_refused",
 ];
 /// `plumblog_syslog::Severity`, lowest first (also the `level` filter of `GET /api/v1/log`).
 pub const LOG_LEVELS: &[&str] = &["info", "warning", "error"];

@@ -8,6 +8,7 @@ mod crypto_test;
 pub mod d1;
 mod jobs;
 mod keys;
+mod limits;
 mod media;
 mod pages;
 mod subrequests;

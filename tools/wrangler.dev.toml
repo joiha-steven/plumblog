@@ -38,6 +38,23 @@ binding = "CF_VERSION_METADATA"
 binding = "MEDIA"
 bucket_name = "plumblog-dev"
 
+# The limits `blog deploy` binds (plumblog_model::api::RATE_LIMITS); wrangler dev enforces them
+# locally. Tests use their own addresses and tokens, so files never share a counter.
+[[ratelimits]]
+name = "SEARCH_LIMIT"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "WRITE_LIMIT"
+namespace_id = "1002"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "REFUSAL_LOG_LIMIT"
+namespace_id = "1003"
+simple = { limit = 1, period = 60 }
+
 # Lets a test build (feature contract-tests) serve /__contract, which empties the database,
 # and /__webhooks/*.
 [vars]

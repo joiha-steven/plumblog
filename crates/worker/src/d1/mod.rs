@@ -446,6 +446,7 @@ impl D1Store {
             "webhooks",
             "system_log",
             "users",
+            "upload_usage",
         ];
         let mut stmts = Vec::with_capacity(TABLES.len() + 1);
         for t in TABLES {

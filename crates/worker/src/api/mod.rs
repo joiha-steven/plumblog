@@ -153,7 +153,10 @@ fn status(code: ErrorCode) -> u16 {
         ErrorCode::LengthRequired => 411,
         // A size cap like the byte cap: the client must send less, not fix a field.
         ErrorCode::BodyTooLarge | ErrorCode::TooComplex => 413,
-        ErrorCode::Locked | ErrorCode::CommentRateLimited => 429,
+        ErrorCode::Locked
+        | ErrorCode::CommentRateLimited
+        | ErrorCode::RateLimited
+        | ErrorCode::UploadQuota => 429,
         // The pages.* codes are only ever logged; 500 if an API answer ever carries one.
         ErrorCode::Storage
         | ErrorCode::Internal
@@ -171,7 +174,13 @@ fn status(code: ErrorCode) -> u16 {
     }
 }
 
-fn request_id(req: &Request, crypto: Option<&WebCrypto>) -> RequestId {
+/// The write limit counts per minute: a client told when to retry does not hammer.
+fn set_retry_after(res: &mut Response) -> worker::Result<()> {
+    let period = plumblog_model::api::WRITE_LIMIT.period.to_string();
+    res.headers_mut().set("retry-after", &period)
+}
+
+pub(crate) fn request_id(req: &Request, crypto: Option<&WebCrypto>) -> RequestId {
     if let Some(id) = req
         .headers()
         .get("cf-ray")
@@ -232,6 +241,9 @@ fn error_reply(e: &Error) -> Reply {
     let mut out = vec![("error", body::Out::Str(e.code.as_str().to_owned()))];
     if let Some(f) = &e.field {
         out.push(("field", body::Out::Str(f.clone())));
+    }
+    for (name, n) in &e.numbers {
+        out.push((name, body::Out::Int(*n)));
     }
     Reply::json(status(e.code), body::object(&out))
 }
@@ -392,6 +404,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
         route(&ctx, &principal, &method, &path, &body).await
     }
     .await;
+    let retry_after = matches!(&result, Err(e) if e.code == ErrorCode::RateLimited);
     let mut reply = match result {
         Ok(r) => r,
         Err(e) => {
@@ -413,6 +426,9 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
     // token the owner pastes into the client.
     if is_mcp && unauthenticated {
         res.headers_mut().set("www-authenticate", "Bearer")?;
+    }
+    if retry_after {
+        set_retry_after(&mut res)?;
     }
     Ok(res)
 }
