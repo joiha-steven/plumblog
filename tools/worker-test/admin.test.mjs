@@ -221,11 +221,58 @@ test("a draft previews as the published page, with no script for the frame to bl
   assert.match(res.headers.get("server-timing"), /^render;dur=\d+$/);
   // No script even opened on its own; framed only by the admin.
   assert.equal(res.headers.get("content-security-policy"), "sandbox allow-same-origin; script-src 'none'; frame-ancestors 'self'");
+  // The JS entry's X-Frame-Options DENY would override that 'self' and blank the editor's frame.
+  assert.equal(res.headers.get("x-frame-options"), null);
   const html = await res.text();
   assert.match(html, /B\u00e0i &lt;m\u1edbi&gt;/);
   assert.match(html, /<math/);
   assert.doesNotMatch(html, /<b>raw/);
   assert.doesNotMatch(html, /<script/i);
+});
+
+test("the editor's preview frame shows the draft in a real browser, nothing refused", async () => {
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+    const refused = [];
+    const said = [];
+    page.on("console", (m) => {
+      said.push(m.text());
+      if (/Refused to (display|frame)/.test(m.text())) refused.push(m.text());
+    });
+    // A same-origin page that stays put (the sign-in page moves on to setup on an empty site),
+    // framing the preview the editor's way: a hidden form posted into a sandboxed frame.
+    await page.goto(`${worker.url}/healthz`);
+    const posted = page.waitForResponse((r) => new URL(r.url()).pathname === "/__preview");
+    await page.evaluate(() => {
+      const frame = document.createElement("iframe");
+      frame.name = "pv";
+      frame.setAttribute("sandbox", "allow-same-origin");
+      document.body.append(frame);
+      const form = document.createElement("form");
+      form.method = "post";
+      form.action = "/__preview";
+      form.target = "pv";
+      for (const [k, v] of [["title", "Framed draft"], ["body", "Hello frame"], ["lang", "en"]]) {
+        const i = document.createElement("input");
+        i.type = "hidden";
+        i.name = k;
+        i.value = v;
+        form.append(i);
+      }
+      document.body.append(form);
+      form.submit();
+    });
+    assert.equal((await posted).status(), 200);
+    const frame = page.frame({ name: "pv" });
+    await frame.waitForLoadState("load");
+    const text = await frame.locator("body").innerText();
+    assert.match(text, /Framed draft/);
+    assert.match(text, /Hello frame/);
+    assert.deepEqual(refused, [], said.join("\n"));
+  } finally {
+    await browser.close();
+  }
 });
 
 // --- System log screen (web/admin/src/syslog/) ---
