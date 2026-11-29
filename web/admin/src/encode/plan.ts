@@ -22,15 +22,28 @@ export type SkipReason =
   | "worker_failed"; // the worker died or never started
 
 /**
+ * An original this much wider than the largest step under it also gets a copy at its own
+ * width; below that the copy would be almost the same file as that step.
+ */
+const OWN_WIDTH_GAIN = 1.1;
+
+/**
  * Widths to make for an image `width` pixels wide: the listed ones that do not exceed it
  * (equal is fine, never upscaled). An image narrower than all of them gets its own width, so
- * even a small picture gets a modern-format copy.
+ * even a small picture gets a modern-format copy. An image between two steps also gets its own
+ * width (at least `OWN_WIDTH_GAIN` past the step under it): without it a 599 px original only
+ * offers 480 px in AVIF and WebP, and a 608 px slot shows it blurred (#159). Above the largest
+ * step nothing is added, so an item keeps at most as many widths as there are steps.
  */
 export function pickWidths(width: number, widths: readonly number[] = WIDTHS): number[] {
   const own = Math.floor(width);
   if (!(own >= 1)) return [];
-  const fit = [...new Set(widths)].filter((w) => w >= 1 && w <= own).sort((a, b) => a - b);
-  return fit.length > 0 ? fit : [own];
+  const steps = [...new Set(widths)].filter((w) => w >= 1).sort((a, b) => a - b);
+  const fit = steps.filter((w) => w <= own);
+  const below = fit[fit.length - 1];
+  if (below === undefined) return [own];
+  const above = steps.length > fit.length;
+  return above && own >= below * OWN_WIDTH_GAIN ? [...fit, own] : fit;
 }
 
 /** Height for `width` at the original's aspect ratio, at least 1. */

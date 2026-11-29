@@ -23,10 +23,17 @@ test("the sizes are 480, 960, 1600 and 2400", () => {
 test("widths: never upscaled, equal to the original is allowed", () => {
   assert.deepEqual(pickWidths(4000), [480, 960, 1600, 2400]);
   assert.deepEqual(pickWidths(2400), [480, 960, 1600, 2400]);
-  assert.deepEqual(pickWidths(2399), [480, 960, 1600]);
-  assert.deepEqual(pickWidths(1000), [480, 960]);
+  assert.deepEqual(pickWidths(2399), [480, 960, 1600, 2399]);
+  assert.deepEqual(pickWidths(1280), [480, 960, 1280]);
   assert.deepEqual(pickWidths(480), [480]);
+});
+
+test("widths: an original between two steps also gets its own width, so the browser has its full size (#159)", () => {
+  assert.deepEqual(pickWidths(599), [480, 599]);
+  // Barely wider than a step: the extra copy would be almost the same file.
   assert.deepEqual(pickWidths(481), [480]);
+  assert.deepEqual(pickWidths(1000), [480, 960]);
+  assert.deepEqual(pickWidths(1056), [480, 960, 1056]);
 });
 
 test("widths: a picture narrower than the smallest size gets its own width, and nothing is made from nothing", () => {
@@ -40,6 +47,7 @@ test("widths: a picture narrower than the smallest size gets its own width, and 
 
 test("widths: a caller's list is sorted, deduplicated and still never upscaled", () => {
   assert.deepEqual(pickWidths(1000, [960, 480, 480, 2000]), [480, 960]);
+  assert.deepEqual(pickWidths(1200, [960, 480, 480, 2000]), [480, 960, 1200]);
 });
 
 test("height follows the aspect ratio and is at least 1", () => {

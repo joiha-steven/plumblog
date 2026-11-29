@@ -17,7 +17,7 @@ test("a picture lacks sizes when none are stored, or its set is left part-way", 
   const lacks = (variants, width = 1000, height = 700) => m.lacksSizes({ variants, width, height });
   assert.equal(lacks([]), true);
   assert.equal(m.lacksSizes({ width: 1000, height: 700 }), true, "an absent list counts as none");
-  assert.equal(lacks(full(480, 960)), false, "1000 px wide: 480 and 960, each in AVIF and WebP");
+  assert.equal(lacks(full(480, 960)), false, "1000 px wide: 480 and 960, each in AVIF and WebP (under 10% past 960, no own width)");
   assert.equal(lacks(full(480)), true, "a stop after the first width");
   assert.equal(lacks(full(480, 960).slice(0, 3)), true, "the WebP 960 is missing");
   assert.equal(lacks(full(480, 960).filter((v) => v.mime === "image/avif")), true, "AVIF only");
@@ -29,8 +29,10 @@ test("a picture lacks sizes when none are stored, or its set is left part-way", 
   assert.equal(lacks([{ mime: "image/webp", width: 300 }], 300, 200), true);
   // Header order vs display order: stored 1000x700, shown turned (700 wide, 1000 tall), the sizes are 480 wide.
   const turned = (widths) => full(...widths).map((v) => ({ ...v, height: Math.round((v.width * 1000) / 700) }));
-  assert.equal(lacks(turned([480]), 1000, 700), false, "complete for the turned width");
-  assert.equal(lacks(turned([480, 960]), 1000, 700), false, "extra sizes are fine");
+  // 700 wide is between two steps, so its own width is wanted too (#159).
+  assert.equal(lacks(turned([480]), 1000, 700), true, "the turned picture's own width is missing");
+  assert.equal(lacks(turned([480, 700]), 1000, 700), false, "complete for the turned width");
+  assert.equal(lacks(turned([480, 700, 960]), 1000, 700), false, "extra sizes are fine");
   const straight = (widths) => full(...widths).map((v) => ({ ...v, height: Math.round((v.width * 700) / 1000) }));
   assert.equal(lacks(straight([480]), 1000, 700), true, "a straight picture also needs 960");
   assert.equal(lacks(straight([480, 960]), 1000, 700), false);
