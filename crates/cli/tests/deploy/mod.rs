@@ -912,9 +912,16 @@ fn refused_ratelimit_bindings_ship_the_version_without_them_once() {
     let rec = load(&dir).deploys.last().unwrap().clone();
     assert_eq!(rec.outcome, "deployed");
     assert!(rec.rate_limits_off);
+    // Cloudflare's own words are kept everywhere, never a secret.
+    let said =
+        "HTTP 400: 10021 binding SEARCH_LIMIT of type ratelimit is not available for this account";
+    assert_eq!(rec.rate_limits_refusal.as_deref(), Some(said));
+    assert!(r.out.contains(said), "{}", r.out);
     let log = log_rows(&fake, "system.deploy");
     assert_eq!(log.len(), 1);
     assert!(log[0].contains("rate_limits\toff"), "{}", log[0]);
+    assert!(log[0].contains("10021 binding SEARCH_LIMIT"), "{}", log[0]);
+    assert!(!r.out.contains(GOOD) && !log[0].contains(GOOD));
 }
 
 #[test]
@@ -928,6 +935,7 @@ fn an_unrelated_upload_refusal_is_not_retried() {
     let rec = load(&dir).deploys.last().unwrap().clone();
     assert_eq!(rec.outcome, "failed");
     assert!(!rec.rate_limits_off);
+    assert_eq!(rec.rate_limits_refusal, None);
 }
 
 #[test]

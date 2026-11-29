@@ -39,7 +39,7 @@ function jpeg(w, h) {
   return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xd9])]);
 }
 
-const TOK = { a: newSecret(), b: newSecret(), upload: newSecret(), stall: newSecret(), mcp: newSecret(), owner: newSecret(), backfill: newSecret(), race: newSecret() };
+const TOK = { a: newSecret(), b: newSecret(), upload: newSecret(), stall: newSecret(), mcp: newSecret(), owner: newSecret(), backfill: newSecret(), race: newSecret(), mixed: newSecret() };
 const SESSION = b64u(randomBytes(32));
 const WRITER_SESSION = b64u(randomBytes(32));
 let w;
@@ -59,7 +59,8 @@ before(async () => {
       (25, 101, 'owner-bot', ${sq(sha256hex(TOK.mcp))}, 'owner', ${T}, NULL, NULL),
       (26, 101, 'owner-cli', ${sq(sha256hex(TOK.owner))}, 'owner', ${T}, NULL, NULL),
       (27, 102, 'encoder', ${sq(sha256hex(TOK.backfill))}, 'writer', ${T}, NULL, NULL),
-      (28, 102, 'racer', ${sq(sha256hex(TOK.race))}, 'writer', ${T}, NULL, NULL);`,
+      (28, 102, 'racer', ${sq(sha256hex(TOK.race))}, 'writer', ${T}, NULL, NULL),
+      (29, 102, 'mixer', ${sq(sha256hex(TOK.mixed))}, 'writer', ${T}, NULL, NULL);`,
   ].join("\n");
   w = await startWorker();
   // The sample posts first: seeding them empties the database.
@@ -267,6 +268,21 @@ describe("daily upload cap", () => {
     // Every refusal is still in the Worker log.
     assert.ok((w.log().match(/media\.daily_quota \d+ bytes/g) ?? []).length >= 50);
     assert.equal(w.query("SELECT COUNT(*) AS n FROM log_claims WHERE key = 'write:token:27'")[0].n, claims + 1, "one claim row");
+  });
+
+  test("one log row per caller per minute across codes: a write refusal then a cap refusal log once", async () => {
+    await freshWindow(40);
+    w.exec(`INSERT OR REPLACE INTO upload_usage (day, bytes) VALUES (${today()}, ${cap})`);
+    const rows = () => w.query("SELECT COUNT(*) AS n FROM system_log WHERE kind = 'api.limit_refused' AND detail LIKE '%mixer #29%'")[0].n;
+    const q = new URLSearchParams({ name: "mixed.jpg", mime: "image/jpeg", width: 10, height: 10 });
+    const quota = await api("POST", `/api/v1/media?${q}`, { bearer: TOK.mixed, raw: jpeg(10, 10) });
+    assert.equal(quota.json?.error, "media.daily_quota", quota.text);
+    for (let i = 0; i < 299; i++) assert.equal((await api("POST", "/api/v1/posts", { bearer: TOK.mixed, body: {} })).status, 400, `write ${i + 2}`);
+    const limited = await api("POST", "/api/v1/posts", { bearer: TOK.mixed, body: {} });
+    assert.equal(limited.json?.error, "api.rate_limited", limited.text);
+    const again = await api("POST", `/api/v1/media?${q}`, { bearer: TOK.mixed, raw: jpeg(10, 10) });
+    assert.equal(again.json?.error, "api.rate_limited", again.text);
+    assert.equal(rows(), 1, "media.daily_quota then api.rate_limited in one minute: one row");
   });
 
   test("parallel uploads that together cross the cap: exactly the ones that fit pass, the total stays at the cap", async () => {

@@ -510,7 +510,7 @@ fn upload_version(
     b: &Bundle,
     assets_jwt: &ApiToken,
     theme: Option<&ThemeRecord>,
-) -> Result<(String, bool), Failure> {
+) -> Result<(String, Option<String>), Failure> {
     // Every version carries the marker, so setup keeps recognising the script; a site set up
     // before markers gets one now.
     let marker = if let Some(m) = run.state.script_marker.clone() {
@@ -577,13 +577,14 @@ fn upload_version(
     }
     // An account may refuse `ratelimit` bindings: the version then ships once more without
     // them rather than failing the deploy (the Worker allows and warns when one is missing).
-    let mut limits_off = false;
+    // Cloudflare's words are kept: nobody has seen such a refusal yet (issue #197).
+    let mut refusal = None;
     let r = match send_version(run, site, b, assets_jwt, &metadata) {
         Err(e) if ratelimit_refused(&e) => {
             if let Some(list) = metadata["bindings"].as_array_mut() {
                 list.retain(|x| x["type"] != "ratelimit");
             }
-            limits_off = true;
+            refusal = Some(refusal_text(run, &e, assets_jwt));
             send_version(run, site, b, assets_jwt, &metadata)
         }
         r => r,
@@ -593,10 +594,34 @@ fn upload_version(
         .map(str::to_string)
         .ok_or_else(|| run.api(&malformed(Endpoint::VersionUpload, "no id")))?;
     run.line(key!("cli.deploy.version"), &[("version", id.clone())]);
-    if limits_off {
-        run.line(key!("cli.deploy.rate_limits_off"), &[]);
+    if let Some(text) = &refusal {
+        run.line(
+            key!("cli.deploy.rate_limits_off"),
+            &[("refusal", text.clone())],
+        );
     }
-    Ok((id, limits_off))
+    Ok((id, refusal))
+}
+
+/// Cloudflare's refusal as one line for the record, the log and the warning: the status and
+/// each error's code and message, with the API token and the assets JWT hidden, control
+/// characters replaced, at most 500 characters.
+fn refusal_text(run: &Run, e: &ApiError, assets_jwt: &ApiToken) -> String {
+    let messages: Vec<String> = e
+        .errors
+        .iter()
+        .map(|m| format!("{} {}", m.code, m.message))
+        .collect();
+    let text = format!(
+        "HTTP {}: {}",
+        e.status.map_or_else(|| "-".to_owned(), |s| s.to_string()),
+        messages.join("; ")
+    );
+    run.client
+        .scrub(&text, &[assets_jwt])
+        .chars()
+        .take(500)
+        .collect()
 }
 
 /// One `POST .../versions` with `metadata` and the bundle's modules.
@@ -1085,9 +1110,10 @@ fn ship(
 ) -> Result<(String, String), Failure> {
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
-    let (version, limits_off) = upload_version(run, site, b, &assets_jwt, theme.as_ref())?;
+    let (version, refusal) = upload_version(run, site, b, &assets_jwt, theme.as_ref())?;
     rec.version = Some(version.clone());
-    rec.rate_limits_off = limits_off;
+    rec.rate_limits_off = refusal.is_some();
+    rec.rate_limits_refusal = refusal;
     put_record(run, rec)?;
     let previous = active_version(run.client, &site.worker).map_err(|e| run.api(&e))?;
     rec.previous = Some(previous.clone());
@@ -1266,7 +1292,9 @@ fn log_run(run: &mut Run, db: &Database, rec: &DeployRecord) {
         .field("migrations", &rec.migrations.len().to_string())
         .field("theme", &theme);
     if rec.rate_limits_off {
-        event = event.field("rate_limits", "off");
+        event = event
+            .field("rate_limits", "off")
+            .field("refusal", rec.rate_limits_refusal.as_deref().unwrap_or(""));
     }
     events.push(event);
     log_events(run, db, &events);
