@@ -37,7 +37,7 @@ function page(opts = {}) {
   const w = new Target();
   const d = new Target();
   const elements = { body: opts.body ?? { top: 0, height: 3000 } };
-  for (const key of ["data-pb-body", "main", "no-results"]) if (opts[key]) elements[key] = opts[key];
+  for (const key of ["data-pb-body", "article", "main", "no-results"]) if (opts[key]) elements[key] = opts[key];
   const box = (el) => ({ top: el.top - w.scrollY, height: el.height });
   const node = (el) => ({ getBoundingClientRect: () => box(el) });
   Object.assign(w, { scrollY: 0, innerHeight: 800 });
@@ -51,6 +51,7 @@ function page(opts = {}) {
     body: node(elements.body),
     querySelector(sel) {
       if (sel === "[data-pb-body]") return elements["data-pb-body"] && node(elements["data-pb-body"]);
+      if (sel === "article") return elements.article && node(elements.article);
       if (sel === "main") return elements.main && node(elements.main);
       if (sel === "[data-pb-no-results]") return elements["no-results"] ? {} : null;
       return null;
@@ -141,15 +142,27 @@ test("depth: middle, bottom and clamping", () => {
   assert.equal(flat.hits()[1].d1, 100);
 });
 
-test("depth: [data-pb-body] first, then main, then the document body", () => {
-  const pick = (extra) => {
-    const e = page({ body: { top: 0, height: 8000 }, ...extra });
-    e.w.fire("pagehide");
-    return e.hits()[1]?.d1;
-  };
-  assert.equal(pick({}), 10); // body: 800 / 8000
-  assert.equal(pick({ main: { top: 0, height: 1600 } }), 50);
-  assert.equal(pick({ main: { top: 0, height: 1600 }, "data-pb-body": { top: 0, height: 4000 } }), 20);
+// Post body: [data-pb-body], else <article>, else <main>, else the document body. Each case has
+// the lower-priority elements present too, so a wrong order changes the depth.
+const pick = (extra) => {
+  const e = page({ body: { top: 0, height: 8000 }, ...extra });
+  e.w.fire("pagehide");
+  return e.hits()[1]?.d1;
+};
+const MAIN = { top: 0, height: 1600 }; // 800 / 1600 = 50
+const ARTICLE = { top: 0, height: 3200 }; // 25
+const MARKED = { top: 0, height: 4000 }; // 20
+test("depth: [data-pb-body] wins over article and main", () => {
+  assert.equal(pick({ main: MAIN, article: ARTICLE, "data-pb-body": MARKED }), 20);
+});
+test("depth: without [data-pb-body], <article> wins over main", () => {
+  assert.equal(pick({ main: MAIN, article: ARTICLE }), 25);
+});
+test("depth: without [data-pb-body] or <article>, <main>", () => {
+  assert.equal(pick({ main: MAIN }), 50);
+});
+test("depth: none of them, the document body", () => {
+  assert.equal(pick({}), 10); // 800 / 8000
 });
 
 test("hide hit only when depth grew; pagehide after visibilitychange adds nothing", () => {

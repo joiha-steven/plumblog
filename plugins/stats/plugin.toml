@@ -6,4 +6,4 @@ slots = ["body_end"]
 type = "toggle"
 label = "options.respect_dnt"
 help = "options.respect_dnt_help"
-default = false
+default = true

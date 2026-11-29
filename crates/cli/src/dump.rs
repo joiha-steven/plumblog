@@ -44,10 +44,6 @@ pub const END: &str = "-- end of plumblog dump";
 pub const ROWS: &str = "-- rows ";
 /// FTS5's shadow tables, `<virtual table>_<suffix>`: rebuilt from the virtual table's rows.
 const SHADOW: &[&str] = &["data", "idx", "content", "docsize", "config"];
-/// Tables dumped as schema only. `stats_salt` holds today's analytics salt: a copy in a backup
-/// would outlive the day and could tie stored visitor hashes back to IPs, and a restore must not
-/// bring an old salt back (docs/ARCHITECTURE.md, Analytics). The Worker makes a new one.
-const NO_ROWS: &[&str] = &["stats_salt"];
 /// PRAGMA statements per batch request.
 const BATCH: usize = 50;
 
@@ -1033,9 +1029,7 @@ pub fn write(db: &Database, bookmark: &str, out: &mut dyn Write) -> Result<Writt
     }
     let mut d = Dumper::new(db, &tables, out);
     let paired: BTreeSet<usize> = d.fts.values().copied().collect();
-    for ti in (0..tables.len())
-        .filter(|i| !paired.contains(i) && !NO_ROWS.contains(&tables[*i].name.as_str()))
-    {
+    for ti in (0..tables.len()).filter(|i| !paired.contains(i)) {
         d.table(ti)?;
     }
     let (counts, left_out) = (d.counts, d.left_out);

@@ -273,6 +273,39 @@ fn media_and_variants_are_copied_with_a_manifest() {
     assert!(r.out.contains("Backup complete"), "{}", r.out);
 }
 
+/// The analytics salt (`stats/salt/<day>`, docs/ARCHITECTURE.md, Analytics) shares the media
+/// bucket. A copy would outlive its day and could tie stored visitor hashes back to IPs, so a
+/// backup copies only what the `media` table names, never the bucket's other objects.
+#[test]
+fn the_analytics_salt_in_the_bucket_is_never_copied() {
+    let (fake, dir) = set_up();
+    media(&fake, 1, "media/aaa/one.png", "ONE", &[]);
+    put_object(&fake, "stats/salt/2026-09-21", "SALT5A17C0FFEE", None);
+    put_object(&fake, "pages/abc/v1/index", "PAGE", None);
+    let r = backup(&fake, &dir);
+    ok(&r);
+    let gets = object_gets(&fake);
+    assert!(gets.iter().all(|p| !p.contains("/stats/")), "{gets:?}");
+    assert!(!media_file(&dir, "stats/salt/2026-09-21").exists());
+    assert_eq!(
+        manifest(&dir)["objects"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["media/aaa/one.png"]
+    );
+    let mut files = Vec::new();
+    crate::files_under(&dir.0.join("backups"), &mut files);
+    for f in &files {
+        let bytes = std::fs::read(f).unwrap();
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains("SALT5A17C0FFEE"),
+            "salt bytes in {f:?}"
+        );
+    }
+}
+
 fn sha(s: &str) -> String {
     plumblog_auth::base64url::hex(&plumblog_auth::sha256::sha256(s.as_bytes()))
 }

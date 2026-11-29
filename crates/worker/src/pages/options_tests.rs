@@ -236,7 +236,7 @@ fn the_beacon_follows_the_enabled_state_and_its_option() {
     run(db.put_plugin(plugin(true))).unwrap();
     let on = page(&db, "/");
     assert_eq!(on.matches(beacon).count(), 1);
-    assert!(on.contains("})(0)</script>"));
-    run(db.put_option(OptionOwner::Plugin, "stats", "respect_dnt", "true", 2)).unwrap();
-    assert!(page(&db, "/").contains("})(1)</script>"), "option applied");
+    assert!(on.contains("})(1)</script>"), "respect_dnt defaults to on");
+    run(db.put_option(OptionOwner::Plugin, "stats", "respect_dnt", "false", 2)).unwrap();
+    assert!(page(&db, "/").contains("})(0)</script>"), "option applied");
 }

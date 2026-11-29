@@ -334,7 +334,9 @@ Node.js is a contributor-only tool (wrangler, Playwright, Lighthouse). Users nev
 |---|---|
 | Worker wasm, gzip, as deployed (after wasm-bindgen and wasm-opt; `scripts/check` builds it with the pinned worker-build; 1 MiB until the 2026-11-28 budget decision) | <= 1.5 MiB |
 | Worker wasm, raw, as deployed | <= 4 MiB |
-| JS entry `crates/worker/js/entry.mjs`, gzip as shipped, whole-line comments stripped by `scripts/worker-entry` (parsed by every fresh isolate; `scripts/check` prints the size; 2 KiB until the R2 page read path, 3 KiB until analytics collection, which answers `POST /_pb/hit` and counts feed fetches without loading wasm) | <= 5,568 B |
+| JS entry `crates/worker/js/entry.mjs`, gzip as shipped, whole-line comments stripped by `scripts/worker-entry` (parsed by every fresh isolate; `scripts/check` prints the size; 2 KiB until the R2 page read path, 3 KiB until analytics collection, which answers `POST /_pb/hit` and counts feed fetches without loading wasm; 5,568 B until the hit's salt moved from D1 to R2 behind the Cache API and the hit cut utm values server-side, +80 B measured) | <= 5,648 B |
+| Analytics hit (`POST /_pb/hit`), CPU per hit in a warm isolate, load or hide hit (`scripts/perf`, timed in Node by `tools/perf/hit.mjs`: plain JS, fake bindings) | <= 1 ms |
+| Analytics hit, subrequests (D1, R2, Cache API, fetch, Analytics Engine write; worst case: an isolate's first hit of the day, salt not in the Cache API, a new visitor; `stats.test.mjs`) | <= 8, no D1 |
 | Reader page JS | 0 KB by default, <= 5 KB with theme toggle and TOC |
 | Reader page CSS (inlined) | <= 15 KB |
 | Admin shell JS (every admin page: `app.js`, the chunks it imports statically and the largest UI text module), gzip | <= 35 KB |

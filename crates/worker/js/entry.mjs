@@ -249,32 +249,56 @@ const valid = (b) => {
     Object.keys(sh).every((k) => k in b || "rsz".includes(k)) && !(b.d1 <= b.d0);
 };
 
-// The day's salt, held per isolate until the UTC day changes. A day older than a stored one is
-// never created (a request finishing just after midnight elsewhere cannot bring yesterday
-// back) and older days go in the same batch: one salt at most, so no hash links two days.
+// The day's salt: 32 random bytes in R2 at stats/salt/<UTC day>, so no hit touches D1. Read
+// from this isolate's copy, else the colo's Cache API (until the next UTC midnight), else R2,
+// where a put that succeeds only while the key is absent creates it: two first hits of a day
+// (any isolate, any colo) agree, as the loser reads the winner's. At most 4 subrequests, on an
+// isolate's first hit of the day. Older days are deleted by the nightly rollup.
 let salt;
-async function daySalt(db, day) {
-  if (salt?.[0] !== day) {
-    const r = await db.batch([
-      db.prepare("INSERT OR IGNORE INTO stats_salt (day, salt) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM stats_salt WHERE day > ?1)").bind(day, crypto.getRandomValues(new Uint8Array(32))),
-      db.prepare("DELETE FROM stats_salt WHERE day < ?1").bind(day),
-      db.prepare("SELECT salt FROM stats_salt WHERE day = ?1").bind(day),
-    ]);
-    const s = r[2].results[0]?.salt;
-    if (!s) throw new Error(`no salt for ${day}: a later day is stored`);
-    salt = [day, new Uint8Array(s)];
-  }
-  return salt[1];
-}
-
-/** 1 when the "first view today" flag `key` was absent (now set until midnight), else 0. */
-async function firstToday(key, ttl) {
+async function daySalt(env, host, day, ttl) {
+  if (salt?.[0] === day) return salt[1];
+  const ck = `https://${host}/__pb_salt/${day}`;
+  let s;
   try {
-    if (await caches.default.match(key)) return 0;
-    await caches.default.put(key, new Response("", { headers: { "cache-control": `max-age=${ttl}` } }));
+    const r = await caches.default.match(ck);
+    if (r) s = new Uint8Array(await r.arrayBuffer());
   } catch (e) {
     warnOnce("stats.cache_failed: ", e);
   }
+  if (s?.length !== 32) {
+    const key = `stats/salt/${day}`;
+    const mine = crypto.getRandomValues(new Uint8Array(32));
+    if (await env.MEDIA.put(key, mine, { onlyIf: new Headers({ "if-none-match": "*" }) })) s = mine;
+    else {
+      const o = await env.MEDIA.get(key);
+      s = new Uint8Array(o ? await o.arrayBuffer() : 0);
+    }
+    // Never a point with an index from a bad salt: the hit fails (stats.hit_failed).
+    if (s.length !== 32) throw new Error(`${key}: ${s.length} bytes`);
+    await cacheFor(ck, s, ttl);
+  }
+  salt = [day, s];
+  return s;
+}
+const cacheFor = async (key, body, ttl) => {
+  try {
+    await caches.default.put(key, new Response(body, { headers: { "cache-control": `max-age=${ttl}` } }));
+  } catch (e) {
+    warnOnce("stats.cache_failed: ", e);
+  }
+};
+
+/**
+ * 1 when the "first view today" flag `key` was absent (now set until midnight), else 0. `known`:
+ * the caller knows it is absent (a new visitor has no post flag), so the lookup is skipped.
+ */
+async function firstToday(key, ttl, known) {
+  try {
+    if (!known && (await caches.default.match(key))) return 0;
+  } catch (e) {
+    warnOnce("stats.cache_failed: ", e);
+  }
+  await cacheFor(key, "", ttl);
   return 1;
 }
 
@@ -303,18 +327,24 @@ async function hit(req, url, env) {
     BOTS.some((r) => r.test(ua)) || req.cf?.verifiedBotCategory) return bare();
   if (!env.STATS) return point(env), bare();
   const now = Date.now();
-  const s = await daySalt(env.DB, new Date(now).toISOString().slice(0, 10));
+  const ttl = 86400 - (Math.floor(now / 1000) % 86400);
+  const s = await daySalt(env, url.host, new Date(now).toISOString().slice(0, 10), ttl);
   // The IP is only ever an input here: never stored, and the hash is never logged.
   const id = new TextEncoder().encode(`\n${h.get("cf-connecting-ip") ?? ""}\n${ua}`);
   const all = new Uint8Array(s.length + id.length);
   all.set(s);
   all.set(id, s.length);
   const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", all)).slice(0, 16)].map((x) => x.toString(16).padStart(2, "0")).join("");
-  if (b.k === "h") return point(env, hash, ["depth", b.p, "", "", "", "", "", "", "", "", "", "", "", ""], [0, 0, b.d0, b.d1, b.e, 0, 0]), bare();
-  const ttl = 86400 - (Math.floor(now / 1000) % 86400);
+  // What a point keeps (docs/ARCHITECTURE.md, Analytics): the path without a query, the
+  // referrer's host, utm_source/medium/campaign and the search term (each lowercased, at most
+  // 64 characters); never the IP, the full user agent or a full URL.
+  const p = b.p.split(/[?#]/)[0];
+  if (b.k === "h") return point(env, hash, ["depth", p, "", "", "", "", "", "", "", "", "", "", "", ""], [0, 0, b.d0, b.d1, b.e, 0, 0]), bare();
   const key = `https://${url.host}/__pb_uv/${hash}`;
-  const [nv, np] = await Promise.all([firstToday(key, ttl), firstToday(key + b.p, ttl)]);
+  const nv = await firstToday(key, ttl);
+  const np = await firstToday(key + p, ttl, nv);
   const q = new URLSearchParams(b.s ?? "");
+  const cut = (k) => [...(q.get(k) ?? "").toLowerCase()].slice(0, 64).join("");
   let ref = "";
   try {
     ref = new URL(b.r).hostname.replace(/^www\./, "");
@@ -322,10 +352,10 @@ async function hit(req, url, env) {
   if (ref === url.hostname.replace(/^www\./, "")) ref = "";
   // A tagged newsletter or feed link usually arrives with no referrer at all. Lowercased, as
   // stored too, so "Email" and "email" are one medium.
-  const medium = (q.get("utm_medium") ?? "").toLowerCase();
+  const medium = cut("utm_medium");
   const channel = /^(email|newsletter)$/.test(medium) ? "email" : /^(rss|feed)$/.test(medium) ? "feed" : ref ? pick(ref, CHANNELS, "other") : "direct";
-  const sq = b.p === "/search" || isLangSearch(b.p) ? [...norm(q.get("q") ?? "").toLowerCase()].slice(0, 64).join("").trim() : "";
-  point(env, hash, ["view", b.p, b.l, channel, ref, q.get("utm_source") ?? "", medium, q.get("utm_campaign") ?? "", req.cf?.country ?? "",
+  const sq = p === "/search" || isLangSearch(p) ? [...norm(q.get("q") ?? "").toLowerCase()].slice(0, 64).join("").trim() : "";
+  point(env, hash, ["view", p, b.l, channel, ref, cut("utm_source"), medium, cut("utm_campaign"), req.cf?.country ?? "",
     pick(ua, DEVICES, "computer"), pick(ua, OS, "other"), pick(ua, BROWSERS, "other"), sq, ""], [nv, np, 0, 0, 0, b.z ?? 0, 0]);
   return bare();
 }

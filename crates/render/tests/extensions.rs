@@ -734,12 +734,12 @@ fn the_stats_plugin_puts_one_beacon_at_the_end_of_the_body() {
             .ends_with("</script>\n</body>\n</html>")
     );
     assert!(
-        r.html.contains("})(0)</script>"),
-        "respect_dnt defaults to off"
+        r.html.contains("})(1)</script>"),
+        "respect_dnt defaults to on"
     );
 
-    let dnt = home(&on(vec![s("respect_dnt", "true")]));
-    assert!(dnt.html.contains("})(1)</script>"));
+    let counted = home(&on(vec![s("respect_dnt", "false")]));
+    assert!(counted.html.contains("})(0)</script>"));
 
     // Disabled: not a byte of it.
     let off = home(&theme);

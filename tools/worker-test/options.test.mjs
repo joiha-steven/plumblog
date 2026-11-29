@@ -53,18 +53,19 @@ test("the bundled stats plugin: off by default, then enabled with its option, it
   const off = await (await get("/")).text();
   assert.ok(!off.includes(beacon) && !off.includes("/_pb/hit"), "disabled: not a byte of it");
 
-  // Enabled with a stored option, read back by the one render-options statement.
+  // Enabled with a stored option (off; respect_dnt defaults to on), read back by the one
+  // render-options statement.
   worker.exec("INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1)");
-  const res = await fetch(`${worker.url}/__option?owner=plugin&id=stats&key=respect_dnt`, { method: "POST", body: "true" });
+  const res = await fetch(`${worker.url}/__option?owner=plugin&id=stats&key=respect_dnt`, { method: "POST", body: "false" });
   assert.equal(res.status, 200, await res.text());
   for (const path of ["/", "/reading-on-screens"]) {
     const html = await (await get(path)).text();
     assert.equal(html.split(beacon).length - 1, 1, `${path}: the script appears once`);
-    assert.ok(html.includes("})(1)</script>"), `${path}: respect_dnt reaches the script`);
+    assert.ok(html.includes("})(0)</script>"), `${path}: respect_dnt reaches the script`);
   }
 
   // Disabled again: gone.
   worker.exec("UPDATE plugins SET enabled = 0 WHERE id = 'stats'");
-  await fetch(`${worker.url}/__option?owner=plugin&id=stats&key=respect_dnt`, { method: "POST", body: "false" });
+  await fetch(`${worker.url}/__option?owner=plugin&id=stats&key=respect_dnt`, { method: "POST", body: "true" });
   assert.ok(!(await (await get("/")).text()).includes(beacon), "disabled: gone");
 });
