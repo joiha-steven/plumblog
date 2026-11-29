@@ -41,8 +41,8 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
 CommonMark and GFM, footnotes, math (`$...$`, `$$...$$`), GitHub alerts (`> [!NOTE]`,
 `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`). No raw HTML: tags are dropped. An image alone in a
 paragraph is a figure; its title is the caption: `![alt](/media/12/heron.jpg "A heron")`.
-A YouTube or Vimeo URL alone on a line is an embed. The title is the only top heading: start
-the body at `##`.
+A YouTube or Vimeo URL alone on a line is an embed. Highlight sparingly: `==text==` (yellow),
+`=={green}text==`, `=={pink}text==` (any case); underline `++text++`. The title is the only top heading: start the body at `##`.
 
 ## Media
 

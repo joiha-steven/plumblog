@@ -1397,6 +1397,9 @@ footnote = "Footnote"
 divider = "Divider"
 undo = "Undo"
 redo = "Redo"
+# Highlight and underline
+highlight = "Highlight"
+underline = "Underline"
 
 [admin.editor.heading]
 paragraph = "Paragraph"
@@ -1418,6 +1421,17 @@ math = "Math"
 table = "Table"
 footnote = "Footnote"
 divider = "Divider"
+# Highlight and underline
+highlight = "Highlight"
+highlight_green = "Green highlight"
+highlight_pink = "Pink highlight"
+underline = "Underline"
+
+# Highlight and underline: marker colors
+[admin.editor.color]
+yellow = "Yellow"
+green = "Green"
+pink = "Pink"
 
 [admin.syslog]
 title = "System log"

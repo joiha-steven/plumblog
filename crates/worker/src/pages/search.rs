@@ -94,6 +94,7 @@ fn to_render(s: &PostSummary, default_lang: &str) -> Post {
         media: std::collections::BTreeMap::default(),
         translations: Vec::new(),
         series: None,
+        author: None,
     }
 }
 
