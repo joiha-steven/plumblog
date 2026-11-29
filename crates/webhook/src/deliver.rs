@@ -26,6 +26,9 @@ pub const PRUNE_JOB: &str = "webhook_deliveries.retention";
 pub struct Created {
     pub id: i64,
     pub secret: String,
+    /// The row as saved (its secret still sealed), built from what was inserted, so the
+    /// caller never re-reads it: a failed read after the write would lose the secret.
+    pub webhook: Webhook,
 }
 
 /// Hides the secret: a `{:?}` in a log line or a failed assertion must not print it.
@@ -34,7 +37,7 @@ impl std::fmt::Debug for Created {
         f.debug_struct("Created")
             .field("id", &self.id)
             .field("secret", &"<hidden>")
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -78,18 +81,25 @@ pub async fn create_webhook<S: WebhookStore, C: WebhookCrypto>(
     let key = SealKey::parse(raw_key)?;
     let secret = Secret::generate(crypto)?;
     let sealed = seal(crypto, &key, &secret).await?;
-    let id = store
-        .create_webhook(NewWebhook {
-            url: url.to_owned(),
-            events: events_column(events),
-            secret: sealed,
-            enabled: true,
-            created_at: now_ms,
-        })
-        .await?;
+    let new = NewWebhook {
+        url: url.to_owned(),
+        events: events_column(events),
+        secret: sealed,
+        enabled: true,
+        created_at: now_ms,
+    };
+    let id = store.create_webhook(new.clone()).await?;
     Ok(Created {
         id,
         secret: secret.display(),
+        webhook: Webhook {
+            id,
+            url: new.url,
+            events: new.events,
+            secret: new.secret,
+            enabled: new.enabled,
+            created_at: new.created_at,
+        },
     })
 }
 

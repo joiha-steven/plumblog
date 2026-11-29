@@ -251,6 +251,49 @@ fn create_stores_a_sealed_secret_and_returns_it_once() {
     assert_eq!(run(crate::open(&cr, &key, &w.secret)).unwrap(), secret);
 }
 
+/// A store that cannot read webhooks back.
+struct NoReads(MemoryStore);
+
+#[expect(
+    clippy::unused_async_trait_impl,
+    reason = "delegates to the memory store"
+)]
+impl WebhookStore for NoReads {
+    async fn create_webhook(&self, w: NewWebhook) -> Result<i64> {
+        self.0.create_webhook(w).await
+    }
+    async fn list_webhooks(&self) -> Result<Vec<Webhook>> {
+        Err(Error::new(ErrorCode::Storage, "D1 unavailable"))
+    }
+    async fn update_webhook(&self, w: &Webhook) -> Result<()> {
+        self.0.update_webhook(w).await
+    }
+    async fn delete_webhook(&self, id: i64) -> Result<()> {
+        self.0.delete_webhook(id).await
+    }
+}
+
+/// The answer is built from the insert: a failing read-back cannot lose the secret, so the
+/// caller never has a reason to retry (a retry would add a duplicate).
+#[test]
+fn create_needs_no_read_back() {
+    let (db, cr) = (NoReads(MemoryStore::default()), FakeCrypto::default());
+    let made = run(create_webhook(
+        &db,
+        &cr,
+        Some(&key()),
+        URL,
+        &[WebhookEvent::PostPublished],
+        Policy::Production,
+        T,
+    ))
+    .unwrap();
+    assert!(made.secret.starts_with("whsec_"), "{}", made.secret);
+    let [saved] = webhooks(&db.0).try_into().unwrap();
+    assert_eq!(made.webhook, saved);
+    assert_eq!(made.id, saved.id);
+}
+
 #[test]
 fn create_refuses_and_saves_nothing() {
     let (db, cr) = (MemoryStore::default(), FakeCrypto::default());

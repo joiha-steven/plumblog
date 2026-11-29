@@ -33,8 +33,8 @@ pub use auth::{
     PasskeyStore, Proof, Session, SessionStore, TokenStore,
 };
 pub use comments::{
-    Actor, Checked, Comment, CommentCounts, CommentStatus, CommentStore, Moderation, NewComment,
-    QueuedComment,
+    Actor, COUNT_CAP, Checked, Comment, CommentCounts, CommentStatus, CommentStore, Moderation,
+    NewComment, QueuedComment,
 };
 /// Comment rules shared by every caller (limits, open, moderation).
 pub mod comment {

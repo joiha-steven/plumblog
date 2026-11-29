@@ -59,12 +59,22 @@ export function actionsFor(tab: Tab): readonly Action[] {
 /** Whether `role` may moderate; the server decides in the end. */
 export const canModerate = (role: Role): boolean => PERMISSION_ROLES["comment.moderate"].includes(role);
 
-/** The counts after one comment leaves `from` for `to` (`null`: it was deleted). Never below zero. */
+/** Whether a count sits at the server's cap, which means "that many or more", not an exact number. */
+export const atCap = (n: number, cap: number): boolean => cap > 0 && n >= cap;
+
+/** `over` (e.g. "999+") when `n` is at the cap, else the number. */
+export const countText = (n: number, cap: number, over: string): string => (atCap(n, cap) ? over : String(n));
+
+/**
+ * The counts after one comment leaves `from` for `to` (`null`: it was deleted). Never below zero.
+ * A count at the cap stays there: "or more" does not shrink or grow by one comment.
+ */
 export function moveCount(c: CommentCounts, from: Tab, to: Tab | null): CommentCounts {
-  const next = { ...c, [from]: Math.max(0, c[from] - 1) };
-  if (to !== null) next[to] += 1;
+  const next = { ...c };
+  if (!atCap(c[from], c.cap)) next[from] = Math.max(0, c[from] - 1);
+  if (to !== null && !atCap(c[to], c.cap)) next[to] += 1;
   return next;
 }
 
-/** The number the nav badge shows: nothing at zero, "99+" past that. */
-export const badgeText = (pending: number | undefined): string => (!pending ? "" : pending > 99 ? "99+" : String(pending));
+/** The number the nav badge shows: nothing at zero or unknown, `over` at the cap. */
+export const badgeText = (pending: number | undefined, cap = 0, over = ""): string => (!pending ? "" : countText(pending, cap, over));

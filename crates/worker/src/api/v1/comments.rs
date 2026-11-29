@@ -102,7 +102,8 @@ pub async fn queue(ctx: &Ctx, input: &Input) -> Result<Reply> {
     ))
 }
 
-/// `GET /api/v1/comments/counts`: every status, always all four keys.
+/// `GET /api/v1/comments/counts`: every status, always all four keys, each at most `cap`; a
+/// count equal to `cap` means "that many or more" (the poll must not read every comment).
 pub async fn counts(ctx: &Ctx) -> Result<Reply> {
     let c = ctx.store.count_comments_by_status().await?;
     Ok(Reply::json(
@@ -112,6 +113,7 @@ pub async fn counts(ctx: &Ctx) -> Result<Reply> {
             ("approved", Out::Int(c.approved)),
             ("spam", Out::Int(c.spam)),
             ("trashed", Out::Int(c.trashed)),
+            ("cap", Out::Int(plumblog_store::COUNT_CAP)),
         ]),
     ))
 }

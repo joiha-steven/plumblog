@@ -197,13 +197,9 @@ impl CommentStore for D1Store {
         Ok((rows, more))
     }
 
-    // 1 query: a covering scan of `comments_status`.
+    // 1 query, at most COUNT_CAP index entries read per status: `comments_status` covers it.
     async fn count_comments_by_status(&self) -> Result<CommentCounts> {
-        let s = self.stmt(
-            "count_comments_by_status",
-            "SELECT status, count(*) FROM comments GROUP BY status",
-            &[],
-        )?;
+        let s = self.stmt("count_comments_by_status", &count_sql(), &[])?;
         let mut counts = CommentCounts::default();
         for mut r in self.rows(s).await? {
             // An unknown status is an error, never a silently missing count.
@@ -262,4 +258,17 @@ impl CommentStore for D1Store {
         }
         Ok(())
     }
+}
+
+/// One count per status, each over at most `COUNT_CAP` rows.
+pub(crate) fn count_sql() -> String {
+    ["pending", "approved", "spam", "trashed"]
+        .map(|st| {
+            format!(
+                "SELECT '{st}', count(*) FROM \
+                 (SELECT 1 FROM comments WHERE status = '{st}' LIMIT {})",
+                plumblog_store::COUNT_CAP
+            )
+        })
+        .join(" UNION ALL ")
 }

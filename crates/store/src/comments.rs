@@ -45,7 +45,12 @@ pub struct QueuedComment {
     pub post_status: PostStatus,
 }
 
-/// How many comments hold each status; a status with none is 0.
+/// Most comments counted per status: a count equal to this means "this many or more". A spam
+/// flood must not make the admin's 30-second poll read every row (D1 bills rows read).
+pub const COUNT_CAP: i64 = 1000;
+
+/// How many comments hold each status; a status with none is 0. Each is at most
+/// [`COUNT_CAP`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CommentCounts {
     pub pending: i64,
@@ -55,14 +60,15 @@ pub struct CommentCounts {
 }
 
 impl CommentCounts {
-    /// Adds `n` comments of `status`.
+    /// Adds `n` comments of `status`, stopping at [`COUNT_CAP`].
     pub fn add(&mut self, status: CommentStatus, n: i64) {
-        match status {
-            CommentStatus::Pending => self.pending += n,
-            CommentStatus::Approved => self.approved += n,
-            CommentStatus::Spam => self.spam += n,
-            CommentStatus::Trashed => self.trashed += n,
-        }
+        let slot = match status {
+            CommentStatus::Pending => &mut self.pending,
+            CommentStatus::Approved => &mut self.approved,
+            CommentStatus::Spam => &mut self.spam,
+            CommentStatus::Trashed => &mut self.trashed,
+        };
+        *slot = slot.saturating_add(n).min(COUNT_CAP);
     }
 }
 
@@ -106,7 +112,8 @@ pub trait CommentStore {
         after: Option<(i64, CommentId)>,
         limit: u32,
     ) -> Result<(Vec<QueuedComment>, bool)>;
-    /// How many comments hold each status, across all posts.
+    /// How many comments hold each status, across all posts, each counted up to
+    /// [`COUNT_CAP`] (reads at most that many rows per status).
     async fn count_comments_by_status(&self) -> Result<CommentCounts>;
     /// Every comment, any status, by id ascending, strictly after `after` (the export
     /// listing; the primary key alone, so a spam flood costs only the rows of the page).
@@ -128,8 +135,9 @@ pub const NAME_MAX: usize = 60;
 pub const BODY_MAX: usize = 5000;
 /// Most links in one comment, allowed or not: more is link spam.
 pub const LINKS_MAX: usize = 30;
-/// Site setting (JSON `true`/`false`) that turns comments on; absent means off.
-pub const SETTING_ENABLED: &str = "comments.enabled";
+/// Site setting (JSON `true`/`false`) behind the admin's Comments switch; absent means on.
+/// Named `site_*` because the settings API refuses keys with a dot.
+pub const SETTING_ENABLED: &str = "site_comments";
 
 /// A comment that passed the limits: what gets stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,12 +244,13 @@ pub fn is_open(site_enabled: bool, post: &Post) -> bool {
     site_enabled && post.status == PostStatus::Published && post.comments_enabled
 }
 
-/// The site switch. Absent or anything but JSON `true` is off (the default).
+/// The site switch. On by default: only JSON `false` turns it off, so a missing or odd value
+/// never silently closes comments.
 ///
 /// # Errors
 /// The store read.
 pub async fn site_enabled<S: SettingsStore>(store: &S) -> Result<bool> {
-    Ok(store.get_setting(SETTING_ENABLED).await?.as_deref() == Some("true"))
+    Ok(store.get_setting(SETTING_ENABLED).await?.as_deref() != Some("false"))
 }
 
 /// Turns comments on or off for the whole site: a setting, so owner only.
@@ -385,7 +394,7 @@ async fn log_moderation<S: LogSink>(
 
 #[cfg(test)]
 mod tests {
-    use super::{INVISIBLE, invisible};
+    use super::{COUNT_CAP, CommentCounts, CommentStatus, INVISIBLE, invisible};
     use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
     /// `Default_Ignorable_Code_Point` code points that are not Cf, from Unicode
@@ -403,6 +412,15 @@ mod tests {
         (0xfff0, 0xfff8),
         (0xe0000, 0xe0fff),
     ];
+
+    #[test]
+    fn counts_stop_at_the_cap() {
+        let mut c = CommentCounts::default();
+        c.add(CommentStatus::Pending, COUNT_CAP - 1);
+        c.add(CommentStatus::Pending, 5);
+        c.add(CommentStatus::Spam, i64::MAX);
+        assert_eq!((c.pending, c.spam, c.approved), (COUNT_CAP, COUNT_CAP, 0));
+    }
 
     #[test]
     fn invisible_table_matches_unicode() {
@@ -568,17 +586,17 @@ mod tests {
     }
 
     #[test]
-    fn site_switch_is_owner_only_and_off_by_default() {
+    fn site_switch_is_owner_only_and_on_by_default() {
         let db = MemoryStore::default();
         let scope = Scope::new(RequestId::unknown(), None);
-        assert!(!run(site_enabled(&db)).unwrap());
+        assert!(run(site_enabled(&db)).unwrap());
         let set = |role, on| run(set_site_enabled(&db, &scope, role, on, 1, |_| {}));
-        assert_eq!(code(set(Some(Role::Writer), true)), ErrorCode::Forbidden);
-        assert_eq!(code(set(None, true)), ErrorCode::Unauthenticated);
-        assert!(!run(site_enabled(&db)).unwrap());
-        set(Some(Role::Owner), true).unwrap();
+        assert_eq!(code(set(Some(Role::Writer), false)), ErrorCode::Forbidden);
+        assert_eq!(code(set(None, false)), ErrorCode::Unauthenticated);
         assert!(run(site_enabled(&db)).unwrap());
         set(Some(Role::Owner), false).unwrap();
         assert!(!run(site_enabled(&db)).unwrap());
+        set(Some(Role::Owner), true).unwrap();
+        assert!(run(site_enabled(&db)).unwrap());
     }
 }

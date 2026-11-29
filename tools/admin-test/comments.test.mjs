@@ -44,16 +44,23 @@ test("owner and writer may moderate; a role the table does not list may not", ()
 });
 
 test("counts follow a move, never go below zero, and a delete only takes one away", () => {
-  const c = { pending: 2, approved: 0, spam: 1, trashed: 0 };
-  assert.deepEqual(m.moveCount(c, "pending", "approved"), { pending: 1, approved: 1, spam: 1, trashed: 0 });
-  assert.deepEqual(m.moveCount(c, "spam", null), { pending: 2, approved: 0, spam: 0, trashed: 0 });
-  assert.deepEqual(m.moveCount(c, "approved", "trashed"), { pending: 2, approved: 0, spam: 1, trashed: 1 });
-  assert.deepEqual(c, { pending: 2, approved: 0, spam: 1, trashed: 0 }, "the input is not changed");
+  const c = { pending: 2, approved: 0, spam: 1, trashed: 0, cap: 1000 };
+  assert.deepEqual(m.moveCount(c, "pending", "approved"), { pending: 1, approved: 1, spam: 1, trashed: 0, cap: 1000 });
+  assert.deepEqual(m.moveCount(c, "spam", null), { pending: 2, approved: 0, spam: 0, trashed: 0, cap: 1000 });
+  assert.deepEqual(m.moveCount(c, "approved", "trashed"), { pending: 2, approved: 0, spam: 1, trashed: 1, cap: 1000 });
+  assert.deepEqual(c, { pending: 2, approved: 0, spam: 1, trashed: 0, cap: 1000 }, "the input is not changed");
 });
 
-test("the nav badge shows nothing at zero or unknown, and 99+ past 99", () => {
+test("a count at the cap means 'or more': a move neither takes one off nor adds one to it", () => {
+  const c = { pending: 1000, approved: 3, spam: 1000, trashed: 0, cap: 1000 };
+  assert.deepEqual(m.moveCount(c, "pending", "approved"), { pending: 1000, approved: 4, spam: 1000, trashed: 0, cap: 1000 });
+  assert.deepEqual(m.moveCount(c, "approved", "spam"), { pending: 1000, approved: 2, spam: 1000, trashed: 0, cap: 1000 });
+});
+
+test("the nav badge shows nothing at zero or unknown, the number below the cap, and the 'over' text at it", () => {
   assert.equal(m.badgeText(undefined), "");
   assert.equal(m.badgeText(0), "");
-  assert.equal(m.badgeText(7), "7");
-  assert.equal(m.badgeText(100), "99+");
+  assert.equal(m.badgeText(7, 1000, "999+"), "7");
+  assert.equal(m.badgeText(999, 1000, "999+"), "999");
+  assert.equal(m.badgeText(1000, 1000, "999+"), "999+");
 });

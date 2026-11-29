@@ -257,6 +257,7 @@ export interface CommentCounts {
   approved: number;
   spam: number;
   trashed: number;
+  cap: number;
 }
 export interface Webhook {
   id: number;
@@ -551,6 +552,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "approved": "integer",
     "spam": "integer",
     "trashed": "integer",
+    "cap": "integer",
   },
   "webhook": {
     "id": "integer",

@@ -140,9 +140,13 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             return Err(e);
         }
     };
-    let w = find(ctx, made.id).await?;
-    log(ctx, p, &w, "webhook.create").await;
-    Ok(Reply::json(201, webhook_json(&w, Some(&made.secret))))
+    // No read after the write: if it failed, the secret (shown once) would be lost while the
+    // webhook exists, and a retry would add a duplicate.
+    log(ctx, p, &made.webhook, "webhook.create").await;
+    Ok(Reply::json(
+        201,
+        webhook_json(&made.webhook, Some(&made.secret)),
+    ))
 }
 
 /// `PATCH /api/v1/webhooks/{id}` `{enabled}`: 200 with the webhook. A disabled webhook gets

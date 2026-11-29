@@ -54,7 +54,7 @@ const settle = async () => {
 const row = (id, name, html = "<p>hi</p>", status = "pending") => ({ id, post_id: 1, post_title: "Post", post_url: "/post/", post_status: "published", author_name: name, body_html: html, status, created_at: 1_700_000_000_000 + id });
 
 /** `answer(method, path)` may return a result or a promise of one; the default is success. */
-function setup({ rows = [row(1, "Mia"), row(2, "Noor")], offline = false, answer = () => ({ ok: true, value: undefined }) } = {}) {
+function setup({ rows = [row(1, "Mia"), row(2, "Noor")], counts = null, offline = false, answer = () => ({ ok: true, value: undefined }) } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   document.querySelector(".toast")?.remove();
   history.replaceState(null, "", "/admin/comments");
@@ -67,7 +67,7 @@ function setup({ rows = [row(1, "Mia"), row(2, "Noor")], offline = false, answer
       calls.push({ method, path, body });
       // Only the first count answers: after that the local move is what shows, so a wrong move cannot hide behind a refresh.
       if (method === "GET" && path === "/api/v1/comments/counts" && ++countCalls > 1) return new Promise(() => undefined);
-      if (method === "GET" && path === "/api/v1/comments/counts") return { ok: true, value: { pending: state.pending, approved: state.approved, spam: 0, trashed: 0 } };
+      if (method === "GET" && path === "/api/v1/comments/counts") return { ok: true, value: counts ?? { pending: state.pending, approved: state.approved, spam: 0, trashed: 0, cap: 1000 } };
       if (method === "GET") return { ok: true, value: { comments: path.includes("status=pending") ? rows : [], next_cursor: null } };
       return answer(method, path, body);
     },
@@ -169,4 +169,15 @@ test("counts move from the tab the action started on, even if the reader switche
   const after = tabs(s.box);
   assert.equal(after[0], "Pending1", "one left Pending");
   assert.equal(after[1].startsWith("Approved"), true);
+});
+
+test("a count at the server's cap shows as 999+ in the tabs and the nav badge; below it, the number", async () => {
+  const nav = document.createElement("span");
+  nav.className = "count";
+  nav.dataset.pending = "";
+  document.body.append(nav);
+  const s = await ready({ counts: { pending: 1000, approved: 240, spam: 1000, trashed: 0, cap: 1000 } });
+  assert.deepEqual(tabs(s.box).map((x) => x.replace(/^\D+/, "")), ["999+", "240", "999+", "0"]);
+  assert.equal(nav.textContent, "999+");
+  nav.remove();
 });

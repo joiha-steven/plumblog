@@ -149,7 +149,7 @@ fn published(db: &MemoryStore, kind: PostKind, slug: &str, cover: Option<MediaId
 #[test]
 fn a_static_page_shows_no_comment_form() {
     let db = seeded();
-    run(db.put_setting("comments.enabled", "true", 1)).unwrap();
+    run(db.put_setting(plumblog_store::comment::SETTING_ENABLED, "true", 1)).unwrap();
     commentable(&db, PostKind::Post, "a-post");
     commentable(&db, PostKind::Page, "about");
     assert!(
@@ -189,7 +189,7 @@ impl super::db::ExtSource for NoComments<'_> {
 #[test]
 fn a_static_page_reads_no_comments_and_stays_cacheable() {
     let db = seeded();
-    run(db.put_setting("comments.enabled", "true", 1)).unwrap();
+    run(db.put_setting(plumblog_store::comment::SETTING_ENABLED, "true", 1)).unwrap();
     commentable(&db, PostKind::Page, "about");
     commentable(&db, PostKind::Post, "a-post");
     let ext = NoComments(Db(&db));

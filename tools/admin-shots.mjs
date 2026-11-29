@@ -83,6 +83,9 @@ const removeConfirm = async (page) => {
   await settle(page, ".pop");
 };
 const TOKENS = ".tok";
+// The Comments switch and its help line, centred so the phone nav bar does not cover them.
+const toCommentsSwitch = (page) =>
+  page.evaluate(() => document.querySelector("#set-site_comments-hint").scrollIntoView({ block: "center" }));
 const toTokens = (page) => page.evaluate(() => document.querySelector("#acct-tok").scrollIntoView({ block: "start" }));
 const tokForm = async (page) => {
   await page.click(".tok-add button");
@@ -334,7 +337,7 @@ const STATES = [
   ["error", "/admin/?mock=error", "main [role=alert]"],
   ["offline", "/admin/?mock=offline", "main [role=alert]"],
   ["no-permission", "/admin/settings?role=writer"],
-  ["settings", "/admin/settings", "#set-site_title"],
+  ["settings", "/admin/settings", "#set-site_title", toCommentsSwitch],
   ["settings-empty", "/admin/settings?mock=empty", "#set-site_title"],
   ["settings-loading", "/admin/settings?mock=loading"],
   ["settings-error", "/admin/settings?mock=error", "main [role=alert]"],
@@ -515,6 +518,17 @@ const STATES = [
       await page.click("button[type=submit]");
       await page.waitForFunction(() => document.querySelector("[role=status]")?.textContent?.trim());
       await page.waitForTimeout(900);
+    },
+  ],
+  [
+    "settings-comments-off",
+    "/admin/settings",
+    "#set-site_title",
+    async (page) => {
+      await page.click("label[for=set-site_comments]");
+      await page.waitForFunction(() => !document.querySelector("#set-site_comments").checked);
+      await settle(page, ".sw");
+      await toCommentsSwitch(page);
     },
   ],
   [
@@ -939,6 +953,8 @@ const STATES = [
   ["comments-approved", "/admin/comments?status=approved", CM],
   ["comments-spam", "/admin/comments?status=spam", CM],
   ["comments-trash", "/admin/comments?status=trashed", CM],
+  // A flood: the server stops counting at its cap, so pending and spam show 999+.
+  ["comments-many", "/admin/comments?mock=many", CM],
   ["comments-empty", "/admin/comments?mock=empty", ".cmt-box .empty"],
   ["comments-empty-trash", "/admin/comments?status=trashed&mock=empty", ".cmt-box .empty"],
   ["comments-loading", "/admin/comments?mock=loading"],
@@ -1089,7 +1105,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-field-error", "settings-offline", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

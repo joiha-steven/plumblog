@@ -74,12 +74,18 @@ export function commentsMock(params: URLSearchParams) {
   const mode = params.get("mock");
   const flag = params.get("comments");
   const rows = seed(mode === "empty");
-  const counts = (): CommentCounts => ({
-    pending: rows.filter((r) => r.status === "pending").length,
-    approved: rows.filter((r) => r.status === "approved").length,
-    spam: rows.filter((r) => r.status === "spam").length,
-    trashed: rows.filter((r) => r.status === "trashed").length,
-  });
+  const CAP = 1000;
+  // `?mock=many`: a flood, as the server counts it: pending and spam stop at the cap.
+  const counts = (): CommentCounts =>
+    mode === "many"
+      ? { pending: CAP, approved: 240, spam: CAP, trashed: 12, cap: CAP }
+      : {
+          pending: rows.filter((r) => r.status === "pending").length,
+          approved: rows.filter((r) => r.status === "approved").length,
+          spam: rows.filter((r) => r.status === "spam").length,
+          trashed: rows.filter((r) => r.status === "trashed").length,
+          cap: CAP,
+        };
   const wait = async (): Promise<void> => {
     if (mode === "loading") await new Promise(() => undefined);
     await new Promise((r) => setTimeout(r, 150));

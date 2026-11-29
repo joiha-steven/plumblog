@@ -177,6 +177,7 @@ bf_halt_session = "Bạn đã bị đăng xuất nên việc dừng lại. Hãy 
 bf_halt_offline = "Không kết nối được với blog nên việc dừng lại. Hãy chạy lại khi có mạng."
 
 [admin.comments]
+count_over = "{n}+"
 filter = "Hiển thị"
 on = "Ở bài"
 more = "Xem thêm"
@@ -1005,6 +1006,8 @@ lang = "Ngôn ngữ của trang"
 lang_hint = "Ngôn ngữ của các trang do chính trang tạo ra. Đổi ngôn ngữ sẽ chuyển bài viết của ngôn ngữ đó sang địa chỉ mới và làm hỏng các liên kết cũ."
 per_page = "Số bài mỗi trang"
 per_page_hint = "Mỗi danh sách hiện bao nhiêu bài trước khi sang trang kế, từ 1 đến {max}. Để trống thì dùng 10."
+comments = "Bình luận"
+comments_hint = "Tắt thì mọi bài đều mất khung bình luận và không nhận bình luận mới. Bình luận đã duyệt vẫn hiện, bạn vẫn kiểm duyệt được. Mỗi bài vẫn có công tắc riêng."
 save = "Lưu thay đổi"
 saving = "Đang lưu..."
 saved = "Đã lưu."

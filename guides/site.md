@@ -21,8 +21,9 @@ with the defaults. A malformed value falls back to its default.
 | `site_lang` | language code (`en`, `pt-br`) | `en` |
 | `site_languages` | array of language codes | `[site_lang]` |
 | `site_per_page` | integer 1-50 | 10 |
+| `site_comments` | `true` or `false` | `true` |
 
-Changing a setting changes the public site at once. Set `site_lang` before publishing:
+`site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.
 The first `blog setup` sets `site_lang` from the CLI language (`--lang`, `PLUMBLOG_LANG`, OS locale, else `en`); later runs never touch it.
 

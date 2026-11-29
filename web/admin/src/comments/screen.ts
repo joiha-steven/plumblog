@@ -11,7 +11,7 @@ import { lang, t } from "../i18n";
 import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
 import { lock } from "./load";
 import { type Action, type QueueItem, type QueuePage, type Tab, TABS, actionsFor, mergePage, moveCount, queuePath, tabOf } from "./logic";
-import { refreshPending, setPending } from "./pending";
+import { countLabel, refreshPending, setPending } from "./pending";
 
 const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(ms);
 
@@ -58,7 +58,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     for (const [k, b] of buttons) {
       b.setAttribute("aria-pressed", String(k === tab));
       const n = counts?.[k];
-      b.replaceChildren(tabName(k), ...(n === undefined ? [] : [h("span", { class: "n" }, String(n))]));
+      b.replaceChildren(tabName(k), ...(n === undefined ? [] : [h("span", { class: k === "pending" ? "n" : "n cmt-n-more" }, countLabel(n, counts?.cap ?? 0))]));
     }
   };
   const pick = (next: Tab): void => {
@@ -82,7 +82,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     const r = await api.call<CommentCounts>("GET", "/api/v1/comments/counts");
     if (!r.ok) return;
     counts = r.value;
-    setPending(counts.pending);
+    setPending(counts.pending, counts.cap);
     paintTabs();
   };
 
@@ -175,7 +175,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
       if (gone) void refreshCounts();
       else if (counts) {
         counts = moveCount(counts, started, a === "delete" ? null : a);
-        setPending(counts.pending);
+        setPending(counts.pending, counts.cap);
         paintTabs();
         void refreshCounts();
       } else void refreshPending(api, true);

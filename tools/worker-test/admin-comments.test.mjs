@@ -38,7 +38,7 @@ const seedFor = (url) => `
   INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (${sq(sha(S.owner))}, 1, ${T}, ${T + 29 * DAY});
   INSERT INTO settings (key, value_json, updated_at) VALUES
     ('site_id', ${sq(JSON.stringify("site-comments-1"))}, ${T}),
-    ('comments.enabled', 'true', ${T}),
+    ('site_comments', 'true', ${T}),
     ('origin', ${sq(JSON.stringify(url.replace("127.0.0.1", "localhost")))}, ${T});`;
 
 let w, browser;

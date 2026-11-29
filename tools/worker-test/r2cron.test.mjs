@@ -235,7 +235,7 @@ test("an R2 failure during the cron logs pages.prerender_failed; the publish job
 test("a post rendered without its comments (not cacheable) is never stored, is marked handled, and does not hold back the done marker", async () => {
   await withWorker({ sample: true }, async (w) => {
     w.exec(
-      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('comments.enabled', 'true', 0); " +
+      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0); " +
         "UPDATE posts SET comments_enabled = 1; ALTER TABLE comments RENAME TO comments_gone",
     );
     bump(w);
@@ -282,7 +282,7 @@ test("worst-case runs make no more subrequests than they budget, and budget at m
   try {
     await withWorker({ sample: true }, async (w) => {
       // Comments open: the costliest post pages.
-      w.exec("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('comments.enabled', 'true', 0); UPDATE posts SET comments_enabled = 1");
+      w.exec("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0); UPDATE posts SET comments_enabled = 1");
       const hook = await fetch(`${w.url}/__webhooks/create?${new URLSearchParams({ url: recv.url, events: "post.published" })}`, { method: "POST" });
       assert.equal(hook.status, 200, await hook.text());
       await storeHome(w);

@@ -187,6 +187,7 @@ bf_halt_session = "You were signed out, so the run stopped. Sign in and run it a
 bf_halt_offline = "Can't reach the blog, so the run stopped. Run it again when you are back online."
 
 [admin.comments]
+count_over = "{n}+"
 filter = "Show"
 on = "On"
 more = "Show more"
@@ -1022,6 +1023,8 @@ lang = "Site language"
 lang_hint = "The language of the site's own pages. Changing it moves that language's posts to new addresses and breaks old links."
 per_page = "Posts per page"
 per_page_hint = "How many posts a list shows before the next page, from 1 to {max}. Leave empty for 10."
+comments = "Comments"
+comments_hint = "Off hides the comment form on every post and refuses new comments. Comments already approved stay visible, and you can still moderate them. Each post keeps its own switch too."
 save = "Save changes"
 saving = "Saving..."
 saved = "Saved."

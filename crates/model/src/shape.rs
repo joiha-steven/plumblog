@@ -282,6 +282,7 @@ const COMMENT_COUNTS: &[Prop] = &[
     p("approved", Ty::Int),
     p("spam", Ty::Int),
     p("trashed", Ty::Int),
+    p("cap", Ty::Int),
 ];
 
 /// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.

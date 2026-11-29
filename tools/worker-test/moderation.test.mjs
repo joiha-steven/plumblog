@@ -41,7 +41,7 @@ before(async () => {
       "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES " +
       `(901, 'owner', '${sha(TOK.owner)}', 'owner', ${T}, NULL, NULL), (902, 'writer', '${sha(TOK.writer)}', 'writer', ${T}, NULL, NULL), ` +
       `(901, 'reader', '${sha(TOK.read)}', 'read', ${T}, NULL, NULL); ` +
-      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('comments.enabled', 'true', 0), " +
+      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), " +
       `('origin', '"${w.url}"', 0), ('turnstile_site_key', '"${SITE_KEY}"', 0); ` +
       "UPDATE posts SET comments_enabled = 1 WHERE slug = 'first-post'; UPDATE site SET content_version = content_version + 1",
   );
@@ -167,6 +167,19 @@ test("the queue pages by cursor, oldest first, every comment once", async () => 
   const want = sql("SELECT id FROM comments WHERE status = 'pending' ORDER BY created_at, id").map((r) => r.id);
   assert.deepEqual(seen, want);
   assert.equal((await api("GET", "/comments/counts")).json.pending, want.length);
+});
+
+test("counts stop at the cap: a flood is answered with `cap`, which means \"that many or more\"", async () => {
+  const [post] = sql("SELECT id FROM posts WHERE status = 'published' LIMIT 1");
+  const before = (await api("GET", "/comments/counts")).json;
+  assert.ok(before.cap > 0 && before.pending < before.cap);
+  sql(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${before.cap + 50}) ` +
+      `INSERT INTO comments (post_id, author_name, body, status, created_at) SELECT ${post.id}, 'Flood', 'x', 'spam', ${T} + i FROM n;`,
+  );
+  const after = (await api("GET", "/comments/counts")).json;
+  assert.equal(after.spam, after.cap);
+  assert.equal(after.pending, before.pending);
 });
 
 test("a comment on a post readers cannot open has its status and no link", async () => {
