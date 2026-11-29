@@ -7,7 +7,7 @@ use super::{Pages, core_text, err, warn};
 use crate::keys;
 use plumblog_render::feeds::{self, FeedMeta, SitemapUrl};
 use plumblog_render::{Alternate, Post};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub const XML: &str = "application/xml; charset=utf-8";
 pub const TEXT: &str = "text/plain; charset=utf-8";
@@ -90,7 +90,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         }))
     }
 
-    /// Home, every post and page (with its language versions), tag, series and year pages.
+    /// Home, every post and page (with its language versions), tag, series, author and year pages.
     pub(super) async fn sitemap(&self, s: &Settings) -> std::result::Result<String, String> {
         // One read for every post (a dedicated query, not the listing's 100-row pages).
         let posts = self.src.sitemap_posts(SITEMAP_LIMIT).await.map_err(err)?;
@@ -124,6 +124,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         taxon_urls(&mut urls, s, &tags, routes::tag_in);
         let series = self.src.series_pages(&s.languages).await.map_err(err)?;
         taxon_urls(&mut urls, s, &series, routes::series_in);
+        taxon_urls(&mut urls, s, &author_pages(&posts, s), routes::author_in);
         for y in self.src.years().await.map_err(err)? {
             urls.push(SitemapUrl {
                 path: routes::archive(y, 1),
@@ -178,6 +179,35 @@ fn taxon_urls(
             }),
         });
     }
+}
+
+/// The author pages that exist: each (author, listed language) with a published post (kind
+/// `post`), by author slug then in the order of `Settings::languages`. Read off the sitemap's
+/// post rows (each names its author), so author pages add no query of their own; naming the
+/// authors costs one query inside `sitemap_posts` (one row per user).
+fn author_pages(posts: &[SitemapPost], s: &Settings) -> Vec<TaxonPage> {
+    // One pass over the rows, then authors x languages: linear in the posts.
+    let found: HashSet<(&str, &str)> = posts
+        .iter()
+        .filter(|p| !p.is_page && !p.author_slug.is_empty())
+        .map(|p| (p.author_slug.as_str(), p.lang.as_str()))
+        .collect();
+    let mut slugs: Vec<&str> = found.iter().map(|(slug, _)| *slug).collect();
+    slugs.sort_unstable();
+    slugs.dedup();
+    let mut out = Vec::new();
+    for slug in slugs {
+        for lang in &s.languages {
+            if found.contains(&(slug, lang.as_str())) {
+                out.push(TaxonPage {
+                    slug: slug.to_owned(),
+                    name: slug.to_owned(),
+                    lang: lang.clone(),
+                });
+            }
+        }
+    }
+    out
 }
 
 /// The site's non-default languages that have a published post (a static page makes no home),
@@ -264,6 +294,7 @@ mod tests {
             updated_at: 0,
             group,
             is_page: false,
+            author_slug: String::new(),
         }
     }
 

@@ -574,3 +574,92 @@ async fn series_pages_and_langs<S: Store>(db: &S, s1: SeriesId, s2: SeriesId, ta
     )?;
     Ok(())
 }
+
+/// The author filter is per language and per author; the author lookup returns the public
+/// fields only, and the post and sitemap rows name their author.
+pub async fn reader_author_filter_and_lookup<S: Store>(db: &S) -> Check {
+    let alice = user(db, "alice").await?;
+    let bob = user(db, "bob").await?;
+    let a1 = save(db, at(alice, "en", "a1", 100)).await?;
+    let a2 = save(db, at(alice, "en", "a2", 300)).await?;
+    let a3 = save(db, at(alice, "vi", "a3", 200)).await?;
+    save(db, at(bob, "en", "b1", 250)).await?;
+    save(db, post(alice, "en", "draft", PostStatus::Draft)).await?;
+    let mut pg = at(alice, "en", "about", 400);
+    pg.kind = PostKind::Page;
+    save(db, pg).await?;
+    let gone = save(db, at(alice, "en", "gone", 500)).await?;
+    ok("trash_post", db.trash_post(gone, 600).await)?;
+
+    eq!(
+        "alice in en: her published posts only, newest first",
+        ids(db, ReaderFilter::Author(alice, "en"), 0, 10).await?,
+        (2, vec![a2, a1])
+    )?;
+    eq!(
+        "alice in vi",
+        ids(db, ReaderFilter::Author(alice, "vi"), 0, 10).await?,
+        (1, vec![a3])
+    )?;
+    eq!(
+        "paging",
+        ids(db, ReaderFilter::Author(alice, "en"), 1, 1).await?,
+        (2, vec![a1])
+    )?;
+    eq!(
+        "past the end: the count only",
+        ids(db, ReaderFilter::Author(alice, "en"), 2, 10).await?,
+        (2, vec![])
+    )?;
+    eq!(
+        "no posts in the language",
+        ids(db, ReaderFilter::Author(bob, "vi"), 0, 10).await?,
+        (0, vec![])
+    )?;
+
+    let found = ok("reader_author", db.reader_author("alice").await)?;
+    eq!(
+        "author lookup: id, slug and display name",
+        found.map(|a| (a.id, a.slug, a.display_name)),
+        Some((alice, "alice".to_owned(), "alice".to_owned()))
+    )?;
+    eq!(
+        "unknown author",
+        ok("reader_author", db.reader_author("nobody").await)?.is_none(),
+        true
+    )?;
+    let langs = ["vi".to_owned(), "en".to_owned(), "fr".to_owned()];
+    eq!(
+        "author langs, in the order given",
+        ok("author langs", db.reader_author_langs(alice, &langs).await)?,
+        vec!["vi".to_owned(), "en".to_owned()]
+    )?;
+    eq!(
+        "author langs of bob",
+        ok("author langs", db.reader_author_langs(bob, &langs).await)?,
+        vec!["en".to_owned()]
+    )?;
+    eq!(
+        "no languages",
+        ok("author langs", db.reader_author_langs(bob, &[]).await)?.len(),
+        0
+    )?;
+
+    let post = ok("reader_post", db.reader_post("en", "a1").await)?;
+    eq!(
+        "the post page row names its author",
+        post.and_then(|p| p.author)
+            .map(|a| (a.slug, a.display_name)),
+        Some(("alice".to_owned(), "alice".to_owned()))
+    )?;
+    let map = ok("reader_sitemap", db.reader_sitemap(10).await)?;
+    eq!(
+        "sitemap rows name the author slug",
+        map.iter()
+            .map(|r| format!("{}:{}", r.slug, r.author_slug))
+            .collect::<Vec<_>>(),
+        ["about:alice", "a2:alice", "b1:bob", "a3:alice", "a1:alice"]
+            .map(str::to_owned)
+            .to_vec()
+    )
+}

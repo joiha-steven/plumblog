@@ -2,14 +2,14 @@
 
 use std::cmp::Reverse;
 
-use plumblog_model::{PostId, Result, SeriesId, TagId};
+use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 
 use super::{MemoryStore, State, count};
 use crate::{
     Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_SITEMAP_MAX,
-    ReaderCover, ReaderFilter, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRow,
-    ReaderSeries, ReaderSitemapRow, ReaderStore, ReaderTag, ReaderTaxonPage, Tag, page_len,
-    year_bounds, year_of,
+    ReaderAuthor, ReaderCover, ReaderFilter, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost,
+    ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderStore, ReaderTag, ReaderTaxonPage, Tag,
+    page_len, year_bounds, year_of,
 };
 
 fn listed(p: &Post) -> bool {
@@ -47,6 +47,7 @@ impl State {
             ReaderFilter::Home(l) | ReaderFilter::Lang(l) => p.lang == l,
             ReaderFilter::Tag(t, l) => p.lang == l && p.tag_ids.contains(&t),
             ReaderFilter::Series(id, l) => p.lang == l && p.series_id == Some(id),
+            ReaderFilter::Author(u, l) => p.lang == l && p.author_id == u,
             ReaderFilter::Year(y) => year_bounds(y)
                 .is_some_and(|(a, b)| p.published_at.is_some_and(|at| (a..b).contains(&at))),
         }
@@ -104,6 +105,11 @@ impl ReaderStore for MemoryStore {
                 .map(|p| ReaderPost {
                     post: p.clone(),
                     tags: s.reader_tags_of(p),
+                    author: s.users.get(&p.author_id).map(|u| ReaderAuthor {
+                        id: u.id,
+                        slug: u.slug.clone(),
+                        display_name: u.display_name.clone(),
+                    }),
                     series: p
                         .series_id
                         .and_then(|id| s.series.get(&id))
@@ -222,6 +228,7 @@ impl ReaderStore for MemoryStore {
                     post: p.clone(),
                     tags: s.reader_tags_of(p),
                     series: None,
+                    author: None,
                     cover: None,
                 })
                 .collect()
@@ -244,6 +251,11 @@ impl ReaderStore for MemoryStore {
                     updated_at: p.updated_at,
                     translation_group: p.translation_group,
                     is_page: p.kind == PostKind::Page,
+                    author_slug: s
+                        .users
+                        .get(&p.author_id)
+                        .map(|u| u.slug.clone())
+                        .unwrap_or_default(),
                 })
                 .collect()
         }))
@@ -292,6 +304,33 @@ impl ReaderStore for MemoryStore {
                 }
             }
             out
+        }))
+    }
+
+    async fn reader_author(&self, slug: &str) -> Result<Option<ReaderAuthor>> {
+        Ok(self.read(|s| {
+            s.users
+                .values()
+                .find(|u| u.slug == slug)
+                .map(|u| ReaderAuthor {
+                    id: u.id,
+                    slug: u.slug.clone(),
+                    display_name: u.display_name.clone(),
+                })
+        }))
+    }
+
+    async fn reader_author_langs(&self, author: UserId, langs: &[String]) -> Result<Vec<String>> {
+        Ok(self.read(|s| {
+            langs
+                .iter()
+                .filter(|l| {
+                    s.posts
+                        .values()
+                        .any(|p| listed(p) && p.lang == **l && p.author_id == author)
+                })
+                .cloned()
+                .collect()
         }))
     }
 

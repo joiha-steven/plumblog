@@ -1,11 +1,11 @@
 //! Reader reads (`ReaderStore`): published posts only. The SQL is in `reader_sql`, where a test
 //! checks the plan of each query against the index it is meant to use.
 
-use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId};
+use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId, UserId};
 use plumblog_store::{
-    Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderCover, ReaderFilter, ReaderLink,
-    ReaderNeighbours, ReaderPage, ReaderPost, ReaderRow, ReaderSeries, ReaderSitemapRow,
-    ReaderStore, ReaderTag, ReaderTaxonPage, year_bounds,
+    Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderAuthor, ReaderCover, ReaderFilter,
+    ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRow, ReaderSeries,
+    ReaderSitemapRow, ReaderStore, ReaderTag, ReaderTaxonPage, year_bounds,
 };
 use worker::js_sys::{Array, JSON};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -68,9 +68,9 @@ fn listing(filter: ReaderFilter<'_>) -> Result<Option<(String, Vec<JsValue>)>> {
         return Ok(None);
     };
     let params = match filter {
-        ReaderFilter::Tag(TagId(t), l) | ReaderFilter::Series(SeriesId(t), l) => {
-            vec![bound(t), text(l)]
-        }
+        ReaderFilter::Tag(TagId(t), l)
+        | ReaderFilter::Series(SeriesId(t), l)
+        | ReaderFilter::Author(UserId(t), l) => vec![bound(t), text(l)],
         ReaderFilter::Year(y) => {
             let (from, to) = year_bounds(y).ok_or_else(|| storage("reader_posts", "year"))?;
             vec![int(from)?, int(to)?]
@@ -143,6 +143,11 @@ impl ReaderStore for D1Store {
                     (Some(slug), Some(title)) => Some(ReaderSeries { slug, title }),
                     _ => None,
                 },
+                author: Some(ReaderAuthor {
+                    id: UserId(r.int()?),
+                    slug: r.text()?,
+                    display_name: r.text()?,
+                }),
                 cover: read_cover(&mut r)?,
             })),
             None => Ok(None),
@@ -264,14 +269,15 @@ impl ReaderStore for D1Store {
                     post: read_post(r)?,
                     tags: read_tags("reader_feed", r)?,
                     series: None,
+                    author: None,
                     cover: None,
                 })
             })
             .collect()
     }
 
-    // 1 query: the newest posts and the newest pages, each by posts_by_date (no sort), merged
-    // here; at most 2 x limit rows, and pages are few.
+    // 2 queries: the newest posts and the newest pages, each by posts_by_date (no sort), merged
+    // here (at most 2 x limit rows, and pages are few); then the users' slugs (one row per user).
     async fn reader_sitemap(&self, limit_n: u32) -> Result<Vec<ReaderSitemapRow>> {
         let n = limit_n.min(READER_SITEMAP_MAX);
         let s = self.stmt(
@@ -287,15 +293,29 @@ impl ReaderStore for D1Store {
                 updated_at: r.int()?,
                 translation_group: PostId(r.int()?),
                 is_page: false,
+                author_slug: String::new(),
             };
             let (at, id) = (r.int()?, r.int()?);
             row.is_page = r.int()? == 1;
-            rows.push((at, id, row));
+            let author = r.int()?;
+            rows.push((at, id, author, row));
         }
         // Newest first, like every reader list: published_at DESC, id DESC.
-        rows.sort_by_key(|(at, id, _)| std::cmp::Reverse((*at, *id)));
+        rows.sort_by_key(|(at, id, _, _)| std::cmp::Reverse((*at, *id)));
         rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));
-        Ok(rows.into_iter().map(|(_, _, row)| row).collect())
+        // The second query: one row per user, to name each row's author.
+        let s = self.stmt("reader_sitemap_authors", sql::AUTHOR_SLUGS, &[])?;
+        let mut slugs = std::collections::HashMap::new();
+        for r in &mut self.rows(s).await? {
+            slugs.insert(r.int()?, r.text()?);
+        }
+        Ok(rows
+            .into_iter()
+            .map(|(_, _, author, mut row)| {
+                row.author_slug = slugs.get(&author).cloned().unwrap_or_default();
+                row
+            })
+            .collect())
     }
 
     // 1 query (none for an empty list): an EXISTS on post_tags_tag per tag and language.
@@ -308,6 +328,30 @@ impl ReaderStore for D1Store {
     async fn reader_series_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>> {
         self.taxon_pages("reader_series_pages", sql::series_pages(langs.len()), langs)
             .await
+    }
+
+    // 1 query: the unique slug index; only id, slug and display name are read.
+    async fn reader_author(&self, slug: &str) -> Result<Option<ReaderAuthor>> {
+        let s = self.stmt("reader_author", sql::AUTHOR, &[text(slug)])?;
+        match self.row(s).await? {
+            Some(mut r) => Ok(Some(ReaderAuthor {
+                id: UserId(r.int()?),
+                slug: r.text()?,
+                display_name: r.text()?,
+            })),
+            None => Ok(None),
+        }
+    }
+
+    // 1 query (none for an empty list).
+    async fn reader_author_langs(&self, author: UserId, langs: &[String]) -> Result<Vec<String>> {
+        self.taxon_langs(
+            "reader_author_langs",
+            sql::author_langs(langs.len()),
+            author.0,
+            langs,
+        )
+        .await
     }
 
     // 1 query (none for an empty list).

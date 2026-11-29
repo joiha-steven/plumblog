@@ -2,8 +2,8 @@ use super::db::Db;
 use super::routes::{Route, parse};
 use super::sample::SampleSource;
 use super::source::{
-    Filter, Neighbours, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag,
-    TaxonPage,
+    AuthorInfo, Filter, Neighbours, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice,
+    StoredPost, Tag, TaxonPage,
 };
 use super::{Outcome, render};
 use plumblog_model::Result;
@@ -99,6 +99,12 @@ impl ReaderSource for Fixture {
     async fn series(&self, slug: &str) -> Result<Option<SeriesInfo>> {
         self.posts.series(slug).await
     }
+    async fn author(&self, slug: &str) -> Result<Option<AuthorInfo>> {
+        self.posts.author(slug).await
+    }
+    async fn author_langs(&self, author: &AuthorInfo, langs: &[String]) -> Result<Vec<String>> {
+        self.posts.author_langs(author, langs).await
+    }
     async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
         self.posts.tag_pages(langs).await
     }
@@ -176,6 +182,43 @@ fn taxon_routes() {
             slug: "rust".into()
         }
     );
+    let author = |lang: Option<&str>, page| Route::Author {
+        lang: lang.map(Into::into),
+        slug: "mai".into(),
+        page,
+    };
+    assert_eq!(parse("/author/mai"), author(None, 1));
+    assert_eq!(parse("/vi/author/mai/page/3"), author(Some("vi"), 3));
+    assert_eq!(
+        parse("/author/mai/page/1"),
+        Route::Redirect("/author/mai".into())
+    );
+    assert_eq!(
+        parse("/vi/author/mai/page/1"),
+        Route::TaxonFirstPage {
+            kind: super::routes::Taxon::Author,
+            lang: "vi".into(),
+            slug: "mai".into()
+        }
+    );
+    // Like `/series`, `/author` alone stays a post path for a post stored before the pages.
+    assert!(super::routes::RESERVED.contains(&"author"));
+    assert_eq!(
+        parse("/author"),
+        Route::Post {
+            lang: None,
+            slug: "author".into()
+        }
+    );
+    for bad in [
+        "/author/Mai",
+        "/author/mai/page/0",
+        "/author/mai/extra",
+        "/vi/author",
+        "/author/author/mai",
+    ] {
+        assert!(!matches!(parse(bad), Route::Author { .. }), "{bad}");
+    }
     for bad in [
         "/series",
         "/vi/tag",

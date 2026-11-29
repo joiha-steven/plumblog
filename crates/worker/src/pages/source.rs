@@ -3,7 +3,7 @@
 //! posts to unit tests of rendering and to nothing else.
 
 use plumblog_markdown::Rendered;
-use plumblog_model::{PostId, Result, SeriesId, TagId};
+use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 use plumblog_render::PostImage;
 use std::collections::BTreeMap;
 
@@ -29,6 +29,23 @@ pub struct StoredPost {
     pub translations: Vec<(String, String)>,
     /// The series it belongs to; read for the post page only.
     pub series: Option<PostSeries>,
+    /// Who wrote it; read for the post page only (a static page names no author).
+    pub author: Option<PostAuthor>,
+}
+
+/// A post's author as its byline shows it: the public fields only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PostAuthor {
+    pub slug: String,
+    pub name: String,
+}
+
+/// An author page's subject.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthorInfo {
+    pub id: UserId,
+    pub slug: String,
+    pub name: String,
 }
 
 /// A post's series as its page shows it.
@@ -89,6 +106,8 @@ pub enum Filter<'a> {
     Tag(&'a Tag, &'a str),
     /// One language's posts of the series in reading order.
     Series(&'a SeriesInfo, &'a str),
+    /// One language's posts by an author, newest first.
+    Author(&'a AuthorInfo, &'a str),
     Year(i32),
     /// One language, newest first (feeds).
     Lang(&'a str),
@@ -110,6 +129,8 @@ pub struct SitemapPost {
     pub group: i64,
     /// A static page, not a post: it makes no language home.
     pub is_page: bool,
+    /// The author's page slug: the author pages are read off these rows.
+    pub author_slug: String,
 }
 
 /// A post with its chronological neighbours.
@@ -139,6 +160,8 @@ pub trait ReaderSource {
     async fn sitemap_posts(&self, limit: usize) -> Result<Vec<SitemapPost>>;
     async fn tag(&self, slug: &str) -> Result<Option<Tag>>;
     async fn series(&self, slug: &str) -> Result<Option<SeriesInfo>>;
+    /// The author with page slug `slug`. 1 query.
+    async fn author(&self, slug: &str) -> Result<Option<AuthorInfo>>;
     /// Every (tag, language) among `langs` with a published post: the tag pages that exist
     /// (sitemap), by tag name. 1 query.
     async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>>;
@@ -148,6 +171,8 @@ pub trait ReaderSource {
     async fn tag_langs(&self, tag: &Tag, langs: &[String]) -> Result<Vec<String>>;
     /// Which of `langs` have a published post in the series, in order. 1 query.
     async fn series_langs(&self, series: &SeriesInfo, langs: &[String]) -> Result<Vec<String>>;
+    /// Which of `langs` have a published post by the author, in order. 1 query.
+    async fn author_langs(&self, author: &AuthorInfo, langs: &[String]) -> Result<Vec<String>>;
     /// Years that have posts, newest first.
     async fn years(&self) -> Result<Vec<i32>>;
     /// Whether a published post or page is at `/<lang>/<slug>`. 1 query.

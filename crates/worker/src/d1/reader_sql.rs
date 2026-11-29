@@ -39,6 +39,13 @@ pub(super) fn listing_from(filter: ReaderFilter<'_>) -> Option<String> {
             "posts p INDEXED BY posts_series \
              WHERE p.series_id = ? AND {LISTED} AND p.lang = ?"
         ),
+        // Named: `posts_author_listing` (author, status, kind, lang, date) holds exactly this
+        // author's posts of this language in date order: the count is covering, the page
+        // needs no sort and reads no other language's rows.
+        ReaderFilter::Author(..) => format!(
+            "posts p INDEXED BY posts_author_listing \
+             WHERE p.author_id = ? AND {LISTED} AND p.lang = ?"
+        ),
         ReaderFilter::Year(y) => {
             year_bounds(y)?;
             format!("posts p WHERE {LISTED} AND p.published_at >= ? AND p.published_at < ?")
@@ -108,13 +115,15 @@ pub(super) fn rows_series(from: &str) -> String {
 }
 
 /// A post page: `posts_lang_slug`, then the tags through the `post_tags` primary key, the
-/// series through the `series` primary key and the cover through the `media` primary key
-/// (LEFT JOIN: no cover is all NULL).
+/// series through the `series` primary key, the author through the `users` primary key (only
+/// id, slug and display name) and the cover through the `media` primary key (LEFT JOIN: no
+/// cover is all NULL).
 pub(super) fn post() -> String {
     format!(
-        "SELECT {POST_COLS}, {TAGS_COL}, {SERIES_COLS}, \
+        "SELECT {POST_COLS}, {TAGS_COL}, {SERIES_COLS}, u.id, u.slug, u.display_name, \
          m.id, m.r2_key, m.width, m.height, m.alt, m.variants_json, m.mime, m.bytes \
-         FROM posts p LEFT JOIN media m ON m.id = p.cover_media_id \
+         FROM posts p JOIN users u ON u.id = p.author_id \
+         LEFT JOIN media m ON m.id = p.cover_media_id \
          WHERE p.lang = ? AND p.slug = ? AND p.status = 'published'"
     )
 }
@@ -163,13 +172,19 @@ pub(super) fn feed() -> String {
     )
 }
 
+/// Author id and page slug of every user, to name the sitemap rows' authors: one row per
+/// user (a scan of the small `users` table), instead of a lookup per post row.
+pub(super) const AUTHOR_SLUGS: &str = "SELECT id, slug FROM users";
+
 /// Sitemap: the newest posts and the newest pages, each an ordered read of `posts_by_date`
 /// (one `kind` per arm, so no sort); the caller merges them by (`published_at`, id).
 pub(super) fn sitemap() -> String {
     let arm = |kind: &str| {
         format!(
             "SELECT * FROM (SELECT p.lang, p.slug, p.updated_at, p.translation_group, \
-             p.published_at, p.id, p.kind = 'page' FROM posts p WHERE p.status = 'published' \
+             p.published_at, p.id, p.kind = 'page', \
+             p.author_id \
+             FROM posts p WHERE p.status = 'published' \
              AND p.kind = '{kind}' ORDER BY p.published_at DESC, p.id DESC LIMIT ?)"
         )
     };
@@ -257,6 +272,19 @@ pub(super) fn series_langs(n: usize) -> String {
     )
 }
 
+/// An author by page slug: the unique autoindex on `users.slug`, public columns only.
+pub(super) const AUTHOR: &str = "SELECT id, slug, display_name FROM users WHERE slug = ?";
+
+/// As [`tag_langs`] for author `?`, on `posts_author_listing`.
+pub(super) fn author_langs(n: usize) -> String {
+    format!(
+        "SELECT l.v FROM ({}) l WHERE EXISTS (SELECT 1 \
+         FROM posts p INDEXED BY posts_author_listing WHERE p.author_id = ? AND {LISTED} \
+         AND p.lang = l.v) ORDER BY l.o",
+        lang_values(n)
+    )
+}
+
 /// A page of tags or series by slug: `slug > ?` then `LIMIT ?` walk the slug's unique
 /// autoindex in order, with no sort and no scan. The first page binds `''`, which sorts
 /// before every slug (a slug is never empty).
@@ -296,6 +324,7 @@ mod plans {
             include_str!("../../../../migrations/0007_media_sha256.sql"),
             include_str!("../../../../migrations/0008_post_client_id.sql"),
             include_str!("../../../../migrations/0009_theme_spring.sql"),
+            include_str!("../../../../migrations/0012_posts_author_listing.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }
@@ -547,6 +576,7 @@ mod plans {
                 "posts_lang_slug",
                 "SEARCH m USING INTEGER PRIMARY KEY",
                 "SEARCH s USING INTEGER PRIMARY KEY",
+                "SEARCH u USING INTEGER PRIMARY KEY",
             ],
             false,
         );
@@ -572,6 +602,7 @@ mod plans {
         // The sitemap also reads each row's kind (language homes skip pages): same plan.
         assert!(sitemap().contains("p.kind = 'page'"));
         check(&c, "sitemap", &sitemap(), &["posts_by_date"], false);
+        check_scans(&c, "sitemap authors", AUTHOR_SLUGS, &[], false, &["users"]);
 
         // API pages of tags and series: a SEARCH on the slug's unique autoindex, no sort.
         for (table, cols, index) in [
@@ -644,6 +675,48 @@ mod plans {
             "series langs",
             &series_langs(3),
             &["posts_series (series_id=?)"],
+            true,
+            &["l", "CONSTANT ROW"],
+        );
+    }
+
+    /// Author pages: count and page read only the author's posts of the language, in date
+    /// order (no sort), on `posts_author_listing`; the lookup is the unique slug index and the
+    /// per-language list stops at the first post.
+    #[test]
+    fn author_queries_use_their_indexes() {
+        let c = db();
+        let author = listing_from(ReaderFilter::Author(plumblog_model::UserId(1), "en")).unwrap();
+        check(
+            &c,
+            "count author",
+            &count(&author),
+            &[
+                "COVERING INDEX posts_author_listing (author_id=? AND status=? AND kind=? AND lang=?)",
+            ],
+            false,
+        );
+        check(
+            &c,
+            "rows author",
+            &rows(&author, false),
+            &["posts_author_listing (author_id=? AND status=? AND kind=? AND lang=?)"],
+            false,
+        );
+        check(
+            &c,
+            "author lookup",
+            AUTHOR,
+            &["sqlite_autoindex_users"],
+            false,
+        );
+        check_scans(
+            &c,
+            "author langs",
+            &author_langs(3),
+            &[
+                "COVERING INDEX posts_author_listing (author_id=? AND status=? AND kind=? AND lang=?)",
+            ],
             true,
             &["l", "CONSTANT ROW"],
         );

@@ -132,6 +132,7 @@ cases! {
     reader::reader_tags_and_tag_filter,
     reader::reader_tag_filter_per_language,
     reader::reader_series_filter_and_pages,
+    reader::reader_author_filter_and_lookup,
     reader::reader_years_at_the_edges,
     reader::reader_translations_published_only,
     reader::reader_neighbours_by_date,
