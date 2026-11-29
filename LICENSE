@@ -1,17 +1,3 @@
-plumblog license notice
-
-The plumblog source code in this repository is licensed under the GNU Affero General
-Public License, version 3 only (AGPL-3.0-only). Its full text follows this notice.
-
-Not covered by the AGPL:
-- Themes. The bundled theme, themes/spring/, is released under the MIT License: see
-  themes/spring/assets/license.txt. Its fonts keep their own licenses (SIL Open Font
-  License 1.1, themes/spring/assets/fonts/).
-- Your own themes, plugins and content (posts, pages, images, settings). They are yours,
-  under any license you choose, also when they run on plumblog.
-
-------------------------------------------------------------------------------------------
-
                     GNU AFFERO GENERAL PUBLIC LICENSE
                        Version 3, 19 November 2007
 
