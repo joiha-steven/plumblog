@@ -216,9 +216,9 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
 const draftHref = (d: DraftEntry): string => (d.post !== undefined ? editHref(d.post) : `${HREF.new}?draft=${d.newId ?? ""}`);
 
 /** Drafts kept only in this browser, above the list; nothing is drawn when there are none. */
-function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[]>): HTMLElement {
+function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[]>): { box: HTMLElement; done: Promise<void> } {
   const box = h("section", { class: "device" });
-  void source(user).then(
+  const done = source(user).then(
     (all) => {
       const kept = all.slice(0, STRIP);
       if (!kept.length) return;
@@ -233,7 +233,7 @@ function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[
     },
     (e: unknown) => console.error("admin: reading drafts kept on this device failed", e),
   );
-  return box;
+  return { box, done };
 }
 
 export interface PostsOptions {
@@ -247,7 +247,15 @@ export interface PostsOptions {
 /** Posts, with the status filter and the strip of drafts kept on this device. */
 export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const root = h("div");
-  const strip = deviceStrip(o.user, o.drafts ?? listDrafts);
+  const { box: strip, done } = deviceStrip(o.user, o.drafts ?? listDrafts);
+  // Shown once the local read is in, so the strip never pushes a list that is already on screen.
+  root.hidden = true;
+  // A blocked local database must not hide the list for good.
+  const reveal = (): void => {
+    root.hidden = false;
+  };
+  void done.finally(reveal);
+  setTimeout(reveal, 300);
   const body = h("div");
   const buttons = new Map<Filter, HTMLButtonElement>();
   const names: Record<Filter, string> = {

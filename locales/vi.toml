@@ -178,6 +178,15 @@ bf_why_unreadable = "{name}: trình duyệt không đọc được ảnh."
 bf_scan_failed = "Không kiểm tra được ảnh nào chưa có cỡ nhỏ hơn."
 bf_halt_session = "Bạn đã bị đăng xuất nên việc dừng lại. Hãy đăng nhập rồi chạy lại."
 bf_halt_offline = "Không kết nối được với blog nên việc dừng lại. Hãy chạy lại khi có mạng."
+tray_label = "Hoạt động"
+tray_sum = "Xong {done}/{total}"
+tray_sum_failed = "Xong {done}/{total}, lỗi {failed}"
+
+[admin.tray]
+collapse = "Thu gọn"
+expand = "Mở rộng"
+cancel = "Huỷ {name}"
+done = "Xong"
 
 [admin.state]
 loading = "Đang tải"

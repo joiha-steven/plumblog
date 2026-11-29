@@ -136,11 +136,12 @@ function gateOriginal(nth) {
   return { setup, release: () => release() };
 }
 
-const panel = (page) => page.locator(".bf");
-const count = (page, n) => page.locator(".bf .up-msg", { hasText: tx("admin.media.bf_count", { n }) }).waitFor();
-const running = (page, done, total) => page.locator(".bf .up-name", { hasText: `Making sizes: ${done} of ${total}` });
+// Progress and the result of a run are rows in the upload tray; only the count notice is in .bf.
+const panel = (page) => page.locator(".tray");
+const count = (page, n) => page.locator(".bf .banner p", { hasText: tx("admin.media.bf_count", { n }) }).waitFor();
+const running = (page, done, total) => page.locator(".tray .up-name", { hasText: `Making sizes: ${done} of ${total}` });
 const click = (page, key) => page.locator(".bf .btn", { hasText: tx(key) }).click();
-const finished = (page) => page.locator(".bf .bf-end").waitFor({ timeout: 120_000 });
+const finished = (page) => page.locator(".tray .bf-end").waitFor({ timeout: 120_000 });
 
 test("three pictures without sizes get them, one at a time, and the count goes to 0", async () => {
   const { context, page, problems, requests } = await open();
@@ -150,15 +151,23 @@ test("three pictures without sizes get them, one at a time, and the count goes t
     await page.reload();
     await count(page, 3);
     assert.equal(encodeFetches(requests), 0, "the page load fetches no encoder file");
+    // The notice is the shared banner (not a card of its own), below the grid.
+    assert.equal(await page.locator(".bf > .banner.choice").count(), 1);
+    assert.equal(await page.locator(".bf .btn").evaluate((b) => b.closest(".banner") !== null), true);
+    assert.equal(await page.locator(".bf .banner").evaluate((e) => getComputedStyle(e).borderTopWidth), "0px", "no card border");
     assert.equal(variantPosts(requests), 0);
     await click(page, "admin.media.bf_button");
     await running(page, 1, 3).waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), tx("admin.media.bf_stop"), "Stop has focus while it runs");
-    assert.equal(await page.locator(".bf [role=status]").count(), 0, "the picture's name is not a live region");
-    assert.equal(await page.locator(".bf [role=progressbar]").count(), 1);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), tx("admin.media.bf_stop"), "Stop has focus while it runs");
+    assert.equal(await page.locator(".tray [role=status], .tray [role=alert]").count(), 0, "the picture's name is not a live region");
+    assert.equal(await page.locator(".tray [aria-live]").count(), 1, "only the tray's summary is live");
+    assert.equal(await page.locator(".tray [role=progressbar]").count(), 1);
+    assert.equal(await page.locator(".bf").isHidden(), true, "the count notice gives way to the tray");
     await finished(page);
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), tx("admin.media.up_dismiss"), "Dismiss has focus at the end");
-    assert.equal(await page.locator(".bf [role=status]").count(), 1, "the summary is the live region");
+    // The row is not live; the result is said once, as a toast (a live region).
+    assert.equal(await page.locator(".tray [role=status]").count(), 0);
+    assert.equal(await page.locator(".toast").innerText(), tx("admin.media.bf_done", { made: 3 }));
     for (const n of ["a-one.jpg", "a-two.jpg", "a-three.jpg"]) assert.deepEqual(kinds(variantsOf(n)), WANTED, n);
     assert.equal(pendingCount(), 0);
     assert.ok((await panel(page).innerText()).includes(tx("admin.media.bf_done", { made: 3 })));
@@ -166,10 +175,10 @@ test("three pictures without sizes get them, one at a time, and the count goes t
     // Dismiss hides the panel inside the click and puts focus on the screen's first filter.
     const hidden = await page.evaluate(() => {
       const bf = document.querySelector(".bf");
-      [...bf.querySelectorAll("button")].find((b) => b.textContent === "Dismiss").click();
-      return { hidden: bf.hidden, focus: document.activeElement?.closest(".filters") !== null };
+      [...document.querySelectorAll(".tray button")].find((b) => b.textContent === "Dismiss").click();
+      return { hidden: bf.hidden, tray: document.querySelector(".tray").hidden, focus: document.activeElement?.closest(".filters") !== null };
     });
-    assert.deepEqual(hidden, { hidden: true, focus: true });
+    assert.deepEqual(hidden, { hidden: true, tray: true, focus: true });
     // With sizes stored, the grid shows the 480 px WebP, not the original (which loaded slowly on phones).
     await page.reload();
     await page.locator(".media .tile img").first().waitFor();
@@ -194,7 +203,7 @@ test("Stop after the first picture, then run again: the rest is done and the fir
     await count(page, 3);
     await click(page, "admin.media.bf_button");
     await running(page, 2, 3).waitFor();
-    await click(page, "admin.media.bf_stop");
+    await page.getByRole("button", { name: tx("admin.media.bf_stop") }).click();
     gate.release();
     await finished(page);
     assert.ok((await panel(page).innerText()).includes(tx("admin.media.bf_stopped", { made: 1 })));
@@ -254,7 +263,7 @@ test("a writer's run skips the owner's pictures, counts them as not theirs and n
     const o1 = await seed(page, OWNER, "w-owner-1.jpg", { n: 31 });
     const o2 = await seed(page, OWNER, "w-owner-2.jpg", { n: 32 });
     await page.reload();
-    const idle = page.locator(".bf .up-msg");
+    const idle = page.locator(".bf .banner p");
     await idle.waitFor();
     const text = await idle.innerText();
     assert.ok(text.includes(tx("admin.media.bf_count", { n: 3 })) && text.includes(tx("admin.media.bf_others", { n: 2 })), text);
@@ -283,7 +292,7 @@ test("a writer with nothing of their own to do sees the count but no button; the
   }
   const { context, page, problems } = await open({ as: WRITER });
   try {
-    await page.locator(".bf .up-msg", { hasText: tx("admin.media.bf_others", { n: 2 }) }).waitFor();
+    await page.locator(".bf .banner p", { hasText: tx("admin.media.bf_others", { n: 2 }) }).waitFor();
     assert.equal(await page.locator(".bf .btn").count(), 0);
     assert.deepEqual(problems, []);
   } finally {
@@ -295,7 +304,7 @@ test("a writer with nothing of their own to do sees the count but no button; the
     await click(o.page, "admin.media.bf_button");
     await finished(o.page);
     assert.equal(pendingCount(), 0);
-    await o.page.locator(".bf .btn", { hasText: tx("admin.media.up_dismiss") }).click();
+    await o.page.locator(".tray .btn", { hasText: tx("admin.media.up_dismiss") }).click();
     await o.page.waitForFunction(() => document.querySelector(".bf")?.hidden === true);
     assert.deepEqual(o.problems, []);
   } finally {
@@ -383,7 +392,8 @@ test("a failed count says so with Try again, which counts again", async () => {
     setup: (c) => c.route("**/api/v1/media?limit=100*", (r) => (fail ? r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "internal" }) }) : r.continue())),
   });
   try {
-    await page.locator(".bf .up-msg", { hasText: tx("admin.media.bf_scan_failed") }).waitFor();
+    await page.locator(".bf .banner p", { hasText: tx("admin.media.bf_scan_failed") }).waitFor();
+    assert.equal(await page.locator(".bf .banner[role=alert]").count(), 1, "the failure is announced");
     assert.ok(logged.some((l) => /looking for pictures without sizes failed: internal/.test(l)), "logged with its code");
     fail = false;
     await click(page, "admin.state.retry");
@@ -432,10 +442,10 @@ test("Stop between two stores leaves part of the sizes; a rerun stores only the 
     await page.reload();
     await count(page, 1);
     await click(page, "admin.media.bf_button");
-    await page.waitForFunction(() => document.querySelector(".bf .up-name"));
+    await page.waitForFunction(() => document.querySelector(".tray .up-name"));
     // The second store is held at the browser; the first has reached the server.
     while (posts < 2) await page.waitForTimeout(100);
-    await click(page, "admin.media.bf_stop");
+    await page.locator(".tray .tray-x").click();
     release();
     await finished(page);
     // The held request may still reach the server after the abort; what counts is that the set is part-way.

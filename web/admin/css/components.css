@@ -451,3 +451,41 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 
 /* ===== Motion off when asked ===== */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: var(--dur-off) !important; transition-duration: var(--dur-off) !important; } }
+
+/* ===== Upload tray: fixed, so progress never moves the page ===== */
+/* Above the phone bar (its height and gaps, as .main's padding counts them) with an 8px inset; from 600px bottom right. */
+.tray { position: fixed; z-index: var(--z-bar); left: max(var(--sp-8), env(safe-area-inset-left, 0px)); right: max(var(--sp-8), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-h) + var(--bar-gap) * 2 + var(--sp-8) + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: minmax(0, 1fr); padding: var(--sp-8); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--float); box-shadow: var(--sh-float); font: var(--type-small); color: var(--muted); animation: rise var(--dur-2) var(--ease); }
+.tray[hidden] { display: none; }
+.tray-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); padding-inline-start: calc(var(--sp-12) + var(--sp-1)); }
+.tray-sum { min-width: 0; color: var(--text); font: var(--type-item-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tray-toggle svg { transition: rotate var(--dur-1) var(--ease); }
+.tray-toggle[aria-expanded="false"] svg { rotate: 180deg; }
+.tray-list { display: grid; gap: var(--sp-4); max-height: calc(var(--sp-56) * 4); margin-top: var(--sp-4); overflow: auto; overscroll-behavior: contain; }
+.tray-list[hidden] { display: none; }
+/* Plain lines on the tray's own surface: the tray is the one card, its rows are not cards again. */
+.tray-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-8); padding: var(--sp-8) 0 var(--sp-8) calc(var(--sp-12) + var(--sp-1)); }
+.tray-line { grid-column: 1; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-12); min-width: 0; }
+.tray-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: var(--type-item-strong); }
+/* Fixed slots: a status or a button changing never moves what is beside or under it. */
+.tray-state { flex: none; width: calc(var(--sp-56) * 2 + var(--sp-32)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; }
+.tray-bar { grid-column: 1; height: var(--sp-4); border-radius: var(--r-4); background: var(--line); overflow: hidden; }
+.tray-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform var(--dur-2) linear; }
+.tray-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; justify-content: flex-end; }
+.tray-row:not(.is-err, .is-dup, .is-note) .tray-acts { width: var(--ctl); min-height: var(--ctl); justify-content: center; }
+.tray-row.is-done .tray-acts { color: var(--st-pub); }
+/* A message row has no bar: the text, then its buttons under it. */
+.tray-row:is(.is-err, .is-dup, .is-note) { grid-template-columns: minmax(0, 1fr); }
+.tray-row:is(.is-err, .is-dup, .is-note) .tray-acts { grid-column: 1; grid-row: auto; }
+.tray-msg { grid-column: 1; display: flex; align-items: flex-start; gap: var(--sp-8); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.tray-msg svg { flex: none; }
+.tray-row.is-err { color: var(--st-err); }
+.tray-row:is(.is-dup, .is-note) { color: var(--text); }
+/* A toast rises above a showing tray instead of covering its last row. */
+:root:has(.tray:not([hidden])) .toast { bottom: calc(var(--toast-y) + var(--tray-h, 0px) + var(--sp-8) + var(--sp-8) + env(safe-area-inset-bottom, 0px)); }
+/* Room after the page's last line, so nothing under the tray stays out of reach. Only the end grows. */
+.tray-gap { display: none; height: calc(var(--tray-h, 0px) + var(--sp-8)); }
+.tray-gap.is-on { display: block; }
+@media (min-width: 600px) {
+  .tray { left: auto; right: max(var(--sp-16), env(safe-area-inset-right, 0px)); bottom: calc(var(--sp-16) + env(safe-area-inset-bottom, 0px)); width: min(var(--pop-w-lg), calc(100vw - var(--sp-32))); }
+  .tray-gap { height: calc(var(--tray-h, 0px) + var(--sp-16)); }
+}

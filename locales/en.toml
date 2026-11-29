@@ -188,6 +188,15 @@ bf_why_unreadable = "{name}: this browser could not read it."
 bf_scan_failed = "Could not check which pictures lack smaller sizes."
 bf_halt_session = "You were signed out, so the run stopped. Sign in and run it again."
 bf_halt_offline = "Can't reach the blog, so the run stopped. Run it again when you are back online."
+tray_label = "Activity"
+tray_sum = "{done} of {total} done"
+tray_sum_failed = "{done} of {total} done, {failed} failed"
+
+[admin.tray]
+collapse = "Collapse"
+expand = "Expand"
+cancel = "Cancel {name}"
+done = "Done"
 
 [admin.state]
 loading = "Loading"

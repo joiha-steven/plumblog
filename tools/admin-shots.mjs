@@ -5,6 +5,7 @@
 //   node tools/admin-shots.mjs http://localhost:8790 OUT_DIR [LAYOUT_AUDIT_JS]
 //
 // ONLY=state,state and WIDTHS=375,1440 narrow a run while working on one screen.
+// CLS=1 prints each shot's layout shift (load, the state's action, then 1.5 s of quiet).
 // LAYOUT_AUDIT_JS, when given, is evaluated on each page and must define
 // globalThis.doGiaoDien() returning { tong: {kind: count}, ... }; the counts go into
 // OUT_DIR/audit.json and the sheet. Serve the admin first: scripts/admin-dev.
@@ -223,6 +224,7 @@ const solidPng = (w, h, [r, g, b]) => {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 };
 const pic = (name, rgb) => ({ name, mimeType: "image/png", buffer: solidPng(64, 48, rgb) });
+const TRAY_FILES = ["harbour-at-dawn", "quiet-street", "lamp", "market-stall", "old-bridge-at-the-end-of-a-very-long-afternoon-walk", "chimney"].map((n, i) => pic(`${n}.png`, [196 - i * 20, 86 + i * 10, 31 + i * 25]));
 const pick = (page, ...files) => page.locator(".up-add input[type=file]").setInputFiles(files);
 const STATES = [
   ["posts", "/admin/", ROWS],
@@ -309,6 +311,7 @@ const STATES = [
     await mediaLoaded(page);
     await pick(page, pic("lies.png", [196, 86, 31]), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
     await page.waitForFunction(() => document.querySelectorAll(".up-row.is-err").length === 2);
+    await settle(page, ".tray");
   }],
   // Sizes after an upload (mock encoder): `?sizes=slow` is still making them, `none` finds no encoder, `part` makes WebP only.
   ["media-sizes-progress", "/admin/media?sizes=slow", MEDIA_GRID, async (page) => {
@@ -321,11 +324,42 @@ const STATES = [
     await mediaLoaded(page);
     await pick(page, pic("harbour-at-dawn.png", [196, 86, 31]));
     await page.waitForSelector(".up-row.is-note");
+    await settle(page, ".tray");
   }],
   ["media-sizes-partial", "/admin/media?sizes=part", MEDIA_GRID, async (page) => {
     await mediaLoaded(page);
     await pick(page, pic("harbour-at-dawn.png", [196, 86, 31]));
     await page.waitForSelector(".up-row.is-note");
+    await settle(page, ".tray");
+  }],
+  // The upload tray: one file, six files (two out, four waiting), an error row, and collapsed to its header.
+  ["media-tray-one", "/admin/media?upload=slow", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, pic("harbour-at-dawn.png", [196, 86, 31]));
+    await page.waitForFunction(() => [...document.querySelectorAll(".tray .up-state")].some((s) => s.textContent.includes("%")));
+    await settle(page, ".tray");
+    await page.waitForTimeout(1500);
+  }],
+  ["media-tray-six", "/admin/media?upload=slow", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, ...TRAY_FILES);
+    await page.waitForFunction(() => document.querySelectorAll(".tray .up-row").length === 6 && [...document.querySelectorAll(".tray .up-state")].filter((s) => s.textContent.includes("%")).length === 2);
+    await settle(page, ".tray");
+    await page.waitForTimeout(1500);
+  }],
+  ["media-tray-error", "/admin/media?upload=refuse", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, pic("lies.png", [196, 86, 31]), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+    await page.waitForFunction(() => document.querySelectorAll(".tray .up-row.is-err").length === 2);
+    await settle(page, ".tray");
+  }],
+  ["media-tray-collapsed", "/admin/media?upload=slow", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, ...TRAY_FILES);
+    await page.waitForFunction(() => document.querySelectorAll(".tray .up-row").length === 6);
+    await page.locator(".tray-toggle").click();
+    await page.waitForSelector(".tray-list", { state: "hidden" });
+    await settle(page, ".tray");
   }],
   ["empty", "/admin/?mock=empty", "main .empty"],
   ["loading", "/admin/?mock=loading"],
@@ -921,6 +955,19 @@ try {
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
         await ctx.addInitScript((t) => localStorage.setItem("pb.theme", t), theme);
+        if (process.env.CLS)
+          await ctx.addInitScript(() => {
+            window.__cls = 0;
+            window.__clsWho = [];
+            const who = (n) => (n ? `${n.nodeName.toLowerCase()}${n.className && typeof n.className === "string" ? "." + n.className.trim().split(/\s+/).join(".") : ""}` : "?");
+            new PerformanceObserver((l) =>
+              l.getEntries().forEach((e) => {
+                if (e.hadRecentInput) return;
+                window.__cls += e.value;
+                window.__clsWho.push(`${e.value.toFixed(4)} ${e.sources.map((x) => who(x.node)).join(" | ")}`);
+              }),
+            ).observe({ type: "layout-shift", buffered: true });
+          });
         const page = await ctx.newPage();
         const errors = [];
         page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -930,6 +977,10 @@ try {
           if (!state.endsWith("loading")) await page.waitForSelector(ready ?? "main h1, main [role=alert]", { timeout: 5000 });
           // Popovers and bubbles fade in: actions wait until their animations are over.
           if (act) await act(page);
+          if (process.env.CLS) {
+            await page.waitForTimeout(1500);
+            console.log(`cls ${state} ${w} ${theme} ${lang}: ${(await page.evaluate(() => window.__cls)).toFixed(4)}${(await page.evaluate(() => window.__clsWho)).map((x) => `\n    ${x}`).join("")}`);
+          }
           const name = `${state}-${w}-${theme}-${lang}.png`;
           await page.screenshot({ path: join(out, name) });
           let counts = null;

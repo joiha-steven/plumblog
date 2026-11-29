@@ -13,6 +13,7 @@ import { closePop, empty, failed, openPop, toast } from "../ui";
 import { FILTERS, type Filter, canDelete, canUpload, dimensions, filterOf, formatBytes, kindOf, mergePage, nameOf, queryFor, sizedSrc, FIRST_TILES, TILE_PX } from "./logic";
 import { mountBackfill } from "./backfill";
 import { guardFileDrops, mountUpload } from "./upload";
+import { mountTray } from "../tray";
 
 const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(ms);
 const metaOf = (m: MediaItem): string => `${formatBytes(m.bytes, lang())} \u00b7 ${dimensions(m)}`;
@@ -91,10 +92,10 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   // ---- upload (only for those the API lets add pictures) ---------------------------------
   guardFileDrops(box, main);
   if (canUpload(me)) {
-    const up = mountUpload({ api, box, main, added: addNew, existing: showExisting, show: (m) => select(m) });
+    const tray = mountTray(box, { label: t("admin.media.tray_label"), focusFallback: () => box.querySelector<HTMLElement>(".up-add .btn"), summary: (s) => (s.failed ? t("admin.media.tray_sum_failed", { done: String(s.done), total: String(s.total), failed: String(s.failed) }) : t("admin.media.tray_sum", { done: String(s.done), total: String(s.total) })) });
+    const up = mountUpload({ api, box, main, tray, added: addNew, existing: showExisting, show: (m) => select(m) });
     bar.append(up.button);
-    bar.after(up.list);
-    startBackfill = mountBackfill({ api, me, box, place: (el, where) => (where === "top" ? bar.after(el) : tail.after(el)) });
+    startBackfill = mountBackfill({ api, me, box, tray, place: (el) => tail.after(el) });
     hint = up.hint;
   }
 
