@@ -119,6 +119,17 @@ excerpt_words_help = "Used when a post has no excerpt of its own. 0 hides excerp
 sidenotes = "Notes beside the text"
 sidenotes_help = "Off: notes stay at the end of the post."
 
+# reader: index pages and related posts
+[browse]
+label = "Browse"
+tags = "Tags"
+series = "Series"
+archive = "Archive"
+posts = { one = "{count} post", other = "{count} posts" }
+
+[related]
+title = "Related posts"
+
 # reader: language switcher and untranslated notice
 [lang]
 en = "English"

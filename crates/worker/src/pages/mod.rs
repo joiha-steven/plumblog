@@ -18,14 +18,17 @@ use crate::keys;
 use db::{Db, ExtSource};
 use plumblog_i18n::{Catalog, Key};
 use plumblog_model::VERSION;
-use plumblog_render::{Alternate, Body, Link, PageInfo, Post, Site, Theme, ThemeError};
+use plumblog_render::{
+    Alternate, Body, IndexItem, Link, PageInfo, Post, RelatedPost, Site, SiteIndexes, Theme,
+    ThemeError, YearItem,
+};
 use plumblog_store::{
     PostKind, PostStatus, PostStore, READER_MAX_OFFSET, SettingsStore, comment, other_spelling,
 };
 use routes::Route;
 use search::SearchSource;
-use source::{Filter, ReaderSource, Settings, StoredPost};
-use std::cell::Cell;
+use source::{Filter, IndexPresence, ReaderSource, Settings, StoredPost};
+use std::cell::{Cell, RefCell};
 use worker::{Context, Env, Headers, Request, Response, Result, console_error};
 
 pub(crate) use prerender::{PRERENDER_JOB, cron as store_cron};
@@ -639,6 +642,8 @@ pub async fn preview(
         settings: &settings,
         complete: Cell::new(true),
         theme_failed: &failed,
+        footer: None,
+        all_presence: RefCell::new(None),
     };
     let post = Post {
         url: "/".to_owned(),
@@ -659,6 +664,7 @@ pub async fn preview(
         translations: Vec::new(),
         notices: Vec::new(),
         series: None,
+        related: Vec::new(),
         author: None,
     };
     // A draft has no comments yet; the preview shows the page as it publishes.
@@ -699,7 +705,12 @@ async fn route(
     query: &str,
     failed: &Cell<bool>,
 ) -> std::result::Result<Outcome, String> {
-    let settings = src.settings().await.map_err(err)?;
+    // The settings read also answers the footer links of the page's language.
+    let parsed = routes::parse(path);
+    let (settings, footer) = src
+        .settings_and_presence(lang_hint(&parsed))
+        .await
+        .map_err(err)?;
     let origin = public_origin(&settings);
     let p = Pages {
         src,
@@ -714,9 +725,11 @@ async fn route(
         settings: &settings,
         complete: Cell::new(true),
         theme_failed: failed,
+        footer: Some(footer),
+        all_presence: RefCell::new(None),
     };
     let mut form_only = false;
-    let page = match routes::parse(path) {
+    let page = match parsed {
         Route::Redirect(to) => return Ok(Outcome::Redirect(to)),
         Route::Home { page } => p.home(&settings.lang, page).await?,
         // The default language's home is the root, one URL.
@@ -745,26 +758,17 @@ async fn route(
             lang: Some(l),
             slug,
         } if l == settings.lang => return p.root_or_stored(path, routes::post(&slug)).await,
-        Route::Post { lang, slug } => {
-            let l = lang.as_deref().unwrap_or(&settings.lang);
-            match p.post(l, &slug, ext).await? {
-                Some(html) => Some(html),
-                None => match p.untranslated(l, &slug, ext).await? {
-                    Step::Page(html) => html,
-                    Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
-                    Step::Root(to) => return p.root_or_stored(path, to).await,
-                },
-            }
-        }
-        r @ (Route::Tag { .. }
+        r @ (Route::Post { .. }
+        | Route::Tag { .. }
         | Route::Series { .. }
         | Route::Author { .. }
-        | Route::TaxonFirstPage { .. }) => match p.taxon_route(r).await? {
+        | Route::TaxonFirstPage { .. }
+        | Route::TaxonIndex { .. }) => match p.taxon_route(r, ext).await? {
             Step::Page(html) => html,
             Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
             Step::Root(to) => return p.root_or_stored(path, to).await,
         },
-        Route::Archive { year, page } => p.archive(year, page).await?,
+        r @ (Route::Archive { .. } | Route::ArchiveIndex) => p.archive_route(r).await?,
         Route::Search { lang: None } => p.search(search, query, &settings.lang).await?,
         Route::Search { lang: Some(l) } if l == settings.lang => {
             return Ok(Outcome::Redirect(search_redirect(query)));
@@ -799,6 +803,67 @@ async fn route(
         *cacheable &= p.complete.get() && !form_only;
     }
     Ok(out)
+}
+
+/// Most rows a tag or series index lists: the most used ones, then alphabetical. A busier site
+/// cuts the rarest (logged as `index.cut`): the page stays readable and the read bounded.
+const INDEX_MAX: usize = 500;
+
+/// The alphabetical key of an index entry: lowercase, with Vietnamese accents folded so
+/// accented vowels sort as their base letter and d-stroke as d (a-breve beside a, etc.). Combining marks (decomposed text) are
+/// dropped. A full collation is not worth a new crate; ties fall back to the plain name.
+fn fold(name: &str) -> String {
+    // Vietnamese vowels with marks, as escapes (source files stay ASCII).
+    const VOWELS: [(char, &str); 6] = [
+        (
+            'a',
+            "\u{E0}\u{E1}\u{1EA3}\u{E3}\u{1EA1}\u{103}\u{1EB1}\u{1EAF}\u{1EB3}\u{1EB5}\u{1EB7}\u{E2}\u{1EA7}\u{1EA5}\u{1EA9}\u{1EAB}\u{1EAD}",
+        ),
+        (
+            'e',
+            "\u{E8}\u{E9}\u{1EBB}\u{1EBD}\u{1EB9}\u{EA}\u{1EC1}\u{1EBF}\u{1EC3}\u{1EC5}\u{1EC7}",
+        ),
+        ('i', "\u{EC}\u{ED}\u{1EC9}\u{129}\u{1ECB}"),
+        (
+            'o',
+            "\u{F2}\u{F3}\u{1ECF}\u{F5}\u{1ECD}\u{F4}\u{1ED3}\u{1ED1}\u{1ED5}\u{1ED7}\u{1ED9}\u{1A1}\u{1EDD}\u{1EDB}\u{1EDF}\u{1EE1}\u{1EE3}",
+        ),
+        (
+            'u',
+            "\u{F9}\u{FA}\u{1EE7}\u{169}\u{1EE5}\u{1B0}\u{1EEB}\u{1EE9}\u{1EED}\u{1EEF}\u{1EF1}",
+        ),
+        ('y', "\u{1EF3}\u{FD}\u{1EF7}\u{1EF9}\u{1EF5}"),
+    ];
+    name.chars()
+        .flat_map(char::to_lowercase)
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .map(|c| {
+            if c == '\u{111}' {
+                return 'd';
+            }
+            VOWELS
+                .iter()
+                .find(|(_, set)| set.contains(c))
+                .map_or(c, |(base, _)| *base)
+        })
+        .collect()
+}
+
+/// The language a route names in its path, whose footer flags the settings read also returns
+/// (`None`: the default language).
+fn lang_hint(r: &Route) -> Option<&str> {
+    match r {
+        Route::Post { lang, .. }
+        | Route::Tag { lang, .. }
+        | Route::Series { lang, .. }
+        | Route::Feed { lang, .. }
+        | Route::Search { lang }
+        | Route::TaxonIndex { lang, .. } => lang.as_deref(),
+        Route::LangHome { lang, .. }
+        | Route::LangFirstPage { lang }
+        | Route::TaxonFirstPage { lang, .. } => Some(lang),
+        _ => None,
+    }
 }
 
 /// What a tag, series or not-translated post route comes to.
@@ -923,7 +988,17 @@ fn warn(line: &str) {
     #[cfg(target_arch = "wasm32")]
     worker::console_warn!("{line}");
     #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("{line}");
+    {
+        #[cfg(test)]
+        WARNINGS.with(|w| w.borrow_mut().push(line.to_owned()));
+        eprintln!("{line}");
+    }
+}
+
+// The warnings this thread logged, for tests (each test runs on its own thread).
+#[cfg(test)]
+thread_local! {
+    static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -943,6 +1018,11 @@ struct Pages<'a, S> {
     complete: Cell<bool>,
     /// Set when the theme's templates failed, so the error is told apart from a store one.
     theme_failed: &'a Cell<bool>,
+    /// Which index pages the page's language has, from the settings read (none in a preview).
+    footer: Option<IndexPresence>,
+    /// The same for every site language, read on demand by the pages that link other
+    /// languages' index pages.
+    all_presence: RefCell<Option<Vec<IndexPresence>>>,
 }
 
 type PageResult = std::result::Result<Option<String>, String>;
@@ -950,6 +1030,46 @@ type PageResult = std::result::Result<Option<String>, String>;
 impl<S: ReaderSource> Pages<'_, S> {
     fn show(&self, body: &Body<'_>) -> PageResult {
         self.render(body).map(Some)
+    }
+
+    /// [`ReaderSource::index_presence`] for every site language, read once. A failed read is
+    /// logged, links no other language and keeps the page out of the cache.
+    async fn all_presence(&self) -> Vec<IndexPresence> {
+        if let Some(found) = self.all_presence.borrow().as_ref() {
+            return found.clone();
+        }
+        let found = match self.src.index_presence(&self.settings.languages).await {
+            Ok(found) => found,
+            Err(e) => {
+                warn(&format!("index.presence_failed detail={e}"));
+                self.complete.set(false);
+                Vec::new()
+            }
+        };
+        *self.all_presence.borrow_mut() = Some(found.clone());
+        found
+    }
+
+    /// The footer's links to the index pages of `lang` that have something to list. An
+    /// unlisted language has none (its index pages are 404s).
+    fn indexes(&self, lang: &str) -> SiteIndexes {
+        let default = &self.settings.lang;
+        let Some(row) = self
+            .footer
+            .as_ref()
+            .filter(|r| r.lang == lang && self.settings.languages.iter().any(|l| l == lang))
+        else {
+            return SiteIndexes::default();
+        };
+        SiteIndexes {
+            tags_url: row
+                .tags_listed(default)
+                .then(|| routes::taxon_index_in(routes::Taxon::Tag, lang, default)),
+            series_url: row
+                .series_listed()
+                .then(|| routes::taxon_index_in(routes::Taxon::Series, lang, default)),
+            archive_url: row.archive.then(|| routes::ARCHIVE_INDEX.to_owned()),
+        }
     }
 
     /// Renders and logs locale keys the theme asked for but no locale has. Worker logs, not
@@ -970,6 +1090,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         body: &Body<'_>,
         alternates: &[Alternate],
     ) -> std::result::Result<String, String> {
+        let indexes = self.indexes(lang);
         let other = (lang != self.info.lang).then(|| {
             let mut site = site(self.settings, lang);
             // A language's home is its own: the site name links there, and so does the
@@ -985,22 +1106,20 @@ impl<S: ReaderSource> Pages<'_, S> {
                 },
             )
         });
-        let (site, info) = other
-            .as_ref()
-            .map_or((&self.site, &self.info), |(s, i)| (s, i));
+        let (mut site, info) = other.unwrap_or_else(|| (self.site.clone(), self.info.clone()));
+        site.indexes = indexes;
         // The original shown under another language's address (the not-translated page) names
         // the original as its canonical.
-        let notice_info = match body {
-            Body::Post { post, .. } if post.lang != lang => Some(PageInfo {
+        let info = match body {
+            Body::Post { post, .. } if post.lang != lang => PageInfo {
                 canonical: format!("{}{}", info.origin, post.url),
-                ..info.clone()
-            }),
-            _ => None,
+                ..info
+            },
+            _ => info,
         };
-        let info = notice_info.as_ref().unwrap_or(info);
         let report = self
             .theme
-            .render_reporting_with(site, info, body, alternates)
+            .render_reporting_with(&site, &info, body, alternates)
             .map_err(|e| {
                 self.theme_failed.set(true);
                 err(e)
@@ -1117,6 +1236,19 @@ impl<S: ReaderSource> Pages<'_, S> {
         self.post_page(n, lang, ext).await
     }
 
+    /// The post at `/<lang>/<slug>`, else the not-translated page ([`Pages::untranslated`]).
+    async fn post_or_untranslated(
+        &self,
+        lang: &str,
+        slug: &str,
+        ext: &impl ExtSource,
+    ) -> Result<Step, String> {
+        match self.post(lang, slug, ext).await? {
+            Some(html) => Ok(Step::Page(Some(html))),
+            None => self.untranslated(lang, slug, ext).await,
+        }
+    }
+
     /// `/<lang>/<slug>` for a site language that has no such post: the default language's post
     /// with that slug, shown with a notice. Any other address stays a 404.
     /// When the original's group already has a version in `lang` (under another slug), the
@@ -1193,6 +1325,15 @@ impl<S: ReaderSource> Pages<'_, S> {
                 }
             }
         };
+        post.related = n
+            .related
+            .iter()
+            .map(|r| RelatedPost {
+                title: r.title.clone(),
+                url: routes::post_in(&r.lang, &self.settings.lang, &r.slug),
+                published_at: r.published_at,
+            })
+            .collect();
         self.render_in(
             page_lang,
             &Body::Post {
@@ -1208,13 +1349,23 @@ impl<S: ReaderSource> Pages<'_, S> {
 
     /// Tag and series routes: the page of a listed language, the root form's redirect for the
     /// default language, a 404 for any other prefix.
-    async fn taxon_route(&self, route: Route) -> std::result::Result<Step, String> {
+    async fn taxon_route(
+        &self,
+        route: Route,
+        ext: &impl ExtSource,
+    ) -> std::result::Result<Step, String> {
         let s = self.settings;
         let (kind, lang, slug, page, first) = match route {
             Route::Tag { lang, slug, page } => (routes::Taxon::Tag, lang, slug, page, false),
             Route::Series { lang, slug, page } => (routes::Taxon::Series, lang, slug, page, false),
             Route::Author { lang, slug, page } => (routes::Taxon::Author, lang, slug, page, false),
             Route::TaxonFirstPage { kind, lang, slug } => (kind, Some(lang), slug, 1, true),
+            Route::TaxonIndex { kind, lang } => return self.index_route(kind, lang, ext).await,
+            // A post path (the default language's own `/<lang>/` form is handled by the router).
+            Route::Post { lang, slug } => {
+                let l = lang.as_deref().unwrap_or(&s.lang);
+                return self.post_or_untranslated(l, &slug, ext).await;
+            }
             _ => return Ok(Step::Page(None)),
         };
         let url = |l: &str, n| match kind {
@@ -1340,6 +1491,14 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// author, newest first. An author with none in `lang` (or no such author) is a 404, not
     /// an empty page. A disabled author's page works: their posts stay published. Only the
     /// display name and slug are ever read.
+    /// The archive pages: a year (paged) or the list of years.
+    async fn archive_route(&self, r: Route) -> PageResult {
+        match r {
+            Route::Archive { year, page } => self.archive(year, page).await,
+            _ => self.archive_index().await,
+        }
+    }
+
     async fn author(&self, lang: &str, slug: &str, n: usize) -> PageResult {
         let Some(offset) = self.offset(n) else {
             return Ok(None);
@@ -1493,6 +1652,146 @@ impl<S: ReaderSource> Pages<'_, S> {
                 .then(|| routes::archive(year, n + 1)),
             newer_url: (n > 1).then(|| routes::archive(year, n - 1)),
         })
+    }
+
+    /// `/tag`, `/series` and their `/<lang>` forms: the default language's page, the root
+    /// form's redirect for the default language spelled out, a 404 for an unlisted language.
+    /// A post stored under the same address before the index pages (`/series`, `/vi/tag`)
+    /// is still served.
+    async fn index_route(
+        &self,
+        kind: routes::Taxon,
+        lang: Option<String>,
+        ext: &impl ExtSource,
+    ) -> std::result::Result<Step, String> {
+        let s = self.settings;
+        let slug = routes::taxon_index_in(kind, "", "")
+            .trim_start_matches('/')
+            .to_owned();
+        let serve = match lang_choice(s, lang.as_deref()) {
+            Choice::Root => {
+                return Ok(Step::Root(routes::taxon_index_in(kind, &s.lang, &s.lang)));
+            }
+            Choice::Serve(l) => l,
+            // Served as a post path (or a 404) as before.
+            Choice::Unlisted => {
+                return Ok(Step::Page(match lang {
+                    Some(l) => self.post(&l, &slug, ext).await?,
+                    None => None,
+                }));
+            }
+        };
+        // `/tag` is router-owned, so no post can be there; the others may be. The settings read
+        // already says whether one is (`footer`): the lookup is made only without that answer.
+        let taken = self
+            .footer
+            .as_ref()
+            .filter(|f| f.lang == serve)
+            .map(|f| match kind {
+                routes::Taxon::Tag => f.taken.tag,
+                // Authors have no index page: the route never builds one.
+                routes::Taxon::Series | routes::Taxon::Author => f.taken.series,
+            });
+        if (lang.is_some() || kind == routes::Taxon::Series)
+            && taken.unwrap_or(true)
+            && let Some(html) = self.post(&serve, &slug, ext).await?
+        {
+            return Ok(Step::Page(Some(html)));
+        }
+        Ok(Step::Page(self.taxon_index(kind, &serve).await?))
+    }
+
+    /// Every tag or series with published posts in `lang`, alphabetical (case-insensitive),
+    /// each with its post count. Nothing to list is a 404, never an empty page.
+    async fn taxon_index(&self, kind: routes::Taxon, lang: &str) -> PageResult {
+        if kind == routes::Taxon::Author {
+            return Ok(None); // no author index exists; the arms below treat it as series
+        }
+        let default = &self.settings.lang;
+        // One more than the cap, to know it was reached.
+        let mut found = match kind {
+            routes::Taxon::Tag => self.src.tag_index(lang, INDEX_MAX + 1).await,
+            routes::Taxon::Series | routes::Taxon::Author => {
+                self.src.series_index(lang, INDEX_MAX + 1).await
+            }
+        }
+        .map_err(err)?;
+        if found.is_empty() {
+            return Ok(None);
+        }
+        if found.len() > INDEX_MAX {
+            // The store answers most used first, so what is cut is the rarest.
+            warn(&format!(
+                "index.cut kind={} lang={lang} shown={INDEX_MAX}",
+                kind.segment_name()
+            ));
+            found.truncate(INDEX_MAX);
+        }
+        found.sort_by_cached_key(|e| {
+            (
+                fold(&e.name),
+                e.name.to_lowercase(),
+                e.name.clone(),
+                e.slug.clone(),
+            )
+        });
+        let items: Vec<IndexItem> = found
+            .into_iter()
+            .map(|e| IndexItem {
+                url: match kind {
+                    routes::Taxon::Tag => routes::tag_in(lang, default, &e.slug, 1),
+                    routes::Taxon::Series | routes::Taxon::Author => {
+                        routes::series_in(lang, default, &e.slug, 1)
+                    }
+                },
+                name: e.name,
+                description: e.description,
+                count: e.count,
+            })
+            .collect();
+        // hreflang needs the other languages' answers (a second read), a one-language site none.
+        let with: Vec<String> = if self.settings.languages.len() < 2 {
+            Vec::new()
+        } else {
+            self.all_presence()
+                .await
+                .into_iter()
+                .filter(|r| match kind {
+                    routes::Taxon::Tag => r.tags_listed(default),
+                    routes::Taxon::Series | routes::Taxon::Author => r.series_listed(),
+                })
+                .map(|r| r.lang)
+                .collect()
+        };
+        let alternates = taxon_alternates(default, lang, &with, |l| {
+            routes::taxon_index_in(kind, l, default)
+        });
+        let body = match kind {
+            routes::Taxon::Tag => Body::TagIndex { items: &items },
+            routes::Taxon::Series | routes::Taxon::Author => Body::SeriesIndex { items: &items },
+        };
+        self.render_in(lang, &body, &alternates).map(Some)
+    }
+
+    /// `/archive`: every year with posts, newest first. Years are not per language (the year
+    /// pages list every language), so there is one page and no hreflang.
+    async fn archive_index(&self) -> PageResult {
+        let years: Vec<YearItem> = self
+            .src
+            .year_counts()
+            .await
+            .map_err(err)?
+            .into_iter()
+            .map(|y| YearItem {
+                year: y.year,
+                url: routes::archive(y.year, 1),
+                count: y.count,
+            })
+            .collect();
+        if years.is_empty() {
+            return Ok(None);
+        }
+        self.show(&Body::ArchiveIndex { years: &years })
     }
 
     /// `/<default lang>/...` has one URL, the root. A stored redirect from the prefixed URL (a
@@ -1668,6 +1967,7 @@ fn site(s: &Settings, lang: &str) -> Site {
         icon_url: s.icon.clone().unwrap_or_else(|| routes::ICON.to_owned()),
         footer: s.footer.clone(),
         nav: Vec::new(),
+        indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {
             Vec::new()
         } else {
@@ -1712,6 +2012,7 @@ fn to_render(p: &StoredPost, default_lang: &str) -> Post {
                 url: routes::post_in(lang, default_lang, slug),
             })
             .collect(),
+        related: Vec::new(),
         series: p.series.as_ref().map(|s| plumblog_render::SeriesRef {
             name: s.title.clone(),
             url: routes::series_in(&p.lang, default_lang, &s.slug, 1),
@@ -1730,6 +2031,8 @@ fn to_render(p: &StoredPost, default_lang: &str) -> Post {
 mod author_tests;
 #[cfg(test)]
 mod docs_tests;
+#[cfg(test)]
+mod index_tests;
 #[cfg(test)]
 mod options_tests;
 #[cfg(test)]
