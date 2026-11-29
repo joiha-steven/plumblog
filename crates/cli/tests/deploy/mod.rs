@@ -1107,42 +1107,32 @@ fn a_second_run_in_the_same_folder_waits_its_turn() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
     let lock = dir.0.join(deploy::LOCK_FILE);
     let skip = fake.requests().len();
-    // A pid-only lock (before #200) is refused as old, whatever its pid.
-    std::fs::write(&lock, "123\n").unwrap();
-    let r = deploy(&fake, &dir, &bundle);
-    assert_eq!(code(&r), Code::DeployLocked);
-    let msg = &r.result.as_ref().unwrap_err().message;
-    assert!(msg.contains("older blog") && msg.contains("123"), "{msg}");
-    // A real live holder, written the way a run of blog writes it.
-    let holder = super::LiveChild::spawn();
-    let started = i64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis(),
-    )
-    .unwrap();
-    std::fs::write(&lock, deploy::holder_text_for_tests(holder.pid(), started)).unwrap();
+    // Another process holding the lock, as a running blog does.
+    let holder = super::HeldLock::start(&dir.0);
     let r = deploy(&fake, &dir, &bundle);
     let roll = rollback(&fake, &dir, &RollbackOptions::default());
-    let text = std::fs::read_to_string(&lock).unwrap();
-    let pid = holder.pid().to_string();
+    let pid = holder.pid();
     drop(holder);
     assert_eq!(code(&r), Code::DeployLocked);
     let msg = &r.result.as_ref().unwrap_err().message;
-    assert!(msg.contains(&pid) && msg.contains("still running"), "{msg}");
+    assert!(super::names_holder(msg, pid), "{msg}");
     assert_eq!(code(&roll), Code::DeployLocked);
     assert_eq!(fake.requests().len(), skip, "nothing sent while locked");
+    let text = std::fs::read_to_string(&lock).unwrap();
     assert!(
         text.starts_with(&format!("pid={pid}\n")),
         "untouched: {text}"
     );
-    std::fs::remove_file(&lock).unwrap();
+    // The holder was killed: the OS released its lock, so the next run goes ahead. A
+    // pid-only file (before #200) that no process holds is free too: no one deletes it.
+    std::fs::write(&lock, "123\n").unwrap();
     ok(&deploy(&fake, &dir, &bundle));
+    let text = std::fs::read_to_string(&lock).unwrap();
     assert!(
-        !dir.0.join(deploy::LOCK_FILE).exists(),
-        "the lock goes with the run"
+        text.starts_with(&format!("pid={}\n", std::process::id())),
+        "rewritten by the run: {text}"
     );
+    assert!(super::lock_is_free(&dir.0), "the run released the lock");
 }
 
 #[test]

@@ -343,10 +343,6 @@ fn put_record(run: &mut Run, rec: &DeployRecord) -> Result<(), Failure> {
 
 pub use crate::lock::LOCK_FILE;
 pub(crate) use crate::lock::Lock;
-/// Test-only, `#[doc(hidden)]`: public because the integration tests in `crates/cli/tests` are
-/// outside this crate and must write a lock the way a real run does. `blog` never calls it.
-#[doc(hidden)]
-pub use crate::lock::holder_text_for_tests;
 
 /// What the export is for: only the wording of its failures differs.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -1110,41 +1110,31 @@ fn setup_waits_for_a_running_deploy() {
     let fake = Fake::start(site(ALL));
     let dir = TempDir::new();
     let lock = dir.0.join(plumblog_cli::deploy::LOCK_FILE);
-    // A pid-only lock (before #200) is refused as old, whatever its pid.
-    std::fs::write(&lock, "123\n").unwrap();
-    let e = run(&fake, &dir, &Options::default()).result.unwrap_err();
-    assert_eq!(e.code, Code::DeployLocked);
-    assert!(e.message.contains("older blog"), "{}", e.message);
-    // A real live holder, written the way a run of blog writes it.
-    let holder = super::LiveChild::spawn();
-    let text = plumblog_cli::deploy::holder_text_for_tests(
-        holder.pid(),
-        i64::try_from(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis(),
-        )
-        .unwrap(),
-    );
-    std::fs::write(&lock, &text).unwrap();
+    // Another process holding the lock, as a running deploy does.
+    let holder = super::HeldLock::start(&dir.0);
     let r = run(&fake, &dir, &Options::default());
-    let after = std::fs::read_to_string(&lock).unwrap();
-    let pid = holder.pid().to_string();
+    let pid = holder.pid();
     drop(holder);
     let e = r.result.unwrap_err();
     assert_eq!(e.code, Code::DeployLocked);
+    assert!(super::names_holder(&e.message, pid), "{}", e.message);
+    let after = std::fs::read_to_string(&lock).unwrap();
     assert!(
-        e.message.contains(&pid) && e.message.contains("still running"),
-        "{}",
-        e.message
+        after.starts_with(&format!("pid={pid}\n")),
+        "untouched: {after}"
     );
-    assert_eq!(after, text, "untouched");
     assert!(fake.requests().is_empty(), "nothing sent while locked");
     assert!(!state::path(&dir.0).exists());
-    std::fs::remove_file(dir.0.join(plumblog_cli::deploy::LOCK_FILE)).unwrap();
+    // The holder was killed: the OS released its lock, so setup goes ahead. A pid-only
+    // file (before #200) that no process holds is free too: no one deletes it.
+    std::fs::write(&lock, "123\n").unwrap();
     ok(&run(&fake, &dir, &Options::default()));
-    assert!(!dir.0.join(plumblog_cli::deploy::LOCK_FILE).exists());
+    let after = std::fs::read_to_string(&lock).unwrap();
+    assert!(
+        after.starts_with(&format!("pid={}\n", std::process::id())),
+        "rewritten by the run: {after}"
+    );
+    assert!(super::lock_is_free(&dir.0), "the run released the lock");
 }
 
 #[test]

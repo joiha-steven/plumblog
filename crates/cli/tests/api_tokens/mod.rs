@@ -198,8 +198,7 @@ fn an_expiry_is_stored() {
 #[test]
 fn bad_input_is_refused_before_the_lock_and_any_network_call() {
     let (fake, dir) = set_up();
-    let lock = dir.0.join(plumblog_cli::deploy::LOCK_FILE);
-    std::fs::write(&lock, "1").unwrap();
+    let holder = crate::HeldLock::start(&dir.0);
     let sent = fake.requests().len();
     let bad = |expires: &str| Create {
         expires: Some(expires.into()),
@@ -255,7 +254,7 @@ fn bad_input_is_refused_before_the_lock_and_any_network_call() {
         Code::TokenNameInvalid
     );
     assert_eq!(fake.requests().len(), sent, "no Cloudflare call");
-    std::fs::remove_file(&lock).unwrap();
+    drop(holder);
     ok(&run(&fake, &dir, &Action::Create(bad("36500"))));
 }
 
@@ -392,8 +391,7 @@ fn a_worker_without_the_marker_binding_is_refused() {
 #[test]
 fn writes_hold_the_folder_lock() {
     let (fake, dir) = set_up();
-    let lock = dir.0.join(plumblog_cli::deploy::LOCK_FILE);
-    std::fs::write(&lock, "1").unwrap();
+    let holder = crate::HeldLock::start(&dir.0);
     let before = snapshot(&fake);
     for a in [
         Action::Create(create("agent")),
@@ -403,7 +401,7 @@ fn writes_hold_the_folder_lock() {
     }
     assert_eq!(snapshot(&fake), before);
     ok(&run(&fake, &dir, &Action::List { login: None }));
-    std::fs::remove_file(&lock).unwrap();
+    drop(holder);
 }
 
 #[test]
