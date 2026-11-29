@@ -54,7 +54,7 @@ counts). It saves a bookmark, imports (ids used since the backup are never hande
 reruns missing migrations and moves the cache version past every value used before. Fewer
 rows than the file in a table the site never prunes is `restore.count_mismatch`; if that or a
 migration fails, give the owner the undo command it prints (deploy names the same one). Last, it signs everyone out and revokes every token, invite and code; if that fails or a run dies, run `blog restore --reset-credentials --yes`. The owner signs in again, makes new tokens, redoes password, passkey and user changes since the backup, and checks webhooks. Passwords and passkeys are as they were then, passkey counters too: sign in once with each passkey, and remove any the owner does not recognise.
-`blog restore --media` (after the database) uploads each file the database lists and R2 lacks
+`blog restore --media` (after the database) puts back each file the database lists and R2 lacks
 from `backups/media` (`--from <dir>`), if `manifest.json` vouches for it; it never overwrites.
-A re-run retries Cloudflare errors only; a missing file, a conflict or a bad read-back needs the
-owner: the error names the R2 object to delete in the dashboard (or keep), then run it again.
+A re-run fixes Cloudflare errors only; a missing file, conflict or bad read-back needs the owner
+(the error names the object to delete or keep). A killed run leaves `.blog-deploy.lock`: delete it.

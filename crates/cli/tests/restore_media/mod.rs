@@ -141,6 +141,17 @@ fn absent_objects_are_put_with_their_content_type_and_read_back() {
         r.out
     );
     assert!(r.out.contains("Media restore complete"), "{}", r.out);
+    // One progress line per object put.
+    assert!(
+        r.out.contains("media/a/a.png: put back (4 bytes)."),
+        "{}",
+        r.out
+    );
+    assert!(
+        r.out.contains("media/a/a-480.webp: put back (2 bytes)."),
+        "{}",
+        r.out
+    );
     assert_eq!(r2(&fake, "media/a/a.png").as_deref(), Some("AAAA"));
     assert_eq!(r2(&fake, "media/a/a-480.webp").as_deref(), Some("aa"));
     // Each key: read (absent), put, read back.
@@ -182,6 +193,12 @@ fn a_second_run_keeps_identical_objects_and_puts_nothing() {
     );
     assert!(puts(&fake, skip).is_empty());
     assert_eq!(object_calls(&fake, skip).len(), 2);
+    assert!(
+        r.out
+            .contains("media/a/a.png: already in R2 and identical."),
+        "{}",
+        r.out
+    );
 }
 
 #[test]

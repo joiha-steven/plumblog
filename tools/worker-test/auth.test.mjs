@@ -455,6 +455,23 @@ describe("seeded site", () => {
     assert.deepEqual(r.json, { site_id: SITE_B, stretch_iterations: ITER, turnstile_site_key: TS_SITE_KEY, setup_required: false });
   });
 
+  test("an older 1000-iteration hash signs in once and is replaced by a 20000-iteration one", async () => {
+    const hash = () => seeded.query("SELECT password_hash FROM users WHERE id = 1")[0].password_hash;
+    const old = hash();
+    assert.match(old, /^p1\$1000\$/, "seeded like every version before 20000 stored it");
+    const first = await bobLogin({ ip: "192.0.2.9" });
+    assert.equal(first.status, 200, first.text);
+    const upgraded = hash();
+    assert.match(upgraded, /^p1\$20000\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}$/);
+    assert.notEqual(upgraded.split("$")[2], old.split("$")[2], "fresh salt");
+    // The session made by that sign-in works, and the same password signs in on the new hash.
+    const cookie = tokenOf(first.setCookie);
+    assert.equal((await api(seeded, "GET", "/api/auth/me", { cookie, ip: "192.0.2.9" })).status, 200);
+    const again = await bobLogin({ ip: "192.0.2.9" });
+    assert.equal(again.status, 200, again.text);
+    assert.equal(hash(), upgraded, "a current hash is not rewritten");
+  });
+
   test("Turnstile is required after 5 failures; a valid token lets a right password in", async () => {
     const ip = "192.0.2.10";
     for (let i = 0; i < 5; i++) {
@@ -684,8 +701,8 @@ describe("blank site", () => {
     assert.equal(await e(bad), "false");
   });
 
-  test("server-side PBKDF2 (1 000 iterations) cost in workerd", async () => {
-    const N = 200;
+  test("server-side PBKDF2 (20 000 iterations) cost in workerd", async () => {
+    const N = 20;
     const time = async (n) => {
       const t0 = performance.now();
       await crypto({ op: "pbkdf2_repeat", n: String(n) });
@@ -700,12 +717,12 @@ describe("blank site", () => {
       load.push(await time(N));
     }
     const per = (Math.min(...load) - Math.min(...base)) / N;
-    console.log(`server PBKDF2-SHA256 x1000 in wrangler dev: ${per.toFixed(3)} ms per hash (best of 3, ${N} hashes per request)`);
+    console.log(`server PBKDF2-SHA256 x20000 in wrangler dev: ${per.toFixed(3)} ms per hash (best of 3, ${N} hashes per request)`);
     // The 10 ms free-plan CPU budget holds a sign-in only if one hash is far below it. Wall time
-    // on a shared runner is a poor clock, so this is a backstop about 50x above normal
-    // (0.1 ms), not the budget. The cost itself is a count: workerd runs PBKDF2 natively, so
-    // it is SERVER_ITERATIONS (1,000) times a fixed step, and a stored hash may not ask for
-    // more than MAX_SERVER_ITERATIONS (crates/auth password tests: a stored 10001 is refused before any hashing).
-    assert.ok(per < 5, `${per} ms per server-side hash`);
+    // on a shared runner is a poor clock, so this is a backstop about 20x above normal
+    // (2 ms alone, 9 ms with 15 test files in parallel), not the budget. The cost itself is a count: workerd runs PBKDF2 natively, so
+    // it is SERVER_ITERATIONS (20,000) times a fixed step, and a stored hash may not ask for
+    // more than MAX_SERVER_ITERATIONS (crates/auth password tests: a stored 40001 is refused before any hashing).
+    assert.ok(per < 40, `${per} ms per server-side hash`);
   });
 });

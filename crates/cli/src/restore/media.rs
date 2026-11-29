@@ -197,6 +197,20 @@ impl Media<'_, '_> {
     }
 
     /// One object. `Err` only for what stops the run (a bad token).
+    /// One line per object put back (`Some(bytes)`) or found identical, so a long run shows how
+    /// far it got, and a killed one where it stopped.
+    fn progress(&mut self, shown: String, put: Option<u64>) {
+        match put {
+            Some(bytes) => self.run.line(
+                key!("cli.restore.media_object_put"),
+                &[("key", shown), ("bytes", bytes.to_string())],
+            ),
+            None => self
+                .run
+                .line(key!("cli.restore.media_object_kept"), &[("key", shown)]),
+        }
+    }
+
     fn object(&mut self, k: ObjectKey) -> Result<(), Failure> {
         let shown = k
             .key
@@ -253,6 +267,7 @@ impl Media<'_, '_> {
             Ok(None) => {}
             Ok(Some((theirs, _))) if theirs == sha => {
                 self.tally.kept += 1;
+                self.progress(shown, None);
                 return Ok(());
             }
             Ok(Some((theirs, their_size))) => {
@@ -287,6 +302,7 @@ impl Media<'_, '_> {
             Ok(Some((theirs, _))) if theirs == sha => {
                 self.tally.put += 1;
                 self.tally.put_bytes += size;
+                self.progress(shown, Some(size));
                 return Ok(());
             }
             Ok(Some((theirs, their_size))) => self.run.t(
