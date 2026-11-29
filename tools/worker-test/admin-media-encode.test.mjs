@@ -165,7 +165,7 @@ test("without the AVIF wasm the WebP sizes are stored and the row says what is m
     await noWasm.page.locator(".up-add input[type=file]").setInputFiles(file("no-wasm.jpg", pic));
     await noWasm.page.locator(".up-row.is-note").waitFor({ timeout: 90_000 });
     assert.ok((await rowText(noWasm.page)).includes(tx("admin.media.up_sizes_no_avif", { name: "no-wasm.jpg" })));
-    assert.deepEqual(kinds(variantsOf("no-wasm.jpg")), wanted([480, 960], ["webp"]));
+    assert.deepEqual(kinds(variantsOf("no-wasm.jpg")), wanted([480, 960, 1200], ["webp"]));
     assert.ok(noWasm.logged.some((l) => /sizes skipped: .*encoder_unavailable/.test(l)), "the reason code is logged");
     assert.deepEqual(noWasm.problems, []);
   } finally {
@@ -276,7 +276,8 @@ test("a 409 on the width (the slot is taken) counts as stored: no message", asyn
     const pic = await jpeg(page, 1200, 800, 11);
     await page.locator(".up-add input[type=file]").setInputFiles(file("taken.jpg", pic));
     await rowsGone(page);
-    assert.equal(variantPosts(requests), 4, "every size was tried");
+    // 1200 wide: 480, 960 and its own width (#159), in two formats.
+    assert.equal(variantPosts(requests), 6, "every size was tried");
     assert.equal(await page.locator(".up-row").count(), 0, "no message");
     assert.deepEqual(problems, []);
   } finally {

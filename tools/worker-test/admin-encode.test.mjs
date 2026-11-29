@@ -157,8 +157,10 @@ test("EXIF orientation is applied: a picture turned a quarter comes out upright"
   try {
     const r = await page.evaluate(async () => window.run(await window.jpeg(1000, 600, 6)));
     assert.deepEqual(r.source, { width: 600, height: 1000 });
-    assert.deepEqual(summary(r), ["avif 480x800", "webp 480x800"]);
-    for (const v of r.variants) assert.deepEqual(declaredSize(v.mime, Buffer.from(v.bytes, "base64")), { width: 480, height: 800 });
+    // 600 wide is between two steps, so it also gets its own width (#159).
+    assert.deepEqual(summary(r), ["avif 480x800", "avif 600x1000", "webp 480x800", "webp 600x1000"]);
+    // Each file is upright at its own size: the turn applies to the own-width copy too.
+    for (const v of r.variants) assert.deepEqual(declaredSize(v.mime, Buffer.from(v.bytes, "base64")), { width: v.width, height: v.height });
   } finally {
     await page.close();
   }
