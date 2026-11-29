@@ -253,16 +253,27 @@ test("a post rendered without its comments (not cacheable) is never stored, is m
     const handled = pageKeys(w).filter((k) => k.startsWith(`${skip}/`)).map((k) => k.slice(skip.length));
     assert.deepEqual(handled.sort(), [...posts].sort(), "each post marked handled");
     // A further run renders nothing: no new comment read, no put (the gate keeps it idle).
-    const reads = (w.log().match(/comments\.read_failed/g) ?? []).length;
+    // The log is wrangler's stdout, read as it streams in: the done runs' lines can land after
+    // the marker does. Wait for all of them (the reader's render, then one per post) before
+    // counting, or a late line looks like a render of the run below.
+    const failedReads = () => (w.log().match(/comments\.read_failed/g) ?? []).length;
+    const expected = 1 + posts.length;
+    for (let i = 0; i < 100 && failedReads() < expected; i++) await sleep(50);
+    const reads = failedReads();
+    assert.equal(reads, expected, "one failed comment read per render so far (reader + each post)");
     const before = snapshot(w);
     await cron(w);
     assert.equal((await gate(w, runs + 1)).idle, true, "the run after done is idle");
-    assert.equal((w.log().match(/comments\.read_failed/g) ?? []).length, reads, "a post was rendered again");
     assert.deepEqual(snapshot(w), before);
     // A reader still gets the post, rendered.
     const again = await read(w, posts[1]);
     assert.equal(again.res.status, 200);
     assert.equal(again.res.headers.get(CACHE), "bypass");
+    // That render logs one line after anything the run above logged (one ordered stdout), so
+    // once it shows, every line the run printed is in: exactly one more means the run rendered
+    // nothing.
+    for (let i = 0; i < 100 && failedReads() < reads + 1; i++) await sleep(50);
+    assert.equal(failedReads(), reads + 1, "a post was rendered again");
   });
 });
 
