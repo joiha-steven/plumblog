@@ -48,13 +48,13 @@ Don't poll CI: Auto-fix and the main session watch it.
 
 ## 4. CI: what "check" means
 
-`.github/workflows/check.yml` runs three jobs:
+`.github/workflows/check.yml` runs four jobs:
 
 | job | runs | typical |
 |---|---|---|
-| `check shard 1/2` | all of `scripts/check` plus shard 1's Worker test files, then `scripts/perf` | ~11 min (worker-test ~170 s) |
-| `check shard 2/2` | builds and runs shard 2's Worker test files | ~11 min (worker-test ~365 s) |
-| `check` | the required status; passes only if both shards passed | seconds |
+| `check shard 1/3` | all of `scripts/check` plus a few small Worker test files, then `scripts/perf` | ~7 min (worker-test ~30 s) |
+| `check shard 2/3`, `3/3` | each builds and runs half of the other Worker test files | ~5 min (worker-test ~230 s) |
+| `check` | the required status; passes only if every shard passed | seconds |
 
 - A new push cancels the PR's older run, so only the latest commit's run counts.
 - Logs: `gh run view <run-id> --job <job-id> --log`.
@@ -80,8 +80,8 @@ For a conflict in code, resolve it by reading both sides. If tests change meanin
 
 ## 6. worker-test hit its cap
 
-`worker-test: FAIL: run exceeded 900 s; files not yet reported finished ...` means a shard ran past
-`WORKER_TEST_TOTAL_MS` (`tools/worker-test/run.mjs`, 900 s per shard). The cap is a hang guard,
+`worker-test: FAIL: run exceeded 600 s; files not yet reported finished ...` means a shard ran past
+`WORKER_TEST_TOTAL_MS` (`tools/worker-test/run.mjs`, 600 s per CI shard, 900 s for a whole local run). The cap is a hang guard,
 not a speed gate.
 
 1. A single stuck test is normally named sooner by the per-test timer (`harness.mjs`). Look for that first.
@@ -89,7 +89,7 @@ not a speed gate.
    - One file much slower -> that file or your change made it slow. Fix it.
    - Everything slower -> the runner was slow. Rerun the failed jobs once.
 3. If the suite really outgrew the cap:
-   - rebalance `tools/worker-test/shards.json` from the measured table (`times_s`, about 40/60 between shards 1/2), or
+   - rebalance `tools/worker-test/shards.json` from the measured table (`times_s`; shard 1 only small files, shards 2 and 3 even), or
    - speed the slow files up (issue #168).
 
    Never raise the cap without the timing table in the PR.
