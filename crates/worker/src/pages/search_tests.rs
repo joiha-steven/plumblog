@@ -32,7 +32,7 @@ fn search_at(db: &MemoryStore, path: &str, q: &str) -> String {
 fn get(db: &MemoryStore, path: &str, q: &str) -> (u16, String) {
     match run(render(SampleSource::get(), &Db(db), &Db(db), path, q)).unwrap() {
         Outcome::Page { status, body, .. } => (status, body),
-        Outcome::Redirect(to) => (301, to),
+        Outcome::Redirect(to) | Outcome::Stored(to) => (301, to),
         Outcome::TempRedirect(to) => (302, to),
     }
 }
@@ -316,7 +316,9 @@ fn only_a_listed_language_has_a_search_page_else_it_is_a_post_path() {
     let (status, html) = match run(render(&Db(&db), &Db(&db), &Db(&db), "/fr/search", "")).unwrap()
     {
         Outcome::Page { status, body, .. } => (status, body),
-        Outcome::Redirect(to) | Outcome::TempRedirect(to) => panic!("redirected to {to}"),
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+            panic!("redirected to {to}")
+        }
     };
     assert_eq!(status, 200);
     assert!(html.contains("Bonjour"), "{html}");

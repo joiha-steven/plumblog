@@ -11,7 +11,7 @@ use plumblog_store::{
     NewSeries, PostKind, PostStatus, PostStore, SavePost, SettingsStore, TaxonomyStore,
 };
 
-fn page(db: &MemoryStore, path: &str, q: &str) -> (u16, String, bool) {
+pub(super) fn page(db: &MemoryStore, path: &str, q: &str) -> (u16, String, bool) {
     match run(render(&Db(db), &Db(db), &Db(db), path, q)).unwrap() {
         Outcome::Page {
             status,
@@ -19,45 +19,51 @@ fn page(db: &MemoryStore, path: &str, q: &str) -> (u16, String, bool) {
             cacheable,
             ..
         } => (status, body, cacheable),
-        Outcome::Redirect(to) => (301, to, true),
+        Outcome::Redirect(to) | Outcome::Stored(to) => (301, to, true),
         Outcome::TempRedirect(to) => (302, to, true),
     }
 }
 
-fn get(db: &MemoryStore, path: &str) -> (u16, String) {
+pub(super) fn get(db: &MemoryStore, path: &str) -> (u16, String) {
     let (s, b, _) = page(db, path, "");
     (s, b)
 }
 
 /// Sample site settings (en default, vi listed, 5 per page, origin blog.test), no posts.
-fn site() -> MemoryStore {
+pub(super) fn site() -> MemoryStore {
     let db = MemoryStore::default();
     run(seed::sample_posts(&db)).unwrap();
     db
 }
 
-struct Add {
-    lang: String,
-    slug: String,
-    at: i64,
-    tags: Vec<TagId>,
-    series: Option<(SeriesId, Option<i64>)>,
-    status: PostStatus,
+pub(super) struct Add {
+    pub lang: String,
+    pub slug: String,
+    pub at: i64,
+    pub tags: Vec<TagId>,
+    pub series: Option<(SeriesId, Option<i64>)>,
+    pub status: PostStatus,
+    /// `None`: `Title <slug>`.
+    pub title: Option<String>,
+    pub kind: PostKind,
+    /// The translation group to join.
+    pub group: Option<plumblog_model::PostId>,
 }
 
-fn add(db: &MemoryStore, a: Add) {
+/// Saves the post; its id is its translation group when it starts one.
+pub(super) fn add(db: &MemoryStore, a: Add) -> plumblog_model::PostId {
     let author = run(plumblog_store::UserStore::list_users(db)).unwrap()[0].id;
     run(db.save_post(SavePost {
         id: None,
         expected_version: None,
-        translation_group: None,
-        kind: PostKind::Post,
+        translation_group: a.group,
+        kind: a.kind,
         lang: a.lang,
         slug: a.slug.clone(),
         status: a.status,
         published_at: (a.status == PostStatus::Published).then_some(a.at),
         author_id: author,
-        title: format!("Title {}", a.slug),
+        title: a.title.unwrap_or_else(|| format!("Title {}", a.slug)),
         markdown: String::new(),
         html: "<p>x</p>".to_owned(),
         toc_json: "[]".to_owned(),
@@ -76,10 +82,10 @@ fn add(db: &MemoryStore, a: Add) {
         client_id: None,
         now: a.at,
     }))
-    .unwrap();
+    .unwrap()
 }
 
-fn post(lang: &str, slug: &str, at: i64) -> Add {
+pub(super) fn post(lang: &str, slug: &str, at: i64) -> Add {
     Add {
         lang: lang.to_owned(),
         slug: slug.to_owned(),
@@ -87,10 +93,13 @@ fn post(lang: &str, slug: &str, at: i64) -> Add {
         tags: Vec::new(),
         series: None,
         status: PostStatus::Published,
+        title: None,
+        kind: PostKind::Post,
+        group: None,
     }
 }
 
-const T0: i64 = 1_900_000_000_000;
+pub(super) const T0: i64 = 1_900_000_000_000;
 
 /// Tag `plum` on 2 en and 7 vi posts (two vi pages), tag `vi-only` on one vi post; series
 /// `journey` ("Rust Journey", a description) with en posts at positions 2 and 1 and vi

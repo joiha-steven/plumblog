@@ -11,7 +11,6 @@
 /* Account and settings: the page gutter around plain sections; one passkey per row; the add form is a quiet panel. */
 .acct, .settings-box { padding: var(--stack) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-32) max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .acct-kv { display: grid; gap: var(--sp-12); }
-.acct .prow .v { min-width: 0; overflow-wrap: anywhere; }
 .pk-list { display: grid; }
 .pk { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12) 0; border-top: 1px solid var(--line); }
 .pk:first-child { border-top: 0; padding-top: 0; }
@@ -22,9 +21,9 @@
 .acct-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); padding: var(--sp-16); border-radius: var(--r-16); background: var(--field); border: 1px solid var(--line); }
 .reauth { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); }
 .reauth-seg { display: flex; }
-.confirm .reauth { margin-top: var(--sp-4); }
+.reauth-pop .reauth { margin-top: var(--sp-4); }
 .confirm-q { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); overflow-wrap: anywhere; }
-.confirm > p { overflow-wrap: anywhere; font: var(--type-body); }
+.confirm-text { overflow-wrap: anywhere; font: var(--type-body); }
 @media (max-width: 599px) {
   .pk-meta { flex-direction: column; }
   .pk-meta > span + span::before { content: none; }

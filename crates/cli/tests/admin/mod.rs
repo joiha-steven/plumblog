@@ -331,13 +331,16 @@ fn the_reset_is_logged_without_the_code() {
 fn the_folder_lock_is_held() {
     let (fake, dir) = set_up();
     let lock = dir.0.join(plumblog_cli::deploy::LOCK_FILE);
-    std::fs::write(&lock, "1").unwrap();
+    let holder = crate::HeldLock::start(&dir.0);
     let before = snapshot(&fake);
     assert_eq!(code(&reset(&fake, &dir, &yes())), Code::DeployLocked);
     assert_eq!(snapshot(&fake), before);
-    std::fs::remove_file(&lock).unwrap();
+    drop(holder);
     ok(&reset(&fake, &dir, &yes()));
-    assert!(!lock.exists(), "the lock goes when the run ends");
+    assert!(
+        lock.exists() && crate::lock_is_free(&dir.0),
+        "released when the run ends"
+    );
 }
 
 #[test]

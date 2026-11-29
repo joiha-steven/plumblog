@@ -215,7 +215,7 @@ fn push_uploads_the_theme_and_binds_it() {
         (t.name.as_str(), t.hash.as_str()),
         ("paper", doc.hash.as_str())
     );
-    // Kept locally, and the lock is gone.
+    // Kept locally, and the lock is released (the file stays).
     assert!(
         dir.0
             .join(STORE_DIR)
@@ -223,7 +223,7 @@ fn push_uploads_the_theme_and_binds_it() {
             .join("theme.json")
             .is_file()
     );
-    assert!(!dir.0.join(deploy::LOCK_FILE).exists());
+    assert!(crate::lock_is_free(&dir.0));
     // No bookmark or export for a theme: the database is not touched.
     let calls = requests_since(&fake, skip);
     assert!(
@@ -253,13 +253,14 @@ fn push_refuses_a_theme_with_check_errors_before_any_call() {
 fn push_waits_for_a_held_lock_before_any_call() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
     let theme = paper(&dir);
-    std::fs::write(dir.0.join(deploy::LOCK_FILE), "1\n").unwrap();
+    let holder = crate::HeldLock::start(&dir.0);
     let skip = fake.requests().len();
     let r = run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme)));
     assert_eq!(code(&r), Code::DeployLocked);
     assert_eq!(requests_since(&fake, skip), Vec::<String>::new());
-    // Someone else's lock stays.
-    assert!(dir.0.join(deploy::LOCK_FILE).exists());
+    // Someone else's lock stays held.
+    assert!(!crate::lock_is_free(&dir.0));
+    drop(holder);
 }
 
 #[test]

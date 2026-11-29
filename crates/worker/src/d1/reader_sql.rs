@@ -4,8 +4,8 @@
 //! fails when the plan drifts.
 
 use plumblog_store::{
-    COUNT_CAP, ReaderFilter, TAG_COUNT_CAP, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW, TOP_TAGS,
-    year_bounds,
+    COUNT_CAP, READER_PRESENCE_WINDOW, RELATED_PER_TAG, RELATED_TAGS, ReaderFilter, TAG_COUNT_CAP,
+    TOP_TAG_CANDIDATES, TOP_TAG_WINDOW, TOP_TAGS, year_bounds,
 };
 
 use super::comments::COMMENT_COLS;
@@ -311,6 +311,74 @@ pub(super) fn series_langs(n: usize) -> String {
     )
 }
 
+/// Tags with published posts in one language, with counts: drive from the language's posts
+/// (`posts_home`), then each post's tags by the `post_tags` primary key. One TEMP B-TREE for
+/// the GROUP BY, over the tags only.
+pub(super) fn tag_counts() -> String {
+    format!(
+        "SELECT t.slug, t.name, COUNT(*) FROM posts p \
+         CROSS JOIN post_tags pt ON pt.post_id = p.id CROSS JOIN tags t ON t.id = pt.tag_id \
+         WHERE {LISTED} AND p.lang = ? GROUP BY t.id ORDER BY COUNT(*) DESC, t.id LIMIT ?"
+    )
+}
+
+/// As [`tag_counts`] for series, joined through the `series` primary key.
+pub(super) fn series_counts() -> String {
+    format!(
+        "SELECT s.slug, s.title, s.description, COUNT(*) FROM posts p \
+         CROSS JOIN series s ON s.id = p.series_id WHERE {LISTED} AND p.lang = ? GROUP BY s.id \
+         ORDER BY COUNT(*) DESC, s.id LIMIT ?"
+    )
+}
+
+/// [`years`] with the post count of each year.
+pub(super) fn year_counts() -> String {
+    format!(
+        "SELECT CAST(strftime('%Y', p.published_at / 1000.0, 'unixepoch') AS INTEGER) AS y, \
+         COUNT(*) FROM posts p WHERE {LISTED} AND p.published_at >= ? AND p.published_at < ? \
+         GROUP BY y ORDER BY y DESC"
+    )
+}
+
+/// Per language of `n`: does it have a tagged post, a post in a series, and is there any
+/// published post at all. Each is an `EXISTS` that stops at its first row.
+pub(super) fn index_presence(n: usize) -> String {
+    format!(
+        "SELECT l.v, {}, {}, EXISTS (SELECT 1 FROM posts p WHERE {LISTED}), {SLUG_TAKEN} \
+         FROM ({}) l ORDER BY l.o",
+        has_tagged("l.v"),
+        has_series("l.v"),
+        lang_values(n)
+    )
+}
+
+/// The newest [`READER_PRESENCE_WINDOW`] posts of the language `lang` (an SQL expression):
+/// `posts_home` read backwards after its `status, kind, lang` equalities, so it stops after
+/// the window and never reads another language's posts.
+fn window(lang: &str, columns: &str) -> String {
+    format!(
+        "SELECT {columns} FROM posts p WHERE {LISTED} AND p.lang = {lang} \
+         ORDER BY p.pinned DESC, p.published_at DESC LIMIT {READER_PRESENCE_WINDOW}"
+    )
+}
+
+/// Does one of the language's newest posts have a tag: at most the window's `post_tags`
+/// primary-key probes, whatever other languages hold.
+fn has_tagged(lang: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM ({}) w CROSS JOIN post_tags pt ON pt.post_id = w.id)",
+        window(lang, "p.id")
+    )
+}
+
+/// Does one of the language's newest posts belong to a series.
+fn has_series(lang: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM ({}) w WHERE w.series_id IS NOT NULL)",
+        window(lang, "p.series_id")
+    )
+}
+
 /// An author by page slug: the unique autoindex on `users.slug`, public columns only.
 pub(super) const AUTHOR: &str = "SELECT id, slug, display_name FROM users WHERE slug = ?";
 
@@ -323,6 +391,62 @@ pub(super) fn author_pages(n: usize) -> String {
          FROM posts p INDEXED BY posts_author_listing WHERE p.author_id = u.id AND {LISTED} \
          AND p.lang = l.v) ORDER BY u.slug, u.id, l.o",
         lang_values(n)
+    )
+}
+
+/// Whether a published post or page is stored at `/<l.v>/tag` and `/<l.v>/series` (the unique
+/// `posts_lang_slug` index): such a post is served before the index page of that address.
+const SLUG_TAKEN: &str = "\
+     EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'tag' \
+             AND p.status = 'published'), \
+     EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
+             AND p.status = 'published')";
+
+/// Every setting and, as one more row `('p', lang, 'abcde')`, the five index flags of `?` (NULL:
+/// the default language, `site_lang` when it is valid JSON, else `en`), so the settings read
+/// every page makes also answers the footer links. Settings rows are `('s', key, value_json)`.
+pub(super) fn settings_presence() -> String {
+    format!(
+        "WITH l(v) AS (SELECT COALESCE(?, (SELECT CASE WHEN json_valid(value_json) \
+         THEN json_extract(value_json, '$') END FROM settings WHERE key = 'site_lang'), 'en')), \
+         w AS MATERIALIZED ({}) \
+         SELECT 's', key, value_json FROM settings \
+         UNION ALL SELECT 'p', l.v, \
+         CAST(EXISTS (SELECT 1 FROM w CROSS JOIN post_tags pt ON pt.post_id = w.id) AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM w WHERE w.series_id IS NOT NULL) AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM posts p WHERE {LISTED}) AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'tag' \
+                      AND p.status = 'published') AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
+                      AND p.status = 'published') AS TEXT) FROM l",
+        window("(SELECT v FROM l)", "p.id, p.series_id")
+    )
+}
+
+/// Related posts of post `?`, bounded. For each of the post's first [`RELATED_TAGS`] tags (an
+/// arm per tag: `OFFSET i` of its `post_tags` primary key) the [`RELATED_PER_TAG`] last created
+/// posts with the tag (`post_tags_tag` read backwards, a LIMIT); those candidates are looked up
+/// by primary key, filtered (published post, same language, not a translation), grouped per post
+/// and ranked by shared tags, then date. Binds the post id once per arm, once for the post
+/// itself, then the limit. A tag on 2,000 posts reads as many rows as one on 40.
+pub(super) fn related() -> String {
+    let arm = |i: usize| {
+        format!(
+            "SELECT * FROM (SELECT pt.post_id FROM post_tags pt WHERE pt.tag_id = \
+             (SELECT tag_id FROM post_tags WHERE post_id = ? ORDER BY tag_id LIMIT 1 OFFSET {i}) \
+             ORDER BY pt.post_id DESC LIMIT {RELATED_PER_TAG})"
+        )
+    };
+    let arms = (0..RELATED_TAGS)
+        .map(arm)
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    format!(
+        "SELECT p.lang, p.slug, p.title, p.published_at FROM posts me \
+         CROSS JOIN ({arms}) c CROSS JOIN posts p ON p.id = c.post_id \
+         WHERE me.id = ? AND me.status = 'published' AND me.kind = 'post' AND {LISTED} \
+         AND p.lang = me.lang AND p.translation_group != me.translation_group \
+         GROUP BY p.id ORDER BY COUNT(*) DESC, p.published_at DESC, p.id DESC LIMIT ?"
     )
 }
 
@@ -552,9 +676,196 @@ mod plans {
                     "SEARCH p EXISTS USING COVERING INDEX posts_home (status=? AND kind=? AND lang=?)",
                 ],
                 false,
-                &["CONSTANT ROW", "l"],
+                &["CONSTANT ROW", "l", "w"],
             );
         }
+    }
+
+    /// `(rows returned, VM steps)` of one statement: the steps follow the index and table
+    /// reads, which is what D1 bills as rows read.
+    fn work(c: &Connection, sql: &str, args: &[Value]) -> (usize, i32) {
+        let mut st = c.prepare(sql).unwrap();
+        let n = st
+            .query_map(params_from_iter(args.iter()), |_| Ok(()))
+            .unwrap()
+            .count();
+        (n, st.get_status(rusqlite::StatementStatus::VmStep))
+    }
+
+    /// `/tag` and `/series` count queries on one language with `n` tagged posts (every post in
+    /// one of 50 tags and one of 20 series): the numbers in ARCHITECTURE's worst-case table.
+    #[test]
+    fn index_counts_grow_with_tagged_posts() {
+        let text = |s: &str| Value::Text(s.into());
+        let int = Value::Integer;
+        let mut last = 0;
+        for n in [1_000_i64, 10_000] {
+            let c = db();
+            c.execute_batch(&format!(
+                "DELETE FROM posts; \
+                 INSERT INTO tags (id, slug, name) \
+                   WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 50) \
+                   SELECT i, 't' || i, 'T' || i FROM k; \
+                 INSERT INTO series (id, slug, title) \
+                   WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 20) \
+                   SELECT i, 'r' || i, 'R' || i FROM k; \
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {n}) \
+                 INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+                   author_id, title, markdown, html, created_at, updated_at, series_id) \
+                 SELECT i, 'post', i, 'en', 's' || i, 'published', i * 1000, 1, 't', 'm', 'h', i, i, \
+                   i % 20 + 1 FROM n; \
+                 INSERT INTO post_tags SELECT id, id % 50 + 1 FROM posts;"
+            ))
+            .unwrap();
+            let (rows, steps) = work(&c, &tag_counts(), &[text("en"), int(500)]);
+            let (series_rows, series_steps) = work(&c, &series_counts(), &[text("en"), int(500)]);
+            println!(
+                "{n} tagged posts: tag counts {rows} rows {steps} steps; series counts {series_rows} rows {series_steps} steps\n{}\n{}",
+                plan(&c, &tag_counts()).join("\n"),
+                plan(&c, &series_counts()).join("\n")
+            );
+            let (years, year_steps) = work(&c, &year_counts(), &[int(0), int(4_000_000_000_000)]);
+            println!("{n} posts: year counts {years} rows {year_steps} steps");
+            assert!(steps > last, "the count reads every tagged post: {steps}");
+            last = steps;
+        }
+    }
+
+    /// Worst cases on a 2,000-post site (1,000 per language): VM steps stand in for D1's rows
+    /// read. Before the bounds: related 64,010 (every post tagged `notes`), tag counts 21,042,
+    /// presence 4,097 (no tags), years 30,646. Presence is now a fixed window (see
+    /// `presence_reads_the_languages_newest_posts_only`).
+    #[test]
+    fn big_sites_read_a_bounded_number_of_rows() {
+        let int = Value::Integer;
+        let text = |s: &str| Value::Text(s.into());
+        let c = db();
+        c.execute_batch(
+            "INSERT INTO tags (id, slug, name) VALUES (1, 'notes', 'Notes'), (2, 'rare', 'Rare'); \
+             INSERT INTO post_tags SELECT id, 1 FROM posts; \
+             INSERT INTO post_tags VALUES (1, 2), (1961, 2);",
+        )
+        .unwrap();
+        let mut args = vec![int(1); RELATED_TAGS + 1];
+        args.push(int(3));
+        let (rows, steps) = work(&c, &related(), &args);
+        println!(
+            "related: {rows} rows, {steps} steps\n{}",
+            plan(&c, &related()).join("\n")
+        );
+        assert!(
+            steps < 3_000,
+            "related reads a bounded number of rows: {steps} steps"
+        );
+        // Two shared tags first, then the newest of the last-created candidates.
+        let mut st = c.prepare(&related()).unwrap();
+        let slugs: Vec<String> = st
+            .query_map(params_from_iter(args.iter()), |r| r.get::<_, String>(1))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        // (Posts older than the last 40 of a tag are not candidates for it: that is the bound.)
+        assert_eq!(slugs, ["s1961", "s1999", "s1997"]);
+
+        let (_, steps) = work(&c, &tag_counts(), &[text("en"), int(500)]);
+        println!("tag counts: {steps} steps (reads every tagged post of the language)");
+        assert!(steps < 40_000, "{steps}");
+
+        // No tag anywhere: the flags look at the newest READER_PRESENCE_WINDOW posts only.
+        let c = db();
+        let (_, steps) = work(&c, &settings_presence(), &[text("en")]);
+        println!(
+            "presence, 2,000 untagged posts: {steps} steps\n{}",
+            plan(&c, &settings_presence()).join("\n")
+        );
+        assert!(steps < 1_500, "presence on an untagged site: {steps} steps");
+        let (_, steps) = work(&c, &year_counts(), &[int(0), int(4_000_000_000_000)]);
+        println!("year counts: {steps} steps (a covering scan of the published posts)");
+    }
+
+    /// The PM's bilingual case: 10,000 `vi` posts, all tagged and in a series, and 10,000 `en`
+    /// posts with neither. Presence of `en` used to scan every `post_tags` row (and every
+    /// series post) of `vi` before answering "absent": 100,000 + 80,000 VM steps per `en` page
+    /// miss (190,045 steps measured on the same data with the previous statements); now `en`
+    /// costs 972 steps and `vi` 582, the window's fixed price.
+    #[test]
+    fn presence_reads_the_languages_newest_posts_only() {
+        let text = |s: &str| Value::Text(s.into());
+        let c = db();
+        c.execute_batch(
+            "DELETE FROM posts; \
+             INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T'); \
+             INSERT INTO series (id, slug, title) VALUES (1, 's', 'S'); \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at, series_id) \
+             SELECT i, 'post', i, CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 's' || i, \
+               'published', i * 1000, 1, 't', 'm', 'h', i, i, \
+               CASE WHEN i % 2 = 0 THEN 1 END FROM n; \
+             INSERT INTO post_tags SELECT id, 1 FROM posts WHERE lang = 'vi';",
+        )
+        .unwrap();
+        // The settings read returns the settings rows first; the presence row is `p`.
+        let presence = |sql: &str, lang: &str| {
+            let mut st = c.prepare(sql).unwrap();
+            let mut rows = st.query([text(lang)]).unwrap();
+            let mut flags = String::new();
+            while let Some(r) = rows.next().unwrap() {
+                if r.get::<_, String>(0).unwrap() == "p" {
+                    flags = r.get::<_, String>(2).unwrap();
+                }
+            }
+            drop(rows);
+            (flags, st.get_status(rusqlite::StatementStatus::VmStep))
+        };
+        for (lang, want) in [("en", "00"), ("vi", "11")] {
+            let (got, steps) = presence(&settings_presence(), lang);
+            println!("settings presence {lang}: {got} in {steps} steps");
+            assert_eq!(&got[..2], want, "{lang}");
+            assert!(steps < 4_000, "{lang}: {steps} steps");
+        }
+        println!("{}", plan(&c, &settings_presence()).join("\n"));
+    }
+
+    #[test]
+    fn index_and_related_queries_read_indexes() {
+        let c = db();
+        c.execute_batch(
+            "INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T'); \
+             INSERT INTO post_tags SELECT id, 1 FROM posts WHERE id % 3 = 0;",
+        )
+        .unwrap();
+        check(&c, "tag counts", &tag_counts(), &["posts_home"], true);
+        check(&c, "series counts", &series_counts(), &["posts_home"], true);
+        check(
+            &c,
+            "year counts",
+            &year_counts(),
+            &["COVERING INDEX posts_by_date"],
+            true,
+        );
+        check_scans(
+            &c,
+            "index presence",
+            &index_presence(2),
+            &[
+                "CORRELATED SCALAR SUBQUERY",
+                "posts_home",
+                "PRIMARY KEY (post_id=?)",
+            ],
+            true,
+            &["CONSTANT ROW", "l", "w"],
+        );
+        // `c` is the candidate list, at most RELATED_TAGS x RELATED_PER_TAG rows.
+        check_scans(&c, "related", &related(), &["post_tags_tag"], true, &["c"]);
+        check_scans(
+            &c,
+            "settings and presence",
+            &settings_presence(),
+            &["posts_home", "posts_lang_slug"],
+            false,
+            &["settings", "l", "w", "CONSTANT ROW"],
+        );
     }
 
     #[test]

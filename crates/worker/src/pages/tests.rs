@@ -2,11 +2,12 @@ use super::db::Db;
 use super::routes::{Route, parse};
 use super::sample::SampleSource;
 use super::source::{
-    AuthorInfo, Filter, Neighbours, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice,
-    StoredPost, Tag, TaxonPage,
+    AuthorInfo, Filter, IndexEntry, IndexPresence, Neighbours, ReaderSource, SeriesInfo, Settings,
+    SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
 use super::{Outcome, render};
 use plumblog_model::Result;
+use plumblog_store::RedirectHit;
 use plumblog_store::memory::MemoryStore;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
@@ -30,7 +31,7 @@ fn get(path: &str) -> (u16, String) {
     .unwrap()
     {
         Outcome::Page { status, body, .. } => (status, body),
-        Outcome::Redirect(to) => (301, to),
+        Outcome::Redirect(to) | Outcome::Stored(to) => (301, to),
         Outcome::TempRedirect(to) => (302, to),
     }
 }
@@ -48,7 +49,9 @@ pub(super) fn get_from(src: &impl ReaderSource, path: &str) -> (u16, &'static st
             body,
             ..
         } => (status, content_type, body),
-        Outcome::Redirect(to) | Outcome::TempRedirect(to) => panic!("{path} redirected to {to}"),
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+            panic!("{path} redirected to {to}")
+        }
     }
 }
 
@@ -145,6 +148,18 @@ impl ReaderSource for Fixture {
         self.reads.set(self.reads.get() + 1);
         self.posts.years().await
     }
+    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+        self.posts.tag_index(lang, limit).await
+    }
+    async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+        self.posts.series_index(lang, limit).await
+    }
+    async fn year_counts(&self) -> Result<Vec<YearCount>> {
+        self.posts.year_counts().await
+    }
+    async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
+        self.posts.index_presence(langs).await
+    }
     async fn post_exists(&self, lang: &str, slug: &str) -> Result<bool> {
         self.reads.set(self.reads.get() + 1);
         self.posts.post_exists(lang, slug).await
@@ -152,6 +167,9 @@ impl ReaderSource for Fixture {
     async fn langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>> {
         self.reads.set(self.reads.get() + 1);
         self.posts.langs_with_posts(langs).await
+    }
+    async fn redirect(&self, path: &str, lang: &str) -> Result<Option<RedirectHit>> {
+        self.posts.redirect(path, lang).await
     }
 }
 
@@ -167,14 +185,14 @@ fn router_owned_segments_are_not_posts() {
         );
         assert!(super::routes::RESERVED.contains(&owned), "{owned}");
     }
-    // `series` is reserved for new posts, but `/series` alone stays a post path so a post
-    // stored before the series pages is still served.
+    // `series` is reserved for new posts. `/series` is the series index, but the page serves
+    // a post stored with that slug before the index existed (taxon_tests).
     assert!(super::routes::RESERVED.contains(&"series"));
     assert_eq!(
         parse("/series"),
-        Route::Post {
-            lang: None,
-            slug: "series".into()
+        Route::TaxonIndex {
+            kind: super::routes::Taxon::Series,
+            lang: None
         }
     );
 }
@@ -339,7 +357,32 @@ fn routes_parse_to_one_canonical_url() {
         }
     );
     assert_eq!(parse("/Hello"), Route::NotFound);
-    assert_eq!(parse("/tag"), Route::NotFound);
+    assert_eq!(
+        parse("/tag"),
+        Route::TaxonIndex {
+            kind: super::routes::Taxon::Tag,
+            lang: None
+        }
+    );
+    assert_eq!(parse("/archive"), Route::ArchiveIndex);
+    assert_eq!(parse("/tag/"), Route::Redirect("/tag".into()));
+    assert_eq!(parse("/vi/series/"), Route::Redirect("/vi/series".into()));
+    assert_eq!(
+        parse("/vi/tag"),
+        Route::TaxonIndex {
+            kind: super::routes::Taxon::Tag,
+            lang: Some("vi".into())
+        }
+    );
+    // The archive is not per language; `/<lang>/archive` is an ordinary post path.
+    assert_eq!(
+        parse("/vi/archive"),
+        Route::Post {
+            lang: Some("vi".into()),
+            slug: "archive".into()
+        }
+    );
+    assert_eq!(parse("/archive/"), Route::Redirect("/archive".into()));
     assert_eq!(
         parse("/tag/rust"),
         Route::Tag {
@@ -556,6 +599,42 @@ fn every_page_renders_without_a_blowup() {
     }
 }
 
+/// The biggest tag index a page ever lists (`INDEX_MAX` entries) renders within the same
+/// budget as any page; the `perf` line is the number `scripts/perf` shows.
+#[test]
+fn every_page_renders_a_full_tag_index() {
+    let fixture = Fixture::new(|posts, _| {
+        let first = posts[0].clone();
+        posts.clear();
+        for i in 0..super::INDEX_MAX {
+            let mut p = first.clone();
+            p.slug = format!("tagged-{i}");
+            p.tags = vec![Tag {
+                id: plumblog_model::TagId(0),
+                slug: format!("tag-{i}"),
+                name: format!("Tag number {i:03}"),
+            }];
+            posts.push(p);
+        }
+    });
+    let (status, _, html) = get_from(&fixture, "/tag");
+    assert_eq!(status, 200);
+    assert_eq!(html.matches("class=\"count\"").count(), super::INDEX_MAX);
+    let mut per = std::time::Duration::MAX;
+    for _ in 0..50 {
+        let start = std::time::Instant::now();
+        get_from(&fixture, "/tag");
+        per = per.min(start.elapsed());
+    }
+    eprintln!(
+        "perf page render /tag with {} entries: {per:?} (budget 2ms natively)",
+        super::INDEX_MAX
+    );
+    if std::env::var_os("PLUMBLOG_PERF_STRICT").is_some() {
+        assert!(per.as_micros() < 2_000, "/tag took {per:?} natively");
+    }
+}
+
 /// Comments stored before `0004_comment_html.sql` have no HTML: the page renders them from
 /// the Markdown; newer rows use the HTML stored at submit.
 #[test]
@@ -634,7 +713,9 @@ fn a_theme_that_fails_on_a_real_post_falls_back_to_the_default() {
             assert_eq!(status, 200);
             assert!(body.contains(&src.all_posts()[0].title), "{body}");
         }
-        Outcome::Redirect(to) | Outcome::TempRedirect(to) => panic!("redirected to {to}"),
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+            panic!("redirected to {to}")
+        }
     }
 }
 

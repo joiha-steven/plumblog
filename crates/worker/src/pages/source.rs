@@ -5,6 +5,7 @@
 use plumblog_markdown::Rendered;
 use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 use plumblog_render::PostImage;
+use plumblog_store::RedirectHit;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
@@ -63,6 +64,48 @@ pub struct SeriesInfo {
     pub slug: String,
     pub title: String,
     pub description: String,
+}
+
+/// A tag or series on its index page: with the published posts it has in the page's language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexEntry {
+    pub slug: String,
+    pub name: String,
+    /// A series' description; empty for a tag.
+    pub description: String,
+    pub count: usize,
+}
+
+/// A year on the archive index, with its published posts (all languages).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct YearCount {
+    pub year: i32,
+    pub count: usize,
+}
+
+/// Which index pages have content for one language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexPresence {
+    pub lang: String,
+    pub tags: bool,
+    pub series: bool,
+    pub archive: bool,
+    pub taken: plumblog_store::ReaderSlugsTaken,
+}
+
+impl IndexPresence {
+    /// Whether `/<lang>/tag` lists tags: it has some, and no post is stored at the address of a
+    /// non-default language (the default language's `/tag` is router-owned).
+    #[must_use]
+    pub fn tags_listed(&self, default_lang: &str) -> bool {
+        self.tags && !(self.taken.tag && self.lang != default_lang)
+    }
+
+    /// Whether `/<lang>/series` lists series: it has some, and no post is stored there.
+    #[must_use]
+    pub fn series_listed(&self) -> bool {
+        self.series && !self.taken.series
+    }
 }
 
 /// A tag or series page that exists in one language (sitemap).
@@ -142,13 +185,38 @@ pub struct Neighbours {
     pub newer: Option<StoredPost>,
     /// The media items the post body uses, by id.
     pub media: BTreeMap<i64, PostImage>,
+    /// Up to [`RELATED_POSTS`] posts sharing a tag, best first (title, slug, date only).
+    pub related: Vec<StoredPost>,
 }
+
+/// Most related posts a post page shows.
+pub const RELATED_POSTS: usize = 3;
 
 // Workers are single-threaded, so futures need not be `Send` (see auth::Crypto).
 #[allow(async_fn_in_trait)]
 /// The content version comes from the store (`db::ExtSource`), not from here.
 pub trait ReaderSource {
     async fn settings(&self) -> Result<Settings>;
+    /// [`ReaderSource::settings`] and the index presence of `lang` (`None`: the default
+    /// language) in the same read, so the footer links cost no query. The default impl reads
+    /// twice; the store implementation is 1 query.
+    async fn settings_and_presence(&self, lang: Option<&str>) -> Result<(Settings, IndexPresence)> {
+        let settings = self.settings().await?;
+        let lang = lang.unwrap_or(&settings.lang).to_owned();
+        let found = self
+            .index_presence(std::slice::from_ref(&lang))
+            .await?
+            .into_iter()
+            .next();
+        let presence = found.unwrap_or(IndexPresence {
+            lang,
+            tags: false,
+            series: false,
+            archive: false,
+            taken: plumblog_store::ReaderSlugsTaken::default(),
+        });
+        Ok((settings, presence))
+    }
     /// Unix seconds the site last changed (its newest setting write), for a feed with no
     /// posts; `None` when it has no settings at all. 1 query.
     async fn settings_updated(&self) -> Result<Option<i64>>;
@@ -180,10 +248,21 @@ pub trait ReaderSource {
     async fn author_langs(&self, author: &AuthorInfo, langs: &[String]) -> Result<Vec<String>>;
     /// Years that have posts, newest first.
     async fn years(&self) -> Result<Vec<i32>>;
+    /// The `limit` most used tags with a published post in `lang`, with their counts. 1 query.
+    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>>;
+    /// As [`ReaderSource::tag_index`] for series. 1 query.
+    async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>>;
+    /// Years that have posts, newest first, with their counts. 1 query.
+    async fn year_counts(&self) -> Result<Vec<YearCount>>;
+    /// Which index pages have content, for each of `langs` in order. 1 query.
+    async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>>;
     /// Whether a published post or page is at `/<lang>/<slug>`. 1 query.
     async fn post_exists(&self, lang: &str, slug: &str) -> Result<bool>;
     /// Which of `langs` have a published post, in order. 1 query (0 for none).
     async fn langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>>;
+    /// The stored redirect of `path` or of its other spelling under `default_lang`. 1 query;
+    /// asked only for a path that would otherwise be a 404.
+    async fn redirect(&self, path: &str, default_lang: &str) -> Result<Option<RedirectHit>>;
 }
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
