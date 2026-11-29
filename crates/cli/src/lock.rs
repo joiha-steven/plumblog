@@ -1,11 +1,11 @@
 //! One setup, deploy, rollback, backup or restore at a time per site folder: two runs would
-//! race on the migrations and the state file. The lock names its holder (pid, host, start
-//! time) so a later run on the same machine can take over a lock whose process is gone, and
-//! refuse, naming the holder, in every case it cannot prove that.
+//! race on the migrations and the state file. The lock names its holder (pid, host, OS, pid
+//! namespace, start time) so a later run in the same place can take over a lock whose
+//! process is gone, and refuses, naming the holder, in every case it cannot prove that.
 
 use crate::deploy::utc;
 use crate::setup::{Context, Failure, printable};
-use crate::text::{Code, Text};
+use crate::text::Code;
 use plumblog_i18n::key;
 use std::fs;
 use std::io::{ErrorKind, Write};
@@ -22,31 +22,46 @@ const UNKNOWN_HOST: &str = "unknown";
 /// Takeover attempts before giving up: each lost race means another run just took the lock.
 const ATTEMPTS: usize = 3;
 
+/// Seconds a holder may seem to have started after its lock's `started_ms` and still be
+/// the same process: `ps` shows whole seconds, and the lock is written after the start.
+const START_SLACK_S: i64 = 5;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Liveness {
     Alive,
+    /// Gone, or its pid now belongs to a process that started after the lock.
     Dead,
     /// The check itself failed; the detail goes into the refusal.
     Unknown(String),
 }
 
+/// Where a pid means something: the same pid is the same process only on the same OS, host
+/// and (on Linux) pid namespace, so a container or WSL with the same host name differs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub os: String,
+    pub host: Option<String>,
+    pub pidns: Option<String>,
+}
+
 /// What the lock needs from the machine; tests inject a fake.
 pub(crate) trait Probe {
-    fn alive(&self, pid: u32) -> Liveness;
-    fn host(&self) -> Option<String>;
+    /// Whether `pid` still runs as the process that wrote a lock at `started_ms`.
+    fn alive(&self, pid: u32, started_ms: i64) -> Liveness;
+    fn place(&self) -> Place;
 }
 
 pub(crate) struct System;
 
 impl Probe for System {
-    fn alive(&self, pid: u32) -> Liveness {
+    fn alive(&self, pid: u32, started_ms: i64) -> Liveness {
         if pid == std::process::id() {
             return Liveness::Alive;
         }
-        // A reused pid can only make a dead lock look alive, which refuses: safe.
         if cfg!(windows) {
+            // A reused pid can only make a dead lock look alive, which refuses: safe.
             let filter = format!("PID eq {pid}");
-            match Command::new("tasklist")
+            return match Command::new("tasklist")
                 .args(["/FI", filter.as_str(), "/NH", "/FO", "CSV"])
                 .output()
             {
@@ -58,42 +73,113 @@ impl Probe for System {
                     Liveness::Alive
                 }
                 Ok(_) => Liveness::Dead,
+            };
+        }
+        // kill -0 sees every user's processes, even where /proc hides them (hidepid):
+        // ESRCH is gone, EPERM is someone else's live process.
+        let p = pid.to_string();
+        let o = match Command::new("sh")
+            .args(["-c", "kill -0 \"$1\"", "sh", &p])
+            .env("LC_ALL", "C")
+            .output()
+        {
+            Ok(o) => o,
+            Err(e) => return Liveness::Unknown(format!("kill -0 {pid}: {e}")),
+        };
+        let err = String::from_utf8_lossy(&o.stderr);
+        if !o.status.success() {
+            if err.contains("No such process") {
+                return Liveness::Dead;
             }
-        } else {
-            let p = pid.to_string();
-            match Command::new("ps").args(["-p", &p, "-o", "pid="]).output() {
-                Err(e) => Liveness::Unknown(format!("ps -p {pid}: {e}")),
-                Ok(o) => {
-                    let out = String::from_utf8_lossy(&o.stdout);
-                    let err = String::from_utf8_lossy(&o.stderr);
-                    match (o.status.success(), out.trim().is_empty(), err.trim()) {
-                        (true, false, _) => Liveness::Alive,
-                        // No such process: ps exits 1 and says nothing. Anything it says
-                        // means the check itself failed.
-                        (false, true, "") => Liveness::Dead,
-                        (_, _, e) => Liveness::Unknown(format!("ps -p {pid}: {} {e}", o.status)),
-                    }
-                }
+            if !err.contains("Operation not permitted") {
+                return Liveness::Unknown(format!("kill -0 {pid}: {} {}", o.status, err.trim()));
             }
         }
+        // Alive: but is it still the process that wrote the lock, or a reused pid?
+        let etime = Command::new("ps")
+            .args(["-o", "etime=", "-p", &p])
+            .env("LC_ALL", "C")
+            .output();
+        let (secs, seen) = match &etime {
+            Ok(o) => {
+                let out = String::from_utf8_lossy(&o.stdout).into_owned();
+                (parse_etime(&out), out)
+            }
+            Err(e) => (None, e.to_string()),
+        };
+        let now_s = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        by_start(
+            now_s,
+            secs,
+            started_ms,
+            &format!("ps -o etime= -p {pid}: {}", seen.trim()),
+        )
     }
 
-    /// A name that stays the same while the machine runs: `$HOSTNAME` differs between
-    /// shells and `hostname` on macOS follows the network (`Mac.lan`, `Mac.local`), and a
-    /// changed name would make this machine's own lock look foreign.
-    fn host(&self) -> Option<String> {
-        if cfg!(windows) {
-            return std::env::var("COMPUTERNAME")
+    fn place(&self) -> Place {
+        let pidns = if cfg!(target_os = "linux") {
+            fs::read_link("/proc/self/ns/pid")
                 .ok()
-                .and_then(|h| clean_host(&h));
+                .and_then(|l| clean_host(&l.to_string_lossy()))
+        } else {
+            None
+        };
+        Place {
+            os: std::env::consts::OS.to_string(),
+            host: stable_host(),
+            pidns,
         }
-        if cfg!(target_os = "macos") {
-            return command_host("scutil", &["--get", "LocalHostName"]);
-        }
-        fs::read_to_string("/etc/hostname")
+    }
+}
+
+/// A name that stays the same while the machine runs: `$HOSTNAME` differs between shells
+/// and `hostname` on macOS follows the network (`Mac.lan`, `Mac.local`), and a changed name
+/// would make this machine's own lock look foreign.
+fn stable_host() -> Option<String> {
+    if cfg!(windows) {
+        return std::env::var("COMPUTERNAME")
             .ok()
-            .and_then(|h| clean_host(&h))
-            .or_else(|| command_host("hostname", &[]))
+            .and_then(|h| clean_host(&h));
+    }
+    if cfg!(target_os = "macos") {
+        return command_host("scutil", &["--get", "LocalHostName"]);
+    }
+    fs::read_to_string("/etc/hostname")
+        .ok()
+        .and_then(|h| clean_host(&h))
+        .or_else(|| command_host("hostname", &[]))
+}
+
+/// `ps -o etime=`: `[[dd-]hh:]mm:ss`, the same on Linux and macOS.
+fn parse_etime(raw: &str) -> Option<i64> {
+    let t = raw.trim();
+    let num = |x: &str| {
+        (!x.is_empty() && x.len() <= 9 && x.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| x.parse::<i64>().ok())
+            .flatten()
+    };
+    let (days, rest) = match t.split_once('-') {
+        Some((d, r)) => (num(d)?, r),
+        None => (0, t),
+    };
+    let parts: Vec<i64> = rest.split(':').map(num).collect::<Option<_>>()?;
+    let (h, m, s) = match parts[..] {
+        [m, s] => (0, m, s),
+        [h, m, s] => (h, m, s),
+        _ => return None,
+    };
+    Some(((days * 24 + h) * 60 + m) * 60 + s)
+}
+
+/// A live pid whose process started clearly after the lock is a reused pid: the holder is
+/// gone. A start time that cannot be read refuses.
+fn by_start(now_s: i64, etime_s: Option<i64>, started_ms: i64, detail: &str) -> Liveness {
+    match etime_s {
+        None => Liveness::Unknown(detail.to_string()),
+        Some(e) if now_s - e > started_ms.div_euclid(1000) + START_SLACK_S => Liveness::Dead,
+        Some(_) => Liveness::Alive,
     }
 }
 
@@ -112,12 +198,22 @@ fn clean_host(raw: &str) -> Option<String> {
     .then(|| h.to_string())
 }
 
-/// Who holds the lock. `host` and `started_ms` are `None` for the old format (a bare pid).
+/// Who holds the lock.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Holder {
+enum Holder {
+    /// The format before #200: a bare pid, from an unknown machine and time.
+    Old(u32),
+    Run(Run),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Run {
     pid: u32,
-    host: Option<String>,
-    started_ms: Option<i64>,
+    host: String,
+    /// `None` in a lock written before `os=` existed: never equal, so refused.
+    os: Option<String>,
+    pidns: Option<String>,
+    started_ms: i64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -133,49 +229,49 @@ fn parse(raw: &[u8]) -> Result<Holder, Unreadable> {
         return Err(Unreadable::Empty);
     }
     if t.bytes().all(|b| b.is_ascii_digit()) {
-        let pid = t.parse().map_err(|_| Unreadable::Format)?;
-        return valid(Holder {
-            pid,
-            host: None,
-            started_ms: None,
-        });
+        return match t.parse::<u32>() {
+            Ok(pid) if pid != 0 => Ok(Holder::Old(pid)),
+            _ => Err(Unreadable::Format),
+        };
     }
-    let (mut pid, mut host, mut started) = (None, None, None);
+    let (mut pid, mut host, mut os, mut pidns, mut started) = (None, None, None, None, None);
     for line in t.lines() {
         let (k, v) = line.split_once('=').ok_or(Unreadable::Format)?;
+        let v = v.trim();
         match k.trim() {
-            "pid" => pid = v.trim().parse::<u32>().ok(),
-            "host" => host = Some(v.trim().to_string()),
-            "started_ms" => started = v.trim().parse::<i64>().ok(),
+            "pid" => pid = v.parse::<u32>().ok(),
+            "host" => host = Some(v.to_string()),
+            "os" => os = Some(v.to_string()),
+            "pidns" => pidns = Some(v.to_string()),
+            "started_ms" => started = v.parse::<i64>().ok(),
             // Room for later fields.
             _ => {}
         }
     }
     match (pid, host, started) {
-        (Some(pid), Some(host), Some(s)) if !host.is_empty() => valid(Holder {
-            pid,
-            host: Some(host),
-            started_ms: Some(s),
-        }),
+        (Some(pid), Some(host), Some(started_ms)) if pid != 0 && !host.is_empty() => {
+            Ok(Holder::Run(Run {
+                pid,
+                host,
+                os,
+                pidns,
+                started_ms,
+            }))
+        }
         _ => Err(Unreadable::Format),
     }
 }
 
-fn valid(h: Holder) -> Result<Holder, Unreadable> {
-    if h.pid == 0 {
-        Err(Unreadable::Format)
-    } else {
-        Ok(h)
+fn render(r: &Run) -> String {
+    let mut lines = vec![format!("pid={}", r.pid), format!("host={}", r.host)];
+    if let Some(os) = &r.os {
+        lines.push(format!("os={os}"));
     }
-}
-
-fn render(h: &Holder) -> String {
-    format!(
-        "pid={}\nhost={}\nstarted_ms={}\n",
-        h.pid,
-        h.host.as_deref().unwrap_or(UNKNOWN_HOST),
-        h.started_ms.unwrap_or(0)
-    )
+    if let Some(ns) = &r.pidns {
+        lines.push(format!("pidns={ns}"));
+    }
+    lines.push(format!("started_ms={}", r.started_ms));
+    lines.join("\n") + "\n"
 }
 
 enum Verdict {
@@ -184,17 +280,23 @@ enum Verdict {
     Refuse(plumblog_i18n::Key, Vec<(&'static str, String)>),
 }
 
-fn judge(h: &Holder, me: Option<&str>, probe: &dyn Probe) -> Verdict {
-    // An old lock has no host: it was written by a blog of this machine's folder, so this host.
-    if let Some(theirs) = &h.host {
-        if theirs == UNKNOWN_HOST || me.is_none() {
-            return Verdict::Refuse(key!("cli.lock.why_unknown_host"), vec![]);
-        }
-        if me != Some(theirs.as_str()) {
-            return Verdict::Refuse(key!("cli.lock.why_other_host"), vec![]);
-        }
+fn judge(h: &Run, me: &Place, probe: &dyn Probe) -> Verdict {
+    let Some(mine) = &me.host else {
+        return Verdict::Refuse(key!("cli.lock.why_unknown_host"), vec![]);
+    };
+    if h.host == UNKNOWN_HOST {
+        return Verdict::Refuse(key!("cli.lock.why_unknown_host"), vec![]);
     }
-    match probe.alive(h.pid) {
+    if &h.host != mine {
+        return Verdict::Refuse(key!("cli.lock.why_other_host"), vec![]);
+    }
+    // On Linux the pid namespace is what makes a pid mean one process: without it, no
+    // takeover.
+    let linux_blind = me.os == "linux" && me.pidns.is_none();
+    if h.os.as_deref() != Some(me.os.as_str()) || h.pidns != me.pidns || linux_blind {
+        return Verdict::Refuse(key!("cli.lock.why_other_space"), vec![]);
+    }
+    match probe.alive(h.pid, h.started_ms) {
         Liveness::Dead => Verdict::Dead,
         Liveness::Alive => Verdict::Refuse(key!("cli.lock.why_alive"), vec![]),
         Liveness::Unknown(d) => Verdict::Refuse(
@@ -204,20 +306,45 @@ fn judge(h: &Holder, me: Option<&str>, probe: &dyn Probe) -> Verdict {
     }
 }
 
-fn holder_args(text: &Text, h: &Holder) -> Vec<(&'static str, String)> {
-    let host = match &h.host {
-        Some(x) => printable(x),
-        None => text.t(key!("cli.lock.this_machine"), &[]),
-    };
-    let started = match h.started_ms {
-        Some(ms) => utc(ms).0,
-        None => text.t(key!("cli.lock.started_unknown"), &[]),
-    };
+fn holder_args(h: &Run) -> Vec<(&'static str, String)> {
     vec![
         ("pid", h.pid.to_string()),
-        ("host", host),
-        ("started", started),
+        ("host", printable(&h.host)),
+        ("started", utc(h.started_ms).0),
     ]
+}
+
+/// Removes locks moved aside by runs that died before putting them back, when their holder
+/// is gone by the same rules as a takeover; anything else stays for a person to look at.
+fn sweep(path: &Path, me: &Place, probe: &dyn Probe) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}.", name.to_string_lossy());
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        // Only the names take_over makes: `<lock>.<pid>.stale`.
+        let ours = n
+            .strip_prefix(&prefix)
+            .and_then(|r| r.strip_suffix(".stale"))
+            .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
+        if !ours {
+            continue;
+        }
+        let dead = fs::read(e.path())
+            .ok()
+            .and_then(|b| parse(&b).ok())
+            .is_some_and(|h| match h {
+                Holder::Run(r) => matches!(judge(&r, me, probe), Verdict::Dead),
+                Holder::Old(_) => false,
+            });
+        if dead {
+            let _ = fs::remove_file(e.path());
+        }
+    }
 }
 
 /// Writes the whole lock under a temp name, then links it into place: `hard_link` fails if
@@ -319,11 +446,13 @@ impl Lock {
     ) -> Result<Self, Failure> {
         let path = cx.dir.join(LOCK_FILE);
         let shown = path.display().to_string();
-        let me = probe.host();
-        let mine = Holder {
+        let me = probe.place();
+        let mine = Run {
             pid: std::process::id(),
-            host: me.clone(),
-            started_ms: Some(cx.now_ms),
+            host: me.host.clone().unwrap_or_else(|| UNKNOWN_HOST.to_string()),
+            os: Some(me.os.clone()),
+            pidns: me.pidns.clone(),
+            started_ms: cx.now_ms,
         };
         let bytes = render(&mine);
         let locked = |k, mut args: Vec<(&'static str, String)>| {
@@ -334,8 +463,9 @@ impl Lock {
         for _ in 0..ATTEMPTS {
             match create(&path, bytes.as_bytes()) {
                 Ok(()) => {
+                    sweep(&path, &me, probe);
                     if let Some(h) = replaced {
-                        let mut args = holder_args(cx.text, &h);
+                        let mut args = holder_args(&h);
                         args.push(("path", shown.clone()));
                         let line = cx.text.t(key!("cli.lock.taken_over"), &args);
                         let _ = writeln!(warn, "{line}");
@@ -365,7 +495,15 @@ impl Lock {
                 }
             };
             let holder = match parse(&seen) {
-                Ok(h) => h,
+                Ok(Holder::Run(r)) => r,
+                Ok(Holder::Old(pid)) => {
+                    // Written before the lock named its machine: nothing proves where that
+                    // pid lived, so only a person can say the run is over.
+                    return Err(locked(
+                        key!("cli.error.deploy_lock_old"),
+                        vec![("pid", pid.to_string())],
+                    ));
+                }
                 Err(u) => {
                     let why = match u {
                         Unreadable::Empty => key!("cli.lock.reason_empty"),
@@ -377,9 +515,9 @@ impl Lock {
                     ));
                 }
             };
-            match judge(&holder, me.as_deref(), probe) {
+            match judge(&holder, &me, probe) {
                 Verdict::Refuse(k, args) => {
-                    let mut all = holder_args(cx.text, &holder);
+                    let mut all = holder_args(&holder);
                     all.push(("why", cx.text.t(k, &args)));
                     return Err(locked(key!("cli.error.deploy_locked"), all));
                 }
@@ -414,7 +552,9 @@ impl Drop for Lock {
         let ours = fs::read(&self.path)
             .ok()
             .and_then(|b| parse(&b).ok())
-            .is_some_and(|h| h.pid == self.pid && h.started_ms == Some(self.started_ms));
+            .is_some_and(|h| {
+                matches!(h, Holder::Run(r) if r.pid == self.pid && r.started_ms == self.started_ms)
+            });
         if ours {
             let _ = fs::remove_file(&self.path);
         }
@@ -424,10 +564,11 @@ impl Drop for Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::Text;
     use std::cell::Cell;
 
     struct Fake {
-        host: Option<&'static str>,
+        place: Place,
         alive: fn(u32) -> Liveness,
         /// Runs once, inside the liveness check: between the read and the rename.
         meddle: Cell<Option<Box<dyn FnOnce()>>>,
@@ -436,7 +577,11 @@ mod tests {
     impl Fake {
         fn new(alive: fn(u32) -> Liveness) -> Self {
             Self {
-                host: Some("box"),
+                place: Place {
+                    os: "testos".into(),
+                    host: Some("box".into()),
+                    pidns: None,
+                },
                 alive,
                 meddle: Cell::new(None),
             }
@@ -444,14 +589,14 @@ mod tests {
     }
 
     impl Probe for Fake {
-        fn alive(&self, pid: u32) -> Liveness {
+        fn alive(&self, pid: u32, _: i64) -> Liveness {
             if let Some(f) = self.meddle.take() {
                 f();
             }
             (self.alive)(pid)
         }
-        fn host(&self) -> Option<String> {
-            self.host.map(str::to_string)
+        fn place(&self) -> Place {
+            self.place.clone()
         }
     }
 
@@ -462,7 +607,7 @@ mod tests {
         Liveness::Alive
     }
     fn unknown(_: u32) -> Liveness {
-        Liveness::Unknown("ps: not allowed".into())
+        Liveness::Unknown("kill -0: not allowed".into())
     }
 
     struct Dir(PathBuf);
@@ -493,14 +638,14 @@ mod tests {
     }
 
     const NOW: i64 = 1_790_000_000_000;
-    const OLD: &str = "pid=4242\nhost=box\nstarted_ms=1789990000000\n";
+    const OLD: &str = "pid=4242\nhost=box\nos=testos\nstarted_ms=1789990000000\n";
 
-    fn take(dir: &Dir, probe: &Fake) -> (Result<Lock, Failure>, String) {
+    fn take_at(dir: &Dir, probe: &dyn Probe, now_ms: i64) -> (Result<Lock, Failure>, String) {
         let text = Text::new("en");
         let cx = Context {
             dir: &dir.0,
             migrations: &[],
-            now_ms: NOW,
+            now_ms,
             text: &text,
         };
         let mut warn = Vec::new();
@@ -508,14 +653,31 @@ mod tests {
         (r, String::from_utf8(warn).unwrap())
     }
 
+    fn take(dir: &Dir, probe: &Fake) -> (Result<Lock, Failure>, String) {
+        take_at(dir, probe, NOW)
+    }
+
     fn mine() -> String {
-        format!("pid={}\nhost=box\nstarted_ms={NOW}\n", std::process::id())
+        format!(
+            "pid={}\nhost=box\nos=testos\nstarted_ms={NOW}\n",
+            std::process::id()
+        )
     }
 
     fn refused(r: Result<Lock, Failure>) -> String {
         let f = r.err().expect("refused");
         assert_eq!(f.code, Code::DeployLocked);
         f.message
+    }
+
+    fn now_ms() -> i64 {
+        i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -560,7 +722,7 @@ mod tests {
     #[test]
     fn another_hosts_lock_is_refused_even_if_its_pid_is_dead_here() {
         let dir = Dir::new("host");
-        let other = "pid=4242\nhost=laptop\nstarted_ms=1789990000000\n";
+        let other = "pid=4242\nhost=laptop\nos=testos\nstarted_ms=1789990000000\n";
         fs::write(dir.lock(), other).unwrap();
         let m = refused(take(&dir, &Fake::new(dead)).0);
         assert!(m.contains("laptop") && m.contains("another machine"), "{m}");
@@ -568,11 +730,54 @@ mod tests {
     }
 
     #[test]
+    fn same_host_name_in_another_process_space_is_refused() {
+        // Another OS (WSL beside Windows), a missing os= line, another pid namespace (a
+        // container with the same host name): a dead pid here says nothing about there.
+        for (i, body) in [
+            "pid=4242\nhost=box\nos=windows\nstarted_ms=1\n",
+            "pid=4242\nhost=box\nstarted_ms=1\n",
+            "pid=4242\nhost=box\nos=testos\npidns=pid:[42]\nstarted_ms=1\n",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let dir = Dir::new(&format!("space{i}"));
+            fs::write(dir.lock(), body).unwrap();
+            let m = refused(take(&dir, &Fake::new(dead)).0);
+            assert!(m.contains("4242") && m.contains("process space"), "{m}");
+            assert_eq!(fs::read_to_string(dir.lock()).unwrap(), *body);
+        }
+        // Linux without a readable pid namespace never takes over.
+        let dir = Dir::new("space-linux");
+        let body = "pid=4242\nhost=box\nos=linux\nstarted_ms=1\n";
+        fs::write(dir.lock(), body).unwrap();
+        let mut probe = Fake::new(dead);
+        probe.place.os = "linux".into();
+        let m = refused(take(&dir, &probe).0);
+        assert!(m.contains("process space"), "{m}");
+        // The same namespace on Linux does.
+        let dir = Dir::new("space-linux-same");
+        fs::write(
+            dir.lock(),
+            "pid=4242\nhost=box\nos=linux\npidns=pid:[7]\nstarted_ms=1\n",
+        )
+        .unwrap();
+        probe.place.pidns = Some("pid:[7]".into());
+        let (r, warn) = take(&dir, &probe);
+        let _lock = r.expect("same namespace: taken over");
+        assert!(warn.contains("4242"), "{warn}");
+    }
+
+    #[test]
     fn an_unknown_own_host_never_takes_over() {
         let dir = Dir::new("nohost");
-        fs::write(dir.lock(), "pid=4242\nhost=unknown\nstarted_ms=1\n").unwrap();
+        fs::write(
+            dir.lock(),
+            "pid=4242\nhost=unknown\nos=testos\nstarted_ms=1\n",
+        )
+        .unwrap();
         let mut probe = Fake::new(dead);
-        probe.host = None;
+        probe.place.host = None;
         let m = refused(take(&dir, &probe).0);
         assert!(m.contains("cannot tell whether"), "{m}");
         assert!(fs::read_to_string(dir.lock()).unwrap().contains("4242"));
@@ -589,7 +794,7 @@ mod tests {
         let dir = Dir::new("unknown");
         fs::write(dir.lock(), OLD).unwrap();
         let m = refused(take(&dir, &Fake::new(unknown)).0);
-        assert!(m.contains("ps: not allowed"), "{m}");
+        assert!(m.contains("kill -0: not allowed"), "{m}");
         assert_eq!(fs::read_to_string(dir.lock()).unwrap(), OLD);
     }
 
@@ -609,25 +814,22 @@ mod tests {
     }
 
     #[test]
-    fn an_old_bare_pid_lock_is_judged_as_this_hosts() {
-        let dir = Dir::new("bare-live");
-        fs::write(dir.lock(), "123\n").unwrap();
-        let m = refused(take(&dir, &Fake::new(alive)).0);
-        assert!(m.contains("123") && m.contains("this machine"), "{m}");
-
-        let dir = Dir::new("bare-dead");
+    fn an_old_bare_pid_lock_is_refused_even_if_the_pid_is_dead() {
+        let dir = Dir::new("bare");
         fs::write(dir.lock(), "123\n").unwrap();
         let (r, warn) = take(&dir, &Fake::new(dead));
-        let _lock = r.expect("taken over");
-        assert!(warn.contains("123"), "{warn}");
-        assert_eq!(fs::read_to_string(dir.lock()).unwrap(), mine());
+        let m = refused(r);
+        assert!(m.contains("123") && m.contains("older blog"), "{m}");
+        assert!(m.contains("if none is going, delete"), "{m}");
+        assert_eq!(warn, "");
+        assert_eq!(fs::read_to_string(dir.lock()).unwrap(), "123\n");
     }
 
     #[test]
     fn a_lock_replaced_after_the_read_is_never_stolen() {
         let dir = Dir::new("race");
         fs::write(dir.lock(), OLD).unwrap();
-        let live = "pid=777\nhost=box\nstarted_ms=1790000000001\n";
+        let live = "pid=777\nhost=box\nos=testos\nstarted_ms=1790000000001\n";
         let path = dir.lock();
         let probe = Fake::new(|pid| {
             if pid == 777 {
@@ -655,7 +857,7 @@ mod tests {
         let (r, _) = take(&dir, &Fake::new(dead));
         let lock = r.unwrap();
         let theirs = format!(
-            "pid={}\nhost=box\nstarted_ms={}\n",
+            "pid={}\nhost=box\nos=testos\nstarted_ms={}\n",
             std::process::id(),
             NOW + 1
         );
@@ -665,12 +867,145 @@ mod tests {
     }
 
     #[test]
-    fn the_real_probe_sees_this_process_and_init() {
-        assert_eq!(System.alive(std::process::id()), Liveness::Alive);
-        #[cfg(unix)]
-        assert_eq!(System.alive(1), Liveness::Alive, "init or launchd");
-        let host = System.host();
-        assert!(host.as_ref().is_some_and(|h| !h.is_empty()), "{host:?}");
-        assert_eq!(System.host(), host, "stable between calls");
+    fn stale_asides_of_dead_holders_are_swept_others_kept() {
+        let dir = Dir::new("sweep");
+        let aside = |pid: &str| dir.0.join(format!("{LOCK_FILE}.{pid}.stale"));
+        fs::write(aside("1"), OLD).unwrap();
+        let other = "pid=4242\nhost=laptop\nos=testos\nstarted_ms=1\n";
+        fs::write(aside("2"), other).unwrap();
+        fs::write(aside("3"), "pid=777\nhost=box\nos=testos\nstarted_ms=1\n").unwrap();
+        fs::write(aside("4"), "garbage").unwrap();
+        fs::write(aside("5"), "4242\n").unwrap();
+        fs::write(dir.0.join("unrelated.stale"), OLD).unwrap();
+        let probe = Fake::new(|pid| {
+            if pid == 777 {
+                Liveness::Alive
+            } else {
+                Liveness::Dead
+            }
+        });
+        let (r, _) = take(&dir, &probe);
+        let _lock = r.unwrap();
+        let mut want: Vec<String> = ["2", "3", "4", "5"]
+            .iter()
+            .map(|p| format!("{LOCK_FILE}.{p}.stale"))
+            .collect();
+        want.push(LOCK_FILE.to_string());
+        want.push("unrelated.stale".to_string());
+        want.sort();
+        assert_eq!(dir.files(), want);
+    }
+
+    #[test]
+    fn etime_parses_both_platforms_forms_and_refuses_garbage() {
+        assert_eq!(parse_etime("   00:05\n"), Some(5));
+        assert_eq!(parse_etime("01:02:03"), Some(3723));
+        assert_eq!(
+            parse_etime("09-18:45:12"),
+            Some(9 * 86_400 + 18 * 3600 + 45 * 60 + 12)
+        );
+        for bad in ["", "abc", "1:2:3:4", "-1:00", "1-", ":", "12"] {
+            assert_eq!(parse_etime(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_pid_started_after_the_lock_is_reused_and_an_unreadable_start_refuses() {
+        let lock_s = 1_000_000;
+        let ms = lock_s * 1000;
+        // Started 100 s after the lock: another process with the recycled pid.
+        assert_eq!(by_start(lock_s + 200, Some(100), ms, "d"), Liveness::Dead);
+        // Started before the lock, or within the slack: the holder itself.
+        assert_eq!(by_start(lock_s + 200, Some(300), ms, "d"), Liveness::Alive);
+        assert_eq!(
+            by_start(lock_s + 200, Some(200 - START_SLACK_S), ms, "d"),
+            Liveness::Alive
+        );
+        assert_eq!(
+            by_start(lock_s + 200, None, ms, "ps failed"),
+            Liveness::Unknown("ps failed".into())
+        );
+    }
+
+    #[cfg(unix)]
+    fn exited_pid() -> u32 {
+        let mut c = Command::new("true").spawn().unwrap();
+        let pid = c.id();
+        c.wait().unwrap();
+        pid
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_real_probe_says_dead_for_an_exited_child() {
+        assert_eq!(System.alive(exited_pid(), now_ms()), Liveness::Dead);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_real_probe_tells_a_live_holder_from_a_reused_pid() {
+        let mut c = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = c.id();
+        // A lock written now: the child started before it (within the slack).
+        let live = System.alive(pid, now_ms());
+        // A lock written an hour ago cannot be the child's: its pid was reused.
+        let reused = System.alive(pid, now_ms() - 3_600_000);
+        c.kill().unwrap();
+        c.wait().unwrap();
+        assert_eq!(live, Liveness::Alive);
+        assert_eq!(reused, Liveness::Dead);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_real_probe_sees_init_through_eperm() {
+        let uid = Command::new("id").arg("-u").output().unwrap();
+        // As root kill -0 1 succeeds, so the EPERM branch is not reached: nothing to check.
+        if String::from_utf8_lossy(&uid.stdout).trim() == "0" {
+            return;
+        }
+        assert_eq!(
+            System.alive(1, now_ms()),
+            Liveness::Alive,
+            "init or launchd"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_real_probe_takes_over_an_exited_runs_lock_end_to_end() {
+        let dir = Dir::new("real");
+        let place = System.place();
+        let holder = Run {
+            pid: exited_pid(),
+            host: place.host.clone().expect("this machine has a name"),
+            os: Some(place.os.clone()),
+            pidns: place.pidns.clone(),
+            started_ms: now_ms() - 1000,
+        };
+        fs::write(dir.lock(), render(&holder)).unwrap();
+        let (r, warn) = take_at(&dir, &System, now_ms());
+        let _lock = r.expect("taken over");
+        assert!(warn.contains(&holder.pid.to_string()), "{warn}");
+        let now = fs::read_to_string(dir.lock()).unwrap();
+        assert!(
+            now.contains(&format!("pid={}\n", std::process::id())),
+            "{now}"
+        );
+    }
+
+    #[test]
+    fn the_real_place_is_stable_and_named() {
+        assert_eq!(System.alive(std::process::id(), 0), Liveness::Alive);
+        let place = System.place();
+        assert!(
+            place.host.as_ref().is_some_and(|h| !h.is_empty()),
+            "{place:?}"
+        );
+        assert_eq!(System.place(), place, "stable between calls");
+        assert_eq!(place.os, std::env::consts::OS);
+        if cfg!(target_os = "linux") {
+            assert!(place.pidns.is_some(), "{place:?}");
+        }
     }
 }

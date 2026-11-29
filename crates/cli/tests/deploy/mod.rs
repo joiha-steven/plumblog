@@ -1105,12 +1105,7 @@ fn the_binary_refuses_a_db_restore_without_yes_before_any_call() {
 #[test]
 fn a_second_run_in_the_same_folder_waits_its_turn() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
-    // A live holder: this test process (a dead one would be taken over).
-    std::fs::write(
-        dir.0.join(deploy::LOCK_FILE),
-        format!("{}\n", std::process::id()),
-    )
-    .unwrap();
+    std::fs::write(dir.0.join(deploy::LOCK_FILE), "123\n").unwrap();
     let skip = fake.requests().len();
     let r = deploy(&fake, &dir, &bundle);
     assert_eq!(code(&r), Code::DeployLocked);

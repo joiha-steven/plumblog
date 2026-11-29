@@ -652,6 +652,7 @@ rollback_no_record = "Trong {path} không có lần đưa lên nào ghi phiên b
 rollback_version_unknown = "{version} không phải một trong các phiên bản gần đây của Worker (Cloudflare chỉ đưa lên lại được 100 phiên bản gần nhất). Gần nhất: {list}"
 rollback_db_unconfirmed = "Khôi phục cơ sở dữ liệu về mốc {bookmark} sẽ ghi đè toàn bộ cơ sở dữ liệu bằng trạng thái lúc đó: mọi thứ lưu sau thời điểm ấy (bài viết, bình luận, người dùng, cài đặt) sẽ mất, và các truy vấn đang chạy sẽ bị huỷ. Nếu đúng ý bạn, hãy chạy lại với --yes: `blog rollback --db {bookmark} --yes`"
 deploy_locked = "Một lần blog setup, deploy, rollback, backup hoặc restore khác đang giữ thư mục này: {path} ghi tiến trình {pid} trên {host}, bắt đầu {started}. {why} Hãy đợi nó xong rồi thử lại. Chỉ tự xoá {path} khi chắc chắn không có lần blog nào đang chạy cho thư mục này, chẳng hạn lần chạy đó ở một máy khác đã tắt."
+deploy_lock_old = "{path} do một bản blog cũ ghi và chỉ có số tiến trình {pid}, không có tên máy hay giờ bắt đầu, nên blog không biết lần chạy đó còn đang chạy hay không. Hãy đợi mọi lần blog đang chạy cho thư mục này xong; nếu không có lần nào đang chạy, hãy xoá {path} rồi thử lại."
 deploy_lock_unreadable = "{path} đang có nhưng blog không đọc được lần chạy nào đang giữ nó ({reason}). Có thể một lần blog khác đang chạy cho thư mục này. Chỉ xoá {path} khi không có lần blog nào đang chạy, rồi thử lại."
 deploy_lock_unwritable = "Không tạo được khoá thư mục {path}: {reason}. Hãy kiểm tra thư mục này có ghi được không, rồi thử lại."
 deploy_lock_contended = "Một lần blog khác vừa lấy {path} cùng lúc. Hãy đợi nó xong rồi thử lại."
@@ -689,11 +690,10 @@ theme_rollback_no_record = "Trong {path} không có lần đẩy giao diện nà
 
 [cli.lock]
 taken_over = "Đã lấy lại {path}, do tiến trình {pid} trên {host} bắt đầu {started} để lại; tiến trình đó không còn chạy."
-this_machine = "máy này"
-started_unknown = "vào lúc không rõ"
 why_alive = "Tiến trình đó vẫn đang chạy."
 why_other_host = "Đó là một máy khác, nên blog không kiểm tra được nó còn chạy hay không."
 why_unknown_host = "Blog không biết khoá đó có phải của máy này không, nên không kiểm tra được tiến trình đó còn chạy hay không."
+why_other_space = "Khoá được tạo trong một không gian tiến trình khác dưới cùng tên máy (hệ điều hành khác, như WSL bên cạnh Windows, hoặc một container), nên blog không kiểm tra được nó còn chạy hay không."
 why_unknown = "Blog không kiểm tra được tiến trình đó còn chạy hay không ({detail})."
 reason_empty = "tệp trống"
 reason_format = "nội dung không phải khoá của blog"

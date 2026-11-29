@@ -1109,12 +1109,7 @@ fn our_script_resumes_and_an_older_setup_gets_its_marker() {
 fn setup_waits_for_a_running_deploy() {
     let fake = Fake::start(site(ALL));
     let dir = TempDir::new();
-    // A live holder: this test process (a dead one would be taken over).
-    std::fs::write(
-        dir.0.join(plumblog_cli::deploy::LOCK_FILE),
-        format!("{}\n", std::process::id()),
-    )
-    .unwrap();
+    std::fs::write(dir.0.join(plumblog_cli::deploy::LOCK_FILE), "123\n").unwrap();
     let r = run(&fake, &dir, &Options::default());
     assert_eq!(r.result.unwrap_err().code, Code::DeployLocked);
     assert!(fake.requests().is_empty(), "nothing sent while locked");

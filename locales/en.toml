@@ -667,6 +667,7 @@ rollback_no_record = "No earlier deploy with a previous version is recorded in {
 rollback_version_unknown = "{version} is not one of the Worker's recent versions (Cloudflare can deploy only the last 100). Most recent: {list}"
 rollback_db_unconfirmed = "Restoring the database to bookmark {bookmark} overwrites the whole database with its state at that moment: everything saved since then (posts, comments, users, settings) is lost, and queries running right now are cancelled. If that is what you want, run it again with --yes: `blog rollback --db {bookmark} --yes`"
 deploy_locked = "Another blog setup, deploy, rollback, backup or restore holds this folder: {path} names process {pid} on {host}, started {started}. {why} Wait for it to finish, then try again. Delete {path} by hand only if you are sure no blog run is going for this folder, for example the run was on another machine that has stopped."
+deploy_lock_old = "{path} was written by an older blog and names only process {pid}, not the machine or start time, so blog cannot tell whether that run is still going. Wait for any blog run for this folder to finish; if none is going, delete {path} and try again."
 deploy_lock_unreadable = "{path} exists but blog cannot read which run holds it ({reason}). Another blog run may be going for this folder. Delete {path} only if no blog run is going, then try again."
 deploy_lock_unwritable = "Could not create the folder lock {path}: {reason}. Check that this folder is writable, then try again."
 deploy_lock_contended = "Another blog run took {path} at the same moment. Wait for it to finish, then try again."
@@ -705,11 +706,10 @@ theme_rollback_no_record = "No theme push is recorded in {path}, so there is no 
 [cli.lock]
 # The folder lock (.blog-deploy.lock): who holds it and why it is kept or taken over.
 taken_over = "Took over {path}, left by process {pid} on {host} started {started}, which is no longer running."
-this_machine = "this machine"
-started_unknown = "at an unknown time"
 why_alive = "That process is still running."
 why_other_host = "That is another machine, so blog cannot check whether it still runs."
 why_unknown_host = "Blog cannot tell whether that lock is from this machine, so it cannot check whether that process still runs."
+why_other_space = "It was made in another process space under the same machine name (another OS, such as WSL beside Windows, or a container), so blog cannot check whether it still runs."
 why_unknown = "Blog could not check whether that process still runs ({detail})."
 reason_empty = "the file is empty"
 reason_format = "the content is not a blog lock"
