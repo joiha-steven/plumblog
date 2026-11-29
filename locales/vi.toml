@@ -15,6 +15,9 @@ too_complex = "Yêu cầu này chứa quá nhiều mục. Bạn gửi ít hơn m
 [error.user]
 last_owner = "Trang cần ít nhất một chủ đang hoạt động. Hãy cho một người khác làm chủ trước."
 
+[error.redirect]
+from_invalid = "Địa chỉ cũ chỉ được là đường dẫn, không có ? hay #. Chuyển hướng chỉ khớp đường dẫn của trang, không khớp phần truy vấn hay phần neo."
+
 [error.post]
 published_in_future = "Bài đã đăng không thể có ngày ở tương lai. Hãy hẹn giờ đăng, hoặc đăng ngay."
 
@@ -1473,6 +1476,7 @@ webhook_secret_unreadable = "Không đọc được mã bí mật của webhook"
 webhook_delivery_failed = "Địa chỉ webhook không trả lời"
 input_too_complex = "Yêu cầu có quá nhiều mục"
 post_published_in_future = "Bài đã đăng không thể có ngày ở tương lai"
+redirect_from_invalid = "Địa chỉ cũ của chuyển hướng có phần truy vấn hoặc phần neo"
 comments_unavailable = "Bình luận chưa dùng được"
 comments_closed = "Bài này đã đóng bình luận"
 comments_name_invalid = "Tên người bình luận không được chấp nhận"

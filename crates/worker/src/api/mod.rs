@@ -128,6 +128,7 @@ fn status(code: ErrorCode) -> u16 {
     match code {
         ErrorCode::InvalidInput
         | ErrorCode::PostPublishedInFuture
+        | ErrorCode::RedirectFromInvalid
         | ErrorCode::PasskeyInvalid
         | ErrorCode::WebhookUrlBlocked
         | ErrorCode::CommentName

@@ -141,6 +141,8 @@ cases! {
     find::search_hostile_input,
     find::redirects_round_trip,
     find::redirect_chains_and_loops,
+    find::redirect_paths_are_canonical,
+    find::redirect_owner_row_rename_trash_no_loop,
     find::post_rename_redirects,
     find::redirect_kept_until_live,
     find::restore_removes_redirect,

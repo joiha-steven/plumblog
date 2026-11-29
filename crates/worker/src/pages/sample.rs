@@ -334,6 +334,10 @@ impl ReaderSource for SampleSource {
         Ok(self.posts.iter().any(|p| p.lang == lang && p.slug == slug))
     }
 
+    async fn redirect(&self, _first: &str, _second: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+
     async fn langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>> {
         Ok(langs
             .iter()

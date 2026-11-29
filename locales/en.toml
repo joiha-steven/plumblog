@@ -8,6 +8,9 @@ page_failed = "This page cannot be shown right now. Please try again in a minute
 # Plain text for a comment form posted to something that is not a public post.
 page_not_found = "This page does not exist."
 
+[error.redirect]
+from_invalid = "The old address must be a path only, without ? or #. Redirects match the path of a page, never its query or fragment."
+
 [error.post]
 published_in_future = "A published post cannot have a future date. Schedule it instead, or publish it now."
 
@@ -1490,6 +1493,7 @@ webhook_secret_unreadable = "The webhook secret could not be read"
 webhook_delivery_failed = "The webhook address did not answer"
 input_too_complex = "The request held too many items"
 post_published_in_future = "A published post cannot have a future date"
+redirect_from_invalid = "A redirect's old address had a query or fragment"
 comments_unavailable = "Comments are not available"
 comments_closed = "Comments are closed on this post"
 comments_name_invalid = "The commenter's name was not accepted"

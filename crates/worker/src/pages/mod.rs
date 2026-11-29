@@ -670,7 +670,7 @@ async fn route(
         Route::Feed { lang, format } => {
             return Ok(match p.feed(&settings, lang.as_deref(), format).await? {
                 Some(body) => doc(format.content_type(), body),
-                None => p.not_found_page().await?,
+                None => p.missing(path).await?,
             });
         }
         Route::Sitemap => return Ok(doc(docs::XML, p.sitemap(&settings).await?)),
@@ -683,7 +683,7 @@ async fn route(
     };
     let mut out = match page {
         Some(html) => doc(HTML, html),
-        None => p.not_found_page().await?,
+        None => p.missing(path).await?,
     };
     if let Outcome::Page { cacheable, .. } = &mut out {
         *cacheable &= p.complete.get() && !form_only;
@@ -1210,6 +1210,47 @@ impl<S: ReaderSource> Pages<'_, S> {
         })
     }
 
+    /// The one place a reader 404 is decided (the feed's included): a stored redirect
+    /// answers first, else the theme's 404 page.
+    async fn missing(&self, path: &str) -> std::result::Result<Outcome, String> {
+        match self.redirect(path).await? {
+            Some(to) => Ok(Outcome::Redirect(to)),
+            None => self.not_found_page().await,
+        }
+    }
+
+    /// Where a stored redirect sends `path`, for a path that has no page. One indexed read.
+    /// Automatic rows are stored as `/<lang>/<slug>` even for the default language, which the
+    /// reader serves at `/<slug>`: so a root URL is looked up in both forms, an exact row
+    /// (owner-made) first. Chains are collapsed when written, so a row is followed one hop;
+    /// a target that is no site path, or is the request itself, is refused and the 404 stays.
+    async fn redirect(&self, path: &str) -> std::result::Result<Option<String>, String> {
+        let default = &self.settings.lang;
+        let prefixed = match path.strip_prefix('/') {
+            Some(slug) if !slug.is_empty() && !slug.contains('/') => format!("/{default}{path}"),
+            _ => path.to_owned(),
+        };
+        let Some(to) = self.src.redirect(path, &prefixed).await.map_err(err)? else {
+            return Ok(None);
+        };
+        let site_path = to.starts_with('/')
+            && !to.starts_with("//")
+            && !to
+                .chars()
+                .any(|c| c == '\\' || c.is_whitespace() || c.is_control());
+        if !site_path || to == path {
+            warn(&format!("redirect.refused from={path:?} to={to:?}"));
+            return Ok(None);
+        }
+        // The default language's `/<lang>/<slug>` has one URL, the root: skip the second hop.
+        let root = to
+            .strip_prefix('/')
+            .and_then(|r| r.strip_prefix(default.as_str()))
+            .and_then(|r| r.strip_prefix('/'))
+            .filter(|slug| !slug.is_empty() && !slug.contains('/'));
+        Ok(Some(root.map_or(to.clone(), routes::post)))
+    }
+
     async fn not_found(&self) -> std::result::Result<String, String> {
         let recent = self
             .src
@@ -1372,6 +1413,8 @@ mod docs_tests;
 mod options_tests;
 #[cfg(test)]
 mod reader_tests;
+#[cfg(test)]
+mod redirect_tests;
 #[cfg(test)]
 mod search_tests;
 #[cfg(any(test, feature = "contract-tests"))]

@@ -100,7 +100,7 @@ impl PostStore for MemoryStore {
             if to == PostStatus::Published {
                 // Live again: its path wins over a redirect away from it (see save_post).
                 let path = post_path(&p.lang, &p.slug);
-                s.redirects.remove(&path);
+                s.take_path(&path);
                 s.bump();
             }
             Ok(())
@@ -149,7 +149,7 @@ impl PostStore for MemoryStore {
             for id in &ids {
                 if let Some(p) = s.posts.get(id) {
                     let path = post_path(&p.lang, &p.slug);
-                    s.redirects.remove(&path);
+                    s.take_path(&path);
                 }
             }
             if !ids.is_empty() {

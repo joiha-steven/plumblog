@@ -51,7 +51,7 @@ pub use reader::{
     ReaderPage, ReaderPost, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderStore, ReaderTag,
     ReaderTaxonPage, year_bounds, year_of,
 };
-pub use redirects::{Redirect, RedirectStore};
+pub use redirects::{Redirect, RedirectStore, canonical_path, default_lang, legacy_path};
 pub use settings::{OptionOwner, PluginState, SettingsStore};
 pub use signin::{
     ChallengePurpose, ChallengeStore, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY, LoginLimitStore,

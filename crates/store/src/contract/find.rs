@@ -181,6 +181,15 @@ pub async fn redirects_round_trip<S: Store>(db: &S) -> Check {
         ok("find_redirect", db.find_redirect("/zz").await)?,
         None,
     )?;
+    eq!(
+        "find_redirect_either prefers the first",
+        (
+            ok("either", db.find_redirect_either("/a", "/b").await)?,
+            ok("either", db.find_redirect_either("/zz", "/b").await)?,
+            ok("either", db.find_redirect_either("/zz", "/zy").await)?,
+        ),
+        (Some("/x".into()), Some("/x".into()), None),
+    )?;
     ok("upsert", db.put_redirect("/a", "/y", 12).await)?;
     let list = ok("list_redirects", db.list_redirects().await)?;
     eq!(
@@ -229,6 +238,61 @@ pub async fn redirect_chains_and_loops<S: Store>(db: &S) -> Check {
         "loop removed",
         pairs(ok("list_redirects", db.list_redirects().await)?),
         vec![p("/b", "/a"), p("/c", "/a")],
+    )
+}
+
+/// One URL, one row: trailing slash, percent-encoding case and the default language's
+/// `/<lang>/<slug>` spelling all meet in the form the reader serves.
+pub async fn redirect_paths_are_canonical<S: Store>(db: &S) -> Check {
+    ok("put", db.put_redirect("/en/p", "/q/", 1).await)?;
+    ok("put again", db.put_redirect("/p", "/r", 2).await)?;
+    ok(
+        "put raw",
+        db.put_redirect("/b\u{e0}i/", "/c%c3%a0", 3).await,
+    )?;
+    let rows = ok("list", db.list_redirects().await)?;
+    eq!(
+        "canonical rows",
+        rows.iter()
+            .map(|r| (r.from_path.as_str(), r.to_path.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("/b%C3%A0i", "/c%C3%A0"), ("/p", "/r")],
+    )?;
+    fails(
+        "same URL in both spellings",
+        db.put_redirect("/en/z", "/z", 4).await,
+        ErrorCode::InvalidInput,
+    )?;
+    ok(
+        "delete by the other spelling",
+        db.delete_redirect("/en/p").await,
+    )?;
+    eq!("deleted", ok("find", db.find_redirect("/p").await)?, None,)
+}
+
+/// Owner row `/a -> /b`, then post `b` renamed to `a`, then trashed: the old URLs never
+/// point at each other.
+pub async fn redirect_owner_row_rename_trash_no_loop<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let p = post(u, "en", "b", PostStatus::Published);
+    let id = save(db, p.clone()).await?;
+    ok("owner row", db.put_redirect("/a", "/b", 1).await)?;
+    let mut renamed = update(db, id, p).await?;
+    renamed.slug = "a".into();
+    save(db, renamed).await?;
+    eq!(
+        "the live path took over",
+        (
+            ok("find", db.find_redirect("/a").await)?,
+            ok("find", db.find_redirect("/b").await)?,
+        ),
+        (None, Some("/a".into())),
+    )?;
+    ok("trash", db.trash_post(id, 5).await)?;
+    eq!(
+        "no row away from the trashed path",
+        ok("find", db.find_redirect("/a").await)?,
+        None,
     )
 }
 

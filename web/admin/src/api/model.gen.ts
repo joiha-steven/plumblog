@@ -28,6 +28,7 @@ export const ERROR_CODES = [
   "webhook.delivery_failed",
   "input.too_complex",
   "post.published_in_future",
+  "redirect.from_invalid",
   "comments.unavailable",
   "comments.closed",
   "comments.name_invalid",

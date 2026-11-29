@@ -120,6 +120,9 @@ impl ReaderSource for Fixture {
     async fn langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>> {
         self.posts.langs_with_posts(langs).await
     }
+    async fn redirect(&self, first: &str, second: &str) -> Result<Option<String>> {
+        self.posts.redirect(first, second).await
+    }
 }
 
 /// Every first path segment the Worker or its assets answer is never a post.
