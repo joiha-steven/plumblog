@@ -5,8 +5,10 @@
 {#- Only posts with code pay for the highlighter; without it code is plain, readable text. #}
 <script src="{{ asset("highlight.js") }}" defer></script>
 {%- endif %}
+{%- endblock %}
+{%- block preload %}
 {%- if post.cover %}
-{#- The cover is the largest thing on screen; fetch it alongside the fonts, not after layout. #}
+{#- The cover is the largest thing on screen; fetch it before the fonts, not after layout. #}
 {%- if post.cover.sources %}
 <link rel="preload" as="image" type="{{ post.cover.sources[0].mime }}" imagesrcset="{{ post.cover.sources[0].srcset }}" imagesizes="{{ theme.image_sizes }}" fetchpriority="high">
 {%- else %}
