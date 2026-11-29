@@ -97,4 +97,23 @@ while IFS= read -r -d '' f; do
   case "$f" in "$dir/tokens.css") raw_ok=1; page=0 ;; "$dir/components.css") page=0 ;; esac
   awk -v mode=check -v raw_ok="$raw_ok" -v page="$page" -v comps="$comps" "$prog" "$f" || status=1
 done < <(find "$dir" -name '*.css' -print0 | sort -z)
+
+# Danger has two roles and no third (docs/ARCHITECTURE.md, Design language): `btn danger`, a bordered key
+# for a row action, and `btn quiet danger flush`, an action in a settings column. Only `.btn.danger` may
+# style it; markup may name only those two (plus behaviour hooks that carry no style).
+while IFS= read -r line; do
+  sel=${line#*:*:}; sel=${sel%%\{*}
+  case "$sel" in ".btn.danger "|".btn.danger") ;; *) echo "  ${line%%\{*}: a third danger style (only .btn.danger)"; status=1 ;; esac
+done < <(grep -rnE '^[^/]*danger[^{]*\{' "$dir" --include='*.css' || true)
+src="$dir/../src"
+if [ -d "$src" ]; then
+  while IFS= read -r hit; do
+    cls=$(sed -E 's/.*"(btn[^"]*danger[^"]*)".*/\1/' <<<"$hit")
+    rest=$(tr ' ' '\n' <<<"$cls" | { grep -vxE 'btn|danger|quiet|flush|[a-z]+-[a-z-]+' || true; } | tr '\n' ' ')
+    case " $cls " in
+      *" quiet "*) [[ " $cls " == *" flush "* ]] || { echo "  ${hit%%:*}: quiet danger without flush ($cls)"; status=1; } ;;
+    esac
+    [ -z "$rest" ] || { echo "  ${hit%%:*}: danger mixed with another style ($cls)"; status=1; }
+  done < <(grep -rnoE '"btn[^"]*danger[^"]*"' "$src" || true)
+fi
 exit "$status"

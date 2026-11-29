@@ -543,11 +543,19 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     bubble?.remove();
     bubble = undefined;
   };
+  // A toolbar popover opened from the bar (not from the bubble) replaces the bubble: two floating bars
+  // over one selection compete, and the popover may sit right where the bubble is.
+  const dropBubble = (anchor: Element) => {
+    if (!bubble?.contains(anchor)) hideBubble();
+  };
   const showBubble = () => {
     const r = view.state.selection.main;
     // On touch screens the system's own menu sits on a selection and the bottom bar already
     // acts on it: a floating bubble would only fight them.
     if (r.empty || !view.hasFocus || matchMedia("(pointer: coarse)").matches) return hideBubble();
+    // Not while a popover from the bar is open over this selection.
+    const pop = openPopEl();
+    if (pop && !bubble && !pop.classList.contains("slash")) return;
     const a = view.coordsAtPos(r.from);
     const b = view.coordsAtPos(r.to);
     if (!a || !b) return hideBubble();
@@ -914,6 +922,25 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       },
     },
   });
+  // Escape then Tab leaves the text (CodeMirror's tab-focus mode, 2 s). The text is the last stop in the
+  // page, so the browser would drop focus on <body>: go to the next control after it, else the page's first.
+  let escAt = 0;
+  // A plain listener: CodeMirror skips its own handlers for a Tab it lets through.
+  view.contentDOM.addEventListener("keydown", tabOut);
+  function tabOut(e: KeyboardEvent): void {
+    if (e.key === "Escape") escAt = Date.now();
+    else if (e.key === "Tab" && !e.shiftKey && Date.now() - escAt <= 2000) {
+      const keys = [...document.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")].filter(
+        (k) => k.tabIndex >= 0 && !(k as HTMLButtonElement).disabled && k.getClientRects().length > 0 && !view.dom.contains(k),
+      );
+      const next = keys.find((k) => view.contentDOM.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) ?? keys[0];
+      if (next) {
+        e.preventDefault();
+        escAt = 0;
+        next.focus();
+      }
+    } else if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) escAt = 0;
+  }
   count();
 
   /* ---------- title ---------- */
@@ -968,6 +995,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       ),
     );
     menu.addEventListener("mousedown", (e) => e.preventDefault());
+    dropBubble(btn);
     openPop(btn, menu, toolName("heading"), { below: true });
   };
   const highlightMenu = (btn: HTMLElement) => {
@@ -995,6 +1023,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     pots.addEventListener("mousedown", (e) => e.preventDefault());
     // A pointer leaves focus in the text (keys and menus never take it): it stays there, so no
     // focus ring shows on a pot nobody tabbed to. From the keyboard, focus moves to the pots.
+    dropBubble(btn);
     openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots", keepFocus: view.hasFocus });
   };
   const moreMenu = (btn: HTMLElement) => {
@@ -1030,6 +1059,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       closePop(false);
       runTool(id, btn);
     });
+    dropBubble(btn);
     openPop(btn, menu, t("admin.editor.more_tools"), { below: !phone() });
   };
   const runTool = (id: string, btn?: HTMLElement) => {
@@ -1095,7 +1125,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     h("span", { class: "sep", "aria-hidden": "true" }),
     h(
       "button",
-      { class: "ib more", type: "button", "data-tool": "more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": t("admin.editor.more_tools"), title: t("admin.editor.more_tools") },
+      { class: "ib", type: "button", "data-tool": "more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": t("admin.editor.more_tools"), title: t("admin.editor.more_tools") },
       icon("more"),
     ),
   );

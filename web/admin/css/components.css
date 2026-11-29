@@ -50,6 +50,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .btn.primary { --tc: var(--tint-inv); background-color: var(--ink); border-color: var(--ink); color: var(--ink-fg); --raise: var(--sh-rest-ink); }
 .btn.primary:hover, .btn.primary.is-hover { --raise: var(--sh-hover-ink); }
 .btn.primary:active, .btn.primary.is-press, .btn.primary.is-sel { background-color: var(--ink-press); --raise: var(--sh-press-ink); }
+/* Danger has two roles (bordered `btn danger` for a row, `btn quiet danger flush` in a settings column); check-admin-css refuses a third. */
 .btn.danger { color: var(--st-err); }
 .btn.quiet { border-color: transparent; background-color: transparent; --raise: var(--sh-none); }
 /* A quiet button in a column of text: its label starts on the text's edge, the hit area reaches out past it. */
@@ -85,6 +86,14 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .input.mono { font: var(--type-mono); }
 .textarea { height: auto; min-height: var(--area); padding: var(--sp-8) var(--sp-12); resize: vertical; }
 .input:hover, .select:hover, .textarea:hover, .input.is-hover, .select.is-hover { --ov: transparent; border-color: color-mix(in srgb, var(--line-ctl) 60%, var(--text)); }
+/* Date and time: the browser's own control (keyboard, screen readers, phone wheels, the locale's field order),
+   in our type, with our calendar mark where the browser has a picker key (Chrome, Edge). */
+.input::-webkit-datetime-edit, .input::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+/* Safari centres the value in a date field; ours starts at the text edge like every field. */
+.input::-webkit-date-and-time-value { margin: 0; text-align: start; }
+/* Chrome pads each date segment by 1 px: pull the first back so the digits start where typed text does. */
+.input::-webkit-datetime-edit { margin-inline-start: calc(-1 * var(--sp-1)); }
+.input::-webkit-calendar-picker-indicator { width: var(--icon); height: var(--icon); margin: 0; padding: 0; background: var(--muted); -webkit-mask: var(--calendar) center / contain no-repeat; mask: var(--calendar) center / contain no-repeat; opacity: 1; cursor: pointer; }
 .input:focus, .select:focus, .textarea:focus, .input.is-focus, .select.is-focus { --focus: var(--focus-ring); border-color: var(--signal); background-color: var(--surface); }
 .input::placeholder, .textarea::placeholder { color: var(--faint); }
 .select.auto { width: auto; max-width: 100%; }

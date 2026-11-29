@@ -467,3 +467,47 @@ test("the settings panel over the text is a modal: focus stays in, the page is h
     await context.close();
   }
 });
+
+// Design audit batch 5: the "more" key sat 8 px high (it shared the list footer's `.more` class),
+// Escape then Tab dropped focus on <body>, and the selection bubble stayed up under a toolbar popover.
+test("toolbar keys share one centre line, Escape then Tab leaves the text for a control, a bar popover replaces the bubble", async () => {
+  const made = await api("POST", "/api/v1/posts", { lang: "en", slug: "keys-line", title: "Keys line", markdown: "First words here.\n\nSecond line of text." });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  for (const width of [1440, 768, 375]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+    await context.addCookies(cookies);
+    const page = await context.newPage();
+    try {
+      await page.goto(at(`/admin/posts/${made.json.id}`));
+      const bar = page.getByRole("toolbar", { name: tx("admin.editor.toolbar") });
+      await bar.waitFor();
+      const centres = await bar.evaluate((el) =>
+        [...el.querySelectorAll(".ib")].filter((k) => k.getClientRects().length).map((k) => { const r = k.querySelector("svg").getBoundingClientRect(); return Math.round(r.top + r.height / 2); }),
+      );
+      assert.ok(centres.length > 3, `${width}: keys measured`);
+      assert.equal(new Set(centres).size, 1, `${width}: every key icon on one centre line, got ${centres}`);
+
+      await page.locator(".cm-content").click();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Tab");
+      const where = await page.evaluate(() => ({ tag: document.activeElement?.tagName, inText: !!document.activeElement?.closest(".cm-editor") }));
+      assert.ok(where.tag !== "BODY" && !where.inText, `${width}: Escape then Tab moves to a control, got ${JSON.stringify(where)}`);
+    } finally {
+      await context.close();
+    }
+  }
+  // The bubble only shows with a fine pointer, so this part runs at desktop width.
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  try {
+    await page.goto(at(`/admin/posts/${made.json.id}`));
+    await page.locator(".cm-line", { hasText: "Second" }).dblclick();
+    await page.locator(".bubble").waitFor();
+    await page.getByRole("toolbar", { name: tx("admin.editor.toolbar") }).locator('[data-tool="heading"]').click();
+    await page.locator(".pop").waitFor();
+    assert.equal(await page.locator(".bubble").count(), 0, "the heading menu replaces the bubble");
+  } finally {
+    await context.close();
+  }
+});

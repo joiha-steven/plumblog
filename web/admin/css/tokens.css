@@ -60,6 +60,8 @@
   --lamp: 6px;
   --head-h: 60px;                       /* page header; its middle is level with the logo */
   --side-w: 224px; --rail-w: 60px; --insp-w: 340px; --subnav-w: 224px; --drawer-w: 340px; --grab-w: 36px; --grab-h: 4px;
+  /* Calendar mark for the date field's picker key, drawn as a mask so it takes the icon color. */
+  --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.75' y='5' width='16.5' height='15.25' rx='2'/%3E%3Cpath d='M3.75 10h16.5M8 3v4M16 3v4'/%3E%3C/svg%3E");
   --fade-end: linear-gradient(to right, #000 calc(100% - var(--gutter)), transparent);
   --row-h: 60px;
   --sw-w: 36px; --sw-h: 20px; --knob: 16px; --tick: 18px;
