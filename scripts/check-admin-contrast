@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Admin text colors against every admin surface, both themes, run by scripts/check.
+// Why: the accent (links, the lit icon) and the Markdown markers sit on any surface the admin has,
+// and a token nudged for looks quietly drops below WCAG AA 4.5:1. The ratios live here, not in a PR.
+// Also pins the installed app's icon color (crates/worker/src/admin.rs) to the dark --signal token.
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const TEXT = ["--accent", "--signal", "--mark"];
+const SURFACES = ["--bg", "--surface", "--field", "--key", "--float", "--well", "--paper", "--code-bg"];
+const MIN = 4.5;
+
+const css = readFileSync(join(__dirname, "../web/admin/css/tokens.css"), "utf8");
+/** The custom properties declared in the first block whose selector starts with `selector`. */
+function block(selector) {
+  const at = css.indexOf(`${selector} {`);
+  if (at < 0) throw new Error(`tokens.css: no block for ${selector}`);
+  const body = css.slice(at, css.indexOf("\n}", at));
+  return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\b/g)].map((m) => [m[1], m[2].toLowerCase()]));
+}
+const themes = {
+  light: block(":root, .t-light"),
+  "dark (system)": block('@media (prefers-color-scheme: dark) { :root:not([data-theme="light"])'),
+  "dark (chosen)": block(':root[data-theme="dark"], .t-dark'),
+};
+
+const lum = (hex) => {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const ratio = (a, b) => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+let bad = 0;
+for (const [name, t] of Object.entries(themes)) {
+  for (const fg of TEXT) {
+    for (const bg of SURFACES) {
+      if (!t[fg] || !t[bg]) {
+        console.log(`  ${name}: ${fg} or ${bg} is not a plain #rrggbb in tokens.css`);
+        bad++;
+        continue;
+      }
+      const r = ratio(t[fg], t[bg]);
+      if (r < MIN) {
+        console.log(`  ${name}: ${fg} ${t[fg]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1, below ${MIN}`);
+        bad++;
+      }
+    }
+  }
+}
+for (const fg of TEXT) {
+  if (themes["dark (system)"][fg] !== themes["dark (chosen)"][fg]) {
+    console.log(`  ${fg} differs between the two dark blocks`);
+    bad++;
+  }
+}
+
+const rs = readFileSync(join(__dirname, "../crates/worker/src/admin.rs"), "utf8");
+const signal = /const SIGNAL: &str = "(#[0-9a-fA-F]{6})";/.exec(rs)?.[1]?.toLowerCase();
+if (signal !== themes["dark (chosen)"]["--signal"]) {
+  console.log(`  crates/worker/src/admin.rs SIGNAL is ${signal}, tokens.css dark --signal is ${themes["dark (chosen)"]["--signal"]}`);
+  bad++;
+}
+process.exit(bad ? 1 : 0);

@@ -255,7 +255,7 @@ fn the_archive_index_lists_every_year_newest_first_across_languages() {
     // Years are not per language (the year pages list every language), so there is no
     // `/<lang>/archive` and no hreflang on the index.
     assert_eq!(get(&db, "/vi/archive").0, 404);
-    assert!(!html.contains("hreflang"));
+    assert!(!html.contains("<link rel=\"alternate\" hreflang"));
 }
 
 #[test]
@@ -341,7 +341,7 @@ fn language_versions_of_an_index_link_each_other_only_where_they_have_content() 
     add(&db, tagged("en", "e1", T0, &[t]));
     let alone = get(&db, "/tag").1;
     assert!(
-        !alone.contains("hreflang"),
+        !alone.contains("<link rel=\"alternate\" hreflang"),
         "one language has tags: no alternates"
     );
     add(&db, tagged("vi", "v1", T0, &[t]));
@@ -373,7 +373,11 @@ fn language_versions_of_an_index_link_each_other_only_where_they_have_content() 
             ..post("en", "e2", T0)
         },
     );
-    assert!(!get(&db, "/series").1.contains("hreflang"));
+    assert!(
+        !get(&db, "/series")
+            .1
+            .contains("<link rel=\"alternate\" hreflang")
+    );
 }
 
 #[test]
@@ -503,7 +507,7 @@ fn related_posts_rank_by_shared_tags_then_newest_and_stop_at_three() {
     add(&db, tagged("en", "a-new", T0 + 5_000, &[a, c]));
     add(&db, tagged("en", "c-only", T0 + 6_000, &[c]));
     let html = get(&db, "/me").1;
-    assert!(html.contains("<h2 id=\"related-title\">Related posts</h2>"));
+    assert!(html.contains("<h2 id=\"related_title\">Related posts</h2>"));
     assert_eq!(
         related(&html).unwrap(),
         ["/both", "/a-new", "/b-new"],
@@ -591,7 +595,7 @@ fn long_and_vietnamese_related_titles_are_listed_escaped() {
         },
     );
     let html = get(&db, "/vi/me").1;
-    assert!(html.contains("<h2 id=\"related-title\">B\u{E0}i li\u{EA}n quan</h2>"));
+    assert!(html.contains("<h2 id=\"related_title\">B\u{E0}i li\u{EA}n quan</h2>"));
     assert!(html.contains(&long.replace('<', "&lt;").replace('>', "&gt;")));
     assert_eq!(related(&html).unwrap(), ["/vi/dai"]);
 }
@@ -647,5 +651,9 @@ fn a_post_stored_at_an_index_address_is_neither_linked_nor_in_the_sitemap() {
         "the post only"
     );
     // The tag index of the default language has no alternate: the vi one is shadowed.
-    assert!(!get(&db, "/tag").1.contains("hreflang"));
+    assert!(
+        !get(&db, "/tag")
+            .1
+            .contains("<link rel=\"alternate\" hreflang")
+    );
 }

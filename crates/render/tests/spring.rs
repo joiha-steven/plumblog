@@ -66,6 +66,7 @@ fn site() -> Site {
         footer: "Footer".into(),
         nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
+        languages: vec![],
     }
 }
 
@@ -91,6 +92,7 @@ fn post(slug: &str, title: &str, at: i64, pinned: bool) -> Post {
         thumb: None,
         media: std::collections::BTreeMap::default(),
         translations: vec![],
+        notices: vec![],
         series: None,
         related: vec![],
         author: None,
@@ -587,7 +589,7 @@ fn comments_section() {
     assert!(html.contains("action=\"/x/comments\" method=\"post\""));
     assert!(html.contains("class=\"hint nojs\""));
     assert!(!html.contains("class=\"notice"));
-    assert!(html.contains("<template id=\"comment-notices\">"));
+    assert!(html.contains("<template id=\"comment_notices\">"));
     assert!(html.contains("<p data-code=\"pending\">Thanks."));
     assert!(html.contains(
         "<p data-code=\"comments.too_many_links\">Too many links: a comment may hold at most 30.</p>"
@@ -879,7 +881,7 @@ fn related_posts_show_after_the_article_and_only_when_there_are_some() {
         },
     ];
     let html = render_post(&p);
-    assert!(html.contains("<h2 id=\"related-title\">Related posts</h2>"));
+    assert!(html.contains("<h2 id=\"related_title\">Related posts</h2>"));
     assert!(html.contains(
         "<li><a href=\"/b\">B &lt;b&gt;</a><time datetime=\"2026-03-05\">Mar 5, 2026</time></li>"
     ));

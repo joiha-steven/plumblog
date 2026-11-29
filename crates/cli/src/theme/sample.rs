@@ -95,6 +95,7 @@ impl Sample {
                     thumb: None,
                     media: std::collections::BTreeMap::default(),
                     translations: Vec::new(),
+                    notices: Vec::new(),
                     series: None,
                     related: Vec::new(),
                     author: None,
@@ -128,6 +129,7 @@ impl Sample {
                 series_url: Some("/series".to_owned()),
                 archive_url: Some("/archive".to_owned()),
             },
+            languages: Vec::new(),
         };
         Self {
             site,

@@ -93,6 +93,7 @@ fn to_render(s: &PostSummary, default_lang: &str) -> Post {
         thumb: None,
         media: std::collections::BTreeMap::default(),
         translations: Vec::new(),
+        notices: Vec::new(),
         series: None,
         related: Vec::new(),
         author: None,

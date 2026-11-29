@@ -100,6 +100,15 @@ impl MediaStore for MemoryStore {
         }))
     }
 
+    async fn media_by_ids(&self, ids: &[MediaId]) -> Result<Vec<Media>> {
+        Ok(self.read(|s| {
+            ids.iter()
+                .take(crate::MEDIA_BY_IDS_MAX)
+                .filter_map(|id| s.media.get(id).cloned())
+                .collect()
+        }))
+    }
+
     async fn set_media_alt(&self, id: MediaId, alt: &str) -> Result<()> {
         self.write(|s| {
             let m = s

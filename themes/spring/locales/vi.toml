@@ -126,3 +126,25 @@ posts = { other = "{count} bài" }
 
 [related]
 title = "Bài liên quan"
+
+# reader: language switcher and untranslated notice
+[lang]
+en = "English"
+vi = "Tiếng Việt"
+fr = "Français"
+de = "Deutsch"
+es = "Español"
+pt = "Português"
+it = "Italiano"
+ja = "日本語"
+ko = "한국어"
+zh = "中文"
+ru = "Русский"
+
+[switcher]
+label = "Ngôn ngữ"
+not_translated = "Bài này chưa được dịch sang {language}. Đang hiển thị bản gốc."
+
+# reader: table of contents
+[toc]
+title = "Mục lục"

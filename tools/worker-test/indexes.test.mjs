@@ -212,11 +212,11 @@ test("related posts: most shared tags first, then newest; own language only; non
   const en = await text("/rel-me");
   assert.equal(en.status, 200, en.body);
   assert.deepEqual(related(en.body), ["/rel-both", "/rel-anew", "/rel-bnew"], "two shared first, then newest; three at most");
-  assert.match(en.body, /<h2 id="related-title">Related posts<\/h2>/);
+  assert.match(en.body, /<h2 id="related_title">Related posts<\/h2>/);
   assert.ok(en.body.indexOf("</article>") < en.body.indexOf('class="related"'), "after the article");
   const vi = await text("/vi/rel-me-vi");
   assert.deepEqual(related(vi.body), ["/vi/rel-vi-other"], "its own language, never its translation");
-  assert.match(vi.body, /<h2 id="related-title">B\u00E0i li\u00EAn quan<\/h2>/);
+  assert.match(vi.body, /<h2 id="related_title">B\u00E0i li\u00EAn quan<\/h2>/);
   assert.match(vi.body, /B\u00E0i li\u00EAn quan r\u1EA5t d\u00E0i B\u00E0i li\u00EAn quan r\u1EA5t d\u00E0i/, "a long title is listed whole");
   assert.equal(related((await text("/rel-conly")).body)?.length, 1, "shares C with rel-anew only");
   assert.equal(related((await text("/e3")).body), null, "no tags, no section");
@@ -230,7 +230,7 @@ test("a post stored at an index address wins: no footer link, no second sitemap 
   assert.deepEqual(footer((await text("/")).body).map((l) => l[0]), ["/tag", "/series", "/archive"], "the default language is unaffected");
   const map = (await text("/sitemap.xml")).body;
   assert.equal(map.split("<loc>https://blog.test/vi/tag</loc>").length - 1, 1, "the post only");
-  assert.doesNotMatch((await text("/tag")).body, /hreflang="vi"/, "the shadowed index is not an alternate");
+  assert.doesNotMatch((await text("/tag")).body, /<link rel="alternate" hreflang="vi"/, "the shadowed index is not an alternate");
 });
 
 test("tag and series indexes render once per content version, not per request", async () => {

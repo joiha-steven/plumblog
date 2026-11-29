@@ -129,3 +129,25 @@ posts = { one = "{count} post", other = "{count} posts" }
 
 [related]
 title = "Related posts"
+
+# reader: language switcher and untranslated notice
+[lang]
+en = "English"
+vi = "Tiếng Việt"
+fr = "Français"
+de = "Deutsch"
+es = "Español"
+pt = "Português"
+it = "Italiano"
+ja = "日本語"
+ko = "한국어"
+zh = "中文"
+ru = "Русский"
+
+[switcher]
+label = "Languages"
+not_translated = "Not translated into {language} yet. Showing the original."
+
+# reader: table of contents
+[toc]
+title = "Contents"

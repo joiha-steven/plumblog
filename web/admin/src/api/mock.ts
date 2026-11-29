@@ -467,7 +467,7 @@ export function mockApi(params: URLSearchParams): Api {
       const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang));
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
-        const { markdown: _m, html: _h, media_ids: _i, warnings: _w, ...summary } = p;
+        const { markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
         return summary;
       });
       const next = offset + limit < all.length ? btoa(String(offset + limit)) : null;
@@ -548,6 +548,7 @@ export function mockApi(params: URLSearchParams): Api {
         html: "",
         media_ids: [],
         warnings: warningsOf(input.markdown),
+        notices: [],
       };
       store.push(post);
       return { ok: true, value: structuredClone(post) };

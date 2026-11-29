@@ -99,9 +99,25 @@ pub enum Route {
     Sitemap,
     Robots,
     Llms,
+    /// `/icon.svg` (the generated mark), `/manifest.webmanifest` and `/favicon.ico` (a redirect
+    /// to the site icon). The dots keep them out of the post slug space.
+    Icon,
+    /// `/icon-maskable.svg`: the mark on a plate with padding, for the manifest's maskable entry.
+    IconMaskable,
+    Manifest,
+    Favicon,
     /// One canonical URL per page: `/page/1` and trailing slashes redirect.
     Redirect(String),
     NotFound,
+}
+
+/// The taxon of an index page's path segment (`tag` or `series`).
+fn index_kind(segment: &str) -> Taxon {
+    if segment == "tag" {
+        Taxon::Tag
+    } else {
+        Taxon::Series
+    }
 }
 
 pub fn parse(path: &str) -> Route {
@@ -145,23 +161,15 @@ pub fn parse(path: &str) -> Route {
         {
             taxon(kind, Some(lang), slug, rest)
         }
-        ["tag"] => Route::TaxonIndex {
-            kind: Taxon::Tag,
-            lang: None,
-        },
-        // Not owned (see `is_owned`): the page serves a post stored with the slug first.
-        ["series"] => Route::TaxonIndex {
-            kind: Taxon::Series,
+        // `/series` is not owned (see `is_owned`): the page serves a post stored with the slug first.
+        [kind @ ("tag" | "series")] => Route::TaxonIndex {
+            kind: index_kind(kind),
             lang: None,
         },
         ["archive"] => Route::ArchiveIndex,
         [lang, kind @ ("tag" | "series")] if is_lang(lang) && !RESERVED.contains(lang) => {
             Route::TaxonIndex {
-                kind: if *kind == "tag" {
-                    Taxon::Tag
-                } else {
-                    Taxon::Series
-                },
+                kind: index_kind(kind),
                 lang: Some((*lang).to_owned()),
             }
         }
@@ -191,6 +199,10 @@ pub fn parse(path: &str) -> Route {
         ["sitemap.xml"] => Route::Sitemap,
         ["robots.txt"] => Route::Robots,
         ["llms.txt"] => Route::Llms,
+        ["icon.svg"] => Route::Icon,
+        ["icon-maskable.svg"] => Route::IconMaskable,
+        ["manifest.webmanifest"] => Route::Manifest,
+        ["favicon.ico"] => Route::Favicon,
         [file] if FeedFormat::from_file(file).is_some() => Route::Feed {
             lang: None,
             format: FeedFormat::from_file(file).unwrap_or(FeedFormat::Atom),
@@ -347,6 +359,10 @@ pub fn author_in(lang: &str, default_lang: &str, slug: &str, n: usize) -> String
         n,
     )
 }
+
+/// The generated site mark; `/favicon.ico` and the manifest point here when no icon is set.
+pub const ICON: &str = "/icon.svg";
+pub const ICON_MASKABLE: &str = "/icon-maskable.svg";
 
 /// The default language's search page; results are `?q=` on it.
 pub const SEARCH: &str = "/search";
