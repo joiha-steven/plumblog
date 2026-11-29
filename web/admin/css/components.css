@@ -267,6 +267,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* A tag filter keeps its remove key in view: a long name ends in an ellipsis. */
 .filters > .tag { flex: none; }
 .tag > span { overflow: hidden; text-overflow: ellipsis; }
+.tag.is-pending { visibility: hidden; }
 /* Inside a column that already has the page gutter (Settings sections): no gutter of its own; on phones it bleeds to the screen edge so the row scrolls within the gutter. */
 .filters.inset { padding-inline: 0; }
 @media (max-width: 767px) { .filters.inset { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); } }

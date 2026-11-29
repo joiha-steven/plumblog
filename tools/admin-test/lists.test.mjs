@@ -327,13 +327,13 @@ test("filter keys show the first page's counts, capped ones as at least", async 
   assert.equal(n("admin.list.all"), "admin.nav.at_least", "All excludes trash and is capped when a part is");
 });
 
-test("?tag= narrows the list, shows a chip first in the row, and its remove key clears only the tag", async () => {
+test("?tag= narrows the list, shows a chip at the end of the row, and its remove key clears only the tag", async () => {
   const api = fakeApi(() => page([post(1)]));
   const el = mount(api, { url: "/admin/?status=draft&tag=7" });
   await wait();
   assert.deepEqual(api.queries[0], { kind: "post", limit: 20, status: "draft", tag: 7 });
   const row = el.querySelector(".filters");
-  assert.ok(row.firstElementChild.classList.contains("tag"), "the chip comes first");
+  assert.ok(row.lastElementChild.classList.contains("tag"), "the chip comes last: its late name moves nothing");
   assert.ok(!row.classList.contains("rail-only"), "a tag filter shows the row on wide screens too");
   row.querySelector(".tag button").click();
   await wait();

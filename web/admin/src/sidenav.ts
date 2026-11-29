@@ -290,19 +290,29 @@ function allTags(anchor: HTMLElement): void {
 }
 
 /** A removable chip naming the tag the list is filtered by. */
-export function tagChip(id: number, clear: () => void): HTMLElement {
+/** `shown`: runs once the name is in place (the caller keeps the chip in view). */
+export function tagChip(id: number, clear: () => void, shown: () => void = () => undefined): HTMLElement {
   const known = state.tags?.tags.find((tg) => tg.id === id);
   const name = h("span", {}, known ? t("admin.nav.tag_name", { name: known.name }) : "");
-  if (!known && api) {
-    void api.call<Tag>("GET", `/api/v1/tags/${id}`).then((r) => {
-      if (r.ok) name.textContent = t("admin.nav.tag_name", { name: r.value.name });
-      else console.error(`admin list: tag ${id} failed: ${r.error.code} (${r.error.status})`);
-    });
-  }
-  return h(
+  const chip = h(
     "span",
-    { class: "tag" },
+    // Hidden, not absent, until its name is in: it holds its place and nothing moves when it shows.
+    { class: known ? "tag" : "tag is-pending" },
     name,
     h("button", { class: "ib", type: "button", "aria-label": t("admin.list.tag_clear"), title: t("admin.list.tag_clear"), onclick: clear }, icon("close")),
   );
+  const show = (): void => {
+    chip.classList.remove("is-pending");
+    shown();
+  };
+  if (known || !api) setTimeout(show);
+  else {
+    void api.call<Tag>("GET", `/api/v1/tags/${id}`).then((r) => {
+      // Unknown name (offline, deleted tag): the id still says which filter is on.
+      name.textContent = t("admin.nav.tag_name", { name: r.ok ? r.value.name : String(id) });
+      if (!r.ok) console.error(`admin list: tag ${id} failed: ${r.error.code} (${r.error.status})`);
+      show();
+    });
+  }
+  return chip;
 }

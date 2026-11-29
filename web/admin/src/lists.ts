@@ -304,8 +304,9 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     strip.hidden = f !== "all" || tag !== null;
     // Wide screens filter from the sidebar; the row stays there only to show and clear a tag.
     filters.className = tag === null ? "filters rail-only" : "filters";
-    // The tag first: on a phone the row scrolls, and the filter in force must be in view.
-    filters.replaceChildren(...(tag === null ? [] : [tagChip(tag, () => go(f, null))]), seg);
+    // The tag last, so its name arriving later moves nothing (no layout shift); the row is
+    // scrolled to its end so the filter in force is in view on a phone, where the row scrolls.
+    filters.replaceChildren(seg, ...(tag === null ? [] : [tagChip(tag, () => go(f, null), () => (filters.scrollLeft = filters.scrollWidth))]));
     body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag));
   };
   for (const f of FILTERS) {
