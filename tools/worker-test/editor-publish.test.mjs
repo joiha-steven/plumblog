@@ -405,3 +405,65 @@ test("Restore on a Trashed list row brings the post back as a draft", async () =
     await context.close();
   }
 });
+
+// Over the text (with a scrim) the settings panel is a modal dialog; beside it (wide), part of the page.
+test("the settings panel over the text is a modal: focus stays in, the page is held, every way out returns focus", async () => {
+  const made = await api("POST", "/api/v1/posts", { lang: "en", slug: "modal-panel", title: "Modal panel", markdown: "Start." });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const context = await browser.newContext({ viewport: { width: 768, height: 1024 }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(`page error: ${e}`));
+  const gear = page.getByRole("button", { name: tx("admin.editor.pub.settings"), exact: true });
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.getAttribute("data-act") ?? document.activeElement?.tagName);
+  const held = () => page.evaluate(() => [document.documentElement.classList.contains("lock"), getComputedStyle(document.querySelector(".pane")).overflowY]);
+  try {
+    await page.goto(at(`/admin/posts/${made.json.id}`));
+    await gear.click();
+    const dialog = page.getByRole("dialog", { name: tx("admin.editor.pub.settings") });
+    await dialog.waitFor();
+    assert.equal(await dialog.getAttribute("aria-modal"), "true");
+    assert.deepEqual(await held(), [true, "hidden"], "the page behind does not scroll");
+
+    // Tab from the last control wraps to the first (the close key), Shift+Tab from the first to the last.
+    const close = dialog.getByRole("button", { name: tx("admin.editor.pub.close") });
+    await page.locator('.panel [data-act="trash"]').focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(), tx("admin.editor.pub.close"));
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await focused(), "trash");
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      assert.ok(await page.evaluate(() => !!document.activeElement?.closest(".panel")), `Tab ${i + 1} stays in the panel`);
+    }
+
+    // Escape, the scrim and the close key each close it and give focus back to the settings key.
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await focused(), tx("admin.editor.pub.settings"));
+    assert.deepEqual(await held(), [false, "auto"]);
+    await gear.click();
+    await dialog.waitFor();
+    await page.mouse.click(20, 600);
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await focused(), tx("admin.editor.pub.settings"));
+    assert.deepEqual(await held(), [false, "auto"]);
+    await gear.click();
+    await close.click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await focused(), tx("admin.editor.pub.settings"));
+
+    // Wide: the panel sits beside the text, no dialog, nothing held.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.reload();
+    await gear.click();
+    const side = page.getByRole("complementary", { name: tx("admin.editor.pub.settings") });
+    await side.waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.deepEqual(await held(), [false, "auto"]);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
