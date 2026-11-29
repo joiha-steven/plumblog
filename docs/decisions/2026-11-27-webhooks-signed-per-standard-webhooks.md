@@ -1,0 +1,1 @@
+- 2026-11-27 Webhooks signed per Standard Webhooks (headers, `whsec_` secrets, HMAC-SHA256 over `id.timestamp.body`): receivers can use existing libraries.

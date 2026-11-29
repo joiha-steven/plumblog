@@ -1,0 +1,1 @@
+- 2026-11-27 The wasm budget is measured on what a deploy ships (worker-build with wasm-opt), not the raw cargo output (879 KB shipped vs 1,041 KB raw today). The release profile stays at `opt-level = "s"`: "z" saves 110 KB but doubles markdown render time, and CPU per request is the scarcer budget.

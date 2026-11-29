@@ -81,17 +81,18 @@ export function offlineBanner(): HTMLElement {
   );
 }
 
-let pop: { el: HTMLElement; anchor: HTMLElement } | undefined;
+let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined } | undefined;
 
 export function closePop(refocus = true): void {
   if (!pop) return;
-  const { el, anchor } = pop;
+  const { el, anchor, onClose } = pop;
   pop = undefined;
   el.remove();
   anchor.setAttribute("aria-expanded", "false");
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", onKey, true);
   if (refocus) anchor.focus();
+  onClose?.();
 }
 
 function outside(e: Event): void {
@@ -116,6 +117,8 @@ export interface PopOptions {
   keepFocus?: boolean;
   /** Below the anchor instead of beside it. */
   below?: boolean;
+  /** Called once it has closed, however that happened. */
+  onClose?: () => void;
 }
 
 export function openPop(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions = {}): HTMLElement | undefined {
@@ -145,7 +148,7 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
   el.style.left = `${Math.max(edge, Math.min(x, vw - p.width - edge))}px`;
   el.style.top = `${Math.max(edge, y)}px`;
   anchor.setAttribute("aria-expanded", "true");
-  pop = { el, anchor };
+  pop = { el, anchor, onClose: o.onClose };
   setTimeout(() => document.addEventListener("pointerdown", outside, true));
   document.addEventListener("keydown", onKey, true);
   if (!o.keepFocus) el.querySelector<HTMLElement>("input, button, a")?.focus();

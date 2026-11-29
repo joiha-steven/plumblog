@@ -1,0 +1,1 @@
+- 2026-11-27 Own auth (password + passkey), not Cloudflare Access. Roles: owner, writer.

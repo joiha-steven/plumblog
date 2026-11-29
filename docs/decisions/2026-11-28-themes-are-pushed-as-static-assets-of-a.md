@@ -1,0 +1,1 @@
+- 2026-11-28 Themes are pushed as static assets of a Worker version (design A, issue #80), not as R2 files or D1 rows: owners never build anything, the Worker reads one file per isolate, and rollback is Worker versions with the guards deploy already has. Cost: every deploy must carry the active theme forward (local copy, else fetched from the site and verified).
