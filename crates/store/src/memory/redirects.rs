@@ -1,12 +1,16 @@
 use plumblog_model::{Result, UserId};
 
 use super::{MemoryStore, State, invalid};
-use crate::{PostKind, PostStatus, Redirect, RedirectStore};
+use crate::{
+    PostKind, PostStatus, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects,
+    from_is_live, normalize_from, normalize_to, other_spelling, post_key,
+};
 
 impl State {
     /// What D1's `author_slug_stmts` does: when user `id`'s slug changes from `old`, redirect
-    /// the author URLs of the old slug (the root form, and one per language with published
-    /// posts) to the new one; no-op without a published post.
+    /// the author URL of the old slug in each language with published posts (the default
+    /// one included, always `/<lang>/author/<slug>`) to the new one; no-op without a
+    /// published post.
     pub(super) fn redirect_author_slug(&mut self, id: UserId, old: &str, new: &str, now: i64) {
         if old == new {
             return;
@@ -24,40 +28,51 @@ impl State {
         if langs.is_empty() {
             return;
         }
-        let forms = |slug: &str| -> Vec<String> {
-            langs
-                .iter()
-                .map(|l| format!("/{l}/author/{slug}"))
-                .collect()
-        };
-        let (olds, news) = (forms(old), forms(new));
-        // No loops, no chains: put_redirect handles both per pair, but the pairs of one move
-        // must not undo each other, so each is a distinct path.
-        for (from, to) in olds.iter().zip(&news) {
-            self.redirects.remove(to);
-            for r in self.redirects.values_mut().filter(|r| r.to_path == *from) {
-                to.clone_into(&mut r.to_path);
+        // One row per author page that existed, written like a post's move: normalized,
+        // chains and loops collapsed across both spellings (`put_redirect`).
+        for l in langs {
+            let (from, to) = (format!("/{l}/author/{old}"), format!("/{l}/author/{new}"));
+            if self.put_redirect(&from, &to, now).is_err() {
+                // Only from == to can fail, and the slugs differ.
+                unreachable!("author slug rows differ");
             }
-            self.redirects.insert(
-                from.clone(),
-                Redirect {
-                    from_path: from.clone(),
-                    to_path: to.clone(),
-                    created_at: now,
-                },
-            );
         }
     }
 
     /// Shared with `save_post`, which moves a published post's old path.
+    pub(super) fn default_lang(&self) -> String {
+        default_lang(self.settings.get("site_lang").map(|(v, _)| v.as_str()))
+    }
+
+    /// Drops the redirects away from a live path, in both spellings.
+    pub(super) fn take_path(&mut self, path: &str) {
+        let lang = self.default_lang();
+        self.redirects.remove(&other_spelling(&lang, path));
+        self.redirects.remove(path);
+    }
+
+    /// Rows are keyed as the caller spells them (`from` without a trailing slash, `to` as
+    /// given); chains and loops are removed across both spellings of a URL.
     pub(super) fn put_redirect(&mut self, from: &str, to: &str, now: i64) -> Result<()> {
-        if from == to {
+        let lang = self.default_lang();
+        let (from, to) = (normalize_from(from), normalize_to(to));
+        let (from, to) = (from.as_str(), to.as_str());
+        let (other_from, other_to) = (other_spelling(&lang, from), other_spelling(&lang, to));
+        if from == to || other_from == to {
             return Err(invalid(format!("redirect {from:?} points to itself")));
         }
         // No loops: `to` is a live target now, so nothing may redirect away from it.
         self.redirects.remove(to);
+        self.redirects.remove(&other_to);
+        // The row replaces one stored in the other spelling.
+        self.redirects.remove(&other_from);
+        let old_from = other_from;
         // No chains: whatever pointed at `from` now points straight at `to`.
-        for r in self.redirects.values_mut().filter(|r| r.to_path == from) {
+        for r in self
+            .redirects
+            .values_mut()
+            .filter(|r| r.to_path == from || r.to_path == old_from)
+        {
             to.clone_into(&mut r.to_path);
         }
         self.redirects.insert(
@@ -81,9 +96,47 @@ impl RedirectStore for MemoryStore {
         Ok(self.read(|s| s.redirects.get(path).map(|r| r.to_path.clone())))
     }
 
+    async fn find_redirect_hit(
+        &self,
+        path: &str,
+        default_lang: &str,
+    ) -> Result<Option<RedirectHit>> {
+        Ok(self.read(|s| {
+            follow_redirects(default_lang, path, |p| {
+                s.redirects.get(p).map(|r| r.to_path.clone())
+            })
+        }))
+    }
+
+    #[cfg(any(test, feature = "test-seed"))]
+    async fn put_redirect_raw(&self, from: &str, to: &str, now: i64) -> Result<()> {
+        self.write(|s| {
+            s.redirects.insert(
+                from.to_owned(),
+                Redirect {
+                    from_path: from.to_owned(),
+                    to_path: to.to_owned(),
+                    created_at: now,
+                },
+            );
+            s.bump();
+            Ok(())
+        })
+    }
+
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()> {
         // The shared helper does not bump: save_post bumps once for the whole save.
         self.write(|s| {
+            let lang = s.default_lang();
+            if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
+                let live = s
+                    .posts
+                    .values()
+                    .any(|p| p.status == PostStatus::Published && p.lang == l && p.slug == slug);
+                if live {
+                    return Err(from_is_live());
+                }
+            }
             s.put_redirect(from, to, now)?;
             s.bump();
             Ok(())
@@ -92,7 +145,11 @@ impl RedirectStore for MemoryStore {
 
     async fn delete_redirect(&self, from: &str) -> Result<()> {
         self.write(|s| {
-            if s.redirects.remove(from).is_some() {
+            let lang = s.default_lang();
+            let from = normalize_from(from);
+            let a = s.redirects.remove(&other_spelling(&lang, &from));
+            let b = s.redirects.remove(&from);
+            if a.is_some() || b.is_some() {
                 s.bump();
             }
             Ok(())

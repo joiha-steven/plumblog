@@ -15,6 +15,10 @@ too_complex = "Yêu cầu này chứa quá nhiều mục. Bạn gửi ít hơn m
 [error.user]
 last_owner = "Trang cần ít nhất một chủ đang hoạt động. Hãy cho một người khác làm chủ trước."
 
+[error.redirect]
+from_live = "Đã có một trang đang đăng ở địa chỉ đó, nên chuyển hướng từ đây sẽ làm trang bị ẩn. Hãy gỡ hoặc đổi địa chỉ của trang trước."
+from_invalid = "Địa chỉ cũ chỉ được là đường dẫn, không có ? hay #. Chuyển hướng chỉ khớp đường dẫn của trang, không khớp phần truy vấn hay phần neo."
+
 [error.post]
 published_in_future = "Bài đã đăng không thể có ngày ở tương lai. Hãy hẹn giờ đăng, hoặc đăng ngay."
 
@@ -997,8 +1001,9 @@ resetting = "Đang đặt lại..."
 reset_done = "Mọi thứ đã về mặc định."
 mode_light = "Sáng"
 mode_dark = "Tối"
-color_pick = "{mode}: chọn màu"
 color_hex = "{mode}: mã màu"
+color_custom = "Màu riêng: {value}"
+color_custom_none = "Màu riêng"
 list_add = "Thêm mục"
 list_item = "Mục {n}"
 list_remove = "Xóa mục {n}"
@@ -1525,6 +1530,8 @@ webhook_secret_unreadable = "Không đọc được mã bí mật của webhook"
 webhook_delivery_failed = "Địa chỉ webhook không trả lời"
 input_too_complex = "Yêu cầu có quá nhiều mục"
 post_published_in_future = "Bài đã đăng không thể có ngày ở tương lai"
+redirect_from_invalid = "Địa chỉ cũ của chuyển hướng có phần truy vấn hoặc phần neo"
+redirect_from_live = "Địa chỉ cũ của chuyển hướng là một trang đang đăng"
 comments_unavailable = "Bình luận chưa dùng được"
 comments_closed = "Bài này đã đóng bình luận"
 comments_name_invalid = "Tên người bình luận không được chấp nhận"

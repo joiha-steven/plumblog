@@ -151,9 +151,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .pot[aria-checked="true"], .pot.is-sel { --ov: transparent; --raise: var(--rim-ring), var(--sel-ring); }
 .pot:active, .pot.is-press { --ov: transparent; transform: scale(var(--squeeze)); }
 .pot.custom { display: grid; place-items: center; color: var(--muted); }
-.pot.custom:not(.is-sel) { background-color: var(--well); --raise: var(--ctl-ring); }
+.pot.custom[aria-checked="false"] { background-color: var(--well); --raise: var(--ctl-ring); }
 .pot.custom svg { width: var(--icon-md); height: var(--icon-md); }
-.pot.custom.is-sel svg { color: var(--on-color); }
+.pot.custom[aria-checked="true"] svg { color: var(--on-color); }
 .pot-in { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .pot-hex { font: var(--type-mono); color: var(--muted); }
 

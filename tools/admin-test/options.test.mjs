@@ -367,31 +367,123 @@ const PDECLS = {
   quiet: DECLS("quiet", []),
 };
 
-test("Appearance: a color is a row of pots per mode (the theme's color, then any color) with its code", async () => {
+// Contrast ratio of two #rrggbb colors (WCAG 2), to check the "+" stays readable on any color.
+const lum = (hex) => {
+  const n = Number.parseInt(hex.slice(1, 7), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const contrast = (a, b) => {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+const rgbHex = (rgb) => (rgb.startsWith("#") ? rgb : `#${rgb.match(/\d+/g).slice(0, 3).map((v) => Number(v).toString(16).padStart(2, "0")).join("")}`);
+const key = (el, k) => el.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+const swatches = (s, mode) => {
+  const group = s.$(`#app-accent-${mode}`).closest(".pot-row").querySelector("[role=radiogroup]");
+  return { group, theme: group.querySelectorAll("[role=radio]")[0], mine: group.querySelectorAll("[role=radio]")[1] };
+};
+
+test("Appearance: a color is a radio group per mode (the theme's color, then a custom one) with its code", async () => {
   const s = await mount("appearance", { stored: { accent: { light: "#112233", dark: "#e2a3d2" } } });
-  const pots = (mode) => [...s.$(`#app-accent-${mode}`).closest(".pot-row").querySelectorAll(".pot")];
-  const [lightTheme, lightMine] = pots("light");
-  assert.equal(s.$("#app-accent-light").closest(".pot-row").querySelector("[role=radiogroup]").getAttribute("aria-labelledby"), "app-accent-light-mode");
-  assert.equal(lightTheme.getAttribute("role"), "radio");
-  assert.equal(lightTheme.getAttribute("aria-label"), "Default: #8a2d6f");
-  assert.equal(lightTheme.style.getPropertyValue("--pot-color"), "#8a2d6f");
-  assert.deepEqual([lightTheme.getAttribute("aria-checked"), lightMine.classList.contains("is-sel")], ["false", true], "a stored color of its own picks the + pot");
-  assert.equal(lightMine.getAttribute("aria-checked"), null, "a label may not carry aria-checked");
-  assert.equal(lightMine.style.getPropertyValue("--pot-color"), "#112233");
-  assert.equal(lightMine.querySelector("input[type=color]").value, "#112233");
-  assert.equal(pots("dark")[0].getAttribute("aria-checked"), "true", "the theme's color picks its own pot");
-  s.click(lightTheme);
-  assert.equal(s.$("#app-accent-light").value, "#8a2d6f", "the theme pot puts its color back");
-  assert.deepEqual([lightTheme.getAttribute("aria-checked"), lightMine.classList.contains("is-sel")], ["true", false]);
+  const { group, theme, mine } = swatches(s, "light");
+  assert.equal(group.getAttribute("aria-labelledby"), "app-accent-light-mode");
+  assert.equal(s.$("#app-accent-light-mode").textContent, "Light");
+  assert.equal(group.querySelectorAll("[role=radio]").length, 2, "both swatches are radios of one group");
+  assert.equal(theme.getAttribute("aria-label"), "Default: #8a2d6f");
+  assert.equal(theme.style.getPropertyValue("--pot-color"), "#8a2d6f");
+  assert.deepEqual([theme.getAttribute("aria-checked"), mine.getAttribute("aria-checked")], ["false", "true"], "a stored color of its own checks the custom swatch");
+  assert.equal(mine.getAttribute("aria-label"), "Custom: #112233");
+  assert.equal(mine.style.getPropertyValue("--pot-color"), "#112233");
+  assert.deepEqual([theme.tabIndex, mine.tabIndex], [-1, 0], "roving focus: only the checked swatch is in the Tab order");
+  const picker = group.querySelector("input[type=color]");
+  assert.equal(picker.value, "#112233");
+  assert.deepEqual([picker.tabIndex, picker.getAttribute("aria-hidden")], [-1, "true"], "the hidden picker is never a Tab stop");
+  const dark = swatches(s, "dark");
+  assert.deepEqual([dark.theme.getAttribute("aria-checked"), dark.mine.getAttribute("aria-checked")], ["true", "false"], "the theme's color checks its own swatch");
+  assert.equal(dark.mine.getAttribute("aria-label"), "Custom color");
+  s.click(theme);
+  assert.equal(s.$("#app-accent-light").value, "#8a2d6f", "the theme swatch puts its color back");
+  assert.deepEqual([theme.getAttribute("aria-checked"), mine.getAttribute("aria-checked")], ["true", "false"]);
   assert.equal(s.save().disabled, false);
-  const pick = lightMine.querySelector("input[type=color]");
-  pick.value = "#00aa00";
-  pick.dispatchEvent(new win.Event("input", { bubbles: true }));
+  picker.value = "#00aa00";
+  picker.dispatchEvent(new win.Event("input", { bubbles: true }));
   assert.equal(s.$("#app-accent-light").value, "#00aa00", "the picker writes the code");
+  assert.equal(mine.getAttribute("aria-checked"), "true");
   s.type("#app-accent-dark", "#abc");
-  assert.equal(pots("dark")[1].style.getPropertyValue("--pot-color"), "#aabbcc", "a short code paints the + pot");
+  assert.equal(dark.mine.style.getPropertyValue("--pot-color"), "#aabbcc", "a short code paints the custom swatch");
   await s.submit();
   assert.deepEqual(s.writes().map((c) => c.body.value), [{ light: "#00aa00", dark: "#abc" }]);
+});
+
+test("Appearance: arrow keys move between the swatches and select, like any radio group", async () => {
+  const s = await mount("appearance", { stored: { accent: { light: "#112233", dark: "#e2a3d2" } } });
+  document.body.append(s.box);
+  const { theme, mine } = swatches(s, "light");
+  mine.focus();
+  key(mine, "ArrowLeft");
+  assert.equal(document.activeElement, theme);
+  assert.deepEqual([theme.getAttribute("aria-checked"), s.$("#app-accent-light").value, theme.tabIndex, mine.tabIndex], ["true", "#8a2d6f", 0, -1]);
+  key(theme, "ArrowDown");
+  assert.equal(document.activeElement, mine);
+  assert.deepEqual([mine.getAttribute("aria-checked"), s.$("#app-accent-light").value], ["true", "#112233"], "back to the last custom color");
+  key(mine, "ArrowUp");
+  key(theme, "Tab");
+  assert.equal(theme.getAttribute("aria-checked"), "true", "Tab is left to the browser");
+  // With no custom color yet, an arrow only moves focus: Enter or Space then opens the picker.
+  const dark = swatches(s, "dark");
+  dark.theme.focus();
+  key(dark.theme, "ArrowRight");
+  assert.equal(document.activeElement, dark.mine);
+  assert.deepEqual([dark.theme.getAttribute("aria-checked"), s.$("#app-accent-dark").value], ["true", "#e2a3d2"]);
+});
+
+test("Appearance: an empty color code means the theme's color, not a custom one", async () => {
+  const s = await mount("appearance");
+  const { theme, mine } = swatches(s, "light");
+  s.type("#app-accent-light", "");
+  assert.deepEqual([theme.getAttribute("aria-checked"), mine.getAttribute("aria-checked")], ["true", "false"]);
+  assert.equal(s.save().disabled, true, "empty is the default: nothing to save");
+  s.type("#app-accent-light", "#123456");
+  s.type("#app-accent-light", "");
+  assert.equal(s.save().disabled, true);
+  assert.equal(s.$("#app-accent-light").closest(".pot-row").querySelector("svg").style.getPropertyValue("color"), "", "the + is plain again");
+});
+
+test("Appearance: the + on a custom color is black or white, at least 4.5:1 against it", async () => {
+  const s = await mount("appearance");
+  const plus = () => s.$("#app-accent-light").closest(".pot-row").querySelector(".pot.custom svg");
+  // Not the theme's own #8a2d6f: that one checks the theme swatch, and the "+" stays plain.
+  for (const c of ["#ffffff", "#ffff00", "#e2a3d2", "#777777", "#767676", "#3b5bdb", "#8a2d70", "#000000", "#00ff00", "#ff0000"]) {
+    s.type("#app-accent-light", c);
+    const ink = rgbHex(plus().style.getPropertyValue("color"));
+    assert.ok(contrast(ink, c) >= 4.5, `${ink} on ${c}: ${contrast(ink, c).toFixed(2)}:1`);
+  }
+});
+
+test("Appearance: the color control on a failed save, offline and without permission", async () => {
+  const forbidden = { "PUT /api/v1/themes/spring/options/accent": { code: "auth.forbidden", status: 403 } };
+  let s = await mount("appearance", { fail: forbidden });
+  s.click(swatches(s, "light").mine);
+  s.type("#app-accent-light", "#123456");
+  await s.submit();
+  assert.equal(s.$("#app-accent").getAttribute("aria-invalid"), "true");
+  assert.match(s.$("#app-accent").getAttribute("aria-describedby"), /app-accent-err/);
+  assert.match(s.$("#app-accent-err").textContent, /Only the owner/);
+  assert.equal(s.$("#app-accent-light").value, "#123456", "the choice stays on the page to try again");
+  assert.equal(swatches(s, "light").mine.getAttribute("aria-checked"), "true");
+
+  s = await mount("appearance", { fail: { "PUT /api/v1/themes/spring/options/accent": { code: "network", status: 0 } } });
+  s.type("#app-accent-light", "#123456");
+  await s.submit();
+  assert.equal(s.$("#app-accent-err").hidden, false);
+  assert.match(s.$("[role=status]").textContent, /not saved/);
+
+  s = await mount("appearance", { offline: true, stored: { accent: { light: "#112233", dark: "#e2a3d2" } } });
+  s.click(swatches(s, "light").theme);
+  assert.equal(s.$("#app-accent-light").value, "#8a2d6f", "offline, the swatches still work on the page");
+  assert.equal(s.save().disabled, true);
+  assert.match(s.$("[role=status]").textContent, /offline/i);
 });
 
 test("Appearance: one offered choice is shown as text, with nothing to pick or reset", async () => {

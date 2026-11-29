@@ -175,59 +175,112 @@ function forPicker(hex: string): string | undefined {
 }
 
 /**
- * Per mode, a row of pots as in the prototype: the theme's own color, then "+" opening the picker
- * for any other. The code beside them stays an input, for typing or pasting a value.
+ * Black or white for the "+" on a custom color, whichever is further from it: one of the two always
+ * reaches 4.5:1 (they tie at a relative luminance of 0.179, where both give 4.58:1).
+ */
+export function inkOn(hex: string): string {
+  const n = Number.parseInt(hex.slice(1, 7), 16);
+  const lin = (c: number): number => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const l = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return l > 0.179 ? "#000000" : "#ffffff";
+}
+
+const ARROWS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+
+/**
+ * Per mode, a radio group of swatches as in the prototype: the theme's own color, then "+" for any
+ * other, which opens the native picker. The code beside them stays an input for typing or pasting;
+ * an empty code means the theme's color. Roving focus: Tab enters the group once, arrows move and select.
  */
 const color: Make = (_d, id, def, changed) => {
   const hexes: HTMLInputElement[] = [];
+  const themes: string[] = [];
   const paints: (() => void)[] = [];
   const rows = MODES.map((mode) => {
     const name = mode === "light" ? t("admin.options.mode_light") : t("admin.options.mode_dark");
     const theme = (def as Record<string, string>)[mode] ?? "";
     const own = t("admin.options.default_label", { value: theme });
-    const pickName = t("admin.options.color_pick", { mode: name });
     const hex = h("input", { class: "input mono hex-f", type: "text", id: `${id}-${mode}`, autocomplete: "off", spellcheck: "false", maxlength: 9, placeholder: theme || null, "aria-label": t("admin.options.color_hex", { mode: name }) });
     const std = h("button", { class: "pot", type: "button", role: "radio", "aria-label": own, title: own });
-    // A custom property set through CSSOM: the admin's CSP refuses style attributes.
+    // Custom properties set through CSSOM: the admin's CSP refuses style attributes.
     std.style.setProperty("--pot-color", theme);
-    const pick = h("input", { class: "pot-in", type: "color", "aria-label": pickName });
-    const custom = h("label", { class: "pot custom", title: pickName }, icon("plus"), pick);
+    const custom = h("button", { class: "pot custom", type: "button", role: "radio" }, icon("plus"));
+    // The native picker lies under the "+" so it opens there; the swatch is the control, so the
+    // input takes no focus and is hidden from assistive tech.
+    const pick = h("input", { class: "pot-pick", type: "color", tabindex: -1, "aria-hidden": "true" });
+    /** The last custom color, so the arrow keys can go back to it. */
+    let last = "";
     const paint = (): void => {
-      const v = hex.value.trim();
+      const v = hex.value.trim() || theme;
       const mine = v.toLowerCase() !== theme.toLowerCase();
+      if (mine && HEX.test(v)) last = v;
       std.setAttribute("aria-checked", String(!mine));
-      // A label may not carry aria-checked; the picker inside it is the control, the class only paints.
-      custom.classList.toggle("is-sel", mine);
+      custom.setAttribute("aria-checked", String(mine));
+      std.tabIndex = mine ? -1 : 0;
+      custom.tabIndex = mine ? 0 : -1;
       const p = forPicker(v);
       if (p) pick.value = p;
-      if (mine && p) custom.style.setProperty("--pot-color", p);
-      else custom.style.removeProperty("--pot-color");
+      const plus = custom.querySelector("svg");
+      if (mine && p) {
+        custom.style.setProperty("--pot-color", p);
+        plus?.style.setProperty("color", inkOn(p));
+      } else {
+        custom.style.removeProperty("--pot-color");
+        plus?.style.removeProperty("color");
+      }
+      const said = mine ? t("admin.options.color_custom", { value: v }) : t("admin.options.color_custom_none");
+      custom.setAttribute("aria-label", said);
+      custom.title = said;
     };
-    std.addEventListener("click", () => {
-      hex.value = theme;
+    const choose = (v: string): void => {
+      hex.value = v;
       paint();
       changed();
-    });
-    pick.addEventListener("input", () => {
-      hex.value = pick.value;
-      paint();
-      changed();
-    });
+    };
+    const open = (): void => {
+      try {
+        pick.showPicker();
+      } catch {
+        pick.click();
+      }
+    };
+    std.addEventListener("click", () => choose(theme));
+    // Enter and Space reach a button as a click.
+    custom.addEventListener("click", open);
+    pick.addEventListener("input", () => choose(pick.value));
     hex.addEventListener("input", () => {
       paint();
       changed();
     });
+    const pots = h("div", { class: "pots", role: "radiogroup", "aria-labelledby": `${id}-${mode}-mode` }, std, h("span", { class: "pot-slot" }, custom, pick));
+    // Two swatches: every arrow goes to the other one and selects it. "+" with no custom color yet
+    // only takes focus; Enter or Space then opens the picker.
+    pots.addEventListener("keydown", (e) => {
+      if (!ARROWS.includes(e.key)) return;
+      e.preventDefault();
+      if (document.activeElement === std) {
+        custom.focus();
+        if (last) choose(last);
+      } else {
+        std.focus();
+        choose(theme);
+      }
+    });
     hexes.push(hex);
+    themes.push(theme);
     paints.push(paint);
-    const modeId = `${id}-${mode}-mode`;
-    return h("div", { class: "pot-row" }, h("span", { class: "pot-mode", id: modeId }, name), h("div", { class: "pots", role: "radiogroup", "aria-labelledby": modeId }, std, custom), hex);
+    return h("div", { class: "pot-row" }, h("span", { class: "pot-mode", id: `${id}-${mode}-mode` }, name), pots, hex);
   });
   const node = h("div", { class: "pot-rows", id, role: "group" }, ...rows);
+  const value = (i: number): string => hexes[i]?.value.trim() || (themes[i] ?? "");
   return {
     node,
     targets: [node],
     group: true,
-    get: () => ({ light: hexes[0]?.value.trim() ?? "", dark: hexes[1]?.value.trim() ?? "" }),
+    get: () => ({ light: value(0), dark: value(1) }),
     set: (v) => {
       const o = (v ?? {}) as Record<string, string>;
       MODES.forEach((m, i) => {

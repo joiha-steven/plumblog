@@ -117,6 +117,8 @@ async function cached(req, url, env, ctx, q) {
   const page = `/v${version}${tag}${url.pathname}`;
   const cacheKey = `${url.origin}/__page${typeof id === "string" ? `/${id}` : ""}${page}${q === undefined ? "" : `?q=${encodeURIComponent(q)}`}`;
   const hit = await caches.default.match(cacheKey);
+  // A cached redirect has no query in its Location: a request with one goes to wasm, which keeps it.
+  if (hit && hit.status >= 300 && hit.status < 400 && url.search !== "") return null;
   if (!hit) return q !== undefined ? [cacheKey, tag] : typeof id === "string" ? stored(req, env, ctx, `pages/${id}${page}`, cacheKey) : null;
   const etag = hit.headers.get("etag");
   if (etag !== null && req.headers.get("if-none-match") === etag) return notModified(etag);

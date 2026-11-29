@@ -7,3 +7,6 @@
 /* A number, a picture id or a color code needs a few characters, not the whole column. */
 .num-f, .hex-f { width: 100%; max-width: calc(var(--sp-40) * 3); }
 .one-choice { font: var(--type-body); }
+/* The "+" swatch and the native picker under it, so the picker opens at the swatch. */
+.pot-slot { position: relative; display: inline-grid; }
+.pot-pick { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
