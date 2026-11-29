@@ -105,6 +105,7 @@ worker   futures-core           # Stream trait to read theme.json in bounded chu
 worker   roxmltree              # tests only: feeds and sitemap parse as real XML
 worker   rusqlite               # tests only: EXPLAIN QUERY PLAN of every reader query
 worker   serde_json             # tests only: edits the JSON form of the embedded theme
+model    serde_json             # tests only: reads tests/sizes-cases.json, the cases the admin node tests run too
 cli      clap                   # argument parsing for the `blog` binary
 cli      ureq                   # blocking HTTPS to the Cloudflare REST API (setup, deploy)
 cli      serde                  # typed Cloudflare API responses
