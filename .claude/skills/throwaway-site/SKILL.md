@@ -1,0 +1,98 @@
+---
+name: throwaway-site
+description: Make a disposable plumblog site on Cloudflare for a drill (theme push, restore, deploy or rollback check), run the test, then delete the Worker, D1, R2, Turnstile widget and folder and verify each is gone. Use whenever a check needs a real Cloudflare site other than the demo.
+---
+
+# Throwaway site on Cloudflare
+
+Used for the #110 theme-push check and code-1's restore drill. It creates billable resources on
+the owner's account: get the owner's OK first (a test-deploy approval relayed by the main
+session counts). Never point anything at the demo (`plumblog-test`,
+demo-plumblog.stevensdesk.com), not even a read; it is someone else's measurement target.
+
+## 1. Build what you deploy
+
+From the repo (or worktree) root:
+
+```sh
+scripts/build-bundle "$SCRATCH/bundle"         # worker + assets + migrations, as a release ships
+cargo build --release -p plumblog-cli          # target/release/blog
+```
+
+A source-built `blog` refuses to deploy without `--bundle <dir>` (`release.dev_build`).
+
+## 2. Create the site
+
+Name it `plumblog-drill-<topic>` (lowercase, unique). `scripts/drill-teardown` refuses any other name.
+Export CLOUDFLARE_API_TOKEN from the owner's secret store; never print it. Use an empty folder
+outside the repo: `blog setup` writes `site.local.toml` and prints the owner's one-time setup
+code, so send its output to a file and never paste it.
+
+```sh
+mkdir "$SCRATCH/site" && cd "$SCRATCH/site"
+B=<repo>/target/release/blog
+$B setup --name plumblog-drill-<topic> --lang en > setup.log 2>&1
+$B deploy --bundle "$SCRATCH/bundle" > deploy.log 2>&1; grep -E "Smoke|Deployed" deploy.log
+```
+
+No `--domain`: the site lives at `https://plumblog-drill-<topic>.<subdomain>.workers.dev`
+(printed as "Site address"). Setup creates:
+- D1 `plumblog-drill-<topic>`;
+- R2 `plumblog-drill-<topic>-media`;
+- the Worker (workers.dev on) and its secrets;
+- the Turnstile widget `plumblog-plumblog-drill-<topic>`.
+
+## 3. Run the drill
+
+Run `blog` commands from the site folder. Watch the Worker while you test:
+
+```sh
+<repo>/tools/node_modules/.bin/wrangler tail plumblog-drill-<topic> --format json > tail.jsonl &
+```
+
+Then check logs (`theme.*`, `deploy.*` lines), outcomes and `cpuTime` in `tail.jsonl`.
+Read the page itself (`curl -s <site>/ | grep ...`), not just the smoke line. Send
+requests with a generic User-Agent (`-A plumblog-drill`) and no personal data.
+
+Theme push (#110):
+1. `$B theme new demo-theme`, then edit it.
+2. `$B theme check demo-theme`.
+3. `$B theme push demo-theme --bundle "$SCRATCH/bundle"`.
+4. Look for `theme.pushed_loaded` in the tail, and the edited value in the page's inlined CSS.
+5. `$B theme rollback`.
+
+Trap: to change the accent, edit the `[options.accent]` default. It overrides `[colors.*] accent`.
+
+Restore (code-1's drill):
+1. `$B restore <backup.sql> --yes --allow-other-site --bundle "$SCRATCH/bundle"`. It took about 7 s for 928 rows. It resets sign-in data and tokens to the backup.
+2. Media is not restored. Upload each file under `backups/media/media/` with
+   `wrangler r2 object put "plumblog-drill-<topic>-media/<key>" --file <f> --remote`.
+   This is slow: 246 files took 13 min.
+3. Compare with the source on the same URLs: status, `<title>`, a shasum of `<main>` with hosts stripped, and media answering 200.
+
+Keep logs worth keeping where the owner keeps measurements, never in the repo, and never name that place in the repo, a PR or an issue.
+
+## 4. Delete everything and verify
+
+From the repo root, with CLOUDFLARE_API_TOKEN exported:
+
+```sh
+scripts/drill-teardown plumblog-drill-<topic>
+```
+
+It does the following:
+1. Empties R2 through the REST API (the page store adds objects of its own) and deletes the bucket.
+2. Deletes the Worker, D1 and the Turnstile widget.
+3. Prints `gone:` or `LEFT:` for each one, and exits 1 if anything is left.
+
+A KV "Authentication error [code: 10000]" from `wrangler delete` is harmless. If any line reads
+`LEFT:`, fix the cause and run the script again; it is safe to repeat.
+
+Then:
+- `curl -s -o /dev/null -w '%{http_code}' <site>/` should give 404;
+- `rm -rf "$SCRATCH/site"` (it holds the setup code).
+
+Record in the issue:
+- what ran, with version ids;
+- what the page showed;
+- every `gone:` line.
