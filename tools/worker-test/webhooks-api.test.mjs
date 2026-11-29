@@ -137,3 +137,26 @@ test("a bad WEBHOOK_KEY: 503 webhook.key_invalid, logged, nothing saved", async 
   assert.equal(log[0].error_code, "webhook.key_invalid");
   assert.match(log[0].detail, /^webhook\.create\n/);
 });
+
+test("at most 15 webhooks: one more is 409 webhook.limit_reached, nothing saved; a delete makes room", async () => {
+  const MAX = 15; // plumblog_store::MAX_WEBHOOKS
+  const have = () => sql("SELECT count(*) AS n FROM webhooks")[0].n;
+  const make = (i) => api("POST", "/webhooks", { body: { url: `https://hooks.example.com/cap/${i}`, events: ["post.published"] } });
+  for (let i = have(); i < MAX - 1; i++) assert.equal((await make(i)).status, 201);
+  // Two at once for the last place: the count and the insert are one statement, so one wins.
+  const race = await Promise.all([make("race-a"), make("race-b")]);
+  console.log("race for the last place:", race.map((r) => r.status));
+  assert.deepEqual(race.map((r) => r.status).sort(), [201, 409]);
+  assert.equal(have(), MAX);
+  const over = await make("over");
+  console.log("over the cap:", over.status, over.text);
+  assert.deepEqual([over.status, over.json.error], [409, "webhook.limit_reached"]);
+  assert.ok(!over.text.includes("whsec_"));
+  // Only the Worker console logs this refusal, not the system log: the owner fixes it by deleting one, unlike a bad WEBHOOK_KEY.
+  assert.equal(sql("SELECT count(*) AS n FROM system_log WHERE kind = 'error'")[0].n, 0);
+  assert.equal(have(), MAX);
+  const id = (await api("GET", "/webhooks")).json.webhooks.at(-1).id;
+  assert.equal((await api("DELETE", `/webhooks/${id}`)).status, 204);
+  assert.equal((await make("after")).status, 201);
+  assert.equal(have(), MAX);
+});

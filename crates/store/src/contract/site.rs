@@ -20,7 +20,8 @@ fn at(mut c: NewComment, created_at: i64) -> NewComment {
 pub async fn comments_round_trip<S: Store>(db: &S) -> Check {
     let u = user(db, "alice").await?;
     let p = save(db, post(u, "vi", "p", PostStatus::Published)).await?;
-    let q = save(db, post(u, "vi", "q", PostStatus::Published)).await?;
+    // A draft: the queue still lists its comments, with the status saying so.
+    let q = save(db, post(u, "vi", "q", PostStatus::Draft)).await?;
     let c1 = ok(
         "add_comment",
         db.add_comment(at(comment(p, None, CommentStatus::Pending), 200))
@@ -114,7 +115,12 @@ async fn comment_queue<S: Store>(
         mores.push(more);
         after = Some((last.comment.created_at, last.comment.id));
         all.push((last.comment.created_at, last.comment.id));
-        let want_post = if last.comment.id == other { q } else { p };
+        let (want_post, want_status) = if last.comment.id == other {
+            (q, PostStatus::Draft)
+        } else {
+            (p, PostStatus::Published)
+        };
+        eq!("queue post status", last.post_status, want_status)?;
         let stored = ok("get_post", db.get_post(want_post).await)?;
         eq!(
             "queue row carries its post",
@@ -123,12 +129,14 @@ async fn comment_queue<S: Store>(
                 last.post_lang.as_str(),
                 last.post_slug.as_str(),
                 last.post_title.as_str(),
+                last.post_status,
             ),
             (
                 want_post,
                 stored.lang.as_str(),
                 stored.slug.as_str(),
                 stored.title.as_str(),
+                stored.status,
             ),
         )?;
     }
@@ -517,6 +525,27 @@ pub async fn webhooks_round_trip<S: Store>(db: &S) -> Check {
         "one left",
         ok("list_webhooks", db.list_webhooks().await)?.len(),
         1,
+    )?;
+    for i in 1..crate::MAX_WEBHOOKS {
+        ok(
+            "create_webhook up to the cap",
+            db.create_webhook(nw(&format!("https://{i}.example"))).await,
+        )?;
+    }
+    fails(
+        "create_webhook over the cap",
+        db.create_webhook(nw("https://over.example")).await,
+        ErrorCode::WebhookLimit,
+    )?;
+    ok("delete_webhook", db.delete_webhook(b).await)?;
+    ok(
+        "create_webhook after a delete",
+        db.create_webhook(nw("https://again.example")).await,
+    )?;
+    eq!(
+        "at the cap",
+        ok("list_webhooks", db.list_webhooks().await)?.len(),
+        crate::MAX_WEBHOOKS,
     )
 }
 

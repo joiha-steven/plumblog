@@ -127,6 +127,7 @@ impl CommentStore for MemoryStore {
                         post_lang: p.lang.clone(),
                         post_slug: p.slug.clone(),
                         post_title: p.title.clone(),
+                        post_status: p.status,
                     })
                 })
                 .collect()

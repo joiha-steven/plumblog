@@ -285,6 +285,16 @@ mod tests {
         delivery_limit, gate_used, publish_used,
     };
 
+    /// One event to every webhook fits one normal cron run (`plumblog_store::MAX_WEBHOOKS`).
+    #[test]
+    fn the_webhook_cap_fits_one_cron_run() {
+        let normal = delivery_limit(gate_used(false) + publish_used(0));
+        assert!(
+            u32::try_from(plumblog_store::MAX_WEBHOOKS).unwrap() <= normal,
+            "{normal}"
+        );
+    }
+
     #[test]
     fn runs_stay_inside_the_subrequest_cap() {
         for used in 0..=SUBREQUESTS - DELIVERY_FIXED {

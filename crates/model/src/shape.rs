@@ -262,7 +262,9 @@ const COMMENT_QUEUE_ITEM: &[Prop] = &[
     p("id", Ty::Int),
     p("post_id", Ty::Int),
     p("post_title", Ty::Str),
-    p("post_url", Ty::Str),
+    p("post_status", Ty::Code("POST_STATUSES")),
+    // `null` unless the post is published: a draft, scheduled or trashed post has no page.
+    nullable("post_url", Ty::Str),
     p("author_name", Ty::Str),
     p("body_html", Ty::Str),
     p("status", Ty::Code("COMMENT_STATUSES")),

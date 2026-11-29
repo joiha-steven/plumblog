@@ -98,6 +98,7 @@ test("approve through the API: the queue lists it, then the post page shows it (
   assert.equal(item.author_name, "Queue Reader");
   assert.equal(item.body_html, "<p>Waiting <strong>for</strong> review</p>\n");
   assert.equal(item.post_url, `${w.url}${POST}`);
+  assert.equal(item.post_status, "published");
   const [post] = sql("SELECT id, title FROM posts WHERE slug = 'first-post'");
   assert.equal(item.post_id, post.id);
   assert.equal(item.post_title, post.title);
@@ -166,6 +167,29 @@ test("the queue pages by cursor, oldest first, every comment once", async () => 
   const want = sql("SELECT id FROM comments WHERE status = 'pending' ORDER BY created_at, id").map((r) => r.id);
   assert.deepEqual(seen, want);
   assert.equal((await api("GET", "/comments/counts")).json.pending, want.length);
+});
+
+test("a comment on a post readers cannot open has its status and no link", async () => {
+  const [draft] = sql("SELECT id, title FROM posts WHERE slug = 'slow-mornings'");
+  sql(
+    `UPDATE posts SET status = 'draft', published_at = NULL WHERE id = ${draft.id}; ` +
+      `INSERT INTO comments (post_id, parent_id, author_name, body, body_html, status, created_at) VALUES (${draft.id}, NULL, 'Late Reader', 'On a draft', NULL, 'pending', ${T});`,
+  );
+  const id = sql("SELECT id FROM comments ORDER BY id DESC LIMIT 1")[0].id;
+  let item;
+  for (let cursor = null, n = 0; !item && n < 50; n++) {
+    const r = await api("GET", `/comments/queue?limit=100${cursor ? `&cursor=${cursor}` : ""}`);
+    assert.deepEqual(checkShape(SHAPES, lists, "comment_queue_page", r.json), []);
+    item = r.json.comments.find((c) => c.id === id);
+    cursor = r.json.next_cursor;
+    if (!cursor) break;
+  }
+  console.log("draft item:", JSON.stringify(item));
+  assert.equal(item.post_status, "draft");
+  assert.equal(item.post_url, null);
+  assert.equal(item.post_title, draft.title);
+  assert.equal(item.body_html, "<p>On a draft</p>\n", "a row without stored HTML is rendered");
+  assert.equal((await api("DELETE", `/comments/${id}`)).status, 204);
 });
 
 test("a read token cannot moderate or read the queue; anonymous is 401; nothing changes", async () => {

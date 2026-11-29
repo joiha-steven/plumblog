@@ -34,14 +34,15 @@ pub struct Comment {
     pub created_at: i64,
 }
 
-/// A comment in the moderation queue and its post's language, slug and title (for the
-/// public link and context).
+/// A comment in the moderation queue and its post's language, slug, title and status (for
+/// the public link, only when readers can open it, and context).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueuedComment {
     pub comment: Comment,
     pub post_lang: String,
     pub post_slug: String,
     pub post_title: String,
+    pub post_status: PostStatus,
 }
 
 /// How many comments hold each status; a status with none is 0.

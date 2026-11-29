@@ -749,8 +749,8 @@ pub struct PostUrls(Option<(String, String)>);
 /// Reads the settings post URLs need, once: a cron run publishing many posts makes one
 /// query for all of them, not one each (`webhooks::PUBLISH_FIXED`). 1 query.
 pub async fn post_urls(store: &D1Store) -> PostUrls {
-    match Db(store).settings().await {
-        Ok(s) => PostUrls(Some((public_origin(&s).to_owned(), s.lang.clone()))),
+    match try_post_urls(store).await {
+        Ok(urls) => urls,
         Err(e) => {
             warn(&format!(
                 "webhook.post_url: settings unreadable ({e}); using {UNSET_ORIGIN}"
@@ -758,6 +758,19 @@ pub async fn post_urls(store: &D1Store) -> PostUrls {
             PostUrls(None)
         }
     }
+}
+
+/// [`post_urls`] for a caller that must not show placeholder links: the settings read's
+/// error, for the caller to log and answer. 1 query.
+///
+/// # Errors
+/// The settings read.
+pub async fn try_post_urls(store: &D1Store) -> plumblog_model::Result<PostUrls> {
+    let s = Db(store).settings().await?;
+    Ok(PostUrls(Some((
+        public_origin(&s).to_owned(),
+        s.lang.clone(),
+    ))))
 }
 
 impl PostUrls {

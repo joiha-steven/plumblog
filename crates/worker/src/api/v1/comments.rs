@@ -7,7 +7,7 @@ use plumblog_auth::base64url;
 use plumblog_markdown::render_comment;
 use plumblog_model::{CommentId, ErrorCode, Result};
 use plumblog_store::comment::moderate;
-use plumblog_store::{Actor, CommentStatus, CommentStore, Moderation, QueuedComment};
+use plumblog_store::{Actor, CommentStatus, CommentStore, Moderation, PostStatus, QueuedComment};
 use plumblog_syslog::Scope;
 
 use super::Input;
@@ -45,7 +45,7 @@ fn cursor(at: i64, id: CommentId) -> String {
 }
 
 /// Key for key as `shape::COMMENT_QUEUE_ITEM`.
-fn item_json(q: &QueuedComment, url: String) -> String {
+fn item_json(q: &QueuedComment, url: Option<String>) -> String {
     let c = &q.comment;
     // Rows from before migration 0004 have no stored HTML: render them as the page does.
     let html = c
@@ -56,7 +56,8 @@ fn item_json(q: &QueuedComment, url: String) -> String {
         ("id", Out::Int(c.id.0)),
         ("post_id", Out::Int(c.post_id.0)),
         ("post_title", Out::Str(q.post_title.clone())),
-        ("post_url", Out::Str(url)),
+        ("post_status", Out::Str(q.post_status.as_str().to_owned())),
+        ("post_url", url.map_or(Out::Null, Out::Str)),
         ("author_name", Out::Str(c.author_name.clone())),
         ("body_html", Out::Str(html)),
         ("status", Out::Str(c.status.as_str().to_owned())),
@@ -71,10 +72,22 @@ pub async fn queue(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let n = limit(input)?;
     let after = after(input)?;
     let (rows, more) = ctx.store.list_comments_by_status(status, after, n).await?;
-    let urls = crate::pages::post_urls(&ctx.store).await;
+    // A failed read fails the page: a moderator must never follow a placeholder link.
+    let urls = crate::pages::try_post_urls(&ctx.store).await.map_err(|e| {
+        worker::console_error!(
+            "[{}] comment.queue: settings unreadable for post URLs: {e}",
+            ctx.request_id.as_str()
+        );
+        e
+    })?;
     let items: Vec<String> = rows
         .iter()
-        .map(|q| item_json(q, urls.url(&q.post_lang, &q.post_slug)))
+        .map(|q| {
+            // Only a published post has a page readers (and the moderator) can open.
+            let url = (q.post_status == PostStatus::Published)
+                .then(|| urls.url(&q.post_lang, &q.post_slug));
+            item_json(q, url)
+        })
         .collect();
     let next = match rows.last() {
         Some(q) if more => Out::Str(cursor(q.comment.created_at, q.comment.id)),

@@ -26,6 +26,7 @@ export const ERROR_CODES = [
   "webhook.url_blocked",
   "webhook.secret_unreadable",
   "webhook.delivery_failed",
+  "webhook.limit_reached",
   "input.too_complex",
   "post.published_in_future",
   "comments.unavailable",
@@ -240,7 +241,8 @@ export interface CommentQueueItem {
   id: number;
   post_id: number;
   post_title: string;
-  post_url: string;
+  post_status: PostStatus;
+  post_url: string | null;
   author_name: string;
   body_html: string;
   status: CommentStatus;
@@ -533,7 +535,8 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "id": "integer",
     "post_id": "integer",
     "post_title": "string",
-    "post_url": "string",
+    "post_status": "code:POST_STATUSES",
+    "post_url": "string|null",
     "author_name": "string",
     "body_html": "string",
     "status": "code:COMMENT_STATUSES",

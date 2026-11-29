@@ -1,6 +1,6 @@
 use plumblog_model::{CommentId, PostId, Result};
 use plumblog_store::{
-    Comment, CommentCounts, CommentStatus, CommentStore, NewComment, QueuedComment,
+    Comment, CommentCounts, CommentStatus, CommentStore, NewComment, PostStatus, QueuedComment,
 };
 use worker::wasm_bindgen::JsValue;
 
@@ -168,7 +168,7 @@ impl CommentStore for D1Store {
         let s = self.stmt(
             "list_comments_by_status",
             "SELECT c.id, c.post_id, c.parent_id, c.author_name, c.body, c.body_html, c.status, \
-             c.created_at, p.lang, p.slug, p.title FROM comments c JOIN posts p ON p.id = c.post_id \
+             c.created_at, p.lang, p.slug, p.title, p.status FROM comments c JOIN posts p ON p.id = c.post_id \
              WHERE c.status = ?1 AND (?2 IS NULL OR (c.created_at, c.id) > (?2, ?3)) \
              ORDER BY c.created_at, c.id LIMIT ?4",
             &[
@@ -188,6 +188,7 @@ impl CommentStore for D1Store {
                     post_lang: r.text()?,
                     post_slug: r.text()?,
                     post_title: r.text()?,
+                    post_status: r.code("post status", PostStatus::parse)?,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

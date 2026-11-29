@@ -73,6 +73,8 @@ stable_codes! {
         WebhookUrlBlocked => "webhook.url_blocked",
         WebhookSecretUnreadable => "webhook.secret_unreadable",
         WebhookDeliveryFailed => "webhook.delivery_failed",
+        // The site already has `plumblog_store::MAX_WEBHOOKS`: delete one first.
+        WebhookLimit => "webhook.limit_reached",
         TooComplex => "input.too_complex",
         // `status` published with a `published_at` in the future: use `scheduled` instead.
         PostPublishedInFuture => "post.published_in_future",
@@ -346,6 +348,7 @@ mod tests {
                     "webhook.secret_unreadable"
                 ),
                 (ErrorCode::WebhookDeliveryFailed, "webhook.delivery_failed"),
+                (ErrorCode::WebhookLimit, "webhook.limit_reached"),
                 (ErrorCode::TooComplex, "input.too_complex"),
                 (ErrorCode::PostPublishedInFuture, "post.published_in_future"),
                 (ErrorCode::CommentsUnavailable, "comments.unavailable"),
