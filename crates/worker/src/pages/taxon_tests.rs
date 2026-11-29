@@ -19,7 +19,7 @@ fn page(db: &MemoryStore, path: &str, q: &str) -> (u16, String, bool) {
             cacheable,
             ..
         } => (status, body, cacheable),
-        Outcome::Redirect(to) => (301, to, true),
+        Outcome::Redirect(to) | Outcome::Stored(to) => (301, to, true),
     }
 }
 

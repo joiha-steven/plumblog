@@ -129,6 +129,7 @@ fn status(code: ErrorCode) -> u16 {
         ErrorCode::InvalidInput
         | ErrorCode::PostPublishedInFuture
         | ErrorCode::RedirectFromInvalid
+        | ErrorCode::RedirectFromLive
         | ErrorCode::PasskeyInvalid
         | ErrorCode::WebhookUrlBlocked
         | ErrorCode::CommentName

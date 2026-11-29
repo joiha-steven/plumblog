@@ -841,3 +841,77 @@ pub async fn redirect_post_and_author_rows_are_independent<S: Store>(db: &S) -> 
         ),
     )
 }
+
+/// When both spellings of a URL have a row (an owner's `/x` and an old `/en/x`), the exact
+/// spelling wins on every store.
+pub async fn redirect_exact_spelling_wins<S: Store>(db: &S) -> Check {
+    ok("raw", db.put_redirect_raw("/x", "/a", 1).await)?;
+    ok("raw", db.put_redirect_raw("/en/x", "/b", 1).await)?;
+    let to = |p: &'static str| async move {
+        Ok::<_, String>(ok("hit", db.find_redirect_hit(p, "en").await)?.map(|h| h.to))
+    };
+    eq!(
+        "the row of the requested spelling answers",
+        (to("/x").await?, to("/en/x").await?),
+        (Some("/a".to_owned()), Some("/b".to_owned())),
+    )
+}
+
+/// An owner cannot redirect away from the path of a published post, in either spelling; a
+/// draft's path or another language's is free.
+pub async fn redirect_from_a_live_post_is_refused<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    save(db, post(u, "en", "live", PostStatus::Published)).await?;
+    save(db, post(u, "vi", "song", PostStatus::Published)).await?;
+    save(db, post(u, "en", "draft", PostStatus::Draft)).await?;
+    for from in ["/live", "/en/live", "/live/", "/vi/song"] {
+        fails(
+            &format!("redirect from {from}"),
+            db.put_redirect(from, "/z", 1).await,
+            ErrorCode::RedirectFromLive,
+        )?;
+    }
+    for from in ["/draft", "/vi/live", "/song", "/author/live"] {
+        ok(
+            &format!("redirect from {from}"),
+            db.put_redirect(from, "/z", 2).await,
+        )?;
+    }
+    eq!(
+        "refused rows were not written",
+        ok("list", db.list_redirects().await)?.len(),
+        4,
+    )
+}
+
+/// Rows into a trashed post stay (a restore brings the page back); deleting the post for good
+/// removes them, whichever spelling they point at.
+pub async fn redirect_rows_follow_a_posts_trash_and_delete<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let p = post(u, "en", "a", PostStatus::Published);
+    let id = save(db, p.clone()).await?;
+    let mut moved = update(db, id, p).await?;
+    moved.slug = "b".into();
+    save(db, moved).await?;
+    ok("owner row", db.put_redirect("/old", "/b", 3).await)?;
+    let rows = |label: &'static str| async move {
+        Ok::<_, String>(
+            ok(label, db.list_redirects().await)?
+                .into_iter()
+                .map(|r| r.from_path)
+                .collect::<Vec<_>>(),
+        )
+    };
+    eq!(
+        "rows to /b",
+        rows("list").await?,
+        vec!["/en/a".to_owned(), "/old".to_owned()]
+    )?;
+    ok("trash", db.trash_post(id, 4).await)?;
+    eq!("kept while trashed", rows("list").await?.len(), 2)?;
+    ok("restore", db.restore_post(id, 5).await)?;
+    eq!("kept after a restore", rows("list").await?.len(), 2)?;
+    ok("trash", db.trash_post(id, 6).await)?;
+    ok("delete", db.delete_post(id).await)?;
+    eq!("gone with the post", rows("list").await?.len(), 0)
+}

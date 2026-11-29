@@ -49,7 +49,35 @@ pub enum Outcome {
         /// never let a cache keep it (see `cache_policy`).
         cacheable: bool,
     },
+    /// A deterministic redirect (the default language's prefixed URL to its root, a page-1
+    /// URL...): the same until the content version changes, so the edge keeps it.
     Redirect(String),
+    /// A redirect an owner or a rename stored in `redirects`. Not kept by the edge, and the
+    /// browser may keep it for an hour only: a post may later take the old address back.
+    Stored(String),
+}
+
+/// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic one
+/// (browsers revalidate, the edge keeps it until the content version moves), an hour for a
+/// stored one.
+fn redirect_cache_control(stored: bool) -> &'static str {
+    if stored {
+        "public, max-age=3600"
+    } else {
+        cache_policy(200, true).1
+    }
+}
+
+/// A 301 to `to` on this site, with `cache-control` set (`Response::redirect` has immutable
+/// headers).
+fn moved(origin: &str, to: &str, stored: bool) -> Result<Response> {
+    let h = Headers::new();
+    h.set(
+        "location",
+        worker::Url::parse(&format!("{origin}{to}"))?.as_str(),
+    )?;
+    h.set("cache-control", redirect_cache_control(stored))?;
+    Ok(Response::empty()?.with_status(301).with_headers(h))
 }
 
 /// Why a page could not be rendered: the theme's templates failed (a pushed theme may then
@@ -189,11 +217,20 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     match outcome {
         // `to` comes from routes:: builders (a `/`-rooted path without `//`); it is appended
         // to our own origin, never resolved against the request, so it cannot leave the site.
-        Outcome::Redirect(to) => {
+        Outcome::Redirect(ref to) | Outcome::Stored(ref to) => {
             if !to.starts_with('/') || to.starts_with("//") {
                 return Ok(failure(&format!("refused redirect target {to:?}")));
             }
-            Response::redirect_with_status(worker::Url::parse(&format!("{origin}{to}"))?, 301)
+            let stored = matches!(outcome, Outcome::Stored(_));
+            let mut resp = moved(&origin, to, stored)?;
+            resp.headers_mut()
+                .set("x-plumblog-cache", cache::Lookup::Bypass.label())?;
+            // A query string is no part of the key: a redirect that came with one is not kept.
+            if !stored && url.query().is_none() && matches!(lookup, cache::Lookup::Miss) {
+                resp.headers_mut().set("x-plumblog-cache", lookup.label())?;
+                cache::put_later(ctx, env, key, resp.cloned()?, None);
+            }
+            Ok(resp)
         }
         Outcome::Page {
             status,
@@ -372,11 +409,13 @@ async fn live<S: ExtSource + SearchSource>(
             cacheable,
         } => (status, content_type, body, cacheable),
         // Built by `search_redirect` from a constant path: never leaves the site.
-        Outcome::Redirect(to) if to.starts_with("/search") => {
+        Outcome::Redirect(to) | Outcome::Stored(to) if to.starts_with("/search") => {
             let url = worker::Url::parse(&format!("{origin}{to}"))?;
             return Response::redirect_with_status(url, 301);
         }
-        Outcome::Redirect(to) => return Ok(failure(&format!("live page redirected to {to:?}"))),
+        Outcome::Redirect(to) | Outcome::Stored(to) => {
+            return Ok(failure(&format!("live page redirected to {to:?}")));
+        }
     };
     let h = Headers::new();
     h.set("content-type", content_type)?;
@@ -1373,16 +1412,17 @@ impl<S: ReaderSource> Pages<'_, S> {
         path: &str,
         root: String,
     ) -> std::result::Result<Outcome, String> {
-        Ok(Outcome::Redirect(
-            self.redirect(path).await?.unwrap_or(root),
-        ))
+        Ok(match self.redirect(path).await? {
+            Some(to) => Outcome::Stored(to),
+            None => Outcome::Redirect(root),
+        })
     }
 
     /// The one place a reader 404 is decided (the feed's included): a stored redirect
     /// answers first, else the theme's 404 page.
     async fn missing(&self, path: &str) -> std::result::Result<Outcome, String> {
         match self.redirect(path).await? {
-            Some(to) => Ok(Outcome::Redirect(to)),
+            Some(to) => Ok(Outcome::Stored(to)),
             None => self.not_found_page().await,
         }
     }

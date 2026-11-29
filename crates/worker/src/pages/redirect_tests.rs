@@ -13,7 +13,7 @@ use plumblog_store::{
 fn get(db: &MemoryStore, path: &str) -> (u16, String) {
     match run(render(&Db(db), &Db(db), &Db(db), path, "")).unwrap() {
         Outcome::Page { status, body, .. } => (status, body),
-        Outcome::Redirect(to) => (301, to),
+        Outcome::Redirect(to) | Outcome::Stored(to) => (301, to),
     }
 }
 
@@ -273,4 +273,31 @@ fn old_chains_are_followed_to_five_hops_and_cycles_are_refused() {
     raw("/en/n", "/en/m");
     assert_eq!(get(&db, "/p").0, 404);
     assert_eq!(get(&db, "/m").0, 404);
+}
+
+#[test]
+fn stored_redirects_are_kept_for_an_hour_and_deterministic_ones_follow_the_version() {
+    assert_eq!(
+        super::redirect_cache_control(true),
+        "public, max-age=3600",
+        "a post may take the old address back, so browsers must not keep it forever"
+    );
+    let det = super::redirect_cache_control(false);
+    assert!(
+        det.contains("max-age=0") && det.contains("s-maxage="),
+        "{det}"
+    );
+}
+
+#[test]
+fn only_stored_rows_answer_as_stored_redirects() {
+    let db = site();
+    let id = save(&db, None, "en", "old");
+    save(&db, Some(id), "en", "new");
+    let outcome = |path: &str| run(render(&Db(&db), &Db(&db), &Db(&db), path, "")).unwrap();
+    assert_eq!(outcome("/old"), Outcome::Stored("/new".to_owned()));
+    // The default language's prefixed URL of a live post: deterministic, edge-cacheable.
+    assert_eq!(outcome("/en/new"), Outcome::Redirect("/new".to_owned()));
+    // ... unless a stored row starts there: then it is the stored answer, one hop.
+    assert_eq!(outcome("/en/old"), Outcome::Stored("/new".to_owned()));
 }

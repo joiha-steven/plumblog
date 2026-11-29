@@ -3,7 +3,7 @@ use plumblog_model::{Result, UserId};
 use super::{MemoryStore, State, invalid};
 use crate::{
     PostKind, PostStatus, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects,
-    normalize_from, normalize_to, other_spelling,
+    from_is_live, normalize_from, normalize_to, other_spelling, post_key,
 };
 
 impl State {
@@ -127,6 +127,16 @@ impl RedirectStore for MemoryStore {
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()> {
         // The shared helper does not bump: save_post bumps once for the whole save.
         self.write(|s| {
+            let lang = s.default_lang();
+            if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
+                let live = s
+                    .posts
+                    .values()
+                    .any(|p| p.status == PostStatus::Published && p.lang == l && p.slug == slug);
+                if live {
+                    return Err(from_is_live());
+                }
+            }
             s.put_redirect(from, to, now)?;
             s.bump();
             Ok(())

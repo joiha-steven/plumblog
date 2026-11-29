@@ -384,8 +384,18 @@ impl PostStore for D1Store {
             "DELETE FROM posts WHERE id = ? AND status = 'trashed'",
             &[bound(id.0)],
         )?;
-        let results = self.batch("delete_post", vec![fts, del]).await?;
-        if Self::changes("delete_post", &results[1])? == 0 {
+        // Rows that pointed at the post's path (either spelling) have no page to reach now;
+        // while it only sat in the trash they stayed, for a restore.
+        let rows = self.stmt(
+            "delete_post_redirects",
+            &format!(
+                "DELETE FROM redirects WHERE to_path IN {}",
+                live_paths_of("id = ? AND status = 'trashed'")
+            ),
+            &[bound(id.0), bound(id.0)],
+        )?;
+        let results = self.batch("delete_post", vec![fts, rows, del]).await?;
+        if Self::changes("delete_post", &results[2])? == 0 {
             return Err(explain_miss(self, id, "must be trashed before it is deleted").await);
         }
         Ok(())

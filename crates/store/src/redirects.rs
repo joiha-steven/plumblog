@@ -162,6 +162,29 @@ pub fn other_spelling(default_lang: &str, path: &str) -> String {
     }
 }
 
+/// The `(lang, slug)` of the post a path would be: `/<slug>` is the default language's,
+/// `/<lang>/<slug>` another's; `None` for any other shape (a deeper path, an author URL...).
+#[must_use]
+pub fn post_key(default_lang: &str, path: &str) -> Option<(String, String)> {
+    let single = |s: &str| !s.is_empty() && !s.contains('/');
+    let rest = path.strip_prefix('/')?;
+    if single(rest) {
+        return Some((default_lang.to_owned(), rest.to_owned()));
+    }
+    let (lang, slug) = rest.split_once('/')?;
+    (plumblog_model::is_lang(lang) && single(slug)).then(|| (lang.to_owned(), slug.to_owned()))
+}
+
+/// The error of a redirect away from a published post's path.
+#[must_use]
+pub fn from_is_live() -> plumblog_model::Error {
+    plumblog_model::Error::new(
+        plumblog_model::ErrorCode::RedirectFromLive,
+        "from: a published page lives at this address",
+    )
+    .at("from")
+}
+
 /// The default language from the stored `site_lang` JSON (`"vi"`), as the reader reads it:
 /// the stored value when it is a language code ([`plumblog_model::is_lang`]), else `en`.
 #[must_use]

@@ -116,6 +116,13 @@ impl PostStore for MemoryStore {
                     id.0
                 )));
             }
+            // Rows that pointed at the deleted post's path (either spelling) have no page to
+            // reach; while it only sat in the trash they stayed, for a restore.
+            let path = post_path(&p.lang, &p.slug);
+            let lang = s.default_lang();
+            let other = crate::other_spelling(&lang, &path);
+            s.redirects
+                .retain(|_, r| r.to_path != path && r.to_path != other);
             s.posts.remove(&id);
             s.fts.remove(&id);
             s.client_ids.remove(&id);

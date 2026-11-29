@@ -5,6 +5,7 @@ use plumblog_store::{
     OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_USER_KEY, ProfileUpdate, SiteStore, User, UserStore,
 };
 
+use super::redirects::{SLUG_TRIES, author_slug_stmts};
 use super::{
     D1Store, Failure, Row, Stmt, bound, bump, bump_if, guard, int, invalid, opt_text,
     proof_condition, proof_gone, proof_guard, storage, text,
@@ -339,35 +340,45 @@ impl UserStore for D1Store {
     }
 
     async fn update_profile(&self, id: UserId, profile: ProfileUpdate, now: i64) -> Result<()> {
-        let s = self.stmt(
-            "update_profile",
-            "UPDATE users SET login = ?, slug = ?, display_name = ?, bio = ?, updated_at = ? \
-             WHERE id = ?",
-            &[
-                text(&profile.login),
-                text(&profile.slug),
-                text(&profile.display_name),
-                text(&profile.bio),
-                int(now)?,
-                bound(id.0),
-            ],
-        )?;
-        // Bump only if the user exists; a conflict rolls back everything. The author URL
-        // redirects read the old slug, so they run before the update.
-        let bump = bump_if(
-            self,
-            "EXISTS (SELECT 1 FROM users WHERE id = ?)",
-            &[bound(id.0)],
-        )?;
-        let mut stmts = vec![bump];
-        stmts.extend(super::redirects::author_slug_stmts(self, id.0, &profile.slug, now).await?);
-        stmts.push(s);
-        let at = stmts.len() - 1;
-        let results = self.batch("update_profile", stmts).await?;
-        if Self::changes("update_profile", &results[at])? == 0 {
-            return Err(user_not_found(id));
+        // The author URL redirects are built from the old slug, read before the batch; the
+        // batch's guard aborts if another rename got in between, and then we read again.
+        for _ in 0..SLUG_TRIES {
+            let s = self.stmt(
+                "update_profile",
+                "UPDATE users SET login = ?, slug = ?, display_name = ?, bio = ?, updated_at = ? \
+                 WHERE id = ?",
+                &[
+                    text(&profile.login),
+                    text(&profile.slug),
+                    text(&profile.display_name),
+                    text(&profile.bio),
+                    int(now)?,
+                    bound(id.0),
+                ],
+            )?;
+            let moved = author_slug_stmts(self, id.0, &profile.slug, now).await?;
+            // Bump only if the user exists; a conflict rolls back everything.
+            let mut stmts: Vec<Stmt> = moved.guard(self, id.0)?.into_iter().collect();
+            stmts.push(bump_if(
+                self,
+                "EXISTS (SELECT 1 FROM users WHERE id = ?)",
+                &[bound(id.0)],
+            )?);
+            stmts.extend(moved.stmts);
+            stmts.push(s);
+            let at = stmts.len() - 1;
+            match self.batch_guarded("update_profile", stmts).await {
+                Ok(results) => {
+                    if Self::changes("update_profile", &results[at])? == 0 {
+                        return Err(user_not_found(id));
+                    }
+                    return Ok(());
+                }
+                Err(Failure::Guard) => {}
+                Err(Failure::Error(e)) => return Err(e),
+            }
         }
-        Ok(())
+        Err(slug_race())
     }
 
     async fn set_password(&self, id: UserId, hash: Option<String>, now: i64) -> Result<()> {
@@ -405,88 +416,16 @@ impl UserStore for D1Store {
         session: NewSession,
         now: i64,
     ) -> Result<i64> {
-        if session.user_id != id {
-            return Err(invalid(format!(
-                "session for user {} given for user {}",
-                session.user_id.0, id.0
-            )));
-        }
-        // Passkey-only (`hash = None`): the account must still have no password when the
-        // batch runs, or an owner reset racing this change would be left unusable.
-        let condition = if hash.is_some() {
-            "EXISTS (SELECT 1 FROM users WHERE id = ?)"
-        } else {
-            "EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash IS NULL)"
-        };
-        let mut stmts = vec![
-            proof_guard(self, id, &session.proof, session.created_at)?,
-            guard(self, "change_password_guard", condition, &[bound(id.0)])?,
-        ];
-        let write = if let Some(p) = &profile {
-            stmts.push(bump(self)?);
-            stmts.extend(super::redirects::author_slug_stmts(self, id.0, &p.slug, now).await?);
-            self.stmt(
-                "change_password",
-                "UPDATE users SET login = ?, slug = ?, display_name = ?, bio = ?, \
-                 password_hash = ?, updated_at = ? WHERE id = ?",
-                &[
-                    text(&p.login),
-                    text(&p.slug),
-                    text(&p.display_name),
-                    text(&p.bio),
-                    opt_text(hash.as_deref()),
-                    int(now)?,
-                    bound(id.0),
-                ],
-            )?
-        } else {
-            self.stmt(
-                "change_password",
-                "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
-                &[opt_text(hash.as_deref()), int(now)?, bound(id.0)],
-            )?
-        };
-        stmts.push(write);
-        stmts.push(self.stmt(
-            "change_password_sessions",
-            "DELETE FROM sessions WHERE user_id = ?",
-            &[bound(id.0)],
-        )?);
-        stmts.push(self.stmt(
-            "change_password_session",
-            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-            &[
-                text(&session.token_hash),
-                bound(id.0),
-                int(session.created_at)?,
-                int(session.expires_at)?,
-            ],
-        )?);
-        let results = match self.batch_guarded("change_password", stmts).await {
-            Ok(r) => r,
-            Err(Failure::Guard)
-                if !self
-                    .proof_holds(id, &session.proof, session.created_at)
-                    .await? =>
+        for _ in 0..SLUG_TRIES {
+            match self
+                .change_password_once(id, hash.as_deref(), profile.as_ref(), &session, now)
+                .await
             {
-                self.get_user(id).await?;
-                return Err(proof_gone());
+                Err(e) if e.detail == SLUG_RACE => {}
+                other => return other,
             }
-            Err(Failure::Guard) if hash.is_none() => {
-                // Which half of the guard failed: a missing user, or one with a password.
-                self.get_user(id).await?;
-                return Err(Error::new(
-                    ErrorCode::Conflict,
-                    "passkey-only change, but the account has a password",
-                ));
-            }
-            Err(Failure::Guard) => return Err(user_not_found(id)),
-            Err(Failure::Error(e)) => return Err(e),
-        };
-        let last = results
-            .last()
-            .ok_or_else(|| storage("change_password", "batch returned no results"))?;
-        Self::last_row_id("change_password_session", last)
+        }
+        Err(slug_race())
     }
 
     async fn set_role(&self, by: &Admin, id: UserId, role: Role, now: i64) -> Result<()> {
@@ -574,4 +513,119 @@ impl UserStore for D1Store {
                 }
             })
     }
+}
+
+impl D1Store {
+    /// One attempt of `change_password`; a slug that moved under it is [`slug_race`].
+    async fn change_password_once(
+        &self,
+        id: UserId,
+        hash: Option<&str>,
+        profile: Option<&ProfileUpdate>,
+        session: &NewSession,
+        now: i64,
+    ) -> Result<i64> {
+        if session.user_id != id {
+            return Err(invalid(format!(
+                "session for user {} given for user {}",
+                session.user_id.0, id.0
+            )));
+        }
+        // Passkey-only (`hash = None`): the account must still have no password when the
+        // batch runs, or an owner reset racing this change would be left unusable.
+        let condition = if hash.is_some() {
+            "EXISTS (SELECT 1 FROM users WHERE id = ?)"
+        } else {
+            "EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash IS NULL)"
+        };
+        let mut stmts = vec![
+            proof_guard(self, id, &session.proof, session.created_at)?,
+            guard(self, "change_password_guard", condition, &[bound(id.0)])?,
+        ];
+        let mut slug_read = None;
+        let write = if let Some(p) = profile {
+            let moved = author_slug_stmts(self, id.0, &p.slug, now).await?;
+            stmts.extend(moved.guard(self, id.0)?);
+            stmts.push(bump(self)?);
+            slug_read = moved.old;
+            stmts.extend(moved.stmts);
+            self.stmt(
+                "change_password",
+                "UPDATE users SET login = ?, slug = ?, display_name = ?, bio = ?, \
+                 password_hash = ?, updated_at = ? WHERE id = ?",
+                &[
+                    text(&p.login),
+                    text(&p.slug),
+                    text(&p.display_name),
+                    text(&p.bio),
+                    opt_text(hash),
+                    int(now)?,
+                    bound(id.0),
+                ],
+            )?
+        } else {
+            self.stmt(
+                "change_password",
+                "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+                &[opt_text(hash), int(now)?, bound(id.0)],
+            )?
+        };
+        stmts.push(write);
+        stmts.push(self.stmt(
+            "change_password_sessions",
+            "DELETE FROM sessions WHERE user_id = ?",
+            &[bound(id.0)],
+        )?);
+        stmts.push(self.stmt(
+            "change_password_session",
+            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            &[
+                text(&session.token_hash),
+                bound(id.0),
+                int(session.created_at)?,
+                int(session.expires_at)?,
+            ],
+        )?);
+        let results = match self.batch_guarded("change_password", stmts).await {
+            Ok(r) => r,
+            Err(Failure::Guard)
+                if !self
+                    .proof_holds(id, &session.proof, session.created_at)
+                    .await? =>
+            {
+                self.get_user(id).await?;
+                return Err(proof_gone());
+            }
+            Err(Failure::Guard)
+                if slug_read.is_some()
+                    && self
+                        .get_user(id)
+                        .await
+                        .is_ok_and(|u| Some(u.slug) != slug_read) =>
+            {
+                return Err(slug_race());
+            }
+            Err(Failure::Guard) if hash.is_none() => {
+                // Which half of the guard failed: a missing user, or one with a password.
+                self.get_user(id).await?;
+                return Err(Error::new(
+                    ErrorCode::Conflict,
+                    "passkey-only change, but the account has a password",
+                ));
+            }
+            Err(Failure::Guard) => return Err(user_not_found(id)),
+            Err(Failure::Error(e)) => return Err(e),
+        };
+        let last = results
+            .last()
+            .ok_or_else(|| storage("change_password", "batch returned no results"))?;
+        Self::last_row_id("change_password_session", last)
+    }
+}
+
+/// The marker of a rename that lost a race: the batch's slug guard fired.
+const SLUG_RACE: &str = "author slug changed concurrently; retry";
+
+fn slug_race() -> Error {
+    Error::new(ErrorCode::Conflict, SLUG_RACE)
 }

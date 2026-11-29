@@ -52,8 +52,8 @@ pub use reader::{
     ReaderStore, ReaderTag, ReaderTaxonPage, year_bounds, year_of,
 };
 pub use redirects::{
-    MAX_HOPS, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects, normalize_from,
-    normalize_to, other_spelling,
+    MAX_HOPS, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects, from_is_live,
+    normalize_from, normalize_to, other_spelling, post_key,
 };
 pub use settings::{OptionOwner, PluginState, SettingsStore};
 pub use signin::{

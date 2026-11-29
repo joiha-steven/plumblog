@@ -29,6 +29,7 @@ export const ERROR_CODES = [
   "input.too_complex",
   "post.published_in_future",
   "redirect.from_invalid",
+  "redirect.from_live",
   "comments.unavailable",
   "comments.closed",
   "comments.name_invalid",

@@ -257,3 +257,72 @@ test("an author renamed back, and a post and an author sharing a slug under diff
   }
   assert.equal((await answer("/vi/mai")).to, "/vi/mai-post", "the post's row is still its own");
 });
+
+test("stored redirects are kept an hour by browsers and never by the edge", async () => {
+  await create({ lang: "en", slug: "hdr-old", title: "Hdr" }).then((p) => rename(p, "hdr-new"));
+  const first = await get("/hdr-old");
+  assert.equal(first.status, 301);
+  assert.equal(first.headers.get("cache-control"), "public, max-age=3600");
+  await first.arrayBuffer();
+  await new Promise((r) => setTimeout(r, 300));
+  const again = await get("/hdr-old");
+  assert.notEqual(again.headers.get("x-plumblog-cache"), "hit", "a stored row is read each time");
+  assert.equal(again.headers.get("x-plumblog-entry"), null, "wasm answered");
+  await again.arrayBuffer();
+});
+
+test("the default language's prefixed URL is cached at the edge under the content version", async () => {
+  await create({ lang: "en", slug: "edge-live", title: "Edge" });
+  const miss = await get("/en/edge-live");
+  assert.equal(miss.status, 301);
+  assert.equal(new URL(miss.headers.get("location")).pathname, "/edge-live");
+  assert.equal(miss.headers.get("x-plumblog-cache"), "miss");
+  await miss.arrayBuffer();
+  let hit;
+  for (let i = 0; i < 20 && !hit; i++) {
+    const res = await get("/en/edge-live");
+    await res.arrayBuffer();
+    if (res.headers.get("x-plumblog-cache") === "hit") hit = res;
+    else await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(hit, "never came from the cache");
+  assert.equal(hit.status, 301);
+  assert.equal(hit.headers.get("x-plumblog-entry"), "js", "answered by the JS entry, no wasm");
+  assert.equal(new URL(hit.headers.get("location")).pathname, "/edge-live");
+  // Any content change moves the version: the next request runs wasm again.
+  await redirect("/edge-bump", "/edge-live");
+  const after = await get("/en/edge-live");
+  assert.equal(after.headers.get("x-plumblog-cache"), "miss");
+  await after.arrayBuffer();
+});
+
+test("a redirect from a published page's address is refused, in either spelling", async () => {
+  await create({ lang: "en", slug: "live-here", title: "Live" });
+  for (const from of ["/live-here", "/en/live-here"]) {
+    const r = await api("PUT", "/redirects", { from, to: "/target" });
+    assert.equal(r.status, 400, r.raw);
+    assert.deepEqual(r.json, { error: "redirect.from_live", field: "from" });
+  }
+  assert.equal((await answer("/live-here")).status, 200, "the page is still served");
+});
+
+test("two author renames fired together leave every old URL serving or redirecting", async () => {
+  const as = (method, path, body) =>
+    fetch(`${worker.url}${path}`, {
+      method,
+      headers: { origin: "https://blog.test", "content-type": "application/json", ...MAI },
+      body: JSON.stringify(body),
+    }).then(async (r) => ({ status: r.status, raw: await r.text() }));
+  const before = (await as("GET", "/api/auth/me")).raw;
+  const start = JSON.parse(before).user.slug;
+  const [x, y] = await Promise.all([as("PATCH", "/api/auth/me", { slug: "race-x" }), as("PATCH", "/api/auth/me", { slug: "race-y" })]);
+  assert.ok([x.status, y.status].every((s) => s === 200 || s === 409), `${x.raw} ${y.raw}`);
+  const live = JSON.parse((await as("GET", "/api/auth/me")).raw).user.slug;
+  for (const old of [start, "race-x", "race-y"].filter((s) => s !== live)) {
+    for (const prefix of ["", "/vi"]) {
+      const r = await answer(`${prefix}/author/${old}`);
+      assert.deepEqual([r.status, r.to], [301, `${prefix}/author/${live}`], `${prefix}/author/${old} -> ${live}`);
+    }
+  }
+  assert.equal((await answer(`/author/${live}`)).status, 200);
+});

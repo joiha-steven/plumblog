@@ -89,6 +89,8 @@ stable_codes! {
         PostPublishedInFuture => "post.published_in_future",
         // A redirect's `from` with a `?query` or `#fragment`: the reader matches paths only.
         RedirectFromInvalid => "redirect.from_invalid",
+        // A redirect away from the path of a published post: the post would never be seen.
+        RedirectFromLive => "redirect.from_live",
         // Reader comments (docs/ARCHITECTURE.md, Reader site): the form redirects with one
         // of these, and the theme maps it to a message, so input is never echoed back.
         CommentsUnavailable => "comments.unavailable",
@@ -385,6 +387,7 @@ mod tests {
                 (ErrorCode::TooComplex, "input.too_complex"),
                 (ErrorCode::PostPublishedInFuture, "post.published_in_future"),
                 (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
+                (ErrorCode::RedirectFromLive, "redirect.from_live"),
                 (ErrorCode::CommentsUnavailable, "comments.unavailable"),
                 (ErrorCode::CommentsClosed, "comments.closed"),
                 (ErrorCode::CommentName, "comments.name_invalid"),

@@ -1,7 +1,7 @@
 use plumblog_model::Result;
 use plumblog_store::{
-    MAX_HOPS, Redirect, RedirectHit, RedirectStore, SettingsStore, default_lang, normalize_from,
-    normalize_to, other_spelling,
+    MAX_HOPS, Redirect, RedirectHit, RedirectStore, SettingsStore, default_lang, from_is_live,
+    normalize_from, normalize_to, other_spelling, post_key,
 };
 
 use super::{D1Store, Stmt, bound, bump, bump_if, int, invalid, text};
@@ -78,7 +78,8 @@ fn walk_sql() -> String {
            SELECT w.n + 1, r.to_path, \
                   w.seen || r.to_path || '|' || COALESCE({o2}, r.to_path) || '|', \
                   instr(w.seen, '|' || r.to_path || '|') > 0 \
-           FROM w JOIN redirects r ON r.from_path = w.cur OR r.from_path = {o3} \
+           FROM w JOIN redirects r ON r.from_path = w.cur OR (r.from_path = {o3} \
+                AND NOT EXISTS (SELECT 1 FROM redirects e WHERE e.from_path = w.cur)) \
            WHERE w.n <= ?3 AND w.bad = 0) \
          SELECT cur, bad OR n > ?3 FROM w WHERE n > 0 ORDER BY n DESC LIMIT 1",
         o1 = other_sql("?1"),
@@ -126,18 +127,48 @@ pub(super) fn put_redirect_stmts(
     ])
 }
 
+/// A user's slug change as one batch's statements, plus the slug they were built from.
+pub(super) struct AuthorMove {
+    /// The slug read before the batch; `None` when the user does not exist. The batch must
+    /// start with [`AuthorMove::guard`], so a rename that landed in between aborts it (the
+    /// caller reads again and retries) instead of leaving rows built from a stale slug.
+    pub old: Option<String>,
+    pub stmts: Vec<Stmt>,
+}
+
+impl AuthorMove {
+    /// The batch's first statement: aborts unless the user still has the slug read.
+    pub fn guard(&self, store: &D1Store, id: i64) -> Result<Option<Stmt>> {
+        self.old
+            .as_ref()
+            .map(|old| {
+                super::guard(
+                    store,
+                    "author_slug_guard",
+                    "EXISTS (SELECT 1 FROM users WHERE id = ? AND slug = ?)",
+                    &[bound(id), text(old)],
+                )
+            })
+            .transpose()
+    }
+}
+
+/// How many times a profile write re-reads the slug after losing a race with another rename.
+pub(super) const SLUG_TRIES: usize = 3;
+
 /// The statements that keep a user's old author URLs working when their slug changes, to run
-/// in the same batch as the `UPDATE users`. Nothing when the slug is unchanged or the user has
-/// no published post. One row per language the user has published posts in,
-/// `/<lang>/author/<old>` -> `/<lang>/author/<new>` (the default language included, so a row
-/// never depends on `site_lang`), written by [`put_redirect_stmts`] like a post's move: chains
-/// and loops collapsed across both spellings. Two reads first (the old slug, the languages).
+/// in the same batch as the `UPDATE users`, after [`AuthorMove::guard`]. No rows when the slug
+/// is unchanged or the user has no published post. One row per language the user has published
+/// posts in, `/<lang>/author/<old>` -> `/<lang>/author/<new>` (the default language included,
+/// so a row never depends on `site_lang`), written by [`put_redirect_stmts`] like a post's
+/// move: chains and loops collapsed across both spellings. Reads first: the old slug, the
+/// languages.
 pub(super) async fn author_slug_stmts(
     store: &D1Store,
     id: i64,
     new_slug: &str,
     now: i64,
-) -> Result<Vec<Stmt>> {
+) -> Result<AuthorMove> {
     let old = store
         .row(store.stmt(
             "author_slug_old",
@@ -147,8 +178,12 @@ pub(super) async fn author_slug_stmts(
         .await?
         .map(|mut r| r.text())
         .transpose()?;
-    let Some(old) = old.filter(|o| o != new_slug) else {
-        return Ok(Vec::new());
+    let none = |old| AuthorMove {
+        old,
+        stmts: Vec::new(),
+    };
+    let Some(old_slug) = old.clone().filter(|o| o != new_slug) else {
+        return Ok(none(old));
     };
     let langs = store
         .rows(store.stmt(
@@ -162,18 +197,18 @@ pub(super) async fn author_slug_stmts(
         .map(super::Row::text)
         .collect::<Result<Vec<_>>>()?;
     if langs.is_empty() {
-        return Ok(Vec::new());
+        return Ok(none(old));
     }
     let default = site_lang(store).await?;
     let mut stmts = Vec::new();
     for l in langs {
         let (from, to) = (
-            format!("/{l}/author/{old}"),
+            format!("/{l}/author/{old_slug}"),
             format!("/{l}/author/{new_slug}"),
         );
         stmts.extend(put_redirect_stmts(store, &default, &from, &to, now)?);
     }
-    Ok(stmts)
+    Ok(AuthorMove { old, stmts })
 }
 
 impl RedirectStore for D1Store {
@@ -230,9 +265,23 @@ impl RedirectStore for D1Store {
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()> {
         // save_post shares the statements and bumps once itself, so the bump is added here.
         let lang = site_lang(self).await?;
-        let mut stmts = put_redirect_stmts(self, &lang, from, to, now)?;
+        let mut stmts = Vec::new();
+        // The owner's rows must not hide a published post: refused while one lives there.
+        if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
+            stmts.push(super::guard(
+                self,
+                "put_redirect_not_live",
+                "NOT EXISTS (SELECT 1 FROM posts WHERE status = 'published' AND lang = ? AND slug = ?)",
+                &[text(&l), text(&slug)],
+            )?);
+        }
+        stmts.extend(put_redirect_stmts(self, &lang, from, to, now)?);
         stmts.push(bump(self)?);
-        self.batch("put_redirect", stmts).await.map(drop)
+        match self.batch_guarded("put_redirect", stmts).await {
+            Ok(_) => Ok(()),
+            Err(super::Failure::Guard) => Err(from_is_live()),
+            Err(super::Failure::Error(e)) => Err(e),
+        }
     }
 
     async fn delete_redirect(&self, from: &str) -> Result<()> {
