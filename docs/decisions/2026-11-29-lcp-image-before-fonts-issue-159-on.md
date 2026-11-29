@@ -1,0 +1,1 @@
+- 2026-11-29 LCP image before fonts (issue #159): on mobile Lighthouse the cover waited ~1.2 s behind six font preloads (~74 KiB). `base.html` has a `preload` block above the font preloads, and `post.html` puts the cover preload there, so the LCP image is requested first. Fonts keep their preloads (the writer style shows mono above the fold).

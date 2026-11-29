@@ -1,0 +1,1 @@
+- 2026-11-28 Reader reads (issue #76): `ReaderStore` lists published posts by OFFSET behind a COUNT (cached pages, offset < count and < 10,000); only the home listing puts pinned posts first, tag, year and language lists are by date; migration 0006 adds `posts_home` and `posts_by_date`, costing 2 more D1 rows written per post save, trash, restore and scheduled publish.

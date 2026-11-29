@@ -1,0 +1,1 @@
+- 2026-11-28 Database dumps are plumblog's own, read through the query API (issue #78): D1's export refuses any database with a virtual table and every blog has `posts_fts`; dropping it to export was rejected as destructive on a live site. Restore keeps D1's import and checks row counts after it.

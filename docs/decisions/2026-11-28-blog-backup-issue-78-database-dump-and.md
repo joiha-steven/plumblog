@@ -1,0 +1,1 @@
+- 2026-11-28 `blog backup` (issue #78): database dump and R2 media copy without a deploy, resumable through a manifest and checked by size and MD5 ETag; the last run is recorded as the read-only `last_backup` setting for the future dashboard. MD5 comes from the `md-5` crate (ring has none; restore needs it for D1 import etags). Restore is a separate command.

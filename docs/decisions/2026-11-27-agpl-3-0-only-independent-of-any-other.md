@@ -1,0 +1,1 @@
+- 2026-11-27 AGPL-3.0-only. Independent of any other project.

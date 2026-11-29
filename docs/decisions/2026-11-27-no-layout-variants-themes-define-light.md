@@ -1,0 +1,1 @@
+- 2026-11-27 No layout variants; themes define light and dark. Three default themes. Themes may ship JS.

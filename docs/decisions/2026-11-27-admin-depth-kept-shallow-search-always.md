@@ -1,0 +1,1 @@
+- 2026-11-27 Admin depth kept shallow; search always rightmost in the page header; phone navigation is a floating glass pill; media gets a full-screen viewer.
