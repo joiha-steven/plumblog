@@ -263,6 +263,54 @@ fn check_flags_low_contrast_in_either_mode() {
 }
 
 #[test]
+fn check_flags_a_highlighter_color_text_cannot_be_read_on() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "theme.toml", |s| {
+        let (head, dark) = s.split_once("[colors.dark]").unwrap();
+        format!(
+            "{head}[colors.dark]{}",
+            dark.replacen("mark-pink = \"#5a2448\"", "mark-pink = \"#e8b0d0\"", 1)
+        )
+    });
+    let f = findings(&dir);
+    let want = std::fs::read_to_string(dir.join("theme.toml"))
+        .unwrap()
+        .lines()
+        .position(|l| l.starts_with("mark-pink = \"#e8b0d0\""))
+        .unwrap()
+        + 1;
+    let hit = f
+        .iter()
+        .find(|x| x.kind == Kind::ThemeContrast)
+        .unwrap_or_else(|| panic!("{f:?}"));
+    assert!(
+        hit.args.contains(&("bg", "mark-pink".to_owned())),
+        "{hit:?}"
+    );
+    assert_eq!(hit.line, Some(want));
+    // The accent on a highlighter color too: this yellow keeps text readable (6.98:1) but
+    // not the default dark accent (4.29:1).
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "theme.toml", |s| {
+        let (head, dark) = s.split_once("[colors.dark]").unwrap();
+        format!(
+            "{head}[colors.dark]{}",
+            dark.replacen("mark-yellow = \"#5c3f0c\"", "mark-yellow = \"#5a4a12\"", 1)
+        )
+    });
+    let f = findings(&dir);
+    let on_yellow = |fg: &str| {
+        f.iter().any(|x| {
+            x.kind == Kind::ThemeContrast
+                && x.args.contains(&("fg", fg.to_owned()))
+                && x.args.contains(&("bg", "mark-yellow".to_owned()))
+        })
+    };
+    assert!(on_yellow("accent"), "{f:?}");
+    assert!(!on_yellow("text"), "{f:?}");
+}
+
+#[test]
 fn check_flags_css_over_the_budget() {
     let (_t, dir) = fresh_theme("t");
     // Distinct rules, so it does not compress away.

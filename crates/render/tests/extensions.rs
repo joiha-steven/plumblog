@@ -504,6 +504,7 @@ fn whole_numbers_stored_as_floats_still_count() {
         translations: vec![],
         notices: vec![],
         series: None,
+        author: None,
     };
     let home = |t: &Theme| {
         t.render_reporting(

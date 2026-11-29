@@ -373,3 +373,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
   .toc a { display: flex; align-items: center; min-height: var(--tap); padding-block: 0; }
 }
 
+/* --- reader: author --- */
+.byline { overflow-wrap: anywhere; }
+.byline a { position: relative; }
+.byline a::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap); min-width: var(--tap); transform: translateY(-50%); } /* finger-sized hit area; the meta row keeps its height */

@@ -27,6 +27,9 @@ next = "Bài sau"
 copy_code = "Chép"
 copied = "Đã chép"
 show_note = "Xem chú thích {n}"
+# reader: author
+# A no-break space keeps the label whole when the byline wraps.
+by = "Tác giả:"
 
 [search]
 placeholder = "Tìm bài viết"

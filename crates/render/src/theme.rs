@@ -619,28 +619,35 @@ impl Theme {
                     newer_url: newer_url.as_deref(),
                 }),
             ),
+            Body::Author {
+                author,
+                posts,
+                older_url,
+                newer_url,
+            } => (
+                PageKind::Author,
+                site.description.clone(),
+                ser(AuthorData {
+                    author,
+                    posts: entries(posts),
+                    older_url: older_url.as_deref(),
+                    newer_url: newer_url.as_deref(),
+                }),
+            ),
             Body::Series {
                 series,
                 description,
                 posts,
                 prev_url,
                 next_url,
-            } => {
-                let data = SeriesData {
-                    series,
-                    description,
-                    posts: entries(posts),
-                    prev_url: prev_url.as_deref(),
-                    next_url: next_url.as_deref(),
-                };
-                // A series' own description is the page's, else the site's.
-                let meta = if description.trim().is_empty() {
-                    site.description.clone()
-                } else {
-                    (*description).to_owned()
-                };
-                (PageKind::Series, meta, ser(data))
-            }
+            } => series_data(
+                site,
+                series,
+                description,
+                entries(posts),
+                prev_url.as_deref(),
+                next_url.as_deref(),
+            ),
             Body::Archive {
                 year,
                 posts,
@@ -707,6 +714,7 @@ impl Theme {
             toc_entries,
             tags: &post.tags,
             series: post.series.as_ref(),
+            author: post.author.as_ref(),
             prev: link(prev),
             next: link(next),
         };
@@ -755,6 +763,7 @@ impl Theme {
                 Some(self.text(lang, keys::TAG_TITLE, &[("name", tag.name.clone())]))
             }
             Body::Series { series, .. } => Some(series.name.clone()),
+            Body::Author { author, .. } => Some(author.name.clone()),
             Body::Archive { year, .. } => {
                 Some(self.text(lang, keys::ARCHIVE_TITLE, &[("year", year.to_string())]))
             }
@@ -905,6 +914,38 @@ struct PostPage<'a> {
 #[derive(Serialize)]
 struct TagData<'a> {
     tag: &'a crate::Link,
+    posts: Vec<EntryData<'a>>,
+    older_url: Option<&'a str>,
+    newer_url: Option<&'a str>,
+}
+
+/// A series page's template data; its own description is the page's, else the site's.
+fn series_data<'a>(
+    site: &Site,
+    series: &'a crate::Link,
+    description: &'a str,
+    posts: Vec<EntryData<'a>>,
+    prev_url: Option<&'a str>,
+    next_url: Option<&'a str>,
+) -> (PageKind, String, Value) {
+    let meta = if description.trim().is_empty() {
+        site.description.clone()
+    } else {
+        description.to_owned()
+    };
+    let data = SeriesData {
+        series,
+        description,
+        posts,
+        prev_url,
+        next_url,
+    };
+    (PageKind::Series, meta, ser(data))
+}
+
+#[derive(Serialize)]
+struct AuthorData<'a> {
+    author: &'a crate::Link,
     posts: Vec<EntryData<'a>>,
     older_url: Option<&'a str>,
     newer_url: Option<&'a str>,

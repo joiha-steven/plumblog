@@ -89,6 +89,7 @@ fn post(md: &str, lang: &str, title: &str) -> Post {
         translations: vec![],
         notices: vec![],
         series: None,
+        author: None,
     }
 }
 
