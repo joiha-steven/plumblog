@@ -64,7 +64,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
         h(
           "div",
           { class: "nav" },
-          link("posts", "posts", t("admin.nav.posts"), ...(me ? [postsCount()] : [])),
+          link("posts", "posts", t("admin.nav.posts"), ...(me ? postsCount() : [])),
           side?.subs ?? null,
           link("pages", "pages", t("admin.nav.pages")),
           link("media", "media", t("admin.nav.media")),

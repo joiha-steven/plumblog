@@ -1105,3 +1105,26 @@ pub async fn top_tags_counts<S: Store>(db: &S) -> Check {
     )?;
     eq!("most used first", got[0].clone(), row("A", 3))
 }
+
+/// `top_tags` ties: equal hits pick the lower tag ids as candidates, equal counts sort by name
+/// (then id), in every store. Names run against ids so the two rules give different answers.
+pub async fn top_tags_ties<S: Store>(db: &S) -> Check {
+    let alice = user(db, "alice").await?;
+    let mut ids = Vec::new();
+    for i in 1..=14 {
+        let id = ok(
+            "ensure_tag",
+            db.ensure_tag(&format!("t{i:02}"), &format!("N{:02}", 15 - i))
+                .await,
+        )?;
+        ids.push(id);
+    }
+    let mut p = post(alice, "en", "all-tags", PostStatus::Draft);
+    p.tag_ids = ids;
+    save(db, p).await?;
+    let (used, more) = ok("top_tags", db.top_tags().await)?;
+    let names: Vec<String> = used.iter().map(|u| u.tag.name.clone()).collect();
+    // Candidates: the 12 lowest ids (names N14..N03); answered: the first 8 of those by name.
+    let want: Vec<String> = (3..=10).map(|n| format!("N{n:02}")).collect();
+    eq!("ties", (names, more), (want, true))
+}

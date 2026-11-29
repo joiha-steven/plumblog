@@ -47,6 +47,8 @@ all_tags = "Tất cả thẻ"
 tags_failed = "Không tải được thẻ."
 # A count that reached its cap: "1,000+" (the number is already formatted).
 at_least = "{n}+"
+# The trash as a place (sidebar item, list filter); a post's status is admin.status.trashed.
+trash = "Thùng rác"
 # A tag as the sidebar and the filter chip name it.
 tag_name = "#{name}"
 

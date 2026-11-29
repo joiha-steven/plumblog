@@ -264,7 +264,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     draft: statusName("draft"),
     scheduled: statusName("scheduled"),
     published: statusName("published"),
-    trashed: statusName("trashed"),
+    trashed: t("admin.nav.trash"),
   };
   const emptyFor = (f: Filter, tag: number | null): (() => HTMLElement) => () =>
     tag !== null
@@ -312,7 +312,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   for (const f of FILTERS) {
     const n = h("span", { class: "n" });
     nums.set(f, n);
-    buttons.set(f, h("button", { type: "button", "aria-pressed": "false", onclick: () => go(f, navFilter().tag) }, names[f], " ", n));
+    buttons.set(f, h("button", { type: "button", "aria-pressed": "false", onclick: () => go(f, navFilter().tag) }, names[f], h("span", { class: "sr" }, " "), n));
   }
   seg.append(...buttons.values());
   fillNums();

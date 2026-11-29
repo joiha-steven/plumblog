@@ -56,6 +56,8 @@ all_tags = "All tags"
 tags_failed = "Tags could not load."
 # A count that reached its cap: "1,000+" (the number is already formatted).
 at_least = "{n}+"
+# The trash as a place (sidebar item, list filter); a post's status is admin.status.trashed.
+trash = "Trash"
 # A tag as the sidebar and the filter chip name it.
 tag_name = "#{name}"
 

@@ -92,15 +92,16 @@ pub(super) fn post_counts(kind: bool, lang: bool) -> String {
     )
 }
 
-/// The sidebar's most used tags (`TaxonomyStore::top_tags`), one statement, bounded whatever
-/// the site's size: the `TOP_TAG_WINDOW` newest links (`post_tags` primary key backwards),
-/// the `TOP_TAG_CANDIDATES` tags seen most there (a TEMP B-TREE over those few rows), each
-/// tag by primary key and counted over its first `TAG_COUNT_CAP` + 1 links (`post_tags_tag`
-/// in post order, each post by primary key). One correlated subquery answers both numbers
-/// as `links * 1024 + posts` (both at most `TAG_COUNT_CAP` + 1), so the links are read once.
-/// The first column is the number of tags, read up to `TOP_TAGS` + 1, so "more tags" is
-/// known even when no tag is used. Worst case rows read: `TOP_TAGS` + 1 + `TOP_TAG_WINDOW`
-/// + `TOP_TAG_CANDIDATES` x (1 + 2 x (`TAG_COUNT_CAP` + 1)), about 2,650.
+/// The sidebar's recent, frequent tags (`TaxonomyStore::top_tags`), one statement, bounded
+/// whatever the site's size: the `TOP_TAG_WINDOW` newest links (`post_tags` primary key
+/// backwards), of which only posts of kind `post` not in the trash count (each by primary key);
+/// the `TOP_TAG_CANDIDATES` tags seen most there, ties by tag id (a TEMP B-TREE over those
+/// few rows); each tag by primary key, counted over its newest `TAG_COUNT_CAP` + 1 links
+/// (`post_tags_tag` backwards, each post by primary key). One correlated subquery answers
+/// both numbers as `links * PACK + posts` (both at most `TAG_COUNT_CAP` + 1), so the links
+/// are read once. The first column is the number of tags, read up to `TOP_TAGS` + 1, so
+/// "more tags" is known even when no tag is used. Worst case rows read: `TOP_TAGS` + 1 +
+/// 2 x `TOP_TAG_WINDOW` + `TOP_TAG_CANDIDATES` x (1 + 2 x (`TAG_COUNT_CAP` + 1)), about 2,850.
 pub(super) fn top_tags() -> String {
     let links = TAG_COUNT_CAP + 1;
     let total = TOP_TAGS + 1;
@@ -109,12 +110,13 @@ pub(super) fn top_tags() -> String {
          (SELECT COUNT(*) AS total FROM (SELECT 1 FROM tags LIMIT {total})) b \
          LEFT JOIN (SELECT t.id, t.slug, t.name, \
            (SELECT COUNT(*) * {PACK} + COUNT(p.id) FROM \
-             (SELECT post_id FROM post_tags WHERE tag_id = t.id ORDER BY post_id LIMIT {links}) l \
+             (SELECT post_id FROM post_tags WHERE tag_id = t.id ORDER BY post_id DESC LIMIT {links}) l \
              LEFT JOIN posts p ON p.id = l.post_id AND p.kind = 'post' AND p.status <> 'trashed') \
              AS packed \
-          FROM (SELECT tag_id FROM \
-             (SELECT tag_id FROM post_tags ORDER BY post_id DESC, tag_id DESC LIMIT {TOP_TAG_WINDOW}) \
-             GROUP BY tag_id ORDER BY COUNT(*) DESC, tag_id LIMIT {TOP_TAG_CANDIDATES}) h \
+          FROM (SELECT w.tag_id FROM \
+             (SELECT post_id, tag_id FROM post_tags ORDER BY post_id DESC, tag_id DESC LIMIT {TOP_TAG_WINDOW}) w \
+             CROSS JOIN posts wp ON wp.id = w.post_id WHERE wp.kind = 'post' AND wp.status <> 'trashed' \
+             GROUP BY w.tag_id ORDER BY COUNT(*) DESC, w.tag_id LIMIT {TOP_TAG_CANDIDATES}) h \
           CROSS JOIN tags t ON t.id = h.tag_id) c ON 1"
     )
 }
@@ -1171,11 +1173,12 @@ mod plans {
             &top_tags(),
             &[
                 "post_tags_tag (tag_id=?)",
+                "SEARCH wp USING INTEGER PRIMARY KEY",
                 "SEARCH t USING INTEGER PRIMARY KEY",
                 "SEARCH p USING INTEGER PRIMARY KEY",
             ],
             true,
-            &["post_tags", "l", "h", "b", "c LEFT-JOIN"],
+            &["post_tags", "w", "l", "h", "b", "c LEFT-JOIN"],
         );
     }
 

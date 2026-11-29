@@ -100,6 +100,8 @@ function ensure(): void {
         state = { ...state, countsErr: r.error };
       }
       redraw();
+      // A change landed while this was out: its answer may predate it, so ask again.
+      if (stale.counts) ensure();
     });
   }
   if (wide() && (stale.tags || (!state.tags && !state.tagsErr)) && !loading.tags) {
@@ -113,6 +115,7 @@ function ensure(): void {
         state = { ...state, tagsErr: r.error };
       }
       redraw();
+      if (stale.tags) ensure();
     });
   }
 }
@@ -171,15 +174,15 @@ const listHref = (q: Record<string, string>): string => {
   return s ? `${HREF.posts}?${s}` : HREF.posts;
 };
 
-/** The count after "Posts", kept in the sidebar shell so it is filled in place. */
-export function postsCount(): HTMLElement {
+/** The count after "Posts" (with its hidden separator), kept in the sidebar shell so it is filled in place. */
+export function postsCount(): HTMLElement[] {
   const el = h("span", { class: "count" });
   const fill = (): void => {
     el.textContent = state.counts ? liveCount(state.counts) : "";
   };
   fill();
   onNavData(fill, () => el.isConnected);
-  return el;
+  return [h("span", { class: "sr" }, " "), el];
 }
 
 /**
@@ -198,7 +201,9 @@ export function sideNav(onPosts: boolean): { subs: HTMLElement; tags: HTMLElemen
           "a",
           { class: "sub", href: listHref({ status: s }), "aria-current": f.status === s && f.tag === null ? "page" : null },
           h("span", { class: `dot ${s}` }),
-          h("span", { class: "lbl" }, statusName(s)),
+          h("span", { class: "lbl" }, s === "trashed" ? t("admin.nav.trash") : statusName(s)),
+          // A hidden space: label and count are separate boxes, read as "Drafts 13".
+          h("span", { class: "sr" }, " "),
           h("span", { class: "count" }, c ? countOf(c, s) : ""),
         ),
       ),
@@ -237,6 +242,7 @@ function tagList(current: number | null): HTMLElement[] {
           "a",
           { href: listHref({ tag: String(tg.id) }), title: t("admin.nav.tag_name", { name: tg.name }), "aria-current": current === tg.id ? "page" : null },
           h("span", { class: "lbl" }, t("admin.nav.tag_name", { name: tg.name })),
+          h("span", { class: "sr" }, " "),
           h("span", { class: "count" }, countText(tg.posts, tg.capped)),
         ),
       ),
@@ -308,9 +314,13 @@ export function tagChip(id: number, clear: () => void, shown: () => void = () =>
   if (known || !api) setTimeout(show);
   else {
     void api.call<Tag>("GET", `/api/v1/tags/${id}`).then((r) => {
-      // Unknown name (offline, deleted tag): the id still says which filter is on.
-      name.textContent = t("admin.nav.tag_name", { name: r.ok ? r.value.name : String(id) });
-      if (!r.ok) console.error(`admin list: tag ${id} failed: ${r.error.code} (${r.error.status})`);
+      if (!r.ok) {
+        // A deleted or unknown tag (or no answer): no chip; the list says what it found.
+        console.error(`admin list: tag ${id} failed: ${r.error.code} (${r.error.status})`);
+        chip.remove();
+        return;
+      }
+      name.textContent = t("admin.nav.tag_name", { name: r.value.name });
       show();
     });
   }

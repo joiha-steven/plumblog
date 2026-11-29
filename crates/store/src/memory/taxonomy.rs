@@ -70,14 +70,20 @@ impl TaxonomyStore for MemoryStore {
 
     // Mirrors the D1 statement step by step, so both stores pick the same tags.
     async fn top_tags(&self) -> Result<(Vec<TagUse>, bool)> {
+        fn listed(p: &crate::Post) -> bool {
+            p.kind == PostKind::Post && p.status != PostStatus::Trashed
+        }
         Ok(self.read(|s| {
-            // The newest links: posts by id descending, each post's tags descending.
+            // The newest links: posts by id descending, each post's tags descending; only
+            // posts of kind post outside the trash count.
             let window: Vec<TagId> = s
                 .posts
                 .values()
                 .rev()
-                .flat_map(|p| p.tag_ids.iter().rev().copied())
+                .flat_map(|p| p.tag_ids.iter().rev().map(move |t| (p, *t)))
                 .take(TOP_TAG_WINDOW)
+                .filter(|(p, _)| listed(p))
+                .map(|(_, t)| t)
                 .collect();
             let mut hits: Vec<(TagId, usize)> = Vec::new();
             for t in window {
@@ -93,17 +99,15 @@ impl TaxonomyStore for MemoryStore {
                 .iter()
                 .filter_map(|(id, _)| {
                     let tag = s.tags.get(id)?.clone();
-                    // The tag's links in post order, as `post_tags_tag` holds them.
+                    // The tag's newest links, as `post_tags_tag` read backwards.
                     let links: Vec<_> = s
                         .posts
                         .values()
+                        .rev()
                         .filter(|p| p.tag_ids.contains(id))
                         .take(cap)
                         .collect();
-                    let posts = links
-                        .iter()
-                        .filter(|p| p.kind == PostKind::Post && p.status != PostStatus::Trashed)
-                        .count();
+                    let posts = links.iter().filter(|p| listed(p)).count();
                     let posts = i64::try_from(posts).unwrap_or(i64::MAX).min(TAG_COUNT_CAP);
                     Some(TagUse {
                         tag,

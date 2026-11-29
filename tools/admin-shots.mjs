@@ -247,6 +247,7 @@ const STATES = [
       if (await all.isVisible()) {
         await all.click();
         await page.waitForSelector(".pop-tags .menu-item");
+        await settle(page, ".pop-tags");
       }
     },
   ],
