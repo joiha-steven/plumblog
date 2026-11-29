@@ -135,9 +135,9 @@ fn a_post_with_no_translation_links_each_other_language_to_its_notice() {
     let html = show(&site(&["en", "vi", "fr"]), "en", &p);
     assert!(html.contains("<span lang=\"en\" aria-current=\"true\">English</span>"));
     assert!(html.contains(
-        "<a lang=\"vi\" hreflang=\"vi\" href=\"/vi/hello\">Ti\u{1ebf}ng Vi\u{1ec7}t</a>"
+        "<a lang=\"vi\" rel=\"nofollow\" href=\"/vi/hello\">Ti\u{1ebf}ng Vi\u{1ec7}t</a>"
     ));
-    assert!(html.contains("<a lang=\"fr\" hreflang=\"fr\" href=\"/fr/hello\">Fran\u{e7}ais</a>"));
+    assert!(html.contains("<a lang=\"fr\" rel=\"nofollow\" href=\"/fr/hello\">Fran\u{e7}ais</a>"));
     assert!(!html.contains("noindex"), "the original itself is indexed");
 }
 
@@ -148,7 +148,7 @@ fn a_translated_post_links_to_its_translation_and_others_to_notices() {
     p.notices = vec![alt("fr", "/fr/hello")];
     let html = show(&site(&["en", "vi", "fr"]), "en", &p);
     assert!(html.contains("hreflang=\"vi\" href=\"/vi/xin-chao\">"));
-    assert!(html.contains("hreflang=\"fr\" href=\"/fr/hello\">"));
+    assert!(html.contains("rel=\"nofollow\" href=\"/fr/hello\">"));
     // Seen from the translation: the English original; French has no original to point at.
     let mut v = post("Ch\u{e0}o.", "vi", "Xin ch\u{e0}o");
     v.translations = vec![alt("en", "/hello")];
@@ -189,7 +189,7 @@ fn the_notice_page_is_the_original_in_another_languages_chrome() {
     let html = show(&site(&["en", "vi", "fr"]), "vi", &p);
     assert!(html.contains("<html lang=\"vi\""));
     assert!(html.contains("<article lang=\"en\">"));
-    assert!(html.contains("Ch\u{1b0}a c\u{f3} b\u{1ea3}n d\u{1ecb}ch cho b\u{e0}i n\u{e0}y. \u{110}ang hi\u{1ec3}n th\u{1ecb} b\u{1ea3}n g\u{1ed1}c."));
+    assert!(html.contains("B\u{e0}i n\u{e0}y ch\u{1b0}a \u{111}\u{1b0}\u{1ee3}c d\u{1ecb}ch sang Ti\u{1ebf}ng Vi\u{1ec7}t. \u{110}ang hi\u{1ec3}n th\u{1ecb} b\u{1ea3}n g\u{1ed1}c."));
     assert!(html.contains("<meta name=\"robots\" content=\"noindex\">"));
     assert!(html.contains("<link rel=\"canonical\" href=\"https://x.test/hello\">"));
     assert!(
@@ -274,7 +274,7 @@ fn the_notice_page_marks_the_themes_own_words_with_the_page_language() {
 #[test]
 fn no_two_elements_share_an_id_even_with_headings_named_like_the_page() {
     use plumblog_render::{CommentItem, Comments};
-    let md = "## TOC title\n\nx\n\n## Comments\n\nx\n\n## Comments title\n\nx\n\n## C12\n\nx\n\n## Main\n\nx\n";
+    let md = "## TOC title\n\nx\n\n## Comments\n\nx\n\n## Comments title\n\nx\n\n## C12\n\nx\n\n## Main\n\nx\n\n## C name\n\nx\n\n## C body\n\nx\n\n## Search panel\n\nx\n\n## Search q\n\nx\n";
     let p = post(md, "en", "T");
     let comments = Comments {
         open: true,
@@ -331,4 +331,85 @@ fn the_notice_page_preloads_the_fonts_of_the_originals_language() {
     // An English page of an English post has no reason to.
     let en = show(&site(&["vi", "en"]), "en", &post("Hi.", "en", "Hi"));
     assert!(!en.contains("inter-vietnamese.woff2\" as=\"font\""));
+}
+
+#[test]
+fn only_links_to_real_versions_carry_hreflang() {
+    let mut p = post("Hi.", "en", "Hello");
+    p.translations = vec![alt("vi", "/vi/xin-chao")];
+    p.notices = vec![alt("fr", "/fr/hello")];
+    let html = show(&site(&["en", "vi", "fr"]), "en", &p);
+    assert!(html.contains("<a lang=\"vi\" hreflang=\"vi\" href=\"/vi/xin-chao\">"));
+    assert!(html.contains("<a lang=\"fr\" rel=\"nofollow\" href=\"/fr/hello\">"));
+    assert!(
+        !html.contains("hreflang=\"fr\""),
+        "a notice page is no French version"
+    );
+}
+
+#[test]
+fn the_notice_page_dates_and_labels_follow_the_chrome_language() {
+    use plumblog_render::{CommentItem, Comments};
+    let p = post("## A\n\nx\n", "vi", "Xin ch\u{e0}o");
+    let c = Comments {
+        open: true,
+        items: vec![CommentItem {
+            id: 3,
+            author: "A".into(),
+            owner: false,
+            created_at: 1_772_668_800,
+            html: "<p>hi</p>".into(),
+        }],
+        action_url: "/vi/xin-chao/comments".into(),
+        turnstile_key: String::new(),
+        max_length: 5000,
+        name_max_length: 60,
+        max_links: 30,
+        more: false,
+    };
+    let html = theme()
+        .render(
+            &site(&["en", "vi"]),
+            &info("en"),
+            &Body::Post {
+                post: &p,
+                prev: None,
+                next: None,
+                comments: Some(&c),
+            },
+        )
+        .unwrap();
+    // English chrome: the English date (post and comment), the body keeps the original's lang.
+    assert!(html.contains("<html lang=\"en\""));
+    assert!(html.contains("<article lang=\"vi\">"));
+    assert_eq!(
+        html.matches("Mar 5, 2026").count(),
+        2,
+        "post date and comment date"
+    );
+    assert!(!html.contains("thg"), "no Vietnamese month");
+    // Under Vietnamese chrome the same page dates in Vietnamese.
+    let vi = theme()
+        .render(
+            &site(&["en", "vi"]),
+            &info("vi"),
+            &Body::Post {
+                post: &post("x", "en", "T"),
+                prev: None,
+                next: None,
+                comments: None,
+            },
+        )
+        .unwrap();
+    assert!(vi.contains("thg"));
+}
+
+#[test]
+fn the_vietnamese_notice_names_the_language() {
+    let html = show(&site(&["en", "vi", "fr"]), "vi", &post("Hi.", "en", "T"));
+    assert!(
+        html.contains(
+            "ch\u{1b0}a \u{111}\u{1b0}\u{1ee3}c d\u{1ecb}ch sang Ti\u{1ebf}ng Vi\u{1ec7}t."
+        )
+    );
 }

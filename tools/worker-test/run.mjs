@@ -11,18 +11,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseShard, shardOf } from "./shards.mjs";
 
 // Measured on CI (4 cores, concurrency 3): 486 s for the whole suite, sum of files 1403 s; the
-// run is CPU-bound, so CI splits it in two jobs with WORKER_TEST_SHARD=k/2 (shards.mjs), each
-// about 40% / 60% of that. 16 idle cores: about 95 s.
+// run is CPU-bound, so CI splits it in three jobs with WORKER_TEST_SHARD=k/3 (shards.mjs): shard 1
+// none (it runs the rest of scripts/check), shards 2 and 3 about 260 s each. 16 idle cores: about 95 s.
 // A hang guard, not a speed gate: a hang is normally caught much sooner by the per-test timer,
-// so this only backstops what that cannot see. 15 min since 2026-11-29: main's CI run took 564 s
-// of the old 600 s and a PR's run hit the cap with nothing failing (speed-up: issue #168);
-// lower it again once the suite is faster.
-// The cap applies per shard.
+// so this only backstops what that cannot see. 15 min while one job ran the whole suite (564 s);
+// back to 10 min per CI shard since the third shard (issue #168), over twice the slowest one.
+// A run without WORKER_TEST_SHARD (scripts/check on a laptop) runs every file, so it keeps 15 min:
+// a 4-core machine needs about 8.
 // WORKER_TEST_TOTAL_MS, WORKER_TEST_DIR and WORKER_TEST_REPORTER exist for run.test.mjs only.
-const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? 900_000);
+const shard = parseShard(process.env.WORKER_TEST_SHARD);
+const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? (shard === undefined ? 900_000 : 600_000));
 
 const dir = process.env.WORKER_TEST_DIR ?? dirname(fileURLToPath(import.meta.url));
-const shard = parseShard(process.env.WORKER_TEST_SHARD);
 const files = readdirSync(dir)
   .filter((f) => f.endsWith(".test.mjs"))
   .filter((f) => shard === undefined || shardOf(f) === shard)

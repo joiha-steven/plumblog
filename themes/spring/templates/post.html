@@ -102,7 +102,7 @@
   {#- The form redirects back with ?comment=pending or ?comment=error&code=<code>. The page is
       the cached one, so spring.js shows the matching line (as text) from this whitelist;
       an unknown code gets the generic error. #}
-  <template id="comment-notices">
+  <template id="comment_notices">
     <p data-code="pending">{{ t("comments.notice_pending") }}</p>
     <p data-code="error">{{ t("comments.notice_error") }}</p>
     <p data-code="comments.unavailable">{{ t("comments.error_unavailable") }}</p>
@@ -117,12 +117,12 @@
   {%- if comments.open %}
   <form class="comment-form" action="{{ comments.action_url }}" method="post" data-turnstile="{{ comments.turnstile_key }}" data-check-failed="{{ t("comments.check_failed") }}">
     <p class="form-row">
-      <label for="c-name">{{ t("comments.name") }}</label>
-      <input class="field" id="c-name" name="name" required maxlength="{{ comments.name_max_length }}" autocomplete="name">
+      <label for="c_name">{{ t("comments.name") }}</label>
+      <input class="field" id="c_name" name="name" required maxlength="{{ comments.name_max_length }}" autocomplete="name">
     </p>
     <p class="form-row">
-      <label for="c-body">{{ t("comments.body") }}</label>
-      <textarea class="field" id="c-body" name="body" required rows="5" maxlength="{{ comments.max_length }}"></textarea>
+      <label for="c_body">{{ t("comments.body") }}</label>
+      <textarea class="field" id="c_body" name="body" required rows="5" maxlength="{{ comments.max_length }}"></textarea>
     </p>
     {#- Height reserved by CSS when a key is set, so the widget does not move the page. #}
     <div class="turnstile"></div>

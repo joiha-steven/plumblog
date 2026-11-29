@@ -472,7 +472,7 @@ impl Theme {
         home_alternates: &[Alternate],
     ) -> Result<Report, ThemeError> {
         let lang = page.lang.as_str();
-        let (kind, description, data) = self.body_data(site, body);
+        let (kind, description, data) = self.body_data(site, body, lang);
         let mut preload: Vec<&str> = self.shared.preload.iter().map(String::as_str).collect();
         if let Some(extra) = self.shared.preload_by_lang.get(lang) {
             preload.extend(extra.iter().map(String::as_str));
@@ -550,6 +550,7 @@ impl Theme {
             return Vec::new();
         }
         let mut versions: Vec<Alternate> = Vec::new();
+        let mut notice_langs: Vec<&str> = Vec::new();
         match body {
             Body::Post { post, .. } => {
                 versions.push(Alternate {
@@ -558,6 +559,7 @@ impl Theme {
                 });
                 versions.extend(post.translations.iter().cloned());
                 versions.extend(post.notices.iter().cloned());
+                notice_langs.extend(post.notices.iter().map(|n| n.lang.as_str()));
             }
             Body::Home { .. } | Body::Tag { .. } | Body::Series { .. } => {
                 versions.extend(home_alternates.iter().cloned());
@@ -574,12 +576,13 @@ impl Theme {
                     .find(|a| a.lang == l.lang)
                     .map_or_else(|| l.home_url.clone(), |a| a.url.clone()),
                 current: l.lang == lang,
+                notice: notice_langs.contains(&l.lang.as_str()),
             })
             .collect()
     }
 
     /// Template kind, meta description and template data for one body.
-    fn body_data<'b>(&self, site: &Site, body: &Body<'b>) -> (PageKind, String, Value) {
+    fn body_data<'b>(&self, site: &Site, body: &Body<'b>, lang: &str) -> (PageKind, String, Value) {
         let entries = |posts: &[&'b Post]| self.entries(posts);
         match body {
             Body::Home {
@@ -600,7 +603,7 @@ impl Theme {
                 prev,
                 next,
                 comments,
-            } => self.post_data(post, *prev, *next, *comments),
+            } => self.post_data(post, *prev, *next, *comments, lang),
             Body::Tag {
                 tag,
                 posts,
@@ -681,8 +684,11 @@ impl Theme {
         prev: Option<&Post>,
         next: Option<&Post>,
         comments: Option<&Comments>,
+        chrome: &str,
     ) -> (PageKind, String, Value) {
-        let entry = self.entry(post);
+        // The page's chrome language dates the post too: on a not-translated page the body is
+        // the original's, but every string around it is the page's.
+        let entry = self.entry_in(post, chrome);
         let description = entry.excerpt.clone();
         let html = crate::images::sized(
             &post.body.html,
@@ -704,7 +710,7 @@ impl Theme {
             prev: link(prev),
             next: link(next),
         };
-        let comments = comments.map(|c| self.comments(&post.lang, c));
+        let comments = comments.map(|c| self.comments(chrome, c));
         (
             PageKind::Post,
             description,
@@ -803,6 +809,11 @@ impl Theme {
     }
 
     fn entry<'a>(&self, post: &'a Post) -> EntryData<'a> {
+        self.entry_in(post, &post.lang)
+    }
+
+    /// [`Theme::entry`] with the date written in `date_lang`.
+    fn entry_in<'a>(&self, post: &'a Post, date_lang: &str) -> EntryData<'a> {
         let (year, month, day) = civil(post.published_at);
         let excerpt_words = self
             .look
@@ -816,7 +827,7 @@ impl Theme {
         };
         // Computed on save by the markdown crate; reading never counts words.
         let minutes = post.body.reading_minutes;
-        let date_display = self.date_display(&post.lang, (year, month, day));
+        let date_display = self.date_display(date_lang, (year, month, day));
         EntryData {
             title: &post.title,
             url: &post.url,

@@ -7,9 +7,9 @@
 {% block main %}
 {#- A plain GET form: search works without JS and every result page has its own URL. #}
 <form class="search" role="search" action="{{ site.search_url }}" method="get">
-  <h1 class="search-title"><label for="q">{{ t("search.title") }}</label></h1>
+  <h1 class="search-title"><label for="search_q">{{ t("search.title") }}</label></h1>
   <div class="search-row">
-    <input class="field" id="q" name="q" type="search" value="{{ query }}" enterkeyhint="search" autocomplete="off" spellcheck="false"{% if not query %} autofocus{% endif %}>
+    <input class="field" id="search_q" name="q" type="search" value="{{ query }}" enterkeyhint="search" autocomplete="off" spellcheck="false"{% if not query %} autofocus{% endif %}>
     <button class="btn" type="submit">{{ t("search.submit") }}</button>
   </div>
 </form>

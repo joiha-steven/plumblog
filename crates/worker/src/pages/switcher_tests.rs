@@ -47,7 +47,7 @@ fn a_translated_post_links_both_ways() {
 fn an_untranslated_post_links_to_the_notice_page_and_lists_never_do() {
     let db = site("[\"en\",\"vi\"]");
     let en = get(&db, "/slow-mornings").1;
-    assert!(en.contains("hreflang=\"vi\" href=\"/vi/slow-mornings\">"));
+    assert!(en.contains("rel=\"nofollow\" href=\"/vi/slow-mornings\">"));
     // Pages with no version in the other language go to that language's home.
     let home = get(&db, "/").1;
     assert!(home.contains("hreflang=\"vi\" href=\"/vi/\">"));
@@ -61,7 +61,7 @@ fn the_notice_page_shows_the_original_and_is_not_indexed() {
     assert_eq!(status, 200);
     assert!(html.contains("<html lang=\"vi\""));
     assert!(html.contains("<article lang=\"en\">"));
-    assert!(html.contains("Ch\u{1b0}a c\u{f3} b\u{1ea3}n d\u{1ecb}ch cho b\u{e0}i n\u{e0}y. \u{110}ang hi\u{1ec3}n th\u{1ecb} b\u{1ea3}n g\u{1ed1}c."));
+    assert!(html.contains("B\u{e0}i n\u{e0}y ch\u{1b0}a \u{111}\u{1b0}\u{1ee3}c d\u{1ecb}ch sang Ti\u{1ebf}ng Vi\u{1ec7}t. \u{110}ang hi\u{1ec3}n th\u{1ecb} b\u{1ea3}n g\u{1ed1}c."));
     assert!(html.contains("<title>Slow mornings - Plum Notes</title>"));
     assert!(html.contains("<meta name=\"robots\" content=\"noindex\">"));
     assert!(html.contains("<link rel=\"canonical\" href=\"https://blog.test/slow-mornings\">"));
@@ -107,7 +107,7 @@ fn three_languages_each_get_their_own_target() {
     let db = site("[\"en\",\"vi\",\"fr\"]");
     let en = get(&db, "/first-post").1;
     assert!(en.contains("hreflang=\"vi\" href=\"/vi/bai-viet-dau-tien\">"));
-    assert!(en.contains("hreflang=\"fr\" href=\"/fr/first-post\">"));
+    assert!(en.contains("rel=\"nofollow\" href=\"/fr/first-post\">"));
     let (status, fr) = get(&db, "/fr/first-post");
     assert_eq!(status, 200);
     assert!(fr.contains("<html lang=\"fr\""));
@@ -116,7 +116,7 @@ fn three_languages_each_get_their_own_target() {
     // The Vietnamese translation: English is its original, French shows that original.
     let vi = get(&db, "/vi/bai-viet-dau-tien").1;
     assert!(vi.contains("hreflang=\"en\" href=\"/first-post\">"));
-    assert!(vi.contains("hreflang=\"fr\" href=\"/fr/first-post\">"));
+    assert!(vi.contains("rel=\"nofollow\" href=\"/fr/first-post\">"));
 }
 
 #[test]

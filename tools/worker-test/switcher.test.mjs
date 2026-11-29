@@ -62,11 +62,11 @@ test("a translated post links to its translation, the rest to the notice page or
   assert.equal(en.status, 200);
   assert.match(en.body, /<span lang="en" aria-current="true">English<\/span>/);
   assert.match(en.body, /<a lang="vi" hreflang="vi" href="\/vi\/xin-chao">Ti\u1ebfng Vi\u1ec7t<\/a>/);
-  assert.match(en.body, /<a lang="fr" hreflang="fr" href="\/fr\/hello">Fran\u00e7ais<\/a>/);
+  assert.match(en.body, /<a lang="fr" rel="nofollow" href="\/fr\/hello">Fran\u00e7ais<\/a>/);
   const vi = await get("/vi/xin-chao");
   assert.match(vi.body, /<span lang="vi" aria-current="true">Ti\u1ebfng Vi\u1ec7t<\/span>/);
   assert.match(vi.body, /<a lang="en" hreflang="en" href="\/hello">English<\/a>/);
-  assert.match(vi.body, /hreflang="fr" href="\/fr\/hello">/, "French shows the original of the group");
+  assert.match(vi.body, /rel="nofollow" href="\/fr\/hello">/, "French shows the original of the group");
   assert.match((await get("/vi/chi-tieng-viet")).body, /hreflang="fr" href="\/fr\/">/, "no original to show: the home");
   assert.doesNotMatch(vi.body, /noindex/);
   assert.match((await get("/")).body, /hreflang="vi" href="\/vi\/">/);
@@ -77,7 +77,7 @@ test("the not-translated page shows the original with a notice, noindex and a ca
   assert.equal(r.status, 200, r.body);
   assert.match(r.body, /<html lang="vi"/);
   assert.match(r.body, /<article lang="en">/);
-  assert.match(r.body, /Ch\u01b0a c\u00f3 b\u1ea3n d\u1ecbch cho b\u00e0i n\u00e0y\. \u0110ang hi\u1ec3n th\u1ecb b\u1ea3n g\u1ed1c\./);
+  assert.match(r.body, /B\u00e0i n\u00e0y ch\u01b0a \u0111\u01b0\u1ee3c d\u1ecbch sang Ti\u1ebfng Vi\u1ec7t\. \u0110ang hi\u1ec3n th\u1ecb b\u1ea3n g\u1ed1c\./);
   assert.match(r.body, /<meta name="robots" content="noindex">/);
   assert.match(r.body, /<link rel="canonical" href="https:\/\/blog\.test\/alone">/);
   assert.doesNotMatch(r.body, /rel="alternate" hreflang/);

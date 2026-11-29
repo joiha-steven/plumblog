@@ -129,7 +129,7 @@ ru = "Русский"
 
 [switcher]
 label = "Ngôn ngữ"
-not_translated = "Chưa có bản dịch cho bài này. Đang hiển thị bản gốc."
+not_translated = "Bài này chưa được dịch sang {language}. Đang hiển thị bản gốc."
 
 # reader: table of contents
 [toc]

@@ -56,6 +56,9 @@ pub struct LanguageLink {
     pub name: String,
     pub url: String,
     pub current: bool,
+    /// The link goes to a not-translated page (the original under that language's address),
+    /// not to a version in that language: the theme gives it no `hreflang`.
+    pub notice: bool,
 }
 
 /// Site-wide values every page gets as `site`.

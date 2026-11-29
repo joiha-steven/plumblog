@@ -105,6 +105,17 @@ pub trait UserStore {
     async fn update_profile(&self, id: UserId, profile: ProfileUpdate, now: i64) -> Result<()>;
     /// `None` makes the account passkey-only. `UserNotFound`. No version bump.
     async fn set_password(&self, id: UserId, hash: Option<String>, now: i64) -> Result<()>;
+    /// Replaces the password hash with a stronger one of the same password, only while it is
+    /// still `old` (a sign-in's rehash must never undo a password change or owner reset that
+    /// landed meanwhile). `Ok(false)` when it no longer is or the user is gone; nothing
+    /// written then. Sessions are untouched; no version bump.
+    async fn upgrade_password_hash(
+        &self,
+        id: UserId,
+        old: &str,
+        new: String,
+        now: i64,
+    ) -> Result<bool>;
     /// A password change, and with `profile` a login change (the browser's stretch salt
     /// holds the login, so the two must land together or the user is locked out). In one
     /// atomic write: sets `password_hash = hash`, writes `profile` if given (bumping the

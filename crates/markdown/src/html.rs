@@ -605,11 +605,15 @@ impl Writer {
     /// Heading ids are unique and never collide with footnote ids.
     fn unique_id(&mut self, text: &str) -> String {
         let mut base = text::heading_id(text);
-        if is_note_id(&base) || is_page_id(&base) {
+        if is_note_id(&base) {
             base.push_str("-h");
         }
         let mut id = base.clone();
         let mut n = 1;
+        // The page owns `#comments` and `#c<N>`: a heading named like one starts at `-1`.
+        if plumblog_model::is_reserved_anchor(&base) {
+            id = format!("{base}-1");
+        }
         while !self.ids.insert(id.clone()) {
             n += 1;
             id = format!("{base}-{n}");
@@ -732,15 +736,6 @@ fn code_lang(info: &str) -> String {
         .take(32)
         .collect::<String>()
         .to_ascii_lowercase()
-}
-
-/// Ids the reader page itself uses (`#comments`, `#c12` per comment, `#main`...): a heading
-/// named like one would take the anchor from the page.
-fn is_page_id(id: &str) -> bool {
-    ["comments", "comment-notices", "main", "search-panel"].contains(&id)
-        || id
-            .strip_prefix('c')
-            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn is_note_id(id: &str) -> bool {

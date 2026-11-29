@@ -14,7 +14,7 @@
   // Comment form result: the post redirects back with ?comment=pending or
   // ?comment=error&code=<code>. The page is the cached one, so the line is shown here, as text,
   // from the template's whitelist (unknown codes get the generic error); then the URL is cleaned.
-  const section = d.getElementById("comments"), notices = d.getElementById("comment-notices");
+  const section = d.getElementById("comments"), notices = d.getElementById("comment_notices");
   const params = new URLSearchParams(location.search), result = params.get("comment");
   if (section && notices && params.has("comment")) {
     const pick = (code) => [...notices.content.children].find((e) => e.dataset.code === code);
@@ -71,7 +71,7 @@
 
   // Search panel. The magnifier is a link to the search page; with JS it opens a field under the
   // header instead, and results are read from that same page, so core needs no second endpoint.
-  const opener = d.querySelector(".search-open"), panel = d.getElementById("search-panel");
+  const opener = d.querySelector(".search-open"), panel = d.getElementById("search_panel");
   if (opener && panel) {
     const form = panel.querySelector("form"), input = form.q, live = panel.querySelector(".search-live");
     let timer = 0, ctrl = null;

@@ -586,7 +586,7 @@ fn comments_section() {
     assert!(html.contains("action=\"/x/comments\" method=\"post\""));
     assert!(html.contains("class=\"hint nojs\""));
     assert!(!html.contains("class=\"notice"));
-    assert!(html.contains("<template id=\"comment-notices\">"));
+    assert!(html.contains("<template id=\"comment_notices\">"));
     assert!(html.contains("<p data-code=\"pending\">Thanks."));
     assert!(html.contains(
         "<p data-code=\"comments.too_many_links\">Too many links: a comment may hold at most 30.</p>"

@@ -52,3 +52,9 @@ AVIF, WebP, JPEG, PNG or GIF, at most 20 MiB. Use the answer's `src` in Markdown
 `sha256`, the lowercase hex SHA-256 of the bytes you send: if it matches one of your items, that
 item is the answer (200, unchanged, these bytes not checked); else R2 checks it (wrong: 400).
 Always write `alt` (later: `PATCH /api/v1/media/{id}`). Delete own uploads only (owner: any); used: 409.
+
+An upload stores no smaller sizes; the admin makes them when a person uploads in the browser.
+Without them readers get the original. To add one yourself, encode AVIF (or WebP) at width 480,
+960, 1600 or 2400 (no wider than the original, same aspect) and send it, raw like the upload:
+`POST /api/v1/media/{id}/variants?mime=image/avif&width=960&height=640&sha256=...` (your own
+uploads, or any with an owner token; one per format and width).
