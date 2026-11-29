@@ -60,8 +60,6 @@
   --lamp: 6px;
   --head-h: 60px;                       /* page header; its middle is level with the logo */
   --side-w: 224px; --rail-w: 60px; --insp-w: 340px; --subnav-w: 224px; --drawer-w: 340px; --grab-w: 36px; --grab-h: 4px;
-  /* Calendar mark for the date field's picker key, drawn as a mask so it takes the icon color. */
-  --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.75' y='5' width='16.5' height='15.25' rx='2'/%3E%3Cpath d='M3.75 10h16.5M8 3v4M16 3v4'/%3E%3C/svg%3E");
   --fade-end: linear-gradient(to right, #000 calc(100% - var(--gutter)), transparent);
   --row-h: 60px;
   --sw-w: 36px; --sw-h: 20px; --knob: 16px; --tick: 18px;
@@ -138,6 +136,7 @@
   --sh-float: inset 0 1px 0 rgb(255 255 255 / .75), 0 1px 2px rgb(0 0 0 / .07), 0 8px 22px rgb(0 0 0 / .08);
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23fbfaf8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3 3 3-3' fill='none' stroke='%236b6761' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  /* The date field's calendar mark, in --muted. */ --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2355524c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.75' y='5' width='16.5' height='15.25' rx='2'/%3E%3Cpath d='M3.75 10h16.5M8 3v4M16 3v4'/%3E%3C/svg%3E");
   --read-size: clamp(16px, 15.2px + .2vw, 17px); --read-weight: 400;
   color-scheme: light;
 }
@@ -162,6 +161,7 @@
   --sh-float: inset 0 1px 0 rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .5), 0 8px 22px rgb(0 0 0 / .35);
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%231a1918' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3 3 3-3' fill='none' stroke='%239e9a93' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  /* The date field's calendar mark, in --muted. */ --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bdb9b2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.75' y='5' width='16.5' height='15.25' rx='2'/%3E%3Cpath d='M3.75 10h16.5M8 3v4M16 3v4'/%3E%3C/svg%3E");
   --read-weight: 380;
   color-scheme: dark;
 } }
@@ -186,6 +186,7 @@
   --sh-float: inset 0 1px 0 rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .5), 0 8px 22px rgb(0 0 0 / .35);
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%231a1918' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3 3 3-3' fill='none' stroke='%239e9a93' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  /* The date field's calendar mark, in --muted. */ --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bdb9b2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.75' y='5' width='16.5' height='15.25' rx='2'/%3E%3Cpath d='M3.75 10h16.5M8 3v4M16 3v4'/%3E%3C/svg%3E");
   --read-weight: 380;
   color-scheme: dark;
 }

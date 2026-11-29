@@ -87,16 +87,18 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .textarea { height: auto; min-height: var(--area); padding: var(--sp-8) var(--sp-12); resize: vertical; }
 .input:hover, .select:hover, .textarea:hover, .input.is-hover, .select.is-hover { --ov: transparent; border-color: color-mix(in srgb, var(--line-ctl) 60%, var(--text)); }
 /* Date and time: the browser's own control (keyboard, screen readers, phone wheels, the locale's field order),
-   in our type, with our calendar mark where the browser has a picker key (Chrome, Edge). */
+   in our type. Our calendar mark is drawn by the field itself, so it shows in every engine at the same spot;
+   Chrome's picker key sits invisible on top of it (still the click target), Safari opens its picker from the
+   field, and Firefox keeps its own icon (a page cannot restyle it), so ours is left out there. */
+.input[type="datetime-local"] { background-image: var(--calendar); background-repeat: no-repeat; background-position: right var(--sp-12) center; background-size: var(--icon) var(--icon); }
 .input::-webkit-datetime-edit, .input::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+.input::-webkit-calendar-picker-indicator { width: var(--icon); height: var(--icon); margin: 0; padding: 0; opacity: 0; cursor: pointer; }
 /* Safari centres the value in a date field; ours starts at the text edge like every field. */
 .input::-webkit-date-and-time-value { margin: 0; text-align: start; }
 /* Chrome pads each date segment by 1 px: pull the first back so the digits start where typed text does. */
 .input::-webkit-datetime-edit { margin-inline-start: calc(-1 * var(--sp-1)); }
-/* Firefox (it alone knows -moz-appearance) insets its date segments by 2 px and keeps its own picker icon,
-   which it does not let a page restyle: the digits are pulled back to the text edge, the icon stays theirs. */
-@supports (-moz-appearance: none) { .input[type="datetime-local"] { padding-inline-start: calc(var(--sp-12) - var(--sp-2)); } }
-.input::-webkit-calendar-picker-indicator { width: var(--icon); height: var(--icon); margin: 0; padding: 0; background: var(--muted); -webkit-mask: var(--calendar) center / contain no-repeat; mask: var(--calendar) center / contain no-repeat; opacity: 1; cursor: pointer; }
+/* Firefox (it alone knows -moz-appearance) insets its date segments by 2 px: the digits are pulled back to the text edge. */
+@supports (-moz-appearance: none) { .input[type="datetime-local"] { padding-inline-start: calc(var(--sp-12) - var(--sp-2)); background-image: none; } }
 .input:focus, .select:focus, .textarea:focus, .input.is-focus, .select.is-focus { --focus: var(--focus-ring); border-color: var(--signal); background-color: var(--surface); }
 .input::placeholder, .textarea::placeholder { color: var(--faint); }
 .select.auto { width: auto; max-width: 100%; }
