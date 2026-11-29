@@ -25,6 +25,8 @@ import { type Sync, accept, slugify } from "./sync";
 export interface PubUi {
   panel?: HTMLElement | undefined;
   scrim?: HTMLElement | undefined;
+  /** What had focus when the panel opened; it gets it back when the panel closes. */
+  opener?: HTMLElement | undefined;
   /** Redraws the panel body, if it is open. */
   draw?: (() => void) | undefined;
   /** A problem the panel shows (a taken slug). */
@@ -339,34 +341,60 @@ const ask = (anchor: HTMLElement, q: string, hint: string, text: string, then: (
 
 /* ---------- the settings panel ---------- */
 
+/** Closes the panel and gives focus back to what opened it (the settings key if that is gone). */
 export function closePanel(host: PubHost): void {
   const { ui } = host;
+  const opener = ui.opener;
   host.root.classList.remove("panel-open");
   host.root.querySelector("[data-panel-btn]")?.setAttribute("aria-pressed", "false");
+  document.documentElement.classList.remove("lock");
   ui.scrim?.remove();
   ui.scrim = undefined;
   ui.draw = undefined;
+  ui.opener = undefined;
   ui.panel?.remove();
   ui.panel = undefined;
+  (opener?.isConnected ? opener : host.root.querySelector<HTMLElement>("[data-panel-btn]"))?.focus();
+}
+
+/** Focusable controls in the panel, in order, skipping hidden and disabled ones. */
+function focusables(panel: HTMLElement): HTMLElement[] {
+  return [...panel.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], [tabindex]:not([tabindex='-1'])")].filter(
+    (e) => !(e as HTMLButtonElement).disabled && e.getClientRects().length > 0,
+  );
 }
 
 /** Opens the panel (it stays open if it is); `time` puts the cursor in the time field. */
 export function openPanel(host: PubHost, time = false): void {
   const { pub, ui } = host;
   if (!ui.panel) {
-    ui.panel = h("aside", { class: "panel", "aria-label": t("admin.editor.pub.settings") });
+    // Beside the text it is part of the page; over it (with the scrim) it is a modal dialog:
+    // focus stays inside, the page behind does not scroll, and every way out returns focus.
+    const modal = !host.wide();
+    ui.opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined;
+    ui.panel = modal
+      ? h("div", { class: "panel", role: "dialog", "aria-modal": "true", "aria-labelledby": "pub-panel-title" })
+      : h("aside", { class: "panel", "aria-labelledby": "pub-panel-title" });
     host.body.append(ui.panel);
     host.root.classList.add("panel-open");
     host.root.querySelector("[data-panel-btn]")?.setAttribute("aria-pressed", "true");
-    if (!host.wide()) {
+    if (modal) {
       ui.scrim = h("div", { class: "scrim", onclick: () => closePanel(host) });
       host.root.append(ui.scrim);
+      document.documentElement.classList.add("lock");
     }
-    ui.panel.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      closePanel(host);
-      host.root.querySelector<HTMLElement>("[data-panel-btn]")?.focus();
+    const panel = ui.panel;
+    panel.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        closePanel(host);
+      } else if (e.key === "Tab" && modal) {
+        const keys = focusables(panel);
+        const first = keys[0];
+        const last = keys[keys.length - 1];
+        if (e.shiftKey && document.activeElement === first) (e.preventDefault(), last?.focus());
+        else if (!e.shiftKey && document.activeElement === last) (e.preventDefault(), first?.focus());
+      }
     });
     ui.draw = () => draw(host);
     draw(host);
@@ -379,7 +407,6 @@ export function openPanel(host: PubHost, time = false): void {
 export function togglePanel(host: PubHost): void {
   if (host.ui.panel) {
     closePanel(host);
-    host.root.querySelector<HTMLElement>("[data-panel-btn]")?.focus();
   } else openPanel(host);
 }
 
@@ -440,11 +467,11 @@ function draw(host: PubHost): void {
     h("label", { class: "opt" }, h("input", { type: "radio", class: "rd", name: "pub-when", checked: pub.later === later, onchange: pick(later) }), text);
   const live = pub.status !== "draft";
   const danger = (key: "unpublish" | "trash", btn: string, q: string, hint: string, text: string, f: (h: PubHost) => Promise<void>) => {
-    const b = h("button", { class: "btn quiet danger", type: "button", "data-act": key, disabled: !!ui.busy, onclick: () => ask(b, q, hint, text, () => void f(host)) }, btn);
+    const b = h("button", { class: "btn quiet danger flush", type: "button", "data-act": key, disabled: !!ui.busy, onclick: () => ask(b, q, hint, text, () => void f(host)) }, btn);
     return h("div", {}, b);
   };
   panel.replaceChildren(
-    h("div", { class: "panel-head" }, h("h2", {}, t("admin.editor.pub.settings")), h("button", { class: "ib", type: "button", "aria-label": t("admin.editor.pub.close"), onclick: () => togglePanel(host) }, icon("close"))),
+    h("div", { class: "panel-head" }, h("h2", { id: "pub-panel-title" }, t("admin.editor.pub.settings")), h("button", { class: "ib", type: "button", "aria-label": t("admin.editor.pub.close"), onclick: () => togglePanel(host) }, icon("close"))),
     h(
       "div",
       { class: "panel-body" },

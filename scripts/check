@@ -256,6 +256,9 @@ done
 step "admin CSS: raw values only in tokens.css, components defined once"
 scripts/check-admin-css web/admin/css || fail "admin CSS rules (see scripts/check-admin-css for why)"
 
+step "admin text contrast: accent and markers 4.5:1 on every surface"
+scripts/check-admin-contrast || fail "admin text contrast (see scripts/check-admin-contrast for why)"
+
 step "doc length limits"
 # Long docs drift and get skimmed; a hard cap forces saying each thing once.
 bad=""

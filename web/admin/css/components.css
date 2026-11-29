@@ -52,6 +52,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .btn.primary:active, .btn.primary.is-press, .btn.primary.is-sel { background-color: var(--ink-press); --raise: var(--sh-press-ink); }
 .btn.danger { color: var(--st-err); }
 .btn.quiet { border-color: transparent; background-color: transparent; --raise: var(--sh-none); }
+/* A quiet button in a column of text: its label starts on the text's edge, the hit area reaches out past it. */
+.btn.quiet.flush { margin-inline-start: calc(-1 * (var(--sp-16) + var(--sp-1))); }
 .btn.quiet:hover, .btn.quiet.is-hover { --ov: rgb(var(--tc) / var(--a-hover)); --raise: var(--sh-none); transform: none; }
 .btn.lg { height: var(--ctl-lg); }
 .btn.block { width: 100%; }
@@ -191,6 +193,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .side .cap { padding: var(--sp-20) var(--sp-12) var(--sp-6); }
 .side .spacer { flex: 1; min-height: var(--sp-16); }
 .main { min-width: 0; height: 100%; overflow: auto; overscroll-behavior: contain; background: var(--surface); }
+/* A modal sheet is open: the page behind it does not scroll. */
+.lock .main { overflow: hidden; }
 /* Navigation item: one component for the sidebar, settings sections, menus and the account entry. */
 .nav a, .nav button, .subnav a, .menu-item, .me { display: flex; align-items: center; gap: var(--sp-12); width: 100%; min-width: 0; height: var(--ctl); padding: 0 var(--sp-12); border: 0; border-radius: var(--r-10); background-color: transparent; color: var(--muted); font: var(--type-item); text-align: left; text-decoration: none; white-space: nowrap; }
 .menu-item { color: var(--text); }
@@ -330,7 +334,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .psec:last-child { border-bottom: 0; }
 .prow { display: grid; grid-template-columns: var(--kv-key) minmax(0, 1fr); gap: var(--sp-12); align-items: center; font: var(--type-small); }
 .prow > .k { color: var(--muted); }
+/* Phones, and the narrow settings drawer at every width: the label goes above its field, which takes the full width. */
 @media (max-width: 599px) { .prow { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); } }
+.panel .prow { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
 
 /* ===== Pictures: thumbnail cards, theme cards, cover picker ===== */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--thumb-min), 1fr)); gap: var(--sp-24) var(--sp-16); align-content: start; }
