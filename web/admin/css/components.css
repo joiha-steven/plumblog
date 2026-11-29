@@ -210,8 +210,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (max-width: 767px) {
   .subnav a, .subnav a.sub { flex: none; width: auto; height: var(--ctl); padding: 0 var(--sp-12); font: var(--type-item); }
   /* The strip sits flush under the header like the filter row on other pages. It fades out over its end padding:
-     a tab cut at the edge reads as "more this way", and the last tab is clear once scrolled to. */
-  .subnav { position: static; display: flex; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); margin-top: calc(-1 * var(--stack)); -webkit-mask-image: var(--fade-end); mask-image: var(--fade-end); }
+     a tab cut at the edge reads as "more this way", and the last tab is clear once scrolled to. The 4 px above
+     and below (taken back by the margins) keep the selected key's edge from being clipped by the scroll box. */
+  .subnav { position: static; display: flex; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--gutter)); padding: var(--sp-4) var(--gutter); scroll-padding-inline: var(--gutter); margin-top: calc(-1 * (var(--stack) + var(--sp-4))); margin-bottom: calc(-1 * var(--sp-4)); -webkit-mask-image: var(--fade-end); mask-image: var(--fade-end); }
 }
 .me { height: var(--ctl-tall); }
 .me > .i { color: var(--muted); }
