@@ -700,7 +700,7 @@ fn size_findings(
 /// Templates added after themes were first pushed: a theme without one is still served (the
 /// default theme's template fills in), so this is a warning.
 fn fallback_template_findings(files: &DirFiles) -> Vec<Finding> {
-    ["series.html"]
+    ["series.html", "author.html"]
         .into_iter()
         .filter(|name| files.read(&format!("templates/{name}")).is_none())
         .map(|name| {
