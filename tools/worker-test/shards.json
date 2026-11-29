@@ -74,8 +74,7 @@
    "search.test.mjs",
    "shards.test.mjs",
    "stretch.test.mjs",
-   "subreq-guard.test.mjs",
-   "theme.test.mjs"
+   "subreq-guard.test.mjs"
   ],
   "2": [
    "admin-encode.test.mjs",
@@ -96,7 +95,8 @@
    "r2pages.test.mjs",
    "reader.test.mjs",
    "subreq.test.mjs",
-   "syslog.test.mjs"
+   "syslog.test.mjs",
+   "theme.test.mjs"
   ],
   "3": [
    "admin-media.test.mjs",
