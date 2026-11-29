@@ -15,6 +15,13 @@ if [ -n "${PLUMBLOG_WRANGLER:-}" ]; then W=$PLUMBLOG_WRANGLER; else
   scripts/tools-install >&2 || exit 2 # the pinned wrangler; a fresh worktree has none
 fi
 CF=${PLUMBLOG_CF_API:-https://api.cloudflare.com/client/v4}
+# The token goes to $CF: an override may only name a loopback test server, like the CLI's
+# PLUMBLOG_CF_API_BASE, so a stray variable cannot send it elsewhere.
+# A strict match, not a prefix: "http://127.0.0.1:80@evil.example" would reach evil.example.
+if [ "$CF" != https://api.cloudflare.com/client/v4 ] && ! [[ "$CF" =~ ^http://(127\.0\.0\.1|localhost):[0-9]+(/[^@]*)?$ ]]; then
+  echo "teardown: refusing PLUMBLOG_CF_API '$CF' (only http://127.0.0.1:<port> or http://localhost:<port>)" >&2
+  exit 2
+fi
 api() { curl -sS -A plumblog-drill -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$@"; }
 json() { python3 -c "import sys,json; r=json.load(sys.stdin); $1"; }
 # A token that sees several accounts must not silently pick one: deleting by name in the wrong
