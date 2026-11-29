@@ -12,7 +12,8 @@ dir="${1:?usage: scripts/check-admin-css DIR}"
 [ -f "$dir/components.css" ] || { echo "  $dir/components.css missing"; exit 1; }
 
 # Shared parser. mode=collect prints the classes that components.css styles (the subject of each selector);
-# mode=check reports raw values (unless the file is tokens.css) and, for page files, restyled components.
+# mode=check reports raw values (unless the file is tokens.css) and, for page files, restyled components
+# or elements styled inside one.
 read -r -d '' prog <<'AWK' || true
 function trim(s) { gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", s); return s }
 function report(msg) { printf "  %s:%d: %s\n", FILENAME, line, msg; bad = 1 }
@@ -42,12 +43,22 @@ function decl(d,   i, p, v, vv) {
   if (p ~ /^(transition|animation)/ && vv ~ /(^|[^a-z0-9-])[0-9.]+m?s([^a-z]|$)/) report("raw duration in '" p ": " v "' (use a --dur-* token)")
   if (p == "z-index" && vv ~ /[0-9]/) report("raw z-index '" v "' (use a --z-* token)")
 }
-function subjects(prelude,   n, parts, k, s, m, toks, c) {
+function subjects(prelude,   n, parts, k, s, m, toks, c, q, t) {
   n = split(prelude, parts, ",")
   for (k = 1; k <= n; k++) {
     s = parts[k]
     gsub(/\[[^]]*\]/, "", s); gsub(/::?[A-Za-z-]+(\([^)]*\))?/, "", s); s = trim(s)
-    m = split(s, toks, /[ \t\n>+~]+/); s = toks[m]
+    m = split(s, toks, /[ \t\n>+~]+/)
+    # Anything inside a component is the component's business too: `.seg button` restyles the segmented
+    # control as surely as `.seg` does. Shared states (.is-*) are not components.
+    if (mode == "check" && page) for (q = 1; q < m; q++) {
+      t = toks[q]
+      while (match(t, /\.[A-Za-z0-9_-]+/)) {
+        c = substr(t, RSTART + 1, RLENGTH - 1); t = substr(t, RSTART + RLENGTH)
+        if ((c in comp) && c !~ /^is-/) report("page styles inside component ." c " in '" trim(parts[k]) "' (add a modifier in components.css)")
+      }
+    }
+    s = toks[m]
     while (match(s, /\.[A-Za-z0-9_-]+/)) {
       c = substr(s, RSTART + 1, RLENGTH - 1); s = substr(s, RSTART + RLENGTH)
       if (mode == "collect") print c

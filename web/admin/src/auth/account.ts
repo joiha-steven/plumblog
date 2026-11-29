@@ -54,7 +54,7 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
     });
     openPop(
       o.anchor,
-      h("div", { class: "confirm" }, h("p", {}, t("admin.account.signout_drafts", { count: n })), h("div", { class: "btn-row end" }, cancel, go)),
+      h("div", { class: "confirm" }, h("p", { class: "confirm-text" }, t("admin.account.signout_drafts", { count: n })), h("div", { class: "btn-row end" }, cancel, go)),
       t("admin.account.signout"),
     );
   })();
@@ -231,7 +231,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
         me,
         kind: "remove",
         id: "pk-remove",
-        cls: "confirm",
+        cls: "confirm reauth-pop",
         lead: [h("div", { class: "confirm-q" }, h("strong", {}, t("admin.account.remove_title", { name: p.name })), h("p", { class: "hint" }, t("admin.account.remove_hint")))],
         submit: t("admin.account.remove_submit"),
         busy: t("admin.account.remove_busy"),

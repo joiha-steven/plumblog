@@ -317,6 +317,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .psec:last-child { border-bottom: 0; }
 .prow { display: grid; grid-template-columns: var(--kv-key) minmax(0, 1fr); gap: var(--sp-12); align-items: center; font: var(--type-small); }
 .prow > .k { color: var(--muted); }
+.prow > .v { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 599px) { .prow { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); } }
 
 /* ===== Pictures: thumbnail cards, theme cards, cover picker ===== */

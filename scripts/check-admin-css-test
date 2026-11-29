@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Tests scripts/check-admin-css on a tiny fake admin CSS tree. Run by scripts/check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "check-admin-css-test: FAIL: $1" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/css/pages"
+printf ':root { --sp-8: 8px; --ctl-tall: 44px; }\n' > "$tmp/css/tokens.css"
+printf '.seg { display: flex; }\n.seg button { height: var(--ctl-tall); }\n.prow { display: grid; }\n.tile.is-focus { outline: 0; }\n' > "$tmp/css/components.css"
+
+# expect PASS|FAIL CSS [message]: one page file holding CSS, checked alone.
+expect() {
+  rm -f "$tmp/css/pages/"*.css
+  printf '%s\n' "$2" > "$tmp/css/pages/p.css"
+  out=$(scripts/check-admin-css "$tmp/css" 2>&1) && rc=0 || rc=$?
+  if [ "$1" = PASS ] && [ "$rc" -ne 0 ]; then fail "'$2' should pass, got: $out"; fi
+  if [ "$1" = FAIL ] && [ "$rc" -eq 0 ]; then fail "'$2' should fail"; fi
+  if [ -n "${3:-}" ] && ! grep -qF -- "$3" <<< "$out"; then fail "'$2': expected '$3' in: $out"; fi
+  return 0
+}
+
+# What pages may do: lay out their own pieces, place a component, use shared states.
+expect PASS '.auth-lang { display: flex; justify-content: flex-end; }'
+expect PASS '.auth form { display: grid; gap: var(--sp-8); }'
+expect PASS '.stage.is-focus .stage-ico { opacity: 1; }'
+expect PASS '.acct .acct-kv > span { min-width: 0; }'
+
+# The sign-in rule that drifted from the shared control (PR #199): styled inside .seg.
+expect FAIL '.auth-lang .seg button { height: var(--ctl-tall); }' 'page styles inside component .seg'
+expect FAIL '.acct .prow .v { overflow-wrap: anywhere; }' 'page styles inside component .prow'
+expect FAIL '.x > .seg > button { color: red; }' 'page styles inside component .seg'
+# Already caught before: the component itself as the subject, and raw values.
+expect FAIL '.auth-lang .seg { gap: var(--sp-8); }' 'page restyles component .seg'
+expect FAIL '.own { padding: 3px; }' 'raw length'
+
+echo "check-admin-css-test: ok"
