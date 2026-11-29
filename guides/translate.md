@@ -36,8 +36,10 @@ changed, with `expected_version`.
 Write as a native speaker would, not word for word. Keep names, product names, code and
 numbers unchanged. Vietnamese: keep every tone mark; never strip diacritics from body text.
 
-## Not built yet
+## What readers see
 
-The public site has no language switcher yet. A translation is public at `/<lang>/<slug>`
-(the default language at `/<slug>`, see `blog guide site`) and both versions link each other
-for search engines (hreflang).
+A translation is public at `/<lang>/<slug>` (the default language at `/<slug>`, see
+`blog guide site`). With two or more site languages every page has a language switcher in the
+header; it links to the translation when there is one. Both versions link each other for search
+engines (hreflang). If a post has no translation yet, the switcher opens `/<lang>/<slug>` with
+the original and a "not translated yet" notice (not indexed), so there is nothing to fill in.

@@ -65,6 +65,7 @@ fn site() -> Site {
         author: None,
         footer: "Footer".into(),
         nav: vec![],
+        languages: vec![],
     }
 }
 
@@ -90,6 +91,7 @@ fn post(slug: &str, title: &str, at: i64, pinned: bool) -> Post {
         thumb: None,
         media: std::collections::BTreeMap::default(),
         translations: vec![],
+        notices: vec![],
         series: None,
     }
 }

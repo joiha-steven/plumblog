@@ -94,6 +94,7 @@ impl Sample {
                     thumb: None,
                     media: std::collections::BTreeMap::default(),
                     translations: Vec::new(),
+                    notices: Vec::new(),
                     series: None,
                 };
                 (post, year)
@@ -119,6 +120,7 @@ impl Sample {
             author: None,
             footer: field(&s, "footer").to_owned(),
             nav: Vec::new(),
+            languages: Vec::new(),
         };
         Self {
             site,

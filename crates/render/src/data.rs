@@ -38,6 +38,26 @@ pub struct Alternate {
     pub url: String,
 }
 
+/// A language the site offers, for the language switcher.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SiteLanguage {
+    pub lang: String,
+    /// Site-relative URL of that language's home: where the switcher goes when the page has
+    /// no version in it.
+    pub home_url: String,
+}
+
+/// One entry of `page.languages`, the switcher. `url` is site-relative; the current language
+/// is shown without a link.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LanguageLink {
+    pub lang: String,
+    /// The language's own name (endonym) from the theme's `lang.<code>` key, else the code.
+    pub name: String,
+    pub url: String,
+    pub current: bool,
+}
+
 /// Site-wide values every page gets as `site`.
 #[derive(Clone, Debug, Serialize)]
 pub struct Site {
@@ -58,6 +78,8 @@ pub struct Site {
     pub author: Option<String>,
     pub footer: String,
     pub nav: Vec<NavItem>,
+    /// Every language the site offers, the default first; fewer than two shows no switcher.
+    pub languages: Vec<SiteLanguage>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -112,6 +134,9 @@ pub struct Post {
     pub media: std::collections::BTreeMap<i64, crate::images::PostImage>,
     /// Other language versions of this post (hreflang, sitemap).
     pub translations: Vec<Alternate>,
+    /// Site languages with no version of this post, each with the page the switcher links to
+    /// (the original shown with a notice). Set on the post page only.
+    pub notices: Vec<Alternate>,
     /// Set on the post page only.
     pub series: Option<SeriesRef>,
 }
@@ -246,10 +271,46 @@ pub(crate) struct PostData<'a> {
     pub has_math: bool,
     /// Click-to-load embed facades are in the post.
     pub has_embed: bool,
+    /// Headings of levels 2 and 3 as a nested list (a 3 under a 2); ids match the body's.
+    pub toc: Vec<TocNode<'a>>,
+    /// How many headings `toc` holds in all, so a theme can hide a short one.
+    pub toc_entries: usize,
     pub tags: &'a [Link],
     pub series: Option<&'a SeriesRef>,
     pub prev: Option<LinkData<'a>>,
     pub next: Option<LinkData<'a>>,
+}
+
+/// One line of a post's table of contents.
+#[derive(Serialize)]
+pub(crate) struct TocNode<'a> {
+    pub id: &'a str,
+    pub text: &'a str,
+    pub children: Vec<TocNode<'a>>,
+}
+
+/// Headings of levels 2 and 3, nested, and their count. A 3 before any 2 sits at the top.
+pub(crate) fn toc_tree(toc: &[plumblog_markdown::TocEntry]) -> (Vec<TocNode<'_>>, usize) {
+    let mut tree: Vec<TocNode<'_>> = Vec::new();
+    let mut count = 0;
+    // Only an h2 takes children: a run of h3s with no h2 before them stays flat.
+    let mut last_is_h2 = false;
+    for e in toc.iter().filter(|e| matches!(e.level, 2 | 3)) {
+        count += 1;
+        let node = TocNode {
+            id: &e.id,
+            text: &e.text,
+            children: Vec::new(),
+        };
+        match tree.last_mut() {
+            Some(parent) if e.level == 3 && last_is_h2 => parent.children.push(node),
+            _ => {
+                last_is_h2 = e.level == 2;
+                tree.push(node);
+            }
+        }
+    }
+    (tree, count)
 }
 
 #[derive(Serialize)]
@@ -303,7 +364,31 @@ pub(crate) fn cut_words(text: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{civil, cut_words};
+    use super::{civil, cut_words, toc_tree};
+    use plumblog_markdown::TocEntry;
+
+    #[test]
+    fn toc_nests_h3_only_under_an_h2() {
+        let e = |level, id: &str| TocEntry {
+            level,
+            id: id.into(),
+            text: id.into(),
+        };
+        let toc = [
+            e(3, "a"),
+            e(3, "b"),
+            e(2, "c"),
+            e(3, "d"),
+            e(4, "x"),
+            e(1, "y"),
+        ];
+        let (tree, n) = toc_tree(&toc);
+        assert_eq!(n, 4, "only h2 and h3 count");
+        let ids: Vec<_> = tree.iter().map(|t| t.id).collect();
+        assert_eq!(ids, ["a", "b", "c"], "b is not under a");
+        assert!(tree[0].children.is_empty() && tree[1].children.is_empty());
+        assert_eq!(tree[2].children[0].id, "d");
+    }
 
     #[test]
     fn civil_dates() {

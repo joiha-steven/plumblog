@@ -1,8 +1,8 @@
 //! Loading a theme and rendering pages with it.
 
 use crate::data::{
-    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, LinkData, PageInfo, Post,
-    PostData, Site, civil, cut_words,
+    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, LanguageLink, LinkData,
+    PageInfo, Post, PostData, Site, civil, cut_words, toc_tree,
 };
 use crate::keys;
 use crate::options::{self, FieldType, Group, OptionDecl, Owner, Schema};
@@ -486,11 +486,15 @@ impl Theme {
             &description,
             home_alternates,
         );
+        let languages = self.language_links(site, lang, body, home_alternates);
+        let language_name = self.language_name(lang, lang);
         let ctx = Context {
             site,
             page: PageData {
                 kind: kind.as_str(),
                 lang,
+                language_name,
+                languages,
                 dir: if is_rtl(lang) { "rtl" } else { "ltr" },
                 description: &description,
                 canonical: &page.canonical,
@@ -506,6 +510,60 @@ impl Theme {
             },
         };
         self.run(kind, ser(&ctx), data)
+    }
+
+    /// The language's own name from the `lang.<code>` locale key (read in `page_lang`'s
+    /// catalog), else the code: a site may use a language the theme has no name for.
+    fn language_name(&self, page_lang: &str, code: &str) -> String {
+        let key = format!("lang.{code}");
+        let name =
+            self.shared
+                .catalogs
+                .get(page_lang)
+                .t_template(&key, &[], &MissingKeys::default());
+        if name == key { code.to_owned() } else { name }
+    }
+
+    /// `page.languages`: every site language, each linking to this page's version in it, else
+    /// (a post) the original with a notice, else that language's home. Empty when the site has
+    /// one language or the page's own is not one of them.
+    fn language_links(
+        &self,
+        site: &Site,
+        lang: &str,
+        body: &Body<'_>,
+        home_alternates: &[Alternate],
+    ) -> Vec<LanguageLink> {
+        if site.languages.len() < 2 || !site.languages.iter().any(|l| l.lang == lang) {
+            return Vec::new();
+        }
+        let mut versions: Vec<Alternate> = Vec::new();
+        match body {
+            Body::Post { post, .. } => {
+                versions.push(Alternate {
+                    lang: post.lang.clone(),
+                    url: post.url.clone(),
+                });
+                versions.extend(post.translations.iter().cloned());
+                versions.extend(post.notices.iter().cloned());
+            }
+            Body::Home { .. } | Body::Tag { .. } | Body::Series { .. } => {
+                versions.extend(home_alternates.iter().cloned());
+            }
+            _ => {}
+        }
+        site.languages
+            .iter()
+            .map(|l| LanguageLink {
+                lang: l.lang.clone(),
+                name: self.language_name(lang, &l.lang),
+                url: versions
+                    .iter()
+                    .find(|a| a.lang == l.lang)
+                    .map_or_else(|| l.home_url.clone(), |a| a.url.clone()),
+                current: l.lang == lang,
+            })
+            .collect()
     }
 
     /// Template kind, meta description and template data for one body.
@@ -620,12 +678,15 @@ impl Theme {
             &self.shared.image_sizes,
             post.cover.is_some(),
         );
+        let (toc, toc_entries) = toc_tree(&post.body.toc);
         let data = PostData {
             entry,
             html: &html,
             has_code: post.body.has_code,
             has_math: post.body.has_math,
             has_embed: post.body.has_embed,
+            toc,
+            toc_entries,
             tags: &post.tags,
             series: post.series.as_ref(),
             prev: link(prev),
@@ -771,6 +832,10 @@ struct Context<'a> {
 struct PageData<'a> {
     kind: &'static str,
     lang: &'a str,
+    /// The page language's own name.
+    language_name: String,
+    /// The language switcher; empty when the site has one language.
+    languages: Vec<LanguageLink>,
     dir: &'static str,
     description: &'a str,
     canonical: &'a str,
