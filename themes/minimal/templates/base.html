@@ -51,6 +51,8 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="{{ theme.colors.light.bg }}">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="{{ theme.colors.dark.bg }}">
+{#- A page's LCP image goes first: requested after the fonts it waits behind them on a slow link. #}
+{%- block preload %}{% endblock %}
 {%- for href in theme.preload %}
 <link rel="preload" href="{{ href }}" as="font" type="font/woff2" crossorigin>
 {%- endfor %}

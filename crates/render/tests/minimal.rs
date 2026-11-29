@@ -770,4 +770,9 @@ fn cover_with_sources_is_a_sized_picture_and_preloads_the_best_format() {
     )));
     assert!(html.contains("width=\"1600\" height=\"900\" alt=\"Cover\""));
     assert!(html.contains("</picture>"));
+    // The cover is the LCP image: its request goes out before the font preloads, which would
+    // otherwise take the first bytes of a slow connection (#159).
+    let image = html.find("<link rel=\"preload\" as=\"image\"").unwrap();
+    let font = html.find("as=\"font\"").expect("the theme preloads fonts");
+    assert!(image < font, "cover preload after the font preloads");
 }
