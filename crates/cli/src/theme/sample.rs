@@ -95,6 +95,7 @@ impl Sample {
                     media: std::collections::BTreeMap::default(),
                     translations: Vec::new(),
                     series: None,
+                    author: None,
                 };
                 (post, year)
             })
