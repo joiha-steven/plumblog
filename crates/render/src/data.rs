@@ -128,6 +128,14 @@ pub struct SeriesRef {
     pub position: Option<i64>,
 }
 
+/// The author of a post: the public name and their page in the post's language. An empty
+/// `url` means the page does not exist for this post (print the name without a link).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AuthorRef {
+    pub name: String,
+    pub url: String,
+}
+
 /// A published post as the reader site needs it. `body` is the HTML stored on save, so reading
 /// never parses Markdown.
 #[derive(Clone, Debug)]
@@ -153,6 +161,8 @@ pub struct Post {
     pub series: Option<SeriesRef>,
     /// Set on the post page only: posts sharing a tag, best first.
     pub related: Vec<RelatedPost>,
+    /// Set on the post page only; `None` for a static page. Feeds and lists leave it out.
+    pub author: Option<AuthorRef>,
 }
 
 /// What a page shows; picks the template.
@@ -171,6 +181,13 @@ pub enum Body<'a> {
     },
     Tag {
         tag: &'a Link,
+        posts: &'a [&'a Post],
+        older_url: Option<String>,
+        newer_url: Option<String>,
+    },
+    /// An author page: `author.name` is the display name, `author.url` its first page.
+    Author {
+        author: &'a Link,
         posts: &'a [&'a Post],
         older_url: Option<String>,
         newer_url: Option<String>,
@@ -299,6 +316,8 @@ pub(crate) struct PostData<'a> {
     pub has_embed: bool,
     pub tags: &'a [Link],
     pub series: Option<&'a SeriesRef>,
+    /// Who wrote the post; absent for a static page.
+    pub author: Option<&'a AuthorRef>,
     pub prev: Option<LinkData<'a>>,
     pub next: Option<LinkData<'a>>,
     pub related: Vec<RelatedData<'a>>,

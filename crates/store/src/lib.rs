@@ -47,10 +47,11 @@ pub use posts::{
     PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
 };
 pub use reader::{
-    READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS, ReaderCover,
-    ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost,
-    ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore,
-    ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds, year_of,
+    READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor,
+    ReaderCover, ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage,
+    ReaderPost, ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken,
+    ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds,
+    year_of,
 };
 pub use redirects::{Redirect, RedirectStore};
 pub use settings::{OptionOwner, PluginState, SettingsStore};

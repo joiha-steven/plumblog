@@ -557,6 +557,7 @@ pub async fn preview(
         translations: Vec::new(),
         series: None,
         related: Vec::new(),
+        author: None,
     };
     // A draft has no comments yet; the preview shows the page as it publishes.
     p.render(&Body::Post {
@@ -655,13 +656,13 @@ async fn route(
         }
         r @ (Route::Tag { .. }
         | Route::Series { .. }
+        | Route::Author { .. }
         | Route::TaxonFirstPage { .. }
         | Route::TaxonIndex { .. }) => match p.taxon_route(r, ext).await? {
             Step::Page(html) => html,
             Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
         },
-        Route::Archive { year, page } => p.archive(year, page).await?,
-        Route::ArchiveIndex => p.archive_index().await?,
+        r @ (Route::Archive { .. } | Route::ArchiveIndex) => p.archive_route(r).await?,
         Route::Search { lang: None } => p.search(search, query, &settings.lang).await?,
         Route::Search { lang: Some(l) } if l == settings.lang => {
             return Ok(Outcome::Redirect(search_redirect(query)));
@@ -1121,6 +1122,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         let (kind, lang, slug, page, first) = match route {
             Route::Tag { lang, slug, page } => (routes::Taxon::Tag, lang, slug, page, false),
             Route::Series { lang, slug, page } => (routes::Taxon::Series, lang, slug, page, false),
+            Route::Author { lang, slug, page } => (routes::Taxon::Author, lang, slug, page, false),
             Route::TaxonFirstPage { kind, lang, slug } => (kind, Some(lang), slug, 1, true),
             Route::TaxonIndex { kind, lang } => return self.index_route(kind, lang, ext).await,
             _ => return Ok(Step::Page(None)),
@@ -1128,6 +1130,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         let url = |l: &str, n| match kind {
             routes::Taxon::Tag => routes::tag_in(l, &s.lang, &slug, n),
             routes::Taxon::Series => routes::series_in(l, &s.lang, &slug, n),
+            routes::Taxon::Author => routes::author_in(l, &s.lang, &slug, n),
         };
         Ok(match lang_choice(s, lang.as_deref()) {
             // `/<lang>/.../page/1` is the page without it.
@@ -1135,6 +1138,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             Choice::Serve(l) => Step::Page(match kind {
                 routes::Taxon::Tag => self.tag(&l, &slug, page).await?,
                 routes::Taxon::Series => self.series(&l, &slug, page).await?,
+                routes::Taxon::Author => self.author(&l, &slug, page).await?,
             }),
             Choice::Root => Step::Redirect(url(&s.lang, page)),
             Choice::Unlisted => Step::Page(None),
@@ -1170,6 +1174,10 @@ impl<S: ReaderSource> Pages<'_, S> {
             } else {
                 String::new()
             };
+        }
+        // No author query for this rare case: the byline names the author without a link.
+        if let Some(a) = post.author.as_mut() {
+            a.url = String::new();
         }
         if let (Some(r), Some(sp)) = (post.series.as_mut(), stored.series.as_ref()) {
             let found = match self.src.series(&sp.slug).await.map_err(err)? {
@@ -1232,6 +1240,66 @@ impl<S: ReaderSource> Pages<'_, S> {
                 older_url: (offset + slice.posts.len() < slice.total)
                     .then(|| routes::tag_in(lang, default, slug, n + 1)),
                 newer_url: (n > 1).then(|| routes::tag_in(lang, default, slug, n - 1)),
+            },
+            &alternates,
+        )
+        .map(Some)
+    }
+
+    /// Page `n` of the author page `slug` in `lang`: that language's published posts by the
+    /// author, newest first. An author with none in `lang` (or no such author) is a 404, not
+    /// an empty page. A disabled author's page works: their posts stay published. Only the
+    /// display name and slug are ever read.
+    /// The archive pages: a year (paged) or the list of years.
+    async fn archive_route(&self, r: Route) -> PageResult {
+        match r {
+            Route::Archive { year, page } => self.archive(year, page).await,
+            _ => self.archive_index().await,
+        }
+    }
+
+    async fn author(&self, lang: &str, slug: &str, n: usize) -> PageResult {
+        let Some(offset) = self.offset(n) else {
+            return Ok(None);
+        };
+        let Some(author) = self.src.author(slug).await.map_err(err)? else {
+            return Ok(None);
+        };
+        let slice = self
+            .src
+            .posts(Filter::Author(&author, lang), offset, self.per)
+            .await
+            .map_err(err)?;
+        if slice.posts.is_empty() {
+            return Ok(None);
+        }
+        let posts = self.render_posts(&slice.posts);
+        let refs: Vec<&Post> = posts.iter().collect();
+        let default = &self.settings.lang;
+        let link = Link {
+            name: author.name.clone(),
+            url: routes::author_in(lang, default, &author.slug, 1),
+        };
+        let alternates = if n == 1 {
+            let with = self
+                .src
+                .author_langs(&author, &self.settings.languages)
+                .await
+                .map_err(|e| self.alternates_failed("author", lang, &e));
+            self.taxon_alternates(lang, with, |l| {
+                routes::author_in(l, default, &author.slug, 1)
+            })
+        } else {
+            Vec::new()
+        };
+        self.render_in(
+            lang,
+            &Body::Author {
+                author: &link,
+                posts: &refs,
+                older_url: (offset + slice.posts.len() < slice.total)
+                    .then(|| routes::author_in(lang, default, slug, n + 1)),
+                newer_url: (n > 1).then(|| routes::author_in(lang, default, slug, n - 1)),
             },
             &alternates,
         )
@@ -1382,7 +1450,8 @@ impl<S: ReaderSource> Pages<'_, S> {
             .filter(|f| f.lang == serve)
             .map(|f| match kind {
                 routes::Taxon::Tag => f.taken.tag,
-                routes::Taxon::Series => f.taken.series,
+                // Authors have no index page: the route never builds one.
+                routes::Taxon::Series | routes::Taxon::Author => f.taken.series,
             });
         if (lang.is_some() || kind == routes::Taxon::Series)
             && taken.unwrap_or(true)
@@ -1396,11 +1465,16 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// Every tag or series with published posts in `lang`, alphabetical (case-insensitive),
     /// each with its post count. Nothing to list is a 404, never an empty page.
     async fn taxon_index(&self, kind: routes::Taxon, lang: &str) -> PageResult {
+        if kind == routes::Taxon::Author {
+            return Ok(None); // no author index exists; the arms below treat it as series
+        }
         let default = &self.settings.lang;
         // One more than the cap, to know it was reached.
         let mut found = match kind {
             routes::Taxon::Tag => self.src.tag_index(lang, INDEX_MAX + 1).await,
-            routes::Taxon::Series => self.src.series_index(lang, INDEX_MAX + 1).await,
+            routes::Taxon::Series | routes::Taxon::Author => {
+                self.src.series_index(lang, INDEX_MAX + 1).await
+            }
         }
         .map_err(err)?;
         if found.is_empty() {
@@ -1427,7 +1501,9 @@ impl<S: ReaderSource> Pages<'_, S> {
             .map(|e| IndexItem {
                 url: match kind {
                     routes::Taxon::Tag => routes::tag_in(lang, default, &e.slug, 1),
-                    routes::Taxon::Series => routes::series_in(lang, default, &e.slug, 1),
+                    routes::Taxon::Series | routes::Taxon::Author => {
+                        routes::series_in(lang, default, &e.slug, 1)
+                    }
                 },
                 name: e.name,
                 description: e.description,
@@ -1443,7 +1519,7 @@ impl<S: ReaderSource> Pages<'_, S> {
                 .into_iter()
                 .filter(|r| match kind {
                     routes::Taxon::Tag => r.tags_listed(default),
-                    routes::Taxon::Series => r.series_listed(),
+                    routes::Taxon::Series | routes::Taxon::Author => r.series_listed(),
                 })
                 .map(|r| r.lang)
                 .collect()
@@ -1453,7 +1529,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         });
         let body = match kind {
             routes::Taxon::Tag => Body::TagIndex { items: &items },
-            routes::Taxon::Series => Body::SeriesIndex { items: &items },
+            routes::Taxon::Series | routes::Taxon::Author => Body::SeriesIndex { items: &items },
         };
         self.render_in(lang, &body, &alternates).map(Some)
     }
@@ -1634,9 +1710,17 @@ fn to_render(p: &StoredPost, default_lang: &str) -> Post {
             url: routes::series_in(&p.lang, default_lang, &s.slug, 1),
             position: s.position,
         }),
+        // The author page of the post's own language has this post, so it exists: except in an
+        // unlisted language, which has no author pages (`relink_unlisted` clears the link).
+        author: p.author.as_ref().map(|a| plumblog_render::AuthorRef {
+            name: a.name.clone(),
+            url: routes::author_in(&p.lang, default_lang, &a.slug, 1),
+        }),
     }
 }
 
+#[cfg(test)]
+mod author_tests;
 #[cfg(test)]
 mod docs_tests;
 #[cfg(test)]

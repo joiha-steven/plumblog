@@ -5,7 +5,7 @@
 //! Admin and API lists stay keyset. The guards that keep OFFSET cheap are in
 //! [`ReaderStore::reader_posts`].
 
-use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId};
+use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId, UserId};
 
 use crate::{Media, Post, PostSummary};
 
@@ -28,6 +28,8 @@ pub enum ReaderFilter<'a> {
     /// One language's posts of a series in reading order: `series_position` ASC, then
     /// `published_at` ASC, then id ASC (a post without a position first, as SQLite sorts NULL).
     Series(SeriesId, &'a str),
+    /// One language's posts by an author, by date only (disabled authors included).
+    Author(UserId, &'a str),
     /// Calendar year in UTC: `published_at` from Jan 1 00:00:00.000 up to the next Jan 1.
     /// Years outside 1..=9999 match nothing.
     Year(i32),
@@ -46,6 +48,14 @@ pub const RELATED_PER_TAG: usize = 40;
 pub struct ReaderTag {
     pub slug: String,
     pub name: String,
+}
+
+/// An author as a reader sees one: the public fields of a user, never login, role or state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderAuthor {
+    pub id: UserId,
+    pub slug: String,
+    pub display_name: String,
 }
 
 /// A tag or series page of one language, for the sitemap: its URL slug, visible name and the
@@ -104,6 +114,8 @@ pub struct ReaderPost {
     pub tags: Vec<ReaderTag>,
     /// Filled by `reader_post` only (the post page); `None` in feeds, which do not show it.
     pub series: Option<ReaderSeries>,
+    /// Filled by `reader_post` only, like `series`.
+    pub author: Option<ReaderAuthor>,
     /// `None` without a cover, and in feeds (they do not read it).
     pub cover: Option<ReaderCover>,
 }
@@ -224,8 +236,8 @@ pub trait ReaderStore {
         offset: u32,
         limit: u32,
     ) -> Result<ReaderPage>;
-    /// The published post or page at `/<lang>/<slug>` with its tags; `None` for any other
-    /// status. 1 query.
+    /// The published post or page at `/<lang>/<slug>` with its tags and author; `None` for any
+    /// other status. 1 query.
     async fn reader_post(&self, lang: &str, slug: &str) -> Result<Option<ReaderPost>>;
     /// The media rows a post body uses (`post_media`), by id. 1 query.
     async fn reader_post_media(&self, post: PostId) -> Result<Vec<Media>>;
@@ -244,6 +256,16 @@ pub trait ReaderStore {
     /// As [`ReaderStore::reader_tag_pages`] for series (`name` is the title), ordered by
     /// title, series id, then the order of `langs`.
     async fn reader_series_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>>;
+    /// The author with page slug `slug`, whatever their state; `None` if there is none.
+    /// 1 query.
+    async fn reader_author(&self, slug: &str) -> Result<Option<ReaderAuthor>>;
+    /// Every (user, language) among `langs` with a published post (kind `post`): the author
+    /// pages that exist. `slug` is the page slug and `name` the display name; ordered by slug,
+    /// user id, then the order of `langs`. 1 query; none for an empty list.
+    async fn reader_author_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>>;
+    /// The `langs` in which the author has a published post (kind `post`), in the order
+    /// given. 1 query; none for an empty list.
+    async fn reader_author_langs(&self, author: UserId, langs: &[String]) -> Result<Vec<String>>;
     /// The `langs` in which tag `tag` has a published post (kind `post`), in the order given.
     /// 1 query; none for an empty list.
     async fn reader_tag_langs(&self, tag: TagId, langs: &[String]) -> Result<Vec<String>>;

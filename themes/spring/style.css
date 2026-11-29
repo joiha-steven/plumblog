@@ -359,3 +359,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .related-list li { padding-block: var(--s-2); }
 .related-list a { display: block; min-height: var(--tap); padding-block: var(--s-2); overflow-wrap: anywhere; }
 .related-list time { display: block; font-size: var(--t-sm); color: var(--c-text-2); }
+/* --- reader: author --- */
+.byline { overflow-wrap: anywhere; }
+.byline a { position: relative; }
+.byline a::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap); min-width: var(--tap); transform: translateY(-50%); } /* finger-sized hit area; the meta row keeps its height */

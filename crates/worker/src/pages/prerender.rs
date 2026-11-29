@@ -16,9 +16,9 @@
 //! one): steady state 2 (`content_version` and the done head; plus the theme fetch on a fresh
 //! isolate with a pushed theme). Worst case: never more than the earlier jobs left (45 on a
 //! normal run, whose JS gate, publish and delivery checks take 5): [`FIXED`] 3 + [`LOG_RESERVE`] 2 +
-//! [`DONE_PUT`] 1 + marker, post list and handled list 4 + the pages (6 + 3 x 13 + 6 + 8 = 59 with comments
+//! [`DONE_PUT`] 1 + marker, post list and handled list 4 + the pages (6 + 3 x 13 + 6 + 9 = 60 with comments
 //! open and no plugin; [`page_cost`]) + cleanup (at most [`CLEANUP_LISTS`] 16 lists and one
-//! delete) = 86 for everything at once, so after a change a full pre-render can take three
+//! delete) = 87 for everything at once, so after a change a full pre-render can take three
 //! runs, resuming by heads (a page already stored costs one head).
 
 use super::cache;
@@ -59,15 +59,16 @@ const DONE_PUT: u32 = 1;
 const LIST_COST: u32 = 4;
 /// D1 reads of every page (settings, theme options) and R2 calls (head, put).
 const PAGE_BASE: u32 = 4;
-/// D1 reads by route (`reader_db.rs`, `db.rs`): home 2 (count, rows); post 5 (post, media,
-/// translations, neighbours, related posts for a tagged post) plus comments up to 4 (site
-/// switch, comments, Turnstile key 2); feed 2 (rows, settings date); sitemap 4 (posts, tag
-/// pages, series pages, years; its index pages come off those rows). The settings read of
-/// [`PAGE_BASE`] also answers the footer links, so they cost nothing more.
+/// D1 reads by route (`reader_db.rs`, `db.rs`): home 2 (count, rows); post 5 (post with its
+/// author, media, translations, neighbours, related posts for a tagged post) plus comments up
+/// to 4 (site switch, comments, Turnstile key 2); feed 2 (rows, settings date); sitemap 5
+/// (posts, tag, series and author pages, years; its index pages come off those rows;
+/// `tests::sitemap_reads_match_the_budget`). The settings read of [`PAGE_BASE`] also answers
+/// the footer links, so they cost nothing more.
 const HOME_READS: u32 = 2;
 const POST_READS: u32 = 9;
 const FEED_READS: u32 = 2;
-const SITEMAP_READS: u32 = 4;
+pub(super) const SITEMAP_READS: u32 = 5;
 
 /// Subrequests left in this run.
 struct Budget(u32);

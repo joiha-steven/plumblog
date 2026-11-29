@@ -2,8 +2,8 @@
 //! rendering and for `/__seed`, which copies it into the store. The Worker never serves it.
 
 use super::source::{
-    Filter, IndexEntry, IndexPresence, Neighbours, RELATED_POSTS, ReaderSource, SeriesInfo,
-    Settings, SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
+    AuthorInfo, Filter, IndexEntry, IndexPresence, Neighbours, RELATED_POSTS, ReaderSource,
+    SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
 use plumblog_markdown::Options;
 use plumblog_model::{PostId, Result, TagId};
@@ -160,6 +160,8 @@ fn to_post(p: &SamplePost) -> StoredPost {
             .collect(),
         translations: Vec::new(),
         series: None,
+        // The samples have no authors.
+        author: None,
     }
 }
 
@@ -230,7 +232,7 @@ impl ReaderSource for SampleSource {
                 .filter(|p| p.lang == l && p.tags.iter().any(|x| x.slug == t.slug))
                 .collect(),
             // The samples have no series.
-            Filter::Series(..) => Vec::new(),
+            Filter::Series(..) | Filter::Author(..) => Vec::new(),
             Filter::Year(y) => self
                 .by_date()
                 .into_iter()
@@ -308,6 +310,18 @@ impl ReaderSource for SampleSource {
 
     async fn series(&self, _slug: &str) -> Result<Option<SeriesInfo>> {
         Ok(None)
+    }
+
+    async fn author(&self, _slug: &str) -> Result<Option<AuthorInfo>> {
+        Ok(None)
+    }
+
+    async fn author_pages(&self, _langs: &[String]) -> Result<Vec<TaxonPage>> {
+        Ok(Vec::new())
+    }
+
+    async fn author_langs(&self, _author: &AuthorInfo, _langs: &[String]) -> Result<Vec<String>> {
+        Ok(Vec::new())
     }
 
     async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {

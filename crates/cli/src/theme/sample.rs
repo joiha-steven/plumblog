@@ -97,6 +97,7 @@ impl Sample {
                     translations: Vec::new(),
                     series: None,
                     related: Vec::new(),
+                    author: None,
                 };
                 (post, year)
             })

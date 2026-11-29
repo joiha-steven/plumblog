@@ -17,8 +17,8 @@ mod seo;
 mod theme;
 
 pub use data::{
-    Alternate, Body, CommentItem, Comments, Image, ImageSource, IndexItem, Link, NavItem, PageInfo,
-    Post, RelatedPost, SeriesRef, Site, SiteIndexes, UNSET_ORIGIN, YearItem,
+    Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, Link,
+    NavItem, PageInfo, Post, RelatedPost, SeriesRef, Site, SiteIndexes, UNSET_ORIGIN, YearItem,
 };
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::Plugin;
@@ -40,6 +40,7 @@ pub enum PageKind {
     Post,
     Tag,
     Series,
+    Author,
     Archive,
     TagIndex,
     SeriesIndex,
@@ -56,6 +57,7 @@ impl PageKind {
             Self::Post => "post.html",
             Self::Tag => "tag.html",
             Self::Series => "series.html",
+            Self::Author => "author.html",
             Self::Archive => "archive.html",
             Self::TagIndex => "tags.html",
             Self::SeriesIndex => "series-index.html",
@@ -73,6 +75,7 @@ impl PageKind {
             Self::Post => "post",
             Self::Tag => "tag",
             Self::Series => "series",
+            Self::Author => "author",
             Self::Archive => "archive",
             Self::TagIndex => "tag_index",
             Self::SeriesIndex => "series_index",

@@ -78,12 +78,21 @@ impl Ctx<'_> {
     }
 
     fn article(&self, post: &Post, image: Option<&String>, date: &str) -> J {
-        let author = match &self.site.author {
-            Some(a) => J::obj(vec![
+        // The post's own author, with their page when it exists; else the site's.
+        let author = match (&post.author, &self.site.author) {
+            (Some(a), _) => J::obj(vec![
+                ("@type", Some(J::s("Person"))),
+                ("name", Some(J::s(a.name.clone()))),
+                (
+                    "url",
+                    (!a.url.is_empty()).then(|| J::s(abs(&self.page.origin, &a.url))),
+                ),
+            ]),
+            (None, Some(a)) => J::obj(vec![
                 ("@type", Some(J::s("Person"))),
                 ("name", Some(J::s(a.clone()))),
             ]),
-            None => self.publisher(),
+            (None, None) => self.publisher(),
         };
         let keywords = post
             .tags
@@ -212,6 +221,7 @@ pub fn build(
         }
         Body::Tag { .. }
         | Body::Series { .. }
+        | Body::Author { .. }
         | Body::Archive { .. }
         | Body::TagIndex { .. }
         | Body::SeriesIndex { .. }

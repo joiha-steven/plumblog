@@ -3,13 +3,13 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use plumblog_model::{PostId, Result, SeriesId, TagId};
+use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 
 use super::{MemoryStore, State, count};
 use crate::{
     Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_SITEMAP_MAX,
-    RELATED_PER_TAG, RELATED_TAGS, ReaderCover, ReaderFilter, ReaderIndexPresence, ReaderLink,
-    ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated, ReaderRow, ReaderSeries,
+    RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor, ReaderCover, ReaderFilter, ReaderIndexPresence,
+    ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated, ReaderRow, ReaderSeries,
     ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage,
     ReaderYearCount, Tag, page_len, year_bounds, year_of,
 };
@@ -66,6 +66,7 @@ impl State {
             ReaderFilter::Home(l) | ReaderFilter::Lang(l) => p.lang == l,
             ReaderFilter::Tag(t, l) => p.lang == l && p.tag_ids.contains(&t),
             ReaderFilter::Series(id, l) => p.lang == l && p.series_id == Some(id),
+            ReaderFilter::Author(u, l) => p.lang == l && p.author_id == u,
             ReaderFilter::Year(y) => year_bounds(y)
                 .is_some_and(|(a, b)| p.published_at.is_some_and(|at| (a..b).contains(&at))),
         }
@@ -123,6 +124,11 @@ impl ReaderStore for MemoryStore {
                 .map(|p| ReaderPost {
                     post: p.clone(),
                     tags: s.reader_tags_of(p),
+                    author: s.users.get(&p.author_id).map(|u| ReaderAuthor {
+                        id: u.id,
+                        slug: u.slug.clone(),
+                        display_name: u.display_name.clone(),
+                    }),
                     series: p
                         .series_id
                         .and_then(|id| s.series.get(&id))
@@ -241,6 +247,7 @@ impl ReaderStore for MemoryStore {
                     post: p.clone(),
                     tags: s.reader_tags_of(p),
                     series: None,
+                    author: None,
                     cover: None,
                 })
                 .collect()
@@ -311,6 +318,56 @@ impl ReaderStore for MemoryStore {
                 }
             }
             out
+        }))
+    }
+
+    async fn reader_author(&self, slug: &str) -> Result<Option<ReaderAuthor>> {
+        Ok(self.read(|s| {
+            s.users
+                .values()
+                .find(|u| u.slug == slug)
+                .map(|u| ReaderAuthor {
+                    id: u.id,
+                    slug: u.slug.clone(),
+                    display_name: u.display_name.clone(),
+                })
+        }))
+    }
+
+    async fn reader_author_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>> {
+        Ok(self.read(|s| {
+            let mut users: Vec<_> = s.users.values().collect();
+            users.sort_by(|a, b| (&a.slug, a.id).cmp(&(&b.slug, b.id)));
+            let mut out = Vec::new();
+            for u in users {
+                for l in langs {
+                    if s.posts
+                        .values()
+                        .any(|p| listed(p) && p.lang == *l && p.author_id == u.id)
+                    {
+                        out.push(ReaderTaxonPage {
+                            slug: u.slug.clone(),
+                            name: u.display_name.clone(),
+                            lang: l.clone(),
+                        });
+                    }
+                }
+            }
+            out
+        }))
+    }
+
+    async fn reader_author_langs(&self, author: UserId, langs: &[String]) -> Result<Vec<String>> {
+        Ok(self.read(|s| {
+            langs
+                .iter()
+                .filter(|l| {
+                    s.posts
+                        .values()
+                        .any(|p| listed(p) && p.lang == **l && p.author_id == author)
+                })
+                .cloned()
+                .collect()
         }))
     }
 

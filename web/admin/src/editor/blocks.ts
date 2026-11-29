@@ -26,6 +26,14 @@ const lineStart =
     v.focus();
   };
 
+/** Replaces the typed "/word" with `open` + `close`, the cursor between them. */
+const inline =
+  (open: string, close: string) =>
+  (v: EditorView, from: number, to: number): void => {
+    v.dispatch({ changes: { from, to, insert: open + close }, selection: { anchor: from + open.length } });
+    v.focus();
+  };
+
 /** Opens the picture picker at a position; the editor screen sets it. */
 export const picker = { open: (_at: number): void => undefined };
 
@@ -66,11 +74,15 @@ export const BLOCKS: readonly Block[] = [
     },
   },
   { id: "divider", icon: "hr", run: snippet(() => "---\n\n", 5) },
+  { id: "highlight", icon: "highlight", run: inline("==", "==") },
+  { id: "highlight_green", icon: "highlight", run: inline("=={green}", "==") },
+  { id: "highlight_pink", icon: "highlight", run: inline("=={pink}", "==") },
+  { id: "underline", icon: "underline", run: inline("++", "++") },
 ];
 
 /** The block's name in the UI language. */
 export const blockName = (b: Block): string =>
-  // i18n: admin.editor.block.h2 admin.editor.block.h3 admin.editor.block.list admin.editor.block.numbered admin.editor.block.task admin.editor.block.quote admin.editor.block.picture admin.editor.block.callout admin.editor.block.code admin.editor.block.math admin.editor.block.table admin.editor.block.footnote admin.editor.block.divider
+  // i18n: admin.editor.block.h2 admin.editor.block.h3 admin.editor.block.list admin.editor.block.numbered admin.editor.block.task admin.editor.block.quote admin.editor.block.picture admin.editor.block.callout admin.editor.block.code admin.editor.block.math admin.editor.block.table admin.editor.block.footnote admin.editor.block.divider admin.editor.block.highlight admin.editor.block.highlight_green admin.editor.block.highlight_pink admin.editor.block.underline
   t(`admin.editor.block.${b.id}`);
 
 /** Lowercase without marks, so "/bang" finds the Vietnamese "table" item and "/table" finds it too. */

@@ -1,12 +1,12 @@
 //! Reader reads (`ReaderStore`): published posts only. The SQL is in `reader_sql`, where a test
 //! checks the plan of each query against the index it is meant to use.
 
-use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId};
+use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId, UserId};
 use plumblog_store::{
-    Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_TAGS, ReaderCover, ReaderFilter,
-    ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated,
-    ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag,
-    ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds,
+    Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_TAGS, ReaderAuthor, ReaderCover,
+    ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost,
+    ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore,
+    ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds,
 };
 use worker::js_sys::{Array, JSON};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -69,9 +69,9 @@ fn listing(filter: ReaderFilter<'_>) -> Result<Option<(String, Vec<JsValue>)>> {
         return Ok(None);
     };
     let params = match filter {
-        ReaderFilter::Tag(TagId(t), l) | ReaderFilter::Series(SeriesId(t), l) => {
-            vec![bound(t), text(l)]
-        }
+        ReaderFilter::Tag(TagId(t), l)
+        | ReaderFilter::Series(SeriesId(t), l)
+        | ReaderFilter::Author(UserId(t), l) => vec![bound(t), text(l)],
         ReaderFilter::Year(y) => {
             let (from, to) = year_bounds(y).ok_or_else(|| storage("reader_posts", "year"))?;
             vec![int(from)?, int(to)?]
@@ -144,6 +144,11 @@ impl ReaderStore for D1Store {
                     (Some(slug), Some(title)) => Some(ReaderSeries { slug, title }),
                     _ => None,
                 },
+                author: Some(ReaderAuthor {
+                    id: UserId(r.int()?),
+                    slug: r.text()?,
+                    display_name: r.text()?,
+                }),
                 cover: read_cover(&mut r)?,
             })),
             None => Ok(None),
@@ -265,6 +270,7 @@ impl ReaderStore for D1Store {
                     post: read_post(r)?,
                     tags: read_tags("reader_feed", r)?,
                     series: None,
+                    author: None,
                     cover: None,
                 })
             })
@@ -305,10 +311,40 @@ impl ReaderStore for D1Store {
             .await
     }
 
+    // 1 query (none for an empty list): an EXISTS on posts_author_listing per user and language.
+    async fn reader_author_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>> {
+        self.taxon_pages("reader_author_pages", sql::author_pages(langs.len()), langs)
+            .await
+    }
+
     // 1 query (none for an empty list): an EXISTS on posts_series per series and language.
     async fn reader_series_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>> {
         self.taxon_pages("reader_series_pages", sql::series_pages(langs.len()), langs)
             .await
+    }
+
+    // 1 query: the unique slug index; only id, slug and display name are read.
+    async fn reader_author(&self, slug: &str) -> Result<Option<ReaderAuthor>> {
+        let s = self.stmt("reader_author", sql::AUTHOR, &[text(slug)])?;
+        match self.row(s).await? {
+            Some(mut r) => Ok(Some(ReaderAuthor {
+                id: UserId(r.int()?),
+                slug: r.text()?,
+                display_name: r.text()?,
+            })),
+            None => Ok(None),
+        }
+    }
+
+    // 1 query (none for an empty list).
+    async fn reader_author_langs(&self, author: UserId, langs: &[String]) -> Result<Vec<String>> {
+        self.taxon_langs(
+            "reader_author_langs",
+            sql::author_langs(langs.len()),
+            author.0,
+            langs,
+        )
+        .await
     }
 
     // 1 query (none for an empty list).

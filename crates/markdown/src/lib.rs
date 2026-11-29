@@ -8,10 +8,12 @@
 mod comment;
 mod html;
 mod link;
+mod marks;
 mod mathml;
 mod text;
 
 pub use comment::{COMMENT_LINK_REL, CommentHtml, render_comment};
+pub use marks::HIGHLIGHT_COLORS;
 pub use text::{heading_id, word_count};
 
 /// A TeX formula that did not render.

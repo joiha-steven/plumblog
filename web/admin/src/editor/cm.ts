@@ -9,7 +9,7 @@ import { deleteMarkupBackward, insertNewlineContinueMarkup, markdownLanguage } f
 import { EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { wrap } from "./commands";
+import { HIGHLIGHTS, highlight, wrap } from "./commands";
 
 // Only the Markdown language, not `markdown()`: that one also loads HTML, CSS and JS parsers
 // for embedded code, which the bundle budget cannot carry and posts cannot contain.
@@ -242,6 +242,54 @@ const footnoteRefs = ViewPlugin.fromClass(
   { decorations: (p) => p.decorations },
 );
 
+// `==text==`, `=={green}text==` and `++text++` on one line, roughly the renderer's pairing
+// rules (crates/markdown/src/marks.rs): no letter or digit outside, no space inside the ends.
+// The preview shows the exact result.
+const INLINE_MARK =
+  /(?<![\p{L}\p{N}\p{M}=\\])(==(?:\{([a-zA-Z]{1,16})\})?)(?=[^\s=])(.*?[^\s\\])==(?![\p{L}\p{N}\p{M}=])|(?<![\p{L}\p{N}\p{M}+\\])\+\+(?=[^\s+])(.*?[^\s\\])\+\+(?![\p{L}\p{N}\p{M}+])/gu;
+const dim = Decoration.mark({ class: "cm-mk" });
+const underline = Decoration.mark({ class: "cm-ul" });
+const markers = Object.fromEntries(HIGHLIGHTS.map((c) => [c, Decoration.mark({ class: `cm-hl cm-hl-${c}` })]));
+
+/** Highlights and underlines show as they will read: marks dimmed, the text on its marker. */
+const inlineMarks = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(v: EditorView) {
+      this.decorations = this.build(v);
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.viewportChanged) this.decorations = this.build(u.view);
+    }
+    build(v: EditorView): DecorationSet {
+      const b = new RangeSetBuilder<Decoration>();
+      const { doc } = v.state;
+      let done = 0;
+      for (const { from, to } of v.visibleRanges) {
+        for (let pos = from; pos <= to; ) {
+          const line = doc.lineAt(pos);
+          pos = line.to + 1;
+          if (line.number <= done) continue;
+          done = line.number;
+          for (const m of line.text.matchAll(INLINE_MARK)) {
+            const at = line.from + (m.index ?? 0);
+            if (inCode(v.state, at + 1)) continue;
+            const end = at + m[0].length;
+            const [open, color, body] = m[1] ? [m[1], m[2], m[3] ?? ""] : ["++", undefined, m[4] ?? ""];
+            const deco = m[1] ? (markers[color?.toLowerCase() ?? ""] ?? markers[HIGHLIGHTS[0]]) : underline;
+            if (!deco) continue;
+            b.add(at, at + open.length, dim);
+            b.add(at + open.length, at + open.length + body.length, deco);
+            b.add(end - 2, end, dim);
+          }
+        }
+      }
+      return b.finish();
+    }
+  },
+  { decorations: (p) => p.decorations },
+);
+
 export interface Hooks {
   lang: string;
   nonce: string;
@@ -270,6 +318,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
       decorations(hooks.missingAlt),
       cardField,
       footnoteRefs,
+      inlineMarks,
       EditorView.lineWrapping,
       placeholder(hooks.placeholder),
       EditorView.contentAttributes.of({
@@ -284,6 +333,8 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
         { key: "Mod-b", run: (v) => (wrap(v, "**"), true) },
         { key: "Mod-i", run: (v) => (wrap(v, "*"), true) },
         { key: "Mod-k", run: (v) => (hooks.link(v), true) },
+        { key: "Mod-Shift-h", run: (v) => (highlight(v, HIGHLIGHTS[0]), true) },
+        { key: "Mod-u", run: (v) => (wrap(v, "++"), true) },
         // Enter continues a list or quote; Backspace at its start removes the mark.
         { key: "Enter", run: insertNewlineContinueMarkup },
         { key: "Backspace", run: deleteMarkupBackward },

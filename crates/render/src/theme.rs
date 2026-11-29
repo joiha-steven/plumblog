@@ -516,14 +516,14 @@ impl Theme {
                 posts,
                 older_url,
                 newer_url,
-            } => (
+            } => plain(
                 PageKind::Home,
-                site.description.clone(),
-                ser(HomeData {
+                site,
+                HomeData {
                     posts: entries(posts),
                     older_url: older_url.as_deref(),
                     newer_url: newer_url.as_deref(),
-                }),
+                },
             ),
             Body::Post {
                 post,
@@ -536,15 +536,30 @@ impl Theme {
                 posts,
                 older_url,
                 newer_url,
-            } => (
+            } => plain(
                 PageKind::Tag,
-                site.description.clone(),
-                ser(TagData {
+                site,
+                TagData {
                     tag,
                     posts: entries(posts),
                     older_url: older_url.as_deref(),
                     newer_url: newer_url.as_deref(),
-                }),
+                },
+            ),
+            Body::Author {
+                author,
+                posts,
+                older_url,
+                newer_url,
+            } => plain(
+                PageKind::Author,
+                site,
+                AuthorData {
+                    author,
+                    posts: entries(posts),
+                    older_url: older_url.as_deref(),
+                    newer_url: newer_url.as_deref(),
+                },
             ),
             Body::Series {
                 series,
@@ -552,60 +567,54 @@ impl Theme {
                 posts,
                 prev_url,
                 next_url,
-            } => {
-                let data = SeriesData {
-                    series,
-                    description,
-                    posts: entries(posts),
-                    prev_url: prev_url.as_deref(),
-                    next_url: next_url.as_deref(),
-                };
-                // A series' own description is the page's, else the site's.
-                let meta = if description.trim().is_empty() {
-                    site.description.clone()
-                } else {
-                    (*description).to_owned()
-                };
-                (PageKind::Series, meta, ser(data))
-            }
+            } => series_data(
+                site,
+                series,
+                description,
+                entries(posts),
+                prev_url.as_deref(),
+                next_url.as_deref(),
+            ),
             Body::Archive {
                 year,
                 posts,
                 years,
                 older_url,
                 newer_url,
-            } => (
-                PageKind::Archive,
-                site.description.clone(),
-                ser(ArchiveData {
-                    year: *year,
-                    posts: entries(posts),
-                    years,
-                    older_url: older_url.as_deref(),
-                    newer_url: newer_url.as_deref(),
-                }),
+            } => archive_data(
+                site,
+                *year,
+                entries(posts),
+                years,
+                older_url.as_deref(),
+                newer_url.as_deref(),
             ),
             Body::TagIndex { items } => plain(PageKind::TagIndex, site, IndexData { items }),
             Body::SeriesIndex { items } => plain(PageKind::SeriesIndex, site, IndexData { items }),
             Body::ArchiveIndex { years } => {
                 plain(PageKind::ArchiveIndex, site, YearsData { years })
             }
-            Body::NotFound { recent } => (
+            Body::NotFound { recent } => plain(
                 PageKind::NotFound,
-                site.description.clone(),
-                ser(NotFoundData {
+                site,
+                NotFoundData {
                     posts: entries(recent),
-                }),
+                },
             ),
-            Body::Search { query, posts, more } => (
+            Body::Search { query, posts, more } => plain(
                 PageKind::Search,
-                site.description.clone(),
-                ser(SearchData {
-                    query,
-                    results: entries(posts),
-                    more: *more,
-                }),
+                site,
+                self.search_data(query, posts, *more),
             ),
+        }
+    }
+
+    /// The search page's template data.
+    fn search_data<'a>(&self, query: &'a str, posts: &[&'a Post], more: bool) -> SearchData<'a> {
+        SearchData {
+            query,
+            results: self.entries(posts),
+            more,
         }
     }
 
@@ -633,6 +642,7 @@ impl Theme {
             has_embed: post.body.has_embed,
             tags: &post.tags,
             series: post.series.as_ref(),
+            author: post.author.as_ref(),
             prev: link(prev),
             next: link(next),
             related: post
@@ -694,6 +704,7 @@ impl Theme {
                 Some(self.text(lang, keys::TAG_TITLE, &[("name", tag.name.clone())]))
             }
             Body::Series { series, .. } => Some(series.name.clone()),
+            Body::Author { author, .. } => Some(author.name.clone()),
             Body::Archive { year, .. } => {
                 Some(self.text(lang, keys::ARCHIVE_TITLE, &[("year", year.to_string())]))
             }
@@ -843,6 +854,38 @@ struct TagData<'a> {
     newer_url: Option<&'a str>,
 }
 
+/// A series page's template data; its own description is the page's, else the site's.
+fn series_data<'a>(
+    site: &Site,
+    series: &'a crate::Link,
+    description: &'a str,
+    posts: Vec<EntryData<'a>>,
+    prev_url: Option<&'a str>,
+    next_url: Option<&'a str>,
+) -> (PageKind, String, Value) {
+    let meta = if description.trim().is_empty() {
+        site.description.clone()
+    } else {
+        description.to_owned()
+    };
+    let data = SeriesData {
+        series,
+        description,
+        posts,
+        prev_url,
+        next_url,
+    };
+    (PageKind::Series, meta, ser(data))
+}
+
+#[derive(Serialize)]
+struct AuthorData<'a> {
+    author: &'a crate::Link,
+    posts: Vec<EntryData<'a>>,
+    older_url: Option<&'a str>,
+    newer_url: Option<&'a str>,
+}
+
 #[derive(Serialize)]
 struct SeriesData<'a> {
     series: &'a crate::Link,
@@ -913,6 +956,28 @@ fn html_formatter(
 
 fn write_error(e: std::fmt::Error) -> minijinja::Error {
     minijinja::Error::new(minijinja::ErrorKind::WriteFailure, e.to_string())
+}
+
+/// The year archive page's template data.
+fn archive_data<'a>(
+    site: &Site,
+    year: i32,
+    posts: Vec<EntryData<'a>>,
+    years: &'a [crate::Link],
+    older_url: Option<&'a str>,
+    newer_url: Option<&'a str>,
+) -> (PageKind, String, Value) {
+    plain(
+        PageKind::Archive,
+        site,
+        ArchiveData {
+            year,
+            posts,
+            years,
+            older_url,
+            newer_url,
+        },
+    )
 }
 
 /// A page with the site's description and no other meta of its own.
