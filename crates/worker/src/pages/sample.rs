@@ -2,8 +2,8 @@
 //! rendering and for `/__seed`, which copies it into the store. The Worker never serves it.
 
 use super::source::{
-    Filter, Neighbours, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag,
-    TaxonPage,
+    Filter, IndexEntry, IndexPresence, Neighbours, RELATED_POSTS, ReaderSource, SeriesInfo,
+    Settings, SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
 use plumblog_markdown::Options;
 use plumblog_model::{PostId, Result, TagId};
@@ -44,6 +44,34 @@ pub struct SampleSource {
 }
 
 impl SampleSource {
+    /// Posts of the same language sharing a tag with `post`: most shared first, then newest.
+    fn related(&self, post: &StoredPost) -> Vec<StoredPost> {
+        if post.is_page {
+            return Vec::new();
+        }
+        let mut found: Vec<(usize, &StoredPost)> = self
+            .by_date()
+            .into_iter()
+            .filter(|p| !p.is_page && p.lang == post.lang && p.slug != post.slug)
+            .filter(|p| !post.translations.iter().any(|(_, s)| *s == p.slug))
+            .map(|p| {
+                let n = p
+                    .tags
+                    .iter()
+                    .filter(|t| post.tags.iter().any(|x| x.slug == t.slug))
+                    .count();
+                (n, p)
+            })
+            .filter(|(n, _)| *n > 0)
+            .collect();
+        found.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+        found
+            .into_iter()
+            .take(RELATED_POSTS)
+            .map(|(_, p)| p.clone())
+            .collect()
+    }
+
     pub fn get() -> &'static Self {
         static SOURCE: OnceLock<SampleSource> = OnceLock::new();
         SOURCE.get_or_init(|| {
@@ -265,6 +293,7 @@ impl ReaderSource for SampleSource {
             newer: i.checked_sub(1).map(|j| all[j].clone()),
             older: all.get(i + 1).map(|p| (*p).clone()),
             media: std::collections::BTreeMap::default(),
+            related: self.related(all[i]),
         }))
     }
 
@@ -328,6 +357,60 @@ impl ReaderSource for SampleSource {
         years.sort_unstable_by(|a, b| b.cmp(a));
         years.dedup();
         Ok(years)
+    }
+
+    async fn tag_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
+        let mut out: Vec<IndexEntry> = Vec::new();
+        for t in self
+            .posts
+            .iter()
+            .filter(|p| !p.is_page && p.lang == lang)
+            .flat_map(|p| &p.tags)
+        {
+            match out.iter_mut().find(|e| e.slug == t.slug) {
+                Some(e) => e.count += 1,
+                None => out.push(IndexEntry {
+                    slug: t.slug.clone(),
+                    name: t.name.clone(),
+                    description: String::new(),
+                    count: 1,
+                }),
+            }
+        }
+        Ok(out)
+    }
+
+    async fn series_index(&self, _lang: &str) -> Result<Vec<IndexEntry>> {
+        Ok(Vec::new())
+    }
+
+    async fn year_counts(&self) -> Result<Vec<YearCount>> {
+        let mut out: Vec<YearCount> = Vec::new();
+        for y in self.years().await? {
+            let count = self
+                .posts
+                .iter()
+                .filter(|p| year_of(p.published_at) == y)
+                .count();
+            out.push(YearCount { year: y, count });
+        }
+        Ok(out)
+    }
+
+    async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
+        Ok(langs
+            .iter()
+            .map(|l| IndexPresence {
+                lang: l.clone(),
+                tags: self
+                    .posts
+                    .iter()
+                    .any(|p| !p.is_page && p.lang == *l && !p.tags.is_empty()),
+                series: false,
+                archive: !self.posts.is_empty(),
+                taken: plumblog_store::ReaderSlugsTaken::default(),
+            })
+            .collect())
     }
 
     async fn post_exists(&self, lang: &str, slug: &str) -> Result<bool> {

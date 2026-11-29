@@ -1,8 +1,8 @@
 //! Loading a theme and rendering pages with it.
 
 use crate::data::{
-    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, LinkData, PageInfo, Post,
-    PostData, Site, civil, cut_words,
+    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, IndexItem, LinkData,
+    PageInfo, Post, PostData, RelatedData, Site, YearItem, civil, cut_words,
 };
 use crate::keys;
 use crate::options::{self, FieldType, Group, OptionDecl, Owner, Schema};
@@ -585,6 +585,11 @@ impl Theme {
                     newer_url: newer_url.as_deref(),
                 }),
             ),
+            Body::TagIndex { items } => plain(PageKind::TagIndex, site, IndexData { items }),
+            Body::SeriesIndex { items } => plain(PageKind::SeriesIndex, site, IndexData { items }),
+            Body::ArchiveIndex { years } => {
+                plain(PageKind::ArchiveIndex, site, YearsData { years })
+            }
             Body::NotFound { recent } => (
                 PageKind::NotFound,
                 site.description.clone(),
@@ -630,6 +635,19 @@ impl Theme {
             series: post.series.as_ref(),
             prev: link(prev),
             next: link(next),
+            related: post
+                .related
+                .iter()
+                .map(|r| {
+                    let date = civil(r.published_at);
+                    RelatedData {
+                        title: &r.title,
+                        url: &r.url,
+                        date_iso: format!("{:04}-{:02}-{:02}", date.0, date.1, date.2),
+                        date_display: self.date_display(&post.lang, date),
+                    }
+                })
+                .collect(),
         };
         let comments = comments.map(|c| self.comments(&post.lang, c));
         (
@@ -679,6 +697,9 @@ impl Theme {
             Body::Archive { year, .. } => {
                 Some(self.text(lang, keys::ARCHIVE_TITLE, &[("year", year.to_string())]))
             }
+            Body::TagIndex { .. } => Some(self.text(lang, keys::BROWSE_TAGS, &[])),
+            Body::SeriesIndex { .. } => Some(self.text(lang, keys::BROWSE_SERIES, &[])),
+            Body::ArchiveIndex { .. } => Some(self.text(lang, keys::BROWSE_ARCHIVE, &[])),
             _ => None,
         }
     }
@@ -832,6 +853,16 @@ struct SeriesData<'a> {
 }
 
 #[derive(Serialize)]
+struct IndexData<'a> {
+    items: &'a [IndexItem],
+}
+
+#[derive(Serialize)]
+struct YearsData<'a> {
+    years: &'a [YearItem],
+}
+
+#[derive(Serialize)]
 struct ArchiveData<'a> {
     year: i32,
     posts: Vec<EntryData<'a>>,
@@ -882,6 +913,11 @@ fn html_formatter(
 
 fn write_error(e: std::fmt::Error) -> minijinja::Error {
     minijinja::Error::new(minijinja::ErrorKind::WriteFailure, e.to_string())
+}
+
+/// A page with the site's description and no other meta of its own.
+fn plain(kind: PageKind, site: &Site, data: impl Serialize) -> (PageKind, String, Value) {
+    (kind, site.description.clone(), ser(data))
 }
 
 fn link(p: Option<&Post>) -> Option<LinkData<'_>> {

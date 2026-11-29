@@ -339,3 +339,18 @@ textarea.field { resize: vertical; line-height: 1.55; }
   h2, h3 { break-after: avoid; }
   main { padding: 0; }
 }
+
+/* --- reader: index pages and related posts --- */
+.index-list { margin: 0 0 var(--space); padding: 0; list-style: none; }
+.index-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--s-4); border-bottom: 1px solid var(--c-rule); }
+.index-list a { display: inline-flex; flex: 1 1 auto; align-items: center; min-width: 0; min-height: var(--tap); overflow-wrap: anywhere; }
+.index-list .count { font-size: var(--t-sm); color: var(--c-text-2); white-space: nowrap; }
+.index-desc { flex: 0 0 100%; margin: 0 0 var(--s-3); font-size: var(--t-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.foot-browse { display: flex; flex-wrap: wrap; gap: 0 var(--s-2); }
+.foot-browse a { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); padding-inline: var(--s-2); }
+.related { margin-top: 3em; }
+.related h2 { margin: 0 0 var(--s-2); font-size: var(--t-md); }
+.related-list { margin: 0; padding: 0; list-style: none; }
+.related-list li { padding-block: var(--s-2); }
+.related-list a { display: block; min-height: var(--tap); padding-block: var(--s-2); overflow-wrap: anywhere; }
+.related-list time { display: block; font-size: var(--t-sm); color: var(--c-text-2); }

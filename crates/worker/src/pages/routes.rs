@@ -4,7 +4,8 @@
 //! `/<lang>/tag/<slug>`, `/<lang>/series/<slug>` for another language) and `/archive/<year>` (each with
 //! `/page/N`). Redirect targets are always built here as `/`-rooted paths with no `//`, so a
 //! request path can never turn into an off-site `Location`.
-//! `/search?q=` and `/<lang>/search?q=`. The names in [`RESERVED`] cannot be post slugs.
+//! `/tag`, `/series` and `/<lang>/tag`, `/<lang>/series` list every tag or series of a language,
+//! `/archive` every year. `/search?q=` and `/<lang>/search?q=`. The names in [`RESERVED`] cannot be post slugs.
 
 /// Which listing a tag-or-series route is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +15,7 @@ pub enum Taxon {
 }
 
 impl Taxon {
-    const fn segment(self) -> &'static str {
+    pub(super) const fn segment(self) -> &'static str {
         match self {
             Self::Tag => "tag",
             Self::Series => "series",
@@ -67,6 +68,14 @@ pub enum Route {
         year: i32,
         page: usize,
     },
+    /// `/tag`, `/series` (`lang` `None`: the default language) and `/<lang>/tag`,
+    /// `/<lang>/series`. Whether `lang` is a site language only the page knows.
+    TaxonIndex {
+        kind: Taxon,
+        lang: Option<String>,
+    },
+    /// `/archive`: every year with posts (archives are not per language).
+    ArchiveIndex,
     /// `/feed.xml` (Atom), `/rss.xml`, `/feed.json`; `/<lang>/...` for other languages.
     Feed {
         lang: Option<String>,
@@ -124,6 +133,26 @@ pub fn parse(path: &str) -> Route {
             if is_lang(lang) && !RESERVED.contains(lang) && is_slug(slug) && is_paging(rest) =>
         {
             taxon(kind, Some(lang), slug, rest)
+        }
+        ["tag"] => Route::TaxonIndex {
+            kind: Taxon::Tag,
+            lang: None,
+        },
+        // Not owned (see `is_owned`): the page serves a post stored with the slug first.
+        ["series"] => Route::TaxonIndex {
+            kind: Taxon::Series,
+            lang: None,
+        },
+        ["archive"] => Route::ArchiveIndex,
+        [lang, kind @ ("tag" | "series")] if is_lang(lang) && !RESERVED.contains(lang) => {
+            Route::TaxonIndex {
+                kind: if *kind == "tag" {
+                    Taxon::Tag
+                } else {
+                    Taxon::Series
+                },
+                lang: Some((*lang).to_owned()),
+            }
         }
         ["archive", y] => match year(y) {
             Some(year) => Route::Archive { year, page: 1 },
@@ -261,6 +290,20 @@ fn taxon_in(kind: Taxon, lang: Option<&str>, slug: &str, n: usize) -> String {
         format!("{prefix}/{seg}/{slug}/page/{n}")
     }
 }
+
+/// The index page of tags or series in `lang`: `/tag`, `/series` for the default language,
+/// else `/<lang>/tag`, `/<lang>/series`.
+pub fn taxon_index_in(kind: Taxon, lang: &str, default_lang: &str) -> String {
+    let prefix = if lang == default_lang {
+        String::new()
+    } else {
+        format!("/{lang}")
+    };
+    format!("{prefix}/{}", kind.segment())
+}
+
+/// The archive index: every year with posts, whatever its language.
+pub const ARCHIVE_INDEX: &str = "/archive";
 
 /// Page `n` of tag `slug` in `lang`: `/tag/<slug>` for the default language, else
 /// `/<lang>/tag/<slug>`.

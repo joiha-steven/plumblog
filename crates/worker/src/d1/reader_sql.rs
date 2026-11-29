@@ -257,6 +257,93 @@ pub(super) fn series_langs(n: usize) -> String {
     )
 }
 
+/// Tags with published posts in one language, with counts: drive from the language's posts
+/// (`posts_home`), then each post's tags by the `post_tags` primary key. One TEMP B-TREE for
+/// the GROUP BY, over the tags only.
+pub(super) fn tag_counts() -> String {
+    format!(
+        "SELECT t.slug, t.name, COUNT(*) FROM posts p \
+         CROSS JOIN post_tags pt ON pt.post_id = p.id CROSS JOIN tags t ON t.id = pt.tag_id \
+         WHERE {LISTED} AND p.lang = ? GROUP BY t.id"
+    )
+}
+
+/// As [`tag_counts`] for series, joined through the `series` primary key.
+pub(super) fn series_counts() -> String {
+    format!(
+        "SELECT s.slug, s.title, s.description, COUNT(*) FROM posts p \
+         CROSS JOIN series s ON s.id = p.series_id WHERE {LISTED} AND p.lang = ? GROUP BY s.id"
+    )
+}
+
+/// [`years`] with the post count of each year.
+pub(super) fn year_counts() -> String {
+    format!(
+        "SELECT CAST(strftime('%Y', p.published_at / 1000.0, 'unixepoch') AS INTEGER) AS y, \
+         COUNT(*) FROM posts p WHERE {LISTED} AND p.published_at >= ? AND p.published_at < ? \
+         GROUP BY y ORDER BY y DESC"
+    )
+}
+
+/// Per language of `n`: does it have a tagged post, a post in a series, and is there any
+/// published post at all. Each is an `EXISTS` that stops at its first row.
+pub(super) fn index_presence(n: usize) -> String {
+    format!(
+        "SELECT l.v, \
+         EXISTS (SELECT 1 FROM posts p CROSS JOIN post_tags pt ON pt.post_id = p.id \
+                 WHERE {LISTED} AND p.lang = l.v), \
+         EXISTS (SELECT 1 FROM posts p INDEXED BY posts_series WHERE p.series_id IS NOT NULL \
+                 AND {LISTED} AND p.lang = l.v), \
+         EXISTS (SELECT 1 FROM posts p WHERE {LISTED}), {SLUG_TAKEN} \
+         FROM ({}) l ORDER BY l.o",
+        lang_values(n)
+    )
+}
+
+/// Whether a published post or page is stored at `/<l.v>/tag` and `/<l.v>/series` (the unique
+/// `posts_lang_slug` index): such a post is served before the index page of that address.
+const SLUG_TAKEN: &str = "\
+     EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'tag' \
+             AND p.status = 'published'), \
+     EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
+             AND p.status = 'published')";
+
+/// Every setting and, as one more row `('p', lang, 'abcde')`, the five index flags of `?` (NULL:
+/// the default language, `site_lang` when it is valid JSON, else `en`), so the settings read
+/// every page makes also answers the footer links. Settings rows are `('s', key, value_json)`.
+pub(super) fn settings_presence() -> String {
+    format!(
+        "WITH l(v) AS (SELECT COALESCE(?, (SELECT CASE WHEN json_valid(value_json) \
+         THEN json_extract(value_json, '$') END FROM settings WHERE key = 'site_lang'), 'en')) \
+         SELECT 's', key, value_json FROM settings \
+         UNION ALL SELECT 'p', l.v, \
+         CAST(EXISTS (SELECT 1 FROM posts p CROSS JOIN post_tags pt ON pt.post_id = p.id \
+                      WHERE {LISTED} AND p.lang = l.v) AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM posts p INDEXED BY posts_series \
+                      WHERE p.series_id IS NOT NULL AND {LISTED} AND p.lang = l.v) AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM posts p WHERE {LISTED}) AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'tag' \
+                      AND p.status = 'published') AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
+                      AND p.status = 'published') AS TEXT) FROM l"
+    )
+}
+
+/// Related posts of post `?`: its tags (primary key), the posts sharing each (`post_tags_tag`),
+/// grouped per post and ranked by shared tags. The translations of the post are left out by
+/// group, other languages by `lang`. The GROUP BY and ORDER BY sort the candidates only.
+pub(super) fn related() -> String {
+    format!(
+        "SELECT p.lang, p.slug, p.title, p.published_at FROM posts me \
+         CROSS JOIN post_tags mt ON mt.post_id = me.id \
+         CROSS JOIN post_tags pt ON pt.tag_id = mt.tag_id \
+         CROSS JOIN posts p ON p.id = pt.post_id \
+         WHERE me.id = ? AND me.status = 'published' AND me.kind = 'post' AND {LISTED} \
+         AND p.lang = me.lang AND p.translation_group != me.translation_group \
+         GROUP BY p.id ORDER BY COUNT(*) DESC, p.published_at DESC, p.id DESC LIMIT ?"
+    )
+}
+
 /// A page of tags or series by slug: `slug > ?` then `LIMIT ?` walk the slug's unique
 /// autoindex in order, with no sort and no scan. The first page binds `''`, which sorts
 /// before every slug (a slug is never empty).
@@ -475,6 +562,42 @@ mod plans {
                 &["CONSTANT ROW", "l"],
             );
         }
+    }
+
+    #[test]
+    fn index_and_related_queries_read_indexes() {
+        let c = db();
+        c.execute_batch(
+            "INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T'); \
+             INSERT INTO post_tags SELECT id, 1 FROM posts WHERE id % 3 = 0;",
+        )
+        .unwrap();
+        check(&c, "tag counts", &tag_counts(), &["posts_home"], true);
+        check(&c, "series counts", &series_counts(), &["posts_home"], true);
+        check(
+            &c,
+            "year counts",
+            &year_counts(),
+            &["COVERING INDEX posts_by_date"],
+            true,
+        );
+        check_scans(
+            &c,
+            "index presence",
+            &index_presence(2),
+            &["CORRELATED SCALAR SUBQUERY", "posts_series"],
+            true,
+            &["CONSTANT ROW", "l"],
+        );
+        check(&c, "related", &related(), &["post_tags_tag"], true);
+        check_scans(
+            &c,
+            "settings and presence",
+            &settings_presence(),
+            &["posts_series", "posts_lang_slug"],
+            false,
+            &["settings", "l", "CONSTANT ROW"],
+        );
     }
 
     #[test]

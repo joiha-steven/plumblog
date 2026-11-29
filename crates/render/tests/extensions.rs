@@ -76,6 +76,7 @@ fn site() -> Site {
         author: None,
         footer: "Footer".into(),
         nav: vec![],
+        indexes: plumblog_render::SiteIndexes::default(),
     }
 }
 
@@ -502,6 +503,7 @@ fn whole_numbers_stored_as_floats_still_count() {
         media: std::collections::BTreeMap::default(),
         translations: vec![],
         series: None,
+        related: vec![],
     };
     let home = |t: &Theme| {
         t.render_reporting(

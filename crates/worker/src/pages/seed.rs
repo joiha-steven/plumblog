@@ -17,7 +17,7 @@ use plumblog_store::{
 use std::collections::HashMap;
 
 /// Writes the sample site's settings, as `PUT /api/v1/settings/<key>` would.
-async fn sample_settings<S: SettingsStore>(db: &S) -> Result<(), String> {
+pub(super) async fn sample_settings<S: SettingsStore>(db: &S) -> Result<(), String> {
     let languages: Vec<String> = SAMPLE_SITE.languages.iter().map(|l| quote(l)).collect();
     let rows = [
         (SITE_TITLE_KEY, quote(SAMPLE_SITE.title)),

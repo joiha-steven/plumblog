@@ -35,5 +35,8 @@ The first `blog setup` sets `site_lang` from the CLI language (`--lang`, `PLUMBL
   `scheduled`. The home page lists the default language only.
 - Only published posts and pages are public; drafts, scheduled and trashed posts are 404.
 - Unpublish: `PATCH` the post with `status: "draft"` and `published_at: null`.
+- Index pages: `/tag` and `/series` (`/<lang>/tag`, `/<lang>/series`) list every tag or series
+  of a language with its post count, `/archive` lists the years; an index with nothing in it is a 404.
+  A post page shows up to 3 related posts (same language, shared tags).
 - Listings are numbered (`/page/2`); a page past the last, or past 10,000 posts, is a 404.
 - Feeds: `/feed.xml`, `/rss.xml`, `/feed.json` (default language), `/<lang>/feed.xml` for others.

@@ -136,6 +136,7 @@ cases! {
     reader::reader_translations_published_only,
     reader::reader_neighbours_by_date,
     reader::reader_feed_and_sitemap,
+    reader::reader_indexes_and_related,
     find::search_vietnamese,
     find::search_scope_and_order,
     find::search_hostile_input,

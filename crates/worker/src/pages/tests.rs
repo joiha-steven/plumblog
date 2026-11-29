@@ -2,8 +2,8 @@ use super::db::Db;
 use super::routes::{Route, parse};
 use super::sample::SampleSource;
 use super::source::{
-    Filter, Neighbours, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag,
-    TaxonPage,
+    Filter, IndexEntry, IndexPresence, Neighbours, ReaderSource, SeriesInfo, Settings, SitemapPost,
+    Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
 use super::{Outcome, render};
 use plumblog_model::Result;
@@ -114,6 +114,18 @@ impl ReaderSource for Fixture {
     async fn years(&self) -> Result<Vec<i32>> {
         self.posts.years().await
     }
+    async fn tag_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
+        self.posts.tag_index(lang).await
+    }
+    async fn series_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
+        self.posts.series_index(lang).await
+    }
+    async fn year_counts(&self) -> Result<Vec<YearCount>> {
+        self.posts.year_counts().await
+    }
+    async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
+        self.posts.index_presence(langs).await
+    }
     async fn post_exists(&self, lang: &str, slug: &str) -> Result<bool> {
         self.posts.post_exists(lang, slug).await
     }
@@ -134,14 +146,14 @@ fn router_owned_segments_are_not_posts() {
         );
         assert!(super::routes::RESERVED.contains(&owned), "{owned}");
     }
-    // `series` is reserved for new posts, but `/series` alone stays a post path so a post
-    // stored before the series pages is still served.
+    // `series` is reserved for new posts. `/series` is the series index, but the page serves
+    // a post stored with that slug before the index existed (taxon_tests).
     assert!(super::routes::RESERVED.contains(&"series"));
     assert_eq!(
         parse("/series"),
-        Route::Post {
-            lang: None,
-            slug: "series".into()
+        Route::TaxonIndex {
+            kind: super::routes::Taxon::Series,
+            lang: None
         }
     );
 }
@@ -269,7 +281,32 @@ fn routes_parse_to_one_canonical_url() {
         }
     );
     assert_eq!(parse("/Hello"), Route::NotFound);
-    assert_eq!(parse("/tag"), Route::NotFound);
+    assert_eq!(
+        parse("/tag"),
+        Route::TaxonIndex {
+            kind: super::routes::Taxon::Tag,
+            lang: None
+        }
+    );
+    assert_eq!(parse("/archive"), Route::ArchiveIndex);
+    assert_eq!(parse("/tag/"), Route::Redirect("/tag".into()));
+    assert_eq!(parse("/vi/series/"), Route::Redirect("/vi/series".into()));
+    assert_eq!(
+        parse("/vi/tag"),
+        Route::TaxonIndex {
+            kind: super::routes::Taxon::Tag,
+            lang: Some("vi".into())
+        }
+    );
+    // The archive is not per language; `/<lang>/archive` is an ordinary post path.
+    assert_eq!(
+        parse("/vi/archive"),
+        Route::Post {
+            lang: Some("vi".into()),
+            slug: "archive".into()
+        }
+    );
+    assert_eq!(parse("/archive/"), Route::Redirect("/archive".into()));
     assert_eq!(
         parse("/tag/rust"),
         Route::Tag {

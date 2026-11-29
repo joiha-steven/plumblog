@@ -574,3 +574,163 @@ async fn series_pages_and_langs<S: Store>(db: &S, s1: SeriesId, s2: SeriesId, ta
     )?;
     Ok(())
 }
+
+/// Index pages (counts per language, years, presence) and related posts (shared tags).
+pub async fn reader_indexes_and_related<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let t1 = ok(
+        "tag t1",
+        db.ensure_tag("t1", "\u{110}\u{E0} L\u{1EA1}t").await,
+    )?;
+    let t2 = ok("tag t2", db.ensure_tag("t2", "\u{103}n u\u{1ED1}ng").await)?;
+    ok("tag t3", db.ensure_tag("t3", "Unused").await)?;
+    let sr = ok(
+        "series",
+        db.create_series(crate::NewSeries {
+            slug: "s".into(),
+            title: "S".into(),
+            description: "About s".into(),
+        })
+        .await,
+    )?;
+    let mk = |lang: &str, slug: &str, when: i64, tags: Vec<TagId>| {
+        let mut p = at(u, lang, slug, when);
+        p.tag_ids = tags;
+        p
+    };
+    let me = save(db, mk("vi", "me", 1000, vec![t1, t2])).await?;
+    save(db, mk("vi", "both", 500, vec![t1, t2])).await?;
+    save(db, mk("vi", "newer-one", 900, vec![t1])).await?;
+    save(db, mk("vi", "older-one", 100, vec![t2])).await?;
+    let mut in_series = mk("vi", "in-series", 50, vec![t1]);
+    in_series.series_id = Some(sr);
+    save(db, in_series).await?;
+    save(db, mk("en", "en-one", 800, vec![t1])).await?;
+    let none = save(db, mk("vi", "none", 700, vec![])).await?;
+    let mut draft = mk("vi", "draft", 0, vec![t1]);
+    draft.status = PostStatus::Draft;
+    draft.published_at = None;
+    save(db, draft).await?;
+    let mut pg = mk("vi", "pg", 600, vec![t1]);
+    pg.kind = PostKind::Page;
+    save(db, pg).await?;
+    // A translation shares the group (and, here, the tags) of `me`.
+    let group =
+        ok("reader_post", db.reader_post("vi", "me").await)?.map(|p| p.post.translation_group);
+    let mut tr = mk("en", "me-en", 1100, vec![t1, t2]);
+    tr.translation_group = group;
+    save(db, tr).await?;
+
+    let rel = |v: Vec<crate::ReaderRelated>| v.into_iter().map(|r| r.slug).collect::<Vec<_>>();
+    eq!(
+        "related: most shared tags, then newest; no self, other language, draft, page",
+        rel(ok("related", db.reader_related(me, 10).await)?),
+        ["both", "newer-one", "older-one", "in-series"]
+            .map(str::to_owned)
+            .to_vec()
+    )?;
+    eq!(
+        "related limit",
+        rel(ok("related", db.reader_related(me, 2).await)?),
+        ["both", "newer-one"].map(str::to_owned).to_vec()
+    )?;
+    eq!(
+        "related of a post without tags",
+        rel(ok("related", db.reader_related(none, 10).await)?),
+        Vec::<String>::new()
+    )?;
+
+    index_counts(db, u).await
+}
+
+/// The per-language counts, years and presence over the posts of the case above.
+async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
+    let counts = |v: Vec<crate::ReaderTaxonCount>| {
+        let mut v: Vec<_> = v
+            .into_iter()
+            .map(|c| format!("{}:{}:{}:{}", c.slug, c.name, c.description, c.count))
+            .collect();
+        v.sort();
+        v
+    };
+    eq!(
+        "tag counts in vi: published posts only, unused tags absent",
+        counts(ok("tag counts", db.reader_tag_counts("vi").await)?),
+        [
+            "t1:\u{110}\u{E0} L\u{1EA1}t::4",
+            "t2:\u{103}n u\u{1ED1}ng::3"
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    )?;
+    eq!(
+        "tag counts in en",
+        counts(ok("tag counts", db.reader_tag_counts("en").await)?),
+        [
+            "t1:\u{110}\u{E0} L\u{1EA1}t::2",
+            "t2:\u{103}n u\u{1ED1}ng::1"
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    )?;
+    eq!(
+        "series counts",
+        counts(ok("series counts", db.reader_series_counts("vi").await)?),
+        vec!["s:S:About s:1".to_owned()]
+    )?;
+    eq!(
+        "series counts in a language without",
+        ok("series counts", db.reader_series_counts("en").await)?.len(),
+        0
+    )?;
+    let years = ok("year counts", db.reader_year_counts().await)?;
+    eq!(
+        "year counts: all languages, published posts only",
+        years.iter().map(|y| (y.year, y.count)).collect::<Vec<_>>(),
+        vec![(1970, 8)]
+    )?;
+    let langs = ["vi".to_owned(), "en".to_owned(), "fr".to_owned()];
+    let pres = ok("presence", db.reader_index_presence(&langs).await)?;
+    eq!(
+        "presence per language, in order",
+        pres.iter()
+            .map(|p| (p.lang.as_str(), p.tags, p.series, p.archive))
+            .collect::<Vec<_>>(),
+        vec![
+            ("vi", true, true, true),
+            ("en", true, false, true),
+            ("fr", false, false, true)
+        ]
+    )?;
+    eq!(
+        "presence of no languages",
+        ok("presence", db.reader_index_presence(&[]).await)?.len(),
+        0
+    )?;
+    // A post stored at an index address shadows it; a draft does not.
+    save(db, at(u, "fr", "tag", 5)).await?;
+    let mut draft = at(u, "fr", "series", 5);
+    draft.status = PostStatus::Draft;
+    draft.published_at = None;
+    save(db, draft).await?;
+    let fr = ok("presence", db.reader_index_presence(&langs).await)?;
+    eq!(
+        "slug taken per language",
+        fr.iter()
+            .map(|p| (p.taken.tag, p.taken.series))
+            .collect::<Vec<_>>(),
+        vec![(false, false), (false, false), (true, false)]
+    )?;
+    let (_, with) = ok("settings", db.reader_settings(Some("fr")).await)?;
+    eq!(
+        "settings and presence of fr",
+        (with.lang.as_str(), with.tags, with.archive, with.taken.tag),
+        ("fr", false, true, true)
+    )?;
+    let (_, default) = ok("settings", db.reader_settings(None).await)?;
+    eq!(
+        "no language: the default one (en without site_lang)",
+        default.lang.as_str(),
+        "en"
+    )
+}

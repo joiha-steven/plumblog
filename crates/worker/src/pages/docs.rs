@@ -124,7 +124,41 @@ impl<S: ReaderSource> Pages<'_, S> {
         taxon_urls(&mut urls, s, &tags, routes::tag_in);
         let series = self.src.series_pages(&s.languages).await.map_err(err)?;
         taxon_urls(&mut urls, s, &series, routes::series_in);
-        for y in self.src.years().await.map_err(err)? {
+        // The index pages, each only where it has something to list, read off the rows above
+        // (no query): a language has the tag (series) index when it has a tag (series) page,
+        // unless a post is stored at that address, which the page serves instead.
+        let years = self.src.years().await.map_err(err)?;
+        let taken = |lang: &str, slug: &str| posts.iter().any(|p| p.lang == lang && p.slug == slug);
+        for (kind, pages, slug) in [
+            (routes::Taxon::Tag, &tags, "tag"),
+            (routes::Taxon::Series, &series, "series"),
+        ] {
+            let with: Vec<String> = s
+                .languages
+                .iter()
+                .filter(|l| pages.iter().any(|p| p.lang == **l))
+                // `/tag` of the default language is router-owned: no post can be there.
+                .filter(|l| (kind == routes::Taxon::Tag && **l == s.lang) || !taken(l, slug))
+                .cloned()
+                .collect();
+            for l in &with {
+                urls.push(SitemapUrl {
+                    path: routes::taxon_index_in(kind, l, &s.lang),
+                    lastmod: None,
+                    alternates: super::taxon_alternates(&s.lang, l, &with, |x| {
+                        routes::taxon_index_in(kind, x, &s.lang)
+                    }),
+                });
+            }
+        }
+        if !years.is_empty() {
+            urls.push(SitemapUrl {
+                path: routes::ARCHIVE_INDEX.to_owned(),
+                lastmod: None,
+                alternates: Vec::new(),
+            });
+        }
+        for y in years {
             urls.push(SitemapUrl {
                 path: routes::archive(y, 1),
                 lastmod: None,

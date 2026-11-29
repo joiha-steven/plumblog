@@ -51,6 +51,16 @@
   </footer>
 </article>
 {{ slot("after_post") }}
+{%- if post.related %}
+<section class="related" aria-labelledby="related-title">
+  <h2 id="related-title">{{ t("related.title") }}</h2>
+  <ul class="related-list">
+    {%- for r in post.related %}
+    <li><a href="{{ r.url }}">{{ r.title }}</a><time datetime="{{ r.date_iso }}">{{ r.date_display }}</time></li>
+    {%- endfor %}
+  </ul>
+</section>
+{%- endif %}
 {#- Comments are a site setting (off by default); core passes `comments` only when they are on. #}
 {%- if comments %}
 <section class="comments" id="comments" aria-labelledby="comments-title">

@@ -4,8 +4,8 @@
 use super::db::Db;
 use super::routes::is_lang;
 use super::source::{
-    Filter, Neighbours, PostSeries, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice,
-    StoredPost, Tag, TaxonPage,
+    Filter, IndexEntry, IndexPresence, Neighbours, PostSeries, RELATED_POSTS, ReaderSource,
+    SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
 use super::{core_text, warn};
 use crate::api::body::json_string;
@@ -15,8 +15,8 @@ use plumblog_markdown::Rendered;
 use plumblog_model::{PostId, Result, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
-    Media, ORIGIN_KEY, PostKind, PostSummary, ReaderFilter, ReaderLink, ReaderPost, ReaderStore,
-    ReaderTag, ReaderTaxonPage, SettingsStore, TaxonomyStore,
+    Media, ORIGIN_KEY, PostKind, PostSummary, ReaderFilter, ReaderLink, ReaderPost, ReaderRelated,
+    ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, SettingsStore, TaxonomyStore,
 };
 use std::collections::BTreeMap;
 
@@ -206,6 +206,29 @@ fn from_link(l: ReaderLink) -> StoredPost {
     }
 }
 
+fn entries(rows: Vec<ReaderTaxonCount>) -> Vec<IndexEntry> {
+    rows.into_iter()
+        .map(|r| IndexEntry {
+            slug: r.slug,
+            name: r.name,
+            description: r.description,
+            count: usize::try_from(r.count).unwrap_or(usize::MAX),
+        })
+        .collect()
+}
+
+/// A related post: pages show its title, link and date.
+fn from_related(r: ReaderRelated) -> StoredPost {
+    StoredPost {
+        published_at: r.published_at.div_euclid(1000),
+        ..from_link(ReaderLink {
+            lang: r.lang,
+            slug: r.slug,
+            title: r.title,
+        })
+    }
+}
+
 fn pages(rows: Vec<ReaderTaxonPage>) -> Vec<TaxonPage> {
     rows.into_iter()
         .map(|r| TaxonPage {
@@ -262,6 +285,21 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
         Ok(parse_settings(&self.0.all_settings().await?))
     }
 
+    // 1 query: the settings and the footer flags of one language.
+    async fn settings_and_presence(&self, lang: Option<&str>) -> Result<(Settings, IndexPresence)> {
+        let (rows, p) = self.0.reader_settings(lang).await?;
+        Ok((
+            parse_settings(&rows),
+            IndexPresence {
+                lang: p.lang,
+                tags: p.tags,
+                series: p.series,
+                archive: p.archive,
+                taken: p.taken,
+            },
+        ))
+    }
+
     // 1 query.
     async fn settings_updated(&self) -> Result<Option<i64>> {
         Ok(self
@@ -309,6 +347,17 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
             .filter(|l| !(l.lang == post.lang && l.slug == post.slug))
             .map(|l| (l.lang, l.slug))
             .collect();
+        // Pages have no tags to share; a post without tags has nothing in common with any.
+        let related = if is_post && !post.tags.is_empty() {
+            self.0
+                .reader_related(post.id, u32::try_from(RELATED_POSTS).unwrap_or(u32::MAX))
+                .await?
+                .into_iter()
+                .map(from_related)
+                .collect()
+        } else {
+            Vec::new()
+        };
         let (older, newer) = if is_post {
             let n = self.0.reader_neighbours(post.id).await?;
             (n.older.map(from_link), n.newer.map(from_link))
@@ -320,6 +369,7 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
             older,
             newer,
             media,
+            related,
         }))
     }
 
@@ -393,6 +443,47 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
     // 1 query.
     async fn years(&self) -> Result<Vec<i32>> {
         self.0.reader_years().await
+    }
+
+    // 1 query.
+    async fn tag_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
+        Ok(entries(self.0.reader_tag_counts(lang).await?))
+    }
+
+    // 1 query.
+    async fn series_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
+        Ok(entries(self.0.reader_series_counts(lang).await?))
+    }
+
+    // 1 query.
+    async fn year_counts(&self) -> Result<Vec<YearCount>> {
+        Ok(self
+            .0
+            .reader_year_counts()
+            .await?
+            .into_iter()
+            .map(|y| YearCount {
+                year: y.year,
+                count: usize::try_from(y.count).unwrap_or(usize::MAX),
+            })
+            .collect())
+    }
+
+    // 1 query (0 for none).
+    async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
+        Ok(self
+            .0
+            .reader_index_presence(langs)
+            .await?
+            .into_iter()
+            .map(|p| IndexPresence {
+                lang: p.lang,
+                tags: p.tags,
+                series: p.series,
+                archive: p.archive,
+                taken: p.taken,
+            })
+            .collect())
     }
 
     // 1 query.
