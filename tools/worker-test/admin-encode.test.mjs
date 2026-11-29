@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
-import { startWorker } from "./harness.mjs";
+import { quietRoutes, startWorker } from "./harness.mjs";
 
 const root = new URL("../../", import.meta.url);
 const encDir = new URL("target/admin/encode/", root);
@@ -30,7 +30,7 @@ let worker;
 let browser;
 before(async () => {
   worker = await startWorker();
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
 });
 after(async () => {
   await browser?.close();

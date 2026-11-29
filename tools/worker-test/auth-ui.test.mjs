@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
-import { startWorker } from "./harness.mjs";
+import { quietRoutes, startWorker } from "./harness.mjs";
 
 const sha256hex = (b) => createHash("sha256").update(b).digest("hex");
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
@@ -88,7 +88,7 @@ before(async () => {
       vars: { TURNSTILE_SECRET: "stub-secret", TURNSTILE_VERIFY_URL: `http://127.0.0.1:${stub.address().port}/verify` },
     }),
   ]);
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
 });
 after(async () => {
   await browser?.close();

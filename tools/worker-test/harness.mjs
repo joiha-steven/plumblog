@@ -496,3 +496,39 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
   await stop();
   throw new Error(`${who}: wrangler dev on ${url} not ready after ${READY_TIMEOUT_MS} ms; last response: ${last}\n${log}`);
 }
+
+/**
+ * A browser whose pages drop their `route` handlers before closing. A handler still holding a
+ * request (a test's held or rerouted fetch, or a background request the page sent meanwhile) would
+ * otherwise reject with "Request context disposed" after the test ended, failing an unrelated
+ * test at random (#164, #165).
+ */
+export function quietRoutes(browser) {
+  const quiet = async (page) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => undefined);
+  const wrapPage = (page) => {
+    const close = page.close.bind(page);
+    page.close = async (...a) => (await quiet(page), close(...a));
+    return page;
+  };
+  const wrapContext = (context) => {
+    const close = context.close.bind(context);
+    const newPage = context.newPage.bind(context);
+    context.newPage = async (...a) => wrapPage(await newPage(...a));
+    context.close = async (...a) => {
+      for (const p of context.pages()) await quiet(p);
+      await context.unrouteAll({ behavior: "ignoreErrors" }).catch(() => undefined);
+      return close(...a);
+    };
+    return context;
+  };
+  const newContext = browser.newContext.bind(browser);
+  const newPage = browser.newPage.bind(browser);
+  const close = browser.close.bind(browser);
+  browser.newContext = async (...a) => wrapContext(await newContext(...a));
+  browser.newPage = async (...a) => wrapPage(await newPage(...a));
+  browser.close = async (...a) => {
+    for (const c of browser.contexts()) for (const p of c.pages()) await quiet(p);
+    return close(...a);
+  };
+  return browser;
+}
