@@ -25,11 +25,5 @@
 @media (max-width: 599px) {
   /* The toggle and the post link are tap targets on a phone: the box grows to the touch size and the margin takes the growth back, so the row's rhythm is the same with or without them. */
   .cmt-toggle, .cmt-post > a { --tap-pad: calc((var(--ctl) - 1lh) / 2); padding-block: var(--tap-pad); margin-block: calc(-1 * var(--tap-pad)); }
-  .rows .cmt { border-radius: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)); }
+  .cmt { border-radius: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)); }
 }
-/* Four tabs with counts ("999+") do not fit a phone: there only Pending, the tab that needs work, keeps its count; the others show theirs from 480 px. */
-@media (max-width: 479px) {
-  .seg .cmt-n-more { display: none; }
-}
-/* Narrowest phones: Vietnamese labels plus "999+" need the tabs' side padding trimmed to stay inside their keys. */
-@media (max-width: 379px) { .seg:has(.cmt-n-more) > button { padding-inline: var(--sp-8); } }

@@ -58,7 +58,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     for (const [k, b] of buttons) {
       b.setAttribute("aria-pressed", String(k === tab));
       const n = counts?.[k];
-      b.replaceChildren(tabName(k), ...(n === undefined ? [] : [h("span", { class: k === "pending" ? "n" : "n cmt-n-more" }, countLabel(n, counts?.cap ?? 0))]));
+      b.replaceChildren(tabName(k), ...(n === undefined ? [] : [h("span", { class: k === "pending" ? "n" : "n n-opt" }, countLabel(n, counts?.cap ?? 0))]));
     }
   };
   const pick = (next: Tab): void => {
@@ -74,7 +74,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     void load(false);
   };
   for (const k of TABS) buttons.set(k, h("button", { type: "button", "aria-pressed": "false", onclick: () => pick(k) }, tabName(k)));
-  const filters = h("div", { class: "filters" }, h("div", { class: "seg", role: "group", "aria-label": t("admin.comments.filter") }, ...buttons.values()));
+  const filters = h("div", { class: "filters" }, h("div", { class: "seg snug", role: "group", "aria-label": t("admin.comments.filter") }, ...buttons.values()));
   paintTabs();
   box.replaceChildren(filters, body);
 
