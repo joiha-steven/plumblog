@@ -368,6 +368,114 @@ fn safe_value(name: &str, value: &str) -> bool {
         .all(|c| c.is_ascii_alphanumeric() || b" .-%".contains(&c))
 }
 
+/// Elements whose children form one row, so merging two of them changes no structure.
+/// Every other element (`msub`, `mfrac`...) counts its children; those are left alone.
+const ROWS: &[&str] = &[
+    "math", "mrow", "mstyle", "msqrt", "mtd", "mpadded", "mphantom", "menclose", "merror",
+];
+
+const MI_NORMAL: &str = "<mi mathvariant=\"normal\">";
+
+/// Fewer elements, same rendering (issue #160). pulldown-latex writes one
+/// `<mi mathvariant="normal">` per upright letter (`\mathrm{PbCO_3}`: four `mi` and an
+/// `msub`) and wraps a `\mathrm{...}` formula in an `<mrow>` that `<math>` already is.
+/// - A run of two or more such letters in a row becomes one `<mi>`: an `mi` of more than
+///   one character is upright by default in `MathML` Core, as pulldown-latex's own
+///   `<mi>sin</mi>` relies on. Digits (`mn`), other variants and single letters stay.
+/// - An `<mrow>` without attributes that is the only child of `<math>` is dropped.
+///
+/// Takes `sanitize` output: every `<` there starts a tag, since text is escaped.
+pub fn compact(safe: &str) -> String {
+    let mut out = String::with_capacity(safe.len());
+    let mut parents: Vec<&str> = Vec::new();
+    let mut rest = safe;
+    while !rest.is_empty() {
+        if parents.last().is_some_and(|p| ROWS.contains(p))
+            && let Some((letters, len)) = upright_run(rest)
+        {
+            out.push_str("<mi>");
+            out.push_str(&letters);
+            out.push_str("</mi>");
+            rest = &rest[len..];
+            continue;
+        }
+        let Some(end) = rest.starts_with('<').then(|| rest.find('>')).flatten() else {
+            let text = rest.find('<').unwrap_or(rest.len());
+            out.push_str(&rest[..text]);
+            rest = &rest[text..];
+            continue;
+        };
+        let tag = &rest[..=end];
+        if tag.starts_with("</") {
+            parents.pop();
+        } else if !tag.ends_with("/>") {
+            let name_end = tag[1..].find([' ', '>']).map_or(tag.len() - 1, |i| i + 1);
+            parents.push(&rest[1..name_end]);
+        }
+        out.push_str(tag);
+        rest = &rest[end + 1..];
+    }
+    drop_sole_mrow(out)
+}
+
+/// The letters of two or more `<mi mathvariant="normal">X</mi>` in a row at the start of
+/// `s`, each X one alphabetic character, and the length they take.
+fn upright_run(s: &str) -> Option<(String, usize)> {
+    let mut letters = String::new();
+    let mut count = 0;
+    let mut pos = 0;
+    while let Some(body) = s[pos..].strip_prefix(MI_NORMAL) {
+        let mut chars = body.chars();
+        let (Some(c), true) = (chars.next(), chars.as_str().starts_with("</mi>")) else {
+            break;
+        };
+        if !c.is_alphabetic() {
+            break;
+        }
+        letters.push(c);
+        count += 1;
+        pos += MI_NORMAL.len() + c.len_utf8() + "</mi>".len();
+    }
+    (count >= 2).then_some((letters, pos))
+}
+
+/// `<math ...><mrow>X</mrow></math>` as `<math ...>X</math>`, when that `<mrow>` closes
+/// right before `</math>` (it is the only child) and has no attributes.
+fn drop_sole_mrow(math: String) -> String {
+    let Some(open_end) = math.find('>') else {
+        return math;
+    };
+    let inner = &math[open_end + 1..];
+    let Some(body) = inner
+        .strip_prefix("<mrow>")
+        .and_then(|b| b.strip_suffix("</mrow></math>"))
+    else {
+        return math;
+    };
+    // The `</mrow>` at the end must close the first `<mrow>`, not a later one
+    // (`<mrow>a</mrow><mrow>b</mrow>`): the body itself must be balanced.
+    let mut depth = 0i32;
+    let mut rest = body;
+    while let Some(i) = rest.find('<') {
+        rest = &rest[i..];
+        let end = rest.find('>').unwrap_or(rest.len() - 1);
+        let tag = &rest[..=end];
+        if tag.starts_with("</mrow") {
+            depth -= 1;
+            if depth < 0 {
+                return math;
+            }
+        } else if (tag.starts_with("<mrow>") || tag.starts_with("<mrow ")) && !tag.ends_with("/>") {
+            depth += 1;
+        }
+        rest = &rest[end + 1..];
+    }
+    if depth != 0 {
+        return math;
+    }
+    format!("{}{body}</math>", &math[..=open_end])
+}
+
 fn is_entity(s: &str) -> bool {
     let Some(end) = s.get(..12).unwrap_or(s).find(';') else {
         return false;
@@ -384,7 +492,70 @@ fn is_entity(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{neutralize, sanitize};
+    use super::{compact, neutralize, sanitize};
+
+    const N: &str = "<mi mathvariant=\"normal\">";
+
+    #[test]
+    fn upright_letter_runs_merge_in_rows_only() {
+        let mi = |c: &str| format!("{N}{c}</mi>");
+        // A run in a row merges; digits and the script's base do not join it.
+        let src = format!(
+            "<math><mn>2</mn>{}{}{}<msub>{}<mn>3</mn></msub></math>",
+            mi("P"),
+            mi("b"),
+            mi("C"),
+            mi("O")
+        );
+        assert_eq!(
+            compact(&src),
+            format!(
+                "<math><mn>2</mn><mi>PbC</mi><msub>{}<mn>3</mn></msub></math>",
+                mi("O")
+            )
+        );
+        // Children of `msub`, `mfrac`... are counted: two letters there are two children.
+        let src = format!("<math><msub>{}{}</msub></math>", mi("a"), mi("b"));
+        assert_eq!(compact(&src), src);
+        // One letter alone keeps its variant; italic and bold letters never merge.
+        let src = format!(
+            "<math><mi>x</mi>{}<mi>y</mi><mi>\u{1d400}</mi><mi>\u{1d401}</mi></math>",
+            mi("d")
+        );
+        assert_eq!(compact(&src), src);
+        // Non-letters (an escaped `<`, an operator in `mi`) end a run.
+        let src = format!("<math>{}{N}&lt;</mi>{}</math>", mi("a"), mi("b"));
+        assert_eq!(compact(&src), src);
+        let src = format!(
+            "<math><mrow>{}{}</mrow><mi>x</mi></math>",
+            mi("\u{394}"),
+            mi("H")
+        );
+        assert_eq!(
+            compact(&src),
+            "<math><mrow><mi>\u{394}H</mi></mrow><mi>x</mi></math>"
+        );
+    }
+
+    #[test]
+    fn only_a_sole_plain_mrow_under_math_goes() {
+        assert_eq!(
+            compact("<math display=\"inline\"><mrow><mi>x</mi><mo>+</mo></mrow></math>"),
+            "<math display=\"inline\"><mi>x</mi><mo>+</mo></math>"
+        );
+        assert_eq!(
+            compact("<math><mrow><mrow><mi>a</mi></mrow><mi>b</mi></mrow></math>"),
+            "<math><mrow><mi>a</mi></mrow><mi>b</mi></math>"
+        );
+        for kept in [
+            "<math><mrow><mi>a</mi></mrow><mrow><mi>b</mi></mrow></math>",
+            "<math><mrow class=\"x\"><mi>a</mi></mrow></math>",
+            "<math><mi>a</mi><mrow><mi>b</mi></mrow></math>",
+            "<math><msqrt><mrow><mi>a</mi></mrow></msqrt></math>",
+        ] {
+            assert_eq!(compact(kept), kept);
+        }
+    }
 
     #[test]
     fn author_angle_brackets_never_reach_the_parser_outside_text() {
