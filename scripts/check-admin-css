@@ -44,6 +44,14 @@ function decl(d,   i, p, v, vv) {
   if (p ~ /^(transition|animation)/ && vv ~ /(^|[^a-z0-9-])[0-9.]+m?s([^a-z]|$)/) report("raw duration in '" p ": " v "' (use a --dur-* token)")
   if (p == "z-index" && vv ~ /[0-9]/) report("raw z-index '" v "' (use a --z-* token)")
 }
+# Danger has two roles and no third: only `.btn.danger` may style it (see the markup check below).
+function danger(prelude,   n, parts, k, s) {
+  n = toplevel(prelude, parts)
+  for (k = 1; k <= n; k++) {
+    s = trim(parts[k]); gsub(/[ \t\r\n]+/, " ", s)
+    if (s ~ /danger/ && s != ".btn.danger") report("a third danger style in '" s "' (only .btn.danger)")
+  }
+}
 # Splits a selector list on its top-level commas only: those inside :is(), :where() or :not() stay.
 function toplevel(prelude, parts,   n, d, i, ch, cur) {
   n = 0; d = 0; cur = ""
@@ -119,7 +127,7 @@ END {
     if (ch == "{") {
       pre = trim(buf); buf = ""
       if (pre ~ /^@/ && pre !~ /^@(font-face|page)/) continue
-      inrule = 1; sel = pre; if (pre !~ /^@/) subjects(pre)
+      inrule = 1; sel = pre; if (pre !~ /^@/) { subjects(pre); if (mode == "check") danger(pre) }
       continue
     }
     if (ch == ";") { if (inrule && mode == "check") decl(buf); buf = ""; continue }
@@ -137,4 +145,33 @@ while IFS= read -r -d '' f; do
   case "$f" in "$dir/tokens.css") raw_ok=1; page=0 ;; "$dir/components.css") page=0 ;; esac
   awk -v mode=check -v raw_ok="$raw_ok" -v page="$page" -v comps="$comps" "$prog" "$f" || status=1
 done < <(find "$dir" -name '*.css' -print0 | sort -z)
+
+# Danger in markup (docs/ARCHITECTURE.md, Design language): a string in the admin source whose words include
+# "danger" is a class list and must be exactly `btn danger` (a row action) or `btn quiet danger flush` (an
+# action in a settings column), plus behaviour hooks named in HOOKS that carry no style. A class built at
+# run time (a template literal, classList) is caught only when "danger" is a literal word in the string.
+if [ -d "$dir/../src" ]; then
+  node - "$dir/../src" <<'JS' || status=1
+const { readFileSync, readdirSync, statSync } = require("node:fs");
+const { join } = require("node:path");
+const HOOKS = new Set(["tok-revoke"]);
+const ROLES = ["btn danger", "btn quiet danger flush"];
+const files = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? files(join(d, f)) : /\.ts$/.test(f) ? [join(d, f)] : []));
+let bad = 0;
+for (const f of files(process.argv[2])) {
+  readFileSync(f, "utf8").split("\n").forEach((text, i) => {
+    for (const m of text.matchAll(/"([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`/g)) {
+      const words = (m[1] ?? m[2] ?? m[3]).split(/\s+/).filter(Boolean);
+      if (!words.includes("danger")) continue;
+      const style = words.filter((w) => !HOOKS.has(w)).join(" ");
+      if (!ROLES.includes(style)) {
+        console.log(`  ${f}:${i + 1}: danger class list "${words.join(" ")}" is not one of: ${ROLES.join(", ")}`);
+        bad = 1;
+      }
+    }
+  });
+}
+process.exit(bad);
+JS
+fi
 exit "$status"
