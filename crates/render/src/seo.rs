@@ -222,7 +222,13 @@ pub fn build(
             seo.alternates = absolute(o, home_alternates);
             vec![c.blog()]
         }
-        Body::Tag { .. } | Body::Series { .. } | Body::Author { .. } | Body::Archive { .. } => {
+        Body::Tag { .. }
+        | Body::Series { .. }
+        | Body::Author { .. }
+        | Body::Archive { .. }
+        | Body::TagIndex { .. }
+        | Body::SeriesIndex { .. }
+        | Body::ArchiveIndex { .. } => {
             seo.alternates = absolute(o, home_alternates);
             let name = list_title.unwrap_or(&site.title);
             name.clone_into(&mut seo.title);

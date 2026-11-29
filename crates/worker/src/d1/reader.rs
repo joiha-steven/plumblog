@@ -3,9 +3,10 @@
 
 use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId, UserId};
 use plumblog_store::{
-    Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderAuthor, ReaderCover, ReaderFilter,
-    ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRow, ReaderSeries,
-    ReaderSitemapRow, ReaderStore, ReaderTag, ReaderTaxonPage, year_bounds,
+    Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_TAGS, ReaderAuthor, ReaderCover,
+    ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost,
+    ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore,
+    ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds,
 };
 use worker::js_sys::{Array, JSON};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -367,6 +368,159 @@ impl ReaderStore for D1Store {
         )
         .await
     }
+    // 1 query: the language's posts on posts_home, their tags by primary key, grouped.
+    async fn reader_tag_counts(&self, lang: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
+        let s = self.stmt(
+            "reader_tag_counts",
+            &sql::tag_counts(),
+            &[text(lang), limit(n)],
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| count_row(r, false))
+            .collect()
+    }
+
+    // 1 query: as reader_tag_counts, through the series primary key.
+    async fn reader_series_counts(&self, lang: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
+        let s = self.stmt(
+            "reader_series_counts",
+            &sql::series_counts(),
+            &[text(lang), limit(n)],
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| count_row(r, true))
+            .collect()
+    }
+
+    // 1 query: a covering scan of posts_by_date, grouped by year (see reader_years).
+    async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>> {
+        let (from, _) = year_bounds(1).ok_or_else(|| storage("reader_year_counts", "year 1"))?;
+        let (_, to) =
+            year_bounds(9999).ok_or_else(|| storage("reader_year_counts", "year 9999"))?;
+        let s = self.stmt(
+            "reader_year_counts",
+            &sql::year_counts(),
+            &[int(from)?, int(to)?],
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                let y = r.int()?;
+                Ok(ReaderYearCount {
+                    year: i32::try_from(y)
+                        .map_err(|_| storage("reader_year_counts", &format!("year {y}")))?,
+                    count: u64::try_from(r.int()?)
+                        .map_err(|_| storage("reader_year_counts", "negative count"))?,
+                })
+            })
+            .collect()
+    }
+
+    // 1 query (none for an empty list): three EXISTS per language.
+    async fn reader_index_presence(&self, langs: &[String]) -> Result<Vec<ReaderIndexPresence>> {
+        if langs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let params: Vec<JsValue> = langs.iter().map(|l| text(l)).collect();
+        let s = self.stmt(
+            "reader_index_presence",
+            &sql::index_presence(langs.len()),
+            &params,
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                Ok(ReaderIndexPresence {
+                    lang: r.text()?,
+                    tags: r.int()? == 1,
+                    series: r.int()? == 1,
+                    archive: r.int()? == 1,
+                    taken: ReaderSlugsTaken {
+                        tag: r.int()? == 1,
+                        series: r.int()? == 1,
+                    },
+                })
+            })
+            .collect()
+    }
+
+    // 1 query: every settings row and the footer flags of one language (see
+    // `sql::settings_presence`); replaces the settings read of the page.
+    async fn reader_settings(
+        &self,
+        lang: Option<&str>,
+    ) -> Result<(Vec<(String, String)>, ReaderIndexPresence)> {
+        let s = self.stmt(
+            "reader_settings",
+            &sql::settings_presence(),
+            &[lang.map_or(JsValue::NULL, text)],
+        )?;
+        let mut settings = Vec::new();
+        let mut presence = None;
+        for r in &mut self.rows(s).await? {
+            let (kind, a, b) = (r.text()?, r.text()?, r.text()?);
+            if kind == "p" {
+                let flags: Vec<bool> = b.chars().map(|c| c == '1').collect();
+                let [tags, series, archive, tag_slug_taken, series_slug_taken] = flags[..] else {
+                    return Err(storage("reader_settings", &format!("bad flags {b:?}")));
+                };
+                presence = Some(ReaderIndexPresence {
+                    lang: a,
+                    tags,
+                    series,
+                    archive,
+                    taken: ReaderSlugsTaken {
+                        tag: tag_slug_taken,
+                        series: series_slug_taken,
+                    },
+                });
+            } else {
+                settings.push((a, b));
+            }
+        }
+        let presence = presence.ok_or_else(|| storage("reader_settings", "no presence row"))?;
+        Ok((settings, presence))
+    }
+
+    // 1 query: the post's tags, the posts sharing them, grouped and ranked.
+    async fn reader_related(&self, post: PostId, limit_n: u32) -> Result<Vec<ReaderRelated>> {
+        // The id binds once per tag arm and once for the post itself (see `sql::related`).
+        let mut params = vec![bound(post.0); RELATED_TAGS + 1];
+        params.push(limit(limit_n));
+        let s = self.stmt("reader_related", &sql::related(), &params)?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                Ok(ReaderRelated {
+                    lang: r.text()?,
+                    slug: r.text()?,
+                    title: r.text()?,
+                    published_at: r.int()?,
+                })
+            })
+            .collect()
+    }
+}
+
+/// A tag or series count row; series rows carry a description between name and count.
+fn count_row(r: &mut Row, with_description: bool) -> Result<ReaderTaxonCount> {
+    Ok(ReaderTaxonCount {
+        slug: r.text()?,
+        name: r.text()?,
+        description: if with_description {
+            r.text()?
+        } else {
+            String::new()
+        },
+        count: u64::try_from(r.int()?).map_err(|_| storage("reader_counts", "negative count"))?,
+    })
 }
 
 impl D1Store {

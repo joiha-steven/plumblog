@@ -116,6 +116,17 @@ excerpt_words_help = "Dùng khi bài chưa có đoạn trích riêng. 0 là ẩn
 sidenotes = "Chú thích bên lề"
 sidenotes_help = "Tắt: chú thích nằm cuối bài."
 
+# reader: index pages and related posts
+[browse]
+label = "Duyệt"
+tags = "Thẻ"
+series = "Loạt bài"
+archive = "Lưu trữ"
+posts = { other = "{count} bài" }
+
+[related]
+title = "Bài liên quan"
+
 # reader: language switcher and untranslated notice
 [lang]
 en = "English"
