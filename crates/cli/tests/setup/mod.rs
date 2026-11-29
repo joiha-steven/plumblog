@@ -1109,9 +1109,37 @@ fn our_script_resumes_and_an_older_setup_gets_its_marker() {
 fn setup_waits_for_a_running_deploy() {
     let fake = Fake::start(site(ALL));
     let dir = TempDir::new();
-    std::fs::write(dir.0.join(plumblog_cli::deploy::LOCK_FILE), "123\n").unwrap();
+    let lock = dir.0.join(plumblog_cli::deploy::LOCK_FILE);
+    // A pid-only lock (before #200) is refused as old, whatever its pid.
+    std::fs::write(&lock, "123\n").unwrap();
+    let e = run(&fake, &dir, &Options::default()).result.unwrap_err();
+    assert_eq!(e.code, Code::DeployLocked);
+    assert!(e.message.contains("older blog"), "{}", e.message);
+    // A real live holder, written the way a run of blog writes it.
+    let holder = super::LiveChild::spawn();
+    let text = plumblog_cli::deploy::holder_text_for_tests(
+        holder.pid(),
+        i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap(),
+    );
+    std::fs::write(&lock, &text).unwrap();
     let r = run(&fake, &dir, &Options::default());
-    assert_eq!(r.result.unwrap_err().code, Code::DeployLocked);
+    let after = std::fs::read_to_string(&lock).unwrap();
+    let pid = holder.pid().to_string();
+    drop(holder);
+    let e = r.result.unwrap_err();
+    assert_eq!(e.code, Code::DeployLocked);
+    assert!(
+        e.message.contains(&pid) && e.message.contains("still running"),
+        "{}",
+        e.message
+    );
+    assert_eq!(after, text, "untouched");
     assert!(fake.requests().is_empty(), "nothing sent while locked");
     assert!(!state::path(&dir.0).exists());
     std::fs::remove_file(dir.0.join(plumblog_cli::deploy::LOCK_FILE)).unwrap();

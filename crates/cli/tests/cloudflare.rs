@@ -290,6 +290,31 @@ fn bad_api_base_is_refused() {
     assert_no_token(&out, &dir, GOOD);
 }
 
+/// A live process to name in a folder lock; killed and reaped on drop, even when the test
+/// panics, so no `sleep` outlives the run.
+struct LiveChild(std::process::Child);
+
+impl LiveChild {
+    fn spawn() -> Self {
+        Self(
+            std::process::Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .unwrap(),
+        )
+    }
+    fn pid(&self) -> u32 {
+        self.0.id()
+    }
+}
+
+impl Drop for LiveChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 // --- the real `blog` binary ---
 
 struct TempDir(PathBuf);

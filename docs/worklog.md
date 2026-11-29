@@ -32,7 +32,9 @@ Done:
   - Setup language fix (#127).
   - Theme tag smoke check (#118).
   - Theme push carries fonts (#153, #110 verified on a throwaway site).
-  - A killed `blog` run's folder lock is taken over by the next run on the same machine (#200).
+  - A killed `blog` run's folder lock is taken over by the next run on the same machine (#200):
+    same OS, host, machine id and pid namespace, and a dead or reused pid or a reboot (another
+    boot that began after the lock was written); anything else refuses, naming the holder.
 - **CI and checks.**
   - Two CI shards, ~11 min (#169, #170).
   - Machine-wide check lock (#155).
