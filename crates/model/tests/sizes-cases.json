@@ -1,0 +1,695 @@
+{
+ "widths": [
+  480,
+  960,
+  1600,
+  2400
+ ],
+ "cases": [
+  {
+   "name": "no variants",
+   "width": 1000,
+   "height": 700,
+   "variants": [],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": true
+  },
+  {
+   "name": "full set 1000 wide",
+   "width": 1000,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 336
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 336
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 672
+    },
+    {
+     "mime": "image/webp",
+     "width": 960,
+     "height": 672
+    }
+   ],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": false
+  },
+  {
+   "name": "part-way: first width only",
+   "width": 1000,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 336
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 336
+    }
+   ],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": true
+  },
+  {
+   "name": "part-way: WebP 960 missing",
+   "width": 1000,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 336
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 336
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 672
+    }
+   ],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": true
+  },
+  {
+   "name": "AVIF only",
+   "width": 1000,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 336
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 672
+    }
+   ],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": true
+  },
+  {
+   "name": "extra sizes do not matter",
+   "width": 1000,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 336
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 336
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 672
+    },
+    {
+     "mime": "image/webp",
+     "width": 960,
+     "height": 672
+    },
+    {
+     "mime": "image/avif",
+     "width": 1600,
+     "height": 1120
+    },
+    {
+     "mime": "image/webp",
+     "width": 1600,
+     "height": 1120
+    }
+   ],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": false
+  },
+  {
+   "name": "above 2400: all four",
+   "width": 4000,
+   "height": 2667,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 320
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 320
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 640
+    },
+    {
+     "mime": "image/webp",
+     "width": 960,
+     "height": 640
+    },
+    {
+     "mime": "image/avif",
+     "width": 1600,
+     "height": 1067
+    },
+    {
+     "mime": "image/webp",
+     "width": 1600,
+     "height": 1067
+    },
+    {
+     "mime": "image/avif",
+     "width": 2400,
+     "height": 1600
+    },
+    {
+     "mime": "image/webp",
+     "width": 2400,
+     "height": 1600
+    }
+   ],
+   "expected_widths": [
+    480,
+    960,
+    1600,
+    2400
+   ],
+   "lacks": false
+  },
+  {
+   "name": "2400 exactly, 2400 missing",
+   "width": 2400,
+   "height": 1600,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 320
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 320
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 640
+    },
+    {
+     "mime": "image/webp",
+     "width": 960,
+     "height": 640
+    },
+    {
+     "mime": "image/avif",
+     "width": 1600,
+     "height": 1067
+    },
+    {
+     "mime": "image/webp",
+     "width": 1600,
+     "height": 1067
+    }
+   ],
+   "expected_widths": [
+    480,
+    960,
+    1600,
+    2400
+   ],
+   "lacks": true
+  },
+  {
+   "name": "2399: own width after 1600",
+   "width": 2399,
+   "height": 1600,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 320
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 320
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 640
+    },
+    {
+     "mime": "image/webp",
+     "width": 960,
+     "height": 640
+    },
+    {
+     "mime": "image/avif",
+     "width": 1600,
+     "height": 1067
+    },
+    {
+     "mime": "image/webp",
+     "width": 1600,
+     "height": 1067
+    },
+    {
+     "mime": "image/avif",
+     "width": 2399,
+     "height": 1600
+    },
+    {
+     "mime": "image/webp",
+     "width": 2399,
+     "height": 1600
+    }
+   ],
+   "expected_widths": [
+    480,
+    960,
+    1600,
+    2399
+   ],
+   "lacks": false
+  },
+  {
+   "name": "1280: own width between steps",
+   "width": 1280,
+   "height": 720,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 270
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 270
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 540
+    },
+    {
+     "mime": "image/webp",
+     "width": 960,
+     "height": 540
+    }
+   ],
+   "expected_widths": [
+    480,
+    960,
+    1280
+   ],
+   "lacks": true
+  },
+  {
+   "name": "599: own width over 480",
+   "width": 599,
+   "height": 400,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 321
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 321
+    },
+    {
+     "mime": "image/avif",
+     "width": 599,
+     "height": 400
+    },
+    {
+     "mime": "image/webp",
+     "width": 599,
+     "height": 400
+    }
+   ],
+   "expected_widths": [
+    480,
+    599
+   ],
+   "lacks": false
+  },
+  {
+   "name": "481: too close to 480 for an own width",
+   "width": 481,
+   "height": 300,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 299
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 299
+    }
+   ],
+   "expected_widths": [
+    480
+   ],
+   "lacks": false
+  },
+  {
+   "name": "528 is the 1.1 boundary over 480",
+   "width": 528,
+   "height": 300,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 273
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 273
+    },
+    {
+     "mime": "image/avif",
+     "width": 528,
+     "height": 300
+    },
+    {
+     "mime": "image/webp",
+     "width": 528,
+     "height": 300
+    }
+   ],
+   "expected_widths": [
+    480,
+    528
+   ],
+   "lacks": false
+  },
+  {
+   "name": "527 is under the boundary",
+   "width": 527,
+   "height": 300,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 273
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 273
+    }
+   ],
+   "expected_widths": [
+    480
+   ],
+   "lacks": false
+  },
+  {
+   "name": "1056 over 960",
+   "width": 1056,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 318
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 318
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 636
+    },
+    {
+     "mime": "image/webp",
+     "width": 960,
+     "height": 636
+    },
+    {
+     "mime": "image/avif",
+     "width": 1056,
+     "height": 700
+    },
+    {
+     "mime": "image/webp",
+     "width": 1056,
+     "height": 700
+    }
+   ],
+   "expected_widths": [
+    480,
+    960,
+    1056
+   ],
+   "lacks": false
+  },
+  {
+   "name": "1760 over 1600 (float boundary)",
+   "width": 1760,
+   "height": 1000,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 273
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 273
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 545
+    },
+    {
+     "mime": "image/webp",
+     "width": 960,
+     "height": 545
+    },
+    {
+     "mime": "image/avif",
+     "width": 1600,
+     "height": 909
+    },
+    {
+     "mime": "image/webp",
+     "width": 1600,
+     "height": 909
+    }
+   ],
+   "expected_widths": [
+    480,
+    960,
+    1600
+   ],
+   "lacks": false
+  },
+  {
+   "name": "under 480: own width",
+   "width": 300,
+   "height": 200,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 300,
+     "height": 200
+    },
+    {
+     "mime": "image/webp",
+     "width": 300,
+     "height": 200
+    }
+   ],
+   "expected_widths": [
+    300
+   ],
+   "lacks": false
+  },
+  {
+   "name": "under 480: WebP missing",
+   "width": 300,
+   "height": 200,
+   "variants": [
+    {
+     "mime": "image/webp",
+     "width": 300,
+     "height": 200
+    }
+   ],
+   "expected_widths": [
+    300
+   ],
+   "lacks": true
+  },
+  {
+   "name": "quarter-turned JPEG: complete for the turned width (700 -> 480 and 700)",
+   "width": 1000,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 686
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 686
+    },
+    {
+     "mime": "image/avif",
+     "width": 700,
+     "height": 1000
+    },
+    {
+     "mime": "image/webp",
+     "width": 700,
+     "height": 1000
+    }
+   ],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": false
+  },
+  {
+   "name": "quarter-turned JPEG: only 480 stored, 700 missing",
+   "width": 1000,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 686
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 686
+    }
+   ],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": true
+  },
+  {
+   "name": "quarter-turned AVIF: 960 set made for the unturned width is not enough",
+   "width": 1000,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480,
+     "height": 686
+    },
+    {
+     "mime": "image/webp",
+     "width": 480,
+     "height": 686
+    },
+    {
+     "mime": "image/avif",
+     "width": 960,
+     "height": 1371
+    },
+    {
+     "mime": "image/webp",
+     "width": 960,
+     "height": 1371
+    }
+   ],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": true
+  },
+  {
+   "name": "heights absent: no turn can be seen, judged by the stored width",
+   "width": 1000,
+   "height": 700,
+   "variants": [
+    {
+     "mime": "image/avif",
+     "width": 480
+    },
+    {
+     "mime": "image/webp",
+     "width": 480
+    },
+    {
+     "mime": "image/avif",
+     "width": 960
+    },
+    {
+     "mime": "image/webp",
+     "width": 960
+    }
+   ],
+   "expected_widths": [
+    480,
+    960
+   ],
+   "lacks": false
+  }
+ ],
+ "_note": "Run by crates/model (Rust) and tools/admin-test (TypeScript). expected_widths = pickWidths(width) of the stored size; variants.height may be absent."
+}

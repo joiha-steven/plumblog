@@ -17,8 +17,8 @@ mod seo;
 mod theme;
 
 pub use data::{
-    Alternate, Body, CommentItem, Comments, Image, ImageSource, Link, NavItem, PageInfo, Post,
-    SeriesRef, Site, UNSET_ORIGIN,
+    Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, LanguageLink, Link,
+    NavItem, PageInfo, Post, SeriesRef, Site, SiteLanguage, UNSET_ORIGIN,
 };
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::Plugin;
@@ -40,6 +40,7 @@ pub enum PageKind {
     Post,
     Tag,
     Series,
+    Author,
     Archive,
     Search,
     NotFound,
@@ -53,6 +54,7 @@ impl PageKind {
             Self::Post => "post.html",
             Self::Tag => "tag.html",
             Self::Series => "series.html",
+            Self::Author => "author.html",
             Self::Archive => "archive.html",
             Self::Search => "search.html",
             Self::NotFound => "404.html",
@@ -67,6 +69,7 @@ impl PageKind {
             Self::Post => "post",
             Self::Tag => "tag",
             Self::Series => "series",
+            Self::Author => "author",
             Self::Archive => "archive",
             Self::Search => "search",
             Self::NotFound => "404",

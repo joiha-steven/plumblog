@@ -45,7 +45,7 @@ fn is_latin_mark(c: char) -> bool {
 
 /// Combining marks that never start a word: generic diacritics plus the vowel and tone
 /// signs of the unspaced scripts below and the kana voicing marks.
-fn is_mark(c: char) -> bool {
+pub(crate) fn is_mark(c: char) -> bool {
     is_latin_mark(c)
         || matches!(c as u32,
             0x0E31 | 0x0E34..=0x0E3A | 0x0E47..=0x0E4E           // Thai

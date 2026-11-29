@@ -241,6 +241,12 @@ fn pairs(palette: &BTreeMap<String, String>) -> Vec<(String, String)> {
             .filter(|k| k.starts_with("syn-"))
             .map(|k| (k.clone(), "surface".to_owned())),
     );
+    // Highlighter colors are optional (browsers draw `mark` themselves); text sits on them,
+    // and so can the accent (a link or note number inside a highlight).
+    for k in palette.keys().filter(|k| k.starts_with("mark-")) {
+        v.push(("text".to_owned(), k.clone()));
+        v.push(("accent".to_owned(), k.clone()));
+    }
     v
 }
 
@@ -276,6 +282,8 @@ fn contrast_findings(src: &str, manifest: &toml::Table) -> Vec<Finding> {
                 let line = match origin.get(&fg).or_else(|| origin.get(&bg)) {
                     Some(opt) => line_of(src, &format!("options.{opt}"), "default")
                         .or_else(|| line_of(src, &format!("options.{opt}"), "token")),
+                    // A highlighter pair is fixed by changing the highlighter color.
+                    None if bg.starts_with("mark-") => line_of(src, &format!("colors.{mode}"), &bg),
                     None => line_of(src, &format!("colors.{mode}"), &fg),
                 };
                 out.push(
@@ -370,6 +378,43 @@ fn hard_colors(path: &str, css: &str) -> Vec<Finding> {
     out
 }
 
+/// `id="..."` attributes in a template whose literal text has no underscore: a post heading id
+/// never has one, so with it no heading can take the id.
+/// A core anchor (`comments`, `c<N>`), where a `{{ ... }}` part stands for the comment id.
+fn is_core_anchor(id: &str) -> bool {
+    let mut plain = String::new();
+    let mut rest = id;
+    while let Some(at) = rest.find("{{") {
+        plain.push_str(&rest[..at]);
+        plain.push('1');
+        rest = rest[at..]
+            .find("}}")
+            .map_or("", |end| &rest[at + end + 2..]);
+    }
+    plain.push_str(rest);
+    plumblog_model::is_reserved_anchor(&plain)
+}
+
+fn id_names(path: &str, src: &str) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for (n, line) in src.lines().enumerate() {
+        let mut rest = line;
+        while let Some(at) = rest.find(" id=\"") {
+            rest = &rest[at + 5..];
+            let Some(end) = rest.find('"') else { break };
+            let id = &rest[..end];
+            if !id.contains('_') && !is_core_anchor(id) {
+                out.push(
+                    Finding::new(Level::Error, Kind::ThemeIdName, path, Some(n + 1))
+                        .arg("text", id),
+                );
+            }
+            rest = &rest[end..];
+        }
+    }
+    out
+}
+
 fn hard_text(path: &str, src: &str, level: Level) -> Vec<Finding> {
     hardtext::find(src)
         .into_iter()
@@ -442,6 +487,7 @@ pub fn check_theme(files: &DirFiles) -> Vec<Finding> {
         }
         if path.starts_with("templates/") && has_ext(path, "html") {
             out.extend(hard_text(path, text, Level::Warning));
+            out.extend(id_names(path, text));
         }
     }
     out
@@ -692,7 +738,7 @@ fn size_findings(
 /// Templates added after themes were first pushed: a theme without one is still served (the
 /// default theme's template fills in), so this is a warning.
 fn fallback_template_findings(files: &DirFiles) -> Vec<Finding> {
-    ["series.html"]
+    ["series.html", "author.html"]
         .into_iter()
         .filter(|name| files.read(&format!("templates/{name}")).is_none())
         .map(|name| {

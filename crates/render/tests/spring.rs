@@ -65,6 +65,7 @@ fn site() -> Site {
         author: None,
         footer: "Footer".into(),
         nav: vec![],
+        languages: vec![],
     }
 }
 
@@ -90,7 +91,9 @@ fn post(slug: &str, title: &str, at: i64, pinned: bool) -> Post {
         thumb: None,
         media: std::collections::BTreeMap::default(),
         translations: vec![],
+        notices: vec![],
         series: None,
+        author: None,
     }
 }
 
@@ -584,7 +587,7 @@ fn comments_section() {
     assert!(html.contains("action=\"/x/comments\" method=\"post\""));
     assert!(html.contains("class=\"hint nojs\""));
     assert!(!html.contains("class=\"notice"));
-    assert!(html.contains("<template id=\"comment-notices\">"));
+    assert!(html.contains("<template id=\"comment_notices\">"));
     assert!(html.contains("<p data-code=\"pending\">Thanks."));
     assert!(html.contains(
         "<p data-code=\"comments.too_many_links\">Too many links: a comment may hold at most 30.</p>"
@@ -775,4 +778,88 @@ fn cover_with_sources_is_a_sized_picture_and_preloads_the_best_format() {
     let image = html.find("<link rel=\"preload\" as=\"image\"").unwrap();
     let font = html.find("as=\"font\"").expect("the theme preloads fonts");
     assert!(image < font, "cover preload after the font preloads");
+}
+
+#[test]
+fn author_page_and_byline() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let name = "\u{110}\u{1ED7} Th\u{1ECB} Mai";
+    let a = post("first", "First", 1_772_668_800, false);
+    let author = Link {
+        name: name.into(),
+        url: "/author/mai".into(),
+    };
+    let html = theme
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Author {
+                author: &author,
+                posts: &[&a],
+                older_url: Some("/author/mai/page/2".into()),
+                newer_url: None,
+            },
+        )
+        .unwrap();
+    assert!(html.contains(&format!(
+        "<h1 class=\"list-title\" dir=\"auto\">{name}</h1>"
+    )));
+    assert!(html.contains(&format!("<title>{name} - Plum Notes</title>")));
+    assert!(html.contains("href=\"/author/mai/page/2\" rel=\"next\">Older posts"));
+    assert!(html.contains("class=\"posts"));
+
+    // The byline links the author page; JSON-LD names the same person with an absolute URL.
+    let mut p = post("by", "By", 1_790_942_400, false);
+    p.author = Some(plumblog_render::AuthorRef {
+        name: name.into(),
+        url: "/author/mai".into(),
+    });
+    let html = render_post(&p);
+    assert!(
+        html.contains(&format!(
+            "<span class=\"byline\">By <a href=\"/author/mai\" rel=\"author\" dir=\"auto\">{name}</a></span>"
+        )),
+        "{html}"
+    );
+    assert!(html.contains(&format!(
+        "\"author\":{{\"@type\":\"Person\",\"name\":\"{name}\",\"url\":\"https://example.com/author/mai\"}}"
+    )));
+
+    // No page for the author (unlisted language): the name, no link, no url in JSON-LD.
+    p.author.as_mut().unwrap().url = String::new();
+    let html = render_post(&p);
+    assert!(html.contains(&format!("By <span dir=\"auto\">{name}</span>")));
+    assert!(html.contains(&format!(
+        "\"author\":{{\"@type\":\"Person\",\"name\":\"{name}\"}}"
+    )));
+
+    // No author (a static page): no byline, and the publisher stays the author.
+    p.author = None;
+    let html = render_post(&p);
+    assert!(!html.contains("class=\"byline\""));
+    assert!(html.contains("\"author\":{\"@type\":\"Organization\""));
+
+    // Vietnamese uses its own word.
+    let mut p = post("by", "By", 1_790_942_400, false);
+    p.lang = "vi".into();
+    p.author = Some(plumblog_render::AuthorRef {
+        name: name.into(),
+        url: "/vi/author/mai".into(),
+    });
+    let html = theme
+        .render(
+            &site(),
+            &page("vi"),
+            &Body::Post {
+                post: &p,
+                prev: None,
+                next: None,
+                comments: None,
+            },
+        )
+        .unwrap();
+    assert!(
+        html.contains("T\u{e1}c\u{a0}gi\u{1ea3}: <a href=\"/vi/author/mai\""),
+        "{html}"
+    );
 }

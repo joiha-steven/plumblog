@@ -6,6 +6,10 @@ log of `docs/ARCHITECTURE.md`, the detail in the PR or issue. Update it when a w
 ## 2026-11-29
 
 Done:
+- **Highlight and underline.** `==text==`, `=={green}text==`, `=={pink}text==`, `++text++`;
+  editor button with three color pots, `/` menu, Shift+Mod+H and Mod+U; spring draws them flat in
+  writer, hand-drawn in book and magazine. Open: `scripts/admin-dev` fails on main, its mock build
+  is over the 35 KiB shell budget (37.8 KiB) before this change.
 - **First production deploy done (#23 closed).** The demo at https://demo-plumblog.stevensdesk.com
   runs main. Backup (928 rows, 246 files) and a restore drill passed on a throwaway site (deleted
   after); README "deploy your own" dry read passed. Final Lighthouse, 3 runs per page: desktop 100

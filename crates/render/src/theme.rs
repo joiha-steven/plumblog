@@ -1,8 +1,8 @@
 //! Loading a theme and rendering pages with it.
 
 use crate::data::{
-    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, LinkData, PageInfo, Post,
-    PostData, Site, civil, cut_words,
+    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, LanguageLink, LinkData,
+    PageInfo, Post, PostData, Site, civil, cut_words, toc_tree,
 };
 use crate::keys;
 use crate::options::{self, FieldType, Group, OptionDecl, Owner, Schema};
@@ -472,10 +472,22 @@ impl Theme {
         home_alternates: &[Alternate],
     ) -> Result<Report, ThemeError> {
         let lang = page.lang.as_str();
-        let (kind, description, data) = self.body_data(site, body);
+        let (kind, description, data) = self.body_data(site, body, lang);
         let mut preload: Vec<&str> = self.shared.preload.iter().map(String::as_str).collect();
         if let Some(extra) = self.shared.preload_by_lang.get(lang) {
             preload.extend(extra.iter().map(String::as_str));
+        }
+        // The not-translated page shows the original's text under another language's chrome:
+        // its letters need their subsets up front too, or they swap in late and shift the text.
+        if let Body::Post { post, .. } = body
+            && post.lang != lang
+            && let Some(extra) = self.shared.preload_by_lang.get(post.lang.as_str())
+        {
+            for href in extra {
+                if !preload.contains(&href.as_str()) {
+                    preload.push(href);
+                }
+            }
         }
         let list_title = self.list_title(lang, body);
         let seo = seo::build(
@@ -486,11 +498,15 @@ impl Theme {
             &description,
             home_alternates,
         );
+        let languages = self.language_links(site, lang, body, home_alternates);
+        let language_name = self.language_name(lang, lang);
         let ctx = Context {
             site,
             page: PageData {
                 kind: kind.as_str(),
                 lang,
+                language_name,
+                languages,
                 dir: if is_rtl(lang) { "rtl" } else { "ltr" },
                 description: &description,
                 canonical: &page.canonical,
@@ -508,8 +524,65 @@ impl Theme {
         self.run(kind, ser(&ctx), data)
     }
 
+    /// The language's own name from the `lang.<code>` locale key (read in `page_lang`'s
+    /// catalog), else the code: a site may use a language the theme has no name for.
+    fn language_name(&self, page_lang: &str, code: &str) -> String {
+        let key = format!("lang.{code}");
+        let name =
+            self.shared
+                .catalogs
+                .get(page_lang)
+                .t_template(&key, &[], &MissingKeys::default());
+        if name == key { code.to_owned() } else { name }
+    }
+
+    /// `page.languages`: every site language, each linking to this page's version in it, else
+    /// (a post) the original with a notice, else that language's home. Empty when the site has
+    /// one language or the page's own is not one of them.
+    fn language_links(
+        &self,
+        site: &Site,
+        lang: &str,
+        body: &Body<'_>,
+        home_alternates: &[Alternate],
+    ) -> Vec<LanguageLink> {
+        if site.languages.len() < 2 || !site.languages.iter().any(|l| l.lang == lang) {
+            return Vec::new();
+        }
+        let mut versions: Vec<Alternate> = Vec::new();
+        let mut notice_langs: Vec<&str> = Vec::new();
+        match body {
+            Body::Post { post, .. } => {
+                versions.push(Alternate {
+                    lang: post.lang.clone(),
+                    url: post.url.clone(),
+                });
+                versions.extend(post.translations.iter().cloned());
+                versions.extend(post.notices.iter().cloned());
+                notice_langs.extend(post.notices.iter().map(|n| n.lang.as_str()));
+            }
+            Body::Home { .. } | Body::Tag { .. } | Body::Series { .. } => {
+                versions.extend(home_alternates.iter().cloned());
+            }
+            _ => {}
+        }
+        site.languages
+            .iter()
+            .map(|l| LanguageLink {
+                lang: l.lang.clone(),
+                name: self.language_name(lang, &l.lang),
+                url: versions
+                    .iter()
+                    .find(|a| a.lang == l.lang)
+                    .map_or_else(|| l.home_url.clone(), |a| a.url.clone()),
+                current: l.lang == lang,
+                notice: notice_langs.contains(&l.lang.as_str()),
+            })
+            .collect()
+    }
+
     /// Template kind, meta description and template data for one body.
-    fn body_data<'b>(&self, site: &Site, body: &Body<'b>) -> (PageKind, String, Value) {
+    fn body_data<'b>(&self, site: &Site, body: &Body<'b>, lang: &str) -> (PageKind, String, Value) {
         let entries = |posts: &[&'b Post]| self.entries(posts);
         match body {
             Body::Home {
@@ -530,7 +603,7 @@ impl Theme {
                 prev,
                 next,
                 comments,
-            } => self.post_data(post, *prev, *next, *comments),
+            } => self.post_data(post, *prev, *next, *comments, lang),
             Body::Tag {
                 tag,
                 posts,
@@ -546,28 +619,35 @@ impl Theme {
                     newer_url: newer_url.as_deref(),
                 }),
             ),
+            Body::Author {
+                author,
+                posts,
+                older_url,
+                newer_url,
+            } => (
+                PageKind::Author,
+                site.description.clone(),
+                ser(AuthorData {
+                    author,
+                    posts: entries(posts),
+                    older_url: older_url.as_deref(),
+                    newer_url: newer_url.as_deref(),
+                }),
+            ),
             Body::Series {
                 series,
                 description,
                 posts,
                 prev_url,
                 next_url,
-            } => {
-                let data = SeriesData {
-                    series,
-                    description,
-                    posts: entries(posts),
-                    prev_url: prev_url.as_deref(),
-                    next_url: next_url.as_deref(),
-                };
-                // A series' own description is the page's, else the site's.
-                let meta = if description.trim().is_empty() {
-                    site.description.clone()
-                } else {
-                    (*description).to_owned()
-                };
-                (PageKind::Series, meta, ser(data))
-            }
+            } => series_data(
+                site,
+                series,
+                description,
+                entries(posts),
+                prev_url.as_deref(),
+                next_url.as_deref(),
+            ),
             Body::Archive {
                 year,
                 posts,
@@ -611,8 +691,11 @@ impl Theme {
         prev: Option<&Post>,
         next: Option<&Post>,
         comments: Option<&Comments>,
+        chrome: &str,
     ) -> (PageKind, String, Value) {
-        let entry = self.entry(post);
+        // The page's chrome language dates the post too: on a not-translated page the body is
+        // the original's, but every string around it is the page's.
+        let entry = self.entry_in(post, chrome);
         let description = entry.excerpt.clone();
         let html = crate::images::sized(
             &post.body.html,
@@ -620,18 +703,22 @@ impl Theme {
             &self.shared.image_sizes,
             post.cover.is_some(),
         );
+        let (toc, toc_entries) = toc_tree(&post.body.toc);
         let data = PostData {
             entry,
             html: &html,
             has_code: post.body.has_code,
             has_math: post.body.has_math,
             has_embed: post.body.has_embed,
+            toc,
+            toc_entries,
             tags: &post.tags,
             series: post.series.as_ref(),
+            author: post.author.as_ref(),
             prev: link(prev),
             next: link(next),
         };
-        let comments = comments.map(|c| self.comments(&post.lang, c));
+        let comments = comments.map(|c| self.comments(chrome, c));
         (
             PageKind::Post,
             description,
@@ -676,6 +763,7 @@ impl Theme {
                 Some(self.text(lang, keys::TAG_TITLE, &[("name", tag.name.clone())]))
             }
             Body::Series { series, .. } => Some(series.name.clone()),
+            Body::Author { author, .. } => Some(author.name.clone()),
             Body::Archive { year, .. } => {
                 Some(self.text(lang, keys::ARCHIVE_TITLE, &[("year", year.to_string())]))
             }
@@ -730,6 +818,11 @@ impl Theme {
     }
 
     fn entry<'a>(&self, post: &'a Post) -> EntryData<'a> {
+        self.entry_in(post, &post.lang)
+    }
+
+    /// [`Theme::entry`] with the date written in `date_lang`.
+    fn entry_in<'a>(&self, post: &'a Post, date_lang: &str) -> EntryData<'a> {
         let (year, month, day) = civil(post.published_at);
         let excerpt_words = self
             .look
@@ -743,7 +836,7 @@ impl Theme {
         };
         // Computed on save by the markdown crate; reading never counts words.
         let minutes = post.body.reading_minutes;
-        let date_display = self.date_display(&post.lang, (year, month, day));
+        let date_display = self.date_display(date_lang, (year, month, day));
         EntryData {
             title: &post.title,
             url: &post.url,
@@ -771,6 +864,10 @@ struct Context<'a> {
 struct PageData<'a> {
     kind: &'static str,
     lang: &'a str,
+    /// The page language's own name.
+    language_name: String,
+    /// The language switcher; empty when the site has one language.
+    languages: Vec<LanguageLink>,
     dir: &'static str,
     description: &'a str,
     canonical: &'a str,
@@ -817,6 +914,38 @@ struct PostPage<'a> {
 #[derive(Serialize)]
 struct TagData<'a> {
     tag: &'a crate::Link,
+    posts: Vec<EntryData<'a>>,
+    older_url: Option<&'a str>,
+    newer_url: Option<&'a str>,
+}
+
+/// A series page's template data; its own description is the page's, else the site's.
+fn series_data<'a>(
+    site: &Site,
+    series: &'a crate::Link,
+    description: &'a str,
+    posts: Vec<EntryData<'a>>,
+    prev_url: Option<&'a str>,
+    next_url: Option<&'a str>,
+) -> (PageKind, String, Value) {
+    let meta = if description.trim().is_empty() {
+        site.description.clone()
+    } else {
+        description.to_owned()
+    };
+    let data = SeriesData {
+        series,
+        description,
+        posts,
+        prev_url,
+        next_url,
+    };
+    (PageKind::Series, meta, ser(data))
+}
+
+#[derive(Serialize)]
+struct AuthorData<'a> {
+    author: &'a crate::Link,
     posts: Vec<EntryData<'a>>,
     older_url: Option<&'a str>,
     newer_url: Option<&'a str>,

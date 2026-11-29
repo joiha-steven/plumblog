@@ -61,3 +61,36 @@ blockquote { border: 0; padding: 0; font: var(--w-head) 1.35em/1.35 var(--displa
 .thumb { width: 7rem; aspect-ratio: 3 / 2; border-radius: 6px; }
 @media (min-width: 40rem) { .thumb { width: 10rem; aspect-ratio: 3 / 2; } }
 @media (min-width: 64rem) { .year { grid-template-columns: 8rem 1fr; margin-left: -10rem; } .year-label { margin-top: -.15em; } }
+
+/* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker
+   stroke whose edges wander (two edge layers repeating at different lengths, so the wobble never
+   lines up), a lighter second pass near the top, and ends that thin out; an underline like a
+   pen line, slightly tilted and thinning at one end. Each fragment of a wrapped highlight gets its own stroke.
+   An unknown color stays yellow. */
+mark {
+  --mark: var(--c-mark-yellow);
+  --pass: color-mix(in srgb, var(--mark) 55%, transparent);
+  color: var(--c-text);
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--c-bg) 35%, transparent), transparent .8em calc(100% - 1em), color-mix(in srgb, var(--c-bg) 25%, transparent)) 0 0 / 100% 100% no-repeat,
+    linear-gradient(182.5deg, transparent .14em, var(--pass) .18em .36em, transparent .4em) 0 0 / 4.3em 100% repeat-x,
+    linear-gradient(177deg, transparent .3em, var(--mark) .34em) 0 0 / 3.7em 52% repeat-x,
+    linear-gradient(181.5deg, var(--mark) calc(100% - .26em), transparent calc(100% - .21em)) 0 100% / 5.3em 50% repeat-x;
+  border-radius: .2em .7em .35em .9em / .5em .3em .6em .4em;
+  padding: 0 .28em;
+  margin: 0 -.12em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+mark[data-color="green"] { --mark: var(--c-mark-green); }
+mark[data-color="pink"] { --mark: var(--c-mark-pink); }
+/* On a marker, links and note numbers keep the text color, so any accent stays readable. */
+mark a, mark a:hover, mark .fnref a { color: inherit; }
+u {
+  text-decoration: none;
+  padding-bottom: .14em;
+  background: linear-gradient(179.5deg, transparent calc(100% - .19em), color-mix(in srgb, currentColor 80%, transparent) calc(100% - .16em) calc(100% - .07em), transparent calc(100% - .03em));
+  border-radius: 0 0 .6em .15em / 0 0 .2em .1em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
