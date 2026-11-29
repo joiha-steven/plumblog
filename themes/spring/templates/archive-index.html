@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{%- block title %}{{ t("post.page_title", title=t("browse.archive"), site=site.title) }}{% endblock %}
+{% block main %}
+<h1 class="list-title">{{ t("browse.archive") }}</h1>
+<ul class="index-list">
+  {%- for y in years %}
+  <li><a href="{{ y.url }}">{{ y.year }}</a><span class="count">{{ t("browse.posts", count=y.count) }}</span></li>
+  {%- endfor %}
+</ul>
+{% endblock %}

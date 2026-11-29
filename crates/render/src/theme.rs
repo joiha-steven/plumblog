@@ -1,8 +1,8 @@
 //! Loading a theme and rendering pages with it.
 
 use crate::data::{
-    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, LanguageLink, LinkData,
-    PageInfo, Post, PostData, Site, civil, cut_words, toc_tree,
+    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, IndexItem, LanguageLink,
+    LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, civil, cut_words, toc_tree,
 };
 use crate::keys;
 use crate::options::{self, FieldType, Group, OptionDecl, Owner, Schema};
@@ -601,14 +601,14 @@ impl Theme {
                 posts,
                 older_url,
                 newer_url,
-            } => (
+            } => plain(
                 PageKind::Home,
-                site.description.clone(),
-                ser(HomeData {
+                site,
+                HomeData {
                     posts: entries(posts),
                     older_url: older_url.as_deref(),
                     newer_url: newer_url.as_deref(),
-                }),
+                },
             ),
             Body::Post {
                 post,
@@ -621,30 +621,30 @@ impl Theme {
                 posts,
                 older_url,
                 newer_url,
-            } => (
+            } => plain(
                 PageKind::Tag,
-                site.description.clone(),
-                ser(TagData {
+                site,
+                TagData {
                     tag,
                     posts: entries(posts),
                     older_url: older_url.as_deref(),
                     newer_url: newer_url.as_deref(),
-                }),
+                },
             ),
             Body::Author {
                 author,
                 posts,
                 older_url,
                 newer_url,
-            } => (
+            } => plain(
                 PageKind::Author,
-                site.description.clone(),
-                ser(AuthorData {
+                site,
+                AuthorData {
                     author,
                     posts: entries(posts),
                     older_url: older_url.as_deref(),
                     newer_url: newer_url.as_deref(),
-                }),
+                },
             ),
             Body::Series {
                 series,
@@ -666,33 +666,40 @@ impl Theme {
                 years,
                 older_url,
                 newer_url,
-            } => (
-                PageKind::Archive,
-                site.description.clone(),
-                ser(ArchiveData {
-                    year: *year,
-                    posts: entries(posts),
-                    years,
-                    older_url: older_url.as_deref(),
-                    newer_url: newer_url.as_deref(),
-                }),
+            } => archive_data(
+                site,
+                *year,
+                entries(posts),
+                years,
+                older_url.as_deref(),
+                newer_url.as_deref(),
             ),
-            Body::NotFound { recent } => (
+            Body::TagIndex { items } => plain(PageKind::TagIndex, site, IndexData { items }),
+            Body::SeriesIndex { items } => plain(PageKind::SeriesIndex, site, IndexData { items }),
+            Body::ArchiveIndex { years } => {
+                plain(PageKind::ArchiveIndex, site, YearsData { years })
+            }
+            Body::NotFound { recent } => plain(
                 PageKind::NotFound,
-                site.description.clone(),
-                ser(NotFoundData {
+                site,
+                NotFoundData {
                     posts: entries(recent),
-                }),
+                },
             ),
-            Body::Search { query, posts, more } => (
+            Body::Search { query, posts, more } => plain(
                 PageKind::Search,
-                site.description.clone(),
-                ser(SearchData {
-                    query,
-                    results: entries(posts),
-                    more: *more,
-                }),
+                site,
+                self.search_data(query, posts, *more),
             ),
+        }
+    }
+
+    /// The search page's template data.
+    fn search_data<'a>(&self, query: &'a str, posts: &[&'a Post], more: bool) -> SearchData<'a> {
+        SearchData {
+            query,
+            results: self.entries(posts),
+            more,
         }
     }
 
@@ -729,6 +736,19 @@ impl Theme {
             author: post.author.as_ref(),
             prev: link(prev),
             next: link(next),
+            related: post
+                .related
+                .iter()
+                .map(|r| {
+                    let date = civil(r.published_at);
+                    RelatedData {
+                        title: &r.title,
+                        url: &r.url,
+                        date_iso: format!("{:04}-{:02}-{:02}", date.0, date.1, date.2),
+                        date_display: self.date_display(&post.lang, date),
+                    }
+                })
+                .collect(),
         };
         let comments = comments.map(|c| self.comments(chrome, c));
         (
@@ -779,6 +799,9 @@ impl Theme {
             Body::Archive { year, .. } => {
                 Some(self.text(lang, keys::ARCHIVE_TITLE, &[("year", year.to_string())]))
             }
+            Body::TagIndex { .. } => Some(self.text(lang, keys::BROWSE_TAGS, &[])),
+            Body::SeriesIndex { .. } => Some(self.text(lang, keys::BROWSE_SERIES, &[])),
+            Body::ArchiveIndex { .. } => Some(self.text(lang, keys::BROWSE_ARCHIVE, &[])),
             _ => None,
         }
     }
@@ -973,6 +996,16 @@ struct SeriesData<'a> {
 }
 
 #[derive(Serialize)]
+struct IndexData<'a> {
+    items: &'a [IndexItem],
+}
+
+#[derive(Serialize)]
+struct YearsData<'a> {
+    years: &'a [YearItem],
+}
+
+#[derive(Serialize)]
 struct ArchiveData<'a> {
     year: i32,
     posts: Vec<EntryData<'a>>,
@@ -1023,6 +1056,33 @@ fn html_formatter(
 
 fn write_error(e: std::fmt::Error) -> minijinja::Error {
     minijinja::Error::new(minijinja::ErrorKind::WriteFailure, e.to_string())
+}
+
+/// The year archive page's template data.
+fn archive_data<'a>(
+    site: &Site,
+    year: i32,
+    posts: Vec<EntryData<'a>>,
+    years: &'a [crate::Link],
+    older_url: Option<&'a str>,
+    newer_url: Option<&'a str>,
+) -> (PageKind, String, Value) {
+    plain(
+        PageKind::Archive,
+        site,
+        ArchiveData {
+            year,
+            posts,
+            years,
+            older_url,
+            newer_url,
+        },
+    )
+}
+
+/// A page with the site's description and no other meta of its own.
+fn plain(kind: PageKind, site: &Site, data: impl Serialize) -> (PageKind, String, Value) {
+    (kind, site.description.clone(), ser(data))
 }
 
 fn link(p: Option<&Post>) -> Option<LinkData<'_>> {
