@@ -185,6 +185,37 @@ describe("embedded theme", () => {
     }
   });
 
+  test("security headers on wasm answers, cache hits, 304s and 404s; the admin keeps its own", async () => {
+    const want = (res, what) => {
+      assert.equal(res.headers.get("x-content-type-options"), "nosniff", what);
+      assert.equal(res.headers.get("x-frame-options"), "DENY", what);
+      assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", what);
+      assert.equal(res.headers.get("content-security-policy"), "frame-ancestors 'none'", what);
+      // wrangler dev is http: HSTS is for https only.
+      assert.equal(res.headers.get("strict-transport-security"), null, what);
+    };
+    const miss = await read(w, "/page/2?fresh=security");
+    want(miss.res, "page");
+    const h = await hit(w, "/");
+    assert.equal(h.res.headers.get(MARK), "js");
+    want(h.res, "cache hit");
+    const etag = h.res.headers.get("etag");
+    const nm = await get(w, "/", { headers: { "if-none-match": etag } });
+    assert.equal(nm.status, 304);
+    want(nm, "304");
+    const nf = await read(w, "/no-such-post");
+    assert.equal(nf.res.status, 404);
+    want(nf.res, "404");
+    const hz = await get(w, "/healthz");
+    await hz.text();
+    want(hz, "healthz");
+    const admin = await get(w, "/admin/");
+    await admin.text();
+    assert.equal(admin.headers.get("referrer-policy"), "same-origin", "admin's own");
+    assert.match(admin.headers.get("content-security-policy") ?? "", /^default-src 'self'; .*frame-ancestors 'none'$/, "admin's own");
+    assert.equal(admin.headers.get("x-frame-options"), "DENY");
+  });
+
   // Search hits come from the entry since 2026-11-29: search-cache.test.mjs.
   test("admin, API, MCP and writes never come from the entry", async () => {
     await hit(w, "/");

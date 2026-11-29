@@ -429,8 +429,38 @@ pub async fn login(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         }
     };
     limit::succeeded(ctx, &keys).await?;
-    let proof = password_proof(&user)?;
+    let proof = match upgrade_hash(ctx, &user, &stretched).await {
+        Some(hash) => Proof::Password(hash),
+        None => password_proof(&user)?,
+    };
     sign_in(ctx, p, &user, proof, 200, "password").await
+}
+
+/// After a password sign-in: replaces a hash written with fewer than `SERVER_ITERATIONS`
+/// (older versions) with a new one, so old accounts reach the current strength without a
+/// reset. Returns the new hash when it landed. Never fails the sign-in: the old hash still
+/// works, so an error is logged and the next sign-in tries again.
+async fn upgrade_hash(ctx: &Ctx, user: &User, stretched: &[u8; STRETCHED_LEN]) -> Option<String> {
+    let old = user.password_hash.as_deref()?;
+    if !password::needs_rehash(old) {
+        return None;
+    }
+    let result = match hash_password(&ctx.crypto, stretched).await {
+        Ok(new) => ctx
+            .store
+            .upgrade_password_hash(user.id, old, new.clone(), ctx.now)
+            .await
+            .map(|landed| landed.then_some(new)),
+        Err(e) => Err(e),
+    };
+    result.unwrap_or_else(|e| {
+        worker::console_error!(
+            "[{}] password rehash for user {} failed: {e}",
+            ctx.request_id.as_str(),
+            user.id.0
+        );
+        None
+    })
 }
 
 /// `POST /api/auth/logout`: ends this session. Harmless without one.

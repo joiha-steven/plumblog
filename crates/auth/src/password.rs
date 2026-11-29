@@ -12,11 +12,15 @@ use plumblog_model::{Error, ErrorCode, Result};
 pub const STRETCH_ITERATIONS: u32 = 600_000;
 /// Length of the stretched value the browser sends (base64url, see [`parse_stretched`]).
 pub const STRETCHED_LEN: usize = 32;
-/// Server-side PBKDF2-SHA256 iterations over the stretched value.
-pub const SERVER_ITERATIONS: u32 = 1_000;
+/// Server-side PBKDF2-SHA256 iterations over the stretched value: about 2 ms in workerd
+/// (docs/ARCHITECTURE.md, Users and auth), a fifth of the free plan's 10 ms per request.
+pub const SERVER_ITERATIONS: u32 = 20_000;
+/// Lowest iteration count accepted from a stored hash: what versions before 20 000 wrote.
+/// Such a hash still signs in and is replaced on that sign-in ([`needs_rehash`]).
+pub const MIN_SERVER_ITERATIONS: u32 = 1_000;
 /// Highest iteration count accepted from a stored hash: a corrupt row must not burn the
 /// request's CPU budget.
-pub const MAX_SERVER_ITERATIONS: u32 = 10_000;
+pub const MAX_SERVER_ITERATIONS: u32 = 40_000;
 pub const SALT_LEN: usize = 16;
 const SCHEME: &str = "p1";
 
@@ -96,7 +100,7 @@ fn parse_stored(stored: &str) -> Result<Stored> {
         return Err(corrupt("bad iteration count"));
     }
     let iterations: u32 = iters.parse().map_err(|_| corrupt("bad iteration count"))?;
-    if !(SERVER_ITERATIONS..=MAX_SERVER_ITERATIONS).contains(&iterations) {
+    if !(MIN_SERVER_ITERATIONS..=MAX_SERVER_ITERATIONS).contains(&iterations) {
         return Err(corrupt("iteration count out of range"));
     }
     let salt = base64url::decode(salt)
@@ -130,6 +134,14 @@ pub async fn verify_password(
     Ok(constant_time_eq(&got, &s.hash))
 }
 
+/// Whether a stored hash that just verified is weaker than [`SERVER_ITERATIONS`] and should be
+/// replaced with [`hash_password`] of the same stretched value. An unreadable hash is `false`:
+/// it never verifies, so there is nothing to replace.
+#[must_use]
+pub fn needs_rehash(stored: &str) -> bool {
+    parse_stored(stored).is_ok_and(|s| s.iterations < SERVER_ITERATIONS)
+}
+
 /// Same work as [`verify_password`] against a fixed hash, for unknown logins, so a sign-in
 /// takes as long whether the account exists or not. Always `Ok(false)`.
 ///
@@ -137,10 +149,12 @@ pub async fn verify_password(
 ///
 /// A [`Crypto`] error passes through.
 pub async fn dummy_verify(crypto: &impl Crypto, stretched: &[u8; STRETCHED_LEN]) -> Result<bool> {
-    // A well-formed hash of nothing anyone can send: parsed like a real row, same iterations.
-    const DUMMY: &str =
-        "p1$1000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    let matched = verify_password(crypto, DUMMY, stretched).await?;
+    // A well-formed hash of nothing anyone can send: parsed like a real row, and at the
+    // iterations every new or rehashed row uses.
+    let dummy = format!(
+        "{SCHEME}${SERVER_ITERATIONS}$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    );
+    let matched = verify_password(crypto, &dummy, stretched).await?;
     // Consume the result so the comparison is not optimised away, but never let it through.
     std::hint::black_box(matched);
     Ok(false)
@@ -149,11 +163,11 @@ pub async fn dummy_verify(crypto: &impl Crypto, stretched: &[u8; STRETCHED_LEN])
 #[cfg(test)]
 mod tests {
     use super::{
-        SERVER_ITERATIONS, dummy_verify, hash_password, parse_stretched, stretch_salt,
-        verify_password,
+        SERVER_ITERATIONS, dummy_verify, hash_password, needs_rehash, parse_stretched,
+        stretch_salt, verify_password,
     };
-    use crate::base64url;
     use crate::testutil::{FakeCrypto, block_on};
+    use crate::{Crypto, base64url};
     use plumblog_model::ErrorCode;
 
     #[test]
@@ -169,7 +183,7 @@ mod tests {
         let stored = block_on(hash_password(&crypto, &pw)).unwrap();
         let parts: Vec<&str> = stored.split('$').collect();
         assert_eq!(parts[0], "p1");
-        assert_eq!(parts[1], "1000");
+        assert_eq!(parts[1], "20000");
         assert_eq!(base64url::decode(parts[2]).unwrap().len(), 16);
         assert_eq!(base64url::decode(parts[3]).unwrap().len(), 32);
         assert!(block_on(verify_password(&crypto, &stored, &pw)).unwrap());
@@ -208,7 +222,7 @@ mod tests {
             format!("p1$+1000${salt}${hash}"),
             format!("p1$-1000${salt}${hash}"),
             format!("p1$999${salt}${hash}"),
-            format!("p1$10001${salt}${hash}"),
+            format!("p1$40001${salt}${hash}"),
             format!("p1$99999999999${salt}${hash}"),
             format!("p1$${salt}${hash}"),
             format!("p1$1000$${hash}"),
@@ -237,6 +251,26 @@ mod tests {
             ))
             .unwrap()
         );
+    }
+
+    #[test]
+    fn hashes_from_before_20000_iterations_verify_and_need_a_rehash() {
+        let crypto = FakeCrypto::new();
+        let pw = [5u8; 32];
+        // What every version before this one stored: 1 000 iterations.
+        let old = block_on(crypto.pbkdf2_sha256(&pw, &[2; 16], 1_000)).unwrap();
+        let legacy = format!(
+            "p1$1000${}${}",
+            base64url::encode(&[2; 16]),
+            base64url::encode(&old)
+        );
+        assert!(block_on(verify_password(&crypto, &legacy, &pw)).unwrap());
+        assert!(!block_on(verify_password(&crypto, &legacy, &[6; 32])).unwrap());
+        assert!(needs_rehash(&legacy));
+        let fresh = block_on(hash_password(&crypto, &pw)).unwrap();
+        assert!(!needs_rehash(&fresh));
+        assert!(!needs_rehash("garbage"));
+        assert!(block_on(verify_password(&crypto, &fresh, &pw)).unwrap());
     }
 
     #[test]

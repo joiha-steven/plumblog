@@ -28,6 +28,28 @@ const withLoadedMark = (res, env) => {
 };
 const wasm = async () => (await load()).default;
 
+// Security headers on every answer, set here so cache and R2 hits carry them as wasm answers
+// do. Only where the answer has none: the admin keeps its own CSP and Referrer-Policy. The CSP
+// added is frame-ancestors only, since a theme may ship any script. HSTS only over https
+// (wrangler dev is http) and without includeSubDomains, which would bind the owner's other
+// hosts. (docs/ARCHITECTURE.md, Reader site.)
+const SECURITY = [
+  ["x-content-type-options", "nosniff"],
+  ["x-frame-options", "DENY"],
+  ["referrer-policy", "strict-origin-when-cross-origin"],
+];
+const HSTS = "max-age=31536000";
+function secure(res, url) {
+  const add = SECURITY.filter(([k]) => !res.headers.has(k));
+  if (!res.headers.has("content-security-policy")) add.push(["content-security-policy", "frame-ancestors 'none'"]);
+  if (url.protocol === "https:" && !res.headers.has("strict-transport-security")) add.push(["strict-transport-security", HSTS]);
+  if (add.length === 0) return res;
+  // Cache API answers have immutable headers; a copy shares the body stream.
+  const out = new Response(res.body, res);
+  for (const [k, v] of add) out.headers.set(k, v);
+  return out;
+}
+
 const MARK = "x-plumblog-entry";
 
 // What lib.rs routes to pages::serve (media::serve owns /media/) besides search (/search and
@@ -157,12 +179,12 @@ export default class extends WorkerEntrypoint {
   async fetch(req) {
     const url = new URL(req.url);
     const { env, ctx } = this;
-    if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(healthz(env), env);
+    if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(secure(healthz(env), url), env);
     let q, miss;
     if ((req.method === "GET" || req.method === "HEAD") && (isReaderPath(url.pathname) || (q = searchQ(req, url)) !== undefined)) {
       try {
         const res = await cached(req, url, env, ctx, q);
-        if (res instanceof Response) return withLoadedMark(res, env);
+        if (res instanceof Response) return withLoadedMark(secure(res, url), env);
         miss = res;
       } catch (e) {
         console.warn(`entry: cache or R2 fast path failed, wasm takes over: ${e}`);
@@ -173,7 +195,7 @@ export default class extends WorkerEntrypoint {
     // key names (a pushed theme that failed to load renders the default, untagged).
     const h = res.headers;
     if (miss && req.method === "GET" && res.status === 200 && /^public/.test(h.get("cache-control")) && (h.get("x-plumblog-theme") ?? "") === miss[1].slice(2)) put(ctx, miss[0], res);
-    return withLoadedMark(res, env);
+    return withLoadedMark(secure(res, url), env);
   }
 
   // Cron gate (issue #124): most */10 runs have nothing to do and a cold wasm start costs
