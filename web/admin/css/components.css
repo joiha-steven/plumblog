@@ -146,8 +146,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .seg button[aria-pressed="true"], .seg button.is-sel { background-color: var(--key); border-color: var(--line-ctl); color: var(--text); --ov: transparent; --raise: var(--sh-rest); transform: none; }
 .seg .n { color: var(--faint); font-variant-numeric: tabular-nums; }
 @media (max-width: 380px) { .seg .lbl { display: none; } }
+/* Four labelled keys with counts ("999+") do not fit a phone: secondary counts (`.n.n-opt`) drop there, and `.seg.snug` trims the key padding on the narrowest screens so the rest stays inside its key. */
+@media (max-width: 479px) { .seg .n-opt { display: none; } }
+@media (max-width: 379px) { .seg.snug button { padding-inline: var(--sp-8); } }
 /* Switch: a recessed round slot with a round knob; when on, the slot lights up. */
-.sw { appearance: none; margin: 0; width: var(--sw-w); height: var(--sw-h); flex: none; border-radius: var(--r-pill); border: 1px solid var(--line-ctl); background-color: var(--well); --raise: var(--sh-well); cursor: pointer; }
+/* An off switch is identified by its outline alone (knob and track are near the surface), so the outline is --sw-edge, at least 3:1 on every surface (scripts/check-admin-contrast). */
+.sw { appearance: none; margin: 0; width: var(--sw-w); height: var(--sw-h); flex: none; border-radius: var(--r-pill); border: 1px solid var(--sw-edge); background-color: var(--well); --raise: var(--sh-well); cursor: pointer; }
 .sw::after { content: ""; position: absolute; top: var(--sp-1); left: var(--sp-1); width: var(--knob); height: var(--knob); border-radius: var(--r-round); background: var(--key); box-shadow: var(--sh-knob); transition: transform var(--dur-1) var(--ease); }
 .sw:hover::after, .sw.is-hover::after { box-shadow: var(--sh-hover); }
 .sw:active::after, .sw.is-press::after { transform: scale(var(--squeeze)); }
@@ -252,7 +256,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: var(--sp-2); overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); box-shadow: var(--sh-glass); }
   .site, .side .spacer { display: none; }
   .nav { display: contents; }
-  .nav a, .me { flex: 1; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: 0; height: var(--bar-item); padding: 0; border-radius: var(--r-pill); font: var(--type-bar); }
+  .nav a, .me { flex: 1 1 auto; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: var(--ctl); height: var(--bar-item); padding: 0; border-radius: var(--r-pill); font: var(--type-bar); }
+  /* At 200% text zoom on a phone (about 190 px) six touch-size keys cannot fit: let them shrink and the labels cut. */
+  @media (max-width: 239px) { .nav a, .me { min-width: 0; } }
   .nav a .lbl, .me .me-lbl { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   /* The lamp is the icon; the label stays dark enough to read at 11 px. */
   .nav a[aria-current="page"], .me[aria-expanded="true"] { --ov: transparent; background-color: var(--glass-sel); --raise: var(--sh-none); color: var(--text); }

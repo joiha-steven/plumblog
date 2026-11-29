@@ -8,6 +8,7 @@ import { PERMISSION_ROLES } from "./api/model.gen";
 import { type Child, h } from "./dom";
 import { icon } from "./icons";
 import { t } from "./i18n";
+import { commentsScreen } from "./comments/load";
 import { pagesList, postsList } from "./lists";
 import { HREF, type Screen } from "./router";
 import { syslogScreen } from "./syslog/load";
@@ -78,6 +79,8 @@ export function screen(name: Screen, me: Me, api: Api, section?: string): Child[
       return [head(t("admin.nav.pages")), pagesList(api)];
     case "media":
       return [head(t("admin.nav.media")), mediaBox(me, api)];
+    case "comments":
+      return commentsScreen(me, api);
     case "syslog":
       return syslogScreen(me, api);
     case "settings":

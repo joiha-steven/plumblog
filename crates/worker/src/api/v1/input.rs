@@ -194,6 +194,22 @@ impl Input {
         }
     }
 
+    /// A [`Type::Json`] field that is an array of strings; `None` when absent or any other
+    /// value (the handler names the field).
+    #[must_use]
+    pub fn strs(&self, name: &str) -> Option<Vec<&str>> {
+        match self.get(name) {
+            Some(Value::Arr(items)) => items
+                .iter()
+                .map(|v| match v {
+                    Value::Str(s) => Some(s.as_str()),
+                    _ => None,
+                })
+                .collect(),
+            _ => None,
+        }
+    }
+
     /// A [`Type::Json`] field as compact JSON text: what was sent, re-serialised from the
     /// strict parse (so no whitespace, comments or duplicate keys reach storage).
     #[must_use]
