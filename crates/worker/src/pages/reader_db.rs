@@ -11,7 +11,7 @@ use super::{core_text, warn};
 use crate::api::body::json_string;
 use crate::keys;
 use crate::media;
-use plumblog_markdown::Rendered;
+use plumblog_markdown::{Rendered, TocEntry};
 use plumblog_model::{PostId, Result, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
@@ -30,6 +30,11 @@ pub const SITE_LANG_KEY: &str = "site_lang";
 pub const SITE_LANGUAGES_KEY: &str = "site_languages";
 /// Posts per listing page, a JSON integer.
 pub const SITE_PER_PAGE_KEY: &str = "site_per_page";
+
+/// The owner's site icon: an uploaded image's URL (`/media/...`) or an absolute https URL.
+pub const SITE_ICON_KEY: &str = "site_icon";
+/// Default social card image (same URL forms), used by pages without a cover.
+pub const SITE_IMAGE_KEY: &str = "site_image";
 
 const DEFAULT_LANG: &str = "en";
 const DEFAULT_PER_PAGE: usize = 10;
@@ -96,7 +101,34 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         languages,
         per_page,
         origin: text(ORIGIN_KEY).filter(|o| !o.is_empty()),
+        icon: image_url(SITE_ICON_KEY, text(SITE_ICON_KEY)),
+        image: image_url(SITE_IMAGE_KEY, text(SITE_IMAGE_KEY)),
     }
+}
+
+/// An image setting: `/media/...` or an absolute https URL without markup-breaking
+/// characters. Empty means unset; anything else is logged and ignored.
+fn image_url(key: &str, value: Option<String>) -> Option<String> {
+    let v = value?;
+    let v = v.trim();
+    if v.is_empty() {
+        return None;
+    }
+    let ok = v.len() <= 2048
+        && (v.starts_with("/media/") || v.starts_with("https://"))
+        && !v.contains("..")
+        // No escapes in a site path: `%2e%2e` would walk out of /media/ once decoded.
+        && !(v.starts_with('/') && v.contains('%'))
+        && !v
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || "\"'<>\\".contains(c));
+    if !ok {
+        warn(&format!(
+            "settings.bad_value key={key} value={v:?}: expected /media/... or an https URL"
+        ));
+        return None;
+    }
+    Some(v.to_owned())
 }
 
 /// The elements of a JSON array of strings, as JSON text each. Language codes hold no commas
@@ -162,6 +194,7 @@ fn from_full(r: ReaderPost) -> StoredPost {
         has_embed: p.html.contains("<div class=\"embed\""),
         reading_minutes: u32::try_from(p.reading_minutes).unwrap_or(0),
         excerpt: p.excerpt,
+        toc: toc_from_json(&p.toc_json, &p.slug),
         html: p.html,
         ..Rendered::default()
     };
@@ -193,6 +226,46 @@ fn from_full(r: ReaderPost) -> StoredPost {
                 name: a.display_name,
             }),
     }
+}
+
+/// The headings stored with a post (`[{"level":2,"id":"..","text":".."}]`). A value that does
+/// not parse costs the post its contents list, not the page.
+fn toc_from_json(json: &str, slug: &str) -> Vec<TocEntry> {
+    use plumblog_auth::json::{Value, parse_document};
+    // The strict parser reads an object; the stored text becomes its one member.
+    let doc = format!("{{\"toc\":{json}}}");
+    let items = match parse_document(doc.as_bytes(), doc.len()) {
+        Ok(mut members) => match members.pop() {
+            Some((_, Value::Arr(items))) => items,
+            _ => Vec::new(),
+        },
+        Err(e) => {
+            warn(&format!("post.toc_unreadable slug={slug} detail={e}"));
+            return Vec::new();
+        }
+    };
+    let field = |members: &[(String, Value)], key: &str| {
+        members
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let Value::Obj(m) = item else { return None };
+            let (Some(Value::Int(level)), Some(Value::Str(id)), Some(Value::Str(text))) =
+                (field(m, "level"), field(m, "id"), field(m, "text"))
+            else {
+                return None;
+            };
+            Some(TocEntry {
+                level: u8::try_from(level).ok()?,
+                id,
+                text,
+            })
+        })
+        .collect()
 }
 
 /// A neighbour: pages show only its title and link.
@@ -448,6 +521,18 @@ mod tests {
     }
 
     #[test]
+    fn the_stored_toc_is_read_and_a_bad_one_is_empty() {
+        let toc = toc_from_json(
+            r#"[{"level":2,"id":"a","text":"A"},{"level":3,"id":"b","text":"B \u0111"},{"x":1}]"#,
+            "p",
+        );
+        assert_eq!(toc.len(), 2, "an entry without the fields is skipped");
+        assert_eq!((toc[1].level, toc[1].id.as_str()), (3, "b"));
+        assert!(toc_from_json("not json", "p").is_empty());
+        assert!(toc_from_json("[]", "p").is_empty());
+    }
+
+    #[test]
     fn an_empty_site_has_defaults() {
         let s = parse_settings(&[]);
         assert_eq!(s.lang, "en");
@@ -456,6 +541,30 @@ mod tests {
         assert_eq!(s.title, "Untitled site");
         assert_eq!(s.description, "");
         assert!(s.origin.is_none());
+    }
+
+    #[test]
+    fn image_settings_accept_media_paths_and_https_only() {
+        let one = |v: &str| parse_settings(&rows(&[(SITE_ICON_KEY, v)])).icon;
+        assert_eq!(one("\"/media/1/a.png\""), Some("/media/1/a.png".to_owned()));
+        assert_eq!(
+            one("\"https://x.test/a.png\""),
+            Some("https://x.test/a.png".to_owned())
+        );
+        for bad in [
+            "\"\"",
+            "\"http://x.test/a\"",
+            "\"//x.test/a\"",
+            "\"/media/../a\"",
+            "\"/media/%2e%2e/admin/\"",
+            "\"/media/%2E%2E/admin/\"",
+            "\"/media/a b\"",
+            "\"/media/a\\\"b\"",
+            "7",
+        ] {
+            assert_eq!(one(bad), None, "{bad}");
+        }
+        assert!(parse_settings(&[]).image.is_none());
     }
 
     #[test]

@@ -65,6 +65,7 @@ fn site() -> Site {
         author: None,
         footer: "Footer".into(),
         nav: vec![],
+        languages: vec![],
     }
 }
 
@@ -90,6 +91,7 @@ fn post(slug: &str, title: &str, at: i64, pinned: bool) -> Post {
         thumb: None,
         media: std::collections::BTreeMap::default(),
         translations: vec![],
+        notices: vec![],
         series: None,
         author: None,
     }
@@ -585,7 +587,7 @@ fn comments_section() {
     assert!(html.contains("action=\"/x/comments\" method=\"post\""));
     assert!(html.contains("class=\"hint nojs\""));
     assert!(!html.contains("class=\"notice"));
-    assert!(html.contains("<template id=\"comment-notices\">"));
+    assert!(html.contains("<template id=\"comment_notices\">"));
     assert!(html.contains("<p data-code=\"pending\">Thanks."));
     assert!(html.contains(
         "<p data-code=\"comments.too_many_links\">Too many links: a comment may hold at most 30.</p>"

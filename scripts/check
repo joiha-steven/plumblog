@@ -108,6 +108,7 @@ worker   futures-core           # Stream trait to read theme.json in bounded chu
 worker   roxmltree              # tests only: feeds and sitemap parse as real XML
 worker   rusqlite               # tests only: EXPLAIN QUERY PLAN of every reader query
 worker   serde_json             # tests only: edits the JSON form of the embedded theme
+model    serde_json             # tests only: reads tests/sizes-cases.json, the cases the admin node tests run too
 cli      clap                   # argument parsing for the `blog` binary
 cli      ureq                   # blocking HTTPS to the Cloudflare REST API (setup, deploy)
 cli      serde                  # typed Cloudflare API responses
@@ -258,6 +259,9 @@ done
 
 step "admin CSS: raw values only in tokens.css, components defined once"
 scripts/check-admin-css web/admin/css || fail "admin CSS rules (see scripts/check-admin-css for why)"
+
+step "admin text contrast: accent and markers 4.5:1 on every surface"
+scripts/check-admin-contrast || fail "admin text contrast (see scripts/check-admin-contrast for why)"
 
 step "doc length limits"
 # Long docs drift and get skimmed; a hard cap forces saying each thing once.

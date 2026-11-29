@@ -3,17 +3,18 @@
 
 use plumblog_auth::base64url;
 use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT};
+use plumblog_model::sizes;
 use plumblog_model::{
     Error, ErrorCode, MediaId, Permission, PostId, Result, SeriesId, TagId, UserId,
 };
 use plumblog_store::{
-    NewRevision, Post, PostCursor, PostKind, PostOrder, PostQuery, PostStatus, PostStore,
-    PostSummary, SavePost, Saved, SettingsStore, valid_client_id,
+    MediaStore, NewRevision, Post, PostCursor, PostKind, PostOrder, PostQuery, PostStatus,
+    PostStore, PostSummary, SavePost, Saved, SettingsStore, valid_client_id,
 };
 use plumblog_syslog::EventKind;
 
-use super::post_body;
 use super::{Input, Nullable, Principal};
+use super::{media, post_body};
 use crate::api::body::{Out, json_string, object, quote};
 use crate::api::{Ctx, Reply};
 use crate::pages::reader_db::SITE_LANG_KEY;
@@ -201,8 +202,9 @@ fn summary_fields(p: &PostSummary) -> Vec<(&'static str, Out)> {
     ]
 }
 
-/// A whole post: the summary plus its Markdown, HTML and the media its body uses.
-fn post_json(p: &Post, warnings: &[&str]) -> String {
+/// A whole post: the summary plus its Markdown, HTML and the media its body uses, with the ids
+/// of shown media that lack sizes (the `notices` list).
+fn post_json_with(p: &Post, warnings: &[&str], unsized_media: &[i64]) -> String {
     let mut out = summary_fields(&PostSummary::from(p));
     out.push(("markdown", Out::Str(p.markdown.clone())));
     out.push(("html", Out::Str(p.html.clone())));
@@ -221,7 +223,95 @@ fn post_json(p: &Post, warnings: &[&str]) -> String {
                 .join(",")
         )),
     ));
+    let notices = if unsized_media.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{{\"code\":{},\"ids\":[{}]}}",
+            quote(sizes::NOTICE_MISSING_SIZES),
+            unsized_media
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    out.push(("notices", Out::Raw(format!("[{notices}]"))));
     object(&out)
+}
+
+/// The answer to a save: the post, its render warnings and its notices; a real write logs
+/// the notice too (`log_missing_sizes`).
+async fn answer(
+    ctx: &Ctx,
+    p: &Principal,
+    status: u16,
+    post: &Post,
+    warnings: &[&str],
+) -> Result<Reply> {
+    let unsized_media = missing_sizes(ctx, post).await;
+    if !unsized_media.is_empty() {
+        log_missing_sizes(ctx, p, post, &unsized_media).await;
+    }
+    Ok(Reply::json(
+        status,
+        post_json_with(post, warnings, &unsized_media),
+    ))
+}
+
+/// The answer to a read or a replay of a save: the post with its notices computed again, never
+/// logged (the real write did that).
+async fn answer_again(ctx: &Ctx, status: u16, post: &Post, warnings: &[&str]) -> Reply {
+    let unsized_media = missing_sizes(ctx, post).await;
+    Reply::json(status, post_json_with(post, warnings, &unsized_media))
+}
+
+/// The media a reader sees on a saved post: its body images and its cover, ascending.
+fn shown_media(p: &Post) -> Vec<i64> {
+    let mut ids = post_body::media_ids(&p.html);
+    ids.extend(p.cover_media_id.map(|m| m.0));
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// Ids of media a live (published or scheduled) post shows that lack sizes: readers would get
+/// the heavy original. One read, only for a live post with media; none otherwise. Pure: the
+/// caller decides whether to log. A failed read is logged and means no notice.
+async fn missing_sizes(ctx: &Ctx, post: &Post) -> Vec<i64> {
+    match unsized_shown(&ctx.store, post).await {
+        Ok(ids) => ids,
+        Err(e) => {
+            worker::console_error!(
+                "[{}] post {}: could not check media sizes: {e}",
+                ctx.request_id.as_str(),
+                post.id.0
+            );
+            Vec::new()
+        }
+    }
+}
+
+/// [`missing_sizes`] over any store.
+async fn unsized_shown<S: MediaStore>(store: &S, post: &Post) -> Result<Vec<i64>> {
+    if !matches!(post.status, PostStatus::Published | PostStatus::Scheduled) {
+        return Ok(Vec::new());
+    }
+    media::missing_sizes_of(store, &shown_media(post)).await
+}
+
+/// One `media.missing_sizes` log line, written by the save that stored the post.
+async fn log_missing_sizes(ctx: &Ctx, p: &Principal, post: &Post, ids: &[i64]) {
+    ctx.syslog(
+        p.event(ctx, EventKind::MediaMissingSizes)
+            .subject(&post.title)
+            .field("post", &post.id.0.to_string())
+            .field(
+                "ids",
+                &ids.iter().map(i64::to_string).collect::<Vec<_>>().join(","),
+            ),
+    )
+    .await;
 }
 
 fn order_code(o: PostOrder) -> &'static str {
@@ -339,7 +429,7 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
 /// `GET /api/v1/posts/<id>`, any status.
 pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let post = ctx.store.get_post(PostId(input.id())).await?;
-    Ok(Reply::json(200, post_json(&post, &[])))
+    Ok(answer_again(ctx, 200, &post, &[]).await)
 }
 
 /// The fields a create and an update share, checked.
@@ -527,7 +617,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     }
     let post = ctx.store.get_post(saved.id).await?;
     log(ctx, p, "post.create", &post).await;
-    Ok(Reply::json(201, post_json(&post, &warning_codes(&r))))
+    answer(ctx, p, 201, &post, &warning_codes(&r)).await
 }
 
 /// The answer to a repeated `client_id`: the post as the first create's 201 would show it
@@ -552,7 +642,7 @@ async fn replay(ctx: &Ctx, id: PostId, title: Option<&str>) -> Result<Reply> {
         );
     }
     let r = render(&post.markdown);
-    Ok(Reply::json(201, post_json(&post, &warning_codes(&r))))
+    Ok(answer_again(ctx, 201, &post, &warning_codes(&r)).await)
 }
 
 /// The derived body of an updated post.
@@ -715,7 +805,7 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
                 id.0
             );
             let post = ctx.store.get_post(id).await?;
-            return Ok(Reply::json(200, post_json(&post, &warnings)));
+            return Ok(answer_again(ctx, 200, &post, &warnings).await);
         }
         Ok(_) => {}
         Err(e) if e.code == ErrorCode::Conflict => return conflict(ctx, id, expected, e).await,
@@ -723,7 +813,7 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     }
     let post = ctx.store.get_post(id).await?;
     log(ctx, p, "post.update", &post).await;
-    Ok(Reply::json(200, post_json(&post, &warnings)))
+    answer(ctx, p, 200, &post, &warnings).await
 }
 
 /// A refused update: a stale version (another save won, maybe at the same moment) is a 409
@@ -774,7 +864,7 @@ pub async fn trash(ctx: &Ctx, p: &Principal, input: &Input, to_trash: bool) -> R
         "post.restore"
     };
     log(ctx, p, action, &post).await;
-    Ok(Reply::json(200, post_json(&post, &[])))
+    Ok(answer_again(ctx, 200, &post, &[]).await)
 }
 
 /// `DELETE /api/v1/posts/<id>`: permanent, only from the trash.
@@ -790,9 +880,13 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_cursor, encode_cursor, lang, published_at, slug};
+    use super::{
+        decode_cursor, encode_cursor, lang, post_json_with, published_at, slug, unsized_shown,
+    };
     use plumblog_model::ErrorCode;
     use plumblog_model::PostId;
+    use plumblog_store::memory::MemoryStore;
+    use plumblog_store::{MediaStore, NewMedia, Post, PostKind};
     use plumblog_store::{PostCursor, PostOrder, PostStatus};
 
     #[test]
@@ -850,6 +944,95 @@ mod tests {
         assert_eq!(
             published_at(PostStatus::Draft, Some(5), 7, false).unwrap(),
             None
+        );
+    }
+
+    fn post_with(status: PostStatus, html: &str, cover: Option<i64>) -> Post {
+        Post {
+            id: PostId(1),
+            kind: PostKind::Post,
+            translation_group: PostId(1),
+            lang: "en".to_owned(),
+            slug: "p".to_owned(),
+            status,
+            trashed_from: None,
+            published_at: None,
+            author_id: plumblog_model::UserId(1),
+            title: "P".to_owned(),
+            markdown: String::new(),
+            html: html.to_owned(),
+            toc_json: "[]".to_owned(),
+            excerpt: String::new(),
+            word_count: 0,
+            reading_minutes: 0,
+            pinned: false,
+            comments_enabled: true,
+            cover_media_id: cover.map(plumblog_model::MediaId),
+            series_id: None,
+            series_position: None,
+            created_at: 1,
+            updated_at: 1,
+            version: 1,
+            tag_ids: Vec::new(),
+        }
+    }
+
+    fn png(id: i64, alt: &str) -> String {
+        format!(r#"<img src="/media/{id}/x.png" alt="{alt}">"#)
+    }
+
+    fn new_media(key: &str) -> NewMedia {
+        NewMedia {
+            r2_key: key.to_owned(),
+            mime: "image/png".to_owned(),
+            bytes: 1,
+            width: 1000,
+            height: 700,
+            alt: String::new(),
+            variants_json: "[]".to_owned(),
+            uploaded_by: None,
+            created_at: 1,
+            sha256: None,
+        }
+    }
+
+    fn run<F: std::future::Future>(f: F) -> F::Output {
+        use std::task::{Context, Poll, Waker};
+        match std::pin::pin!(f).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(v) => v,
+            Poll::Pending => panic!("memory store future was pending"),
+        }
+    }
+
+    /// The one rule behind a fresh save, its replays, the stale-but-equal answer and GET: a
+    /// live post's body and cover media without sizes; drafts and trash are never checked.
+    #[test]
+    fn a_live_posts_unsized_media_are_found_for_every_answer() {
+        let db = MemoryStore::default();
+        let a = run(db.create_media(new_media("a.png"))).unwrap().0;
+        let b = run(db.create_media(new_media("b.png"))).unwrap().0;
+        let html = format!("{}{}", png(a, ""), png(a, "again"));
+        for (status, want) in [
+            (PostStatus::Published, vec![a, b]),
+            (PostStatus::Scheduled, vec![a, b]),
+            (PostStatus::Draft, vec![]),
+            (PostStatus::Trashed, vec![]),
+        ] {
+            let post = post_with(status, &html, Some(b));
+            assert_eq!(run(unsized_shown(&db, &post)).unwrap(), want, "{status:?}");
+        }
+        let none = post_with(PostStatus::Published, "<p>text</p>", None);
+        assert!(run(unsized_shown(&db, &none)).unwrap().is_empty());
+    }
+
+    /// An answer that names the notice is the same JSON on every path; none means `[]`.
+    #[test]
+    fn notices_are_in_the_json_when_there_are_any() {
+        let post = post_with(PostStatus::Published, "", None);
+        assert!(post_json_with(&post, &[], &[]).contains(r#""notices":[]"#));
+        assert!(
+            post_json_with(&post, &[], &[3, 5])
+                .contains(r#""notices":[{"code":"media.missing_sizes","ids":[3,5]}]"#)
         );
     }
 }

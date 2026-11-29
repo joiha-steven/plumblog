@@ -855,6 +855,10 @@ fix = "Cắt bớt mã, hoặc chỉ nạp phần ít dùng ở trang cần bằ
 what = "Màu cố định {text} trong CSS; CSS chỉ dùng màu khai báo trong theme.toml."
 fix = "Khai báo màu trong [colors.light] và [colors.dark], rồi dùng var(--c-<tên>) ở đây."
 
+[cli.finding.theme_id_name]
+what = "Id \"{text}\" trong mẫu trang không có dấu gạch dưới và không phải anchor lõi (comments, c<số>), nên một đề mục bài viết trùng tên sẽ chiếm chỗ của nó."
+fix = "Đổi tên có gạch dưới, ví dụ \"{text}\" -> \"my_{text}\" (và mọi liên kết #, for= của nhãn, mã script đang dùng nó); id của đề mục không bao giờ có gạch dưới."
+
 [cli.finding.theme_locale_key]
 what = "Khoá chữ `{key}` không có nội dung ở ngôn ngữ {lang}, cũng không có bản tiếng Anh."
 fix = "Thêm khoá vào locales/en.toml và các tệp ngôn ngữ khác của giao diện."
@@ -1356,6 +1360,7 @@ status_moved = "Trạng thái bài này vừa được đổi ở nơi khác. H�
 [admin.editor.warning.markdown]
 math_invalid = "Có công thức chưa hiển thị được; hãy xem lại phần TeX giữa hai dấu đô la."
 
+
 [admin.editor.mode]
 write = "Viết"
 split = "Chia đôi"
@@ -1490,6 +1495,7 @@ webhook_delivery = "Gửi webhook"
 error = "Lỗi"
 comment_created = "Có bình luận mới"
 comment_moderated = "Bình luận được duyệt"
+media_missing_sizes = "Ảnh chưa có bản thu nhỏ"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
