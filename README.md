@@ -77,4 +77,4 @@ fails its check.
 
 ## License
 
-AGPL-3.0. Your posts and your themes are yours.
+The plumblog source code is AGPL-3.0-only. Themes are not covered: the bundled `spring` theme is MIT (`themes/spring/assets/license.txt`), and your own themes, plugins and posts are yours.
