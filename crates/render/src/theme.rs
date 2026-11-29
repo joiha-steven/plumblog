@@ -477,6 +477,18 @@ impl Theme {
         if let Some(extra) = self.shared.preload_by_lang.get(lang) {
             preload.extend(extra.iter().map(String::as_str));
         }
+        // The not-translated page shows the original's text under another language's chrome:
+        // its letters need their subsets up front too, or they swap in late and shift the text.
+        if let Body::Post { post, .. } = body
+            && post.lang != lang
+            && let Some(extra) = self.shared.preload_by_lang.get(post.lang.as_str())
+        {
+            for href in extra {
+                if !preload.contains(&href.as_str()) {
+                    preload.push(href);
+                }
+            }
+        }
         let list_title = self.list_title(lang, body);
         let seo = seo::build(
             site,

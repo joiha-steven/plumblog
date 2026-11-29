@@ -317,3 +317,18 @@ fn no_two_elements_share_an_id_even_with_headings_named_like_the_page() {
     assert!(html.contains("aria-labelledby=\"toc_title\""));
     assert!(html.contains("aria-labelledby=\"comments_title\""));
 }
+
+#[test]
+fn the_notice_page_preloads_the_fonts_of_the_originals_language() {
+    // A Vietnamese original under English chrome: its letters must not swap in late.
+    let vi = post("Ch\u{e0}o.", "vi", "Xin ch\u{e0}o");
+    let html = show(&site(&["vi", "en"]), "en", &vi);
+    assert_eq!(
+        html.matches("inter-vietnamese.woff2\" as=\"font\"").count(),
+        1,
+        "preloaded once"
+    );
+    // An English page of an English post has no reason to.
+    let en = show(&site(&["vi", "en"]), "en", &post("Hi.", "en", "Hi"));
+    assert!(!en.contains("inter-vietnamese.woff2\" as=\"font\""));
+}

@@ -366,9 +366,10 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .toc h2 { margin: 0 0 var(--s-2); font: inherit; color: var(--c-text); letter-spacing: 0; }
 .toc ol { margin: 0; padding: 0; list-style: none; }
 .toc ol ol { padding-left: var(--s-4); }
-.toc a { display: inline-block; padding-block: var(--s-1); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
-.toc a:hover { color: var(--c-accent); }
+/* Links keep the theme's own underline and hover (the global `a` rules); only size and hit area are set here. */
+.toc a { display: inline-block; padding-block: var(--s-1); overflow-wrap: anywhere; }
 @media (max-width: 36rem) {
-  .toc a { display: inline-flex; align-items: center; min-height: var(--tap); padding-block: 0; }
+  /* The whole row is the hit area; the underline still hugs the text. */
+  .toc a { display: flex; align-items: center; min-height: var(--tap); padding-block: 0; }
 }
 
