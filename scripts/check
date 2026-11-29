@@ -197,6 +197,8 @@ bad=""
 for f in "${files[@]}"; do
   case "$f" in
     README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|docs/ARCHITECTURE.md) ;;
+    # The owner reads progress here (asked for it 2026-11-29); one file, not a notes folder.
+    docs/worklog.md) ;;
     guides/*/*) case "$f" in *.md) bad+="$f "; echo "  guides must be top level: $f" ;; esac ;;
     guides/*.md) ;;
     # Renderer fixtures are Markdown input, not docs; byte-exact output needs real .md files.
