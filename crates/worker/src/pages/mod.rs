@@ -223,7 +223,15 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             let h = Headers::new();
             h.set("location", url.as_str())?;
             h.set("cache-control", "public, max-age=3600")?;
-            Ok(Response::empty()?.with_status(302).with_headers(h))
+            h.set("x-plumblog-cache", lookup.label())?;
+            let mut resp = Response::empty()?.with_status(302).with_headers(h);
+            // Bots ask for /favicon.ico constantly: keep this answer under the versioned page
+            // key too, so entry.mjs serves repeats without loading wasm or reading D1 beyond
+            // the version. It follows the content version, so a `site_icon` change misses.
+            if matches!(lookup, cache::Lookup::Miss) {
+                cache::put_later(ctx, env, key, resp.cloned()?, None);
+            }
+            Ok(resp)
         }
         Outcome::Page {
             status,

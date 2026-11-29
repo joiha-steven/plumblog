@@ -1056,7 +1056,9 @@ fn kwargs_strings(kwargs: &Kwargs) -> Result<Vec<(String, String)>, minijinja::E
         .collect()
 }
 
-fn is_rtl(lang: &str) -> bool {
+/// Whether pages in `lang` read right to left (`dir="rtl"`).
+#[must_use]
+pub fn is_rtl(lang: &str) -> bool {
     matches!(
         lang.split('-').next().unwrap_or(lang),
         "ar" | "he" | "fa" | "ur" | "ps" | "yi"

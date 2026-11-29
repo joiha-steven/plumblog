@@ -89,6 +89,18 @@ fn long_and_vietnamese_titles_stay_sensible_in_the_manifest() {
 }
 
 #[test]
+fn the_manifest_direction_follows_the_default_language() {
+    let db = seeded();
+    assert_eq!(manifest(&db)["dir"], "ltr");
+    set(&db, "site_lang", "\"ar\"");
+    let m = manifest(&db);
+    assert_eq!(m["dir"], "rtl");
+    assert_eq!(m["lang"], "ar");
+    set(&db, "site_lang", "\"vi\"");
+    assert_eq!(manifest(&db)["dir"], "ltr");
+}
+
+#[test]
 fn favicon_redirects_to_the_icon_never_a_404() {
     let db = seeded();
     assert_eq!(get(&db, "/favicon.ico"), (302, "/icon.svg".to_owned()));

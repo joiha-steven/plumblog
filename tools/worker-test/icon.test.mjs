@@ -73,6 +73,7 @@ test("the manifest is what an installable app needs", async () => {
   assert.equal(m.scope, "/");
   assert.equal(m.display, "standalone");
   assert.equal(m.lang, "en");
+  assert.equal(m.dir, "ltr");
   assert.match(m.theme_color, /^#[0-9a-f]{6}$/);
   assert.deepEqual(m.icons, [
     { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
@@ -102,6 +103,34 @@ test("/favicon.ico redirects to the icon (302, cached for an hour)", async () =>
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("cache-control"), "public, max-age=3600");
   assert.equal(res.headers.get("location"), `${worker.url}/icon.svg`);
+});
+
+// The 302 is kept under the versioned page key, so repeats are answered by entry.mjs (no wasm).
+test("/favicon.ico is cached at the edge by content version", async () => {
+  await put("site_title", "Favicon Cache"); // new content version: the next request is a miss
+  const first = await get("/favicon.ico");
+  assert.equal(first.status, 302);
+  assert.equal(first.headers.get("x-plumblog-cache"), "miss");
+  assert.equal(first.headers.get("x-plumblog-entry"), null, "a miss runs wasm");
+  let hit;
+  for (let i = 0; i < 40 && !hit; i++) {
+    const r = await get("/favicon.ico");
+    if (r.headers.get("x-plumblog-cache") === "hit") hit = r;
+    else await new Promise((ok) => setTimeout(ok, 100));
+  }
+  assert.ok(hit, "never served from cache");
+  assert.equal(hit.status, 302);
+  assert.equal(hit.headers.get("x-plumblog-entry"), "js", "a hit loads no wasm");
+  assert.equal(hit.headers.get("location"), `${worker.url}/icon.svg`);
+  assert.equal(hit.headers.get("cache-control"), "public, max-age=3600");
+  assert.equal(hit.headers.get("x-content-type-options"), "nosniff", "security headers on a cached redirect");
+  // A content-version bump (a new site_icon) misses and shows the new target.
+  await put("site_icon", "/media/4/fav.png");
+  const after = await get("/favicon.ico");
+  assert.equal(after.headers.get("x-plumblog-cache"), "miss");
+  assert.equal(after.headers.get("location"), `${worker.url}/media/4/fav.png`);
+  await put("site_icon", "");
+  await put("site_title", "\u0110\u00E0 L\u1EA1t");
 });
 
 test("site_icon replaces the mark in the page, the manifest and the favicon redirect", async () => {

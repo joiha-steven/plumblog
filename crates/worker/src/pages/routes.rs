@@ -316,11 +316,11 @@ pub fn author_in(lang: &str, default_lang: &str, slug: &str, n: usize) -> String
     )
 }
 
-/// The default language's search page; results are `?q=` on it.
 /// The generated site mark; `/favicon.ico` and the manifest point here when no icon is set.
 pub const ICON: &str = "/icon.svg";
 pub const ICON_MASKABLE: &str = "/icon-maskable.svg";
 
+/// The default language's search page; results are `?q=` on it.
 pub const SEARCH: &str = "/search";
 
 /// The sitemap (`Route::Sitemap`).

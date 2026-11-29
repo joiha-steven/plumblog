@@ -65,12 +65,17 @@ pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: b
     // The manifest has no dark-mode colors: both are the theme's light background (the
     // `theme-color` metas cover open pages in either mode).
     format!(
-        "{{\"name\":{name},\"short_name\":{short},\"lang\":{lang},\"start_url\":\"/\",\
+        "{{\"name\":{name},\"short_name\":{short},\"lang\":{lang},\"dir\":\"{dir}\",\"start_url\":\"/\",\
 \"scope\":\"/\",\"display\":\"standalone\",\"background_color\":{bg},\"theme_color\":{bg},\
 \"icons\":[{icons}]}}",
         name = q(title),
         short = q(short),
         lang = q(lang),
+        dir = if plumblog_render::is_rtl(lang) {
+            "rtl"
+        } else {
+            "ltr"
+        },
         bg = q(bg),
     )
 }
