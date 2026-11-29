@@ -3,10 +3,10 @@
 
 use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId};
 use plumblog_store::{
-    Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderCover, ReaderFilter, ReaderIndexPresence,
-    ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated, ReaderRow, ReaderSeries,
-    ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage,
-    ReaderYearCount, year_bounds,
+    Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_TAGS, ReaderCover, ReaderFilter,
+    ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated,
+    ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag,
+    ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds,
 };
 use worker::js_sys::{Array, JSON};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -333,8 +333,12 @@ impl ReaderStore for D1Store {
         .await
     }
     // 1 query: the language's posts on posts_home, their tags by primary key, grouped.
-    async fn reader_tag_counts(&self, lang: &str) -> Result<Vec<ReaderTaxonCount>> {
-        let s = self.stmt("reader_tag_counts", &sql::tag_counts(), &[text(lang)])?;
+    async fn reader_tag_counts(&self, lang: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
+        let s = self.stmt(
+            "reader_tag_counts",
+            &sql::tag_counts(),
+            &[text(lang), limit(n)],
+        )?;
         self.rows(s)
             .await?
             .iter_mut()
@@ -343,8 +347,12 @@ impl ReaderStore for D1Store {
     }
 
     // 1 query: as reader_tag_counts, through the series primary key.
-    async fn reader_series_counts(&self, lang: &str) -> Result<Vec<ReaderTaxonCount>> {
-        let s = self.stmt("reader_series_counts", &sql::series_counts(), &[text(lang)])?;
+    async fn reader_series_counts(&self, lang: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
+        let s = self.stmt(
+            "reader_series_counts",
+            &sql::series_counts(),
+            &[text(lang), limit(n)],
+        )?;
         self.rows(s)
             .await?
             .iter_mut()
@@ -446,11 +454,10 @@ impl ReaderStore for D1Store {
 
     // 1 query: the post's tags, the posts sharing them, grouped and ranked.
     async fn reader_related(&self, post: PostId, limit_n: u32) -> Result<Vec<ReaderRelated>> {
-        let s = self.stmt(
-            "reader_related",
-            &sql::related(),
-            &[bound(post.0), limit(limit_n)],
-        )?;
+        // The id binds once per tag arm and once for the post itself (see `sql::related`).
+        let mut params = vec![bound(post.0); RELATED_TAGS + 1];
+        params.push(limit(limit_n));
+        let s = self.stmt("reader_related", &sql::related(), &params)?;
         self.rows(s)
             .await?
             .iter_mut()

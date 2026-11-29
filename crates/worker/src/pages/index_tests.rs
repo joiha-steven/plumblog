@@ -80,7 +80,7 @@ fn row(href: &str, name: &str, count: &str) -> (String, String, String) {
 
 /// The page's footer index links, as `(href, text)`.
 fn footer(html: &str) -> Vec<(String, String)> {
-    let Some(nav) = html.split("<nav class=\"foot-browse\"").nth(1) else {
+    let Some(nav) = html.split("<nav class=\"foot-links\"").nth(1) else {
         return Vec::new();
     };
     nav.split("</nav>")
@@ -95,6 +95,7 @@ fn footer(html: &str) -> Vec<(String, String)> {
                 rest.split_once("</a>").unwrap().0.to_owned(),
             )
         })
+        .filter(|(href, _)| !href.ends_with("feed.xml"))
         .collect()
 }
 

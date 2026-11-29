@@ -15,7 +15,7 @@ pub enum Taxon {
 }
 
 impl Taxon {
-    pub(super) const fn segment(self) -> &'static str {
+    pub(super) const fn segment_name(self) -> &'static str {
         match self {
             Self::Tag => "tag",
             Self::Series => "series",
@@ -283,7 +283,7 @@ fn taxon(kind: &str, lang: Option<&str>, slug: &str, rest: &[&str]) -> Route {
 /// `/<lang>/` (`lang` `None` is the root).
 fn taxon_in(kind: Taxon, lang: Option<&str>, slug: &str, n: usize) -> String {
     let prefix = lang.map_or_else(String::new, |l| format!("/{l}"));
-    let seg = kind.segment();
+    let seg = kind.segment_name();
     if n <= 1 {
         format!("{prefix}/{seg}/{slug}")
     } else {
@@ -299,7 +299,7 @@ pub fn taxon_index_in(kind: Taxon, lang: &str, default_lang: &str) -> String {
     } else {
         format!("/{lang}")
     };
-    format!("{prefix}/{}", kind.segment())
+    format!("{prefix}/{}", kind.segment_name())
 }
 
 /// The archive index: every year with posts, whatever its language.

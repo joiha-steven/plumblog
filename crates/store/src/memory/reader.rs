@@ -8,11 +8,18 @@ use plumblog_model::{PostId, Result, SeriesId, TagId};
 use super::{MemoryStore, State, count};
 use crate::{
     Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_SITEMAP_MAX,
-    ReaderCover, ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage,
-    ReaderPost, ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken,
-    ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, Tag, page_len,
-    year_bounds, year_of,
+    RELATED_PER_TAG, RELATED_TAGS, ReaderCover, ReaderFilter, ReaderIndexPresence, ReaderLink,
+    ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated, ReaderRow, ReaderSeries,
+    ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage,
+    ReaderYearCount, Tag, page_len, year_bounds, year_of,
 };
+
+/// The `limit` tags (or series) with most posts; ties keep the older one first.
+fn most_used(mut found: Vec<ReaderTaxonCount>, limit: u32) -> Vec<ReaderTaxonCount> {
+    found.sort_by_key(|c| Reverse(c.count));
+    found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    found
+}
 
 fn count_of(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
@@ -334,9 +341,10 @@ impl ReaderStore for MemoryStore {
                 .collect()
         }))
     }
-    async fn reader_tag_counts(&self, lang: &str) -> Result<Vec<ReaderTaxonCount>> {
+    async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
         Ok(self.read(|s| {
-            s.tags
+            let found = s
+                .tags
                 .values()
                 .filter_map(|t| {
                     let count = s
@@ -351,13 +359,15 @@ impl ReaderStore for MemoryStore {
                         count: count_of(count),
                     })
                 })
-                .collect()
+                .collect();
+            most_used(found, limit)
         }))
     }
 
-    async fn reader_series_counts(&self, lang: &str) -> Result<Vec<ReaderTaxonCount>> {
+    async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
         Ok(self.read(|s| {
-            s.series
+            let found = s
+                .series
                 .values()
                 .filter_map(|x| {
                     let count = s
@@ -372,7 +382,8 @@ impl ReaderStore for MemoryStore {
                         count: count_of(count),
                     })
                 })
-                .collect()
+                .collect();
+            most_used(found, limit)
         }))
     }
 
@@ -455,20 +466,27 @@ impl ReaderStore for MemoryStore {
             let Some(me) = s.posts.get(&post).filter(|p| listed(p)) else {
                 return Vec::new();
             };
-            let mut found: Vec<(usize, &Post)> = s
-                .posts
-                .values()
-                .filter(|p| {
-                    listed(p) && p.lang == me.lang && p.translation_group != me.translation_group
-                })
-                .map(|p| {
-                    (
-                        p.tag_ids.iter().filter(|t| me.tag_ids.contains(t)).count(),
-                        p,
-                    )
-                })
-                .filter(|(n, _)| *n > 0)
-                .collect();
+            // The same bounds as the SQL: the first tags by id, and of each the posts last
+            // created (highest id), whatever their status or language.
+            let mut mine = me.tag_ids.clone();
+            mine.sort_unstable();
+            mine.truncate(RELATED_TAGS);
+            let mut shared: BTreeMap<PostId, (usize, &Post)> = BTreeMap::new();
+            for t in mine {
+                let mut with: Vec<&Post> = s
+                    .posts
+                    .values()
+                    .filter(|p| p.tag_ids.contains(&t))
+                    .collect();
+                with.sort_by_key(|p| Reverse(p.id));
+                for p in with.into_iter().take(RELATED_PER_TAG) {
+                    if listed(p) && p.lang == me.lang && p.translation_group != me.translation_group
+                    {
+                        shared.entry(p.id).or_insert((0, p)).0 += 1;
+                    }
+                }
+            }
+            let mut found: Vec<(usize, &Post)> = shared.into_values().collect();
             found.sort_by_key(|(n, p)| Reverse((*n, date_key(p))));
             found
                 .into_iter()

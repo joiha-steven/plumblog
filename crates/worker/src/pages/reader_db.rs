@@ -446,13 +446,15 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> 
     }
 
     // 1 query.
-    async fn tag_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
-        Ok(entries(self.0.reader_tag_counts(lang).await?))
+    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+        Ok(entries(self.0.reader_tag_counts(lang, clamp(limit)).await?))
     }
 
     // 1 query.
-    async fn series_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
-        Ok(entries(self.0.reader_series_counts(lang).await?))
+    async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+        Ok(entries(
+            self.0.reader_series_counts(lang, clamp(limit)).await?,
+        ))
     }
 
     // 1 query.

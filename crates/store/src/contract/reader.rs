@@ -655,7 +655,7 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
     };
     eq!(
         "tag counts in vi: published posts only, unused tags absent",
-        counts(ok("tag counts", db.reader_tag_counts("vi").await)?),
+        counts(ok("tag counts", db.reader_tag_counts("vi", 100).await)?),
         [
             "t1:\u{110}\u{E0} L\u{1EA1}t::4",
             "t2:\u{103}n u\u{1ED1}ng::3"
@@ -665,7 +665,7 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
     )?;
     eq!(
         "tag counts in en",
-        counts(ok("tag counts", db.reader_tag_counts("en").await)?),
+        counts(ok("tag counts", db.reader_tag_counts("en", 100).await)?),
         [
             "t1:\u{110}\u{E0} L\u{1EA1}t::2",
             "t2:\u{103}n u\u{1ED1}ng::1"
@@ -675,12 +675,15 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
     )?;
     eq!(
         "series counts",
-        counts(ok("series counts", db.reader_series_counts("vi").await)?),
+        counts(ok(
+            "series counts",
+            db.reader_series_counts("vi", 100).await
+        )?),
         vec!["s:S:About s:1".to_owned()]
     )?;
     eq!(
         "series counts in a language without",
-        ok("series counts", db.reader_series_counts("en").await)?.len(),
+        ok("series counts", db.reader_series_counts("en", 100).await)?.len(),
         0
     )?;
     let years = ok("year counts", db.reader_year_counts().await)?;
@@ -732,5 +735,69 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
         "no language: the default one (en without site_lang)",
         default.lang.as_str(),
         "en"
+    )
+}
+
+/// Related posts are bounded: a tag on many posts offers only its `RELATED_PER_TAG` last
+/// created ones, however new a dated older post is, and a post looks at its first
+/// `RELATED_TAGS` tags only.
+pub async fn reader_related_is_bounded<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let busy = ok("tag", db.ensure_tag("busy", "Busy").await)?;
+    let tagged = |slug: &str, when: i64| {
+        let mut p = at(u, "vi", slug, when);
+        p.tag_ids = vec![busy];
+        p
+    };
+    // The first created is the newest by date, but falls out of the last-created window.
+    save(db, tagged("old", 9_000_000)).await?;
+    let mut me = PostId(0);
+    for i in 0..i64::try_from(crate::RELATED_PER_TAG + 10).unwrap() {
+        me = save(db, tagged(&format!("p{i}"), 1_000 + i)).await?;
+    }
+    let got = ok("related", db.reader_related(me, 100).await)?;
+    eq!(
+        "the window is the last created posts, minus the post itself",
+        got.len(),
+        crate::RELATED_PER_TAG - 1
+    )?;
+    eq!(
+        "the dated-new but long-created post is not a candidate",
+        got.iter().any(|r| r.slug == "old"),
+        false
+    )?;
+    eq!(
+        "newest first within the window",
+        got.first().map(|r| r.slug.as_str()),
+        Some("p48")
+    )?;
+
+    // Six tags: only the first five (by id) count.
+    let tags: Vec<_> = {
+        let mut v = Vec::new();
+        for n in 0..=crate::RELATED_TAGS {
+            v.push(ok(
+                "tag",
+                db.ensure_tag(&format!("t{n}"), &format!("T{n}")).await,
+            )?);
+        }
+        v
+    };
+    let mut six = at(u, "en", "six", 10);
+    six.tag_ids.clone_from(&tags);
+    let six = save(db, six).await?;
+    let mut last = at(u, "en", "last-tag-only", 20);
+    last.tag_ids = vec![tags[crate::RELATED_TAGS]];
+    save(db, last).await?;
+    let mut first = at(u, "en", "first-tag", 30);
+    first.tag_ids = vec![tags[0]];
+    save(db, first).await?;
+    eq!(
+        "a post's sixth tag is not looked at",
+        ok("related", db.reader_related(six, 10).await)?
+            .into_iter()
+            .map(|r| r.slug)
+            .collect::<Vec<_>>(),
+        vec!["first-tag".to_owned()]
     )
 }

@@ -35,6 +35,12 @@ pub enum ReaderFilter<'a> {
     Lang(&'a str),
 }
 
+/// The most tags of a post that [`ReaderStore::reader_related`] looks at (the post's first
+/// `RELATED_TAGS` by tag id), and the most posts it takes from each (the `RELATED_PER_TAG` last
+/// created): a bound on the rows read, however many posts share a tag.
+pub const RELATED_TAGS: usize = 5;
+pub const RELATED_PER_TAG: usize = 40;
+
 /// A tag as the reader shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderTag {
@@ -256,11 +262,11 @@ pub trait ReaderStore {
     /// one `EXISTS` per language in a single statement, each stopping at its first row.
     /// 1 query; none for an empty list.
     async fn reader_langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>>;
-    /// Every tag with at least one published post (kind `post`) in `lang`, with that count.
-    /// Order is unspecified (the page sorts by name). 1 query.
-    async fn reader_tag_counts(&self, lang: &str) -> Result<Vec<ReaderTaxonCount>>;
+    /// The `limit` most used tags with a published post (kind `post`) in `lang`, with that
+    /// count: most posts first, then the older tag. The page sorts them by name. 1 query.
+    async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
     /// As [`ReaderStore::reader_tag_counts`] for series (`name` is the title).
-    async fn reader_series_counts(&self, lang: &str) -> Result<Vec<ReaderTaxonCount>>;
+    async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
     /// UTC years with a published post (kind `post`, any language), newest first, with the
     /// post count. 1 query.
     async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>>;
@@ -279,7 +285,9 @@ pub trait ReaderStore {
     /// Up to `limit` published posts (kind `post`) in the language of post `post` that share
     /// a tag with it, never the post or its translations: most shared tags first, then
     /// newest (`published_at` DESC, id DESC). Empty when `post` is not a published post.
-    /// 1 query.
+    /// Bounded: only the post's first [`RELATED_TAGS`] tags (by id) count, and from each only
+    /// its [`RELATED_PER_TAG`] last created posts (highest id) are candidates, so a tag on
+    /// thousands of posts costs the same as one on forty. 1 query.
     async fn reader_related(&self, post: PostId, limit: u32) -> Result<Vec<ReaderRelated>>;
 }
 

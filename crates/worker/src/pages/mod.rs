@@ -706,6 +706,10 @@ async fn route(
     Ok(out)
 }
 
+/// Most rows a tag or series index lists: the most used ones, then alphabetical. A busier site
+/// cuts the rarest (logged as `index.cut`): the page stays readable and the read bounded.
+const INDEX_MAX: usize = 500;
+
 /// The alphabetical key of an index entry: lowercase, with Vietnamese accents folded so
 /// accented vowels sort as their base letter and d-stroke as d (a-breve beside a, etc.). Combining marks (decomposed text) are
 /// dropped. A full collation is not worth a new crate; ties fall back to the plain name.
@@ -1393,13 +1397,22 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// each with its post count. Nothing to list is a 404, never an empty page.
     async fn taxon_index(&self, kind: routes::Taxon, lang: &str) -> PageResult {
         let default = &self.settings.lang;
+        // One more than the cap, to know it was reached.
         let mut found = match kind {
-            routes::Taxon::Tag => self.src.tag_index(lang).await,
-            routes::Taxon::Series => self.src.series_index(lang).await,
+            routes::Taxon::Tag => self.src.tag_index(lang, INDEX_MAX + 1).await,
+            routes::Taxon::Series => self.src.series_index(lang, INDEX_MAX + 1).await,
         }
         .map_err(err)?;
         if found.is_empty() {
             return Ok(None);
+        }
+        if found.len() > INDEX_MAX {
+            // The store answers most used first, so what is cut is the rarest.
+            warn(&format!(
+                "index.cut kind={} lang={lang} shown={INDEX_MAX}",
+                kind.segment_name()
+            ));
+            found.truncate(INDEX_MAX);
         }
         found.sort_by_cached_key(|e| {
             (

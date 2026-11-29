@@ -46,8 +46,8 @@ const rows = (html) =>
   [...html.matchAll(/<li><a href="([^"]+)"[^>]*>([^<]*)<\/a><span class="count">([^<]*)<\/span>/g)].map((m) => [m[1], m[2], m[3]]);
 /** `[href, text]` of the footer's index links. */
 const footer = (html) => {
-  const nav = html.split('<nav class="foot-browse"')[1]?.split("</nav>")[0] ?? "";
-  return [...nav.matchAll(/<a href="([^"]+)">([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
+  const nav = html.split('<nav class="foot-links"')[1]?.split("</nav>")[0] ?? "";
+  return [...nav.matchAll(/<a href="([^"]+)">([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]).filter((l) => !l[0].endsWith("feed.xml"));
 };
 /** The links of the related-posts section, `null` without one. */
 const related = (html) => {

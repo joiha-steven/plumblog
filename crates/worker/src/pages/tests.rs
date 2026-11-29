@@ -114,11 +114,11 @@ impl ReaderSource for Fixture {
     async fn years(&self) -> Result<Vec<i32>> {
         self.posts.years().await
     }
-    async fn tag_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
-        self.posts.tag_index(lang).await
+    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+        self.posts.tag_index(lang, limit).await
     }
-    async fn series_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
-        self.posts.series_index(lang).await
+    async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+        self.posts.series_index(lang, limit).await
     }
     async fn year_counts(&self) -> Result<Vec<YearCount>> {
         self.posts.year_counts().await

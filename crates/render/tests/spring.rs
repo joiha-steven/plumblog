@@ -845,7 +845,12 @@ fn footer_links_show_only_the_indexes_that_exist() {
             .unwrap()
     };
     let none = render(&site());
-    assert!(!none.contains("<nav class=\"foot-browse\""));
+    assert!(!none.contains("href=\"/tag\""), "no index links");
+    assert!(
+        none.contains("<nav class=\"foot-links\""),
+        "the feed link stays"
+    );
+    assert!(none.contains("<p class=\"foot-note\">Footer</p>"));
     let mut some = site();
     some.indexes.tags_url = Some("/tag".into());
     some.indexes.archive_url = Some("/archive".into());
@@ -881,4 +886,40 @@ fn related_posts_show_after_the_article_and_only_when_there_are_some() {
     let art = html.find("</article>").unwrap();
     let rel = html.find("class=\"related\"").unwrap();
     assert!(art < rel, "after the article");
+}
+
+#[test]
+fn an_empty_footer_text_prints_no_note_and_no_separator() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("a", "A", 0, false);
+    let mut bare = site();
+    bare.footer = String::new();
+    bare.indexes.tags_url = Some("/tag".into());
+    let html = theme
+        .render(
+            &bare,
+            &page("en"),
+            &Body::Home {
+                posts: &[&a],
+                older_url: None,
+                newer_url: None,
+            },
+        )
+        .unwrap();
+    let foot = html
+        .split("<footer")
+        .nth(1)
+        .unwrap()
+        .split("</footer>")
+        .next()
+        .unwrap();
+    assert!(!foot.contains("foot-note"), "{foot}");
+    assert!(
+        !foot.contains("&middot;") && !foot.contains('\u{B7}'),
+        "{foot}"
+    );
+    // Index links, then the feed link, in one group.
+    let tags = foot.find("href=\"/tag\"").unwrap();
+    let feed = foot.find("href=\"/feed.xml\"").unwrap();
+    assert!(foot.find("<nav class=\"foot-links\"").unwrap() < tags && tags < feed);
 }

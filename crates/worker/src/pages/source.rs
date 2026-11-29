@@ -217,10 +217,10 @@ pub trait ReaderSource {
     async fn series_langs(&self, series: &SeriesInfo, langs: &[String]) -> Result<Vec<String>>;
     /// Years that have posts, newest first.
     async fn years(&self) -> Result<Vec<i32>>;
-    /// Every tag with a published post in `lang`, with its count; any order. 1 query.
-    async fn tag_index(&self, lang: &str) -> Result<Vec<IndexEntry>>;
+    /// The `limit` most used tags with a published post in `lang`, with their counts. 1 query.
+    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>>;
     /// As [`ReaderSource::tag_index`] for series. 1 query.
-    async fn series_index(&self, lang: &str) -> Result<Vec<IndexEntry>>;
+    async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>>;
     /// Years that have posts, newest first, with their counts. 1 query.
     async fn year_counts(&self) -> Result<Vec<YearCount>>;
     /// Which index pages have content, for each of `langs` in order. 1 query.

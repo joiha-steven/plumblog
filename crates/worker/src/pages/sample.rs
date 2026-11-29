@@ -359,7 +359,7 @@ impl ReaderSource for SampleSource {
         Ok(years)
     }
 
-    async fn tag_index(&self, lang: &str) -> Result<Vec<IndexEntry>> {
+    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
         let mut out: Vec<IndexEntry> = Vec::new();
         for t in self
             .posts
@@ -377,10 +377,12 @@ impl ReaderSource for SampleSource {
                 }),
             }
         }
+        out.sort_by_key(|e| std::cmp::Reverse(e.count));
+        out.truncate(limit);
         Ok(out)
     }
 
-    async fn series_index(&self, _lang: &str) -> Result<Vec<IndexEntry>> {
+    async fn series_index(&self, _lang: &str, _limit: usize) -> Result<Vec<IndexEntry>> {
         Ok(Vec::new())
     }
 
