@@ -1,30 +1,121 @@
 use plumblog_model::Result;
-use plumblog_store::{Redirect, RedirectStore};
+use plumblog_store::{
+    MAX_HOPS, Redirect, RedirectHit, RedirectStore, SettingsStore, default_lang, from_is_live,
+    normalize_from, normalize_to, other_spelling, post_key,
+};
 
 use super::{D1Store, Stmt, bound, bump, bump_if, int, invalid, text};
 
-/// The statements of `put_redirect`, for its own batch and for `save_post`'s.
+/// The default language, as the reader reads it: the key of every path's canonical form.
+pub(super) async fn site_lang(store: &D1Store) -> Result<String> {
+    Ok(default_lang(
+        store.get_setting("site_lang").await?.as_deref(),
+    ))
+}
+
+/// SQL for [`plumblog_model::is_lang`] on the text `v`: 2-3 letters, then `-` parts of 2-8
+/// letters or digits. `lang_sql_matches_is_lang` (worker-test) keeps the two equal.
+fn is_lang_sql(v: &str) -> String {
+    let part = "[a-z0-9]";
+    // D1 caps a GLOB pattern at 50 bytes.
+    let nine = "[^-]".repeat(9);
+    format!(
+        "(typeof({v}) = 'text' AND {v} NOT GLOB '*[^a-z0-9-]*' AND {v} NOT GLOB '*--*' \
+         AND {v} NOT GLOB '-*' AND {v} NOT GLOB '*-' \
+         AND ({v} GLOB '[a-z][a-z]' OR {v} GLOB '[a-z][a-z][a-z]' \
+              OR {v} GLOB '[a-z][a-z]-*' OR {v} GLOB '[a-z][a-z][a-z]-*') \
+         AND {v} NOT GLOB '*-{part}' AND {v} NOT GLOB '*-{part}-*' AND {v} NOT GLOB '*-{nine}*')"
+    )
+}
+
+/// SQL: the default language, as in [`site_lang`] (same check, same fallback), for statements
+/// that cannot wait for a read.
+pub(super) fn site_lang_sql() -> String {
+    let v = "(SELECT json_extract(value_json, '$') FROM settings WHERE key = 'site_lang')";
+    format!("(CASE WHEN {} THEN {v} ELSE 'en' END)", is_lang_sql(v))
+}
+
+/// SQL for the redirects away from a post's live path in both spellings: `/<lang>/<slug>`
+/// and, for the default language, `/<slug>`. `lang` and `slug` are SQL expressions.
+pub(super) fn live_paths_sql(lang: &str, slug: &str) -> String {
+    format!(
+        "('/' || {lang} || '/' || {slug}, \
+         CASE WHEN {lang} = {} THEN '/' || {slug} END)",
+        site_lang_sql()
+    )
+}
+
+/// SQL: the live paths (both spellings) of the posts matching `cond`; `cond` is bound twice.
+pub(super) fn live_paths_of(cond: &str) -> String {
+    format!(
+        "(SELECT '/' || lang || '/' || slug FROM posts WHERE {cond} \
+         UNION ALL SELECT '/' || slug FROM posts WHERE ({cond}) AND lang = {})",
+        site_lang_sql()
+    )
+}
+
+/// SQL for [`other_spelling`] of the expression `x`, with the default language as `?2`; NULL
+/// when the URL has no other spelling.
+fn other_sql(x: &str) -> String {
+    format!(
+        "CASE WHEN length({x}) > 1 AND instr(substr({x}, 2), '/') = 0 THEN '/' || ?2 || {x} \
+         WHEN {x} GLOB '/author/?*' AND instr(substr({x}, 9), '/') = 0 THEN '/' || ?2 || {x} \
+         WHEN {x} GLOB ('/' || ?2 || '/?*') AND instr(substr({x}, length(?2) + 3), '/') = 0 \
+         THEN '/' || substr({x}, length(?2) + 3) \
+         WHEN {x} GLOB ('/' || ?2 || '/author/?*') \
+              AND instr(substr({x}, length(?2) + 11), '/') = 0 \
+         THEN '/author/' || substr({x}, length(?2) + 11) END"
+    )
+}
+
+/// SQL of the reader's lookup (`?1` path, `?2` default language, `?3` `MAX_HOPS`): the last
+/// target, and whether the walk met a visited URL or ran past the hop limit.
+fn walk_sql() -> String {
+    format!(
+        "WITH RECURSIVE w(n, cur, seen, bad) AS ( \
+           SELECT 0, ?1, '|' || ?1 || '|' || COALESCE({o1}, ?1) || '|', 0 \
+           UNION ALL \
+           SELECT w.n + 1, r.to_path, \
+                  w.seen || r.to_path || '|' || COALESCE({o2}, r.to_path) || '|', \
+                  instr(w.seen, '|' || r.to_path || '|') > 0 \
+           FROM w JOIN redirects r ON r.from_path = w.cur OR (r.from_path = {o3} \
+                AND NOT EXISTS (SELECT 1 FROM redirects e WHERE e.from_path = w.cur)) \
+           WHERE w.n <= ?3 AND w.bad = 0) \
+         SELECT cur, bad OR n > ?3 FROM w WHERE n > 0 ORDER BY n DESC LIMIT 1",
+        o1 = other_sql("?1"),
+        o2 = other_sql("r.to_path"),
+        o3 = other_sql("w.cur"),
+    )
+}
+
+/// The statements of `put_redirect`, for its own batch and for `save_post`'s. `lang` is the
+/// site's default language. The caller spells the paths (a post's are `/<lang>/<slug>`,
+/// whatever the default language); chains and loops are removed across both spellings.
 pub(super) fn put_redirect_stmts(
     store: &D1Store,
+    lang: &str,
     from: &str,
     to: &str,
     now: i64,
 ) -> Result<Vec<Stmt>> {
-    if from == to {
+    let (from, to) = (normalize_from(from), normalize_to(to));
+    let (old_from, old_to) = (other_spelling(lang, &from), other_spelling(lang, &to));
+    let (from, to) = (from.as_str(), to.as_str());
+    if from == to || old_from == to {
         return Err(invalid(format!("redirect {from:?} points to itself")));
     }
     Ok(vec![
         // No loops: `to` is a live target now, so nothing may redirect away from it.
         store.stmt(
             "put_redirect_unloop",
-            "DELETE FROM redirects WHERE from_path = ?",
-            &[text(to)],
+            "DELETE FROM redirects WHERE from_path IN (?, ?, ?)",
+            &[text(to), text(&old_to), text(&old_from)],
         )?,
         // No chains: whatever pointed at `from` now points straight at `to`.
         store.stmt(
             "put_redirect_unchain",
-            "UPDATE redirects SET to_path = ? WHERE to_path = ?",
-            &[text(to), text(from)],
+            "UPDATE redirects SET to_path = ? WHERE to_path IN (?, ?)",
+            &[text(to), text(from), text(&old_from)],
         )?,
         store.stmt(
             "put_redirect",
@@ -36,60 +127,93 @@ pub(super) fn put_redirect_stmts(
     ])
 }
 
-/// The statements that keep a user's old author URLs working when their slug changes, run in
-/// the same batch and BEFORE the `UPDATE users` (they read the old slug from the row). Nothing
-/// happens when the slug is unchanged or the user has no published post. Rows: for each
-/// language the user has published posts in, `/<lang>/author/<old>` -> `/<lang>/author/<new>`.
-/// No root row: its meaning depends on the site's default language, which can change; the
-/// reader looks up both `/author/x` and `/<default>/author/x`. Like a post's move:
-/// no loops (nothing redirects away from the new URLs) and no chains (rows that pointed at an
-/// old URL now point at the new one). 3 statements.
-pub(super) fn author_slug_stmts(
+/// A user's slug change as one batch's statements, plus the slug they were built from.
+pub(super) struct AuthorMove {
+    /// The slug read before the batch; `None` when the user does not exist. The batch must
+    /// start with [`AuthorMove::guard`], so a rename that landed in between aborts it (the
+    /// caller reads again and retries) instead of leaving rows built from a stale slug.
+    pub old: Option<String>,
+    pub stmts: Vec<Stmt>,
+}
+
+impl AuthorMove {
+    /// The batch's first statement: aborts unless the user still has the slug read.
+    pub fn guard(&self, store: &D1Store, id: i64) -> Result<Option<Stmt>> {
+        self.old
+            .as_ref()
+            .map(|old| {
+                super::guard(
+                    store,
+                    "author_slug_guard",
+                    "EXISTS (SELECT 1 FROM users WHERE id = ? AND slug = ?)",
+                    &[bound(id), text(old)],
+                )
+            })
+            .transpose()
+    }
+}
+
+/// How many times a profile write re-reads the slug after losing a race with another rename.
+pub(super) const SLUG_TRIES: usize = 3;
+
+/// The statements that keep a user's old author URLs working when their slug changes, to run
+/// in the same batch as the `UPDATE users`, after [`AuthorMove::guard`]. No rows when the slug
+/// is unchanged or the user has no published post. One row per language the user has published
+/// posts in, `/<lang>/author/<old>` -> `/<lang>/author/<new>` (the default language included,
+/// so a row never depends on `site_lang`), written by [`put_redirect_stmts`] like a post's
+/// move: chains and loops collapsed across both spellings. Reads first: the old slug, the
+/// languages.
+pub(super) async fn author_slug_stmts(
     store: &D1Store,
     id: i64,
     new_slug: &str,
     now: i64,
-) -> Result<Vec<Stmt>> {
-    let old = "(SELECT slug FROM users WHERE id = ?)";
-    let upsert = "ON CONFLICT (from_path) DO UPDATE SET to_path = excluded.to_path, \
-                  created_at = excluded.created_at";
-    Ok(vec![
-        store.stmt(
-            "author_slug_unloop",
-            &format!(
-                "DELETE FROM redirects WHERE {old} <> ? AND \
-                 (from_path = '/author/' || ? OR from_path GLOB '/*/author/' || ?)"
-            ),
-            &[bound(id), text(new_slug), text(new_slug), text(new_slug)],
-        )?,
-        store.stmt(
-            "author_slug_unchain",
-            &format!(
-                "UPDATE redirects SET to_path = replace(to_path, '/author/' || {old}, \
-                 '/author/' || ?) WHERE {old} <> ? AND \
-                 (to_path = '/author/' || {old} OR to_path GLOB '/*/author/' || {old})"
-            ),
-            &[
-                bound(id),
-                text(new_slug),
-                bound(id),
-                text(new_slug),
-                bound(id),
-                bound(id),
-            ],
-        )?,
-        store.stmt(
-            "author_slug_redirect_langs",
-            &format!(
-                "INSERT INTO redirects (from_path, to_path, created_at) \
-                 SELECT '/' || l.lang || '/author/' || u.slug, '/' || l.lang || '/author/' || ?, ? \
-                 FROM users u JOIN (SELECT DISTINCT lang FROM posts INDEXED BY posts_author_listing \
-                 WHERE author_id = ? AND status = 'published' AND kind = 'post') l \
-                 WHERE u.id = ? AND u.slug <> ? {upsert}"
-            ),
-            &[text(new_slug), int(now)?, bound(id), bound(id), text(new_slug)],
-        )?,
-    ])
+    read_old: Option<&str>,
+) -> Result<AuthorMove> {
+    // `read_old` stands in for the read: a test's way to be the loser of a rename race.
+    let old = match read_old {
+        Some(o) => Some(o.to_owned()),
+        None => store
+            .row(store.stmt(
+                "author_slug_old",
+                "SELECT slug FROM users WHERE id = ?",
+                &[bound(id)],
+            )?)
+            .await?
+            .map(|mut r| r.text())
+            .transpose()?,
+    };
+    let none = |old| AuthorMove {
+        old,
+        stmts: Vec::new(),
+    };
+    let Some(old_slug) = old.clone().filter(|o| o != new_slug) else {
+        return Ok(none(old));
+    };
+    let langs = store
+        .rows(store.stmt(
+            "author_slug_langs",
+            "SELECT DISTINCT lang FROM posts INDEXED BY posts_author_listing \
+             WHERE author_id = ? AND status = 'published' AND kind = 'post' ORDER BY lang",
+            &[bound(id)],
+        )?)
+        .await?
+        .iter_mut()
+        .map(super::Row::text)
+        .collect::<Result<Vec<_>>>()?;
+    if langs.is_empty() {
+        return Ok(none(old));
+    }
+    let default = site_lang(store).await?;
+    let mut stmts = Vec::new();
+    for l in langs {
+        let (from, to) = (
+            format!("/{l}/author/{old_slug}"),
+            format!("/{l}/author/{new_slug}"),
+        );
+        stmts.extend(put_redirect_stmts(store, &default, &from, &to, now)?);
+    }
+    Ok(AuthorMove { old, stmts })
 }
 
 impl RedirectStore for D1Store {
@@ -103,23 +227,81 @@ impl RedirectStore for D1Store {
         self.row(s).await?.map(|mut r| r.text()).transpose()
     }
 
+    // 1 query: a recursive walk over the primary key, at most MAX_HOPS + 1 steps of <= 2
+    // probes. `seen` holds both spellings of every URL visited, like `follow_redirects`.
+    async fn find_redirect_hit(
+        &self,
+        path: &str,
+        default_lang: &str,
+    ) -> Result<Option<RedirectHit>> {
+        let s = self.stmt(
+            "find_redirect_hit",
+            &walk_sql(),
+            &[
+                text(path),
+                text(default_lang),
+                int(i64::try_from(MAX_HOPS).unwrap_or(5))?,
+            ],
+        )?;
+        self.row(s)
+            .await?
+            .map(|mut r| {
+                Ok(RedirectHit {
+                    to: r.text()?,
+                    refused: r.int()? != 0,
+                })
+            })
+            .transpose()
+    }
+
+    #[cfg(any(test, feature = "contract-tests"))]
+    async fn put_redirect_raw(&self, from: &str, to: &str, now: i64) -> Result<()> {
+        let put = self.stmt(
+            "put_redirect_raw",
+            "INSERT INTO redirects (from_path, to_path, created_at) VALUES (?, ?, ?) \
+             ON CONFLICT (from_path) DO UPDATE SET to_path = excluded.to_path",
+            &[text(from), text(to), int(now)?],
+        )?;
+        self.batch("put_redirect_raw", vec![put, bump(self)?])
+            .await
+            .map(drop)
+    }
+
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()> {
         // save_post shares the statements and bumps once itself, so the bump is added here.
-        let mut stmts = put_redirect_stmts(self, from, to, now)?;
+        let lang = site_lang(self).await?;
+        let mut stmts = Vec::new();
+        // The owner's rows must not hide a published post: refused while one lives there.
+        if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
+            stmts.push(super::guard(
+                self,
+                "put_redirect_not_live",
+                "NOT EXISTS (SELECT 1 FROM posts WHERE status = 'published' AND lang = ? AND slug = ?)",
+                &[text(&l), text(&slug)],
+            )?);
+        }
+        stmts.extend(put_redirect_stmts(self, &lang, from, to, now)?);
         stmts.push(bump(self)?);
-        self.batch("put_redirect", stmts).await.map(drop)
+        match self.batch_guarded("put_redirect", stmts).await {
+            Ok(_) => Ok(()),
+            Err(super::Failure::Guard) => Err(from_is_live()),
+            Err(super::Failure::Error(e)) => Err(e),
+        }
     }
 
     async fn delete_redirect(&self, from: &str) -> Result<()> {
+        let lang = site_lang(self).await?;
+        let from = normalize_from(from);
+        let both = [text(&from), text(&other_spelling(&lang, &from))];
         let bump = bump_if(
             self,
-            "EXISTS (SELECT 1 FROM redirects WHERE from_path = ?)",
-            &[text(from)],
+            "EXISTS (SELECT 1 FROM redirects WHERE from_path IN (?, ?))",
+            &both,
         )?;
         let del = self.stmt(
             "delete_redirect",
-            "DELETE FROM redirects WHERE from_path = ?",
-            &[text(from)],
+            "DELETE FROM redirects WHERE from_path IN (?, ?)",
+            &both,
         )?;
         self.batch("delete_redirect", vec![bump, del])
             .await

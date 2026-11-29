@@ -232,7 +232,7 @@ impl State {
         // A live path must not redirect away, but a draft must not turn a working old URL
         // into a 404 either: only a published save takes the path over.
         if post.status == PostStatus::Published {
-            self.redirects.remove(&new_path);
+            self.take_path(&new_path);
         }
         if was_published || post.status == PostStatus::Published {
             self.bump();

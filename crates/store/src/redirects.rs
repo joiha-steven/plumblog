@@ -15,13 +15,224 @@ pub struct Redirect {
 pub trait RedirectStore {
     /// The target of `path`, if redirected.
     async fn find_redirect(&self, path: &str) -> Result<Option<String>>;
+    /// The reader's 404 lookup, in one statement: follows the rows from `path` (each URL as
+    /// `/<slug>` or `/<default_lang>/<slug>`) up to [`MAX_HOPS`] and answers the last target,
+    /// or `refused` on a cycle or a longer chain. `None` when `path` has no row.
+    async fn find_redirect_hit(
+        &self,
+        path: &str,
+        default_lang: &str,
+    ) -> Result<Option<RedirectHit>>;
     /// `InvalidInput` if `from == to`. Upserts `from -> to` (`created_at = now`), rewrites
     /// every redirect that pointed to `from` to point to `to` (no chains) and deletes the
     /// redirect from `to`, if any (no loops). One atomic write; bumps the content version
     /// (reader responses depend on redirects).
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()>;
+    /// Writes one row exactly as given: no normalizing, no collapsing, bumps the version.
+    /// Only for tests that need rows an older build could have written; never call it
+    /// from a request.
+    /// Exists only in test builds (feature `test-seed`); a store that does not override it refuses.
+    #[cfg(any(test, feature = "test-seed"))]
+    async fn put_redirect_raw(&self, from: &str, to: &str, now: i64) -> Result<()> {
+        let _ = (from, to, now);
+        Err(plumblog_model::Error::new(
+            plumblog_model::ErrorCode::InvalidInput,
+            "put_redirect_raw is not supported by this store",
+        ))
+    }
     /// Absent path is Ok and does not bump; otherwise bumps the content version.
     async fn delete_redirect(&self, from: &str) -> Result<()>;
     /// Ordered by `from_path`.
     async fn list_redirects(&self) -> Result<Vec<Redirect>>;
+}
+
+/// Redirects the reader follows for one request, at most.
+pub const MAX_HOPS: usize = 5;
+
+/// What the reader's 404 lookup found: where the chain of rows from the request ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RedirectHit {
+    /// The last target.
+    pub to: String,
+    /// The chain came back to a URL it had visited, or ran past [`MAX_HOPS`]: not followed.
+    pub refused: bool,
+}
+
+/// Follows rows from `path` through `get`, both spellings of each URL (exact first), exactly
+/// as the D1 statement does: the memory store and the contract share this definition.
+pub fn follow_redirects(
+    default_lang: &str,
+    path: &str,
+    get: impl Fn(&str) -> Option<String>,
+) -> Option<RedirectHit> {
+    let mut seen = vec![path.to_owned(), other_spelling(default_lang, path)];
+    let mut cur = path.to_owned();
+    let mut hops = 0;
+    loop {
+        let Some(to) = get(&cur).or_else(|| get(&other_spelling(default_lang, &cur))) else {
+            return (hops > 0).then_some(RedirectHit {
+                to: cur,
+                refused: false,
+            });
+        };
+        hops += 1;
+        if hops > MAX_HOPS || seen.contains(&to) {
+            return Some(RedirectHit { to, refused: true });
+        }
+        seen.push(to.clone());
+        seen.push(other_spelling(default_lang, &to));
+        cur = to;
+    }
+}
+
+/// Percent-encodes non-ASCII bytes the way requests arrive and uppercases the hex of existing
+/// escapes, so a stored path equals the path the reader sees.
+fn encode(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut out = String::with_capacity(path.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'%'
+            && i + 2 < bytes.len()
+            && bytes[i + 1].is_ascii_hexdigit()
+            && bytes[i + 2].is_ascii_hexdigit()
+        {
+            out.push('%');
+            out.push(char::from(bytes[i + 1].to_ascii_uppercase()));
+            out.push(char::from(bytes[i + 2].to_ascii_uppercase()));
+            i += 3;
+        } else if b >= 0x80 {
+            out.push('%');
+            out.push(char::from(b"0123456789ABCDEF"[usize::from(b >> 4)]));
+            out.push(char::from(b"0123456789ABCDEF"[usize::from(b & 15)]));
+            i += 1;
+        } else {
+            out.push(char::from(b));
+            i += 1;
+        }
+    }
+    out
+}
+
+/// A row's `from_path` as the reader matches it: encoded as requests arrive, no trailing
+/// slash (the reader strips it before the lookup). Nothing else changes, so the owner's
+/// paths stay as given and a language-scoped row keeps its `/<lang>/` prefix.
+#[must_use]
+pub fn normalize_from(path: &str) -> String {
+    let mut out = encode(path);
+    if out.len() > 1 && out.ends_with('/') {
+        out.pop();
+    }
+    out
+}
+
+/// A row's `to_path`: only encoded. A trailing slash or a query is part of the target
+/// (`/vi/`, `/search?q=a/`), so it is never stripped.
+#[must_use]
+pub fn normalize_to(path: &str) -> String {
+    encode(path)
+}
+
+/// The same URL in its other spelling: `/<slug>` is `/<default lang>/<slug>` and
+/// `/author/<slug>` is `/<default lang>/author/<slug>`, and back. The path itself when it has
+/// no other (any other language, any deeper path).
+#[must_use]
+pub fn other_spelling(default_lang: &str, path: &str) -> String {
+    let single = |s: &str| !s.is_empty() && !s.contains('/');
+    let Some(rest) = path.strip_prefix('/') else {
+        return path.to_owned();
+    };
+    if single(rest) {
+        return format!("/{default_lang}/{rest}");
+    }
+    if let Some(slug) = rest.strip_prefix("author/").filter(|s| single(s)) {
+        return format!("/{default_lang}/author/{slug}");
+    }
+    match rest
+        .strip_prefix(default_lang)
+        .and_then(|r| r.strip_prefix('/'))
+    {
+        Some(slug) if single(slug) => format!("/{slug}"),
+        Some(r) => match r.strip_prefix("author/").filter(|s| single(s)) {
+            Some(slug) => format!("/author/{slug}"),
+            None => path.to_owned(),
+        },
+        None => path.to_owned(),
+    }
+}
+
+/// The `(lang, slug)` of the post a path would be: `/<slug>` is the default language's,
+/// `/<lang>/<slug>` another's; `None` for any other shape (a deeper path, an author URL...).
+#[must_use]
+pub fn post_key(default_lang: &str, path: &str) -> Option<(String, String)> {
+    let single = |s: &str| !s.is_empty() && !s.contains('/');
+    let rest = path.strip_prefix('/')?;
+    if single(rest) {
+        return Some((default_lang.to_owned(), rest.to_owned()));
+    }
+    let (lang, slug) = rest.split_once('/')?;
+    (plumblog_model::is_lang(lang) && single(slug)).then(|| (lang.to_owned(), slug.to_owned()))
+}
+
+/// The error of a redirect away from a published post's path.
+#[must_use]
+pub fn from_is_live() -> plumblog_model::Error {
+    plumblog_model::Error::new(
+        plumblog_model::ErrorCode::RedirectFromLive,
+        "from: a published page lives at this address",
+    )
+    .at("from")
+}
+
+/// The default language from the stored `site_lang` JSON (`"vi"`), as the reader reads it:
+/// the stored value when it is a language code ([`plumblog_model::is_lang`]), else `en`.
+#[must_use]
+pub fn default_lang(value_json: Option<&str>) -> String {
+    value_json
+        .and_then(|v| v.strip_prefix('"')?.strip_suffix('"'))
+        .filter(|l| plumblog_model::is_lang(l))
+        .map_or_else(|| "en".to_owned(), str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{default_lang, normalize_from, normalize_to, other_spelling};
+
+    #[test]
+    fn from_is_normalized_and_to_only_encoded() {
+        assert_eq!(normalize_from("/old/"), "/old");
+        assert_eq!(normalize_from("/"), "/");
+        assert_eq!(normalize_from("/en/a"), "/en/a");
+        assert_eq!(normalize_from("/b\u{e0}i"), "/b%C3%A0i");
+        assert_eq!(normalize_from("/c%c3%a0/"), "/c%C3%A0");
+        assert_eq!(normalize_from("/100%"), "/100%");
+        assert_eq!(normalize_to("/vi/"), "/vi/");
+        assert_eq!(normalize_to("/search?q=a/"), "/search?q=a/");
+        assert_eq!(normalize_to("/b\u{e0}i"), "/b%C3%A0i");
+    }
+
+    #[test]
+    fn a_url_has_at_most_two_spellings() {
+        assert_eq!(other_spelling("en", "/a"), "/en/a");
+        assert_eq!(other_spelling("en", "/en/a"), "/a");
+        assert_eq!(other_spelling("en", "/vi/a"), "/vi/a");
+        assert_eq!(other_spelling("en", "/en/a/b"), "/en/a/b");
+        assert_eq!(other_spelling("en", "/enigma"), "/en/enigma");
+        assert_eq!(other_spelling("en", "/"), "/");
+        assert_eq!(other_spelling("en", "/author/mai"), "/en/author/mai");
+        assert_eq!(other_spelling("en", "/en/author/mai"), "/author/mai");
+        assert_eq!(other_spelling("en", "/vi/author/mai"), "/vi/author/mai");
+        assert_eq!(other_spelling("en", "/author/mai/x"), "/author/mai/x");
+    }
+
+    #[test]
+    fn the_default_language_reads_like_the_reader() {
+        assert_eq!(default_lang(Some("\"vi\"")), "vi");
+        assert_eq!(default_lang(Some("\"es-419\"")), "es-419");
+        assert_eq!(default_lang(Some("\"EN\"")), "en");
+        assert_eq!(default_lang(Some("\"e\"")), "en");
+        assert_eq!(default_lang(Some("42")), "en");
+        assert_eq!(default_lang(None), "en");
+    }
 }
