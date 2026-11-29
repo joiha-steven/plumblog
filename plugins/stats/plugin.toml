@@ -1,0 +1,9 @@
+name = "stats"
+version = "0.1.0"
+slots = ["body_end"]
+
+[options.respect_dnt]
+type = "toggle"
+label = "options.respect_dnt"
+help = "options.respect_dnt_help"
+default = false

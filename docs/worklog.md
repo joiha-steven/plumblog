@@ -3,6 +3,15 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in the decision
 log of `docs/ARCHITECTURE.md`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-11-30
+
+Done:
+- **Analytics, collection (part 2 of 6).** Bundled plugin `stats` (off by default) puts an
+  898 B gzip beacon at the end of reader pages; `POST /_pb/hit` is answered in `entry.mjs` without
+  wasm and writes to Analytics Engine; feed GETs count readers by user agent. Bundling a plugin no
+  longer adds D1 reads per page (theme and plugin options are one read). Migration 0013 adds
+  `stats_salt` (never in a backup) and `stats_daily`. Open: provisioning, read API, admin screen.
+
 ## 2026-11-29
 
 Done:

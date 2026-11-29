@@ -72,15 +72,10 @@ impl ExtSource for Flaky {
     fn content_version(&self) -> impl Future<Output = Result<u64, String>> {
         std::future::ready(Ok(7))
     }
-    fn theme_options(
+    fn render_options(
         &self,
         _: &str,
-    ) -> impl Future<Output = Result<Vec<(String, String)>, String>> {
-        std::future::ready(Err("d1 timeout".to_owned()))
-    }
-    fn enabled_plugins(
-        &self,
-    ) -> impl Future<Output = Result<Vec<(String, Vec<(String, String)>)>, String>> {
+    ) -> impl Future<Output = Result<plumblog_store::RenderOptions, String>> {
         std::future::ready(Err("d1 timeout".to_owned()))
     }
     fn comments(
@@ -162,4 +157,86 @@ fn a_preview_is_the_post_page_with_the_site_theme_and_options() {
         html.contains("</html>"),
         "nothing after the last script is lost"
     );
+}
+
+/// Counts the store reads `configured` makes (each `ExtSource` call is one D1 statement).
+struct Counting<'a>(Db<'a, MemoryStore>, std::cell::Cell<u32>);
+
+impl ExtSource for Counting<'_> {
+    async fn content_version(&self) -> Result<u64, String> {
+        self.1.set(self.1.get() + 1);
+        self.0.content_version().await
+    }
+    async fn render_options(&self, theme: &str) -> Result<plumblog_store::RenderOptions, String> {
+        self.1.set(self.1.get() + 1);
+        self.0.render_options(theme).await
+    }
+    async fn comments(
+        &self,
+        post: &super::source::StoredPost,
+        lang: &str,
+    ) -> Result<Option<plumblog_render::Comments>, String> {
+        self.1.set(self.1.get() + 1);
+        self.0.comments(post, lang).await
+    }
+}
+
+/// A bundled plugin, on or off, adds no store read to a page: the cron's subrequest budget
+/// and every cache miss pay the same as with no plugin at all.
+#[test]
+fn a_bundled_plugin_adds_no_store_read() {
+    use plumblog_render::Theme;
+    let none = Theme::load(
+        &super::source::THEME_FILES,
+        None,
+        Vec::new(),
+        super::THEME_ASSETS_URL,
+    )
+    .unwrap();
+    let bundled = crate::theme_runtime::embedded().unwrap();
+    assert!(!bundled.plugin_names().is_empty(), "stats is bundled");
+    let reads = |theme: &Theme, enabled: Option<bool>| {
+        let db = MemoryStore::default();
+        if let Some(enabled) = enabled {
+            run(db.put_plugin(plumblog_store::PluginState {
+                id: "stats".into(),
+                enabled,
+                disabled_reason: None,
+                updated_at: 1,
+            }))
+            .unwrap();
+        }
+        let c = Counting(Db(&db), std::cell::Cell::new(0));
+        let (_, complete) = run(super::configured(theme, &c)).unwrap();
+        assert!(complete);
+        c.1.get()
+    };
+    let base = reads(&none, None);
+    assert_eq!(base, 1);
+    assert_eq!(reads(bundled, None), base, "bundled, never switched");
+    assert_eq!(reads(bundled, Some(false)), base, "bundled, disabled");
+    assert_eq!(reads(bundled, Some(true)), base, "bundled, enabled");
+}
+
+/// The same three states as pages: the beacon is on the page only when `stats` is enabled,
+/// and its stored option reaches the script.
+#[test]
+fn the_beacon_follows_the_enabled_state_and_its_option() {
+    let beacon = "<script>(function(R){";
+    let db = MemoryStore::default();
+    assert!(!page(&db, "/").contains(beacon), "bundled, never switched");
+    let plugin = |enabled| plumblog_store::PluginState {
+        id: "stats".into(),
+        enabled,
+        disabled_reason: None,
+        updated_at: 1,
+    };
+    run(db.put_plugin(plugin(false))).unwrap();
+    assert!(!page(&db, "/").contains(beacon), "disabled");
+    run(db.put_plugin(plugin(true))).unwrap();
+    let on = page(&db, "/");
+    assert_eq!(on.matches(beacon).count(), 1);
+    assert!(on.contains("})(0)</script>"));
+    run(db.put_option(OptionOwner::Plugin, "stats", "respect_dnt", "true", 2)).unwrap();
+    assert!(page(&db, "/").contains("})(1)</script>"), "option applied");
 }

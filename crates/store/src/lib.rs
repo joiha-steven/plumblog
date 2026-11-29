@@ -52,7 +52,7 @@ pub use reader::{
     ReaderStore, ReaderTag, ReaderTaxonPage, year_bounds, year_of,
 };
 pub use redirects::{Redirect, RedirectStore};
-pub use settings::{OptionOwner, PluginState, SettingsStore};
+pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{
     ChallengePurpose, ChallengeStore, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY, LoginLimitStore,
     MAX_FAILURE_KEYS, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,

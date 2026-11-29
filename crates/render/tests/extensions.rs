@@ -707,3 +707,39 @@ fn declarations_carry_text_in_the_asked_language_with_english_behind() {
     assert_eq!(option(&hello, "cover")["label"], "Cover");
     assert!(theme.declarations(Some("nope"), "en").is_none());
 }
+
+/// The bundled `stats` plugin (plugins/stats): one inline beacon at the end of the body when
+/// enabled, nothing when not. The script's behaviour is tested in tools/theme-test.
+#[test]
+fn the_stats_plugin_puts_one_beacon_at_the_end_of_the_body() {
+    let files = dir_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/stats"));
+    let stats = Plugin::load("stats", &refs(&files), "/plugin/stats").unwrap();
+    let theme = theme_with(&spring(), vec![stats]).unwrap();
+    let on = |stored: Vec<(String, String)>| theme.with_options(&[], &[("stats".into(), stored)]).0;
+
+    let r = home(&on(vec![]));
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert_eq!(r.html.matches("<script>(function(R){").count(), 1);
+    assert_eq!(r.html.matches("/_pb/hit").count(), 1);
+    let at = r.html.find("<script>(function(R){").unwrap();
+    assert!(
+        at > r.html.find("</footer>").unwrap(),
+        "after the page content"
+    );
+    assert!(
+        r.html[at..]
+            .trim_end()
+            .ends_with("</script>\n</body>\n</html>")
+    );
+    assert!(
+        r.html.contains("})(0)</script>"),
+        "respect_dnt defaults to off"
+    );
+
+    let dnt = home(&on(vec![s("respect_dnt", "true")]));
+    assert!(dnt.html.contains("})(1)</script>"));
+
+    // Disabled: not a byte of it.
+    let off = home(&theme);
+    assert!(!off.html.contains("_pb/hit") && !off.html.contains("<script>(function"));
+}

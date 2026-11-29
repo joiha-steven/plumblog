@@ -38,6 +38,12 @@ binding = "CF_VERSION_METADATA"
 binding = "MEDIA"
 bucket_name = "plumblog-dev"
 
+# Analytics (crates/worker/js/entry.mjs). Locally writeDataPoint is a no-op that cannot be read
+# back; stats.test.mjs swaps in a recorder.
+[[analytics_engine_datasets]]
+binding = "STATS"
+dataset = "plumblog_dev"
+
 # Lets a test build (feature contract-tests) serve /__contract, which empties the database,
 # and /__webhooks/*.
 [vars]
