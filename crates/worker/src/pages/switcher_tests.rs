@@ -13,6 +13,7 @@ fn get(db: &MemoryStore, path: &str) -> (u16, String) {
     match run(render(&Db(db), &Db(db), &Db(db), path, "")).unwrap() {
         Outcome::Page { status, body, .. } => (status, body),
         Outcome::Redirect(to) => (301, to),
+        Outcome::TempRedirect(to) => (302, to),
     }
 }
 

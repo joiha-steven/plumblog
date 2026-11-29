@@ -48,6 +48,9 @@ pub enum Outcome {
         cacheable: bool,
     },
     Redirect(String),
+    /// `/favicon.ico` only: a 302 browsers may keep for an hour, since the target follows the
+    /// `site_icon` setting and a permanent redirect would pin the old icon.
+    TempRedirect(String),
 }
 
 /// Why a page could not be rendered: the theme's templates failed (a pushed theme may then
@@ -124,6 +127,25 @@ fn cache_policy(status: u16, cacheable: bool) -> (bool, &'static str) {
     }
 }
 
+/// The icon and the manifest are re-requested by browsers far more often than they change, and
+/// a revalidation costs a content-version read: they stay fresh for 5 minutes, so an icon or
+/// title change shows within that time. The edge copy and the `ETag` are as for pages.
+const FILE_CACHE_CONTROL: &str = "public, max-age=300, s-maxage=31536000";
+
+/// [`cache_policy`], with the longer browser freshness of the icon and the manifest.
+fn policy_for(content_type: &str, status: u16, cacheable: bool) -> (bool, &'static str) {
+    let (store, control) = cache_policy(status, cacheable);
+    let file = content_type == docs::SVG || content_type == docs::MANIFEST;
+    (
+        store,
+        if store && file {
+            FILE_CACHE_CONTROL
+        } else {
+            control
+        },
+    )
+}
+
 /// Same content version, theme and engine build means the same bytes, so browsers may
 /// revalidate.
 fn etag(version: u64) -> String {
@@ -176,14 +198,32 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     };
     let render_ms = worker::Date::now().as_millis().saturating_sub(started);
 
+    let temporary = matches!(outcome, Outcome::TempRedirect(_));
     match outcome {
-        // `to` comes from routes:: builders (a `/`-rooted path without `//`); it is appended
-        // to our own origin, never resolved against the request, so it cannot leave the site.
-        Outcome::Redirect(to) => {
+        // `to` is a `/`-rooted path without `//`, from `routes::` builders or a validated
+        // `site_icon`; it is appended to our own origin, never resolved against the request,
+        // so it cannot leave the site.
+        Outcome::Redirect(to) | Outcome::TempRedirect(to) => {
             if !to.starts_with('/') || to.starts_with("//") {
                 return Ok(failure(&format!("refused redirect target {to:?}")));
             }
-            Response::redirect_with_status(worker::Url::parse(&format!("{origin}{to}"))?, 301)
+            let url = worker::Url::parse(&format!("{origin}{to}"))?;
+            if !temporary {
+                return Response::redirect_with_status(url, 301);
+            }
+            // A redirect from `Response::redirect` has immutable headers, so build this one.
+            let h = Headers::new();
+            h.set("location", url.as_str())?;
+            h.set("cache-control", "public, max-age=3600")?;
+            h.set("x-plumblog-cache", lookup.label())?;
+            let mut resp = Response::empty()?.with_status(302).with_headers(h);
+            // Bots ask for /favicon.ico constantly: keep this answer under the versioned page
+            // key too, so entry.mjs serves repeats without loading wasm or reading D1 beyond
+            // the version. It follows the content version, so a `site_icon` change misses.
+            if matches!(lookup, cache::Lookup::Miss) {
+                cache::put_later(ctx, env, key, resp.cloned()?, None);
+            }
+            Ok(resp)
         }
         Outcome::Page {
             status,
@@ -196,7 +236,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             // Server-Timing lets local runs and DevTools see render cost; on Cloudflare the
             // clock stands still while code runs, so it reads 0 there.
             h.set("server-timing", &format!("render;dur={render_ms}"))?;
-            let (store, cache_control) = cache_policy(status, cacheable);
+            let (store, cache_control) = policy_for(content_type, status, cacheable);
             if store {
                 h.set("etag", &etag)?;
             }
@@ -301,7 +341,7 @@ async fn render_stored(
     else {
         return Ok(None);
     };
-    let (store, cache_control) = cache_policy(status, cacheable);
+    let (store, cache_control) = policy_for(content_type, status, cacheable);
     let key = cache::store_key(id, version, crate::theme_runtime::cache_tag(), path);
     if !store || !cache::may_store(true, false, body.len(), &key, cache::store_limit(env)) {
         return Ok(None);
@@ -366,7 +406,9 @@ async fn live<S: ExtSource + SearchSource>(
             let url = worker::Url::parse(&format!("{origin}{to}"))?;
             return Response::redirect_with_status(url, 301);
         }
-        Outcome::Redirect(to) => return Ok(failure(&format!("live page redirected to {to:?}"))),
+        Outcome::Redirect(to) | Outcome::TempRedirect(to) => {
+            return Ok(failure(&format!("live page redirected to {to:?}")));
+        }
     };
     let h = Headers::new();
     h.set("content-type", content_type)?;
@@ -652,21 +694,9 @@ async fn route(
         Route::Search { lang: Some(l) } if l == settings.lang => {
             return Ok(Outcome::Redirect(search_redirect(query)));
         }
-        // A post stored with the slug `search` in a listed language was served here before the
-        // search page took the address, and stays served when the request is no search
-        // (no `q`); the form, when there is no such post, is never cached.
         Route::Search { lang: Some(l) } if settings.languages.contains(&l) => {
-            let stored = if query.is_empty() {
-                p.post(&l, "search", ext).await?
-            } else {
-                None
-            };
-            if stored.is_some() {
-                stored
-            } else {
-                form_only = query.is_empty();
-                p.search(search, query, &l).await?
-            }
+            p.lang_search(search, ext, query, &l, &mut form_only)
+                .await?
         }
         Route::Feed { lang, format } => {
             return Ok(match p.feed(&settings, lang.as_deref(), format).await? {
@@ -677,6 +707,10 @@ async fn route(
         Route::Sitemap => return Ok(doc(docs::XML, p.sitemap(&settings).await?)),
         Route::Robots => return Ok(doc(docs::TEXT, docs::robots(origin))),
         Route::Llms => return Ok(doc(docs::TEXT, p.llms(&settings).await?)),
+        Route::Icon => return Ok(doc(docs::SVG, p.icon_svg())),
+        Route::IconMaskable => return Ok(doc(docs::SVG, p.icon_maskable_svg())),
+        Route::Manifest => return Ok(doc(docs::MANIFEST, p.manifest())),
+        Route::Favicon => return Ok(favicon(&settings)),
         // `/<seg>/search` where `seg` is no site language: an ordinary post path as before.
         Route::Search { lang: Some(l) } => p.post(&l, "search", ext).await?,
         // A language home past page 1 of an unlisted language, or nothing at all.
@@ -718,6 +752,13 @@ fn lang_choice(s: &Settings, lang: Option<&str>) -> Choice {
 }
 
 const HTML: &str = "text/html; charset=utf-8";
+
+/// `/favicon.ico`: only a site-relative icon can be a redirect (see `serve`); an off-site icon
+/// is linked from the page and the manifest, and a bare /favicon.ico gets the mark.
+fn favicon(settings: &Settings) -> Outcome {
+    let to = settings.icon.as_deref().filter(|i| i.starts_with('/'));
+    Outcome::TempRedirect(to.unwrap_or(routes::ICON).to_owned())
+}
 
 /// `/search` with the query kept, for the default language's `/<lang>/search`.
 fn search_redirect(query: &str) -> String {
@@ -957,6 +998,26 @@ impl<S: ReaderSource> Pages<'_, S> {
                 Vec::new()
             }
         }
+    }
+
+    /// `/<lang>/search` in a listed language. A post stored with the slug `search` was served
+    /// here before the search page took the address, and stays served when the request is no
+    /// search (no `q`); the form, when there is no such post, is never cached (`form_only`).
+    async fn lang_search(
+        &self,
+        search: &impl SearchSource,
+        ext: &impl ExtSource,
+        query: &str,
+        lang: &str,
+        form_only: &mut bool,
+    ) -> PageResult {
+        if query.is_empty()
+            && let Some(html) = self.post(lang, "search", ext).await?
+        {
+            return Ok(Some(html));
+        }
+        *form_only = query.is_empty();
+        self.search(search, query, lang).await
     }
 
     async fn post(&self, lang: &str, slug: &str, ext: &impl ExtSource) -> PageResult {
@@ -1454,11 +1515,9 @@ fn site(s: &Settings, lang: &str) -> Site {
         feed_url: routes::feed(feed_lang, routes::FeedFormat::Atom),
         rss_url: routes::feed(feed_lang, routes::FeedFormat::Rss),
         json_feed_url: routes::feed(feed_lang, routes::FeedFormat::Json),
-        image_url: None,
+        image_url: s.image.clone(),
         author: None,
-        // No site icon yet (issue: installable web apps); `data:,` stops the browser from
-        // requesting /favicon.ico for nothing.
-        icon_url: "data:,".to_owned(),
+        icon_url: s.icon.clone().unwrap_or_else(|| routes::ICON.to_owned()),
         footer: s.footer.clone(),
         nav: Vec::new(),
         languages: if s.languages.len() < 2 {
