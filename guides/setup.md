@@ -18,13 +18,13 @@ blog deploy --bundle <dir>
 2. `blog setup` makes the database, media bucket, Worker, secrets, Turnstile and a one-time
    setup code for the owner. Safe to run again. `--domain <host>` adds a custom domain.
 3. `blog deploy` downloads this version's release bundle once and checks it against the hash
-   built into `blog`; a build from source needs `--build` (builds in the plumblog checkout) or
-   `--bundle <dir>`. Order: token; a Time Travel bookmark (always) and a SQL dump into
-   `backups/` (when migrations are pending, or with `--export`; read through the query API, so
-   the site stays up and the reads count against D1's daily limit); migrations; static files; a
-   new Worker version; switch; cron; check `/healthz` and `/`. If the check fails within 60 s
-   the previous version goes back by itself (`deploy.smoke_failed`). Steps are recorded under
-   `deploys` in `site.local.toml`.
+   built into `blog`; a build from source needs `--build` or `--bundle <dir>`. Order: token; a
+   Time Travel bookmark (always) and a SQL dump into `backups/` (when migrations are pending, or
+   with `--export`; read through the query API, so the site stays up and the reads count against
+   D1's daily limit); migrations; static files; a new Worker version; switch; cron; check
+   `/healthz` and `/`. If the check fails within 60 s the previous version goes back by itself
+   (`deploy.smoke_failed`). Steps go under `deploys` in `site.local.toml`. The next run on this
+   machine takes over a killed run's `.blog-deploy.lock`; other locks: see the error.
 4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and
    create their account. The code works once, for 24 hours; `blog setup` again prints a new
    one while no owner exists. Never store or log the code.

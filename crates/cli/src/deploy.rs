@@ -341,36 +341,8 @@ fn put_record(run: &mut Run, rec: &DeployRecord) -> Result<(), Failure> {
     )
 }
 
-/// One setup, deploy or rollback at a time per site folder: two runs would race on the
-/// migrations and the state file. A lock left by a crash is named in the error, to be
-/// removed by hand.
-pub(crate) struct Lock(PathBuf);
-
-pub const LOCK_FILE: &str = ".blog-deploy.lock";
-
-impl Lock {
-    pub(crate) fn take(cx: &Context) -> Result<Self, Failure> {
-        let p = cx.dir.join(LOCK_FILE);
-        match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-            Ok(mut f) => {
-                let _ = writeln!(f, "{}", std::process::id());
-                Ok(Self(p))
-            }
-            Err(e) => Err(Failure::new(
-                Code::DeployLocked,
-                cx.text,
-                key!("cli.error.deploy_locked"),
-                &[("path", p.display().to_string()), ("reason", e.to_string())],
-            )),
-        }
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
+pub use crate::lock::LOCK_FILE;
+pub(crate) use crate::lock::Lock;
 
 /// What the export is for: only the wording of its failures differs.
 #[derive(Clone, Copy, PartialEq, Eq)]
