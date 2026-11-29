@@ -29,7 +29,8 @@ Images: from the export's uploads folder, or download the URLs the posts use.
    from the old name to the new id.
 3. Images: upload each file (`POST /api/v1/media`) with `sha256`, the lowercase hex SHA-256
    of its bytes, and keep a map from every old URL (full size and resized variants) to the
-   answer's `src`.
+   answer's `src`. Then make each image's sizes and add them (`blog guide write`, "Sizes"):
+   the Worker does not resize, so imported images are served at full weight until you do.
 4. Posts: convert the body to Markdown, rewrite image and internal links with the maps, then
    `POST /api/v1/posts` with the old `slug` (folded to `a-z0-9-`), `lang`, `title`,
    `excerpt`, `tags`, `kind`, and status: published posts as `published` with the original
@@ -37,7 +38,9 @@ Images: from the export's uploads folder, or download the URLs the posts use.
 5. Old URLs: for each post whose old path differs from `/<slug>`, an owner token adds
    `PUT /api/v1/redirects` `{"from": "/2019/05/old-slug/", "to": "/old-slug"}`.
 6. Check: counts match the dry run, `GET /api/v1/media?missing_alt=true` is empty or reported,
-   and every failure in the log is explained to the owner.
+   `GET /api/v1/media?missing_sizes=true` is empty (follow `next_cursor` to the end; else tell
+   the owner to press "Make sizes" in the admin's media library), a `media.missing_sizes` notice
+   on a post is a to-do, and every failure in the log is explained to the owner.
 
 ## Converting
 

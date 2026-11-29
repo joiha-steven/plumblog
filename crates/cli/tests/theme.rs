@@ -409,6 +409,53 @@ fn check_warns_without_failing_for_hard_coded_text_and_colors() {
 }
 
 #[test]
+fn check_fails_a_template_id_without_an_underscore() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "templates/404.html", |s| {
+        format!(
+            "{s}\n<div id=\"notes\"></div><div id=\"ok_id\"></div><div id=\"row_{{{{ 1 }}}}\"></div>\n"
+        )
+    });
+    let f = findings(&dir);
+    let hits: Vec<_> = f.iter().filter(|x| x.kind == Kind::ThemeIdName).collect();
+    assert_eq!(hits.len(), 1, "{f:?}");
+    assert_eq!(hits[0].level, Level::Error);
+    assert_eq!(hits[0].file, "templates/404.html");
+    assert!(hits[0].line.is_some());
+    let out = theme::check_theme(&en(), &dir).unwrap_err().1; // a failing check
+    assert!(
+        out.contains("[theme.id_underscore] templates/404.html:"),
+        "{out}"
+    );
+    assert!(out.contains("\"notes\""), "{out}");
+}
+
+#[test]
+fn core_anchors_need_no_underscore_but_lookalikes_do() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "templates/404.html", |s| {
+        format!(
+            "{s}\n<section id=\"comments\"></section><li id=\"c12\"></li><li id=\"c{{{{ 1 }}}}\"></li>\n\
+             <p id=\"comment\"></p><p id=\"c12x\"></p><p id=\"comments-1\"></p>\n"
+        )
+    });
+    let f = findings(&dir);
+    let bad: Vec<_> = f
+        .iter()
+        .filter(|x| x.kind == Kind::ThemeIdName)
+        .map(|x| x.args[0].1.clone())
+        .collect();
+    assert_eq!(bad, ["comment", "c12x", "comments-1"], "{f:?}");
+}
+
+#[test]
+fn the_default_theme_has_no_id_without_an_underscore() {
+    let (_t, dir) = fresh_theme("t");
+    let f = findings(&dir);
+    assert!(f.iter().all(|x| x.kind != Kind::ThemeIdName), "{f:?}");
+}
+
+#[test]
 fn check_speaks_vietnamese_with_the_same_codes() {
     let (_t, dir) = fresh_theme("t");
     std::fs::write(dir.join(".env"), "x").unwrap();

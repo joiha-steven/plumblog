@@ -10,7 +10,7 @@ const SRC = readFileSync(new URL("../../themes/spring/assets/spring.js", import.
 
 // Mirrors themes/spring/templates/post.html (English locale).
 const SECTION = `<section class="comments" id="comments">
-  <template id="comment-notices">
+  <template id="comment_notices">
     <p data-code="pending">Thanks. Pending.</p>
     <p data-code="error">Generic error.</p>
     <p data-code="comments.too_many_links">Too many links.</p>

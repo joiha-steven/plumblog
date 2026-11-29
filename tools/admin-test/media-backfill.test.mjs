@@ -2,7 +2,9 @@
 // work, which are someone else's, and how one picture's run ends.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { build } from "esbuild";
+import { WIDTHS, pickWidths } from "../../web/admin/src/encode/plan.ts";
 
 const root = new URL("../../", import.meta.url);
 const out = await build({ entryPoints: [new URL("web/admin/src/media/logic.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
@@ -71,3 +73,18 @@ test("a picture is done when a size is stored, else it fails for a reason a pers
   assert.equal(m.backfillOutcome({ storeFailed: false, made: 0, skipped: [{ reason: "decode_failed" }] }), "unreadable");
   assert.equal(m.backfillOutcome({ storeFailed: false, made: 0, skipped: [{ reason: "encoder_unavailable" }] }), "none");
 });
+
+// The rule lives in Rust (crates/model/src/sizes.rs); the browser keeps a copy. The same cases run
+// against both, so a change to one without the other fails here or in `cargo test -p plumblog-model`.
+const shared = JSON.parse(readFileSync(new URL("crates/model/tests/sizes-cases.json", root), "utf8"));
+
+test("the widths equal the Rust ones", () => {
+  assert.deepEqual([...WIDTHS], shared.widths);
+});
+
+for (const c of shared.cases) {
+  test(`shared case: ${c.name}`, () => {
+    assert.deepEqual(pickWidths(c.width), c.expected_widths);
+    assert.equal(m.lacksSizes({ width: c.width, height: c.height, variants: c.variants }), c.lacks);
+  });
+}
