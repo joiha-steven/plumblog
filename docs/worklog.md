@@ -6,9 +6,13 @@ log of `docs/ARCHITECTURE.md`, the detail in the PR or issue. Update it when a w
 ## 2026-11-29
 
 Done:
-- **Demo is live as production** at https://demo-plumblog.stevensdesk.com, running main.
-  Backup and restore drill passed on a throwaway site (deleted after); README "deploy your own"
-  dry read passed.
+- **First production deploy done (#23 closed).** The demo at https://demo-plumblog.stevensdesk.com
+  runs main. Backup (928 rows, 246 files) and a restore drill passed on a throwaway site (deleted
+  after); README "deploy your own" dry read passed. Final Lighthouse, 3 runs per page: desktop 100
+  on all 8 pages; mobile 100 on homes, tag and search, series 99-100, image posts 94-98 (#175);
+  a11y and best practices 100; CLS at most 0.005; observed LCP 0.34-0.78 s.
+- **Default theme renamed `minimal` -> `spring` (#184).** Migration 0009 copies saved options; the
+  demo kept its colours, checked before and after the deploy.
 - **Speed.**
   - Cron gate: idle runs 1-3 ms (#157).
   - Search results cached at the edge: median 1 ms, none over 10 ms (#165).
@@ -20,7 +24,7 @@ Done:
   - `<picture>` for body images and covers (#156, #158).
   - "Make sizes" for old pictures (#164).
   - Library picker in the editor (#167).
-  - Own-width size for small originals (#174).
+  - Own-width size for small originals (#174); in-browser AVIF done (#13 closed).
   - Admin media tiles (#166, #172).
 - **Safety.**
   - Users API guards (#139).
@@ -31,19 +35,17 @@ Done:
 - **CI and checks.**
   - Two CI shards, ~11 min (#169, #170).
   - Machine-wide check lock (#155).
-  - Flaky route tests fixed (#171).
+  - Flaky route tests fixed (#171); load-proof timing test (#176, #119 closed).
   - `main` is branch-protected: PRs need a green `check`.
 - **Docs.**
   - README, guides and GitHub About rewritten, plain and honest (#178).
-  - AGENTS.md: sites, secrets and how changes land.
-  - Skills `deploy-demo` and `reader-lighthouse` (#177).
+  - AGENTS.md: public repo, demo and landing rules; this work log (#185).
+  - Skills `deploy-demo`, `reader-lighthouse` (#177), `throwaway-site`, `land-pr` (#182);
+    `scripts/drill-teardown` refuses non-drill names and non-loopback API overrides (#183).
 - **Public repo hygiene.** No secret locations in the repo, PRs or issues; 23 old texts scrubbed.
 
 In progress:
-- Final Lighthouse on the demo, then close #23 and #13.
-- Load-proof timing test (#119).
-- Rename the default theme `minimal` to `spring`, with an upgrade path for existing sites.
-- Skills `throwaway-site` and `land-pr` (#176).
+- Day-long cron check on the demo (ends about 22:00 UTC); summary goes in the next entry.
 
 Open:
 - #179 comments can't be approved (bug).
@@ -51,3 +53,6 @@ Open:
 - #181 restore doesn't bring back media.
 - #168 lower the CI test cap once shard times settle.
 - #160 MathML DOM size (optional).
+- README: say that a site folder outside the repo deploys with `--bundle`.
+- Logo and social preview image: the owner is making them; then README screenshots and a small
+  "how it runs" diagram.
