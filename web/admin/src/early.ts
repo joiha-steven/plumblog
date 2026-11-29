@@ -16,3 +16,19 @@ export function getOnce<T>(api: Api, path: string): Promise<Result<T>> {
   started.delete(path);
   return hit ?? api.call<T>("GET", path);
 }
+
+const pending = new Map<string, Promise<Result<unknown>>>();
+
+/** Starts `run` at boot under `key` (the request it makes, as the screen will build it) and returns its answer. */
+export function startEarlyAs<T>(key: string, run: () => Promise<Result<T>>): Promise<Result<T>> {
+  const p = run();
+  pending.set(key, p);
+  return p;
+}
+
+/** The early answer under `key` if one was started, else `run()`. Each answer serves one read. */
+export function takeEarly<T>(key: string, run: () => Promise<Result<T>>): Promise<Result<T>> {
+  const hit = pending.get(key) as Promise<Result<T>> | undefined;
+  pending.delete(key);
+  return hit ?? run();
+}

@@ -6,11 +6,12 @@
 
 import type { Api, ApiError, Me, MediaItem } from "../api/client";
 import { h } from "../dom";
+import { takeEarly } from "../early";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
 import { closePop, empty, failed, openPop, toast } from "../ui";
-import { FILTERS, type Filter, canDelete, canUpload, dimensions, filterOf, formatBytes, kindOf, mergePage, nameOf, queryFor, sizedSrc } from "./logic";
+import { FILTERS, type Filter, canDelete, canUpload, dimensions, filterOf, formatBytes, kindOf, mergePage, nameOf, queryFor, sizedSrc, FIRST_TILES, TILE_PX } from "./logic";
 import { mountBackfill } from "./backfill";
 import { guardFileDrops, mountUpload } from "./upload";
 
@@ -27,11 +28,8 @@ const filterName = (f: Filter): string =>
 const narrow = (): boolean => matchMedia("(max-width: 1099px)").matches;
 
 /** Placeholder tiles while the first page loads. */
-/** Widths asked of the stored sizes: a tile is at most about 240 CSS px, the details pane about 400, both shown at up to 2x density. */
-const TILE_PX = 480;
+/** Width asked of the stored sizes for the details pane: about 400 CSS px at up to 2x density. */
 const DETAIL_PX = 960;
-/** Tiles loaded first: two rows on a phone, the first row on a wide screen. */
-const FIRST_TILES = 4;
 
 function loadingTiles(): HTMLElement {
   const tiles = Array.from({ length: 8 }, () => {
@@ -53,6 +51,11 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   let hint: HTMLElement | undefined;
   /** Starts the "Make sizes" count after the first page is drawn; undefined without `media.upload` or once started. */
   let startBackfill: (() => void) | undefined;
+  /**
+   * Until the first tiles have decoded, the others wait for their source: on a phone's bandwidth the
+   * page's other pictures would share it with the first tiles, one of which is the page's LCP.
+   */
+  let firstShown = false;
   /** The first page failed and shows Try again; an upload must not replace that. */
   let loadFailed = false;
   /** Pictures uploaded while the first page was loading (or after it failed); merged on top when a page lands. */
@@ -107,7 +110,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
         "span",
         { class: "tile-img" },
         // `loading` before `src`: an image starts loading the moment it gets a source, detached or not.
-        h("img", { ...(first ? { fetchpriority: "high" } : { loading: "lazy" }), src: sizedSrc(m, TILE_PX), width: m.width, height: m.height, alt: "" }),
+        h("img", { ...(first ? { fetchpriority: "high" } : { loading: "lazy" }), ...(first || firstShown ? { src: sizedSrc(m, TILE_PX) } : { "data-src": sizedSrc(m, TILE_PX) }), width: m.width, height: m.height, alt: "" }),
         m.alt === "" ? lamp("badge-na") : null,
       ),
       h("span", { class: "tile-txt" }, h("span", { class: "fname" }, name), h("span", { class: "fmeta" }, metaOf(m))),
@@ -187,7 +190,9 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       tail.replaceChildren();
       body.replaceChildren(loadingTiles());
     }
-    const r = await api.media(queryFor(filter, cursor));
+    const q = queryFor(filter, cursor);
+    // The first page may already be on its way, started at boot beside `me` (main.ts).
+    const r = await takeEarly(JSON.stringify(q), () => api.media(q));
     if (mine !== gen) return;
     if (!r.ok) {
       if (r.error.code === "auth.unauthenticated") return;
@@ -210,10 +215,20 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     show(undefined, append ? before : undefined);
     // Added once the first page is drawn, below it, so it never moves anything on screen.
     if (hint && !hint.isConnected) tail.after(hint);
+    if (firstShown) return;
     const start = startBackfill;
     startBackfill = undefined;
-    // The count walks the whole library: after the first tiles are on screen, so it never competes with them.
-    if (start) void Promise.all([...body.querySelectorAll<HTMLImageElement>(".tile img[fetchpriority]")].map((i) => i.decode().catch(() => undefined))).then(start);
+    // The other tiles' pictures, then the count (it walks the whole library), once the first tiles are on screen.
+    const shown = Promise.all([...body.querySelectorAll<HTMLImageElement>(".tile img[fetchpriority]")].map((i) => i.decode().catch(() => undefined)));
+    // After the frame that paints them, not just their decode.
+    void shown.then(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))).then(() => {
+      firstShown = true;
+      for (const i of body.querySelectorAll<HTMLImageElement>(".tile img[data-src]")) {
+        i.src = i.dataset.src ?? "";
+        i.removeAttribute("data-src");
+      }
+      start?.();
+    });
   }
 
   // ---- details --------------------------------------------------------------------------

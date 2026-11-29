@@ -39,6 +39,11 @@ export function canDelete(m: Pick<MediaItem, "uploaded_by">, me: { id: number; r
   return m.uploaded_by === me.id || PERMISSION_ROLES["media.delete_any"].includes(me.role);
 }
 
+/** Width asked of the stored sizes for a tile: at most about 240 CSS px, shown at up to 2x density. */
+export const TILE_PX = 480;
+/** Tiles loaded first: two rows on a phone, the first row on a wide screen. */
+export const FIRST_TILES = 4;
+
 /**
  * The address of a stored WebP size at least `want` pixels wide (the widest when none is), for
  * screens that show the picture small: the original can be several megabytes, and a grid of them
