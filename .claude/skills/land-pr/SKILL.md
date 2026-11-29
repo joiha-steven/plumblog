@@ -1,0 +1,106 @@
+---
+name: land-pr
+description: Get a plumblog change from a branch to merged on main under branch protection - commit through the pre-commit check, open the PR, get the required "check" green, merge main in on conflicts, handle a worker-test cap hit, and clean up after merge. Use for every PR.
+---
+
+# Land a PR
+
+`main` is protected:
+- the status `check` is required, and it applies to admins too;
+- force-push and deletion are blocked;
+- direct pushes are rejected.
+
+Everything lands through a PR whose `check` is green. The main session merges. Never use
+`--no-verify`, `push -f`/`--force-with-lease`, `rebase` on a pushed branch, or a bare `git stash`.
+
+## 1. Branch
+
+One change per PR, on a fresh branch off main, in its own worktree:
+
+```sh
+git fetch -q origin
+git worktree add -b claude/<topic> .claude/worktrees/<session>-<topic> origin/main
+```
+
+## 2. Commit: the pre-commit hook runs the full check
+
+`scripts/check` sets `core.hooksPath=scripts/hooks`, and `scripts/hooks/pre-commit` runs `scripts/check`.
+A commit therefore takes as long as a full check: minutes locally, more under load. Run
+`git commit` in the background, not with a short timeout.
+
+The check takes a machine-wide lock (`/tmp/plumblog-check.lock`, `scripts/check-lock`), so parallel
+sessions queue instead of slowing each other:
+- `check: waiting for another scripts/check (pid N)` is normal; wait.
+- A dead holder is taken over by itself (`taking over a stale lock`). Never delete the lock by hand, and never kill another session's check.
+
+A red check blocks the commit. Fix the cause in the same branch. If a rule is wrong, change it
+in the same commit and say why (AGENTS.md). Never weaken a check.
+
+## 3. Push and open the PR
+
+```sh
+git push -u origin claude/<topic>
+gh pr create --title "<what changed>" --body-file <file>   # body: what, why, evidence; "Closes #N"
+```
+
+Then tell the app about it: `ccd_pr get_status`, then `bind_pr <url>` if it is not shown.
+Don't poll CI: Auto-fix and the main session watch it.
+
+## 4. CI: what "check" means
+
+`.github/workflows/check.yml` runs three jobs:
+
+| job | runs | typical |
+|---|---|---|
+| `check shard 1/2` | all of `scripts/check` plus shard 1's Worker test files, then `scripts/perf` | ~11 min (worker-test ~170 s) |
+| `check shard 2/2` | builds and runs shard 2's Worker test files | ~11 min (worker-test ~365 s) |
+| `check` | the required status; passes only if both shards passed | seconds |
+
+- A new push cancels the PR's older run, so only the latest commit's run counts.
+- Logs: `gh run view <run-id> --job <job-id> --log`.
+- Each shard prints a per-file timing table on stderr, ending in a totals line. Find it with `grep "worker-test:"` in the log.
+
+A failure unrelated to the change (a flaky test also seen on main): rerun only the failed jobs with
+`gh run rerun <run-id> --failed`. Say so on the PR, and open or update an issue for the flake.
+Never rerun until it is green without saying so.
+
+## 5. Merge conflict on docs/ARCHITECTURE.md
+
+Several PRs append to the decision log (`## Decision log`, one dated line each), so they often conflict.
+Merge main in. Never rebase:
+
+```sh
+git fetch -q origin && git merge origin/main
+# in the conflict, keep BOTH lines (theirs and yours), in date order; drop the markers
+git add docs/ARCHITECTURE.md && git commit --no-edit   # the hook runs the check again
+git push
+```
+
+For a conflict in code, resolve it by reading both sides. If tests change meaning, say so on the PR.
+
+## 6. worker-test hit its cap
+
+`worker-test: FAIL: run exceeded 900 s; files not yet reported finished ...` means a shard ran past
+`WORKER_TEST_TOTAL_MS` (`tools/worker-test/run.mjs`, 900 s per shard). The cap is a hang guard,
+not a speed gate.
+
+1. A single stuck test is normally named sooner by the per-test timer (`harness.mjs`). Look for that first.
+2. Compare the timing table with a recent green run on main (the totals line above):
+   - One file much slower -> that file or your change made it slow. Fix it.
+   - Everything slower -> the runner was slow. Rerun the failed jobs once.
+3. If the suite really outgrew the cap:
+   - rebalance `tools/worker-test/shards.json` from the measured table (`times_s`, about 40/60 between shards 1/2), or
+   - speed the slow files up (issue #168).
+
+   Never raise the cap without the timing table in the PR.
+
+## 7. After merge: clean up
+
+```sh
+gh pr view <n> --json state -q .state              # MERGED
+git worktree remove .claude/worktrees/<session>-<topic>
+git branch -D claude/<topic>
+git push origin --delete claude/<topic>            # the remote branch is not removed automatically
+```
+
+Leave other sessions' worktrees and branches alone.

@@ -27,8 +27,7 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
   defaults to now; a past time is allowed). `kind`: `post` (default) or `page`. Add a new
   `client_id` (a UUID) per post to retry a create with no answer: it returns the same post.
   Never reuse a `client_id` for another post: a repeated one returns the existing post whatever the body.
-- Slug: `a-z`, `0-9` and inner `-`, 1-100 characters. Never use `page`, `tag`, `archive`,
-  `search`, `theme`, `admin` or `api`: the API saves them but readers can never open them.
+- Slug: `a-z`, `0-9` and inner `-`, 1-100 characters; a few words are reserved (`blog guide site`).
   One `(lang, slug)` per site (409 on `slug`).
 - Edit: `GET /api/v1/posts/{id}` for the full post and its `version`, then
   `PATCH /api/v1/posts/{id}` with only the changed fields and `expected_version`. A 409
@@ -53,8 +52,3 @@ AVIF, WebP, JPEG, PNG or GIF, at most 20 MiB. Use the answer's `src` in Markdown
 `sha256`, the lowercase hex SHA-256 of the bytes you send: if it matches one of your items, that
 item is the answer (200, unchanged, these bytes not checked); else R2 checks it (wrong: 400).
 Always write `alt` (later: `PATCH /api/v1/media/{id}`). Delete own uploads only (owner: any); used: 409.
-
-## Not built yet
-
-The public site still renders the built-in sample content, not posts saved through the API
-(a media `src` is served once a published post uses it). Check with `GET /api/v1/posts/{id}`.
