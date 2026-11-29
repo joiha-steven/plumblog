@@ -3,7 +3,9 @@
 //! the migrations applied. Each doc line names the index the query is meant to use; the test
 //! fails when the plan drifts.
 
-use plumblog_store::{RELATED_PER_TAG, RELATED_TAGS, ReaderFilter, year_bounds};
+use plumblog_store::{
+    READER_PRESENCE_WINDOW, RELATED_PER_TAG, RELATED_TAGS, ReaderFilter, year_bounds,
+};
 
 use super::comments::COMMENT_COLS;
 use super::posts::{POST_COLS, SUMMARY_COLS};
@@ -300,14 +302,38 @@ pub(super) fn year_counts() -> String {
 /// published post at all. Each is an `EXISTS` that stops at its first row.
 pub(super) fn index_presence(n: usize) -> String {
     format!(
-        "SELECT l.v, \
-         EXISTS (SELECT 1 FROM post_tags pt CROSS JOIN posts p ON p.id = pt.post_id \
-                 WHERE {LISTED} AND p.lang = l.v), \
-         EXISTS (SELECT 1 FROM posts p INDEXED BY posts_series WHERE p.series_id IS NOT NULL \
-                 AND {LISTED} AND p.lang = l.v), \
-         EXISTS (SELECT 1 FROM posts p WHERE {LISTED}), {SLUG_TAKEN} \
+        "SELECT l.v, {}, {}, EXISTS (SELECT 1 FROM posts p WHERE {LISTED}), {SLUG_TAKEN} \
          FROM ({}) l ORDER BY l.o",
+        has_tagged("l.v"),
+        has_series("l.v"),
         lang_values(n)
+    )
+}
+
+/// The newest [`READER_PRESENCE_WINDOW`] posts of the language `lang` (an SQL expression):
+/// `posts_home` read backwards after its `status, kind, lang` equalities, so it stops after
+/// the window and never reads another language's posts.
+fn window(lang: &str, columns: &str) -> String {
+    format!(
+        "SELECT {columns} FROM posts p WHERE {LISTED} AND p.lang = {lang} \
+         ORDER BY p.pinned DESC, p.published_at DESC LIMIT {READER_PRESENCE_WINDOW}"
+    )
+}
+
+/// Does one of the language's newest posts have a tag: at most the window's `post_tags`
+/// primary-key probes, whatever other languages hold.
+fn has_tagged(lang: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM ({}) w CROSS JOIN post_tags pt ON pt.post_id = w.id)",
+        window(lang, "p.id")
+    )
+}
+
+/// Does one of the language's newest posts belong to a series.
+fn has_series(lang: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM ({}) w WHERE w.series_id IS NOT NULL)",
+        window(lang, "p.series_id")
     )
 }
 
@@ -340,18 +366,18 @@ const SLUG_TAKEN: &str = "\
 pub(super) fn settings_presence() -> String {
     format!(
         "WITH l(v) AS (SELECT COALESCE(?, (SELECT CASE WHEN json_valid(value_json) \
-         THEN json_extract(value_json, '$') END FROM settings WHERE key = 'site_lang'), 'en')) \
+         THEN json_extract(value_json, '$') END FROM settings WHERE key = 'site_lang'), 'en')), \
+         w AS MATERIALIZED ({}) \
          SELECT 's', key, value_json FROM settings \
          UNION ALL SELECT 'p', l.v, \
-         CAST(EXISTS (SELECT 1 FROM post_tags pt CROSS JOIN posts p ON p.id = pt.post_id \
-                      WHERE {LISTED} AND p.lang = l.v) AS TEXT) || \
-         CAST(EXISTS (SELECT 1 FROM posts p INDEXED BY posts_series \
-                      WHERE p.series_id IS NOT NULL AND {LISTED} AND p.lang = l.v) AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM w CROSS JOIN post_tags pt ON pt.post_id = w.id) AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM w WHERE w.series_id IS NOT NULL) AS TEXT) || \
          CAST(EXISTS (SELECT 1 FROM posts p WHERE {LISTED}) AS TEXT) || \
          CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'tag' \
                       AND p.status = 'published') AS TEXT) || \
          CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
-                      AND p.status = 'published') AS TEXT) FROM l"
+                      AND p.status = 'published') AS TEXT) FROM l",
+        window("(SELECT v FROM l)", "p.id, p.series_id")
     )
 }
 
@@ -608,7 +634,7 @@ mod plans {
                     "SEARCH p EXISTS USING COVERING INDEX posts_home (status=? AND kind=? AND lang=?)",
                 ],
                 false,
-                &["CONSTANT ROW", "l"],
+                &["CONSTANT ROW", "l", "w"],
             );
         }
     }
@@ -656,6 +682,8 @@ mod plans {
                 plan(&c, &tag_counts()).join("\n"),
                 plan(&c, &series_counts()).join("\n")
             );
+            let (years, year_steps) = work(&c, &year_counts(), &[int(0), int(4_000_000_000_000)]);
+            println!("{n} posts: year counts {years} rows {year_steps} steps");
             assert!(steps > last, "the count reads every tagged post: {steps}");
             last = steps;
         }
@@ -663,7 +691,8 @@ mod plans {
 
     /// Worst cases on a 2,000-post site (1,000 per language): VM steps stand in for D1's rows
     /// read. Before the bounds: related 64,010 (every post tagged `notes`), tag counts 21,042,
-    /// presence 4,097 (no tags), years 30,646.
+    /// presence 4,097 (no tags), years 30,646. Presence is now a fixed window (see
+    /// `presence_reads_the_languages_newest_posts_only`).
     #[test]
     fn big_sites_read_a_bounded_number_of_rows() {
         let int = Value::Integer;
@@ -700,16 +729,60 @@ mod plans {
         println!("tag counts: {steps} steps (reads every tagged post of the language)");
         assert!(steps < 40_000, "{steps}");
 
-        // No tag anywhere: the tag EXISTS reads no post at all.
+        // No tag anywhere: the flags look at the newest READER_PRESENCE_WINDOW posts only.
         let c = db();
         let (_, steps) = work(&c, &settings_presence(), &[text("en")]);
         println!(
             "presence, 2,000 untagged posts: {steps} steps\n{}",
             plan(&c, &settings_presence()).join("\n")
         );
-        assert!(steps < 300, "presence on an untagged site: {steps} steps");
+        assert!(steps < 1_500, "presence on an untagged site: {steps} steps");
         let (_, steps) = work(&c, &year_counts(), &[int(0), int(4_000_000_000_000)]);
         println!("year counts: {steps} steps (a covering scan of the published posts)");
+    }
+
+    /// The PM's bilingual case: 10,000 `vi` posts, all tagged and in a series, and 10,000 `en`
+    /// posts with neither. Presence of `en` used to scan every `post_tags` row (and every
+    /// series post) of `vi` before answering "absent": 100,000 + 80,000 VM steps per `en` page
+    /// miss (190,045 steps measured on the same data with the previous statements); now `en`
+    /// costs 972 steps and `vi` 582, the window's fixed price.
+    #[test]
+    fn presence_reads_the_languages_newest_posts_only() {
+        let text = |s: &str| Value::Text(s.into());
+        let c = db();
+        c.execute_batch(
+            "DELETE FROM posts; \
+             INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T'); \
+             INSERT INTO series (id, slug, title) VALUES (1, 's', 'S'); \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000) \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at, series_id) \
+             SELECT i, 'post', i, CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 's' || i, \
+               'published', i * 1000, 1, 't', 'm', 'h', i, i, \
+               CASE WHEN i % 2 = 0 THEN 1 END FROM n; \
+             INSERT INTO post_tags SELECT id, 1 FROM posts WHERE lang = 'vi';",
+        )
+        .unwrap();
+        // The settings read returns the settings rows first; the presence row is `p`.
+        let presence = |sql: &str, lang: &str| {
+            let mut st = c.prepare(sql).unwrap();
+            let mut rows = st.query([text(lang)]).unwrap();
+            let mut flags = String::new();
+            while let Some(r) = rows.next().unwrap() {
+                if r.get::<_, String>(0).unwrap() == "p" {
+                    flags = r.get::<_, String>(2).unwrap();
+                }
+            }
+            drop(rows);
+            (flags, st.get_status(rusqlite::StatementStatus::VmStep))
+        };
+        for (lang, want) in [("en", "00"), ("vi", "11")] {
+            let (got, steps) = presence(&settings_presence(), lang);
+            println!("settings presence {lang}: {got} in {steps} steps");
+            assert_eq!(&got[..2], want, "{lang}");
+            assert!(steps < 4_000, "{lang}: {steps} steps");
+        }
+        println!("{}", plan(&c, &settings_presence()).join("\n"));
     }
 
     #[test]
@@ -733,9 +806,13 @@ mod plans {
             &c,
             "index presence",
             &index_presence(2),
-            &["CORRELATED SCALAR SUBQUERY", "posts_series"],
+            &[
+                "CORRELATED SCALAR SUBQUERY",
+                "posts_home",
+                "PRIMARY KEY (post_id=?)",
+            ],
             true,
-            &["CONSTANT ROW", "l"],
+            &["CONSTANT ROW", "l", "w"],
         );
         // `c` is the candidate list, at most RELATED_TAGS x RELATED_PER_TAG rows.
         check_scans(&c, "related", &related(), &["post_tags_tag"], true, &["c"]);
@@ -743,9 +820,9 @@ mod plans {
             &c,
             "settings and presence",
             &settings_presence(),
-            &["posts_series", "posts_lang_slug"],
+            &["posts_home", "posts_lang_slug"],
             false,
-            &["settings", "l", "CONSTANT ROW"],
+            &["settings", "l", "w", "CONSTANT ROW"],
         );
     }
 

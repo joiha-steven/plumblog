@@ -17,9 +17,16 @@ use plumblog_model::{PostId, Result, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
     Media, ORIGIN_KEY, PostKind, PostSummary, ReaderFilter, ReaderLink, ReaderPost, ReaderRelated,
-    ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, SettingsStore, TaxonomyStore,
+    ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, RedirectHit, RedirectStore,
+    SettingsStore, TaxonomyStore,
 };
 use std::collections::BTreeMap;
+
+#[cfg(test)]
+thread_local! {
+    /// Redirect lookups made on this thread: tests assert that pages that exist make none.
+    pub(super) static REDIRECT_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// Site settings keys (JSON values). Every one has a default, so a fresh site renders.
 pub const SITE_TITLE_KEY: &str = "site_title";
@@ -363,7 +370,14 @@ fn clamp(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-impl<S: SettingsStore + ReaderStore + TaxonomyStore> ReaderSource for Db<'_, S> {
+impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSource for Db<'_, S> {
+    // 1 query.
+    async fn redirect(&self, path: &str, default_lang: &str) -> Result<Option<RedirectHit>> {
+        #[cfg(test)]
+        REDIRECT_LOOKUPS.with(|c| c.set(c.get() + 1));
+        self.0.find_redirect_hit(path, default_lang).await
+    }
+
     // 1 query.
     async fn settings(&self) -> Result<Settings> {
         Ok(parse_settings(&self.0.all_settings().await?))

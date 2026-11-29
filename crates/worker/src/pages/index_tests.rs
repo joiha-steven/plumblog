@@ -657,3 +657,39 @@ fn a_post_stored_at_an_index_address_is_neither_linked_nor_in_the_sitemap() {
             .contains("<link rel=\"alternate\" hreflang")
     );
 }
+
+#[test]
+fn an_index_over_the_cap_drops_the_rarest_and_logs_once() {
+    let db = empty();
+    let ids: Vec<TagId> = (0..=super::INDEX_MAX)
+        .map(|i| tag(&db, &format!("t{i}"), &format!("Tag {i:03}")))
+        .collect();
+    // Every tag has two posts but the first, which has one: the rarest.
+    for (i, id) in ids.iter().enumerate() {
+        add(&db, tagged("en", &format!("a{i}"), T0 + 1, &[*id]));
+        if i > 0 {
+            add(&db, tagged("en", &format!("b{i}"), T0, &[*id]));
+        }
+    }
+    super::WARNINGS.with(|w| w.borrow_mut().clear());
+    let html = get(&db, "/tag").1;
+    let listed = rows(&html);
+    assert_eq!(listed.len(), super::INDEX_MAX, "capped");
+    assert!(
+        listed.iter().all(|r| r.0 != "/tag/t0"),
+        "the rarest tag is the one dropped"
+    );
+    assert!(listed.iter().any(|r| r.0 == "/tag/t500"));
+    let cuts: Vec<String> = super::WARNINGS.with(|w| {
+        w.borrow()
+            .iter()
+            .filter(|l| l.starts_with("index.cut"))
+            .cloned()
+            .collect()
+    });
+    assert_eq!(
+        cuts,
+        ["index.cut kind=tag lang=en shown=500"],
+        "logged once"
+    );
+}

@@ -7,6 +7,7 @@ use super::source::{
 };
 use plumblog_markdown::Options;
 use plumblog_model::{PostId, Result, TagId};
+use plumblog_store::RedirectHit;
 use std::sync::OnceLock;
 
 pub struct SamplePost {
@@ -376,23 +377,25 @@ impl ReaderSource for SampleSource {
     }
 
     async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
-        let mut out: Vec<IndexEntry> = Vec::new();
+        let mut by_slug: std::collections::BTreeMap<&str, IndexEntry> =
+            std::collections::BTreeMap::new();
         for t in self
             .posts
             .iter()
             .filter(|p| !p.is_page && p.lang == lang)
             .flat_map(|p| &p.tags)
         {
-            match out.iter_mut().find(|e| e.slug == t.slug) {
-                Some(e) => e.count += 1,
-                None => out.push(IndexEntry {
+            by_slug
+                .entry(&t.slug)
+                .and_modify(|e| e.count += 1)
+                .or_insert_with(|| IndexEntry {
                     slug: t.slug.clone(),
                     name: t.name.clone(),
                     description: String::new(),
                     count: 1,
-                }),
-            }
+                });
         }
+        let mut out: Vec<IndexEntry> = by_slug.into_values().collect();
         out.sort_by_key(|e| std::cmp::Reverse(e.count));
         out.truncate(limit);
         Ok(out)
@@ -433,6 +436,10 @@ impl ReaderSource for SampleSource {
 
     async fn post_exists(&self, lang: &str, slug: &str) -> Result<bool> {
         Ok(self.posts.iter().any(|p| p.lang == lang && p.slug == slug))
+    }
+
+    async fn redirect(&self, _path: &str, _lang: &str) -> Result<Option<RedirectHit>> {
+        Ok(None)
     }
 
     async fn langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>> {

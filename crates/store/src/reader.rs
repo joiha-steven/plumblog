@@ -43,6 +43,14 @@ pub enum ReaderFilter<'a> {
 pub const RELATED_TAGS: usize = 5;
 pub const RELATED_PER_TAG: usize = 40;
 
+/// How many of a language's newest posts (pinned first, then by date) the footer-link flags of
+/// [`ReaderStore::reader_index_presence`] look at: "has a tagged post, has a post in a series"
+/// is answered from them, so the read stays this size on every page miss however many posts
+/// another language has. A language whose newest `READER_PRESENCE_WINDOW` posts carry no tag
+/// (series) shows no Tags (Series) footer link and no hreflang for it until one does; the
+/// index page itself and the sitemap do not depend on it.
+pub const READER_PRESENCE_WINDOW: usize = 50;
+
 /// A tag as the reader shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderTag {

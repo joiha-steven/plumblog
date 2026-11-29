@@ -7,11 +7,11 @@ use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 
 use super::{MemoryStore, State, count};
 use crate::{
-    Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_SITEMAP_MAX,
-    RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor, ReaderCover, ReaderFilter, ReaderIndexPresence,
-    ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated, ReaderRow, ReaderSeries,
-    ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage,
-    ReaderYearCount, Tag, page_len, year_bounds, year_of,
+    Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_PRESENCE_WINDOW,
+    READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor, ReaderCover, ReaderFilter,
+    ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated,
+    ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag,
+    ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, Tag, page_len, year_bounds, year_of,
 };
 
 /// The `limit` tags (or series) with most posts; ties keep the older one first.
@@ -470,12 +470,16 @@ impl ReaderStore for MemoryStore {
             langs
                 .iter()
                 .map(|l| {
-                    let mut mine = s.posts.values().filter(|p| listed(p) && p.lang == *l);
-                    let (mut tags, mut series) = (false, false);
-                    for p in mine.by_ref() {
-                        tags |= !p.tag_ids.is_empty();
-                        series |= p.series_id.is_some();
-                    }
+                    // As the SQL: the language's newest posts only (`READER_PRESENCE_WINDOW`).
+                    let mut mine: Vec<_> = s
+                        .posts
+                        .values()
+                        .filter(|p| listed(p) && p.lang == *l)
+                        .collect();
+                    mine.sort_by_key(|p| std::cmp::Reverse((p.pinned, p.published_at)));
+                    let window = &mine[..mine.len().min(READER_PRESENCE_WINDOW)];
+                    let tags = window.iter().any(|p| !p.tag_ids.is_empty());
+                    let series = window.iter().any(|p| p.series_id.is_some());
                     ReaderIndexPresence {
                         lang: l.clone(),
                         tags,

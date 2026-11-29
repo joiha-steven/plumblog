@@ -5,7 +5,7 @@ use plumblog_store::{PostStatus, PostStore, SavePost, Saved, search};
 use worker::wasm_bindgen::JsValue;
 
 use super::posts::post_not_found;
-use super::redirects::put_redirect_stmts;
+use super::redirects::{live_paths_sql, put_redirect_stmts, site_lang};
 use super::{
     D1Store, Failure, GUARD_RETRIES, Stmt, bound, bump, changed_concurrently, flag, guard, int,
     invalid, opt_int, storage, text,
@@ -273,7 +273,10 @@ impl D1Store {
         let old_path = post_path(&old.lang, &old.slug);
         let new_path = post_path(&p.lang, &p.slug);
         if was_published && old_path != new_path {
-            stmts.extend(put_redirect_stmts(self, &old_path, &new_path, p.now)?);
+            let lang = site_lang(self).await?;
+            stmts.extend(put_redirect_stmts(
+                self, &lang, &old_path, &new_path, p.now,
+            )?);
         }
         if was_published || p.status == PostStatus::Published {
             stmts.push(bump(self)?);
@@ -350,8 +353,11 @@ impl D1Store {
             // A live path must not redirect away; a draft keeps the old URL working.
             stmts.push(self.stmt(
                 "save_post_take_path",
-                "DELETE FROM redirects WHERE from_path = ?",
-                &[text(&post_path(&p.lang, &p.slug))],
+                &format!(
+                    "DELETE FROM redirects WHERE from_path IN {}",
+                    live_paths_sql("?", "?")
+                ),
+                &[text(&p.lang), text(&p.slug), text(&p.lang), text(&p.slug)],
             )?);
         }
         Ok(())
