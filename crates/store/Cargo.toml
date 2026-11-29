@@ -19,4 +19,6 @@ workspace = true
 
 [features]
 # Exposes the contract suite so the Worker can run it against D1.
-contract = []
+contract = ["test-seed"]
+# `RedirectStore::put_redirect_raw`, for tests that seed rows an older build could have written.
+test-seed = []

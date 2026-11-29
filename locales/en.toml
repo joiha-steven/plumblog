@@ -8,6 +8,10 @@ page_failed = "This page cannot be shown right now. Please try again in a minute
 # Plain text for a comment form posted to something that is not a public post.
 page_not_found = "This page does not exist."
 
+[error.redirect]
+from_live = "A published page already lives at that address, so a redirect from it would hide the page. Unpublish or rename the page first."
+from_invalid = "The old address must be a path only, without ? or #. Redirects match the path of a page, never its query or fragment."
+
 [error.post]
 published_in_future = "A published post cannot have a future date. Schedule it instead, or publish it now."
 
@@ -713,7 +717,9 @@ smoke_base_refused = "{var} is only for tests and must be a loopback address suc
 rollback_no_record = "No earlier deploy with a previous version is recorded in {path}, so blog does not know which version to go back to. Pass --to <version-id> with one of the Worker's recent versions."
 rollback_version_unknown = "{version} is not one of the Worker's recent versions (Cloudflare can deploy only the last 100). Most recent: {list}"
 rollback_db_unconfirmed = "Restoring the database to bookmark {bookmark} overwrites the whole database with its state at that moment: everything saved since then (posts, comments, users, settings) is lost, and queries running right now are cancelled. If that is what you want, run it again with --yes: `blog rollback --db {bookmark} --yes`"
-deploy_locked = "Another blog setup, deploy, rollback, backup or restore is running for this folder ({path} exists: {reason}). Wait for it to finish. If none is running (a run was killed), delete {path} and try again."
+deploy_locked = "Another blog setup, deploy, rollback, backup or restore holds this folder: {path} names process {pid} on {host}, started {started} ({command}). Wait for it to finish, then try again. Do not delete {path}: the lock is released by itself when that run ends, even if it is killed."
+deploy_locked_unknown = "Another blog setup, deploy, rollback, backup or restore holds this folder ({path}); blog cannot read which run it is ({reason}). Wait for it to finish, then try again. Do not delete {path}: the lock is released by itself when that run ends, even if it is killed."
+deploy_lock_unwritable = "Could not take the folder lock {path}: {reason}. Check that this folder is writable and on a local disk, then try again."
 bundle_symlink = "The bundle holds a symlink: {path}. A bundle must contain its own files; copy them in. Nothing was changed on Cloudflare."
 bundle_older = "The bundle is older than the database: it lacks migrations the database already ran ({list}). Deploying it would run old code on a newer schema. Deploy a newer bundle, or add --allow-older if this is on purpose (migrations stay compatible with the previous release only)."
 cron_failed = "Version {version} is deployed and passed the check, but setting the cron trigger failed: {error} Scheduled posts and webhooks wait until it is set. Run blog deploy again; it sets the cron again."
@@ -744,6 +750,13 @@ theme_invalid = "Cannot push the theme: {path}: {reason}."
 theme_push_pending = "This bundle has database migrations the site has not run yet ({list}). A theme push never migrates the database: run `blog deploy` first, then push the theme."
 theme_rollback_unknown = "Version {version} was not made by a theme push recorded in this folder. Recent versions with a theme: {list}. See `blog theme list`."
 theme_rollback_no_record = "No theme push is recorded in {path}, so there is no theme to go back from. `blog rollback` goes back to the version before the last deploy."
+
+[cli.lock]
+# The folder lock (.blog-deploy.lock): what stands in for a holder detail its content lacks.
+unknown = "unknown"
+reason_empty = "the file is empty"
+reason_format = "the content is not a blog lock"
+reason_io = "the file could not be read"
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
@@ -1639,6 +1652,8 @@ webhook_delivery_failed = "The webhook address did not answer"
 webhook_limit_reached = "This site has the most webhooks it can have; delete one first"
 input_too_complex = "The request held too many items"
 post_published_in_future = "A published post cannot have a future date"
+redirect_from_invalid = "A redirect's old address had a query or fragment"
+redirect_from_live = "A redirect's old address was a published page"
 comments_unavailable = "Comments are not available"
 comments_closed = "Comments are closed on this post"
 comments_name_invalid = "The commenter's name was not accepted"

@@ -90,6 +90,10 @@ stable_codes! {
         TooComplex => "input.too_complex",
         // `status` published with a `published_at` in the future: use `scheduled` instead.
         PostPublishedInFuture => "post.published_in_future",
+        // A redirect's `from` with a `?query` or `#fragment`: the reader matches paths only.
+        RedirectFromInvalid => "redirect.from_invalid",
+        // A redirect away from the path of a published post: the post would never be seen.
+        RedirectFromLive => "redirect.from_live",
         // Reader comments (docs/ARCHITECTURE.md, Reader site): the form redirects with one
         // of these, and the theme maps it to a message, so input is never echoed back.
         CommentsUnavailable => "comments.unavailable",
@@ -322,6 +326,22 @@ impl TokenScope {
     }
 }
 
+/// `en`, `vi`, `pt-br`, `es-419`: a 2-3 letter language with optional 2-8 character region or
+/// script parts. The one check for site languages and URL prefixes; the redirects SQL
+/// (`d1/redirects.rs`) repeats it in GLOB and a worker-test keeps the two equal.
+#[must_use]
+pub fn is_lang(s: &str) -> bool {
+    let mut parts = s.split('-');
+    let primary = parts.next().unwrap_or("");
+    (2..=3).contains(&primary.len())
+        && primary.bytes().all(|b| b.is_ascii_lowercase())
+        && parts.all(|p| {
+            (2..=8).contains(&p.len())
+                && p.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -370,6 +390,8 @@ mod tests {
                 (ErrorCode::WebhookLimit, "webhook.limit_reached"),
                 (ErrorCode::TooComplex, "input.too_complex"),
                 (ErrorCode::PostPublishedInFuture, "post.published_in_future"),
+                (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
+                (ErrorCode::RedirectFromLive, "redirect.from_live"),
                 (ErrorCode::CommentsUnavailable, "comments.unavailable"),
                 (ErrorCode::CommentsClosed, "comments.closed"),
                 (ErrorCode::CommentName, "comments.name_invalid"),
