@@ -621,14 +621,14 @@ describe("api v1 site", () => {
       assert.deepEqual(r.json.options, { api_key: "s3cret" });
     }
     for (const as of [AS.writerSession, AS.readToken]) {
-      assert.equal((await api(w, "GET", "/api/v1/themes/minimal/options", { as })).status, 200);
+      assert.equal((await api(w, "GET", "/api/v1/themes/spring/options", { as })).status, 200);
     }
     assert.equal((await api(w, "DELETE", path, { as: AS.ownerToken })).status, 204);
   });
 
   test("theme and plugin options round-trip; plugins enable and disable", async () => {
     for (const kind of ["themes", "plugins"]) {
-      const base = `/api/v1/${kind}/minimal/options`;
+      const base = `/api/v1/${kind}/spring/options`;
       const accent = { light: "#336699", dark: "#99bbdd" };
       assert.equal((await api(w, "PUT", `${base}/accent`, { as: AS.ownerToken, body: { value: accent } })).status, 204);
       assert.equal((await api(w, "PUT", `${base}/excerpt_words`, { as: AS.ownerSession, body: { value: 40 } })).status, 204);
@@ -643,12 +643,12 @@ describe("api v1 site", () => {
     // to be replaced by the default at render time. Undeclared keys are kept, as before.
     const before = w.query("SELECT * FROM extension_options ORDER BY owner_kind, owner_id, key");
     for (const [key, value] of [["excerpt_words", 41], ["excerpt_words", 500], ["accent", "#336699"], ["style", "magazine"]]) {
-      assertError(await api(w, "PUT", `/api/v1/themes/minimal/options/${key}`, { as: AS.ownerToken, body: { value } }), 400, "input.invalid", "value");
+      assertError(await api(w, "PUT", `/api/v1/themes/spring/options/${key}`, { as: AS.ownerToken, body: { value } }), 400, "input.invalid", "value");
     }
     assert.deepEqual(w.query("SELECT * FROM extension_options ORDER BY owner_kind, owner_id, key"), before, "nothing stored");
     // Options of one owner kind never leak into the other.
-    await api(w, "PUT", "/api/v1/themes/minimal/options/only_theme", { as: AS.ownerToken, body: { value: true } });
-    assert.deepEqual((await api(w, "GET", "/api/v1/plugins/minimal/options", { as: AS.ownerToken })).json.options, {});
+    await api(w, "PUT", "/api/v1/themes/spring/options/only_theme", { as: AS.ownerToken, body: { value: true } });
+    assert.deepEqual((await api(w, "GET", "/api/v1/plugins/spring/options", { as: AS.ownerToken })).json.options, {});
     for (const enabled of [true, false]) {
       assert.equal((await api(w, "PUT", "/api/v1/plugins/reading-time", { as: AS.ownerToken, body: { enabled } })).status, 204);
       const list = await api(w, "GET", "/api/v1/plugins", { as: AS.readToken });
@@ -664,8 +664,8 @@ describe("api v1 site", () => {
       ["PUT", "/api/v1/settings/title", { value: "pwned" }],
       ["DELETE", "/api/v1/settings/title", undefined],
       ["PUT", "/api/v1/settings/setup_code_hash", { value: "x" }],
-      ["PUT", "/api/v1/themes/minimal/options/accent", { value: "#000" }],
-      ["DELETE", "/api/v1/themes/minimal/options", undefined],
+      ["PUT", "/api/v1/themes/spring/options/accent", { value: "#000" }],
+      ["DELETE", "/api/v1/themes/spring/options", undefined],
       ["PUT", "/api/v1/plugins/reading-time", { enabled: true }],
       ["PUT", "/api/v1/plugins/reading-time/options/x", { value: 1 }],
       ["DELETE", "/api/v1/plugins/reading-time/options", undefined],
@@ -688,7 +688,7 @@ describe("api v1 site", () => {
     }
     // Reads are open to every signed-in caller (plugin options aside), internal settings still hidden.
     for (const as of [AS.writerSession, AS.readToken]) {
-      for (const path of ["/api/v1/redirects", "/api/v1/settings", "/api/v1/plugins", "/api/v1/themes/minimal/options"]) {
+      for (const path of ["/api/v1/redirects", "/api/v1/settings", "/api/v1/plugins", "/api/v1/themes/spring/options"]) {
         const r = await api(w, "GET", path, { as });
         assert.equal(r.status, 200, `${path}: ${r.text}`);
         assert.ok(!r.text.includes("setup_code"), path);

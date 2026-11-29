@@ -1,7 +1,7 @@
 {
   "themes": [
     {
-      "name": "minimal",
+      "name": "spring",
       "version": "0.2.0",
       "active": true,
       "source": "embedded",
@@ -10,7 +10,7 @@
   ],
   "declarations": {
     "en": {
-      "name": "minimal",
+      "name": "spring",
       "version": "0.2.0",
       "lang": "en",
       "groups": [
@@ -130,7 +130,7 @@
       ]
     },
     "vi": {
-      "name": "minimal",
+      "name": "spring",
       "version": "0.2.0",
       "lang": "vi",
       "groups": [

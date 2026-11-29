@@ -29,7 +29,7 @@ use worker::{Context, Env, Headers, Request, Response, Result, console_error};
 pub(crate) use prerender::{PRERENDER_JOB, cron as store_cron};
 
 /// Where the default theme's `assets/` folder is served (Workers static assets).
-pub const THEME_ASSETS_URL: &str = "/theme/minimal";
+pub const THEME_ASSETS_URL: &str = "/theme/spring";
 /// Where bundled plugins' `assets/` folders are served: `/plugin/<name>/...`.
 pub const PLUGIN_ASSETS_URL: &str = "/plugin";
 

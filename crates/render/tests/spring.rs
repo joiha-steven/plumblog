@@ -1,4 +1,4 @@
-//! Renders every page kind with the real minimal theme, so a template or locale change that
+//! Renders every page kind with the real spring theme, so a template or locale change that
 //! breaks a page fails here before it reaches the Worker.
 
 mod common;
@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 fn theme_files() -> Vec<(String, String)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/minimal");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/spring");
     let mut out = Vec::new();
     let mut stack = vec![root.clone()];
     while let Some(dir) = stack.pop() {
@@ -251,7 +251,7 @@ fn inlined_css_fits_the_budget() {
     let files = theme_files();
     let theme = load(&files, &BTreeMap::new());
     let len = theme.css().len();
-    println!("minimal inlined css: {len} bytes");
+    println!("spring inlined css: {len} bytes");
     assert!(!theme.css().contains("/*"), "comments are stripped");
     // Budgets: reader page CSS <= 15 KB is measured compressed, as it travels.
     // The raw cap keeps growth visible in review.

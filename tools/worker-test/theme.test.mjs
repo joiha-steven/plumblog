@@ -17,7 +17,7 @@ import { contentVersion, pageKeys, versionId } from "./r2.mjs";
 import { cron } from "./subreq.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const MINIMAL = join(ROOT, "themes/minimal");
+const SPRING = join(ROOT, "themes/spring");
 const DEFAULT_ACCENT = "#8a2d6f";
 const MARKER_ACCENT = "#0b6e4f";
 const T = Date.now();
@@ -34,24 +34,24 @@ function walk(dir) {
 // THEME_API 2 carries each TOML file as its JSON form under `<path>.json`; Node has no TOML
 // parser, so the same converter `blog theme push` uses prints them (once per run).
 const TOML_AS_JSON = JSON.parse(
-  execFileSync("cargo", ["run", "-q", "-p", "plumblog-render", "--example", "theme_json", "--", MINIMAL], {
+  execFileSync("cargo", ["run", "-q", "-p", "plumblog-render", "--example", "theme_json", "--", SPRING], {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   }),
 );
 
-/** The minimal theme's text files (the set crates/worker build.rs embeds), renamed `name`, accent changed. */
+/** The spring theme's text files (the set crates/worker build.rs embeds), renamed `name`, accent changed. */
 function pushedFiles(name) {
   const files = {};
-  for (const p of walk(MINIMAL).sort()) {
-    const rel = relative(MINIMAL, p).replaceAll("\\", "/");
+  for (const p of walk(SPRING).sort()) {
+    const rel = relative(SPRING, p).replaceAll("\\", "/");
     const text = /\.(html|css)$/.test(rel) && (!rel.startsWith("assets/") || rel === "assets/fonts/faces.css");
     if (text) files[rel] = readFileSync(p, "utf8");
   }
   Object.assign(files, TOML_AS_JSON);
   files["theme.toml.json"] = files["theme.toml.json"]
-    .replace('"name":"minimal"', `"name":"${name}"`)
+    .replace('"name":"spring"', `"name":"${name}"`)
     .replaceAll(DEFAULT_ACCENT, MARKER_ACCENT);
   return files;
 }
@@ -62,7 +62,7 @@ function assetsWith(name, themeJson) {
   cpSync(ASSETS_DIR, dir, { recursive: true });
   const at = join(dir, "_theme", name);
   mkdirSync(at, { recursive: true });
-  cpSync(join(MINIMAL, "assets"), join(at, "assets"), { recursive: true });
+  cpSync(join(SPRING, "assets"), join(at, "assets"), { recursive: true });
   if (themeJson !== null) writeFileSync(join(at, "theme.json"), themeJson);
   return dir;
 }
@@ -227,7 +227,7 @@ describe("pushed theme", () => {
     assert.deepEqual(await r.json(), { error: "input.invalid", field: "value" });
     assert.equal((await put(w, "/api/v1/themes/paper/options/excerpt_words", 40)).status, 204);
     // The embedded default is checked too, under its own name.
-    assert.equal((await put(w, "/api/v1/themes/minimal/options/accent", "#336699")).status, 400);
+    assert.equal((await put(w, "/api/v1/themes/spring/options/accent", "#336699")).status, 400);
     const html = await (await fetch(`${w.url}/`)).text();
     assert.match(html, new RegExp(`--c-accent:light-dark\\(${MARKER_ACCENT},`), "still the pushed theme");
   });
@@ -278,7 +278,7 @@ describe("pushed theme", () => {
     assert.equal(r.status, 409);
     assert.deepEqual(await r.json(), { error: "theme.unavailable" });
     // The embedded default is still checked under its own name.
-    assert.equal((await put(w, "/api/v1/themes/minimal/options/accent", "#336699")).status, 400);
+    assert.equal((await put(w, "/api/v1/themes/spring/options/accent", "#336699")).status, 400);
   });
 
   test("a page the pushed theme fails to render is served with the default, uncached, logged once", async () => {

@@ -1,4 +1,4 @@
-// minimal theme: code highlighting on the reader page. Loaded (deferred) only on posts with
+// spring theme: code highlighting on the reader page. Loaded (deferred) only on posts with
 // code. It wraps tokens in tok-* spans that only set color, so nothing moves; if it fails or
 // does not run, the code stays as plain readable text.
 //

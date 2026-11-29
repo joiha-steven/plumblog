@@ -16,7 +16,7 @@ after(async () => {
 
 const get = (path) => fetch(`${worker.url}${path}`);
 const put = async (key, json) => {
-  const res = await fetch(`${worker.url}/__option?owner=theme&id=minimal&key=${key}`, { method: "POST", body: json });
+  const res = await fetch(`${worker.url}/__option?owner=theme&id=spring&key=${key}`, { method: "POST", body: json });
   assert.equal(res.status, 200, await res.text());
 };
 const excerpts = (html) => (html.match(/<p class="excerpt">/g) ?? []).length;

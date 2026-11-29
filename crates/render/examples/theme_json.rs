@@ -2,7 +2,7 @@
 //! "<json text>" }`, converted exactly as `blog theme push` does (`plumblog_render::convert`).
 //! `tools/worker-test` builds pushed-theme documents from it, since Node has no TOML parser.
 //!
-//! `cargo run -q -p plumblog-render --example theme_json -- themes/minimal`
+//! `cargo run -q -p plumblog-render --example theme_json -- themes/spring`
 
 use plumblog_render::convert::{file, json_name};
 use std::collections::BTreeMap;

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 const V4: &str = "00000000-0000-4000-8000-000000000004";
 const V5: &str = "00000000-0000-4000-8000-000000000005";
 const DOC: &str = "/_theme/paper/theme.json";
-const JS: &str = "/_theme/paper/assets/minimal.js";
+const JS: &str = "/_theme/paper/assets/spring.js";
 
 struct Ran {
     result: Result<(), RunFailure>,
@@ -200,7 +200,7 @@ fn push_uploads_the_theme_and_binds_it() {
         .filter(|p| p.starts_with("assets/"))
         .collect();
     assert_eq!(carried, ["assets/fonts/faces.css"]);
-    assert!(doc.assets.contains_key("minimal.js"));
+    assert!(doc.assets.contains_key("spring.js"));
     // What the version serves loads the way the Worker loads it (issue #110).
     let default = plumblog_cli::theme::files::Embedded::default_theme();
     if let Err(e) = plumblog_render::Theme::load(&doc, Some(&default), Vec::new(), "/_theme") {
@@ -349,9 +349,9 @@ fn deploy_fetches_the_theme_from_the_site_when_the_copy_is_gone_or_damaged() {
     assert_eq!(tag_binding(&fake, V3), Some(served_tag(&fake, V3)));
     assert_eq!(served_doc(&fake, V3).hash, hash);
     let copy = dir.0.join(STORE_DIR).join(&hash);
-    assert!(copy.join("assets/minimal.js").is_file());
+    assert!(copy.join("assets/spring.js").is_file());
     // Damaged: one byte changed in the copy; the site's verified files win.
-    std::fs::write(copy.join("assets/minimal.js"), "evil()").unwrap();
+    std::fs::write(copy.join("assets/spring.js"), "evil()").unwrap();
     let r = run(
         &fake,
         &dir,
@@ -365,7 +365,7 @@ fn deploy_fetches_the_theme_from_the_site_when_the_copy_is_gone_or_damaged() {
     assert!(r.out.contains("cannot be used"), "{}", r.out);
     assert!(r.out.contains("fetched from the site"), "{}", r.out);
     assert_ne!(
-        std::fs::read_to_string(copy.join("assets/minimal.js")).unwrap(),
+        std::fs::read_to_string(copy.join("assets/spring.js")).unwrap(),
         "evil()"
     );
     assert_eq!(served_doc(&fake, V4).hash, hash);
@@ -393,7 +393,7 @@ fn a_file_changed_on_the_site_is_refused() {
     assert_eq!(code(&r), Code::ThemeUnrecoverable);
     let msg = r.result.unwrap_err().message;
     assert!(
-        msg.contains("minimal.js") && msg.contains("--theme-default"),
+        msg.contains("spring.js") && msg.contains("--theme-default"),
         "{msg}"
     );
     let calls = requests_since(&fake, skip);
@@ -744,7 +744,7 @@ fn theme_recovery_reasons_are_translated() {
     let r = run_in(&fake, &dir, &bundle, 2, deploy, &vi);
     assert_eq!(code(&r), Code::ThemeUnrecoverable);
     let msg = r.result.unwrap_err().message;
-    assert!(msg.contains("assets/minimal.js"), "{msg}");
+    assert!(msg.contains("assets/spring.js"), "{msg}");
     assert!(
         !msg.contains("does not match"),
         "English reason in a Vietnamese message: {msg}"

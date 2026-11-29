@@ -13,7 +13,7 @@ mod guides_embed;
 fn main() {
     let crate_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = crate_dir.join("../..");
-    let theme = root.join("themes/minimal");
+    let theme = root.join("themes/spring");
     let sample = crate_dir.join("sample");
     for dir in [&theme, &sample, &root.join("locales")] {
         println!("cargo:rerun-if-changed={}", dir.display());

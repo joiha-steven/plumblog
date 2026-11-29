@@ -1,14 +1,14 @@
-// The minimal theme's comment notice (issue #17): the page is the cached one, so after the
-// form redirects back with ?comment=..., minimal.js shows a line from the template's
+// The spring theme's comment notice (issue #17): the page is the cached one, so after the
+// form redirects back with ?comment=..., spring.js shows a line from the template's
 // whitelist as text, then drops the parameters from the URL. Runs in happy-dom.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 
-const SRC = readFileSync(new URL("../../themes/minimal/assets/minimal.js", import.meta.url), "utf8");
+const SRC = readFileSync(new URL("../../themes/spring/assets/spring.js", import.meta.url), "utf8");
 
-// Mirrors themes/minimal/templates/post.html (English locale).
+// Mirrors themes/spring/templates/post.html (English locale).
 const SECTION = `<section class="comments" id="comments">
   <template id="comment-notices">
     <p data-code="pending">Thanks. Pending.</p>

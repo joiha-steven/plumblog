@@ -134,7 +134,7 @@ after(async () => {
 
 /** A request path for a route key, ids filled in. */
 const pathOf = (key, id = 999999) =>
-  key.split(" ")[1].replace("{id}", String(id)).replace("{key}", "zz_probe").replace("{name}", "minimal");
+  key.split(" ")[1].replace("{id}", String(id)).replace("{key}", "zz_probe").replace("{name}", "spring");
 const methodOf = (key) => key.split(" ")[0];
 const newPost = (slug, extra = {}) => ({ lang: "en", slug, title: `Title ${slug}`, markdown: `Body of ${slug}.`, ...extra });
 

@@ -70,7 +70,7 @@ worker_name=$(cd "$enc" && ls worker-*.js)
 # theme's `swap`: a face arriving after the first paint would reflow the column and move the
 # writer's text (layout shift on slow networks); it is skipped instead, the Worker's shell
 # preloads the main faces and the service worker keeps them for the next visit.
-fonts=themes/minimal/assets/fonts
+fonts=themes/spring/assets/fonts
 mkdir -p "$out/fonts"
 cp "$fonts"/*.woff2 "$fonts"/license-*.txt "$out/fonts/" || fail "copying $fonts"
 sed -e 's#{{fonts}}#fonts#g' -e 's#font-display:swap#font-display:optional#g' "$fonts/faces.css" >> "$out/app.css" \

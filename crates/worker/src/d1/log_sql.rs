@@ -116,6 +116,7 @@ mod plans {
             include_str!("../../../../migrations/0006_reader_indexes.sql"),
             include_str!("../../../../migrations/0007_media_sha256.sql"),
             include_str!("../../../../migrations/0008_post_client_id.sql"),
+            include_str!("../../../../migrations/0009_theme_spring.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }

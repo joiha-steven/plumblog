@@ -1,4 +1,4 @@
-/* minimal theme. Colors come only from --c-* tokens (theme.toml); everything else is here. */
+/* spring theme. Colors come only from --c-* tokens (theme.toml); everything else is here. */
 
 /* Typography tokens. The admin editor reuses these for its writing column. */
 :root {
