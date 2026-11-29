@@ -40,6 +40,9 @@ stable_codes! {
         CommentCreated => "comment.created",
         // Someone approved, spammed, trashed or deleted a comment.
         CommentModerated => "comment.moderated",
+        // A published or scheduled post was saved with media that has no resized copies; the
+        // detail lists the media ids. The save itself went through.
+        MediaMissingSizes => "media.missing_sizes",
         // A limit refused an API caller: the error code says which (`api.rate_limited`, the
         // per-minute write limit; `media.daily_quota`, the daily upload cap). At most one a
         // minute per caller. The actor is the user; never the address.
@@ -107,6 +110,7 @@ impl EventKind {
             | Self::GlobalCap
             | Self::PluginDisabled
             | Self::OwnerReset
+            | Self::MediaMissingSizes
             | Self::LimitRefused => Severity::Warning,
             Self::Error => Severity::Error,
         }
@@ -348,6 +352,7 @@ mod tests {
                 (EventKind::Error, "error"),
                 (EventKind::CommentCreated, "comment.created"),
                 (EventKind::CommentModerated, "comment.moderated"),
+                (EventKind::MediaMissingSizes, "media.missing_sizes"),
                 (EventKind::LimitRefused, "api.limit_refused"),
             ]
         );

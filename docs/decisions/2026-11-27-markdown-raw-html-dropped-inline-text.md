@@ -1,0 +1,1 @@
+- 2026-11-27 Markdown: raw HTML dropped (inline text kept), GitHub alert callouts, title as figure caption, MathML at save time via pulldown-latex.

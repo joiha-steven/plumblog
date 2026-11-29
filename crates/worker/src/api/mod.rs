@@ -13,7 +13,7 @@ mod passkey;
 mod principal;
 pub(crate) mod site;
 mod tokens;
-mod v1;
+pub(crate) mod v1;
 
 use plumblog_auth::Crypto;
 use plumblog_auth::base64url;
@@ -128,6 +128,8 @@ fn status(code: ErrorCode) -> u16 {
     match code {
         ErrorCode::InvalidInput
         | ErrorCode::PostPublishedInFuture
+        | ErrorCode::RedirectFromInvalid
+        | ErrorCode::RedirectFromLive
         | ErrorCode::PasskeyInvalid
         | ErrorCode::WebhookUrlBlocked
         | ErrorCode::CommentName

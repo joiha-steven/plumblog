@@ -17,13 +17,14 @@ mod seo;
 mod theme;
 
 pub use data::{
-    Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, Link, NavItem, PageInfo,
-    Post, SeriesRef, Site, UNSET_ORIGIN,
+    Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
+    Link, NavItem, PageInfo, Post, RelatedPost, SeriesRef, Site, SiteIndexes, SiteLanguage,
+    UNSET_ORIGIN, YearItem,
 };
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::Plugin;
 pub use pushed::{PushedTheme, THEME_API};
-pub use theme::{Report, Theme, ThemeError, ThemeFiles};
+pub use theme::{Report, Theme, ThemeError, ThemeFiles, is_rtl};
 
 /// Flattens a locale file, as the JSON the runtime takes, into `section.key` strings (core `locales/` use the same shape).
 ///
@@ -42,6 +43,9 @@ pub enum PageKind {
     Series,
     Author,
     Archive,
+    TagIndex,
+    SeriesIndex,
+    ArchiveIndex,
     Search,
     NotFound,
 }
@@ -56,6 +60,9 @@ impl PageKind {
             Self::Series => "series.html",
             Self::Author => "author.html",
             Self::Archive => "archive.html",
+            Self::TagIndex => "tags.html",
+            Self::SeriesIndex => "series-index.html",
+            Self::ArchiveIndex => "archive-index.html",
             Self::Search => "search.html",
             Self::NotFound => "404.html",
         }
@@ -71,6 +78,9 @@ impl PageKind {
             Self::Series => "series",
             Self::Author => "author",
             Self::Archive => "archive",
+            Self::TagIndex => "tag_index",
+            Self::SeriesIndex => "series_index",
+            Self::ArchiveIndex => "archive_index",
             Self::Search => "search",
             Self::NotFound => "404",
         }

@@ -100,7 +100,7 @@ impl PostStore for MemoryStore {
             if to == PostStatus::Published {
                 // Live again: its path wins over a redirect away from it (see save_post).
                 let path = post_path(&p.lang, &p.slug);
-                s.redirects.remove(&path);
+                s.take_path(&path);
                 s.bump();
             }
             Ok(())
@@ -116,6 +116,13 @@ impl PostStore for MemoryStore {
                     id.0
                 )));
             }
+            // Rows that pointed at the deleted post's path (either spelling) have no page to
+            // reach; while it only sat in the trash they stayed, for a restore.
+            let path = post_path(&p.lang, &p.slug);
+            let lang = s.default_lang();
+            let other = crate::other_spelling(&lang, &path);
+            s.redirects
+                .retain(|_, r| r.to_path != path && r.to_path != other);
             s.posts.remove(&id);
             s.fts.remove(&id);
             s.client_ids.remove(&id);
@@ -149,7 +156,7 @@ impl PostStore for MemoryStore {
             for id in &ids {
                 if let Some(p) = s.posts.get(id) {
                     let path = post_path(&p.lang, &p.slug);
-                    s.redirects.remove(&path);
+                    s.take_path(&path);
                 }
             }
             if !ids.is_empty() {

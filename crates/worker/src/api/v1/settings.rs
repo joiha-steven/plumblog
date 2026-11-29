@@ -87,6 +87,14 @@ pub async fn redirect_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Rep
     let to = input.str("to").unwrap_or_default();
     site_path("from", from)?;
     site_path("to", to)?;
+    // The reader matches the path only, so a row with a query or fragment could never fire.
+    if from.contains(['?', '#']) {
+        return Err(Error::new(
+            ErrorCode::RedirectFromInvalid,
+            "from: a path without ? or #",
+        )
+        .at("from"));
+    }
     if from == to {
         return Err(invalid("to", "same as from"));
     }

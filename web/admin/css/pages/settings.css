@@ -1,20 +1,16 @@
 /* Settings: section list on the left (a row of tabs on narrow screens), plain sections on the right. */
 .settings { display: grid; grid-template-columns: var(--subnav-w) minmax(0, 1fr); gap: var(--sp-32); align-items: start; max-width: var(--measure-wide); }
-.subnav { display: grid; gap: var(--sp-2); position: sticky; top: calc(var(--head-h) + var(--stack)); }
 .from-line { margin-top: calc(-1 * var(--sp-8)); }
 .plug-list { display: grid; }
 .plug-ico { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r-round); border: 1px solid var(--line-ctl); background: var(--key); box-shadow: var(--sh-rest); color: var(--muted); flex: none; }
 .plug-head { display: flex; align-items: center; gap: var(--sp-12); }
 @media (max-width: 767px) {
   .settings { grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); }
-  .subnav { position: static; display: flex; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); margin-top: calc(-1 * var(--stack)); }
-  /* The strip plays the role of the filter row on other pages, so it sits flush under the header like they do. */
 }
 
 /* Account and settings: the page gutter around plain sections; one passkey per row; the add form is a quiet panel. */
 .acct, .settings-box { padding: var(--stack) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-32) max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .acct-kv { display: grid; gap: var(--sp-12); }
-.acct .prow .v { min-width: 0; overflow-wrap: anywhere; }
 .pk-list { display: grid; }
 .pk { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12) 0; border-top: 1px solid var(--line); }
 .pk:first-child { border-top: 0; padding-top: 0; }
@@ -25,9 +21,9 @@
 .acct-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); padding: var(--sp-16); border-radius: var(--r-16); background: var(--field); border: 1px solid var(--line); }
 .reauth { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); }
 .reauth-seg { display: flex; }
-.confirm .reauth { margin-top: var(--sp-4); }
+.reauth-pop .reauth { margin-top: var(--sp-4); }
 .confirm-q { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); overflow-wrap: anywhere; }
-.confirm > p { overflow-wrap: anywhere; font: var(--type-body); }
+.confirm-text { overflow-wrap: anywhere; font: var(--type-body); }
 @media (max-width: 599px) {
   .pk-meta { flex-direction: column; }
   .pk-meta > span + span::before { content: none; }

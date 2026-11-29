@@ -201,8 +201,11 @@ pub fn build(
             let date = rfc3339(post.published_at);
             seo.title.clone_from(&post.title);
             seo.og_type = "article";
+            // A post shown in another language's UI is a notice page for the original: it
+            // is no language version of anything, so it names none.
             seo.alternates = alternates(post, &site.default_lang)
                 .into_iter()
+                .filter(|_| post.lang == page.lang)
                 .map(|a| Alternate {
                     lang: a.lang,
                     url: abs(o, &a.url),
@@ -219,7 +222,13 @@ pub fn build(
             seo.alternates = absolute(o, home_alternates);
             vec![c.blog()]
         }
-        Body::Tag { .. } | Body::Series { .. } | Body::Author { .. } | Body::Archive { .. } => {
+        Body::Tag { .. }
+        | Body::Series { .. }
+        | Body::Author { .. }
+        | Body::Archive { .. }
+        | Body::TagIndex { .. }
+        | Body::SeriesIndex { .. }
+        | Body::ArchiveIndex { .. } => {
             seo.alternates = absolute(o, home_alternates);
             let name = list_title.unwrap_or(&site.title);
             name.clone_into(&mut seo.title);

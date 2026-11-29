@@ -181,6 +181,21 @@ pub async fn redirects_round_trip<S: Store>(db: &S) -> Check {
         ok("find_redirect", db.find_redirect("/zz").await)?,
         None,
     )?;
+    let hit = |to: &str, refused| {
+        Some(crate::RedirectHit {
+            to: to.into(),
+            refused,
+        })
+    };
+    eq!(
+        "find_redirect_hit: exact row, then the other spelling, none",
+        (
+            ok("hit", db.find_redirect_hit("/a", "en").await)?,
+            ok("hit", db.find_redirect_hit("/en/b", "en").await)?,
+            ok("hit", db.find_redirect_hit("/zz", "en").await)?,
+        ),
+        (hit("/x", false), hit("/x", false), None),
+    )?;
     ok("upsert", db.put_redirect("/a", "/y", 12).await)?;
     let list = ok("list_redirects", db.list_redirects().await)?;
     eq!(
@@ -229,6 +244,238 @@ pub async fn redirect_chains_and_loops<S: Store>(db: &S) -> Check {
         "loop removed",
         pairs(ok("list_redirects", db.list_redirects().await)?),
         vec![p("/b", "/a"), p("/c", "/a")],
+    )
+}
+
+/// One URL, one row: trailing slash, percent-encoding case and the default language's
+/// `/<lang>/<slug>` spelling all meet in the form the reader serves.
+pub async fn redirect_paths_are_canonical<S: Store>(db: &S) -> Check {
+    ok("put", db.put_redirect("/en/p", "/q/", 1).await)?;
+    ok("put again", db.put_redirect("/p", "/r", 2).await)?;
+    ok(
+        "put raw",
+        db.put_redirect("/b\u{e0}i/", "/c%c3%a0", 3).await,
+    )?;
+    ok(
+        "put keeps the target",
+        db.put_redirect("/s", "/vi/", 4).await,
+    )?;
+    ok(
+        "put keeps a query",
+        db.put_redirect("/t", "/search?q=a/", 5).await,
+    )?;
+    let rows = ok("list", db.list_redirects().await)?;
+    eq!(
+        "rows: from normalized, to only encoded",
+        rows.iter()
+            .map(|r| (r.from_path.as_str(), r.to_path.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("/b%C3%A0i", "/c%C3%A0"),
+            ("/p", "/r"),
+            ("/s", "/vi/"),
+            ("/t", "/search?q=a/"),
+        ],
+    )?;
+    fails(
+        "same URL in both spellings",
+        db.put_redirect("/en/z", "/z", 6).await,
+        ErrorCode::InvalidInput,
+    )?;
+    ok(
+        "delete by the other spelling",
+        db.delete_redirect("/en/p").await,
+    )?;
+    eq!("deleted", ok("find", db.find_redirect("/p").await)?, None,)
+}
+
+/// Rows of a post's renames are keyed `/<lang>/<slug>` whatever the default language, so
+/// changing `site_lang` later never changes what they mean; any language code the reader
+/// accepts (digits included) is the default language everywhere.
+pub async fn redirect_rows_survive_a_site_language_change<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let p = post(u, "en", "old", PostStatus::Published);
+    let id = save(db, p.clone()).await?;
+    let mut renamed = update(db, id, p).await?;
+    renamed.slug = "new".into();
+    save(db, renamed).await?;
+    let hit = |to: &str| {
+        Some(crate::RedirectHit {
+            to: to.into(),
+            refused: false,
+        })
+    };
+    eq!(
+        "stored with the language",
+        ok("find", db.find_redirect("/en/old").await)?,
+        Some("/en/new".into()),
+    )?;
+    ok("lang", db.put_setting("site_lang", "\"vi\"", 1).await)?;
+    eq!(
+        "old URL still reaches the en post under another default",
+        (
+            ok("hit", db.find_redirect_hit("/en/old", "vi").await)?,
+            ok("hit", db.find_redirect_hit("/old", "vi").await)?,
+        ),
+        (hit("/en/new"), None),
+    )?;
+    // A language code with digits is a language everywhere (`es-419`).
+    ok("lang", db.put_setting("site_lang", "\"es-419\"", 2).await)?;
+    ok("owner row", db.put_redirect("/es-419/o", "/z", 3).await)?;
+    ok("owner row", db.put_redirect("/o", "/y", 4).await)?;
+    let rows = ok("list", db.list_redirects().await)?;
+    eq!(
+        "es-419 is the default: /o and /es-419/o are one row",
+        rows.iter()
+            .filter(|r| r.from_path.ends_with("/o"))
+            .map(|r| (r.from_path.as_str(), r.to_path.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("/o", "/y")],
+    )?;
+    let q = post(u, "es-419", "o", PostStatus::Published);
+    save(db, q).await?;
+    eq!(
+        "a live es-419 post takes the root path",
+        ok("find", db.find_redirect("/o").await)?,
+        None,
+    )?;
+    // Values the reader rejects fall back to `en` here too, in Rust and in the SQL.
+    for (i, bad) in [
+        "\"ES\"",
+        "\"e\"",
+        "\"es-4\"",
+        "\"abcd\"",
+        "\"es--419\"",
+        "\"es-419-\"",
+        "\"es-123456789\"",
+        "42",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let slug = format!("bad{i}");
+        ok("lang", db.put_setting("site_lang", bad, 10).await)?;
+        ok(
+            "owner row",
+            db.put_redirect(&format!("/{slug}"), "/z", 11).await,
+        )?;
+        save(db, post(u, "en", &slug, PostStatus::Published)).await?;
+        eq!(
+            &format!("site_lang {bad} falls back to en: the en post takes /{slug}"),
+            ok("find", db.find_redirect(&format!("/{slug}")).await)?,
+            None,
+        )?;
+    }
+    Ok(())
+}
+
+/// Rows older builds could have written (chains, cycles, both spellings) are followed up to
+/// five hops, in one lookup, identically on every store.
+pub async fn redirect_lookup_follows_chains<S: Store>(db: &S) -> Check {
+    let hit = |to: &str, refused| {
+        Some(crate::RedirectHit {
+            to: to.into(),
+            refused,
+        })
+    };
+    let find = |p: &'static str| async move { ok("hit", db.find_redirect_hit(p, "en").await) };
+    // A 2-step owner chain in the old form, and one that crosses spellings.
+    ok("raw", db.put_redirect_raw("/a", "/b", 1).await)?;
+    ok("raw", db.put_redirect_raw("/b", "/c", 1).await)?;
+    ok("raw", db.put_redirect_raw("/x", "/y", 1).await)?;
+    ok("raw", db.put_redirect_raw("/en/y", "/en/z", 1).await)?;
+    eq!(
+        "2-step chain answers the last target",
+        (find("/a").await?, find("/b").await?, find("/c").await?),
+        (hit("/c", false), hit("/c", false), None),
+    )?;
+    eq!(
+        "a chain through the other spelling",
+        find("/x").await?,
+        hit("/en/z", false),
+    )?;
+    // 5 hops are followed, 6 are refused.
+    for (i, (f, t)) in [
+        ("/h1", "/h2"),
+        ("/h2", "/h3"),
+        ("/h3", "/h4"),
+        ("/h4", "/h5"),
+        ("/h5", "/h6"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ok(
+            "raw",
+            db.put_redirect_raw(f, t, 2 + i64::try_from(i).unwrap_or(0))
+                .await,
+        )?;
+    }
+    eq!("5 hops", find("/h1").await?, hit("/h6", false))?;
+    ok("raw", db.put_redirect_raw("/h6", "/h7", 9).await)?;
+    eq!(
+        "6 hops refused",
+        find("/h1").await?.map(|h| h.refused),
+        Some(true),
+    )?;
+    eq!(
+        "5 hops from the second row still fine",
+        find("/h2").await?,
+        hit("/h7", false),
+    )?;
+    // Cycles, also through the other spelling.
+    ok("raw", db.put_redirect_raw("/p", "/q", 1).await)?;
+    ok("raw", db.put_redirect_raw("/q", "/p", 1).await)?;
+    ok("raw", db.put_redirect_raw("/m", "/n", 1).await)?;
+    ok("raw", db.put_redirect_raw("/en/n", "/en/m", 1).await)?;
+    eq!(
+        "cycles are refused",
+        (
+            find("/p").await?.map(|h| h.refused),
+            find("/m").await?.map(|h| h.refused),
+        ),
+        (Some(true), Some(true)),
+    )
+}
+
+/// Writing a row rewrites every row that pointed at its `from`, in either spelling.
+pub async fn redirect_write_collapses_chains_across_spellings<S: Store>(db: &S) -> Check {
+    ok("raw", db.put_redirect_raw("/a", "/b", 1).await)?;
+    ok("raw", db.put_redirect_raw("/en/d", "/en/b", 1).await)?;
+    ok("put", db.put_redirect("/en/b", "/en/c", 2).await)?;
+    let rows = ok("list", db.list_redirects().await)?;
+    eq!(
+        "rows that pointed at /b now point at /en/c",
+        rows.iter()
+            .map(|r| (r.from_path.as_str(), r.to_path.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("/a", "/en/c"), ("/en/b", "/en/c"), ("/en/d", "/en/c")],
+    )
+}
+
+/// Owner row `/a -> /b`, then post `b` renamed to `a`, then trashed: the old URLs never
+/// point at each other.
+pub async fn redirect_owner_row_rename_trash_no_loop<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let p = post(u, "en", "b", PostStatus::Published);
+    let id = save(db, p.clone()).await?;
+    ok("owner row", db.put_redirect("/a", "/b", 1).await)?;
+    let mut renamed = update(db, id, p).await?;
+    renamed.slug = "a".into();
+    save(db, renamed).await?;
+    eq!(
+        "the live path took over",
+        (
+            ok("find", db.find_redirect("/a").await)?,
+            ok("find", db.find_redirect("/en/b").await)?,
+        ),
+        (None, Some("/en/a".into())),
+    )?;
+    ok("trash", db.trash_post(id, 5).await)?;
+    eq!(
+        "no row away from the trashed path",
+        ok("find", db.find_redirect("/a").await)?,
+        None,
     )
 }
 
@@ -379,6 +626,63 @@ async fn redirect_lines<S: Store>(db: &S) -> Got<Vec<String>> {
         .collect())
 }
 
+/// After mai -> mai-tran -> mai-t: every old author URL reaches the last page in one lookup.
+async fn author_chain_hits<S: Store>(db: &S) -> Check {
+    let hit = |to: &str| {
+        Some(crate::RedirectHit {
+            to: to.to_owned(),
+            refused: false,
+        })
+    };
+    eq!(
+        "a -> b -> c: the root, default-prefixed and other-language URLs of the first slug all reach the last in one lookup",
+        (
+            ok("hit", db.find_redirect_hit("/author/mai", "en").await)?,
+            ok("hit", db.find_redirect_hit("/en/author/mai", "en").await)?,
+            ok("hit", db.find_redirect_hit("/author/mai-tran", "en").await)?,
+            ok("hit", db.find_redirect_hit("/vi/author/mai", "en").await)?,
+        ),
+        (
+            hit("/en/author/mai-t"),
+            hit("/en/author/mai-t"),
+            hit("/en/author/mai-t"),
+            hit("/vi/author/mai-t"),
+        ),
+    )
+}
+
+/// After mai -> mai-tran -> mai-t -> mai: no row from mai, the others point at it, no loop.
+async fn author_renamed_back<S: Store>(db: &S) -> Check {
+    eq!(
+        "renamed back (a -> b -> a): no row from a, the others point at a, no loop",
+        (
+            redirect_lines(db)
+                .await?
+                .iter()
+                .filter(|l| l.contains("author/mai-tran") || l.contains("author/mai-t"))
+                .cloned()
+                .collect::<Vec<_>>(),
+            ok("hit", db.find_redirect_hit("/author/mai", "en").await)?,
+            ok("hit", db.find_redirect_hit("/author/mai-t", "en").await)?,
+        ),
+        (
+            [
+                "/en/author/mai-t -> /en/author/mai",
+                "/en/author/mai-tran -> /en/author/mai",
+                "/vi/author/mai-t -> /vi/author/mai",
+                "/vi/author/mai-tran -> /vi/author/mai",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            None,
+            Some(crate::RedirectHit {
+                to: "/en/author/mai".to_owned(),
+                refused: false,
+            }),
+        ),
+    )
+}
+
 /// A user's slug change keeps their old author URLs working: one redirect per author page
 /// that existed (each language with published posts, no root row), chains collapse, and
 /// a draft-only author or an unchanged slug writes nothing.
@@ -437,6 +741,7 @@ pub async fn author_slug_change_redirects<S: Store>(db: &S) -> Check {
         .map(str::to_owned)
         .to_vec()
     )?;
+    author_chain_hits(db).await?;
     ok(
         "back",
         db.update_profile(mai, profile("mai", "mai"), 8).await,
@@ -450,6 +755,7 @@ pub async fn author_slug_change_redirects<S: Store>(db: &S) -> Check {
             .count(),
         0
     )?;
+    author_renamed_back(db).await?;
     ok(
         "draft-only author",
         db.update_profile(bob, profile("robert", "bob"), 9).await,
@@ -471,5 +777,193 @@ pub async fn author_slug_change_redirects<S: Store>(db: &S) -> Check {
             .filter(|p| p.starts_with("/author/"))
             .count(),
         0
+    )
+}
+
+/// A post's rows and an author's rows share slugs under different prefixes (`/vi/x`,
+/// `/vi/author/x`; `/en/x`, `/en/author/x`) and never touch each other: both go through
+/// `put_redirect`, whose chain and loop removal compares whole paths.
+pub async fn redirect_post_and_author_rows_are_independent<S: Store>(db: &S) -> Check {
+    let x = user(db, "x").await?;
+    let mut en = post(x, "en", "x", PostStatus::Published);
+    en.published_at = Some(1);
+    let en_id = save(db, en.clone()).await?;
+    let mut vi = post(x, "vi", "x", PostStatus::Published);
+    vi.published_at = Some(1);
+    let vi_id = save(db, vi.clone()).await?;
+    for (id, p) in [(en_id, en), (vi_id, vi)] {
+        let mut renamed = update(db, id, p).await?;
+        renamed.slug = "y".into();
+        save(db, renamed).await?;
+    }
+    ok(
+        "author renamed",
+        db.update_profile(
+            x,
+            crate::ProfileUpdate {
+                login: "x".into(),
+                slug: "z".into(),
+                display_name: "X".into(),
+                bio: String::new(),
+            },
+            5,
+        )
+        .await,
+    )?;
+    eq!(
+        "four rows, none rewritten by the other kind",
+        redirect_lines(db).await?,
+        [
+            "/en/author/x -> /en/author/z",
+            "/en/x -> /en/y",
+            "/vi/author/x -> /vi/author/z",
+            "/vi/x -> /vi/y",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    )?;
+    let to = |p: &'static str| async move {
+        Ok::<_, String>(ok("hit", db.find_redirect_hit(p, "en").await)?.map(|h| (h.to, h.refused)))
+    };
+    eq!(
+        "each URL reaches its own page",
+        (
+            to("/x").await?,
+            to("/author/x").await?,
+            to("/vi/x").await?,
+            to("/vi/author/x").await?,
+        ),
+        (
+            Some(("/en/y".to_owned(), false)),
+            Some(("/en/author/z".to_owned(), false)),
+            Some(("/vi/y".to_owned(), false)),
+            Some(("/vi/author/z".to_owned(), false)),
+        ),
+    )
+}
+
+/// When both spellings of a URL have a row (an owner's `/x` and an old `/en/x`), the exact
+/// spelling wins on every store.
+pub async fn redirect_exact_spelling_wins<S: Store>(db: &S) -> Check {
+    ok("raw", db.put_redirect_raw("/x", "/a", 1).await)?;
+    ok("raw", db.put_redirect_raw("/en/x", "/b", 1).await)?;
+    let to = |p: &'static str| async move {
+        Ok::<_, String>(ok("hit", db.find_redirect_hit(p, "en").await)?.map(|h| h.to))
+    };
+    eq!(
+        "the row of the requested spelling answers",
+        (to("/x").await?, to("/en/x").await?),
+        (Some("/a".to_owned()), Some("/b".to_owned())),
+    )
+}
+
+/// An owner cannot redirect away from the path of a published post, in either spelling; a
+/// draft's path or another language's is free.
+pub async fn redirect_from_a_live_post_is_refused<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    save(db, post(u, "en", "live", PostStatus::Published)).await?;
+    save(db, post(u, "vi", "song", PostStatus::Published)).await?;
+    save(db, post(u, "en", "draft", PostStatus::Draft)).await?;
+    for from in ["/live", "/en/live", "/live/", "/vi/song"] {
+        fails(
+            &format!("redirect from {from}"),
+            db.put_redirect(from, "/z", 1).await,
+            ErrorCode::RedirectFromLive,
+        )?;
+    }
+    for from in ["/draft", "/vi/live", "/song", "/author/live"] {
+        ok(
+            &format!("redirect from {from}"),
+            db.put_redirect(from, "/z", 2).await,
+        )?;
+    }
+    eq!(
+        "refused rows were not written",
+        ok("list", db.list_redirects().await)?.len(),
+        4,
+    )
+}
+
+/// Rows into a trashed post stay (a restore brings the page back); deleting the post for good
+/// removes them, whichever spelling they point at.
+pub async fn redirect_rows_follow_a_posts_trash_and_delete<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let p = post(u, "en", "a", PostStatus::Published);
+    let id = save(db, p.clone()).await?;
+    let mut moved = update(db, id, p).await?;
+    moved.slug = "b".into();
+    save(db, moved).await?;
+    ok("owner row", db.put_redirect("/old", "/b", 3).await)?;
+    let rows = |label: &'static str| async move {
+        Ok::<_, String>(
+            ok(label, db.list_redirects().await)?
+                .into_iter()
+                .map(|r| r.from_path)
+                .collect::<Vec<_>>(),
+        )
+    };
+    eq!(
+        "rows to /b",
+        rows("list").await?,
+        vec!["/en/a".to_owned(), "/old".to_owned()]
+    )?;
+    ok("trash", db.trash_post(id, 4).await)?;
+    eq!("kept while trashed", rows("list").await?.len(), 2)?;
+    ok("restore", db.restore_post(id, 5).await)?;
+    eq!("kept after a restore", rows("list").await?.len(), 2)?;
+    ok("trash", db.trash_post(id, 6).await)?;
+    ok("delete", db.delete_post(id).await)?;
+    eq!("gone with the post", rows("list").await?.len(), 0)
+}
+
+/// A rename that read the slug before another rename landed (a -> b, then a -> c written as if
+/// it still saw `a`): its guard changes nothing, the slug is read again (`b`), and the rows end
+/// as a -> c and b -> c, so no old author URL is a 404.
+pub async fn author_rename_with_a_stale_slug_retries<S: Store>(db: &S) -> Check {
+    let mai = user(db, "mai").await?;
+    let mut en = post(mai, "en", "m1", PostStatus::Published);
+    en.published_at = Some(1);
+    save(db, en).await?;
+    let profile = |slug: &str| crate::ProfileUpdate {
+        login: "mai".to_owned(),
+        slug: slug.to_owned(),
+        display_name: "Mai".to_owned(),
+        bio: String::new(),
+    };
+    ok("a -> b", db.update_profile(mai, profile("b"), 5).await)?;
+    // `mai` is what the losing rename read; the slug is `b` now.
+    let attempts = ok(
+        "a -> c, stale",
+        db.update_profile_stale(mai, profile("c"), 6, "mai").await,
+    )?;
+    eq!("the guard fired once, then the read was fresh", attempts, 2)?;
+    eq!(
+        "rows: both old slugs reach c",
+        redirect_lines(db).await?,
+        [
+            "/en/author/b -> /en/author/c",
+            "/en/author/mai -> /en/author/c",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    )?;
+    let to = |p: &'static str| async move {
+        Ok::<_, String>(ok("hit", db.find_redirect_hit(p, "en").await)?.map(|h| (h.to, h.refused)))
+    };
+    eq!(
+        "/author/b is not a 404",
+        (to("/author/b").await?, to("/author/mai").await?),
+        (
+            Some(("/en/author/c".to_owned(), false)),
+            Some(("/en/author/c".to_owned(), false)),
+        ),
+    )?;
+    eq!(
+        "a fresh read costs one attempt",
+        ok(
+            "c -> d",
+            db.update_profile_stale(mai, profile("d"), 7, "c").await
+        )?,
+        1,
     )
 }

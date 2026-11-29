@@ -28,6 +28,8 @@ export const ERROR_CODES = [
   "webhook.delivery_failed",
   "input.too_complex",
   "post.published_in_future",
+  "redirect.from_invalid",
+  "redirect.from_live",
   "comments.unavailable",
   "comments.closed",
   "comments.name_invalid",
@@ -114,6 +116,11 @@ export const RENDER_WARNINGS = [
 ] as const;
 export type RenderWarning = (typeof RENDER_WARNINGS)[number];
 
+export const NOTICE_CODES = [
+  "media.missing_sizes",
+] as const;
+export type NoticeCode = (typeof NOTICE_CODES)[number];
+
 export const OPTION_TYPES = [
   "short_text",
   "long_text",
@@ -159,6 +166,7 @@ export const LOG_KINDS = [
   "error",
   "comment.created",
   "comment.moderated",
+  "media.missing_sizes",
   "api.limit_refused",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
@@ -200,12 +208,18 @@ export interface Post extends PostSummary {
   html: string;
   media_ids: number[];
   warnings: RenderWarning[];
+  notices: Notice[];
 }
 export interface PostSaved extends PostSummary {
   markdown: string;
   html: string;
   media_ids: number[];
   warnings: RenderWarning[];
+  notices: Notice[];
+}
+export interface Notice {
+  code: NoticeCode;
+  ids: number[];
 }
 export interface PostPage {
   posts: PostSummary[];
@@ -438,6 +452,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "html": "string",
     "media_ids": "integer[]",
     "warnings": "code:RENDER_WARNINGS[]",
+    "notices": "shape:notice[]",
   },
   "post_saved": {
     "id": "integer",
@@ -466,6 +481,11 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "html": "string",
     "media_ids": "integer[]",
     "warnings": "code:RENDER_WARNINGS[]",
+    "notices": "shape:notice[]",
+  },
+  "notice": {
+    "code": "code:NOTICE_CODES",
+    "ids": "integer[]",
   },
   "post_page": {
     "posts": "shape:post_summary[]",

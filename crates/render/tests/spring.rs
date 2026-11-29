@@ -65,6 +65,8 @@ fn site() -> Site {
         author: None,
         footer: "Footer".into(),
         nav: vec![],
+        indexes: plumblog_render::SiteIndexes::default(),
+        languages: vec![],
     }
 }
 
@@ -90,7 +92,9 @@ fn post(slug: &str, title: &str, at: i64, pinned: bool) -> Post {
         thumb: None,
         media: std::collections::BTreeMap::default(),
         translations: vec![],
+        notices: vec![],
         series: None,
+        related: vec![],
         author: None,
     }
 }
@@ -585,7 +589,7 @@ fn comments_section() {
     assert!(html.contains("action=\"/x/comments\" method=\"post\""));
     assert!(html.contains("class=\"hint nojs\""));
     assert!(!html.contains("class=\"notice"));
-    assert!(html.contains("<template id=\"comment-notices\">"));
+    assert!(html.contains("<template id=\"comment_notices\">"));
     assert!(html.contains("<p data-code=\"pending\">Thanks."));
     assert!(html.contains(
         "<p data-code=\"comments.too_many_links\">Too many links: a comment may hold at most 30.</p>"
@@ -776,6 +780,151 @@ fn cover_with_sources_is_a_sized_picture_and_preloads_the_best_format() {
     let image = html.find("<link rel=\"preload\" as=\"image\"").unwrap();
     let font = html.find("as=\"font\"").expect("the theme preloads fonts");
     assert!(image < font, "cover preload after the font preloads");
+}
+
+fn item(name: &str, url: &str, description: &str, count: usize) -> plumblog_render::IndexItem {
+    plumblog_render::IndexItem {
+        name: name.into(),
+        url: url.into(),
+        description: description.into(),
+        count,
+    }
+}
+
+#[test]
+fn index_pages_render_names_counts_and_plurals() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let long = "An extremely long tag name that must wrap instead of pushing the page sideways";
+    let items = [
+        item("\u{110}\u{E0} L\u{1EA1}t", "/tag/da-lat", "", 1),
+        item(long, "/tag/long", "", 12),
+    ];
+    let render = |lang: &str, body: &Body<'_>| theme.render(&site(), &page(lang), body).unwrap();
+    let tags = render("en", &Body::TagIndex { items: &items });
+    assert!(tags.contains("<h1 class=\"list-title\">Tags</h1>"));
+    assert!(tags.contains(
+        "href=\"/tag/da-lat\" dir=\"auto\">\u{110}\u{E0} L\u{1EA1}t</a><span class=\"count\">1 post</span>"
+    ));
+    assert!(tags.contains(&format!("{long}</a><span class=\"count\">12 posts</span>")));
+    let vi = render("vi", &Body::TagIndex { items: &items });
+    assert!(vi.contains("<h1 class=\"list-title\">Th\u{1EBB}</h1>"));
+    assert!(vi.contains("12 b\u{E0}i"));
+
+    let series = [item("Series <one>", "/series/one", "About <it>", 3)];
+    let html = render("en", &Body::SeriesIndex { items: &series });
+    assert!(html.contains("Series &lt;one&gt;"));
+    assert!(html.contains("<p class=\"index-desc\" dir=\"auto\">About &lt;it&gt;</p>"));
+    let plain = [item("S", "/series/s", "", 2)];
+    let no_desc = render("en", &Body::SeriesIndex { items: &plain });
+    assert!(!no_desc.contains("index-desc\""), "no empty description");
+
+    let years = [plumblog_render::YearItem {
+        year: 2026,
+        url: "/archive/2026".into(),
+        count: 2,
+    }];
+    let html = render("en", &Body::ArchiveIndex { years: &years });
+    assert!(html.contains("<h1 class=\"list-title\">Archive</h1>"));
+    assert!(
+        html.contains("<a href=\"/archive/2026\">2026</a><span class=\"count\">2 posts</span>")
+    );
+}
+
+#[test]
+fn footer_links_show_only_the_indexes_that_exist() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("a", "A", 0, false);
+    let render = |site: &Site| {
+        theme
+            .render(
+                site,
+                &page("en"),
+                &Body::Home {
+                    posts: &[&a],
+                    older_url: None,
+                    newer_url: None,
+                },
+            )
+            .unwrap()
+    };
+    let none = render(&site());
+    assert!(!none.contains("href=\"/tag\""), "no index links");
+    assert!(
+        none.contains("<nav class=\"foot-links\""),
+        "the feed link stays"
+    );
+    assert!(none.contains("<p class=\"foot-note\">Footer</p>"));
+    let mut some = site();
+    some.indexes.tags_url = Some("/tag".into());
+    some.indexes.archive_url = Some("/archive".into());
+    let html = render(&some);
+    assert!(html.contains("<a href=\"/tag\">Tags</a>"));
+    assert!(html.contains("<a href=\"/archive\">Archive</a>"));
+    assert!(!html.contains(">Series</a>"));
+}
+
+#[test]
+fn related_posts_show_after_the_article_and_only_when_there_are_some() {
+    let mut p = post("a", "A", 0, false);
+    assert!(!render_post(&p).contains("class=\"related\""));
+    let long = "A very long related post title that goes on and on and on and on and on and on";
+    p.related = vec![
+        plumblog_render::RelatedPost {
+            title: "B <b>".into(),
+            url: "/b".into(),
+            published_at: 1_772_668_800,
+        },
+        plumblog_render::RelatedPost {
+            title: long.into(),
+            url: "/c".into(),
+            published_at: 1_740_000_000,
+        },
+    ];
+    let html = render_post(&p);
+    assert!(html.contains("<h2 id=\"related_title\">Related posts</h2>"));
+    assert!(html.contains(
+        "<li><a href=\"/b\">B &lt;b&gt;</a><time datetime=\"2026-03-05\">Mar 5, 2026</time></li>"
+    ));
+    assert!(html.contains(&format!("<a href=\"/c\">{long}</a>")));
+    let art = html.find("</article>").unwrap();
+    let rel = html.find("class=\"related\"").unwrap();
+    assert!(art < rel, "after the article");
+}
+
+#[test]
+fn an_empty_footer_text_prints_no_note_and_no_separator() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("a", "A", 0, false);
+    let mut bare = site();
+    bare.footer = String::new();
+    bare.indexes.tags_url = Some("/tag".into());
+    let html = theme
+        .render(
+            &bare,
+            &page("en"),
+            &Body::Home {
+                posts: &[&a],
+                older_url: None,
+                newer_url: None,
+            },
+        )
+        .unwrap();
+    let foot = html
+        .split("<footer")
+        .nth(1)
+        .unwrap()
+        .split("</footer>")
+        .next()
+        .unwrap();
+    assert!(!foot.contains("foot-note"), "{foot}");
+    assert!(
+        !foot.contains("&middot;") && !foot.contains('\u{B7}'),
+        "{foot}"
+    );
+    // Index links, then the feed link, in one group.
+    let tags = foot.find("href=\"/tag\"").unwrap();
+    let feed = foot.find("href=\"/feed.xml\"").unwrap();
+    assert!(foot.find("<nav class=\"foot-links\"").unwrap() < tags && tags < feed);
 }
 
 #[test]

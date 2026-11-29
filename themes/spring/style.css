@@ -340,6 +340,59 @@ textarea.field { resize: vertical; line-height: 1.55; }
   main { padding: 0; }
 }
 
+/* --- reader: language switcher --- */
+/* A long site name (header and footer) wraps instead of pushing the menu, switcher and tools off screen (it was nowrap).
+   The header gives it a small flex basis so it shares the row; tools stay right when they wrap to a second row. */
+.site-name { white-space: normal; overflow-wrap: anywhere; }
+.site-head .site-name { flex: 1 1 8rem; min-width: 0; }
+.site-head .tools { margin-left: auto; }
+.langs { display: flex; flex-wrap: wrap; align-items: center; align-self: center; } /* centered with the tools beside a wrapped name */
+.langs a, .langs span { display: inline-flex; align-items: center; min-height: var(--tap); padding-inline: var(--s-2); color: var(--c-text-2); text-decoration: none; white-space: nowrap; }
+.langs a:hover { color: var(--c-text); }
+.langs [aria-current] { color: var(--c-text); font-weight: var(--w-strong); }
+@media (max-width: 36rem) {
+  .langs { grid-row: 3; grid-column: 1 / -1; }
+  .langs > :first-child { padding-left: 0; }
+}
+
+/* --- reader: untranslated notice --- */
+/* 2px rule: the same literal .notice and .sidenote use; the file has no border-width token. */
+.untranslated { margin: 0 0 var(--s-5); padding-left: var(--s-3); border-left: 2px solid var(--c-rule); font-size: var(--t-sm); color: var(--c-text-2); }
+
+/* --- reader: table of contents --- */
+/* Block gap is 2.5em, the post header's own (running-text rhythm stays in em); control padding uses --s-*. */
+/* Quiet and inline between the post header and the body; never in the margin, so it cannot meet a sidenote. */
+.toc { margin: 0 0 2.5em; font: var(--t-xs)/1.6 var(--mono); letter-spacing: 0; color: var(--c-text-2); }
+.toc h2 { margin: 0 0 var(--s-2); font: inherit; color: var(--c-text); letter-spacing: 0; }
+.toc ol { margin: 0; padding: 0; list-style: none; }
+.toc ol ol { padding-left: var(--s-4); }
+/* Links keep the theme's own underline and hover (the global `a` rules); only size and hit area are set here. */
+.toc a { display: inline-block; padding-block: var(--s-1); overflow-wrap: anywhere; }
+@media (max-width: 36rem) {
+  /* The whole row is the hit area; the underline still hugs the text. */
+  .toc a { display: flex; align-items: center; min-height: var(--tap); padding-block: 0; }
+}
+
+/* --- reader: index pages and related posts --- */
+.index-list { margin: 0 0 var(--space); padding: 0; list-style: none; }
+.index-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--s-4); border-bottom: 1px solid var(--c-rule); }
+.index-list a { display: inline-flex; flex: 1 1 auto; align-items: center; min-width: 0; min-height: var(--tap); overflow-wrap: anywhere; }
+.index-list .count { font-size: var(--t-sm); color: var(--c-text-2); white-space: nowrap; }
+.index-desc { flex: 0 0 100%; margin: 0 0 var(--s-3); font-size: var(--t-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.foot-links { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0 var(--s-4); }
+.foot-links a { position: relative; display: inline-flex; align-items: center; min-height: var(--tap); } /* box = text width, so gaps are even */
+.foot-links a::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: max(100%, var(--tap)); transform: translateX(-50%); } /* finger-sized hit area, no layout effect */
+.foot-note { order: 3; flex: 1 0 100%; }
+@media (min-width: 640px) {
+  .foot-links { flex: 0 1 auto; justify-content: flex-end; }
+}
+.related { margin-top: calc(var(--s-7) * 1.5); }
+.related h2 { margin: 0 0 var(--s-2); font-size: var(--t-md); }
+.related-list { margin: 0; padding: 0; list-style: none; }
+.related-list li { padding-block: var(--s-2); }
+.related-list a { display: block; min-height: var(--tap); padding-block: var(--s-2); overflow-wrap: anywhere; }
+.related-list time { display: block; font-size: var(--t-sm); color: var(--c-text-2); }
+
 /* --- reader: author --- */
 .byline { overflow-wrap: anywhere; }
 .byline a { position: relative; }

@@ -5,7 +5,19 @@ use std::fmt;
 pub mod api;
 pub mod image;
 pub mod shape;
+pub mod sizes;
 pub mod ts;
+
+/// Whether `id` is an anchor the reader page itself owns and public links already use:
+/// `comments` (the comment section) and `c<N>` (one comment). Markdown never gives a heading
+/// such an id, and a theme may use them without the `_` every other template id carries.
+#[must_use]
+pub fn is_reserved_anchor(id: &str) -> bool {
+    id == "comments"
+        || id
+            .strip_prefix('c')
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
 
 /// Engine version, taken from the workspace so it never drifts.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -76,6 +88,10 @@ stable_codes! {
         TooComplex => "input.too_complex",
         // `status` published with a `published_at` in the future: use `scheduled` instead.
         PostPublishedInFuture => "post.published_in_future",
+        // A redirect's `from` with a `?query` or `#fragment`: the reader matches paths only.
+        RedirectFromInvalid => "redirect.from_invalid",
+        // A redirect away from the path of a published post: the post would never be seen.
+        RedirectFromLive => "redirect.from_live",
         // Reader comments (docs/ARCHITECTURE.md, Reader site): the form redirects with one
         // of these, and the theme maps it to a message, so input is never echoed back.
         CommentsUnavailable => "comments.unavailable",
@@ -326,8 +342,31 @@ impl TokenScope {
     }
 }
 
+/// `en`, `vi`, `pt-br`, `es-419`: a 2-3 letter language with optional 2-8 character region or
+/// script parts. The one check for site languages and URL prefixes; the redirects SQL
+/// (`d1/redirects.rs`) repeats it in GLOB and a worker-test keeps the two equal.
+#[must_use]
+pub fn is_lang(s: &str) -> bool {
+    let mut parts = s.split('-');
+    let primary = parts.next().unwrap_or("");
+    (2..=3).contains(&primary.len())
+        && primary.bytes().all(|b| b.is_ascii_lowercase())
+        && parts.all(|p| {
+            (2..=8).contains(&p.len())
+                && p.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reserved_anchors_are_comments_and_c_digits() {
+        use super::is_reserved_anchor as r;
+        assert!(r("comments") && r("c1") && r("c12"));
+        assert!(!r("c") && !r("c12a") && !r("comments-1") && !r("c_12") && !r("main_content"));
+    }
+
     use super::{ErrorCode, Permission, RequestId, Role};
 
     /// Pins every shipped code: renaming one breaks API clients and stored log rows.
@@ -366,6 +405,8 @@ mod tests {
                 (ErrorCode::WebhookDeliveryFailed, "webhook.delivery_failed"),
                 (ErrorCode::TooComplex, "input.too_complex"),
                 (ErrorCode::PostPublishedInFuture, "post.published_in_future"),
+                (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
+                (ErrorCode::RedirectFromLive, "redirect.from_live"),
                 (ErrorCode::CommentsUnavailable, "comments.unavailable"),
                 (ErrorCode::CommentsClosed, "comments.closed"),
                 (ErrorCode::CommentName, "comments.name_invalid"),

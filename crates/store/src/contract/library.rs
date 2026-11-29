@@ -398,6 +398,21 @@ pub async fn media_paging<S: Store>(db: &S) -> Check {
         "limit 0",
         ok("list_media", db.list_media(page(None, false, 0)).await)?.len(),
         0,
+    )?;
+    // `media_by_ids`: the asked items in any order, unknown ids skipped, none for none.
+    let asked = [ids[3].1, MediaId(9_999), ids[0].1];
+    let mut got: Vec<MediaId> = ok("media_by_ids", db.media_by_ids(&asked).await)?
+        .iter()
+        .map(|m| m.id)
+        .collect();
+    got.sort();
+    let mut want_ids = vec![ids[3].1, ids[0].1];
+    want_ids.sort();
+    eq!("media_by_ids", got, want_ids)?;
+    eq!(
+        "media_by_ids none",
+        ok("media_by_ids", db.media_by_ids(&[]).await)?.len(),
+        0,
     )
 }
 

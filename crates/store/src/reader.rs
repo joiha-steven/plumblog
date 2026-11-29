@@ -37,6 +37,20 @@ pub enum ReaderFilter<'a> {
     Lang(&'a str),
 }
 
+/// The most tags of a post that [`ReaderStore::reader_related`] looks at (the post's first
+/// `RELATED_TAGS` by tag id), and the most posts it takes from each (the `RELATED_PER_TAG` last
+/// created): a bound on the rows read, however many posts share a tag.
+pub const RELATED_TAGS: usize = 5;
+pub const RELATED_PER_TAG: usize = 40;
+
+/// How many of a language's newest posts (pinned first, then by date) the footer-link flags of
+/// [`ReaderStore::reader_index_presence`] look at: "has a tagged post, has a post in a series"
+/// is answered from them, so the read stays this size on every page miss however many posts
+/// another language has. A language whose newest `READER_PRESENCE_WINDOW` posts carry no tag
+/// (series) shows no Tags (Series) footer link and no hreflang for it until one does; the
+/// index page itself and the sitemap do not depend on it.
+pub const READER_PRESENCE_WINDOW: usize = 50;
+
 /// A tag as the reader shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderTag {
@@ -133,6 +147,51 @@ pub struct ReaderSitemapRow {
     pub translation_group: PostId,
     /// A static page (kind `page`), not a post.
     pub is_page: bool,
+}
+
+/// A tag or series with the number of published posts (kind `post`) it has in one language,
+/// for the index pages. `description` is empty for a tag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderTaxonCount {
+    pub slug: String,
+    pub name: String,
+    pub description: String,
+    pub count: u64,
+}
+
+/// A UTC year with the number of published posts (kind `post`) in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderYearCount {
+    pub year: i32,
+    pub count: u64,
+}
+
+/// Which index pages have content for one language (`archive` is not per language).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderIndexPresence {
+    pub lang: String,
+    pub tags: bool,
+    pub series: bool,
+    pub archive: bool,
+    pub taken: ReaderSlugsTaken,
+}
+
+/// Whether a published post or page is stored at `/<lang>/tag` (`/<lang>/series`): the page
+/// serves it before any index, so a link to the index would show the post.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReaderSlugsTaken {
+    pub tag: bool,
+    pub series: bool,
+}
+
+/// A post related to another by shared tags.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderRelated {
+    pub lang: String,
+    pub slug: String,
+    pub title: String,
+    /// Unix ms.
+    pub published_at: i64,
 }
 
 /// The posts around one post in date order.
@@ -233,6 +292,33 @@ pub trait ReaderStore {
     /// one `EXISTS` per language in a single statement, each stopping at its first row.
     /// 1 query; none for an empty list.
     async fn reader_langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>>;
+    /// The `limit` most used tags with a published post (kind `post`) in `lang`, with that
+    /// count: most posts first, then the older tag. The page sorts them by name. 1 query.
+    async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
+    /// As [`ReaderStore::reader_tag_counts`] for series (`name` is the title).
+    async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
+    /// UTC years with a published post (kind `post`, any language), newest first, with the
+    /// post count. 1 query.
+    async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>>;
+    /// For each of `langs` (in the order given): whether it has a published post with a tag,
+    /// one in a series, and whether the site has any published post at all. 1 query; none
+    /// for an empty list.
+    async fn reader_index_presence(&self, langs: &[String]) -> Result<Vec<ReaderIndexPresence>>;
+    /// Every setting (as `SettingsStore::all_settings`) and the index presence of `lang`, in
+    /// one statement: every reader page reads the settings, so its footer links cost no query.
+    /// `lang` `None` is the site's default language (`site_lang`, else `en`); the answer's
+    /// `lang` says which. 1 query.
+    async fn reader_settings(
+        &self,
+        lang: Option<&str>,
+    ) -> Result<(Vec<(String, String)>, ReaderIndexPresence)>;
+    /// Up to `limit` published posts (kind `post`) in the language of post `post` that share
+    /// a tag with it, never the post or its translations: most shared tags first, then
+    /// newest (`published_at` DESC, id DESC). Empty when `post` is not a published post.
+    /// Bounded: only the post's first [`RELATED_TAGS`] tags (by id) count, and from each only
+    /// its [`RELATED_PER_TAG`] last created posts (highest id) are candidates, so a tag on
+    /// thousands of posts costs the same as one on forty. 1 query.
+    async fn reader_related(&self, post: PostId, limit: u32) -> Result<Vec<ReaderRelated>>;
 }
 
 #[cfg(test)]

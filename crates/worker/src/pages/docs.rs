@@ -11,6 +11,8 @@ use std::collections::HashMap;
 
 pub const XML: &str = "application/xml; charset=utf-8";
 pub const TEXT: &str = "text/plain; charset=utf-8";
+pub const SVG: &str = "image/svg+xml";
+pub const MANIFEST: &str = "application/manifest+json";
 
 /// Newest posts per feed; readers poll often, so feeds stay small.
 const FEED_LIMIT: usize = 20;
@@ -24,7 +26,100 @@ pub fn robots(origin: &str) -> String {
     feeds::robots(origin)
 }
 
+/// Used (and logged) when a theme lacks a color token the icon or manifest needs: nothing
+/// but `blog theme check`'s contrast pairs expects `bg`, `accent` and `on-accent`, so a
+/// pushed theme may omit them and the site must still serve a valid icon.
+const FALLBACK_COLOR: &str = "#777777";
+
+/// Name shown under an installed app's icon: the title, cut to what home screens keep.
+const SHORT_NAME_CHARS: usize = 12;
+
+/// The web app manifest of the reader site (scope `/`); the admin has its own, told apart by
+/// color. `icon` is the owner's icon URL, or the generated mark.
+pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: bool) -> String {
+    let short = crate::mark::take_clusters(title.trim(), SHORT_NAME_CHARS).trim_end();
+    let q = plumblog_i18n::admin::json_string;
+    let kind = if generated || icon.to_ascii_lowercase().ends_with(".svg") {
+        ",\"type\":\"image/svg+xml\""
+    } else {
+        ""
+    };
+    // The generated mark has a padded variant for maskable use: two entries, as Chrome warns
+    // against the combined "any maskable". An uploaded icon keeps only "any": its padding is
+    // unknown.
+    let entry = |icon: &str, purpose: &str| {
+        format!(
+            "{{\"src\":{icon},\"sizes\":\"any\"{kind},\"purpose\":\"{purpose}\"}}",
+            icon = q(icon)
+        )
+    };
+    let icons = if generated {
+        format!(
+            "{},{}",
+            entry(icon, "any"),
+            entry(routes::ICON_MASKABLE, "maskable")
+        )
+    } else {
+        entry(icon, "any")
+    };
+    // The manifest has no dark-mode colors: both are the theme's light background (the
+    // `theme-color` metas cover open pages in either mode).
+    format!(
+        "{{\"name\":{name},\"short_name\":{short},\"lang\":{lang},\"dir\":\"{dir}\",\"start_url\":\"/\",\
+\"scope\":\"/\",\"display\":\"standalone\",\"background_color\":{bg},\"theme_color\":{bg},\
+\"icons\":[{icons}]}}",
+        name = q(title),
+        short = q(short),
+        lang = q(lang),
+        dir = if plumblog_render::is_rtl(lang) {
+            "rtl"
+        } else {
+            "ltr"
+        },
+        bg = q(bg),
+    )
+}
+
 impl<S: ReaderSource> Pages<'_, S> {
+    /// The default site mark for tabs and `purpose: any`: the accent disc, no plate.
+    pub(super) fn icon_svg(&self) -> String {
+        crate::mark::svg_tab(
+            &self.settings.title,
+            self.light("accent"),
+            self.light("on-accent"),
+        )
+    }
+
+    /// The same mark on the theme's light plate, inside the maskable safe zone.
+    pub(super) fn icon_maskable_svg(&self) -> String {
+        crate::mark::svg(
+            &self.settings.title,
+            self.light("bg"),
+            self.light("accent"),
+            self.light("on-accent"),
+        )
+    }
+
+    /// A color token of the theme's light palette, or [`FALLBACK_COLOR`] (logged).
+    fn light(&self, token: &str) -> &str {
+        self.theme.color("light", token).unwrap_or_else(|| {
+            warn(&format!(
+                "theme.color_missing token={token}: using {FALLBACK_COLOR}"
+            ));
+            FALLBACK_COLOR
+        })
+    }
+
+    pub(super) fn manifest(&self) -> String {
+        manifest_json(
+            &self.settings.title,
+            &self.settings.lang,
+            &self.site.icon_url,
+            self.light("bg"),
+            self.settings.icon.is_none(),
+        )
+    }
+
     fn meta<'m>(
         &'m self,
         s: &'m Settings,
@@ -126,7 +221,41 @@ impl<S: ReaderSource> Pages<'_, S> {
         taxon_urls(&mut urls, s, &series, routes::series_in);
         let authors = self.src.author_pages(&s.languages).await.map_err(err)?;
         taxon_urls(&mut urls, s, &authors, routes::author_in);
-        for y in self.src.years().await.map_err(err)? {
+        // The index pages, each only where it has something to list, read off the rows above
+        // (no query): a language has the tag (series) index when it has a tag (series) page,
+        // unless a post is stored at that address, which the page serves instead.
+        let years = self.src.years().await.map_err(err)?;
+        let taken = |lang: &str, slug: &str| posts.iter().any(|p| p.lang == lang && p.slug == slug);
+        for (kind, pages, slug) in [
+            (routes::Taxon::Tag, &tags, "tag"),
+            (routes::Taxon::Series, &series, "series"),
+        ] {
+            let with: Vec<String> = s
+                .languages
+                .iter()
+                .filter(|l| pages.iter().any(|p| p.lang == **l))
+                // `/tag` of the default language is router-owned: no post can be there.
+                .filter(|l| (kind == routes::Taxon::Tag && **l == s.lang) || !taken(l, slug))
+                .cloned()
+                .collect();
+            for l in &with {
+                urls.push(SitemapUrl {
+                    path: routes::taxon_index_in(kind, l, &s.lang),
+                    lastmod: None,
+                    alternates: super::taxon_alternates(&s.lang, l, &with, |x| {
+                        routes::taxon_index_in(kind, x, &s.lang)
+                    }),
+                });
+            }
+        }
+        if !years.is_empty() {
+            urls.push(SitemapUrl {
+                path: routes::ARCHIVE_INDEX.to_owned(),
+                lastmod: None,
+                alternates: Vec::new(),
+            });
+        }
+        for y in years {
             urls.push(SitemapUrl {
                 path: routes::archive(y, 1),
                 lastmod: None,

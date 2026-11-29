@@ -130,7 +130,8 @@ test("one URL per language's search: the default's is /search, unlisted language
   assert.equal(bare.headers.get("location"), `${worker.url}/search`);
   const slash = await fetch(`${worker.url}/vi/search/?q=x`, { redirect: "manual" });
   assert.equal(slash.status, 301);
-  assert.equal(slash.headers.get("location"), `${worker.url}/vi/search`);
+  // The trailing-slash redirect keeps the query, so the search itself survives.
+  assert.equal(slash.headers.get("location"), `${worker.url}/vi/search?q=x`);
   assert.equal((await searchAt("/xx/search", "tools")).res.status, 404);
   assert.equal((await searchAt("/api/search", "tools")).res.status, 404);
 });

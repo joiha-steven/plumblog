@@ -1,0 +1,1 @@
+- 2026-11-27 Blog works on `*.workers.dev`; Cache API guaranteed only on custom domains (workers.dev to be measured). Cache invalidation by content version.

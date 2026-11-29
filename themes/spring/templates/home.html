@@ -18,7 +18,7 @@
 </section>
 {%- endif %}
 <section class="year" aria-labelledby="y{{ post.year }}">
-<h2 class="year-label" id="y{{ post.year }}">{{ post.year }}</h2>
+<h2 class="year-label" id="y_{{ post.year }}">{{ post.year }}</h2>
 <ol class="posts">
 {%- endif %}
 {{ entry(post, loop.index <= 4, theme.options.list_images) }}

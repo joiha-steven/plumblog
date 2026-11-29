@@ -12,6 +12,9 @@ pub const POST_KINDS: &[&str] = &["post", "page"];
 pub const COMMENT_STATUSES: &[&str] = &["pending", "approved", "spam", "trashed"];
 /// `plumblog_markdown::WARNING_CODES`.
 pub const RENDER_WARNINGS: &[&str] = &["markdown.math_invalid"];
+/// Codes of the `notices` a saved post carries: things that did not stop the save but need a
+/// follow-up (`crate::sizes`).
+pub const NOTICE_CODES: &[&str] = &[crate::sizes::NOTICE_MISSING_SIZES];
 /// `plumblog_render::options::FieldType` names, the admin's fixed field set.
 pub const OPTION_TYPES: &[&str] = &[
     "short_text",
@@ -53,6 +56,7 @@ pub const LOG_KINDS: &[&str] = &[
     "error",
     "comment.created",
     "comment.moderated",
+    "media.missing_sizes",
     "api.limit_refused",
 ];
 /// `plumblog_syslog::Severity`, lowest first (also the `level` filter of `GET /api/v1/log`).
@@ -88,6 +92,11 @@ pub const CODE_LISTS: &[CodeList] = &[
         constant: "RENDER_WARNINGS",
         ty: "RenderWarning",
         values: RENDER_WARNINGS,
+    },
+    CodeList {
+        constant: "NOTICE_CODES",
+        ty: "NoticeCode",
+        values: NOTICE_CODES,
     },
     CodeList {
         constant: "OPTION_TYPES",
@@ -216,7 +225,12 @@ const FULL: &[Prop] = &[
     p("html", Ty::Str),
     list("media_ids", Ty::Int),
     list("warnings", Ty::Code("RENDER_WARNINGS")),
+    list("notices", Ty::Shape("notice")),
 ];
+
+/// Not a render warning: a save that went through but leaves work, with the ids it concerns
+/// (`media.missing_sizes`: media the post shows that has no resized copies). Empty when none.
+const NOTICE: &[Prop] = &[p("code", Ty::Code("NOTICE_CODES")), list("ids", Ty::Int)];
 
 const PAGE: &[Prop] = &[
     list("posts", Ty::Shape("post_summary")),
@@ -383,6 +397,11 @@ pub const SHAPES: &[Shape] = &[
         name: "post_saved",
         extends: Some("post_summary"),
         props: FULL,
+    },
+    Shape {
+        name: "notice",
+        extends: None,
+        props: NOTICE,
     },
     Shape {
         name: "post_page",

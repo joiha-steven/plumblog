@@ -1,0 +1,1 @@
+- 2026-11-29 Highlight and underline: `==text==`, `=={green}text==`, `=={pink}text==`, `++text++`, rendered as `<mark data-color>` and `<u>`. Three colors only, picked by the writer; the theme draws them (spring: flat in writer, hand-drawn in book and magazine). Not in comments.

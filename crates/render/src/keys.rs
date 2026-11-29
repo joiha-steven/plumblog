@@ -26,5 +26,10 @@ pub const MONTHS: [Key; 12] = [
 /// Visible title of a tag page; also its JSON-LD and Open Graph name.
 pub const TAG_TITLE: Key = key!("tag.title");
 
+/// Visible titles of the tag, series and archive index pages (also the footer links).
+pub const BROWSE_TAGS: Key = key!("browse.tags");
+pub const BROWSE_SERIES: Key = key!("browse.series");
+pub const BROWSE_ARCHIVE: Key = key!("browse.archive");
+
 /// Visible title of a yearly archive page; also its JSON-LD and Open Graph name.
 pub const ARCHIVE_TITLE: Key = key!("archive.title");

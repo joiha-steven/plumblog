@@ -1,0 +1,1 @@
+- 2026-11-27 Admin controls follow Braun / Dieter Rams: raised keys that lift, sink and latch with a lamp; pills and circles; signal orange as the one accent.

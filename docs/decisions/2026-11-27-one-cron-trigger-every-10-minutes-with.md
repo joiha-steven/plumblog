@@ -1,0 +1,1 @@
+- 2026-11-27 One cron trigger every 10 minutes with dispatch in code (the free plan allows few triggers); daily jobs run in the 03:10 UTC slot.

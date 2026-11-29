@@ -405,3 +405,134 @@ test("Restore on a Trashed list row brings the post back as a draft", async () =
     await context.close();
   }
 });
+
+// Over the text (with a scrim) the settings panel is a modal dialog; beside it (wide), part of the page.
+test("the settings panel over the text is a modal: focus stays in, the page is held, every way out returns focus", async () => {
+  const made = await api("POST", "/api/v1/posts", { lang: "en", slug: "modal-panel", title: "Modal panel", markdown: "Start." });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const context = await browser.newContext({ viewport: { width: 768, height: 1024 }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(`page error: ${e}`));
+  const gear = page.getByRole("button", { name: tx("admin.editor.pub.settings"), exact: true });
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.getAttribute("data-act") ?? document.activeElement?.tagName);
+  const held = () => page.evaluate(() => [document.documentElement.classList.contains("lock"), getComputedStyle(document.querySelector(".pane")).overflowY]);
+  try {
+    await page.goto(at(`/admin/posts/${made.json.id}`));
+    await gear.click();
+    const dialog = page.getByRole("dialog", { name: tx("admin.editor.pub.settings") });
+    await dialog.waitFor();
+    assert.equal(await dialog.getAttribute("aria-modal"), "true");
+    assert.deepEqual(await held(), [true, "hidden"], "the page behind does not scroll");
+
+    // Tab from the last control wraps to the first (the close key), Shift+Tab from the first to the last.
+    const close = dialog.getByRole("button", { name: tx("admin.editor.pub.close") });
+    await page.locator('.panel [data-act="trash"]').focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(), tx("admin.editor.pub.close"));
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await focused(), "trash");
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      assert.ok(await page.evaluate(() => !!document.activeElement?.closest(".panel")), `Tab ${i + 1} stays in the panel`);
+    }
+
+    // Escape, the scrim and the close key each close it and give focus back to the settings key.
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await focused(), tx("admin.editor.pub.settings"));
+    assert.deepEqual(await held(), [false, "auto"]);
+    await gear.click();
+    await dialog.waitFor();
+    await page.mouse.click(20, 600);
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await focused(), tx("admin.editor.pub.settings"));
+    assert.deepEqual(await held(), [false, "auto"]);
+    await gear.click();
+    await close.click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await focused(), tx("admin.editor.pub.settings"));
+
+    // Wide: the panel sits beside the text, no dialog, nothing held.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.reload();
+    await gear.click();
+    const side = page.getByRole("complementary", { name: tx("admin.editor.pub.settings") });
+    await side.waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.deepEqual(await held(), [false, "auto"]);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+// Design audit batch 5: the "more" key sat 8 px high (it shared the list footer's `.more` class),
+// Escape then Tab dropped focus on <body>, and the selection bubble stayed up under a toolbar popover.
+test("toolbar keys share one centre line, Escape then Tab leaves the text for a control, a bar popover replaces the bubble", async () => {
+  const made = await api("POST", "/api/v1/posts", { lang: "en", slug: "keys-line", title: "Keys line", markdown: "First words here.\n\nSecond line of text." });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  for (const width of [1440, 768, 375]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+    await context.addCookies(cookies);
+    const page = await context.newPage();
+    try {
+      await page.goto(at(`/admin/posts/${made.json.id}`));
+      const bar = page.getByRole("toolbar", { name: tx("admin.editor.toolbar") });
+      await bar.waitFor();
+      const centres = await bar.evaluate((el) =>
+        [...el.querySelectorAll(".ib")].filter((k) => k.getClientRects().length).map((k) => { const r = k.querySelector("svg").getBoundingClientRect(); return Math.round(r.top + r.height / 2); }),
+      );
+      assert.ok(centres.length > 3, `${width}: keys measured`);
+      assert.equal(new Set(centres).size, 1, `${width}: every key icon on one centre line, got ${centres}`);
+
+      await page.locator(".cm-content").click();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Tab");
+      const where = await page.evaluate(() => ({ tag: document.activeElement?.tagName, inText: !!document.activeElement?.closest(".cm-editor") }));
+      assert.ok(where.tag !== "BODY" && !where.inText, `${width}: Escape then Tab moves to a control, got ${JSON.stringify(where)}`);
+
+      // A plain Tab still indents, and so does a Tab once a key was typed after Escape.
+      const second = page.locator(".cm-line", { hasText: "Second" });
+      const indented = async (label) => {
+        await second.click();
+        await page.keyboard.press("Home");
+        const before = await second.textContent();
+        await page.keyboard.press("Tab");
+        const after = await second.textContent();
+        assert.ok(/^\s/.test(after) && after.trim() === before.trim() && after !== before, `${width}: ${label} indents, got ${JSON.stringify(after)}`);
+        assert.ok(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor")), `${width}: ${label} keeps focus in the text`);
+        await page.keyboard.press("Shift+Tab");
+      };
+      await indented("a plain Tab");
+      await second.click();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("End");
+      await page.keyboard.type("x");
+      await page.keyboard.press("Backspace");
+      await indented("Escape, a typed key, then Tab");
+    } finally {
+      await context.close();
+    }
+  }
+  // The bubble only shows with a fine pointer, so this part runs at desktop width.
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  try {
+    await page.goto(at(`/admin/posts/${made.json.id}`));
+    await page.locator(".cm-line", { hasText: "Second" }).dblclick();
+    await page.locator(".bubble").waitFor();
+    await page.getByRole("toolbar", { name: tx("admin.editor.toolbar") }).locator('[data-tool="heading"]').click();
+    await page.locator(".pop").waitFor();
+    assert.equal(await page.locator(".bubble").count(), 0, "the heading menu replaces the bubble");
+    // Escape closes the menu, the text has focus again and the bubble is back without reselecting.
+    await page.keyboard.press("Escape");
+    await page.locator(".pop").waitFor({ state: "detached" });
+    await page.locator(".bubble").waitFor();
+    assert.ok(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor")), "focus is back in the text");
+  } finally {
+    await context.close();
+  }
+});
