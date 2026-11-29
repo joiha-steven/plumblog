@@ -347,11 +347,11 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .index-list .count { font-size: var(--t-sm); color: var(--c-text-2); white-space: nowrap; }
 .index-desc { flex: 0 0 100%; margin: 0 0 var(--s-3); font-size: var(--t-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
 .foot-links { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0 var(--s-4); }
-.foot-links a { display: inline-flex; align-items: center; min-width: var(--tap); min-height: var(--tap); } /* text stays flush left; the box is finger-sized */
+.foot-links a { position: relative; display: inline-flex; align-items: center; min-height: var(--tap); } /* box = text width, so gaps are even */
+.foot-links a::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: max(100%, var(--tap)); transform: translateX(-50%); } /* finger-sized hit area, no layout effect */
 .foot-note { order: 3; flex: 1 0 100%; }
 @media (min-width: 640px) {
   .foot-links { flex: 0 1 auto; justify-content: flex-end; }
-  .foot-links a:last-child { min-width: 0; }
 }
 .related { margin-top: calc(var(--s-7) * 1.5); }
 .related h2 { margin: 0 0 var(--s-2); font-size: var(--t-md); }
