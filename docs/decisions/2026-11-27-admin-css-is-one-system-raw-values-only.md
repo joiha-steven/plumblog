@@ -1,0 +1,1 @@
+- 2026-11-27 Admin CSS is one system: raw values only in tokens.css, each component defined once in components.css, pages only compose; enforced by scripts/check-admin-css.

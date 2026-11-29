@@ -1,0 +1,1 @@
+- 2026-11-27 Webhook retries live in D1 (`webhook_deliveries`, claimed with a lease), not a queue: Queues are not on the free plan, and a row per delivery is also the admin's delivery history.

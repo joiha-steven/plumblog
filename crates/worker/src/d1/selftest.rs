@@ -6,12 +6,13 @@
 
 use plumblog_model::{PostId, Role, UserId};
 use plumblog_store::{
-    NewPasskey, NewRevision, NewUser, PasskeyStore, PostKind, PostStatus, PostStore, Proof,
-    RedirectStore, SavePost, SettingsStore, SiteStore, TaxonomyStore, UserStore,
+    COUNT_CAP, CommentCounts, CommentStore, NewPasskey, NewRevision, NewUser, PasskeyStore,
+    PostKind, PostStatus, PostStore, Proof, RedirectStore, SavePost, SettingsStore, SiteStore,
+    TaxonomyStore, UserStore,
 };
 
 use super::post_save::Old;
-use super::{D1Store, Failure, guard, text};
+use super::{D1Store, Failure, bound, guard, text};
 
 pub const CASES: &[&str] = &[
     "d1_guard_aborts_whole_batch",
@@ -20,6 +21,7 @@ pub const CASES: &[&str] = &[
     "d1_last_owner_guard_in_batch",
     "d1_last_passkey_guard_in_batch",
     "d1_render_options_is_one_statement",
+    "d1_comment_counts_read_a_bounded_number_of_rows",
 ];
 
 /// `None` if `name` is not a D1-only case.
@@ -31,6 +33,7 @@ pub async fn run(name: &str, db: &D1Store) -> Option<Result<(), String>> {
         "d1_last_owner_guard_in_batch" => last_owner_guard_in_batch(db).await,
         "d1_last_passkey_guard_in_batch" => last_passkey_guard_in_batch(db).await,
         "d1_render_options_is_one_statement" => render_options_is_one_statement(db).await,
+        "d1_comment_counts_read_a_bounded_number_of_rows" => comment_counts_bounded(db).await,
         _ => return None,
     };
     Some(out.map_err(|e| format!("{name}: {e}")))
@@ -282,4 +285,51 @@ async fn render_options_is_one_statement(db: &D1Store) -> Result<(), String> {
         )?;
     }
     Ok(())
+}
+
+/// D1 bills rows read and the admin polls the counts: with far more comments than the cap in
+/// every status, the poll must read about `COUNT_CAP` rows per status, never every comment.
+async fn comment_counts_bounded(db: &D1Store) -> Result<(), String> {
+    let e = |e: plumblog_model::Error| e.to_string();
+    let author = owner(db, "a").await?;
+    let post = db.save_post(live_post(author, "p")).await.map_err(e)?;
+    let each = COUNT_CAP * 2;
+    let seed = db
+        .stmt(
+            "selftest_seed_comments",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2) \
+             INSERT INTO comments (post_id, author_name, body, status, created_at) \
+             SELECT ?1, 'x', 'y', s.v, n.i FROM n, \
+             (SELECT 'pending' v UNION ALL SELECT 'approved' UNION ALL SELECT 'spam' \
+              UNION ALL SELECT 'trashed') s",
+            &[bound(post.0), bound(each)],
+        )
+        .map_err(e)?;
+    db.exec(seed).await.map_err(e)?;
+    let counts = db.count_comments_by_status().await.map_err(e)?;
+    check(
+        "every status stops at the cap",
+        counts
+            == CommentCounts {
+                pending: COUNT_CAP,
+                approved: COUNT_CAP,
+                spam: COUNT_CAP,
+                trashed: COUNT_CAP,
+            },
+    )?;
+    // The same statement the store runs, with its meta (the read path returns rows only).
+    let q = db
+        .stmt("selftest_count", &super::comments::count_sql(), &[])
+        .map_err(e)?;
+    let r = db.exec(q).await.map_err(e)?;
+    let read = r
+        .meta()
+        .map_err(|x| x.to_string())?
+        .and_then(|m| m.rows_read)
+        .ok_or("D1 reported no rows_read")?;
+    // Unbounded it would read 4 * each = 8000.
+    check(
+        &format!("counts read {read} rows; the bound is 4 * cap + 4"),
+        i64::try_from(read).map_err(|x| x.to_string())? <= 4 * COUNT_CAP + 4,
+    )
 }

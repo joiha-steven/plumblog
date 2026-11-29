@@ -1,0 +1,1 @@
+- 2026-11-27 Webhook URL policy: https, public names and IPs only (no loopback, private, link-local, reserved names, userinfo, odd IP spellings), checked at save and before each send, redirects not followed. DNS rebinding cannot be checked inside a Worker (no resolver); we rely on Cloudflare `fetch` not reaching private networks.

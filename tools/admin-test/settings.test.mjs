@@ -213,3 +213,55 @@ test("the section list is reusable: another screen can draw it with its own entr
   assert.equal(nav.querySelector("a[aria-current=page]").getAttribute("href"), "/admin/settings");
   assert.equal(m.settingsNav("writer", "general").querySelectorAll("a").length, 0, "owners only");
 });
+
+// --- the site Comments switch (site_comments) ---
+
+const flip = (s) => {
+  const sw = s.$("#set-site_comments");
+  sw.checked = !sw.checked;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+};
+
+test("the Comments switch is on when unset and off when stored false", async () => {
+  const on = await mount();
+  const sw = on.$("#set-site_comments");
+  assert.equal(sw.getAttribute("role"), "switch");
+  assert.equal(sw.checked, true, "unset reads as on, as the Worker does");
+  assert.equal(on.$("label[for=set-site_comments]").textContent, "Comments");
+  assert.match(on.$("#set-site_comments-hint").textContent, /hides the comment form on every post/);
+  assert.equal(on.save().disabled, true);
+  const off = await mount({ settings: { ...STORED, site_comments: false } });
+  assert.equal(off.$("#set-site_comments").checked, false);
+});
+
+test("flipping the Comments switch saves a boolean, and flipping back needs no save", async () => {
+  const s = await mount();
+  flip(s);
+  assert.equal(s.save().disabled, false);
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_comments", body: { value: false } }]);
+  assert.equal(s.save().disabled, true, "saved value is the new baseline");
+  flip(s);
+  await s.submit();
+  assert.deepEqual(s.writes().at(-1), { method: "PUT", path: "/api/v1/settings/site_comments", body: { value: true } });
+  const t = await mount();
+  flip(t);
+  flip(t);
+  assert.equal(t.save().disabled, true);
+});
+
+test("offline turns the Comments switch off along with Save", async () => {
+  const s = await mount({ offline: true });
+  assert.equal(s.$("#set-site_comments").disabled, true);
+  s.go(false);
+  assert.equal(s.$("#set-site_comments").disabled, false);
+});
+
+test("a refused Comments write shows a message on the switch and keeps it unsaved", async () => {
+  const s = await mount({ fail: { site_comments: { code: "auth.forbidden", status: 403 } } });
+  flip(s);
+  await s.submit();
+  assert.equal(s.$("#set-site_comments").getAttribute("aria-invalid"), "true");
+  assert.match(s.$("#set-site_comments-err").textContent, /Only the owner/);
+  assert.equal(s.save().disabled, false);
+});

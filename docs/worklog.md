@@ -1,7 +1,7 @@
 # Work log
 
-What got done, day by day, newest first. Short: the why behind a choice belongs in the decision
-log of `docs/ARCHITECTURE.md`, the detail in the PR or issue. Update it when a work session ends.
+What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
+file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
 
 ## 2026-11-30
 

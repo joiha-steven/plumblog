@@ -4,7 +4,9 @@ use std::ops::Bound;
 use plumblog_model::{CommentId, PostId, Result};
 
 use super::{MemoryStore, invalid, next_seq, not_found};
-use crate::{Comment, CommentStatus, CommentStore, NewComment, page_len};
+use crate::{
+    Comment, CommentCounts, CommentStatus, CommentStore, NewComment, QueuedComment, page_len,
+};
 
 #[expect(
     clippy::unused_async_trait_impl,
@@ -105,8 +107,9 @@ impl CommentStore for MemoryStore {
         status: CommentStatus,
         after: Option<(i64, CommentId)>,
         limit: u32,
-    ) -> Result<Vec<Comment>> {
-        Ok(self.read(|s| {
+    ) -> Result<(Vec<QueuedComment>, bool)> {
+        let keep = page_len(limit);
+        let mut rows: Vec<QueuedComment> = self.read(|s| {
             let mut rows: Vec<&Comment> = s
                 .comments
                 .values()
@@ -114,7 +117,33 @@ impl CommentStore for MemoryStore {
                 .filter(|c| after.is_none_or(|a| (c.created_at, c.id) > a))
                 .collect();
             rows.sort_by_key(|c| (c.created_at, c.id));
-            rows.into_iter().take(page_len(limit)).cloned().collect()
+            rows.into_iter()
+                .take(keep + 1)
+                .filter_map(|c| {
+                    // Comments go with their post (FK cascade), so the post is always there.
+                    let p = s.posts.get(&c.post_id)?;
+                    Some(QueuedComment {
+                        comment: c.clone(),
+                        post_lang: p.lang.clone(),
+                        post_slug: p.slug.clone(),
+                        post_title: p.title.clone(),
+                        post_status: p.status,
+                    })
+                })
+                .collect()
+        });
+        let more = rows.len() > keep;
+        rows.truncate(keep);
+        Ok((rows, more))
+    }
+
+    async fn count_comments_by_status(&self) -> Result<CommentCounts> {
+        Ok(self.read(|s| {
+            let mut counts = CommentCounts::default();
+            for c in s.comments.values() {
+                counts.add(c.status, 1);
+            }
+            counts
         }))
     }
 

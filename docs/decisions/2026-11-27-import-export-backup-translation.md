@@ -1,0 +1,1 @@
+- 2026-11-27 Import, export, backup, translation, analytics: AI guides, not features. Analytics via Cloudflare Web Analytics.

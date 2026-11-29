@@ -1,0 +1,1 @@
+- 2026-11-27 Comment moderation is content work: owner and writer (`comment.moderate`); the site-wide comments switch stays owner-only (a setting).

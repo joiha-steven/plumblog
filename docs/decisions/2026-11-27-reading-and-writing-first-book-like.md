@@ -1,0 +1,1 @@
+- 2026-11-27 Reading and writing first; book-like typography tuned per font; foldables first-class.

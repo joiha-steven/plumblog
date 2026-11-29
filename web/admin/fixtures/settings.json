@@ -3,5 +3,6 @@
   "site_description": "Ghi chép về nấu ăn, làm vườn và những chuyến đi chậm quanh Đà Lạt.",
   "site_footer": "© 2026 Lan Nguyễn. Viết bằng tay, đăng bằng plumblog.",
   "site_lang": "vi",
-  "site_per_page": 12
+  "site_per_page": 12,
+  "site_comments": true
 }

@@ -1,0 +1,1 @@
+- 2026-11-28 API v1: one route table in `model` drives router, JSON reference and `blog guide api`; strict JSON with integers only; server-side Markdown render on save; 160 KiB body cap for post saves (8 KiB elsewhere); `expected_version` conflicts answer the current version; errors name the field.

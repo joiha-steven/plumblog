@@ -1,0 +1,1 @@
+- 2026-11-27 Admin stack: no framework, TypeScript + esbuild (dev tools pinned in `tools/`), built output not committed (releases ship it), Worker-served shell with boot JSON and strict CSP (UI text built into the admin bundle, not the wasm), generated model types via an own emitter, mock client over shared fixtures, server-side preview; budgets 35 / 110 / 20 KB gzip.
