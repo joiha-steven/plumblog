@@ -1,0 +1,1 @@
+- 2026-11-27 Rust on Cloudflare free plan; data only on Cloudflare; git holds code and guides only.
