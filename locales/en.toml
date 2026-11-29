@@ -1377,6 +1377,7 @@ status_moved = "This post's status was changed elsewhere. Check it, then press t
 [admin.editor.warning.markdown]
 math_invalid = "A formula could not be rendered; check the TeX between the dollar signs."
 
+
 [admin.editor.mode]
 write = "Write"
 split = "Split"
@@ -1511,6 +1512,7 @@ webhook_delivery = "Webhook delivery"
 error = "Error"
 comment_created = "Comment received"
 comment_moderated = "Comment moderated"
+media_missing_sizes = "Images without sizes"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

@@ -119,6 +119,21 @@ impl MediaStore for D1Store {
         self.rows(s).await?.iter_mut().map(read_media).collect()
     }
 
+    // 1 query (publishing save: are the post's images sized).
+    async fn media_by_ids(&self, ids: &[MediaId]) -> Result<Vec<Media>> {
+        let ids = &ids[..ids.len().min(plumblog_store::MEDIA_BY_IDS_MAX)];
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let marks = vec!["?"; ids.len()].join(",");
+        let s = self.stmt(
+            "media_by_ids",
+            &format!("SELECT {MEDIA_COLS} FROM media WHERE id IN ({marks})"),
+            &ids.iter().map(|i| bound(i.0)).collect::<Vec<_>>(),
+        )?;
+        self.rows(s).await?.iter_mut().map(read_media).collect()
+    }
+
     async fn set_media_alt(&self, id: MediaId, alt: &str) -> Result<()> {
         let s = self.stmt(
             "set_media_alt",
