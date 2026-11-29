@@ -183,6 +183,26 @@ impl UserStore for MemoryStore {
         })
     }
 
+    async fn upgrade_password_hash(
+        &self,
+        id: UserId,
+        old: &str,
+        new: String,
+        now: i64,
+    ) -> Result<bool> {
+        self.write(|s| {
+            let Ok(u) = s.user_mut(id) else {
+                return Ok(false);
+            };
+            if u.password_hash.as_deref() != Some(old) {
+                return Ok(false);
+            }
+            u.password_hash = Some(new);
+            u.updated_at = now;
+            Ok(true)
+        })
+    }
+
     async fn change_password(
         &self,
         id: UserId,

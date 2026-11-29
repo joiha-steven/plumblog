@@ -48,6 +48,7 @@ cases! {
     accounts::user_delete_effects,
     accounts::sessions,
     user_writes::user_narrow_writes,
+    user_writes::upgrade_password_hash_only_over_the_same_hash,
     user_writes::change_password_rotates_sessions,
     user_writes::change_login_passkey_only,
     user_writes::user_writes_do_not_undo_each_other,
