@@ -26,11 +26,6 @@ ENCODER_BUDGET=$((1536 * 1024))
 fail() { echo "admin-build: FAIL: $1" >&2; exit 1; }
 mock=false
 [ "${1:-}" = "--dev" ] && mock=true
-# The dev build carries the mock API and its fixtures in the shell, so it gets a little more room; only
-# the real build is held to the page-load number. Measured 2026-11-29: main (ce65c03) dev shell 37777
-# bytes (1937 over); with the comments screen 40396 (4556 over). Keep the bump just above the latest
-# measurement and move mock parts into lazy chunks (mock-comments.ts, mock-webhooks.ts) instead of raising it.
-if $mock; then SHELL_JS_BUDGET=$((SHELL_JS_BUDGET + 5 * 1024)); fi
 
 scripts/tools-install
 bin=tools/node_modules/.bin

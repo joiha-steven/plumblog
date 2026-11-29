@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { SHARD_COUNT } from "./shards.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const { NODE_TEST_CONTEXT, WORKER_TEST_SHARD, ...BASE_ENV } = process.env; // else node treats the child as a test worker
@@ -42,15 +43,15 @@ test("the whole-run bound names the unfinished file, kills it and exits non-zero
 
 test("WORKER_TEST_SHARD runs only that shard's files; the shards together run all", () => {
   const ran = (k) => {
-    const r = runner("run-fail", { WORKER_TEST_REPORTER: "tap", WORKER_TEST_SHARD: `${k}/2` });
+    const r = runner("run-fail", { WORKER_TEST_REPORTER: "tap", WORKER_TEST_SHARD: `${k}/${SHARD_COUNT}` });
     return [...r.stderr.matchAll(/^ {2}(\S+\.test\.mjs) /gm)].map((m) => m[1]);
   };
-  const [a, b] = [ran(1), ran(2)];
-  assert.deepEqual([...a, ...b].sort(), ["bad.test.mjs", "ok.test.mjs"]);
+  const all = Array.from({ length: SHARD_COUNT }, (_, i) => ran(i + 1)).flat();
+  assert.deepEqual(all.sort(), ["bad.test.mjs", "ok.test.mjs"]);
 });
 
 test("a malformed WORKER_TEST_SHARD fails the run instead of running everything", () => {
-  const r = runner("run-fail", { WORKER_TEST_SHARD: "3/2" });
+  const r = runner("run-fail", { WORKER_TEST_SHARD: `${SHARD_COUNT + 1}/${SHARD_COUNT}` });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /WORKER_TEST_SHARD/);
 });

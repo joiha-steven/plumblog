@@ -13,18 +13,18 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 
 const NOW: i64 = 1_790_000_000_000;
-const BUCKET: &str = "plumblog-media";
+pub(crate) const BUCKET: &str = "plumblog-media";
 
-struct Ran {
-    result: Result<(), RunFailure>,
-    out: String,
+pub(crate) struct Ran {
+    pub(crate) result: Result<(), RunFailure>,
+    pub(crate) out: String,
 }
 
 fn en() -> Text {
     Text::new("en")
 }
 
-fn set_up() -> (Fake, TempDir) {
+pub(crate) fn set_up() -> (Fake, TempDir) {
     let fake = Fake::start(site(ALL));
     let dir = TempDir::new();
     let r = setup_with(
@@ -61,7 +61,7 @@ fn backup_later(fake: &Fake, dir: &TempDir, opts: &Options, secs: i64) -> Ran {
     }
 }
 
-fn backup(fake: &Fake, dir: &TempDir) -> Ran {
+pub(crate) fn backup(fake: &Fake, dir: &TempDir) -> Ran {
     backup_with(fake, dir, &Options::default())
 }
 
@@ -69,7 +69,7 @@ fn again(fake: &Fake, dir: &TempDir, secs: i64) -> Ran {
     backup_later(fake, dir, &Options::default(), secs)
 }
 
-fn ok(r: &Ran) {
+pub(crate) fn ok(r: &Ran) {
     if let Err(e) = &r.result {
         panic!("{:?}: {}\n{}", e.code, e.message, r.out);
     }
@@ -83,7 +83,7 @@ fn load(dir: &TempDir) -> SiteState {
     state::load(&dir.0).unwrap().unwrap()
 }
 
-fn put_object(fake: &Fake, key: &str, body: &str, etag: Option<&str>) {
+pub(crate) fn put_object(fake: &Fake, key: &str, body: &str, etag: Option<&str>) {
     fake.state().objects.insert(
         format!("{BUCKET}/{key}"),
         Object {
@@ -94,7 +94,7 @@ fn put_object(fake: &Fake, key: &str, body: &str, etag: Option<&str>) {
 }
 
 /// A media row (`bytes` as D1 records it) with variants `(key, bytes)`; no objects yet.
-fn row(fake: &Fake, id: i64, key: &str, bytes: usize, variants: &[(&str, usize)]) {
+pub(crate) fn row(fake: &Fake, id: i64, key: &str, bytes: usize, variants: &[(&str, usize)]) {
     let vs: Vec<Value> = variants
         .iter()
         .map(
@@ -113,7 +113,7 @@ fn row(fake: &Fake, id: i64, key: &str, bytes: usize, variants: &[(&str, usize)]
 }
 
 /// A row whose original and variants are in R2 with exactly the recorded sizes.
-fn media(fake: &Fake, id: i64, key: &str, body: &str, variants: &[(&str, &str)]) {
+pub(crate) fn media(fake: &Fake, id: i64, key: &str, body: &str, variants: &[(&str, &str)]) {
     let vs: Vec<(&str, usize)> = variants.iter().map(|(k, b)| (*k, b.len())).collect();
     row(fake, id, key, body.len(), &vs);
     put_object(fake, key, body, None);
