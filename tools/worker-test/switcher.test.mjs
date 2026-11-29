@@ -108,14 +108,14 @@ test("the contents list shows from three headings, with anchors that exist in th
   assert.doesNotMatch((await get("/two-headings")).body, /class="toc"/);
   assert.doesNotMatch((await get("/hello")).body, /class="toc"/);
   const three = (await get("/three-headings")).body;
-  assert.match(three, /<nav class="toc" aria-labelledby="toc-title">/);
-  assert.match(three, /<h2 id="toc-title">Contents<\/h2>/);
+  assert.match(three, /<nav class="toc" aria-labelledby="toc_title">/);
+  assert.match(three, /<h2 id="toc_title">Contents<\/h2>/);
   for (const id of ["one", "one-a", "two"]) {
     assert.match(three, new RegExp(`<a href="#${id}">`));
     assert.match(three, new RegExp(`<h[23] id="${id}"`));
   }
   const vi = (await get("/vi/muc-luc")).body;
-  assert.match(vi, /<h2 id="toc-title">M\u1ee5c l\u1ee5c<\/h2>/);
+  assert.match(vi, /<h2 id="toc_title">M\u1ee5c l\u1ee5c<\/h2>/);
   for (const [, id] of vi.matchAll(/<nav class="toc"[\s\S]*?<\/nav>/g).next().value[0].matchAll(/href="#([^"]+)"/g)) {
     assert.match(vi, new RegExp(`id="${id}"`), `anchor ${id} exists`);
   }

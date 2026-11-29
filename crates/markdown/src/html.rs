@@ -605,7 +605,7 @@ impl Writer {
     /// Heading ids are unique and never collide with footnote ids.
     fn unique_id(&mut self, text: &str) -> String {
         let mut base = text::heading_id(text);
-        if is_note_id(&base) {
+        if is_note_id(&base) || is_page_id(&base) {
             base.push_str("-h");
         }
         let mut id = base.clone();
@@ -732,6 +732,15 @@ fn code_lang(info: &str) -> String {
         .take(32)
         .collect::<String>()
         .to_ascii_lowercase()
+}
+
+/// Ids the reader page itself uses (`#comments`, `#c12` per comment, `#main`...): a heading
+/// named like one would take the anchor from the page.
+fn is_page_id(id: &str) -> bool {
+    ["comments", "comment-notices", "main", "search-panel"].contains(&id)
+        || id
+            .strip_prefix('c')
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn is_note_id(id: &str) -> bool {

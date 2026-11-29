@@ -46,8 +46,9 @@
     {%- endif %}
   </header>
   {%- if post.toc_entries >= 3 %}
-  <nav class="toc" aria-labelledby="toc-title"{{ ui | safe }}>
-    <h2 id="toc-title">{{ t("toc.title") }}</h2>
+  <nav class="toc" aria-labelledby="toc_title">
+    {#- Ids with an underscore: a heading id never has one, so no post heading can take them. #}
+    <h2 id="toc_title"{{ ui | safe }}>{{ t("toc.title") }}</h2>
     <ol>
       {%- for h in post.toc %}
       <li><a href="#{{ h.id }}">{{ h.text }}</a>
@@ -64,7 +65,7 @@
   </nav>
   {%- endif %}
   {#- post.html is rendered from Markdown on save and sanitized by core; it is trusted here. #}
-  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}" data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}">
+  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}"{% if ui %} data-ui-lang="{{ page.lang }}"{% endif %} data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}">
 {{ post.html | safe }}
   </div>
   <footer class="post-foot">
@@ -80,8 +81,8 @@
 {{ slot("after_post") }}
 {#- Comments are a site setting (off by default); core passes `comments` only when they are on. #}
 {%- if comments %}
-<section class="comments" id="comments" aria-labelledby="comments-title">
-  <h2 id="comments-title">{{ t("comments.title") }}{% if comments.items %} <span class="count">{{ comments.items | length }}</span>{% endif %}</h2>
+<section class="comments" id="comments" aria-labelledby="comments_title">
+  <h2 id="comments_title">{{ t("comments.title") }}{% if comments.items %} <span class="count">{{ comments.items | length }}</span>{% endif %}</h2>
   {%- if comments.items %}
   <ol class="comment-list">
     {%- for c in comments.items %}

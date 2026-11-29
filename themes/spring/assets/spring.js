@@ -165,6 +165,7 @@
     const btn = d.createElement("button");
     btn.type = "button";
     btn.className = "copy";
+    if (prose.dataset.uiLang) btn.lang = prose.dataset.uiLang; // not-translated page: the button speaks the page language
     btn.textContent = prose.dataset.copy || "";
     btn.addEventListener("click", () => {
       navigator.clipboard.writeText(pre.innerText).then(() => {
@@ -219,6 +220,7 @@
     const btn = d.createElement("button");
     btn.type = "button";
     btn.textContent = n;
+    if (prose.dataset.uiLang) btn.lang = prose.dataset.uiLang;
     if (!again) btn.setAttribute("aria-expanded", "false");
     btn.setAttribute("aria-controls", note.id);
     btn.setAttribute("aria-label", label.replace("{n}", n));

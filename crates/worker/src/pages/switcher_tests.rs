@@ -123,7 +123,7 @@ fn three_languages_each_get_their_own_target() {
 fn a_post_with_three_headings_shows_a_contents_list() {
     let db = site("[\"en\",\"vi\"]");
     let html = get(&db, "/reading-on-screens").1;
-    assert!(html.contains("<nav class=\"toc\" aria-labelledby=\"toc-title\">"));
+    assert!(html.contains("<nav class=\"toc\" aria-labelledby=\"toc_title\">"));
     assert!(html.contains("<a href=\"#line-length\">Line length</a>"));
     assert!(html.contains("<h2 id=\"line-length\">"));
     assert!(html.contains("<a href=\"#contrast\">Contrast</a>"));

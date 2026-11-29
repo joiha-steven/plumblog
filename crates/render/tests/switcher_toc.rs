@@ -221,8 +221,8 @@ fn the_toc_lists_headings_with_anchors_that_exist_in_the_body() {
         "T",
     );
     let html = show(&site(&["en"]), "en", &p);
-    assert!(html.contains("<nav class=\"toc\" aria-labelledby=\"toc-title\">"));
-    assert!(html.contains("<h2 id=\"toc-title\">Contents</h2>"));
+    assert!(html.contains("<nav class=\"toc\" aria-labelledby=\"toc_title\">"));
+    assert!(html.contains("<h2 id=\"toc_title\">Contents</h2>"));
     assert_eq!(p.body.toc.len(), 3);
     for e in &p.body.toc {
         assert!(
@@ -249,7 +249,7 @@ fn vietnamese_headings_keep_their_marks_in_the_toc_and_the_anchors_match() {
     let md = "## B\u{1eaf}t \u{111}\u{1ea7}u\n\nx\n\n## \u{110}\u{1b0}\u{1edd}ng \u{111}i\n\nx\n\n### Ghi ch\u{fa} nh\u{1ecf}\n\nx\n";
     let p = post(md, "vi", "M\u{1ed9}t ti\u{ea}u \u{111}\u{1ec1}");
     let html = show(&site(&["vi"]), "vi", &p);
-    assert!(html.contains("<h2 id=\"toc-title\">M\u{1ee5}c l\u{1ee5}c</h2>"));
+    assert!(html.contains("<h2 id=\"toc_title\">M\u{1ee5}c l\u{1ee5}c</h2>"));
     for e in &p.body.toc {
         assert!(html.contains(&format!("<a href=\"#{}\">{}</a>", e.id, e.text)));
         assert!(html.contains(&format!("id=\"{}\"", e.id)));
@@ -262,10 +262,58 @@ fn the_notice_page_marks_the_themes_own_words_with_the_page_language() {
     let md = "## One\n\nx\n\n## Two\n\ny\n\n## Three\n\nz\n";
     let p = post(md, "en", "T");
     let html = show(&site(&["en", "vi"]), "vi", &p);
-    assert!(html.contains("<nav class=\"toc\" aria-labelledby=\"toc-title\" lang=\"vi\">"));
+    assert!(html.contains("<nav class=\"toc\" aria-labelledby=\"toc_title\">"));
+    assert!(html.contains("<h2 id=\"toc_title\" lang=\"vi\">"));
     assert!(html.contains("<span lang=\"vi\">1 ph\u{fa}t \u{111}\u{1ecd}c</span>"));
     // On a post in its own language nothing is overridden.
     let own = show(&site(&["en", "vi"]), "en", &p);
-    assert!(own.contains("<nav class=\"toc\" aria-labelledby=\"toc-title\">"));
+    assert!(own.contains("<nav class=\"toc\" aria-labelledby=\"toc_title\">"));
     assert!(own.contains("<span>1 min read</span>"));
+}
+
+#[test]
+fn no_two_elements_share_an_id_even_with_headings_named_like_the_page() {
+    use plumblog_render::{CommentItem, Comments};
+    let md = "## TOC title\n\nx\n\n## Comments\n\nx\n\n## Comments title\n\nx\n\n## C12\n\nx\n\n## Main\n\nx\n";
+    let p = post(md, "en", "T");
+    let comments = Comments {
+        open: true,
+        items: vec![CommentItem {
+            id: 12,
+            author: "A".into(),
+            owner: false,
+            created_at: 1_772_668_800,
+            html: "<p>hi</p>".into(),
+        }],
+        action_url: "/hello/comments".into(),
+        turnstile_key: String::new(),
+        max_length: 5000,
+        name_max_length: 60,
+        max_links: 30,
+        more: false,
+    };
+    let html = theme()
+        .render(
+            &site(&["en"]),
+            &info("en"),
+            &Body::Post {
+                post: &p,
+                prev: None,
+                next: None,
+                comments: Some(&comments),
+            },
+        )
+        .unwrap();
+    let mut seen = std::collections::HashSet::new();
+    for part in html.split(" id=\"").skip(1) {
+        let id = part.split('"').next().unwrap();
+        assert!(seen.insert(id.to_owned()), "duplicate id {id}");
+    }
+    // Every contents link still lands on its own heading.
+    for e in &p.body.toc {
+        assert!(html.contains(&format!("<h2 id=\"{}\"", e.id)), "{}", e.id);
+        assert!(html.contains(&format!("href=\"#{}\"", e.id)));
+    }
+    assert!(html.contains("aria-labelledby=\"toc_title\""));
+    assert!(html.contains("aria-labelledby=\"comments_title\""));
 }
