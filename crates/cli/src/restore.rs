@@ -9,6 +9,8 @@
 //! MD5, a `PUT` of the bytes to the presigned `upload_url` (no token), `ingest`, then `poll`
 //! until `complete` or `error`.
 
+pub mod media;
+
 use crate::backup::md5_hex;
 use crate::bundle::Bundle;
 use crate::cloudflare::client::base_override_ok;
