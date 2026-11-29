@@ -429,8 +429,63 @@ pub async fn login(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         }
     };
     limit::succeeded(ctx, &keys).await?;
-    let proof = password_proof(&user)?;
+    let (proof, rehash_error) =
+        password_sign_in_proof(&ctx.store, &ctx.crypto, &user, &stretched, ctx.now).await?;
+    if let Some(e) = rehash_error {
+        worker::console_error!(
+            "[{}] password rehash for user {} failed, signed in on the old hash: {e}",
+            ctx.request_id.as_str(),
+            user.id.0
+        );
+    }
     sign_in(ctx, p, &user, proof, 200, "password").await
+}
+
+/// The proof for the session of a password sign-in whose `stretched` value just verified
+/// against `user` (as read before the check). A hash written with fewer than
+/// `SERVER_ITERATIONS` (older versions) is replaced by a new one first, so old accounts reach
+/// the current strength without a reset.
+///
+/// Two sign-ins of the same old account may race: both verify the old hash, one upgrade
+/// lands and the other's (conditional on the old hash) does not. The loser then signs in on
+/// what is stored now, if the same password verifies against it; otherwise the password
+/// really changed meanwhile and it is a wrong password. A failed upgrade never fails the
+/// sign-in: its error comes back with the proof, for the log.
+async fn password_sign_in_proof(
+    store: &impl UserStore,
+    crypto: &impl Crypto,
+    user: &User,
+    stretched: &[u8; STRETCHED_LEN],
+    now: i64,
+) -> Result<(Proof, Option<Error>)> {
+    let old = password_proof(user)?;
+    let Proof::Password(old_hash) = &old else {
+        return Ok((old, None));
+    };
+    if !password::needs_rehash(old_hash) {
+        return Ok((old, None));
+    }
+    let new = match hash_password(crypto, stretched).await {
+        Ok(h) => h,
+        Err(e) => return Ok((old, Some(e))),
+    };
+    let error = match store
+        .upgrade_password_hash(user.id, old_hash, new.clone(), now)
+        .await
+    {
+        Ok(true) => return Ok((Proof::Password(new), None)),
+        Ok(false) => None,
+        Err(e) => Some(e),
+    };
+    // Lost the race (or the write's outcome is unknown): sign in on the stored hash.
+    let current = store.get_user(user.id).await?;
+    match current.password_hash.as_deref() {
+        Some(h) if h == old_hash => Ok((old, error)),
+        Some(h) if verify_password(crypto, h, stretched).await? => {
+            Ok((Proof::Password(h.to_owned()), error))
+        }
+        _ => Err(wrong_credentials("password changed during sign-in")),
+    }
 }
 
 /// `POST /api/auth/logout`: ends this session. Harmless without one.
@@ -582,6 +637,168 @@ pub async fn update_me(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    use plumblog_auth::password::{SERVER_ITERATIONS, STRETCHED_LEN};
+    use plumblog_auth::webauthn::{Es256Key, PublicKey, Rs256Key};
+    use plumblog_auth::{Crypto, base64url, sha256::sha256};
+    use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
+    use plumblog_store::memory::MemoryStore;
+    use plumblog_store::{NewSession, NewUser, Proof, SessionStore, UserStore};
+
+    use super::password_sign_in_proof;
+
+    /// The memory store and this crypto never await, so one poll finishes.
+    fn run<F: Future>(f: F) -> F::Output {
+        match pin!(f).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(v) => v,
+            Poll::Pending => panic!("future was pending"),
+        }
+    }
+
+    /// PBKDF2 stand-in (a digest of every input) and a counter RNG: enough for hash formats.
+    #[derive(Default)]
+    struct TestCrypto {
+        next: Cell<u8>,
+    }
+
+    fn unused() -> Error {
+        Error::new(ErrorCode::Internal, "not used by these tests")
+    }
+
+    #[expect(
+        clippy::unused_async_trait_impl,
+        reason = "stand-in for async WebCrypto"
+    )]
+    impl Crypto for TestCrypto {
+        async fn pbkdf2_sha256(&self, pw: &[u8], salt: &[u8], iters: u32) -> Result<[u8; 32]> {
+            Ok(sha256(&[&iters.to_be_bytes(), salt, pw].concat()))
+        }
+        fn random_bytes(&self, buf: &mut [u8]) -> Result<()> {
+            for b in buf {
+                *b = self.next.get();
+                self.next.set(self.next.get().wrapping_add(1));
+            }
+            Ok(())
+        }
+        async fn sha256(&self, data: &[u8]) -> Result<[u8; 32]> {
+            Ok(sha256(data))
+        }
+        async fn verify_es256(&self, _: &Es256Key, _: &[u8], _: &[u8; 64]) -> Result<bool> {
+            Err(unused())
+        }
+        async fn verify_rs256(&self, _: &Rs256Key, _: &[u8], _: &[u8]) -> Result<bool> {
+            Err(unused())
+        }
+        async fn verify_ed25519(&self, _: &[u8; 32], _: &[u8], _: &[u8; 64]) -> Result<bool> {
+            Err(unused())
+        }
+        async fn validate_public_key(&self, _: &PublicKey) -> Result<()> {
+            Err(unused())
+        }
+    }
+
+    const PW: [u8; STRETCHED_LEN] = [5; STRETCHED_LEN];
+
+    /// A store with one owner whose hash is what versions before 20 000 iterations wrote.
+    fn legacy(c: &TestCrypto) -> (MemoryStore, UserId) {
+        let salt = [2u8; 16];
+        let h = run(c.pbkdf2_sha256(&PW, &salt, 1_000)).unwrap();
+        let stored = format!(
+            "p1$1000${}${}",
+            base64url::encode(&salt),
+            base64url::encode(&h)
+        );
+        let db = MemoryStore::default();
+        let id = run(db.create_user(NewUser {
+            login: "olga".into(),
+            slug: "olga".into(),
+            display_name: "Olga".into(),
+            bio: String::new(),
+            role: Role::Owner,
+            password_hash: Some(stored),
+            created_at: 1,
+        }))
+        .unwrap();
+        (db, id)
+    }
+
+    fn session(db: &MemoryStore, id: UserId, token: &str, proof: Proof) -> Result<i64> {
+        run(db.create_session(NewSession {
+            token_hash: token.into(),
+            user_id: id,
+            created_at: 2,
+            expires_at: 1_000_000,
+            proof,
+        }))
+    }
+
+    fn proof(db: &MemoryStore, c: &TestCrypto, user: &plumblog_store::User) -> Result<Proof> {
+        run(password_sign_in_proof(db, c, user, &PW, 2)).map(|(p, e)| {
+            assert!(e.is_none(), "{e:?}");
+            p
+        })
+    }
+
+    fn stored(db: &MemoryStore, id: UserId) -> String {
+        run(db.get_user(id)).unwrap().password_hash.unwrap()
+    }
+
+    #[test]
+    fn two_sign_ins_racing_on_an_old_hash_both_get_a_session() {
+        let c = TestCrypto::default();
+        // A signs in fully, then B, who verified the old hash before A's upgrade.
+        let (db, id) = legacy(&c);
+        let (a, b) = (run(db.get_user(id)).unwrap(), run(db.get_user(id)).unwrap());
+        let pa = proof(&db, &c, &a).unwrap();
+        session(&db, id, "a", pa).unwrap();
+        let upgraded = stored(&db, id);
+        assert!(upgraded.starts_with(&format!("p1${SERVER_ITERATIONS}$")));
+        let pb = proof(&db, &c, &b).unwrap();
+        assert_eq!(pb, Proof::Password(upgraded.clone()));
+        session(&db, id, "b", pb).unwrap();
+        assert_eq!(stored(&db, id), upgraded, "the loser does not rewrite it");
+
+        // B's upgrade lands between A's check and A's session write: A was first to upgrade
+        // here, B finds the stored hash already new, and both sessions are written after.
+        let (db, id) = legacy(&c);
+        let (a, b) = (run(db.get_user(id)).unwrap(), run(db.get_user(id)).unwrap());
+        let pb = proof(&db, &c, &b).unwrap();
+        let pa = proof(&db, &c, &a).unwrap();
+        assert_eq!(pa, pb);
+        session(&db, id, "a", pa).unwrap();
+        session(&db, id, "b", pb).unwrap();
+    }
+
+    #[test]
+    fn a_password_changed_during_the_sign_in_is_a_wrong_password() {
+        let c = TestCrypto::default();
+        let (db, id) = legacy(&c);
+        let stale = run(db.get_user(id)).unwrap();
+        run(db.set_password(
+            id,
+            Some(
+                "p1$20000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                    .into(),
+            ),
+            3,
+        ))
+        .unwrap();
+        let e = proof(&db, &c, &stale).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidCredentials);
+    }
+
+    #[test]
+    fn a_current_hash_is_kept_as_it_is() {
+        let c = TestCrypto::default();
+        let (db, id) = legacy(&c);
+        let first = proof(&db, &c, &run(db.get_user(id)).unwrap()).unwrap();
+        let again = proof(&db, &c, &run(db.get_user(id)).unwrap()).unwrap();
+        assert_eq!(first, again);
+    }
+
     /// `blog setup` writes the key through the store crate's constant; the reader reads its own.
     #[test]
     fn setup_and_the_reader_name_the_same_language_key() {
