@@ -93,6 +93,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .input::-webkit-date-and-time-value { margin: 0; text-align: start; }
 /* Chrome pads each date segment by 1 px: pull the first back so the digits start where typed text does. */
 .input::-webkit-datetime-edit { margin-inline-start: calc(-1 * var(--sp-1)); }
+/* Firefox (it alone knows -moz-appearance) insets its date segments by 2 px and keeps its own picker icon,
+   which it does not let a page restyle: the digits are pulled back to the text edge, the icon stays theirs. */
+@supports (-moz-appearance: none) { .input[type="datetime-local"] { padding-inline-start: calc(var(--sp-12) - var(--sp-2)); } }
 .input::-webkit-calendar-picker-indicator { width: var(--icon); height: var(--icon); margin: 0; padding: 0; background: var(--muted); -webkit-mask: var(--calendar) center / contain no-repeat; mask: var(--calendar) center / contain no-repeat; opacity: 1; cursor: pointer; }
 .input:focus, .select:focus, .textarea:focus, .input.is-focus, .select.is-focus { --focus: var(--focus-ring); border-color: var(--signal); background-color: var(--surface); }
 .input::placeholder, .textarea::placeholder { color: var(--faint); }
@@ -108,7 +111,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* A field with a fixed prefix (slug). */
 /* Composite fields draw their edge inside, so the inner input keeps the full control height. */
 .prefix { display: flex; align-items: stretch; height: var(--ctl); border-radius: var(--r-10); background: var(--well); box-shadow: var(--ctl-ring), var(--sh-well); overflow: hidden; }
-.prefix span { display: grid; place-items: center; padding: 0 0 0 var(--sp-12); color: var(--faint); font: var(--type-mono); }
+/* The fixed part never shrinks or wraps: the field scrolls instead (Firefox squeezed it onto two lines). */
+.prefix span { display: grid; place-items: center; flex: none; padding: 0 0 0 var(--sp-12); color: var(--faint); font: var(--type-mono); white-space: nowrap; }
 .prefix .input { height: 100%; border: 0; box-shadow: none; background-color: transparent; padding-left: var(--sp-2); font: var(--type-mono); min-width: 0; }
 .prefix:focus-within { box-shadow: var(--signal-ring), var(--focus-ring); background: var(--surface); }
 .tags:focus-within { border-color: var(--signal); box-shadow: var(--focus-ring); }
