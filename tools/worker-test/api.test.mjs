@@ -29,6 +29,7 @@ const ROUTES = [
   "POST /api/v1/posts/{id}/restore",
   "DELETE /api/v1/posts/{id}",
   "GET /api/v1/tags",
+  "GET /api/v1/tags/top",
   "GET /api/v1/tags/{id}",
   "POST /api/v1/tags",
   "PATCH /api/v1/tags/{id}",

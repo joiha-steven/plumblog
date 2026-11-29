@@ -118,6 +118,31 @@ pub async fn tag_list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     Ok(Reply::json(200, list_json("tags", &items, last)))
 }
 
+/// `GET /api/v1/tags/top`: the admin sidebar's most used tags; bounded reads, see
+/// `TaxonomyStore::top_tags`.
+pub async fn tag_top(ctx: &Ctx) -> Result<Reply> {
+    let (used, more) = ctx.store.top_tags().await?;
+    let items: Vec<String> = used
+        .iter()
+        .map(|u| {
+            object(&[
+                ("id", Out::Int(u.tag.id.0)),
+                ("slug", Out::Str(u.tag.slug.clone())),
+                ("name", Out::Str(u.tag.name.clone())),
+                ("posts", Out::Int(u.posts)),
+                ("capped", Out::Bool(u.capped)),
+            ])
+        })
+        .collect();
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("tags", Out::Raw(format!("[{}]", items.join(",")))),
+            ("more", Out::Bool(more)),
+        ]),
+    ))
+}
+
 pub async fn tag_get(ctx: &Ctx, input: &Input) -> Result<Reply> {
     Ok(Reply::json(200, tag_json(&tag(ctx, input.id()).await?)))
 }

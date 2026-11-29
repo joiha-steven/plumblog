@@ -37,6 +37,14 @@ media = "Media"
 settings = "Cài đặt"
 account = "Tài khoản và tuỳ chọn"
 me = "Tài khoản"
+# The sidebar's most used tags and its link to every tag.
+tags = "Thẻ"
+all_tags = "Tất cả thẻ"
+tags_failed = "Không tải được thẻ."
+# A count that reached its cap: "1,000+" (the number is already formatted).
+at_least = "{n}+"
+# A tag as the sidebar and the filter chip name it.
+tag_name = "#{name}"
 
 [admin.role]
 owner = "Chủ blog"
@@ -82,6 +90,8 @@ device_title = "Trên thiết bị này"
 restore = "Khôi phục"
 restore_named = "Khôi phục {title}"
 device_kept = "Lưu trên thiết bị này, {when}"
+empty_tag = "Chưa có bài nào gắn thẻ này"
+tag_clear = "Bỏ lọc theo thẻ"
 
 [admin.list.lc]
 # The status inside a sentence ("Chưa có bài {status} nào").

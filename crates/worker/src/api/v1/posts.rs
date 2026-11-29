@@ -359,7 +359,8 @@ fn decode_cursor(order: PostOrder, text: &str) -> Result<PostCursor> {
 /// `GET /api/v1/posts`: one page, any status (drafts and trash included: every caller here
 /// is signed in), keyset-paged. `next_cursor` is `null` on the last page.
 ///
-/// `counts` (posts per status, for the admin's filter pills) is sent on the first page only
+/// `counts` (posts per status, each stopping at `cap`, for the admin's sidebar and filter
+/// pills) is sent on the first page only
 /// (no `cursor`), `null` after. It follows `kind` and `lang` like the list, and nothing
 /// else: `status`, `tag`, `series` and `author` do not narrow it, because the pills show
 /// every status. It needs no filter of its own: the list already shows every status to any
@@ -404,6 +405,7 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
             ("scheduled", Out::Int(c.scheduled)),
             ("published", Out::Int(c.published)),
             ("trashed", Out::Int(c.trashed)),
+            ("cap", Out::Int(plumblog_store::COUNT_CAP)),
         ]))
     } else {
         Out::Null

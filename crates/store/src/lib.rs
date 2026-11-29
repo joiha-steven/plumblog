@@ -43,8 +43,8 @@ pub mod comment {
 pub use log::{LogEntry, LogQuery, LogStore, RETENTION_JOB, kinds_at_least, retention_job};
 pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
 pub use posts::{
-    NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder, PostQuery, PostStatus,
-    PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
+    COUNT_CAP, NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder, PostQuery,
+    PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
 };
 pub use reader::{
     READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderAuthor, ReaderCover, ReaderFilter, ReaderLink,
@@ -61,7 +61,10 @@ pub use signin::{
     SETUP_CODE_HASH_KEY, SITE_ID_KEY, SITE_LANG_KEY, SetupStore, TURNSTILE_SITE_KEY,
     is_internal_setting, public_settings, setup_hash_json,
 };
-pub use taxonomy::{NewSeries, Series, Tag, TaxonomyStore};
+pub use taxonomy::{
+    NewSeries, Series, TAG_COUNT_CAP, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW, TOP_TAGS, Tag, TagUse,
+    TaxonomyStore,
+};
 pub use users::{Admin, NewUser, ProfileUpdate, SiteStore, User, UserStore};
 pub use webhooks::{
     AttemptResult, Delivery, DeliveryStore, NewDelivery, NewWebhook, Webhook, WebhookStore,

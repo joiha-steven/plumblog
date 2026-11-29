@@ -35,6 +35,10 @@
  * `?users=error` fails only the people list, `last_owner|gone|forbidden|posts` makes every change fail that way
  * (`posts`: delete refused because the person still has posts); `?invites=error` fails only the invitations list.
  *
+ * Tags (`/api/v1/tags`, `/api/v1/tags/top`, `/api/v1/tags/{id}`) from fixtures/tags.json, counted over the posts
+ * like the server (kind post, not trashed, at most 8, `more` when the site has others): `?tags=none` (no tags),
+ * `many` (60 more, some with long names), `error` (the top list fails); `?counts=cap` puts published at the cap.
+ *
  * Posts live in memory, from fixtures/posts.json, and reset on page load; the long post (id 1)
  * keeps its body in post-1.txt, so its `markdown` in the JSON is empty and is filled in here.
  * They answer as `/api/v1/posts` does: paged lists (opaque cursor), `post.not_found`, 409
@@ -48,13 +52,18 @@ import logEntries from "../../fixtures/log.json";
 import mediaFixtures from "../../fixtures/media.json";
 import posts from "../../fixtures/posts.json";
 import settingsFixture from "../../fixtures/settings.json";
+import tagFixtures from "../../fixtures/tags.json";
 import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
 import { type Api, type Encoder, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
-import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type Post, type PostCreateInput, type PostPage, type PostUpdateInput, type RenderWarning, type User } from "./model.gen";
+import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type Post, type PostCreateInput, type PostPage, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type User } from "./model.gen";
+
+/** `crates/store` COUNT_CAP: each status count stops there. */
+const COUNT_CAP = 1000;
 
 /** Cloudflare's public always-pass Turnstile key: the real widget works in dev. */
+type Tag = Pick<TagUse, "id" | "slug" | "name">;
 const TEST_SITE_KEY = "1x00000000000000000000AA";
 /** Set by a mock sign-in, so `?auth=out` (still in the page's own address) lets the writer back in. */
 const SIGNED_IN = "pb.mock.signed-in";
@@ -435,6 +444,42 @@ export function mockApi(params: URLSearchParams): Api {
   /** The first publish fails once with a taken slug when `?slug=taken`. */
   let slugPending = params.get("slug") === "taken";
   const people = peopleMock(params, me.user.id);
+  const tagMode = params.get("tags");
+  const tags: Tag[] =
+    mode === "empty" || tagMode === "none"
+      ? []
+      : [
+          ...(tagFixtures as Tag[]),
+          ...(tagMode === "many" ? Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, slug: `extra-${i}`, name: i % 7 === 0 ? `M\u1ed9t th\u1ebb c\u00f3 c\u00e1i t\u00ean r\u1ea5t d\u00e0i s\u1ed1 ${i} \u0111\u1ec3 th\u1eed ch\u1ed7 c\u1eaft ch\u1eef` : `Th\u1ebb ${i}` })) : []),
+        ];
+  if (tagMode === "many") for (const [i, p] of store.entries()) if (p.kind === "post") p.tags = [...p.tags, 100 + (i % 60)];
+  const tagsCall = async <T>(path: string): Promise<Result<T>> => {
+    await settle();
+    const bad = down<T>();
+    if (bad) return bad;
+    const url = new URL(path, location.origin);
+    if (url.pathname === "/api/v1/tags/top") {
+      if (tagMode === "error") return fail("internal", 500);
+      const used = tags
+        .map((tg) => ({ ...tg, posts: store.filter((p) => p.kind === "post" && p.status !== "trashed" && p.tags.includes(tg.id)).length, capped: false }))
+        .filter((u) => u.posts > 0)
+        .sort((a, b) => b.posts - a.posts || a.name.localeCompare(b.name) || a.id - b.id)
+        .slice(0, 8);
+      return { ok: true, value: { tags: used, more: tags.length > used.length } satisfies TagTop as T };
+    }
+    const one = /^\/api\/v1\/tags\/(\d+)$/.exec(url.pathname);
+    if (one) {
+      const tg = tags.find((x) => x.id === Number(one[1]));
+      return tg ? { ok: true, value: tg as T } : fail("store.not_found", 404);
+    }
+    // By slug, a page at a time; the cursor is the last slug, as the server's.
+    const after = url.searchParams.get("cursor");
+    const limit = Number(url.searchParams.get("limit") ?? 20);
+    const rest = [...tags].sort((a, b) => (a.slug < b.slug ? -1 : 1)).filter((x) => after === null || x.slug > atob(after));
+    const page = rest.slice(0, limit);
+    const last = page.at(-1);
+    return { ok: true, value: { tags: page, next_cursor: rest.length > limit && last ? btoa(last.slug) : null } as T };
+  };
   const down = <T>(): Result<T> | undefined => {
     if (mode === "error") return fail("internal", 500);
     if (mode === "offline") return fail("network", 0);
@@ -464,7 +509,7 @@ export function mockApi(params: URLSearchParams): Api {
         if (!Number.isInteger(offset) || offset < 0) return fail("input.invalid", 400, { field: "cursor" });
       }
       const limit = q.limit ?? PAGE;
-      const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang));
+      const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)));
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
         const { markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
@@ -474,8 +519,9 @@ export function mockApi(params: URLSearchParams): Api {
       // As the server: first page only, by kind and lang, whatever the status filter.
       let counts: PostPage["counts"] = null;
       if (q.cursor === undefined) {
-        counts = { draft: 0, scheduled: 0, published: 0, trashed: 0 };
+        counts = { draft: 0, scheduled: 0, published: 0, trashed: 0, cap: COUNT_CAP };
         if (mode !== "empty") for (const p of store) if ((q.kind === undefined || p.kind === q.kind) && (q.lang === undefined || p.lang === q.lang)) counts[p.status]++;
+        if (params.get("counts") === "cap") counts.published = COUNT_CAP;
       }
       return { ok: true, value: { posts: page, next_cursor: next, counts } };
     },
@@ -590,6 +636,7 @@ export function mockApi(params: URLSearchParams): Api {
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",
     async call<T>(method: Method, path: string, body?: Body): Promise<Result<T>> {
+      if (method === "GET" && path.startsWith("/api/v1/tags")) return tagsCall<T>(path);
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);
       const pm = await people<T>(method, path, body);

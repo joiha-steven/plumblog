@@ -207,7 +207,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .nav .sub .dot { width: var(--lamp); height: var(--lamp); border-radius: var(--r-round); background: var(--st-draft); flex: none; margin-left: calc(-1 * (var(--icon) + var(--lamp)) / 2 - var(--sp-12)); margin-right: calc((var(--icon) - var(--lamp)) / 2); }
 .nav .sub .dot.scheduled { background: var(--st-sched); }
 .nav .sub .dot.published { background: var(--st-pub); }
+.nav .sub .dot.trashed { background: var(--faint); }
 .subnav a.sub svg { width: var(--icon-md); height: var(--icon-md); }
+/* The posts sub-items and the tag list are filled in place as their counts arrive; their wrappers add no box. */
+.nav-subs, .side-tags-box { display: contents; }
+/* A line of text in the sidebar (tags that could not load) starts where the item labels do. */
+.side .side-note { padding: var(--sp-4) var(--sp-12); }
 /* Settings section list: a column beside the page, kept in view while it scrolls. */
 .subnav { display: grid; gap: var(--sp-2); position: sticky; top: calc(var(--head-h) + var(--stack)); }
 /* Narrow screens turn the settings list into one scrolling strip: nesting has no meaning there, so every tab is a full key. */
@@ -227,7 +232,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (max-width: 1099px) {
   .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .side { padding-inline: var(--sp-8); align-items: center; }
-  .site > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .side .side-tags, .me .who { display: none; }
+  .site > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .side .side-tags, .side .side-note, .me .who { display: none; }
   .site { padding: 0; justify-content: center; width: var(--ctl-rail); }
   .nav a, .nav button, .me { width: var(--ctl-rail); height: var(--ctl-rail); justify-content: center; padding: 0; }
   .nav a svg, .me > .i { width: var(--icon-lg); height: var(--icon-lg); }
@@ -257,6 +262,11 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Filters under the header: same place on every page that has them. */
 .filters { display: flex; align-items: center; gap: var(--sp-12); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-16) max(var(--gutter), env(safe-area-inset-left, 0px)); overflow-x: auto; scrollbar-width: none; }
 @media (min-width: 1100px) { .filters.rail-only { display: none; } }
+/* The row scrolls; its keys keep their width instead of squeezing into it. */
+.filters > .seg { flex: none; max-width: none; }
+/* A tag filter keeps its remove key in view: a long name ends in an ellipsis. */
+.filters > .tag { flex: none; }
+.tag > span { overflow: hidden; text-overflow: ellipsis; }
 /* Inside a column that already has the page gutter (Settings sections): no gutter of its own; on phones it bleeds to the screen edge so the row scrolls within the gutter. */
 .filters.inset { padding-inline: 0; }
 @media (max-width: 767px) { .filters.inset { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); } }
@@ -376,6 +386,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .pop { position: fixed; z-index: var(--z-pop); min-width: var(--pop-w); padding: var(--sp-6); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 /* A row of color pots (the editor's highlight colors) is as wide as its pots. */
 .pop.pop-pots { min-width: 0; padding: var(--sp-4) var(--sp-12); }
+/* Every tag: a fixed width (long names end in an ellipsis) and its own scroll. */
+.pop.pop-tags { width: var(--pop-w-lg); max-width: calc(100vw - var(--sp-32)); max-height: min(var(--pop-h), calc(100vh - var(--sp-32))); overflow-y: auto; overscroll-behavior: contain; }
 @keyframes rise { from { opacity: 0; transform: translateY(var(--sp-4)); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide { from { opacity: 0; transform: translateX(var(--sp-16)); } }

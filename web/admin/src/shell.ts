@@ -6,6 +6,7 @@ import { h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { t } from "./i18n";
 import { HREF, type Screen, inSettings } from "./router";
+import { navFilter, postsCount, sideNav } from "./sidenav";
 import { langSwitch, seg } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
 import { closePop, openPop } from "./ui";
@@ -13,13 +14,19 @@ import { closePop, openPop } from "./ui";
 /** Renders the frame and returns the element screens draw into. */
 export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void): HTMLElement {
   const owner = me !== undefined && PERMISSION_ROLES["settings.manage"].includes(me.role);
-  const link = (to: keyof typeof HREF, ic: IconName, label: string) =>
+  const filter = screen === "posts" ? navFilter() : { status: null, tag: null };
+  // "Posts" is current on the unfiltered list and in the editor; a filtered list marks its sub-item or tag.
+  const postsHere = (screen === "posts" && filter.status === null && filter.tag === null) || screen === "new" || screen === "edit";
+  const link = (to: keyof typeof HREF, ic: IconName, label: string, ...extra: HTMLElement[]) =>
     h(
       "a",
-      { href: HREF[to], "aria-current": screen === to || (to === "settings" && inSettings(screen)) || (to === "posts" && (screen === "new" || screen === "edit")) ? "page" : null },
+      { href: HREF[to], "aria-current": (to === "posts" ? postsHere : screen === to || (to === "settings" && inSettings(screen))) ? "page" : null },
       icon(ic),
       h("span", { class: "lbl" }, label),
+      ...extra,
     );
+  // Only a signed-in sidebar has counts and tags: the API needs the session.
+  const side = me ? sideNav(screen === "posts") : undefined;
   const meButton = h(
     "button",
     {
@@ -57,11 +64,13 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
         h(
           "div",
           { class: "nav" },
-          link("posts", "posts", t("admin.nav.posts")),
+          link("posts", "posts", t("admin.nav.posts"), ...(me ? [postsCount()] : [])),
+          side?.subs ?? null,
           link("pages", "pages", t("admin.nav.pages")),
           link("media", "media", t("admin.nav.media")),
           owner ? link("settings", "settings", t("admin.nav.settings")) : null,
         ),
+        side?.tags ?? null,
         h("div", { class: "spacer" }),
         meButton,
       ),

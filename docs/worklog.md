@@ -3,6 +3,14 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in the decision
 log of `docs/ARCHITECTURE.md`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-11-30
+
+Done:
+- **Admin sidebar sub-items.** Drafts / Scheduled / Published (Trash while it has posts) with
+  counts and the 8 most used tags under Posts, "All tags" popover, tag filter `?tag=`; filter row
+  counts below 1100 px. Status counts now capped at 1000 per status, new `GET /api/v1/tags/top`,
+  both with bounded reads pinned by tests.
+
 ## 2026-11-29
 
 Done:
