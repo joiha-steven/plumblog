@@ -185,12 +185,11 @@ describe("embedded theme", () => {
     }
   });
 
-  test("search, admin, API, MCP and writes never come from the entry", async () => {
+  // Search hits come from the entry since 2026-11-29: search-cache.test.mjs.
+  test("admin, API, MCP and writes never come from the entry", async () => {
     await hit(w, "/");
     const reqs = [
-      ["/search?q=plum"],
-      ["/search?q=plum"],
-      ["/vi/search?q=plum"],
+      ["/vi/search"],
       ["/admin/"],
       ["/admin"],
       ["/api/v1/site"],

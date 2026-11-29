@@ -1,0 +1,83 @@
+/**
+ * The picture popover: upload a new picture, or pick one already in the library. Only the
+ * content lives here; the editor opens it, and inserts what is chosen (index.ts).
+ */
+
+import type { Api, ApiError, MediaItem } from "../api/client";
+import { h } from "../dom";
+import { t } from "../i18n";
+import { nameOf, sizedSrc } from "../media/logic";
+
+export interface LibraryOptions {
+  api: Api;
+  /** The `media.upload` permission: without it the Upload choice is not offered. */
+  canUpload: boolean;
+  onUpload: () => void;
+  onPick: (m: MediaItem) => void;
+}
+
+const PAGE = 12;
+/** A tile is 72 CSS px wide; at 2x the smallest stored size (480) is plenty. */
+const THUMB_PX = 144;
+
+export function libraryContent(o: LibraryOptions): HTMLElement {
+  let cursor: string | null = null;
+  const grid = h("div", { class: "covers scroll", role: "group", "aria-label": t("admin.editor.pic.library") });
+  const tail = h("div", { class: "lib-tail" });
+  const root = h("div", { class: "libpop" });
+  const upload = h("button", { type: "button", class: "btn", onclick: o.onUpload }, t("admin.editor.pic.upload"));
+  const heading = h("p", { class: "label" }, t("admin.editor.pic.library"));
+  root.append(...(o.canUpload ? [upload] : []), heading, grid, tail);
+
+  const tile = (m: MediaItem): HTMLElement => {
+    const name = nameOf(m.src);
+    return h(
+      "button",
+      { type: "button", "aria-label": m.alt || name, title: m.alt || name, onclick: () => o.onPick(m) },
+      // A stored size, not the original (which can be megabytes for a 72 px tile); `loading` before `src`, which starts the load.
+      h("img", { loading: "lazy", src: sizedSrc(m, THUMB_PX), width: m.width, height: m.height, alt: "" }),
+    );
+  };
+  // Fixed-size tiles, so the popover does not jump when the pictures arrive.
+  const placeholders = (): HTMLElement[] => Array.from({ length: 6 }, () => h("span", { class: "lib-ph", "aria-hidden": "true" }));
+
+  const failure = (err: ApiError, retry: () => void): HTMLElement => {
+    const net = err.code === "network";
+    return h(
+      "div",
+      { class: "lib-msg", role: "alert" },
+      h("p", {}, net ? t("admin.state.network_hint") : t("admin.state.error_hint", { code: err.code })),
+      h("button", { type: "button", class: "btn quiet", onclick: retry }, t("admin.state.retry")),
+    );
+  };
+
+  const load = async (): Promise<void> => {
+    const first = cursor === null && grid.childElementCount === 0;
+    const holders = first ? placeholders() : [];
+    if (first) {
+      grid.append(...holders);
+      tail.replaceChildren(h("span", { class: "sr", role: "status" }, t("admin.state.loading")));
+    } else {
+      tail.replaceChildren(h("button", { type: "button", class: "btn quiet", disabled: true, "aria-busy": "true" }, t("admin.list.loading_more")));
+    }
+    const r = await o.api.media(cursor === null ? { limit: PAGE } : { limit: PAGE, cursor });
+    for (const p of holders) p.remove();
+    if (!r.ok) {
+      console.error(`editor: the picture library did not load (${r.error.code})`);
+      tail.replaceChildren(failure(r.error, () => void load()));
+      return;
+    }
+    grid.append(...r.value.media.map(tile));
+    cursor = r.value.next_cursor;
+    if (!grid.childElementCount) {
+      grid.hidden = heading.hidden = true;
+      tail.replaceChildren(h("p", { class: "lib-msg" }, t("admin.editor.pic.empty")));
+    } else if (cursor !== null) {
+      tail.replaceChildren(h("button", { type: "button", class: "btn quiet", onclick: () => void load() }, t("admin.list.more")));
+    } else {
+      tail.replaceChildren();
+    }
+  };
+  void load();
+  return root;
+}

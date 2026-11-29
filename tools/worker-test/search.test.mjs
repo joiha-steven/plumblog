@@ -25,11 +25,14 @@ const hits = (html) => {
   return [...list.matchAll(/href="([^"]+)"/g)].map((m) => m[1]).filter((h) => !h.startsWith("/tag/"));
 };
 
-test("search is never cached and never indexed", async () => {
-  const { res, html } = await search("duong");
+// Results may be kept by the JS entry (search-cache.test.mjs), never by wasm, and carry no ETag.
+test("search is never cached by wasm and never indexed", async () => {
+  // A Cookie keeps the JS entry out, so this is always wasm's answer.
+  const res = await fetch(`${worker.url}/search?q=duong`, { headers: { cookie: "a=b" } });
+  const html = await res.text();
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get("cache-control"), "no-store");
-  assert.equal(res.headers.get("x-plumblog-cache"), "bypass");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=86400");
+  assert.equal(res.headers.get("x-plumblog-cache"), "miss");
   assert.equal(res.headers.get("etag"), null);
   assert.match(html, /<meta name="robots" content="noindex">/);
 });
@@ -98,8 +101,7 @@ test("a Vietnamese phrase is found at /vi/search and not at /search", async () =
 
 test("the Vietnamese search page keeps the search limits and follows the page language", async () => {
   const { res, html } = await searchAt("/vi/search", "cong cu");
-  assert.equal(res.headers.get("cache-control"), "no-store");
-  assert.equal(res.headers.get("x-plumblog-cache"), "bypass");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=86400");
   assert.equal(res.headers.get("etag"), null);
   assert.match(html, /<html lang="vi"/);
   assert.match(html, /<meta name="robots" content="noindex">/);

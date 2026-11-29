@@ -168,7 +168,8 @@ test("posts stored with a slug the router took stay reachable", async () => {
   assert.match(old.body, /Old search post/);
   assert.match(old.body, /<link rel="canonical" href="https:\/\/blog\.test\/vi\/search">/);
   const q = await text("/vi/search?q=plums");
-  assert.equal(q.res.headers.get("cache-control"), "no-store");
+  // A search, not the post: the search page's own Cache-Control (search-cache.test.mjs).
+  assert.equal(q.res.headers.get("cache-control"), "public, max-age=0, must-revalidate, s-maxage=86400");
   assert.doesNotMatch(q.body, /Old search post/);
   assert.match(q.body, /noindex/);
 });

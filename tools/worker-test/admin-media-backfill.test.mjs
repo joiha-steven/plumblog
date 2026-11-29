@@ -170,6 +170,14 @@ test("three pictures without sizes get them, one at a time, and the count goes t
       return { hidden: bf.hidden, focus: document.activeElement?.closest(".filters") !== null };
     });
     assert.deepEqual(hidden, { hidden: true, focus: true });
+    // With sizes stored, the grid shows the 480 px WebP, not the original (which loaded slowly on phones).
+    await page.reload();
+    await page.locator(".media .tile img").first().waitFor();
+    const srcs = await page.locator(".media .tile img").evaluateAll((imgs) => imgs.map((i) => i.getAttribute("src")));
+    assert.equal(srcs.length, 3);
+    for (const src of srcs) assert.match(src, /^\/media\/\d+\/a-[a-z]+-480-[0-9a-f]{64}\.webp$/, src);
+    const shown = await page.locator(".media .tile img").first().evaluate((i) => i.decode().then(() => i.naturalWidth));
+    assert.equal(shown, 480, "the size is served and decodes");
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -356,6 +364,9 @@ test("the count walks every page of the library: 230 pictures over three request
     await count(page, 190);
     assert.equal(requests.filter((r) => r === "GET /api/v1/media").length, 1 + 3, "the grid's page and three pages of 100");
     assert.equal(await page.locator(".bf .btn").count(), 1);
+    // A full page: the first four tiles load first, the rest only near the view.
+    const load = await page.locator(".media .tile img").evaluateAll((all) => all.map((i) => `${i.loading}/${i.getAttribute("fetchpriority")}`));
+    assert.deepEqual(load, [...Array(4).fill("auto/high"), ...Array(20).fill("lazy/null")]);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

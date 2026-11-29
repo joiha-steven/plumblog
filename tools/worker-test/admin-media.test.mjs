@@ -144,10 +144,11 @@ test("the grid shows every picture, newest first, with a lamp on those without a
     assert.equal(await tileOf(page, "lamp.png").locator(".badge-na").count(), 0);
     assert.match(await tileOf(page, "harbour.png").locator(".fmeta").innerText(), /byte|kB/);
     assert.match(await tileOf(page, "harbour.png").locator(".fmeta").innerText(), /64\u00d748$/);
-    // Every <img> reserves its box and loads late; the pictures really come from /media/ for a signed-in user.
-    const imgs = await page.locator(".tile img").evaluateAll((all) => all.map((i) => ({ w: i.getAttribute("width"), h: i.getAttribute("height"), lazy: i.loading, src: i.getAttribute("src"), ok: i.complete })));
+    // Every <img> reserves its box; the first tiles (in view when the screen opens, one of them its LCP) load
+    // at once and first, the rest late. The pictures really come from /media/ for a signed-in user.
+    const imgs = await page.locator(".tile img").evaluateAll((all) => all.map((i) => ({ w: i.getAttribute("width"), h: i.getAttribute("height"), lazy: i.loading, prio: i.getAttribute("fetchpriority"), src: i.getAttribute("src"), ok: i.complete })));
     assert.equal(imgs.length, 4);
-    for (const i of imgs) assert.ok(i.w && i.h && i.lazy === "lazy" && /^\/media\/\d+\/[a-z]+\.png$/.test(i.src), JSON.stringify(i));
+    for (const i of imgs) assert.ok(i.w && i.h && i.lazy === "auto" && i.prio === "high" && /^\/media\/\d+\/[a-z]+\.png$/.test(i.src), JSON.stringify(i));
     await page.waitForFunction(() => [...document.querySelectorAll(".tile img")].every((i) => i.complete && i.naturalWidth > 0));
     assert.deepEqual(problems, []);
   } finally {
@@ -158,7 +159,10 @@ test("the grid shows every picture, newest first, with a lamp on those without a
 test("the filters narrow the grid, ask the API for it and live in the address", async () => {
   const { context, page, problems } = await open(w, "owner");
   try {
+    // The sizes count (limit=100) starts once the first tiles are shown; it is not what the filters ask.
+    const counted = page.waitForResponse((r) => /\/api\/v1\/media\?limit=100/.test(r.url()));
     await page.locator(".tile").first().waitFor();
+    await counted;
     const asked = [];
     page.on("request", (r) => /\/api\/v1\/media\?/.test(r.url()) && asked.push(new URL(r.url()).searchParams.toString()));
     const filter = (name) => page.locator(".seg button", { hasText: new RegExp(`^${name}$`) });

@@ -9,10 +9,12 @@ import { run } from "node:test";
 import { spec, tap } from "node:test/reporters";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// 95 s measured on 16 idle cores (about 2 min on CI, 2 cores). 10 min is 5x CI; a hang is
-// normally caught much sooner by the per-test timer, so this only backstops what that cannot see.
+// A hang guard, not a speed gate: a hang is normally caught much sooner by the per-test timer,
+// so this only backstops what that cannot see. 15 min since 2026-11-29: main's CI run took 564 s
+// of the old 600 s and a PR's run hit the cap with nothing failing (speed-up: issue #168);
+// lower it again once the suite is faster.
 // WORKER_TEST_TOTAL_MS, WORKER_TEST_DIR and WORKER_TEST_REPORTER exist for run.test.mjs only.
-const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? 600_000);
+const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? 900_000);
 
 const dir = process.env.WORKER_TEST_DIR ?? dirname(fileURLToPath(import.meta.url));
 const files = readdirSync(dir)
