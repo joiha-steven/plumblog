@@ -77,7 +77,7 @@ fn new_copies_a_loadable_theme() {
     ] {
         assert_eq!(
             std::fs::read(dir.join(rel)).unwrap(),
-            std::fs::read(repo().join("themes/minimal").join(rel)).unwrap(),
+            std::fs::read(repo().join("themes/spring").join(rel)).unwrap(),
             "{rel}"
         );
     }
@@ -117,7 +117,7 @@ fn new_refuses_a_folder_that_is_not_empty() {
 fn new_refuses_a_folder_inside_the_plumblog_checkout() {
     let t = Temp::new();
     // A stand-in for a checkout: the two files that mark the workspace.
-    for f in ["crates/cli/Cargo.toml", "themes/minimal/theme.toml"] {
+    for f in ["crates/cli/Cargo.toml", "themes/spring/theme.toml"] {
         let p = t.0.join(f);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, "").unwrap();
@@ -135,7 +135,7 @@ fn new_refuses_a_folder_inside_the_plumblog_checkout() {
 
 #[test]
 fn check_passes_the_default_theme() {
-    let out = theme::check_theme(&en(), &repo().join("themes/minimal")).unwrap();
+    let out = theme::check_theme(&en(), &repo().join("themes/spring")).unwrap();
     assert!(out.contains("No problems found"), "{out}");
 }
 
@@ -301,7 +301,7 @@ fn check_refuses_secrets_and_stray_files() {
     edit(&dir, "style.css", |s| {
         format!("{s}\n/* old token: Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0UvWxYz1234 */\n")
     });
-    edit(&dir, "assets/minimal.js", |s| {
+    edit(&dir, "assets/spring.js", |s| {
         format!("{s}\n// -----BEGIN RSA PRIVATE KEY-----\n")
     });
     let f = findings(&dir);
@@ -320,7 +320,7 @@ fn check_refuses_secrets_and_stray_files() {
     );
     assert!(
         f.iter()
-            .any(|x| x.kind == Kind::FileSecretContent && x.file == "assets/minimal.js")
+            .any(|x| x.kind == Kind::FileSecretContent && x.file == "assets/spring.js")
     );
     // Each is an error and the command fails, naming the file in the output.
     let (code, msg) = theme::check_theme(&en(), &dir).unwrap_err();
@@ -522,8 +522,8 @@ fn check_reports_assets_referenced_but_missing() {
     });
     edit(&dir, "theme.toml", |s| {
         s.replace(
-            "files = [\"assets/minimal.js\"]",
-            "files = [\"assets/minimal.js\", \"assets/extra.js\"]",
+            "files = [\"assets/spring.js\"]",
+            "files = [\"assets/spring.js\", \"assets/extra.js\"]",
         )
     });
     let f = findings(&dir);
@@ -573,7 +573,7 @@ fn dev_serves_only_the_theme_s_own_assets() {
     // The live Worker serves /_theme/<name>/assets/ only: no default theme behind it.
     let (status, _) = get(port, "/_theme/highlight.js", &host);
     assert!(status.contains("404"), "{status}");
-    let (status, _) = get(port, "/_theme/minimal.js", &host);
+    let (status, _) = get(port, "/_theme/spring.js", &host);
     assert!(status.contains("200"), "{status}");
     server.join().unwrap();
 }
@@ -599,7 +599,7 @@ fn dev_never_follows_a_symlinked_folder_out_of_assets() {
             "{path}: {status}"
         );
     }
-    let (status, _) = get(port, "/_theme/minimal.js", &host);
+    let (status, _) = get(port, "/_theme/spring.js", &host);
     assert!(status.contains("200"), "{status}");
     server.join().unwrap();
 }

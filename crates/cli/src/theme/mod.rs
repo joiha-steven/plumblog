@@ -43,7 +43,7 @@ fn valid_name(n: &str) -> bool {
 }
 
 /// Whether `dir` sits inside a checkout of the plumblog repository itself (its workspace
-/// holds `crates/cli` and `themes/minimal`): files there are tracked, and a user never edits
+/// holds `crates/cli` and `themes/spring`): files there are tracked, and a user never edits
 /// them.
 fn inside_repo(dir: &Path) -> bool {
     let abs = if dir.is_absolute() {
@@ -65,7 +65,7 @@ fn inside_repo(dir: &Path) -> bool {
         base = parent;
     };
     real.ancestors().any(|a| {
-        a.join("crates/cli/Cargo.toml").is_file() && a.join("themes/minimal/theme.toml").is_file()
+        a.join("crates/cli/Cargo.toml").is_file() && a.join("themes/spring/theme.toml").is_file()
     })
 }
 
@@ -143,7 +143,7 @@ fn rename(src: &str, name: &str) -> String {
         if i == 0 && line.starts_with('#') {
             let _ = writeln!(
                 out,
-                "# {name}: started from the minimal theme with `blog theme new`"
+                "# {name}: started from the spring theme with `blog theme new`"
             );
         } else if !done && line.starts_with("name = ") {
             let _ = writeln!(out, "name = {name:?}");

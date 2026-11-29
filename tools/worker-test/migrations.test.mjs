@@ -276,3 +276,30 @@ test("media after every migration: sha256 unique per uploader, NULLs distinct, l
     db.remove();
   }
 });
+
+// The default theme was renamed `minimal` -> `spring` after schema 8: a site that saved theme
+// options under `minimal` must find them under `spring` once the later migrations ran.
+test("theme options saved under minimal are under spring after the upgrade", () => {
+  const db = makeStateDir();
+  try {
+    for (const m of migrations.filter((m) => m.n <= 8)) executeFile(db.dir, m.path);
+    d1Exec(db.dir, `INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES
+      ('theme', 'minimal', 'accent', '"#336699"', 10),
+      ('theme', 'minimal', 'excerpt_words', '25', 11),
+      ('theme', 'minimal', 'style', '"writer"', 12),
+      ('plugin', 'minimal', 'accent', '"#000000"', 13)`);
+    for (const m of migrations.filter((m) => m.n > 8)) executeFile(db.dir, m.path);
+    const rows = (id, kind = "theme") =>
+      query(db.dir, `SELECT key, value_json, updated_at FROM extension_options WHERE owner_kind = '${kind}' AND owner_id = '${id}' ORDER BY key`);
+    const saved = [
+      { key: "accent", value_json: '"#336699"', updated_at: 10 },
+      { key: "excerpt_words", value_json: "25", updated_at: 11 },
+      { key: "style", value_json: '"writer"', updated_at: 12 },
+    ];
+    assert.deepEqual(rows("spring"), saved, "options the site saved for the default theme");
+    assert.deepEqual(rows("minimal"), saved, "the old rows stay for the Worker that was live during the upgrade");
+    assert.deepEqual(rows("spring", "plugin"), [], "plugin options are not theme options");
+  } finally {
+    db.remove();
+  }
+});

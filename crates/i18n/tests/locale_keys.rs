@@ -4,7 +4,7 @@
 //! - every plural message has exactly the forms its language needs.
 //!
 //! Layers: `locales/` serves core and admin code; each `themes/<name>/locales/` serves that
-//! theme's templates, and the default theme (`minimal`) also serves `crates/render`.
+//! theme's templates, and the default theme (`spring`) also serves `crates/render`.
 //!
 //! Rust: the compiler makes every key a `key!("literal")` (`Key` has a private field and
 //! the lookup functions take `Key`), so this check reads every `key!(` in every crate. It
@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const DEFAULT_THEME: &str = "minimal";
+const DEFAULT_THEME: &str = "spring";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Tests scripts/drill-teardown against a fake Cloudflare API and a fake wrangler; no network.
+# Run by scripts/check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "drill-teardown-test: FAIL: $1" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+srv=""
+cleanup() { [ -z "$srv" ] || kill "$srv" 2> /dev/null || true; rm -rf "$tmp"; }
+trap cleanup EXIT
+
+# The fake API. ACCOUNTS: how many accounts the token sees. DELETE: the status every object
+# DELETE answers; a 2xx removes the object. Every request is logged to $tmp/log.
+cat > "$tmp/api.py" << 'PY'
+import http.server, json, os, sys
+objects = {"a.txt", "dir/b c.avif"}
+log = open(sys.argv[2], "a", buffering=1)
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send(self, code, body):
+        b = json.dumps(body).encode()
+        self.send_response(code); self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        log.write("GET " + self.path + "\n"); p = self.path.split("?")[0]
+        if p.endswith("/accounts"):
+            n = int(os.environ["ACCOUNTS"])
+            return self.send(200, {"result": [{"id": f"acc{i}", "name": f"Account {i}"} for i in range(n)]})
+        if p.endswith("/objects"): return self.send(200, {"result": [{"key": k} for k in sorted(objects)]})
+        if p.endswith("/r2/buckets"): return self.send(200, {"result": {"buckets": []}})
+        return self.send(200, {"result": []})
+    def do_DELETE(self):
+        log.write("DELETE " + self.path + "\n"); code = int(os.environ["DELETE"])
+        if 200 <= code < 300:
+            from urllib.parse import unquote
+            objects.discard(unquote(self.path.rsplit("/objects/", 1)[1]))
+        self.send(code, {"success": code < 300})
+s = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(s.server_port))
+s.serve_forever()
+PY
+printf '#!/bin/sh\n[ "$1 $2" = "d1 list" ] && echo "[]"; exit 0\n' > "$tmp/wrangler"
+chmod +x "$tmp/wrangler"
+
+# Starts the fake API with the given env, runs the teardown (killed after 20 s, so a loop fails
+# the test instead of hanging it); sets rc and out.
+run() {
+  : > "$tmp/log"; rm -f "$tmp/port"
+  env "$@" python3 "$tmp/api.py" "$tmp/port" "$tmp/log" & srv=$!
+  for _ in $(seq 50); do [ -s "$tmp/port" ] && break; sleep 0.1; done
+  [ -s "$tmp/port" ] || fail "fake API did not start"
+  env -u CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN=test PLUMBLOG_WRANGLER="$tmp/wrangler" \
+    PLUMBLOG_CF_API="http://127.0.0.1:$(cat "$tmp/port")" ${ACC:+CLOUDFLARE_ACCOUNT_ID=$ACC} \
+    scripts/drill-teardown plumblog-drill-test > "$tmp/out" 2>&1 & local t=$!
+  ( sleep 20; kill "$t" 2> /dev/null ) & local k=$!
+  rc=0; wait "$t" || rc=$?
+  kill "$k" 2> /dev/null || true
+  kill "$srv"; wait "$srv" 2> /dev/null || true; srv=""
+  out=$(cat "$tmp/out")
+}
+
+# 1. A token that sees two accounts, no CLOUDFLARE_ACCOUNT_ID: refuses before deleting anything.
+ACC="" run ACCOUNTS=2 DELETE=204
+[ "$rc" = 2 ] || fail "two accounts: exit $rc, want 2: $out"
+grep -q "sees 2 accounts" <<< "$out" || fail "two accounts: no reason given: $out"
+! grep -q "^DELETE" "$tmp/log" || fail "two accounts: deleted something"
+
+# 2. Every object DELETE fails: stops after one pass, says what is left, exits 1.
+ACC="" run ACCOUNTS=1 DELETE=403
+[ "$rc" = 1 ] || fail "failing deletes: exit $rc, want 1 (143 = killed, looping): $out"
+grep -q "teardown: account acc0 (Account 0)" <<< "$out" || fail "failing deletes: account not named: $out"
+grep -q "^LEFT: R2 objects in plumblog-drill-test-media (2 after pass 1)" <<< "$out" || fail "failing deletes: no LEFT line: $out"
+[ "$(grep -c "^DELETE" "$tmp/log")" = 2 ] || fail "failing deletes: want 2 DELETEs, got $(grep -c "^DELETE" "$tmp/log")"
+
+# 3. Deletes succeed (one key needs URL encoding): bucket emptied, everything gone, exit 0.
+ACC=acc9 run ACCOUNTS=2 DELETE=204
+[ "$rc" = 0 ] || fail "working deletes: exit $rc, want 0: $out"
+grep -q "teardown: account acc9$" <<< "$out" || fail "explicit account: not used: $out"
+grep -q "DELETE .*/objects/dir%2Fb%20c.avif" "$tmp/log" || fail "working deletes: key not encoded"
+[ "$(grep -c "^gone:" <<< "$out")" = 4 ] || fail "working deletes: want 4 gone lines: $out"
+
+# 4. PLUMBLOG_CF_API naming a non-loopback host: refused before any request carries the token.
+for bad in https://evil.example/client/v4 http://127.0.0.1.evil.example:80 http://localhostx:1 \
+  "http://127.0.0.1:80@evil.example/" http://127.0.0.1:80/a@evil.example; do
+  rc=0; out=$(env -u CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN=test PLUMBLOG_WRANGLER="$tmp/wrangler" \
+    PLUMBLOG_CF_API="$bad" scripts/drill-teardown plumblog-drill-test 2>&1) || rc=$?
+  [ "$rc" = 2 ] || fail "api override $bad: exit $rc, want 2: $out"
+  grep -q "refusing PLUMBLOG_CF_API" <<< "$out" || fail "api override $bad: no reason given: $out"
+done
+
+echo "drill-teardown-test: ok"

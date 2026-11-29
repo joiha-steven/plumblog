@@ -72,7 +72,7 @@
   <p class="comments-empty">{{ t("comments.empty") }}</p>
   {%- endif %}
   {#- The form redirects back with ?comment=pending or ?comment=error&code=<code>. The page is
-      the cached one, so minimal.js shows the matching line (as text) from this whitelist;
+      the cached one, so spring.js shows the matching line (as text) from this whitelist;
       an unknown code gets the generic error. #}
   <template id="comment-notices">
     <p data-code="pending">{{ t("comments.notice_pending") }}</p>

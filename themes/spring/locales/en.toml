@@ -1,4 +1,4 @@
-# Text of the minimal theme, English. Templates call t("section.key", name=value);
+# Text of the spring theme, English. Templates call t("section.key", name=value);
 # {name} placeholders are filled from those arguments.
 [site]
 # The page description when the site and the page have none.

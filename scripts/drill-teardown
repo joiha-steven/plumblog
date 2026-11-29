@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Deletes a throwaway site made by `blog setup --name plumblog-drill-<topic>`: R2 objects and
+# bucket, Worker, D1, Turnstile widget; then checks each is gone and exits 1 if any is left.
+#   scripts/drill-teardown plumblog-drill-<topic>   (steps: .claude/skills/throwaway-site/SKILL.md)
+# Needs CLOUDFLARE_API_TOKEN (never printed); CLOUDFLARE_ACCOUNT_ID is looked up when unset.
+# PLUMBLOG_CF_API and PLUMBLOG_WRANGLER exist for scripts/drill-teardown-test only.
+set -uo pipefail
+# No -e: one failed delete must not stop the others; the final check reports what is left.
+n=${1:-}
+# Only drill names: a typo must never reach plumblog-test (the demo) or a real site.
+case "$n" in plumblog-drill-?*) ;; *) echo "teardown: refusing '$n' (want plumblog-drill-<topic>)" >&2; exit 2 ;; esac
+cd "$(git rev-parse --show-toplevel)" || exit 2
+if [ -n "${PLUMBLOG_WRANGLER:-}" ]; then W=$PLUMBLOG_WRANGLER; else
+  W=$PWD/tools/node_modules/.bin/wrangler
+  scripts/tools-install >&2 || exit 2 # the pinned wrangler; a fresh worktree has none
+fi
+CF=${PLUMBLOG_CF_API:-https://api.cloudflare.com/client/v4}
+# The token goes to $CF: an override may only name a loopback test server, like the CLI's
+# PLUMBLOG_CF_API_BASE, so a stray variable cannot send it elsewhere.
+# A strict match, not a prefix: "http://127.0.0.1:80@evil.example" would reach evil.example.
+if [ "$CF" != https://api.cloudflare.com/client/v4 ] && ! [[ "$CF" =~ ^http://(127\.0\.0\.1|localhost):[0-9]+(/[^@]*)?$ ]]; then
+  echo "teardown: refusing PLUMBLOG_CF_API '$CF' (only http://127.0.0.1:<port> or http://localhost:<port>)" >&2
+  exit 2
+fi
+api() { curl -sS -A plumblog-drill -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$@"; }
+json() { python3 -c "import sys,json; r=json.load(sys.stdin); $1"; }
+# A token that sees several accounts must not silently pick one: deleting by name in the wrong
+# account could remove someone else's site.
+if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+  acc=$(api "$CF/accounts" | json "a=r.get('result') or []; print(len(a), a[0]['id'] if len(a)==1 else '', a[0]['name'] if len(a)==1 else '')") || acc=""
+  read -r count id name <<< "$acc"
+  if [ "${count:-0}" != 1 ]; then
+    echo "teardown: the token sees ${count:-no} accounts; set CLOUDFLARE_ACCOUNT_ID to the drill's account" >&2
+    exit 2
+  fi
+  export CLOUDFLARE_ACCOUNT_ID=$id
+fi
+echo "teardown: account $CLOUDFLARE_ACCOUNT_ID${name:+ ($name)}"
+A=$CF/accounts/$CLOUDFLARE_ACCOUNT_ID
+left=0
+b=$n-media
+
+# R2 refuses to delete a bucket with objects; the page store may have added some. List until
+# empty, but stop when a pass deletes nothing (no permission, a key the API rejects) or after 20
+# passes, so a failing delete cannot loop forever.
+pass=0
+while keys=$(api "$A/r2/buckets/$b/objects?per_page=1000" | json "[print(o['key']) for o in r.get('result') or []]") && [ -n "$keys" ]; do
+  pass=$((pass + 1)); deleted=0
+  while IFS= read -r k; do
+    enc=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$k")
+    code=$(api -X DELETE "$A/r2/buckets/$b/objects/$enc" -o /dev/null -w '%{http_code}')
+    case "$code" in 2??) deleted=$((deleted + 1)) ;; *) echo "teardown: deleting R2 object $k: HTTP $code" >&2 ;; esac
+  done <<< "$keys"
+  if [ "$deleted" = 0 ] || [ "$pass" -ge 20 ]; then
+    echo "LEFT: R2 objects in $b ($(wc -l <<< "$keys" | tr -d ' ') after pass $pass)"; left=1; break
+  fi
+done
+"$W" r2 bucket delete "$b"
+# Prints a KV "Authentication error [code: 10000]" with a token without KV rights; harmless.
+"$W" delete --name "$n" --force
+"$W" d1 delete "$n" -y
+for s in $(api "$A/challenges/widgets?per_page=50" | json "print(' '.join(w['sitekey'] for w in r['result'] if w['name']=='plumblog-$n'))"); do
+  api -X DELETE "$A/challenges/widgets/$s" -o /dev/null
+done
+
+gone() { if [ "$2" = 0 ]; then echo "gone: $1"; else echo "LEFT: $1 ($2)"; left=1; fi; }
+gone "Worker $n" "$(api "$A/workers/scripts" | json "print(sum(s['id']=='$n' for s in r['result']))")"
+gone "D1 $n" "$("$W" d1 list --json | json "print(sum(d['name']=='$n' for d in r))")"
+gone "R2 $b" "$(api "$A/r2/buckets" | json "print(sum(x['name']=='$b' for x in r['result']['buckets']))")"
+gone "Turnstile plumblog-$n" "$(api "$A/challenges/widgets?per_page=50" | json "print(sum(w['name']=='plumblog-$n' for w in r['result']))")"
+exit $left

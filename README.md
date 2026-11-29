@@ -13,7 +13,7 @@ command and the API.
   posts, tags, series, and drag-and-drop images (resized for you).
 - Sign-in with a password or a passkey; inviting other people as writers or owners.
 - Posts in several languages, linked to each other for search engines.
-- One theme, `minimal`, with light and dark modes; you can copy it and make your own.
+- One theme, `spring`, with light and dark modes; you can copy it and make your own.
 - Search, RSS/Atom/JSON feeds, redirects for old links, a system log in the admin.
 - An HTTP API and an MCP server, so an AI client can read and write the blog.
 - Backups of the database and the images to your computer, and restoring the database.

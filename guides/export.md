@@ -23,7 +23,7 @@ blog guide api
    `GET /api/v1/media/{id}/original` as `media/<id>/<file name of src>`: the bytes as
    uploaded, `Content-Type` its `mime`. A 404 there means the stored file is gone: list it
    as missing, do not stop.
-4. Site: `GET /api/v1/settings`, `GET /api/v1/themes/minimal/options`, `GET /api/v1/plugins`.
+4. Site: `GET /api/v1/settings`, `GET /api/v1/themes/spring/options`, `GET /api/v1/plugins`.
 5. Comments (`writer` or `owner` token): page through `GET /api/v1/comments?limit=100`. Every
    status comes back, spam and trash included; keep `post_id` and `parent_id` for threads.
 6. Users and log (`owner` token): page through `GET /api/v1/users?limit=100` and, if the owner

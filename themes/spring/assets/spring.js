@@ -1,4 +1,4 @@
-// minimal theme: light/dark toggle, search panel, comment form helpers, copy-code buttons and sidenotes. Every page works fully without this file.
+// spring theme: light/dark toggle, search panel, comment form helpers, copy-code buttons and sidenotes. Every page works fully without this file.
 (() => {
   const d = document, root = d.documentElement;
 

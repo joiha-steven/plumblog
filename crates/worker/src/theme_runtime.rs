@@ -370,7 +370,7 @@ mod tests {
             assets: std::collections::BTreeMap::new(),
         };
         let manifest =
-            t.files["theme.toml.json"].replacen("\"name\":\"minimal\"", "\"name\":\"paper\"", 1);
+            t.files["theme.toml.json"].replacen("\"name\":\"spring\"", "\"name\":\"paper\"", 1);
         t.files.insert("theme.toml.json".into(), manifest);
         edit(&mut t);
         t
@@ -517,7 +517,7 @@ mod tests {
         // No pushed theme in this isolate: a failing default has nothing behind it.
         assert!(fallback("/x", "boom").is_none());
         let t = fallback_from("paper", "/x", "boom").expect("the default");
-        assert_eq!(t.name(), "minimal");
+        assert_eq!(t.name(), "spring");
     }
 
     #[test]

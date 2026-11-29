@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the minimal theme's font subsets (Inter for text, JetBrains Mono for code).
+"""Build the spring theme's font subsets (Inter for text, JetBrains Mono for code).
 Dev-time only; output is committed.
 
 Downloads each font from its official GitHub release (pinned by sha256) into a cache outside the
@@ -34,12 +34,12 @@ SOURCES = {
 }
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "themes/minimal/assets/fonts"
+OUT = ROOT / "themes/spring/assets/fonts"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "plumblog" / "fonts"
 
 # Weights the theme's CSS uses: 400 body, 600 strong, 650-700 headings. Starting at the default (400)
 # instead of 350 saves ~20% per file; dark mode softens text with color instead of weight.
-WGHT = (400, 700)  # keep in sync with --w-* tokens in themes/minimal/style.css
+WGHT = (400, 700)  # keep in sync with --w-* tokens in themes/spring/style.css
 DISPLAY_WGHT = 650  # titles only; one static weight is ~40% smaller than a range
 # Optical size: text cut only. Display cut for headings would roughly double every file.
 OPSZ = 14

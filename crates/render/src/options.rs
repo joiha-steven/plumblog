@@ -389,7 +389,7 @@ impl Schema {
 
     /// The value of every declared option: the stored one when it passes its declaration,
     /// else the default. Each fallback and each stored key with no declaration is reported
-    /// (`owner` like `theme:minimal`), for the Worker log.
+    /// (`owner` like `theme:spring`), for the Worker log.
     pub fn resolve(
         &self,
         owner: &str,

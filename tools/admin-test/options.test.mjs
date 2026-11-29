@@ -70,7 +70,7 @@ const opt = (key, type, extra = {}) => ({
 const choices = (...v) => v.map((value) => ({ label: `C ${value}`, value, label_key: `options.${value}` }));
 const DECLS = (name, options, groups = []) => ({ name, version: "1.0.0", lang: "en", groups, options });
 const THEME = DECLS(
-  "minimal",
+  "spring",
   [
     opt("title", "short_text", { default: "Hello", max_len: 60, group: "look" }),
     opt("bio", "long_text", { default: "", max_len: 300, group: "look" }),
@@ -87,7 +87,7 @@ const THEME = DECLS(
     { key: "reading", label: "Reading", label_key: "g.reading", icon: null },
   ],
 );
-const ACTIVE = { name: "minimal", version: "0.2.0", active: true, source: "embedded", available: true };
+const ACTIVE = { name: "spring", version: "0.2.0", active: true, source: "embedded", available: true };
 
 /** `routes` maps "METHOD path" to a result; GETs of the lists default to the fixtures above. */
 async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, plugins = [], pluginDecls = {}, pluginStored = {}, offline: off = false, fail = {}, hold = false } = {}) {
@@ -145,7 +145,7 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
 test("Appearance: each field type renders with its limits", async () => {
   const s = await mount("appearance");
   assert.match(s.$("header.sec").textContent, /Appearance/);
-  assert.match(s.$("header.sec").textContent, /Theme minimal, version 0\.2\.0/);
+  assert.match(s.$("header.sec").textContent, /Theme spring, version 0\.2\.0/);
   const title = s.$("#app-title");
   assert.equal(title.getAttribute("maxlength"), "60");
   assert.equal(title.getAttribute("placeholder"), "Hello");
@@ -202,7 +202,7 @@ test("Appearance: only changed keys are sent, with typed values", async () => {
   const w = s.writes();
   const sent = Object.fromEntries(w.map((c) => [c.path.split("/").pop(), c.body.value]));
   assert.deepEqual(sent, { accent: { light: "#112233", dark: "#e2a3d2" }, dense: false, links: ["x", "second"], logo: 7, size: 35, style: "b", title: "Hi there" });
-  assert.ok(w.every((c) => c.method === "PUT" && c.path.startsWith("/api/v1/themes/minimal/options/")));
+  assert.ok(w.every((c) => c.method === "PUT" && c.path.startsWith("/api/v1/themes/spring/options/")));
   assert.equal(typeof w.find((c) => c.path.endsWith("/size")).body.value, "number");
   assert.match(s.$("[role=status]").textContent, /Saved/);
   assert.equal(s.save().disabled, true, "saved: nothing left to send");
@@ -233,7 +233,7 @@ test("Appearance: a value the server would refuse stays on the page, with the me
 });
 
 test("Appearance: a server error lands on its field, the other keys still save", async () => {
-  const s = await mount("appearance", { fail: { "PUT /api/v1/themes/minimal/options/title": { code: "input.invalid", status: 400 } } });
+  const s = await mount("appearance", { fail: { "PUT /api/v1/themes/spring/options/title": { code: "input.invalid", status: 400 } } });
   s.type("#app-title", "x");
   s.flip("#app-dense");
   await s.submit();
@@ -252,7 +252,7 @@ test("Appearance: per-field reset writes the declared default", async () => {
   assert.equal(reset("title").disabled, true, "already the default");
   s.click(reset("size"));
   await settle();
-  assert.deepEqual(s.writes().map((c) => [c.path, c.body]), [["/api/v1/themes/minimal/options/size", { value: 55 }]]);
+  assert.deepEqual(s.writes().map((c) => [c.path, c.body]), [["/api/v1/themes/spring/options/size", { value: 55 }]]);
   assert.equal(s.$("#app-size").value, "55");
   assert.equal(reset("size").disabled, true);
   s.click(s.box.querySelector("#app-accent").closest(".field").querySelector("button.linkbtn"));
@@ -274,7 +274,7 @@ test("Appearance: reset all asks first, then deletes every stored option", async
   s.click(ask);
   s.click(s.$("[role=group][aria-label='Reset all to defaults']").querySelector("button.danger"));
   await settle();
-  assert.deepEqual(s.writes().map((c) => [c.method, c.path]), [["DELETE", "/api/v1/themes/minimal/options"]]);
+  assert.deepEqual(s.writes().map((c) => [c.method, c.path]), [["DELETE", "/api/v1/themes/spring/options"]]);
   assert.equal(s.$("#app-size").value, "55");
   assert.equal(s.$("#app-title").value, "Hello");
   assert.match(s.$("[role=status]").textContent, /back to its default/);
@@ -310,7 +310,7 @@ test("Appearance: a list takes up to max_items and drops blank lines", async () 
 });
 
 test("Appearance: a theme with no options, a failed load and a retry", async () => {
-  const none = await mount("appearance", { decls: DECLS("minimal", []) });
+  const none = await mount("appearance", { decls: DECLS("spring", []) });
   assert.match(none.box.textContent, /This theme has no options/);
   assert.equal(none.$("form"), null);
 
@@ -342,8 +342,8 @@ test("Appearance: a bound theme that did not load is said plainly, with no form"
   const a = await mount("appearance", { themes: [ACTIVE, bad] });
   assert.match(a.$("[role=alert]").textContent, /The theme journal did not load/);
   assert.equal(a.$("form"), null);
-  const b = await mount("appearance", { fail: { "GET /api/v1/themes/minimal/declarations": { code: "theme.unavailable", status: 409 } } });
-  assert.match(b.$("[role=alert]").textContent, /The theme minimal did not load/);
+  const b = await mount("appearance", { fail: { "GET /api/v1/themes/spring/declarations": { code: "theme.unavailable", status: 409 } } });
+  assert.match(b.$("[role=alert]").textContent, /The theme spring did not load/);
   assert.equal(b.$("form"), null);
 });
 

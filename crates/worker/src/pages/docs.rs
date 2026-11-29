@@ -287,9 +287,13 @@ mod tests {
 
     #[test]
     fn sitemap_alternates_stay_linear_at_the_sitemap_limit() {
-        // Pairs of translations. Gate on the 4x-input ratio, never on wall-clock (#57): linear
-        // work grows about 4x, a per-post scan of the list 16x. At the 50,000 limit that scan
-        // would be 2.5e9 steps.
+        // Pairs of translations. Gate on how work grows, never on wall-clock (#57): 16 runs
+        // over 780 posts against one run over 16x the posts. Linear work makes both sides equal
+        // (ratio about 1), a per-post scan of the list makes the large side 16x; the bound of 4
+        // leaves 4x of room each way. Both sides do the same work in about 11 ms, interleaved,
+        // best of 30, so a loaded machine's time slices land on both alike: ratio 0.99-1.02
+        // with 64 copies on 16 cores. A 4x input gap timed run against run failed at 9.0 under
+        // load (#119). At the 50,000-post sitemap limit a scan would be 2.5e9 steps.
         let posts = |n: i64| -> Vec<SitemapPost> {
             (0..n)
                 .map(|i| {
@@ -301,20 +305,29 @@ mod tests {
                 })
                 .collect()
         };
-        let fastest = |list: &[SitemapPost]| {
-            (0..5)
-                .map(|_| {
-                    let t = std::time::Instant::now();
-                    let alt = sitemap_alternates(std::hint::black_box(list), "en");
-                    assert!(alt.iter().all(|a| a.len() == 3));
-                    t.elapsed()
-                })
-                .min()
-                .unwrap_or_default()
+        let time = |list: &[SitemapPost], times: usize| {
+            let t = std::time::Instant::now();
+            for _ in 0..times {
+                let alt = sitemap_alternates(std::hint::black_box(list), "en");
+                assert!(alt.iter().all(|a| a.len() == 3));
+            }
+            t.elapsed()
         };
-        let (small, large) = (posts(12_500), posts(50_000));
-        let ratio = fastest(&large).as_secs_f64() / fastest(&small).as_secs_f64();
-        assert!(ratio < 8.0, "4x the posts took {ratio:.1}x the time");
+        let (small, large) = (posts(780), posts(12_480));
+        let (mut s, mut l) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        // Interleaved, best of each: the minimum is the run least disturbed by other work.
+        for _ in 0..30 {
+            s = s.min(time(&small, 16));
+            l = l.min(time(&large, 1));
+        }
+        let ratio = l.as_secs_f64() / s.as_secs_f64();
+        eprintln!(
+            "sitemap alternates: 16 x 780 posts {s:?}, 1 x 12,480 {l:?}, ratio {ratio:.2} (limit 4)"
+        );
+        assert!(
+            ratio < 4.0,
+            "16x the posts took {ratio:.1}x the time of 16 small runs"
+        );
     }
 
     #[test]
