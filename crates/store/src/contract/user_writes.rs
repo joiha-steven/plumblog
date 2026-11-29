@@ -435,8 +435,6 @@ fn session(user: UserId, hash: &str) -> NewSession {
     }
 }
 
-/// A password (and login) change ends every session of the user, keeps other users' ones,
-/// creates the rotated session, and on any refusal changes nothing.
 /// A sign-in's rehash lands only over the hash that verified, keeps sessions and the version.
 pub async fn upgrade_password_hash_only_over_the_same_hash<S: Store>(db: &S) -> Check {
     let a = owner(db, "alice").await?;
@@ -481,6 +479,8 @@ pub async fn upgrade_password_hash_only_over_the_same_hash<S: Store>(db: &S) -> 
     version_is(db, "upgrade", v).await
 }
 
+/// A password (and login) change ends every session of the user, keeps other users' ones,
+/// creates the rotated session, and on any refusal changes nothing.
 pub async fn change_password_rotates_sessions<S: Store>(db: &S) -> Check {
     let root = owner(db, "root").await?;
     let a = owner(db, "alice").await?;

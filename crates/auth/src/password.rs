@@ -131,7 +131,17 @@ pub async fn verify_password(
     let got = crypto
         .pbkdf2_sha256(stretched, &s.salt, s.iterations)
         .await?;
-    Ok(constant_time_eq(&got, &s.hash))
+    let matched = constant_time_eq(&got, &s.hash);
+    // A wrong password on a hash older than SERVER_ITERATIONS is topped up to the same work
+    // as an unknown login ([`dummy_verify`]), so timing does not tell which logins exist.
+    // A match needs no padding: it then rehashes at SERVER_ITERATIONS anyway.
+    if !matched && s.iterations < SERVER_ITERATIONS {
+        let pad = crypto
+            .pbkdf2_sha256(stretched, &[0; SALT_LEN], SERVER_ITERATIONS - s.iterations)
+            .await?;
+        std::hint::black_box(pad);
+    }
+    Ok(matched)
 }
 
 /// Whether a stored hash that just verified is weaker than [`SERVER_ITERATIONS`] and should be
@@ -271,6 +281,30 @@ mod tests {
         assert!(!needs_rehash(&fresh));
         assert!(!needs_rehash("garbage"));
         assert!(block_on(verify_password(&crypto, &fresh, &pw)).unwrap());
+    }
+
+    #[test]
+    fn a_wrong_password_on_an_old_hash_costs_what_an_unknown_login_costs() {
+        let crypto = FakeCrypto::new();
+        let pw = [5u8; 32];
+        let old = block_on(crypto.pbkdf2_sha256(&pw, &[2; 16], 1_000)).unwrap();
+        let legacy = format!(
+            "p1$1000${}${}",
+            base64url::encode(&[2; 16]),
+            base64url::encode(&old)
+        );
+        let work = |c: &FakeCrypto| -> u32 { c.pbkdf2_calls.borrow().iter().map(|x| x.2).sum() };
+        crypto.pbkdf2_calls.borrow_mut().clear();
+        assert!(!block_on(dummy_verify(&crypto, &[6; 32])).unwrap());
+        let unknown = work(&crypto);
+        crypto.pbkdf2_calls.borrow_mut().clear();
+        assert!(!block_on(verify_password(&crypto, &legacy, &[6; 32])).unwrap());
+        assert_eq!(work(&crypto), unknown, "wrong password, old hash");
+        assert_eq!(unknown, SERVER_ITERATIONS);
+        // The right password is not padded: the sign-in rehashes at SERVER_ITERATIONS.
+        crypto.pbkdf2_calls.borrow_mut().clear();
+        assert!(block_on(verify_password(&crypto, &legacy, &pw)).unwrap());
+        assert_eq!(work(&crypto), 1_000);
     }
 
     #[test]

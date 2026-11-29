@@ -213,7 +213,8 @@ describe("embedded theme", () => {
     await admin.text();
     assert.equal(admin.headers.get("referrer-policy"), "same-origin", "admin's own");
     assert.match(admin.headers.get("content-security-policy") ?? "", /^default-src 'self'; .*frame-ancestors 'none'$/, "admin's own");
-    assert.equal(admin.headers.get("x-frame-options"), "DENY");
+    // Its CSP sets frame-ancestors, which decides framing: no X-Frame-Options on top.
+    assert.equal(admin.headers.get("x-frame-options"), null);
   });
 
   // Search hits come from the entry since 2026-11-29: search-cache.test.mjs.

@@ -40,8 +40,12 @@ const SECURITY = [
 ];
 const HSTS = "max-age=31536000";
 function secure(res, url) {
-  const add = SECURITY.filter(([k]) => !res.headers.has(k));
-  if (!res.headers.has("content-security-policy")) add.push(["content-security-policy", "frame-ancestors 'none'"]);
+  const csp = res.headers.get("content-security-policy");
+  // An answer whose CSP names its own frame-ancestors (the admin's draft preview, framed by
+  // the editor: 'self') decides framing; X-Frame-Options DENY would override it.
+  const framed = csp !== null && /(^|;)\s*frame-ancestors\s/i.test(csp);
+  const add = SECURITY.filter(([k]) => !res.headers.has(k) && !(framed && k === "x-frame-options"));
+  if (csp === null) add.push(["content-security-policy", "frame-ancestors 'none'"]);
   if (url.protocol === "https:" && !res.headers.has("strict-transport-security")) add.push(["strict-transport-security", HSTS]);
   if (add.length === 0) return res;
   // Cache API answers have immutable headers; a copy shares the body stream.
