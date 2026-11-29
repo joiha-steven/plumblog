@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { crc32 } from "node:zlib";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
-import { startWorker } from "./harness.mjs";
+import { quietRoutes, startWorker } from "./harness.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -46,7 +46,7 @@ const ALLOW = /encode:|admin media:|api: POST|status of (400|404|500)|Failed to 
 
 before(async () => {
   w = await startWorker({ seedSql: seedFor });
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
 });
 after(async () => {
   await browser?.close();

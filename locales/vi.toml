@@ -1253,6 +1253,12 @@ alt_hint = "Nói ảnh có gì, cho người không xem được ảnh và cho m
 alt_save = "Lưu mô tả"
 alt_skip = "Để sau"
 
+[admin.editor.pic]
+title = "Thêm ảnh"
+upload = "Tải ảnh mới lên"
+library = "Từ thư viện"
+empty = "Thư viện chưa có ảnh nào."
+
 [admin.editor.conflict]
 server_title = "Bài này đã đổi từ khi bạn bắt đầu bản nháp trên máy này."
 server_hint = "Chọn bản muốn giữ; bản còn lại sẽ bị thay."

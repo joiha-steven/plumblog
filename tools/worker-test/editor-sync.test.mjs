@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
-import { startWorker } from "./harness.mjs";
+import { quietRoutes, startWorker } from "./harness.mjs";
 
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const T = Date.now();
@@ -48,7 +48,7 @@ before(async () => {
         ('setup_code_hash', ${sq(JSON.stringify(hash))}, ${T}),
         ('setup_code_expires_at', '${T + 86_400_000}', ${T});`,
   });
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
 });
 after(async () => {
   await browser?.close();

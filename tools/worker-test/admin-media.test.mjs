@@ -10,7 +10,7 @@ import { deflateSync, crc32 } from "node:zlib";
 import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
-import { startWorker } from "./harness.mjs";
+import { quietRoutes, startWorker } from "./harness.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -100,7 +100,7 @@ before(async () => {
   // harbour.png (id 1) is in use: a post whose body shows it.
   const post = await api(w, "owner", "POST", "/api/v1/posts", { body: { lang: "en", slug: "harbour", title: "Harbour", markdown: "![Harbour](/media/1/harbour.png)\n" } });
   assert.equal(post.status, 201, JSON.stringify(post.json));
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
 });
 after(async () => {
   await browser?.close();
@@ -388,8 +388,6 @@ test("a failing API shows an error with Try again, not a blank screen; a slow on
     assert.ok(logged.some((l) => /loading the library failed: network \(0\)/.test(l)), logged.join("\n"));
     assert.deepEqual(problems, []);
   } finally {
-    // The "Make sizes" count walks the library after the grid draws; its request may still be in this route.
-    await page.unrouteAll({ behavior: "ignoreErrors" });
     await context.close();
   }
 });

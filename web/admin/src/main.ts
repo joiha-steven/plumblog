@@ -1,13 +1,12 @@
 /** Admin entry: reads the shell's boot data, then draws the signed-out page or the route for the signed-in user. */
 
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
-import type { Post } from "./api/model.gen";
+import { PERMISSION_ROLES, type Post } from "./api/model.gen";
 import { mockApi } from "./api/mock";
 import { loadText, readBoot } from "./boot";
 import { h } from "./dom";
-import { startEarly, startEarlyAs } from "./early";
+import { startEarly } from "./early";
 import { initI18n, t } from "./i18n";
-import { FIRST_TILES, TILE_PX, filterOf as mediaFilterOf, queryFor as mediaQuery, sizedSrc } from "./media/logic";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
@@ -69,7 +68,7 @@ async function editor(route: Route): Promise<void> {
   try {
     const { mountEditor } = await import("./editor/index");
     const user = me?.ok ? me.value.id : 0;
-    await mountEditor({ root, api, post, user, lang: boot.lang, nonce: boot.nonce, offline: () => forceOffline || !navigator.onLine });
+    await mountEditor({ root, api, post, user, upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role), lang: boot.lang, nonce: boot.nonce, offline: () => forceOffline || !navigator.onLine });
   } catch (e) {
     // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
     console.error("admin: editor failed to load", e);
@@ -141,17 +140,6 @@ if (isAuth(first)) {
     // one after another. A chunk failure is reported by the screen's own import (screens.ts).
     startEarly(api, ["/api/auth/passkey", "/api/auth/tokens"]);
     void import("./auth/account").catch(() => undefined);
-  } else if (first === "media") {
-    // The library, the same way: its first page and chunk alongside `me`; the first tiles' pictures
-    // as soon as the page is known, before the grid exists (one of them is the LCP).
-    const q = mediaQuery(mediaFilterOf(location.search), null);
-    void startEarlyAs(JSON.stringify(q), () => api.media(q)).then((r) => {
-      if (!r.ok) return;
-      for (const m of r.value.media.slice(0, FIRST_TILES)) {
-        document.head.append(h("link", { rel: "preload", as: "image", fetchpriority: "high", href: sizedSrc(m, TILE_PX) }));
-      }
-    });
-    void import("./media/index").catch(() => undefined);
   } else if (first === "settings" && current().section === "users") {
     // People, the same way: its two lists and both chunks alongside `me`.
     startEarly(api, ["/api/v1/users", "/api/v1/invites"]);

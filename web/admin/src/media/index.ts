@@ -6,7 +6,6 @@
 
 import type { Api, ApiError, Me, MediaItem } from "../api/client";
 import { h } from "../dom";
-import { takeEarly } from "../early";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
@@ -191,8 +190,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       body.replaceChildren(loadingTiles());
     }
     const q = queryFor(filter, cursor);
-    // The first page may already be on its way, started at boot beside `me` (main.ts).
-    const r = await takeEarly(JSON.stringify(q), () => api.media(q));
+    const r = await api.media(q);
     if (mine !== gen) return;
     if (!r.ok) {
       if (r.error.code === "auth.unauthenticated") return;
