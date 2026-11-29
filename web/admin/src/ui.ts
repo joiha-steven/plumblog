@@ -8,7 +8,8 @@ import { t } from "./i18n";
 /** Page header: title left, actions right (search, when a page has it, last). */
 export function head(title: string, ...actions: Child[]): HTMLElement {
   // Focus lands on the title after a route change, so screen readers announce the page.
-  return h("header", { class: "head" }, h("h1", { tabindex: -1 }, title), ...actions);
+  // A long title (a post's) ends in an ellipsis on narrow screens; the tooltip shows all of it.
+  return h("header", { class: "head" }, h("h1", { tabindex: -1, title }, title), ...actions);
 }
 
 export function empty(o: {
