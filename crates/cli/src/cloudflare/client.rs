@@ -741,6 +741,39 @@ impl Client {
         }
     }
 
+    /// A PUT of raw bytes whose reply matters only as a status (R2 object write: wrangler's
+    /// `putRemoteObject` reads nothing else). Sent once, like any write.
+    ///
+    /// # Errors
+    /// As [`Client::call_page`]; `Usage` for a call that is not a raw-body PUT.
+    pub fn put_object(&self, call: &Call) -> Result<(), ApiError> {
+        let endpoint = call.endpoint;
+        let spec = endpoint.spec();
+        if spec.method != Method::Put
+            || spec.auth != Auth::ApiToken
+            || !matches!(call.body, Body::Raw { .. })
+        {
+            return Err(ApiError::usage(
+                Some(endpoint),
+                format!("{} is not a raw PUT", spec.path),
+            ));
+        }
+        let url = self.url(call, &[])?;
+        match self.attempt(call, &url, self.token.expose()) {
+            Attempt::Reply(status, _) if (200..300).contains(&status) => Ok(()),
+            // Never a success outside 2xx, so this is always the classified error.
+            Attempt::Reply(status, text) => self.envelope(call, status, &text, 1).map(|_| ()),
+            Attempt::Failed(detail) => Err(ApiError {
+                kind: ApiErrorKind::Network,
+                endpoint: Some(endpoint),
+                status: None,
+                errors: Vec::new(),
+                detail: self.scrub(&detail, &call.secret_refs()),
+                tries: 1,
+            }),
+        }
+    }
+
     fn attempt_object(&self, url: &str, max_bytes: usize) -> ObjectAttempt {
         let sent = self
             .agent

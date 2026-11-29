@@ -29,8 +29,8 @@ use std::path::{Path, PathBuf};
 const PAGE: u32 = 100;
 /// The largest object read: the upload cap, and a margin for a variant that is a little
 /// larger than its original. The body is held in memory (the client does not stream).
-const MAX_OBJECT: usize = MAX_MEDIA_BODY + 1024 * 1024;
-const MANIFEST: &str = "manifest.json";
+pub(crate) const MAX_OBJECT: usize = MAX_MEDIA_BODY + 1024 * 1024;
+pub(crate) const MANIFEST: &str = "manifest.json";
 /// Temp files end with this; no media key may.
 const PART: &str = ".blog-part";
 
@@ -62,15 +62,15 @@ pub fn safe_key(key: &str) -> bool {
 }
 
 #[derive(Default, Serialize, Deserialize)]
-struct Manifest {
+pub(crate) struct Manifest {
     #[serde(default)]
-    objects: BTreeMap<String, Entry>,
+    pub(crate) objects: BTreeMap<String, Entry>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Entry {
-    bytes: u64,
-    sha256: String,
+pub(crate) struct Entry {
+    pub(crate) bytes: u64,
+    pub(crate) sha256: String,
 }
 
 /// Writes `bytes` to `path` through a temp file in the same folder and a rename, mode 0600
@@ -119,7 +119,7 @@ fn plain_md5(etag: &str) -> Option<&str> {
 }
 
 /// Why a media row's keys cannot be read; each is a sentence in `locales/` (`cli.backup.reason_*`).
-enum RowReason {
+pub(crate) enum RowReason {
     NoKey,
     NoBytes,
     /// The JSON parser's message: raw detail, not prose.
@@ -130,7 +130,7 @@ enum RowReason {
 }
 
 impl RowReason {
-    fn render(&self, text: &crate::text::Text) -> String {
+    pub(crate) fn render(&self, text: &crate::text::Text) -> String {
         match self {
             Self::NoKey => text.t(key!("cli.backup.reason_no_r2_key"), &[]),
             Self::NoBytes => text.t(key!("cli.backup.reason_no_bytes"), &[]),
@@ -145,8 +145,17 @@ impl RowReason {
     }
 }
 
+/// One R2 object a media row names.
+pub(crate) struct ObjectKey {
+    pub(crate) key: String,
+    /// The size D1 records.
+    pub(crate) bytes: u64,
+    /// The row's (or the variant's own) `mime`, when the query selected it.
+    pub(crate) mime: Option<String>,
+}
+
 /// The keys one media row names: the original, then its variants.
-fn row_keys(row: &serde_json::Map<String, Value>) -> Result<Vec<(String, u64)>, RowReason> {
+pub(crate) fn row_keys(row: &serde_json::Map<String, Value>) -> Result<Vec<ObjectKey>, RowReason> {
     let key = row
         .get("r2_key")
         .and_then(Value::as_str)
@@ -155,7 +164,14 @@ fn row_keys(row: &serde_json::Map<String, Value>) -> Result<Vec<(String, u64)>, 
         .get("bytes")
         .and_then(Value::as_u64)
         .ok_or(RowReason::NoBytes)?;
-    let mut keys = vec![(key.to_string(), bytes)];
+    let mime = |v: &serde_json::Map<String, Value>| {
+        v.get("mime").and_then(Value::as_str).map(str::to_string)
+    };
+    let mut keys = vec![ObjectKey {
+        key: key.to_string(),
+        bytes,
+        mime: mime(row),
+    }];
     let variants: Value = serde_json::from_str(
         row.get("variants_json")
             .and_then(Value::as_str)
@@ -171,9 +187,63 @@ fn row_keys(row: &serde_json::Map<String, Value>) -> Result<Vec<(String, u64)>, 
             .get("bytes")
             .and_then(Value::as_u64)
             .ok_or(RowReason::VariantNoBytes)?;
-        keys.push((key.to_string(), bytes));
+        keys.push(ObjectKey {
+            key: key.to_string(),
+            bytes,
+            mime: v.as_object().and_then(mime),
+        });
     }
     Ok(keys)
+}
+
+/// Why paging through the media table stopped early.
+pub(crate) enum RowsStop {
+    /// The D1 query failed.
+    Db(ApiError),
+    /// The per-row step said stop.
+    Stopped(Failure),
+}
+
+/// Every media row (`columns` selected, `id` included), a page at a time in `id` order, so a
+/// row added meanwhile is simply the next page's.
+pub(crate) fn each_media_row(
+    db: &Database,
+    columns: &str,
+    mut each: impl FnMut(&serde_json::Map<String, Value>) -> Result<(), Failure>,
+) -> Result<(), RowsStop> {
+    let mut after: u64 = 0;
+    loop {
+        let sql =
+            format!("SELECT {columns} FROM media WHERE id > {after} ORDER BY id LIMIT {PAGE}");
+        let rows = db.rows(&sql, &[]).map_err(RowsStop::Db)?;
+        let Some(last) = rows
+            .last()
+            .and_then(|r| r.get("id"))
+            .and_then(Value::as_u64)
+        else {
+            return Ok(());
+        };
+        for row in &rows {
+            each(row).map_err(RowsStop::Stopped)?;
+        }
+        after = last;
+        if rows.len() < PAGE as usize {
+            return Ok(());
+        }
+    }
+}
+
+/// Prints why a media row's keys cannot be read; the caller counts it as failed.
+pub(crate) fn row_invalid(
+    run: &mut Run,
+    row: &serde_json::Map<String, Value>,
+    reason: &RowReason,
+    code: Code,
+    message: plumblog_i18n::Key,
+) {
+    let id = row.get("id").map_or_else(String::new, ToString::to_string);
+    let reason = reason.render(run.cx.text);
+    problem(run, code, message, &[("id", id), ("reason", reason)]);
 }
 
 /// Counts of one media pass.
@@ -190,7 +260,7 @@ struct Tally {
 
 /// Missing keys named one by one; a wrong path or bucket makes every object missing, and
 /// thousands of lines would hide the summary.
-const MISSING_SHOWN: usize = 20;
+pub(crate) const MISSING_SHOWN: usize = 20;
 
 impl Tally {
     fn record(&self) -> BackupMedia {
@@ -204,7 +274,7 @@ impl Tally {
 }
 
 /// Prints one per-object problem as an error line; the run goes on.
-fn problem(run: &mut Run, code: Code, key: plumblog_i18n::Key, args: &[(&str, String)]) {
+pub(crate) fn problem(run: &mut Run, code: Code, key: plumblog_i18n::Key, args: &[(&str, String)]) {
     let line = run.cx.text.error_line(code, &run.t(key, args));
     let _ = writeln!(run.out, "{line}");
 }
@@ -342,12 +412,7 @@ impl Media<'_, '_> {
     /// A failed read stops the run when the token is the problem (every later object would
     /// fail the same way); otherwise it counts against this object and the run goes on.
     fn read_failed(&mut self, e: &ApiError, key: String) -> Result<(), Failure> {
-        if matches!(
-            e.kind,
-            ApiErrorKind::InvalidToken
-                | ApiErrorKind::MissingPermission(_)
-                | ApiErrorKind::BaseRefused
-        ) {
+        if stops_run(e) {
             return Err(self.run.api(e));
         }
         self.tally.failed += 1;
@@ -361,49 +426,41 @@ impl Media<'_, '_> {
         Ok(())
     }
 
-    /// Every media row, a page at a time (`id` order, so a row added meanwhile is simply
-    /// the next page's).
+    /// Every media row's objects.
     fn all(&mut self, db: &Database) -> Result<(), Failure> {
-        let mut after: u64 = 0;
-        loop {
-            let sql = format!(
-                "SELECT id, r2_key, bytes, variants_json FROM media WHERE id > {after} \
-                 ORDER BY id LIMIT {PAGE}"
-            );
-            let rows = db.rows(&sql, &[]).map_err(|e| self.run.api(&e))?;
-            let Some(last) = rows
-                .last()
-                .and_then(|r| r.get("id"))
-                .and_then(Value::as_u64)
-            else {
-                return Ok(());
-            };
-            for row in &rows {
-                match row_keys(row) {
-                    Ok(keys) => {
-                        for (key, bytes) in keys {
-                            self.object(&key, bytes)?;
-                        }
-                    }
-                    Err(reason) => {
-                        self.tally.failed += 1;
-                        let id = row.get("id").map_or_else(String::new, ToString::to_string);
-                        let reason = reason.render(self.run.cx.text);
-                        problem(
-                            self.run,
-                            Code::BackupRowInvalid,
-                            key!("cli.error.backup_row_invalid"),
-                            &[("id", id), ("reason", reason)],
-                        );
+        each_media_row(db, "id, r2_key, bytes, variants_json", |row| {
+            match row_keys(row) {
+                Ok(keys) => {
+                    for k in keys {
+                        self.object(&k.key, k.bytes)?;
                     }
                 }
+                Err(reason) => {
+                    self.tally.failed += 1;
+                    row_invalid(
+                        self.run,
+                        row,
+                        &reason,
+                        Code::BackupRowInvalid,
+                        key!("cli.error.backup_row_invalid"),
+                    );
+                }
             }
-            after = last;
-            if rows.len() < PAGE as usize {
-                return Ok(());
-            }
-        }
+            Ok(())
+        })
+        .map_err(|stop| match stop {
+            RowsStop::Db(e) => self.run.api(&e),
+            RowsStop::Stopped(f) => f,
+        })
     }
+}
+
+/// A token problem: every later object would fail the same way, so the run stops.
+pub(crate) fn stops_run(e: &ApiError) -> bool {
+    matches!(
+        e.kind,
+        ApiErrorKind::InvalidToken | ApiErrorKind::MissingPermission(_) | ApiErrorKind::BaseRefused
+    )
 }
 
 /// Copies every media file into `<dir>/media/`. The tally is returned with the error that
@@ -444,6 +501,23 @@ fn media(run: &mut Run, site: &Site, db: &Database, dir: &str) -> (Tally, Option
     };
     let stopped = m.all(db).err();
     (m.tally, stopped)
+}
+
+/// The backup folder as given (`--out`, `restore --from`), without a trailing slash; `backups`
+/// when none is.
+pub(crate) fn folder(given: Option<&Path>) -> String {
+    given.map_or_else(
+        || BACKUP_DIR.to_string(),
+        |p| {
+            let s = p.to_string_lossy();
+            let t = s.trim_end_matches('/');
+            if t.is_empty() {
+                s.into_owned()
+            } else {
+                t.to_string()
+            }
+        },
+    )
 }
 
 /// `{at, database, media, complete}`, the setting's value.
@@ -491,18 +565,7 @@ pub fn run(
         secrets: Vec::new(),
     };
     crate::restore::remind_reset(&mut run);
-    let dir = opts.out.as_ref().map_or_else(
-        || BACKUP_DIR.to_string(),
-        |p| {
-            let s = p.to_string_lossy();
-            let t = s.trim_end_matches('/');
-            if t.is_empty() {
-                s.into_owned()
-            } else {
-                t.to_string()
-            }
-        },
-    );
+    let dir = folder(opts.out.as_deref());
     let (_, stamp) = utc(cx.now_ms);
     run.line(key!("cli.backup.warning"), &[]);
     let db = Database::new(client, site.db_id.clone());
