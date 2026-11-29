@@ -7,6 +7,17 @@ pub mod image;
 pub mod shape;
 pub mod ts;
 
+/// Whether `id` is an anchor the reader page itself owns and public links already use:
+/// `comments` (the comment section) and `c<N>` (one comment). Markdown never gives a heading
+/// such an id, and a theme may use them without the `_` every other template id carries.
+#[must_use]
+pub fn is_reserved_anchor(id: &str) -> bool {
+    id == "comments"
+        || id
+            .strip_prefix('c')
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Engine version, taken from the workspace so it never drifts.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -328,6 +339,13 @@ pub fn is_lang(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reserved_anchors_are_comments_and_c_digits() {
+        use super::is_reserved_anchor as r;
+        assert!(r("comments") && r("c1") && r("c12"));
+        assert!(!r("c") && !r("c12a") && !r("comments-1") && !r("c_12") && !r("main_content"));
+    }
+
     use super::{ErrorCode, Permission, RequestId, Role};
 
     /// Pins every shipped code: renaming one breaks API clients and stored log rows.

@@ -552,6 +552,7 @@ pub async fn preview(
         thumb: None,
         media: std::collections::BTreeMap::default(),
         translations: Vec::new(),
+        notices: Vec::new(),
         series: None,
         author: None,
     };
@@ -640,8 +641,15 @@ async fn route(
             slug,
         } if l == settings.lang => return p.root_or_stored(path, routes::post(&slug)).await,
         Route::Post { lang, slug } => {
-            p.post(lang.as_deref().unwrap_or(&settings.lang), &slug, ext)
-                .await?
+            let l = lang.as_deref().unwrap_or(&settings.lang);
+            match p.post(l, &slug, ext).await? {
+                Some(html) => Some(html),
+                None => match p.untranslated(l, &slug, ext).await? {
+                    Step::Page(html) => html,
+                    Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
+                    Step::Root(to) => return p.root_or_stored(path, to).await,
+                },
+            }
         }
         r @ (Route::Tag { .. }
         | Route::Series { .. }
@@ -656,21 +664,9 @@ async fn route(
         Route::Search { lang: Some(l) } if l == settings.lang => {
             return Ok(Outcome::Redirect(search_redirect(query)));
         }
-        // A post stored with the slug `search` in a listed language was served here before the
-        // search page took the address, and stays served when the request is no search
-        // (no `q`); the form, when there is no such post, is never cached.
         Route::Search { lang: Some(l) } if settings.languages.contains(&l) => {
-            let stored = if query.is_empty() {
-                p.post(&l, "search", ext).await?
-            } else {
-                None
-            };
-            if stored.is_some() {
-                stored
-            } else {
-                form_only = query.is_empty();
-                p.search(search, query, &l).await?
-            }
+            p.lang_search(search, ext, query, &l, &mut form_only)
+                .await?
         }
         Route::Feed { lang, format } => {
             return Ok(match p.feed(&settings, lang.as_deref(), format).await? {
@@ -696,7 +692,7 @@ async fn route(
     Ok(out)
 }
 
-/// What a tag or series route comes to.
+/// What a tag, series or not-translated post route comes to.
 enum Step {
     Page(Option<String>),
     Redirect(String),
@@ -863,6 +859,16 @@ impl<S: ReaderSource> Pages<'_, S> {
         let (site, info) = other
             .as_ref()
             .map_or((&self.site, &self.info), |(s, i)| (s, i));
+        // The original shown under another language's address (the not-translated page) names
+        // the original as its canonical.
+        let notice_info = match body {
+            Body::Post { post, .. } if post.lang != lang => Some(PageInfo {
+                canonical: format!("{}{}", info.origin, post.url),
+                ..info.clone()
+            }),
+            _ => None,
+        };
+        let info = notice_info.as_ref().unwrap_or(info);
         let report = self
             .theme
             .render_reporting_with(site, info, body, alternates)
@@ -955,11 +961,90 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
     }
 
+    /// `/<lang>/search` in a listed language. A post stored with the slug `search` was served
+    /// here before the search page took the address, and stays served when the request is no
+    /// search (no `q`); the form, when there is no such post, is never cached (`form_only`).
+    async fn lang_search(
+        &self,
+        search: &impl SearchSource,
+        ext: &impl ExtSource,
+        query: &str,
+        lang: &str,
+        form_only: &mut bool,
+    ) -> PageResult {
+        if query.is_empty()
+            && let Some(html) = self.post(lang, "search", ext).await?
+        {
+            return Ok(Some(html));
+        }
+        *form_only = query.is_empty();
+        self.search(search, query, lang).await
+    }
+
     async fn post(&self, lang: &str, slug: &str, ext: &impl ExtSource) -> PageResult {
         let Some(n) = self.src.post(lang, slug).await.map_err(err)? else {
             return Ok(None);
         };
+        self.post_page(n, lang, ext).await
+    }
+
+    /// `/<lang>/<slug>` for a site language that has no such post: the default language's post
+    /// with that slug, shown with a notice. Any other address stays a 404.
+    /// When the original's group already has a version in `lang` (under another slug), the
+    /// address redirects to it instead.
+    async fn untranslated(
+        &self,
+        lang: &str,
+        slug: &str,
+        ext: &impl ExtSource,
+    ) -> std::result::Result<Step, String> {
+        let s = self.settings;
+        if lang == s.lang || !s.languages.iter().any(|l| l == lang) {
+            return Ok(Step::Page(None));
+        }
+        let Some(n) = self.src.post(&s.lang, slug).await.map_err(err)? else {
+            return Ok(Step::Page(None));
+        };
+        if let Some((_, other)) = n.post.translations.iter().find(|(l, _)| l == lang) {
+            return Ok(Step::Redirect(routes::post_in(lang, &s.lang, other)));
+        }
+        Ok(Step::Page(self.post_page(n, lang, ext).await?))
+    }
+
+    /// The post page of `n`, in `page_lang`'s chrome (the post's own language, except on a
+    /// not-translated page).
+    async fn post_page(
+        &self,
+        n: source::Neighbours,
+        page_lang: &str,
+        ext: &impl ExtSource,
+    ) -> PageResult {
+        let slug = n.post.slug.as_str();
         let mut post = self.to_render(&n.post);
+        // Where the switcher sends a site language with no version of this post: the original
+        // (the default language's post of the group) under that language's prefix.
+        let s = self.settings;
+        let original = if n.post.lang == s.lang {
+            Some(n.post.slug.as_str())
+        } else {
+            n.post
+                .translations
+                .iter()
+                .find(|(l, _)| *l == s.lang)
+                .map(|(_, slug)| slug.as_str())
+        };
+        if let Some(original) = original {
+            post.notices = s
+                .languages
+                .iter()
+                .filter(|l| **l != s.lang && **l != n.post.lang)
+                .filter(|l| !n.post.translations.iter().any(|(t, _)| t == *l))
+                .map(|l| Alternate {
+                    lang: l.clone(),
+                    url: routes::post_in(l, &s.lang, original),
+                })
+                .collect();
+        }
         post.media = n.media;
         self.relink_unlisted(&mut post, &n.post).await?;
         let older = n.older.as_ref().map(|p| self.to_render(p));
@@ -979,12 +1064,17 @@ impl<S: ReaderSource> Pages<'_, S> {
                 }
             }
         };
-        self.show(&Body::Post {
-            post: &post,
-            prev: older.as_ref(),
-            next: newer.as_ref(),
-            comments: comments.as_ref(),
-        })
+        self.render_in(
+            page_lang,
+            &Body::Post {
+                post: &post,
+                prev: older.as_ref(),
+                next: newer.as_ref(),
+                comments: comments.as_ref(),
+            },
+            &[],
+        )
+        .map(Some)
     }
 
     /// Tag and series routes: the page of a listed language, the root form's redirect for the
@@ -1450,6 +1540,17 @@ fn site(s: &Settings, lang: &str) -> Site {
         icon_url: "data:,".to_owned(),
         footer: s.footer.clone(),
         nav: Vec::new(),
+        languages: if s.languages.len() < 2 {
+            Vec::new()
+        } else {
+            s.languages
+                .iter()
+                .map(|l| plumblog_render::SiteLanguage {
+                    lang: l.clone(),
+                    home_url: routes::home_in(l, &s.lang, 1),
+                })
+                .collect()
+        },
     }
 }
 
@@ -1473,6 +1574,8 @@ fn to_render(p: &StoredPost, default_lang: &str) -> Post {
         cover: p.cover.clone(),
         thumb: None,
         media: std::collections::BTreeMap::default(),
+        // Filled by the post page, which knows the site's languages.
+        notices: Vec::new(),
         translations: p
             .translations
             .iter()
@@ -1509,6 +1612,8 @@ mod redirect_tests;
 mod search_tests;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod seed;
+#[cfg(test)]
+mod switcher_tests;
 #[cfg(test)]
 mod taxon_tests;
 #[cfg(test)]

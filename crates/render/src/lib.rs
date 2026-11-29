@@ -17,8 +17,8 @@ mod seo;
 mod theme;
 
 pub use data::{
-    Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, Link, NavItem, PageInfo,
-    Post, SeriesRef, Site, UNSET_ORIGIN,
+    Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, LanguageLink, Link,
+    NavItem, PageInfo, Post, SeriesRef, Site, SiteLanguage, UNSET_ORIGIN,
 };
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::Plugin;

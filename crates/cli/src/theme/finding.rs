@@ -21,6 +21,7 @@ pub enum Kind {
     ThemeCssSize,
     ThemeJsSize,
     ThemeHardColor,
+    ThemeIdName,
     ThemeLocaleKey,
     ThemePageProblem,
     ThemeAssetMissing,
@@ -53,6 +54,7 @@ impl Kind {
             Self::ThemeCssSize => "theme.css_size",
             Self::ThemeJsSize => "theme.js_size",
             Self::ThemeHardColor => "theme.hard_color",
+            Self::ThemeIdName => "theme.id_underscore",
             Self::ThemeLocaleKey => "theme.locale_key",
             Self::ThemePageProblem => "theme.page_problem",
             Self::ThemeAssetMissing => "theme.asset_missing",
@@ -108,6 +110,10 @@ impl Kind {
             Self::ThemeHardColor => (
                 key!("cli.finding.theme_hard_color.what"),
                 key!("cli.finding.theme_hard_color.fix"),
+            ),
+            Self::ThemeIdName => (
+                key!("cli.finding.theme_id_name.what"),
+                key!("cli.finding.theme_id_name.fix"),
             ),
             Self::ThemeLocaleKey => (
                 key!("cli.finding.theme_locale_key.what"),

@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ t("post.page_title", title=post.title, site=site.title) }}{% endblock %}
 {%- block head %}
+{%- if post.lang != page.lang %}
+{#- The original shown under another language's page: a notice page, never indexed. #}
+<meta name="robots" content="noindex">
+{%- endif %}
 {%- if post.has_code %}
 {#- Only posts with code pay for the highlighter; without it code is plain, readable text. #}
 <script src="{{ asset("highlight.js") }}" defer></script>
@@ -17,13 +21,18 @@
 {%- endif %}
 {%- endblock %}
 {% block main %}
+{#- On the not-translated page the article keeps the original's lang, so the theme's own words in it say theirs. #}
+{%- set ui = ' lang="' ~ page.lang ~ '"' if post.lang != page.lang else '' %}
 {{ slot("before_post") }}
-<article>
+<article{% if post.lang != page.lang %} lang="{{ post.lang }}"{% endif %}>
+  {%- if post.lang != page.lang %}
+  <p class="untranslated" role="note" lang="{{ page.lang }}">{{ t("switcher.not_translated", language=page.language_name) }}</p>
+  {%- endif %}
   <header class="post-head">
-    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>
-    {%- if post.author %}<span class="byline">{{ t("post.by") }} {% if post.author.url %}<a href="{{ post.author.url }}" rel="author" dir="auto">{{ post.author.name }}</a>{% else %}<span dir="auto">{{ post.author.name }}</span>{% endif %}</span>{% endif %}</p>
+    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>
+    {%- if post.author %}<span class="byline"{{ ui | safe }}>{{ t("post.by") }} {% if post.author.url %}<a href="{{ post.author.url }}" rel="author" dir="auto">{{ post.author.name }}</a>{% else %}<span dir="auto">{{ post.author.name }}</span>{% endif %}</span>{% endif %}</p>
     {%- if post.series %}
-    <p class="series">{{ t("post.series") }} {% if post.series.url %}<a href="{{ post.series.url }}">{{ post.series.name }}</a>{% else %}{{ post.series.name }}{% endif %}{% if post.series.position %} ({{ post.series.position }}){% endif %}</p>
+    <p class="series">{% if ui %}<span{{ ui | safe }}>{{ t("post.series") }}</span>{% else %}{{ t("post.series") }}{% endif %} {% if post.series.url %}<a href="{{ post.series.url }}">{{ post.series.name }}</a>{% else %}{{ post.series.name }}{% endif %}{% if post.series.position %} ({{ post.series.position }}){% endif %}</p>
     {%- endif %}
     <h1>{{ post.title }}</h1>
     {%- if post.excerpt %}
@@ -37,8 +46,27 @@
     </figure>
     {%- endif %}
   </header>
+  {%- if post.toc_entries >= 3 %}
+  <nav class="toc" aria-labelledby="toc_title">
+    {#- Ids with an underscore: a heading id never has one, so no post heading can take them. #}
+    <h2 id="toc_title"{{ ui | safe }}>{{ t("toc.title") }}</h2>
+    <ol>
+      {%- for h in post.toc %}
+      <li><a href="#{{ h.id }}">{{ h.text }}</a>
+        {%- if h.children %}
+        <ol>
+          {%- for c in h.children %}
+          <li><a href="#{{ c.id }}">{{ c.text }}</a></li>
+          {%- endfor %}
+        </ol>
+        {%- endif %}
+      </li>
+      {%- endfor %}
+    </ol>
+  </nav>
+  {%- endif %}
   {#- post.html is rendered from Markdown on save and sanitized by core; it is trusted here. #}
-  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}" data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}">
+  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}"{% if ui %} data-ui-lang="{{ page.lang }}"{% endif %} data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}">
 {{ post.html | safe }}
   </div>
   <footer class="post-foot">
@@ -54,8 +82,8 @@
 {{ slot("after_post") }}
 {#- Comments are a site setting (off by default); core passes `comments` only when they are on. #}
 {%- if comments %}
-<section class="comments" id="comments" aria-labelledby="comments-title">
-  <h2 id="comments-title">{{ t("comments.title") }}{% if comments.items %} <span class="count">{{ comments.items | length }}</span>{% endif %}</h2>
+<section class="comments" id="comments" aria-labelledby="comments_title">
+  <h2 id="comments_title">{{ t("comments.title") }}{% if comments.items %} <span class="count">{{ comments.items | length }}</span>{% endif %}</h2>
   {%- if comments.items %}
   <ol class="comment-list">
     {%- for c in comments.items %}
@@ -75,7 +103,7 @@
   {#- The form redirects back with ?comment=pending or ?comment=error&code=<code>. The page is
       the cached one, so spring.js shows the matching line (as text) from this whitelist;
       an unknown code gets the generic error. #}
-  <template id="comment-notices">
+  <template id="comment_notices">
     <p data-code="pending">{{ t("comments.notice_pending") }}</p>
     <p data-code="error">{{ t("comments.notice_error") }}</p>
     <p data-code="comments.unavailable">{{ t("comments.error_unavailable") }}</p>
@@ -90,12 +118,12 @@
   {%- if comments.open %}
   <form class="comment-form" action="{{ comments.action_url }}" method="post" data-turnstile="{{ comments.turnstile_key }}" data-check-failed="{{ t("comments.check_failed") }}">
     <p class="form-row">
-      <label for="c-name">{{ t("comments.name") }}</label>
-      <input class="field" id="c-name" name="name" required maxlength="{{ comments.name_max_length }}" autocomplete="name">
+      <label for="c_name">{{ t("comments.name") }}</label>
+      <input class="field" id="c_name" name="name" required maxlength="{{ comments.name_max_length }}" autocomplete="name">
     </p>
     <p class="form-row">
-      <label for="c-body">{{ t("comments.body") }}</label>
-      <textarea class="field" id="c-body" name="body" required rows="5" maxlength="{{ comments.max_length }}"></textarea>
+      <label for="c_body">{{ t("comments.body") }}</label>
+      <textarea class="field" id="c_body" name="body" required rows="5" maxlength="{{ comments.max_length }}"></textarea>
     </p>
     {#- Height reserved by CSS when a key is set, so the widget does not move the page. #}
     <div class="turnstile"></div>
