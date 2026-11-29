@@ -11,7 +11,9 @@ use plumblog_store::{OptionOwner, SettingsStore};
 fn page(db: &MemoryStore, path: &str) -> String {
     match run(render(SampleSource::get(), &Db(db), &Db(db), path, "")).unwrap() {
         Outcome::Page { body, .. } => body,
-        Outcome::Redirect(to) | Outcome::Stored(to) => panic!("{path} redirected to {to}"),
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+            panic!("{path} redirected to {to}")
+        }
     }
 }
 

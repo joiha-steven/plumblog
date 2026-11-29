@@ -326,3 +326,49 @@ test("two author renames fired together leave every old URL serving or redirecti
   }
   assert.equal((await answer(`/author/${live}`)).status, 200);
 });
+
+test("a redirect keeps the query string, and a request with one neither reads nor fills the edge cache", async () => {
+  await create({ lang: "en", slug: "q-live", title: "Q" });
+  const where = (res) => {
+    const u = new URL(res.headers.get("location"));
+    return u.pathname + u.search;
+  };
+  // Fill the cache with the plain redirect first; a query request must not be served from it.
+  const plain = await get("/en/q-live");
+  assert.equal(where(plain), "/q-live");
+  await plain.arrayBuffer();
+  for (let i = 0; i < 20; i++) {
+    const r = await get("/en/q-live");
+    await r.arrayBuffer();
+    if (r.headers.get("x-plumblog-cache") === "hit") break;
+    await new Promise((x) => setTimeout(x, 100));
+  }
+  for (const [path, want] of [
+    ["/en/q-live?utm=1", "/q-live?utm=1"],
+    ["/page/1?utm=1", "/?utm=1"],
+    ["/q-live/?utm=1&a=b", "/q-live?utm=1&a=b"],
+  ]) {
+    const r = await get(path);
+    assert.equal(r.status, 301, path);
+    assert.equal(where(r), want, path);
+    assert.notEqual(r.headers.get("x-plumblog-cache"), "hit", `${path} is not read from the cache`);
+    assert.equal(r.headers.get("x-plumblog-entry"), null, `${path} is answered by wasm`);
+    await r.arrayBuffer();
+  }
+  // A stored row keeps the query too.
+  await rename(await create({ lang: "en", slug: "q-old", title: "Q old" }), "q-new");
+  const stored = await get("/q-old?utm=1");
+  assert.equal(where(stored), "/q-new?utm=1");
+  await stored.arrayBuffer();
+  // A query request fills nothing: a path only ever asked with a query is still a miss.
+  await create({ lang: "en", slug: "q-fill", title: "Fill" });
+  for (let i = 0; i < 3; i++) {
+    const r = await get("/en/q-fill?utm=1");
+    await r.arrayBuffer();
+    assert.notEqual(r.headers.get("x-plumblog-cache"), "hit");
+    await new Promise((x) => setTimeout(x, 100));
+  }
+  const first = await get("/en/q-fill");
+  assert.equal(first.headers.get("x-plumblog-cache"), "miss", "the query requests stored nothing");
+  await first.arrayBuffer();
+});

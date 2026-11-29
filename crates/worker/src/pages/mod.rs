@@ -55,29 +55,74 @@ pub enum Outcome {
     /// A redirect an owner or a rename stored in `redirects`. Not kept by the edge, and the
     /// browser may keep it for an hour only: a post may later take the old address back.
     Stored(String),
+    /// `/favicon.ico` only: a 302 browsers may keep for an hour, since the target follows the
+    /// `site_icon` setting and a permanent redirect would pin the old icon.
+    TempRedirect(String),
 }
 
-/// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic one
+/// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
 /// (browsers revalidate, the edge keeps it until the content version moves), an hour for a
-/// stored one.
-fn redirect_cache_control(stored: bool) -> &'static str {
-    if stored {
+/// stored row's 301 and the favicon's 302.
+fn redirect_cache_control(short: bool) -> &'static str {
+    if short {
         "public, max-age=3600"
     } else {
         cache_policy(200, true).1
     }
 }
 
-/// A 301 to `to` on this site, with `cache-control` set (`Response::redirect` has immutable
-/// headers).
-fn moved(origin: &str, to: &str, stored: bool) -> Result<Response> {
+/// `to` with the request's query string appended, so a utm tag survives a rename; `None` for
+/// the favicon, whose target is the icon file.
+fn redirect_target(to: &str, query: Option<&str>) -> String {
+    match query {
+        Some(q) if to.contains('?') => format!("{to}&{q}"),
+        Some(q) => format!("{to}?{q}"),
+        None => to.to_owned(),
+    }
+}
+
+/// The answer to a redirect outcome and whether the edge may keep it. The target is a
+/// `/`-rooted path without `//`, from `routes::` builders, a stored row or a validated
+/// `site_icon`; it is appended to our own origin, never resolved against the request, so it
+/// cannot leave the site. The request's query string goes along (a utm tag must survive a
+/// rename), except on the favicon, whose target is the icon file. A stored row is never kept,
+/// and a request with a query string neither reads nor fills the cache (the key has no
+/// query, and the Location carries it).
+fn redirect_answer(
+    url: &worker::Url,
+    origin: &str,
+    outcome: &Outcome,
+    lookup: &cache::Lookup,
+) -> Result<(Response, bool)> {
+    let (Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to)) = outcome else {
+        return Err("not a redirect".into());
+    };
+    if !to.starts_with('/') || to.starts_with("//") {
+        return Err(format!("refused redirect target {to:?}").into());
+    }
+    let stored = matches!(outcome, Outcome::Stored(_));
+    let temporary = matches!(outcome, Outcome::TempRedirect(_));
+    let target = redirect_target(to, url.query().filter(|_| !temporary));
+    let mut resp = moved(
+        origin,
+        &target,
+        if temporary { 302 } else { 301 },
+        stored || temporary,
+    )?;
+    resp.headers_mut().set("x-plumblog-cache", lookup.label())?;
+    let keep = !stored && url.query().is_none() && matches!(lookup, cache::Lookup::Miss);
+    Ok((resp, keep))
+}
+
+/// A redirect to `to` on this site (`Response::redirect` has immutable headers, so build it).
+fn moved(origin: &str, to: &str, status: u16, short: bool) -> Result<Response> {
     let h = Headers::new();
     h.set(
         "location",
         worker::Url::parse(&format!("{origin}{to}"))?.as_str(),
     )?;
-    h.set("cache-control", redirect_cache_control(stored))?;
-    Ok(Response::empty()?.with_status(301).with_headers(h))
+    h.set("cache-control", redirect_cache_control(short))?;
+    Ok(Response::empty()?.with_status(status).with_headers(h))
 }
 
 /// Why a page could not be rendered: the theme's templates failed (a pushed theme may then
@@ -162,6 +207,25 @@ fn cache_policy(status: u16, cacheable: bool) -> (bool, &'static str) {
     }
 }
 
+/// The icon and the manifest are re-requested by browsers far more often than they change, and
+/// a revalidation costs a content-version read: they stay fresh for 5 minutes, so an icon or
+/// title change shows within that time. The edge copy and the `ETag` are as for pages.
+const FILE_CACHE_CONTROL: &str = "public, max-age=300, s-maxage=31536000";
+
+/// [`cache_policy`], with the longer browser freshness of the icon and the manifest.
+fn policy_for(content_type: &str, status: u16, cacheable: bool) -> (bool, &'static str) {
+    let (store, control) = cache_policy(status, cacheable);
+    let file = content_type == docs::SVG || content_type == docs::MANIFEST;
+    (
+        store,
+        if store && file {
+            FILE_CACHE_CONTROL
+        } else {
+            control
+        },
+    )
+}
+
 /// Same content version, theme and engine build means the same bytes, so browsers may
 /// revalidate.
 fn etag(version: u64) -> String {
@@ -202,10 +266,17 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     }
 
     let key = cache::key_for(env, &origin, version, &path);
-    let lookup = cache::get(&key).await;
-    if let cache::Lookup::Hit(resp) = lookup {
-        return Ok(resp);
-    }
+    // A cached redirect has no query in its Location: a request that carries one is answered
+    // afresh, and fills nothing.
+    let lookup = match cache::get(&key).await {
+        cache::Lookup::Hit(resp)
+            if !(url.query().is_some() && (300..400).contains(&resp.status_code())) =>
+        {
+            return Ok(resp);
+        }
+        cache::Lookup::Hit(_) => cache::Lookup::Bypass,
+        other => other,
+    };
 
     let started = worker::Date::now().as_millis();
     let (outcome, tag) = match render_or_default(src, &db, &path, "").await {
@@ -215,19 +286,14 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     let render_ms = worker::Date::now().as_millis().saturating_sub(started);
 
     match outcome {
-        // `to` comes from routes:: builders (a `/`-rooted path without `//`); it is appended
-        // to our own origin, never resolved against the request, so it cannot leave the site.
-        Outcome::Redirect(ref to) | Outcome::Stored(ref to) => {
-            if !to.starts_with('/') || to.starts_with("//") {
-                return Ok(failure(&format!("refused redirect target {to:?}")));
-            }
-            let stored = matches!(outcome, Outcome::Stored(_));
-            let mut resp = moved(&origin, to, stored)?;
-            resp.headers_mut()
-                .set("x-plumblog-cache", cache::Lookup::Bypass.label())?;
-            // A query string is no part of the key: a redirect that came with one is not kept.
-            if !stored && url.query().is_none() && matches!(lookup, cache::Lookup::Miss) {
-                resp.headers_mut().set("x-plumblog-cache", lookup.label())?;
+        Outcome::Redirect(_) | Outcome::Stored(_) | Outcome::TempRedirect(_) => {
+            let (mut resp, keep) = match redirect_answer(&url, &origin, &outcome, &lookup) {
+                Ok(r) => r,
+                Err(e) => return Ok(failure(&e.to_string())),
+            };
+            // The one edge-cache path of redirects, the favicon's too: kept under the
+            // versioned page key, so entry.mjs answers repeats without wasm.
+            if keep {
                 cache::put_later(ctx, env, key, resp.cloned()?, None);
             }
             Ok(resp)
@@ -243,7 +309,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             // Server-Timing lets local runs and DevTools see render cost; on Cloudflare the
             // clock stands still while code runs, so it reads 0 there.
             h.set("server-timing", &format!("render;dur={render_ms}"))?;
-            let (store, cache_control) = cache_policy(status, cacheable);
+            let (store, cache_control) = policy_for(content_type, status, cacheable);
             if store {
                 h.set("etag", &etag)?;
             }
@@ -348,7 +414,7 @@ async fn render_stored(
     else {
         return Ok(None);
     };
-    let (store, cache_control) = cache_policy(status, cacheable);
+    let (store, cache_control) = policy_for(content_type, status, cacheable);
     let key = cache::store_key(id, version, crate::theme_runtime::cache_tag(), path);
     if !store || !cache::may_store(true, false, body.len(), &key, cache::store_limit(env)) {
         return Ok(None);
@@ -413,7 +479,7 @@ async fn live<S: ExtSource + SearchSource>(
             let url = worker::Url::parse(&format!("{origin}{to}"))?;
             return Response::redirect_with_status(url, 301);
         }
-        Outcome::Redirect(to) | Outcome::Stored(to) => {
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
             return Ok(failure(&format!("live page redirected to {to:?}")));
         }
     };
@@ -716,6 +782,10 @@ async fn route(
         Route::Sitemap => return Ok(doc(docs::XML, p.sitemap(&settings).await?)),
         Route::Robots => return Ok(doc(docs::TEXT, docs::robots(origin))),
         Route::Llms => return Ok(doc(docs::TEXT, p.llms(&settings).await?)),
+        Route::Icon => return Ok(doc(docs::SVG, p.icon_svg())),
+        Route::IconMaskable => return Ok(doc(docs::SVG, p.icon_maskable_svg())),
+        Route::Manifest => return Ok(doc(docs::MANIFEST, p.manifest())),
+        Route::Favicon => return Ok(favicon(&settings)),
         // `/<seg>/search` where `seg` is no site language: an ordinary post path as before.
         Route::Search { lang: Some(l) } => p.post(&l, "search", ext).await?,
         // A language home past page 1 of an unlisted language, or nothing at all.
@@ -759,6 +829,13 @@ fn lang_choice(s: &Settings, lang: Option<&str>) -> Choice {
 }
 
 const HTML: &str = "text/html; charset=utf-8";
+
+/// `/favicon.ico`: only a site-relative icon can be a redirect (see `serve`); an off-site icon
+/// is linked from the page and the manifest, and a bare /favicon.ico gets the mark.
+fn favicon(settings: &Settings) -> Outcome {
+    let to = settings.icon.as_deref().filter(|i| i.starts_with('/'));
+    Outcome::TempRedirect(to.unwrap_or(routes::ICON).to_owned())
+}
 
 /// `/search` with the query kept, for the default language's `/<lang>/search`.
 fn search_redirect(query: &str) -> String {
@@ -1573,11 +1650,9 @@ fn site(s: &Settings, lang: &str) -> Site {
         feed_url: routes::feed(feed_lang, routes::FeedFormat::Atom),
         rss_url: routes::feed(feed_lang, routes::FeedFormat::Rss),
         json_feed_url: routes::feed(feed_lang, routes::FeedFormat::Json),
-        image_url: None,
+        image_url: s.image.clone(),
         author: None,
-        // No site icon yet (issue: installable web apps); `data:,` stops the browser from
-        // requesting /favicon.ico for nothing.
-        icon_url: "data:,".to_owned(),
+        icon_url: s.icon.clone().unwrap_or_else(|| routes::ICON.to_owned()),
         footer: s.footer.clone(),
         nav: Vec::new(),
         languages: if s.languages.len() < 2 {

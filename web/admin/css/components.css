@@ -52,6 +52,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .btn.primary:active, .btn.primary.is-press, .btn.primary.is-sel { background-color: var(--ink-press); --raise: var(--sh-press-ink); }
 .btn.danger { color: var(--st-err); }
 .btn.quiet { border-color: transparent; background-color: transparent; --raise: var(--sh-none); }
+/* A quiet button in a column of text: its label starts on the text's edge, the hit area reaches out past it. */
+.btn.quiet.flush { margin-inline-start: calc(-1 * (var(--sp-16) + var(--sp-1))); }
 .btn.quiet:hover, .btn.quiet.is-hover { --ov: rgb(var(--tc) / var(--a-hover)); --raise: var(--sh-none); transform: none; }
 .btn.lg { height: var(--ctl-lg); }
 .btn.block { width: 100%; }
@@ -181,7 +183,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== App shell: sidebar, rail on tablets, floating glass bar on phones ===== */
 .shell { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100%; }
 .side { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); padding: var(--sp-12) var(--sp-16) max(var(--sp-12), env(safe-area-inset-bottom, 0px)); padding-left: max(var(--sp-16), env(safe-area-inset-left, 0px)); overflow: auto; }
-.site { display: flex; align-items: center; gap: var(--sp-12); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12) 0 var(--sp-8); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
+/* The mark is centred on the nav icons' column and the name starts where their labels do. */
+.site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12) 0 var(--sp-8); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
 .mark { width: var(--mark-size); height: var(--mark-size); border-radius: var(--r-round); display: grid; place-items: center; background: var(--ink); color: var(--ink-fg); flex: none; }
 .mark svg { width: var(--icon-md); height: var(--icon-md); }
 .mark.lg { width: var(--mark-size-lg); height: var(--mark-size-lg); }
@@ -190,6 +193,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .side .cap { padding: var(--sp-20) var(--sp-12) var(--sp-6); }
 .side .spacer { flex: 1; min-height: var(--sp-16); }
 .main { min-width: 0; height: 100%; overflow: auto; overscroll-behavior: contain; background: var(--surface); }
+/* A modal sheet is open: the page behind it does not scroll. */
+.lock .main { overflow: hidden; }
 /* Navigation item: one component for the sidebar, settings sections, menus and the account entry. */
 .nav a, .nav button, .subnav a, .menu-item, .me { display: flex; align-items: center; gap: var(--sp-12); width: 100%; min-width: 0; height: var(--ctl); padding: 0 var(--sp-12); border: 0; border-radius: var(--r-10); background-color: transparent; color: var(--muted); font: var(--type-item); text-align: left; text-decoration: none; white-space: nowrap; }
 .menu-item { color: var(--text); }
@@ -203,8 +208,16 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .nav .sub .dot.scheduled { background: var(--st-sched); }
 .nav .sub .dot.published { background: var(--st-pub); }
 .subnav a.sub svg { width: var(--icon-md); height: var(--icon-md); }
+/* Settings section list: a column beside the page, kept in view while it scrolls. */
+.subnav { display: grid; gap: var(--sp-2); position: sticky; top: calc(var(--head-h) + var(--stack)); }
 /* Narrow screens turn the settings list into one scrolling strip: nesting has no meaning there, so every tab is a full key. */
-@media (max-width: 767px) { .subnav a, .subnav a.sub { flex: none; width: auto; height: var(--ctl); padding: 0 var(--sp-12); font: var(--type-item); } }
+@media (max-width: 767px) {
+  .subnav a, .subnav a.sub { flex: none; width: auto; height: var(--ctl); padding: 0 var(--sp-12); font: var(--type-item); }
+  /* The strip sits flush under the header like the filter row on other pages. It fades out over its end padding:
+     a tab cut at the edge reads as "more this way", and the last tab is clear once scrolled to. The 4 px above
+     and below (taken back by the margins) keep the selected key's edge from being clipped by the scroll box. */
+  .subnav { position: static; display: flex; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--gutter)); padding: var(--sp-4) var(--gutter); scroll-padding-inline: var(--gutter); margin-top: calc(-1 * (var(--stack) + var(--sp-4))); margin-bottom: calc(-1 * var(--sp-4)); -webkit-mask-image: var(--fade-end); mask-image: var(--fade-end); }
+}
 .me { height: var(--ctl-tall); }
 .me > .i { color: var(--muted); }
 .me .who { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
@@ -230,6 +243,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .nav a[aria-current="page"], .me[aria-expanded="true"] { --ov: transparent; background-color: var(--glass-sel); --raise: var(--sh-none); color: var(--text); }
   .nav a[aria-current="page"] .i, .me[aria-expanded="true"] .i { color: var(--signal); }
   .main { padding-bottom: calc(var(--bar-h) + var(--bar-gap) * 2 + env(safe-area-inset-bottom, 0px)); }
+}
+/* Below 340 px five labels cannot be read: the bar shows icons only. The label stays as the accessible name. */
+@media (max-width: 339px) {
+  .nav a .lbl, .me .me-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* ===== Page header: title left, actions right, search always the rightmost control ===== */
@@ -317,7 +334,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .psec:last-child { border-bottom: 0; }
 .prow { display: grid; grid-template-columns: var(--kv-key) minmax(0, 1fr); gap: var(--sp-12); align-items: center; font: var(--type-small); }
 .prow > .k { color: var(--muted); }
+/* Phones, and the narrow settings drawer at every width: the label goes above its field, which takes the full width. */
 @media (max-width: 599px) { .prow { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); } }
+.panel .prow { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
 
 /* ===== Pictures: thumbnail cards, theme cards, cover picker ===== */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--thumb-min), 1fr)); gap: var(--sp-24) var(--sp-16); align-content: start; }
@@ -368,11 +387,17 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--toast-y) + env(safe-area-inset-bottom, 0px)); translate: -50% 0; display: flex; gap: var(--sp-12); align-items: center; max-width: calc(100vw - var(--sp-32)); padding: var(--sp-12) var(--sp-20); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 .toast button, .toast a { color: inherit; font-weight: var(--fw-semibold); background: none; border: 0; text-decoration: underline; padding: 0; }
 .scrim { position: fixed; inset: 0; z-index: var(--z-scrim); background: var(--scrim); animation: fade var(--dur-2) var(--ease); }
-/* Drawer (post settings). */
-.panel { display: none; background: var(--bg); border-left: 1px solid var(--line); overflow: auto; overscroll-behavior: contain; }
+/* Drawer (post settings): a sheet inset from the edges like every floating surface, as tall as its content, scrolling on its own. */
+.panel { display: none; background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); overflow: auto; overscroll-behavior: contain; }
 .panel-open .panel { display: block; }
-/* Without room beside the text the drawer floats over it. */
-.ed:not(.wide) .panel { position: fixed; z-index: var(--z-drawer); top: 0; right: 0; bottom: 0; width: min(var(--drawer-w), 100%); padding-top: env(safe-area-inset-top, 0px); box-shadow: var(--sh-pop); animation: slide var(--dur-2) var(--ease); }
+.ed.wide .panel { align-self: start; margin: var(--sp-8); max-height: calc(100% - var(--sp-16)); }
+/* Without room beside the text it floats over it. */
+.ed:not(.wide) .panel { position: fixed; z-index: var(--z-drawer); top: calc(var(--sp-8) + env(safe-area-inset-top, 0px)); right: max(var(--sp-8), env(safe-area-inset-right, 0px)); width: min(var(--drawer-w), calc(100% - var(--sp-16))); max-height: calc(100% - var(--sp-16) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); animation: slide var(--dur-2) var(--ease); }
+/* Phones: a full-width sheet from the bottom, with a grab handle on its header. */
+@media (max-width: 599px) {
+  .ed:not(.wide) .panel { top: auto; right: 0; bottom: 0; left: 0; width: 100%; max-height: calc(100% - var(--sp-48) - env(safe-area-inset-top, 0px)); border-width: 1px 0 0; border-radius: var(--r-16) var(--r-16) 0 0; animation-name: rise; }
+  .ed:not(.wide) .panel-head::before { content: ""; position: absolute; top: var(--sp-6); left: 50%; translate: -50% 0; width: var(--grab-w); height: var(--grab-h); border-radius: var(--r-pill); background: var(--line-ctl); }
+}
 .panel-head { position: sticky; top: 0; z-index: var(--z-sticky-in); display: flex; align-items: center; gap: var(--sp-8); height: var(--head-h); padding: 0 var(--gutter); background: var(--bg); border-bottom: 1px solid var(--line); }
 .panel-head h2 { flex: 1; }
 .panel-body { padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) max(var(--sp-32), env(safe-area-inset-bottom, 0px)) var(--gutter); }

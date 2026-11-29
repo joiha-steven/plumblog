@@ -32,6 +32,7 @@ fn get(path: &str) -> (u16, String) {
     {
         Outcome::Page { status, body, .. } => (status, body),
         Outcome::Redirect(to) | Outcome::Stored(to) => (301, to),
+        Outcome::TempRedirect(to) => (302, to),
     }
 }
 
@@ -48,7 +49,9 @@ pub(super) fn get_from(src: &impl ReaderSource, path: &str) -> (u16, &'static st
             body,
             ..
         } => (status, content_type, body),
-        Outcome::Redirect(to) | Outcome::Stored(to) => panic!("{path} redirected to {to}"),
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+            panic!("{path} redirected to {to}")
+        }
     }
 }
 
@@ -637,7 +640,9 @@ fn a_theme_that_fails_on_a_real_post_falls_back_to_the_default() {
             assert_eq!(status, 200);
             assert!(body.contains(&src.all_posts()[0].title), "{body}");
         }
-        Outcome::Redirect(to) | Outcome::Stored(to) => panic!("redirected to {to}"),
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
+            panic!("redirected to {to}")
+        }
     }
 }
 

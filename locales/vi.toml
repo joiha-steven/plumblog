@@ -1364,6 +1364,7 @@ status_moved = "Trạng thái bài này vừa được đổi ở nơi khác. H�
 [admin.editor.warning.markdown]
 math_invalid = "Có công thức chưa hiển thị được; hãy xem lại phần TeX giữa hai dấu đô la."
 
+
 [admin.editor.mode]
 write = "Viết"
 split = "Chia đôi"
@@ -1498,6 +1499,7 @@ webhook_delivery = "Gửi webhook"
 error = "Lỗi"
 comment_created = "Có bình luận mới"
 comment_moderated = "Bình luận được duyệt"
+media_missing_sizes = "Ảnh chưa có bản thu nhỏ"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

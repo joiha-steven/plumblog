@@ -14,6 +14,7 @@ fn get(db: &MemoryStore, path: &str) -> (u16, String) {
     match run(render(&Db(db), &Db(db), &Db(db), path, "")).unwrap() {
         Outcome::Page { status, body, .. } => (status, body),
         Outcome::Redirect(to) | Outcome::Stored(to) => (301, to),
+        Outcome::TempRedirect(to) => (302, to),
     }
 }
 
@@ -300,4 +301,24 @@ fn only_stored_rows_answer_as_stored_redirects() {
     assert_eq!(outcome("/en/new"), Outcome::Redirect("/new".to_owned()));
     // ... unless a stored row starts there: then it is the stored answer, one hop.
     assert_eq!(outcome("/en/old"), Outcome::Stored("/new".to_owned()));
+}
+
+#[test]
+fn a_redirect_keeps_the_requests_query_string() {
+    use super::redirect_target as t;
+    assert_eq!(t("/x", Some("utm=1")), "/x?utm=1");
+    assert_eq!(t("/search?q=a", Some("utm=1")), "/search?q=a&utm=1");
+    assert_eq!(t("/x", None), "/x");
+}
+
+#[test]
+fn the_redirects_a_query_request_can_reach_are_the_same_answers() {
+    // The query is not part of routing: these are the paths of `/en/x?utm=1`, `/page/1?utm=1`
+    // and `/x/?utm=1`, which `serve` answers with the query appended.
+    let db = site();
+    let id = save(&db, None, "en", "q-live");
+    let _ = id;
+    assert_eq!(get(&db, "/en/q-live"), (301, "/q-live".to_owned()));
+    assert_eq!(get(&db, "/page/1"), (301, "/".to_owned()));
+    assert_eq!(get(&db, "/q-live/"), (301, "/q-live".to_owned()));
 }

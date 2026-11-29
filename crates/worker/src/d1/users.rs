@@ -340,45 +340,21 @@ impl UserStore for D1Store {
     }
 
     async fn update_profile(&self, id: UserId, profile: ProfileUpdate, now: i64) -> Result<()> {
-        // The author URL redirects are built from the old slug, read before the batch; the
-        // batch's guard aborts if another rename got in between, and then we read again.
-        for _ in 0..SLUG_TRIES {
-            let s = self.stmt(
-                "update_profile",
-                "UPDATE users SET login = ?, slug = ?, display_name = ?, bio = ?, updated_at = ? \
-                 WHERE id = ?",
-                &[
-                    text(&profile.login),
-                    text(&profile.slug),
-                    text(&profile.display_name),
-                    text(&profile.bio),
-                    int(now)?,
-                    bound(id.0),
-                ],
-            )?;
-            let moved = author_slug_stmts(self, id.0, &profile.slug, now).await?;
-            // Bump only if the user exists; a conflict rolls back everything.
-            let mut stmts: Vec<Stmt> = moved.guard(self, id.0)?.into_iter().collect();
-            stmts.push(bump_if(
-                self,
-                "EXISTS (SELECT 1 FROM users WHERE id = ?)",
-                &[bound(id.0)],
-            )?);
-            stmts.extend(moved.stmts);
-            stmts.push(s);
-            let at = stmts.len() - 1;
-            match self.batch_guarded("update_profile", stmts).await {
-                Ok(results) => {
-                    if Self::changes("update_profile", &results[at])? == 0 {
-                        return Err(user_not_found(id));
-                    }
-                    return Ok(());
-                }
-                Err(Failure::Guard) => {}
-                Err(Failure::Error(e)) => return Err(e),
-            }
-        }
-        Err(slug_race())
+        self.update_profile_read(id, profile, now, None)
+            .await
+            .map(drop)
+    }
+
+    #[cfg(any(test, feature = "contract-tests"))]
+    async fn update_profile_stale(
+        &self,
+        id: UserId,
+        profile: ProfileUpdate,
+        now: i64,
+        read_old: &str,
+    ) -> Result<u32> {
+        self.update_profile_read(id, profile, now, Some(read_old))
+            .await
     }
 
     async fn set_password(&self, id: UserId, hash: Option<String>, now: i64) -> Result<()> {
@@ -544,7 +520,7 @@ impl D1Store {
         ];
         let mut slug_read = None;
         let write = if let Some(p) = profile {
-            let moved = author_slug_stmts(self, id.0, &p.slug, now).await?;
+            let moved = author_slug_stmts(self, id.0, &p.slug, now, None).await?;
             stmts.extend(moved.guard(self, id.0)?);
             stmts.push(bump(self)?);
             slug_read = moved.old;
@@ -628,4 +604,57 @@ const SLUG_RACE: &str = "author slug changed concurrently; retry";
 
 fn slug_race() -> Error {
     Error::new(ErrorCode::Conflict, SLUG_RACE)
+}
+
+impl D1Store {
+    /// `update_profile`, returning the attempts it took. The author URL redirects are built
+    /// from the old slug, read before the batch (`read_old` stands in for that read on the
+    /// first attempt, in tests); the batch's guard aborts if another rename got in between,
+    /// and then the slug is read again.
+    async fn update_profile_read(
+        &self,
+        id: UserId,
+        profile: ProfileUpdate,
+        now: i64,
+        read_old: Option<&str>,
+    ) -> Result<u32> {
+        let mut stale = read_old;
+        for attempts in 1..=u32::try_from(SLUG_TRIES).unwrap_or(3) {
+            let s = self.stmt(
+                "update_profile",
+                "UPDATE users SET login = ?, slug = ?, display_name = ?, bio = ?, updated_at = ? \
+                 WHERE id = ?",
+                &[
+                    text(&profile.login),
+                    text(&profile.slug),
+                    text(&profile.display_name),
+                    text(&profile.bio),
+                    int(now)?,
+                    bound(id.0),
+                ],
+            )?;
+            let moved = author_slug_stmts(self, id.0, &profile.slug, now, stale.take()).await?;
+            // Bump only if the user exists; a conflict rolls back everything.
+            let mut stmts: Vec<Stmt> = moved.guard(self, id.0)?.into_iter().collect();
+            stmts.push(bump_if(
+                self,
+                "EXISTS (SELECT 1 FROM users WHERE id = ?)",
+                &[bound(id.0)],
+            )?);
+            stmts.extend(moved.stmts);
+            stmts.push(s);
+            let at = stmts.len() - 1;
+            match self.batch_guarded("update_profile", stmts).await {
+                Ok(results) => {
+                    if Self::changes("update_profile", &results[at])? == 0 {
+                        return Err(user_not_found(id));
+                    }
+                    return Ok(attempts);
+                }
+                Err(Failure::Guard) => {}
+                Err(Failure::Error(e)) => return Err(e),
+            }
+        }
+        Err(slug_race())
+    }
 }

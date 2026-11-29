@@ -915,3 +915,55 @@ pub async fn redirect_rows_follow_a_posts_trash_and_delete<S: Store>(db: &S) -> 
     ok("delete", db.delete_post(id).await)?;
     eq!("gone with the post", rows("list").await?.len(), 0)
 }
+
+/// A rename that read the slug before another rename landed (a -> b, then a -> c written as if
+/// it still saw `a`): its guard changes nothing, the slug is read again (`b`), and the rows end
+/// as a -> c and b -> c, so no old author URL is a 404.
+pub async fn author_rename_with_a_stale_slug_retries<S: Store>(db: &S) -> Check {
+    let mai = user(db, "mai").await?;
+    let mut en = post(mai, "en", "m1", PostStatus::Published);
+    en.published_at = Some(1);
+    save(db, en).await?;
+    let profile = |slug: &str| crate::ProfileUpdate {
+        login: "mai".to_owned(),
+        slug: slug.to_owned(),
+        display_name: "Mai".to_owned(),
+        bio: String::new(),
+    };
+    ok("a -> b", db.update_profile(mai, profile("b"), 5).await)?;
+    // `mai` is what the losing rename read; the slug is `b` now.
+    let attempts = ok(
+        "a -> c, stale",
+        db.update_profile_stale(mai, profile("c"), 6, "mai").await,
+    )?;
+    eq!("the guard fired once, then the read was fresh", attempts, 2)?;
+    eq!(
+        "rows: both old slugs reach c",
+        redirect_lines(db).await?,
+        [
+            "/en/author/b -> /en/author/c",
+            "/en/author/mai -> /en/author/c",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    )?;
+    let to = |p: &'static str| async move {
+        Ok::<_, String>(ok("hit", db.find_redirect_hit(p, "en").await)?.map(|h| (h.to, h.refused)))
+    };
+    eq!(
+        "/author/b is not a 404",
+        (to("/author/b").await?, to("/author/mai").await?),
+        (
+            Some(("/en/author/c".to_owned(), false)),
+            Some(("/en/author/c".to_owned(), false)),
+        ),
+    )?;
+    eq!(
+        "a fresh read costs one attempt",
+        ok(
+            "c -> d",
+            db.update_profile_stale(mai, profile("d"), 7, "c").await
+        )?,
+        1,
+    )
+}

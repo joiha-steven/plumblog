@@ -168,16 +168,21 @@ pub(super) async fn author_slug_stmts(
     id: i64,
     new_slug: &str,
     now: i64,
+    read_old: Option<&str>,
 ) -> Result<AuthorMove> {
-    let old = store
-        .row(store.stmt(
-            "author_slug_old",
-            "SELECT slug FROM users WHERE id = ?",
-            &[bound(id)],
-        )?)
-        .await?
-        .map(|mut r| r.text())
-        .transpose()?;
+    // `read_old` stands in for the read: a test's way to be the loser of a rename race.
+    let old = match read_old {
+        Some(o) => Some(o.to_owned()),
+        None => store
+            .row(store.stmt(
+                "author_slug_old",
+                "SELECT slug FROM users WHERE id = ?",
+                &[bound(id)],
+            )?)
+            .await?
+            .map(|mut r| r.text())
+            .transpose()?,
+    };
     let none = |old| AuthorMove {
         old,
         stmts: Vec::new(),

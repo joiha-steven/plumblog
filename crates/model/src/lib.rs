@@ -5,6 +5,7 @@ use std::fmt;
 pub mod api;
 pub mod image;
 pub mod shape;
+pub mod sizes;
 pub mod ts;
 
 /// Whether `id` is an anchor the reader page itself owns and public links already use:

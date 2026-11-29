@@ -103,6 +103,24 @@ pub trait UserStore {
     /// (ASCII case-insensitive) or slug held by another user. Bumps the content version
     /// (author pages show these).
     async fn update_profile(&self, id: UserId, profile: ProfileUpdate, now: i64) -> Result<()>;
+    /// `update_profile` as if it had read `read_old` as the user's slug before writing, the
+    /// way a rename racing another one would: when that is no longer the slug, the write's
+    /// guard changes nothing, the slug is read again and the write retried. Returns the
+    /// attempts made (2 after one lost race). Test builds only.
+    #[cfg(any(test, feature = "test-seed"))]
+    async fn update_profile_stale(
+        &self,
+        id: UserId,
+        profile: ProfileUpdate,
+        now: i64,
+        read_old: &str,
+    ) -> Result<u32> {
+        let _ = (id, profile, now, read_old);
+        Err(plumblog_model::Error::new(
+            plumblog_model::ErrorCode::InvalidInput,
+            "update_profile_stale is not supported by this store",
+        ))
+    }
     /// `None` makes the account passkey-only. `UserNotFound`. No version bump.
     async fn set_password(&self, id: UserId, hash: Option<String>, now: i64) -> Result<()>;
     /// Replaces the password hash with a stronger one of the same password, only while it is

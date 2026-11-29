@@ -150,6 +150,7 @@ cases! {
     find::redirect_lookup_follows_chains,
     find::redirect_post_and_author_rows_are_independent,
     find::redirect_exact_spelling_wins,
+    find::author_rename_with_a_stale_slug_retries,
     find::redirect_from_a_live_post_is_refused,
     find::redirect_rows_follow_a_posts_trash_and_delete,
     find::redirect_write_collapses_chains_across_spellings,

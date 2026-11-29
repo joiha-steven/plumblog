@@ -23,7 +23,7 @@ pub use data::{
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::Plugin;
 pub use pushed::{PushedTheme, THEME_API};
-pub use theme::{Report, Theme, ThemeError, ThemeFiles};
+pub use theme::{Report, Theme, ThemeError, ThemeFiles, is_rtl};
 
 /// Flattens a locale file, as the JSON the runtime takes, into `section.key` strings (core `locales/` use the same shape).
 ///
