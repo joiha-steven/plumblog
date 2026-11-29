@@ -86,6 +86,11 @@ const TOKENS = ".tok";
 // The Comments switch and its help line, centred so the phone nav bar does not cover them.
 const toCommentsSwitch = (page) =>
   page.evaluate(() => document.querySelector("#set-site_comments-hint").scrollIntoView({ block: "center" }));
+// The phone nav bar is fixed over the bottom of the screen: centre a control before using it, as a person would scroll to it.
+const centred = async (loc) => {
+  await loc.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  return loc;
+};
 const toTokens = (page) => page.evaluate(() => document.querySelector("#acct-tok").scrollIntoView({ block: "start" }));
 const tokForm = async (page) => {
   await page.click(".tok-add button");
@@ -441,8 +446,8 @@ const STATES = [
     async (page) => {
       await page.locator(".wh-add > button").click();
       await page.fill("#wh-new-url", "https://hooks.example.com/new");
-      await page.locator(".wh-add input.cb").first().check();
-      await page.locator(".wh-add button[type=submit]").click();
+      await (await centred(page.locator(".wh-add input.cb").first())).check();
+      await (await centred(page.locator(".wh-add button[type=submit]"))).click();
       await page.waitForSelector("input[readonly]");
     },
   ],
@@ -453,10 +458,10 @@ const STATES = [
     async (page) => {
       await page.locator(".wh-add > button").click();
       await page.fill("#wh-new-url", "http://insecure.example.com");
-      await page.locator(".wh-add button[type=submit]").click();
+      await (await centred(page.locator(".wh-add button[type=submit]"))).click();
       await page.waitForSelector("#wh-ev-err:not([hidden])");
-      await page.locator(".wh-add input.cb").nth(1).check();
-      await page.locator(".wh-add button[type=submit]").click();
+      await (await centred(page.locator(".wh-add input.cb").nth(1))).check();
+      await (await centred(page.locator(".wh-add button[type=submit]"))).click();
       await page.waitForSelector("#wh-url-err:not([hidden])");
       await page.locator(".wh-add").scrollIntoViewIfNeeded();
     },
@@ -471,8 +476,8 @@ const STATES = [
     async (page) => {
       await page.locator(".wh-add > button").click();
       await page.fill("#wh-new-url", "https://hooks.example.com/new");
-      await page.locator(".wh-add input.cb").first().check();
-      await page.locator(".wh-add button[type=submit]").click();
+      await (await centred(page.locator(".wh-add input.cb").first())).check();
+      await (await centred(page.locator(".wh-add button[type=submit]"))).click();
       await page.waitForSelector(".wh-add .auth-alert:not(:empty)");
       await page.locator(".wh-add").scrollIntoViewIfNeeded();
     },

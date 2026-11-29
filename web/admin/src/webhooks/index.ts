@@ -129,7 +129,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
           h("span", {}, t("admin.webhooks.created", { date: dateOf(w.created_at) })),
         ),
       ),
-      h("div", { class: "wh-act" }, h("span", { class: "sw-hit" }, sw), del),
+      h("div", { class: "wh-act" }, h("label", { class: "sw-hit" }, sw), del),
     );
   }
 

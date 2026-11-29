@@ -225,6 +225,16 @@ test("the switch sends PATCH and keeps the row; a refusal puts it back", async (
   assert.match($(f.box, ".auth-alert").textContent, /internal/);
 });
 
+test("the whole 44 px area around a switch toggles it, not only the 36x20 knob", async () => {
+  const s = await ready();
+  const row = s.box.querySelector('.item[data-id="2"]');
+  const hit = $(row, ".sw-hit");
+  assert.equal(hit.tagName, "LABEL", "a span around the switch would look tappable but do nothing");
+  hit.click();
+  await settle();
+  assert.deepEqual(s.writes(), [{ method: "PATCH", path: "/api/v1/webhooks/2", body: { enabled: true } }]);
+});
+
 test("delete asks first; confirming sends DELETE and drops the row; cancel sends nothing", async () => {
   const s = await ready();
   btn(s.box.querySelector('.item[data-id="1"]'), T("delete")).click();
