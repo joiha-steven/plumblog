@@ -155,29 +155,21 @@ async fn configured(
     base: &Theme,
     ext: &impl ExtSource,
 ) -> std::result::Result<(Theme, bool), String> {
+    // One read feeds both, so one failure drops theme and plugin options to defaults together
+    // (`complete = false`, both log lines).
     let mut complete = true;
-    let stored = match ext.theme_options(base.name()).await {
+    let (stored, plugins) = match ext.render_options(base.name()).await {
         Ok(v) => v,
         Err(e) => {
             warn(&format!(
                 "option.read_failed owner=theme:{} detail={e}",
                 base.name()
             ));
-            complete = false;
-            Vec::new()
-        }
-    };
-    // No bundled plugin: no query.
-    let plugins = if base.plugin_names().is_empty() {
-        Vec::new()
-    } else {
-        match ext.enabled_plugins().await {
-            Ok(v) => v,
-            Err(e) => {
+            if !base.plugin_names().is_empty() {
                 warn(&format!("plugin.read_failed detail={e}"));
-                complete = false;
-                Vec::new()
             }
+            complete = false;
+            (Vec::new(), Vec::new())
         }
     };
     let (theme, problems) = base.with_options(&stored, &plugins);

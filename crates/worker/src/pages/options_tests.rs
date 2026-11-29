@@ -74,15 +74,10 @@ impl ExtSource for Flaky {
     fn content_version(&self) -> impl Future<Output = Result<u64, String>> {
         std::future::ready(Ok(7))
     }
-    fn theme_options(
+    fn render_options(
         &self,
         _: &str,
-    ) -> impl Future<Output = Result<Vec<(String, String)>, String>> {
-        std::future::ready(Err("d1 timeout".to_owned()))
-    }
-    fn enabled_plugins(
-        &self,
-    ) -> impl Future<Output = Result<Vec<(String, Vec<(String, String)>)>, String>> {
+    ) -> impl Future<Output = Result<plumblog_store::RenderOptions, String>> {
         std::future::ready(Err("d1 timeout".to_owned()))
     }
     fn comments(
@@ -164,4 +159,84 @@ fn a_preview_is_the_post_page_with_the_site_theme_and_options() {
         html.contains("</html>"),
         "nothing after the last script is lost"
     );
+}
+
+/// Counts the store reads `configured` makes (each `ExtSource` call is one D1 statement).
+struct Counting<'a>(Db<'a, MemoryStore>, std::cell::Cell<u32>);
+
+impl ExtSource for Counting<'_> {
+    async fn content_version(&self) -> Result<u64, String> {
+        self.1.set(self.1.get() + 1);
+        self.0.content_version().await
+    }
+    async fn render_options(&self, theme: &str) -> Result<plumblog_store::RenderOptions, String> {
+        self.1.set(self.1.get() + 1);
+        self.0.render_options(theme).await
+    }
+    async fn comments(
+        &self,
+        post: &super::source::StoredPost,
+        lang: &str,
+    ) -> Result<Option<plumblog_render::Comments>, String> {
+        self.1.set(self.1.get() + 1);
+        self.0.comments(post, lang).await
+    }
+}
+
+/// The smallest plugin with an option, as `build.rs` embeds one (TOML already converted to JSON).
+const TINY: &[(&str, &str)] = &[
+    (
+        "plugin.toml.json",
+        r#"{"name":"tiny","version":"0.1.0","slots":["footer"],"options":{"greeting":{"type":"short_text","label":"options.greeting","default":"Hi","max_len":40}}}"#,
+    ),
+    (
+        "locales/en.toml.json",
+        r#"{"options":{"greeting":"Greeting"}}"#,
+    ),
+    (
+        "partials/footer.html",
+        "<p class=\"tiny\">{{ plugin.options.greeting }}</p>",
+    ),
+];
+
+/// A bundled plugin, on or off, adds no store read to a page: the cron's subrequest budget
+/// and every cache miss pay the same as with no plugin at all.
+#[test]
+fn a_bundled_plugin_adds_no_store_read() {
+    use plumblog_render::{Plugin, Theme};
+    let load = |plugins| {
+        Theme::load(
+            &super::source::THEME_FILES,
+            None,
+            plugins,
+            super::THEME_ASSETS_URL,
+        )
+        .unwrap()
+    };
+    let none = load(Vec::new());
+    let tiny = Plugin::load("tiny", &TINY, "/plugin/tiny").unwrap();
+    let bundled = load(vec![tiny]);
+    assert!(!bundled.plugin_names().is_empty(), "tiny is bundled");
+    let reads = |theme: &Theme, enabled: Option<bool>| {
+        let db = MemoryStore::default();
+        if let Some(enabled) = enabled {
+            run(db.put_plugin(plumblog_store::PluginState {
+                id: "tiny".into(),
+                enabled,
+                disabled_reason: None,
+                updated_at: 1,
+            }))
+            .unwrap();
+            run(db.put_option(OptionOwner::Plugin, "tiny", "greeting", "\"Hi\"", 2)).unwrap();
+        }
+        let c = Counting(Db(&db), std::cell::Cell::new(0));
+        let (_, complete) = run(super::configured(theme, &c)).unwrap();
+        assert!(complete);
+        c.1.get()
+    };
+    let base = reads(&none, None);
+    assert_eq!(base, 1);
+    assert_eq!(reads(&bundled, None), base, "bundled, never switched");
+    assert_eq!(reads(&bundled, Some(false)), base, "bundled, disabled");
+    assert_eq!(reads(&bundled, Some(true)), base, "bundled, enabled");
 }
