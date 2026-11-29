@@ -32,7 +32,10 @@ pub use auth::{
     ApiToken, Invite, InviteStore, NewInvite, NewPasskey, NewSession, NewToken, Passkey,
     PasskeyStore, Proof, Session, SessionStore, TokenStore,
 };
-pub use comments::{Actor, Checked, Comment, CommentStatus, CommentStore, Moderation, NewComment};
+pub use comments::{
+    Actor, Checked, Comment, CommentCounts, CommentStatus, CommentStore, Moderation, NewComment,
+    QueuedComment,
+};
 /// Comment rules shared by every caller (limits, open, moderation).
 pub mod comment {
     pub use crate::comments::{

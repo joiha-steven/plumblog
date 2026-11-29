@@ -34,6 +34,37 @@ pub struct Comment {
     pub created_at: i64,
 }
 
+/// A comment in the moderation queue and its post's language, slug and title (for the
+/// public link and context).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueuedComment {
+    pub comment: Comment,
+    pub post_lang: String,
+    pub post_slug: String,
+    pub post_title: String,
+}
+
+/// How many comments hold each status; a status with none is 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CommentCounts {
+    pub pending: i64,
+    pub approved: i64,
+    pub spam: i64,
+    pub trashed: i64,
+}
+
+impl CommentCounts {
+    /// Adds `n` comments of `status`.
+    pub fn add(&mut self, status: CommentStatus, n: i64) {
+        match status {
+            CommentStatus::Pending => self.pending += n,
+            CommentStatus::Approved => self.approved += n,
+            CommentStatus::Spam => self.spam += n,
+            CommentStatus::Trashed => self.trashed += n,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewComment {
     pub post_id: PostId,
@@ -64,14 +95,18 @@ pub trait CommentStore {
     ) -> Result<(Vec<Comment>, bool)>;
     /// Oldest first (`created_at`, id).
     async fn list_comments(&self, post: PostId, status: CommentStatus) -> Result<Vec<Comment>>;
-    /// Moderation queue, oldest first (`created_at`, id). `after` is the `(created_at, id)`
-    /// of the last comment of the previous page; the page starts strictly after it.
+    /// Moderation queue, oldest first (`created_at`, id), each comment with what a moderator
+    /// needs of its post (one query: the post is joined). `after` is the `(created_at, id)`
+    /// of the last comment of the previous page; the page starts strictly after it. At most
+    /// `limit` (capped at [`crate::MAX_PAGE`]) rows, and whether more follow.
     async fn list_comments_by_status(
         &self,
         status: CommentStatus,
         after: Option<(i64, CommentId)>,
         limit: u32,
-    ) -> Result<Vec<Comment>>;
+    ) -> Result<(Vec<QueuedComment>, bool)>;
+    /// How many comments hold each status, across all posts.
+    async fn count_comments_by_status(&self) -> Result<CommentCounts>;
     /// Every comment, any status, by id ascending, strictly after `after` (the export
     /// listing; the primary key alone, so a spam flood costs only the rows of the page).
     /// At most `limit` (capped at [`crate::MAX_PAGE`]) rows, and whether more follow.

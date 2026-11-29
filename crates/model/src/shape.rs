@@ -10,6 +10,8 @@ pub const POST_STATUSES: &[&str] = &["draft", "scheduled", "published", "trashed
 pub const POST_KINDS: &[&str] = &["post", "page"];
 /// `CommentStatus` in `crates/store`.
 pub const COMMENT_STATUSES: &[&str] = &["pending", "approved", "spam", "trashed"];
+/// `WebhookEvent` in `crates/webhook`.
+pub const WEBHOOK_EVENTS: &[&str] = &["post.published", "post.updated", "post.deleted"];
 /// `plumblog_markdown::WARNING_CODES`.
 pub const RENDER_WARNINGS: &[&str] = &["markdown.math_invalid"];
 /// `plumblog_render::options::FieldType` names, the admin's fixed field set.
@@ -82,6 +84,11 @@ pub const CODE_LISTS: &[CodeList] = &[
         constant: "COMMENT_STATUSES",
         ty: "CommentStatus",
         values: COMMENT_STATUSES,
+    },
+    CodeList {
+        constant: "WEBHOOK_EVENTS",
+        ty: "WebhookEvent",
+        values: WEBHOOK_EVENTS,
     },
     CodeList {
         constant: "RENDER_WARNINGS",
@@ -249,6 +256,47 @@ const COMMENT_PAGE: &[Prop] = &[
     nullable("next_cursor", Ty::Str),
 ];
 
+/// A comment in the moderation queue (`GET /api/v1/comments/queue`): what a moderator needs
+/// to decide, with its post for context. `body_html` is the sanitized rendering readers see.
+const COMMENT_QUEUE_ITEM: &[Prop] = &[
+    p("id", Ty::Int),
+    p("post_id", Ty::Int),
+    p("post_title", Ty::Str),
+    p("post_url", Ty::Str),
+    p("author_name", Ty::Str),
+    p("body_html", Ty::Str),
+    p("status", Ty::Code("COMMENT_STATUSES")),
+    p("created_at", Ty::Int),
+];
+
+const COMMENT_QUEUE_PAGE: &[Prop] = &[
+    list("comments", Ty::Shape("comment_queue_item")),
+    nullable("next_cursor", Ty::Str),
+];
+
+/// Comments per status; every key is always there.
+const COMMENT_COUNTS: &[Prop] = &[
+    p("pending", Ty::Int),
+    p("approved", Ty::Int),
+    p("spam", Ty::Int),
+    p("trashed", Ty::Int),
+];
+
+/// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.
+const WEBHOOK: &[Prop] = &[
+    p("id", Ty::Int),
+    p("url", Ty::Str),
+    list("events", Ty::Code("WEBHOOK_EVENTS")),
+    p("enabled", Ty::Bool),
+    p("created_at", Ty::Int),
+];
+
+/// `POST /api/v1/webhooks`: the webhook plus its `whsec_` signing secret, in this answer
+/// only (it is stored sealed and never shown again).
+const WEBHOOK_CREATED: &[Prop] = &[p("secret", Ty::Str)];
+
+const WEBHOOK_LIST: &[Prop] = &[list("webhooks", Ty::Shape("webhook"))];
+
 /// A user as `GET /api/v1/users` answers it: never the password hash, sessions, passkeys or
 /// tokens. `role` is a `Role` code (`ROLES` in the TS), which is emitted from the enum, not
 /// from a code list here.
@@ -402,6 +450,36 @@ pub const SHAPES: &[Shape] = &[
         name: "comment_page",
         extends: None,
         props: COMMENT_PAGE,
+    },
+    Shape {
+        name: "comment_queue_item",
+        extends: None,
+        props: COMMENT_QUEUE_ITEM,
+    },
+    Shape {
+        name: "comment_queue_page",
+        extends: None,
+        props: COMMENT_QUEUE_PAGE,
+    },
+    Shape {
+        name: "comment_counts",
+        extends: None,
+        props: COMMENT_COUNTS,
+    },
+    Shape {
+        name: "webhook",
+        extends: None,
+        props: WEBHOOK,
+    },
+    Shape {
+        name: "webhook_created",
+        extends: Some("webhook"),
+        props: WEBHOOK_CREATED,
+    },
+    Shape {
+        name: "webhook_list",
+        extends: None,
+        props: WEBHOOK_LIST,
     },
     Shape {
         name: "user",

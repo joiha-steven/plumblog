@@ -91,22 +91,57 @@ pub async fn comments_round_trip<S: Store>(db: &S) -> Check {
         true,
     )?;
 
-    // Moderation queue across posts, paged by (created_at, id).
+    comment_queue(db, (p, q), [c1, c3, other]).await
+}
+
+/// The moderation queue across posts, paged by (`created_at`, id), each row with its post;
+/// and the counts per status. Pending: `c1` (200), `c3` (100) on `p`, `other` (T0) on `q`.
+async fn comment_queue<S: Store>(
+    db: &S,
+    (p, q): (PostId, PostId),
+    [c1, c3, other]: [CommentId; 3],
+) -> Check {
     let mut all = Vec::new();
     let mut after = None;
+    let mut mores = Vec::new();
     for _ in 0..10 {
-        let page = ok(
+        let (page, more) = ok(
             "list_comments_by_status",
             db.list_comments_by_status(CommentStatus::Pending, after, 1)
                 .await,
         )?;
         let Some(last) = page.last() else { break };
-        after = Some((last.created_at, last.id));
-        all.push((last.created_at, last.id));
+        mores.push(more);
+        after = Some((last.comment.created_at, last.comment.id));
+        all.push((last.comment.created_at, last.comment.id));
+        let want_post = if last.comment.id == other { q } else { p };
+        let stored = ok("get_post", db.get_post(want_post).await)?;
+        eq!(
+            "queue row carries its post",
+            (
+                last.comment.post_id,
+                last.post_lang.as_str(),
+                last.post_slug.as_str(),
+                last.post_title.as_str(),
+            ),
+            (
+                want_post,
+                stored.lang.as_str(),
+                stored.slug.as_str(),
+                stored.title.as_str(),
+            ),
+        )?;
     }
     let mut want = vec![(100, c3), (200, c1), (T0, other)];
     want.sort_unstable();
     eq!("queue pages", all, want)?;
+    eq!("queue more flags", mores, vec![true, true, false])?;
+    let (whole, more) = ok(
+        "list_comments_by_status",
+        db.list_comments_by_status(CommentStatus::Pending, None, 3)
+            .await,
+    )?;
+    eq!("queue exact page", (whole.len(), more), (3, false))?;
     eq!(
         "queue limit 0",
         ok(
@@ -114,8 +149,22 @@ pub async fn comments_round_trip<S: Store>(db: &S) -> Check {
             db.list_comments_by_status(CommentStatus::Pending, None, 0)
                 .await,
         )?
+        .0
         .len(),
         0,
+    )?;
+    eq!(
+        "count_comments_by_status",
+        ok(
+            "count_comments_by_status",
+            db.count_comments_by_status().await,
+        )?,
+        crate::CommentCounts {
+            pending: 3,
+            approved: 0,
+            spam: 2,
+            trashed: 0,
+        },
     )
 }
 

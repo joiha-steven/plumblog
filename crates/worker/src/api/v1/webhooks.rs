@@ -1,0 +1,203 @@
+//! Outgoing webhooks (issue #180): list, create, enable or disable, delete. Owner work
+//! (`settings.manage`), like the other site settings; an owner-scope token may do it too.
+//! The signing secret is shown once, in the create answer, and never logged: the system log
+//! gets the webhook id, its host and events, never its full URL (a path may carry a token).
+
+use plumblog_model::{Error, ErrorCode, Result};
+use plumblog_store::{Webhook, WebhookStore};
+use plumblog_syslog::EventKind;
+use plumblog_webhook::{Policy, WebhookEvent, create_webhook, ssrf};
+
+use super::Input;
+use super::export::invalid;
+use crate::api::body::{Out, object, quote};
+use crate::api::{Ctx, Principal, Reply};
+use crate::webhooks::{WebCrypto, policy, raw_key};
+
+/// The events of a stored row, known codes only (a row from a newer version may hold more).
+fn events(w: &Webhook) -> Vec<WebhookEvent> {
+    w.events
+        .split(',')
+        .filter_map(|c| WebhookEvent::parse(c.trim()))
+        .collect()
+}
+
+/// Key for key as `shape::WEBHOOK`. Fields are named one by one so the secret never reaches
+/// the answer.
+fn webhook_json(w: &Webhook, secret: Option<&str>) -> String {
+    let codes: Vec<String> = events(w).iter().map(|e| quote(e.as_str())).collect();
+    let mut fields = vec![
+        ("id", Out::Int(w.id)),
+        ("url", Out::Str(w.url.clone())),
+        ("events", Out::Raw(format!("[{}]", codes.join(",")))),
+        ("enabled", Out::Bool(w.enabled)),
+        ("created_at", Out::Int(w.created_at)),
+    ];
+    if let Some(s) = secret {
+        fields.push(("secret", Out::Str(s.to_owned())));
+    }
+    object(&fields)
+}
+
+/// The `events` field: a non-empty array of known codes.
+fn parse_events(input: &Input) -> Result<Vec<WebhookEvent>> {
+    let allowed = || {
+        let codes: Vec<&str> = WebhookEvent::ALL.iter().map(|e| e.as_str()).collect();
+        invalid(
+            "events",
+            &format!("a non-empty array of {}", codes.join(", ")),
+        )
+    };
+    let codes = input.strs("events").ok_or_else(allowed)?;
+    if codes.is_empty() {
+        return Err(allowed());
+    }
+    codes
+        .iter()
+        .map(|c| WebhookEvent::parse(c).ok_or_else(allowed))
+        .collect()
+}
+
+/// The host of an allowed URL, for the log; never the path or query.
+fn host(url: &str, pol: Policy) -> String {
+    ssrf::check(url, pol).map(|t| t.host).unwrap_or_default()
+}
+
+async fn find(ctx: &Ctx, id: i64) -> Result<Webhook> {
+    ctx.store
+        .list_webhooks()
+        .await?
+        .into_iter()
+        .find(|w| w.id == id)
+        .ok_or_else(|| Error::new(ErrorCode::NotFound, format!("webhook {id} not found")))
+}
+
+async fn log(ctx: &Ctx, p: &Principal, w: &Webhook, action: &str) {
+    let codes: Vec<&str> = events(w).iter().map(|e| e.as_str()).collect();
+    let event = p
+        .event(ctx, EventKind::SettingsChanged)
+        .subject(&format!("webhook {}", w.id))
+        .field("action", action)
+        .field("host", &host(&w.url, policy(&ctx.env)))
+        .field("events", &codes.join(","));
+    ctx.syslog(event).await;
+}
+
+/// `GET /api/v1/webhooks`: every webhook by id, never a secret.
+pub async fn list(ctx: &Ctx) -> Result<Reply> {
+    let items: Vec<String> = ctx
+        .store
+        .list_webhooks()
+        .await?
+        .iter()
+        .map(|w| webhook_json(w, None))
+        .collect();
+    Ok(Reply::json(
+        200,
+        object(&[("webhooks", Out::Raw(format!("[{}]", items.join(","))))]),
+    ))
+}
+
+/// `POST /api/v1/webhooks` `{url, events}`: 201 with the webhook and its `whsec_` secret.
+/// The URL rule is the one every send checks again. Nothing is saved on any error.
+pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    let url = input.str("url").unwrap_or_default();
+    let events = parse_events(input)?;
+    let pol = policy(&ctx.env);
+    let raw = raw_key(&ctx.env);
+    let made = create_webhook(
+        &ctx.store,
+        &WebCrypto,
+        raw.as_deref(),
+        url,
+        &events,
+        pol,
+        ctx.now,
+    )
+    .await
+    .map_err(|e| {
+        let rid = ctx.request_id.as_str();
+        // The reason code only; the URL may hold a token.
+        if e.code == ErrorCode::WebhookUrlBlocked {
+            worker::console_warn!("[{rid}] webhook.create refused: {}", e.detail);
+            e.at("url")
+        } else {
+            worker::console_error!("[{rid}] webhook.create failed: {e}");
+            e
+        }
+    });
+    let made = match made {
+        Ok(m) => m,
+        Err(e) => {
+            if e.code == ErrorCode::WebhookKeyInvalid {
+                // The owner must set the Worker secret: say so where they look.
+                let event = p
+                    .event(ctx, EventKind::Error)
+                    .subject("webhook.create")
+                    .error(e.code);
+                ctx.syslog(event).await;
+            }
+            return Err(e);
+        }
+    };
+    let w = find(ctx, made.id).await?;
+    log(ctx, p, &w, "webhook.create").await;
+    Ok(Reply::json(201, webhook_json(&w, Some(&made.secret))))
+}
+
+/// `PATCH /api/v1/webhooks/{id}` `{enabled}`: 200 with the webhook. A disabled webhook gets
+/// no new deliveries; ones already queued are dropped when their turn comes.
+pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    let mut w = find(ctx, input.id()).await?;
+    let enabled = input.bool("enabled").unwrap_or(w.enabled);
+    if w.enabled != enabled {
+        w.enabled = enabled;
+        ctx.store.update_webhook(&w).await?;
+        let action = if enabled {
+            "webhook.enable"
+        } else {
+            "webhook.disable"
+        };
+        log(ctx, p, &w, action).await;
+    }
+    Ok(Reply::json(200, webhook_json(&w, None)))
+}
+
+/// `DELETE /api/v1/webhooks/{id}`: 204; its queued deliveries go too (FK cascade).
+pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    let w = find(ctx, input.id()).await?;
+    ctx.store.delete_webhook(w.id).await?;
+    log(ctx, p, &w, "webhook.delete").await;
+    Ok(Reply::empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::webhook_json;
+    use plumblog_store::Webhook;
+
+    fn row() -> Webhook {
+        Webhook {
+            id: 3,
+            url: "https://hooks.example.com/in".into(),
+            events: "post.published,future.event".into(),
+            secret: "v1:sealed-secret-text".into(),
+            enabled: true,
+            created_at: 9,
+        }
+    }
+
+    /// The stored (sealed) secret never reaches an answer; unknown event codes are left out.
+    #[test]
+    fn json_holds_no_stored_secret() {
+        let j = webhook_json(&row(), None);
+        assert!(!j.contains("secret"), "{j}");
+        assert_eq!(
+            j,
+            r#"{"id":3,"url":"https://hooks.example.com/in","events":["post.published"],"enabled":true,"created_at":9}"#
+        );
+        let made = webhook_json(&row(), Some("whsec_x"));
+        assert!(made.ends_with(r#","secret":"whsec_x"}"#), "{made}");
+        assert!(!made.contains("sealed"), "{made}");
+    }
+}

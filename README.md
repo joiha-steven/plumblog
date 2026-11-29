@@ -21,9 +21,9 @@ command and the API.
 ## What doesn't work yet
 
 - **No release is published.** You build plumblog from this repo (steps below).
-- Readers can send comments, but there is no screen to approve them yet, so none appear.
+- Readers can send comments, and they can be approved through the API or an AI client (MCP), but the admin has no screen for it yet.
 - No language switcher on the public site.
-- Webhooks are sent by the system, but there is no way to create one yet.
+- Webhooks are sent by the system and can be created through the API or an AI client (MCP), but the admin has no screen for them yet.
 - No bundled plugins (the plugin system works; the `plugins/` folder is empty).
 - Images in a backup cannot be put back with a `blog` command yet.
 

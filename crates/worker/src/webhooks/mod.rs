@@ -94,7 +94,7 @@ pub fn delivery_limit(used: u32) -> u32 {
 }
 
 /// The `WEBHOOK_KEY` value, if the binding exists.
-fn raw_key(env: &Env) -> Option<String> {
+pub(crate) fn raw_key(env: &Env) -> Option<String> {
     env.secret(KEY_VAR).ok().map(|s| s.to_string())
 }
 
