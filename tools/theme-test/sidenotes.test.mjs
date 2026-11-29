@@ -1,12 +1,12 @@
-// The minimal theme's sidenotes in a DOM (happy-dom): a footnote cited 1, 2 or 3 times gets
+// The spring theme's sidenotes in a DOM (happy-dom): a footnote cited 1, 2 or 3 times gets
 // exactly one sidenote, ids stay unique and every aria reference resolves (issue #28).
-// MINIMAL_JS=<path> runs another copy of the script (used to show the old bug).
+// SPRING_JS=<path> runs another copy of the script (used to show the old bug).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 
-const SRC = readFileSync(process.env.MINIMAL_JS || new URL("../../themes/minimal/assets/minimal.js", import.meta.url), "utf8");
+const SRC = readFileSync(process.env.SPRING_JS || new URL("../../themes/spring/assets/spring.js", import.meta.url), "utf8");
 
 function page(citesOfFirst) {
   const refs = Array.from({ length: citesOfFirst }, (_, k) =>

@@ -1,5 +1,5 @@
-# minimal: sans-serif, monochrome, one accent. Reading first.
-name = "minimal"
+# spring: sans-serif, monochrome, one accent. Reading first.
+name = "spring"
 version = "0.2.0"
 font_license = "Inter: SIL Open Font License 1.1, see assets/fonts/license-inter.txt"
 
@@ -24,7 +24,7 @@ preload_by_lang = { vi = ["assets/fonts/inter-vietnamese.woff2", "assets/fonts/i
 
 [js]
 # Theme toggle, sidenotes, copy-code button. Deferred; every page works fully without it.
-files = ["assets/minimal.js"]
+files = ["assets/spring.js"]
 
 # Options the owner can change. The admin draws a control for each from this table: `type`
 # picks the control, `label` and `help` are keys in this theme's locales/, `default` is used until

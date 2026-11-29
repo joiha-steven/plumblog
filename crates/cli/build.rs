@@ -104,7 +104,7 @@ fn release_env() {
 /// `(path, bytes)` and `(file name, text)`. The Worker embeds the same files for its own use.
 fn embed_theme() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
-    let theme = root.join("themes/minimal");
+    let theme = root.join("themes/spring");
     let sample = root.join("crates/worker/sample");
     for dir in [&theme, &sample] {
         println!("cargo:rerun-if-changed={}", dir.display());

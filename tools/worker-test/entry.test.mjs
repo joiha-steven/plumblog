@@ -259,26 +259,26 @@ describe("pushed theme", () => {
   const sha256hex = (s) => createHash("sha256").update(s).digest("hex");
   const dirs = [];
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-  const minimal = join(root, "themes/minimal");
+  const spring = join(root, "themes/spring");
   const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
-  // The minimal theme renamed, built as theme.test.mjs builds a pushed theme.json.
+  // The spring theme renamed, built as theme.test.mjs builds a pushed theme.json.
   function pushedThemeJson(name) {
     const files = {};
-    for (const p of walk(minimal).sort()) {
-      const rel = relative(minimal, p).replaceAll("\\", "/");
+    for (const p of walk(spring).sort()) {
+      const rel = relative(spring, p).replaceAll("\\", "/");
       if (/\.(html|css)$/.test(rel) && (!rel.startsWith("assets/") || rel === "assets/fonts/faces.css")) files[rel] = readFileSync(p, "utf8");
     }
     Object.assign(
       files,
       JSON.parse(
-        execFileSync("cargo", ["run", "-q", "-p", "plumblog-render", "--example", "theme_json", "--", minimal], {
+        execFileSync("cargo", ["run", "-q", "-p", "plumblog-render", "--example", "theme_json", "--", spring], {
           cwd: root,
           encoding: "utf8",
           maxBuffer: 16 * 1024 * 1024,
         }),
       ),
     );
-    files["theme.toml.json"] = files["theme.toml.json"].replace('"name":"minimal"', `"name":"${name}"`);
+    files["theme.toml.json"] = files["theme.toml.json"].replace('"name":"spring"', `"name":"${name}"`);
     const hash = sha256hex(JSON.stringify(files));
     return { json: JSON.stringify({ api: 2, name, version: "0.2.0", hash, files }), hash };
   }
@@ -289,7 +289,7 @@ describe("pushed theme", () => {
     cpSync(ASSETS_DIR, dir, { recursive: true });
     const at = join(dir, "_theme", name);
     mkdirSync(at, { recursive: true });
-    cpSync(join(minimal, "assets"), join(at, "assets"), { recursive: true });
+    cpSync(join(spring, "assets"), join(at, "assets"), { recursive: true });
     writeFileSync(join(at, "theme.json"), json);
     return dir;
   }

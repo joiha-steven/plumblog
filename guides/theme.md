@@ -2,7 +2,7 @@
 
 Change how the blog looks: theme options, styles and colors through the API.
 
-The blog ships one theme, `minimal` (sans-serif, light and dark). Writing options needs a token
+The blog ships one theme, `spring` (sans-serif, light and dark). Writing options needs a token
 with `theme.manage` (owner); see `blog guide write` for the token and request conventions.
 
 ```sh
@@ -16,10 +16,10 @@ blog guide options
 | Do | Request |
 |---|---|
 | List themes, see which is active | `GET /api/v1/themes` |
-| Read the option keys, types, choices and defaults | `GET /api/v1/themes/minimal/declarations` |
-| Read the stored values | `GET /api/v1/themes/minimal/options` |
-| Set one option | `PUT /api/v1/themes/minimal/options/{key}` `{"value": ...}` |
-| Reset all to defaults | `DELETE /api/v1/themes/minimal/options` |
+| Read the option keys, types, choices and defaults | `GET /api/v1/themes/spring/declarations` |
+| Read the stored values | `GET /api/v1/themes/spring/options` |
+| Set one option | `PUT /api/v1/themes/spring/options/{key}` `{"value": ...}` |
+| Reset all to defaults | `DELETE /api/v1/themes/spring/options` |
 
 Only stored values come back; anything missing uses its declared default. Values by
 type: `choice` the choice's `value` string; `color` a hex string that overrides the token the

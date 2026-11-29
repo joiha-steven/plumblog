@@ -16,7 +16,7 @@ fn page(db: &MemoryStore, path: &str) -> String {
 }
 
 fn put(db: &MemoryStore, key: &str, json: &str) {
-    run(db.put_option(OptionOwner::Theme, "minimal", key, json, 1)).unwrap();
+    run(db.put_option(OptionOwner::Theme, "spring", key, json, 1)).unwrap();
 }
 
 #[test]

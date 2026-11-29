@@ -73,8 +73,8 @@ fn en() -> Text {
 
 fn assets() -> Vec<(&'static str, &'static [u8])> {
     vec![
-        ("theme/minimal/site.css", b"body{margin:0}".as_slice()),
-        ("theme/minimal/font.woff2", b"wOF2fake".as_slice()),
+        ("theme/spring/site.css", b"body{margin:0}".as_slice()),
+        ("theme/spring/font.woff2", b"wOF2fake".as_slice()),
         ("admin/app.js", b"console.log(1)".as_slice()),
         ("admin/index.html", b"<!doctype html>".as_slice()),
         ("plugin/toc/toc.js", b"toc()".as_slice()),
@@ -341,8 +341,8 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             "/admin/app.js",
             "/admin/index.html",
             "/plugin/toc/toc.js",
-            "/theme/minimal/font.woff2",
-            "/theme/minimal/site.css"
+            "/theme/spring/font.woff2",
+            "/theme/spring/site.css"
         ]
     );
     let marker = load(&dir).script_marker.unwrap();

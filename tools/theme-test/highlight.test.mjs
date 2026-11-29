@@ -1,4 +1,4 @@
-// The minimal theme's code highlighter on hostile input: every language, text never changed,
+// The spring theme's code highlighter on hostile input: every language, text never changed,
 // work linear in the block size. Runs the real script against a tiny stand-in DOM.
 //
 // Wall time on a shared CI runner is a poor clock, so no test gates on a number of
@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const SRC = readFileSync(new URL("../../themes/minimal/assets/highlight.js", import.meta.url), "utf8");
+const SRC = readFileSync(new URL("../../themes/spring/assets/highlight.js", import.meta.url), "utf8");
 const LANGS = ["sh", "js", "ts", "python", "rust", "go", "c", "html", "css", "json", "yaml", "toml", "sql", "markdown", "diff"];
 const SMALL = 6_000;
 const LARGE = 48_000; // under the script's 50,000 limit; 8x: linear work grows 8x, quadratic 64x

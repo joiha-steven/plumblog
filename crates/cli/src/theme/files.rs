@@ -196,7 +196,7 @@ impl ThemeFiles for DirFiles {
     }
 }
 
-/// The default theme the binary carries (`themes/minimal`), text files only for the loader,
+/// The default theme the binary carries (`themes/spring`), text files only for the loader,
 /// TOML as JSON like everything the loader reads.
 pub struct Embedded {
     entries: Vec<(String, String)>,

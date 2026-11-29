@@ -261,7 +261,7 @@ async function optionsCall<T>(params: URLSearchParams, method: Method, path: str
   if (!state) {
     state = {
       values: {
-        "themes/minimal": mode === "empty" ? {} : structuredClone(themeFixtures.stored),
+        "themes/spring": mode === "empty" ? {} : structuredClone(themeFixtures.stored),
         ...Object.fromEntries(Object.entries(pluginFixtures.stored).map(([n, v]) => [`plugins/${n}`, mode === "empty" ? {} : structuredClone(v)])),
       },
       plugins: mode === "empty" ? [] : structuredClone(pluginFixtures.plugins),
@@ -285,7 +285,7 @@ async function optionsCall<T>(params: URLSearchParams, method: Method, path: str
     return { ok: true, value: undefined as T };
   }
   const owner = `${kind}/${name}`;
-  const known = kind === "themes" ? name === "minimal" || name === "journal" : plugins.some((x) => x.name === name);
+  const known = kind === "themes" ? name === "spring" || name === "journal" : plugins.some((x) => x.name === name);
   if (!known) return fail("store.not_found", 404, { field: "name" });
   if (what === "declarations") {
     if (kind === "plugins" && writer) return fail("auth.forbidden", 403);

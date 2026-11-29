@@ -107,7 +107,7 @@ site:
   draft: false
 langs: [en, vi]
 default: &base
-  theme: minimal
+  theme: spring
 ```
 
 ```toml

@@ -32,7 +32,7 @@ pub struct Module {
 /// One static asset.
 #[derive(Clone, Debug)]
 pub struct Asset {
-    /// `/theme/minimal/x.woff2`.
+    /// `/theme/spring/x.woff2`.
     pub path: String,
     pub file: PathBuf,
     pub size: u64,

@@ -1,5 +1,5 @@
 //! Theme options and declarative plugins: schema checks at load, stored values that do not
-//! fit, and the fixture plugin (tests/fixtures/plugins/hello) filling the minimal theme.
+//! fit, and the fixture plugin (tests/fixtures/plugins/hello) filling the spring theme.
 
 mod common;
 
@@ -29,8 +29,8 @@ fn dir_files(root: &Path) -> Vec<(String, String)> {
     out
 }
 
-fn minimal() -> Vec<(String, String)> {
-    dir_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/minimal"))
+fn spring() -> Vec<(String, String)> {
+    dir_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes/spring"))
 }
 
 fn hello() -> Vec<(String, String)> {
@@ -58,7 +58,7 @@ fn plugin(files: &[(String, String)]) -> Result<Plugin, String> {
 }
 
 fn theme_with(files: &[(String, String)], plugins: Vec<Plugin>) -> Result<Theme, String> {
-    Theme::load(&refs(files), None, plugins, "/theme/minimal").map_err(|e| e.detail)
+    Theme::load(&refs(files), None, plugins, "/theme/spring").map_err(|e| e.detail)
 }
 
 fn site() -> Site {
@@ -103,7 +103,7 @@ fn s(k: &str, v: &str) -> (String, String) {
 
 #[test]
 fn an_enabled_plugin_fills_its_slots_and_ships_its_files() {
-    let theme = theme_with(&minimal(), vec![plugin(&hello()).unwrap()]).unwrap();
+    let theme = theme_with(&spring(), vec![plugin(&hello()).unwrap()]).unwrap();
     let (on, problems) = theme.with_options(
         &[],
         &[(
@@ -137,14 +137,14 @@ fn an_enabled_plugin_fills_its_slots_and_ships_its_files() {
     // Disabled: zero bytes of it anywhere.
     let off = home(&theme);
     assert!(!off.html.contains("hello"), "nothing of a disabled plugin");
-    let bare = theme_with(&minimal(), Vec::new()).unwrap();
+    let bare = theme_with(&spring(), Vec::new()).unwrap();
     assert_eq!(theme.css(), bare.css());
     assert_eq!(off.html, home(&bare).html);
 }
 
 #[test]
 fn plugin_values_that_do_not_fit_fall_back_and_are_reported() {
-    let theme = theme_with(&minimal(), vec![plugin(&hello()).unwrap()]).unwrap();
+    let theme = theme_with(&spring(), vec![plugin(&hello()).unwrap()]).unwrap();
     let (on, problems) = theme.with_options(
         &[],
         &[
@@ -179,7 +179,7 @@ fn plugin_values_that_do_not_fit_fall_back_and_are_reported() {
 #[test]
 fn a_slot_the_theme_lacks_shows_nothing_and_is_reported() {
     // A theme that does not offer the footer slot (and does not call it).
-    let files = edit(&minimal(), "theme.toml", |t| {
+    let files = edit(&spring(), "theme.toml", |t| {
         t.replace(
             "\"before_post\", \"after_post\", \"footer\"]",
             "\"before_post\", \"after_post\"]",
@@ -192,7 +192,7 @@ fn a_slot_the_theme_lacks_shows_nothing_and_is_reported() {
     let (on, problems) = theme.with_options(&[], &[("hello".into(), Vec::new())]);
     assert_eq!(
         problems,
-        ["plugin.slot_missing name=hello slot=footer: theme minimal has no such slot"]
+        ["plugin.slot_missing name=hello slot=footer: theme spring has no such slot"]
     );
     let html = home(&on).html;
     assert!(!html.contains("class=\"hello\""));
@@ -207,7 +207,7 @@ fn a_partial_that_fails_while_rendering_is_left_out() {
     let files = edit(&hello(), "partials/footer.html", |_| {
         "{{ plugin.options.greeting | no_such_filter }}".into()
     });
-    let theme = theme_with(&minimal(), vec![plugin(&files).unwrap()]).unwrap();
+    let theme = theme_with(&spring(), vec![plugin(&files).unwrap()]).unwrap();
     let (on, _) = theme.with_options(&[], &[("hello".into(), Vec::new())]);
     let r = home(&on);
     assert!(
@@ -239,7 +239,7 @@ fn bad_plugin_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
-                t.replace("assets/hello.css", "../../themes/minimal/style.css")
+                t.replace("assets/hello.css", "../../themes/spring/style.css")
             }),
             "must be a path inside",
         ),
@@ -351,7 +351,7 @@ fn partials_cannot_switch_escaping_off() {
         "{{ slot(\"head\") }}",
     ] {
         let files = edit(&hello(), "partials/footer.html", |_| src.into());
-        let theme = theme_with(&minimal(), vec![plugin(&files).unwrap()]).unwrap();
+        let theme = theme_with(&spring(), vec![plugin(&files).unwrap()]).unwrap();
         let (on, _) = theme.with_options(&[], &[("hello".into(), vec![s("greeting", hostile)])]);
         let r = home(&on);
         assert!(!r.html.contains("<script>x</script>"), "{src}");
@@ -437,7 +437,7 @@ fn bad_theme_option_declarations_fail_at_load() {
         ),
     ];
     for (from, to, want) in cases {
-        let files = edit(&minimal(), "theme.toml", |t| {
+        let files = edit(&spring(), "theme.toml", |t| {
             assert!(t.contains(from), "fixture text {from:?} moved");
             t.replacen(from, to, 1)
         });
@@ -448,7 +448,7 @@ fn bad_theme_option_declarations_fail_at_load() {
 
 #[test]
 fn stored_theme_values_that_do_not_fit_fall_back_and_are_reported() {
-    let theme = theme_with(&minimal(), Vec::new()).unwrap();
+    let theme = theme_with(&spring(), Vec::new()).unwrap();
     let (on, problems) = theme.with_options(
         &[
             s(
@@ -469,11 +469,11 @@ fn stored_theme_values_that_do_not_fit_fall_back_and_are_reported() {
     );
     let text = problems.join("\n");
     for want in [
-        "option.invalid owner=theme:minimal key=accent reason=light \"#fff;}body{display:none\" is not a #hex color",
-        "option.invalid owner=theme:minimal key=excerpt_words reason=expected a number",
-        "option.invalid owner=theme:minimal key=style reason=\"book\" is not an offered choice",
-        "option.invalid owner=theme:minimal key=sidenotes reason=not JSON",
-        "option.unknown owner=theme:minimal key=removed_in_an_update",
+        "option.invalid owner=theme:spring key=accent reason=light \"#fff;}body{display:none\" is not a #hex color",
+        "option.invalid owner=theme:spring key=excerpt_words reason=expected a number",
+        "option.invalid owner=theme:spring key=style reason=\"book\" is not an offered choice",
+        "option.invalid owner=theme:spring key=sidenotes reason=not JSON",
+        "option.unknown owner=theme:spring key=removed_in_an_update",
     ] {
         assert!(text.contains(want), "want {want:?} in\n{text}");
     }
@@ -519,7 +519,7 @@ fn whole_numbers_stored_as_floats_still_count() {
         )
         .unwrap()
     };
-    let theme = theme_with(&minimal(), Vec::new()).unwrap();
+    let theme = theme_with(&spring(), Vec::new()).unwrap();
     let (int, p1) = theme.with_options(&[s("excerpt_words", "0")], &[]);
     let (float, p2) = theme.with_options(&[s("excerpt_words", "0.0")], &[]);
     assert!(p1.is_empty() && p2.is_empty(), "{p1:?} {p2:?}");
@@ -534,14 +534,14 @@ fn whole_numbers_stored_as_floats_still_count() {
     assert_eq!(home(&frac).html, home(&default).html);
     assert!(
         p3.join("\n")
-            .contains("option.invalid owner=theme:minimal key=excerpt_words reason=10.5"),
+            .contains("option.invalid owner=theme:spring key=excerpt_words reason=10.5"),
         "{p3:?}"
     );
 }
 
 #[test]
 fn stored_theme_values_reach_templates_and_css() {
-    let theme = theme_with(&minimal(), Vec::new()).unwrap();
+    let theme = theme_with(&spring(), Vec::new()).unwrap();
     let (on, problems) = theme.with_options(
         &[
             s("accent", "{\"light\":\"#123456\",\"dark\":\"#abcdef\"}"),
@@ -557,15 +557,15 @@ fn stored_theme_values_reach_templates_and_css() {
     );
 }
 
-/// Same raw cap as `inlined_css_fits_the_budget` in minimal.rs: a bundled plugin's share is
+/// Same raw cap as `inlined_css_fits_the_budget` in spring.rs: a bundled plugin's share is
 /// what the default theme leaves under it. An owner may still enable several plugins and go
 /// over (pages are served; the admin will warn), but no single bundled one may.
 const CSS_RAW_CAP: usize = 40_000;
 
-/// Bytes of CSS the minimal theme inlines with plugin `name` enabled, or why it does not fit.
+/// Bytes of CSS the spring theme inlines with plugin `name` enabled, or why it does not fit.
 fn css_with(name: &str, files: &[(String, String)]) -> Result<usize, String> {
     let p = Plugin::load(name, &refs(files), &format!("/plugin/{name}")).map_err(|e| e.detail)?;
-    let theme = theme_with(&minimal(), vec![p])?;
+    let theme = theme_with(&spring(), vec![p])?;
     let (on, problems) = theme.with_options(&[], &[(name.to_owned(), Vec::new())]);
     if !problems.is_empty() {
         return Err(format!("plugins/{name}: {problems:?}"));
@@ -573,7 +573,7 @@ fn css_with(name: &str, files: &[(String, String)]) -> Result<usize, String> {
     let len = on.css().len();
     if len >= CSS_RAW_CAP {
         return Err(format!(
-            "plugins/{name}: minimal + this plugin inline {len} bytes of CSS (cap {CSS_RAW_CAP})"
+            "plugins/{name}: spring + this plugin inline {len} bytes of CSS (cap {CSS_RAW_CAP})"
         ));
     }
     Ok(len)
@@ -598,7 +598,7 @@ fn every_bundled_plugin_loads_and_fits_the_css_budget_alone() {
 /// The check above passes vacuously while `plugins/` is empty, so prove it on the fixture.
 #[test]
 fn the_css_budget_check_counts_plugin_css_and_bites() {
-    let alone = theme_with(&minimal(), Vec::new()).unwrap().css().len();
+    let alone = theme_with(&spring(), Vec::new()).unwrap().css().len();
     let with = css_with("hello", &hello()).unwrap();
     assert!(
         with > alone,
@@ -621,7 +621,7 @@ fn the_css_budget_check_counts_plugin_css_and_bites() {
 /// at write time, not from a log line.
 #[test]
 fn one_value_is_checked_against_the_theme_or_plugin_declaration() {
-    let theme = theme_with(&minimal(), vec![plugin(&hello()).unwrap()]).unwrap();
+    let theme = theme_with(&spring(), vec![plugin(&hello()).unwrap()]).unwrap();
     let ok = |p: Option<&str>, k: &str, v: &str| theme.check_option(p, k, v);
     assert_eq!(ok(None, "excerpt_words", "40"), Some(Ok(())));
     assert_eq!(
@@ -656,7 +656,7 @@ fn declarations_carry_text_in_the_asked_language_with_english_behind() {
     let hello_vi = edit(&hello(), "locales/vi.toml", |t| {
         t.replace("cover = \"Anh bia\"\n", "")
     });
-    let theme = theme_with(&minimal(), vec![plugin(&hello_vi).unwrap()]).unwrap();
+    let theme = theme_with(&spring(), vec![plugin(&hello_vi).unwrap()]).unwrap();
     let decls = |p: Option<&str>, lang: &str| -> serde_json::Value {
         serde_json::from_str(&theme.declarations(p, lang).expect("exists").unwrap()).unwrap()
     };
@@ -671,7 +671,7 @@ fn declarations_carry_text_in_the_asked_language_with_english_behind() {
     };
 
     let vi = decls(None, "vi");
-    assert_eq!(vi["name"], "minimal");
+    assert_eq!(vi["name"], "spring");
     assert_eq!(vi["version"], "0.2.0");
     assert_eq!(vi["lang"], "vi");
     let style = option(&vi, "style");
