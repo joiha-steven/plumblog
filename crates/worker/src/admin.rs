@@ -80,7 +80,8 @@ const BG_DARK: &str = "#1a1918";
 /// The icon's plate: always dark, so the admin is told apart from the reader site's icon.
 const PLATE: &str = "#1a1918";
 /// Braun signal orange (`--signal`, dark theme), the admin's one accent.
-const SIGNAL: &str = "#e0804b";
+/// Kept equal to tokens.css by scripts/check-admin-contrast.
+const SIGNAL: &str = "#e4885a";
 
 pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     let path = req.path();
