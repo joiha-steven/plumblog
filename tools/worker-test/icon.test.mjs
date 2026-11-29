@@ -44,7 +44,7 @@ test("the default icon is a cached SVG of the site's first letter", async () => 
   const res = await get("/icon.svg");
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("content-type"), "image/svg+xml");
-  assert.match(res.headers.get("cache-control"), /s-maxage=31536000/);
+  assert.equal(res.headers.get("cache-control"), "public, max-age=300, s-maxage=31536000");
   assert.ok(res.headers.get("etag"));
   const svg = await res.text();
   assert.match(svg, />\u0110<\/text>/);
@@ -67,7 +67,12 @@ test("the manifest is what an installable app needs", async () => {
   assert.equal(m.display, "standalone");
   assert.equal(m.lang, "en");
   assert.match(m.theme_color, /^#[0-9a-f]{6}$/);
-  assert.deepEqual(m.icons, [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }]);
+  assert.deepEqual(m.icons, [
+    { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+    { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "maskable" },
+  ]);
+  assert.equal(res.headers.get("cache-control"), "public, max-age=300, s-maxage=31536000");
+  assert.ok(res.headers.get("etag"), "versioned ETag kept");
   const head = await get("/manifest.webmanifest", "HEAD");
   assert.equal(head.status, 200);
   assert.equal(head.headers.get("content-type"), "application/manifest+json");
@@ -97,6 +102,7 @@ test("site_icon replaces the mark in the page, the manifest and the favicon redi
   assert.match(await (await get("/")).text(), /<link rel="icon" href="\/media\/3\/icon\.png">/);
   const m = await (await get("/manifest.webmanifest")).json();
   assert.equal(m.icons[0].src, "/media/3/icon.png");
+  assert.deepEqual(m.icons.map((i) => i.purpose), ["any"]);
   assert.equal((await get("/favicon.ico")).headers.get("location"), `${worker.url}/media/3/icon.png`);
 });
 

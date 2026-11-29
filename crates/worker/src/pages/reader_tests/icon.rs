@@ -48,6 +48,10 @@ fn the_manifest_names_the_site_and_points_at_the_icon() {
     assert_eq!(m["icons"][0]["sizes"], "any");
     assert_eq!(m["icons"][0]["type"], "image/svg+xml");
     assert_eq!(m["icons"][0]["purpose"], "any");
+    // The mark sits inside the safe zone: also maskable, as its own entry.
+    assert_eq!(m["icons"][1]["src"], "/icon.svg");
+    assert_eq!(m["icons"][1]["purpose"], "maskable");
+    assert_eq!(m["icons"].as_array().unwrap().len(), 2);
     let home = body(&db, "/");
     assert!(
         home.contains("<link rel=\"icon\" href=\"/icon.svg\">"),
@@ -103,6 +107,24 @@ fn a_site_icon_replaces_the_mark_in_the_page_and_the_manifest() {
     let m = manifest(&db);
     assert_eq!(m["icons"][0]["src"], "/media/7/icon.png");
     assert!(m["icons"][0].get("type").is_none());
+    assert_eq!(m["icons"][0]["purpose"], "any");
+    assert_eq!(
+        m["icons"].as_array().unwrap().len(),
+        1,
+        "only any: the padding is unknown"
+    );
+}
+
+#[test]
+fn the_icon_and_manifest_stay_fresh_for_five_minutes_but_pages_revalidate() {
+    use super::super::{FILE_CACHE_CONTROL, docs, policy_for};
+    for ct in [docs::SVG, docs::MANIFEST] {
+        assert_eq!(policy_for(ct, 200, true), (true, FILE_CACHE_CONTROL));
+        assert_eq!(policy_for(ct, 200, false), (false, "no-store"));
+    }
+    assert!(FILE_CACHE_CONTROL.contains("max-age=300"));
+    let (_, page) = policy_for("text/html; charset=utf-8", 200, true);
+    assert!(page.contains("max-age=0, must-revalidate"));
 }
 
 #[test]

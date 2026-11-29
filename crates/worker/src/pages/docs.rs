@@ -44,15 +44,30 @@ pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: b
     } else {
         ""
     };
+    // The generated mark is drawn inside the maskable safe zone, so it is declared maskable
+    // too: two entries, as Chrome warns against the combined "any maskable". An uploaded icon
+    // keeps only "any": its padding is unknown.
+    let entry = |purpose: &str| {
+        format!(
+            "{{\"src\":{icon},\"sizes\":\"any\"{kind},\"purpose\":\"{purpose}\"}}",
+            icon = q(icon)
+        )
+    };
+    let icons = if generated {
+        format!("{},{}", entry("any"), entry("maskable"))
+    } else {
+        entry("any")
+    };
+    // The manifest has no dark-mode colors: both are the theme's light background (the
+    // `theme-color` metas cover open pages in either mode).
     format!(
         "{{\"name\":{name},\"short_name\":{short},\"lang\":{lang},\"start_url\":\"/\",\
 \"scope\":\"/\",\"display\":\"standalone\",\"background_color\":{bg},\"theme_color\":{bg},\
-\"icons\":[{{\"src\":{icon},\"sizes\":\"any\"{kind},\"purpose\":\"any\"}}]}}",
+\"icons\":[{icons}]}}",
         name = q(title),
         short = q(short),
         lang = q(lang),
         bg = q(bg),
-        icon = q(icon),
     )
 }
 

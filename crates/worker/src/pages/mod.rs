@@ -135,6 +135,25 @@ fn cache_policy(status: u16, cacheable: bool) -> (bool, &'static str) {
     }
 }
 
+/// The icon and the manifest are re-requested by browsers far more often than they change, and
+/// a revalidation costs a content-version read: they stay fresh for 5 minutes, so an icon or
+/// title change shows within that time. The edge copy and the `ETag` are as for pages.
+const FILE_CACHE_CONTROL: &str = "public, max-age=300, s-maxage=31536000";
+
+/// [`cache_policy`], with the longer browser freshness of the icon and the manifest.
+fn policy_for(content_type: &str, status: u16, cacheable: bool) -> (bool, &'static str) {
+    let (store, control) = cache_policy(status, cacheable);
+    let file = content_type == docs::SVG || content_type == docs::MANIFEST;
+    (
+        store,
+        if store && file {
+            FILE_CACHE_CONTROL
+        } else {
+            control
+        },
+    )
+}
+
 /// Same content version, theme and engine build means the same bytes, so browsers may
 /// revalidate.
 fn etag(version: u64) -> String {
@@ -217,7 +236,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             // Server-Timing lets local runs and DevTools see render cost; on Cloudflare the
             // clock stands still while code runs, so it reads 0 there.
             h.set("server-timing", &format!("render;dur={render_ms}"))?;
-            let (store, cache_control) = cache_policy(status, cacheable);
+            let (store, cache_control) = policy_for(content_type, status, cacheable);
             if store {
                 h.set("etag", &etag)?;
             }
@@ -322,7 +341,7 @@ async fn render_stored(
     else {
         return Ok(None);
     };
-    let (store, cache_control) = cache_policy(status, cacheable);
+    let (store, cache_control) = policy_for(content_type, status, cacheable);
     let key = cache::store_key(id, version, crate::theme_runtime::cache_tag(), path);
     if !store || !cache::may_store(true, false, body.len(), &key, cache::store_limit(env)) {
         return Ok(None);
