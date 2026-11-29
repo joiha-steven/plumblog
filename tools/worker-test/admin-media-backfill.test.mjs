@@ -367,6 +367,8 @@ test("the count walks every page of the library: 230 pictures over three request
     // A full page: the first four tiles load first, the rest only near the view.
     const load = await page.locator(".media .tile img").evaluateAll((all) => all.map((i) => `${i.loading}/${i.getAttribute("fetchpriority")}`));
     assert.deepEqual(load, [...Array(4).fill("auto/high"), ...Array(20).fill("lazy/null")]);
+    // The other tiles get their source once the first ones are shown (here they cannot decode: no bytes behind these rows).
+    await page.waitForFunction(() => [...document.querySelectorAll(".media .tile img")].every((i) => i.getAttribute("src") && !i.hasAttribute("data-src")));
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

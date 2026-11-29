@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
-import { startWorker } from "./harness.mjs";
+import { quietRoutes, startWorker } from "./harness.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -79,7 +79,7 @@ before(async () => {
   await upload(w, "quiet.png", "");
   // The lamp has a stored WebP size: its tile shows that, never the original (the bytes are not needed for the address).
   await w.exec(`UPDATE media SET variants_json = '[{"key":"media/x/lamp-480-${"a".repeat(64)}.webp","mime":"image/webp","width":480,"height":360}]' WHERE id = 1`);
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
 });
 after(async () => {
   await browser?.close();
