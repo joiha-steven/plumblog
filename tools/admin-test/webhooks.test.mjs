@@ -1,0 +1,261 @@
+// Settings > Webhooks (web/admin/src/webhooks) in happy-dom against a fake Api: list, create with the
+// secret shown once, switch, delete with a confirm, field errors under their fields, a vanished
+// webhook, offline, and the pure error mapping.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { Window } from "happy-dom";
+
+const win = new Window({ url: "http://localhost/admin/settings/webhooks" });
+for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
+  const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
+  Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+let copied;
+Object.defineProperty(globalThis, "navigator", { value: { onLine: true, clipboard: { writeText: async (s) => void (copied = s) } }, configurable: true, writable: true });
+document.documentElement.lang = "en";
+
+const en = {};
+{
+  let section = "";
+  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+    const s = /^\[(.+)\]$/.exec(line);
+    if (s) section = s[1];
+    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
+    if (kv) en[`${section}.${kv[1]}`] = kv[2].replace(/\\"/g, '"');
+  }
+}
+const T = (k, vars = {}) => en[`admin.webhooks.${k}`].replace(/\{(\w+)\}/g, (_, n) => vars[n]);
+
+const root = new URL("../../", import.meta.url);
+const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
+const out = await build({
+  stdin: {
+    contents: `export { mountWebhooks } from ${JSON.stringify(src("webhooks/index.ts"))};
+      export * as logic from ${JSON.stringify(src("webhooks/logic.ts"))};
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { closePop } from ${JSON.stringify(src("ui.ts"))};`,
+    resolveDir: new URL("tools/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+  nodePaths: [new URL("tools/node_modules", root).pathname],
+});
+const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await tick();
+};
+const hook = (id, url, events = ["post.published"], enabled = true) => ({ id, url, events, enabled, created_at: Date.UTC(2026, 0, id) });
+const HOOKS = () => [hook(1, "https://a.example.com/x"), hook(2, "https://b.example.com/y", ["post.updated", "post.deleted"], false)];
+
+/** `refuse["METHOD /path"]` answers that call with an error. */
+function setup({ hooks = HOOKS(), offline = false, refuse = {} } = {}) {
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  m.closePop(false);
+  let off = offline;
+  const calls = [];
+  const api = {
+    call: async (method, path, body) => {
+      calls.push({ method, path, body });
+      const key = `${method} ${path}`;
+      if (refuse[key]) return { ok: false, error: refuse[key] };
+      let r;
+      if (key === "GET /api/v1/webhooks") return { ok: true, value: { webhooks: hooks } };
+      if (key === "POST /api/v1/webhooks") return { ok: true, value: { ...hook(9, body.url, body.events), secret: "whsec_SECRET" } };
+      if ((r = /^PATCH \/api\/v1\/webhooks\/(\d+)$/.exec(key))) return { ok: true, value: { ...hooks.find((x) => x.id === Number(r[1])), enabled: body.enabled } };
+      if (/^DELETE \/api\/v1\/webhooks\/\d+$/.test(key)) return { ok: true, value: undefined };
+      throw new Error(`unexpected ${key}`);
+    },
+  };
+  const box = document.createElement("div");
+  document.body.append(box);
+  m.mountWebhooks(box, api, { offline: () => off });
+  return {
+    box,
+    calls,
+    writes: () => calls.filter((c) => c.method !== "GET"),
+    go: (v) => {
+      off = v;
+      win.dispatchEvent(new win.Event(v ? "offline" : "online"));
+    },
+  };
+}
+const $ = (el, s) => el.querySelector(s);
+const btn = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent === text);
+const ready = async (o) => {
+  const s = setup(o);
+  await settle();
+  return s;
+};
+const addForm = async (s) => {
+  btn(s.box, T("add")).click();
+  await settle();
+  return $(s.box, "form");
+};
+const type = (input, v) => {
+  input.value = v;
+  input.dispatchEvent(new win.Event("input", { bubbles: true }));
+};
+const tickBox = (form, event) => {
+  const cb = $(form, `input[value="${event}"]`);
+  cb.checked = true;
+  cb.dispatchEvent(new win.Event("change", { bubbles: true }));
+};
+const submit = async (form) => {
+  form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+};
+
+test("error mapping: field errors go under their field, an unknown code shows itself", () => {
+  const { classify, fieldOf } = m.logic;
+  const f = (code, status, field) => classify({ code, status, field });
+  assert.equal(f("webhook.url_blocked", 400, "url"), "url");
+  assert.equal(f("input.invalid", 400, "events"), "events");
+  assert.equal(f("input.invalid", 400, "url"), "url");
+  assert.equal(f("input.invalid", 400), "input");
+  assert.equal(f("webhook.key_invalid", 503), "key");
+  assert.equal(f("webhook.limit_reached", 409), "limit");
+  assert.equal(f("store.not_found", 404), "gone");
+  assert.equal(f("network", 0), "network");
+  assert.equal(f("auth.forbidden", 403), "forbidden");
+  assert.equal(f("something.new", 500), "other");
+  assert.deepEqual([fieldOf("url"), fieldOf("events"), fieldOf("key")], ["url", "events", undefined]);
+  assert.deepEqual(m.logic.pickEvents(new Set(["post.deleted", "post.published"])), ["post.published", "post.deleted"]);
+});
+
+test("lists newest first with events, state and date; the long address is one line with the whole text in its title", async () => {
+  const long = `https://example.com/${"a".repeat(300)}`;
+  const { box } = await ready({ hooks: [...HOOKS(), hook(3, long)] });
+  const rows = [...box.querySelectorAll(".item")];
+  assert.deepEqual(rows.map((r) => r.dataset.id), ["3", "2", "1"]);
+  assert.equal($(rows[0], ".wh-url").getAttribute("title"), long);
+  assert.match($(rows[1], ".pk-meta").textContent, new RegExp(`${T("event_updated")}, ${T("event_deleted")}${T("state_off")}`));
+  assert.equal($(rows[1], ".sw").checked, false);
+  assert.equal($(rows[2], ".sw").checked, true);
+  assert.match($(rows[2], ".pk-meta").textContent, /2026/);
+});
+
+test("empty list says what webhooks are for", async () => {
+  const { box } = await ready({ hooks: [] });
+  assert.equal(box.querySelectorAll(".item").length, 0);
+  assert.match($(box, ".empty").textContent, new RegExp(T("empty")));
+});
+
+test("a failed list shows the retry state and never the add button", async () => {
+  const s = await ready({ refuse: { "GET /api/v1/webhooks": { code: "internal", status: 500 } } });
+  assert.ok($(s.box, "[role=alert] .empty"));
+  assert.equal($(s.box, ".wh-add").hidden, true);
+});
+
+test("creating sends the url and the events in API order, shows the secret once, and the row is listed", async () => {
+  const s = await ready();
+  const form = await addForm(s);
+  type($(form, "input[type=url]"), "  https://new.example.com/h  ");
+  tickBox(form, "post.deleted");
+  tickBox(form, "post.published");
+  await submit(form);
+  assert.deepEqual(s.writes(), [{ method: "POST", path: "/api/v1/webhooks", body: { url: "https://new.example.com/h", events: ["post.published", "post.deleted"] } }]);
+  assert.equal($(s.box, "input[readonly]").value, "whsec_SECRET");
+  assert.ok(s.box.textContent.includes(T("secret_once")));
+  assert.equal($(s.box, ".item").dataset.id, "9");
+  btn(s.box, T("copy")).click();
+  await settle();
+  assert.equal(copied, "whsec_SECRET");
+  btn(s.box, T("done")).click();
+  assert.equal($(s.box, "input[readonly]"), null);
+  assert.ok(!s.box.textContent.includes("whsec_SECRET"));
+});
+
+test("an empty address or no event is caught before any call, under its field", async () => {
+  const s = await ready();
+  const form = await addForm(s);
+  await submit(form);
+  assert.equal($(form, "#wh-url-err").textContent, T("err_url_empty"));
+  assert.equal($(form, "input[type=url]").getAttribute("aria-invalid"), "true");
+  type($(form, "input[type=url]"), "https://x.example.com");
+  await submit(form);
+  assert.equal($(form, "#wh-ev-err").textContent, T("err_events"));
+  assert.equal(s.writes().length, 0);
+});
+
+test("the server's refusals land under the address, under the events, or in the form's alert", async () => {
+  const cases = [
+    [{ code: "webhook.url_blocked", status: 400, field: "url" }, "#wh-url-err", T("err_url")],
+    [{ code: "input.invalid", status: 400, field: "events" }, "#wh-ev-err", T("err_events")],
+    [{ code: "webhook.key_invalid", status: 503 }, ".auth-alert", T("err_key")],
+    [{ code: "webhook.limit_reached", status: 409 }, ".auth-alert", T("err_limit")],
+    [{ code: "brand.new", status: 500 }, ".auth-alert", T("err_other", { code: "brand.new" })],
+  ];
+  for (const [error, where, text] of cases) {
+    const s = await ready({ refuse: { "POST /api/v1/webhooks": error } });
+    const form = await addForm(s);
+    type($(form, "input[type=url]"), "https://x.example.com");
+    tickBox(form, "post.updated");
+    await submit(form);
+    assert.equal($(form, where).textContent, text, error.code);
+    assert.equal($(s.box, "input[readonly]"), null, "no secret on a refusal");
+    assert.equal(s.box.querySelectorAll(".item").length, 2, "nothing was added");
+  }
+});
+
+test("the switch sends PATCH and keeps the row; a refusal puts it back", async () => {
+  const s = await ready();
+  const sw = () => $(s.box.querySelector('.item[data-id="2"]'), ".sw");
+  sw().checked = true;
+  sw().dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.deepEqual(s.writes(), [{ method: "PATCH", path: "/api/v1/webhooks/2", body: { enabled: true } }]);
+  assert.equal(sw().checked, true);
+  assert.match($(s.box.querySelector('.item[data-id="2"]'), ".pk-meta").textContent, new RegExp(T("state_on")));
+
+  const f = await ready({ refuse: { "PATCH /api/v1/webhooks/1": { code: "internal", status: 500 } } });
+  const sw1 = $(f.box.querySelector('.item[data-id="1"]'), ".sw");
+  sw1.checked = false;
+  sw1.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal($(f.box.querySelector('.item[data-id="1"]'), ".sw").checked, true);
+  assert.match($(f.box, ".auth-alert").textContent, /internal/);
+});
+
+test("delete asks first; confirming sends DELETE and drops the row; cancel sends nothing", async () => {
+  const s = await ready();
+  btn(s.box.querySelector('.item[data-id="1"]'), T("delete")).click();
+  await settle();
+  assert.match(document.querySelector(".pop").textContent, /a\.example\.com/);
+  btn(document.querySelector(".pop"), "Cancel")?.click();
+  assert.equal(s.writes().length, 0);
+  btn(s.box.querySelector('.item[data-id="1"]'), T("delete")).click();
+  await settle();
+  btn(document.querySelector(".pop"), T("delete_submit")).click();
+  await settle();
+  assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/webhooks/1", body: undefined }]);
+  assert.deepEqual([...s.box.querySelectorAll(".item")].map((r) => r.dataset.id), ["2"]);
+});
+
+test("a webhook that is already gone (404): the row goes, the list is read again", async () => {
+  const s = await ready({ refuse: { "PATCH /api/v1/webhooks/1": { code: "store.not_found", status: 404 } } });
+  const sw = $(s.box.querySelector('.item[data-id="1"]'), ".sw");
+  sw.checked = false;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal(s.calls.filter((c) => c.method === "GET").length, 2);
+});
+
+test("offline: the list stays, every control that writes is off and the reason shows; back online it all returns", async () => {
+  const s = await ready({ offline: true });
+  const writers = () => [...s.box.querySelectorAll(".item .sw, .item [data-act], .wh-add > button")];
+  assert.ok(writers().length >= 5);
+  assert.ok(writers().every((b) => b.disabled));
+  assert.equal($(s.box, "p[hidden]"), null);
+  s.go(false);
+  assert.ok(writers().every((b) => !b.disabled));
+  assert.ok($(s.box, "p.hint[hidden]"));
+});

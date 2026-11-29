@@ -24,6 +24,7 @@ const ENTRIES: readonly Entry[] = [
   { key: "users", href: "/admin/settings/users", label: () => t("admin.settings.users"), permission: "user.manage" },
   { key: "appearance", href: "/admin/settings/appearance", label: () => t("admin.settings.appearance"), permission: "theme.manage" },
   { key: "plugins", href: "/admin/settings/plugins", label: () => t("admin.settings.plugins"), permission: "plugin.manage" },
+  { key: "webhooks", href: "/admin/settings/webhooks", label: () => t("admin.webhooks.title"), permission: "settings.manage" },
   { key: "log", href: HREF.syslog, label: () => t("admin.syslog.title"), permission: "syslog.view" },
 ];
 
@@ -55,6 +56,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   box.replaceChildren(h("div", { class: "settings" }, nav, content));
   if (active === "general") general(content, api, o.offline);
   else if (active === "users") usersSection(content, api, o);
+  else if (active === "webhooks") webhooksSection(content, api, o);
   else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active);
 }
 
@@ -67,6 +69,21 @@ function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void 
       (e: unknown) => {
         // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
         console.error("admin: people failed to load", e);
+        content.replaceChildren(failed({ code: "network", status: 0 }, load));
+      },
+    );
+  };
+  load();
+}
+
+/** Webhooks is its own chunk too. */
+function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    content.replaceChildren(loadingRows(3));
+    import("./webhooks/index").then(
+      (m) => m.mountWebhooks(content, api, { offline: o.offline }),
+      (e: unknown) => {
+        console.error("admin: webhooks failed to load", e);
         content.replaceChildren(failed({ code: "network", status: 0 }, load));
       },
     );
