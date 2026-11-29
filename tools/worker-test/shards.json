@@ -75,7 +75,8 @@
    "search.test.mjs",
    "shards.test.mjs",
    "stretch.test.mjs",
-   "subreq-guard.test.mjs"
+   "subreq-guard.test.mjs",
+   "theme.test.mjs"
   ],
   "2": [
    "admin-encode.test.mjs",
@@ -116,7 +117,6 @@
    "restore-reset.test.mjs",
    "search-cache.test.mjs",
    "series.test.mjs",
-   "theme.test.mjs",
    "tokens.test.mjs",
    "webhooks.test.mjs"
   ]
