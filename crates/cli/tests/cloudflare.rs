@@ -343,7 +343,7 @@ impl HeldLock {
         let out = std::io::BufReader::new(child.stdout.take().unwrap());
         let held = Self(child);
         for line in out.lines() {
-            if line.unwrap().starts_with("locked ") {
+            if line.unwrap().contains("locked ") {
                 return held;
             }
         }
