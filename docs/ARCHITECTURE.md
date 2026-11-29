@@ -390,7 +390,7 @@ Owners never need Rust or Node: they download `blog`, and `blog` downloads the r
   2. In a clean checkout of main: `cargo run -p plumblog-cli --bin blog-release -- keygen release/`. It writes `release/minisign.pub` and prints the secret key once.
   3. In the `release` environment (not Repository secrets), Add environment secret `PLUMBLOG_RELEASE_KEY` with the printed secret. Then clear the terminal; the secret is kept nowhere else.
   4. Commit `release/minisign.pub` through a PR. Only releases cut after it merges are signed with this key.
-- Cutting a release: set the workspace version, merge to main, push tag `vX.Y.Z`; the workflow builds the bundle and every binary with the bundle's hash baked in, signs `SHA256SUMS`, verifies it with the real minisign, attests and uploads to a draft release. A human checks the draft and publishes it; only published releases are "latest".
+- Cutting a release: set the workspace version, merge to main, push tag `vX.Y.Z`; the workflow builds the bundle and every binary with the bundle's hash baked in, signs `SHA256SUMS`, verifies it with the real minisign, attests and uploads to a draft release. A human checks the draft, adds the Unreleased section of `CHANGELOG.md` to its notes (then empties that section in a PR) and publishes it; only published releases are "latest".
 
 ## Documentation
 

@@ -705,6 +705,7 @@ theme_rollback_no_record = "No theme push is recorded in {path}, so there is no 
 unknown = "unknown"
 reason_empty = "the file is empty"
 reason_format = "the content is not a blog lock"
+reason_io = "the file could not be read"
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,

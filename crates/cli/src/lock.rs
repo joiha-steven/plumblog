@@ -67,7 +67,13 @@ impl Lock {
                             Unknown::Empty => cx.text.t(key!("cli.lock.reason_empty"), &[]),
                             Unknown::Format => cx.text.t(key!("cli.lock.reason_format"), &[]),
                             // Windows: the locked range cannot be read through another handle.
-                            Unknown::Io(e) => e.to_string(),
+                            // The OS text is not localized: it goes to stderr for the log, the
+                            // message stays in the user's language.
+                            Unknown::Io(e) => {
+                                let detail = format!("{shown}: {e}");
+                                eprintln!("{detail}");
+                                cx.text.t(key!("cli.lock.reason_io"), &[])
+                            }
                         };
                         fail(
                             key!("cli.error.deploy_locked_unknown"),
@@ -333,6 +339,7 @@ mod tests {
         if cfg!(windows) {
             // The holder's locked content cannot be read there: refused as unknown.
             assert!(msg.contains("cannot read which run"), "{msg}");
+            assert!(msg.contains("the file could not be read"), "{msg}");
             return;
         }
         assert!(msg.contains(&format!("process {}", child.pid())), "{msg}");

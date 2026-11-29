@@ -689,6 +689,7 @@ theme_rollback_no_record = "Trong {path} không có lần đẩy giao diện nà
 unknown = "không rõ"
 reason_empty = "tệp trống"
 reason_format = "nội dung không phải khoá của blog"
+reason_io = "không đọc được tệp"
 
 [cli.reason]
 # Lý do một file phát hành hay chữ ký bị từ chối: phần {reason} của release.archive_invalid,
