@@ -34,11 +34,26 @@ fn highlight_defaults_to_yellow_and_takes_a_color_tag() {
 }
 
 #[test]
-fn braces_that_are_not_a_color_tag_stay_text() {
+fn color_names_ignore_case() {
     assert_eq!(
         html("=={Green}b=="),
-        p("<mark data-color=\"yellow\">{Green}b</mark>")
+        p("<mark data-color=\"green\">b</mark>")
     );
+    assert_eq!(html("=={PINK}b=="), p("<mark data-color=\"pink\">b</mark>"));
+    assert_eq!(
+        html("=={Blue}b=="),
+        p("<mark data-color=\"yellow\">b</mark>")
+    );
+}
+
+#[test]
+fn an_empty_highlight_shows_nothing() {
+    assert_eq!(html("a =={green}== b"), p("a  b"));
+    assert_eq!(html("a =={Pink}== b"), p("a  b"));
+}
+
+#[test]
+fn braces_that_are_not_a_color_tag_stay_text() {
     assert_eq!(
         html("=={} b=="),
         p("<mark data-color=\"yellow\">{} b</mark>")

@@ -30,6 +30,7 @@ test("an unlisted file gets a stable shard in range", () => {
 
 test("WORKER_TEST_SHARD is parsed strictly", () => {
   assert.equal(parseShard(undefined), undefined);
-  assert.equal(parseShard("2/2"), 2);
-  for (const bad of ["0/2", "3/2", "1/3", "x", "1"]) assert.throws(() => parseShard(bad), /WORKER_TEST_SHARD/, bad);
+  const n = SHARD_COUNT;
+  assert.equal(parseShard(`${n}/${n}`), n);
+  for (const bad of [`0/${n}`, `${n + 1}/${n}`, `1/${n + 1}`, "x", "1"]) assert.throws(() => parseShard(bad), /WORKER_TEST_SHARD/, bad);
 });

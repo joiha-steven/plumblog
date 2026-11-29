@@ -74,6 +74,8 @@
 .cm-strike { text-decoration: line-through; text-decoration-color: var(--mark); }
 /* Highlight and underline: the flat look of the writer style; the preview draws the theme's. */
 .cm-hl { background: var(--hl-yellow); border-radius: var(--r-4); }
+/* Dimmed marks and accent links lack contrast on a marker: on one, everything is ink. */
+.cm-hl, .cm-hl .cm-mk, .cm-hl .cm-link, .cm-hl .cm-url, .cm-hl .cm-fnref { color: var(--ink-text) !important; }
 .cm-hl-green { background: var(--hl-green); }
 .cm-hl-pink { background: var(--hl-pink); }
 .cm-ul { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: var(--sp-4); }

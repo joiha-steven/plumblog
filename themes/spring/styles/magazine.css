@@ -84,6 +84,8 @@ mark {
 }
 mark[data-color="green"] { --mark: var(--c-mark-green); }
 mark[data-color="pink"] { --mark: var(--c-mark-pink); }
+/* On a marker, links and note numbers keep the text color, so any accent stays readable. */
+mark a, mark a:hover, mark .fnref a { color: inherit; }
 u {
   text-decoration: none;
   padding-bottom: .14em;

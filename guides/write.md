@@ -42,7 +42,7 @@ CommonMark and GFM, footnotes, math (`$...$`, `$$...$$`), GitHub alerts (`> [!NO
 `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`). No raw HTML: tags are dropped. An image alone in a
 paragraph is a figure; its title is the caption: `![alt](/media/12/heron.jpg "A heron")`.
 A YouTube or Vimeo URL alone on a line is an embed. Highlight: `==text==` (yellow),
-`=={green}text==`, `=={pink}text==`; underline: `++text++`; use them sparingly, for the words a
+`=={green}text==`, `=={pink}text==` (color names in any case); underline: `++text++`; use them sparingly, for the words a
 reader must not miss. The title is the only top heading: start the body at `##`.
 
 ## Media

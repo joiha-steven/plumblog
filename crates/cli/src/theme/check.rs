@@ -241,13 +241,12 @@ fn pairs(palette: &BTreeMap<String, String>) -> Vec<(String, String)> {
             .filter(|k| k.starts_with("syn-"))
             .map(|k| (k.clone(), "surface".to_owned())),
     );
-    // Highlighter colors are optional (browsers draw `mark` themselves); text sits on them.
-    v.extend(
-        palette
-            .keys()
-            .filter(|k| k.starts_with("mark-"))
-            .map(|k| ("text".to_owned(), k.clone())),
-    );
+    // Highlighter colors are optional (browsers draw `mark` themselves); text sits on them,
+    // and so can the accent (a link or note number inside a highlight).
+    for k in palette.keys().filter(|k| k.starts_with("mark-")) {
+        v.push(("text".to_owned(), k.clone()));
+        v.push(("accent".to_owned(), k.clone()));
+    }
     v
 }
 

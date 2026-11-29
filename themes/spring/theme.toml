@@ -86,7 +86,8 @@ default = true
 
 # Each key becomes a CSS custom property --c-<key>. Both modes must define the same keys.
 # Contrast on bg: text >= 7:1; text-2 and accent >= 4.5:1. Syntax colors >= 4.5:1 on surface.
-# mark-*: the three highlighter colors behind text (`text` on each >= 4.5:1); each style draws them.
+# mark-*: the three highlighter colors behind text (`text` and `accent` on each >= 4.5:1); each style
+# draws them.
 # Neutrals lean slightly toward the plum accent so greys read as chosen, not default.
 [colors.light]
 bg = "#ffffff"
@@ -138,6 +139,6 @@ syn-type = "#c7adf2"
 syn-comment = "#8d838b"
 syn-property = "#86cdd6"
 syn-punct = "#a59aa2"
-mark-yellow = "#5a4a12"
+mark-yellow = "#5c3f0c"
 mark-green = "#1f4a2c"
 mark-pink = "#5a2448"

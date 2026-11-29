@@ -57,4 +57,6 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 mark { --mark: var(--c-mark-yellow); color: var(--c-text); background: var(--mark); border-radius: .2em; padding: .04em .14em; margin: 0 -.04em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 mark[data-color="green"] { --mark: var(--c-mark-green); }
 mark[data-color="pink"] { --mark: var(--c-mark-pink); }
+/* On a marker, links and note numbers keep the text color, so any accent stays readable. */
+mark a, mark a:hover, mark .fnref a { color: inherit; }
 u { text-decoration: underline .085em currentColor; text-underline-offset: .2em; text-decoration-skip-ink: auto; }

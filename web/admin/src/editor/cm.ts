@@ -246,7 +246,7 @@ const footnoteRefs = ViewPlugin.fromClass(
 // rules (crates/markdown/src/marks.rs): no letter or digit outside, no space inside the ends.
 // The preview shows the exact result.
 const INLINE_MARK =
-  /(?<![\p{L}\p{N}\p{M}=\\])(==(?:\{([a-z]{1,16})\})?)(?=[^\s=])(.*?[^\s\\])==(?![\p{L}\p{N}\p{M}=])|(?<![\p{L}\p{N}\p{M}+\\])\+\+(?=[^\s+])(.*?[^\s\\])\+\+(?![\p{L}\p{N}\p{M}+])/gu;
+  /(?<![\p{L}\p{N}\p{M}=\\])(==(?:\{([a-zA-Z]{1,16})\})?)(?=[^\s=])(.*?[^\s\\])==(?![\p{L}\p{N}\p{M}=])|(?<![\p{L}\p{N}\p{M}+\\])\+\+(?=[^\s+])(.*?[^\s\\])\+\+(?![\p{L}\p{N}\p{M}+])/gu;
 const dim = Decoration.mark({ class: "cm-mk" });
 const underline = Decoration.mark({ class: "cm-ul" });
 const markers = Object.fromEntries(HIGHLIGHTS.map((c) => [c, Decoration.mark({ class: `cm-hl cm-hl-${c}` })]));
@@ -276,7 +276,7 @@ const inlineMarks = ViewPlugin.fromClass(
             if (inCode(v.state, at + 1)) continue;
             const end = at + m[0].length;
             const [open, color, body] = m[1] ? [m[1], m[2], m[3] ?? ""] : ["++", undefined, m[4] ?? ""];
-            const deco = m[1] ? (markers[color ?? ""] ?? markers[HIGHLIGHTS[0]]) : underline;
+            const deco = m[1] ? (markers[color?.toLowerCase() ?? ""] ?? markers[HIGHLIGHTS[0]]) : underline;
             if (!deco) continue;
             b.add(at, at + open.length, dim);
             b.add(at + open.length, at + open.length + body.length, deco);

@@ -155,3 +155,28 @@ fn hostile_comment_renders_in_linear_work() {
         report(&format!("comment {what}, 5,000 chars"), small, BUDGET);
     }
 }
+
+/// Highlight and underline delimiters that never pair (`marks.rs`): each closer must not
+/// search the open delimiters of the other kind again. A post body is at most 160 KiB.
+#[test]
+fn unpaired_highlight_delimiters_render_in_linear_work() {
+    let sized = |n: usize| {
+        [
+            (
+                "open underline, close highlight",
+                format!("{}{}", "++x ".repeat(n), "x== ".repeat(n)),
+            ),
+            (
+                "open highlight, close underline",
+                format!("{}{}", "==x ".repeat(n), "x++ ".repeat(n)),
+            ),
+            ("alternating", "++x x== ".repeat(n)),
+        ]
+    };
+    for ((what, small_src), (_, big_src)) in sized(4_000).into_iter().zip(sized(16_000)) {
+        let run = |src: &str| assert!(!render(src, Options::default()).html.is_empty());
+        let small = measure(&small_src, 4, || run(&small_src));
+        let big = measure(&big_src, 4, || run(&big_src));
+        scales_linearly(&format!("marks, {what}"), small.0, big.0);
+    }
+}

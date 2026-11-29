@@ -17,7 +17,7 @@ import { HREF, editHref, go } from "../router";
 import { closePop, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
 import { createEditor, inCode, removeCard, showCard } from "./cm";
-import { HIGHLIGHTS, countWords, heading, highlight, link, linePrefix, wrap } from "./commands";
+import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePrefix, wrap } from "./commands";
 import { libraryContent } from "./library";
 import { mdAlt, mdUrl } from "./md-text";
 import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey, startState } from "./drafts";
@@ -971,19 +971,31 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     openPop(btn, menu, toolName("heading"), { below: true });
   };
   const highlightMenu = (btn: HTMLElement) => {
+    // The color already on the selection shows as selected; picking it again removes it.
+    const current = highlightAt(view);
     const pots = h(
       "div",
       { class: "pots", role: "menu", "aria-label": toolName("highlight") },
       ...HIGHLIGHTS.map((c) => {
         // i18n: admin.editor.color.yellow admin.editor.color.green admin.editor.color.pink
         const name = t(`admin.editor.color.${c}`);
-        const pot = h("button", { class: "pot", type: "button", role: "menuitem", "aria-label": name, title: name, onclick: () => (closePop(false), highlight(view, c)) });
+        const pot = h("button", {
+          class: "pot",
+          type: "button",
+          role: "menuitemradio",
+          "aria-checked": String(c === current),
+          "aria-label": name,
+          title: name,
+          onclick: () => (closePop(false), highlight(view, c)),
+        });
         pot.style.setProperty("--pot-color", `var(--hl-${c})`);
         return pot;
       }),
     );
     pots.addEventListener("mousedown", (e) => e.preventDefault());
-    openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots" });
+    // A pointer leaves focus in the text (keys and menus never take it): it stays there, so no
+    // focus ring shows on a pot nobody tabbed to. From the keyboard, focus moves to the pots.
+    openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots", keepFocus: view.hasFocus });
   };
   const moreMenu = (btn: HTMLElement) => {
     const hidden = TOOLS.flat().filter((x) => x.id !== "heading" && !toolbar.querySelector<HTMLElement>(`[data-tool="${x.id}"]`)?.offsetParent);

@@ -20,7 +20,7 @@ pub const HIGHLIGHT_COLORS: &[&str] = &["yellow", "green", "pink"];
 /// starts with `<`, so it can never look like one (and any that did is dropped below).
 pub(crate) const SENTINEL: char = '\0';
 
-/// A color name is short lowercase ASCII inside braces right after the opener.
+/// A color name is short ASCII letters (any case) inside braces right after the opener.
 const MAX_COLOR_LEN: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,7 +103,24 @@ struct Open {
     run: usize,
     at: usize,
     kind: Kind,
-    scope: usize,
+}
+
+/// One element's share of the open-delimiter stack: its entries start at `base`. Below
+/// `bottom[kind]` there is no opener of that kind (an earlier closer searched there and found
+/// none), so no closer searches it again and matching stays linear (`CommonMark`'s
+/// `openers_bottom`).
+struct Scope {
+    base: usize,
+    bottom: [usize; 2],
+}
+
+impl Scope {
+    fn at(base: usize) -> Self {
+        Self {
+            base,
+            bottom: [base; 2],
+        }
+    }
 }
 
 /// One replacement inside a run: `len` source bytes at `at` become `html`.
@@ -166,8 +183,7 @@ fn runs(events: &[Event], literal: &[(bool, bool)]) -> Vec<Run> {
 fn pair(events: &[Event], runs: &[Run]) -> Vec<Vec<Edit>> {
     let mut edits: Vec<Vec<Edit>> = runs.iter().map(|_| Vec::new()).collect();
     let mut stack: Vec<Open> = Vec::new();
-    let mut scopes = vec![0usize];
-    let mut next_scope = 1;
+    let mut scopes = vec![Scope::at(0)];
     let mut opaque_depth = 0usize;
     let mut run_at = 0;
     let mut i = 0;
@@ -177,22 +193,24 @@ fn pair(events: &[Event], runs: &[Run]) -> Vec<Vec<Edit>> {
                 if opaque(t) {
                     opaque_depth += 1;
                 }
-                scopes.push(next_scope);
-                next_scope += 1;
+                scopes.push(Scope::at(stack.len()));
             }
             Event::End(t) => {
                 if opaque_end(*t) {
                     opaque_depth -= 1;
                 }
-                let gone = scopes.pop().unwrap_or(0);
-                while stack.last().is_some_and(|o| o.scope == gone) {
-                    stack.pop();
+                // Delimiters left open in the element stay text.
+                if let Some(gone) = scopes.pop() {
+                    stack.truncate(gone.base);
+                }
+                if scopes.is_empty() {
+                    scopes.push(Scope::at(0));
                 }
             }
             Event::Text(_) => {
                 let r = &runs[run_at];
                 if opaque_depth == 0 {
-                    let scope = *scopes.last().unwrap_or(&0);
+                    let scope = scopes.last_mut().expect("never empty");
                     let before = edge(r.first.checked_sub(1).and_then(|j| events.get(j)));
                     let after = edge(events.get(r.last + 1));
                     scan(runs, run_at, scope, (before, after), &mut stack, &mut edits);
@@ -213,7 +231,7 @@ fn pair(events: &[Event], runs: &[Run]) -> Vec<Vec<Edit>> {
 fn scan(
     runs: &[Run],
     run: usize,
-    scope: usize,
+    scope: &mut Scope,
     (before, after): (Class, Class),
     stack: &mut Vec<Open>,
     edits: &mut [Vec<Edit>],
@@ -240,25 +258,27 @@ fn scan(
             let closes = right && (!left || next == Class::Punct);
             let kind = if c == b'=' { Kind::Mark } else { Kind::Under };
             // The nearest open delimiter of this kind in this element; any above it stay text.
+            let k = kind as usize;
             let found = if closes {
-                stack
-                    .iter()
-                    .rposition(|o| o.scope != scope || o.kind == kind)
-                    .filter(|&k| stack[k].scope == scope)
+                let hit = (scope.bottom[k]..stack.len())
+                    .rev()
+                    .find(|&j| stack[j].kind == kind);
+                if hit.is_none() {
+                    scope.bottom[k] = stack.len();
+                }
+                hit
             } else {
                 None
             };
-            if let Some(k) = found {
-                let open = stack.remove(k);
-                stack.truncate(k);
+            if let Some(j) = found {
+                let open = stack.remove(j);
+                stack.truncate(j);
+                for b in &mut scope.bottom {
+                    *b = (*b).min(j);
+                }
                 close(runs, &open, (run, at), edits);
             } else if opens {
-                stack.push(Open {
-                    run,
-                    at,
-                    kind,
-                    scope,
-                });
+                stack.push(Open { run, at, kind });
             }
         }
         at = end;
@@ -275,15 +295,21 @@ fn close(runs: &[Run], open: &Open, (run, at): (usize, usize), edits: &mut [Vec<
             (format!("<mark data-color=\"{color}\">"), "</mark>", len)
         }
     };
+    // Nothing between the marks (`=={green}==`): nothing to show.
+    let empty = open.run == run && open.at + 2 + tag_len == at;
     edits[open.run].push(Edit {
         at: open.at,
         len: 2 + tag_len,
-        html: open_html,
+        html: if empty { String::new() } else { open_html },
     });
     edits[run].push(Edit {
         at,
         len: 2,
-        html: close_html.to_owned(),
+        html: if empty {
+            String::new()
+        } else {
+            close_html.to_owned()
+        },
     });
 }
 
@@ -299,13 +325,13 @@ fn color_tag(r: &Run, from: usize, limit: usize) -> (&'static str, usize) {
     };
     let name = &rest[1..end];
     let typed = r.literal[from..=from + end].iter().all(|&l| l);
-    if name.is_empty() || !name.iter().all(u8::is_ascii_lowercase) || !typed || from + end >= limit
+    if name.is_empty() || !name.iter().all(u8::is_ascii_alphabetic) || !typed || from + end >= limit
     {
         return default;
     }
     let color = HIGHLIGHT_COLORS
         .iter()
-        .find(|c| c.as_bytes() == name)
+        .find(|c| c.as_bytes().eq_ignore_ascii_case(name))
         .unwrap_or(&HIGHLIGHT_COLORS[0]);
     (color, end + 1)
 }
@@ -328,7 +354,9 @@ fn emit<'a>(events: Vec<Event<'a>>, runs: &[Run], edits: Vec<Vec<Edit>>) -> Vec<
             if e.at > from {
                 out.push(Event::Text(r.text[from..e.at].to_owned().into()));
             }
-            out.push(Event::InlineHtml(format!("{SENTINEL}{}", e.html).into()));
+            if !e.html.is_empty() {
+                out.push(Event::InlineHtml(format!("{SENTINEL}{}", e.html).into()));
+            }
             from = e.at + e.len;
         }
         if from < r.text.len() {
