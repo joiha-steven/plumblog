@@ -36,6 +36,11 @@ Done:
   - Setup language fix (#127).
   - Theme tag smoke check (#118).
   - Theme push carries fonts (#153, #110 verified on a throwaway site).
+  - A killed `blog` run no longer blocks the folder (#200): `.blog-deploy.lock` is an OS file
+    lock the kernel frees when a run ends however it ends; a held lock refuses, naming the
+    holder's pid, host, start and command. Network drives may ignore it: one machine per folder.
+    Windows is unverified until the first release run tests it; older `blog` versions refuse a
+    folder with the file (CHANGELOG.md).
 - **CI and checks.**
   - Two CI shards, ~11 min (#169, #170).
   - Machine-wide check lock (#155).

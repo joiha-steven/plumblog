@@ -8,6 +8,7 @@ pub mod d1;
 pub mod deploy;
 pub mod dump;
 pub mod help;
+mod lock;
 pub mod migrations;
 pub mod release;
 pub mod restore;
