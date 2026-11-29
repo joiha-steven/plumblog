@@ -252,8 +252,8 @@ const valid = (b) => {
 // The day's salt: 32 random bytes in R2 at stats/salt/<UTC day>, so no hit touches D1. Read
 // from this isolate's copy, else the colo's Cache API (until the next UTC midnight), else R2,
 // where a put that succeeds only while the key is absent creates it: two first hits of a day
-// (any isolate, any colo) agree, as the loser reads the winner's. At most 4 subrequests, on an
-// isolate's first hit of the day. Older days are deleted by the nightly rollup.
+// (any isolate, any colo) agree, as the loser reads the winner's. 4 subrequests on an isolate's
+// first hit of the day (2 more to replace a corrupt salt, once); none after.
 let salt;
 async function daySalt(env, host, day, ttl) {
   if (salt?.[0] === day) return salt[1];
@@ -266,12 +266,28 @@ async function daySalt(env, host, day, ttl) {
     warnOnce("stats.cache_failed: ", e);
   }
   if (s?.length !== 32) {
+    const R = env.MEDIA;
     const key = `stats/salt/${day}`;
     const mine = crypto.getRandomValues(new Uint8Array(32));
-    if (await env.MEDIA.put(key, mine, { onlyIf: new Headers({ "if-none-match": "*" }) })) s = mine;
-    else {
-      const o = await env.MEDIA.get(key);
-      s = new Uint8Array(o ? await o.arrayBuffer() : 0);
+    const read = async () => {
+      const o = await R.get(key);
+      return [o, new Uint8Array(o ? await o.arrayBuffer() : 0)];
+    };
+    if (await R.put(key, mine, { onlyIf: new Headers({ "if-none-match": "*" }) })) {
+      s = mine;
+      // The day's one winner deletes yesterday's salt, so its life never waits on the nightly
+      // run. A failure loses no view: logged, and that run deletes it.
+      const old = `stats/salt/${new Date(Date.parse(day) - 864e5).toISOString().slice(0, 10)}`;
+      await R.delete(old).catch((e) => console.error(`stats.salt_delete_failed: ${old}: ${e}`));
+    } else {
+      let o;
+      [o, s] = await read();
+      // A corrupt salt would lose the whole day: replace it, only if it is still that object,
+      // else read whoever replaced it first.
+      if (o && s.length !== 32) {
+        console.error(`stats.hit_failed: ${key}: ${s.length} bytes, replaced`);
+        s = (await R.put(key, mine, { onlyIf: { etagMatches: o.etag } })) ? mine : (await read())[1];
+      }
     }
     // Never a point with an index from a bad salt: the hit fails (stats.hit_failed).
     if (s.length !== 32) throw new Error(`${key}: ${s.length} bytes`);
@@ -342,6 +358,9 @@ async function hit(req, url, env) {
   if (b.k === "h") return point(env, hash, ["depth", p, "", "", "", "", "", "", "", "", "", "", "", ""], [0, 0, b.d0, b.d1, b.e, 0, 0]), bare();
   const key = `https://${url.host}/__pb_uv/${hash}`;
   const nv = await firstToday(key, ttl);
+  // A new visitor skips the post flag lookup (one subrequest fewer). If the visitor flag was
+  // evicted or its put failed while a post flag stayed, that post counts the visitor again:
+  // a known error (docs/ARCHITECTURE.md, Analytics).
   const np = await firstToday(key + p, ttl, nv);
   const q = new URLSearchParams(b.s ?? "");
   const cut = (k) => [...(q.get(k) ?? "").toLowerCase()].slice(0, 64).join("");

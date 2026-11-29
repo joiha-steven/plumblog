@@ -549,7 +549,36 @@ test("a new UTC day: a new salt and a different index for the same IP and user a
   assert.notEqual(b.indexes[0], a.indexes[0]);
   assert.equal(b.indexes[0], indexFor(saltB, ip));
   assert.deepEqual(b.doubles.slice(0, 2), [1, 1], "a new visitor again");
-  assert.deepEqual(saltObjects().map((o) => o.key).slice(-2), [saltKey(5), saltKey(6)]);
+  // The new day's first hit deleted the day before's salt.
+  assert.deepEqual(saltObjects().map((o) => o.key).slice(-1), [saltKey(6)]);
+  assert.equal(await r2Hex(saltKey(5)), null);
+});
+
+test("the day's first hit deletes yesterday's salt, in at most 8 subrequests", async () => {
+  await clock(8);
+  await withCalls(view());
+  assert.notEqual(await r2Hex(saltKey(8)), null);
+  await clock(9);
+  const first = await withCalls(view());
+  assert.equal(await r2Hex(saltKey(8)), null, "yesterday's salt deleted");
+  assert.deepEqual(saltObjects().filter((o) => o.key === saltKey(9)), [{ key: saltKey(9), size: 32 }]);
+  // r2: winning put, delete; cache: salt lookup and put, visitor flag lookup and put, post flag put.
+  assert.deepEqual(first.calls, { d1: 0, r2: 2, cache: 5, fetch: 0, ae: 1 });
+  console.log(`stats hit subrequests: load hit, day's first (winner): ${first.total} ${JSON.stringify(first.calls)}`);
+});
+
+test("a corrupt salt is replaced once (logged) and the day keeps one good salt", async () => {
+  await clock(10);
+  assert.equal((await fetch(`${worker.url}/__stats/r2?key=${saltKey()}`, { method: "PUT", body: "0102030405" })).status, 200);
+  const ip = freshIp();
+  const a = await withCalls(view(), { ip });
+  const salt = await r2Hex(saltKey());
+  assert.equal(salt.length, 64, "32 bytes now in R2");
+  assert.equal(a.p.indexes[0], indexFor(salt, ip));
+  await logged(/stats\.hit_failed: stats\/salt\/\d{4}-\d\d-\d\d: 5 bytes, replaced/);
+  const b = await withCalls(view({ p: "/another-post" }), { ip });
+  assert.equal(b.p.indexes[0], a.p.indexes[0]);
+  assert.equal(await r2Hex(saltKey()), salt);
 });
 
 test("R2 failing: 204, stats.hit_failed logged, no point; the day's next hit makes a good salt", async () => {
