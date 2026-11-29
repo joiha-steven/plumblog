@@ -80,8 +80,10 @@ From the repo root, with CLOUDFLARE_API_TOKEN exported:
 scripts/drill-teardown plumblog-drill-<topic>
 ```
 
-It does the following:
+It names the account it works in, and refuses to run if the token sees more than one account
+and `CLOUDFLARE_ACCOUNT_ID` is unset. It does the following:
 1. Empties R2 through the REST API (the page store adds objects of its own) and deletes the bucket.
+   A pass that deletes nothing stops with `LEFT: R2 objects ...`.
 2. Deletes the Worker, D1 and the Turnstile widget.
 3. Prints `gone:` or `LEFT:` for each one, and exits 1 if anything is left.
 
