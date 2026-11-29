@@ -44,19 +44,23 @@ pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: b
     } else {
         ""
     };
-    // The generated mark is drawn inside the maskable safe zone, so it is declared maskable
-    // too: two entries, as Chrome warns against the combined "any maskable". An uploaded icon
-    // keeps only "any": its padding is unknown.
-    let entry = |purpose: &str| {
+    // The generated mark has a padded variant for maskable use: two entries, as Chrome warns
+    // against the combined "any maskable". An uploaded icon keeps only "any": its padding is
+    // unknown.
+    let entry = |icon: &str, purpose: &str| {
         format!(
             "{{\"src\":{icon},\"sizes\":\"any\"{kind},\"purpose\":\"{purpose}\"}}",
             icon = q(icon)
         )
     };
     let icons = if generated {
-        format!("{},{}", entry("any"), entry("maskable"))
+        format!(
+            "{},{}",
+            entry(icon, "any"),
+            entry(routes::ICON_MASKABLE, "maskable")
+        )
     } else {
-        entry("any")
+        entry(icon, "any")
     };
     // The manifest has no dark-mode colors: both are the theme's light background (the
     // `theme-color` metas cover open pages in either mode).
@@ -72,8 +76,17 @@ pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: b
 }
 
 impl<S: ReaderSource> Pages<'_, S> {
-    /// The default site mark on the theme's accent, on its light plate.
+    /// The default site mark for tabs and `purpose: any`: the accent disc, no plate.
     pub(super) fn icon_svg(&self) -> String {
+        crate::mark::svg_tab(
+            &self.settings.title,
+            self.light("accent"),
+            self.light("on-accent"),
+        )
+    }
+
+    /// The same mark on the theme's light plate, inside the maskable safe zone.
+    pub(super) fn icon_maskable_svg(&self) -> String {
         crate::mark::svg(
             &self.settings.title,
             self.light("bg"),

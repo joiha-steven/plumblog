@@ -23,10 +23,16 @@ fn the_default_icon_is_the_first_letter_on_the_accent() {
     let svg = body(&db, "/icon.svg");
     assert!(svg.starts_with("<svg "), "{svg}");
     assert!(svg.contains(">P</text>"), "Plum Notes -> P: {svg}");
-    // The theme's light plate and accent, not the admin's colors.
-    assert!(svg.contains("fill=\"#8a2d6f\""), "{svg}");
-    assert!(svg.contains("fill=\"#ffffff\""), "{svg}");
-    assert!(!svg.contains("#e0804b"));
+    // The tab icon: the theme's accent disc filling the square, no plate behind it.
+    assert!(!svg.contains("<rect"), "no plate: {svg}");
+    assert!(svg.contains("<circle cx=\"256\" cy=\"256\" r=\"256\" fill=\"#8a2d6f\""));
+    assert!(!svg.contains("#e0804b"), "not the admin's colors");
+    // The maskable variant keeps the light plate and the padded disc.
+    let mask = body(&db, "/icon-maskable.svg");
+    assert!(mask.contains("<rect width=\"512\" height=\"512\" fill=\"#ffffff\""));
+    assert!(mask.contains("r=\"150\" fill=\"#8a2d6f\""), "{mask}");
+    assert!(mask.contains(">P</text>"));
+    assert!(!mask.contains("#e0804b"));
     set(&db, "site_title", "\"\u{110}\u{E0} L\u{1EA1}t\"");
     assert!(body(&db, "/icon.svg").contains(">\u{110}</text>"));
     set(&db, "site_title", "\"<b>&x\"");
@@ -49,7 +55,8 @@ fn the_manifest_names_the_site_and_points_at_the_icon() {
     assert_eq!(m["icons"][0]["type"], "image/svg+xml");
     assert_eq!(m["icons"][0]["purpose"], "any");
     // The mark sits inside the safe zone: also maskable, as its own entry.
-    assert_eq!(m["icons"][1]["src"], "/icon.svg");
+    assert_eq!(m["icons"][1]["src"], "/icon-maskable.svg");
+    assert_eq!(m["icons"][1]["type"], "image/svg+xml");
     assert_eq!(m["icons"][1]["purpose"], "maskable");
     assert_eq!(m["icons"].as_array().unwrap().len(), 2);
     let home = body(&db, "/");

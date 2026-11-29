@@ -18,6 +18,21 @@ font-size=\"170\" font-weight=\"600\" fill=\"{}\">{}</text></svg>",
     )
 }
 
+/// The tab and "any" variant: no plate, the disc fills the square, so it stays readable at
+/// 16 px and sits cleanly on a light or a dark tab strip. The letter is scaled to the disc.
+pub fn svg_tab(site: &str, disc: &str, ink: &str) -> String {
+    let letter = first_cluster(site.trim()).to_uppercase();
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">\
+<circle cx=\"256\" cy=\"256\" r=\"256\" fill=\"{}\"/>\
+<text x=\"256\" y=\"256\" dy=\".35em\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\" \
+font-size=\"300\" font-weight=\"600\" fill=\"{}\">{}</text></svg>",
+        escape(disc),
+        escape(ink),
+        escape(&letter)
+    )
+}
+
 pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")

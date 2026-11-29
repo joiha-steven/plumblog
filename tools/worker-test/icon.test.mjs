@@ -48,7 +48,14 @@ test("the default icon is a cached SVG of the site's first letter", async () => 
   assert.ok(res.headers.get("etag"));
   const svg = await res.text();
   assert.match(svg, />\u0110<\/text>/);
-  assert.match(svg, /fill="#8a2d6f"/, "the theme accent");
+  assert.match(svg, /<circle cx="256" cy="256" r="256" fill="#8a2d6f"/, "the theme accent disc fills the square");
+  assert.doesNotMatch(svg, /<rect/, "no plate in the tab icon");
+  const mask = await get("/icon-maskable.svg");
+  assert.equal(mask.status, 200);
+  assert.equal(mask.headers.get("content-type"), "image/svg+xml");
+  assert.equal(mask.headers.get("cache-control"), "public, max-age=300, s-maxage=31536000");
+  assert.match(await mask.text(), /<rect width="512" height="512" fill="#ffffff"\/><circle[^>]*r="150"/);
+  assert.equal((await get("/icon-maskable.svg", "HEAD")).status, 200);
   const head = await get("/icon.svg", "HEAD");
   assert.equal(head.status, 200);
   assert.equal(head.headers.get("content-type"), "image/svg+xml");
@@ -69,7 +76,7 @@ test("the manifest is what an installable app needs", async () => {
   assert.match(m.theme_color, /^#[0-9a-f]{6}$/);
   assert.deepEqual(m.icons, [
     { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
-    { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "maskable" },
+    { src: "/icon-maskable.svg", sizes: "any", type: "image/svg+xml", purpose: "maskable" },
   ]);
   assert.equal(res.headers.get("cache-control"), "public, max-age=300, s-maxage=31536000");
   assert.ok(res.headers.get("etag"), "versioned ETag kept");

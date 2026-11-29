@@ -93,6 +93,8 @@ pub enum Route {
     /// `/icon.svg` (the generated mark), `/manifest.webmanifest` and `/favicon.ico` (a redirect
     /// to the site icon). The dots keep them out of the post slug space.
     Icon,
+    /// `/icon-maskable.svg`: the mark on a plate with padding, for the manifest's maskable entry.
+    IconMaskable,
     Manifest,
     Favicon,
     /// One canonical URL per page: `/page/1` and trailing slashes redirect.
@@ -168,6 +170,7 @@ pub fn parse(path: &str) -> Route {
         ["robots.txt"] => Route::Robots,
         ["llms.txt"] => Route::Llms,
         ["icon.svg"] => Route::Icon,
+        ["icon-maskable.svg"] => Route::IconMaskable,
         ["manifest.webmanifest"] => Route::Manifest,
         ["favicon.ico"] => Route::Favicon,
         [file] if FeedFormat::from_file(file).is_some() => Route::Feed {
@@ -316,6 +319,7 @@ pub fn author_in(lang: &str, default_lang: &str, slug: &str, n: usize) -> String
 /// The default language's search page; results are `?q=` on it.
 /// The generated site mark; `/favicon.ico` and the manifest point here when no icon is set.
 pub const ICON: &str = "/icon.svg";
+pub const ICON_MASKABLE: &str = "/icon-maskable.svg";
 
 pub const SEARCH: &str = "/search";
 

@@ -708,6 +708,7 @@ async fn route(
         Route::Robots => return Ok(doc(docs::TEXT, docs::robots(origin))),
         Route::Llms => return Ok(doc(docs::TEXT, p.llms(&settings).await?)),
         Route::Icon => return Ok(doc(docs::SVG, p.icon_svg())),
+        Route::IconMaskable => return Ok(doc(docs::SVG, p.icon_maskable_svg())),
         Route::Manifest => return Ok(doc(docs::MANIFEST, p.manifest())),
         Route::Favicon => return Ok(favicon(&settings)),
         // `/<seg>/search` where `seg` is no site language: an ordinary post path as before.
