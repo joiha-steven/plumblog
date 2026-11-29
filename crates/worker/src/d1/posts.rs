@@ -9,6 +9,8 @@ use plumblog_store::{
 };
 use worker::wasm_bindgen::JsValue;
 
+use super::redirects::live_paths_of;
+
 use super::{
     D1Store, Row, bound, bump_if, flag, int, invalid, limit, not_found, probe_limit, storage, text,
 };
@@ -352,9 +354,11 @@ impl PostStore for D1Store {
         // published takes its path back from any redirect away from it.
         let take_path = self.stmt(
             "restore_post_take_path",
-            "DELETE FROM redirects WHERE from_path = (SELECT '/' || lang || '/' || slug \
-             FROM posts WHERE id = ? AND status = 'trashed' AND trashed_from = 'published')",
-            &[bound(id.0)],
+            &format!(
+                "DELETE FROM redirects WHERE from_path IN {}",
+                live_paths_of("id = ? AND status = 'trashed' AND trashed_from = 'published'")
+            ),
+            &[bound(id.0), bound(id.0)],
         )?;
         let results = self
             .batch("restore_post", vec![bump, take_path, up])
@@ -380,8 +384,18 @@ impl PostStore for D1Store {
             "DELETE FROM posts WHERE id = ? AND status = 'trashed'",
             &[bound(id.0)],
         )?;
-        let results = self.batch("delete_post", vec![fts, del]).await?;
-        if Self::changes("delete_post", &results[1])? == 0 {
+        // Rows that pointed at the post's path (either spelling) have no page to reach now;
+        // while it only sat in the trash they stayed, for a restore.
+        let rows = self.stmt(
+            "delete_post_redirects",
+            &format!(
+                "DELETE FROM redirects WHERE to_path IN {}",
+                live_paths_of("id = ? AND status = 'trashed'")
+            ),
+            &[bound(id.0), bound(id.0)],
+        )?;
+        let results = self.batch("delete_post", vec![fts, rows, del]).await?;
+        if Self::changes("delete_post", &results[2])? == 0 {
             return Err(explain_miss(self, id, "must be trashed before it is deleted").await);
         }
         Ok(())
@@ -396,10 +410,10 @@ impl PostStore for D1Store {
         let redirects = self.stmt(
             "publish_due_redirects",
             &format!(
-                "DELETE FROM redirects WHERE from_path IN \
-                 (SELECT '/' || lang || '/' || slug FROM posts WHERE {due})"
+                "DELETE FROM redirects WHERE from_path IN {}",
+                live_paths_of(due)
             ),
-            &p(),
+            &[p(), p()].concat(),
         )?;
         let bump = bump_if(
             self,

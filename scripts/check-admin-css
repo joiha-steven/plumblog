@@ -12,7 +12,9 @@ dir="${1:?usage: scripts/check-admin-css DIR}"
 [ -f "$dir/components.css" ] || { echo "  $dir/components.css missing"; exit 1; }
 
 # Shared parser. mode=collect prints the classes that components.css styles (the subject of each selector);
-# mode=check reports raw values (unless the file is tokens.css) and, for page files, restyled components.
+# mode=check reports raw values (unless the file is tokens.css) and, for page files, restyled components
+# or elements styled inside one (descendant or child; a sibling + or ~ is layout). :is() and :where() count
+# like the classes they hold; :has() and :not() do not, since they style the page's own element.
 read -r -d '' prog <<'AWK' || true
 function trim(s) { gsub(/^[ \t\r\n]+|[ \t\r\n]+$/, "", s); return s }
 function report(msg) { printf "  %s:%d: %s\n", FILENAME, line, msg; bad = 1 }
@@ -44,22 +46,60 @@ function decl(d,   i, p, v, vv) {
 }
 # Danger has two roles and no third: only `.btn.danger` may style it (see the markup check below).
 function danger(prelude,   n, parts, k, s) {
-  n = split(prelude, parts, ",")
+  n = toplevel(prelude, parts)
   for (k = 1; k <= n; k++) {
     s = trim(parts[k]); gsub(/[ \t\r\n]+/, " ", s)
     if (s ~ /danger/ && s != ".btn.danger") report("a third danger style in '" s "' (only .btn.danger)")
   }
 }
-function subjects(prelude,   n, parts, k, s, m, toks, c) {
-  n = split(prelude, parts, ",")
+# Splits a selector list on its top-level commas only: those inside :is(), :where() or :not() stay.
+function toplevel(prelude, parts,   n, d, i, ch, cur) {
+  n = 0; d = 0; cur = ""
+  for (i = 1; i <= length(prelude); i++) {
+    ch = substr(prelude, i, 1)
+    if (ch == "(") d++
+    if (ch == ")") d--
+    if (ch == "," && d == 0) { parts[++n] = cur; cur = ""; continue }
+    cur = cur ch
+  }
+  parts[++n] = cur
+  return n
+}
+# :is() and :where() still put their classes on the element: one selector per alternative, into alts[].
+function expand(s,   pre, inner, post, n, a, i) {
+  if (!match(s, /:(is|where)\([^()]*\)/)) { alts[++na] = s; return }
+  pre = substr(s, 1, RSTART - 1); inner = substr(s, RSTART, RLENGTH); post = substr(s, RSTART + RLENGTH)
+  sub(/^:(is|where)\(/, "", inner); sub(/\)$/, "", inner)
+  n = split(inner, a, ",")
+  for (i = 1; i <= n; i++) expand(pre trim(a[i]) post)
+}
+function subjects(prelude,   n, parts, k, sel, j, s, m, toks, q, tok, nxt, c) {
+  gsub(/[ \t\r\n]+/, " ", prelude)
+  n = toplevel(prelude, parts)
   for (k = 1; k <= n; k++) {
-    s = parts[k]
-    gsub(/\[[^]]*\]/, "", s); gsub(/::?[A-Za-z-]+(\([^)]*\))?/, "", s); s = trim(s)
-    m = split(s, toks, /[ \t\n>+~]+/); s = toks[m]
-    while (match(s, /\.[A-Za-z0-9_-]+/)) {
-      c = substr(s, RSTART + 1, RLENGTH - 1); s = substr(s, RSTART + RLENGTH)
-      if (mode == "collect") print c
-      else if (page && (c in comp)) report("page restyles component ." c " in '" trim(parts[k]) "' (add a modifier in components.css)")
+    sel = trim(parts[k]); split("", alts); na = 0; expand(sel)
+    for (j = 1; j <= na; j++) {
+      s = alts[j]
+      gsub(/\[[^]]*\]/, "", s); gsub(/::?[A-Za-z-]+(\([^)]*\))?/, "", s)
+      gsub(/ *> */, " > ", s); gsub(/ *\+ */, " + ", s); gsub(/ *~ */, " ~ ", s); s = trim(s)
+      m = split(s, toks, " ")
+      for (q = 1; q <= m; q++) {
+        tok = toks[q]; if (tok ~ /^[>+~]$/) continue
+        nxt = q < m ? toks[q + 1] : ""
+        # A sibling (+, ~) sits beside the subject, not around it: page layout, not a restyle.
+        if (q < m && (nxt == "+" || nxt == "~")) continue
+        while (match(tok, /\.[A-Za-z0-9_-]+/)) {
+          c = substr(tok, RSTART + 1, RLENGTH - 1); tok = substr(tok, RSTART + RLENGTH)
+          if (q == m) {
+            if (mode == "collect") print c
+            else if (page && (c in comp)) report("page restyles component ." c " in '" sel "' (add a modifier in components.css)")
+          } else if (mode == "check" && page && (c in comp) && c !~ /^is-/) {
+            # Anything inside a component is the component's business too: `.seg button` restyles the
+            # segmented control as surely as `.seg` does. Shared states (.is-*) are not components.
+            report("page styles inside component ." c " in '" sel "' (add a modifier in components.css)")
+          }
+        }
+      }
     }
   }
 }

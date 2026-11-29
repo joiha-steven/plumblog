@@ -19,7 +19,9 @@ use db::{Db, ExtSource};
 use plumblog_i18n::{Catalog, Key};
 use plumblog_model::VERSION;
 use plumblog_render::{Alternate, Body, Link, PageInfo, Post, Site, Theme, ThemeError};
-use plumblog_store::{PostKind, PostStatus, PostStore, READER_MAX_OFFSET, SettingsStore, comment};
+use plumblog_store::{
+    PostKind, PostStatus, PostStore, READER_MAX_OFFSET, SettingsStore, comment, other_spelling,
+};
 use routes::Route;
 use search::SearchSource;
 use source::{Filter, ReaderSource, Settings, StoredPost};
@@ -47,10 +49,80 @@ pub enum Outcome {
         /// never let a cache keep it (see `cache_policy`).
         cacheable: bool,
     },
+    /// A deterministic redirect (the default language's prefixed URL to its root, a page-1
+    /// URL...): the same until the content version changes, so the edge keeps it.
     Redirect(String),
+    /// A redirect an owner or a rename stored in `redirects`. Not kept by the edge, and the
+    /// browser may keep it for an hour only: a post may later take the old address back.
+    Stored(String),
     /// `/favicon.ico` only: a 302 browsers may keep for an hour, since the target follows the
     /// `site_icon` setting and a permanent redirect would pin the old icon.
     TempRedirect(String),
+}
+
+/// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
+/// (browsers revalidate, the edge keeps it until the content version moves), an hour for a
+/// stored row's 301 and the favicon's 302.
+fn redirect_cache_control(short: bool) -> &'static str {
+    if short {
+        "public, max-age=3600"
+    } else {
+        cache_policy(200, true).1
+    }
+}
+
+/// `to` with the request's query string appended, so a utm tag survives a rename; `None` for
+/// the favicon, whose target is the icon file.
+fn redirect_target(to: &str, query: Option<&str>) -> String {
+    match query {
+        Some(q) if to.contains('?') => format!("{to}&{q}"),
+        Some(q) => format!("{to}?{q}"),
+        None => to.to_owned(),
+    }
+}
+
+/// The answer to a redirect outcome and whether the edge may keep it. The target is a
+/// `/`-rooted path without `//`, from `routes::` builders, a stored row or a validated
+/// `site_icon`; it is appended to our own origin, never resolved against the request, so it
+/// cannot leave the site. The request's query string goes along (a utm tag must survive a
+/// rename), except on the favicon, whose target is the icon file. A stored row is never kept,
+/// and a request with a query string neither reads nor fills the cache (the key has no
+/// query, and the Location carries it).
+fn redirect_answer(
+    url: &worker::Url,
+    origin: &str,
+    outcome: &Outcome,
+    lookup: &cache::Lookup,
+) -> Result<(Response, bool)> {
+    let (Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to)) = outcome else {
+        return Err("not a redirect".into());
+    };
+    if !to.starts_with('/') || to.starts_with("//") {
+        return Err(format!("refused redirect target {to:?}").into());
+    }
+    let stored = matches!(outcome, Outcome::Stored(_));
+    let temporary = matches!(outcome, Outcome::TempRedirect(_));
+    let target = redirect_target(to, url.query().filter(|_| !temporary));
+    let mut resp = moved(
+        origin,
+        &target,
+        if temporary { 302 } else { 301 },
+        stored || temporary,
+    )?;
+    resp.headers_mut().set("x-plumblog-cache", lookup.label())?;
+    let keep = !stored && url.query().is_none() && matches!(lookup, cache::Lookup::Miss);
+    Ok((resp, keep))
+}
+
+/// A redirect to `to` on this site (`Response::redirect` has immutable headers, so build it).
+fn moved(origin: &str, to: &str, status: u16, short: bool) -> Result<Response> {
+    let h = Headers::new();
+    h.set(
+        "location",
+        worker::Url::parse(&format!("{origin}{to}"))?.as_str(),
+    )?;
+    h.set("cache-control", redirect_cache_control(short))?;
+    Ok(Response::empty()?.with_status(status).with_headers(h))
 }
 
 /// Why a page could not be rendered: the theme's templates failed (a pushed theme may then
@@ -194,10 +266,17 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     }
 
     let key = cache::key_for(env, &origin, version, &path);
-    let lookup = cache::get(&key).await;
-    if let cache::Lookup::Hit(resp) = lookup {
-        return Ok(resp);
-    }
+    // A cached redirect has no query in its Location: a request that carries one is answered
+    // afresh, and fills nothing.
+    let lookup = match cache::get(&key).await {
+        cache::Lookup::Hit(resp)
+            if !(url.query().is_some() && (300..400).contains(&resp.status_code())) =>
+        {
+            return Ok(resp);
+        }
+        cache::Lookup::Hit(_) => cache::Lookup::Bypass,
+        other => other,
+    };
 
     let started = worker::Date::now().as_millis();
     let (outcome, tag) = match render_or_default(src, &db, &path, "").await {
@@ -206,29 +285,15 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     };
     let render_ms = worker::Date::now().as_millis().saturating_sub(started);
 
-    let temporary = matches!(outcome, Outcome::TempRedirect(_));
     match outcome {
-        // `to` is a `/`-rooted path without `//`, from `routes::` builders or a validated
-        // `site_icon`; it is appended to our own origin, never resolved against the request,
-        // so it cannot leave the site.
-        Outcome::Redirect(to) | Outcome::TempRedirect(to) => {
-            if !to.starts_with('/') || to.starts_with("//") {
-                return Ok(failure(&format!("refused redirect target {to:?}")));
-            }
-            let url = worker::Url::parse(&format!("{origin}{to}"))?;
-            if !temporary {
-                return Response::redirect_with_status(url, 301);
-            }
-            // A redirect from `Response::redirect` has immutable headers, so build this one.
-            let h = Headers::new();
-            h.set("location", url.as_str())?;
-            h.set("cache-control", "public, max-age=3600")?;
-            h.set("x-plumblog-cache", lookup.label())?;
-            let mut resp = Response::empty()?.with_status(302).with_headers(h);
-            // Bots ask for /favicon.ico constantly: keep this answer under the versioned page
-            // key too, so entry.mjs serves repeats without loading wasm or reading D1 beyond
-            // the version. It follows the content version, so a `site_icon` change misses.
-            if matches!(lookup, cache::Lookup::Miss) {
+        Outcome::Redirect(_) | Outcome::Stored(_) | Outcome::TempRedirect(_) => {
+            let (mut resp, keep) = match redirect_answer(&url, &origin, &outcome, &lookup) {
+                Ok(r) => r,
+                Err(e) => return Ok(failure(&e.to_string())),
+            };
+            // The one edge-cache path of redirects, the favicon's too: kept under the
+            // versioned page key, so entry.mjs answers repeats without wasm.
+            if keep {
                 cache::put_later(ctx, env, key, resp.cloned()?, None);
             }
             Ok(resp)
@@ -410,11 +475,11 @@ async fn live<S: ExtSource + SearchSource>(
             cacheable,
         } => (status, content_type, body, cacheable),
         // Built by `search_redirect` from a constant path: never leaves the site.
-        Outcome::Redirect(to) if to.starts_with("/search") => {
+        Outcome::Redirect(to) | Outcome::Stored(to) if to.starts_with("/search") => {
             let url = worker::Url::parse(&format!("{origin}{to}"))?;
             return Response::redirect_with_status(url, 301);
         }
-        Outcome::Redirect(to) | Outcome::TempRedirect(to) => {
+        Outcome::Redirect(to) | Outcome::Stored(to) | Outcome::TempRedirect(to) => {
             return Ok(failure(&format!("live page redirected to {to:?}")));
         }
     };
@@ -679,7 +744,7 @@ async fn route(
         Route::Post {
             lang: Some(l),
             slug,
-        } if l == settings.lang => return Ok(Outcome::Redirect(routes::post(&slug))),
+        } if l == settings.lang => return p.root_or_stored(path, routes::post(&slug)).await,
         Route::Post { lang, slug } => {
             let l = lang.as_deref().unwrap_or(&settings.lang);
             match p.post(l, &slug, ext).await? {
@@ -687,6 +752,7 @@ async fn route(
                 None => match p.untranslated(l, &slug, ext).await? {
                     Step::Page(html) => html,
                     Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
+                    Step::Root(to) => return p.root_or_stored(path, to).await,
                 },
             }
         }
@@ -696,6 +762,7 @@ async fn route(
         | Route::TaxonFirstPage { .. }) => match p.taxon_route(r).await? {
             Step::Page(html) => html,
             Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
+            Step::Root(to) => return p.root_or_stored(path, to).await,
         },
         Route::Archive { year, page } => p.archive(year, page).await?,
         Route::Search { lang: None } => p.search(search, query, &settings.lang).await?,
@@ -709,7 +776,7 @@ async fn route(
         Route::Feed { lang, format } => {
             return Ok(match p.feed(&settings, lang.as_deref(), format).await? {
                 Some(body) => doc(format.content_type(), body),
-                None => p.not_found_page().await?,
+                None => p.missing(path).await?,
             });
         }
         Route::Sitemap => return Ok(doc(docs::XML, p.sitemap(&settings).await?)),
@@ -726,7 +793,7 @@ async fn route(
     };
     let mut out = match page {
         Some(html) => doc(HTML, html),
-        None => p.not_found_page().await?,
+        None => p.missing(path).await?,
     };
     if let Outcome::Page { cacheable, .. } = &mut out {
         *cacheable &= p.complete.get() && !form_only;
@@ -734,10 +801,12 @@ async fn route(
     Ok(out)
 }
 
-/// What a tag or series route comes to.
+/// What a tag, series or not-translated post route comes to.
 enum Step {
     Page(Option<String>),
     Redirect(String),
+    /// The default language's prefixed URL, whose one URL is the root.
+    Root(String),
 }
 
 /// How a tag or series route's language prefix resolves.
@@ -1148,7 +1217,7 @@ impl<S: ReaderSource> Pages<'_, S> {
                 routes::Taxon::Series => self.series(&l, &slug, page).await?,
                 routes::Taxon::Author => self.author(&l, &slug, page).await?,
             }),
-            Choice::Root => Step::Redirect(url(&s.lang, page)),
+            Choice::Root => Step::Root(url(&s.lang, page)),
             Choice::Unlisted => Step::Page(None),
         })
     }
@@ -1413,6 +1482,64 @@ impl<S: ReaderSource> Pages<'_, S> {
         })
     }
 
+    /// `/<default lang>/...` has one URL, the root. A stored redirect from the prefixed URL (a
+    /// renamed post or author) answers directly, so it is one hop, not two; else the root.
+    async fn root_or_stored(
+        &self,
+        path: &str,
+        root: String,
+    ) -> std::result::Result<Outcome, String> {
+        Ok(match self.redirect(path).await? {
+            Some(to) => Outcome::Stored(to),
+            None => Outcome::Redirect(root),
+        })
+    }
+
+    /// The one place a reader 404 is decided (the feed's included): a stored redirect
+    /// answers first, else the theme's 404 page.
+    async fn missing(&self, path: &str) -> std::result::Result<Outcome, String> {
+        match self.redirect(path).await? {
+            Some(to) => Ok(Outcome::Stored(to)),
+            None => self.not_found_page().await,
+        }
+    }
+
+    /// Where a stored redirect sends `path`, for a path that has no page. One indexed read
+    /// that also says whether the target has a row of its own. Automatic rows are stored as
+    /// `/<lang>/<slug>`, owner rows as given; a root URL matches either spelling. A target
+    /// with a row is a chain or a loop (rows from before chains were collapsed on write): it
+    /// is never followed, the 404 stays. A target that is no site path, or is the request
+    /// itself, is refused the same way.
+    async fn redirect(&self, path: &str) -> std::result::Result<Option<String>, String> {
+        let default = &self.settings.lang;
+        let Some(hit) = self.src.redirect(path, default).await.map_err(err)? else {
+            return Ok(None);
+        };
+        let to = hit.to;
+        if hit.refused {
+            warn(&format!("redirect.loop from={path:?} last={to:?}"));
+            return Ok(None);
+        }
+        let site_path = to.starts_with('/')
+            && !to.starts_with("//")
+            && !to
+                .chars()
+                .any(|c| c == '\\' || c.is_whitespace() || c.is_control());
+        if !site_path || to == path {
+            warn(&format!("redirect.refused from={path:?} to={to:?}"));
+            return Ok(None);
+        }
+        // The default language's `/<lang>/...` has one URL, the root: skip the second hop.
+        let root = other_spelling(default, &to);
+        Ok(Some(
+            if to.starts_with(&format!("/{default}/")) && root != to {
+                root
+            } else {
+                to
+            },
+        ))
+    }
+
     async fn not_found(&self) -> std::result::Result<String, String> {
         let recent = self
             .src
@@ -1594,6 +1721,8 @@ mod docs_tests;
 mod options_tests;
 #[cfg(test)]
 mod reader_tests;
+#[cfg(test)]
+mod redirect_tests;
 #[cfg(test)]
 mod search_tests;
 #[cfg(any(test, feature = "contract-tests"))]

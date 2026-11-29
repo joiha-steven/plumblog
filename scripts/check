@@ -29,6 +29,9 @@ scripts/check-lock-test || fail "check lock tests (above)"
 step "drill teardown"
 scripts/drill-teardown-test || fail "drill teardown tests (above)"
 
+step "admin CSS check tests"
+scripts/check-admin-css-test || fail "admin CSS check tests (above)"
+
 step "fmt"
 cargo fmt --all --check || fail "rustfmt: run 'cargo fmt --all'"
 
