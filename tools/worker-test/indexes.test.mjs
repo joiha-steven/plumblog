@@ -232,3 +232,26 @@ test("a post stored at an index address wins: no footer link, no second sitemap 
   assert.equal(map.split("<loc>https://blog.test/vi/tag</loc>").length - 1, 1, "the post only");
   assert.doesNotMatch((await text("/tag")).body, /hreflang="vi"/, "the shadowed index is not an alternate");
 });
+
+test("tag and series indexes render once per content version, not per request", async () => {
+  const cache = async (path) => (await text(path)).res.headers.get("x-plumblog-cache");
+  const tagId = (await api("POST", "/tags", { slug: "cached", name: "Cached" })).json.id;
+  // A write bumps the site-wide content version: the next read of each index is a miss.
+  await create({ lang: "en", slug: "cache-1", title: "Cache 1", tags: [tagId] });
+  for (const path of ["/tag", "/series"]) {
+    assert.equal(await cache(path), "miss", `${path} after a write`);
+    for (let i = 0; i < 3; i++) assert.equal(await cache(path), "hit", `${path} read again, no content change`);
+  }
+  // Reading other pages is not a content change.
+  await text("/archive");
+  await text("/");
+  assert.equal(await cache("/tag"), "hit", "other reads leave the index cached");
+  // Publishing another tagged post is.
+  await create({ lang: "en", slug: "cache-2", title: "Cache 2", tags: [tagId] });
+  const fresh = await text("/tag");
+  assert.equal(fresh.res.headers.get("x-plumblog-cache"), "miss", "/tag after a publish");
+  assert.ok(rows(fresh.body).some((r) => r[0] === "/tag/cached" && r[2] === "2 posts"), "the new count shows");
+  assert.equal(await cache("/tag"), "hit");
+  assert.equal(await cache("/series"), "miss", "/series also rebuilds once after any write");
+  assert.equal(await cache("/series"), "hit");
+});

@@ -588,6 +588,43 @@ mod plans {
         (n, st.get_status(rusqlite::StatementStatus::VmStep))
     }
 
+    /// `/tag` and `/series` count queries on one language with `n` tagged posts (every post in
+    /// one of 50 tags and one of 20 series): the numbers in ARCHITECTURE's worst-case table.
+    #[test]
+    fn index_counts_grow_with_tagged_posts() {
+        let text = |s: &str| Value::Text(s.into());
+        let int = Value::Integer;
+        let mut last = 0;
+        for n in [1_000_i64, 10_000] {
+            let c = db();
+            c.execute_batch(&format!(
+                "DELETE FROM posts; \
+                 INSERT INTO tags (id, slug, name) \
+                   WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 50) \
+                   SELECT i, 't' || i, 'T' || i FROM k; \
+                 INSERT INTO series (id, slug, title) \
+                   WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 20) \
+                   SELECT i, 'r' || i, 'R' || i FROM k; \
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {n}) \
+                 INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+                   author_id, title, markdown, html, created_at, updated_at, series_id) \
+                 SELECT i, 'post', i, 'en', 's' || i, 'published', i * 1000, 1, 't', 'm', 'h', i, i, \
+                   i % 20 + 1 FROM n; \
+                 INSERT INTO post_tags SELECT id, id % 50 + 1 FROM posts;"
+            ))
+            .unwrap();
+            let (rows, steps) = work(&c, &tag_counts(), &[text("en"), int(500)]);
+            let (series_rows, series_steps) = work(&c, &series_counts(), &[text("en"), int(500)]);
+            println!(
+                "{n} tagged posts: tag counts {rows} rows {steps} steps; series counts {series_rows} rows {series_steps} steps\n{}\n{}",
+                plan(&c, &tag_counts()).join("\n"),
+                plan(&c, &series_counts()).join("\n")
+            );
+            assert!(steps > last, "the count reads every tagged post: {steps}");
+            last = steps;
+        }
+    }
+
     /// Worst cases on a 2,000-post site (1,000 per language): VM steps stand in for D1's rows
     /// read. Before the bounds: related 64,010 (every post tagged `notes`), tag counts 21,042,
     /// presence 4,097 (no tags), years 30,646.
