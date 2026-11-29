@@ -1,8 +1,8 @@
-Sáng đầu tiên ở Đà Lạt, sương xuống dày tới mức con dốc trước nhà nghỉ chỉ còn là một vệt xám. Tôi pha một ấm trà, mở máy, và tự hứa: tuần này **mỗi sáng viết một trang**, không sửa, không đọc lại cho tới tối.
+Sáng đầu tiên ở Đà Lạt, sương xuống dày tới mức con dốc trước nhà nghỉ chỉ còn là một vệt xám. Tôi pha một ấm trà, mở máy, và ++tự hứa++: tuần này **mỗi sáng viết một trang**, =={pink}không sửa, không đọc lại== cho tới tối.
 
 ## Chợ sớm và những con dốc
 
-Chợ Đà Lạt mở từ lúc trời còn tối. Người bán rau từ Trại Mát lên, gánh atisô và cải xoăn còn ướt sương. Tôi đi bộ, vì ở đây *đi bộ là cách duy nhất để thật sự thấy thành phố*.
+Chợ Đà Lạt mở từ lúc trời còn tối. Người bán rau từ Trại Mát lên, gánh ==atisô== và =={green}cải xoăn== còn ướt sương. Tôi đi bộ, vì ở đây *đi bộ là cách duy nhất để thật sự thấy thành phố*.
 
 ![Đồi thông sau cơn mưa sáng, nhìn từ dốc Nhà Làng](/admin/mock/doi-thong.svg "Đồi thông sau cơn mưa sáng")
 

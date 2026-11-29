@@ -355,6 +355,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 
 /* ===== Overlays: popovers, menus, confirm, toast, drawer, viewer ===== */
 .pop { position: fixed; z-index: var(--z-pop); min-width: var(--pop-w); padding: var(--sp-6); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
+/* A row of color pots (the editor's highlight colors) is as wide as its pots. */
+.pop.pop-pots { min-width: 0; padding: var(--sp-4) var(--sp-12); }
 @keyframes rise { from { opacity: 0; transform: translateY(var(--sp-4)); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide { from { opacity: 0; transform: translateX(var(--sp-16)); } }
