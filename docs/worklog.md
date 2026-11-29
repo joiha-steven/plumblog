@@ -3,6 +3,24 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-11-30
+
+Done:
+- **Reader gaps closed (#191, #193, #194, #203, #206).** Readers now get:
+  - A language switcher, and a "not translated yet" page that shows the original.
+  - An automatic table of contents.
+  - Author pages and a byline.
+  - A site icon (tab and maskable drawings), a manifest and a default social image.
+  - Tag, series and archive index pages linked from the footer, and related posts.
+  - Renamed posts and authors keep their old URLs: chains up to 5 hops, edge-cached deterministic redirects, and the query kept on every redirect.
+
+  Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
+- Open follow-ups:
+  - #207: index counters, which also replace the windowed footer presence flags.
+  - #216: PNG and apple-touch-icon.
+  - #217: admin fields for `site_icon` and `site_image`.
+  - Design audit items 12 (date column width) and 21 (title balance) are not started.
+
 ## 2026-11-29
 
 Done:

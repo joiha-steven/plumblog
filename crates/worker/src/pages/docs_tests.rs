@@ -322,8 +322,9 @@ fn x_default_points_at_the_default_language_version() {
     // Both versions carry the whole set: vi, en and x-default.
     assert_eq!(sitemap.matches(x_default).count(), 2);
     // Two homes (`/` and `/vi/`) carry the vi version too, and so do the two language pages
-    // of each of the post's two tags (`/tag/<slug>` and `/vi/tag/<slug>`): 2 + 2 + 2 * 2.
-    assert_eq!(sitemap.matches("hreflang=\"vi\"").count(), 8);
+    // of each of the post's two tags (`/tag/<slug>` and `/vi/tag/<slug>`) and the two tag
+    // indexes (`/tag`, `/vi/tag`): 2 + 2 + 2 * 2 + 2.
+    assert_eq!(sitemap.matches("hreflang=\"vi\"").count(), 10);
     assert!(sitemap.contains("<loc>https://blog.test/vi/</loc>"));
 }
 
