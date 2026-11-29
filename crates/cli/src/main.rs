@@ -36,7 +36,8 @@ fn api_reference() -> String {
          JSON over HTTPS. Send `Authorization: Bearer plb_...` (an API token) or use the admin \
          session. Errors: `{{\"error\": \"<code>\", \"field\": \"<name>\"}}` (`field` only for input \
          errors). Lists page with an opaque `cursor` (`next_cursor` of the previous page) and \
-         `limit` <= {MAX_LIMIT}. Integers only, no floats. `GET /api/v1/reference` serves this \
+         `limit` <= {MAX_LIMIT}; follow `next_cursor` until it is null, as a filtered page (such as \
+         `missing_sizes=true`) may be short or empty before the end. Integers only, no floats. `GET /api/v1/reference` serves this \
          table as JSON.\n"
     );
     for r in ROUTES {

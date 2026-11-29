@@ -613,6 +613,10 @@ impl Writer {
         }
         let mut id = base.clone();
         let mut n = 1;
+        // The page owns `#comments` and `#c<N>`: a heading named like one starts at `-1`.
+        if plumblog_model::is_reserved_anchor(&base) {
+            id = format!("{base}-1");
+        }
         while !self.ids.insert(id.clone()) {
             n += 1;
             id = format!("{base}-{n}");
