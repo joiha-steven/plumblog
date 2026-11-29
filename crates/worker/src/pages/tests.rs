@@ -2,8 +2,8 @@ use super::db::Db;
 use super::routes::{Route, parse};
 use super::sample::SampleSource;
 use super::source::{
-    Filter, Neighbours, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag,
-    TaxonPage,
+    AuthorInfo, Filter, Neighbours, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice,
+    StoredPost, Tag, TaxonPage,
 };
 use super::{Outcome, render};
 use plumblog_model::Result;
@@ -56,6 +56,9 @@ pub(super) fn get_from(src: &impl ReaderSource, path: &str) -> (u16, &'static st
 pub(super) struct Fixture {
     posts: SampleSource,
     settings: Settings,
+    /// Store reads the page made, `settings` and its date excluded: those are counted by the
+    /// prerender's per-page base, the rest by its per-route constant.
+    pub(super) reads: std::cell::Cell<u32>,
 }
 
 impl Fixture {
@@ -71,7 +74,11 @@ impl Fixture {
         }
         edit(&mut posts, &mut settings);
         let posts = SampleSource::from_posts(posts);
-        Self { posts, settings }
+        Self {
+            posts,
+            settings,
+            reads: std::cell::Cell::new(0),
+        }
     }
 }
 
@@ -83,42 +90,67 @@ impl ReaderSource for Fixture {
         std::future::ready(Ok(self.settings.clone()))
     }
     async fn posts(&self, filter: Filter<'_>, offset: usize, limit: usize) -> Result<Slice> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.posts(filter, offset, limit).await
     }
     async fn post(&self, lang: &str, slug: &str) -> Result<Option<Neighbours>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.post(lang, slug).await
     }
     async fn feed(&self, lang: &str, limit: usize) -> Result<Vec<StoredPost>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.feed(lang, limit).await
     }
     async fn sitemap_posts(&self, limit: usize) -> Result<Vec<SitemapPost>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.sitemap_posts(limit).await
     }
     async fn tag(&self, slug: &str) -> Result<Option<Tag>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.tag(slug).await
     }
     async fn series(&self, slug: &str) -> Result<Option<SeriesInfo>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.series(slug).await
     }
+    async fn author(&self, slug: &str) -> Result<Option<AuthorInfo>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.author(slug).await
+    }
+    async fn author_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.author_pages(langs).await
+    }
+    async fn author_langs(&self, author: &AuthorInfo, langs: &[String]) -> Result<Vec<String>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.author_langs(author, langs).await
+    }
     async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.tag_pages(langs).await
     }
     async fn series_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.series_pages(langs).await
     }
     async fn tag_langs(&self, tag: &Tag, langs: &[String]) -> Result<Vec<String>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.tag_langs(tag, langs).await
     }
     async fn series_langs(&self, series: &SeriesInfo, langs: &[String]) -> Result<Vec<String>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.series_langs(series, langs).await
     }
     async fn years(&self) -> Result<Vec<i32>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.years().await
     }
     async fn post_exists(&self, lang: &str, slug: &str) -> Result<bool> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.post_exists(lang, slug).await
     }
     async fn langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>> {
+        self.reads.set(self.reads.get() + 1);
         self.posts.langs_with_posts(langs).await
     }
 }
@@ -177,6 +209,43 @@ fn taxon_routes() {
             slug: "rust".into()
         }
     );
+    let author = |lang: Option<&str>, page| Route::Author {
+        lang: lang.map(Into::into),
+        slug: "mai".into(),
+        page,
+    };
+    assert_eq!(parse("/author/mai"), author(None, 1));
+    assert_eq!(parse("/vi/author/mai/page/3"), author(Some("vi"), 3));
+    assert_eq!(
+        parse("/author/mai/page/1"),
+        Route::Redirect("/author/mai".into())
+    );
+    assert_eq!(
+        parse("/vi/author/mai/page/1"),
+        Route::TaxonFirstPage {
+            kind: super::routes::Taxon::Author,
+            lang: "vi".into(),
+            slug: "mai".into()
+        }
+    );
+    // Like `/series`, `/author` alone stays a post path for a post stored before the pages.
+    assert!(super::routes::RESERVED.contains(&"author"));
+    assert_eq!(
+        parse("/author"),
+        Route::Post {
+            lang: None,
+            slug: "author".into()
+        }
+    );
+    for bad in [
+        "/author/Mai",
+        "/author/mai/page/0",
+        "/author/mai/extra",
+        "/vi/author",
+        "/author/author/mai",
+    ] {
+        assert!(!matches!(parse(bad), Route::Author { .. }), "{bad}");
+    }
     for bad in [
         "/series",
         "/vi/tag",
@@ -567,4 +636,20 @@ fn a_theme_that_fails_on_a_real_post_falls_back_to_the_default() {
         }
         Outcome::Redirect(to) | Outcome::TempRedirect(to) => panic!("redirected to {to}"),
     }
+}
+
+/// The prerender budgets a sitemap by `SITEMAP_READS`, kept by hand: it must equal the store
+/// reads the sitemap makes (each `ReaderSource` method is one query, see its doc), or a feature
+/// that adds a read (author pages did) silently under-counts. Add the read, then raise the
+/// constant.
+#[test]
+fn sitemap_reads_match_the_budget() {
+    let f = Fixture::new(|_, _| {});
+    let (status, _, _) = get_from(&f, "/sitemap.xml");
+    assert_eq!(status, 200);
+    assert_eq!(
+        f.reads.get(),
+        super::prerender::SITEMAP_READS,
+        "the sitemap's store reads changed: update SITEMAP_READS in prerender.rs"
+    );
 }

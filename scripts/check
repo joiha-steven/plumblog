@@ -215,7 +215,7 @@ step "english-only paths"
 bad=""
 for f in "${files[@]}"; do
   case "$f" in
-    README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|LICENSE|Cargo.toml|Cargo.lock|docs/ARCHITECTURE.md) continue ;;
+    README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|LICENSE|NOTICE|Cargo.toml|Cargo.lock|docs/ARCHITECTURE.md) continue ;;
   esac
   case "$f" in *$'\n'*) bad+="newline-in-path "; echo "  bad path (newline): ${f//$'\n'/\\n}"; continue ;; esac
   rc=0

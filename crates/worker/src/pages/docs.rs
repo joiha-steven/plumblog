@@ -167,7 +167,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         }))
     }
 
-    /// Home, every post and page (with its language versions), tag, series and year pages.
+    /// Home, every post and page (with its language versions), tag, series, author and year pages.
     pub(super) async fn sitemap(&self, s: &Settings) -> std::result::Result<String, String> {
         // One read for every post (a dedicated query, not the listing's 100-row pages).
         let posts = self.src.sitemap_posts(SITEMAP_LIMIT).await.map_err(err)?;
@@ -201,6 +201,8 @@ impl<S: ReaderSource> Pages<'_, S> {
         taxon_urls(&mut urls, s, &tags, routes::tag_in);
         let series = self.src.series_pages(&s.languages).await.map_err(err)?;
         taxon_urls(&mut urls, s, &series, routes::series_in);
+        let authors = self.src.author_pages(&s.languages).await.map_err(err)?;
+        taxon_urls(&mut urls, s, &authors, routes::author_in);
         for y in self.src.years().await.map_err(err)? {
             urls.push(SitemapUrl {
                 path: routes::archive(y, 1),

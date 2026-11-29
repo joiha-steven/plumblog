@@ -70,7 +70,7 @@
 {{ slot("head") }}
 </head>
 <body>
-<a class="skip" href="#main">{{ t("nav.skip_to_content") }}</a>
+<a class="skip" href="#main_content">{{ t("nav.skip_to_content") }}</a>
 {{ slot("body_start") }}
 <header class="wrap site-head">
   <a class="site-name" href="{{ site.home_url }}">{{ site.title }}</a>
@@ -79,10 +79,23 @@
     <a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
     {%- endfor %}
   </nav>
+  {%- if page.languages %}
+  {#- Plain links, no script: the page's own version in each language, else the original with a notice, else that language's home. #}
+  <nav class="langs" aria-label="{{ t("switcher.label") }}">
+    {%- for l in page.languages %}
+    {%- if l.current %}
+    <span lang="{{ l.lang }}" aria-current="true">{{ l.name }}</span>
+    {%- else %}
+    {#- A not-translated page is the original, not a version in that language: no hreflang, not followed. #}
+    <a lang="{{ l.lang }}"{% if l.notice %} rel="nofollow"{% else %} hreflang="{{ l.lang }}"{% endif %} href="{{ l.url }}">{{ l.name }}</a>
+    {%- endif %}
+    {%- endfor %}
+  </nav>
+  {%- endif %}
   <div class="tools">
     {%- if site.search_url %}
     {#- Without JS this is a link to the search page; with JS it opens the panel below. #}
-    <a class="icon-btn search-open" href="{{ site.search_url }}" aria-label="{{ t("nav.search") }}" title="{{ t("nav.search") }}" aria-controls="search-panel" aria-expanded="false"{% if page.kind == "search" %} aria-current="page"{% endif %}>
+    <a class="icon-btn search-open" href="{{ site.search_url }}" aria-label="{{ t("nav.search") }}" title="{{ t("nav.search") }}" aria-controls="search_panel" aria-expanded="false"{% if page.kind == "search" %} aria-current="page"{% endif %}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
     </a>
     {%- endif %}
@@ -92,7 +105,7 @@
     </button>
   </div>
   {%- if site.search_url %}
-  <div class="search-panel" id="search-panel" hidden data-error="{{ t("search.error") }}" data-all="{{ t("search.see_all") }}">
+  <div class="search-panel" id="search_panel" hidden data-error="{{ t("search.error") }}" data-all="{{ t("search.see_all") }}">
     <form class="search-bar" role="search" action="{{ site.search_url }}" method="get">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
       <input name="q" type="search" aria-label="{{ t("search.title") }}" placeholder="{{ t("search.placeholder") }}" autocomplete="off" spellcheck="false" enterkeyhint="search">
@@ -104,7 +117,7 @@
   </div>
   {%- endif %}
 </header>
-<main id="main" class="wrap">
+<main id="main_content" class="wrap">
 {% block main %}{% endblock %}
 </main>
 <footer class="wrap site-foot">

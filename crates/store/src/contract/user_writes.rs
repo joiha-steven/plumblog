@@ -435,6 +435,50 @@ fn session(user: UserId, hash: &str) -> NewSession {
     }
 }
 
+/// A sign-in's rehash lands only over the hash that verified, keeps sessions and the version.
+pub async fn upgrade_password_hash_only_over_the_same_hash<S: Store>(db: &S) -> Check {
+    let a = owner(db, "alice").await?;
+    ok(
+        "set_password",
+        db.set_password(a, Some("old".into()), T0).await,
+    )?;
+    ok("session a1", db.create_session(session(a, "a1")).await)?;
+    let v = version(db).await?;
+    let before = get(db, a).await?;
+
+    let stale = ok(
+        "upgrade over another hash",
+        db.upgrade_password_hash(a, "changed-meanwhile", "new".into(), T0 + 1)
+            .await,
+    )?;
+    eq!("upgrade over another hash is refused", stale, false)?;
+    eq!(
+        "refused upgrade leaves the user",
+        get(db, a).await?,
+        before.clone()
+    )?;
+    let gone = ok(
+        "upgrade of a missing user",
+        db.upgrade_password_hash(UserId(999), "old", "new".into(), T0 + 1)
+            .await,
+    )?;
+    eq!("upgrade of a missing user is refused", gone, false)?;
+
+    let done = ok(
+        "upgrade",
+        db.upgrade_password_hash(a, "old", "new".into(), T0 + 2)
+            .await,
+    )?;
+    eq!("upgrade over the same hash lands", done, true)?;
+    let mut want = before;
+    want.password_hash = Some("new".into());
+    want.updated_at = T0 + 2;
+    eq!("upgrade writes only the hash", get(db, a).await?, want)?;
+    let kept = ok("find_session", db.find_session("a1", T0).await)?;
+    eq!("upgrade keeps sessions", kept.is_some(), true)?;
+    version_is(db, "upgrade", v).await
+}
+
 /// A password (and login) change ends every session of the user, keeps other users' ones,
 /// creates the rotated session, and on any refusal changes nothing.
 pub async fn change_password_rotates_sessions<S: Store>(db: &S) -> Check {

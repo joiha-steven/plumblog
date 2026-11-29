@@ -14,21 +14,23 @@ permissions:
   contents: read
 
 jobs:
-  # Two jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
-  # all of scripts/check with its share of the Worker tests; shard 2 builds and runs the rest of
-  # them. Every step runs in exactly one job.
+  # Three jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
+  # all of scripts/check (its Worker test step finds no file for shard 1 and skips the build),
+  # then scripts/perf; shards 2 and 3 each build and run half of the Worker test files, so all
+  # three end together. Every step runs in exactly one job.
   shard:
-    name: check shard ${{ matrix.shard }}/2
+    name: check shard ${{ matrix.shard }}/3
     runs-on: ubuntu-latest
-    # A normal run takes ~5 min; a hung Worker test must fail fast, not hold the PR for hours.
-    # worker-test alone may take up to 15 min (tools/worker-test/run.mjs); the rest of the job about 8.
-    timeout-minutes: 30
+    # A normal run takes ~7 min; a hung Worker test must fail fast, not hold the PR for hours.
+    # worker-test alone may take up to 10 min per shard (tools/worker-test/run.mjs); the rest of
+    # the job about 7.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     env:
-      WORKER_TEST_SHARD: ${{ matrix.shard }}/2
+      WORKER_TEST_SHARD: ${{ matrix.shard }}/3
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain (reads rust-toolchain.toml)
@@ -55,8 +57,8 @@ jobs:
       - name: scripts/check (all steps, shard 1's Worker tests)
         if: matrix.shard == 1
         run: scripts/check
-      - name: Worker tests (shard 2)
-        if: matrix.shard == 2
+      - name: Worker tests (shards 2 and 3)
+        if: matrix.shard != 1
         run: scripts/worker-test
       # The real CPU budgets, for the log. Over-budget never fails (wall time on a shared runner
       # is noisy; scripts/check gates on work and scaling instead), but a perf test that does not
@@ -65,7 +67,7 @@ jobs:
         if: always() && matrix.shard == 1
         run: scripts/perf
 
-  # The one required check, still named "check": it passes only when both shards did.
+  # The one required check, still named "check": it passes only when every shard did.
   check:
     needs: shard
     if: always()

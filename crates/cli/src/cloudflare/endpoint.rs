@@ -176,6 +176,12 @@ endpoints! {
     R2ObjectGet => Get "/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}",
         Some(WorkersR2StorageEdit), ApiToken, key!("cli.call.r2_object_get"),
         "https://developers.cloudflare.com/api/resources/r2/subresources/buckets/";
+    // Raw bytes with their Content-Type; R2 replaces an object that exists, so callers read
+    // first. Not in the REST docs either; the source is wrangler 4.160.0 `putRemoteObject`
+    // (behind `r2 object put --remote`), which sends the same path and reads only the status.
+    R2ObjectPut => Put "/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}",
+        Some(WorkersR2StorageEdit), ApiToken, key!("cli.call.r2_object_put"),
+        "https://developers.cloudflare.com/api/resources/r2/subresources/buckets/";
 
     // The first upload of a new script; versions cannot be the first upload.
     ScriptUpload => Put "/accounts/{account_id}/workers/scripts/{script_name}",
