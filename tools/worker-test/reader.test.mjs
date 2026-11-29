@@ -110,7 +110,7 @@ test("published with a future date is refused, and reserved slugs are not for th
   const future = await api("POST", "/posts", { lang: "en", slug: "too-early", title: "T", markdown: "x", status: "published", published_at: T + DAY });
   assert.equal(future.status, 400, future.raw);
   assert.deepEqual(future.json, { error: "post.published_in_future", field: "published_at" });
-  for (const slug of ["page", "tag", "series", "archive", "search", "theme", "plugin", "media", "admin", "api", "healthz"]) {
+  for (const slug of ["page", "tag", "series", "author", "archive", "search", "theme", "plugin", "media", "admin", "api", "healthz"]) {
     const r = await api("POST", "/posts", { lang: "en", slug, title: "T", markdown: "x", status: "draft" });
     assert.deepEqual(r.json, { error: "input.invalid", field: "slug" }, slug);
   }
@@ -140,7 +140,10 @@ test("another language lives under /<lang>/, with alternates both ways", async (
   const moved = await text("/en/hello-world");
   assert.equal(moved.status, 301);
   assert.match(moved.location, /^https?:\/\/[^/]+\/hello-world$/);
-  assert.equal((await text("/vi/hello-world")).status, 404, "a post is in one language");
+  // The original under the prefix of a language that has its translation redirects to it.
+  const toTranslation = await text("/vi/hello-world");
+  assert.equal(toTranslation.status, 301);
+  assert.equal(new URL(toTranslation.location).pathname, "/vi/chao-the-gioi");
 
   // The home page and /page/N are the default language only, like the feed.
   assert.doesNotMatch((await text("/")).body, /chao-the-gioi/);

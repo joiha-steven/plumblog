@@ -1,0 +1,135 @@
+//! The default site mark, shared by the reader site's icon and the admin's: the site's first
+//! letter on a disc, on a plate. The two differ only in color, which tells the installed apps
+//! apart. The disc stays inside the maskable safe zone (80%).
+
+/// A 512x512 SVG: `plate` fills the square, `disc` the circle, `ink` the letter.
+pub fn svg(site: &str, plate: &str, disc: &str, ink: &str) -> String {
+    let letter = first_cluster(site.trim()).to_uppercase();
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">\
+<rect width=\"512\" height=\"512\" fill=\"{}\"/>\
+<circle cx=\"256\" cy=\"256\" r=\"150\" fill=\"{}\"/>\
+<text x=\"256\" y=\"256\" dy=\".35em\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\" \
+font-size=\"170\" font-weight=\"600\" fill=\"{}\">{}</text></svg>",
+        escape(plate),
+        escape(disc),
+        escape(ink),
+        escape(&letter)
+    )
+}
+
+/// The tab and "any" variant: no plate, the disc fills the square, so it stays readable at
+/// 16 px and sits cleanly on a light or a dark tab strip. The letter is scaled to the disc.
+pub fn svg_tab(site: &str, disc: &str, ink: &str) -> String {
+    let letter = first_cluster(site.trim()).to_uppercase();
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">\
+<circle cx=\"256\" cy=\"256\" r=\"256\" fill=\"{}\"/>\
+<text x=\"256\" y=\"256\" dy=\".35em\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\" \
+font-size=\"300\" font-weight=\"600\" fill=\"{}\">{}</text></svg>",
+        escape(disc),
+        escape(ink),
+        escape(&letter)
+    )
+}
+
+pub fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Whether `c` attaches to the character before it: combining marks, variation selectors,
+/// emoji skin tones and the zero-width joiner. Not full Unicode segmentation (no new crate),
+/// but it keeps a decomposed letter, a flag or a joined emoji whole.
+fn attaches(c: char) -> bool {
+    matches!(c,
+        '\u{0300}'..='\u{036F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}'
+        | '\u{20D0}'..='\u{20FF}' | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}'
+        | '\u{1F3FB}'..='\u{1F3FF}' | '\u{200D}')
+}
+
+fn regional(c: char) -> bool {
+    ('\u{1F1E6}'..='\u{1F1FF}').contains(&c)
+}
+
+/// Byte length of the first user-perceived character of `s` (0 when empty).
+fn cluster_len(s: &str) -> usize {
+    let mut it = s.char_indices().peekable();
+    let Some((_, first)) = it.next() else {
+        return 0;
+    };
+    let mut end = first.len_utf8();
+    if let Some(&(i, c)) = it.peek().filter(|(_, c)| regional(first) && regional(*c)) {
+        end = i + c.len_utf8();
+        it.next();
+    }
+    // After a joiner the next character belongs to the sequence too.
+    let mut joined = false;
+    while let Some(&(i, c)) = it.peek() {
+        if !(attaches(c) || joined) {
+            break;
+        }
+        joined = c == '\u{200D}';
+        end = i + c.len_utf8();
+        it.next();
+    }
+    end
+}
+
+/// The first user-perceived character of `s`.
+pub fn first_cluster(s: &str) -> &str {
+    &s[..cluster_len(s)]
+}
+
+/// The first `n` user-perceived characters of `s`, never cut inside one.
+pub fn take_clusters(s: &str, n: usize) -> &str {
+    let mut end = 0;
+    for _ in 0..n {
+        let len = cluster_len(&s[end..]);
+        if len == 0 {
+            break;
+        }
+        end += len;
+    }
+    &s[..end]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{first_cluster, svg, take_clusters};
+
+    #[test]
+    fn a_letter_keeps_its_marks_and_flags_and_joined_emoji_stay_whole() {
+        assert_eq!(first_cluster("A\u{0323}bc"), "A\u{0323}");
+        assert_eq!(first_cluster("a\u{0302}\u{0301}x"), "a\u{0302}\u{0301}");
+        assert_eq!(
+            first_cluster("\u{1F1FB}\u{1F1F3} blog"),
+            "\u{1F1FB}\u{1F1F3}"
+        );
+        assert_eq!(
+            first_cluster("\u{1F1FB}\u{1F1F3}\u{1F1FA}\u{1F1F8}"),
+            "\u{1F1FB}\u{1F1F3}"
+        );
+        assert_eq!(
+            first_cluster("\u{1F469}\u{200D}\u{1F680} x"),
+            "\u{1F469}\u{200D}\u{1F680}"
+        );
+        assert_eq!(first_cluster(""), "");
+        assert!(svg("a\u{0323}b", "#fff", "#000", "#fff").contains(">A\u{0323}</text>"));
+        assert!(
+            svg("\u{1F1FB}\u{1F1F3} blog", "#fff", "#000", "#fff")
+                .contains(">\u{1F1FB}\u{1F1F3}</text>")
+        );
+    }
+
+    #[test]
+    fn take_never_cuts_before_a_mark() {
+        let s = "abcdefghijke\u{0301}x";
+        // The 12th character is `e` with its accent: kept whole.
+        assert_eq!(take_clusters(s, 12), "abcdefghijke\u{0301}");
+        assert_eq!(take_clusters(s, 11), "abcdefghijk");
+        assert_eq!(take_clusters("ab", 5), "ab");
+    }
+}

@@ -25,6 +25,16 @@ fn toc_lists_headings_with_their_ids_but_not_footnote_headings() {
 }
 
 #[test]
+fn headings_never_take_the_pages_own_anchors() {
+    let r = render(
+        "## Comments\n\n## C12\n\n## Comments\n\n## C\n\n## C12x\n",
+        Options::default(),
+    );
+    let ids: Vec<_> = r.toc.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["comments-1", "c12-1", "comments-2", "c", "c12x"]);
+}
+
+#[test]
 fn excerpt_takes_paragraph_text_only() {
     let src = "## Heading words\n\nFirst *para* with `code`.\n\n```\nnot this\n```\n\n\
                Second para[^1] here.\n\n[^1]: Footnote text.\n";

@@ -263,6 +263,54 @@ fn check_flags_low_contrast_in_either_mode() {
 }
 
 #[test]
+fn check_flags_a_highlighter_color_text_cannot_be_read_on() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "theme.toml", |s| {
+        let (head, dark) = s.split_once("[colors.dark]").unwrap();
+        format!(
+            "{head}[colors.dark]{}",
+            dark.replacen("mark-pink = \"#5a2448\"", "mark-pink = \"#e8b0d0\"", 1)
+        )
+    });
+    let f = findings(&dir);
+    let want = std::fs::read_to_string(dir.join("theme.toml"))
+        .unwrap()
+        .lines()
+        .position(|l| l.starts_with("mark-pink = \"#e8b0d0\""))
+        .unwrap()
+        + 1;
+    let hit = f
+        .iter()
+        .find(|x| x.kind == Kind::ThemeContrast)
+        .unwrap_or_else(|| panic!("{f:?}"));
+    assert!(
+        hit.args.contains(&("bg", "mark-pink".to_owned())),
+        "{hit:?}"
+    );
+    assert_eq!(hit.line, Some(want));
+    // The accent on a highlighter color too: this yellow keeps text readable (6.98:1) but
+    // not the default dark accent (4.29:1).
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "theme.toml", |s| {
+        let (head, dark) = s.split_once("[colors.dark]").unwrap();
+        format!(
+            "{head}[colors.dark]{}",
+            dark.replacen("mark-yellow = \"#5c3f0c\"", "mark-yellow = \"#5a4a12\"", 1)
+        )
+    });
+    let f = findings(&dir);
+    let on_yellow = |fg: &str| {
+        f.iter().any(|x| {
+            x.kind == Kind::ThemeContrast
+                && x.args.contains(&("fg", fg.to_owned()))
+                && x.args.contains(&("bg", "mark-yellow".to_owned()))
+        })
+    };
+    assert!(on_yellow("accent"), "{f:?}");
+    assert!(!on_yellow("text"), "{f:?}");
+}
+
+#[test]
 fn check_flags_css_over_the_budget() {
     let (_t, dir) = fresh_theme("t");
     // Distinct rules, so it does not compress away.
@@ -358,6 +406,53 @@ fn check_warns_without_failing_for_hard_coded_text_and_colors() {
         out.contains("warning [text.hard_coded] templates/404.html:"),
         "{out}"
     );
+}
+
+#[test]
+fn check_fails_a_template_id_without_an_underscore() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "templates/404.html", |s| {
+        format!(
+            "{s}\n<div id=\"notes\"></div><div id=\"ok_id\"></div><div id=\"row_{{{{ 1 }}}}\"></div>\n"
+        )
+    });
+    let f = findings(&dir);
+    let hits: Vec<_> = f.iter().filter(|x| x.kind == Kind::ThemeIdName).collect();
+    assert_eq!(hits.len(), 1, "{f:?}");
+    assert_eq!(hits[0].level, Level::Error);
+    assert_eq!(hits[0].file, "templates/404.html");
+    assert!(hits[0].line.is_some());
+    let out = theme::check_theme(&en(), &dir).unwrap_err().1; // a failing check
+    assert!(
+        out.contains("[theme.id_underscore] templates/404.html:"),
+        "{out}"
+    );
+    assert!(out.contains("\"notes\""), "{out}");
+}
+
+#[test]
+fn core_anchors_need_no_underscore_but_lookalikes_do() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "templates/404.html", |s| {
+        format!(
+            "{s}\n<section id=\"comments\"></section><li id=\"c12\"></li><li id=\"c{{{{ 1 }}}}\"></li>\n\
+             <p id=\"comment\"></p><p id=\"c12x\"></p><p id=\"comments-1\"></p>\n"
+        )
+    });
+    let f = findings(&dir);
+    let bad: Vec<_> = f
+        .iter()
+        .filter(|x| x.kind == Kind::ThemeIdName)
+        .map(|x| x.args[0].1.clone())
+        .collect();
+    assert_eq!(bad, ["comment", "c12x", "comments-1"], "{f:?}");
+}
+
+#[test]
+fn the_default_theme_has_no_id_without_an_underscore() {
+    let (_t, dir) = fresh_theme("t");
+    let f = findings(&dir);
+    assert!(f.iter().all(|x| x.kind != Kind::ThemeIdName), "{f:?}");
 }
 
 #[test]

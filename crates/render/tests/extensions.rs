@@ -76,6 +76,7 @@ fn site() -> Site {
         author: None,
         footer: "Footer".into(),
         nav: vec![],
+        languages: vec![],
     }
 }
 
@@ -501,7 +502,9 @@ fn whole_numbers_stored_as_floats_still_count() {
         thumb: None,
         media: std::collections::BTreeMap::default(),
         translations: vec![],
+        notices: vec![],
         series: None,
+        author: None,
     };
     let home = |t: &Theme| {
         t.render_reporting(

@@ -8,7 +8,7 @@ mod export;
 mod input;
 mod log;
 mod media;
-mod post_body;
+pub(crate) mod post_body;
 mod posts;
 mod settings;
 mod taxonomy;

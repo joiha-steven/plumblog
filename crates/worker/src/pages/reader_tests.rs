@@ -11,10 +11,13 @@ use plumblog_store::{
     MediaStore, NewMedia, PostKind, PostStatus, PostStore, SavePost, SettingsStore,
 };
 
+mod icon;
+
 fn get(db: &MemoryStore, path: &str) -> (u16, String) {
     match run(render(&Db(db), &Db(db), &Db(db), path, "")).unwrap() {
         Outcome::Page { status, body, .. } => (status, body),
         Outcome::Redirect(to) => (301, to),
+        Outcome::TempRedirect(to) => (302, to),
     }
 }
 
@@ -71,10 +74,10 @@ fn languages_live_under_their_own_prefix() {
     assert_eq!(status, 200);
     assert!(vi.contains("<html lang=\"vi\""));
     assert!(vi.contains("hreflang=\"en\" href=\"https://blog.test/first-post\""));
+    // The original under the prefix of a language that has its translation: one URL, redirect.
     assert_eq!(
-        get(&db, "/vi/first-post").0,
-        404,
-        "a post is in one language"
+        get(&db, "/vi/first-post"),
+        (301, "/vi/bai-viet-dau-tien".to_owned())
     );
     assert_eq!(get(&db, "/fr/first-post").0, 404);
 }
@@ -470,7 +473,12 @@ fn a_configured_language_with_no_posts_has_an_empty_home() {
     assert!(sitemap.contains("<loc>https://blog.test/vi/</loc>"));
     // No alternate points at the empty home, and it carries none of its own.
     for path in ["/", "/vi/"] {
-        assert!(!get(&db, path).1.contains("hreflang=\"de\""), "{path}");
+        assert!(
+            !get(&db, path)
+                .1
+                .contains("rel=\"alternate\" hreflang=\"de\""),
+            "{path}"
+        );
     }
     assert!(!sitemap.contains("hreflang=\"de\""));
     assert!(!html.contains("rel=\"alternate\" hreflang"));

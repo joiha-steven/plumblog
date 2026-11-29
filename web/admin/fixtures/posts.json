@@ -25,7 +25,8 @@
     "markdown": "",
     "html": "",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 2,
@@ -53,7 +54,8 @@
     "markdown": "Ba tháng không mở ứng dụng tin tức trước chín giờ.\n",
     "html": "<p>Ba tháng không mở ứng dụng tin tức trước chín giờ.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 3,
@@ -81,7 +83,8 @@
     "markdown": "What changes when the same essay has to read well in Vietnamese and English.\n",
     "html": "",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 4,
@@ -109,7 +112,8 @@
     "markdown": "Who writes here, and how to get in touch.\n",
     "html": "<p>Who writes here, and how to get in touch.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 5,
@@ -137,7 +141,8 @@
     "markdown": "Ý tưởng không đi tới đâu, đã bỏ vào thùng rác.\n",
     "html": "",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 6,
@@ -165,7 +170,8 @@
     "markdown": "Một ly cà phê muối bên con hẻm nhỏ, trước khi phố đông khách.\n",
     "html": "<p>Một ly cà phê muối bên con hẻm nhỏ, trước khi phố đông khách.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 7,
@@ -193,7 +199,8 @@
     "markdown": "Small habits, a plain text file, and the notes I actually reread.\n",
     "html": "<p>Small habits, a plain text file, and the notes I actually reread.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 8,
@@ -221,7 +228,8 @@
     "markdown": "Mười hai cuốn sách năm nay và vì sao tôi bỏ dở ba cuốn.\n",
     "html": "<p>Mười hai cuốn sách năm nay và vì sao tôi bỏ dở ba cuốn.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 9,
@@ -249,7 +257,8 @@
     "markdown": "Rain, trains, and finding the quiet streets behind Hoan Kiem.\n",
     "html": "<p>Rain, trains, and finding the quiet streets behind Hoan Kiem.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 10,
@@ -277,7 +286,8 @@
     "markdown": "Bột, men và kiên nhẫn: cách tôi làm ổ bánh mì vỏ giòn.\n",
     "html": "<p>Bột, men và kiên nhẫn: cách tôi làm ổ bánh mì vỏ giòn.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 11,
@@ -305,7 +315,8 @@
     "markdown": "Why fewer plugins and fewer pages make a calmer site.\n",
     "html": "<p>Why fewer plugins and fewer pages make a calmer site.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 12,
@@ -333,7 +344,8 @@
     "markdown": "Sương trắng, gió lạnh và quán trà ven đường.\n",
     "html": "<p>Sương trắng, gió lạnh và quán trà ven đường.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 13,
@@ -361,7 +373,8 @@
     "markdown": "How I track what to read without a spreadsheet.\n",
     "html": "<p>How I track what to read without a spreadsheet.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 14,
@@ -389,7 +402,8 @@
     "markdown": "Mỗi ngôn ngữ cho tôi một giọng khác nhau.\n",
     "html": "<p>Mỗi ngôn ngữ cho tôi một giọng khác nhau.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 15,
@@ -417,7 +431,8 @@
     "markdown": "Files that open in ten years, on any machine.\n",
     "html": "<p>Files that open in ten years, on any machine.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 16,
@@ -445,7 +460,8 @@
     "markdown": "Dậy từ bốn giờ sáng để kịp thấy ghe xuồng ra chợ.\n",
     "html": "<p>Dậy từ bốn giờ sáng để kịp thấy ghe xuồng ra chợ.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 17,
@@ -473,7 +489,8 @@
     "markdown": "A short guide to brewing green tea without bitterness.\n",
     "html": "<p>A short guide to brewing green tea without bitterness.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 18,
@@ -501,7 +518,8 @@
     "markdown": "Dọn bàn, sao lưu ảnh, và viết thư cho bạn cũ.\n",
     "html": "<p>Dọn bàn, sao lưu ảnh, và viết thư cho bạn cũ.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 19,
@@ -529,7 +547,8 @@
     "markdown": "A month without a dashboard, and what I wrote instead.\n",
     "html": "<p>A month without a dashboard, and what I wrote instead.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 20,
@@ -557,7 +576,8 @@
     "markdown": "Nặn thử một chiếc bát và bài học về sự chậm rãi.\n",
     "html": "<p>Nặn thử một chiếc bát và bài học về sự chậm rãi.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 21,
@@ -585,7 +605,8 @@
     "markdown": "Eight kilos, one bag, and what I would pack again.\n",
     "html": "<p>Eight kilos, one bag, and what I would pack again.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 22,
@@ -613,7 +634,8 @@
     "markdown": "Không lời, nhẹ nhàng, và đủ ngắn để không làm tôi phân tâm.\n",
     "html": "<p>Không lời, nhẹ nhàng, và đủ ngắn để không làm tôi phân tâm.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 23,
@@ -641,7 +663,8 @@
     "markdown": "Cutting a third of the words made the point clearer.\n",
     "html": "<p>Cutting a third of the words made the point clearer.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 24,
@@ -669,7 +692,8 @@
     "markdown": "Chưa biết bắt đầu từ đâu, nên tôi ghi lại vài câu.\n",
     "html": "<p>Chưa biết bắt đầu từ đâu, nên tôi ghi lại vài câu.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 25,
@@ -697,7 +721,8 @@
     "markdown": "Photographs and a few lines for the first cold week.\n",
     "html": "<p>Photographs and a few lines for the first cold week.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 26,
@@ -725,7 +750,8 @@
     "markdown": "Mùi hành phi, tiếng xe máy và ánh nắng nghiêng.\n",
     "html": "<p>Mùi hành phi, tiếng xe máy và ánh nắng nghiêng.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 27,
@@ -753,7 +779,8 @@
     "markdown": "If I had to start again, these are the only ones.\n",
     "html": "<p>If I had to start again, these are the only ones.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 28,
@@ -781,7 +808,8 @@
     "markdown": "Một dòng mỗi ngày, ảnh in nhỏ và vé tàu kẹp trong sổ.\n",
     "html": "<p>Một dòng mỗi ngày, ảnh in nhỏ và vé tàu kẹp trong sổ.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 29,
@@ -809,7 +837,8 @@
     "markdown": "Notes about a book that keeps changing shape.\n",
     "html": "<p>Notes about a book that keeps changing shape.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 30,
@@ -837,7 +866,8 @@
     "markdown": "Những lá thư viết tay và chữ của người đã xa.\n",
     "html": "<p>Những lá thư viết tay và chữ của người đã xa.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 31,
@@ -865,7 +895,8 @@
     "markdown": "Three mornings, one deadline and no meetings.\n",
     "html": "<p>Three mornings, one deadline and no meetings.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 32,
@@ -893,7 +924,8 @@
     "markdown": "How to reach the author.\n",
     "html": "<p>How to reach the author.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   },
   {
     "id": 33,
@@ -921,6 +953,7 @@
     "markdown": "Vài dòng về người viết blog này.\n",
     "html": "<p>Vài dòng về người viết blog này.</p>\n",
     "media_ids": [],
-    "warnings": []
+    "warnings": [],
+    "notices": []
   }
 ]

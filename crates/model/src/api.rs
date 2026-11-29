@@ -422,6 +422,7 @@ const PLUGINS: Access = Access::Require(Permission::ManagePlugins);
 const MEDIA_FILTERS: &[Field] = &[
     query("missing_alt", Type::Bool),
     query("unused", Type::Bool),
+    query("missing_sizes", Type::Bool),
     query("cursor", Type::Str),
     query("limit", Type::Int),
 ];

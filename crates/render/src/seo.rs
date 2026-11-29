@@ -78,12 +78,21 @@ impl Ctx<'_> {
     }
 
     fn article(&self, post: &Post, image: Option<&String>, date: &str) -> J {
-        let author = match &self.site.author {
-            Some(a) => J::obj(vec![
+        // The post's own author, with their page when it exists; else the site's.
+        let author = match (&post.author, &self.site.author) {
+            (Some(a), _) => J::obj(vec![
+                ("@type", Some(J::s("Person"))),
+                ("name", Some(J::s(a.name.clone()))),
+                (
+                    "url",
+                    (!a.url.is_empty()).then(|| J::s(abs(&self.page.origin, &a.url))),
+                ),
+            ]),
+            (None, Some(a)) => J::obj(vec![
                 ("@type", Some(J::s("Person"))),
                 ("name", Some(J::s(a.clone()))),
             ]),
-            None => self.publisher(),
+            (None, None) => self.publisher(),
         };
         let keywords = post
             .tags
@@ -192,8 +201,11 @@ pub fn build(
             let date = rfc3339(post.published_at);
             seo.title.clone_from(&post.title);
             seo.og_type = "article";
+            // A post shown in another language's UI is a notice page for the original: it
+            // is no language version of anything, so it names none.
             seo.alternates = alternates(post, &site.default_lang)
                 .into_iter()
+                .filter(|_| post.lang == page.lang)
                 .map(|a| Alternate {
                     lang: a.lang,
                     url: abs(o, &a.url),
@@ -210,7 +222,7 @@ pub fn build(
             seo.alternates = absolute(o, home_alternates);
             vec![c.blog()]
         }
-        Body::Tag { .. } | Body::Series { .. } | Body::Archive { .. } => {
+        Body::Tag { .. } | Body::Series { .. } | Body::Author { .. } | Body::Archive { .. } => {
             seo.alternates = absolute(o, home_alternates);
             let name = list_title.unwrap_or(&site.title);
             name.clone_into(&mut seo.title);

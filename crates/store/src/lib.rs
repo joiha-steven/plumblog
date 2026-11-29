@@ -44,15 +44,15 @@ pub mod comment {
     };
 }
 pub use log::{LogEntry, LogQuery, LogStore, RETENTION_JOB, kinds_at_least, retention_job};
-pub use media::{Media, MediaQuery, MediaStore, NewMedia};
+pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
 pub use posts::{
     NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder, PostQuery, PostStatus,
     PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
 };
 pub use reader::{
-    READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderCover, ReaderFilter, ReaderLink, ReaderNeighbours,
-    ReaderPage, ReaderPost, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderStore, ReaderTag,
-    ReaderTaxonPage, year_bounds, year_of,
+    READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderAuthor, ReaderCover, ReaderFilter, ReaderLink,
+    ReaderNeighbours, ReaderPage, ReaderPost, ReaderRow, ReaderSeries, ReaderSitemapRow,
+    ReaderStore, ReaderTag, ReaderTaxonPage, year_bounds, year_of,
 };
 pub use redirects::{Redirect, RedirectStore};
 pub use settings::{OptionOwner, PluginState, SettingsStore};

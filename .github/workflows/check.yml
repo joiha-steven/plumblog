@@ -15,9 +15,9 @@ permissions:
 
 jobs:
   # Three jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
-  # all of scripts/check with a few small Worker test files, then scripts/perf; shards 2 and 3
-  # each build and run half of the rest, so all three end together. Every step runs in exactly
-  # one job.
+  # all of scripts/check (its Worker test step finds no file for shard 1 and skips the build),
+  # then scripts/perf; shards 2 and 3 each build and run half of the Worker test files, so all
+  # three end together. Every step runs in exactly one job.
   shard:
     name: check shard ${{ matrix.shard }}/3
     runs-on: ubuntu-latest

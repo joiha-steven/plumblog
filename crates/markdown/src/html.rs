@@ -2,6 +2,7 @@
 //! theme contract, raw HTML is dropped and URLs are filtered in one place.
 
 use crate::link::{self, Embed};
+use crate::marks;
 use crate::mathml;
 use crate::text::{self, Counter};
 use crate::{Options, Rendered, TocEntry, Warning};
@@ -20,7 +21,8 @@ pub fn render(src: &str, options: Options) -> Rendered {
         | Ext::ENABLE_MATH
         | Ext::ENABLE_GFM
         | Ext::ENABLE_YAML_STYLE_METADATA_BLOCKS;
-    let events: Vec<Event> = TextMergeStream::new(Parser::new_ext(src, ext)).collect();
+    let parsed = Parser::new_ext(src, ext).into_offset_iter().collect();
+    let events: Vec<Event> = TextMergeStream::new(marks::apply(src, parsed).into_iter()).collect();
     let mut w = Writer::new(&events);
     let mut i = 0;
     while i < events.len() {
@@ -151,6 +153,7 @@ impl Writer {
             Event::DisplayMath(t) => self.math(t, true),
             // Raw HTML is not allowed (docs/ARCHITECTURE.md, Markdown): tags are dropped and
             // any text between inline tags stays, so `<b>word</b>` still reads "word".
+            Event::InlineHtml(h) if h.starts_with(marks::SENTINEL) => self.push(&h[1..]),
             Event::Html(_) | Event::InlineHtml(_) => {}
             Event::FootnoteReference(label) => self.note_ref(label),
             Event::SoftBreak => {
@@ -610,6 +613,10 @@ impl Writer {
         }
         let mut id = base.clone();
         let mut n = 1;
+        // The page owns `#comments` and `#c<N>`: a heading named like one starts at `-1`.
+        if plumblog_model::is_reserved_anchor(&base) {
+            id = format!("{base}-1");
+        }
         while !self.ids.insert(id.clone()) {
             n += 1;
             id = format!("{base}-{n}");

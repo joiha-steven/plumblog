@@ -48,6 +48,9 @@ pub enum Outcome {
         cacheable: bool,
     },
     Redirect(String),
+    /// `/favicon.ico` only: a 302 browsers may keep for an hour, since the target follows the
+    /// `site_icon` setting and a permanent redirect would pin the old icon.
+    TempRedirect(String),
 }
 
 /// Why a page could not be rendered: the theme's templates failed (a pushed theme may then
@@ -132,6 +135,25 @@ fn cache_policy(status: u16, cacheable: bool) -> (bool, &'static str) {
     }
 }
 
+/// The icon and the manifest are re-requested by browsers far more often than they change, and
+/// a revalidation costs a content-version read: they stay fresh for 5 minutes, so an icon or
+/// title change shows within that time. The edge copy and the `ETag` are as for pages.
+const FILE_CACHE_CONTROL: &str = "public, max-age=300, s-maxage=31536000";
+
+/// [`cache_policy`], with the longer browser freshness of the icon and the manifest.
+fn policy_for(content_type: &str, status: u16, cacheable: bool) -> (bool, &'static str) {
+    let (store, control) = cache_policy(status, cacheable);
+    let file = content_type == docs::SVG || content_type == docs::MANIFEST;
+    (
+        store,
+        if store && file {
+            FILE_CACHE_CONTROL
+        } else {
+            control
+        },
+    )
+}
+
 /// Same content version, theme and engine build means the same bytes, so browsers may
 /// revalidate.
 fn etag(version: u64) -> String {
@@ -184,14 +206,32 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     };
     let render_ms = worker::Date::now().as_millis().saturating_sub(started);
 
+    let temporary = matches!(outcome, Outcome::TempRedirect(_));
     match outcome {
-        // `to` comes from routes:: builders (a `/`-rooted path without `//`); it is appended
-        // to our own origin, never resolved against the request, so it cannot leave the site.
-        Outcome::Redirect(to) => {
+        // `to` is a `/`-rooted path without `//`, from `routes::` builders or a validated
+        // `site_icon`; it is appended to our own origin, never resolved against the request,
+        // so it cannot leave the site.
+        Outcome::Redirect(to) | Outcome::TempRedirect(to) => {
             if !to.starts_with('/') || to.starts_with("//") {
                 return Ok(failure(&format!("refused redirect target {to:?}")));
             }
-            Response::redirect_with_status(worker::Url::parse(&format!("{origin}{to}"))?, 301)
+            let url = worker::Url::parse(&format!("{origin}{to}"))?;
+            if !temporary {
+                return Response::redirect_with_status(url, 301);
+            }
+            // A redirect from `Response::redirect` has immutable headers, so build this one.
+            let h = Headers::new();
+            h.set("location", url.as_str())?;
+            h.set("cache-control", "public, max-age=3600")?;
+            h.set("x-plumblog-cache", lookup.label())?;
+            let mut resp = Response::empty()?.with_status(302).with_headers(h);
+            // Bots ask for /favicon.ico constantly: keep this answer under the versioned page
+            // key too, so entry.mjs serves repeats without loading wasm or reading D1 beyond
+            // the version. It follows the content version, so a `site_icon` change misses.
+            if matches!(lookup, cache::Lookup::Miss) {
+                cache::put_later(ctx, env, key, resp.cloned()?, None);
+            }
+            Ok(resp)
         }
         Outcome::Page {
             status,
@@ -204,7 +244,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             // Server-Timing lets local runs and DevTools see render cost; on Cloudflare the
             // clock stands still while code runs, so it reads 0 there.
             h.set("server-timing", &format!("render;dur={render_ms}"))?;
-            let (store, cache_control) = cache_policy(status, cacheable);
+            let (store, cache_control) = policy_for(content_type, status, cacheable);
             if store {
                 h.set("etag", &etag)?;
             }
@@ -309,7 +349,7 @@ async fn render_stored(
     else {
         return Ok(None);
     };
-    let (store, cache_control) = cache_policy(status, cacheable);
+    let (store, cache_control) = policy_for(content_type, status, cacheable);
     let key = cache::store_key(id, version, crate::theme_runtime::cache_tag(), path);
     if !store || !cache::may_store(true, false, body.len(), &key, cache::store_limit(env)) {
         return Ok(None);
@@ -374,7 +414,9 @@ async fn live<S: ExtSource + SearchSource>(
             let url = worker::Url::parse(&format!("{origin}{to}"))?;
             return Response::redirect_with_status(url, 301);
         }
-        Outcome::Redirect(to) => return Ok(failure(&format!("live page redirected to {to:?}"))),
+        Outcome::Redirect(to) | Outcome::TempRedirect(to) => {
+            return Ok(failure(&format!("live page redirected to {to:?}")));
+        }
     };
     let h = Headers::new();
     h.set("content-type", content_type)?;
@@ -550,7 +592,9 @@ pub async fn preview(
         thumb: None,
         media: std::collections::BTreeMap::default(),
         translations: Vec::new(),
+        notices: Vec::new(),
         series: None,
+        author: None,
     };
     // A draft has no comments yet; the preview shows the page as it publishes.
     p.render(&Body::Post {
@@ -637,35 +681,30 @@ async fn route(
             slug,
         } if l == settings.lang => return Ok(Outcome::Redirect(routes::post(&slug))),
         Route::Post { lang, slug } => {
-            p.post(lang.as_deref().unwrap_or(&settings.lang), &slug, ext)
-                .await?
-        }
-        r @ (Route::Tag { .. } | Route::Series { .. } | Route::TaxonFirstPage { .. }) => {
-            match p.taxon_route(r).await? {
-                Step::Page(html) => html,
-                Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
+            let l = lang.as_deref().unwrap_or(&settings.lang);
+            match p.post(l, &slug, ext).await? {
+                Some(html) => Some(html),
+                None => match p.untranslated(l, &slug, ext).await? {
+                    Step::Page(html) => html,
+                    Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
+                },
             }
         }
+        r @ (Route::Tag { .. }
+        | Route::Series { .. }
+        | Route::Author { .. }
+        | Route::TaxonFirstPage { .. }) => match p.taxon_route(r).await? {
+            Step::Page(html) => html,
+            Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
+        },
         Route::Archive { year, page } => p.archive(year, page).await?,
         Route::Search { lang: None } => p.search(search, query, &settings.lang).await?,
         Route::Search { lang: Some(l) } if l == settings.lang => {
             return Ok(Outcome::Redirect(search_redirect(query)));
         }
-        // A post stored with the slug `search` in a listed language was served here before the
-        // search page took the address, and stays served when the request is no search
-        // (no `q`); the form, when there is no such post, is never cached.
         Route::Search { lang: Some(l) } if settings.languages.contains(&l) => {
-            let stored = if query.is_empty() {
-                p.post(&l, "search", ext).await?
-            } else {
-                None
-            };
-            if stored.is_some() {
-                stored
-            } else {
-                form_only = query.is_empty();
-                p.search(search, query, &l).await?
-            }
+            p.lang_search(search, ext, query, &l, &mut form_only)
+                .await?
         }
         Route::Feed { lang, format } => {
             return Ok(match p.feed(&settings, lang.as_deref(), format).await? {
@@ -676,6 +715,10 @@ async fn route(
         Route::Sitemap => return Ok(doc(docs::XML, p.sitemap(&settings).await?)),
         Route::Robots => return Ok(doc(docs::TEXT, docs::robots(origin))),
         Route::Llms => return Ok(doc(docs::TEXT, p.llms(&settings).await?)),
+        Route::Icon => return Ok(doc(docs::SVG, p.icon_svg())),
+        Route::IconMaskable => return Ok(doc(docs::SVG, p.icon_maskable_svg())),
+        Route::Manifest => return Ok(doc(docs::MANIFEST, p.manifest())),
+        Route::Favicon => return Ok(favicon(&settings)),
         // `/<seg>/search` where `seg` is no site language: an ordinary post path as before.
         Route::Search { lang: Some(l) } => p.post(&l, "search", ext).await?,
         // A language home past page 1 of an unlisted language, or nothing at all.
@@ -717,6 +760,13 @@ fn lang_choice(s: &Settings, lang: Option<&str>) -> Choice {
 }
 
 const HTML: &str = "text/html; charset=utf-8";
+
+/// `/favicon.ico`: only a site-relative icon can be a redirect (see `serve`); an off-site icon
+/// is linked from the page and the manifest, and a bare /favicon.ico gets the mark.
+fn favicon(settings: &Settings) -> Outcome {
+    let to = settings.icon.as_deref().filter(|i| i.starts_with('/'));
+    Outcome::TempRedirect(to.unwrap_or(routes::ICON).to_owned())
+}
 
 /// `/search` with the query kept, for the default language's `/<lang>/search`.
 fn search_redirect(query: &str) -> String {
@@ -869,6 +919,16 @@ impl<S: ReaderSource> Pages<'_, S> {
         let (site, info) = other
             .as_ref()
             .map_or((&self.site, &self.info), |(s, i)| (s, i));
+        // The original shown under another language's address (the not-translated page) names
+        // the original as its canonical.
+        let notice_info = match body {
+            Body::Post { post, .. } if post.lang != lang => Some(PageInfo {
+                canonical: format!("{}{}", info.origin, post.url),
+                ..info.clone()
+            }),
+            _ => None,
+        };
+        let info = notice_info.as_ref().unwrap_or(info);
         let report = self
             .theme
             .render_reporting_with(site, info, body, alternates)
@@ -961,11 +1021,90 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
     }
 
+    /// `/<lang>/search` in a listed language. A post stored with the slug `search` was served
+    /// here before the search page took the address, and stays served when the request is no
+    /// search (no `q`); the form, when there is no such post, is never cached (`form_only`).
+    async fn lang_search(
+        &self,
+        search: &impl SearchSource,
+        ext: &impl ExtSource,
+        query: &str,
+        lang: &str,
+        form_only: &mut bool,
+    ) -> PageResult {
+        if query.is_empty()
+            && let Some(html) = self.post(lang, "search", ext).await?
+        {
+            return Ok(Some(html));
+        }
+        *form_only = query.is_empty();
+        self.search(search, query, lang).await
+    }
+
     async fn post(&self, lang: &str, slug: &str, ext: &impl ExtSource) -> PageResult {
         let Some(n) = self.src.post(lang, slug).await.map_err(err)? else {
             return Ok(None);
         };
+        self.post_page(n, lang, ext).await
+    }
+
+    /// `/<lang>/<slug>` for a site language that has no such post: the default language's post
+    /// with that slug, shown with a notice. Any other address stays a 404.
+    /// When the original's group already has a version in `lang` (under another slug), the
+    /// address redirects to it instead.
+    async fn untranslated(
+        &self,
+        lang: &str,
+        slug: &str,
+        ext: &impl ExtSource,
+    ) -> std::result::Result<Step, String> {
+        let s = self.settings;
+        if lang == s.lang || !s.languages.iter().any(|l| l == lang) {
+            return Ok(Step::Page(None));
+        }
+        let Some(n) = self.src.post(&s.lang, slug).await.map_err(err)? else {
+            return Ok(Step::Page(None));
+        };
+        if let Some((_, other)) = n.post.translations.iter().find(|(l, _)| l == lang) {
+            return Ok(Step::Redirect(routes::post_in(lang, &s.lang, other)));
+        }
+        Ok(Step::Page(self.post_page(n, lang, ext).await?))
+    }
+
+    /// The post page of `n`, in `page_lang`'s chrome (the post's own language, except on a
+    /// not-translated page).
+    async fn post_page(
+        &self,
+        n: source::Neighbours,
+        page_lang: &str,
+        ext: &impl ExtSource,
+    ) -> PageResult {
+        let slug = n.post.slug.as_str();
         let mut post = self.to_render(&n.post);
+        // Where the switcher sends a site language with no version of this post: the original
+        // (the default language's post of the group) under that language's prefix.
+        let s = self.settings;
+        let original = if n.post.lang == s.lang {
+            Some(n.post.slug.as_str())
+        } else {
+            n.post
+                .translations
+                .iter()
+                .find(|(l, _)| *l == s.lang)
+                .map(|(_, slug)| slug.as_str())
+        };
+        if let Some(original) = original {
+            post.notices = s
+                .languages
+                .iter()
+                .filter(|l| **l != s.lang && **l != n.post.lang)
+                .filter(|l| !n.post.translations.iter().any(|(t, _)| t == *l))
+                .map(|l| Alternate {
+                    lang: l.clone(),
+                    url: routes::post_in(l, &s.lang, original),
+                })
+                .collect();
+        }
         post.media = n.media;
         self.relink_unlisted(&mut post, &n.post).await?;
         let older = n.older.as_ref().map(|p| self.to_render(p));
@@ -985,12 +1124,17 @@ impl<S: ReaderSource> Pages<'_, S> {
                 }
             }
         };
-        self.show(&Body::Post {
-            post: &post,
-            prev: older.as_ref(),
-            next: newer.as_ref(),
-            comments: comments.as_ref(),
-        })
+        self.render_in(
+            page_lang,
+            &Body::Post {
+                post: &post,
+                prev: older.as_ref(),
+                next: newer.as_ref(),
+                comments: comments.as_ref(),
+            },
+            &[],
+        )
+        .map(Some)
     }
 
     /// Tag and series routes: the page of a listed language, the root form's redirect for the
@@ -1000,12 +1144,14 @@ impl<S: ReaderSource> Pages<'_, S> {
         let (kind, lang, slug, page, first) = match route {
             Route::Tag { lang, slug, page } => (routes::Taxon::Tag, lang, slug, page, false),
             Route::Series { lang, slug, page } => (routes::Taxon::Series, lang, slug, page, false),
+            Route::Author { lang, slug, page } => (routes::Taxon::Author, lang, slug, page, false),
             Route::TaxonFirstPage { kind, lang, slug } => (kind, Some(lang), slug, 1, true),
             _ => return Ok(Step::Page(None)),
         };
         let url = |l: &str, n| match kind {
             routes::Taxon::Tag => routes::tag_in(l, &s.lang, &slug, n),
             routes::Taxon::Series => routes::series_in(l, &s.lang, &slug, n),
+            routes::Taxon::Author => routes::author_in(l, &s.lang, &slug, n),
         };
         Ok(match lang_choice(s, lang.as_deref()) {
             // `/<lang>/.../page/1` is the page without it.
@@ -1013,6 +1159,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             Choice::Serve(l) => Step::Page(match kind {
                 routes::Taxon::Tag => self.tag(&l, &slug, page).await?,
                 routes::Taxon::Series => self.series(&l, &slug, page).await?,
+                routes::Taxon::Author => self.author(&l, &slug, page).await?,
             }),
             Choice::Root => Step::Redirect(url(&s.lang, page)),
             Choice::Unlisted => Step::Page(None),
@@ -1048,6 +1195,10 @@ impl<S: ReaderSource> Pages<'_, S> {
             } else {
                 String::new()
             };
+        }
+        // No author query for this rare case: the byline names the author without a link.
+        if let Some(a) = post.author.as_mut() {
+            a.url = String::new();
         }
         if let (Some(r), Some(sp)) = (post.series.as_mut(), stored.series.as_ref()) {
             let found = match self.src.series(&sp.slug).await.map_err(err)? {
@@ -1110,6 +1261,58 @@ impl<S: ReaderSource> Pages<'_, S> {
                 older_url: (offset + slice.posts.len() < slice.total)
                     .then(|| routes::tag_in(lang, default, slug, n + 1)),
                 newer_url: (n > 1).then(|| routes::tag_in(lang, default, slug, n - 1)),
+            },
+            &alternates,
+        )
+        .map(Some)
+    }
+
+    /// Page `n` of the author page `slug` in `lang`: that language's published posts by the
+    /// author, newest first. An author with none in `lang` (or no such author) is a 404, not
+    /// an empty page. A disabled author's page works: their posts stay published. Only the
+    /// display name and slug are ever read.
+    async fn author(&self, lang: &str, slug: &str, n: usize) -> PageResult {
+        let Some(offset) = self.offset(n) else {
+            return Ok(None);
+        };
+        let Some(author) = self.src.author(slug).await.map_err(err)? else {
+            return Ok(None);
+        };
+        let slice = self
+            .src
+            .posts(Filter::Author(&author, lang), offset, self.per)
+            .await
+            .map_err(err)?;
+        if slice.posts.is_empty() {
+            return Ok(None);
+        }
+        let posts = self.render_posts(&slice.posts);
+        let refs: Vec<&Post> = posts.iter().collect();
+        let default = &self.settings.lang;
+        let link = Link {
+            name: author.name.clone(),
+            url: routes::author_in(lang, default, &author.slug, 1),
+        };
+        let alternates = if n == 1 {
+            let with = self
+                .src
+                .author_langs(&author, &self.settings.languages)
+                .await
+                .map_err(|e| self.alternates_failed("author", lang, &e));
+            self.taxon_alternates(lang, with, |l| {
+                routes::author_in(l, default, &author.slug, 1)
+            })
+        } else {
+            Vec::new()
+        };
+        self.render_in(
+            lang,
+            &Body::Author {
+                author: &link,
+                posts: &refs,
+                older_url: (offset + slice.posts.len() < slice.total)
+                    .then(|| routes::author_in(lang, default, slug, n + 1)),
+                newer_url: (n > 1).then(|| routes::author_in(lang, default, slug, n - 1)),
             },
             &alternates,
         )
@@ -1333,13 +1536,22 @@ fn site(s: &Settings, lang: &str) -> Site {
         feed_url: routes::feed(feed_lang, routes::FeedFormat::Atom),
         rss_url: routes::feed(feed_lang, routes::FeedFormat::Rss),
         json_feed_url: routes::feed(feed_lang, routes::FeedFormat::Json),
-        image_url: None,
+        image_url: s.image.clone(),
         author: None,
-        // No site icon yet (issue: installable web apps); `data:,` stops the browser from
-        // requesting /favicon.ico for nothing.
-        icon_url: "data:,".to_owned(),
+        icon_url: s.icon.clone().unwrap_or_else(|| routes::ICON.to_owned()),
         footer: s.footer.clone(),
         nav: Vec::new(),
+        languages: if s.languages.len() < 2 {
+            Vec::new()
+        } else {
+            s.languages
+                .iter()
+                .map(|l| plumblog_render::SiteLanguage {
+                    lang: l.clone(),
+                    home_url: routes::home_in(l, &s.lang, 1),
+                })
+                .collect()
+        },
     }
 }
 
@@ -1363,6 +1575,8 @@ fn to_render(p: &StoredPost, default_lang: &str) -> Post {
         cover: p.cover.clone(),
         thumb: None,
         media: std::collections::BTreeMap::default(),
+        // Filled by the post page, which knows the site's languages.
+        notices: Vec::new(),
         translations: p
             .translations
             .iter()
@@ -1376,9 +1590,17 @@ fn to_render(p: &StoredPost, default_lang: &str) -> Post {
             url: routes::series_in(&p.lang, default_lang, &s.slug, 1),
             position: s.position,
         }),
+        // The author page of the post's own language has this post, so it exists: except in an
+        // unlisted language, which has no author pages (`relink_unlisted` clears the link).
+        author: p.author.as_ref().map(|a| plumblog_render::AuthorRef {
+            name: a.name.clone(),
+            url: routes::author_in(&p.lang, default_lang, &a.slug, 1),
+        }),
     }
 }
 
+#[cfg(test)]
+mod author_tests;
 #[cfg(test)]
 mod docs_tests;
 #[cfg(test)]
@@ -1389,6 +1611,8 @@ mod reader_tests;
 mod search_tests;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod seed;
+#[cfg(test)]
+mod switcher_tests;
 #[cfg(test)]
 mod taxon_tests;
 #[cfg(test)]

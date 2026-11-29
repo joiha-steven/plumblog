@@ -17,6 +17,7 @@
 .ed.panel-open.wide .ed-body { grid-template-columns: minmax(0, 1fr) var(--drawer-w); }
 .ed.panel-open.wide[data-mode="split"] .ed-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--drawer-w); }
 .pane { overflow: auto; min-height: 0; overscroll-behavior: contain; scroll-padding-block: var(--scroll-pad); }
+.lock .pane { overflow: hidden; }
 .col { box-sizing: content-box; max-width: var(--col-w); margin: 0 auto; padding-left: max(var(--gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); font-family: var(--read); font-size: var(--read-size); font-weight: var(--read-weight); line-height: var(--lh-read); letter-spacing: var(--w-track); font-feature-settings: "cv05", "cv08"; }
 .ed-write .col { padding-block: 0 var(--write-tail); }
 .ed-preview .col { padding-block: var(--sp-40) var(--preview-tail); }
@@ -72,6 +73,13 @@
 .cm-em { font-style: italic; }
 .cm-strong { font-weight: var(--fw-title); }
 .cm-strike { text-decoration: line-through; text-decoration-color: var(--mark); }
+/* Highlight and underline: the flat look of the writer style; the preview draws the theme's. */
+.cm-hl { background: var(--hl-yellow); border-radius: var(--r-4); }
+/* Dimmed marks and accent links lack contrast on a marker: on one, everything is ink. */
+.cm-hl, .cm-hl .cm-mk, .cm-hl .cm-link, .cm-hl .cm-url, .cm-hl .cm-fnref { color: var(--ink-text) !important; }
+.cm-hl-green { background: var(--hl-green); }
+.cm-hl-pink { background: var(--hl-pink); }
+.cm-ul { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: var(--sp-4); }
 .cm-link { color: var(--accent); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: var(--sp-4); }
 .cm-url { color: var(--mark); font-size: var(--w-url); }
 .cm-ic { font-family: var(--w-mono); font-size: var(--w-code); background: var(--code-bg); border-radius: var(--r-4); padding: var(--w-chip); }

@@ -1,16 +1,17 @@
 //! Reader URLs, in one place: parsing a path and building the links pages point to.
 //!
-//! `/` and `/page/N` home, `/<lang>/` and `/<lang>/page/N` a language's home, `/<slug>` post in the default language, `/<lang>/<slug>` in another, `/tag/<slug>`, `/series/<slug>` (and
-//! `/<lang>/tag/<slug>`, `/<lang>/series/<slug>` for another language) and `/archive/<year>` (each with
+//! `/` and `/page/N` home, `/<lang>/` and `/<lang>/page/N` a language's home, `/<slug>` post in the default language, `/<lang>/<slug>` in another, `/tag/<slug>`, `/series/<slug>`, `/author/<slug>` (and
+//! `/<lang>/tag/<slug>`, `/<lang>/series/<slug>`, `/<lang>/author/<slug>` for another language) and `/archive/<year>` (each with
 //! `/page/N`). Redirect targets are always built here as `/`-rooted paths with no `//`, so a
 //! request path can never turn into an off-site `Location`.
 //! `/search?q=` and `/<lang>/search?q=`. The names in [`RESERVED`] cannot be post slugs.
 
-/// Which listing a tag-or-series route is.
+/// Which listing a tag, series or author route is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Taxon {
     Tag,
     Series,
+    Author,
 }
 
 impl Taxon {
@@ -18,6 +19,7 @@ impl Taxon {
         match self {
             Self::Tag => "tag",
             Self::Series => "series",
+            Self::Author => "author",
         }
     }
 }
@@ -56,7 +58,14 @@ pub enum Route {
         slug: String,
         page: usize,
     },
-    /// `/<lang>/tag/<slug>/page/1` and the series form: a redirect to the page-less URL of a
+    /// As [`Route::Tag`], for `/author/<slug>` and `/<lang>/author/<slug>`: `slug` is the
+    /// user's page slug.
+    Author {
+        lang: Option<String>,
+        slug: String,
+        page: usize,
+    },
+    /// `/<lang>/tag/<slug>/page/1` and the series and author forms: a redirect to the page-less URL of a
     /// site language (the default language's is the root), else not a page.
     TaxonFirstPage {
         kind: Taxon,
@@ -81,6 +90,13 @@ pub enum Route {
     Sitemap,
     Robots,
     Llms,
+    /// `/icon.svg` (the generated mark), `/manifest.webmanifest` and `/favicon.ico` (a redirect
+    /// to the site icon). The dots keep them out of the post slug space.
+    Icon,
+    /// `/icon-maskable.svg`: the mark on a plate with padding, for the manifest's maskable entry.
+    IconMaskable,
+    Manifest,
+    Favicon,
     /// One canonical URL per page: `/page/1` and trailing slashes redirect.
     Redirect(String),
     NotFound,
@@ -117,10 +133,12 @@ pub fn parse(path: &str) -> Route {
             Some(page) => Route::Home { page },
             None => Route::NotFound,
         },
-        [kind @ ("tag" | "series"), slug, rest @ ..] if is_slug(slug) && is_paging(rest) => {
+        [kind @ ("tag" | "series" | "author"), slug, rest @ ..]
+            if is_slug(slug) && is_paging(rest) =>
+        {
             taxon(kind, None, slug, rest)
         }
-        [lang, kind @ ("tag" | "series"), slug, rest @ ..]
+        [lang, kind @ ("tag" | "series" | "author"), slug, rest @ ..]
             if is_lang(lang) && !RESERVED.contains(lang) && is_slug(slug) && is_paging(rest) =>
         {
             taxon(kind, Some(lang), slug, rest)
@@ -151,6 +169,10 @@ pub fn parse(path: &str) -> Route {
         ["sitemap.xml"] => Route::Sitemap,
         ["robots.txt"] => Route::Robots,
         ["llms.txt"] => Route::Llms,
+        ["icon.svg"] => Route::Icon,
+        ["icon-maskable.svg"] => Route::IconMaskable,
+        ["manifest.webmanifest"] => Route::Manifest,
+        ["favicon.ico"] => Route::Favicon,
         [file] if FeedFormat::from_file(file).is_some() => Route::Feed {
             lang: None,
             format: FeedFormat::from_file(file).unwrap_or(FeedFormat::Atom),
@@ -190,32 +212,33 @@ pub fn comments(lang: &str, default_lang: &str, slug: &str) -> String {
 
 /// First path segments the router, the static assets or the API own, so none is a language
 /// and none is a new post slug in the default language (the posts API refuses them from this
-/// list). Two names are also single-segment pages that stay reachable if a post already has
-/// the slug: see [`is_owned`].
+/// list). Two names (`series`, `author`) are not single-segment pages: a post that already has
+/// the slug stays reachable, see [`is_owned`].
 pub(crate) const RESERVED: &[&str] = &[
-    "page", "tag", "series", "archive", "search", "theme", "plugin", "media", "admin", "api",
-    "healthz",
+    "page", "tag", "series", "author", "archive", "search", "theme", "plugin", "media", "admin",
+    "api", "healthz",
 ];
 
-/// Whether `/<slug>` (one segment) belongs to the router rather than to a post. `series` is
-/// reserved for new posts but `/series` alone is not owned: only `/series/<slug>` is, so a
-/// default-language post that already has the slug (stored before the series pages) stays
-/// served. (`search` is owned: the posts API refused it in the default language before.)
+/// Whether `/<slug>` (one segment) belongs to the router rather than to a post. `series` and
+/// `author` are reserved for new posts but `/series` and `/author` alone are not owned: only
+/// `/series/<slug>` and `/author/<slug>` are, so a default-language post that already has the
+/// slug (stored before those pages) stays served. (`search` is owned: the posts API refused it
+/// in the default language before.)
 fn is_owned(slug: &str) -> bool {
-    slug != "series" && RESERVED.contains(&slug)
+    !matches!(slug, "series" | "author") && RESERVED.contains(&slug)
 }
 
-/// What follows `/tag/<slug>` or `/series/<slug>`: nothing, or `/page/N`.
+/// What follows `/tag/<slug>`, `/series/<slug>` or `/author/<slug>`: nothing, or `/page/N`.
 fn is_paging(rest: &[&str]) -> bool {
     matches!(rest, [] | ["page", _])
 }
 
-/// A tag or series route; `/page/1` is the page without it.
+/// A tag, series or author route; `/page/1` is the page without it.
 fn taxon(kind: &str, lang: Option<&str>, slug: &str, rest: &[&str]) -> Route {
-    let kind = if kind == "tag" {
-        Taxon::Tag
-    } else {
-        Taxon::Series
+    let kind = match kind {
+        "tag" => Taxon::Tag,
+        "author" => Taxon::Author,
+        _ => Taxon::Series,
     };
     let (lang_owned, slug_owned) = (lang.map(str::to_owned), slug.to_owned());
     let page = match rest {
@@ -243,6 +266,11 @@ fn taxon(kind: &str, lang: Option<&str>, slug: &str, rest: &[&str]) -> Route {
             page,
         },
         Taxon::Series => Route::Series {
+            lang: lang_owned,
+            slug: slug_owned,
+            page,
+        },
+        Taxon::Author => Route::Author {
             lang: lang_owned,
             slug: slug_owned,
             page,
@@ -277,6 +305,20 @@ pub fn series_in(lang: &str, default_lang: &str, slug: &str, n: usize) -> String
         n,
     )
 }
+
+/// As [`tag_in`] for an author page (`slug` is the user's page slug).
+pub fn author_in(lang: &str, default_lang: &str, slug: &str, n: usize) -> String {
+    taxon_in(
+        Taxon::Author,
+        (lang != default_lang).then_some(lang),
+        slug,
+        n,
+    )
+}
+
+/// The generated site mark; `/favicon.ico` and the manifest point here when no icon is set.
+pub const ICON: &str = "/icon.svg";
+pub const ICON_MASKABLE: &str = "/icon-maskable.svg";
 
 /// The default language's search page; results are `?q=` on it.
 pub const SEARCH: &str = "/search";
