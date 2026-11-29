@@ -12,6 +12,8 @@ const HTML_ELEMENTS: &[&str] = &[
     "em",
     "strong",
     "del",
+    "mark",
+    "u",
     "code",
     "a",
     "img",
@@ -85,6 +87,7 @@ const ATTRIBUTES: &[&str] = &[
     "data-align",
     "data-provider",
     "data-id",
+    "data-color",
     "href",
     // Comment links only (`nofollow ugc noopener`).
     "rel",
@@ -346,6 +349,7 @@ fn hostile_inputs() -> Vec<String> {
         |p| format!("<{p}>"),
         |p| format!("https://a.com/{p}"),
         |p| format!("![a ${p}$ b](https://x/i.png)"),
+        |p| format!("=={{{p}}}{p}== ++{p}++"),
     ];
     let mut out = Vec::new();
     for p in PAYLOADS {

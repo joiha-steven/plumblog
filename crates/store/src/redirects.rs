@@ -134,19 +134,29 @@ pub fn normalize_to(path: &str) -> String {
     encode(path)
 }
 
-/// The same URL in its other spelling: `/<slug>` is `/<default lang>/<slug>` and back. The
-/// path itself when it has no other (any other language, any deeper path).
+/// The same URL in its other spelling: `/<slug>` is `/<default lang>/<slug>` and
+/// `/author/<slug>` is `/<default lang>/author/<slug>`, and back. The path itself when it has
+/// no other (any other language, any deeper path).
 #[must_use]
 pub fn other_spelling(default_lang: &str, path: &str) -> String {
     let single = |s: &str| !s.is_empty() && !s.contains('/');
-    match path.strip_prefix('/') {
-        Some(slug) if single(slug) => format!("/{default_lang}/{slug}"),
-        Some(rest) => match rest
-            .strip_prefix(default_lang)
-            .and_then(|r| r.strip_prefix('/'))
-        {
-            Some(slug) if single(slug) => format!("/{slug}"),
-            _ => path.to_owned(),
+    let Some(rest) = path.strip_prefix('/') else {
+        return path.to_owned();
+    };
+    if single(rest) {
+        return format!("/{default_lang}/{rest}");
+    }
+    if let Some(slug) = rest.strip_prefix("author/").filter(|s| single(s)) {
+        return format!("/{default_lang}/author/{slug}");
+    }
+    match rest
+        .strip_prefix(default_lang)
+        .and_then(|r| r.strip_prefix('/'))
+    {
+        Some(slug) if single(slug) => format!("/{slug}"),
+        Some(r) => match r.strip_prefix("author/").filter(|s| single(s)) {
+            Some(slug) => format!("/author/{slug}"),
+            None => path.to_owned(),
         },
         None => path.to_owned(),
     }
@@ -187,6 +197,10 @@ mod tests {
         assert_eq!(other_spelling("en", "/en/a/b"), "/en/a/b");
         assert_eq!(other_spelling("en", "/enigma"), "/en/enigma");
         assert_eq!(other_spelling("en", "/"), "/");
+        assert_eq!(other_spelling("en", "/author/mai"), "/en/author/mai");
+        assert_eq!(other_spelling("en", "/en/author/mai"), "/author/mai");
+        assert_eq!(other_spelling("en", "/vi/author/mai"), "/vi/author/mai");
+        assert_eq!(other_spelling("en", "/author/mai/x"), "/author/mai/x");
     }
 
     #[test]

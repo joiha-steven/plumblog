@@ -11,8 +11,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseShard, shardOf } from "./shards.mjs";
 
 // Measured on CI (4 cores, concurrency 3): 486 s for the whole suite, sum of files 1403 s; the
-// run is CPU-bound, so CI splits it in three jobs with WORKER_TEST_SHARD=k/3 (shards.mjs): about
-// 30 s, 230 s and 230 s. 16 idle cores: about 95 s.
+// run is CPU-bound, so CI splits it in three jobs with WORKER_TEST_SHARD=k/3 (shards.mjs): shard 1
+// none (it runs the rest of scripts/check), shards 2 and 3 about 260 s each. 16 idle cores: about 95 s.
 // A hang guard, not a speed gate: a hang is normally caught much sooner by the per-test timer,
 // so this only backstops what that cannot see. 15 min while one job ran the whole suite (564 s);
 // back to 10 min per CI shard since the third shard (issue #168), over twice the slowest one.

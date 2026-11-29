@@ -352,14 +352,19 @@ impl UserStore for D1Store {
                 bound(id.0),
             ],
         )?;
-        // Bump only if the user exists; a conflict rolls back both.
+        // Bump only if the user exists; a conflict rolls back everything. The author URL
+        // redirects read the old slug, so they run before the update.
         let bump = bump_if(
             self,
             "EXISTS (SELECT 1 FROM users WHERE id = ?)",
             &[bound(id.0)],
         )?;
-        let results = self.batch("update_profile", vec![bump, s]).await?;
-        if Self::changes("update_profile", &results[1])? == 0 {
+        let mut stmts = vec![bump];
+        stmts.extend(super::redirects::author_slug_stmts(self, id.0, &profile.slug, now).await?);
+        stmts.push(s);
+        let at = stmts.len() - 1;
+        let results = self.batch("update_profile", stmts).await?;
+        if Self::changes("update_profile", &results[at])? == 0 {
             return Err(user_not_found(id));
         }
         Ok(())
@@ -374,6 +379,22 @@ impl UserStore for D1Store {
             now,
         )
         .await
+    }
+
+    async fn upgrade_password_hash(
+        &self,
+        id: UserId,
+        old: &str,
+        new: String,
+        now: i64,
+    ) -> Result<bool> {
+        let s = self.stmt(
+            "upgrade_password_hash",
+            "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND password_hash = ?",
+            &[text(&new), int(now)?, bound(id.0), text(old)],
+        )?;
+        let r = self.exec(s).await?;
+        Ok(Self::changes("upgrade_password_hash", &r)? > 0)
     }
 
     async fn change_password(
@@ -403,6 +424,7 @@ impl UserStore for D1Store {
         ];
         let write = if let Some(p) = &profile {
             stmts.push(bump(self)?);
+            stmts.extend(super::redirects::author_slug_stmts(self, id.0, &p.slug, now).await?);
             self.stmt(
                 "change_password",
                 "UPDATE users SET login = ?, slug = ?, display_name = ?, bio = ?, \

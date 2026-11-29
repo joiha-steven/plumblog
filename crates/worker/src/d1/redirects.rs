@@ -4,7 +4,7 @@ use plumblog_store::{
     normalize_to, other_spelling,
 };
 
-use super::{D1Store, Stmt, bump, bump_if, int, invalid, text};
+use super::{D1Store, Stmt, bound, bump, bump_if, int, invalid, text};
 
 /// The default language, as the reader reads it: the key of every path's canonical form.
 pub(super) async fn site_lang(store: &D1Store) -> Result<String> {
@@ -59,8 +59,12 @@ pub(super) fn live_paths_of(cond: &str) -> String {
 fn other_sql(x: &str) -> String {
     format!(
         "CASE WHEN length({x}) > 1 AND instr(substr({x}, 2), '/') = 0 THEN '/' || ?2 || {x} \
+         WHEN {x} GLOB '/author/?*' AND instr(substr({x}, 9), '/') = 0 THEN '/' || ?2 || {x} \
          WHEN {x} GLOB ('/' || ?2 || '/?*') AND instr(substr({x}, length(?2) + 3), '/') = 0 \
-         THEN '/' || substr({x}, length(?2) + 3) END"
+         THEN '/' || substr({x}, length(?2) + 3) \
+         WHEN {x} GLOB ('/' || ?2 || '/author/?*') \
+              AND instr(substr({x}, length(?2) + 11), '/') = 0 \
+         THEN '/author/' || substr({x}, length(?2) + 11) END"
     )
 }
 
@@ -120,6 +124,56 @@ pub(super) fn put_redirect_stmts(
             &[text(from), text(to), int(now)?],
         )?,
     ])
+}
+
+/// The statements that keep a user's old author URLs working when their slug changes, to run
+/// in the same batch as the `UPDATE users`. Nothing when the slug is unchanged or the user has
+/// no published post. One row per language the user has published posts in,
+/// `/<lang>/author/<old>` -> `/<lang>/author/<new>` (the default language included, so a row
+/// never depends on `site_lang`), written by [`put_redirect_stmts`] like a post's move: chains
+/// and loops collapsed across both spellings. Two reads first (the old slug, the languages).
+pub(super) async fn author_slug_stmts(
+    store: &D1Store,
+    id: i64,
+    new_slug: &str,
+    now: i64,
+) -> Result<Vec<Stmt>> {
+    let old = store
+        .row(store.stmt(
+            "author_slug_old",
+            "SELECT slug FROM users WHERE id = ?",
+            &[bound(id)],
+        )?)
+        .await?
+        .map(|mut r| r.text())
+        .transpose()?;
+    let Some(old) = old.filter(|o| o != new_slug) else {
+        return Ok(Vec::new());
+    };
+    let langs = store
+        .rows(store.stmt(
+            "author_slug_langs",
+            "SELECT DISTINCT lang FROM posts INDEXED BY posts_author_listing \
+             WHERE author_id = ? AND status = 'published' AND kind = 'post' ORDER BY lang",
+            &[bound(id)],
+        )?)
+        .await?
+        .iter_mut()
+        .map(super::Row::text)
+        .collect::<Result<Vec<_>>>()?;
+    if langs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let default = site_lang(store).await?;
+    let mut stmts = Vec::new();
+    for l in langs {
+        let (from, to) = (
+            format!("/{l}/author/{old}"),
+            format!("/{l}/author/{new_slug}"),
+        );
+        stmts.extend(put_redirect_stmts(store, &default, &from, &to, now)?);
+    }
+    Ok(stmts)
 }
 
 impl RedirectStore for D1Store {

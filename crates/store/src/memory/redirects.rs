@@ -1,12 +1,44 @@
-use plumblog_model::Result;
+use plumblog_model::{Result, UserId};
 
 use super::{MemoryStore, State, invalid};
 use crate::{
-    Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects, normalize_from,
-    normalize_to, other_spelling,
+    PostKind, PostStatus, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects,
+    normalize_from, normalize_to, other_spelling,
 };
 
 impl State {
+    /// What D1's `author_slug_stmts` does: when user `id`'s slug changes from `old`, redirect
+    /// the author URL of the old slug in each language with published posts (the default
+    /// one included, always `/<lang>/author/<slug>`) to the new one; no-op without a
+    /// published post.
+    pub(super) fn redirect_author_slug(&mut self, id: UserId, old: &str, new: &str, now: i64) {
+        if old == new {
+            return;
+        }
+        let mut langs: Vec<String> = self
+            .posts
+            .values()
+            .filter(|p| {
+                p.author_id == id && p.status == PostStatus::Published && p.kind == PostKind::Post
+            })
+            .map(|p| p.lang.clone())
+            .collect();
+        langs.sort();
+        langs.dedup();
+        if langs.is_empty() {
+            return;
+        }
+        // One row per author page that existed, written like a post's move: normalized,
+        // chains and loops collapsed across both spellings (`put_redirect`).
+        for l in langs {
+            let (from, to) = (format!("/{l}/author/{old}"), format!("/{l}/author/{new}"));
+            if self.put_redirect(&from, &to, now).is_err() {
+                // Only from == to can fail, and the slugs differ.
+                unreachable!("author slug rows differ");
+            }
+        }
+    }
+
     /// Shared with `save_post`, which moves a published post's old path.
     pub(super) fn default_lang(&self) -> String {
         default_lang(self.settings.get("site_lang").map(|(v, _)| v.as_str()))

@@ -10,12 +10,16 @@ const T = Date.now();
 const DAY = 86_400_000;
 const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
 const hash = createHash("sha256").update(TOKEN).digest("hex");
+const MAI_SECRET = randomBytes(32).toString("base64url");
+const MAI = { cookie: `__Host-plumblog_session=${MAI_SECRET}` };
 
 let worker;
 before(async () => {
   worker = await startWorker({
     seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 1, 'boss', '${hash}', 'owner', ${T}, NULL, NULL);
+      INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (2, 'mai', 'mai', 'Mai', 'owner', NULL, NULL, ${T}, ${T});
+      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${createHash("sha256").update(MAI_SECRET).digest("hex")}', 2, ${T}, ${T + 29 * DAY});
       INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', '"https://blog.test"', ${T}), ('site_languages', '["en","vi"]', ${T});
       INSERT INTO redirects (from_path, to_path, created_at) VALUES ('/en/legacy', '/en/legacy-new', ${T}),
         ('/loopa', '/loopb', ${T}), ('/en/loopb', '/en/loopa', ${T}),
@@ -67,7 +71,7 @@ test("a renamed post keeps its old URL, at the root and in another language", as
   await rename(en, "plum-new");
   await rename(vi, "man-moi");
   assert.deepEqual(await answer("/plum-old").then(({ status, to }) => ({ status, to })), { status: 301, to: "/plum-new" });
-  assert.deepEqual(await answer("/en/plum-old").then(({ status, to }) => ({ status, to })), { status: 301, to: "/plum-old" });
+  assert.deepEqual(await answer("/en/plum-old").then(({ status, to }) => ({ status, to })), { status: 301, to: "/plum-new" });
   assert.deepEqual(await answer("/vi/man-cu").then(({ status, to }) => ({ status, to })), { status: 301, to: "/vi/man-moi" });
   assert.equal((await answer("/plum-new")).status, 200);
   assert.equal((await answer("/vi/man-moi")).status, 200);
@@ -195,4 +199,61 @@ test("targets keep their trailing slash and query", async () => {
   assert.equal((await answer("/to-vi")).to, "/vi/");
   const res = await get("/to-search");
   assert.equal(new URL(res.headers.get("location")).pathname + new URL(res.headers.get("location")).search, "/search?q=a/");
+});
+
+test("a renamed author's old author URLs answer 301 to the last page, in every language", async () => {
+  const as = async (method, path, body) => {
+    const res = await fetch(`${worker.url}${path}`, {
+      method,
+      headers: { origin: "https://blog.test", "content-type": "application/json", ...MAI },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, raw: await res.text() };
+  };
+  for (const [lang, slug] of [["en", "mai-en"], ["vi", "mai-vi"]]) {
+    const r = await as("POST", "/api/v1/posts", { lang, slug, title: slug, markdown: "Words.", status: "published", published_at: T - DAY });
+    assert.equal(r.status, 201, r.raw);
+  }
+  assert.equal((await as("PATCH", "/api/auth/me", { slug: "mai-b" })).status, 200);
+  assert.equal((await as("PATCH", "/api/auth/me", { slug: "mai-c" })).status, 200);
+  // a -> b -> c: every old URL goes straight to the last page (the default language at the root).
+  for (const old of ["mai", "mai-b"]) {
+    const root = await answer(`/author/${old}`);
+    assert.deepEqual([root.status, root.to], [301, "/author/mai-c"], old);
+    const prefixed = await answer(`/en/author/${old}`);
+    assert.deepEqual([prefixed.status, prefixed.to], [301, "/author/mai-c"], `/en/author/${old} is one hop`);
+    const vi = await answer(`/vi/author/${old}`);
+    assert.deepEqual([vi.status, vi.to], [301, "/vi/author/mai-c"], `/vi/author/${old}`);
+  }
+  assert.equal((await answer("/author/mai-c")).status, 200);
+  assert.equal((await answer("/vi/author/mai-c")).status, 200);
+});
+
+test("an author renamed back, and a post and an author sharing a slug under different prefixes", async () => {
+  const as = async (method, path, body) => {
+    const res = await fetch(`${worker.url}${path}`, {
+      method,
+      headers: { origin: "https://blog.test", "content-type": "application/json", ...MAI },
+      body: JSON.stringify(body),
+    });
+    const raw = await res.text();
+    return { status: res.status, raw, json: raw ? JSON.parse(raw) : null };
+  };
+  // A post /vi/mai (same slug as the author) renamed: /vi/mai -> /vi/mai-post, nothing else moves.
+  const p = await as("POST", "/api/v1/posts", { lang: "vi", slug: "mai", title: "Mai", markdown: "Words.", status: "published", published_at: T - DAY });
+  assert.equal(p.status, 201, p.raw);
+  const r = await as("PATCH", `/api/v1/posts/${p.json.id}`, { expected_version: p.json.version, slug: "mai-post" });
+  assert.equal(r.status, 200, r.raw);
+  assert.equal((await answer("/vi/mai")).to, "/vi/mai-post");
+  assert.equal((await answer("/vi/author/mai-b")).to, "/vi/author/mai-c", "the author's rows are untouched");
+  // The author goes back to the slug it had at first (a -> b -> c -> a): no row from a, no loop.
+  assert.equal((await as("PATCH", "/api/auth/me", { slug: "mai" })).status, 200);
+  assert.equal((await answer("/author/mai")).status, 200, "the page is served at its slug again");
+  for (const old of ["mai-b", "mai-c"]) {
+    const root = await answer(`/author/${old}`);
+    assert.deepEqual([root.status, root.to], [301, "/author/mai"], old);
+    const vi = await answer(`/vi/author/${old}`);
+    assert.deepEqual([vi.status, vi.to], [301, "/vi/author/mai"], old);
+  }
+  assert.equal((await answer("/vi/mai")).to, "/vi/mai-post", "the post's row is still its own");
 });

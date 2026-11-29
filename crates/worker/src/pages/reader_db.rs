@@ -4,8 +4,8 @@
 use super::db::Db;
 use super::routes::is_lang;
 use super::source::{
-    Filter, Neighbours, PostSeries, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice,
-    StoredPost, Tag, TaxonPage,
+    AuthorInfo, Filter, Neighbours, PostAuthor, PostSeries, ReaderSource, SeriesInfo, Settings,
+    SitemapPost, Slice, StoredPost, Tag, TaxonPage,
 };
 use super::{core_text, warn};
 use crate::api::body::json_string;
@@ -154,6 +154,7 @@ fn from_summary(s: PostSummary, row_tags: Vec<ReaderTag>) -> StoredPost {
         tags: tags(row_tags),
         translations: Vec::new(),
         series: None,
+        author: None,
     }
 }
 
@@ -189,6 +190,14 @@ fn from_full(r: ReaderPost) -> StoredPost {
             title: s.title,
             position: p.series_position,
         }),
+        // A static page lists on no author page, so it names no author.
+        author: r
+            .author
+            .filter(|_| p.kind == PostKind::Post)
+            .map(|a| PostAuthor {
+                slug: a.slug,
+                name: a.display_name,
+            }),
     }
 }
 
@@ -209,6 +218,7 @@ fn from_link(l: ReaderLink) -> StoredPost {
         tags: Vec::new(),
         translations: Vec::new(),
         series: None,
+        author: None,
     }
 }
 
@@ -290,6 +300,7 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             Filter::Home(l) => ReaderFilter::Home(l),
             Filter::Tag(t, l) => ReaderFilter::Tag(t.id, l),
             Filter::Series(s, l) => ReaderFilter::Series(s.id, l),
+            Filter::Author(a, l) => ReaderFilter::Author(a.id, l),
             Filter::Year(y) => ReaderFilter::Year(y),
             Filter::Lang(l) => ReaderFilter::Lang(l),
         };
@@ -384,6 +395,15 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
     }
 
     // 1 query.
+    async fn author(&self, slug: &str) -> Result<Option<AuthorInfo>> {
+        Ok(self.0.reader_author(slug).await?.map(|a| AuthorInfo {
+            id: a.id,
+            slug: a.slug,
+            name: a.display_name,
+        }))
+    }
+
+    // 1 query.
     async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
         Ok(pages(self.0.reader_tag_pages(langs).await?))
     }
@@ -401,6 +421,16 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
     // 1 query.
     async fn series_langs(&self, series: &SeriesInfo, langs: &[String]) -> Result<Vec<String>> {
         self.0.reader_series_langs(series.id, langs).await
+    }
+
+    // 1 query.
+    async fn author_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+        Ok(pages(self.0.reader_author_pages(langs).await?))
+    }
+
+    // 1 query.
+    async fn author_langs(&self, author: &AuthorInfo, langs: &[String]) -> Result<Vec<String>> {
+        self.0.reader_author_langs(author.id, langs).await
     }
 
     // 1 query.
