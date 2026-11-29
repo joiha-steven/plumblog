@@ -224,7 +224,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: var(--sp-2); overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); box-shadow: var(--sh-glass); }
   .site, .side .spacer { display: none; }
   .nav { display: contents; }
-  .nav a, .me { flex: 1; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: 0; height: var(--bar-item); padding: 0; border-radius: var(--r-pill); font: var(--type-bar); }
+  .nav a, .me { flex: 1 1 auto; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: var(--ctl); height: var(--bar-item); padding: 0; border-radius: var(--r-pill); font: var(--type-bar); }
+  /* At 200% text zoom on a phone (about 190 px) six touch-size keys cannot fit: let them shrink and the labels cut. */
+  @media (max-width: 239px) { .nav a, .me { min-width: 0; } }
   .nav a .lbl, .me .me-lbl { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   /* The lamp is the icon; the label stays dark enough to read at 11 px. */
   .nav a[aria-current="page"], .me[aria-expanded="true"] { --ov: transparent; background-color: var(--glass-sel); --raise: var(--sh-none); color: var(--text); }

@@ -1,0 +1,70 @@
+/** The comments screen's pure parts: tabs, the request for a page, merging, actions per status, counts. No DOM. */
+
+import type { CommentCounts, CommentQueueItem, CommentQueuePage, CommentStatus, PostStatus, Role } from "../api/model.gen";
+import { PERMISSION_ROLES } from "../api/model.gen";
+
+/** The tabs, in the order shown; Pending is the one a moderator comes for. */
+export const TABS = ["pending", "approved", "spam", "trashed"] as const satisfies readonly CommentStatus[];
+export type Tab = (typeof TABS)[number];
+
+/** Rows asked per request. */
+export const PAGE = 20;
+
+/**
+ * A queue row as the screen reads it. `post_url` is null while the post is not public (the title
+ * is then shown without a link, with the post's status beside it).
+ */
+export type QueueItem = Omit<CommentQueueItem, "post_url" | "post_status"> & { post_url: string | null; post_status: PostStatus | null };
+export type QueuePage = Omit<CommentQueuePage, "comments"> & { comments: QueueItem[] };
+
+/** What a button does: a status to move to, or delete for good. */
+export type Action = "approved" | "spam" | "trashed" | "delete";
+
+/** The tab in `?status=`; anything else is Pending. */
+export function tabOf(search: string): Tab {
+  const s = new URLSearchParams(search).get("status");
+  return TABS.find((x) => x === s) ?? "pending";
+}
+
+/** The path for one page of a tab; `cursor` is the previous page's `next_cursor`. */
+export function queuePath(tab: Tab, cursor: string | null): string {
+  const q = new URLSearchParams({ status: tab, limit: String(PAGE) });
+  if (cursor !== null) q.set("cursor", cursor);
+  return `/api/v1/comments/queue?${q}`;
+}
+
+/** `rows` plus a page's rows, skipping any already shown (a row can slide across a page edge). */
+export function mergePage(rows: readonly QueueItem[], page: QueuePage): QueueItem[] {
+  const seen = new Set(rows.map((c) => c.id));
+  return [...rows, ...page.comments.filter((c) => !seen.has(c.id))];
+}
+
+/**
+ * The buttons offered per tab, first is the main one. Delete only where the comment is already
+ * out of sight: spam and trash. An approved comment is hidden with Spam or Trash, never deleted outright.
+ */
+export function actionsFor(tab: Tab): readonly Action[] {
+  switch (tab) {
+    case "pending":
+      return ["approved", "spam", "trashed"];
+    case "approved":
+      return ["spam", "trashed"];
+    case "spam":
+      return ["approved", "trashed", "delete"];
+    case "trashed":
+      return ["approved", "delete"];
+  }
+}
+
+/** Whether `role` may moderate; the server decides in the end. */
+export const canModerate = (role: Role): boolean => PERMISSION_ROLES["comment.moderate"].includes(role);
+
+/** The counts after one comment leaves `from` for `to` (`null`: it was deleted). Never below zero. */
+export function moveCount(c: CommentCounts, from: Tab, to: Tab | null): CommentCounts {
+  const next = { ...c, [from]: Math.max(0, c[from] - 1) };
+  if (to !== null) next[to] += 1;
+  return next;
+}
+
+/** The number the nav badge shows: nothing at zero, "99+" past that. */
+export const badgeText = (pending: number | undefined): string => (!pending ? "" : pending > 99 ? "99+" : String(pending));

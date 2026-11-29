@@ -1,0 +1,29 @@
+/* Comments: one surface per comment (text, the post it is on, the actions that fit its tab). Gutters and the phone's full-width rows follow the list rows. */
+.cmt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--sp-8) var(--sp-16); padding: var(--sp-12); border-radius: var(--r-12); background-color: var(--surface); }
+.cmt-main { min-width: 0; display: grid; justify-items: start; gap: var(--sp-8); }
+.cmt-top { display: flex; align-items: baseline; gap: var(--sp-12); min-width: 0; max-width: 100%; }
+.cmt-who { min-width: 0; font: var(--type-item-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmt-top > span { flex: none; }
+/* Cut after three lines; the toggle (only where text is cut) opens the rest. */
+.cmt-body { max-width: var(--measure); font: var(--type-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* A quiet link key tight under the text; every gap in a row is --sp-8 (the .cmt-main gap and the row gap before the actions). */
+.cmt-toggle { padding: 0; border: 0; background: transparent; color: var(--muted); font: var(--type-meta); text-decoration: underline; }
+.cmt-toggle:hover { color: var(--text); }
+.cmt-body.open { display: block; overflow: visible; }
+.cmt-body > * { margin: 0; }
+.cmt-body > * + * { margin-top: var(--sp-6); }
+.cmt-body a { color: var(--text); text-decoration: underline; }
+.cmt-post { display: flex; align-items: center; gap: var(--sp-6); min-width: 0; max-width: 100%; font: var(--type-meta); color: var(--muted); }
+.cmt-on { flex: none; white-space: nowrap; }
+.cmt-post > a, .cmt-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.cmt-post > a { text-decoration: underline; }
+.cmt-act { justify-content: flex-end; }
+@media (max-width: 899px) {
+  .cmt { grid-template-columns: minmax(0, 1fr); }
+  .cmt-act { justify-content: flex-start; }
+}
+@media (max-width: 599px) {
+  /* The toggle and the post link are tap targets on a phone: the box grows to the touch size and the margin takes the growth back, so the row's rhythm is the same with or without them. */
+  .cmt-toggle, .cmt-post > a { --tap-pad: calc((var(--ctl) - 1lh) / 2); padding-block: var(--tap-pad); margin-block: calc(-1 * var(--tap-pad)); }
+  .rows .cmt { border-radius: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)); }
+}

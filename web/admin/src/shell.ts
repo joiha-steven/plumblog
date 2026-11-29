@@ -5,6 +5,8 @@ import { PERMISSION_ROLES } from "./api/model.gen";
 import { h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { t } from "./i18n";
+import { canModerate } from "./comments/logic";
+import { badge } from "./comments/pending";
 import { HREF, type Screen, inSettings } from "./router";
 import { langSwitch, seg } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
@@ -13,12 +15,13 @@ import { closePop, openPop } from "./ui";
 /** Renders the frame and returns the element screens draw into. */
 export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void): HTMLElement {
   const owner = me !== undefined && PERMISSION_ROLES["settings.manage"].includes(me.role);
-  const link = (to: keyof typeof HREF, ic: IconName, label: string) =>
+  const link = (to: keyof typeof HREF, ic: IconName, label: string, extra?: HTMLElement) =>
     h(
       "a",
       { href: HREF[to], "aria-current": screen === to || (to === "settings" && inSettings(screen)) || (to === "posts" && (screen === "new" || screen === "edit")) ? "page" : null },
       icon(ic),
       h("span", { class: "lbl" }, label),
+      extra,
     );
   const meButton = h(
     "button",
@@ -60,6 +63,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
           link("posts", "posts", t("admin.nav.posts")),
           link("pages", "pages", t("admin.nav.pages")),
           link("media", "media", t("admin.nav.media")),
+          me && canModerate(me.role) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
           owner ? link("settings", "settings", t("admin.nav.settings")) : null,
         ),
         h("div", { class: "spacer" }),

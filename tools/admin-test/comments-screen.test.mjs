@@ -1,0 +1,172 @@
+// The Comments screen (web/admin/src/comments/screen.ts) in happy-dom against a fake Api: links in the
+// text, what each failure says, offline, one request per row, and counts after a tab switch mid-request.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { Window } from "happy-dom";
+
+const win = new Window({ url: "http://localhost/admin/comments" });
+for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "history"]) {
+  const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
+  Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true, writable: true });
+// Layout is not computed here: the clamp toggle is measured in the browser tests.
+Object.defineProperty(globalThis, "ResizeObserver", { value: class { observe() {} disconnect() {} unobserve() {} }, configurable: true, writable: true });
+document.documentElement.lang = "en";
+console.error = () => undefined; // failures are logged on purpose; the tests check what the person sees
+
+const en = {};
+{
+  let section = "";
+  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+    const s = /^\[(.+)\]$/.exec(line);
+    if (s) section = s[1];
+    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
+    if (kv) en[`${section}.${kv[1]}`] = kv[2].replace(/\\"/g, '"');
+  }
+}
+
+const root = new URL("../../", import.meta.url);
+const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
+const out = await build({
+  stdin: {
+    contents: `export { mountComments } from ${JSON.stringify(src("comments/screen.ts"))};
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+    resolveDir: new URL("tools/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+  nodePaths: [new URL("tools/node_modules", root).pathname],
+});
+const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const settle = async () => {
+  for (let i = 0; i < 8; i++) await tick();
+};
+const row = (id, name, html = "<p>hi</p>", status = "pending") => ({ id, post_id: 1, post_title: "Post", post_url: "/post/", post_status: "published", author_name: name, body_html: html, status, created_at: 1_700_000_000_000 + id });
+
+/** `answer(method, path)` may return a result or a promise of one; the default is success. */
+function setup({ rows = [row(1, "Mia"), row(2, "Noor")], offline = false, answer = () => ({ ok: true, value: undefined }) } = {}) {
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  document.querySelector(".toast")?.remove();
+  history.replaceState(null, "", "/admin/comments");
+  let off = offline;
+  const calls = [];
+  const state = { pending: rows.length, approved: 0 };
+  let countCalls = 0;
+  const api = {
+    call: async (method, path, body) => {
+      calls.push({ method, path, body });
+      // Only the first count answers: after that the local move is what shows, so a wrong move cannot hide behind a refresh.
+      if (method === "GET" && path === "/api/v1/comments/counts" && ++countCalls > 1) return new Promise(() => undefined);
+      if (method === "GET" && path === "/api/v1/comments/counts") return { ok: true, value: { pending: state.pending, approved: state.approved, spam: 0, trashed: 0 } };
+      if (method === "GET") return { ok: true, value: { comments: path.includes("status=pending") ? rows : [], next_cursor: null } };
+      return answer(method, path, body);
+    },
+  };
+  const box = document.createElement("div");
+  document.body.append(box);
+  m.mountComments(box, api, { offline: () => off });
+  return {
+    box,
+    calls,
+    writes: () => calls.filter((c) => c.method !== "GET"),
+    go: (v) => {
+      off = v;
+      win.dispatchEvent(new win.Event(v ? "offline" : "online"));
+    },
+  };
+}
+const ready = async (o) => {
+  const s = setup(o);
+  await settle();
+  return s;
+};
+const act = (root, name, kind) => [...root.querySelectorAll(".cmt")].find((r) => r.querySelector(".cmt-who").textContent === name).querySelector(`[data-act=${kind}]`);
+const toast = () => document.querySelector(".toast")?.textContent;
+const tabs = (root) => [...root.querySelectorAll(".seg button")].map((b) => b.textContent);
+
+test("links in a comment open in a new tab, without opener or search credit", async () => {
+  const s = await ready({ rows: [row(1, "Mia", '<p>See <a href="https://example.com/x">this</a></p>')] });
+  const a = s.box.querySelector(".cmt-body a");
+  assert.equal(a.getAttribute("target"), "_blank");
+  assert.equal(a.getAttribute("rel"), "noopener noreferrer nofollow ugc");
+  // The post link opens away from the admin too.
+  assert.equal(s.box.querySelector(".cmt-post a").getAttribute("target"), "_blank");
+});
+
+test("a failed action says why, keeps the row and gives the keys back", async () => {
+  for (const [error, text] of [
+    [{ code: "network", status: 0 }, en["admin.state.network_title"]],
+    [{ code: "auth.forbidden", status: 403 }, en["admin.comments.err_forbidden"]],
+    [{ code: "internal", status: 500 }, en["admin.comments.err_action"]],
+  ]) {
+    const s = await ready({ answer: () => ({ ok: false, error }) });
+    act(s.box, "Mia", "approved").click();
+    await settle();
+    assert.equal(toast(), text, error.code);
+    assert.equal(s.box.querySelectorAll(".cmt").length, 2, "the row stays");
+    assert.equal(act(s.box, "Mia", "approved").disabled, false, "keys are back");
+    assert.equal(act(s.box, "Mia", "approved").getAttribute("aria-busy"), null);
+  }
+});
+
+test("a comment that is already gone leaves the list with its own message", async () => {
+  const s = await ready({ answer: () => ({ ok: false, error: { code: "store.not_found", status: 404 } }) });
+  act(s.box, "Mia", "spam").click();
+  await settle();
+  assert.equal(toast(), en["admin.comments.already_gone"]);
+  assert.deepEqual([...s.box.querySelectorAll(".cmt-who")].map((x) => x.textContent), ["Noor"]);
+});
+
+test("offline: every key is off; the keys follow the connection both ways", async () => {
+  const s = await ready({ offline: true });
+  const keys = () => [...s.box.querySelectorAll(".cmt-act button")];
+  assert.ok(keys().length > 0 && keys().every((b) => b.disabled));
+  s.go(false);
+  assert.ok(keys().every((b) => !b.disabled), "back online");
+  s.go(true);
+  assert.ok(keys().every((b) => b.disabled), "offline again");
+  assert.equal(s.writes().length, 0);
+});
+
+test("one request per row: a second press while it runs does nothing, and the row's other keys are off", async () => {
+  let release;
+  const s = await ready({ answer: () => new Promise((r) => (release = r)) });
+  const btn = act(s.box, "Mia", "approved");
+  btn.click();
+  btn.click();
+  act(s.box, "Mia", "trashed").click();
+  assert.equal(act(s.box, "Mia", "trashed").disabled, true);
+  assert.equal(act(s.box, "Noor", "trashed").disabled, false, "another row is free");
+  await settle();
+  assert.equal(s.writes().length, 1);
+  assert.deepEqual(s.writes()[0], { method: "PUT", path: "/api/v1/comments/1/status", body: { status: "approved" } });
+  release({ ok: true, value: undefined });
+  await settle();
+  assert.equal(toast(), en["admin.comments.done.approved"]);
+  assert.equal(s.box.querySelectorAll(".cmt").length, 1);
+});
+
+test("counts move from the tab the action started on, even if the reader switched tabs meanwhile", async () => {
+  let release;
+  const s = await ready({ answer: () => new Promise((r) => (release = r)) });
+  assert.deepEqual(tabs(s.box), ["Pending2", "Approved0", "Spam0", "Trash0"]);
+  act(s.box, "Mia", "approved").click();
+  await settle();
+  [...s.box.querySelectorAll(".seg button")][1].click(); // Approved tab
+  await settle();
+  release({ ok: true, value: undefined });
+  await settle();
+  const after = tabs(s.box);
+  assert.equal(after[0], "Pending1", "one left Pending");
+  assert.equal(after[1].startsWith("Approved"), true);
+});
