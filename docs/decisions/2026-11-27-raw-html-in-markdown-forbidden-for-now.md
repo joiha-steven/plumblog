@@ -1,0 +1,1 @@
+- 2026-11-27 Raw HTML in Markdown forbidden for now.
