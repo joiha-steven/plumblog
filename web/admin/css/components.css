@@ -135,7 +135,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (max-width: 479px) { .seg .n-opt { display: none; } }
 @media (max-width: 379px) { .seg.snug button { padding-inline: var(--sp-8); } }
 /* Switch: a recessed round slot with a round knob; when on, the slot lights up. */
-.sw { appearance: none; margin: 0; width: var(--sw-w); height: var(--sw-h); flex: none; border-radius: var(--r-pill); border: 1px solid var(--line-ctl); background-color: var(--well); --raise: var(--sh-well); cursor: pointer; }
+/* An off switch is identified by its outline alone (knob and track are near the surface), so the outline is --sw-edge, at least 3:1 on every surface (scripts/check-admin-contrast). */
+.sw { appearance: none; margin: 0; width: var(--sw-w); height: var(--sw-h); flex: none; border-radius: var(--r-pill); border: 1px solid var(--sw-edge); background-color: var(--well); --raise: var(--sh-well); cursor: pointer; }
 .sw::after { content: ""; position: absolute; top: var(--sp-1); left: var(--sp-1); width: var(--knob); height: var(--knob); border-radius: var(--r-round); background: var(--key); box-shadow: var(--sh-knob); transition: transform var(--dur-1) var(--ease); }
 .sw:hover::after, .sw.is-hover::after { box-shadow: var(--sh-hover); }
 .sw:active::after, .sw.is-press::after { transform: scale(var(--squeeze)); }

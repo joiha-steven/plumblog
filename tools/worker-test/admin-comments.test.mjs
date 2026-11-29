@@ -99,6 +99,11 @@ test("approve a pending comment: it leaves Pending, counts and the nav badge fol
     assert.deepEqual(await authors(page), ["Mia", "Noor"], "oldest first");
     assert.equal(await tab(page, tx("admin.comments.tab.pending")).locator(".n").innerText(), "2");
     assert.equal(await page.locator(".nav .count[data-pending]").innerText(), "2");
+    // Content first, then the site's own screens; the phone bar is the same list.
+    assert.deepEqual(
+      await page.locator(".nav a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))),
+      ["/admin/", "/admin/pages", "/admin/comments", "/admin/media", "/admin/settings"],
+    );
     // A pending comment is not on the post page yet.
     const before = await (await fetch(at("/harbour"))).text();
     assert.ok(!before.includes("Lovely harbour"), "pending is hidden");
