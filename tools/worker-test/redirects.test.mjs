@@ -17,7 +17,11 @@ before(async () => {
     seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 1, 'boss', '${hash}', 'owner', ${T}, NULL, NULL);
       INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', '"https://blog.test"', ${T}), ('site_languages', '["en","vi"]', ${T});
-      INSERT INTO redirects (from_path, to_path, created_at) VALUES ('/en/legacy', '/en/legacy-new', ${T});`,
+      INSERT INTO redirects (from_path, to_path, created_at) VALUES ('/en/legacy', '/en/legacy-new', ${T}),
+        ('/loopa', '/loopb', ${T}), ('/en/loopb', '/en/loopa', ${T}),
+        ('/ch1', '/ch2', ${T}), ('/ch2', '/ch3', ${T}),
+        ('/h1', '/h2', ${T}), ('/h2', '/h3', ${T}), ('/h3', '/h4', ${T}), ('/h4', '/h5', ${T}), ('/h5', '/h6', ${T}),
+        ('/g1', '/g2', ${T}), ('/g2', '/g3', ${T}), ('/g3', '/g4', ${T}), ('/g4', '/g5', ${T}), ('/g5', '/g6', ${T}), ('/g6', '/g7', ${T});`,
   });
 });
 after(async () => {
@@ -170,4 +174,25 @@ test("targets that leave the site are refused", async () => {
     assert.equal(r.status, 400, `${to}: ${r.raw}`);
   }
   assert.equal((await answer("/open")).status, 404);
+});
+
+test("rows from before collapsing on write are followed up to 5 hops, never around a cycle", async () => {
+  // Old owner row /loopa -> /loopb plus automatic /en/loopb -> /en/loopa: a cycle, 404.
+  assert.equal((await answer("/loopa")).status, 404);
+  assert.equal((await answer("/loopb")).status, 404);
+  // A 2-step owner chain answers the last target.
+  assert.deepEqual([(await answer("/ch1")).status, (await answer("/ch1")).to], [301, "/ch3"]);
+  assert.equal((await answer("/ch2")).to, "/ch3");
+  // 5 hops are followed, 6 are refused (and the second row of that chain, 5 hops, is fine).
+  assert.deepEqual([(await answer("/h1")).status, (await answer("/h1")).to], [301, "/h6"]);
+  assert.equal((await answer("/g1")).status, 404);
+  assert.equal((await answer("/g2")).to, "/g7");
+});
+
+test("targets keep their trailing slash and query", async () => {
+  await redirect("/to-vi/", "/vi/");
+  await redirect("/to-search", "/search?q=a/");
+  assert.equal((await answer("/to-vi")).to, "/vi/");
+  const res = await get("/to-search");
+  assert.equal(new URL(res.headers.get("location")).pathname + new URL(res.headers.get("location")).search, "/search?q=a/");
 });

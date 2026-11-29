@@ -7,6 +7,7 @@ use super::source::{
 };
 use super::{Outcome, render};
 use plumblog_model::Result;
+use plumblog_store::RedirectHit;
 use plumblog_store::memory::MemoryStore;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
@@ -120,8 +121,8 @@ impl ReaderSource for Fixture {
     async fn langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>> {
         self.posts.langs_with_posts(langs).await
     }
-    async fn redirect(&self, first: &str, second: &str) -> Result<Option<String>> {
-        self.posts.redirect(first, second).await
+    async fn redirect(&self, path: &str, lang: &str) -> Result<Option<RedirectHit>> {
+        self.posts.redirect(path, lang).await
     }
 }
 

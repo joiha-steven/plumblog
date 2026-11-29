@@ -16,7 +16,7 @@ use plumblog_model::{PostId, Result, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
     Media, ORIGIN_KEY, PostKind, PostSummary, ReaderFilter, ReaderLink, ReaderPost, ReaderStore,
-    ReaderTag, ReaderTaxonPage, RedirectStore, SettingsStore, TaxonomyStore,
+    ReaderTag, ReaderTaxonPage, RedirectHit, RedirectStore, SettingsStore, TaxonomyStore,
 };
 use std::collections::BTreeMap;
 
@@ -264,10 +264,10 @@ fn clamp(n: usize) -> u32 {
 
 impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSource for Db<'_, S> {
     // 1 query.
-    async fn redirect(&self, first: &str, second: &str) -> Result<Option<String>> {
+    async fn redirect(&self, path: &str, default_lang: &str) -> Result<Option<RedirectHit>> {
         #[cfg(test)]
         REDIRECT_LOOKUPS.with(|c| c.set(c.get() + 1));
-        self.0.find_redirect_either(first, second).await
+        self.0.find_redirect_hit(path, default_lang).await
     }
 
     // 1 query.

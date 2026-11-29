@@ -7,6 +7,7 @@ use super::source::{
 };
 use plumblog_markdown::Options;
 use plumblog_model::{PostId, Result, TagId};
+use plumblog_store::RedirectHit;
 use std::sync::OnceLock;
 
 pub struct SamplePost {
@@ -334,7 +335,7 @@ impl ReaderSource for SampleSource {
         Ok(self.posts.iter().any(|p| p.lang == lang && p.slug == slug))
     }
 
-    async fn redirect(&self, _first: &str, _second: &str) -> Result<Option<String>> {
+    async fn redirect(&self, _path: &str, _lang: &str) -> Result<Option<RedirectHit>> {
         Ok(None)
     }
 

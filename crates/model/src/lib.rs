@@ -310,6 +310,22 @@ impl TokenScope {
     }
 }
 
+/// `en`, `vi`, `pt-br`, `es-419`: a 2-3 letter language with optional 2-8 character region or
+/// script parts. The one check for site languages and URL prefixes; the redirects SQL
+/// (`d1/redirects.rs`) repeats it in GLOB and a worker-test keeps the two equal.
+#[must_use]
+pub fn is_lang(s: &str) -> bool {
+    let mut parts = s.split('-');
+    let primary = parts.next().unwrap_or("");
+    (2..=3).contains(&primary.len())
+        && primary.bytes().all(|b| b.is_ascii_lowercase())
+        && parts.all(|p| {
+            (2..=8).contains(&p.len())
+                && p.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ErrorCode, Permission, RequestId, Role};

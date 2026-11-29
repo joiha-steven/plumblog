@@ -1219,20 +1219,22 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
     }
 
-    /// Where a stored redirect sends `path`, for a path that has no page. One indexed read.
-    /// Automatic rows are stored as `/<lang>/<slug>` even for the default language, which the
-    /// reader serves at `/<slug>`: so a root URL is looked up in both forms, an exact row
-    /// (owner-made) first. Chains are collapsed when written, so a row is followed one hop;
-    /// a target that is no site path, or is the request itself, is refused and the 404 stays.
+    /// Where a stored redirect sends `path`, for a path that has no page. One indexed read
+    /// that also says whether the target has a row of its own. Automatic rows are stored as
+    /// `/<lang>/<slug>`, owner rows as given; a root URL matches either spelling. A target
+    /// with a row is a chain or a loop (rows from before chains were collapsed on write): it
+    /// is never followed, the 404 stays. A target that is no site path, or is the request
+    /// itself, is refused the same way.
     async fn redirect(&self, path: &str) -> std::result::Result<Option<String>, String> {
         let default = &self.settings.lang;
-        let prefixed = match path.strip_prefix('/') {
-            Some(slug) if !slug.is_empty() && !slug.contains('/') => format!("/{default}{path}"),
-            _ => path.to_owned(),
-        };
-        let Some(to) = self.src.redirect(path, &prefixed).await.map_err(err)? else {
+        let Some(hit) = self.src.redirect(path, default).await.map_err(err)? else {
             return Ok(None);
         };
+        let to = hit.to;
+        if hit.refused {
+            warn(&format!("redirect.loop from={path:?} last={to:?}"));
+            return Ok(None);
+        }
         let site_path = to.starts_with('/')
             && !to.starts_with("//")
             && !to

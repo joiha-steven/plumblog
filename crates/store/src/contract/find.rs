@@ -181,14 +181,20 @@ pub async fn redirects_round_trip<S: Store>(db: &S) -> Check {
         ok("find_redirect", db.find_redirect("/zz").await)?,
         None,
     )?;
+    let hit = |to: &str, refused| {
+        Some(crate::RedirectHit {
+            to: to.into(),
+            refused,
+        })
+    };
     eq!(
-        "find_redirect_either prefers the first",
+        "find_redirect_hit: exact row, then the other spelling, none",
         (
-            ok("either", db.find_redirect_either("/a", "/b").await)?,
-            ok("either", db.find_redirect_either("/zz", "/b").await)?,
-            ok("either", db.find_redirect_either("/zz", "/zy").await)?,
+            ok("hit", db.find_redirect_hit("/a", "en").await)?,
+            ok("hit", db.find_redirect_hit("/en/b", "en").await)?,
+            ok("hit", db.find_redirect_hit("/zz", "en").await)?,
         ),
-        (Some("/x".into()), Some("/x".into()), None),
+        (hit("/x", false), hit("/x", false), None),
     )?;
     ok("upsert", db.put_redirect("/a", "/y", 12).await)?;
     let list = ok("list_redirects", db.list_redirects().await)?;
@@ -250,17 +256,30 @@ pub async fn redirect_paths_are_canonical<S: Store>(db: &S) -> Check {
         "put raw",
         db.put_redirect("/b\u{e0}i/", "/c%c3%a0", 3).await,
     )?;
+    ok(
+        "put keeps the target",
+        db.put_redirect("/s", "/vi/", 4).await,
+    )?;
+    ok(
+        "put keeps a query",
+        db.put_redirect("/t", "/search?q=a/", 5).await,
+    )?;
     let rows = ok("list", db.list_redirects().await)?;
     eq!(
-        "canonical rows",
+        "rows: from normalized, to only encoded",
         rows.iter()
             .map(|r| (r.from_path.as_str(), r.to_path.as_str()))
             .collect::<Vec<_>>(),
-        vec![("/b%C3%A0i", "/c%C3%A0"), ("/p", "/r")],
+        vec![
+            ("/b%C3%A0i", "/c%C3%A0"),
+            ("/p", "/r"),
+            ("/s", "/vi/"),
+            ("/t", "/search?q=a/"),
+        ],
     )?;
     fails(
         "same URL in both spellings",
-        db.put_redirect("/en/z", "/z", 4).await,
+        db.put_redirect("/en/z", "/z", 6).await,
         ErrorCode::InvalidInput,
     )?;
     ok(
@@ -268,6 +287,170 @@ pub async fn redirect_paths_are_canonical<S: Store>(db: &S) -> Check {
         db.delete_redirect("/en/p").await,
     )?;
     eq!("deleted", ok("find", db.find_redirect("/p").await)?, None,)
+}
+
+/// Rows of a post's renames are keyed `/<lang>/<slug>` whatever the default language, so
+/// changing `site_lang` later never changes what they mean; any language code the reader
+/// accepts (digits included) is the default language everywhere.
+pub async fn redirect_rows_survive_a_site_language_change<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let p = post(u, "en", "old", PostStatus::Published);
+    let id = save(db, p.clone()).await?;
+    let mut renamed = update(db, id, p).await?;
+    renamed.slug = "new".into();
+    save(db, renamed).await?;
+    let hit = |to: &str| {
+        Some(crate::RedirectHit {
+            to: to.into(),
+            refused: false,
+        })
+    };
+    eq!(
+        "stored with the language",
+        ok("find", db.find_redirect("/en/old").await)?,
+        Some("/en/new".into()),
+    )?;
+    ok("lang", db.put_setting("site_lang", "\"vi\"", 1).await)?;
+    eq!(
+        "old URL still reaches the en post under another default",
+        (
+            ok("hit", db.find_redirect_hit("/en/old", "vi").await)?,
+            ok("hit", db.find_redirect_hit("/old", "vi").await)?,
+        ),
+        (hit("/en/new"), None),
+    )?;
+    // A language code with digits is a language everywhere (`es-419`).
+    ok("lang", db.put_setting("site_lang", "\"es-419\"", 2).await)?;
+    ok("owner row", db.put_redirect("/es-419/o", "/z", 3).await)?;
+    ok("owner row", db.put_redirect("/o", "/y", 4).await)?;
+    let rows = ok("list", db.list_redirects().await)?;
+    eq!(
+        "es-419 is the default: /o and /es-419/o are one row",
+        rows.iter()
+            .filter(|r| r.from_path.ends_with("/o"))
+            .map(|r| (r.from_path.as_str(), r.to_path.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("/o", "/y")],
+    )?;
+    let q = post(u, "es-419", "o", PostStatus::Published);
+    save(db, q).await?;
+    eq!(
+        "a live es-419 post takes the root path",
+        ok("find", db.find_redirect("/o").await)?,
+        None,
+    )?;
+    // Values the reader rejects fall back to `en` here too, in Rust and in the SQL.
+    for (i, bad) in [
+        "\"ES\"",
+        "\"e\"",
+        "\"es-4\"",
+        "\"abcd\"",
+        "\"es--419\"",
+        "\"es-419-\"",
+        "\"es-123456789\"",
+        "42",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let slug = format!("bad{i}");
+        ok("lang", db.put_setting("site_lang", bad, 10).await)?;
+        ok(
+            "owner row",
+            db.put_redirect(&format!("/{slug}"), "/z", 11).await,
+        )?;
+        save(db, post(u, "en", &slug, PostStatus::Published)).await?;
+        eq!(
+            &format!("site_lang {bad} falls back to en: the en post takes /{slug}"),
+            ok("find", db.find_redirect(&format!("/{slug}")).await)?,
+            None,
+        )?;
+    }
+    Ok(())
+}
+
+/// Rows older builds could have written (chains, cycles, both spellings) are followed up to
+/// five hops, in one lookup, identically on every store.
+pub async fn redirect_lookup_follows_chains<S: Store>(db: &S) -> Check {
+    let hit = |to: &str, refused| {
+        Some(crate::RedirectHit {
+            to: to.into(),
+            refused,
+        })
+    };
+    let find = |p: &'static str| async move { ok("hit", db.find_redirect_hit(p, "en").await) };
+    // A 2-step owner chain in the old form, and one that crosses spellings.
+    ok("raw", db.put_redirect_raw("/a", "/b", 1).await)?;
+    ok("raw", db.put_redirect_raw("/b", "/c", 1).await)?;
+    ok("raw", db.put_redirect_raw("/x", "/y", 1).await)?;
+    ok("raw", db.put_redirect_raw("/en/y", "/en/z", 1).await)?;
+    eq!(
+        "2-step chain answers the last target",
+        (find("/a").await?, find("/b").await?, find("/c").await?),
+        (hit("/c", false), hit("/c", false), None),
+    )?;
+    eq!(
+        "a chain through the other spelling",
+        find("/x").await?,
+        hit("/en/z", false),
+    )?;
+    // 5 hops are followed, 6 are refused.
+    for (i, (f, t)) in [
+        ("/h1", "/h2"),
+        ("/h2", "/h3"),
+        ("/h3", "/h4"),
+        ("/h4", "/h5"),
+        ("/h5", "/h6"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ok(
+            "raw",
+            db.put_redirect_raw(f, t, 2 + i64::try_from(i).unwrap_or(0))
+                .await,
+        )?;
+    }
+    eq!("5 hops", find("/h1").await?, hit("/h6", false))?;
+    ok("raw", db.put_redirect_raw("/h6", "/h7", 9).await)?;
+    eq!(
+        "6 hops refused",
+        find("/h1").await?.map(|h| h.refused),
+        Some(true),
+    )?;
+    eq!(
+        "5 hops from the second row still fine",
+        find("/h2").await?,
+        hit("/h7", false),
+    )?;
+    // Cycles, also through the other spelling.
+    ok("raw", db.put_redirect_raw("/p", "/q", 1).await)?;
+    ok("raw", db.put_redirect_raw("/q", "/p", 1).await)?;
+    ok("raw", db.put_redirect_raw("/m", "/n", 1).await)?;
+    ok("raw", db.put_redirect_raw("/en/n", "/en/m", 1).await)?;
+    eq!(
+        "cycles are refused",
+        (
+            find("/p").await?.map(|h| h.refused),
+            find("/m").await?.map(|h| h.refused),
+        ),
+        (Some(true), Some(true)),
+    )
+}
+
+/// Writing a row rewrites every row that pointed at its `from`, in either spelling.
+pub async fn redirect_write_collapses_chains_across_spellings<S: Store>(db: &S) -> Check {
+    ok("raw", db.put_redirect_raw("/a", "/b", 1).await)?;
+    ok("raw", db.put_redirect_raw("/en/d", "/en/b", 1).await)?;
+    ok("put", db.put_redirect("/en/b", "/en/c", 2).await)?;
+    let rows = ok("list", db.list_redirects().await)?;
+    eq!(
+        "rows that pointed at /b now point at /en/c",
+        rows.iter()
+            .map(|r| (r.from_path.as_str(), r.to_path.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("/a", "/en/c"), ("/en/b", "/en/c"), ("/en/d", "/en/c")],
+    )
 }
 
 /// Owner row `/a -> /b`, then post `b` renamed to `a`, then trashed: the old URLs never
@@ -284,9 +467,9 @@ pub async fn redirect_owner_row_rename_trash_no_loop<S: Store>(db: &S) -> Check 
         "the live path took over",
         (
             ok("find", db.find_redirect("/a").await)?,
-            ok("find", db.find_redirect("/b").await)?,
+            ok("find", db.find_redirect("/en/b").await)?,
         ),
-        (None, Some("/a".into())),
+        (None, Some("/en/a".into())),
     )?;
     ok("trash", db.trash_post(id, 5).await)?;
     eq!(

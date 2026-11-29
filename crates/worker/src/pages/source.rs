@@ -5,6 +5,7 @@
 use plumblog_markdown::Rendered;
 use plumblog_model::{PostId, Result, SeriesId, TagId};
 use plumblog_render::PostImage;
+use plumblog_store::RedirectHit;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
@@ -154,9 +155,9 @@ pub trait ReaderSource {
     async fn post_exists(&self, lang: &str, slug: &str) -> Result<bool>;
     /// Which of `langs` have a published post, in order. 1 query (0 for none).
     async fn langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>>;
-    /// Where a stored redirect sends `first`, else `second`. 1 query; asked only for a path
-    /// that would otherwise be a 404.
-    async fn redirect(&self, first: &str, second: &str) -> Result<Option<String>>;
+    /// The stored redirect of `path` or of its other spelling under `default_lang`. 1 query;
+    /// asked only for a path that would otherwise be a 404.
+    async fn redirect(&self, path: &str, default_lang: &str) -> Result<Option<RedirectHit>>;
 }
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));

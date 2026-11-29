@@ -1,6 +1,7 @@
 use plumblog_model::Result;
 use plumblog_store::{
-    Redirect, RedirectStore, SettingsStore, canonical_path, default_lang, legacy_path,
+    MAX_HOPS, Redirect, RedirectHit, RedirectStore, SettingsStore, default_lang, normalize_from,
+    normalize_to, other_spelling,
 };
 
 use super::{D1Store, Stmt, bump, bump_if, int, invalid, text};
@@ -12,16 +13,35 @@ pub(super) async fn site_lang(store: &D1Store) -> Result<String> {
     ))
 }
 
-/// SQL: the default language, as in [`site_lang`], for statements that cannot wait for a read.
-pub(super) const SITE_LANG_SQL: &str =
-    "COALESCE((SELECT json_extract(value_json, '$') FROM settings WHERE key = 'site_lang'), 'en')";
+/// SQL for [`plumblog_model::is_lang`] on the text `v`: 2-3 letters, then `-` parts of 2-8
+/// letters or digits. `lang_sql_matches_is_lang` (worker-test) keeps the two equal.
+fn is_lang_sql(v: &str) -> String {
+    let part = "[a-z0-9]";
+    // D1 caps a GLOB pattern at 50 bytes.
+    let nine = "[^-]".repeat(9);
+    format!(
+        "(typeof({v}) = 'text' AND {v} NOT GLOB '*[^a-z0-9-]*' AND {v} NOT GLOB '*--*' \
+         AND {v} NOT GLOB '-*' AND {v} NOT GLOB '*-' \
+         AND ({v} GLOB '[a-z][a-z]' OR {v} GLOB '[a-z][a-z][a-z]' \
+              OR {v} GLOB '[a-z][a-z]-*' OR {v} GLOB '[a-z][a-z][a-z]-*') \
+         AND {v} NOT GLOB '*-{part}' AND {v} NOT GLOB '*-{part}-*' AND {v} NOT GLOB '*-{nine}*')"
+    )
+}
+
+/// SQL: the default language, as in [`site_lang`] (same check, same fallback), for statements
+/// that cannot wait for a read.
+pub(super) fn site_lang_sql() -> String {
+    let v = "(SELECT json_extract(value_json, '$') FROM settings WHERE key = 'site_lang')";
+    format!("(CASE WHEN {} THEN {v} ELSE 'en' END)", is_lang_sql(v))
+}
 
 /// SQL for the redirects away from a post's live path in both spellings: `/<lang>/<slug>`
 /// and, for the default language, `/<slug>`. `lang` and `slug` are SQL expressions.
 pub(super) fn live_paths_sql(lang: &str, slug: &str) -> String {
     format!(
         "('/' || {lang} || '/' || {slug}, \
-         CASE WHEN {lang} = {SITE_LANG_SQL} THEN '/' || {slug} END)"
+         CASE WHEN {lang} = {} THEN '/' || {slug} END)",
+        site_lang_sql()
     )
 }
 
@@ -29,12 +49,43 @@ pub(super) fn live_paths_sql(lang: &str, slug: &str) -> String {
 pub(super) fn live_paths_of(cond: &str) -> String {
     format!(
         "(SELECT '/' || lang || '/' || slug FROM posts WHERE {cond} \
-         UNION ALL SELECT '/' || slug FROM posts WHERE ({cond}) AND lang = {SITE_LANG_SQL})"
+         UNION ALL SELECT '/' || slug FROM posts WHERE ({cond}) AND lang = {})",
+        site_lang_sql()
+    )
+}
+
+/// SQL for [`other_spelling`] of the expression `x`, with the default language as `?2`; NULL
+/// when the URL has no other spelling.
+fn other_sql(x: &str) -> String {
+    format!(
+        "CASE WHEN length({x}) > 1 AND instr(substr({x}, 2), '/') = 0 THEN '/' || ?2 || {x} \
+         WHEN {x} GLOB ('/' || ?2 || '/?*') AND instr(substr({x}, length(?2) + 3), '/') = 0 \
+         THEN '/' || substr({x}, length(?2) + 3) END"
+    )
+}
+
+/// SQL of the reader's lookup (`?1` path, `?2` default language, `?3` `MAX_HOPS`): the last
+/// target, and whether the walk met a visited URL or ran past the hop limit.
+fn walk_sql() -> String {
+    format!(
+        "WITH RECURSIVE w(n, cur, seen, bad) AS ( \
+           SELECT 0, ?1, '|' || ?1 || '|' || COALESCE({o1}, ?1) || '|', 0 \
+           UNION ALL \
+           SELECT w.n + 1, r.to_path, \
+                  w.seen || r.to_path || '|' || COALESCE({o2}, r.to_path) || '|', \
+                  instr(w.seen, '|' || r.to_path || '|') > 0 \
+           FROM w JOIN redirects r ON r.from_path = w.cur OR r.from_path = {o3} \
+           WHERE w.n <= ?3 AND w.bad = 0) \
+         SELECT cur, bad OR n > ?3 FROM w WHERE n > 0 ORDER BY n DESC LIMIT 1",
+        o1 = other_sql("?1"),
+        o2 = other_sql("r.to_path"),
+        o3 = other_sql("w.cur"),
     )
 }
 
 /// The statements of `put_redirect`, for its own batch and for `save_post`'s. `lang` is the
-/// site's default language; both paths are stored in their canonical form.
+/// site's default language. The caller spells the paths (a post's are `/<lang>/<slug>`,
+/// whatever the default language); chains and loops are removed across both spellings.
 pub(super) fn put_redirect_stmts(
     store: &D1Store,
     lang: &str,
@@ -42,10 +93,10 @@ pub(super) fn put_redirect_stmts(
     to: &str,
     now: i64,
 ) -> Result<Vec<Stmt>> {
-    let (from, to) = (canonical_path(lang, from), canonical_path(lang, to));
-    let (old_from, old_to) = (legacy_path(lang, &from), legacy_path(lang, &to));
+    let (from, to) = (normalize_from(from), normalize_to(to));
+    let (old_from, old_to) = (other_spelling(lang, &from), other_spelling(lang, &to));
     let (from, to) = (from.as_str(), to.as_str());
-    if from == to {
+    if from == to || old_from == to {
         return Err(invalid(format!("redirect {from:?} points to itself")));
     }
     Ok(vec![
@@ -82,15 +133,44 @@ impl RedirectStore for D1Store {
         self.row(s).await?.map(|mut r| r.text()).transpose()
     }
 
-    // 1 query, by primary key; `first` wins when both exist.
-    async fn find_redirect_either(&self, first: &str, second: &str) -> Result<Option<String>> {
+    // 1 query: a recursive walk over the primary key, at most MAX_HOPS + 1 steps of <= 2
+    // probes. `seen` holds both spellings of every URL visited, like `follow_redirects`.
+    async fn find_redirect_hit(
+        &self,
+        path: &str,
+        default_lang: &str,
+    ) -> Result<Option<RedirectHit>> {
         let s = self.stmt(
-            "find_redirect_either",
-            "SELECT to_path FROM redirects WHERE from_path IN (?, ?) \
-             ORDER BY from_path = ? DESC LIMIT 1",
-            &[text(first), text(second), text(first)],
+            "find_redirect_hit",
+            &walk_sql(),
+            &[
+                text(path),
+                text(default_lang),
+                int(i64::try_from(MAX_HOPS).unwrap_or(5))?,
+            ],
         )?;
-        self.row(s).await?.map(|mut r| r.text()).transpose()
+        self.row(s)
+            .await?
+            .map(|mut r| {
+                Ok(RedirectHit {
+                    to: r.text()?,
+                    refused: r.int()? != 0,
+                })
+            })
+            .transpose()
+    }
+
+    #[cfg(any(test, feature = "contract-tests"))]
+    async fn put_redirect_raw(&self, from: &str, to: &str, now: i64) -> Result<()> {
+        let put = self.stmt(
+            "put_redirect_raw",
+            "INSERT INTO redirects (from_path, to_path, created_at) VALUES (?, ?, ?) \
+             ON CONFLICT (from_path) DO UPDATE SET to_path = excluded.to_path",
+            &[text(from), text(to), int(now)?],
+        )?;
+        self.batch("put_redirect_raw", vec![put, bump(self)?])
+            .await
+            .map(drop)
     }
 
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()> {
@@ -103,8 +183,8 @@ impl RedirectStore for D1Store {
 
     async fn delete_redirect(&self, from: &str) -> Result<()> {
         let lang = site_lang(self).await?;
-        let canonical = canonical_path(&lang, from);
-        let both = [text(&canonical), text(&legacy_path(&lang, &canonical))];
+        let from = normalize_from(from);
+        let both = [text(&from), text(&other_spelling(&lang, &from))];
         let bump = bump_if(
             self,
             "EXISTS (SELECT 1 FROM redirects WHERE from_path IN (?, ?))",

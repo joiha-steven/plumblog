@@ -6,7 +6,9 @@ use super::reader_db::REDIRECT_LOOKUPS;
 use super::tests_support::run;
 use super::{Outcome, render, seed};
 use plumblog_store::memory::MemoryStore;
-use plumblog_store::{PostKind, PostStatus, PostStore, RedirectStore, SavePost, UserStore};
+use plumblog_store::{
+    PostKind, PostStatus, PostStore, RedirectStore, SavePost, SettingsStore, UserStore,
+};
 
 fn get(db: &MemoryStore, path: &str) -> (u16, String) {
     match run(render(&Db(db), &Db(db), &Db(db), path, "")).unwrap() {
@@ -212,4 +214,63 @@ fn a_rename_bumps_the_content_version_so_no_cached_page_outlives_it() {
     let v = run(plumblog_store::SiteStore::content_version(&db)).unwrap();
     run(db.delete_redirect("/p")).unwrap();
     assert!(run(plumblog_store::SiteStore::content_version(&db)).unwrap() > v);
+}
+
+#[test]
+fn rows_keep_their_meaning_when_the_default_language_changes() {
+    let db = site();
+    let id = save(&db, None, "en", "old");
+    save(&db, Some(id), "en", "new");
+    assert_eq!(get(&db, "/old"), (301, "/new".to_owned()));
+    // The owner makes vi the default and keeps en: the en post is now under /en/.
+    run(db.put_setting("site_lang", "\"vi\"", 5)).unwrap();
+    run(db.put_setting("site_languages", "[\"vi\",\"en\"]", 5)).unwrap();
+    assert_eq!(get(&db, "/en/old"), (301, "/en/new".to_owned()));
+    assert_eq!(get(&db, "/en/new").0, 200);
+    assert_eq!(get(&db, "/old").0, 404, "/old is no longer an en URL");
+}
+
+#[test]
+fn a_language_with_digits_is_the_default_language_everywhere() {
+    let db = site();
+    run(db.put_setting("site_lang", "\"es-419\"", 5)).unwrap();
+    run(db.put_setting("site_languages", "[\"es-419\"]", 5)).unwrap();
+    let id = save(&db, None, "es-419", "viejo");
+    save(&db, Some(id), "es-419", "nuevo");
+    assert_eq!(get(&db, "/viejo"), (301, "/nuevo".to_owned()));
+}
+
+#[test]
+fn targets_keep_their_trailing_slash_and_query() {
+    let db = site();
+    run(db.put_redirect("/to-vi/", "/vi/", 1)).unwrap();
+    run(db.put_redirect("/to-search", "/search?q=a/", 1)).unwrap();
+    assert_eq!(get(&db, "/to-vi"), (301, "/vi/".to_owned()));
+    assert_eq!(get(&db, "/to-search"), (301, "/search?q=a/".to_owned()));
+}
+
+#[test]
+fn old_chains_are_followed_to_five_hops_and_cycles_are_refused() {
+    let db = site();
+    let raw = |from: &str, to: &str| run(db.put_redirect_raw(from, to, 1)).unwrap();
+    // A 2-step owner chain, and one crossing spellings (the target of /x is /en/y).
+    raw("/a", "/b");
+    raw("/b", "/c");
+    raw("/x", "/en/y");
+    raw("/y", "/z");
+    assert_eq!(get(&db, "/a"), (301, "/c".to_owned()));
+    assert_eq!(get(&db, "/x"), (301, "/z".to_owned()));
+    for i in 1..=5 {
+        raw(&format!("/h{i}"), &format!("/h{}", i + 1));
+    }
+    assert_eq!(get(&db, "/h1"), (301, "/h6".to_owned()), "5 hops");
+    raw("/h6", "/h7");
+    assert_eq!(get(&db, "/h1").0, 404, "6 hops are refused");
+    assert_eq!(get(&db, "/h2"), (301, "/h7".to_owned()));
+    raw("/p", "/q");
+    raw("/q", "/p");
+    raw("/m", "/n");
+    raw("/en/n", "/en/m");
+    assert_eq!(get(&db, "/p").0, 404);
+    assert_eq!(get(&db, "/m").0, 404);
 }

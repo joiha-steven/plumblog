@@ -33,6 +33,8 @@ plumblog-webhook.workspace = true
 plumblog-render = { workspace = true, features = ["toml"] }
 
 [dev-dependencies]
+# The Rust reader tests seed rows an older build could have written (put_redirect_raw).
+plumblog-store = { workspace = true, features = ["test-seed"] }
 roxmltree.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true

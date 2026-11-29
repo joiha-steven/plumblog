@@ -333,18 +333,7 @@ impl FeedFormat {
     }
 }
 
-/// `en`, `vi`, `pt-br`, `zh-hant`: BCP 47 language with an optional region or script.
-pub(super) fn is_lang(s: &str) -> bool {
-    let mut parts = s.split('-');
-    let primary = parts.next().unwrap_or("");
-    (2..=3).contains(&primary.len())
-        && primary.bytes().all(|b| b.is_ascii_lowercase())
-        && parts.all(|p| {
-            (2..=8).contains(&p.len())
-                && p.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        })
-}
+pub(super) use plumblog_model::is_lang;
 
 /// The default language's feeds live at the root; others under `/<lang>/`.
 pub fn feed(lang: Option<&str>, format: FeedFormat) -> String {
