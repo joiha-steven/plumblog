@@ -545,8 +545,20 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   };
   // A toolbar popover opened from the bar (not from the bubble) replaces the bubble: two floating bars
   // over one selection compete, and the popover may sit right where the bubble is.
-  const dropBubble = (anchor: Element) => {
-    if (!bubble?.contains(anchor)) hideBubble();
+  // When it closes with the selection still there and the text had focus, the text gets focus back and
+  // the bubble returns, without reselecting. Deferred: closing because another popover opens is not that.
+  const dropBubble = (anchor: Element): { onClose?: () => void } => {
+    if (bubble?.contains(anchor)) return {};
+    hideBubble();
+    if (!view.hasFocus) return {};
+    return {
+      onClose: () =>
+        requestAnimationFrame(() => {
+          if (openPopEl() || view.state.selection.main.empty) return;
+          view.focus();
+          showBubble();
+        }),
+    };
   };
   const showBubble = () => {
     const r = view.state.selection.main;
@@ -995,8 +1007,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       ),
     );
     menu.addEventListener("mousedown", (e) => e.preventDefault());
-    dropBubble(btn);
-    openPop(btn, menu, toolName("heading"), { below: true });
+    openPop(btn, menu, toolName("heading"), { below: true, ...dropBubble(btn) });
   };
   const highlightMenu = (btn: HTMLElement) => {
     // The color already on the selection shows as selected; picking it again removes it.
@@ -1023,8 +1034,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     pots.addEventListener("mousedown", (e) => e.preventDefault());
     // A pointer leaves focus in the text (keys and menus never take it): it stays there, so no
     // focus ring shows on a pot nobody tabbed to. From the keyboard, focus moves to the pots.
-    dropBubble(btn);
-    openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots", keepFocus: view.hasFocus });
+    openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots", keepFocus: view.hasFocus, ...dropBubble(btn) });
   };
   const moreMenu = (btn: HTMLElement) => {
     const hidden = TOOLS.flat().filter((x) => x.id !== "heading" && !toolbar.querySelector<HTMLElement>(`[data-tool="${x.id}"]`)?.offsetParent);
@@ -1059,8 +1069,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       closePop(false);
       runTool(id, btn);
     });
-    dropBubble(btn);
-    openPop(btn, menu, t("admin.editor.more_tools"), { below: !phone() });
+    openPop(btn, menu, t("admin.editor.more_tools"), { below: !phone(), ...dropBubble(btn) });
   };
   const runTool = (id: string, btn?: HTMLElement) => {
     const actions: Record<string, () => void> = {

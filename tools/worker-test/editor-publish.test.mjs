@@ -492,6 +492,26 @@ test("toolbar keys share one centre line, Escape then Tab leaves the text for a 
       await page.keyboard.press("Tab");
       const where = await page.evaluate(() => ({ tag: document.activeElement?.tagName, inText: !!document.activeElement?.closest(".cm-editor") }));
       assert.ok(where.tag !== "BODY" && !where.inText, `${width}: Escape then Tab moves to a control, got ${JSON.stringify(where)}`);
+
+      // A plain Tab still indents, and so does a Tab once a key was typed after Escape.
+      const second = page.locator(".cm-line", { hasText: "Second" });
+      const indented = async (label) => {
+        await second.click();
+        await page.keyboard.press("Home");
+        const before = await second.textContent();
+        await page.keyboard.press("Tab");
+        const after = await second.textContent();
+        assert.ok(/^\s/.test(after) && after.trim() === before.trim() && after !== before, `${width}: ${label} indents, got ${JSON.stringify(after)}`);
+        assert.ok(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor")), `${width}: ${label} keeps focus in the text`);
+        await page.keyboard.press("Shift+Tab");
+      };
+      await indented("a plain Tab");
+      await second.click();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("End");
+      await page.keyboard.type("x");
+      await page.keyboard.press("Backspace");
+      await indented("Escape, a typed key, then Tab");
     } finally {
       await context.close();
     }
@@ -507,6 +527,11 @@ test("toolbar keys share one centre line, Escape then Tab leaves the text for a 
     await page.getByRole("toolbar", { name: tx("admin.editor.toolbar") }).locator('[data-tool="heading"]').click();
     await page.locator(".pop").waitFor();
     assert.equal(await page.locator(".bubble").count(), 0, "the heading menu replaces the bubble");
+    // Escape closes the menu, the text has focus again and the bubble is back without reselecting.
+    await page.keyboard.press("Escape");
+    await page.locator(".pop").waitFor({ state: "detached" });
+    await page.locator(".bubble").waitFor();
+    assert.ok(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor")), "focus is back in the text");
   } finally {
     await context.close();
   }
