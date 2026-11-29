@@ -2,7 +2,6 @@
 
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
 import { PERMISSION_ROLES, type Post } from "./api/model.gen";
-import { mockApi } from "./api/mock";
 import { loadText, readBoot } from "./boot";
 import { h } from "./dom";
 import { startEarly } from "./early";
@@ -19,7 +18,9 @@ initI18n(boot, await loadText(boot.lang));
 applyTheme(storedTheme());
 
 const params = new URLSearchParams(location.search);
-const api: Api = MOCK ? mockApi(params) : httpApi();
+// The mock and its fixtures load as their own chunk: imported statically they sat in the shell,
+// pushing the dev build over the shell budget the real build is held to.
+const api: Api = MOCK ? (await import("./api/mock")).mockApi(params) : httpApi();
 const forceOffline = MOCK && params.get("mock") === "offline";
 const root = document.getElementById("app") ?? document.body.appendChild(h("div", { id: "app" }));
 

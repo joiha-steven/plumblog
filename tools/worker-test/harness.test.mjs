@@ -3,7 +3,7 @@
 // without stop() leaves nothing running and is not kept alive by it.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -44,6 +44,33 @@ test("a start on a port another Worker holds fails; it never returns the other W
   assert.equal(await instance(a), a.instance, "the first Worker is untouched");
 });
 
+/**
+ * Whether `pid` no longer holds the lock on `port`: the file is gone, or names another process.
+ * Not plain absence: other runs on this machine share PORT_DIR, and one may claim the freed port
+ * between the child's exit and this check (seen as a flake on a parallel session's commit).
+ */
+function lockReleasedBy(pid, port) {
+  try {
+    return Number(readFileSync(join(PORT_DIR, String(port)), "utf8")) !== pid;
+  } catch (e) {
+    if (e.code === "ENOENT") return true;
+    throw e;
+  }
+}
+
+test("a lock counts as released when it is gone or names another process, not when it names the child", () => {
+  const port = 1; // below PORT_LO, so no real Worker ever locks it
+  mkdirSync(PORT_DIR, { recursive: true });
+  const lock = join(PORT_DIR, String(port));
+  rmSync(lock, { force: true });
+  assert.equal(lockReleasedBy(4242, port), true, "absent");
+  writeFileSync(lock, "4242");
+  assert.equal(lockReleasedBy(4242, port), false, "still the child's");
+  writeFileSync(lock, String(process.pid));
+  assert.equal(lockReleasedBy(4242, port), true, "taken by another process since");
+  rmSync(lock, { force: true });
+});
+
 // A child that starts a Worker and then ends without stop(): normally (nothing left to do)
 // or by an uncaught error. Either way node must exit by itself and the Worker must be gone.
 for (const how of ["returns", "throws"]) {
@@ -51,7 +78,7 @@ for (const how of ["returns", "throws"]) {
     const code = `
       import { startWorker } from ${JSON.stringify(join(HERE, "harness.mjs"))};
       const w = await startWorker();
-      console.log("URL " + w.url);
+      console.log("URL " + w.url + " PID " + process.pid);
       ${how === "throws" ? 'throw new Error("boom");' : ""}
     `;
     const { NODE_TEST_CONTEXT, ...env } = process.env; // else node treats the child as a test worker
@@ -59,10 +86,12 @@ for (const how of ["returns", "throws"]) {
     assert.notEqual(r.error?.code, "ETIMEDOUT", "node stayed alive after the script ended");
     // The error exit code is node:test's (harness.mjs imports it); only zero vs not matters.
     assert.equal(r.status === 0, how === "returns", `${r.status} ${r.stderr}`);
-    const url = /URL (\S+)/.exec(r.stdout)?.[1];
+    const [, url, pid] = /URL (\S+) PID (\d+)/.exec(r.stdout) ?? [];
     assert.ok(url, r.stdout + r.stderr);
     await assert.rejects(fetch(`${url}/healthz`, { signal: AbortSignal.timeout(3_000) }), "the Worker is gone");
-    assert.ok(!existsSync(join(tmpdir(), "plumblog-worker-test-ports", new URL(url).port)), "port lock released");
+    // PORT_DIR, not the pre-per-user directory name this used to check: that path only exists
+    // while an older checkout runs worker tests, so the check passed without looking.
+    assert.ok(lockReleasedBy(Number(pid), Number(new URL(url).port)), "port lock released");
   });
 }
 

@@ -150,6 +150,8 @@ pub struct State {
     pub r2: Vec<String>,
     /// `<bucket>/<key>` -> object, read with `GET .../r2/buckets/<bucket>/objects/<key>`.
     pub objects: HashMap<String, Object>,
+    /// R2 stores something other than what a `PUT` sent (a write damaged on the way).
+    pub mangle_puts: bool,
     pub requests: Vec<Recorded>,
     /// `(n, failure)`: the n-th request (1-based, counting every request) fails.
     pub failures: Vec<(usize, Failure)>,
@@ -597,7 +599,7 @@ fn serve(stream: &TcpStream, state: &Mutex<State>) {
             (502, format!("{}{bearer}</pre></html>", "x".repeat(n)))
         }
         None => {
-            if let Some((s, b, e)) = r2_object(&st, &req) {
+            if let Some((s, b, e)) = r2_object(&mut st, &req) {
                 extra = e;
                 (s, b)
             } else {
@@ -945,13 +947,14 @@ fn d1_restore(st: &mut State, req: &Recorded, id: &str) -> (u16, Value) {
 }
 
 /// `GET /accounts/<a>/r2/buckets/<bucket>/objects/<key>`: the object's bytes with an `ETag`,
-/// or a JSON 404 (R2 code 10007). Keys keep their slashes and arrive percent-encoded.
-fn r2_object(st: &State, req: &Recorded) -> Option<(u16, String, String)> {
+/// or a JSON 404 (R2 code 10007). `PUT` stores the body (replacing any object, as R2 does)
+/// and answers an envelope. Keys keep their slashes and arrive percent-encoded.
+fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
     let segs: Vec<&str> = req.path.split('/').skip(1).collect();
     let ["accounts", _, "r2", "buckets", bucket, "objects", key @ ..] = segs.as_slice() else {
         return None;
     };
-    if req.method != "GET" {
+    if req.method != "GET" && req.method != "PUT" {
         return None;
     }
     let token = req
@@ -973,6 +976,22 @@ fn r2_object(st: &State, req: &Recorded) -> Option<(u16, String, String)> {
         .map(|s| unescape(s))
         .collect::<Vec<_>>()
         .join("/");
+    if req.method == "PUT" {
+        let body = if st.mangle_puts {
+            format!("{}!", req.body)
+        } else {
+            req.body.clone()
+        };
+        let etag = md5_hex(body.as_bytes());
+        st.objects.insert(
+            format!("{bucket}/{key}"),
+            Object {
+                body,
+                etag: Some(etag.clone()),
+            },
+        );
+        return json(ok(&json!({"key": key, "etag": etag})));
+    }
     match st.objects.get(&format!("{bucket}/{key}")) {
         Some(o) => {
             let etag = o
