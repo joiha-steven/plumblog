@@ -376,6 +376,22 @@ impl UserStore for D1Store {
         .await
     }
 
+    async fn upgrade_password_hash(
+        &self,
+        id: UserId,
+        old: &str,
+        new: String,
+        now: i64,
+    ) -> Result<bool> {
+        let s = self.stmt(
+            "upgrade_password_hash",
+            "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND password_hash = ?",
+            &[text(&new), int(now)?, bound(id.0), text(old)],
+        )?;
+        let r = self.exec(s).await?;
+        Ok(Self::changes("upgrade_password_hash", &r)? > 0)
+    }
+
     async fn change_password(
         &self,
         id: UserId,
