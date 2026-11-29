@@ -52,3 +52,9 @@ AVIF, WebP, JPEG, PNG or GIF, at most 20 MiB. Use the answer's `src` in Markdown
 `sha256`, the lowercase hex SHA-256 of the bytes you send: if it matches one of your items, that
 item is the answer (200, unchanged, these bytes not checked); else R2 checks it (wrong: 400).
 Always write `alt` (later: `PATCH /api/v1/media/{id}`). Delete own uploads only (owner: any); used: 409.
+
+Sizes: the Worker never resizes; make them (`avifenc`, `cwebp`, `npx sharp`) or readers get the original. Widths: each of
+480, 960, 1600, 2400 up to the image's width, plus its own if under 480 or 10% past the step below (up to 2400). Each as
+AVIF (quality ~50) and WebP (80), same aspect, raw body to `POST /api/v1/media/{id}/variants?mime=image/avif&width=480&height=320&sha256=...`.
+A post save answers `notices: [{"code":"media.missing_sizes","ids":[12]}]`: a to-do. `GET /api/v1/media?missing_sizes=true`
+lists the rest: follow `next_cursor` until null (a page may be short or empty).

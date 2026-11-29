@@ -3,6 +3,7 @@
 
 use plumblog_auth::base64url;
 use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT};
+use plumblog_model::sizes;
 use plumblog_model::{
     Error, ErrorCode, MediaId, Permission, PostId, Result, SeriesId, TagId, UserId,
 };
@@ -12,8 +13,8 @@ use plumblog_store::{
 };
 use plumblog_syslog::EventKind;
 
-use super::post_body;
 use super::{Input, Nullable, Principal};
+use super::{media, post_body};
 use crate::api::body::{Out, json_string, object, quote};
 use crate::api::{Ctx, Reply};
 use crate::pages::reader_db::SITE_LANG_KEY;
@@ -203,6 +204,11 @@ fn summary_fields(p: &PostSummary) -> Vec<(&'static str, Out)> {
 
 /// A whole post: the summary plus its Markdown, HTML and the media its body uses.
 fn post_json(p: &Post, warnings: &[&str]) -> String {
+    post_json_with(p, warnings, &[])
+}
+
+/// [`post_json`] with the ids of shown media that lack sizes (the `notices` list).
+fn post_json_with(p: &Post, warnings: &[&str], unsized_media: &[i64]) -> String {
     let mut out = summary_fields(&PostSummary::from(p));
     out.push(("markdown", Out::Str(p.markdown.clone())));
     out.push(("html", Out::Str(p.html.clone())));
@@ -221,7 +227,79 @@ fn post_json(p: &Post, warnings: &[&str]) -> String {
                 .join(",")
         )),
     ));
+    let notices = if unsized_media.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{{\"code\":{},\"ids\":[{}]}}",
+            quote(sizes::NOTICE_MISSING_SIZES),
+            unsized_media
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    out.push(("notices", Out::Raw(format!("[{notices}]"))));
     object(&out)
+}
+
+/// The answer to a save: the post, its render warnings and its notices.
+async fn answer(
+    ctx: &Ctx,
+    p: &Principal,
+    status: u16,
+    post: &Post,
+    warnings: &[&str],
+) -> Result<Reply> {
+    let unsized_media = missing_sizes(ctx, p, post).await;
+    Ok(Reply::json(
+        status,
+        post_json_with(post, warnings, &unsized_media),
+    ))
+}
+
+/// The media a reader sees on a saved post: its body images and its cover, ascending.
+fn shown_media(p: &Post) -> Vec<i64> {
+    let mut ids = post_body::media_ids(&p.html);
+    ids.extend(p.cover_media_id.map(|m| m.0));
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// Ids of media a live (published or scheduled) post shows that lack sizes: readers would get
+/// the heavy original. Warns, never refuses: the save already happened. One read, only for a
+/// live post with media; one `media.missing_sizes` log line when there are any. A failed read
+/// is logged and means no notice.
+async fn missing_sizes(ctx: &Ctx, p: &Principal, post: &Post) -> Vec<i64> {
+    if !matches!(post.status, PostStatus::Published | PostStatus::Scheduled) {
+        return Vec::new();
+    }
+    let ids = match media::missing_sizes_of(&ctx.store, &shown_media(post)).await {
+        Ok(ids) => ids,
+        Err(e) => {
+            worker::console_error!(
+                "[{}] post {}: could not check media sizes: {e}",
+                ctx.request_id.as_str(),
+                post.id.0
+            );
+            return Vec::new();
+        }
+    };
+    if !ids.is_empty() {
+        ctx.syslog(
+            p.event(ctx, EventKind::MediaMissingSizes)
+                .subject(&post.title)
+                .field("post", &post.id.0.to_string())
+                .field(
+                    "ids",
+                    &ids.iter().map(i64::to_string).collect::<Vec<_>>().join(","),
+                ),
+        )
+        .await;
+    }
+    ids
 }
 
 fn order_code(o: PostOrder) -> &'static str {
@@ -527,7 +605,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     }
     let post = ctx.store.get_post(saved.id).await?;
     log(ctx, p, "post.create", &post).await;
-    Ok(Reply::json(201, post_json(&post, &warning_codes(&r))))
+    answer(ctx, p, 201, &post, &warning_codes(&r)).await
 }
 
 /// The answer to a repeated `client_id`: the post as the first create's 201 would show it
@@ -723,7 +801,7 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     }
     let post = ctx.store.get_post(id).await?;
     log(ctx, p, "post.update", &post).await;
-    Ok(Reply::json(200, post_json(&post, &warnings)))
+    answer(ctx, p, 200, &post, &warnings).await
 }
 
 /// A refused update: a stale version (another save won, maybe at the same moment) is a 409
