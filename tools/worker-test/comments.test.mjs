@@ -184,7 +184,7 @@ test("?comment= pages are the cached page: same bytes, same cache headers", asyn
   }
   console.log("?comment= headers:", JSON.stringify(heads(plain)));
   // The theme JS reads these lines; the page itself carries no notice.
-  assert.match(commentsOf(want), /<template id="comment-notices">/);
+  assert.match(commentsOf(want), /<template id="comment_notices">/);
   assert.match(commentsOf(want), /<p data-code="comments.rate_limited">Too many comments/);
   assert.ok(!/class="notice/.test(commentsOf(want)));
 });
