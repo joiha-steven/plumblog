@@ -13,6 +13,8 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { ASSETS_DIR, startWorker } from "./harness.mjs";
+
+const START_BATCH = 3;
 import { contentVersion, pageKeys, versionId } from "./r2.mjs";
 import { cron } from "./subreq.mjs";
 
@@ -165,11 +167,19 @@ describe("pushed theme", () => {
       fragile: { vars: { PLUMBLOG_THEME: "paper" }, assets: assetsWith("paper", FRAGILE), seedSql: postSeed },
     };
     for (const s of Object.values(setups)) if (s.assets) dirs.push(s.assets);
-    await Promise.all(
-      Object.entries(setups).map(async ([k, opts]) => {
-        workers[k] = await startWorker(opts);
-      }),
-    );
+    // Three at a time: nine cold wrangler + workerd + wasm starts at once on a 4-core CI runner,
+    // beside other files' Workers, kept one instance from answering within the 60 s readiness
+    // window (run 46251492477). Each start's time is printed so the headroom shows in the log.
+    const entries = Object.entries(setups);
+    for (let i = 0; i < entries.length; i += START_BATCH) {
+      await Promise.all(
+        entries.slice(i, i + START_BATCH).map(async ([k, opts]) => {
+          const t0 = Date.now();
+          workers[k] = await startWorker(opts);
+          console.error(`theme.test: instance ${k} ready in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+        }),
+      );
+    }
     for (const k of Object.keys(setups)) first[k] = await cold(workers[k]);
   });
   after(async () => {

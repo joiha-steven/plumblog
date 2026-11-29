@@ -171,7 +171,7 @@ enum Command {
         out: Option<std::path::PathBuf>,
     },
     Restore {
-        #[arg(required_unless_present = "reset_credentials")]
+        #[arg(required_unless_present_any = ["reset_credentials", "media"])]
         file: Option<std::path::PathBuf>,
         #[arg(long)]
         yes: bool,
@@ -181,6 +181,19 @@ enum Command {
             conflicts_with_all = ["file", "bundle", "build", "allow_other_site"]
         )]
         reset_credentials: bool,
+        #[arg(
+            long,
+            conflicts_with_all = ["file", "bundle", "build", "allow_other_site", "reset_credentials"]
+        )]
+        media: bool,
+        // clap waives `requires` when the required arg conflicts with one given, so the
+        // conflicts are listed here too.
+        #[arg(
+            long,
+            requires = "media",
+            conflicts_with_all = ["file", "bundle", "build", "allow_other_site", "reset_credentials"]
+        )]
+        from: Option<std::path::PathBuf>,
         #[arg(long, conflicts_with = "build")]
         bundle: Option<std::path::PathBuf>,
         #[arg(long)]
@@ -381,6 +394,11 @@ fn restore_help(c: clap::Command, text: &Text) -> clap::Command {
         })
         .mut_arg("reset_credentials", |a| {
             a.help(t(key!("cli.restore.reset_credentials_help")))
+        })
+        .mut_arg("media", |a| a.help(t(key!("cli.restore.media_help"))))
+        .mut_arg("from", |a| {
+            a.help(t(key!("cli.restore.from_help")))
+                .value_name(leak(t(key!("cli.restore.from_value"))))
         })
 }
 
@@ -774,6 +792,29 @@ fn restore_reset(text: &Text) -> Result<String, (Code, String)> {
     Ok(String::new())
 }
 
+/// `blog restore --media [--from <dir>] [--yes]`: the backup's media back into R2.
+fn restore_media(text: &Text, opts: &restore::media::Options) -> Result<String, (Code, String)> {
+    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let migrations = migrations::bundled();
+    let cx = setup::Context {
+        dir: Path::new("."),
+        migrations: &migrations,
+        now_ms: now_ms(),
+        text,
+    };
+    let mut out = std::io::stdout().lock();
+    restore::media::run(
+        &mut client,
+        creds.account_id.as_deref(),
+        opts,
+        &cx,
+        &mut out,
+    )
+    .map_err(|f| (f.code, f.message))?;
+    Ok(String::new())
+}
+
 /// `blog admin reset`: the plan, then the code, to stdout.
 fn admin_reset(text: &Text, action: AdminAction) -> Result<String, (Code, String)> {
     let AdminAction::Reset {
@@ -931,6 +972,40 @@ enum Outcome {
     Fail(Code, String),
 }
 
+/// `blog restore` in its three modes: a `.sql` file, `--reset-credentials`, `--media`.
+fn restore_command(text: &Text, command: Command) -> Result<String, (Code, String)> {
+    let Command::Restore {
+        file,
+        yes,
+        reset_credentials,
+        media,
+        from,
+        bundle,
+        build,
+        allow_other_site,
+    } = command
+    else {
+        return Ok(String::new());
+    };
+    if reset_credentials {
+        return restore_reset(text);
+    }
+    if media {
+        return restore_media(text, &restore::media::Options { from, yes });
+    }
+    restore(
+        text,
+        restore::Options {
+            file: file.unwrap_or_default(),
+            yes,
+            bundle,
+            build,
+            release: None,
+            allow_other_site,
+        },
+    )
+}
+
 fn deploy_command(text: &Text, command: Command) -> Result<String, (Code, String)> {
     let Command::Deploy {
         export,
@@ -1049,28 +1124,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         ),
         Some(c @ Command::Deploy { .. }) => deploy_command(text, c),
         Some(Command::Backup { no_media, out }) => backup(text, &backup::Options { no_media, out }),
-        Some(Command::Restore {
-            reset_credentials: true,
-            ..
-        }) => restore_reset(text),
-        Some(Command::Restore {
-            file,
-            yes,
-            bundle,
-            build,
-            allow_other_site,
-            reset_credentials: false,
-        }) => restore(
-            text,
-            restore::Options {
-                file: file.unwrap_or_default(),
-                yes,
-                bundle,
-                build,
-                release: None,
-                allow_other_site,
-            },
-        ),
+        Some(c @ Command::Restore { .. }) => restore_command(text, c),
         Some(Command::Update {
             to,
             check,
@@ -1435,6 +1489,26 @@ mod tests {
         for v in ["-1", "70000", "abc", "1.5", ""] {
             let argv = ["blog", "token", "create", "--name", "a", "--expires", v];
             assert!(command(&en()).try_get_matches_from(argv).is_ok(), "{v:?}");
+        }
+    }
+
+    /// `--media` is its own mode: no `.sql` file, and none of the database restore's flags.
+    #[test]
+    fn restore_media_is_a_mode_of_its_own() {
+        let parses = |argv: &[&str]| command(&en()).try_get_matches_from(argv).is_ok();
+        assert!(parses(&["blog", "restore", "--media"]));
+        assert!(parses(&[
+            "blog", "restore", "--media", "--from", "/b", "--yes"
+        ]));
+        for bad in [
+            &["blog", "restore", "x.sql", "--media"][..],
+            &["blog", "restore", "--media", "--reset-credentials", "--yes"],
+            &["blog", "restore", "--media", "--build"],
+            &["blog", "restore", "--media", "--allow-other-site"],
+            &["blog", "restore", "x.sql", "--from", "/b"],
+            &["blog", "restore"],
+        ] {
+            assert!(!parses(bad), "{bad:?}");
         }
     }
 

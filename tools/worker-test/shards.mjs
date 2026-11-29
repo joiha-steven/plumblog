@@ -1,8 +1,11 @@
 // Which test files belong to which CI shard (WORKER_TEST_SHARD=k/n, see run.mjs).
-// shards.json lists the files by measured CI time (4 cores, main run 46235332489, 2026-11-29;
-// "times_s" is that measurement, kept for the next rebalance). Shard 1 also runs the rest of
-// scripts/check and scripts/perf (about 6 min), so it gets only small files (about 80 s of file
-// time); shards 2 and 3 split the rest evenly (about 650 s each), so all three end together.
+// shards.json lists the files by measured CI time (4 cores; "times_s" is the measurement of
+// run 46261628268, 2026-11-29, kept for the next rebalance). Shard 1 runs the rest of
+// scripts/check and scripts/perf (about 6 min), so it gets no file at all and scripts/worker-test
+// skips its build there; shards 2 and 3 split every file evenly (about 760 s each).
+// theme.test.mjs starts nine Workers: once all at once beside editor-sync and migrations, one
+// missed the 60 s readiness window (run 46251492477). It starts them three at a time and is kept
+// apart from migrations; its log prints each start's time.
 // A file not listed (new, or unmeasured) goes to shard (sum of its name's char codes) % n + 1:
 // stable and spread out, so a new file needs no edit here; rebalance when the table drifts.
 import { readFileSync } from "node:fs";
