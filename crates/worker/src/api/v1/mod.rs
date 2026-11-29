@@ -16,7 +16,7 @@ mod users;
 use plumblog_auth::json;
 use plumblog_model::api::{self, Access, Body, Field, Method as M, ROUTES, Route, RouteId};
 use plumblog_model::{Error, ErrorCode, Result, TokenScope};
-use plumblog_store::OptionOwner;
+use plumblog_store::{LogStore, OptionOwner};
 use plumblog_syslog::EventKind;
 use worker::Method;
 
@@ -120,8 +120,8 @@ fn is_write(route: &Route) -> bool {
 }
 
 /// The per-minute write limit of this token or session user (`api::WRITE_LIMIT`). A refusal
-/// is logged to the system log at most once a minute per caller (`api::REFUSAL_LOG_LIMIT`),
-/// so a client hammering past the limit does not turn each refusal into a D1 write.
+/// is logged to the system log at most once a minute per caller ([`log_refusal`]), so a
+/// client hammering past the limit does not turn each refusal into a log row.
 ///
 /// # Errors
 ///
@@ -156,16 +156,25 @@ fn caller_key(p: &Principal) -> Result<String> {
 }
 
 /// One `api.limit_refused` system log entry for a refusal with `code`, at most once a minute
-/// per caller and code (`api::REFUSAL_LOG_LIMIT`): a client retrying past a limit (an encoder
-/// backfilling hundreds of sizes after the daily cap) must not turn each refusal into a D1
-/// write. The Worker log has every refusal.
+/// per caller, whatever the code: a client retrying past a limit (an encoder backfilling
+/// hundreds of sizes after the daily cap) must not turn each refusal into a log row. The
+/// minute is claimed in D1 (`LogStore::claim_log_minute`, an `INSERT OR IGNORE` that writes
+/// nothing for a minute already claimed), not with a rate limiting binding, which does not
+/// refuse on the Free plan (issue #197). The Worker log has every refusal.
 pub(super) async fn log_refusal(ctx: &Ctx, p: &Principal, code: ErrorCode, limit: &str) {
     let rid = ctx.request_id.as_str();
     let Ok(key) = caller_key(p) else {
         return;
     };
-    let log_key = limits::log_key(code.as_str(), &key);
-    if limits::allows(&ctx.env, api::REFUSAL_LOG_LIMIT, &log_key, rid).await {
+    let minute = ctx.now.div_euclid(60_000);
+    let claimed = match ctx.store.claim_log_minute(&key, minute).await {
+        Ok(c) => c,
+        Err(e) => {
+            worker::console_error!("[{rid}] refusal log claim for {key}: {e}; not logged");
+            false
+        }
+    };
+    if claimed {
         ctx.syslog(
             p.event(ctx, EventKind::LimitRefused)
                 .error(code)

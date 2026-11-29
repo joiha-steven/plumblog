@@ -4,7 +4,7 @@ use plumblog_model::{CommentId, ErrorCode, PostId, RequestId};
 use plumblog_syslog::{Event, EventKind, Severity};
 
 use super::kit::{
-    Check, Got, T0, desc, eq, event, fails, ok, post, save, user, version, version_is,
+    Check, Got, T0, desc, eq, event, fails, ok, post, save, that, user, version, version_is,
 };
 use super::posts::comment;
 use crate::{
@@ -778,6 +778,43 @@ pub async fn log_filters_combined_and_paged<S: Store>(db: &S) -> Check {
     };
     eq!("actor name", name_of("conf"), Some(Some("bob".to_owned())))?;
     eq!("system event has no name", name_of("dep"), Some(None))
+}
+
+/// A caller's minute is claimed once: the first claim is `true`, later ones in that minute
+/// `false`; another key or the next minute is its own; claims older than the minute before
+/// the newest are gone, so the same old minute can be claimed again.
+pub async fn log_claim_once_a_minute<S: Store>(db: &S) -> Check {
+    let claim = |k: &'static str, m: i64| db.claim_log_minute(k, m);
+    that(
+        "first claim",
+        ok("claim", claim("write:token:1", 100).await)?,
+    )?;
+    eq!(
+        "same minute again",
+        ok("claim", claim("write:token:1", 100).await)?,
+        false
+    )?;
+    that(
+        "another caller",
+        ok("claim", claim("write:user:2", 100).await)?,
+    )?;
+    that(
+        "next minute",
+        ok("claim", claim("write:token:1", 101).await)?,
+    )?;
+    eq!(
+        "the minute before is kept",
+        ok("claim", claim("write:token:1", 100).await)?,
+        false
+    )?;
+    that(
+        "a later claim",
+        ok("claim", claim("write:user:2", 102).await)?,
+    )?;
+    that(
+        "minute 100 was swept with the claim at 102",
+        ok("claim", claim("write:token:1", 100).await)?,
+    )
 }
 
 pub async fn log_prune<S: Store>(db: &S) -> Check {

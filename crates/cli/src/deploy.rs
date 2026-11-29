@@ -510,7 +510,7 @@ fn upload_version(
     b: &Bundle,
     assets_jwt: &ApiToken,
     theme: Option<&ThemeRecord>,
-) -> Result<String, Failure> {
+) -> Result<(String, bool), Failure> {
     // Every version carries the marker, so setup keeps recognising the script; a site set up
     // before markers gets one now.
     let marker = if let Some(m) = run.state.script_marker.clone() {
@@ -575,6 +575,38 @@ fn upload_version(
             list.push(json!({"type": "inherit", "name": name}));
         }
     }
+    // An account may refuse `ratelimit` bindings: the version then ships once more without
+    // them rather than failing the deploy (the Worker allows and warns when one is missing).
+    let mut limits_off = false;
+    let r = match send_version(run, site, b, assets_jwt, &metadata) {
+        Err(e) if ratelimit_refused(&e) => {
+            if let Some(list) = metadata["bindings"].as_array_mut() {
+                list.retain(|x| x["type"] != "ratelimit");
+            }
+            limits_off = true;
+            send_version(run, site, b, assets_jwt, &metadata)
+        }
+        r => r,
+    }
+    .map_err(|e| run.api(&e))?;
+    let id = str_at(&r, "id")
+        .map(str::to_string)
+        .ok_or_else(|| run.api(&malformed(Endpoint::VersionUpload, "no id")))?;
+    run.line(key!("cli.deploy.version"), &[("version", id.clone())]);
+    if limits_off {
+        run.line(key!("cli.deploy.rate_limits_off"), &[]);
+    }
+    Ok((id, limits_off))
+}
+
+/// One `POST .../versions` with `metadata` and the bundle's modules.
+fn send_version(
+    run: &Run,
+    site: &Site,
+    b: &Bundle,
+    assets_jwt: &ApiToken,
+    metadata: &Value,
+) -> Result<Value, ApiError> {
     let metadata = metadata.to_string();
     let mut parts = vec![Part {
         name: "metadata",
@@ -592,7 +624,7 @@ fn upload_version(
     }
     let (ctype, body) = bundle::multipart(&parts);
     let hidden = ApiToken::new(assets_jwt.expose())
-        .map_err(|_| run.api(&malformed(Endpoint::VersionUpload, "jwt")))?;
+        .map_err(|_| malformed(Endpoint::VersionUpload, "jwt"))?;
     // `?bindings_inherit=strict` as wrangler 4.160.0 sends it with `keep_bindings`
     // (cli.js `versions upload` and `deploy`).
     let call = Call::new(Endpoint::VersionUpload)
@@ -600,12 +632,25 @@ fn upload_version(
         .query("bindings_inherit", "strict")
         .raw(ctype, body)
         .secret(hidden);
-    let r = run.client.call(&call).map_err(|e| run.api(&e))?;
-    let id = str_at(&r, "id")
-        .map(str::to_string)
-        .ok_or_else(|| run.api(&malformed(Endpoint::VersionUpload, "no id")))?;
-    run.line(key!("cli.deploy.version"), &[("version", id.clone())]);
-    Ok(id)
+    run.client.call(&call)
+}
+
+/// Cloudflare refused the upload because of its `ratelimit` bindings: a 4xx reply (not auth,
+/// not 429, which is the API's own throttling) whose error messages name the binding type or
+/// one of our limit bindings. Network, auth and other refusals are never retried.
+fn ratelimit_refused(e: &ApiError) -> bool {
+    let status = matches!(e.status, Some(s) if (400..500).contains(&s) && s != 429);
+    matches!(e.kind, ApiErrorKind::Http)
+        && status
+        && e.errors.iter().any(|m| {
+            let lower = m.message.to_ascii_lowercase();
+            ["ratelimit", "rate limit", "rate_limit"]
+                .iter()
+                .any(|w| lower.contains(w))
+                || plumblog_model::api::RATE_LIMITS
+                    .iter()
+                    .any(|l| m.message.contains(l.binding))
+        })
 }
 
 /// [`plumblog_render::pushed::theme_tag`] of the `hash` in the `theme.json` among `assets`,
@@ -1040,8 +1085,9 @@ fn ship(
 ) -> Result<(String, String), Failure> {
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
-    let version = upload_version(run, site, b, &assets_jwt, theme.as_ref())?;
+    let (version, limits_off) = upload_version(run, site, b, &assets_jwt, theme.as_ref())?;
     rec.version = Some(version.clone());
+    rec.rate_limits_off = limits_off;
     put_record(run, rec)?;
     let previous = active_version(run.client, &site.worker).map_err(|e| run.api(&e))?;
     rec.previous = Some(previous.clone());
@@ -1209,18 +1255,20 @@ fn log_run(run: &mut Run, db: &Database, rec: &DeployRecord) {
         || "default".to_string(),
         |t| format!("{} {}", t.name, store::short(&t.hash)),
     );
-    events.push(
-        Event::new(EventKind::Deploy, rid, at_ms(cx))
-            .subject(&format!(
-                "{verb} {} {} (previous {})",
-                rec.version.as_deref().unwrap_or("-"),
-                rec.outcome,
-                rec.previous.as_deref().unwrap_or("-")
-            ))
-            .field("smoke", rec.smoke.as_deref().unwrap_or(""))
-            .field("migrations", &rec.migrations.len().to_string())
-            .field("theme", &theme),
-    );
+    let mut event = Event::new(EventKind::Deploy, rid, at_ms(cx))
+        .subject(&format!(
+            "{verb} {} {} (previous {})",
+            rec.version.as_deref().unwrap_or("-"),
+            rec.outcome,
+            rec.previous.as_deref().unwrap_or("-")
+        ))
+        .field("smoke", rec.smoke.as_deref().unwrap_or(""))
+        .field("migrations", &rec.migrations.len().to_string())
+        .field("theme", &theme);
+    if rec.rate_limits_off {
+        event = event.field("rate_limits", "off");
+    }
+    events.push(event);
     log_events(run, db, &events);
 }
 
@@ -1947,6 +1995,47 @@ fn restore_db(run: &mut Run, site: &Site, bookmark: &str, clear: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn refusal(kind: ApiErrorKind, status: u16, message: &str) -> ApiError {
+        ApiError {
+            kind,
+            endpoint: Some(Endpoint::VersionUpload),
+            status: Some(status),
+            errors: vec![crate::cloudflare::CloudflareMessage {
+                code: 10021,
+                message: message.into(),
+            }],
+            detail: String::new(),
+            tries: 1,
+        }
+    }
+
+    /// Only a 4xx about the ratelimit bindings is retried without them.
+    #[test]
+    fn only_a_ratelimit_refusal_is_retried() {
+        let http = ApiErrorKind::Http;
+        let name = plumblog_model::api::RATE_LIMITS[0].binding;
+        for yes in [
+            "Unknown binding type 'ratelimit'",
+            "Rate Limit bindings are not available on your plan",
+            &format!("binding {name} is invalid"),
+        ] {
+            assert!(ratelimit_refused(&refusal(http, 400, yes)), "{yes}");
+        }
+        for (kind, status, msg) in [
+            (http, 400, "binding WEBHOOK_KEY could not be inherited"),
+            (http, 429, "rate limit exceeded"),
+            (http, 500, "ratelimit backend unavailable"),
+            (ApiErrorKind::InvalidToken, 401, "ratelimit"),
+            (ApiErrorKind::MissingPermission(None), 403, "ratelimit"),
+            (ApiErrorKind::Network, 400, "ratelimit"),
+        ] {
+            assert!(
+                !ratelimit_refused(&refusal(kind, status, msg)),
+                "{status} {msg}"
+            );
+        }
+    }
 
     /// Stable per (site, binding), different across both, always a positive i32 as text.
     #[test]

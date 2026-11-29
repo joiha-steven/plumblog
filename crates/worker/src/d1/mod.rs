@@ -447,6 +447,7 @@ impl D1Store {
             "system_log",
             "users",
             "upload_usage",
+            "log_claims",
         ];
         let mut stmts = Vec::with_capacity(TABLES.len() + 1);
         for t in TABLES {

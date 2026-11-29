@@ -39,8 +39,9 @@ function jpeg(w, h) {
   return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xd9])]);
 }
 
-const TOK = { a: newSecret(), b: newSecret(), upload: newSecret(), stall: newSecret(), mcp: newSecret(), owner: newSecret(), backfill: newSecret() };
+const TOK = { a: newSecret(), b: newSecret(), upload: newSecret(), stall: newSecret(), mcp: newSecret(), owner: newSecret(), backfill: newSecret(), race: newSecret() };
 const SESSION = b64u(randomBytes(32));
+const WRITER_SESSION = b64u(randomBytes(32));
 let w;
 
 before(async () => {
@@ -48,7 +49,8 @@ before(async () => {
     `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
       (101, 'rl-olga', 'rl-olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}),
       (102, 'rl-will', 'rl-will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
-    `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (${sq(sha256hex(SESSION))}, 101, ${T}, ${T + DAY});`,
+    `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (${sq(sha256hex(SESSION))}, 101, ${T}, ${T + DAY}),
+      (${sq(sha256hex(WRITER_SESSION))}, 102, ${T}, ${T + DAY});`,
     `INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
       (21, 102, 'bot-a', ${sq(sha256hex(TOK.a))}, 'writer', ${T}, NULL, NULL),
       (22, 102, 'bot-b', ${sq(sha256hex(TOK.b))}, 'writer', ${T}, NULL, NULL),
@@ -56,7 +58,8 @@ before(async () => {
       (24, 102, 'staller', ${sq(sha256hex(TOK.stall))}, 'writer', ${T}, NULL, NULL),
       (25, 101, 'owner-bot', ${sq(sha256hex(TOK.mcp))}, 'owner', ${T}, NULL, NULL),
       (26, 101, 'owner-cli', ${sq(sha256hex(TOK.owner))}, 'owner', ${T}, NULL, NULL),
-      (27, 102, 'encoder', ${sq(sha256hex(TOK.backfill))}, 'writer', ${T}, NULL, NULL);`,
+      (27, 102, 'encoder', ${sq(sha256hex(TOK.backfill))}, 'writer', ${T}, NULL, NULL),
+      (28, 102, 'racer', ${sq(sha256hex(TOK.race))}, 'writer', ${T}, NULL, NULL);`,
   ].join("\n");
   w = await startWorker();
   // The sample posts first: seeding them empties the database.
@@ -149,6 +152,22 @@ describe("search", () => {
     assert.equal(r.headers.get("content-language"), "en");
     assert.equal((await search("kettle 31", "2001:db8:31:8::1")).status, 200, "the next /64 is another client");
   });
+
+  test("a forged cookie or Authorization header is still counted and refused; a real token is not refused", async () => {
+    await freshWindow(25);
+    const ip = "198.51.100.77";
+    const forged = [{ cookie: "x=1" }, { cookie: `${COOKIE}=${b64u(randomBytes(32))}` }, { authorization: `Bearer ${newSecret()}` }];
+    for (let i = 0; i < 30; i++) {
+      const r = await search(`pot ${i}`, ip, forged[i % forged.length]);
+      assert.equal(r.status, 200, `search ${i + 1}`);
+    }
+    for (const [i, h] of forged.entries()) {
+      const r = await search(`pot over ${i}`, ip, h);
+      assert.equal(r.status, 429, `forged ${JSON.stringify(Object.keys(h))}: ${r.text}`);
+    }
+    assert.equal((await search("pot plain", ip)).status, 429);
+    assert.equal((await search("pot token", ip, { authorization: `Bearer ${TOK.a}` })).status, 200, "a valid token");
+  });
 });
 
 describe("writes", () => {
@@ -229,12 +248,13 @@ describe("daily upload cap", () => {
     assert.equal(refusals("media.daily_quota"), before + 1);
   });
 
-  test("refusals in a row past the cap (a size backfill) write one log row a minute", async () => {
-    await freshWindow(15);
+  test("50 refusals in a row past the cap (a size backfill) write one log row a minute", async () => {
+    await freshWindow(30);
     w.exec(`INSERT OR REPLACE INTO upload_usage (day, bytes) VALUES (${today()}, ${cap})`);
     const before = refusals("media.daily_quota");
+    const claims = w.query("SELECT COUNT(*) AS n FROM log_claims WHERE key = 'write:token:27'")[0].n;
     const q = new URLSearchParams({ name: "late.jpg", mime: "image/jpeg", width: 10, height: 10 });
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 50; i++) {
       const r = await api("POST", `/api/v1/media?${q}`, { bearer: TOK.backfill, raw: jpeg(10, 10) });
       assert.equal(r.status, 429, `refusal ${i + 1}: ${r.text}`);
       assert.equal(r.json.left_bytes, 0);
@@ -245,7 +265,22 @@ describe("daily upload cap", () => {
     assert.match(row.detail, /encoder #27/);
     assert.match(row.detail, /upload_daily_bytes/);
     // Every refusal is still in the Worker log.
-    assert.ok((w.log().match(/media\.daily_quota \d+ bytes/g) ?? []).length >= 12);
+    assert.ok((w.log().match(/media\.daily_quota \d+ bytes/g) ?? []).length >= 50);
+    assert.equal(w.query("SELECT COUNT(*) AS n FROM log_claims WHERE key = 'write:token:27'")[0].n, claims + 1, "one claim row");
+  });
+
+  test("parallel uploads that together cross the cap: exactly the ones that fit pass, the total stays at the cap", async () => {
+    const day = today();
+    w.exec(`INSERT OR REPLACE INTO upload_usage (day, bytes) VALUES (${day}, ${cap - 3 * size})`);
+    const objects = r2Count();
+    const q = (i) => new URLSearchParams({ name: `race${i}.jpg`, mime: "image/jpeg", width: 10, height: 10 });
+    const all = await Promise.all(Array.from({ length: 8 }, (_, i) => api("POST", `/api/v1/media?${q(i)}`, { bearer: TOK.race, raw: jpeg(10, 10) })));
+    const codes = all.map((r) => r.status).sort();
+    assert.deepEqual(codes, [201, 201, 201, 429, 429, 429, 429, 429], all.map((r) => r.text).join("\n"));
+    for (const r of all.filter((r) => r.status === 429)) assert.equal(r.json.error, "media.daily_quota");
+    assert.equal(w.query(`SELECT bytes FROM upload_usage WHERE day = ${day}`)[0].bytes, cap, "never past the cap");
+    assert.equal(r2Count() - objects, 3, "three originals stored");
+    assert.equal(w.query("SELECT COUNT(*) AS n FROM media WHERE r2_key LIKE '%race%.jpg'")[0].n, 3);
   });
 
   test("an upload that fits is counted; a put R2 refuses gives its bytes back", async () => {
@@ -267,7 +302,20 @@ describe("daily upload cap", () => {
     const row = w.query("SELECT value_json FROM settings WHERE key = 'origin'")[0];
     const headers = row ? { origin: JSON.parse(row.value_json) } : {};
     const put = (as, value) => api("PUT", "/api/v1/settings/upload_daily_bytes", { ...as, headers, body: { value } });
-    assert.equal((await put({ bearer: TOK.owner }, 10)).status, 403, "an owner token is refused");
+    const del = (as) => api("DELETE", "/api/v1/settings/upload_daily_bytes", { ...as, headers });
+    const stored = () => w.query("SELECT COUNT(*) AS n FROM settings WHERE key = 'upload_daily_bytes'")[0].n;
+    // Nobody but an owner's session: not a writer's session, not any token, owner's included.
+    for (const [who, as] of [["a writer's session", { cookie: WRITER_SESSION }], ["an owner token", { bearer: TOK.owner }], ["a writer token", { bearer: TOK.b }]]) {
+      const p = await put(as, 10);
+      assert.equal(p.status, 403, `${who} PUT: ${p.text}`);
+      assert.equal(stored(), 0, `${who} PUT stored nothing`);
+    }
+    assert.equal((await put({ cookie: SESSION }, 10 ** 9)).status, 204);
+    for (const [who, as] of [["a writer's session", { cookie: WRITER_SESSION }], ["an owner token", { bearer: TOK.owner }], ["a writer token", { bearer: TOK.b }]]) {
+      const d = await del(as);
+      assert.equal(d.status, 403, `${who} DELETE: ${d.text}`);
+      assert.equal(JSON.parse(w.query("SELECT value_json FROM settings WHERE key = 'upload_daily_bytes'")[0].value_json), 10 ** 9, `${who} DELETE changed nothing`);
+    }
     const neg = await put({ cookie: SESSION }, -1);
     assert.equal(neg.status, 400, neg.text);
     assert.equal((await put({ cookie: SESSION }, "big")).status, 400);
@@ -277,7 +325,7 @@ describe("daily upload cap", () => {
     assert.equal(r.status, 429, r.text);
     assert.equal(r.json.limit_bytes, 0);
     assert.equal(r.json.left_bytes, 0);
-    assert.equal((await api("DELETE", "/api/v1/settings/upload_daily_bytes", { cookie: SESSION, headers })).status, 204);
+    assert.equal((await del({ cookie: SESSION })).status, 204);
     assert.equal((await upload("open.jpg")).status, 201, "back to the default");
     const ref = await api("GET", "/api/v1/reference", { bearer: TOK.owner });
     assert.deepEqual(ref.json.settings, [{ key: "upload_daily_bytes", type: "integer", min: 0, max: 2 ** 40, default: cap }]);

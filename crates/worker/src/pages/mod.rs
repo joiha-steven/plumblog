@@ -555,6 +555,7 @@ pub async fn preview(
         media: std::collections::BTreeMap::default(),
         translations: Vec::new(),
         series: None,
+        author: None,
     };
     // A draft has no comments yet; the preview shows the page as it publishes.
     p.render(&Body::Post {
@@ -644,12 +645,13 @@ async fn route(
             p.post(lang.as_deref().unwrap_or(&settings.lang), &slug, ext)
                 .await?
         }
-        r @ (Route::Tag { .. } | Route::Series { .. } | Route::TaxonFirstPage { .. }) => {
-            match p.taxon_route(r).await? {
-                Step::Page(html) => html,
-                Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
-            }
-        }
+        r @ (Route::Tag { .. }
+        | Route::Series { .. }
+        | Route::Author { .. }
+        | Route::TaxonFirstPage { .. }) => match p.taxon_route(r).await? {
+            Step::Page(html) => html,
+            Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
+        },
         Route::Archive { year, page } => p.archive(year, page).await?,
         Route::Search { lang: None } => p.search(search, query, &settings.lang).await?,
         Route::Search { lang: Some(l) } if l == settings.lang => {
@@ -991,12 +993,14 @@ impl<S: ReaderSource> Pages<'_, S> {
         let (kind, lang, slug, page, first) = match route {
             Route::Tag { lang, slug, page } => (routes::Taxon::Tag, lang, slug, page, false),
             Route::Series { lang, slug, page } => (routes::Taxon::Series, lang, slug, page, false),
+            Route::Author { lang, slug, page } => (routes::Taxon::Author, lang, slug, page, false),
             Route::TaxonFirstPage { kind, lang, slug } => (kind, Some(lang), slug, 1, true),
             _ => return Ok(Step::Page(None)),
         };
         let url = |l: &str, n| match kind {
             routes::Taxon::Tag => routes::tag_in(l, &s.lang, &slug, n),
             routes::Taxon::Series => routes::series_in(l, &s.lang, &slug, n),
+            routes::Taxon::Author => routes::author_in(l, &s.lang, &slug, n),
         };
         Ok(match lang_choice(s, lang.as_deref()) {
             // `/<lang>/.../page/1` is the page without it.
@@ -1004,6 +1008,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             Choice::Serve(l) => Step::Page(match kind {
                 routes::Taxon::Tag => self.tag(&l, &slug, page).await?,
                 routes::Taxon::Series => self.series(&l, &slug, page).await?,
+                routes::Taxon::Author => self.author(&l, &slug, page).await?,
             }),
             Choice::Root => Step::Redirect(url(&s.lang, page)),
             Choice::Unlisted => Step::Page(None),
@@ -1039,6 +1044,10 @@ impl<S: ReaderSource> Pages<'_, S> {
             } else {
                 String::new()
             };
+        }
+        // No author query for this rare case: the byline names the author without a link.
+        if let Some(a) = post.author.as_mut() {
+            a.url = String::new();
         }
         if let (Some(r), Some(sp)) = (post.series.as_mut(), stored.series.as_ref()) {
             let found = match self.src.series(&sp.slug).await.map_err(err)? {
@@ -1101,6 +1110,58 @@ impl<S: ReaderSource> Pages<'_, S> {
                 older_url: (offset + slice.posts.len() < slice.total)
                     .then(|| routes::tag_in(lang, default, slug, n + 1)),
                 newer_url: (n > 1).then(|| routes::tag_in(lang, default, slug, n - 1)),
+            },
+            &alternates,
+        )
+        .map(Some)
+    }
+
+    /// Page `n` of the author page `slug` in `lang`: that language's published posts by the
+    /// author, newest first. An author with none in `lang` (or no such author) is a 404, not
+    /// an empty page. A disabled author's page works: their posts stay published. Only the
+    /// display name and slug are ever read.
+    async fn author(&self, lang: &str, slug: &str, n: usize) -> PageResult {
+        let Some(offset) = self.offset(n) else {
+            return Ok(None);
+        };
+        let Some(author) = self.src.author(slug).await.map_err(err)? else {
+            return Ok(None);
+        };
+        let slice = self
+            .src
+            .posts(Filter::Author(&author, lang), offset, self.per)
+            .await
+            .map_err(err)?;
+        if slice.posts.is_empty() {
+            return Ok(None);
+        }
+        let posts = self.render_posts(&slice.posts);
+        let refs: Vec<&Post> = posts.iter().collect();
+        let default = &self.settings.lang;
+        let link = Link {
+            name: author.name.clone(),
+            url: routes::author_in(lang, default, &author.slug, 1),
+        };
+        let alternates = if n == 1 {
+            let with = self
+                .src
+                .author_langs(&author, &self.settings.languages)
+                .await
+                .map_err(|e| self.alternates_failed("author", lang, &e));
+            self.taxon_alternates(lang, with, |l| {
+                routes::author_in(l, default, &author.slug, 1)
+            })
+        } else {
+            Vec::new()
+        };
+        self.render_in(
+            lang,
+            &Body::Author {
+                author: &link,
+                posts: &refs,
+                older_url: (offset + slice.posts.len() < slice.total)
+                    .then(|| routes::author_in(lang, default, slug, n + 1)),
+                newer_url: (n > 1).then(|| routes::author_in(lang, default, slug, n - 1)),
             },
             &alternates,
         )
@@ -1367,9 +1428,17 @@ fn to_render(p: &StoredPost, default_lang: &str) -> Post {
             url: routes::series_in(&p.lang, default_lang, &s.slug, 1),
             position: s.position,
         }),
+        // The author page of the post's own language has this post, so it exists: except in an
+        // unlisted language, which has no author pages (`relink_unlisted` clears the link).
+        author: p.author.as_ref().map(|a| plumblog_render::AuthorRef {
+            name: a.name.clone(),
+            url: routes::author_in(&p.lang, default_lang, &a.slug, 1),
+        }),
     }
 }
 
+#[cfg(test)]
+mod author_tests;
 #[cfg(test)]
 mod docs_tests;
 #[cfg(test)]

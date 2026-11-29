@@ -502,6 +502,7 @@ fn whole_numbers_stored_as_floats_still_count() {
         media: std::collections::BTreeMap::default(),
         translations: vec![],
         series: None,
+        author: None,
     };
     let home = |t: &Theme| {
         t.render_reporting(

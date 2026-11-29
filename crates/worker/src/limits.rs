@@ -7,7 +7,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use plumblog_model::api::{REFUSAL_LOG_LIMIT, RateLimit, SEARCH_LIMIT, WRITE_LIMIT};
+use plumblog_model::api::{RateLimit, SEARCH_LIMIT, WRITE_LIMIT};
 use worker::Env;
 use worker::js_sys::{Function, Object, Promise, Reflect};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -15,7 +15,6 @@ use worker::wasm_bindgen_futures::JsFuture;
 
 static SEARCH_WARNED: AtomicBool = AtomicBool::new(false);
 static WRITE_WARNED: AtomicBool = AtomicBool::new(false);
-static LOG_WARNED: AtomicBool = AtomicBool::new(false);
 static OTHER_WARNED: AtomicBool = AtomicBool::new(false);
 
 fn warned(limit: RateLimit) -> &'static AtomicBool {
@@ -23,8 +22,6 @@ fn warned(limit: RateLimit) -> &'static AtomicBool {
         &SEARCH_WARNED
     } else if limit == WRITE_LIMIT {
         &WRITE_WARNED
-    } else if limit == REFUSAL_LOG_LIMIT {
-        &LOG_WARNED
     } else {
         &OTHER_WARNED
     }
@@ -93,24 +90,15 @@ pub fn write_key(token_id: Option<i64>, user_id: i64) -> String {
     }
 }
 
-/// The key deciding whether a refusal with error `code` is logged: one per code and caller.
-pub fn log_key(code: &str, caller: &str) -> String {
-    format!("log:{code}:{caller}")
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{log_key, search_key, write_key};
+    use super::{search_key, write_key};
     use plumblog_auth::ratelimit::ip_key;
 
     #[test]
     fn keys_have_their_namespace() {
         assert_eq!(write_key(Some(7), 3), "write:token:7");
         assert_eq!(write_key(None, 3), "write:user:3");
-        assert_eq!(
-            log_key("api.rate_limited", "write:token:7"),
-            "log:api.rate_limited:write:token:7"
-        );
         assert_eq!(search_key("ab12"), "search:ab12");
     }
 

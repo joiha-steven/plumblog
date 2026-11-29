@@ -85,6 +85,8 @@ struct State {
     log: BTreeMap<i64, Event>,
     /// `upload_usage`: UTC day -> bytes.
     upload_usage: BTreeMap<i64, i64>,
+    /// `log_claims`: (key, minute).
+    log_claims: std::collections::BTreeSet<(String, i64)>,
 }
 
 impl Default for State {
@@ -117,6 +119,7 @@ impl Default for State {
             deliveries: BTreeMap::new(),
             log: BTreeMap::new(),
             upload_usage: BTreeMap::new(),
+            log_claims: std::collections::BTreeSet::new(),
         }
     }
 }

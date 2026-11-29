@@ -92,15 +92,7 @@ pub const WRITE_LIMIT: RateLimit = RateLimit {
     limit: 300,
     period: 60,
 };
-/// Whether a refusal (the write limit, the daily upload cap) is written to the system log: once
-/// a minute per caller and error code, so a client retrying past a limit does not turn each
-/// refusal into a D1 write.
-pub const REFUSAL_LOG_LIMIT: RateLimit = RateLimit {
-    binding: "REFUSAL_LOG_LIMIT",
-    limit: 1,
-    period: 60,
-};
-pub const RATE_LIMITS: &[RateLimit] = &[SEARCH_LIMIT, WRITE_LIMIT, REFUSAL_LOG_LIMIT];
+pub const RATE_LIMITS: &[RateLimit] = &[SEARCH_LIMIT, WRITE_LIMIT];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
