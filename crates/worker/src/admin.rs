@@ -330,19 +330,7 @@ fn manifest(lang: &str, site: &str) -> String {
 /// The default mark until a site icon can be uploaded: the site's first letter on a signal
 /// disc, on a dark plate. The disc stays inside the maskable safe zone (80%).
 fn icon(site: &str) -> String {
-    let letter: String = site
-        .trim()
-        .chars()
-        .next()
-        .map_or_else(String::new, |c| c.to_uppercase().collect());
-    format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">\
-<rect width=\"512\" height=\"512\" fill=\"{PLATE}\"/>\
-<circle cx=\"256\" cy=\"256\" r=\"150\" fill=\"{SIGNAL}\"/>\
-<text x=\"256\" y=\"256\" dy=\".35em\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\" \
-font-size=\"170\" font-weight=\"600\" fill=\"{PLATE}\">{}</text></svg>",
-        escape(&letter)
-    )
+    crate::mark::svg(site, PLATE, SIGNAL, PLATE)
 }
 
 /// A JSON string literal.
@@ -350,12 +338,7 @@ fn quote(s: &str) -> String {
     plumblog_i18n::admin::json_string(s)
 }
 
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
+use crate::mark::escape;
 
 #[cfg(test)]
 mod tests {

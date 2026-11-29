@@ -11,6 +11,8 @@ use std::collections::HashMap;
 
 pub const XML: &str = "application/xml; charset=utf-8";
 pub const TEXT: &str = "text/plain; charset=utf-8";
+pub const SVG: &str = "image/svg+xml";
+pub const MANIFEST: &str = "application/manifest+json";
 
 /// Newest posts per feed; readers poll often, so feeds stay small.
 const FEED_LIMIT: usize = 20;
@@ -24,7 +26,67 @@ pub fn robots(origin: &str) -> String {
     feeds::robots(origin)
 }
 
+/// Used (and logged) when a theme lacks a color token the icon or manifest needs: nothing
+/// but `blog theme check`'s contrast pairs expects `bg`, `accent` and `on-accent`, so a
+/// pushed theme may omit them and the site must still serve a valid icon.
+const FALLBACK_COLOR: &str = "#777777";
+
+/// Name shown under an installed app's icon: the title, cut to what home screens keep.
+const SHORT_NAME_CHARS: usize = 12;
+
+/// The web app manifest of the reader site (scope `/`); the admin has its own, told apart by
+/// color. `icon` is the owner's icon URL, or the generated mark.
+pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: bool) -> String {
+    let short = crate::mark::take_clusters(title.trim(), SHORT_NAME_CHARS).trim_end();
+    let q = plumblog_i18n::admin::json_string;
+    let kind = if generated || icon.to_ascii_lowercase().ends_with(".svg") {
+        ",\"type\":\"image/svg+xml\""
+    } else {
+        ""
+    };
+    format!(
+        "{{\"name\":{name},\"short_name\":{short},\"lang\":{lang},\"start_url\":\"/\",\
+\"scope\":\"/\",\"display\":\"standalone\",\"background_color\":{bg},\"theme_color\":{bg},\
+\"icons\":[{{\"src\":{icon},\"sizes\":\"any\"{kind},\"purpose\":\"any\"}}]}}",
+        name = q(title),
+        short = q(short),
+        lang = q(lang),
+        bg = q(bg),
+        icon = q(icon),
+    )
+}
+
 impl<S: ReaderSource> Pages<'_, S> {
+    /// The default site mark on the theme's accent, on its light plate.
+    pub(super) fn icon_svg(&self) -> String {
+        crate::mark::svg(
+            &self.settings.title,
+            self.light("bg"),
+            self.light("accent"),
+            self.light("on-accent"),
+        )
+    }
+
+    /// A color token of the theme's light palette, or [`FALLBACK_COLOR`] (logged).
+    fn light(&self, token: &str) -> &str {
+        self.theme.color("light", token).unwrap_or_else(|| {
+            warn(&format!(
+                "theme.color_missing token={token}: using {FALLBACK_COLOR}"
+            ));
+            FALLBACK_COLOR
+        })
+    }
+
+    pub(super) fn manifest(&self) -> String {
+        manifest_json(
+            &self.settings.title,
+            &self.settings.lang,
+            &self.site.icon_url,
+            self.light("bg"),
+            self.settings.icon.is_none(),
+        )
+    }
+
     fn meta<'m>(
         &'m self,
         s: &'m Settings,

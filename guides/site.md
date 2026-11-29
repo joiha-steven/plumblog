@@ -21,6 +21,8 @@ with the defaults. A malformed value falls back to its default.
 | `site_lang` | language code (`en`, `pt-br`) | `en` |
 | `site_languages` | array of language codes | `[site_lang]` |
 | `site_per_page` | integer 1-50 | 10 |
+| `site_icon` | `/media/...` path of an uploaded image, or an https URL: the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |
+| `site_image` | same forms: the social card of pages without a cover (needs `origin`) | none |
 
 Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.

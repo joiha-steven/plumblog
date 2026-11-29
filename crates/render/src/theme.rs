@@ -418,6 +418,18 @@ impl Theme {
         Some(schema.declarations(name, version, lang, &text))
     }
 
+    /// A color token (`bg`, `accent`, ...) as the theme resolves it, owner's choices included,
+    /// in `mode` (`light` or `dark`). Used by the web app manifest and the default site icon.
+    #[must_use]
+    pub fn color(&self, mode: &str, token: &str) -> Option<&str> {
+        let map = match mode {
+            "light" => &self.look.colors.light,
+            "dark" => &self.look.colors.dark,
+            _ => return None,
+        };
+        map.get(token).map(String::as_str)
+    }
+
     /// The inlined stylesheet, for the size budget.
     #[must_use]
     pub fn css(&self) -> &str {
