@@ -144,7 +144,7 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
 
 test("Appearance: each field type renders with its limits", async () => {
   const s = await mount("appearance");
-  assert.match(s.$("header.sec").textContent, /Appearance/);
+  assert.equal(s.$("header.sec h2"), null, "the Appearance tab above already names the page");
   assert.match(s.$("header.sec").textContent, /Theme spring, version 0\.2\.0/);
   const title = s.$("#app-title");
   assert.equal(title.getAttribute("maxlength"), "60");
@@ -169,12 +169,12 @@ test("Appearance: each field type renders with its limits", async () => {
   assert.equal(s.save().disabled, true, "nothing changed yet");
 });
 
-test("Appearance: groups are sections with headings, in the declared order; help and default are described", async () => {
+test("Appearance: groups are sections with h2 headings (no page h2 above them), in the declared order; help and default are described", async () => {
   const s = await mount("appearance");
-  const heads = [...s.box.querySelectorAll("form h3.grp")].map((x) => x.textContent);
+  const heads = [...s.box.querySelectorAll("form h2.grp")].map((x) => x.textContent);
   assert.deepEqual(heads, ["Look", "Reading"]);
   const secs = [...s.box.querySelectorAll("form section")];
-  assert.equal(secs[1].getAttribute("aria-labelledby"), s.$("form h3.grp").id);
+  assert.equal(secs[1].getAttribute("aria-labelledby"), s.$("form h2.grp").id);
   assert.equal(secs[0].getAttribute("aria-labelledby"), null);
   // Options without a group come first, in their own unlabelled section.
   assert.ok(s.$("form section:first-child").querySelector("#app-menu"));
@@ -366,6 +366,59 @@ const PDECLS = {
   bar: DECLS("bar", [opt("thin", "toggle", { default: false })]),
   quiet: DECLS("quiet", []),
 };
+
+test("Appearance: a color is a row of pots per mode (the theme's color, then any color) with its code", async () => {
+  const s = await mount("appearance", { stored: { accent: { light: "#112233", dark: "#e2a3d2" } } });
+  const pots = (mode) => [...s.$(`#app-accent-${mode}`).closest(".pot-row").querySelectorAll(".pot")];
+  const [lightTheme, lightMine] = pots("light");
+  assert.equal(s.$("#app-accent-light").closest(".pot-row").querySelector("[role=radiogroup]").getAttribute("aria-labelledby"), "app-accent-light-mode");
+  assert.equal(lightTheme.getAttribute("role"), "radio");
+  assert.equal(lightTheme.getAttribute("aria-label"), "Default: #8a2d6f");
+  assert.equal(lightTheme.style.getPropertyValue("--pot-color"), "#8a2d6f");
+  assert.deepEqual([lightTheme.getAttribute("aria-checked"), lightMine.classList.contains("is-sel")], ["false", true], "a stored color of its own picks the + pot");
+  assert.equal(lightMine.getAttribute("aria-checked"), null, "a label may not carry aria-checked");
+  assert.equal(lightMine.style.getPropertyValue("--pot-color"), "#112233");
+  assert.equal(lightMine.querySelector("input[type=color]").value, "#112233");
+  assert.equal(pots("dark")[0].getAttribute("aria-checked"), "true", "the theme's color picks its own pot");
+  s.click(lightTheme);
+  assert.equal(s.$("#app-accent-light").value, "#8a2d6f", "the theme pot puts its color back");
+  assert.deepEqual([lightTheme.getAttribute("aria-checked"), lightMine.classList.contains("is-sel")], ["true", false]);
+  assert.equal(s.save().disabled, false);
+  const pick = lightMine.querySelector("input[type=color]");
+  pick.value = "#00aa00";
+  pick.dispatchEvent(new win.Event("input", { bubbles: true }));
+  assert.equal(s.$("#app-accent-light").value, "#00aa00", "the picker writes the code");
+  s.type("#app-accent-dark", "#abc");
+  assert.equal(pots("dark")[1].style.getPropertyValue("--pot-color"), "#aabbcc", "a short code paints the + pot");
+  await s.submit();
+  assert.deepEqual(s.writes().map((c) => c.body.value), [{ light: "#00aa00", dark: "#abc" }]);
+});
+
+test("Appearance: one offered choice is shown as text, with nothing to pick or reset", async () => {
+  const decls = DECLS("spring", [opt("style", "choice", { default: "a", choices: choices("a") }), opt("size", "number", { default: 55 })]);
+  const s = await mount("appearance", { decls });
+  const one = s.$("#app-style");
+  assert.equal(one.tagName, "P");
+  assert.equal(one.textContent, "C a");
+  assert.equal(one.getAttribute("aria-labelledby"), "app-style-label");
+  assert.equal(one.querySelector("button"), null);
+  assert.equal(one.closest(".field").querySelector("button.linkbtn"), null);
+  s.type("#app-size", "60");
+  await s.submit();
+  assert.deepEqual(s.writes().map((c) => c.path.split("/").pop()), ["size"], "the fixed choice is never sent");
+});
+
+test("Appearance: the default line shows only once the value differs from the default", async () => {
+  const s = await mount("appearance", { stored: { size: 20 } });
+  const back = (id) => s.$(`#app-${id}-def`).parentElement;
+  assert.equal(back("title").hidden, true, "at its default: no line");
+  assert.equal(back("size").hidden, false, "a stored value of its own: Default and Reset show");
+  assert.equal(back("size").querySelector("button").disabled, false);
+  s.type("#app-title", "Other");
+  assert.equal(back("title").hidden, false, "an unsaved change shows it too");
+  s.type("#app-title", "Hello");
+  assert.equal(back("title").hidden, true);
+});
 
 test("Plugins: each plugin has a switch; a disabled reason is told in plain words", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });

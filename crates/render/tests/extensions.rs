@@ -691,7 +691,7 @@ fn declarations_carry_text_in_the_asked_language_with_english_behind() {
         .collect();
     assert_eq!(values, ["writer"]);
     assert_eq!(vi["groups"][0]["key"], "look");
-    assert_eq!(vi["groups"][0]["label"], "Giao di\u{1ec7}n");
+    assert_eq!(vi["groups"][0]["label"], "Di\u{1ec7}n m\u{1ea1}o");
     assert_eq!(vi["groups"][0]["icon"], "palette");
 
     // A region tag finds its language; an unknown language gets English and says so.

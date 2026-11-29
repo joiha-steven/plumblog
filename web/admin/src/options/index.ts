@@ -32,14 +32,15 @@ async function loadOptions(api: Api, path: string): Promise<{ ok: true; decls: O
   return { ok: true, decls: d.value, stored: s.value.options ?? {} };
 }
 
-const header = (title: string, ...lines: string[]): HTMLElement =>
-  h("header", { class: "sec" }, h("h2", {}, title), ...lines.map((l) => h("p", { class: "hint" }, l)));
+/** A section's intro; without a title where the tab above already names it (Appearance). */
+const header = (title: string | null, ...lines: string[]): HTMLElement =>
+  h("header", { class: "sec" }, title === null ? null : h("h2", {}, title), ...lines.map((l) => h("p", { class: "hint" }, l)));
 
 // --- Appearance ---
 
 export function mountAppearance(box: HTMLElement, api: Api, offline: () => boolean): void {
   const unavailable = (name: string): HTMLElement =>
-    h("div", { class: "sec", role: "alert" }, h("h2", {}, t("admin.settings.appearance")), h("p", {}, t("admin.options.unavailable", { name })));
+    h("div", { class: "sec", role: "alert" }, h("p", {}, t("admin.options.unavailable", { name })));
 
   const load = (): void => {
     box.replaceChildren(loadingRows(3));
@@ -55,11 +56,11 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       const r = await loadOptions(api, path);
       if (!r.ok) return box.replaceChildren(r.error.code === "theme.unavailable" ? unavailable(active.name) : failed(r.error, load));
       const line = active.version ? t("admin.options.theme_line", { name: active.name, version: active.version }) : t("admin.options.theme_line_bare", { name: active.name });
-      const top = header(t("admin.settings.appearance"), t("admin.options.appearance_hint"), line);
+      const top = header(null, t("admin.options.appearance_hint"), line);
       if (r.decls.options.length === 0) {
         return box.replaceChildren(top, empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
       }
-      box.replaceChildren(top, optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app" }));
+      box.replaceChildren(top, optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", heading: "h2" }));
     })();
   };
   load();

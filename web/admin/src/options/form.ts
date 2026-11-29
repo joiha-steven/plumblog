@@ -20,6 +20,8 @@ interface Control {
   targets: HTMLElement[];
   /** The control is a group of inputs, so the label names the group instead of one input. */
   group: boolean;
+  /** Nothing to choose (one offered choice): shown as text, with no reset. */
+  fixed?: boolean;
   get(): Val;
   set(v: Val): void;
 }
@@ -35,6 +37,8 @@ export interface FormOptions {
   offline: () => boolean;
   /** Makes element ids unique when several forms (plugin tabs) share a page. */
   prefix: string;
+  /** Group headings: h2 where the form is the page's first level (Appearance), h3 under a titled section. */
+  heading?: "h2" | "h3";
 }
 
 const same = (a: Val, b: Val): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -106,7 +110,7 @@ const area: Make = (d, id, def, changed) => {
 };
 
 const num: Make = (d, id, def, changed) => {
-  const el = h("input", { class: "input", type: "number", id, inputmode: "decimal", min: d.min, max: d.max, step: d.step ?? "any", placeholder: String(def) });
+  const el = h("input", { class: "input num-f", type: "number", id, inputmode: "decimal", min: d.min, max: d.max, step: d.step ?? "any", placeholder: String(def) });
   el.addEventListener("input", changed);
   return {
     node: el,
@@ -119,7 +123,7 @@ const num: Make = (d, id, def, changed) => {
 
 /** Media ids are typed in: the admin has no reusable picture picker yet (the editor's is bound to the post). */
 const image: Make = (_d, id, _def, changed) => {
-  const el = h("input", { class: "input", type: "number", id, inputmode: "numeric", min: 1, step: 1, placeholder: t("admin.options.none") });
+  const el = h("input", { class: "input num-f", type: "number", id, inputmode: "numeric", min: 1, step: 1, placeholder: t("admin.options.none") });
   el.addEventListener("input", changed);
   return {
     node: el,
@@ -133,6 +137,12 @@ const image: Make = (_d, id, _def, changed) => {
 const choice: Make = (d, id, def, changed) => {
   const values = d.choices.map((c) => c.value);
   const label = (v: string): string => d.choices.find((c) => c.value === v)?.label ?? v;
+  // The server sends only the choices the theme offers; with one there is nothing to pick.
+  if (values.length === 1) {
+    const only = values[0] ?? "";
+    const node = h("p", { class: "one-choice", id }, label(only));
+    return { node, targets: [], group: false, fixed: true, get: () => only, set: () => undefined };
+  }
   if (values.length <= SEG_MAX) {
     let cur = String(def);
     const node = seg(d.label, values, cur, label, (v) => {
@@ -164,27 +174,55 @@ function forPicker(hex: string): string | undefined {
   return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`.toLowerCase() : undefined;
 }
 
-const color: Make = (d, id, def, changed) => {
+/**
+ * Per mode, a row of pots as in the prototype: the theme's own color, then "+" opening the picker
+ * for any other. The code beside them stays an input, for typing or pasting a value.
+ */
+const color: Make = (_d, id, def, changed) => {
   const hexes: HTMLInputElement[] = [];
-  const pickers: HTMLInputElement[] = [];
-  const fields = MODES.map((mode) => {
+  const paints: (() => void)[] = [];
+  const rows = MODES.map((mode) => {
     const name = mode === "light" ? t("admin.options.mode_light") : t("admin.options.mode_dark");
-    const hex = h("input", { class: "input mono", type: "text", id: `${id}-${mode}`, autocomplete: "off", spellcheck: "false", maxlength: 9, placeholder: (def as Record<string, string>)[mode] ?? null });
-    const pick = h("input", { class: "input swatch", type: "color", "aria-label": t("admin.options.color_pick", { mode: name }) });
+    const theme = (def as Record<string, string>)[mode] ?? "";
+    const own = t("admin.options.default_label", { value: theme });
+    const pickName = t("admin.options.color_pick", { mode: name });
+    const hex = h("input", { class: "input mono hex-f", type: "text", id: `${id}-${mode}`, autocomplete: "off", spellcheck: "false", maxlength: 9, placeholder: theme || null, "aria-label": t("admin.options.color_hex", { mode: name }) });
+    const std = h("button", { class: "pot", type: "button", role: "radio", "aria-label": own, title: own });
+    // A custom property set through CSSOM: the admin's CSP refuses style attributes.
+    std.style.setProperty("--pot-color", theme);
+    const pick = h("input", { class: "pot-in", type: "color", "aria-label": pickName });
+    const custom = h("label", { class: "pot custom", title: pickName }, icon("plus"), pick);
+    const paint = (): void => {
+      const v = hex.value.trim();
+      const mine = v.toLowerCase() !== theme.toLowerCase();
+      std.setAttribute("aria-checked", String(!mine));
+      // A label may not carry aria-checked; the picker inside it is the control, the class only paints.
+      custom.classList.toggle("is-sel", mine);
+      const p = forPicker(v);
+      if (p) pick.value = p;
+      if (mine && p) custom.style.setProperty("--pot-color", p);
+      else custom.style.removeProperty("--pot-color");
+    };
+    std.addEventListener("click", () => {
+      hex.value = theme;
+      paint();
+      changed();
+    });
     pick.addEventListener("input", () => {
       hex.value = pick.value;
+      paint();
       changed();
     });
     hex.addEventListener("input", () => {
-      const p = forPicker(hex.value.trim());
-      if (p) pick.value = p;
+      paint();
       changed();
     });
     hexes.push(hex);
-    pickers.push(pick);
-    return h("div", { class: "field" }, h("label", { for: hex.id }, name), h("div", { class: "list-row" }, pick, hex));
+    paints.push(paint);
+    const modeId = `${id}-${mode}-mode`;
+    return h("div", { class: "pot-row" }, h("span", { class: "pot-mode", id: modeId }, name), h("div", { class: "pots", role: "radiogroup", "aria-labelledby": modeId }, std, custom), hex);
   });
-  const node = h("div", { class: "two", id, role: "group" }, ...fields);
+  const node = h("div", { class: "pot-rows", id, role: "group" }, ...rows);
   return {
     node,
     targets: [node],
@@ -193,12 +231,9 @@ const color: Make = (d, id, def, changed) => {
     set: (v) => {
       const o = (v ?? {}) as Record<string, string>;
       MODES.forEach((m, i) => {
-        const val = o[m] ?? "";
         const hex = hexes[i];
-        const pick = pickers[i];
-        if (hex) hex.value = val;
-        const p = forPicker(val);
-        if (pick && p) pick.value = p;
+        if (hex) hex.value = o[m] ?? "";
+        paints[i]?.();
       });
     },
   };
@@ -306,6 +341,8 @@ interface Entry {
   err: HTMLElement;
   hintId: string;
   reset: HTMLButtonElement;
+  /** The "Default: x" line with its Reset, hidden while the value is the default. */
+  back: HTMLElement;
   def: Val;
 }
 
@@ -338,14 +375,18 @@ export function optionsForm(o: FormOptions): HTMLFormElement {
     reset.addEventListener("click", () => void resetOne(entry));
     entry.reset = reset;
 
-    const label = d.type === "toggle" ? (ctl as { row?: HTMLElement }).row : ctl.group ? h("span", { class: "label", id: `${id}-label` }, d.label) : h("label", { for: id }, d.label);
+    const label = d.type === "toggle" ? (ctl as { row?: HTMLElement }).row : ctl.group || ctl.fixed ? h("span", { class: "label", id: `${id}-label` }, d.label) : h("label", { for: id }, d.label);
+    if (ctl.fixed) ctl.node.setAttribute("aria-labelledby", `${id}-label`);
     const note = [
       d.help ? h("span", { class: "hint", id: hintId }, d.help) : null,
       d.type === "list" && d.max_items !== null ? h("span", { class: "hint", id: `${id}-max` }, t("admin.options.list_max", { max: d.max_items })) : null,
       d.type === "image" ? h("span", { class: "hint" }, t("admin.options.image_hint")) : null,
     ];
     const defHint = h("span", { class: "hint", id: `${id}-def` }, t("admin.options.default_label", { value: defaultText(d, def) }));
-    const node = h("div", { class: "field" }, label, d.type === "toggle" ? null : ctl.node, ...note, err, h("div", { class: "btn-row" }, defHint, reset));
+    // Before a value is changed, "Default" only repeats what the field shows and Reset could not act:
+    // the line appears once there is something to put back.
+    entry.back = h("div", { class: "btn-row" }, defHint, reset);
+    const node = h("div", { class: "field" }, label, d.type === "toggle" ? null : ctl.node, ...note, err, ctl.fixed ? null : entry.back);
     return { entry, node };
   };
 
@@ -372,7 +413,7 @@ export function optionsForm(o: FormOptions): HTMLFormElement {
   place(null, null);
   const known = new Set(o.decls.groups.map((g) => g.key));
   for (const g of o.decls.groups) {
-    const heading = h("h3", { class: "grp", id: `${o.prefix}-g-${g.key}` }, g.icon && hasIcon(g.icon) ? icon(g.icon) : null, g.label);
+    const heading = h(o.heading ?? "h3", { class: "grp", id: `${o.prefix}-g-${g.key}` }, g.icon && hasIcon(g.icon) ? icon(g.icon) : null, g.label);
     place(g.key, heading);
   }
   // An option naming a group the theme did not declare still shows.
@@ -397,7 +438,11 @@ export function optionsForm(o: FormOptions): HTMLFormElement {
     save.disabled = off || dirty().length === 0;
     resetAll.disabled = off;
     sure.disabled = off;
-    for (const e of entries) e.reset.disabled = off || (same(e.ctl.get(), e.def) && same(base[e.d.key], e.def));
+    for (const e of entries) {
+      const home = same(e.ctl.get(), e.def) && same(base[e.d.key], e.def);
+      e.reset.disabled = off || home;
+      e.back.hidden = home;
+    }
   };
 
   const put = (e: Entry, v: Val): Promise<Result<undefined>> => o.api.call<undefined>("PUT", `${o.path}/options/${e.d.key}`, { value: v as Json });

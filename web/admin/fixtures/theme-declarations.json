@@ -136,7 +136,7 @@
       "groups": [
         {
           "key": "look",
-          "label": "Giao diện",
+          "label": "Diện mạo",
           "label_key": "options.group_look",
           "icon": "palette"
         },
