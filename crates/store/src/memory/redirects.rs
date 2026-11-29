@@ -25,9 +25,10 @@ impl State {
             return;
         }
         let forms = |slug: &str| -> Vec<String> {
-            let mut v = vec![format!("/author/{slug}")];
-            v.extend(langs.iter().map(|l| format!("/{l}/author/{slug}")));
-            v
+            langs
+                .iter()
+                .map(|l| format!("/{l}/author/{slug}"))
+                .collect()
         };
         let (olds, news) = (forms(old), forms(new));
         // No loops, no chains: put_redirect handles both per pair, but the pairs of one move

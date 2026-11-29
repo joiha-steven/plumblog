@@ -380,7 +380,7 @@ async fn redirect_lines<S: Store>(db: &S) -> Got<Vec<String>> {
 }
 
 /// A user's slug change keeps their old author URLs working: one redirect per author page
-/// that existed (the root form and each language with published posts), chains collapse, and
+/// that existed (each language with published posts, no root row), chains collapse, and
 /// a draft-only author or an unchanged slug writes nothing.
 pub async fn author_slug_change_redirects<S: Store>(db: &S) -> Check {
     let mai = user(db, "mai").await?;
@@ -412,10 +412,9 @@ pub async fn author_slug_change_redirects<S: Store>(db: &S) -> Check {
         db.update_profile(mai, profile("mai-tran", "mai"), 6).await,
     )?;
     eq!(
-        "old author URLs redirect, per language with posts",
+        "old author URLs redirect per language with posts, the default language included, and no root row",
         redirect_lines(db).await?,
         [
-            "/author/mai -> /author/mai-tran",
             "/en/author/mai -> /en/author/mai-tran",
             "/vi/author/mai -> /vi/author/mai-tran",
         ]
@@ -430,8 +429,6 @@ pub async fn author_slug_change_redirects<S: Store>(db: &S) -> Check {
         "no chains: the first rows follow the author",
         redirect_lines(db).await?,
         [
-            "/author/mai -> /author/mai-t",
-            "/author/mai-tran -> /author/mai-t",
             "/en/author/mai -> /en/author/mai-t",
             "/en/author/mai-tran -> /en/author/mai-t",
             "/vi/author/mai -> /vi/author/mai-t",
@@ -449,23 +446,13 @@ pub async fn author_slug_change_redirects<S: Store>(db: &S) -> Check {
         redirect_lines(db)
             .await?
             .iter()
-            .filter(|p| p.starts_with("/author/mai "))
+            .filter(|p| p.starts_with("/en/author/mai ") || p.starts_with("/vi/author/mai "))
             .count(),
         0
     )?;
     ok(
         "draft-only author",
-        db.update_profile(
-            bob,
-            crate::ProfileUpdate {
-                login: "bob".to_owned(),
-                slug: "robert".to_owned(),
-                display_name: "B".to_owned(),
-                bio: String::new(),
-            },
-            9,
-        )
-        .await,
+        db.update_profile(bob, profile("robert", "bob"), 9).await,
     )?;
     eq!(
         "an author with no published post gets no rows",
@@ -476,5 +463,13 @@ pub async fn author_slug_change_redirects<S: Store>(db: &S) -> Check {
             .count(),
         0
     )?;
-    Ok(())
+    eq!(
+        "no root row is ever written",
+        redirect_lines(db)
+            .await?
+            .iter()
+            .filter(|p| p.starts_with("/author/"))
+            .count(),
+        0
+    )
 }
