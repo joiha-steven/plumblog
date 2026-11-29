@@ -1,7 +1,7 @@
 // The read-only routes the admin builds its Appearance and plugin tabs from: installed themes
 // and option declarations, through the real Worker, in the shapes generated from crates/model.
-// The Worker bundles one plugin (stats), whose declarations are not read here: plugin
-// declarations are covered only for their gate and 404; crates/render/tests/extensions.rs covers a loaded plugin.
+// The Worker bundles no plugin (plugins/ is empty), so plugin declarations are covered here
+// only for their gate and 404; crates/render/tests/extensions.rs covers a loaded plugin.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";

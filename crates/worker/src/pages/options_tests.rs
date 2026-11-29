@@ -77,6 +77,7 @@ impl ExtSource for Flaky {
     fn render_options(
         &self,
         _: &str,
+        _: &[&str],
     ) -> impl Future<Output = Result<plumblog_store::RenderOptions, String>> {
         std::future::ready(Err("d1 timeout".to_owned()))
     }
@@ -169,9 +170,13 @@ impl ExtSource for Counting<'_> {
         self.1.set(self.1.get() + 1);
         self.0.content_version().await
     }
-    async fn render_options(&self, theme: &str) -> Result<plumblog_store::RenderOptions, String> {
+    async fn render_options(
+        &self,
+        theme: &str,
+        bundled: &[&str],
+    ) -> Result<plumblog_store::RenderOptions, String> {
         self.1.set(self.1.get() + 1);
-        self.0.render_options(theme).await
+        self.0.render_options(theme, bundled).await
     }
     async fn comments(
         &self,
@@ -199,44 +204,124 @@ const TINY: &[(&str, &str)] = &[
     ),
 ];
 
+/// [`TINY`] under another name, so a theme can bundle two.
+const TINY2: &[(&str, &str)] = &[
+    (
+        "plugin.toml.json",
+        r#"{"name":"tiny2","version":"0.1.0","slots":["footer"],"options":{"greeting":{"type":"short_text","label":"options.greeting","default":"Hi","max_len":40}}}"#,
+    ),
+    (
+        "locales/en.toml.json",
+        r#"{"options":{"greeting":"Greeting"}}"#,
+    ),
+    (
+        "partials/footer.html",
+        "<p class=\"tiny2\">{{ plugin.options.greeting }}</p>",
+    ),
+];
+
+fn load_theme(
+    plugins: &[(&str, &'static [(&'static str, &'static str)])],
+) -> plumblog_render::Theme {
+    let plugins = plugins
+        .iter()
+        .map(|(name, files)| plumblog_render::Plugin::load(name, files, "/plugin/x").unwrap())
+        .collect();
+    plumblog_render::Theme::load(
+        &super::source::THEME_FILES,
+        None,
+        plugins,
+        super::THEME_ASSETS_URL,
+    )
+    .unwrap()
+}
+
+/// `configured` over a store holding these plugins `(id, enabled, stored greeting JSON)`:
+/// the store reads it made and the theme's own problems.
+fn configured_reads(
+    theme: &plumblog_render::Theme,
+    plugins: &[(&str, bool, Option<&str>)],
+) -> (u32, Vec<String>) {
+    let db = MemoryStore::default();
+    for (id, enabled, greeting) in plugins {
+        run(db.put_plugin(plumblog_store::PluginState {
+            id: (*id).into(),
+            enabled: *enabled,
+            disabled_reason: None,
+            updated_at: 1,
+        }))
+        .unwrap();
+        if let Some(g) = greeting {
+            run(db.put_option(OptionOwner::Plugin, id, "greeting", g, 2)).unwrap();
+        }
+    }
+    let c = Counting(Db(&db), std::cell::Cell::new(0));
+    let (_, complete) = run(super::configured(theme, &c)).unwrap();
+    assert!(complete);
+    // The log lines `configured` prints: the same call `configured` makes.
+    let (stored, enabled) = run(db.render_options(theme.name(), &theme.plugin_names())).unwrap();
+    let (_, problems) = theme.with_options(&stored, &enabled);
+    (c.1.get(), problems)
+}
+
 /// A bundled plugin, on or off, adds no store read to a page: the cron's subrequest budget
-/// and every cache miss pay the same as with no plugin at all.
+/// and every cache miss pay the same as with no plugin at all. This counts `ExtSource` calls;
+/// that the call is one D1 statement is held by the D1-only contract case
+/// `d1_render_options_is_one_statement` (crates/worker/src/d1/selftest.rs), which counts
+/// statements on real D1 for any number of bundled plugins.
 #[test]
 fn a_bundled_plugin_adds_no_store_read() {
-    use plumblog_render::{Plugin, Theme};
-    let load = |plugins| {
-        Theme::load(
-            &super::source::THEME_FILES,
-            None,
-            plugins,
-            super::THEME_ASSETS_URL,
-        )
-        .unwrap()
-    };
-    let none = load(Vec::new());
-    let tiny = Plugin::load("tiny", &TINY, "/plugin/tiny").unwrap();
-    let bundled = load(vec![tiny]);
+    let none = load_theme(&[]);
+    let bundled = load_theme(&[("tiny", TINY)]);
     assert!(!bundled.plugin_names().is_empty(), "tiny is bundled");
-    let reads = |theme: &Theme, enabled: Option<bool>| {
-        let db = MemoryStore::default();
-        if let Some(enabled) = enabled {
-            run(db.put_plugin(plumblog_store::PluginState {
-                id: "tiny".into(),
-                enabled,
-                disabled_reason: None,
-                updated_at: 1,
-            }))
-            .unwrap();
-            run(db.put_option(OptionOwner::Plugin, "tiny", "greeting", "\"Hi\"", 2)).unwrap();
-        }
-        let c = Counting(Db(&db), std::cell::Cell::new(0));
-        let (_, complete) = run(super::configured(theme, &c)).unwrap();
-        assert!(complete);
-        c.1.get()
-    };
-    let base = reads(&none, None);
+    let base = configured_reads(&none, &[]).0;
     assert_eq!(base, 1);
-    assert_eq!(reads(&bundled, None), base, "bundled, never switched");
-    assert_eq!(reads(&bundled, Some(false)), base, "bundled, disabled");
-    assert_eq!(reads(&bundled, Some(true)), base, "bundled, enabled");
+    assert_eq!(
+        configured_reads(&bundled, &[]).0,
+        base,
+        "bundled, never switched"
+    );
+    assert_eq!(
+        configured_reads(&bundled, &[("tiny", false, Some("\"Hi\""))]).0,
+        base,
+        "bundled, disabled"
+    );
+    assert_eq!(
+        configured_reads(&bundled, &[("tiny", true, Some("\"Hi\""))]).0,
+        base,
+        "bundled, enabled"
+    );
+}
+
+#[test]
+fn several_enabled_plugins_add_no_store_read() {
+    let two = load_theme(&[("tiny", TINY), ("tiny2", TINY2)]);
+    assert_eq!(two.plugin_names().len(), 2);
+    let (reads, problems) = configured_reads(
+        &two,
+        &[
+            ("tiny", true, Some("\"A\"")),
+            ("tiny2", true, Some("\"B\"")),
+            ("gone", true, Some("\"C\"")),
+        ],
+    );
+    assert_eq!(reads, 1, "two enabled plugins, one read");
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn an_invalid_stored_plugin_option_logs_and_keeps_the_default() {
+    let bundled = load_theme(&[("tiny", TINY)]);
+    // Longer than max_len 40.
+    let (reads, problems) = configured_reads(
+        &bundled,
+        &[("tiny", true, Some(&format!("\"{}\"", "x".repeat(60))))],
+    );
+    assert_eq!(reads, 1);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].starts_with("option.invalid owner=plugin:tiny key=greeting"),
+        "{problems:?}"
+    );
+    assert!(problems[0].ends_with("using the default"), "{problems:?}");
 }

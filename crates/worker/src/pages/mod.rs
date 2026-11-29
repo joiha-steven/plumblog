@@ -158,14 +158,15 @@ async fn configured(
     // One read feeds both, so one failure drops theme and plugin options to defaults together
     // (`complete = false`, both log lines).
     let mut complete = true;
-    let (stored, plugins) = match ext.render_options(base.name()).await {
+    let bundled = base.plugin_names();
+    let (stored, plugins) = match ext.render_options(base.name(), &bundled).await {
         Ok(v) => v,
         Err(e) => {
             warn(&format!(
                 "option.read_failed owner=theme:{} detail={e}",
                 base.name()
             ));
-            if !base.plugin_names().is_empty() {
+            if !bundled.is_empty() {
                 warn(&format!("plugin.read_failed detail={e}"));
             }
             complete = false;

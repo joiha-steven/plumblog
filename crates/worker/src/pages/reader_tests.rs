@@ -174,8 +174,12 @@ impl super::db::ExtSource for NoComments<'_> {
     async fn content_version(&self) -> Result<u64, String> {
         self.0.content_version().await
     }
-    async fn render_options(&self, theme: &str) -> Result<plumblog_store::RenderOptions, String> {
-        self.0.render_options(theme).await
+    async fn render_options(
+        &self,
+        theme: &str,
+        bundled: &[&str],
+    ) -> Result<plumblog_store::RenderOptions, String> {
+        self.0.render_options(theme, bundled).await
     }
     fn comments(
         &self,

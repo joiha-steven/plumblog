@@ -51,14 +51,19 @@ pub trait SettingsStore {
     ) -> Result<()>;
     /// Deletes every option of one theme or plugin; returns how many; bumps if any.
     async fn delete_options(&self, owner: OptionOwner, owner_id: &str) -> Result<u64>;
-    /// Theme and enabled-plugin options for a render. The default composes the reads above;
-    /// D1 overrides it with one statement, because every uncached page pays this read and
-    /// the cron's subrequest budget counts it.
-    async fn render_options(&self, theme: &str) -> Result<RenderOptions> {
+    /// Theme options and the options of the enabled plugins among `bundled` (the plugin names
+    /// the Worker ships; stored rows of any other plugin are not read). The default composes the
+    /// reads above; D1 overrides it with one statement, because every uncached page pays this
+    /// read and the cron's subrequest budget counts it. With no bundled plugin only the theme
+    /// is read.
+    async fn render_options(&self, theme: &str, bundled: &[&str]) -> Result<RenderOptions> {
         let theme_options = self.options(OptionOwner::Theme, theme).await?;
         let mut plugins = Vec::new();
+        if bundled.is_empty() {
+            return Ok((theme_options, plugins));
+        }
         for p in self.list_plugins().await? {
-            if p.enabled {
+            if p.enabled && bundled.contains(&p.id.as_str()) {
                 let options = self.options(OptionOwner::Plugin, &p.id).await?;
                 plugins.push((p.id, options));
             }

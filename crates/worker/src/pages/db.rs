@@ -26,7 +26,7 @@ pub trait ExtSource {
     async fn content_version(&self) -> Result<u64, String>;
     /// The theme's stored `(key, value_json)` options and the enabled plugins with theirs, in
     /// id order. One read: pages pay it on every miss.
-    async fn render_options(&self, theme: &str) -> Result<RenderOptions, String>;
+    async fn render_options(&self, theme: &str, bundled: &[&str]) -> Result<RenderOptions, String>;
     /// The comment section of a post; `None` when the site has comments off. The newest
     /// [`COMMENTS_SHOWN`] approved comments, oldest first, with the HTML stored at submit.
     async fn comments(
@@ -68,8 +68,8 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
     }
 
     // 1 query.
-    async fn render_options(&self, theme: &str) -> Result<RenderOptions, String> {
-        self.0.render_options(theme).await.map_err(err)
+    async fn render_options(&self, theme: &str, bundled: &[&str]) -> Result<RenderOptions, String> {
+        self.0.render_options(theme, bundled).await.map_err(err)
     }
 
     // 1 query when the site has comments off; else 1 more (the post's approved comments), and
