@@ -22,11 +22,13 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 - No reader layout in code: page structure belongs to theme templates.
 - Core stays minimal. A feature that is not essential to a working blog belongs in a theme or plugin.
 - New dependency: only in the workspace `Cargo.toml`, with a `# why` comment that beats writing the code.
-- Never write notes, plans or reports as files. Decisions go in `docs/ARCHITECTURE.md`.
+- Decisions go in `docs/ARCHITECTURE.md`, progress in `docs/worklog.md` (updated when work ends); no other notes, plans or reports as files.
 - Generate references from code; never hand-write them.
 - Small, scoped changes. No renames or refactors outside the task.
 - Errors are never silent: a plain message for the user, enough in the log for the next agent.
 - A workflow done 3+ times becomes a skill: `.claude/skills/<name>/SKILL.md`, English, <= 120 lines. Update an existing skill instead of adding a near-duplicate.
+- Guides and this file: short, precise, no repetition; say each thing once, in one place.
+- `README.md`: written for people. Plain words, honest about what works and what doesn't.
 
 ## Where things go
 
@@ -43,10 +45,11 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 | A default plugin | `plugins/<name>/` |
 | A repeated workflow for agents | `.claude/skills/<name>/SKILL.md` |
 
-## Writing docs
+## Sites, secrets, landing
 
-- Guides and this file: short, precise, no repetition. Say each thing once, in one place.
-- `README.md`: written for people. Plain words, honest about what works and what doesn't.
+- This repo is public: never write where a secret is kept (or any personal path) into the repo, a PR or an issue.
+- The demo (https://demo-plumblog.stevensdesk.com) is production: deploy with `deploy-demo`, never restore over it; drills use `throwaway-site`.
+- `main` is protected: every change lands as a PR with a green `check` (skill `land-pr`).
 
 ## Done means
 
