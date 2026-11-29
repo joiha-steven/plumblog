@@ -27,11 +27,24 @@ expect PASS '.auth-lang { display: flex; justify-content: flex-end; }'
 expect PASS '.auth form { display: grid; gap: var(--sp-8); }'
 expect PASS '.stage.is-focus .stage-ico { opacity: 1; }'
 expect PASS '.acct .acct-kv > span { min-width: 0; }'
+expect PASS '.seg + .own { margin-top: var(--sp-8); }'
+expect PASS '.seg ~ .own { margin-top: var(--sp-8); }'
+expect PASS '.own:has(.seg) { gap: var(--sp-8); }'
+expect PASS '.own:not(.seg) { gap: var(--sp-8); }'
+expect PASS '.a, .b > span { gap: var(--sp-8); }'
 
 # The sign-in rule that drifted from the shared control (PR #199): styled inside .seg.
 expect FAIL '.auth-lang .seg button { height: var(--ctl-tall); }' 'page styles inside component .seg'
 expect FAIL '.acct .prow .v { overflow-wrap: anywhere; }' 'page styles inside component .prow'
 expect FAIL '.x > .seg > button { color: red; }' 'page styles inside component .seg'
+expect FAIL ':is(.seg) button { gap: var(--sp-8); }' 'page styles inside component .seg'
+expect FAIL ':where(.seg) button { gap: var(--sp-8); }' 'page styles inside component .seg'
+expect FAIL ':where(.own, .seg) button { gap: var(--sp-8); }' 'page styles inside component .seg'
+expect FAIL '.own:is(.prow) { gap: var(--sp-8); }' 'page restyles component .prow'
+# A selector list over several lines: the message names the offending selector whole.
+expect FAIL "$(printf '.own,\n.auth-lang\n  .seg button { gap: var(--sp-8); }')" "in '.auth-lang .seg button'"
+# A component class after a sibling combinator is still the subject.
+expect FAIL '.own + .seg { gap: var(--sp-8); }' 'page restyles component .seg'
 # Already caught before: the component itself as the subject, and raw values.
 expect FAIL '.auth-lang .seg { gap: var(--sp-8); }' 'page restyles component .seg'
 expect FAIL '.own { padding: 3px; }' 'raw length'

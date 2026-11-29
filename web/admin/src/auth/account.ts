@@ -316,9 +316,9 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
       h(
         "div",
         { class: "acct-kv" },
-        h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.account.name")), h("span", { class: "v" }, me.display_name)),
-        h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.account.login")), h("span", { class: "v" }, me.login)),
-        h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.account.role")), h("span", { class: "v" }, role)),
+        h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.account.name")), h("span", { class: "prow-v" }, me.display_name)),
+        h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.account.login")), h("span", { class: "prow-v" }, me.login)),
+        h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.account.role")), h("span", { class: "prow-v" }, role)),
       ),
     ),
     h(
