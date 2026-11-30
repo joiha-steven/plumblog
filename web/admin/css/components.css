@@ -91,6 +91,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (max-width: 767px) { .two { grid-template-columns: minmax(0, 1fr); } }
 .input, .select, .textarea { width: 100%; height: var(--ctl); padding: 0 var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--line-ctl); background-color: var(--well); font: var(--type-field); --raise: var(--sh-well); }
 .input.lg { height: var(--ctl-lg); }
+/* Beside a button in a .btn-row: takes the room left, and wraps below the button when there is less than a thumb-min. */
+.input.fill { flex: 1 1 var(--thumb-min); width: auto; min-width: 0; }
 .input.mono { font: var(--type-mono); }
 .textarea { height: auto; min-height: var(--area); padding: var(--sp-8) var(--sp-12); resize: vertical; }
 /* Grows with its text in whole lines (the script sets the height, 3 to 8 lines); scrolls past that. */

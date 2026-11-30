@@ -6,6 +6,7 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Site icon and social image fields (#217).** Settings > General has both: an address, "Choose from Media", a light/dark icon preview and a 1.91:1 card preview, the shared rule shown inline. `PUT /api/v1/settings/site_icon` and `site_image` now refuse bad values (400 `input.invalid`), by the same predicate the reader uses, moved to `crates/model`; one JSON file of cases is run by the Rust and admin tests.
 - **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
   cover image and excerpt without the CLI. They are saved with the text: local draft first, then
   autosave (draft) or Update (live post). Review fixes: a tag is picked by its name, never by its
@@ -40,7 +41,6 @@ Done:
   Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
 - Open follow-ups:
   - #207: index counters, which also replace the windowed footer presence flags.
-  - #217: admin fields for `site_icon` and `site_image`.
   - Design audit items 12 (date column width) and 21 (title balance) are not started.
 
 ## 2026-11-29

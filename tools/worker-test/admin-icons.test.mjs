@@ -155,8 +155,10 @@ test("a site icon on another website: Settings says why, logs, and uploads nothi
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto(at("/admin/settings"));
   const line = page.locator(".btn-row [role=status]");
-  await page.getByText(tx("admin.settings.icons_cross_origin")).waitFor();
+  await line.filter({ hasText: tx("admin.settings.icons_cross_origin") }).waitFor();
   assert.equal((await line.textContent()).trim(), tx("admin.settings.icons_cross_origin"));
+  // The icon field is the cause, so its own message says it too (the Save line can be below the fold on a phone).
+  assert.equal((await page.locator("#set-site_icon-err").textContent()).trim(), tx("admin.settings.icons_cross_origin"));
   assert.ok(errors.some((e) => e.startsWith("icons: drawing size=") && e.includes(OFF)), errors.join("\n"));
   assert.ok(!errors.some((e) => e.startsWith("page error")), errors.join("\n"));
   assert.ok((await status()).sizes.every((x) => !x.fresh), "nothing uploaded");
@@ -164,4 +166,75 @@ test("a site icon on another website: Settings says why, logs, and uploads nothi
 
   const del = await fetch(`${w.url}/api/v1/settings/site_icon`, { method: "DELETE", headers: { cookie: `${COOKIE}=${S.owner}`, origin: at() } });
   assert.equal(del.status, 204);
+});
+
+test("Settings sets the site icon and social image from Media, redraws the PNG icons, and clearing goes back", async () => {
+  const headers = { cookie: `${COOKIE}=${S.owner}`, origin: at() };
+  const q = new URLSearchParams({ name: "plum.png", mime: "image/png", width: "1", height: "1", alt: "A plum" });
+  const up = await fetch(`${w.url}/api/v1/media?${q}`, { method: "POST", headers, body: Buffer.from(ONE_PIXEL_PNG, "base64") });
+  assert.equal(up.status, 201, await up.clone().text());
+  const src = (await up.json()).src;
+  assert.match(src, /^\/media\/\d+\/plum\.png$/);
+  const re = (s) => s.replace(/[/.]/g, "\\$&");
+  const stored = async () => (await (await fetch(`${w.url}/api/v1/settings`, { headers })).json()).settings;
+  const home = async () => (await fetch(`${w.url}/`)).text();
+
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", timezoneId: "UTC" });
+  await context.addCookies([{ name: COOKIE, value: S.owner, domain: "localhost", path: "/", secure: true, httpOnly: true, sameSite: "Lax" }]);
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(`page error: ${e}`));
+  page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
+  await page.goto(at("/admin/settings"));
+  await page.locator("#set-site_icon").waitFor();
+  const start = await fresh();
+  assert.match(await home(), /<link rel="icon" href="\/icon\.svg">/);
+
+  const save = page.getByRole("button", { name: tx("admin.settings.save") });
+  const choose = page.getByRole("button", { name: tx("admin.settings.choose") });
+  // Pick the uploaded picture for the icon.
+  await choose.nth(0).click();
+  await page.locator(`.libpop .covers button[aria-label="A plum"]`).click();
+  assert.equal(await page.locator("#set-site_icon").inputValue(), src);
+  await save.click();
+  await page.getByText(tx("admin.settings.saved")).waitFor();
+  const icon = await fresh(start.hash);
+  assert.ok(icon.sizes.every((x) => x.src.includes(src)), JSON.stringify(icon.sizes));
+  assert.match(await home(), new RegExp(`<link rel="icon" href="${re(src)}">`));
+  assert.deepEqual(pngSize(await touchIcon()), [180, 180]);
+  assert.equal((await stored()).site_icon, src);
+
+  // The social image: typed, previewed at 1.91:1, saved.
+  await page.locator("#set-site_image").fill(src);
+  await page.locator("#set-site_image").blur();
+  await page.locator(".img-card img").waitFor();
+  const box = await page.locator(".img-card").boundingBox();
+  assert.ok(Math.abs(box.width / box.height - 1.91) < 0.02, `card ratio ${box.width / box.height}`);
+  await save.click();
+  await page.getByText(tx("admin.settings.saved")).waitFor();
+  assert.match(await home(), new RegExp(`og:image" content="${re(at(src))}"`));
+
+  // A bad address: named on the field, nothing saved.
+  await page.locator("#set-site_icon").fill("http://x.test/i.png");
+  await page.locator("#set-site_icon").blur();
+  await page.getByText(tx("admin.settings.err_image")).waitFor();
+  assert.equal(await page.locator("#set-site_icon").getAttribute("aria-invalid"), "true");
+  await save.click();
+  assert.equal((await stored()).site_icon, src, "the bad address was not sent");
+  assert.match(await home(), new RegExp(`<link rel="icon" href="${re(src)}">`));
+
+  // Clearing both goes back to the generated mark and no social image.
+  await page.locator("#set-site_icon").fill("");
+  await page.locator("#set-site_image").fill("");
+  await save.click();
+  await page.getByText(tx("admin.settings.saved")).waitFor();
+  await fresh(icon.hash);
+  const after = await stored();
+  assert.equal(after.site_icon, undefined);
+  assert.equal(after.site_image, undefined);
+  const html = await home();
+  assert.match(html, /<link rel="icon" href="\/icon\.svg">/);
+  assert.doesNotMatch(html, /og:image/);
+  assert.deepEqual(problems, []);
+  await context.close();
 });
