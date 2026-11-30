@@ -40,6 +40,11 @@ Done:
   never in a backup. Feed GETs count readers by user agent. Bundling a plugin no longer adds D1
   reads per page (theme and plugin options are one read). Migration 0013 adds `stats_daily`.
   Open: provisioning, rollup (deletes old salts), read API, admin screen.
+- **Stats off means off.** The hit and the feed count check the R2 marker `plugins/on/stats`
+  (60 s memo and Cache API) before any salt work or write; the plugin route writes a marker for
+  every plugin, `blog deploy` and `blog restore` reconcile them from D1. New plugin.toml
+  `requires = ["STATS"]`: without the binding no beacon, and the admin row asks for a redeploy.
+  Worst hit 13 subrequests (11 on the normal path).
 
 ## 2026-11-29
 

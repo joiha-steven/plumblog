@@ -3,7 +3,7 @@
 //! sandbox as theme templates (autoescape on), and they only fill slots.
 //!
 //! ```text
-//! plugin.toml          name, version, slots, css, js, [groups.*], [options.*]
+//! plugin.toml          name, version, slots, css, js, requires, [groups.*], [options.*]
 //! partials/<slot>.html one per declared slot
 //! assets/              served at <assets_url>/<path in assets/>
 //! locales/<lang>.toml  the plugin's own text; partials call t("section.key")
@@ -33,6 +33,9 @@ pub(crate) struct Manifest {
     css: Vec<String>,
     #[serde(default)]
     js: Vec<String>,
+    /// Worker binding names (`STATS`) the plugin needs; without one it counts as not active.
+    #[serde(default)]
+    requires: Vec<String>,
     #[serde(default)]
     groups: BTreeMap<String, Group>,
     #[serde(default)]
@@ -51,6 +54,7 @@ pub struct Plugin {
     pub(crate) css: String,
     /// Public URLs, loaded deferred when enabled.
     pub(crate) js: Vec<String>,
+    pub(crate) requires: Vec<String>,
     pub(crate) catalogs: Catalogs,
 }
 
@@ -102,6 +106,7 @@ impl Plugin {
                 )));
             }
         }
+        check_requires(&m.requires).map_err(|e| err(format!("plugin.toml: {e}")))?;
         for path in files.paths() {
             let top = path.split('/').next().unwrap_or_default();
             if !(path == MANIFEST || matches!(top, "partials" | "assets" | "locales")) {
@@ -172,6 +177,7 @@ impl Plugin {
             partials,
             css: css::minify(&css_src),
             js,
+            requires: m.requires,
             catalogs: catalogs(strings),
         })
     }
@@ -184,6 +190,12 @@ impl Plugin {
     #[must_use]
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// Worker bindings it needs (`requires` in plugin.toml); one missing makes it inactive.
+    #[must_use]
+    pub fn requires(&self) -> &[String] {
+        &self.requires
     }
 
     /// Bytes this plugin adds to the inlined stylesheet when enabled (size budget).
@@ -219,6 +231,29 @@ fn is_name(n: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// `requires`: Worker binding names, each once.
+fn check_requires(list: &[String]) -> Result<(), String> {
+    for (i, b) in list.iter().enumerate() {
+        if !is_binding(b) {
+            return Err(format!(
+                "requires {b:?} is not a Worker binding name (A-Z, 0-9, _, starting with a letter)"
+            ));
+        }
+        if list[..i].contains(b) {
+            return Err(format!("requires {b:?} twice"));
+        }
+    }
+    Ok(())
+}
+
+/// A Worker binding name as `blog deploy` writes them: `STATS`, `MEDIA`.
+fn is_binding(n: &str) -> bool {
+    n.starts_with(|c: char| c.is_ascii_uppercase())
+        && n.len() <= 64
+        && n.bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+
 /// The first forbidden tag in `src`, if any (`{%`, optional `-`/`+`, spaces, then the word).
 fn forbidden_tag(src: &str) -> Option<&'static str> {
     src.match_indices("{%").find_map(|(i, _)| {
@@ -232,12 +267,18 @@ fn forbidden_tag(src: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{forbidden_tag, is_name, unsafe_filter};
+    use super::{forbidden_tag, is_binding, is_name, unsafe_filter};
 
     #[test]
     fn names_and_tags() {
         assert!(is_name("reading-time"));
         assert!(is_name("a2"));
+        for ok in ["STATS", "MEDIA", "A1_B"] {
+            assert!(is_binding(ok), "{ok}");
+        }
+        for bad in ["", "stats", "1A", "_A", "A-B", "A B", &"A".repeat(65)] {
+            assert!(!is_binding(bad), "{bad}");
+        }
         for bad in ["", "Reading", "-x", "x_y", "x/y", "..", "x.y"] {
             assert!(!is_name(bad), "{bad}");
         }

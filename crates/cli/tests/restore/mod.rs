@@ -1206,3 +1206,24 @@ fn reset_credentials_does_not_clear_a_restore_a_rollback_superseded() {
         .unwrap();
     assert_eq!(file.outcome.as_deref(), Some("credentials_not_reset"));
 }
+
+/// A restore brings back the backup's plugins table, so the R2 markers follow it both ways:
+/// the backup had `stats` on, the live site had it off and `reading-time` on.
+#[test]
+fn a_restore_reconciles_the_plugin_markers_from_the_restored_table() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec(
+        DB,
+        "INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1), ('reading-time', 0, 1)",
+    );
+    save_backup(&fake, &dir);
+    fake.exec(
+        DB,
+        "UPDATE plugins SET enabled = 1 - enabled; INSERT INTO plugins (id, enabled, updated_at) VALUES ('gone', 1, 1)",
+    );
+    for live in ["reading-time", "gone"] {
+        crate::backup::put_object(&fake, &format!("plugins/on/{live}"), "", None);
+    }
+    ok(&restore_with(&fake, &dir, &opts(&bundle, true)));
+    assert_eq!(crate::deploy::plugin_markers(&fake), ["stats"]);
+}

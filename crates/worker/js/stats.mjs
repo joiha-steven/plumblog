@@ -48,11 +48,42 @@ const bare = (status = 204) => new Response(null, { status });
 /** Writes one point unless stats is not set up (no STATS binding: logged once). */
 const point = (env, index, blobs, doubles) =>
   env.STATS ? env.STATS.writeDataPoint({ indexes: [index], blobs, doubles }) : warnOnce("stats.unbound");
+// Whether the stats plugin is on, without D1: the plugin route mirrors every plugin's state as
+// the R2 marker plugins/on/<id> (plumblog_model::PLUGIN_ON_PREFIX). Read from this isolate's
+// memo, else the colo's Cache API, else an R2 head; each answer lasts 60 s (its end is in the
+// cached value, so the test clock moves it too), so a toggle is honoured within about a
+// minute. An R2 failure counts as off, logged once, and is not cached.
+const ON_KEY = "plugins/on/stats";
+let on;
+async function statsOn(env, origin) {
+  const now = Date.now();
+  if (on?.[0] > now) return on[1];
+  const ck = `${origin}/__pb_on/stats`;
+  let v, until;
+  try {
+    const r = await caches.default.match(ck);
+    [v, until] = r ? (await r.text()).split(" ") : [];
+  } catch (e) {
+    warnOnce("stats.cache_failed: ", e);
+  }
+  if (!(+until > now)) {
+    try {
+      v = (await env.MEDIA.head(ON_KEY)) ? "on" : "off";
+    } catch (e) {
+      return warnOnce("stats.on_check_failed: ", e), false;
+    }
+    until = now + 6e4;
+    await cacheFor(ck, `${v} ${until}`, 60);
+  }
+  on = [+until, v === "on"];
+  return on[1];
+}
 // A user agent can claim any count: capped (docs/ARCHITECTURE.md, Analytics).
 const SUBS_CAP = 1e6;
 /** A feed fetch: counted per reader, aggregators included (they are bots), never a visitor. */
-export function feed(req, url, env, { inLang }) {
+export async function feed(req, url, env, { inLang }) {
   if (!new RegExp(`^/(?:${FEEDS})$`).test(url.pathname) && !inLang(url.pathname, FEEDS)) return;
+  if (env.STATS && !(await statsOn(env, url.origin))) return;
   const ua = req.headers.get("user-agent") ?? "";
   const flat = (s) => s.toLowerCase().replace(/ /g, "");
   const reader = FEED_READERS.find((n) => flat(ua).includes(flat(n))) ?? "other";
@@ -176,6 +207,9 @@ export async function hit(req, url, env, { norm, isLangSearch }) {
   if ((site !== null && site !== "same-origin") || (origin !== null && origin !== url.origin && !(origin === "null" && site === "same-origin")) || /__Host-plumblog_session=/.test(h.get("cookie")) ||
     BOTS.some((r) => r.test(ua)) || req.cf?.verifiedBotCategory) return bare();
   if (!env.STATS) return point(env), bare();
+  // Off (or unknown): nothing written and no salt work, so a forged hit costs a site with
+  // stats off nothing beyond this check.
+  if (!(await statsOn(env, url.origin))) return bare();
   const now = Date.now();
   const ttl = 86400 - (Math.floor(now / 1000) % 86400);
   const day = new Date(now).toISOString().slice(0, 10);

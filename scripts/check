@@ -8,9 +8,9 @@ cd "$(dirname "$0")/.."
 source scripts/check-lock
 check_lock_acquire
 
-ENTRY_GZIP_BUDGET_BYTES=3214 # 2048 until the R2 page read path, 3072 until analytics collection (5,561 B measured), 5568 until the hit salt moved to R2 (+80 B measured), 5648 until the hit deleted yesterday's salt and replaced a corrupt one (+154 B measured), 5802 until main's redirects kept the query (+21 B measured), 5823 until analytics moved to stats.mjs, imported only for hits and feeds (3,214 B measured; docs/ARCHITECTURE.md budgets)
+ENTRY_GZIP_BUDGET_BYTES=3217 # 2048 until the R2 page read path, 3072 until analytics collection (5,561 B measured), 5568 until the hit salt moved to R2 (+80 B measured), 5648 until the hit deleted yesterday's salt and replaced a corrupt one (+154 B measured), 5802 until main's redirects kept the query (+21 B measured), 5823 until analytics moved to stats.mjs, imported only for hits and feeds (3,214 B measured), 3214 until the feed count awaited the "stats on" check (+3 B measured; docs/ARCHITECTURE.md budgets)
 # The analytics module (crates/worker/js/stats.mjs): parsed on an isolate's first hit or feed fetch only.
-STATS_GZIP_BUDGET_BYTES=3347 # measured when it left entry.mjs, with the #233 review fixes (docs/ARCHITECTURE.md budgets)
+STATS_GZIP_BUDGET_BYTES=3572 # 3347 measured when it left entry.mjs, with the #233 review fixes, until the "stats on" check (R2 marker behind a memo and the Cache API: +225 B measured; docs/ARCHITECTURE.md budgets)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/ARCHITECTURE.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=$((1536 * 1024))

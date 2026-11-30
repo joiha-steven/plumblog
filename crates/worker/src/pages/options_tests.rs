@@ -348,3 +348,27 @@ fn the_beacon_follows_the_enabled_state_and_its_option() {
     run(db.put_option(OptionOwner::Plugin, "stats", "respect_dnt", "false", 2)).unwrap();
     assert!(page(&db, "/").contains("})(0)</script>"), "option applied");
 }
+
+/// plugin.toml `requires = ["STATS"]`: without that Worker binding the enabled plugin is not
+/// active, so no beacon; with it, the beacon is back.
+#[test]
+fn a_plugin_missing_a_required_binding_renders_nothing() {
+    let beacon = "<script>(function(R){";
+    let db = MemoryStore::default();
+    run(db.put_plugin(plumblog_store::PluginState {
+        id: "stats".into(),
+        enabled: true,
+        disabled_reason: None,
+        updated_at: 1,
+    }))
+    .unwrap();
+    crate::theme_runtime::set_absent(&["STATS"]);
+    let without = page(&db, "/");
+    crate::theme_runtime::set_absent(&[]);
+    assert!(!without.contains(beacon), "no STATS binding: no beacon");
+    assert_eq!(
+        crate::theme_runtime::missing(&["STATS".into()]),
+        Vec::<String>::new()
+    );
+    assert_eq!(page(&db, "/").matches(beacon).count(), 1, "bound: beacon");
+}

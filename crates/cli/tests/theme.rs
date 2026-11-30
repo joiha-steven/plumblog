@@ -807,6 +807,25 @@ fn plugin_check_flags_a_bad_plugin() {
     assert_eq!(code, Code::PluginCheckFailed);
     assert!(msg.contains("plugin.load"), "{msg}");
 
+    // `requires` names something that is not a Worker binding; a good one passes.
+    let (_t, dir) = hello();
+    edit(&dir, "plugin.toml", |s| {
+        s.replace("version = ", "requires = [\"stats\"]\nversion = ")
+    });
+    let f = plugin_findings(&dir);
+    assert!(
+        f.iter().any(|x| x.kind == Kind::PluginLoad
+            && x.args
+                .iter()
+                .any(|(_, v)| v.contains("not a Worker binding name"))),
+        "{f:?}"
+    );
+    let (_t, dir) = hello();
+    edit(&dir, "plugin.toml", |s| {
+        s.replace("version = ", "requires = [\"STATS\"]\nversion = ")
+    });
+    assert!(theme::check_plugin(&en(), &dir).is_ok());
+
     // Fixed text in a partial.
     let (_t, dir) = hello();
     edit(&dir, "partials/footer.html", |s| {
