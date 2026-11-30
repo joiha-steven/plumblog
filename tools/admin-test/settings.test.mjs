@@ -8,7 +8,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
+for (const k of ["document", "Event", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -30,7 +30,8 @@ const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
   stdin: {
     contents: `export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
-      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { imageOk } from ${JSON.stringify(src("settings-image.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -48,7 +49,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const STORED = { site_title: "S\u1ed5 tay c\u1ee7a Lan", site_description: "Ghi ch\u00e9p v\u1ec1 n\u1ea5u \u0103n", site_lang: "vi", site_per_page: 12 };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
-async function mount({ settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false } = {}) {
+async function mount({ settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [] } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   let offline = off;
   const calls = [];
@@ -56,9 +57,10 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
   const gate = new Promise((r) => (release = r));
   let loads = 0;
   const api = {
+    media: async () => ({ ok: true, value: { media: library, next_cursor: null } }),
     call: async (method, path, body) => {
       // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
-      if (path === "/api/v1/site/icons") return { ok: true, value: ICONS_FRESH };
+      if (path === "/api/v1/site/icons") return typeof icons === "function" ? icons() : icons;
       calls.push({ method, path, body });
       if (method === "GET") return ++loads === 1 && loadFails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { settings } };
       if (hold) await gate;
@@ -68,7 +70,7 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
   };
   const box = document.createElement("div");
   document.body.append(box);
-  m.mountSettings(box, api, { role: "owner", offline: () => offline });
+  m.mountSettings(box, api, { role, offline: () => offline });
   await tick();
   await tick();
   const $ = (s) => box.querySelector(s);
@@ -268,4 +270,186 @@ test("a refused Comments write shows a message on the switch and keeps it unsave
   assert.equal(s.$("#set-site_comments").getAttribute("aria-invalid"), "true");
   assert.match(s.$("#set-site_comments-err").textContent, /Only the owner/);
   assert.equal(s.save().disabled, false);
+});
+
+// --- Site icon and social image (settings-image.ts) ---
+
+const cases = JSON.parse(readFileSync(new URL("crates/model/tests/site-image-cases.json", root), "utf8")).cases;
+const valueOf = (c) => c.value ?? c.prefix + c.fill.repeat(c.count);
+const settle = () => new Promise((r) => setTimeout(r, 350));
+const change = (s, id) => s.$(`#set-${id}`).dispatchEvent(new win.Event("change", { bubbles: true }));
+const chooseButtons = (s) => [...s.box.querySelectorAll("button")].filter((b) => b.textContent === "Choose from Media");
+
+test("the admin's rule gives the Worker's answer on every shared case", () => {
+  assert.ok(cases.length > 20);
+  for (const c of cases) assert.equal(m.imageOk(valueOf(c)), c.ok, c.name);
+});
+
+test("the icon and social image fields show the stored values and are saved one write each", async () => {
+  const s = await mount({ settings: { ...STORED, site_icon: "/media/3/i.png" } });
+  assert.equal(s.$("#set-site_icon").value, "/media/3/i.png");
+  assert.equal(s.$("#set-site_image").value, "");
+  assert.equal(s.$("label[for=set-site_icon]").textContent, "Site icon");
+  s.type("site_icon", "  https://x.test/i.png ");
+  s.type("site_image", "/media/9/card.png");
+  await s.submit();
+  assert.deepEqual(s.writes(), [
+    { method: "PUT", path: "/api/v1/settings/site_icon", body: { value: "https://x.test/i.png" } },
+    { method: "PUT", path: "/api/v1/settings/site_image", body: { value: "/media/9/card.png" } },
+  ]);
+});
+
+test("clearing the icon or the image deletes the setting", async () => {
+  const s = await mount({ settings: { ...STORED, site_icon: "/media/3/i.png", site_image: "https://x.test/c.png" } });
+  s.type("site_icon", "");
+  s.type("site_image", "   ");
+  await s.submit();
+  assert.deepEqual(s.writes(), [
+    { method: "DELETE", path: "/api/v1/settings/site_icon", body: undefined },
+    { method: "DELETE", path: "/api/v1/settings/site_image", body: undefined },
+  ]);
+});
+
+test("a value the rule refuses is named on the field and nothing is sent", async () => {
+  // An input's value drops line breaks, so those cases are covered by the rule test above.
+  const refused = cases.filter((c) => !c.ok && !/[\n\r]/.test(valueOf(c)) && valueOf(c).trim() !== "" && !m.imageOk(valueOf(c).trim()));
+  assert.ok(refused.length > 15);
+  for (const key of ["site_icon", "site_image"]) {
+    for (const c of refused) {
+      const s = await mount();
+      s.type(key, valueOf(c));
+      change(s, key);
+      const err = s.$(`#set-${key}-err`);
+      assert.equal(err.hidden, false, `${key}: ${c.name}`);
+      assert.match(err.textContent, /full https:\/\/ address/);
+      assert.equal(s.$(`#set-${key}`).getAttribute("aria-invalid"), "true");
+      await s.submit();
+      assert.equal(s.writes().length, 0, `${key}: ${c.name}`);
+    }
+  }
+});
+
+test("typing again clears the message; a good value is accepted", async () => {
+  const s = await mount();
+  s.type("site_icon", "http://x.test/i.png");
+  change(s, "site_icon");
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+  s.type("site_icon", "https://x.test/i.png");
+  assert.equal(s.$("#set-site_icon-err").hidden, true);
+  change(s, "site_icon");
+  assert.equal(s.$("#set-site_icon-err").hidden, true);
+});
+
+test("the Worker refusing the address shows the same message on the field", async () => {
+  const s = await mount({ fail: { site_icon: { code: "input.invalid", status: 400, field: "value" } } });
+  s.type("site_icon", "/media/1/a.png");
+  await s.submit();
+  assert.match(s.$("#set-site_icon-err").textContent, /full https:\/\/ address/);
+  assert.match(s.$("[role=status]").textContent, /not saved/);
+});
+
+test("Choose from Media lists the library and puts the picked path in the field", async () => {
+  const item = { id: 1, src: "/media/1/heron.png", mime: "image/png", bytes: 1, width: 10, height: 10, alt: "A heron", variants: [], uploaded_by: 1, created_at: 1 };
+  const s = await mount({ library: [item] });
+  assert.equal(chooseButtons(s).length, 2, "one per field");
+  chooseButtons(s)[1].dispatchEvent(new win.Event("click", { bubbles: true }));
+  for (let i = 0; i < 20 && !document.querySelector(".libpop .covers button"); i++) await tick();
+  assert.equal(document.querySelector(".libpop .covers button").getAttribute("aria-label"), "A heron");
+  assert.equal([...document.querySelectorAll(".libpop button")].some((b) => /Upload/.test(b.textContent)), false, "a pick, not an upload");
+  document.querySelector(".libpop .covers button").dispatchEvent(new win.Event("click", { bubbles: true }));
+  await tick();
+  assert.equal(s.$("#set-site_image").value, "/media/1/heron.png");
+  assert.equal(document.querySelector(".libpop"), null, "the picker closed");
+  assert.equal(s.save().disabled, false);
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_image", body: { value: "/media/1/heron.png" } }]);
+});
+
+test("an empty library says so", async () => {
+  const s = await mount({ library: [] });
+  chooseButtons(s)[0].dispatchEvent(new win.Event("click", { bubbles: true }));
+  for (let i = 0; i < 20 && !document.querySelector(".libpop .lib-msg"); i++) await tick();
+  assert.match(document.querySelector(".libpop .lib-msg").textContent, /No pictures/);
+  document.querySelector(".libpop")?.closest(".pop")?.remove();
+});
+
+test("an empty icon previews the generated mark on a light and a dark tile; the card says there is no image", async () => {
+  const s = await mount();
+  const tiles = [...s.box.querySelectorAll(".img-tile")];
+  assert.deepEqual(tiles.map((t) => t.classList.contains("t-light") ? "light" : t.classList.contains("t-dark") ? "dark" : "?"), ["light", "dark"]);
+  for (const t of tiles) assert.deepEqual([...t.querySelectorAll("img")].map((i) => [i.className, i.getAttribute("src")]), [["img-tab", "/icon.svg"], ["img-app", "/icon.svg"]]);
+  assert.match(s.$(".img-tiles + .hint").textContent, /generated mark/);
+  assert.match(s.$(".img-card").textContent, /No image/);
+});
+
+test("the preview follows the field after a pause, and says when the picture does not load", async () => {
+  const s = await mount();
+  s.type("site_icon", "/media/3/i.png");
+  s.type("site_image", "/media/4/c.png");
+  assert.equal(s.$(".img-tile img").getAttribute("src"), "/icon.svg", "not yet: typing is still going");
+  await settle();
+  assert.equal(s.$(".img-tile img").getAttribute("src"), "/media/3/i.png");
+  assert.equal(s.$(".img-card img").getAttribute("src"), "/media/4/c.png");
+  s.$(".img-card img").dispatchEvent(new win.Event("error"));
+  assert.match(s.$(".img-card + .hint").textContent, /did not load/);
+  s.type("site_image", "");
+  await settle();
+  assert.match(s.$(".img-card").textContent, /No image/);
+  assert.equal(s.$(".img-card + .hint").textContent, "");
+});
+
+test("an address on another website is said in words, not loaded (the admin's CSP allows this site's pictures only)", async () => {
+  const s = await mount();
+  s.type("site_icon", "https://x.test/i.png");
+  s.type("site_image", "https://x.test/c.png");
+  await settle();
+  assert.equal(s.$(".img-tile img"), null);
+  assert.equal(s.$(".img-card img"), null);
+  for (const sel of [".img-tiles + .hint", ".img-card + .hint"]) assert.match(s.$(sel).textContent, /Only pictures from Media are shown here/);
+  assert.equal(s.$("#set-site_icon").getAttribute("aria-invalid"), null, "a valid address, not an error");
+});
+
+test("an address the rule refuses shows no picture", async () => {
+  const s = await mount();
+  s.type("site_icon", "javascript:alert(1)");
+  await settle();
+  assert.equal(s.$(".img-tile img"), null);
+});
+
+test("an icon sync failure shows next to the icon field as well as under Save", async () => {
+  const s = await mount({ icons: { ok: false, error: { code: "network", status: 0 } } });
+  assert.match(s.$("#set-site_icon-err").textContent, /home screen icons could not be updated/);
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+  assert.match(s.$(".btn-row [role=status]").textContent, /home screen icons/);
+});
+
+test("an icon sync failure beside the field goes away when a later sync succeeds", async () => {
+  let fails = true;
+  const s = await mount({ icons: () => (fails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: ICONS_FRESH }) });
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+  fails = false;
+  s.type("site_title", "Another title");
+  await s.submit();
+  await settle();
+  assert.equal(s.$("#set-site_icon-err").hidden, true);
+  assert.equal(s.$("#set-site_icon").getAttribute("aria-invalid"), null);
+});
+
+test("an icon sync success never clears the field's own validation message", async () => {
+  const s = await mount();
+  s.type("site_icon", "javascript:alert(1)");
+  change(s, "site_icon");
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+  s.type("site_title", "Another title");
+  await s.submit();
+  await settle();
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+});
+
+test("a writer gets no picker and nothing editable", async () => {
+  const s = await mount({ role: "writer", settings: { ...STORED, site_icon: "/media/3/i.png" } });
+  assert.equal(chooseButtons(s).length, 0);
+  for (const el of s.box.querySelectorAll("form input, form textarea, form select")) assert.equal(el.disabled, true, el.id);
+  assert.equal(s.save().disabled, true);
+  assert.equal(s.$("#set-site_icon").value, "/media/3/i.png", "still readable");
 });

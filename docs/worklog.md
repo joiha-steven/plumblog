@@ -6,6 +6,7 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Site icon and social image fields (#217).** Settings > General has both: an address, "Choose from Media", a light/dark icon preview and a 1.91:1 card preview, the shared rule shown inline. `PUT /api/v1/settings/site_icon` and `site_image` now refuse bad values (400 `input.invalid`), by the same predicate the reader uses, moved to `crates/model`; one JSON file of cases is run by the Rust and admin tests.
 - **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
   the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
 - **PNG icons (#216).** The admin draws `/apple-touch-icon.png` (180, on the theme plate) and `/icon-192.png`, `/icon-512.png` on a canvas when Settings opens or a title or Appearance save changes the mark, and uploads them (`PUT /api/v1/site/icons/{size}`, owner). The reader links and serves each only while its stored inputs hash is current (about 5 us per render); stale is today's SVG-only output. CLI-only sites get them after the owner opens Settings once.
@@ -29,7 +30,6 @@ Done:
   Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
 - Open follow-ups:
   - #207: index counters, which also replace the windowed footer presence flags.
-  - #217: admin fields for `site_icon` and `site_image`.
   - Design audit items 12 (date column width) and 21 (title balance) are not started.
 
 ## 2026-11-29
