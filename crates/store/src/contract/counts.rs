@@ -274,10 +274,10 @@ pub async fn reader_counts_follow_taxonomy_writes<S: Store>(db: &S) -> Check {
     let mut a = ok("get tag", db.get_tag(x.tag_a).await)?;
     a.name = "Alpha".into();
     a.slug = "alpha".into();
-    ok("rename tag", db.update_tag(&a).await)?;
+    ok("rename tag", db.update_tag(&a, T0).await)?;
     let mut s = ok("get series", db.get_series(x.series_s).await)?;
     s.title = "Sigma".into();
-    ok("rename series", db.update_series(&s).await)?;
+    ok("rename series", db.update_series(&s, T0).await)?;
     let renamed = [
         "en s s Sigma 1",
         "en t alpha Alpha 1",

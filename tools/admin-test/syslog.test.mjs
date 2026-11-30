@@ -10,7 +10,7 @@ import * as gen from "../../web/admin/src/api/model.gen.ts";
 import { checkShape } from "../shape-check.mjs";
 
 const win = new Window({ url: "http://localhost/admin/settings/log" });
-for (const k of ["document", "location", "history", "Node", "HTMLElement"]) {
+for (const k of ["document", "location", "history", "Node", "HTMLElement", "requestAnimationFrame"]) {
   Object.defineProperty(globalThis, k, { value: win[k], configurable: true, writable: true });
 }
 

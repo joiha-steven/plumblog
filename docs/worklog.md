@@ -12,6 +12,11 @@ Done:
   (10,000 tags and series: 43 read requests, 0 writes in steady state; wiped counters: 17,602
   counter rows, about twice that billed with their index). Real-D1 drill: `blog`'s one-request
   migration creates all 6 triggers; counts equal a recount after every write path.
+- **Tags, series and redirects in the admin.** Posts > Tags and Series (rename, merge into another,
+  delete; confirms say how many posts) and Settings > Redirects (list, add, edit, delete; a loop or a
+  live post's address refused in words). New API: `.../{id}/usage`, `.../{id}/merge`, redirect paging,
+  `redirect.loop`; a tag or series address change now leaves redirects like an author's. Fixed the D1
+  spelling of `/<lang>/author/x` (cut one character short). No per-row tag counts until #207.
 - **Site icon and social image fields (#217).** Settings > General has both: an address, "Choose from Media", a light/dark icon preview and a 1.91:1 card preview, the shared rule shown inline. `PUT /api/v1/settings/site_icon` and `site_image` now refuse bad values (400 `input.invalid`), by the same predicate the reader uses, moved to `crates/model`; one JSON file of cases is run by the Rust and admin tests.
 - **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
   cover image and excerpt without the CLI. They are saved with the text: local draft first, then
@@ -31,7 +36,7 @@ Done:
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).
 - **Admin sidebar sub-items.** Drafts / Scheduled / Published (Trash while it has posts) with
-  counts and up to 8 recent, frequent tags under Posts, "All tags" popover, tag filter `?tag=`; filter row
+  counts and up to 8 recent, frequent tags under Posts, "All tags" (now the Tags screen), tag filter `?tag=`; filter row
   counts below 1100 px. Status counts now capped at 1000 per status, new `GET /api/v1/tags/top`,
   both with bounded reads pinned by tests.
 - **Webhook secret rotation (#210).** Settings > Webhooks has "New secret" on each webhook: it asks first, says the receiver rejects deliveries until the new secret is pasted there, then shows the new secret once with Copy. API `POST /api/v1/webhooks/{id}/secret` and MCP `webhook_rotate_secret`, owner only. No overlap: the old secret stops at once; queued deliveries go out signed with the new one.
