@@ -74,6 +74,8 @@ assert.ok(extraFile, `split build has an extra chunk (got ${files.join(", ")})`)
 writeFileSync(join(dir, extraFile), `globalThis.__extraLoads = (globalThis.__extraLoads ?? 0) + 1;\n${readFileSync(join(dir, extraFile), "utf8")}`);
 const ms = await import(join(dir, "stdin.js"));
 
+/** `GET /api/v1/site/icons` when every PNG icon is current: nothing to draw. */
+const ICONS_FRESH = { hash: "0".repeat(64), sizes: [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null })) };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
   for (let i = 0; i < 8; i++) await tick();
@@ -130,6 +132,8 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
   const ok = (value) => ({ ok: true, value });
   const api = {
     call: async (method, path, body) => {
+      // Appearance saves redraw stale PNG icons (settings-icons.ts, tested in the browser): all current here.
+      if (path === "/api/v1/site/icons") return ok(ICONS_FRESH);
       calls.push({ method, path, body });
       const key = `${method} ${path.split("?")[0]}`;
       if (fail[key]) return { ok: false, error: fail[key] };

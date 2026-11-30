@@ -9,6 +9,7 @@ import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { langs, loadArea, t } from "./i18n";
 import { HREF } from "./router";
+import { syncIcons } from "./settings-icons";
 import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
 
 interface Entry {
@@ -94,11 +95,23 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
     const area = loadArea("options");
     const mount =
       which === "appearance"
-        ? Promise.all([import("./options/index"), area]).then(([m]) => m.mountAppearance(content, api, offline))
+        ? Promise.all([import("./options/index"), area]).then(([m]) => m.mountAppearance(content, api, offline, (status) => icons(api, status)))
         : Promise.all([import("./options/plugins"), area]).then(([m]) => m.mountPlugins(content, api, offline));
     mount.catch((e: unknown) => content.replaceChildren(chunkFailed("options", e, load, offline)));
   };
   load();
+}
+
+/**
+ * Draws the reader's PNG home screen icons again when stale (they show the title's first letter
+ * in the theme's colors), quietly: only a failure shows, in `status`, the form's status line.
+ */
+function icons(api: Api, status: HTMLElement): void {
+  void syncIcons(api).then((msg) => {
+    if (msg === undefined || !status.isConnected) return;
+    status.className = "err";
+    status.textContent = msg;
+  });
 }
 
 // --- General ---
@@ -284,6 +297,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
     status.textContent = t("admin.settings.saving");
     refresh();
     let firstBad: Key | undefined;
+    let titled = false;
     for (const key of todo) {
       const path = `/api/v1/settings/${key}`;
       const v = cur[key].trim();
@@ -295,6 +309,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
             : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : v });
       if (r.ok) {
         base[key] = cur[key];
+        titled ||= key === "site_title";
       } else {
         setError(key, explain(r.error));
         firstBad ??= key;
@@ -309,6 +324,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
       status.textContent = t("admin.settings.saved");
     }
     refresh();
+    if (titled) icons(api, status);
   };
 
   // Unsaved edits ask before the page is closed (as the editor does); a screen left by a link just drops them.
@@ -332,6 +348,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
   addEventListener("offline", link);
 
   refresh();
+  if (!offline()) icons(api, status);
   return form;
 }
 
