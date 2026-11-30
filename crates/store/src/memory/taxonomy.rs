@@ -1,11 +1,44 @@
 use plumblog_model::sort_key::tag_sort_key;
 use plumblog_model::{Result, SeriesId, TagId};
 
-use super::{MemoryStore, conflict, next_seq, not_found};
+use super::{MemoryStore, State, conflict, invalid, next_seq, not_found};
 use crate::{
     NewSeries, PostKind, PostStatus, Series, TAG_COUNT_CAP, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW,
     TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
 };
+
+/// Counted by the sidebar's `top_tags` and by the usage counts: kind `post`, not trashed.
+fn listed(p: &crate::Post) -> bool {
+    p.kind == PostKind::Post && p.status != PostStatus::Trashed
+}
+
+/// Has a page in its language: published, kind `post` (the reader's `LISTED`).
+fn on_page(p: &crate::Post) -> bool {
+    p.kind == PostKind::Post && p.status == PostStatus::Published
+}
+
+/// `into` named by a merge: it must be another existing row.
+fn bad_into(why: &str) -> plumblog_model::Error {
+    invalid(format!("into: {why}")).at("into")
+}
+
+impl State {
+    fn tag_langs(&self, id: TagId) -> Vec<String> {
+        self.posts
+            .values()
+            .filter(|p| on_page(p) && p.tag_ids.contains(&id))
+            .map(|p| p.lang.clone())
+            .collect()
+    }
+
+    fn series_langs(&self, id: SeriesId) -> Vec<String> {
+        self.posts
+            .values()
+            .filter(|p| on_page(p) && p.series_id == Some(id))
+            .map(|p| p.lang.clone())
+            .collect()
+    }
+}
 
 #[expect(
     clippy::unused_async_trait_impl,
@@ -31,23 +64,89 @@ impl TaxonomyStore for MemoryStore {
         })
     }
 
-    async fn update_tag(&self, tag: &Tag) -> Result<()> {
+    async fn update_tag(&self, tag: &Tag, now: i64) -> Result<()> {
         self.write(|s| {
-            if !s.tags.contains_key(&tag.id) {
+            let Some(old) = s.tags.get(&tag.id).map(|t| t.slug.clone()) else {
                 return Err(not_found("tag", tag.id.0));
-            }
+            };
             if s.tags
                 .values()
                 .any(|t| t.id != tag.id && t.slug == tag.slug)
             {
                 return Err(conflict(format!("tag slug {:?} is taken", tag.slug)));
             }
+            let langs = s.tag_langs(tag.id);
+            s.redirect_taxon("tag", langs, &old, &tag.slug, now);
             s.tags.insert(tag.id, tag.clone());
             s.tag_keys.insert(tag.id, tag_sort_key(&tag.name));
             if s.posts
                 .values()
                 .any(|p| p.status == PostStatus::Published && p.tag_ids.contains(&tag.id))
             {
+                s.bump();
+            }
+            Ok(())
+        })
+    }
+
+    // The memory store writes in one step, so a stale read cannot happen; this counts the
+    // attempt D1's guard would have cost, so both stores answer alike.
+    #[cfg(any(test, feature = "test-seed"))]
+    async fn update_tag_stale(&self, tag: &Tag, now: i64, read_old: &str) -> Result<u32> {
+        let current = self.read(|s| s.tags.get(&tag.id).map(|t| t.slug.clone()));
+        let attempts = if current.as_deref().is_some_and(|c| c != read_old) {
+            2
+        } else {
+            1
+        };
+        self.update_tag(tag, now).await?;
+        Ok(attempts)
+    }
+
+    async fn tag_usage(&self, id: TagId) -> Result<i64> {
+        self.read(|s| {
+            s.tags.get(&id)?;
+            let n = s
+                .posts
+                .values()
+                .filter(|p| listed(p) && p.tag_ids.contains(&id))
+                .count();
+            Some(i64::try_from(n).unwrap_or(i64::MAX))
+        })
+        .ok_or_else(|| not_found("tag", id.0))
+    }
+
+    async fn merge_tags(&self, from: TagId, into: TagId, now: i64) -> Result<()> {
+        self.write(|s| {
+            let src = s
+                .tags
+                .get(&from)
+                .ok_or_else(|| not_found("tag", from.0))?
+                .slug
+                .clone();
+            if from == into {
+                return Err(bad_into("the tag itself"));
+            }
+            let dst = s
+                .tags
+                .get(&into)
+                .ok_or_else(|| bad_into("no such tag"))?
+                .slug
+                .clone();
+            let langs = s.tag_langs(from);
+            s.redirect_taxon("tag", langs, &src, &dst, now);
+            let mut published = false;
+            for p in s.posts.values_mut().filter(|p| p.tag_ids.contains(&from)) {
+                p.tag_ids.retain(|t| *t != from);
+                p.tag_ids.push(into);
+                p.tag_ids.sort_unstable();
+                p.tag_ids.dedup();
+                p.version += 1;
+                published |= p.status == PostStatus::Published;
+            }
+            s.tags.remove(&from);
+            s.tag_keys.remove(&from);
+            if published {
                 s.bump();
             }
             Ok(())
@@ -73,9 +172,6 @@ impl TaxonomyStore for MemoryStore {
 
     // Mirrors the D1 statement step by step, so both stores pick the same tags.
     async fn top_tags(&self) -> Result<(Vec<TagUse>, bool)> {
-        fn listed(p: &crate::Post) -> bool {
-            p.kind == PostKind::Post && p.status != PostStatus::Trashed
-        }
         Ok(self.read(|s| {
             // The newest links: posts by id descending, each post's tags descending; only
             // posts of kind post outside the trash count.
@@ -207,22 +303,100 @@ impl TaxonomyStore for MemoryStore {
         })
     }
 
-    async fn update_series(&self, series: &Series) -> Result<()> {
+    async fn update_series(&self, series: &Series, now: i64) -> Result<()> {
         self.write(|s| {
-            if !s.series.contains_key(&series.id) {
+            let Some(old) = s.series.get(&series.id).map(|x| x.slug.clone()) else {
                 return Err(not_found("series", series.id.0));
-            }
+            };
             if s.series
                 .values()
                 .any(|x| x.id != series.id && x.slug == series.slug)
             {
                 return Err(conflict(format!("series slug {:?} is taken", series.slug)));
             }
+            let langs = s.series_langs(series.id);
+            s.redirect_taxon("series", langs, &old, &series.slug, now);
             s.series.insert(series.id, series.clone());
             if s.posts
                 .values()
                 .any(|p| p.status == PostStatus::Published && p.series_id == Some(series.id))
             {
+                s.bump();
+            }
+            Ok(())
+        })
+    }
+
+    #[cfg(any(test, feature = "test-seed"))]
+    async fn update_series_stale(&self, series: &Series, now: i64, read_old: &str) -> Result<u32> {
+        let current = self.read(|s| s.series.get(&series.id).map(|x| x.slug.clone()));
+        let attempts = if current.as_deref().is_some_and(|c| c != read_old) {
+            2
+        } else {
+            1
+        };
+        self.update_series(series, now).await?;
+        Ok(attempts)
+    }
+
+    async fn series_usage(&self, id: SeriesId) -> Result<i64> {
+        self.read(|s| {
+            s.series.get(&id)?;
+            let n = s
+                .posts
+                .values()
+                .filter(|p| listed(p) && p.series_id == Some(id))
+                .count();
+            Some(i64::try_from(n).unwrap_or(i64::MAX))
+        })
+        .ok_or_else(|| not_found("series", id.0))
+    }
+
+    async fn merge_series(&self, from: SeriesId, into: SeriesId, now: i64) -> Result<()> {
+        self.write(|s| {
+            let src = s
+                .series
+                .get(&from)
+                .ok_or_else(|| not_found("series", from.0))?
+                .slug
+                .clone();
+            if from == into {
+                return Err(bad_into("the series itself"));
+            }
+            let dst = s
+                .series
+                .get(&into)
+                .ok_or_else(|| bad_into("no such series"))?
+                .slug
+                .clone();
+            let langs = s.series_langs(from);
+            s.redirect_taxon("series", langs, &src, &dst, now);
+            let last = s
+                .posts
+                .values()
+                .filter(|p| p.series_id == Some(into))
+                .filter_map(|p| p.series_position)
+                .max()
+                .unwrap_or(0);
+            // Reading order, as the reader and D1's ROW_NUMBER sort it (empty values first).
+            let mut moved: Vec<_> = s
+                .posts
+                .values()
+                .filter(|p| p.series_id == Some(from))
+                .map(|p| (p.series_position, p.published_at, p.id))
+                .collect();
+            moved.sort_unstable();
+            let mut published = false;
+            for (pos, (_, _, id)) in (last + 1..).zip(moved) {
+                if let Some(p) = s.posts.get_mut(&id) {
+                    p.series_id = Some(into);
+                    p.series_position = Some(pos);
+                    p.version += 1;
+                    published |= p.status == PostStatus::Published;
+                }
+            }
+            s.series.remove(&from);
+            if published {
                 s.bump();
             }
             Ok(())

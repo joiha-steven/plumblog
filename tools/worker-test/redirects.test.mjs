@@ -122,10 +122,13 @@ test("a chain a -> b -> c answers straight to c", async () => {
 
 test("a loop a -> b -> a never forms", async () => {
   await redirect("/loop-a", "/loop-b");
-  await redirect("/loop-b", "/loop-a");
+  // The owner is told, and the first row stays (the store used to drop it silently).
+  const loop = await api("PUT", "/redirects", { from: "/loop-b", to: "/loop-a" });
+  assert.equal(loop.status, 400, loop.raw);
+  assert.deepEqual(loop.json, { error: "redirect.loop", field: "to" });
   const a = await answer("/loop-a");
   const b = await answer("/loop-b");
-  assert.deepEqual([a.status, b.status, b.to], [404, 301, "/loop-a"], "only the later row is kept");
+  assert.deepEqual([a.status, a.to, b.status], [301, "/loop-b", 404], "the first row is kept");
   // `/self` and `/en/self` are one URL: a row between them is refused.
   const r = await api("PUT", "/redirects", { from: "/en/self", to: "/self" });
   assert.equal(r.status, 400, r.raw);

@@ -60,6 +60,8 @@ at_least = "{n}+"
 trash = "Thùng rác"
 # A tag as the sidebar and the filter chip name it.
 tag_name = "#{name}"
+# The sidebar line (beside "All tags") and the Posts menu entry that open the series screen.
+manage_series = "Loạt bài"
 
 [admin.role]
 owner = "Chủ blog"
@@ -79,6 +81,8 @@ en = "English"
 vi = "Tiếng Việt"
 
 [admin.posts]
+# The menu beside "New post" (where the sidebar is narrow): tags and series.
+more = "Thẻ và loạt bài"
 new = "Viết bài mới"
 untitled = "Chưa có tên"
 empty = "Chưa có bài nào"
@@ -1654,6 +1658,78 @@ yellow = "Vàng"
 green = "Xanh lá"
 pink = "Hồng"
 
+[admin.taxa]
+delete = "Xoá"
+save = "Lưu"
+# The row's menu button: "Actions for #Travel".
+actions = "Thao tác cho {name}"
+rename = "Đổi tên"
+merge = "Gộp vào…"
+name = "Tên"
+slug = "Địa chỉ"
+# The current address, shown under the address field.
+slug_hint = "Đổi địa chỉ thì {from} vẫn mở được, nó chuyển sang địa chỉ mới."
+slug_invalid = "Chỉ dùng chữ thường không dấu, số và gạch nối, như ghi-chep."
+name_invalid = "Tên không được để trống."
+rename_title = "Đổi tên {name}"
+renamed = "Đã đổi tên."
+renamed_moved = "Đã đổi tên. {from} giờ chuyển sang {to}."
+# A count of posts, already formatted.
+posts = "{n} bài"
+posts_unknown = "một số bài (chưa tải được con số)"
+delete_title = "Xoá {name}?"
+deleted = "Đã xoá {name}."
+merge_title = "Gộp {name}"
+pick_none = "Không có gì khớp. Gõ một phần của tên."
+merge_into = "Vào"
+merge_denied = "Bạn không có quyền gộp."
+merge_submit = "Gộp"
+merged = "Đã gộp {from} vào {into}."
+
+[admin.taxa_tags]
+empty = "Chưa có thẻ nào"
+empty_hint = "Thẻ bạn gắn cho bài trong trình soạn sẽ hiện ở đây."
+slug_taken = "Thẻ khác đã dùng địa chỉ này. Chọn địa chỉ khác, hoặc gộp hai thẻ."
+gone = "Thẻ đó đã bị xoá. Danh sách đã được tải lại."
+delete_hint = "Thẻ sẽ bị gỡ khỏi {posts}; các bài vẫn còn nguyên. {path} sẽ báo “không tìm thấy”."
+merge_hint = "{posts} sẽ mang {into} thay cho {from}. Sau đó {from} bị xoá, và {path} chuyển sang {to}."
+
+[admin.taxa_series]
+empty = "Chưa có loạt bài nào"
+empty_hint = "Loạt bài bạn tạo trong trình soạn sẽ hiện ở đây."
+slug_taken = "Loạt bài khác đã dùng địa chỉ này. Chọn địa chỉ khác, hoặc gộp hai loạt."
+gone = "Loạt bài đó đã bị xoá. Danh sách đã được tải lại."
+delete_hint = "{posts} sẽ rời khỏi loạt; các bài vẫn còn nguyên. {path} sẽ báo “không tìm thấy”."
+merge_hint = "{posts} chuyển từ {from} sang cuối {into}. Sau đó {from} bị xoá, và {path} chuyển sang {to}."
+
+[admin.redirects]
+delete = "Xoá"
+save = "Lưu"
+# The row's "⋯" button.
+actions = "Thao tác cho chuyển hướng từ {from}"
+title = "Chuyển hướng"
+intro = "Đưa người đọc từ địa chỉ cũ sang địa chỉ mới. Đổi địa chỉ một bài thì blog tự thêm dòng ở đây."
+empty = "Chưa có chuyển hướng nào"
+empty_hint = "Thêm khi một link cũ cần dẫn tới blog này."
+add = "Thêm chuyển hướng"
+add_title = "Chuyển hướng mới"
+edit = "Sửa"
+edit_title = "Sửa chuyển hướng"
+delete_title = "Xoá chuyển hướng này?"
+delete_hint = "Người vào {from} sẽ thấy “không tìm thấy”."
+deleted = "Đã xoá chuyển hướng."
+saved = "Đã lưu chuyển hướng."
+from = "Địa chỉ cũ"
+from_hint = "Đường dẫn trên blog này, như /2019/05/bai-cu, không có ? hay #."
+to_label = "Địa chỉ mới"
+to_hint = "Nơi người đọc được đưa tới, như /bai-moi."
+# The second line of a row.
+to = "→ {to}"
+err_live = "Một bài đang đăng ở địa chỉ này. Hãy chọn địa chỉ cũ khác."
+err_loop = "Người đọc sẽ bị đưa đi vòng tròn: địa chỉ mới đã dẫn về địa chỉ cũ."
+err_query = "Địa chỉ cũ không được có ? hay #."
+err_path = "Bắt đầu bằng một dấu / và không có khoảng trắng, như /bai-cu."
+
 [admin.syslog]
 title = "Nhật ký hệ thống"
 search = "Tìm trong nhật ký"
@@ -1763,6 +1839,7 @@ input_too_complex = "Yêu cầu có quá nhiều mục"
 post_published_in_future = "Bài đã đăng không thể có ngày ở tương lai"
 redirect_from_invalid = "Địa chỉ cũ của chuyển hướng có phần truy vấn hoặc phần neo"
 redirect_from_live = "Địa chỉ cũ của chuyển hướng là một trang đang đăng"
+redirect_loop = "Một chuyển hướng sẽ đưa người đọc đi vòng tròn"
 comments_unavailable = "Bình luận chưa dùng được"
 comments_closed = "Bài này đã đóng bình luận"
 comments_name_invalid = "Tên người bình luận không được chấp nhận"

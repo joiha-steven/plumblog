@@ -93,8 +93,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .input.lg { height: var(--ctl-lg); }
 /* Beside a button in a .btn-row: takes the room left, and wraps below the button when there is less than a thumb-min. */
 .input.fill { flex: 1 1 var(--thumb-min); width: auto; min-width: 0; }
-.input.mono { font: var(--type-mono); }
+.input.mono, .textarea.mono { font: var(--type-mono); }
 .textarea { height: auto; min-height: var(--area); padding: var(--sp-8) var(--sp-12); resize: vertical; }
+/* One line of text that may wrap (a long path): starts at a field's height and grows with its text. */
+.textarea.line { min-height: var(--ctl); field-sizing: content; resize: none; overflow-wrap: anywhere; }
 /* Grows with its text in whole lines (the script sets the height, 3 to 8 lines); scrolls past that. */
 .textarea.grow { min-height: 0; resize: none; overflow-y: hidden; }
 .textarea.grow.is-full { overflow-y: auto; }
@@ -273,7 +275,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .me .who b { font: var(--type-label); color: var(--text); }
 .me .who span { font: var(--type-meta); color: var(--faint); }
 .me-lbl { display: none; }
+/* On the icon rail sub-items are hidden, so Posts shows that one of its screens (Tags, Series) is open. */
 @media (max-width: 1099px) {
+  .nav a.in-sub { --ov: transparent; background-color: var(--key); --raise: var(--sh-sel); color: var(--text); }
   .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .side { padding-inline: var(--sp-8); align-items: center; }
   .site > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .side .side-tags, .side .side-note, .me .who { display: none; }
@@ -307,7 +311,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .head .find .input { max-width: var(--find-w); }
 /* Filters under the header: same place on every page that has them. */
 .filters { display: flex; align-items: center; gap: var(--sp-12); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-16) max(var(--gutter), env(safe-area-inset-left, 0px)); overflow-x: auto; scrollbar-width: none; }
-@media (min-width: 1100px) { .filters.rail-only { display: none; } }
+@media (min-width: 1100px) { .filters.rail-only, .ib.rail-only { display: none; } }
 /* The row scrolls; its keys keep their width instead of squeezing into it. */
 .filters > .seg { flex: none; max-width: none; }
 /* A tag filter keeps its remove key in view: a long name ends in an ellipsis. */
@@ -330,6 +334,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Trashed rows: the row link plus a Restore button beside it (never inside the link), on one surface. */
 .row-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-8); align-items: center; padding-right: var(--sp-12); border-radius: var(--r-12); background-color: var(--surface); }
 .row-act .row { background-color: transparent; }
+/* A row that is not a link (series, redirects): no hover or press look, its actions are the "more" (three dots) beside it. */
+.row.still:is(:hover, .is-hover, :active, .is-press) { --ov: transparent; --raise: var(--sh-none); transform: none; }
+/* A row with only a main column and one meta cell (redirects): the text gets the width, the meta stays at the end. */
+.row.duo { grid-template-columns: minmax(0, 1fr) auto; }
+/* Rows inside a settings section: the text lines up with the section heading, the row surface bleeds past it like on Posts. */
+.rows.inset { margin-inline: calc(-1 * var(--sp-12)); }
 .colhead { padding: var(--sp-12) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-6) max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .colhead span { white-space: nowrap; }
 .colhead span:last-child { text-align: right; }
@@ -358,6 +368,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .row { border-radius: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)); }
   .row-act { border-radius: 0; padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); }
   .row-act .row { padding-right: 0; }
+  .rows.inset { margin-inline: calc(-1 * var(--gutter)); }
 }
 /* Line items: settings lists (devices, keys, users, plugins) and small key/value rows. */
 .item, .plug { display: flex; align-items: center; gap: var(--sp-12); min-height: var(--row-h); padding: var(--sp-8) 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
@@ -441,7 +452,6 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* A row of color pots (the editor's highlight colors) is as wide as its pots. */
 .pop.pop-pots { min-width: 0; padding: var(--sp-4) var(--sp-12); }
 /* Every tag: a fixed width (long names end in an ellipsis) and its own scroll. */
-.pop.pop-tags { width: var(--pop-w-lg); max-width: calc(100vw - var(--sp-32)); max-height: min(var(--pop-h), calc(100vh - var(--sp-32))); overflow-y: auto; overscroll-behavior: contain; }
 @keyframes rise { from { opacity: 0; transform: translateY(var(--sp-4)); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide { from { opacity: 0; transform: translateX(var(--sp-16)); } }
@@ -449,7 +459,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .menu-pad { padding: var(--sp-2) var(--sp-12) var(--sp-8); }
 .menu-sep { height: 1px; background: var(--line); margin: var(--sp-4) calc(-1 * var(--sp-6)); }
 /* The popover around it adds its own padding and border, so the width leaves room for them too. */
-.confirm, .pubpop, .altpop, .libpop { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); padding: var(--sp-8); width: min(var(--pop-w-lg), calc(100vw - var(--sp-48))); }
+/* On phones the popover (its padding and border added) spans the page gutters exactly, so its edges match the content's. */
+.confirm, .pubpop, .altpop, .libpop { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); padding: var(--sp-8); width: min(var(--pop-w-lg), calc(100vw - 2 * (var(--gutter) + var(--sp-6) + var(--sp-1)))); }
 .toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--toast-y) + env(safe-area-inset-bottom, 0px)); translate: -50% 0; display: flex; gap: var(--sp-12); align-items: center; max-width: calc(100vw - var(--sp-32)); padding: var(--sp-12) var(--sp-20); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 .toast button, .toast a { color: inherit; font-weight: var(--fw-semibold); background: none; border: 0; text-decoration: underline; padding: 0; }
 .scrim { position: fixed; inset: 0; z-index: var(--z-scrim); background: var(--scrim); animation: fade var(--dur-2) var(--ease); }
