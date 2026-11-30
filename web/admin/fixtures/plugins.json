@@ -9,7 +9,8 @@
       "enabled": false,
       "disabled_reason": null,
       "updated_at": null,
-      "available": true
+      "available": true,
+      "missing": []
     },
     {
       "name": "external-links",
@@ -20,7 +21,8 @@
       "enabled": true,
       "disabled_reason": null,
       "updated_at": 1795100000,
-      "available": true
+      "available": true,
+      "missing": []
     },
     {
       "name": "reading-progress",
@@ -31,7 +33,22 @@
       "enabled": false,
       "disabled_reason": "its partial failed to render three times in a row",
       "updated_at": 1795200000,
-      "available": true
+      "available": true,
+      "missing": []
+    },
+    {
+      "name": "stats",
+      "title": "Stats",
+      "version": "0.1.0",
+      "description": "Counts views and how far people read, without cookies.",
+      "author": "plumblog",
+      "enabled": true,
+      "disabled_reason": null,
+      "updated_at": 1795300000,
+      "available": true,
+      "missing": [
+        "STATS"
+      ]
     },
     {
       "name": "newsletter",
@@ -42,7 +59,8 @@
       "enabled": true,
       "disabled_reason": null,
       "updated_at": 1795000000,
-      "available": false
+      "available": false,
+      "missing": []
     }
   ],
   "declarations": {
@@ -501,6 +519,60 @@
           }
         ]
       }
+    },
+    "stats": {
+      "en": {
+        "name": "stats",
+        "version": "0.1.0",
+        "lang": "en",
+        "groups": [],
+        "options": [
+          {
+            "key": "respect_dnt",
+            "label": "Respect Do Not Track and GPC",
+            "help": "Browsers that send these signals are then not counted. Turning stats on or off takes up to a minute to apply.",
+            "type": "toggle",
+            "label_key": "options.respect_dnt",
+            "help_key": "options.respect_dnt_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "default": true,
+            "choices": [],
+            "max_len": null,
+            "max_items": null
+          }
+        ]
+      },
+      "vi": {
+        "name": "stats",
+        "version": "0.1.0",
+        "lang": "vi",
+        "groups": [],
+        "options": [
+          {
+            "key": "respect_dnt",
+            "label": "Tôn trọng Do Not Track và GPC",
+            "help": "Các trình duyệt gửi tín hiệu này sẽ không được đếm. Bật hay tắt thống kê cần tối đa một phút để có hiệu lực.",
+            "type": "toggle",
+            "label_key": "options.respect_dnt",
+            "help_key": "options.respect_dnt_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "default": true,
+            "choices": [],
+            "max_len": null,
+            "max_items": null
+          }
+        ]
+      }
     }
   },
   "stored": {
@@ -519,11 +591,13 @@
   "description_vi": {
     "back-to-top": "Nút hiện ra sau khi cuộn hết một màn hình, đưa người đọc về đầu trang.",
     "external-links": "Đánh dấu các liên kết sang trang khác trong bài bằng một mũi tên nhỏ, và có thể mở chúng trong thẻ mới.",
-    "reading-progress": "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài."
+    "reading-progress": "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài.",
+    "stats": "Đếm lượt xem và người đọc đọc tới đâu, không dùng cookie."
   },
   "title_vi": {
     "back-to-top": "Về đầu trang",
     "external-links": "Liên kết ra ngoài",
-    "reading-progress": "Tiến độ đọc"
+    "reading-progress": "Tiến độ đọc",
+    "stats": "Thống kê"
   }
 }

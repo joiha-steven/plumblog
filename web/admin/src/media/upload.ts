@@ -1,6 +1,7 @@
 /**
  * Adding pictures to the library: the Upload button, drag-and-drop onto the screen and paste.
- * Each file gets a row with progress and Cancel; two at a time go out, the rest wait. Every
+ * Each file gets a row in the upload tray (fixed, so nothing on the page moves) with progress and
+ * Cancel; two at a time go out, the rest wait. Every
  * file is hashed first, so a repeat of one the caller already stored answers with that item
  * (the API's `sha256` dedupe) and the screen says so instead of adding a second tile.
  */
@@ -10,6 +11,7 @@ import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { toast } from "../ui";
+import type { Tray, TrayRow } from "../tray";
 import { Pool, UPLOAD_PARALLEL, UPLOAD_TYPES, faultOf, quotaMessage, refuseFile, sha256Of, sizesNote } from "./logic";
 
 export interface UploadHost {
@@ -18,6 +20,8 @@ export interface UploadHost {
   box: HTMLElement;
   /** The column that takes dropped files. */
   main: HTMLElement;
+  /** Where the rows of files being sent, or that failed, go. */
+  tray: Tray;
   /** A new picture, for the top of the grid. */
   added(item: MediaItem): void;
   /** A picture the caller already had; `quiet` when other uploads are still showing their rows. */
@@ -29,8 +33,6 @@ export interface UploadHost {
 export interface Uploader {
   /** The button and its hidden file input. */
   button: HTMLElement;
-  /** The rows of files being sent, or that failed. */
-  list: HTMLElement;
   /** "Drop pictures here". */
   hint: HTMLElement;
 }
@@ -41,7 +43,6 @@ export function mountUpload(host: UploadHost): Uploader {
   const pool = new Pool(UPLOAD_PARALLEL);
   /** Files that are sending or waiting and not cancelled: what "other work" means to the screen. */
   let live = 0;
-  const list = h("div", { class: "ups" });
 
   const input = h("input", { type: "file", multiple: true, accept: UPLOAD_TYPES.join(","), class: "sr", tabindex: -1, "aria-hidden": "true" });
   input.addEventListener("change", () => {
@@ -51,24 +52,6 @@ export function mountUpload(host: UploadHost): Uploader {
   });
   const button = h("span", { class: "up-add" }, h("button", { type: "button", class: "btn", onclick: () => input.click() }, icon("upload"), t("admin.media.up_button")), input);
   const hint = h("p", { class: "drop-hint hint" }, icon("upload"), t("admin.media.up_drop"));
-
-  /** One row; `body` is what it shows now. */
-  function rowFor(): { el: HTMLElement; set(...c: (Node | string)[]): void } {
-    const el = h("div", { class: "up-row" });
-    const set = (...c: (Node | string)[]): void => el.replaceChildren(...c);
-    list.append(el);
-    return { el, set };
-  }
-
-  const dismissBtn = (el: HTMLElement): HTMLElement => h("button", { type: "button", class: "btn quiet", onclick: () => el.remove() }, t("admin.media.up_dismiss"));
-
-  function failRow(row: ReturnType<typeof rowFor>, text: string, retry?: () => void): void {
-    const acts = h("div", { class: "up-acts" });
-    if (retry) acts.append(h("button", { type: "button", class: "btn quiet", onclick: retry }, t("admin.state.retry")));
-    acts.append(dismissBtn(row.el));
-    row.el.className = "up-row is-err";
-    row.set(h("p", { class: "up-msg", role: "alert" }, icon("alert"), text), acts);
-  }
 
   /** The words for a refused or failed file. */
   const faultText = (fault: ReturnType<typeof faultOf>, name: string, field?: string, err?: Parameters<typeof quotaMessage>[0]): string => {
@@ -86,6 +69,8 @@ export function mountUpload(host: UploadHost): Uploader {
         return t("admin.media.up_size", { name });
       case "offline":
         return t("admin.media.up_offline", { name });
+      case "outdated":
+        return t("admin.media.up_outdated", { name });
       case "forbidden":
         return t("admin.media.up_forbidden");
       case "daily_quota": {
@@ -103,26 +88,17 @@ export function mountUpload(host: UploadHost): Uploader {
     }
   };
 
-  function send(file: File, row: ReturnType<typeof rowFor>): void {
+  function send(file: File, row: TrayRow): void {
     const ctl = new AbortController();
-    const bar = h("i", {});
-    bar.style.transform = "scaleX(0)";
-    const track = h("div", { class: "up-bar", role: "progressbar", "aria-label": file.name, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": 0 }, bar);
-    const status = h("span", { class: "up-state" }, t("admin.media.up_waiting"));
     live++;
     let ended = false;
     const end = (): void => {
       if (!ended) live--;
       ended = true;
     };
-    const cancel = h("button", { type: "button", class: "btn quiet", onclick: () => (ctl.abort(), end(), row.el.remove()) }, t("admin.media.up_cancel"));
-    row.el.className = "up-row";
-    row.set(h("div", { class: "up-head" }, h("b", { class: "up-name" }, file.name), status), track, h("div", { class: "up-acts" }, cancel));
-    const progress = (sent: number): void => {
-      bar.style.transform = `scaleX(${sent})`;
-      track.setAttribute("aria-valuenow", pct(sent));
-      status.textContent = sent >= 1 ? t("admin.media.up_saving") : t("admin.media.up_sending", { percent: pct(sent) });
-    };
+    row.run(file.name, () => (ctl.abort(), end(), row.remove()));
+    row.progress({ share: 0, status: t("admin.media.up_waiting") });
+    const progress = (sent: number): void => row.progress({ share: sent, status: sent >= 1 ? t("admin.media.up_saving") : t("admin.media.up_sending", { percent: pct(sent) }) });
     pool.add(async () => {
       try {
         await run();
@@ -132,7 +108,7 @@ export function mountUpload(host: UploadHost): Uploader {
     });
     async function run(): Promise<void> {
       if (ctl.signal.aborted) return;
-      status.textContent = t("admin.media.up_preparing");
+      row.progress({ status: t("admin.media.up_preparing") });
       let sha: string | undefined;
       try {
         sha = await sha256Of(file);
@@ -144,23 +120,24 @@ export function mountUpload(host: UploadHost): Uploader {
       if (ctl.signal.aborted) return;
       progress(0);
       const r = await host.api.upload(file, progress, ctl.signal, sha);
-      if (ctl.signal.aborted || (!r.ok && r.error.code === "cancelled")) return row.el.remove();
+      if (ctl.signal.aborted || (!r.ok && r.error.code === "cancelled")) return row.remove();
       if (!r.ok) {
-        if (r.error.code === "auth.unauthenticated") return row.el.remove();
+        if (r.error.code === "auth.unauthenticated") return row.remove();
         console.error(`admin media: uploading ${file.name} failed: ${r.error.code} (${r.error.status})${r.error.field ? ` on ${r.error.field}` : ""}`);
         const fault = faultOf(r.error);
         const text = faultText(fault, file.name, r.error.field, r.error);
         // The screen was left (or the row removed) while it was out: a toast, as for a success.
         if (!row.el.isConnected) return toast(text, 8000);
-        // Past the daily cap another try is refused until 00:00 UTC: no Retry button.
-        return failRow(row, text, fault === "daily_quota" ? undefined : () => send(file, row));
+        // Past the daily cap another try is refused until 00:00 UTC: no Retry button. After a
+        // deploy only a reload loads the picture code again: Retry reloads (as `chunkFailed` does).
+        if (fault === "outdated") return row.fail(text, () => location.reload());
+        return row.fail(text, fault === "daily_quota" ? undefined : () => send(file, row));
       }
       const item = r.value.item;
       if (r.value.existing) {
         const open = h("button", { type: "button", class: "btn quiet", onclick: () => host.show(item) }, t("admin.media.up_show"));
-        row.el.className = "up-row is-dup";
-        row.set(h("p", { class: "up-msg", role: "status" }, icon("check"), t("admin.media.up_exists", { name: file.name })), h("div", { class: "up-acts" }, open, dismissBtn(row.el)));
-        // On a phone the details replace the grid and its rows, so the message is also a toast.
+        row.note("dup", t("admin.media.up_exists", { name: file.name }), { actions: [open] });
+        // On a phone the details replace the grid, and the row clears itself, so the message is also a toast.
         toast(t("admin.media.up_exists", { name: file.name }), 6000);
         end();
         host.existing(item, live > 0);
@@ -178,20 +155,12 @@ export function mountUpload(host: UploadHost): Uploader {
    * Makes and stores the AVIF and WebP sizes of a picture just stored. Never throws and never
    * leaves the original in doubt: whatever fails ends as one plain message in the row.
    */
-  async function sizes(file: File, item: MediaItem, row: ReturnType<typeof rowFor>, ctl: AbortController): Promise<void> {
-    const bar = h("i", {});
-    bar.style.transform = "scaleX(0)";
-    const track = h("div", { class: "up-bar", role: "progressbar", "aria-label": file.name, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": 0 }, bar);
-    const status = h("span", { class: "up-state" }, t("admin.media.up_sizing"));
-    const cancel = h("button", { type: "button", class: "btn quiet", onclick: () => ctl.abort() }, t("admin.media.up_cancel"));
-    row.el.className = "up-row";
-    row.set(h("div", { class: "up-head" }, h("b", { class: "up-name" }, file.name), status), track, h("div", { class: "up-acts" }, cancel));
+  async function sizes(file: File, item: MediaItem, row: TrayRow, ctl: AbortController): Promise<void> {
+    row.run(file.name, () => ctl.abort());
+    row.progress({ share: 0, status: t("admin.media.up_sizing") });
     const show = (done: number, total: number, storing: boolean): void => {
-      const share = total > 0 ? done / total : 0;
-      bar.style.transform = `scaleX(${share})`;
-      track.setAttribute("aria-valuenow", pct(share));
       const n = { done: String(done), total: String(total) };
-      status.textContent = storing ? t("admin.media.up_storing", n) : t("admin.media.up_sizing_n", n);
+      row.progress({ share: total > 0 ? done / total : 0, status: storing ? t("admin.media.up_storing", n) : t("admin.media.up_sizing_n", n) });
     };
     let made = 0;
     let skipped: { reason: string; mime?: string; width?: number }[] = [];
@@ -224,24 +193,21 @@ export function mountUpload(host: UploadHost): Uploader {
       }
     }
     const note = sizesNote({ cancelled: ctl.signal.aborted, storeFailed, made, skipped });
-    if (!note) return row.el.remove();
+    if (!note) return row.done();
     // i18n: admin.media.up_sizes_cancelled admin.media.up_sizes_store admin.media.up_sizes_none admin.media.up_sizes_big admin.media.up_sizes_slow admin.media.up_sizes_unreadable admin.media.up_sizes_no_avif admin.media.up_sizes_some
     const text = t(`admin.media.up_sizes_${note}`, { name: file.name });
     if (!row.el.isConnected) return toast(text, 8000);
-    row.el.className = "up-row is-note";
-    row.set(h("p", { class: "up-msg", role: "status" }, icon("alert"), text), h("div", { class: "up-acts" }, dismissBtn(row.el)));
+    row.note("note", text);
   }
 
   /** Checks each file, then queues it; a refused one says why and nothing is sent. */
   function add(files: File[]): void {
     for (const file of files) {
-      const row = rowFor();
+      const row = host.tray.add();
       const no = refuseFile(file);
-      if (no) failRow(row, no === "type" ? t("admin.media.up_type", { name: file.name }) : t("admin.media.up_size", { name: file.name }));
+      if (no) row.fail(no === "type" ? t("admin.media.up_type", { name: file.name }) : t("admin.media.up_size", { name: file.name }));
       else send(file, row);
     }
-    // The first row of a batch is what the writer should notice.
-    list.querySelector<HTMLElement>(".up-row")?.scrollIntoView({ block: "nearest" });
   }
 
   // ---- drop -----------------------------------------------------------------------------
@@ -287,7 +253,7 @@ export function mountUpload(host: UploadHost): Uploader {
   };
   document.addEventListener("paste", onPaste);
 
-  return { button, list, hint };
+  return { button, hint };
 }
 
 /**

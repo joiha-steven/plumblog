@@ -2,10 +2,7 @@
  * The wait before a rate-limited write's one retry. Its own module, loaded only when a 429
  * `api.rate_limited` arrives, so the admin shell every page loads does not carry it.
  */
-import { fail, type Result } from "./client";
-
-/** The longest a rate-limited write waits before its one retry (the server asks for 60). */
-const MAX_RETRY_WAIT_S = 60;
+import { fail, type Result, waitSecs } from "./client";
 
 /** How a rate-limited write waits; tests replace `sleep` so none really does. Resolves false when `signal` aborted first. */
 export const pause = {
@@ -19,7 +16,7 @@ export const pause = {
 
 /** After a first 429 `api.rate_limited`: waits for its `Retry-After` (at most 60 s, 60 when it gave none) and sends once more. */
 export async function again<T>(first: Result<T> & { ok: false }, send: () => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
-  const secs = Math.min(first.error.retry_after ?? MAX_RETRY_WAIT_S, MAX_RETRY_WAIT_S);
+  const secs = waitSecs(first.error.retry_after);
   console.warn(`api: rate limited, one retry in ${secs} s`);
   return (await pause.sleep(secs * 1000, signal)) ? send() : fail("cancelled", 0);
 }

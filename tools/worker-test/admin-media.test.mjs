@@ -645,8 +645,9 @@ test("the picker uploads a PNG with its sha256: a row, an R2 object, and the new
     assert.equal(rows[0].sha256, hex(a.buffer), "the stored hash is the file's");
     const orig = await fetch(`${w3.url}/api/v1/media/${rows[0].id}/original`, { headers: { cookie: `${COOKIE}=${S.will}` } });
     assert.ok(Buffer.from(await orig.arrayBuffer()).equals(a.buffer), "the R2 object is the file");
-    await rowsDone(page);
+    // Read before the rows clear: a finished row outlasts the toast.
     assert.equal(await page.locator(".toast").innerText(), fill(tx("admin.media.up_added"), { name: "pick-b.png" }));
+    await rowsDone(page);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -665,12 +666,26 @@ test("the same file again is 200 with the first item: no second row, no second t
     await note.waitFor();
     assert.equal(await note.locator(".up-msg").innerText(), fill(tx("admin.media.up_exists"), { name: "pick-a.png" }));
     assert.deepEqual(media3(), before, "nothing was written");
+    // Dismissed at once: the row clears itself a few seconds after nothing runs.
+    await note.getByRole("button", { name: tx("admin.media.up_dismiss") }).click();
+    assert.equal(await page.locator(".up-row").count(), 0);
     assert.equal(await page.locator(".media .tile").count(), 2);
     // The existing picture is open in the details.
     await page.locator(".insp-card").waitFor();
     assert.equal(await page.locator(".insp-title b").innerText(), "pick-a.png");
-    await note.getByRole("button", { name: tx("admin.media.up_dismiss") }).click();
-    assert.equal(await page.locator(".ups .up-row").count(), 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the same-file note clears itself when nothing else runs", async () => {
+  const { context, page, problems } = await open(w3, "will", "/admin/media", UP);
+  try {
+    await tilesAre(page, 2);
+    await page.locator(".up-add input[type=file]").setInputFiles(pngFile("pick-a.png", 12, 8, [200, 40, 40]));
+    await page.locator(".up-row.is-dup").waitFor();
+    await page.locator(".up-row").waitFor({ state: "detached", timeout: 15_000 });
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -752,13 +767,15 @@ test("a type the library does not take and a file over 20 MiB are refused in the
       { name: "icon.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") },
       { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(20 * 1024 * 1024 + 1) },
     ]);
-    await page.locator(".ups .up-row.is-err").nth(2).waitFor();
+    await page.locator(".up-row.is-err").nth(2).waitFor();
     assert.deepEqual(await page.locator(".up-row.is-err .up-msg").allInnerTexts(), [
       fill(tx("admin.media.up_type"), { name: "notes.txt" }),
       fill(tx("admin.media.up_type"), { name: "icon.svg" }),
       fill(tx("admin.media.up_size"), { name: "huge.png" }),
     ]);
-    assert.equal(await page.locator(".up-row.is-err .up-msg[role=alert]").count(), 3, "each is announced");
+    // Rows are not live regions (a long batch would talk over the writer); the tray's summary is, and it counts the failures.
+    assert.equal(await page.locator(".up-row [role=alert], .up-row [role=status]").count(), 0);
+    assert.equal(await page.locator(".tray [aria-live=polite]").innerText(), fill(tx("admin.media.tray_sum_failed"), { done: 0, total: 3, failed: 3 }), "the summary announces the failures");
     await page.waitForTimeout(300);
     assert.equal(sent.length, 0, "nothing was sent");
     assert.equal(media3().length, 4);
@@ -1142,10 +1159,10 @@ test("a daily-limit refusal says what is left, or that uploads are off, and has 
     await page.route("**/api/v1/media?**", (r) =>
       r.request().method() === "POST" ? r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: "media.daily_quota", ...answers[next++] }) }) : r.continue(),
     );
-    // en-US in UTC: the reset reads "12:00 AM" next to "(00:00 UTC)".
+    // en-US in UTC: the reset reads "12:00 AM (00:00 UTC)", one phrase joined by no-break spaces.
     const want = [
-      fill(tx("admin.media.up_daily_quota_over"), { left: "102 MB", limit: "2 GB", time: "12:00 AM" }),
-      fill(tx("admin.media.up_daily_quota"), { limit: "2 GB", time: "12:00 AM" }),
+      fill(tx("admin.media.up_daily_quota_over"), { left: "102\u00a0MB", limit: "2\u00a0GB", time: "12:00\u00a0AM\u00a0(00:00\u00a0UTC)" }),
+      fill(tx("admin.media.up_daily_quota"), { limit: "2\u00a0GB", time: "12:00\u00a0AM\u00a0(00:00\u00a0UTC)" }),
       tx("admin.media.up_daily_quota_off"),
     ];
     for (const [i, text] of want.entries()) {
@@ -1154,8 +1171,11 @@ test("a daily-limit refusal says what is left, or that uploads are off, and has 
       await row.waitFor();
       assert.equal(await row.locator(".up-msg").innerText(), text);
       assert.equal(await row.locator("button", { hasText: tx("admin.state.retry") }).count(), 0, "no Retry on a daily-limit refusal");
+      // Announced at once, reset time included, from the tray's assertive region (rows are not live).
+      assert.ok((await page.locator(".media > [aria-live=assertive] p").allInnerTexts()).includes(text), "the refusal is spoken");
+      if (i < 2) assert.ok(text.includes("12:00\u00a0AM\u00a0(00:00\u00a0UTC)"), "the reset time is in what is spoken, as one phrase");
     }
-    assert.ok(!/at 12:00 AM/.test(want[2]), "uploads off promises no reset time");
+    assert.ok(!/12:00/.test(want[2]), "uploads off promises no reset time");
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

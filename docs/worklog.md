@@ -12,6 +12,11 @@ Done:
   (10,000 tags and series: 43 read requests, 0 writes in steady state; wiped counters: 17,602
   counter rows, about twice that billed with their index). Real-D1 drill: `blog`'s one-request
   migration creates all 6 triggers; counts equal a recount after every write path.
+- **Admin shell 798 B lighter (#254).** The picture calls (upload, sizes, originals) moved from
+  the shell into a chunk loaded on first use (22,733 to 21,935 B gzip). If that chunk does not
+  load: offline it is a dropped connection and Retry works once back; online a deploy renamed it,
+  so the upload row, editor card, cover field and Make sizes say the admin was updated and offer
+  a reload. One `waitSecs` in the shell reads `Retry-After` for both the retry and Settings.
 - **Tags, series and redirects in the admin.** Posts > Tags and Series (rename, merge into another,
   delete; confirms say how many posts) and Settings > Redirects (list, add, edit, delete; a loop or a
   live post's address refused in words). New API: `.../{id}/usage`, `.../{id}/merge`, redirect paging,
@@ -52,6 +57,23 @@ Done:
   Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
 - Open follow-ups:
   - Design audit items 12 (date column width) and 21 (title balance) are not started.
+
+## 2026-11-30
+
+Done:
+- **Analytics, collection (part 2 of 6).** Bundled plugin `stats` (off by default) puts an
+  895 B gzip beacon at the end of reader pages (Do Not Track and GPC respected by default); `POST
+  /_pb/hit` is answered in `entry.mjs` without wasm or D1 and writes to Analytics Engine; the daily
+  salt is an R2 object (`stats/salt/<day>`, created by a conditional put, Cache API in front),
+  never in a backup. Feed GETs count readers by user agent. Bundling a plugin no longer adds D1
+  reads per page (theme and plugin options are one read). Migration 0013 adds `stats_daily`.
+  Open: provisioning, rollup (deletes old salts), read API, admin screen.
+- **Stats off means off.** The hit and the feed count check the R2 marker `plugins/on/stats`
+  (kept 60 s, in the same Cache API entry as the day's salt, so one lookup answers both) before
+  any salt work or write; the plugin route writes a marker for every plugin, `blog deploy` and
+  `blog restore` reconcile them from D1. New plugin.toml `requires = ["STATS"]`: without the
+  binding no beacon, and the admin row asks for a redeploy. Worst hit 10 subrequests (9 for a
+  day's first hit).
 
 ## 2026-11-29
 
