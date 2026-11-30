@@ -43,14 +43,6 @@ pub enum ReaderFilter<'a> {
 pub const RELATED_TAGS: usize = 5;
 pub const RELATED_PER_TAG: usize = 40;
 
-/// How many of a language's newest posts (pinned first, then by date) the footer-link flags of
-/// [`ReaderStore::reader_index_presence`] look at: "has a tagged post, has a post in a series"
-/// is answered from them, so the read stays this size on every page miss however many posts
-/// another language has. A language whose newest `READER_PRESENCE_WINDOW` posts carry no tag
-/// (series) shows no Tags (Series) footer link and no hreflang for it until one does; the
-/// index page itself and the sitemap do not depend on it.
-pub const READER_PRESENCE_WINDOW: usize = 50;
-
 /// A tag as the reader shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderTag {
@@ -293,7 +285,8 @@ pub trait ReaderStore {
     /// 1 query; none for an empty list.
     async fn reader_langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>>;
     /// The `limit` most used tags with a published post (kind `post`) in `lang`, with that
-    /// count: most posts first, then the older tag. The page sorts them by name. 1 query.
+    /// count: most posts first, then the older tag. The page sorts them by name. 1 query,
+    /// reading at most `limit` counter rows (D1: migration 0016's per-language counters).
     async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
     /// As [`ReaderStore::reader_tag_counts`] for series (`name` is the title).
     async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
@@ -301,8 +294,8 @@ pub trait ReaderStore {
     /// post count. 1 query.
     async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>>;
     /// For each of `langs` (in the order given): whether it has a published post with a tag,
-    /// one in a series, and whether the site has any published post at all. 1 query; none
-    /// for an empty list.
+    /// one in a series (exact, however old the post), and whether the site has any published
+    /// post at all. 1 query; none for an empty list.
     async fn reader_index_presence(&self, langs: &[String]) -> Result<Vec<ReaderIndexPresence>>;
     /// Every setting (as `SettingsStore::all_settings`) and the index presence of `lang`, in
     /// one statement: every reader page reads the settings, so its footer links cost no query.

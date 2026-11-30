@@ -69,6 +69,8 @@ export function mountUpload(host: UploadHost): Uploader {
         return t("admin.media.up_size", { name });
       case "offline":
         return t("admin.media.up_offline", { name });
+      case "outdated":
+        return t("admin.media.up_outdated", { name });
       case "forbidden":
         return t("admin.media.up_forbidden");
       case "daily_quota": {
@@ -126,7 +128,9 @@ export function mountUpload(host: UploadHost): Uploader {
         const text = faultText(fault, file.name, r.error.field, r.error);
         // The screen was left (or the row removed) while it was out: a toast, as for a success.
         if (!row.el.isConnected) return toast(text, 8000);
-        // Past the daily cap another try is refused until 00:00 UTC: no Retry button.
+        // Past the daily cap another try is refused until 00:00 UTC: no Retry button. After a
+        // deploy only a reload loads the picture code again: Retry reloads (as `chunkFailed` does).
+        if (fault === "outdated") return row.fail(text, () => location.reload());
         return row.fail(text, fault === "daily_quota" ? undefined : () => send(file, row));
       }
       const item = r.value.item;

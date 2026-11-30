@@ -626,7 +626,7 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
   assert.equal(s.$("#set-upload_daily_bytes").value, "");
   // No grey "2" that reads as a value: the help line names the default.
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder"), null);
-  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2 GB\.$/);
+  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2\u00a0GB\.$/);
 });
 
 test("a small use still shows, and a limit of 0 says uploads are off", async () => {
@@ -731,7 +731,7 @@ test("a usage line that failed offline is read again when the connection returns
 });
 
 test("a save refused for too many changes says so at once with the wait, and never waits to retry", async () => {
-  const s = await mount({ fail: { site_title: { code: "api.rate_limited", status: 429, retry_after: 42 } } });
+  const s = await mount({ fail: { site_title: { code: "api.rate_limited", status: 429, retry_after: "42" } } });
   s.type("site_title", "New title");
   await s.submit();
   assert.equal(s.$("#set-site_title-err").textContent, "Too many changes in a minute. Wait 42 seconds, then save again.");

@@ -7,8 +7,26 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 
 Done:
 - **Editor frame (Plan B, build step).** On an edit route the post is asked for beside `me`, and a
-  2.5 KB chunk draws the editor read-only (same boxes as CodeMirror) until CodeMirror replaces it,
+  3 KB chunk draws the editor read-only (same boxes as CodeMirror) until CodeMirror replaces it,
   keeping scroll and the clicked caret. Lighthouse numbers are in the PR.
+- **API writes limited on the Free plan (#197).** A second drill showed Cloudflare's rate-limit
+  binding never refuses on Free, even when wrangler deploys it. Writes are now counted in D1: 300 a
+  minute and a daily budget of database rows per user, shared by all their tokens (`write_daily_rows`,
+  default 25,000, a quarter of the Free allowance; each write reserves 40 rows up front; the owner's
+  own session is not day-capped). A refusal writes 0 rows. Anonymous search is still not limited
+  per minute on Free. Every write route and its protection is a generated table in ARCHITECTURE;
+  one editor autosave writes 33 rows (#251). Follow-ups #235, #236, #237, #248.
+- **Tag and series counters (#207).** `/tag` and `/series` (and `/<lang>/` forms) read at most 500
+  counter rows per miss (was every tagged post of the language); footer Tags/Series links are exact.
+  Counters kept by triggers (migration 0016) on every write path, healed by `blog` after migrations
+  (10,000 tags and series: 43 read requests, 0 writes in steady state; wiped counters: 17,602
+  counter rows, about twice that billed with their index). Real-D1 drill: `blog`'s one-request
+  migration creates all 6 triggers; counts equal a recount after every write path.
+- **Admin shell 798 B lighter (#254).** The picture calls (upload, sizes, originals) moved from
+  the shell into a chunk loaded on first use (22,733 to 21,935 B gzip). If that chunk does not
+  load: offline it is a dropped connection and Retry works once back; online a deploy renamed it,
+  so the upload row, editor card, cover field and Make sizes say the admin was updated and offer
+  a reload. One `waitSecs` in the shell reads `Retry-After` for both the retry and Settings.
 - **Tags, series and redirects in the admin.** Posts > Tags and Series (rename, merge into another,
   delete; confirms say how many posts) and Settings > Redirects (list, add, edit, delete; a loop or a
   live post's address refused in words). New API: `.../{id}/usage`, `.../{id}/merge`, redirect paging,
@@ -25,6 +43,8 @@ Done:
   upload limit" field with today's use in Settings > General, plain messages when an upload or
   the "make sizes" run hits the cap, and one retry of a write after `Retry-After` when the
   per-minute limit refuses it.
+- **Smaller MathML (#160).** Runs of upright letters are one `<mi>`; 41 formulas on the demo
+  post go from 506 to 415 elements, rendering unchanged (Firefox pixel-identical).
 - **Installed themes and plugins in Settings (option B, part 1).** Appearance lists the themes and Plugins lists every bundled plugin with version, translated description and author; the API and MCP lists carry the same (`?lang=`). Three sample plugins (`reading-progress`, `back-to-top`, `external-links`) and a plugin-writing guide (`guides/plugin-writing.md`). Part 2 (choosing the active theme in the admin, with the deploy smoke check following the choice) is next.
 - **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
   the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
@@ -48,8 +68,24 @@ Done:
 
   Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
 - Open follow-ups:
-  - #207: index counters, which also replace the windowed footer presence flags.
   - Design audit items 12 (date column width) and 21 (title balance) are not started.
+
+## 2026-11-30
+
+Done:
+- **Analytics, collection (part 2 of 6).** Bundled plugin `stats` (off by default) puts an
+  895 B gzip beacon at the end of reader pages (Do Not Track and GPC respected by default); `POST
+  /_pb/hit` is answered in `entry.mjs` without wasm or D1 and writes to Analytics Engine; the daily
+  salt is an R2 object (`stats/salt/<day>`, created by a conditional put, Cache API in front),
+  never in a backup. Feed GETs count readers by user agent. Bundling a plugin no longer adds D1
+  reads per page (theme and plugin options are one read). Migration 0013 adds `stats_daily`.
+  Open: provisioning, rollup (deletes old salts), read API, admin screen.
+- **Stats off means off.** The hit and the feed count check the R2 marker `plugins/on/stats`
+  (kept 60 s, in the same Cache API entry as the day's salt, so one lookup answers both) before
+  any salt work or write; the plugin route writes a marker for every plugin, `blog deploy` and
+  `blog restore` reconcile them from D1. New plugin.toml `requires = ["STATS"]`: without the
+  binding no beacon, and the admin row asks for a redeploy. Worst hit 10 subrequests (9 for a
+  day's first hit).
 
 ## 2026-11-29
 

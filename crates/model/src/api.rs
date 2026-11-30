@@ -41,9 +41,14 @@ pub const DEFAULT_LIMIT: u32 = 20;
 /// `auth.forbidden`. The origin is what browser writes and passkeys are checked against, so
 /// changing it can lock the owner out, like the `/api/auth` routes tokens may not use. The
 /// Turnstile site key guards sign-in: a leaked owner token must not be able to turn it off.
-/// The daily upload cap joins them: a leaked owner token must not lift it and fill R2.
-pub const SESSION_ONLY_SETTINGS: &[&str] =
-    &["origin", "turnstile_site_key", UPLOAD_DAILY_BYTES_SETTING];
+/// The daily upload cap joins them: a leaked owner token must not lift it and fill R2; so
+/// does the daily write budget: a leaked token must not lift it and spend D1's day.
+pub const SESSION_ONLY_SETTINGS: &[&str] = &[
+    "origin",
+    "turnstile_site_key",
+    UPLOAD_DAILY_BYTES_SETTING,
+    WRITE_DAILY_ROWS_SETTING,
+];
 
 /// Sizes of the PNG renderings of the site icon the admin uploads (`PUT /api/v1/site/icons/{size}`):
 /// 180 is the iOS `apple-touch-icon`, 192 and 512 the manifest's PNG icons.
@@ -68,6 +73,18 @@ pub const UPLOAD_DAILY_BYTES_SETTING: &str = "upload_daily_bytes";
 /// original can carry eight 8 MB sizes.
 pub const DEFAULT_UPLOAD_DAILY_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 
+/// Setting: most D1 rows the writes of one user (all its API tokens and, but for the owner,
+/// its sessions) may write in a UTC day (the owner's own session is not capped). The Free plan allows 100,000 rows written a
+/// day for the whole site: 25,000 lets one leaked token spend a quarter, leaving the owner and
+/// readers' comments room, while thousands of agent saves still fit.
+pub const WRITE_DAILY_ROWS_SETTING: &str = "write_daily_rows";
+pub const DEFAULT_WRITE_DAILY_ROWS: i64 = 25_000;
+/// D1 rows a write under `write_daily_rows` reserves in its day before it runs, replaced by
+/// its real count after. About one draft save (26 to 42 rows measured, 2026-11-30): writes in
+/// flight together cannot all pass just under the cap, and a typical one passes it by a row or
+/// two at most.
+pub const WRITE_ROWS_ESTIMATE: i64 = 40;
+
 /// A setting whose value the API checks: an integer in `min..=max`, `default` while unset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IntSetting {
@@ -78,13 +95,23 @@ pub struct IntSetting {
 }
 
 /// Every setting with a checked value; any other key takes any JSON value.
-pub const INT_SETTINGS: &[IntSetting] = &[IntSetting {
-    key: UPLOAD_DAILY_BYTES_SETTING,
-    // 0 stops uploads; 1 TiB is far past any blog's day and well inside D1's exact integers.
-    min: 0,
-    max: 1 << 40,
-    default: DEFAULT_UPLOAD_DAILY_BYTES,
-}];
+pub const INT_SETTINGS: &[IntSetting] = &[
+    IntSetting {
+        key: UPLOAD_DAILY_BYTES_SETTING,
+        // 0 stops uploads; 1 TiB is far past any blog's day and well inside D1's exact integers.
+        min: 0,
+        max: 1 << 40,
+        default: DEFAULT_UPLOAD_DAILY_BYTES,
+    },
+    IntSetting {
+        key: WRITE_DAILY_ROWS_SETTING,
+        // 0 stops writes by tokens and non-owner sessions; 1,000,000 is ten times the Free
+        // plan's whole day, room for a Paid site (50 million rows a month).
+        min: 0,
+        max: 1_000_000,
+        default: DEFAULT_WRITE_DAILY_ROWS,
+    },
+];
 
 /// A Cloudflare Workers rate limiting binding: at most `limit` calls per key in `period`
 /// seconds, counted per data centre and approximately (docs/ARCHITECTURE.md, Rate limits).
@@ -102,7 +129,7 @@ pub const SEARCH_LIMIT: RateLimit = RateLimit {
     limit: 30,
     period: 60,
 };
-/// API and MCP writes, uploads included, per token or session user.
+/// API and MCP writes, uploads included, per user (all its tokens and sessions).
 pub const WRITE_LIMIT: RateLimit = RateLimit {
     binding: "WRITE_LIMIT",
     limit: 300,

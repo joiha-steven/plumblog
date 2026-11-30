@@ -307,6 +307,27 @@ test("each new message is announced once: an error assertively, a duplicate poli
   }
 });
 
+test("online, a picture chunk a deploy renamed: the row says the admin was updated, announced once, and Retry reloads the page", async () => {
+  const { context, page, problems, release } = await open();
+  try {
+    release();
+    // What a deploy leaves behind: the old chunk name answers 404.
+    await page.route("**/media-client-*.js", (route) => route.fulfill({ status: 404, body: "" }));
+    await send(page, [pngFile("late.png", 11, 7, [9, 9, 9])]);
+    const row = page.locator(".tray .up-row.is-err");
+    await row.waitFor({ timeout: 90_000 });
+    const text = tx("admin.media.up_outdated", { name: "late.png" });
+    assert.equal(await row.locator(".up-msg").innerText(), text);
+    assert.deepEqual(await spoken(page, "assertive"), [text], "spoken once");
+    const reloaded = page.waitForEvent("load");
+    await row.getByRole("button", { name: tx("admin.state.retry") }).click();
+    await reloaded;
+    assert.ok(problems.length > 0 && problems.every((x) => /loading the media client failed/.test(x)), problems.join("\n"));
+  } finally {
+    await context.close();
+  }
+});
+
 for (const width of [375, 1440]) {
   test(`at ${width}px Cancel is centred on its file name's line, and with six files the list ends on a whole row`, async () => {
     const { context, page, problems } = await open({ width, height: width < 600 ? 812 : 900 });

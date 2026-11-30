@@ -241,8 +241,9 @@ test("mock: themes, declarations in the asked language, options and plugin switc
   ok(await mock.call("DELETE", "/api/v1/themes/spring/options"));
   assert.deepEqual(ok(await mock.call("GET", "/api/v1/themes/spring/options")).options, {});
   const plugins = ok(await mock.call("GET", "/api/v1/plugins")).plugins;
-  assert.equal(plugins.length, 4, "three bundled plugins, then one removed from the build");
-  assert.deepEqual(plugins.map((p) => p.available), [true, true, true, false]);
+  assert.equal(plugins.length, 5, "four bundled plugins, then one removed from the build");
+  assert.deepEqual(plugins.map((p) => p.available), [true, true, true, true, false]);
+  assert.deepEqual(plugins.map((p) => p.missing), [[], [], [], ["STATS"], []]);
   ok(await mock.call("PUT", "/api/v1/plugins/reading-progress", { enabled: true }));
   const now = ok(await mock.call("GET", "/api/v1/plugins")).plugins.find((p) => p.name === "reading-progress");
   assert.deepEqual([now.enabled, now.disabled_reason], [true, null]);

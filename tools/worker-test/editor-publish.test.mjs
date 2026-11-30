@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
-import { quietRoutes, startWorker } from "./harness.mjs";
+import { quietRoutes, startWorker, waitForRoute } from "./harness.mjs";
 
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const T = Date.now();
@@ -223,7 +223,7 @@ test("a draft autosaves; published, only Update sends; after a 409 and Keep mine
     await page.getByLabel(tx("admin.editor.title_label")).fill("Round trip");
     await page.locator(".cm-content").click();
     await page.keyboard.type("Draft text.");
-    await page.waitForURL(/\/admin\/posts\/\d+$/, { timeout: 10_000 });
+    await waitForRoute(page, /\/admin\/posts\/\d+$/, { timeout: 10_000 });
     await line("admin.editor.saved");
     const id = Number(new URL(page.url()).pathname.split("/").pop());
     const row = () => w.query(`SELECT markdown, status, version FROM posts WHERE id = ${id}`)[0];

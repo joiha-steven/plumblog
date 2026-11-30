@@ -284,6 +284,7 @@ function coverField(host: FieldsHost): HTMLElement {
       if (!r.ok) {
         console.error(`admin editor: uploading the cover ${f.name} failed: ${r.error.code} (${r.error.status})`);
         draw();
+        if (r.error.code === "outdated") return say(err, t("admin.editor.upload.outdated", { name: f.name }));
         return say(err, r.error.code === "network" ? t("admin.editor.upload.offline") : t("admin.editor.upload.failed", { name: f.name }));
       }
       set(r.value);

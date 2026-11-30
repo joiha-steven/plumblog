@@ -202,3 +202,53 @@ impl SettingsStore for D1Store {
             .map(drop)
     }
 }
+
+/// The plugin route's own writes (`api::v1::settings::plugin_put`), next to the store trait.
+impl D1Store {
+    /// Writes a toggle and returns the `updated_at` it stored: `plugin.updated_at` (the
+    /// request's clock), or one more than the row's last value if that is not later. So every
+    /// write to a row stores its own value, even two in the same millisecond, and a failed
+    /// enable can tell whether D1 still holds its write (`undo_enable`). 2 queries.
+    pub(crate) async fn toggle_plugin(&self, plugin: &PluginState) -> Result<i64> {
+        let up = self.stmt(
+            "toggle_plugin",
+            "INSERT INTO plugins (id, enabled, disabled_reason, updated_at) VALUES (?, ?, ?, ?) \
+             ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, \
+             disabled_reason = excluded.disabled_reason, \
+             updated_at = MAX(excluded.updated_at, plugins.updated_at + 1) \
+             RETURNING updated_at",
+            &[
+                text(&plugin.id),
+                flag(plugin.enabled),
+                opt_text(plugin.disabled_reason.as_deref()),
+                int(plugin.updated_at)?,
+            ],
+        )?;
+        let results = self.batch("toggle_plugin", vec![up, bump(self)?]).await?;
+        Self::batch_ints("toggle_plugin", &results[0])?
+            .first()
+            .and_then(|r| r.get("updated_at").copied())
+            .ok_or_else(|| super::storage("toggle_plugin", "RETURNING gave no updated_at"))
+    }
+
+    /// Puts `back` in place of a failed enable, only while D1 still holds that enable
+    /// (`enabled = 1` and the `updated_at` `toggle_plugin` returned for it). True if it did.
+    /// 2 queries.
+    pub(crate) async fn undo_enable(&self, back: &PluginState, written: i64) -> Result<bool> {
+        let up = self.stmt(
+            "undo_enable",
+            "UPDATE plugins SET enabled = ?, disabled_reason = ?, \
+             updated_at = MAX(?, updated_at + 1) \
+             WHERE id = ? AND enabled = 1 AND updated_at = ?",
+            &[
+                flag(back.enabled),
+                opt_text(back.disabled_reason.as_deref()),
+                int(back.updated_at)?,
+                text(&back.id),
+                int(written)?,
+            ],
+        )?;
+        let results = self.batch("undo_enable", vec![up, bump(self)?]).await?;
+        Ok(Self::changes("undo_enable", &results[0])? == 1)
+    }
+}
