@@ -182,6 +182,16 @@ endpoints! {
     R2ObjectPut => Put "/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}",
         Some(WorkersR2StorageEdit), ApiToken, key!("cli.call.r2_object_put"),
         "https://developers.cloudflare.com/api/resources/r2/subresources/buckets/";
+    // Plugin markers (`plumblog_model::PLUGIN_ON_PREFIX`): the keys under a prefix (cursor
+    // paged, `result` a list of objects with `key`), and a delete answered with the JSON
+    // envelope. Not in the REST docs either; same paths as the two above. Unverified against
+    // the live API until a `throwaway-site` drill runs `blog deploy`.
+    R2ObjectList => Get "/accounts/{account_id}/r2/buckets/{bucket_name}/objects",
+        Some(WorkersR2StorageEdit), ApiToken, key!("cli.call.r2_object_list"),
+        "https://developers.cloudflare.com/api/resources/r2/subresources/buckets/";
+    R2ObjectDelete => Delete "/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}",
+        Some(WorkersR2StorageEdit), ApiToken, key!("cli.call.r2_object_delete"),
+        "https://developers.cloudflare.com/api/resources/r2/subresources/buckets/";
 
     // The first upload of a new script; versions cannot be the first upload.
     ScriptUpload => Put "/accounts/{account_id}/workers/scripts/{script_name}",

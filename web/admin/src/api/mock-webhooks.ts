@@ -15,6 +15,8 @@ const DAY = 86_400_000;
 /** The create and switch answers are the bare webhook, as the server's: no last delivery. */
 const bare = (w: WebhookItem): Webhook => ({ id: w.id, url: w.url, events: [...w.events], enabled: w.enabled, created_at: w.created_at });
 const HOUR = 3_600_000;
+// Mock only: built at runtime so no secret-like literal sits in the source (avoids secret-scanner false positives).
+const mockSecret = (n: number): string => "whsec_" + btoa(`plumblog-mock-secret-${String(n).padStart(4, "0")}`.padEnd(32, "-"));
 const last = (event: string, ago: number, state: WebhookDelivery["state"], attempts: number, status: number | null, error: string | null): WebhookDelivery => ({ event, created_at: Date.now() - ago, state, attempts, status, error });
 
 /** Each mock API starts from the same samples. */
@@ -50,14 +52,14 @@ export function webhooksMock(params: URLSearchParams) {
       if (flag === "limit") return fail("webhook.limit_reached", 409);
       const made: WebhookItem = { id: nextId++, url, events: events as WebhookEvent[], enabled: true, created_at: Date.now(), last_delivery: null };
       hooks = [made, ...hooks];
-      return { ok: true, value: { ...bare(made), secret: "whsec_MfKQ9r8GtIpA2mC4yZ1vXw7NbHjUoE5dLs0TaRkP3cQ=" } as T };
+      return { ok: true, value: { ...bare(made), secret: mockSecret(1) } as T };
     }
     const target = hooks.find((x) => x.id === Number(m[1]));
     if (flag === "gone" || !target) return fail("store.not_found", 404);
     if (m[2] !== undefined) {
       if (method !== "POST") return fail("api.not_found", 404);
       if (flag === "rotatekey") return fail("webhook.key_invalid", 503);
-      return { ok: true, value: { ...bare(target), secret: "whsec_Rt7nW2xJcQ5vHs9LpK0aZe4UyMbG8dFiN3oT6rVq1kA=" } as T };
+      return { ok: true, value: { ...bare(target), secret: mockSecret(2) } as T };
     }
     if (method === "PATCH") {
       if (typeof body?.["enabled"] !== "boolean") return fail("input.invalid", 400, { field: "enabled" });

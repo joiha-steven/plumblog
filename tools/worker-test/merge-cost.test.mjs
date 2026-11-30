@@ -74,15 +74,17 @@ async function mergeCost(src, into) {
   return { statements: Number(lines[0][1]), rows: Number(lines[0][2]), parts: lines[0][3] };
 }
 
-// Measured on local D1 (miniflare, SQLite): 0 posts 1 row, 100 posts 366, 2,000 posts 7,206, about
-// 3.6 per post: 1 version bump, 2 per new link (row + `post_tags_tag` entry; posts that already
-// carry the target add none), 1 per cascaded link delete, plus the tag row and 4 redirect rows.
-// Bounds are measured + ~5%. Whether billed D1 also counts the cascaded delete's index entry
-// (up to ~9,300 rows for 2,000 posts) is not measured: see docs/ARCHITECTURE.md.
+// Measured on local D1 (miniflare, SQLite): 0 posts 1 row, 100 posts 528, 2,000 posts 10,408, about
+// 5.2 per post: 1 version bump, 4 per new link (row + `post_tags_tag` entry, and the counter
+// trigger of migration 0016 raising the target's `tag_counts` row + its `tag_counts_lang` entry;
+// posts that already carry the target add none), 1 per cascaded link delete (its counter
+// decrement matches nothing: the source's counter rows go by cascade first, 1 each), plus the tag
+// row and 4 redirect rows. Before the counters (#247) it was 366 and 7,206. Bounds are measured
+// + ~5%. Real D1 bills a deleted row once too, index entries aside (PR #247's drill).
 const CASES = [
   { n: 0, max: 5 },
-  { n: 100, max: 400 },
-  { n: 2000, max: 7600 },
+  { n: 100, max: 555 },
+  { n: 2000, max: 10900 },
 ];
 
 for (const [k, { n, max }] of CASES.entries()) {
