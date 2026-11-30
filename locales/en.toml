@@ -1622,6 +1622,7 @@ deleted = "{name} deleted."
 merge_title = "Merge {name}"
 pick_none = "Nothing matches. Type part of the name."
 merge_into = "Into"
+merge_denied = "You don't have permission to merge."
 merge_submit = "Merge"
 merged = "{from} merged into {into}."
 

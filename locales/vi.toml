@@ -1601,6 +1601,7 @@ deleted = "Đã xoá {name}."
 merge_title = "Gộp {name}"
 pick_none = "Không có gì khớp. Gõ một phần của tên."
 merge_into = "Vào"
+merge_denied = "Bạn không có quyền gộp."
 merge_submit = "Gộp"
 merged = "Đã gộp {from} vào {into}."
 

@@ -151,7 +151,7 @@ test("two quick searches fetch a page once: no duplicate suggestions", async () 
 });
 
 for (const [name, answer, text] of [
-  ["403 says there is no permission", err("auth.forbidden", 403), "admin.state.no_permission_title"],
+  ["403 says you may not merge", err("auth.forbidden", 403), "admin.taxa.merge_denied"],
   ["a dropped connection says it cannot reach the blog", err("network", 0), "admin.state.network_title"],
   ["any other failure says something went wrong", err("internal", 500), "admin.state.error_title"],
 ]) {
@@ -166,7 +166,9 @@ for (const [name, answer, text] of [
   });
 }
 
-test("row menu: opens into the menu, Tab order is the items, Escape returns focus to the button", async () => {
+// happy-dom has no default key actions, so only what our own handlers do is checked here: the
+// real Enter / Space / Tab / Escape walk is tools/worker-test/row-menu-keys.test.mjs, in Chrome.
+test("row menu: opens into the first item, items are tab stops, Escape handler closes and refocuses, an item runs and closes", async () => {
   document.body.replaceChildren();
   const hits = [];
   const btn = m.rowMenu("More", [["One", () => hits.push(1)], ["Two", () => hits.push(2)]]);
@@ -178,18 +180,10 @@ test("row menu: opens into the menu, Tab order is the items, Escape returns focu
   assert.equal(pop().getAttribute("role"), "dialog");
   assert.equal(document.activeElement, items[0], "focus moves to the first item");
   assert.ok(items.every((i) => i.tabIndex >= 0 && i.type === "button"), "every item is a tab stop");
-  items[1].focus();
-  assert.equal(document.activeElement, items[1]);
   document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   assert.equal(pop(), null, "Escape closes it");
   assert.equal(btn.getAttribute("aria-expanded"), "false");
   assert.equal(document.activeElement, btn, "focus is back on the button");
-  // Enter and Space on a native button fire click, which toggles it the same way.
-  btn.click();
-  assert.ok(pop());
-  btn.click();
-  assert.equal(pop(), null, "a second press closes it");
-  assert.equal(document.activeElement, btn);
   btn.click();
   document.querySelectorAll(".pop .menu-item")[1].click();
   assert.deepEqual(hits, [2]);

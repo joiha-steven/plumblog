@@ -86,7 +86,7 @@ export function picker(api: Api, key: "tags" | "series", skip: number, show: (x:
     at = hits.length ? 0 : -1;
     list.replaceChildren(...hits.map((x, i) => h("a", { id: `tx-opt-${i}`, role: "option", href: "#", onclick: (e: Event) => (e.preventDefault(), choose(x)) }, h("span", { class: "lbl" }, show(x)))));
     input.setAttribute("aria-expanded", String(hits.length > 0));
-    note.textContent = r.failed ? (r.failed.code === "network" || !r.failed.status ? t("admin.state.network_title") : r.failed.status === 403 ? t("admin.state.no_permission_title") : t("admin.state.error_title")) : hits.length ? "" : t("admin.taxa.pick_none");
+    note.textContent = r.failed ? (r.failed.code === "network" || !r.failed.status ? t("admin.state.network_title") : r.failed.status === 403 ? t("admin.taxa.merge_denied") : t("admin.state.error_title")) : hits.length ? "" : t("admin.taxa.pick_none");
     mark();
   };
   input.addEventListener("input", () => void run());
