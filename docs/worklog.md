@@ -6,6 +6,7 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Installed themes and plugins in Settings (option B, part 1).** Appearance lists the themes and Plugins lists every bundled plugin with version, translated description and author; the API and MCP lists carry the same (`?lang=`). Three sample plugins (`reading-progress`, `back-to-top`, `external-links`) and a plugin-writing guide (`guides/plugin-writing.md`). Part 2 (choosing the active theme in the admin, with the deploy smoke check following the choice) is next.
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).

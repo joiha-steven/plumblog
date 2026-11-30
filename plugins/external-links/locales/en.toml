@@ -1,0 +1,9 @@
+[meta]
+description = "Marks links to other sites in a post with a small arrow, and can open them in a new tab."
+
+[external]
+label = "opens another site"
+
+[options]
+new_tab = "Open in a new tab"
+new_tab_help = "Links to other sites open in a new tab."

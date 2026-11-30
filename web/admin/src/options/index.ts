@@ -7,9 +7,9 @@
 import type { Api, ApiError } from "../api/client";
 import type { OptionDeclarations, ThemeList } from "../api/model.gen";
 import { h } from "../dom";
-import { activeThemePaths, getOnce } from "../early";
+import { activeThemePaths, getOnce, listPath } from "../early";
 import { lang, t } from "../i18n";
-import { chunkFailed, empty, failed, sectionTop } from "../ui";
+import { chunkFailed, empty, failed, forbidden, sectionTop, themeList } from "../ui";
 import { optionsForm } from "./form";
 
 // The Plugins screen reaches the form code through this chunk, as its own chunk is kept small.
@@ -32,24 +32,24 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
     h("div", { class: "sec", role: "alert" }, h("h2", {}, t("admin.settings.appearance")), h("p", {}, name ? t("admin.options.unavailable", { name }) : t("admin.options.unavailable_bare")));
 
   const load = (): void => {
-    const { top, below } = sectionTop(box, t("admin.settings.appearance"), t("admin.options.appearance_hint"));
+    const { below } = sectionTop(box, t("admin.settings.appearance"), t("admin.options.appearance_hint"));
     void (async () => {
-      // The alias answers for the active theme without the theme list: one request fewer, and no
-      // answer to wait for before the next (the list is only read to name a theme that did not load).
-      const r = await loadOptions(api, "", activeThemePaths() as [string, string]);
-      if (!r.ok) {
-        if (r.error.code !== "theme.unavailable") return box.replaceChildren(failed(r.error, load));
-        // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
-        const list = await api.call<ThemeList>("GET", "/api/v1/themes");
-        return box.replaceChildren(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined));
+      // The alias answers for the active theme without the theme list, so the two reads run side by
+      // side (both started at boot): the list only names themes, and any theme that did not load.
+      const [r, list] = await Promise.all([loadOptions(api, "", activeThemePaths() as [string, string]), getOnce<ThemeList>(api, listPath("themes"))]);
+      if (!list.ok && list.error.code === "auth.forbidden") return box.replaceChildren(forbidden());
+      // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
+      if (!r.ok && r.error.code === "theme.unavailable") {
+        return box.replaceChildren(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined), ...(list.ok ? [themeList(list.value.themes)] : []));
       }
+      if (!list.ok) return box.replaceChildren(failed(list.error, load));
+      if (!r.ok) return box.replaceChildren(failed(r.error, load));
+      const themes = themeList(list.value.themes);
       const path = `/api/v1/themes/${enc(r.decls.name)}`;
-      const v = r.decls.version;
-      top.append(h("p", { class: "hint" }, v ? t("admin.options.theme_line", { name: r.decls.name, version: v }) : t("admin.options.theme_line_bare", { name: r.decls.name })));
       if (r.decls.options.length === 0) {
-        return below(empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
+        return below(themes, empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
       }
-      below(await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app" }));
+      below(themes, await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app" }));
     })().catch((e: unknown) => box.replaceChildren(chunkFailed("settings form", e, load, offline)));
   };
   load();

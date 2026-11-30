@@ -1,4 +1,8 @@
 # Text of the spring theme, Vietnamese.
+[meta]
+# One line shown in the installed themes list.
+description = "Giao diện nhẹ nhàng, chữ không chân, đen trắng với một màu nhấn. Ưu tiên việc đọc."
+
 [site]
 # The page description when the site and the page have none.
 description_fallback = "Bài viết từ {site}"

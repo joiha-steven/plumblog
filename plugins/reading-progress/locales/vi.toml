@@ -1,0 +1,8 @@
+[meta]
+description = "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài."
+
+[options]
+thickness = "Độ dày thanh"
+thickness_help = "Chiều cao của thanh tiến độ đọc."
+thickness_thin = "Mảnh"
+thickness_thick = "Dày"

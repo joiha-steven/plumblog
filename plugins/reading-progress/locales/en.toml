@@ -1,0 +1,8 @@
+[meta]
+description = "A thin bar at the top of each post that fills as the reader scrolls through it."
+
+[options]
+thickness = "Bar thickness"
+thickness_help = "How tall the progress bar is."
+thickness_thin = "Thin"
+thickness_thick = "Thick"

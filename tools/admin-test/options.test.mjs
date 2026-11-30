@@ -115,7 +115,7 @@ const THEME = DECLS(
     { key: "reading", label: "Reading", label_key: "g.reading", icon: null },
   ],
 );
-const ACTIVE = { name: "spring", version: "0.2.0", active: true, source: "embedded", available: true };
+const ACTIVE = { name: "spring", version: "0.2.0", description: null, author: null, active: true, source: "embedded", available: true };
 
 /** `routes` maps "METHOD path" to a result; GETs of the lists default to the fixtures above. */
 async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, plugins = [], pluginDecls = {}, pluginStored = {}, offline: off = false, fail = {}, hold = false, mod = m } = {}) {
@@ -131,8 +131,9 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
       const key = `${method} ${path.split("?")[0]}`;
       if (fail[key]) return { ok: false, error: fail[key] };
       if (method === "GET") {
-        if (path === "/api/v1/themes") return ok({ themes });
-        if (path === "/api/v1/plugins") return ok({ plugins });
+        // Only the `?lang=` URLs answer: the screens must ask for the list in the UI language.
+        if (path === "/api/v1/themes?lang=en") return ok({ themes });
+        if (path === "/api/v1/plugins?lang=en") return ok({ plugins });
         let hit = /^\/api\/v1\/themes\/([^/]+)\/declarations/.exec(path);
         if (hit) return ok(decls);
         if (/^\/api\/v1\/themes\/[^/]+\/options$/.test(path)) return ok({ options: stored });
@@ -173,7 +174,8 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
 test("Appearance: each field type renders with its limits", async () => {
   const s = await mount("appearance");
   assert.match(s.$("header.sec").textContent, /Appearance/);
-  assert.match(s.$("header.sec").textContent, /Theme spring, version 0\.2\.0/);
+  // The theme list names the active theme and version; the header no longer repeats it.
+  assert.doesNotMatch(s.$("header.sec").textContent, /version/);
   const title = s.$("#app-title");
   assert.equal(title.getAttribute("maxlength"), "60");
   assert.equal(title.getAttribute("placeholder"), "Hello");
@@ -349,7 +351,7 @@ test("Appearance: a theme with no options, a failed load and a retry", async () 
     call: async (method, path) => {
       calls.push(path);
       if (fails) return { ok: false, error: { code: "network", status: 0 } };
-      if (path === "/api/v1/themes") return { ok: true, value: { themes: [ACTIVE] } };
+      if (path === "/api/v1/themes?lang=en") return { ok: true, value: { themes: [ACTIVE] } };
       if (path.includes("declarations")) return { ok: true, value: THEME };
       return { ok: true, value: { options: {} } };
     },
@@ -369,12 +371,47 @@ test("Appearance: a theme with no options, a failed load and a retry", async () 
 });
 
 test("Appearance: a bound theme that did not load is said plainly, with no form", async () => {
-  const bad = { name: "journal", version: null, active: false, source: "pushed", available: false };
+  const bad = { name: "journal", version: null, description: null, author: null, active: false, source: "pushed", available: false };
   // The server answers the alias 409 when the bound theme did not load; the list names it.
   const gone = { code: "theme.unavailable", status: 409 };
   const b = await mount("appearance", { themes: [ACTIVE, bad], fail: { "GET /api/v1/themes/_active/declarations": gone } });
   assert.match(b.$("[role=alert]").textContent, /The theme journal did not load/);
   assert.equal(b.$("form"), null);
+  const rows = [...b.box.querySelectorAll("section[aria-label=Themes] .pk")];
+  assert.equal(rows.length, 2, "the list stays");
+  assert.match(rows[1].textContent, /journal.*Did not load/);
+  assert.equal(rows[1].querySelector(".usr-tag"), null);
+});
+
+test("Appearance: a theme that did not load is a plain row; the active theme's form still shows", async () => {
+  const bad = { name: "journal", version: null, description: null, author: null, active: false, source: "pushed", available: false };
+  const a = await mount("appearance", { themes: [ACTIVE, bad] });
+  const rows = [...a.box.querySelectorAll("section[aria-label=Themes] .pk")];
+  assert.match(rows[1].textContent, /journal.*Did not load/);
+  assert.equal(rows[1].querySelector(".usr-tag"), null);
+  assert.ok(a.$("form"));
+});
+
+test("Appearance: every theme is a row with version, description, author and an Active badge on the active one, then one hint", async () => {
+  const pushed = { name: "journal", version: "1.2.0", description: "Serif.", author: "Lan", active: false, source: "pushed", available: true };
+  const s = await mount("appearance", { themes: [{ ...ACTIVE, description: "Calm.", author: "plumblog" }, pushed] });
+  const sec = s.$("section[aria-label=Themes]");
+  const rows = [...sec.querySelectorAll(".pk")];
+  assert.deepEqual(rows.map((r) => r.querySelector(".pk-name").textContent), ["spring0.2.0", "journal1.2.0"]);
+  assert.match(rows[0].textContent, /Calm\..*by plumblog.*Active/);
+  assert.match(rows[1].textContent, /Serif\..*by Lan/);
+  assert.doesNotMatch(rows[1].textContent, /Active/);
+  assert.equal(sec.querySelector("button"), null, "no switching yet");
+  assert.equal(sec.querySelector("p.hint code").textContent, "blog theme push <folder>");
+  assert.equal(sec.querySelector("p.hint").textContent, "Add a theme with blog theme push <folder>");
+  assert.ok(s.$("header.sec").compareDocumentPosition(sec) & 4, "the list is above the options form");
+  assert.ok(sec.compareDocumentPosition(s.$("form")) & 4);
+});
+
+test("Appearance: a writer's 403 on the theme list is a plain no-permission message", async () => {
+  const w = await mount("appearance", { fail: { "GET /api/v1/themes": { code: "auth.forbidden", status: 403 } } });
+  assert.match(w.box.textContent, /Only the owner can open Settings/);
+  assert.equal(w.$("form"), null);
 });
 
 test("Settings list shows Appearance and Plugins for the owner only", async () => {
@@ -387,9 +424,9 @@ test("Settings list shows Appearance and Plugins for the owner only", async () =
 });
 
 const PLUGINS = [
-  { name: "news", enabled: true, disabled_reason: null, updated_at: 1 },
-  { name: "bar", enabled: false, disabled_reason: "it failed", updated_at: 2 },
-  { name: "quiet", enabled: false, disabled_reason: null, updated_at: 3 },
+  { name: "news", version: "1.0.0", description: "News bar.", author: null, enabled: true, disabled_reason: null, updated_at: 1, available: true },
+  { name: "bar", version: "1.0.0", description: null, author: "plumblog", enabled: false, disabled_reason: "it failed", updated_at: 2, available: true },
+  { name: "quiet", version: "1.0.0", description: null, author: null, enabled: false, disabled_reason: null, updated_at: 3, available: true },
 ];
 const PDECLS = {
   news: DECLS("news", [opt("heading", "short_text", { default: "Join", max_len: 40 })]),
@@ -399,10 +436,11 @@ const PDECLS = {
 
 test("Plugins: each plugin has a switch; a disabled reason is told in plain words", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
-  const rows = [...s.box.querySelectorAll("section.sec label.opt")];
+  const rows = [...s.box.querySelectorAll("section.sec .pk")];
   assert.equal(rows.length, 3);
   assert.deepEqual(rows.map((r) => r.querySelector("input").checked), [true, false, false]);
-  assert.match(rows[0].textContent, /news.*On/);
+  assert.match(rows[0].textContent, /news1\.0\.0.*News bar\..*On/);
+  assert.match(rows[1].textContent, /bar1\.0\.0.*by plumblog/);
   assert.match(rows[1].textContent, /Turned off automatically: it failed/);
   assert.match(rows[2].textContent, /quiet.*Off/);
   assert.equal(rows[0].querySelector("input").getAttribute("role"), "switch");
@@ -410,12 +448,12 @@ test("Plugins: each plugin has a switch; a disabled reason is told in plain word
 
 test("Plugins: switching sends PUT, clears the reason, and a refused switch goes back with a message", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/quiet": { code: "internal", status: 500 } } });
-  const sw = (i) => s.box.querySelectorAll("section.sec label.opt input")[i];
+  const sw = (i) => s.box.querySelectorAll("section.sec .pk input.sw")[i];
   sw(1).checked = true;
   sw(1).dispatchEvent(new win.Event("change", { bubbles: true }));
   await settle();
   assert.deepEqual(s.writes().map((c) => [c.method, c.path, c.body]), [["PUT", "/api/v1/plugins/bar", { enabled: true }]]);
-  const row = s.box.querySelectorAll("section.sec label.opt")[1];
+  const row = s.box.querySelectorAll("section.sec .pk")[1];
   assert.doesNotMatch(row.textContent, /failed/);
   assert.match(row.textContent, /On/);
   sw(2).checked = true;
@@ -425,6 +463,51 @@ test("Plugins: switching sends PUT, clears the reason, and a refused switch goes
   assert.match(s.box.querySelectorAll("section.sec .err")[2].textContent, /quiet was not changed/);
   s.go(true);
   assert.equal(sw(0).disabled, true, "no switching offline");
+});
+
+test("Plugins: one hint under the list names the folder and the deploy command; the empty state has it too", async () => {
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+  const hint = s.$("section.sec p.hint");
+  assert.equal(hint.textContent, "Plugins come with the build: add a folder to plugins/ and run blog deploy.");
+  assert.deepEqual([...hint.querySelectorAll("code")].map((c) => c.textContent), ["plugins/", "blog deploy"]);
+  const e = await mount("plugins", { plugins: [] });
+  assert.match([...e.box.querySelectorAll("p.hint")].at(-1).textContent, /blog deploy/);
+});
+
+test("Plugins: a plugin removed from the build says so; it can be switched off if stored on, never on", async () => {
+  const gone = { name: "old", version: null, description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: false };
+  const gone2 = { ...gone, name: "older", enabled: false };
+  const s = await mount("plugins", { plugins: [PLUGINS[0], gone, gone2], pluginDecls: PDECLS });
+  const rows = [...s.box.querySelectorAll("section.sec .pk")];
+  assert.match(rows[1].textContent, /old.*Removed from this build/);
+  const sw = (i) => rows[i].querySelector("input.sw");
+  assert.equal(sw(1).disabled, false, "still on: can be turned off");
+  assert.equal(sw(2).disabled, true, "off: cannot come back");
+  assert.equal(s.$(".seg"), null, "removed plugins are not in the options picker");
+  sw(1).checked = false;
+  sw(1).dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.deepEqual(s.writes().map((c) => [c.method, c.path, c.body]), [["PUT", "/api/v1/plugins/old", { enabled: false }]]);
+  assert.equal(sw(1).disabled, true, "now off, so locked");
+});
+
+test("Plugins: a refused switch (403) says why in plain words; a writer sees a no-permission message, not a broken screen", async () => {
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/quiet": { code: "auth.forbidden", status: 403 } } });
+  const sw = s.box.querySelectorAll("section.sec .pk input.sw")[2];
+  sw.checked = true;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.match(s.box.querySelectorAll("section.sec .err")[2].textContent, /Only the owner can change settings/);
+  const w = await mount("plugins", { fail: { "GET /api/v1/plugins": { code: "auth.forbidden", status: 403 } } });
+  assert.match(w.box.textContent, /Only the owner can open Settings/);
+  assert.equal(w.$("input.sw"), null);
+});
+
+test("Plugins: offline disables every switch while the list stays readable", async () => {
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, offline: true });
+  assert.deepEqual([...s.box.querySelectorAll("section.sec .pk input.sw")].map((i) => i.disabled), [true, true, true]);
+  s.go(false);
+  assert.deepEqual([...s.box.querySelectorAll("section.sec .pk input.sw")].map((i) => i.disabled), [false, false, false]);
 });
 
 test("Plugins: one tab per plugin, each with its own form and paths", async () => {
@@ -466,29 +549,31 @@ test("Plugins: no plugins is an empty state, a failed list can be retried", asyn
   assert.ok(f.$("[role=alert]"));
 });
 
-test("Appearance: the active theme is asked for by the alias, with no theme list", async () => {
+test("Appearance: the active theme is asked for by the alias, beside the list, all three out at once", async () => {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
   const calls = [];
   const api = {
     call: async (method, path) => {
       calls.push(path);
-      if (path === "/api/v1/themes") return { ok: true, value: { themes: [ACTIVE] } };
+      if (path === "/api/v1/themes?lang=en") return { ok: true, value: { themes: [ACTIVE] } };
       if (path.includes("declarations")) return { ok: true, value: THEME };
       return { ok: true, value: { options: {} } };
     },
   };
   m.startThemes(api);
-  // Before any answer has been read: both are out, and the list is not read at all.
+  // Before any answer has been read: all three are out, none waits for another.
   assert.deepEqual(calls, [
     "/api/v1/themes/_active/declarations?lang=en",
     "/api/v1/themes/_active/options",
+    "/api/v1/themes?lang=en",
   ]);
   const box = document.createElement("div");
   document.body.append(box);
   m.mountSettings(box, api, { role: "owner", offline: () => false, section: "appearance" });
   await settle();
   assert.ok(box.querySelector("form"), "the form is drawn from the early answers");
-  assert.equal(calls.length, 2, "nothing was fetched again");
+  assert.equal(calls.length, 3, "nothing was fetched again");
+  assert.ok(box.querySelector("section[aria-label=Themes]"), "the list is drawn from its early answer");
 });
 
 test("Appearance (split build): extra.ts is fetched only for a theme that declares an image or a list", async () => {
@@ -592,7 +677,7 @@ test("Plugins (split build): the options chunk gone says so and retries; a refus
     assert.ok(log.some((l) => /plugin options failed to load/.test(l)));
     // A refused switch while the form code is gone: the line is the plain one, the switch is usable again.
     s.go(false);
-    const sw = s.box.querySelectorAll("section.sec label.opt input")[2];
+    const sw = s.box.querySelectorAll("section.sec .pk input.sw")[2];
     sw.checked = true;
     sw.dispatchEvent(new win.Event("change", { bubbles: true }));
     await settle();
@@ -611,7 +696,7 @@ test("Plugins: the heading drawn early stays through the load", async () => {
   const box = document.createElement("div");
   document.body.append(box);
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
-  const api = { call: async (_m, path) => (path === "/api/v1/plugins" ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
+  const api = { call: async (_m, path) => (path === "/api/v1/plugins?lang=en" ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
   m.mountSettings(box, api, { role: "owner", offline: () => false, section: "plugins" });
   const head = box.querySelector("header.sec");
   assert.ok(head, "settings draws the heading at once");

@@ -1,6 +1,7 @@
 /** Shared pieces every screen composes (styles: web/admin/css/components.css). */
 
 import type { ApiError } from "./api/client";
+import type { ThemeInfo } from "./api/model.gen";
 import { type Child, h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { t } from "./i18n";
@@ -196,3 +197,54 @@ export function toast(text: string, ms = 2600, link?: { text: string; href: stri
   document.body.append(el);
   toastTimer = setTimeout(() => el.remove(), ms);
 }
+
+/** One installed theme or plugin: name and version, description, author, then an optional trailing control. */
+export function extRow(o: { id: string; name: string; version: string | null; description: string | null; author: string | null; state?: HTMLElement | null; extra?: HTMLElement | null; end?: Child }): HTMLElement {
+  return h(
+    "div",
+    { class: "pk ext", role: "listitem" },
+    h(
+      "div",
+      { class: "pk-main" },
+      h("div", { class: "pk-name", id: o.id }, o.name, o.version ? h("span", { class: "ext-ver" }, o.version) : null),
+      o.description ? h("p", { class: "ext-desc" }, o.description) : null,
+      o.author ? h("div", { class: "pk-meta" }, h("span", {}, t("admin.options.by", { author: o.author }))) : null,
+      o.state ? h("div", { class: "pk-meta" }, o.state) : null,
+      o.extra ?? null,
+    ),
+    o.end ? h("div", { class: "pk-end" }, o.end) : null,
+  );
+}
+
+/** A sentence whose `{folder}`-style placeholders are shown as code (the commands are not translated). */
+export function withCode(say: (args: Record<string, string>) => string, code: Record<string, string>): Child[] {
+  const mark = (n: string): string => `\uE000${n}\uE001`;
+  const text = say(Object.fromEntries(Object.keys(code).map((n) => [n, mark(n)])));
+  return text.split(/\uE000|\uE001/).map((part, i) => (i % 2 ? h("code", {}, code[part] ?? part) : part));
+}
+
+/** A reader without the owner's permission gets a plain message, never a broken screen. */
+export function forbidden(): HTMLElement {
+  return empty({ icon: "lock", title: t("admin.state.no_permission_title"), hint: t("admin.state.no_permission_hint"), full: true });
+}
+
+const themeRow = (x: ThemeInfo): HTMLElement =>
+  extRow({
+    id: `theme-${x.name}`,
+    name: x.name,
+    version: x.version,
+    description: x.description,
+    author: x.author,
+    state: x.available ? null : h("span", {}, t("admin.options.theme_unloaded")),
+    end: x.active ? h("span", { class: "usr-tag" }, t("admin.options.active")) : null,
+  });
+
+/** Every theme as a row; a trailing action (switching theme) fits in the row's end slot. */
+export const themeList = (themes: ThemeInfo[]): HTMLElement =>
+  h(
+    "section",
+    { class: "sec", "aria-label": t("admin.options.themes") },
+    h("h3", { class: "grp" }, t("admin.options.themes")),
+    h("div", { class: "pk-list", role: "list" }, ...themes.map(themeRow)),
+    h("p", { class: "hint" }, ...withCode((a) => t("admin.options.themes_add", a), { command: "blog theme push <folder>" })),
+  );

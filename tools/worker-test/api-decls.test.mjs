@@ -4,7 +4,7 @@
 // only for their gate and 404; crates/render/tests/extensions.rs covers a loaded plugin.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { after, before, test } from "node:test";
 
 import * as gen from "../../web/admin/src/api/model.gen.ts";
@@ -82,9 +82,32 @@ async function mcp(method, params) {
 test("the theme list shows the embedded default theme, active", async () => {
   const { themes } = shaped("theme_list", await get("/api/v1/themes"));
   const version = theme("theme.toml").match(/^version = "(.*)"$/m)[1];
-  assert.deepEqual(themes, [{ name: "spring", version, active: true, source: "embedded", available: true }]);
+  const description = (lang) => theme(`locales/${lang}.toml`).match(/^\[meta\]\n(?:#.*\n)?description = "(.*)"$/m)[1];
+  assert.deepEqual(themes, [
+    { name: "spring", version, description: description("en"), author: "plumblog", active: true, source: "embedded", available: true },
+  ]);
   // Any signed-in caller, like theme option values.
   shaped("theme_list", await get("/api/v1/themes", WRITER));
+  // Description in the asked language, English for one the theme lacks.
+  const vi = shaped("theme_list", await get("/api/v1/themes?lang=vi_VN")).themes[0];
+  assert.equal(vi.description, description("vi"));
+  assert.equal(shaped("theme_list", await get("/api/v1/themes?lang=fr")).themes[0].description, description("en"));
+});
+
+// The bundled plugins are the folders of plugins/, each with `[meta] description` in its locales.
+const bundled = readdirSync(new URL("../../plugins/", import.meta.url), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+const pluginDescription = (name, lang) =>
+  /^description = "(.*)"$/m.exec(readFileSync(new URL(`../../plugins/${name}/locales/${lang}.toml`, import.meta.url), "utf8"))[1];
+
+test("the plugin list names every bundled plugin, off until enabled, for any signed-in caller", async () => {
+  assert.ok(bundled.length >= 3, "the sample plugins are bundled");
+  const en = shaped("plugin_list", await get("/api/v1/plugins")).plugins;
+  assert.deepEqual(en.map((p) => [p.name, p.enabled, p.available, p.updated_at, p.author]), bundled.map((n) => [n, false, true, null, "plumblog"]));
+  assert.deepEqual(en.map((p) => p.description), bundled.map((n) => pluginDescription(n, "en")));
+  // Description in the asked language, for writers too.
+  const vi = shaped("plugin_list", await get("/api/v1/plugins?lang=vi", WRITER)).plugins;
+  assert.deepEqual(vi.map((p) => p.description), bundled.map((n) => pluginDescription(n, "vi")));
+  refused(await get("/api/v1/plugins", null), 401, "auth.unauthenticated");
 });
 
 test("the default theme's declarations match its theme.toml", async () => {

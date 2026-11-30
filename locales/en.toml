@@ -1081,8 +1081,6 @@ plugins = "Plugins"
 
 [admin.options]
 appearance_hint = "Choices the active theme offers. Readers see a change as soon as you save it."
-theme_line = "Theme {name}, version {version}"
-theme_line_bare = "Theme {name}"
 unavailable = "The theme {name} did not load, so its options cannot be shown. Push the theme again, then come back here."
 unavailable_bare = "The theme did not load, so its options cannot be shown. Push the theme again, then come back here."
 no_options = "This theme has no options"
@@ -1124,6 +1122,13 @@ plugin_pick = "Plugin options"
 plugin_options = "Options of {name}"
 plugin_no_options = "This plugin has no options."
 plugin_missing = "This plugin is not installed on the site, so there is nothing to show."
+plugin_removed = "Removed from this build"
+plugins_add = "Plugins come with the build: add a folder to {folder} and run {command}."
+themes = "Themes"
+themes_add = "Add a theme with {command}"
+theme_unloaded = "Did not load"
+active = "Active"
+by = "by {author}"
 
 [admin.status]
 draft = "Draft"

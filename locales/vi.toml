@@ -1060,8 +1060,6 @@ plugins = "Tiện ích"
 
 [admin.options]
 appearance_hint = "Những lựa chọn mà giao diện đang dùng cho phép. Người đọc thấy thay đổi ngay khi bạn lưu."
-theme_line = "Giao diện {name}, phiên bản {version}"
-theme_line_bare = "Giao diện {name}"
 unavailable = "Giao diện {name} chưa tải được nên chưa hiện được các tùy chọn của nó. Hãy đẩy giao diện lên lại rồi quay lại đây."
 unavailable_bare = "Giao diện chưa tải được nên chưa hiện được các tùy chọn của nó. Hãy đẩy giao diện lên lại rồi quay lại đây."
 no_options = "Giao diện này không có tùy chọn"
@@ -1103,6 +1101,13 @@ plugin_pick = "Tùy chọn của tiện ích"
 plugin_options = "Tùy chọn của {name}"
 plugin_no_options = "Tiện ích này không có tùy chọn."
 plugin_missing = "Tiện ích này chưa được cài trên trang nên không có gì để hiện."
+plugin_removed = "Đã bị gỡ khỏi bản dựng này"
+plugins_add = "Tiện ích đi kèm bản dựng: thêm một thư mục vào {folder} rồi chạy {command}."
+themes = "Chủ đề"
+themes_add = "Thêm chủ đề bằng {command}"
+theme_unloaded = "Không tải được"
+active = "Đang dùng"
+by = "bởi {author}"
 
 [admin.status]
 draft = "Bản nháp"

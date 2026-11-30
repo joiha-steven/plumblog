@@ -58,7 +58,7 @@ import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
 import { type Api, type Encoder, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
-import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type Post, type PostCreateInput, type PostPage, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type User } from "./model.gen";
+import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type PluginInfo, type Post, type PostCreateInput, type PostPage, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type ThemeInfo, type User } from "./model.gen";
 
 /** `crates/store` COUNT_CAP: each status count stops there. */
 const COUNT_CAP = 1000;
@@ -247,9 +247,12 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
 /** The mock's option values (`themes/<name>`, `plugins/<name>`) and plugin switches; reset by a page load. */
 interface OptionState {
   values: Record<string, Record<string, unknown>>;
-  plugins: { name: string; enabled: boolean; disabled_reason: string | null; updated_at: number }[];
+  plugins: PluginInfo[];
 }
 const optionStates = new WeakMap<URLSearchParams, OptionState>();
+
+/** Like the API's `?lang=`: a description in Vietnamese when the fixture has one, else as stored (English). */
+const translated = <X extends { name: string; description: string | null }>(x: X, vi: Record<string, string>, l: string): X => (l === "vi" && vi[x.name] ? { ...x, description: vi[x.name] ?? null } : x);
 
 /** `/api/v1/themes[...]` and `/api/v1/plugins[...]`; undefined for any other path. */
 async function optionsCall<T>(params: URLSearchParams, method: Method, path: string, body: Body): Promise<Result<T> | undefined> {
@@ -282,27 +285,28 @@ async function optionsCall<T>(params: URLSearchParams, method: Method, path: str
   }
   const { values: optionValues, plugins } = state;
   if (kind === "themes" && name === undefined) {
-    const themes = structuredClone(themeFixtures.themes) as { name: string; version: string | null; active: boolean; source: string; available: boolean }[];
-    if (flag === "unavailable") themes.push({ name: "journal", version: null, active: false, source: "pushed", available: false });
+    const themes = (structuredClone(themeFixtures.themes) as ThemeInfo[]).map((x) => translated(x, themeFixtures.description_vi, l));
+    if (flag === "unavailable") themes.push({ name: "gazette", version: null, description: null, author: null, active: false, source: "pushed", available: false });
     return done({ themes });
   }
-  if (kind === "plugins" && name === undefined) return writer ? fail("auth.forbidden", 403) : done({ plugins });
+  if (kind === "plugins" && name === undefined) return writer ? fail("auth.forbidden", 403) : done({ plugins: plugins.map((x) => translated(x, pluginFixtures.description_vi, l)) });
   if (kind === "plugins" && what === undefined && method === "PUT") {
     if (writer) return fail("auth.forbidden", 403);
     const p = plugins.find((x) => x.name === name);
-    if (!p) return fail("store.not_found", 404);
+    // Like the API: a plugin that is not in the build cannot be switched on, only off.
+    if (!p || (!p.available && body?.["enabled"] === true)) return fail("store.not_found", 404);
     if (flag === "plugin-error") return fail("internal", 500);
     p.enabled = body?.["enabled"] === true;
     p.disabled_reason = null;
     return { ok: true, value: undefined as T };
   }
   const owner = `${kind}/${name}`;
-  const known = kind === "themes" ? name === "spring" || name === "journal" : plugins.some((x) => x.name === name);
+  const known = kind === "themes" ? themeFixtures.themes.some((x) => x.name === name) : plugins.some((x) => x.name === name && x.available);
   if (!known) return fail("store.not_found", 404, { field: "name" });
   if (what === "declarations") {
     if (kind === "plugins" && writer) return fail("auth.forbidden", 403);
     if (kind === "themes") {
-      if (name === "journal" || flag === "unavailable") return fail("theme.unavailable", 409);
+      if (flag === "unavailable") return fail("theme.unavailable", 409);
       const d = structuredClone(themeFixtures.declarations[l]);
       return done(flag === "bare" ? { ...d, groups: [], options: [] } : d);
     }

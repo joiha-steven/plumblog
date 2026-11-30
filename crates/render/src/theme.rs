@@ -75,6 +75,9 @@ pub(crate) struct Manifest {
     name: String,
     #[serde(default)]
     version: Option<String>,
+    /// Who made the theme; shown in the installed list.
+    #[serde(default)]
+    author: Option<String>,
     #[serde(default)]
     fonts: Fonts,
     #[serde(default)]
@@ -119,6 +122,8 @@ struct Colors {
 struct Shared {
     name: String,
     version: Option<String>,
+    author: Option<String>,
+    descriptions: Descriptions,
     env: Environment<'static>,
     schema: Schema,
     slots: Vec<String>,
@@ -141,6 +146,8 @@ struct Shared {
 struct PluginInfo {
     name: String,
     version: String,
+    author: Option<String>,
+    descriptions: Descriptions,
     schema: Schema,
     /// Shared with the partials' `t()`, for the option labels the admin shows.
     catalogs: Arc<Catalogs>,
@@ -232,6 +239,45 @@ impl Catalogs {
 
 const FALLBACK_LANG: &str = "en";
 
+/// Locale key holding a theme's or plugin's one-line description (not a manifest field, so
+/// it is translated like any other text).
+pub(crate) const DESCRIPTION_KEY: &str = "meta.description";
+
+/// `meta.description` per language, from the extension's own locale files only (a theme that
+/// borrows the default theme's keys does not borrow its description).
+#[derive(Default)]
+pub(crate) struct Descriptions(BTreeMap<String, String>);
+
+impl Descriptions {
+    pub(crate) fn from_strings(strings: &BTreeMap<String, HashMap<String, String>>) -> Self {
+        Self(
+            strings
+                .iter()
+                .filter_map(|(l, s)| Some((l.clone(), s.get(DESCRIPTION_KEY)?.clone())))
+                .collect(),
+        )
+    }
+
+    /// In `lang` (`vi_VN`, `vi-vn`: then `vi`), else English, else `None`.
+    pub(crate) fn get(&self, lang: &str) -> Option<String> {
+        let lang = lang.to_ascii_lowercase().replace('_', "-");
+        let primary = lang.split('-').next().unwrap_or_default();
+        [lang.as_str(), primary, FALLBACK_LANG]
+            .into_iter()
+            .find_map(|l| self.0.get(l))
+            .cloned()
+    }
+}
+
+/// What the installed list shows of a bundled plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginMeta {
+    pub name: String,
+    pub version: String,
+    pub description: Option<String>,
+    pub author: Option<String>,
+}
+
 impl Theme {
     /// Loads `theme`, taking any template or locale key it lacks from `default` (the default
     /// theme; `None` when loading the default theme itself), with every option at its
@@ -268,6 +314,11 @@ impl Theme {
         }
         let strings = locale_strings(theme, default)?;
         let english = strings.get(FALLBACK_LANG).cloned().unwrap_or_default();
+        let descriptions = if default.is_some() {
+            Descriptions::from_strings(&locale_strings(theme, None)?)
+        } else {
+            Descriptions::from_strings(&strings)
+        };
         let tokens: BTreeSet<String> = manifest.colors.light.keys().cloned().collect();
         let schema = Schema::check(
             "theme.toml",
@@ -306,6 +357,8 @@ impl Theme {
             name: manifest.name,
             env,
             version: manifest.version,
+            author: manifest.author,
+            descriptions,
             schema,
             slots: manifest.slots,
             image_sizes: manifest
@@ -387,6 +440,37 @@ impl Theme {
     #[must_use]
     pub fn version(&self) -> Option<&str> {
         self.shared.version.as_deref()
+    }
+
+    /// `author` from `theme.toml`, when it says one.
+    #[must_use]
+    pub fn author(&self) -> Option<&str> {
+        self.shared.author.as_deref()
+    }
+
+    /// The theme's `meta.description` in `lang`, English as fallback.
+    #[must_use]
+    pub fn description(&self, lang: &str) -> Option<String> {
+        self.shared.descriptions.get(lang)
+    }
+
+    /// Name, version, author and description (in `lang`) of each bundled plugin that loaded,
+    /// ordered by name.
+    #[must_use]
+    pub fn plugin_meta(&self, lang: &str) -> Vec<PluginMeta> {
+        let mut all: Vec<PluginMeta> = self
+            .shared
+            .plugins
+            .iter()
+            .map(|p| PluginMeta {
+                name: p.name.clone(),
+                version: p.version.clone(),
+                description: p.descriptions.get(lang),
+                author: p.author.clone(),
+            })
+            .collect();
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        all
     }
 
     /// The option declarations of this theme, or of bundled plugin `plugin`, as the JSON the
@@ -1265,6 +1349,8 @@ fn partial_env(
             slots: p.partials.iter().map(|(s, _)| s.clone()).collect(),
             name: p.name.clone(),
             version: p.version,
+            author: p.author,
+            descriptions: p.descriptions,
             schema: p.schema,
             catalogs: Arc::clone(&catalogs),
             css: p.css,
