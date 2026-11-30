@@ -266,7 +266,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const image = (key: "site_icon" | "site_image"): { input: HTMLInputElement; choose: HTMLButtonElement | undefined; below: HTMLElement } => {
     const input = h("input", { class: canEdit ? "input fill" : "input", type: "text", value: initial[key], placeholder: t("admin.settings.image_placeholder"), autocomplete: "off", spellcheck: false, maxlength: 2100 });
     input.addEventListener("change", () => setError(key, img.imageError(input.value)));
-    return { input, choose: canEdit ? img.chooseButton(api, input) : undefined, below: img.preview(key === "site_icon" ? "icon" : "image", input) };
+    return { input, choose: canEdit ? img.chooseButton(api, input, offline) : undefined, below: img.preview(key === "site_icon" ? "icon" : "image", input) };
   };
   const icon = image("site_icon");
   const social = image("site_image");
@@ -321,6 +321,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     h("div", { class: "btn-row" }, save, status),
   );
   idle();
+  // A value stored before the rule existed (an old dump) is named at once, so the owner sees why
+  // the site ignores it; Save still works for every other field.
+  for (const k of ["site_icon", "site_image"] as const) setError(k, img.imageError(initial[k]));
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -336,7 +339,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       fields.site_per_page.input.focus();
       return;
     }
+    // Only what is being saved: a bad value stored before the rule (an old dump) shows its
+    // message on the field but never blocks saving the title or anything else.
     for (const k of ["site_icon", "site_image"] as const) {
+      if (!todo.includes(k)) continue;
       const bad = img.imageError(cur[k]);
       if (bad) {
         setError(k, bad);

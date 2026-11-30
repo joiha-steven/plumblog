@@ -2,7 +2,9 @@
 // only changed keys sent, emptied fields reset to the default, client and server errors on the
 // right field, and the Save button's states.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, renameSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
@@ -49,15 +51,16 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const STORED = { site_title: "S\u1ed5 tay c\u1ee7a Lan", site_description: "Ghi ch\u00e9p v\u1ec1 n\u1ea5u \u0103n", site_lang: "vi", site_per_page: 12 };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
-async function mount({ settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [] } = {}) {
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [] } = {}) {
+  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   let offline = off;
   const calls = [];
+  let mediaCalls = 0;
   let release;
   const gate = new Promise((r) => (release = r));
   let loads = 0;
   const api = {
-    media: async () => ({ ok: true, value: { media: library, next_cursor: null } }),
+    media: async () => (mediaCalls++, { ok: true, value: { media: library, next_cursor: null } }),
     call: async (method, path, body) => {
       // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
       if (path === "/api/v1/site/icons") return typeof icons === "function" ? icons() : icons;
@@ -70,7 +73,7 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
   };
   const box = document.createElement("div");
   document.body.append(box);
-  m.mountSettings(box, api, { role, offline: () => offline });
+  mod.mountSettings(box, api, { role, offline: () => offline });
   await tick();
   await tick();
   const $ = (s) => box.querySelector(s);
@@ -85,7 +88,7 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
     await tick();
     await tick();
   };
-  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, release, writes: () => calls.filter((c) => c.method !== "GET") };
+  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, release, media: () => mediaCalls, drop: () => (offline = true), writes: () => calls.filter((c) => c.method !== "GET") };
 }
 
 test("shows the stored values, and the defaults for keys that are absent", async () => {
@@ -365,6 +368,100 @@ test("Choose from Media lists the library and puts the picked path in the field"
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_image", body: { value: "/media/1/heron.png" } }]);
 });
 
+test("a double click on Choose from Media loads the library once and leaves it open", async () => {
+  const s = await mount({ library: [] });
+  const b = chooseButtons(s)[0];
+  b.dispatchEvent(new win.Event("click", { bubbles: true }));
+  b.dispatchEvent(new win.Event("click", { bubbles: true }));
+  for (let i = 0; i < 20; i++) await tick();
+  assert.equal(s.media(), 1, "one library request");
+  assert.ok(document.querySelector(".libpop"), "the picker is open, not toggled shut by the second click");
+  assert.equal(b.getAttribute("aria-busy"), null, "not busy once loaded");
+  document.querySelector(".libpop")?.closest(".pop")?.remove();
+});
+
+/** A split build (as the admin ships), so the picker chunk can vanish like after a deploy. */
+async function pickerGone() {
+  const d = mkdtempSync(join(tmpdir(), "settings-picker-"));
+  await build({
+    stdin: {
+      contents: `export { mountSettings } from ${JSON.stringify(src("settings.ts"))};
+        export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      resolveDir: new URL("tools/", root).pathname,
+      loader: "ts",
+    },
+    bundle: true,
+    splitting: true,
+    outdir: d,
+    chunkNames: "[name]-[hash]",
+    format: "esm",
+    logLevel: "silent",
+    nodePaths: [new URL("tools/node_modules", root).pathname],
+  });
+  const f = readdirSync(d).find((x) => /^settings-picker-/.test(x));
+  assert.ok(f, "the picker is its own chunk");
+  renameSync(join(d, f), join(d, `${f}.hidden`));
+  return { mod: await import(join(d, "stdin.js")), show: () => renameSync(join(d, `${f}.hidden`), join(d, f)) };
+}
+
+const quiet = async (fn) => {
+  const orig = console.error;
+  const seen = [];
+  console.error = (...a) => seen.push(a.join(" "));
+  try {
+    await fn(seen);
+  } finally {
+    console.error = orig;
+  }
+};
+
+test("picker chunk gone, offline: the popover says so, logs, and Try again loads it", async () => {
+  const sp = await pickerGone();
+  await quiet(async (log) => {
+    const s = await mount({ mod: sp.mod, library: [] });
+    // The network drops before the browser says so: the button is still on, the load fails.
+    s.drop();
+    chooseButtons(s)[0].dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !document.querySelector(".pop [role=alert]"); i++) await tick();
+    assert.match(document.querySelector(".pop [role=alert]").textContent, /Can't reach the blog/);
+    assert.ok(log.some((l) => /media picker failed to load/.test(l)), "logged for the next agent");
+    sp.show();
+    [...document.querySelectorAll(".pop button")].find((x) => x.textContent === "Try again").dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !document.querySelector(".libpop .lib-msg"); i++) await tick();
+    assert.match(document.querySelector(".libpop .lib-msg").textContent, /No pictures/, "retry opens the library");
+    document.querySelector(".libpop")?.closest(".pop")?.remove();
+  });
+});
+
+test("picker chunk gone, online: Try again reloads the page (a deploy renamed it)", async () => {
+  const sp = await pickerGone();
+  let reloads = 0;
+  const had = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
+  try {
+    await quiet(async () => {
+      const s = await mount({ mod: sp.mod, library: [] });
+      chooseButtons(s)[0].dispatchEvent(new win.Event("click", { bubbles: true }));
+      for (let i = 0; i < 40 && !document.querySelector(".pop [role=alert]"); i++) await tick();
+      [...document.querySelectorAll(".pop button")].find((x) => x.textContent === "Try again").dispatchEvent(new win.Event("click", { bubbles: true }));
+      document.querySelector(".pop")?.remove();
+    });
+  } finally {
+    if (had) Object.defineProperty(globalThis, "location", had);
+    else delete globalThis.location;
+  }
+  assert.equal(reloads, 1);
+});
+
+test("a bad address stored before the rule is named on its field but never blocks saving the title", async () => {
+  const s = await mount({ settings: { ...STORED, site_image: "http://x/y.png" } });
+  assert.notEqual(s.$("#set-site_image-err").hidden, true, "named at once");
+  assert.ok(s.$("#set-site_image-err").textContent.length > 0);
+  s.type("site_title", "New title");
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_title", body: { value: "New title" } }]);
+});
+
 test("an empty library says so", async () => {
   const s = await mount({ library: [] });
   chooseButtons(s)[0].dispatchEvent(new win.Event("click", { bubbles: true }));
@@ -421,6 +518,7 @@ test("an address the rule refuses shows no picture", async () => {
   s.type("site_icon", "javascript:alert(1)");
   await settle();
   assert.equal(s.$(".img-tile img"), null);
+  assert.equal(s.$(".img-tile")?.closest("[hidden]") != null, true, "no empty tiles either: the field's message says why");
 });
 
 test("an icon sync failure shows next to the icon field as well as under Save", async () => {

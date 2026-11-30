@@ -7,7 +7,7 @@
 import type { Api, MediaItem } from "./api/client";
 import { h } from "./dom";
 import { t } from "./i18n";
-import { closePop, openPop, toast } from "./ui";
+import { chunkFailed, closePop, openPop } from "./ui";
 
 export type ImageKind = "icon" | "image";
 
@@ -39,32 +39,51 @@ export function imageError(v: string): string | undefined {
   return s === "" || imageOk(s) ? undefined : t("admin.settings.err_image");
 }
 
-/** The "Choose from Media" button: opens the library in a popover and puts the picked `/media/...` path in `input`. */
-export function chooseButton(api: Api, input: HTMLInputElement): HTMLButtonElement {
+/**
+ * The "Choose from Media" button: opens the library in a popover and puts the picked `/media/...`
+ * path in `input`. The library loads on the first click; clicks while it loads are ignored (a
+ * second one would fetch it again and close the popover the first opened). A load that fails
+ * shows the admin's usual chunk message in the popover: online, Retry reloads the page (a deploy
+ * renamed the file); offline, it tries the load again.
+ */
+export function chooseButton(api: Api, input: HTMLInputElement, offline: () => boolean): HTMLButtonElement {
   const btn = h("button", { class: "btn", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false" }, t("admin.settings.choose"));
-  btn.addEventListener("click", () => {
-    // The editor's picture library, without its Upload choice: this is a pick, not an upload.
-    import("./settings-picker").then(
-      (m) => {
-        const content = m.libraryContent({
-          api,
-          canUpload: false,
-          onUpload: () => undefined,
-          onPick: (item: MediaItem) => {
+  let loading = false;
+  const open = (): void => {
+    if (loading) return;
+    loading = true;
+    btn.setAttribute("aria-busy", "true");
+    import("./settings-picker")
+      .then(
+        (m) => {
+          // The editor's picture library, without its Upload choice: this is a pick, not an upload.
+          const content = m.libraryContent({
+            api,
+            canUpload: false,
+            onUpload: () => undefined,
+            onPick: (item: MediaItem) => {
+              closePop();
+              input.value = item.src;
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+              input.dispatchEvent(new Event("change", { bubbles: true }));
+            },
+          });
+          openPop(btn, content, t("admin.settings.choose"), { below: true });
+        },
+        (e: unknown) => {
+          const retry = (): void => {
             closePop();
-            input.value = item.src;
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-            input.dispatchEvent(new Event("change", { bubbles: true }));
-          },
-        });
-        openPop(btn, content, t("admin.settings.choose"), { below: true });
-      },
-      (e: unknown) => {
-        console.error("settings: the media picker did not load", e);
-        toast(t("admin.state.network_hint"), 6000);
-      },
-    );
-  });
+            open();
+          };
+          openPop(btn, chunkFailed("the media picker", e, retry, offline), t("admin.settings.choose"), { below: true });
+        },
+      )
+      .finally(() => {
+        loading = false;
+        btn.removeAttribute("aria-busy");
+      });
+  };
+  btn.addEventListener("click", open);
   return btn;
 }
 
@@ -100,8 +119,9 @@ export function preview(kind: ImageKind, input: HTMLInputElement): HTMLElement {
     // said in words rather than shown as a picture that always fails to load.
     const offsite = v !== "" && imageOk(v) && !v.startsWith("/");
     const src = v === "" ? (kind === "icon" ? "/icon.svg" : undefined) : imageOk(v) && !offsite ? v : undefined;
-    // Empty tiles or an empty card would read as a broken picture: the note says why instead.
-    box.hidden = offsite;
+    // Empty tiles or an empty card would read as a broken picture: the note (off-site) or the
+    // field's own message (an address the rule refuses) says why instead.
+    box.hidden = offsite || (v !== "" && !imageOk(v));
     if (kind === "icon") {
       box.replaceChildren(
         ...(
