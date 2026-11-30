@@ -73,6 +73,17 @@ const post = (extra = {}) => {
   return ok("POST", "/posts", body, 201);
 };
 const tag = (slug) => ok("POST", "/tags", { slug, name: slug }, 201);
+/** Migration 0016's counter tables equal a recount of the listed posts (published, kind `post`),
+ * so a write path the triggers miss (an `INSERT OR REPLACE`, whose implicit delete fires no
+ * trigger) fails here instead of drifting until the next deploy's heal. */
+const LISTED = "p.status = 'published' AND p.kind = 'post'";
+const countsAgree = (step) => {
+  const rows = (sql) => d1Query(w.state, `SELECT group_concat(r, ', ') AS v FROM (SELECT k || ' ' || id || ' ' || lang || ' ' || n AS r FROM (${sql}) ORDER BY 1)`)[0].v;
+  const stored = rows("SELECT 't' AS k, tag_id AS id, lang, posts AS n FROM tag_counts WHERE posts <> 0 UNION ALL SELECT 's', series_id, lang, posts FROM series_counts WHERE posts <> 0");
+  const recount = rows(`SELECT 't' AS k, pt.tag_id AS id, p.lang, COUNT(*) AS n FROM post_tags pt JOIN posts p ON p.id = pt.post_id WHERE ${LISTED} GROUP BY pt.tag_id, p.lang
+    UNION ALL SELECT 's', p.series_id, p.lang, COUNT(*) FROM posts p WHERE p.series_id IS NOT NULL AND ${LISTED} GROUP BY p.series_id, p.lang`);
+  assert.equal(stored, recount, `${step}: tag_counts and series_counts equal a recount`);
+};
 const series = (slug) => ok("POST", "/series", { slug, title: slug }, 201);
 
 test("usage counts the tag's posts that are not trashed, pages left out, exactly", async () => {
@@ -103,6 +114,8 @@ test("a tag merge moves every post once, deletes the source and redirects its pa
   const a = await post({ tags: [src.id, other.id] });
   const b = await post({ tags: [src.id, into.id], status: "draft" });
   const vi = await post({ lang: "vi", tags: [src.id] });
+  // Listed and already on the target: the case a REPLACE would count twice.
+  const both = await post({ tags: [src.id, into.id] });
 
   await refused(await api("POST", `/tags/${src.id}/merge`, { into: src.id }), 400, "input.invalid", "into");
   await refused(await api("POST", `/tags/${src.id}/merge`, { into: 999999 }), 400, "input.invalid", "into");
@@ -118,12 +131,14 @@ test("a tag merge moves every post once, deletes the source and redirects its pa
     [a, [into.id, other.id].sort((x, y) => x - y)],
     [b, [into.id]],
     [vi, [into.id]],
+    [both, [into.id]],
   ]) {
     const got = await ok("GET", `/posts/${p.id}`);
     assert.deepEqual(got.tags, tags, `post ${p.slug}`);
     assert.equal(got.version, p.version + 1, `post ${p.slug} version`);
   }
-  assert.deepEqual(await ok("GET", `/tags/${into.id}/usage`), { posts: 3 });
+  assert.deepEqual(await ok("GET", `/tags/${into.id}/usage`), { posts: 4 });
+  countsAgree("tag merge");
   assert.deepEqual(await answer("/tag/js"), [301, "/tag/javascript"]);
   assert.deepEqual(await answer("/vi/tag/js"), [301, "/vi/tag/javascript"]);
   assert.equal((await answer("/tag/javascript"))[0], 200);
@@ -157,6 +172,20 @@ test("a writer may merge series; posts join the end of the target in reading ord
   );
   await refused(await api("GET", `/series/${src.id}`), 404, "store.not_found");
   assert.deepEqual(await answer("/series/basics"), [301, "/series/guide"]);
+  countsAgree("series merge");
+});
+
+test("deleting a tag or a series keeps the counters equal to a recount, in both languages", async () => {
+  const [t, keep] = [await tag("gone-tag"), await tag("kept-tag")];
+  const s = await series("gone-series");
+  await post({ tags: [t.id, keep.id], series_id: s.id });
+  await post({ lang: "vi", tags: [t.id], series_id: s.id });
+  await post({ tags: [t.id], series_id: s.id, status: "draft" });
+  countsAgree("before the deletes");
+  await ok("DELETE", `/tags/${t.id}`, undefined, 204);
+  countsAgree("tag delete");
+  await ok("DELETE", `/series/${s.id}`, undefined, 204);
+  countsAgree("series delete");
 });
 
 test("a tag or series slug change keeps the old reader URLs working", async () => {
