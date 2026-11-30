@@ -159,7 +159,7 @@ err_forbidden = "Chỉ người tải ảnh lên hoặc người được phép 
 err_used = "Ảnh đang được dùng trong các bài này. Hãy gỡ ảnh khỏi bài trước."
 err_delete = "Không xoá được ảnh. Hãy thử lại."
 up_button = "Tải ảnh lên"
-up_drop = "Kéo ảnh vào đây, hoặc dán ảnh. AVIF, WebP, JPEG, PNG hoặc GIF, tối đa 20 MB mỗi ảnh."
+up_drop = "Kéo ảnh vào đây, hoặc dán ảnh. AVIF, WebP, JPEG, PNG hoặc GIF, tối đa 20 MB mỗi ảnh."
 up_waiting = "Đang chờ"
 up_preparing = "Đang chuẩn bị"
 up_sending = "Đang gửi {percent}%"
@@ -170,7 +170,7 @@ up_show = "Xem ảnh"
 up_added = "Đã thêm {name}"
 up_exists = "{name} đã có trong Media."
 up_type = "{name} không phải loại tệp Media nhận. Hãy dùng AVIF, WebP, JPEG, PNG hoặc GIF."
-up_size = "{name} lớn hơn 20 MB. Hãy làm nhỏ lại rồi thêm lại."
+up_size = "{name} lớn hơn 20 MB. Hãy làm nhỏ lại rồi thêm lại."
 up_unreadable = "Không đọc được {name} như một ảnh. Có thể tệp bị hỏng."
 up_offline = "Không kết nối được với blog nên chưa thêm {name}."
 up_outdated = "Trang quản trị vừa được cập nhật nên chưa thêm {name}. Hãy tải lại trang rồi thêm lại."
@@ -951,7 +951,7 @@ what = "Độ tương phản thấp ở chế độ {mode}: `{fg}` trên `{bg}` 
 fix = "Đổi `{fg}` hoặc `{bg}` trong [colors.{mode}] (hoặc tuỳ chọn ghi đè nó) cho tới khi đạt ít nhất {need}:1."
 
 [cli.finding.theme_css_size]
-what = "Tệp CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
+what = "Tệp CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Bỏ các quy tắc không dùng, hoặc chuyển phần ít người cần sang tệp kiểu do một tuỳ chọn chọn."
 
 [cli.finding.theme_template_default]
@@ -959,7 +959,7 @@ what = "Giao diện chưa có {file}, nên trang đó dùng bản của giao di�
 fix = "Thêm templates/{file} để trang đó hợp với phần còn lại của giao diện; bản mặc định dùng sẵn phần đầu và chân trang của chính giao diện."
 
 [cli.finding.theme_js_size]
-what = "Mã JS của giao diện nặng {size} KB sau khi nén; giới hạn là {max} KB."
+what = "Mã JS của giao diện nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Cắt bớt mã, hoặc chỉ nạp phần ít dùng ở trang cần bằng asset()."
 
 [cli.finding.theme_hard_color]
@@ -1011,7 +1011,7 @@ what = "Các tệp mà lệnh đẩy giao diện gửi đi không nạp được
 fix = "Sửa điều thông báo nêu. Tệp cần để nạp giao diện phải là tệp mà lệnh đẩy gửi đi: tệp văn bản ngoài assets/, và tệp được nêu trong `fonts.faces`."
 
 [cli.finding.theme_too_large]
-what = "Các tệp văn bản của giao diện tạo ra theme.json nặng {size} KB; giới hạn là {max} KB, vượt quá thì trang sẽ hiện giao diện mặc định."
+what = "Các tệp văn bản của giao diện tạo ra theme.json nặng {size} KB; giới hạn là {max} KB, vượt quá thì trang sẽ hiện giao diện mặc định."
 fix = "Bớt chữ lớn trong mẫu, tệp kiểu và tệp ngôn ngữ (ảnh và phông chữ để trong assets/, không tính vào giới hạn), hoặc rút gọn chúng."
 
 [cli.finding.file_too_large]
@@ -1039,7 +1039,7 @@ what = "Plugin làm hỏng trang trên giao diện mặc định: {detail}"
 fix = "Sửa phần hoặc tuỳ chọn mà thông báo nêu. Plugin lỗi bị bỏ khỏi trang và bị tắt."
 
 [cli.finding.plugin_css_size]
-what = "Khi bật plugin này, CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
+what = "Khi bật plugin này, CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Cắt bớt CSS của plugin."
 
 [cli.guide_token]
@@ -1095,7 +1095,7 @@ saved = "Đã lưu."
 not_saved = "Một số thay đổi chưa được lưu."
 offline = "Bạn đang ngoại tuyến. Bạn vẫn xem được cài đặt, nhưng chưa lưu được cho đến khi có mạng lại."
 upload_limit = "Giới hạn tải lên mỗi ngày"
-upload_limit_hint = "Số GB ảnh được thêm trong một ngày, từ 0 đến 1024; có thể một chữ số thập phân, như 0.5 (dùng dấu chấm). Giới hạn này bảo vệ dung lượng lưu ảnh. Số 0 là tắt tải lên. Để trống là dùng mặc định 2 GB."
+upload_limit_hint = "Số GB ảnh được thêm trong một ngày, từ 0 đến 1024; có thể một chữ số thập phân, như 0.5 (dùng dấu chấm). Giới hạn này bảo vệ dung lượng lưu ảnh. Số 0 là tắt tải lên. Để trống là dùng mặc định 2 GB."
 upload_usage = "Hôm nay đã dùng {used} trên {limit}. Giới hạn được đặt lại lúc {time}."
 upload_usage_loading = "Đang tải mức đã dùng hôm nay…"
 upload_usage_off = "Tải lên đang tắt: đặt một số lớn hơn 0 để bật lại."
@@ -1497,7 +1497,7 @@ failed = "Chưa tải lên được {name}. Bài viết của bạn vẫn nguyê
 offline = "Cần có mạng để thêm ảnh. Bài viết vẫn được lưu trên máy này."
 outdated = "Trang quản trị vừa được cập nhật nên chưa tải lên được {name}. Hãy tải lại trang rồi thêm lại. Bài viết của bạn vẫn nguyên."
 not_picture = "{name} không phải là ảnh. Có thể thêm ảnh JPEG, PNG, WebP, GIF và AVIF."
-too_big = "{name} lớn hơn 20 MB. Hãy lưu một bản nhỏ hơn rồi thêm bản đó."
+too_big = "{name} lớn hơn 20 MB. Hãy lưu một bản nhỏ hơn rồi thêm bản đó."
 cancel = "Huỷ"
 retry = "Thử lại"
 reload = "Tải lại trang"
