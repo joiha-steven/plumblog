@@ -9,6 +9,7 @@ import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "
 import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF } from "./router";
+import { resetPhrase, unitText } from "./units";
 import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
 
 interface Entry {
@@ -25,6 +26,7 @@ const ENTRIES: readonly Entry[] = [
   { key: "appearance", href: "/admin/settings/appearance", label: () => t("admin.settings.appearance"), permission: "theme.manage" },
   { key: "plugins", href: "/admin/settings/plugins", label: () => t("admin.settings.plugins"), permission: "plugin.manage" },
   { key: "webhooks", href: "/admin/settings/webhooks", label: () => t("admin.webhooks.title"), permission: "settings.manage" },
+  { key: "redirects", href: "/admin/settings/redirects", label: () => t("admin.redirects.title"), permission: "settings.manage" },
   { key: "log", href: HREF.syslog, label: () => t("admin.syslog.title"), permission: "syslog.view" },
 ];
 
@@ -40,13 +42,17 @@ export interface SettingsOptions {
 
 /** The section list for `role`, `active` marked current. Exported so a section drawn by another screen shows the same list. */
 export function settingsNav(role: Role, active: string): HTMLElement {
-  return h(
+  const nav = h(
     "nav",
     { class: "subnav", "aria-label": t("admin.settings.sections") },
     ...ENTRIES.filter((e) => PERMISSION_ROLES[e.permission].includes(role)).map((e) =>
       h("a", { href: e.href, "aria-current": e.key === active ? "page" : null }, h("span", {}, e.label())),
     ),
   );
+  // On phones the list is a scrolling strip: bring the open section's tab into view before the first
+  // paint (instant, nearest), so a section at the end, like Redirects, never opens with its tab off-screen.
+  requestAnimationFrame(() => nav.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  return nav;
 }
 
 export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): void {
@@ -54,9 +60,10 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   const nav = settingsNav(o.role, active);
   const content = h("div", { class: "settings-main" });
   box.replaceChildren(h("div", { class: "settings" }, nav, content));
-  if (active === "general") general(content, api, o.offline);
+  if (active === "general") general(content, api, o.offline, o.role);
   else if (active === "users") usersSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
+  else if (active === "redirects") redirectsSection(content, api, o);
   else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active, o.role);
 }
 
@@ -85,6 +92,19 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
   load();
 }
 
+/** Redirects: a chunk of its own as well. */
+function redirectsSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
+    content.replaceChildren(secHeader(t("admin.redirects.title"), t("admin.redirects.intro")), loadingRows(3));
+    Promise.all([import("./redirects/index"), loadArea("redirects")]).then(
+      ([m]) => m.mountRedirects(content, api, { offline: o.offline }),
+      (e: unknown) => content.replaceChildren(chunkFailed("redirects", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
 /** Appearance and Plugins draw forms from declarations: a chunk of their own, loaded when asked for. */
 function options(content: HTMLElement, api: Api, offline: () => boolean, which: "appearance" | "plugins", role: Role): void {
   const load = (): void => {
@@ -104,15 +124,20 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
  * Draws the reader's PNG home screen icons again when stale (they show the title's first letter
  * in the theme's colors), quietly: only a failure shows, in `status`, the form's status line.
  */
-function icons(api: Api, status: HTMLElement): void {
+function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined) => void): void {
   // Its own lazy chunk: it runs after the form is drawn, so it stays off the settings chunk that
   // the page's first paint waits for (one TCP window).
   void import("./settings-icons").then(
     (m) =>
       m.syncIcons(api).then((why) => {
-        if (why === undefined || !status.isConnected) return;
+        if (!status.isConnected) return;
+        const msg = why === undefined ? undefined : "cross" in why ? t("admin.settings.icons_cross_origin") : t("admin.settings.icons_failed", { code: why.code });
+        // The Save line can sit below the fold on a phone, and the icon field is the likely cause;
+        // a later success clears what an earlier failure put there.
+        beside?.(msg);
+        if (msg === undefined) return;
         status.className = "err";
-        status.textContent = "cross" in why ? t("admin.settings.icons_cross_origin") : t("admin.settings.icons_failed", { code: why.code });
+        status.textContent = msg;
       }),
     // The next visit to Settings tries again; nothing on the page depends on it.
     (e: unknown) => console.error("admin settings: the icon code failed to load", e),
@@ -121,7 +146,7 @@ function icons(api: Api, status: HTMLElement): void {
 
 // --- General ---
 
-const KEYS = ["site_title", "site_description", "site_footer", "site_lang", "site_per_page", "site_comments", "upload_daily_bytes"] as const;
+const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_per_page", "site_comments", "upload_daily_bytes"] as const;
 type Key = (typeof KEYS)[number];
 type Values = Record<Key, string>;
 
@@ -140,6 +165,8 @@ function toText(stored: Record<string, unknown>): Values {
     site_title: str("site_title"),
     site_description: str("site_description"),
     site_footer: str("site_footer"),
+    site_icon: str("site_icon"),
+    site_image: str("site_image"),
     site_lang: str("site_lang") || DEFAULT_LANG,
     site_per_page: typeof per === "number" || typeof per === "string" ? String(per) : "",
     // On unless stored as `false`, as the Worker reads it.
@@ -169,6 +196,8 @@ const perPageOk = (v: string): boolean => {
   return /^\d+$/.test(s) && n >= 1 && n <= MAX_PER_PAGE;
 };
 
+type ImageParts = typeof import("./settings-image");
+
 /** Empty (the default applies), or GiB with at most one decimal, 0 to 1024. */
 const gibOk = (v: string): boolean => {
   const s = v.trim();
@@ -182,29 +211,39 @@ async function loadUsage(api: Api): Promise<UploadUsage | null> {
   return r.ok ? r.value : null;
 }
 
-function general(content: HTMLElement, api: Api, offline: () => boolean): void {
+function general(content: HTMLElement, api: Api, offline: () => boolean, role: Role): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
-    void api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings").then((r) => {
+    // The image fields (rule, picker, previews) are a second lazy chunk fetched beside the values,
+    // so the form still appears whole and this chunk stays within one TCP window.
+    const parts = import("./settings-image").then(
+      (m) => ({ m }),
+      (e: unknown) => ({ e }),
+    );
+    void Promise.all([api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings"), parts]).then(([r, p]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
       }
-      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline));
+      if (!("m" in p)) {
+        content.replaceChildren(chunkFailed("settings images", p.e, load, offline));
+        return;
+      }
+      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role)));
     });
   };
   load();
 }
 
 /** The one plain message for a failed write. */
-function explain(e: ApiError): string {
+function explain(e: ApiError, image = false): string {
   switch (e.code) {
     case "network":
       return t("admin.settings.err_network");
     case "auth.forbidden":
       return t("admin.settings.err_forbidden");
     case "input.invalid":
-      return t("admin.settings.err_invalid");
+      return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
       return t("admin.settings.err_rate_limited", { secs: String(e.retry_after ?? 60) });
     default:
@@ -212,14 +251,14 @@ function explain(e: ApiError): string {
   }
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLElement {
+function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean): HTMLElement {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
   let saving = false;
 
   const fields = {} as Record<Key, { input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; err: HTMLElement; hintId: string }>;
 
-  const field = (key: Key, label: string, hint: string, control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): HTMLElement => {
+  const field = (key: Key, label: string, hint: string, control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, extra: { beside?: HTMLElement; below?: HTMLElement } = {}): HTMLElement => {
     const id = `set-${key}`;
     const err = h("span", { class: "err", id: `${id}-err` });
     err.hidden = true;
@@ -233,7 +272,16 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
       setError(key, undefined);
       refresh();
     });
-    return h("div", { class: "field" }, h("label", { for: id }, label), control, h("span", { class: "hint", id: `${id}-hint` }, hint), err);
+    control.disabled = !canEdit;
+    return h(
+      "div",
+      { class: "field" },
+      h("label", { for: id }, label),
+      extra.beside ? h("div", { class: "btn-row img-row" }, control, extra.beside) : control,
+      h("span", { class: "hint", id: `${id}-hint` }, hint),
+      err,
+      ...(extra.below ? [extra.below] : []),
+    );
   };
 
   const setError = (key: Key, msg: string | undefined): void => {
@@ -246,6 +294,16 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
     } else {
       f.input.setAttribute("aria-invalid", "true");
       f.input.setAttribute("aria-describedby", `${f.hintId} ${f.err.id}`);
+    }
+  };
+  // The icon sync's own message beside the site_icon field: replaced or cleared by the next
+  // sync, never a validation error the owner is fixing there.
+  let iconMsg: string | undefined;
+  const iconBeside = (msg: string | undefined): void => {
+    if (msg !== undefined) setError("site_icon", (iconMsg = msg));
+    else if (iconMsg !== undefined && fields.site_icon.err.textContent === iconMsg) {
+      setError("site_icon", undefined);
+      iconMsg = undefined;
     }
   };
 
@@ -264,6 +322,14 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
     { class: "select" },
     ...codes.map((c) => h("option", { value: c, selected: c === initial.site_lang }, langName(c))),
   );
+  // An address typed or picked: the rule is checked when the field settles (and again on Save), not at each key.
+  const image = (key: "site_icon" | "site_image"): { input: HTMLInputElement; choose: HTMLButtonElement | undefined; below: HTMLElement } => {
+    const input = h("input", { class: canEdit ? "input fill" : "input", type: "text", value: initial[key], placeholder: t("admin.settings.image_placeholder"), autocomplete: "off", spellcheck: false, maxlength: 2100 });
+    input.addEventListener("change", () => setError(key, img.imageError(input.value)));
+    return { input, choose: canEdit ? img.chooseButton(api, input, offline) : undefined, below: img.preview(key === "site_icon" ? "icon" : "image", input) };
+  };
+  const icon = image("site_icon");
+  const social = image("site_image");
   const per = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
 
   // No placeholder: a grey "2" read as a value. Empty means the default, and the help line says so.
@@ -271,14 +337,14 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
   // It keeps room for its longest text while loading, so the Save button below never moves.
   const usageLine = h("span", { class: "hint hold", id: "set-upload-usage" }, t("admin.settings.upload_usage_loading"));
   // One decimal from 0.1 GB; below that two significant digits, so a small use or cap still shows.
-  const gib = (bytes: number): string => {
-    const v = bytes / GIB;
-    return new Intl.NumberFormat(lang(), v > 0 && v < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 }).format(v);
-  };
+  const digits = (v: number): Intl.NumberFormatOptions => (v > 0 && v < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 });
+  const gib = (bytes: number): string => new Intl.NumberFormat(lang(), digits(bytes / GIB)).format(bytes / GIB);
+  // The limit with its unit ("2 GB"), number and unit on one line.
+  const gibUnit = (bytes: number): string => unitText(bytes / GIB, "gigabyte", lang(), digits(bytes / GIB));
   let usageSeq = 0;
   let usageFailed = false;
-  // When the limit starts over, in the reader's time; the message adds "(00:00 UTC)", as the media screen says it.
-  const reset = (at: number): { time: string } => ({ time: new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit" }).format(at) });
+  // When the limit starts over: the reader's time, then UTC, as the media screen says it.
+  const reset = (at: number): { time: string } => ({ time: resetPhrase(at, lang()) });
   const paintUsage = (u: UploadUsage | null): void => {
     usageFailed = !u;
     usageLine.classList.toggle("act", !u);
@@ -290,7 +356,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
       );
     else if (u.limit_bytes === 0) usageLine.textContent = t("admin.settings.upload_usage_off");
     // A small use still shows: 0.04 and not 0.
-    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gib(u.limit_bytes), ...reset(u.resets_at) });
+    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gibUnit(u.limit_bytes), ...reset(u.resets_at) });
   };
   // Reads can overlap (the first one, one after a save, one when the connection returns): the latest wins.
   const showUsage = (read: Promise<UploadUsage | null>): void => {
@@ -335,8 +401,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
   // Unreadable text in the cap field reads as "" like an empty field; it still counts as an edit, so Save can say why it refuses.
   const dirty = (): Key[] => KEYS.filter((k) => !same(cur[k], base[k]) || (k === "upload_daily_bytes" && cap.validity.badInput));
   const refresh = (): void => {
-    save.disabled = saving || offline() || dirty().length === 0;
-    comments.disabled = saving || offline();
+    save.disabled = saving || offline() || !canEdit || dirty().length === 0;
+    comments.disabled = saving || offline() || !canEdit;
+    for (const b of [icon.choose, social.choose]) if (b) b.disabled = saving || offline();
   };
 
   const form = h(
@@ -346,6 +413,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
     field("site_title", t("admin.settings.title"), t("admin.settings.title_hint"), text("site_title", t("admin.settings.title_default"))),
     field("site_description", t("admin.settings.description"), t("admin.settings.description_hint"), area("site_description", "")),
     field("site_footer", t("admin.settings.footer"), t("admin.settings.footer_hint"), area("site_footer", "")),
+    field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { ...(icon.choose && { beside: icon.choose }), below: icon.below }),
+    field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { ...(social.choose && { beside: social.choose }), below: social.below }),
     field("site_lang", t("admin.settings.lang"), t("admin.settings.lang_hint"), select),
     field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per),
     commentsField,
@@ -353,6 +422,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
     h("div", { class: "btn-row" }, save, status),
   );
   idle();
+  // A value stored before the rule existed (an old dump) is named at once, so the owner sees why
+  // the site ignores it; Save still works for every other field.
+  for (const k of ["site_icon", "site_image"] as const) setError(k, img.imageError(initial[k]));
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -368,6 +440,17 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
       fields.site_per_page.input.focus();
       return;
     }
+    // Only what is being saved: a bad value stored before the rule (an old dump) shows its
+    // message on the field but never blocks saving the title or anything else.
+    for (const k of ["site_icon", "site_image"] as const) {
+      if (!todo.includes(k)) continue;
+      const bad = img.imageError(cur[k]);
+      if (bad) {
+        setError(k, bad);
+        fields[k].input.focus();
+        return;
+      }
+    }
     // A number field with text it cannot read ("1e", "abc") reports an empty value: saving that
     // would delete the key and quietly bring the 2 GB default back, so it is refused instead.
     if (todo.includes("upload_daily_bytes") && (cap.validity.badInput || !gibOk(cur.upload_daily_bytes))) {
@@ -380,7 +463,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
     status.textContent = t("admin.settings.saving");
     refresh();
     let firstBad: Key | undefined;
-    let titled = false;
+    let drawn = false;
     for (const key of todo) {
       const path = `/api/v1/settings/${key}`;
       const v = cur[key].trim();
@@ -392,9 +475,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
             : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : key === "upload_daily_bytes" ? Math.round(Number(v) * GIB) : v }, true);
       if (r.ok) {
         base[key] = cur[key];
-        titled ||= key === "site_title";
+        drawn ||= key === "site_title" || key === "site_icon";
       } else {
-        setError(key, explain(r.error));
+        setError(key, explain(r.error, key === "site_icon" || key === "site_image"));
         firstBad ??= key;
       }
     }
@@ -409,7 +492,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
       status.textContent = t("admin.settings.saved");
     }
     refresh();
-    if (titled) icons(api, status);
+    if (drawn) icons(api, status, iconBeside);
   };
 
   // Unsaved edits ask before the page is closed (as the editor does); a screen left by a link just drops them.
@@ -437,7 +520,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
   // Nobody waits for these two, and the line keeps its room meanwhile.
   afterPaint(form, () => {
     showUsage(loadUsage(api));
-    if (!offline()) icons(api, status);
+    if (!offline()) icons(api, status, iconBeside);
   });
   return form;
 }

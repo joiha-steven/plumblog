@@ -24,15 +24,17 @@ const areaOf = (key) => (CORE_KEYS.has(key) ? null : (AREA_KEYS.get(key) ?? AREA
 
 // --- Which areas each lazy entry loads (its import() sites call loadArea for these) ---
 const LOADS = {
-  "editor/index.ts": ["editor"],
+  "editor/index.ts": ["editor", "tags"],
   "editor/frame.ts": ["editor"], // the read-only frame drawn while the editor chunk loads
-  "editor/sync.ts": ["editor"],
-  "editor/paste-md.ts": ["editor"],
-  "editor/publish.ts": ["editor"],
+  "editor/sync.ts": ["editor", "tags"],
+  "editor/paste-md.ts": ["editor", "tags"],
+  "editor/publish.ts": ["editor", "tags"],
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
   "media/index.ts": ["media"],
   "settings.ts": ["settings"],
+  "settings-image.ts": ["settings"],
+  "settings-picker.ts": ["settings", "editor"], // the editor's picture library, without Upload
   "users.ts": ["settings", "users"],
   "webhooks/index.ts": ["settings", "webhooks"],
   "options/index.ts": ["settings", "options"],
@@ -41,6 +43,8 @@ const LOADS = {
   "options/extra.ts": ["settings", "options"],
   "syslog/screen.ts": ["syslog", "settings"],
   "comments/screen.ts": ["comments"],
+  "taxonomy/index.ts": ["taxonomy", "tags"],
+  "redirects/index.ts": ["settings", "redirects"],
   "encode/index.ts": [],
   "api/retry.ts": [], // the wait before a rate-limited write's one retry: no text
   "settings-icons.ts": [], // returns failure codes; settings.ts words them

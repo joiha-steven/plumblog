@@ -44,6 +44,11 @@
 .fr { position: relative; display: flex; flex-direction: column; color: var(--ink-text); }
 .fr-content { display: block; line-height: var(--lh-cm); white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; tab-size: 4; cursor: text; }
 .fr .cm-placeholder { display: inline-block; vertical-align: top; user-select: none; }
+/* The title as text, wrapped as a textarea wraps it. */
+.fr-title { white-space: pre-wrap; overflow-wrap: break-word; }
+/* Nothing in the frame can be edited, so nothing in it can be selected either: no selection, no caret. */
+[data-frame] .col { user-select: none; -webkit-user-select: none; }
+.fr-title:empty::before { content: attr(data-placeholder); color: var(--mark); }
 /* Upload card shown in the text while an image is compressed and sent. */
 .cm-upload { padding-block: var(--sp-12); }
 .up { display: grid; gap: var(--sp-12); padding: var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background: var(--field); color: var(--muted); font: var(--type-small); }

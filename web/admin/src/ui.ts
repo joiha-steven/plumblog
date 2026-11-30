@@ -197,6 +197,25 @@ export function toast(text: string, ms = 2600, link?: { text: string; href: stri
   toastTimer = setTimeout(() => el.remove(), ms);
 }
 
+/** A row's actions behind one "more" (three dots) button (tags, series, redirects): the same control on every list. */
+export function rowMenu(label: string, items: readonly (readonly [string, (anchor: HTMLElement) => void])[]): HTMLButtonElement {
+  const btn: HTMLButtonElement = h(
+    "button",
+    {
+      class: "ib",
+      type: "button",
+      "aria-haspopup": "dialog",
+      "aria-expanded": "false",
+      "aria-label": label,
+      title: label,
+      // Below the button (above when there is no room), so the menu never covers it.
+      onclick: () => openPop(btn, h("div", {}, ...items.map(([text, act]) => h("button", { class: "menu-item", type: "button", onclick: () => (closePop(false), act(btn)) }, text))), label, { below: true }),
+    },
+    icon("more"),
+  );
+  return btn;
+}
+
 /**
  * One installed theme or plugin: the human name and version, the description, then the id and author on a
  * meta line; `state` (an exceptional state only) and `extra` follow. An optional trailing control sits on the name line.

@@ -198,7 +198,7 @@ test("Cancel while the sizes are made: the original stays, no size is sent, and 
     await page.locator(".up-add input[type=file]").setInputFiles(file("cancel.jpg", pic));
     await page.locator(".media .tile", { hasText: "cancel.jpg" }).waitFor();
     await page.locator(".up-row .up-state", { hasText: /Making sizes/ }).waitFor();
-    await page.locator(".up-row .btn", { hasText: tx("admin.media.up_cancel") }).click();
+    await page.locator(".up-row").getByRole("button", { name: tx("admin.media.up_cancel") }).click();
     await page.locator(".up-row.is-note").waitFor();
     assert.ok((await rowText(page)).includes(tx("admin.media.up_sizes_cancelled", { name: "cancel.jpg" })));
     await page.waitForTimeout(1500);
@@ -251,15 +251,25 @@ test("two files at once: both originals are stored while the first encodes, and 
 });
 
 test("encoding is outside the upload pool: with three files the third original is stored while the first still makes its sizes", async () => {
-  const { context, page, problems } = await open();
+  // Storing sizes is held until all three originals are in, so neither of the first two can leave its sizes step by itself (#221: timing made this flaky).
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const { context, page, problems } = await open({
+    setup: (c) =>
+      c.route("**/api/v1/media/*/variants*", async (route) => {
+        await gate;
+        await route.continue().catch(() => {});
+      }),
+  });
   try {
     const a = await jpeg(page, 3000, 2000, 8);
     const b = await jpeg(page, 600, 400, 9);
     const c = await jpeg(page, 600, 400, 10);
     await page.locator(".up-add input[type=file]").setInputFiles([file("three-a.jpg", a), file("three-b.jpg", b), file("three-c.jpg", c)]);
-    await page.locator(".media .tile", { hasText: "three-c.jpg" }).waitFor();
-    const first = await page.locator(".up-row", { hasText: "three-a.jpg" }).innerText();
-    assert.match(first, /Making sizes|Saving sizes/, "the first file is still making its sizes");
+    for (const name of ["three-a.jpg", "three-b.jpg", "three-c.jpg"]) await page.locator(".media .tile", { hasText: name }).waitFor();
+    // Both held files sit in their sizes step: had encoding kept their two pool slots, the third could never have started.
+    for (const name of ["three-a.jpg", "three-b.jpg"]) await page.locator(".up-row", { hasText: name }).locator(".up-state", { hasText: /Making sizes|Saving sizes/ }).waitFor();
+    release();
     await rowsGone(page);
     for (const name of ["three-a.jpg", "three-b.jpg", "three-c.jpg"]) assert.ok(variantsOf(name).length > 0, name);
     assert.deepEqual(problems, []);
@@ -314,7 +324,7 @@ test("Cancel after some sizes are stored does not say there are none", async () 
     const pic = await jpeg(page, 1200, 800, 13);
     await page.locator(".up-add input[type=file]").setInputFiles(file("half.jpg", pic));
     await page.waitForFunction(() => /Saving sizes 1 of/.test(document.querySelector(".up-state")?.textContent ?? ""), null, { timeout: 90_000 });
-    await page.locator(".up-row .btn", { hasText: tx("admin.media.up_cancel") }).click();
+    await page.locator(".up-row").getByRole("button", { name: tx("admin.media.up_cancel") }).click();
     await page.locator(".up-row.is-note").waitFor();
     const text = await rowText(page);
     assert.ok(text.includes(tx("admin.media.up_sizes_some", { name: "half.jpg" })), text);

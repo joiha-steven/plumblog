@@ -18,6 +18,11 @@ for (const k of ["document", "Node", "HTMLElement", "Element", "addEventListener
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+/** Animation frames: on the next tick, or queued while `raf.held` until the test runs them (`frame()`). */
+const raf = { held: false, queue: [] };
+globalThis.requestAnimationFrame = (cb) => (raf.held ? raf.queue.push(cb) : setTimeout(cb, 0), 1);
+/** One animation frame: the callbacks queued so far (those they queue wait for the next). */
+const animationFrame = () => raf.queue.splice(0).forEach((cb) => cb(0));
 const nav = { onLine: true };
 Object.defineProperty(globalThis, "navigator", { value: nav, configurable: true, writable: true });
 
@@ -67,12 +72,13 @@ globalThis.fetch = async (path, init) => {
 };
 
 /** The editor chunk, as this test lets it in: held until `release`, or failing as a gone chunk does. */
-const ed = { gate: Promise.resolve(), release: () => {}, fail: false, mounts: [], mountGate: Promise.resolve() };
+const ed = { gate: Promise.resolve(), release: () => {}, fail: false, mounts: [], mountGate: Promise.resolve(), imported: 0, direct: 0 };
 globalThis.__ed = ed;
 const hold = () => {
   ed.gate = new Promise((r) => (ed.release = r));
 };
 const EDITOR = `
+globalThis.__ed.imported++;
 await globalThis.__ed.gate;
 if (globalThis.__ed.fail) throw new TypeError("Failed to fetch dynamically imported module");
 // As index.ts does: some awaits (drafts in IndexedDB), then the frame's state is read at the swap.
@@ -82,6 +88,12 @@ export async function mountEditor(o) {
   const el = document.createElement("div");
   el.className = "ed-mounted";
   o.root.replaceChildren(el);
+}
+// index.ts openDirect, as far as main.ts sees it: the editor without its frame.
+export async function openDirect(c) {
+  globalThis.__ed.direct++;
+  const r = c.id === undefined ? undefined : await c.api.post(c.id);
+  await mountEditor({ ...c, post: r?.value });
 }`;
 
 const STUB = `
@@ -108,10 +120,11 @@ const out = await build({
       setup: (b) => {
         b.onLoad({ filter: /web\/admin\/src\/boot\.ts$/ }, () => ({ contents: STUB, loader: "js" }));
         // Left out of the bundle: a module of its own per page load, so it can wait and fail like a chunk.
-        b.onResolve({ filter: /^\.\/editor\/index$/ }, () => ({ path: "__EDITOR__", external: true }));
+        // main.ts and editor/frame.ts both import it.
+        b.onResolve({ filter: /^\.\/(editor\/)?index$/ }, (a) => (/src\/(main|editor\/frame)\.ts$/.test(a.importer) ? { path: "__EDITOR__", external: true } : undefined));
         // A frame chunk that never answers, when a test asks for one.
         b.onLoad({ filter: /web\/admin\/src\/editor\/frame\.ts$/ }, async (a) => ({
-          contents: `if (globalThis.__frameHangs) await new Promise(() => {});\n${readFileSync(a.path, "utf8")}`,
+          contents: `if (globalThis.__frameHangs) await new Promise(() => {});\nif (globalThis.__frameFails) throw new TypeError("Failed to fetch dynamically imported module");\n${readFileSync(a.path, "utf8")}`,
           loader: "ts",
         }));
       },
@@ -140,6 +153,8 @@ async function open(path) {
   page.reloads = 0;
   page.assigned = [];
   ed.mounts = [];
+  ed.imported = 0;
+  ed.direct = 0;
   document.body.replaceChildren();
   const n = run++;
   const editorUrl = `data:text/javascript;base64,${Buffer.from(`${EDITOR}\n//${n}`).toString("base64")}`;
@@ -209,7 +224,7 @@ test("scroll and a click while the editor is mounting (before the swap) are kept
     await settle();
     assert.equal(ed.mounts.length, 0, "mountEditor started, not swapped yet");
     frame.querySelector(".ed-write").scrollTop = 200;
-    frame.querySelector("textarea.title-in").click();
+    frame.querySelector(".title-in").click();
     swap();
     await settle();
     assert.equal(ed.mounts.length, 1);
@@ -225,10 +240,62 @@ test("a frame chunk that never answers does not hold the editor back", async () 
   globalThis.__frameHangs = true;
   try {
     await open("/admin/posts/7");
+    assert.equal(ed.mounts.length, 0, "waits a bounded time for the frame");
+    await new Promise((r) => setTimeout(r, 3100));
+    await settle();
+    assert.equal(ed.direct, 1, "then the editor chunk opens it alone");
     assert.equal(ed.mounts.length, 1, "the editor mounted without the frame");
+    assert.equal(ed.mounts[0].post.title, POST.title);
     assert.equal(ed.mounts[0].start, undefined);
   } finally {
     globalThis.__frameHangs = false;
+  }
+});
+
+test("edit route: the editor chunk starts in the animation frame after the frame's first paint", async () => {
+  reset();
+  raf.held = true;
+  try {
+    await open("/admin/posts/7");
+    assert.ok(document.querySelector("[data-frame]"), "the frame is drawn");
+    assert.equal(ed.imported, 0, "not with the frame, nor at boot");
+    animationFrame(); // the frame that paints the text
+    await settle();
+    assert.equal(ed.imported, 0, "not before that paint");
+    animationFrame(); // the next one
+    await settle();
+    assert.equal(ed.imported, 1, "started right after it");
+    assert.equal(ed.mounts.length, 1);
+  } finally {
+    raf.held = false;
+    animationFrame();
+  }
+});
+
+test("new post: the editor chunk starts at once (no wait for a paint)", async () => {
+  reset();
+  raf.held = true;
+  try {
+    await open("/admin/posts/new");
+    assert.equal(ed.imported, 1, "imported before any animation frame");
+    assert.equal(ed.mounts.length, 1);
+  } finally {
+    raf.held = false;
+    animationFrame();
+  }
+});
+
+test("the frame chunk fails: the editor chunk opens the post alone", async () => {
+  reset();
+  globalThis.__frameFails = true;
+  try {
+    await open("/admin/posts/7");
+    assert.equal(ed.direct, 1);
+    assert.equal(ed.mounts.length, 1);
+    assert.equal(ed.mounts[0].post.title, POST.title);
+    // One GET (the boot-time answer read by the real openDirect): tools/worker-test/editor-frame.
+  } finally {
+    globalThis.__frameFails = false;
   }
 });
 
@@ -319,9 +386,10 @@ test("the frame paints before the editor, read-only, and hands over scroll and t
   const frame = document.querySelector("[data-frame]");
   assert.ok(frame, "the frame is drawn while the editor chunk is held");
   assert.equal(ed.mounts.length, 0);
-  const title = frame.querySelector("textarea.title-in");
-  assert.equal(title.value, POST.title);
-  assert.ok(title.hasAttribute("readonly"), "the title is read-only");
+  const title = frame.querySelector(".title-in");
+  assert.equal(title.textContent, POST.title);
+  assert.equal(title.tagName, "DIV", "the title is text: nothing to focus, type into or put a caret in");
+  assert.equal(frame.querySelector("input, textarea, [tabindex='0']"), null, "nothing in the frame takes focus");
   const lines = [...frame.querySelectorAll(".fr-content .cm-line")];
   assert.deepEqual(
     lines.map((l) => [l.textContent, l.className]),
@@ -341,7 +409,7 @@ test("the frame paints before the editor, read-only, and hands over scroll and t
   const before = api.calls.length;
   for (const type of ["keydown", "keypress", "input", "keyup"]) title.dispatchEvent(new win.KeyboardEvent(type, { key: "x", bubbles: true }));
   await settle();
-  assert.equal(title.value, POST.title);
+  assert.equal(title.textContent, POST.title);
   assert.deepEqual(api.calls.slice(before), [], "no request while the frame is up");
   // The writer scrolled and clicked the title.
   frame.querySelector(".ed-write").scrollTop = 120;
@@ -360,7 +428,7 @@ test("new post: the frame shows the body placeholder", async () => {
   await open("/admin/posts/new");
   const line = document.querySelector("[data-frame] .fr-content .cm-line");
   assert.ok(line?.querySelector("span.cm-placeholder"), "the placeholder where CodeMirror draws it");
-  assert.equal(document.querySelector("[data-frame] textarea.title-in").value, "");
+  assert.equal(document.querySelector("[data-frame] .title-in").textContent, "", "empty: the placeholder is CSS");
   ed.release();
   await settle();
   assert.equal(ed.mounts.length, 1);
@@ -378,7 +446,7 @@ test("editor chunk gone online: the frame stays read-only with Try again, which 
     await settle();
     const frame = document.querySelector("[data-frame]");
     assert.ok(frame, "the frame stays");
-    assert.ok(frame.querySelector("textarea.title-in").hasAttribute("readonly"));
+    assert.equal(frame.querySelector("textarea"), null, "still nothing to type into");
     assert.equal(frame.querySelector(".tools").getAttribute("aria-busy"), null, "no longer says loading");
     const retry = retryButton();
     assert.ok(retry && frame.contains(retry), "Try again in the frame");

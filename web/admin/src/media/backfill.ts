@@ -10,6 +10,7 @@ import type { Api, Encoder, MediaItem, Me } from "../api/client";
 import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
+import type { Tray, TrayRow } from "../tray";
 import { type BackfillHalt, type BackfillWhy, type HaltStep, SCAN_PAGE, backfillOutcome, haltOf, haltOfStep, isHaltStep, lacksSizes, nameOf, nextResetAt, planBackfill, resetTimes } from "./logic";
 
 export interface BackfillHost {
@@ -17,11 +18,10 @@ export interface BackfillHost {
   me: Me;
   /** The whole screen; a run ends when it leaves the page. */
   box: HTMLElement;
-  /**
-   * Puts the panel under the grid ("bottom": where the count appears late without moving anything
-   * on screen) or under the filters ("top": while a run or its result needs to be seen).
-   */
-  place(panel: HTMLElement, where: "top" | "bottom"): void;
+  /** Puts the count notice under the grid, where it appears late without moving anything on screen. */
+  place(panel: HTMLElement): void;
+  /** A run and its result are rows here, so starting one shifts nothing. */
+  tray: Tray;
 }
 
 interface Totals {
@@ -58,13 +58,9 @@ export function mountBackfill(host: BackfillHost): () => void {
   const { api } = host;
   const panel = h("div", { class: "bf" });
   panel.hidden = true;
-  const place = (where: "top" | "bottom"): void => {
-    panel.classList.toggle("bf-top", where === "top");
-    host.place(panel, where);
-  };
   const alive = (): boolean => host.box.isConnected;
   let running = false;
-  place("bottom");
+  host.place(panel);
 
   const show = (...rows: HTMLElement[]): void => {
     panel.replaceChildren(...rows);
@@ -74,25 +70,21 @@ export function mountBackfill(host: BackfillHost): () => void {
   async function idle(): Promise<void> {
     const found = await scan(api, alive);
     if (running || !alive()) return;
-    place("bottom");
     if (!found) {
       const retry = h("button", { type: "button", class: "btn quiet", onclick: () => void idle() }, t("admin.state.retry"));
-      return show(h("div", { class: "bf-row is-note" }, h("p", { class: "up-msg", role: "alert" }, icon("alert"), t("admin.media.bf_scan_failed")), h("div", { class: "up-acts" }, retry)));
+      return show(h("div", { class: "banner choice", role: "alert" }, h("p", { class: "grow" }, t("admin.media.bf_scan_failed")), retry));
     }
     const { todo, notYours } = planBackfill(found, host.me);
     if (!todo.length && !notYours) return show();
     const text = [t("admin.media.bf_count", { n: String(todo.length + notYours) })];
     if (notYours) text.push(t("admin.media.bf_others", { n: String(notYours) }));
-    const acts = h("div", { class: "up-acts" });
-    if (todo.length) acts.append(h("button", { type: "button", class: "btn", onclick: () => void run(todo, notYours) }, t("admin.media.bf_button")));
-    show(h("div", { class: "bf-row" }, h("p", { class: "up-msg", role: "status" }, text.join(" ")), acts));
+    const acts = todo.length ? [h("button", { type: "button", class: "btn", onclick: () => void run(todo, notYours) }, t("admin.media.bf_button"))] : [];
+    show(h("div", { class: "banner choice", role: "status" }, h("p", { class: "grow" }, text.join(" ")), ...acts));
   }
 
   async function run(todo: MediaItem[], notYours: number): Promise<void> {
     if (running) return;
     running = true;
-    // A click moved things anyway: the run is shown where it is seen.
-    place("top");
     const ctl = new AbortController();
     // Leaving the screen ends the run (the next visit shows what is left); a local check, no request.
     const watch = setInterval(() => void over(), 400);
@@ -103,21 +95,13 @@ export function mountBackfill(host: BackfillHost): () => void {
     };
     const totals: Totals = { made: 0, failed: [], refused: 0, halt: null };
 
-    const bar = h("i", {});
-    bar.style.transform = "scaleX(0)";
-    const track = h("div", { class: "up-bar", role: "progressbar", "aria-label": t("admin.media.bf_button"), "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": 0 }, bar);
-    const label = h("b", { class: "up-name" });
-    const stop = h("button", { type: "button", class: "btn quiet", onclick: () => ctl.abort() }, t("admin.media.bf_stop"));
-    show(h("div", { class: "bf-row" }, h("div", { class: "up-head" }, label), track, h("div", { class: "up-acts" }, stop)));
-    panel.scrollIntoView({ block: "nearest" });
-    stop.focus();
+    // The count notice gives way at once, inside the click; it is below the grid, so nothing above moves.
+    show();
+    const row = host.tray.add({ silent: true });
+    row.run(t("admin.media.bf_button"), () => ctl.abort(), t("admin.media.bf_stop")).focus();
 
     const step = (i: number, name: string): void => {
-      label.textContent = t("admin.media.bf_running", { done: String(i), total: String(todo.length), name });
-      track.setAttribute("aria-valuetext", label.textContent);
-      const share = todo.length ? i / todo.length : 0;
-      bar.style.transform = `scaleX(${share})`;
-      track.setAttribute("aria-valuenow", String(Math.round(share * 100)));
+      row.progress({ name: t("admin.media.bf_running", { done: String(i), total: String(todo.length), name }), share: todo.length ? i / todo.length : 0 });
     };
 
     let make: Encoder | undefined;
@@ -192,21 +176,13 @@ export function mountBackfill(host: BackfillHost): () => void {
       running = false;
     }
     if (!alive()) return;
-    finish(totals, notYours + totals.refused, ctl.signal.aborted && !totals.halt);
+    finish(row, totals, notYours + totals.refused, ctl.signal.aborted && !totals.halt);
   }
 
-  function finish(totals: Totals, notYours: number, stopped: boolean): void {
-    // Hidden at once, inside the click, so nothing shifts later without a cause; the count comes back below the grid.
-    const close = (): void => {
-      place("bottom");
-      show();
-      host.box.querySelector<HTMLElement>(".filters button")?.focus();
-      void idle();
-    };
-    const dismiss = h("button", { type: "button", class: "btn quiet", onclick: close }, t("admin.media.up_dismiss"));
+  function finish(row: TrayRow, totals: Totals, notYours: number, stopped: boolean): void {
     const made = { made: String(totals.made) };
     const line = stopped ? t("admin.media.bf_stopped", made) : t("admin.media.bf_done", made);
-    const msg = h("p", { class: "up-msg", role: "status" }, icon(totals.failed.length ? "alert" : "check"), line);
+    const msg = h("p", { class: "tray-msg up-msg" }, icon(totals.failed.length ? "alert" : "check"), line);
     const extra: HTMLElement[] = [];
     if (totals.halt) extra.push(h("p", { class: "bf-line" }, totals.halt === "session" ? t("admin.media.bf_halt_session") : totals.halt === "offline" ? t("admin.media.bf_halt_offline") : totals.halt === "uploads_off" ? t("admin.media.bf_halt_off") : t("admin.media.bf_halt_quota", resetTimes(nextResetAt(Date.now()), lang()))));
     if (notYours) extra.push(h("p", { class: "bf-line" }, t("admin.media.bf_not_yours", { n: String(notYours) })));
@@ -215,7 +191,13 @@ export function mountBackfill(host: BackfillHost): () => void {
       const items = totals.failed.map((f) => h("li", {}, t(`admin.media.bf_why_${f.why}`, { name: f.name })));
       extra.push(h("p", { class: "bf-line" }, t("admin.media.bf_failed", { n: String(totals.failed.length) })), h("ul", { class: "bf-list" }, ...items));
     }
-    show(h("div", { class: `bf-row bf-end${totals.failed.length ? " is-note" : ""}` }, h("div", { class: "bf-text" }, msg, ...extra), h("div", { class: "up-acts" }, dismiss)));
+    // The count comes back below the grid once the result is dismissed.
+    const dismiss = row.note("note", h("div", { class: "bf-text bf-end" }, msg, ...extra), {
+      onDismiss: () => {
+        host.box.querySelector<HTMLElement>(".filters button")?.focus();
+        void idle();
+      },
+    });
     dismiss.focus();
   }
 

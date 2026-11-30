@@ -27,3 +27,11 @@ keeping the scroll and the clicked caret.
 **Cost.** The frame shows the server copy; when this device holds a newer draft, the text
 changes when the editor opens. Inline marks (bold, links, inline code) are plain in the frame, so
 a line using them may wrap differently until CodeMirror is in.
+
+**Follow-up (2026-12-01).** Measured: LCP 3.0 to 2.5-2.9 s only. On the fast local trace
+CodeMirror mounted about 85 ms after the frame, so Lantern kept the editor chunk and its shared
+chunk on the LCP path. The editor chunk now starts in the animation frame after the frame's first
+paint (never later; a 1 s timer covers hidden tabs), and the boot no longer warms it on a post. A
+frame chunk that fails or has not come within 3 s no longer holds the editor: the editor chunk
+opens the post alone. The frame's title became text: a read-only textarea still took focus and a
+caret. The post-reading code moved out of the shell into its two readers (shell back under budget).

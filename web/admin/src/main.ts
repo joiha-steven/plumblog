@@ -1,13 +1,13 @@
 /** Admin entry: reads the shell's boot data, then draws the signed-out page or the route for the signed-in user. */
 
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
-import { PERMISSION_ROLES, type Post } from "./api/model.gen";
+import { PERMISSION_ROLES } from "./api/model.gen";
 import { loadText, readBoot } from "./boot";
 import { canModerate } from "./comments/logic";
 import { refreshPending } from "./comments/pending";
 import { h } from "./dom";
-import type { Frame } from "./editor/frame";
-import { keepPost, listPath, postOnce, startEarly, startPost, startThemes } from "./early";
+import type { Ctx } from "./editor/frame";
+import { earlyPost, listPath, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
 import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
@@ -64,60 +64,37 @@ let navigated = false;
 let draws = 0;
 
 /**
- * The editor is its own chunk: lists and settings never load CodeMirror. Its read-only frame
- * (editor/frame.ts, a small chunk) paints the post as soon as the post and the editor's text are
- * in; the editor chunk loads alongside and replaces it in place (docs/ARCHITECTURE.md, Admin and editor).
+ * The editor is its own chunk: lists and settings never load CodeMirror. editor/frame.ts
+ * `openEditor` paints the post read-only, then loads it (docs/ARCHITECTURE.md, Admin and editor).
+ * Without the frame chunk (failed, or not in within 3 s: a stalled request must not hold the
+ * editor back) the editor chunk opens alone.
  */
-async function editor(route: Route): Promise<void> {
+function editor(route: Route): void {
   const run = ++draws;
-  const offline = () => forceOffline || !navigator.onLine;
   root.replaceChildren(loadingRows());
-  // Both chunks start now: neither waits for the other, nor for the post.
-  const framed = Promise.all([import("./editor/frame"), loadArea("editor")]);
-  const code = Promise.all([import("./editor/index"), loadArea("editor")]);
-  let ready = false;
-  code.then(
-    () => (ready = true),
-    () => undefined,
-  );
-  framed.catch(() => undefined);
-  let post: Post | undefined;
-  if (route.id !== undefined) {
-    // The answer started at boot beside `me`, if there was one: one request, never two.
-    const r = await postOnce(api, route.id);
-    if (run !== draws) return;
-    if (!r.ok) {
-      const main = shell(root, "posts", boot.site, me?.ok ? me.value : undefined, signOut);
-      main.append(failed(r.error, () => void editor(route)));
-      return;
-    }
-    post = r.value;
-  }
-  let frame: Frame | undefined;
-  try {
-    // The frame never holds the editor back: whichever settles first decides (a frame chunk
-    // that never answers waits on nothing).
-    const m = await Promise.race([framed.then(([f]) => f), code.then(() => undefined, () => undefined)]);
-    // Not worth drawing when the editor is already here.
-    if (m && run === draws && !ready) frame = m.drawFrame(root, post, boot.lang);
-  } catch (e) {
-    // A head start only: the editor's own load below says what failed.
-    console.error("admin: the editor frame failed to load", e);
-  }
-  try {
-    const [{ mountEditor }] = await code;
-    if (run !== draws) return;
-    const user = me?.ok ? me.value.id : 0;
-    // Read by mountEditor just before it replaces the frame: scroll and clicks until then count.
-    const f = frame;
-    await mountEditor({ root, api, post, user, upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role), lang: boot.lang, nonce: boot.nonce, offline, ...(f ? { start: () => f.start() } : {}) });
-  } catch (e) {
-    if (run !== draws) return;
-    const el = chunkFailed("editor", e, () => void editor(route), offline);
-    // The frame stays, read-only, with Try again above its title.
-    if (frame && root.querySelector("[data-frame]")) frame.failed(el);
-    else shell(root, "posts", boot.site, me?.ok ? me.value : undefined, signOut).append(el);
-  }
+  const offline = () => forceOffline || !navigator.onLine;
+  const c: Ctx = {
+    root,
+    api,
+    id: route.id,
+    user: me?.ok ? me.value.id : 0,
+    upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role),
+    lang: boot.lang,
+    nonce: boot.nonce,
+    offline,
+    live: () => run === draws,
+    fail: (el) => void shell(root, "posts", boot.site, me?.ok ? me.value : undefined, signOut).append(el),
+    retry: () => editor(route),
+  };
+  let went = false;
+  const go = (open: () => Promise<unknown>): void => {
+    if (!went && run === draws) void open();
+    went = true;
+  };
+  const direct = () =>
+    go(() => Promise.all([import("./editor/index"), loadArea("editor"), loadArea("tags")]).then(([m]) => m.openDirect(c), (e: unknown) => c.fail(chunkFailed("editor", e, c.retry, offline))));
+  Promise.all([import("./editor/frame"), loadArea("editor")]).then(([m]) => go(() => m.openEditor(c)), direct);
+  setTimeout(direct, 3000);
 }
 
 function render(): void {
@@ -125,9 +102,9 @@ function render(): void {
   const route = current();
   const name = route.screen;
   // The early post answer serves only the edit route it was asked for.
-  keepPost(name === "edit" ? route.id : undefined);
+  if (earlyPost.at?.[0] !== (name === "edit" ? route.id : 0)) delete earlyPost.at;
   if ((name === "new" || name === "edit") && me?.ok) {
-    void editor(route);
+    editor(route);
     return;
   }
   draws++;
@@ -149,7 +126,7 @@ async function load(): Promise<void> {
   meCall = undefined;
   me = await (asked ?? api.me());
   // Try again asks for the post again too: an early answer may be as stale as this failure.
-  if (!me.ok) keepPost(undefined);
+  if (!me.ok) delete earlyPost.at;
   if (!me.ok && me.error.code === "auth.unauthenticated") {
     await toSignIn();
     return;
@@ -187,11 +164,15 @@ if (isAuth(first)) {
   if (first === "edit" || first === "new") {
     // The editor: its post beside `me` (editor() reads this very answer) and its chunks and text,
     // so the read-only frame paints right after `me`. A new post asks for nothing more.
+    // A post's editor chunk waits for the frame's first paint (frame.ts openEditor).
     const id = current().id;
-    if (id !== undefined) startPost(api, id);
+    if (id !== undefined) earlyPost.at = [id, api.post(id)];
     void import("./editor/frame").catch(() => undefined);
-    void import("./editor/index").catch(() => undefined);
     void loadArea("editor").catch(() => undefined);
+    if (id === undefined) {
+      void import("./editor/index").catch(() => undefined);
+      void loadArea("tags").catch(() => undefined);
+    }
   } else if (first === "posts") prefetch(api, "post", location.search);
   else if (first === "pages") prefetch(api, "page", "");
   else if (first === "account") {
@@ -208,18 +189,30 @@ if (isAuth(first)) {
     void import("./users").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
     void loadArea("users").catch(() => undefined);
-  } else if (first === "settings" && current().section === "webhooks") {
-    // Webhooks: both chunks alongside `me`, and the list as soon as `me` says this user may
-    // manage settings (a writer must never call the webhooks API), not after the chunks run.
+  } else if (first === "settings" && (current().section === "webhooks" || current().section === "redirects")) {
+    // Webhooks and Redirects: both chunks alongside `me`, and the list as soon as `me` says this
+    // user may manage settings (a writer must never call these APIs), not after the chunks run.
     // This callback is registered before load() awaits the same promise, so it runs first.
+    const hooks = current().section === "webhooks";
     meCall = api.me();
     void meCall.then((r) => {
-      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, ["/api/v1/webhooks"]);
+      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, [hooks ? "/api/v1/webhooks" : REDIRECTS_FIRST]);
     });
     void import("./settings").catch(() => undefined);
-    void import("./webhooks/index").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
-    void loadArea("webhooks").catch(() => undefined);
+    if (hooks) {
+      void import("./webhooks/index").catch(() => undefined);
+      void loadArea("webhooks").catch(() => undefined);
+    } else {
+      void import("./redirects/index").catch(() => undefined);
+      void loadArea("redirects").catch(() => undefined);
+    }
+  } else if (first === "tags" || first === "series") {
+    // Tags and Series: the chunk and the first page alongside `me` (the first row is the page's largest paint).
+    startEarly(api, [taxaFirst(first)]);
+    void import("./taxonomy/index").catch(() => undefined);
+    void loadArea("taxonomy").catch(() => undefined);
+    void loadArea("tags").catch(() => undefined);
   } else if (first === "settings" && (current().section === "appearance" || current().section === "plugins")) {
     // Appearance and Plugins, the same way: their first list and both chunks alongside `me`.
     if (current().section === "appearance") startThemes(api);

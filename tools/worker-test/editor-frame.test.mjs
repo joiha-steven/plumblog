@@ -99,12 +99,15 @@ async function heldPage(width, height = 900) {
   page.on("request", (r) => r.url().includes("/api/") && r.method() !== "GET" && writes.push(`${r.method()} ${r.url()}`));
   let open;
   const gate = new Promise((r) => (open = r));
+  const seen = { frameAtEditorRequest: undefined };
   await page.route("**/admin/chunks/editor-*.js", async (route) => {
+    // On a post, the editor chunk is asked for only once the frame is on screen (frame.ts openEditor).
+    seen.frameAtEditorRequest ??= await page.evaluate(() => !!document.querySelector("[data-frame] .fr-content .cm-line")).catch(() => undefined);
     const how = await gate;
     if (how === "fail") await route.abort("failed");
     else await route.continue();
   });
-  return { context, page, writes, release: () => open("go"), fail: () => open("fail") };
+  return { context, page, writes, seen, release: () => open("go"), fail: () => open("fail") };
 }
 
 /** Boxes of the first lines under `lines`, of the title and the toolbar, relative to the viewport. */
@@ -160,7 +163,7 @@ for (const width of [375, 768, 1440]) {
 }
 
 test("keys typed into the frame change nothing and send nothing; once the editor is in, typing saves", async () => {
-  const { context, page, writes, release } = await heldPage(1440);
+  const { context, page, writes, seen, release } = await heldPage(1440);
   try {
     await page.goto(at(`/admin/posts/${ids.typing}`));
     const frame = page.locator("[data-frame]");
@@ -173,11 +176,12 @@ test("keys typed into the frame change nothing and send nothing; once the editor
     await page.keyboard.type("abc");
     await page.keyboard.press("Backspace");
     await page.waitForTimeout(1500); // past the 700 ms save debounce: a save from the frame would have gone
-    assert.equal(await frame.locator(".title-in").inputValue(), "Typing");
+    assert.equal(await frame.locator(".title-in").textContent(), "Typing");
     assert.equal(await frame.locator(".fr-content").textContent(), "Before the editor.");
     assert.deepEqual(writes, [], "no save or sync request from the frame");
     assert.deepEqual(w.query(`SELECT title, markdown, version FROM posts WHERE id = ${ids.typing}`)[0], { title: "Typing", markdown: "Before the editor.", version: 1 });
 
+    assert.equal(seen.frameAtEditorRequest, true, "the editor chunk was asked for after the frame painted");
     release();
     await page.locator(".cm-content").waitFor();
     await page.locator(".cm-content").click();
@@ -235,7 +239,7 @@ test("editor chunk gone online: the frame stays read-only and Try again reloads"
     await page.goto(at(`/admin/posts/${ids.chunk}`));
     const retry = page.locator("[data-frame] [role=alert]").getByRole("button", { name: tx("admin.state.retry") });
     await retry.waitFor();
-    assert.equal(await page.locator("[data-frame] .title-in").getAttribute("readonly"), "");
+    assert.equal(await page.locator("[data-frame] textarea, [data-frame] input").count(), 0, "nothing to type into");
     await page.evaluate(() => (window.__stay = 1));
     await Promise.all([page.waitForEvent("load"), retry.click()]);
     assert.equal(await page.evaluate(() => window.__stay), undefined, "reloaded");
@@ -255,7 +259,7 @@ test("editor chunk fails offline: the frame stays and Try again asks again witho
     fail();
     const retry = page.locator("[data-frame] [role=alert]").getByRole("button", { name: tx("admin.state.retry") });
     await retry.waitFor();
-    assert.equal(await page.locator("[data-frame] .title-in").getAttribute("readonly"), "");
+    assert.equal(await page.locator("[data-frame] textarea, [data-frame] input").count(), 0, "nothing to type into");
     await page.evaluate(() => (window.__stay = 1));
     // Asked again: the post once more, then the frame, and Try again again (the chunk still fails).
     const again = page.waitForRequest((r) => r.url().endsWith(`/api/v1/posts/${ids.chunk}`));
@@ -263,6 +267,50 @@ test("editor chunk fails offline: the frame stays and Try again asks again witho
     await again;
     await retry.waitFor();
     assert.equal(await page.evaluate(() => window.__stay), 1, "no reload offline");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the frame takes no focus and shows no caret or selection: title and body clicked", async () => {
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at(`/admin/posts/${ids.typing}`));
+    const frame = page.locator("[data-frame]");
+    await frame.locator(".fr-content .cm-line").first().waitFor();
+    for (const target of [frame.locator(".title-in"), frame.locator(".fr-content .cm-line").first()]) {
+      await target.click();
+      await target.dblclick(); // a double click selects a word in plain text
+      const state = await page.evaluate(() => {
+        const a = document.activeElement;
+        const s = getSelection();
+        return { tag: a?.tagName, editable: !!a?.closest("input, textarea, [contenteditable]") || a?.isContentEditable === true, text: s?.toString() ?? "", type: s?.type };
+      });
+      assert.equal(state.editable, false, `focus went to an editable element: ${JSON.stringify(state)}`);
+      assert.equal(state.tag, "BODY", JSON.stringify(state));
+      assert.equal(state.text, "", `a selection shows: ${JSON.stringify(state)}`);
+      assert.notEqual(state.type, "Range", JSON.stringify(state));
+    }
+    release();
+    await page.locator(".cm-content").waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test("the frame chunk fails: the editor opens the post alone, with the boot-time answer", async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  try {
+    await page.route("**/admin/chunks/frame-*.js", (route) => route.abort("failed"));
+    let gets = 0;
+    page.on("request", (r) => r.url().endsWith(`/api/v1/posts/${ids.typing}`) && gets++);
+    await page.goto(at(`/admin/posts/${ids.typing}`));
+    await page.locator(".cm-content").waitFor();
+    assert.equal(await page.locator("[data-frame]").count(), 0);
+    assert.equal(await page.getByLabel(tx("admin.editor.title_label")).inputValue(), "Typing");
+    assert.equal(gets, 1, "one request for the post");
   } finally {
     await context.close();
   }

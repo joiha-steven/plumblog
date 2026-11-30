@@ -8,11 +8,79 @@
  * compares the two.
  */
 
+import type { Api, Result } from "../api/client";
 import type { Post } from "../api/model.gen";
 import { type Child, h } from "../dom";
+import { earlyPost } from "../early";
 import { type IconName, icon } from "../icons";
-import { num, t } from "../i18n";
+import { loadArea, num, t } from "../i18n";
 import { HREF } from "../router";
+import { chunkFailed, failed } from "../ui";
+import type { EditorOptions } from "./index";
+
+/** What main.ts hands the editor's load: the editor's options but the post, and the screen's hooks. */
+export interface Ctx extends Omit<EditorOptions, "post" | "start"> {
+  /** The post to open; undefined for a new one. */
+  id: number | undefined;
+  /** Still the screen on show (false once the writer went elsewhere). */
+  live(): boolean;
+  /** Draws `el` in the admin shell (a post that cannot be read, an editor that cannot load). */
+  fail(el: HTMLElement): void;
+  retry(): void;
+}
+
+/** The answer main.ts asked for at boot (early.ts `earlyPost`), once; else a new GET. */
+function postOnce(api: Api, id: number): Promise<Result<Post>> {
+  const at = earlyPost.at;
+  delete earlyPost.at;
+  return at?.[0] === id ? at[1] : api.post(id);
+}
+
+/**
+ * Opens the editor (docs/ARCHITECTURE.md, Admin and editor): reads the post (the answer main.ts
+ * asked for at boot), paints the frame, then loads CodeMirror, which replaces it. For a post the
+ * editor chunk starts only after the frame's first paint: started with it, its 116 KB compete with
+ * the text for the network and the paint (Lighthouse kept them on the LCP path). A new post has no
+ * text to paint first, so its chunk starts at once.
+ */
+export async function openEditor(c: Ctx): Promise<void> {
+  let ready = false;
+  let code: Promise<[typeof import("./index"), void, void]> | undefined;
+  const load = () => {
+    code ??= Promise.all([import("./index"), loadArea("editor"), loadArea("tags")]);
+    code.then(() => (ready = true), () => undefined);
+    return code;
+  };
+  let post: Post | undefined;
+  if (c.id === undefined) void load();
+  else {
+    const r = await postOnce(c.api, c.id);
+    if (!c.live()) return;
+    if (!r.ok) return c.fail(failed(r.error, c.retry));
+    post = r.value;
+  }
+  // Not worth drawing when the editor is already here.
+  const frame = ready ? undefined : drawFrame(c.root, post, c.lang);
+  if (c.id !== undefined) {
+    // The frame of the next animation frame: the one with the text has been painted by then. A
+    // hidden tab runs no animation frames, so a timer starts it there.
+    await new Promise((go) => {
+      requestAnimationFrame(() => requestAnimationFrame(go));
+      setTimeout(go, 1000);
+    });
+  }
+  try {
+    const [{ mountEditor }] = await load();
+    if (!c.live()) return;
+    await mountEditor({ ...c, post, ...(frame ? { start: frame.start } : {}) });
+  } catch (e) {
+    if (!c.live()) return;
+    const el = chunkFailed("editor", e, c.retry, c.offline);
+    // The frame stays, read-only, with Try again above its title.
+    if (frame && c.root.querySelector("[data-frame]")) frame.failed(el);
+    else c.fail(el);
+  }
+}
 
 /** Where the writer left the frame: index.ts `mountEditor` carries it over. */
 export interface FrameStart {
@@ -121,11 +189,11 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
   tools.push(h("span", { class: "sep", "aria-hidden": "true" }), still("ib", icon("more")));
   const toolbar = h("div", { class: "tools", "aria-busy": "true" }, ...tools, h("span", { class: "tools-load", role: "status" }, t("admin.editor.loading")));
 
-  const titleIn = h("textarea", { class: "title-in", rows: 1, readonly: "", placeholder: t("admin.editor.title_placeholder"), "aria-label": t("admin.editor.title_label"), lang });
-  titleIn.value = title;
+  // Text, not a read-only textarea: that one still takes focus, a caret and a selection.
+  const titleIn = h("div", { class: "title-in fr-title", lang, "data-placeholder": t("admin.editor.title_placeholder") }, title);
 
   // The body: CodeMirror's line boxes (.cm-line, styled by editor.css) in a box like .cm-content.
-  const content = h("div", { class: "fr-content", lang, "aria-label": t("admin.editor.body_label") });
+  const content = h("div", { class: "fr-content", lang });
   const lineEls: HTMLElement[] = [];
   const starts: number[] = [];
   if (!body) {
@@ -185,11 +253,8 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
     h("div", { class: "ed-body" }, write, h("div", { class: "pane ed-preview" })),
   );
   root.replaceChildren(ed);
-  // index.ts `fit`: a long title takes its lines now, not when the editor arrives.
-  titleIn.style.height = "auto";
-  titleIn.style.height = `${titleIn.scrollHeight}px`;
 
-  // Keys do nothing here (the title is read-only, the body is not editable), so nothing typed
+  // Keys do nothing here (nothing in the frame is editable or focusable), so nothing typed
   // before the editor is ready can be lost or saved. A click is remembered: the editor puts its
   // caret there. A click, not a pointerdown: a finger scrolling the text is not a tap.
   let caret: number | undefined;

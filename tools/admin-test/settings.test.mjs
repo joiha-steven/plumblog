@@ -2,13 +2,15 @@
 // only changed keys sent, emptied fields reset to the default, client and server errors on the
 // right field, and the Save button's states.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, renameSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
+for (const k of ["document", "Event", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -41,7 +43,8 @@ const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
   stdin: {
     contents: `export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
-      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { imageOk } from ${JSON.stringify(src("settings-image.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -62,18 +65,28 @@ const GIB = 2 ** 30;
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
-async function mount({ settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, usage = USAGE, usageReads = null } = {}) {
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, areaFails = 0 } = {}) {
+  // `en` holds every key already, areas included: loading one adds nothing.
+  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
+    // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
+    if (areaFails > 0) {
+      areaFails--;
+      throw new Error(`area ${area} did not load`);
+    }
+    return { messages: {}, fallback: {} };
+  });
   let offline = off;
   const calls = [];
   const onces = [];
+  let mediaCalls = 0;
   let release;
   const gate = new Promise((r) => (release = r));
   let loads = 0;
   const api = {
+    media: async () => (mediaCalls++, { ok: true, value: { media: library, next_cursor: null } }),
     call: async (method, path, body, once) => {
       // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
-      if (path === "/api/v1/site/icons") return { ok: true, value: ICONS_FRESH };
+      if (path === "/api/v1/site/icons") return typeof icons === "function" ? icons() : icons;
       calls.push({ method, path, body });
       if (method !== "GET") onces.push(once === true);
       // `usageReads`: one function per read, in order, each answering when it likes (out-of-order tests).
@@ -89,7 +102,7 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
   };
   const box = document.createElement("div");
   document.body.append(box);
-  m.mountSettings(box, api, { role: "owner", offline: () => offline });
+  mod.mountSettings(box, api, { role, offline: () => offline });
   await tick();
   await tick();
   // Today's use is read once the form's largest paint is reported (the stub above reports it at once).
@@ -106,7 +119,7 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
     await tick();
     await tick();
   };
-  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, onces, release, writes: () => calls.filter((c) => c.method !== "GET") };
+  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, onces, release, media: () => mediaCalls, drop: () => (offline = true), writes: () => calls.filter((c) => c.method !== "GET") };
 }
 
 test("shows the stored values, and the defaults for keys that are absent", async () => {
@@ -293,14 +306,317 @@ test("a refused Comments write shows a message on the switch and keeps it unsave
   assert.equal(s.save().disabled, false);
 });
 
+// --- Site icon and social image (settings-image.ts) ---
+
+const cases = JSON.parse(readFileSync(new URL("crates/model/tests/site-image-cases.json", root), "utf8")).cases;
+const valueOf = (c) => c.value ?? c.prefix + c.fill.repeat(c.count);
+const settle = () => new Promise((r) => setTimeout(r, 350));
+const change = (s, id) => s.$(`#set-${id}`).dispatchEvent(new win.Event("change", { bubbles: true }));
+const chooseButtons = (s) => [...s.box.querySelectorAll("button")].filter((b) => b.textContent === "Choose from Media");
+
+test("the admin's rule gives the Worker's answer on every shared case", () => {
+  assert.ok(cases.length > 20);
+  for (const c of cases) assert.equal(m.imageOk(valueOf(c)), c.ok, c.name);
+});
+
+test("the icon and social image fields show the stored values and are saved one write each", async () => {
+  const s = await mount({ settings: { ...STORED, site_icon: "/media/3/i.png" } });
+  assert.equal(s.$("#set-site_icon").value, "/media/3/i.png");
+  assert.equal(s.$("#set-site_image").value, "");
+  assert.equal(s.$("label[for=set-site_icon]").textContent, "Site icon");
+  s.type("site_icon", "  https://x.test/i.png ");
+  s.type("site_image", "/media/9/card.png");
+  await s.submit();
+  assert.deepEqual(s.writes(), [
+    { method: "PUT", path: "/api/v1/settings/site_icon", body: { value: "https://x.test/i.png" } },
+    { method: "PUT", path: "/api/v1/settings/site_image", body: { value: "/media/9/card.png" } },
+  ]);
+});
+
+test("clearing the icon or the image deletes the setting", async () => {
+  const s = await mount({ settings: { ...STORED, site_icon: "/media/3/i.png", site_image: "https://x.test/c.png" } });
+  s.type("site_icon", "");
+  s.type("site_image", "   ");
+  await s.submit();
+  assert.deepEqual(s.writes(), [
+    { method: "DELETE", path: "/api/v1/settings/site_icon", body: undefined },
+    { method: "DELETE", path: "/api/v1/settings/site_image", body: undefined },
+  ]);
+});
+
+test("a value the rule refuses is named on the field and nothing is sent", async () => {
+  // An input's value drops line breaks, so those cases are covered by the rule test above.
+  const refused = cases.filter((c) => !c.ok && !/[\n\r]/.test(valueOf(c)) && valueOf(c).trim() !== "" && !m.imageOk(valueOf(c).trim()));
+  assert.ok(refused.length > 15);
+  for (const key of ["site_icon", "site_image"]) {
+    for (const c of refused) {
+      const s = await mount();
+      s.type(key, valueOf(c));
+      change(s, key);
+      const err = s.$(`#set-${key}-err`);
+      assert.equal(err.hidden, false, `${key}: ${c.name}`);
+      assert.match(err.textContent, /full https:\/\/ address/);
+      assert.equal(s.$(`#set-${key}`).getAttribute("aria-invalid"), "true");
+      await s.submit();
+      assert.equal(s.writes().length, 0, `${key}: ${c.name}`);
+    }
+  }
+});
+
+test("typing again clears the message; a good value is accepted", async () => {
+  const s = await mount();
+  s.type("site_icon", "http://x.test/i.png");
+  change(s, "site_icon");
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+  s.type("site_icon", "https://x.test/i.png");
+  assert.equal(s.$("#set-site_icon-err").hidden, true);
+  change(s, "site_icon");
+  assert.equal(s.$("#set-site_icon-err").hidden, true);
+});
+
+test("the Worker refusing the address shows the same message on the field", async () => {
+  const s = await mount({ fail: { site_icon: { code: "input.invalid", status: 400, field: "value" } } });
+  s.type("site_icon", "/media/1/a.png");
+  await s.submit();
+  assert.match(s.$("#set-site_icon-err").textContent, /full https:\/\/ address/);
+  assert.match(s.$("[role=status]").textContent, /not saved/);
+});
+
+test("Choose from Media lists the library and puts the picked path in the field", async () => {
+  const item = { id: 1, src: "/media/1/heron.png", mime: "image/png", bytes: 1, width: 10, height: 10, alt: "A heron", variants: [], uploaded_by: 1, created_at: 1 };
+  const s = await mount({ library: [item] });
+  assert.equal(chooseButtons(s).length, 2, "one per field");
+  chooseButtons(s)[1].dispatchEvent(new win.Event("click", { bubbles: true }));
+  for (let i = 0; i < 20 && !document.querySelector(".libpop .covers button"); i++) await tick();
+  assert.equal(document.querySelector(".libpop .covers button").getAttribute("aria-label"), "A heron");
+  assert.equal([...document.querySelectorAll(".libpop button")].some((b) => /Upload/.test(b.textContent)), false, "a pick, not an upload");
+  document.querySelector(".libpop .covers button").dispatchEvent(new win.Event("click", { bubbles: true }));
+  await tick();
+  assert.equal(s.$("#set-site_image").value, "/media/1/heron.png");
+  assert.equal(document.querySelector(".libpop"), null, "the picker closed");
+  assert.equal(s.save().disabled, false);
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_image", body: { value: "/media/1/heron.png" } }]);
+});
+
+test("a double click on Choose from Media loads the library once and leaves it open", async () => {
+  const s = await mount({ library: [] });
+  const b = chooseButtons(s)[0];
+  b.dispatchEvent(new win.Event("click", { bubbles: true }));
+  b.dispatchEvent(new win.Event("click", { bubbles: true }));
+  for (let i = 0; i < 20; i++) await tick();
+  assert.equal(s.media(), 1, "one library request");
+  assert.ok(document.querySelector(".libpop"), "the picker is open, not toggled shut by the second click");
+  assert.equal(b.getAttribute("aria-busy"), null, "not busy once loaded");
+  document.querySelector(".libpop")?.closest(".pop")?.remove();
+});
+
+/** A split build (as the admin ships), so the picker chunk can vanish like after a deploy. */
+async function pickerGone() {
+  const d = mkdtempSync(join(tmpdir(), "settings-picker-"));
+  await build({
+    stdin: {
+      contents: `export { mountSettings } from ${JSON.stringify(src("settings.ts"))};
+        export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      resolveDir: new URL("tools/", root).pathname,
+      loader: "ts",
+    },
+    bundle: true,
+    splitting: true,
+    outdir: d,
+    chunkNames: "[name]-[hash]",
+    format: "esm",
+    logLevel: "silent",
+    nodePaths: [new URL("tools/node_modules", root).pathname],
+  });
+  const f = readdirSync(d).find((x) => /^settings-picker-/.test(x));
+  assert.ok(f, "the picker is its own chunk");
+  renameSync(join(d, f), join(d, `${f}.hidden`));
+  return { mod: await import(join(d, "stdin.js")), show: () => renameSync(join(d, `${f}.hidden`), join(d, f)) };
+}
+
+const quiet = async (fn) => {
+  const orig = console.error;
+  const seen = [];
+  console.error = (...a) => seen.push(a.join(" "));
+  try {
+    await fn(seen);
+  } finally {
+    console.error = orig;
+  }
+};
+
+test("picker chunk gone, offline: the popover says so, logs, and Try again loads it", async () => {
+  const sp = await pickerGone();
+  await quiet(async (log) => {
+    const s = await mount({ mod: sp.mod, library: [] });
+    // The network drops before the browser says so: the button is still on, the load fails.
+    s.drop();
+    chooseButtons(s)[0].dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !document.querySelector(".pop [role=alert]"); i++) await tick();
+    assert.match(document.querySelector(".pop [role=alert]").textContent, /Can't reach the blog/);
+    assert.ok(log.some((l) => /media picker failed to load/.test(l)), "logged for the next agent");
+    sp.show();
+    [...document.querySelectorAll(".pop button")].find((x) => x.textContent === "Try again").dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !document.querySelector(".libpop .lib-msg"); i++) await tick();
+    assert.match(document.querySelector(".libpop .lib-msg").textContent, /No pictures/, "retry opens the library");
+    document.querySelector(".libpop")?.closest(".pop")?.remove();
+  });
+});
+
+test("picker chunk gone, online: Try again reloads the page (a deploy renamed it)", async () => {
+  const sp = await pickerGone();
+  let reloads = 0;
+  const had = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
+  try {
+    await quiet(async () => {
+      const s = await mount({ mod: sp.mod, library: [] });
+      chooseButtons(s)[0].dispatchEvent(new win.Event("click", { bubbles: true }));
+      for (let i = 0; i < 40 && !document.querySelector(".pop [role=alert]"); i++) await tick();
+      [...document.querySelectorAll(".pop button")].find((x) => x.textContent === "Try again").dispatchEvent(new win.Event("click", { bubbles: true }));
+      document.querySelector(".pop")?.remove();
+    });
+  } finally {
+    if (had) Object.defineProperty(globalThis, "location", had);
+    else delete globalThis.location;
+  }
+  assert.equal(reloads, 1);
+});
+
+test("the editor's text failing to load: the picker says so once, and Try again loads it", async () => {
+  await quiet(async (log) => {
+    const s = await mount({ library: [], areaFails: 1 });
+    s.drop(); // offline: Try again retries in place instead of reloading
+    chooseButtons(s)[0].dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !document.querySelector(".pop [role=alert]"); i++) await tick();
+    assert.equal(document.querySelectorAll(".pop [role=alert]").length, 1, "one message");
+    assert.match(document.querySelector(".pop [role=alert]").textContent, /Can't reach the blog/);
+    assert.equal(document.querySelector(".libpop"), null, "no library drawn without its text");
+    assert.ok(log.some((l) => /media picker failed to load/.test(l)), "logged for the next agent");
+    [...document.querySelectorAll(".pop button")].find((x) => x.textContent === "Try again").dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !document.querySelector(".libpop .lib-msg"); i++) await tick();
+    assert.match(document.querySelector(".libpop .lib-msg").textContent, /No pictures/, "retry opens the library");
+    assert.equal(document.querySelectorAll(".pop [role=alert]").length, 0, "the message is gone");
+    document.querySelector(".libpop")?.closest(".pop")?.remove();
+  });
+});
+
+test("a bad address stored before the rule is named on its field but never blocks saving the title", async () => {
+  const s = await mount({ settings: { ...STORED, site_image: "http://x/y.png" } });
+  assert.notEqual(s.$("#set-site_image-err").hidden, true, "named at once");
+  assert.ok(s.$("#set-site_image-err").textContent.length > 0);
+  s.type("site_title", "New title");
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_title", body: { value: "New title" } }]);
+});
+
+test("an empty library says so", async () => {
+  const s = await mount({ library: [] });
+  chooseButtons(s)[0].dispatchEvent(new win.Event("click", { bubbles: true }));
+  for (let i = 0; i < 20 && !document.querySelector(".libpop .lib-msg"); i++) await tick();
+  assert.match(document.querySelector(".libpop .lib-msg").textContent, /No pictures/);
+  document.querySelector(".libpop")?.closest(".pop")?.remove();
+});
+
+test("an empty icon previews the generated mark on a light and a dark tile; the card says there is no image", async () => {
+  const s = await mount();
+  const tiles = [...s.box.querySelectorAll(".img-tile")];
+  assert.deepEqual(tiles.map((t) => t.classList.contains("t-light") ? "light" : t.classList.contains("t-dark") ? "dark" : "?"), ["light", "dark"]);
+  for (const t of tiles) assert.deepEqual([...t.querySelectorAll("img")].map((i) => [i.className, i.getAttribute("src")]), [["img-tab", "/icon.svg"], ["img-app", "/icon.svg"]]);
+  assert.match(s.$(".img-tiles + .hint").textContent, /generated mark/);
+  assert.match(s.$(".img-card").textContent, /No image/);
+});
+
+test("the preview follows the field after a pause, and says when the picture does not load", async () => {
+  const s = await mount();
+  s.type("site_icon", "/media/3/i.png");
+  s.type("site_image", "/media/4/c.png");
+  assert.equal(s.$(".img-tile img").getAttribute("src"), "/icon.svg", "not yet: typing is still going");
+  await settle();
+  assert.equal(s.$(".img-tile img").getAttribute("src"), "/media/3/i.png");
+  assert.equal(s.$(".img-card img").getAttribute("src"), "/media/4/c.png");
+  s.$(".img-card img").dispatchEvent(new win.Event("error"));
+  assert.match(s.$(".img-card + .hint").textContent, /did not load/);
+  s.type("site_image", "");
+  await settle();
+  assert.match(s.$(".img-card").textContent, /No image/);
+  assert.equal(s.$(".img-card + .hint").textContent, "");
+});
+
+test("an address on another website is said in words, not loaded (the admin's CSP allows this site's pictures only)", async () => {
+  const s = await mount();
+  s.type("site_icon", "https://x.test/i.png");
+  s.type("site_image", "https://x.test/c.png");
+  await settle();
+  assert.equal(s.$(".img-tile img"), null);
+  assert.equal(s.$(".img-card img"), null);
+  assert.equal(s.$(".img-tiles").hidden, true, "no empty tiles");
+  assert.equal(s.$(".img-card").hidden, true, "no empty card");
+  s.type("site_icon", "/media/3/i.png");
+  await settle();
+  assert.equal(s.$(".img-tiles").hidden, false, "back for a Media picture");
+  s.type("site_icon", "https://x.test/i.png");
+  await settle();
+  for (const sel of [".img-tiles + .hint", ".img-card + .hint"]) assert.match(s.$(sel).textContent, /Only pictures from Media are shown here/);
+  assert.equal(s.$("#set-site_icon").getAttribute("aria-invalid"), null, "a valid address, not an error");
+});
+
+test("an address the rule refuses shows no picture", async () => {
+  const s = await mount();
+  s.type("site_icon", "javascript:alert(1)");
+  await settle();
+  assert.equal(s.$(".img-tile img"), null);
+  assert.equal(s.$(".img-tile")?.closest("[hidden]") != null, true, "no empty tiles either: the field's message says why");
+});
+
+test("an icon sync failure shows next to the icon field as well as under Save", async () => {
+  const s = await mount({ icons: { ok: false, error: { code: "network", status: 0 } } });
+  assert.match(s.$("#set-site_icon-err").textContent, /home screen icons could not be updated/);
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+  assert.match(s.$(".btn-row [role=status]").textContent, /home screen icons/);
+});
+
+test("an icon sync failure beside the field goes away when a later sync succeeds", async () => {
+  let fails = true;
+  const s = await mount({ icons: () => (fails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: ICONS_FRESH }) });
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+  fails = false;
+  s.type("site_title", "Another title");
+  await s.submit();
+  await settle();
+  assert.equal(s.$("#set-site_icon-err").hidden, true);
+  assert.equal(s.$("#set-site_icon").getAttribute("aria-invalid"), null);
+});
+
+test("an icon sync success never clears the field's own validation message", async () => {
+  const s = await mount();
+  s.type("site_icon", "javascript:alert(1)");
+  change(s, "site_icon");
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+  s.type("site_title", "Another title");
+  await s.submit();
+  await settle();
+  assert.equal(s.$("#set-site_icon-err").hidden, false);
+});
+
+test("a writer gets no picker and nothing editable", async () => {
+  const s = await mount({ role: "writer", settings: { ...STORED, site_icon: "/media/3/i.png" } });
+  assert.equal(chooseButtons(s).length, 0);
+  for (const el of s.box.querySelectorAll("form input, form textarea, form select")) assert.equal(el.disabled, true, el.id);
+  assert.equal(s.save().disabled, true);
+  assert.equal(s.$("#set-site_icon").value, "/media/3/i.png", "still readable");
+});
+
 test("the daily upload limit shows in GB with today's use, and empty when it was never set", async () => {
   let s = await mount({ settings: { ...STORED, upload_daily_bytes: 5 * GIB } });
   assert.equal(s.$("#set-upload_daily_bytes").value, "5");
   assert.equal(s.$("label[for=set-upload_daily_bytes]").textContent, "Daily upload limit");
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("step"), "0.1");
   // The reset reads like the media screen's: the reader's time, then 00:00 UTC.
-  const local = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(USAGE.resets_at);
-  assert.equal(s.$("#set-upload-usage").textContent, `Used 0.4 of 2 GB today. It starts over at ${local} (00:00 UTC).`);
+  const local = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(USAGE.resets_at).replace(/ /g, "\u00a0");
+  // Both no-break spaces are right before AM ("\u202f" is the narrow one some ICU builds use); what matters is that none can break.
+  assert.equal(s.$("#set-upload-usage").textContent.replace(/\u202f/g, "\u00a0"), `Used 0.4 of 2\u00a0GB today. It starts over at ${local}\u00a0(00:00\u00a0UTC).`);
   // The unit sits right after the number.
   assert.equal(s.$("#set-upload_daily_bytes").nextElementSibling.textContent, "GB");
   assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /0 turns uploads off/);
@@ -315,7 +631,7 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
 
 test("a small use still shows, and a limit of 0 says uploads are off", async () => {
   let s = await mount({ usage: { ...USAGE, used_bytes: Math.round(0.04 * GIB) } });
-  assert.match(s.$("#set-upload-usage").textContent, /Used 0\.04 of 2 GB/);
+  assert.match(s.$("#set-upload-usage").textContent, /Used 0\.04 of 2\u00a0GB/);
   s = await mount({ usage: { used_bytes: 0, limit_bytes: 0, left_bytes: 0, resets_at: USAGE.resets_at } });
   assert.match(s.$("#set-upload-usage").textContent, /^Uploads are off/);
 });
@@ -358,7 +674,7 @@ test("a limit out of range or with two decimals is refused under the field befor
 test("the usage line is quiet when it cannot be read, and the field still saves", async () => {
   const s = await mount({ usage: null });
   // The text, then Try again beside it.
-  assert.match(s.$("#set-upload-usage > span").textContent, /^Today's use could not be loaded\. The limit starts over at \d\d:\d\d( [AP]M)? \(00:00 UTC\)\.$/);
+  assert.match(s.$("#set-upload-usage > span").textContent, /^Today's use could not be loaded\. The limit starts over at \d\d:\d\d([\u00a0\u202f][AP]M)?\u00a0\(00:00\u00a0UTC\)\.$/);
   s.type("upload_daily_bytes", "3");
   await s.submit();
   assert.equal(s.writes()[0].body.value, 3 * GIB);
@@ -385,7 +701,7 @@ test("the usage line says it is loading, in room kept for its text, until today'
   assert.ok(line.classList.contains("hold"), "keeps room, so Save does not move");
   answer({ ok: true, value: USAGE });
   await tick();
-  assert.match(line.textContent, /^Used 0\.4 of 2 GB today/);
+  assert.match(line.textContent, /^Used 0\.4 of 2\u00a0GB today/);
 });
 
 test("two usage reads answered out of order: the latest one wins", async () => {
@@ -397,11 +713,11 @@ test("two usage reads answered out of order: the latest one wins", async () => {
   s.type("upload_daily_bytes", "3");
   await s.submit();
   await tick();
-  assert.match(s.$("#set-upload-usage").textContent, /of 3 GB/);
+  assert.match(s.$("#set-upload-usage").textContent, /of 3\u00a0GB/);
   // The first read answers last, with the old limit: it is dropped.
   first({ ok: true, value: USAGE });
   await tick();
-  assert.match(s.$("#set-upload-usage").textContent, /of 3 GB/);
+  assert.match(s.$("#set-upload-usage").textContent, /of 3\u00a0GB/);
 });
 
 test("a usage line that failed offline is read again when the connection returns", async () => {
@@ -410,7 +726,7 @@ test("a usage line that failed offline is read again when the connection returns
   s.go(true);
   s.go(false);
   await tick();
-  assert.match(s.$("#set-upload-usage").textContent, /^Used 0\.4 of 2 GB today/);
+  assert.match(s.$("#set-upload-usage").textContent, /^Used 0\.4 of 2\u00a0GB today/);
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/media/usage").length, 2);
 });
 
@@ -425,7 +741,7 @@ test("a save refused for too many changes says so at once with the wait, and nev
 test("a small cap never reads as 0 (off), and a stored value the Worker ignores reads as the default", async () => {
   let s = await mount({ settings: { ...STORED, upload_daily_bytes: 10 * 2 ** 20 }, usage: { ...USAGE, limit_bytes: 10 * 2 ** 20 } });
   assert.equal(s.$("#set-upload_daily_bytes").value, "0.0098");
-  assert.match(s.$("#set-upload-usage").textContent, /of 0\.0098 GB/);
+  assert.match(s.$("#set-upload-usage").textContent, /of 0\.0098\u00a0GB/);
   for (const bad of [-5, 1.5, 2 ** 41, "2"]) {
     s = await mount({ settings: { ...STORED, upload_daily_bytes: bad } });
     assert.equal(s.$("#set-upload_daily_bytes").value, "", String(bad));
@@ -444,7 +760,7 @@ test("online, a usage read that failed (500) offers Try again on its line, which
   retry.click();
   assert.equal(line.textContent, "Loading today's use\u2026", "says it is loading again");
   await tick();
-  assert.match(line.textContent, /^Used 0\.4 of 2 GB today/);
+  assert.match(line.textContent, /^Used 0\.4 of 2\u00a0GB today/);
   assert.equal(line.querySelector("button"), null, "no Try again once it loaded");
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/media/usage").length, 2);
 });

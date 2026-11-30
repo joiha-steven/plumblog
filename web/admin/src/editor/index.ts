@@ -8,7 +8,7 @@
 
 import { redo, undo } from "@codemirror/commands";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
-import { type Api, type MediaItem, session } from "../api/client";
+import { type Api, type MediaItem, type Result, session } from "../api/client";
 import type { Post } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { type IconName, icon } from "../icons";
@@ -26,7 +26,9 @@ import { type Fields, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fi
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
-import type { FrameStart } from "./frame";
+import type { Ctx, FrameStart } from "./frame";
+import { earlyPost } from "../early";
+import { chunkFailed, failed } from "../ui";
 
 export interface EditorOptions {
   root: HTMLElement;
@@ -113,6 +115,29 @@ let flushed: Promise<unknown> = Promise.resolve();
 
 /** A name for this tab's side copy of a draft (drafts.ts sideKey). */
 const newTab = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+
+/** The answer main.ts asked for at boot (early.ts `earlyPost`), once; else a new GET. */
+function postOnce(api: Api, id: number): Promise<Result<Post>> {
+  const at = earlyPost.at;
+  delete earlyPost.at;
+  return at?.[0] === id ? at[1] : api.post(id);
+}
+
+/** The editor without its frame (main.ts: the frame chunk failed or did not come): frame.ts `openEditor` less the frame. */
+export async function openDirect(c: Ctx): Promise<void> {
+  let post: Post | undefined;
+  if (c.id !== undefined) {
+    const r = await postOnce(c.api, c.id);
+    if (!c.live()) return;
+    if (!r.ok) return c.fail(failed(r.error, c.retry));
+    post = r.value;
+  }
+  try {
+    await mountEditor({ ...c, post });
+  } catch (e) {
+    if (c.live()) c.fail(chunkFailed("editor", e, c.retry, c.offline));
+  }
+}
 
 export async function mountEditor(o: EditorOptions): Promise<void> {
   const post = o.post;

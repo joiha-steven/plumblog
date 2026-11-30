@@ -5,6 +5,7 @@
 //   node tools/admin-shots.mjs http://localhost:8790 OUT_DIR [LAYOUT_AUDIT_JS]
 //
 // ONLY=state,state and WIDTHS=375,1440 narrow a run while working on one screen.
+// CLS=1 prints each shot's layout shift (load, the state's action, then 1.5 s of quiet).
 // LAYOUT_AUDIT_JS, when given, is evaluated on each page and must define
 // globalThis.doGiaoDien() returning { tong: {kind: count}, ... }; the counts go into
 // OUT_DIR/audit.json and the sheet. Serve the admin first: scripts/admin-dev.
@@ -233,6 +234,7 @@ const solidPng = (w, h, [r, g, b]) => {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 };
 const pic = (name, rgb) => ({ name, mimeType: "image/png", buffer: solidPng(64, 48, rgb) });
+const TRAY_FILES = ["harbour-at-dawn", "quiet-street", "lamp", "market-stall", "old-bridge-at-the-end-of-a-very-long-afternoon-walk", "chimney"].map((n, i) => pic(`${n}.png`, [196 - i * 20, 86 + i * 10, 31 + i * 25]));
 const pick = (page, ...files) => page.locator(".up-add input[type=file]").setInputFiles(files);
 // A comment row, loaded.
 const CM = ".cmt";
@@ -250,19 +252,6 @@ const STATES = [
   ["posts-tags-error", "/admin/?tags=error", ROWS],
   ["posts-counts-cap", "/admin/?counts=cap", ROWS],
   ["posts-writer", "/admin/?role=writer", ROWS],
-  [
-    "posts-all-tags",
-    "/admin/?tags=many",
-    ROWS,
-    async (page) => {
-      const all = page.locator(".side-tags button");
-      if (await all.isVisible()) {
-        await all.click();
-        await page.waitForSelector(".pop-tags .menu-item");
-        await settle(page, ".pop-tags");
-      }
-    },
-  ],
   [
     "posts-more",
     "/admin/",
@@ -341,6 +330,7 @@ const STATES = [
     await mediaLoaded(page);
     await pick(page, pic("lies.png", [196, 86, 31]), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
     await page.waitForFunction(() => document.querySelectorAll(".up-row.is-err").length === 2);
+    await settle(page, ".tray");
   }],
   // The daily upload cap is reached: the row says so and has no Retry button.
   ["media-daily-quota", "/admin/media?upload=quota", MEDIA_GRID, async (page) => {
@@ -359,11 +349,42 @@ const STATES = [
     await mediaLoaded(page);
     await pick(page, pic("harbour-at-dawn.png", [196, 86, 31]));
     await page.waitForSelector(".up-row.is-note");
+    await settle(page, ".tray");
   }],
   ["media-sizes-partial", "/admin/media?sizes=part", MEDIA_GRID, async (page) => {
     await mediaLoaded(page);
     await pick(page, pic("harbour-at-dawn.png", [196, 86, 31]));
     await page.waitForSelector(".up-row.is-note");
+    await settle(page, ".tray");
+  }],
+  // The upload tray: one file, six files (two out, four waiting), an error row, and collapsed to its header.
+  ["media-tray-one", "/admin/media?upload=slow", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, pic("harbour-at-dawn.png", [196, 86, 31]));
+    await page.waitForFunction(() => [...document.querySelectorAll(".tray .up-state")].some((s) => s.textContent.includes("%")));
+    await settle(page, ".tray");
+    await page.waitForTimeout(1500);
+  }],
+  ["media-tray-six", "/admin/media?upload=slow", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, ...TRAY_FILES);
+    await page.waitForFunction(() => document.querySelectorAll(".tray .up-row").length === 6 && [...document.querySelectorAll(".tray .up-state")].filter((s) => s.textContent.includes("%")).length === 2);
+    await settle(page, ".tray");
+    await page.waitForTimeout(1500);
+  }],
+  ["media-tray-error", "/admin/media?upload=refuse", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, pic("lies.png", [196, 86, 31]), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+    await page.waitForFunction(() => document.querySelectorAll(".tray .up-row.is-err").length === 2);
+    await settle(page, ".tray");
+  }],
+  ["media-tray-collapsed", "/admin/media?upload=slow", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, ...TRAY_FILES);
+    await page.waitForFunction(() => document.querySelectorAll(".tray .up-row").length === 6);
+    await page.locator(".tray-toggle").click();
+    await page.waitForSelector(".tray-list", { state: "hidden" });
+    await settle(page, ".tray");
   }],
   ["empty", "/admin/?mock=empty", "main .empty"],
   ["loading", "/admin/?mock=loading"],
@@ -449,6 +470,72 @@ const STATES = [
     },
   ],
   // Settings > Webhooks: the list, every state, the create form, its refusals, and the one-time secret.
+  ["tags", "/admin/tags", ROWS],
+  ["tags-empty", "/admin/tags?mock=empty", ".main .empty"],
+  ["tags-offline", "/admin/tags?mock=offline", ".main [role=alert] .empty"],
+  ["series", "/admin/series", ROWS],
+  ["tags-menu", "/admin/tags", ROWS, async (page) => page.locator(".row-act .ib").nth(1).click()],
+  [
+    "tags-delete-confirm",
+    "/admin/tags",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").nth(2).click();
+      await page.waitForFunction(() => /\d/.test(document.querySelector(".pop .confirm-q .hint")?.textContent ?? ""));
+    },
+  ],
+  [
+    "tags-rename-taken",
+    "/admin/tags",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").nth(0).click();
+      await page.fill("#tx-slug", "notes");
+      await page.locator("form.confirm button[type=submit]").click();
+      await page.waitForSelector("#tx-slug[aria-invalid=true]");
+    },
+  ],
+  [
+    "tags-merge",
+    "/admin/tags",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").nth(1).click();
+      await page.fill("#tx-into", "ha noi");
+      await page.waitForSelector("#tx-into-list [role=option]");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => /\d/.test(document.querySelector(".pop .confirm-q > .hint")?.textContent ?? ""));
+    },
+  ],
+  ["posts-menu", "/admin/", ROWS, async (page) => page.locator(".head .ib.rail-only").click(), (w) => w < 1100],
+  ["redirects", "/admin/settings/redirects", ROWS],
+  ["redirects-empty", "/admin/settings/redirects?redirects=0", ".settings-main .empty"],
+  [
+    "redirects-loop",
+    "/admin/settings/redirects",
+    ROWS,
+    async (page) => {
+      await page.locator(".rd-add > button").click();
+      await page.fill("#rd-from", "/tag/cooking");
+      await page.fill("#rd-to", "/tag/food");
+      await page.locator(".rd-add button[type=submit]").click();
+      await page.waitForSelector("#rd-to[aria-invalid=true]");
+      await page.locator(".rd-add").scrollIntoViewIfNeeded();
+    },
+  ],
+  [
+    "redirects-edit",
+    "/admin/settings/redirects",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").first().click();
+      await page.locator(".rd-add").scrollIntoViewIfNeeded();
+    },
+  ],
   ["webhooks", "/admin/settings/webhooks", ".item"],
   ["webhooks-long-error", "/admin/settings/webhooks?webhooks=long", ".item"],
   ["webhooks-empty", "/admin/settings/webhooks?webhooks=0", ".settings-main .empty"],
@@ -1169,11 +1256,24 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "posts-all-tags", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "webhooks-long-error"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "webhooks-long-error"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
         await ctx.addInitScript((t) => localStorage.setItem("pb.theme", t), theme);
+        if (process.env.CLS)
+          await ctx.addInitScript(() => {
+            window.__cls = 0;
+            window.__clsWho = [];
+            const who = (n) => (n ? `${n.nodeName.toLowerCase()}${n.className && typeof n.className === "string" ? "." + n.className.trim().split(/\s+/).join(".") : ""}` : "?");
+            new PerformanceObserver((l) =>
+              l.getEntries().forEach((e) => {
+                if (e.hadRecentInput) return;
+                window.__cls += e.value;
+                window.__clsWho.push(`${e.value.toFixed(4)} ${e.sources.map((x) => who(x.node)).join(" | ")}`);
+              }),
+            ).observe({ type: "layout-shift", buffered: true });
+          });
         const page = await ctx.newPage();
         const errors = [];
         page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -1183,6 +1283,10 @@ try {
           if (!state.endsWith("loading")) await page.waitForSelector(ready ?? "main h1, main [role=alert]", { timeout: 5000 });
           // Popovers and bubbles fade in: actions wait until their animations are over.
           if (act) await act(page);
+          if (process.env.CLS) {
+            await page.waitForTimeout(1500);
+            console.log(`cls ${state} ${w} ${theme} ${lang}: ${(await page.evaluate(() => window.__cls)).toFixed(4)}${(await page.evaluate(() => window.__clsWho)).map((x) => `\n    ${x}`).join("")}`);
+          }
           const name = `${state}-${w}-${theme}-${lang}.png`;
           await page.screenshot({ path: join(out, name) });
           let counts = null;
