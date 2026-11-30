@@ -6,15 +6,17 @@
  * It reads `GET /api/v1/tags` (by display name, 100 per page) only as far as needed: until
  * `SHOWN` tags match what is typed, the list ends, or 10 pages (1,000 tags) were read; pages
  * read are kept in `cache` for the session of the caller. With `create`, typed text that names
- * no tag offers "Create tag 'x'" (`POST /api/v1/tags`); a 409 on `slug` means the tag exists,
- * and the picker finds and picks it, never a second one.
+ * no tag (by name, never by slug) offers "Create tag 'x'" (`POST /api/v1/tags`). A 409 on `slug`:
+ * the picker finds the tag holding that slug; the same name is that tag (never a second one), any
+ * other name is a different tag, so it says whose address it is and offers the name at a
+ * suffixed address (-2, -3...), never a wrong tag.
  */
 
 import type { Api, ApiError, Result } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { slugify } from "../editor/sync";
-import { SHOWN, TAG_PAGE, TAG_PAGES, type TagLite, capped, exactTag, suggest, wantMore } from "./logic";
+import { SHOWN, SUFFIX_TRIES, TAG_PAGE, TAG_PAGES, type TagLite, capped, exactTag, sameName, suggest, takenBy, wantMore } from "./logic";
 
 export type { TagLite } from "./logic";
 
@@ -63,9 +65,11 @@ export interface TagPicker {
 }
 
 type Page = { tags: TagLite[]; next_cursor: string | null };
-type Opt = { tag: TagLite } | { create: string };
-/** An option's text: the tag's name, or the create line. */
-const optText = (x: Opt): string => ("tag" in x ? x.tag.name : t("admin.tags.pick.create", { name: x.create }));
+/** `n`: the slug suffix to start at (the writer agreed to another address); absent, the plain slug. */
+type Opt = { tag: TagLite } | { create: string; n?: number };
+/** An option's text: the tag's name, the create line, or the create at another address. */
+const optText = (x: Opt): string =>
+  "tag" in x ? x.tag.name : x.n ? t("admin.tags.pick.create_at", { slug: slugify(x.create, x.n) }) : t("admin.tags.pick.create", { name: x.create });
 
 /** One more page into `c`; false when there is none to read (end, cap or a failure). */
 async function readPage(api: Api, c: TagCache): Promise<boolean> {
@@ -133,6 +137,8 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
   let value: TagLite | undefined;
   /** Creates run one after another, so two quick commits never race. */
   let queue: Promise<void> = Promise.resolve();
+  /** A name whose plain slug another tag holds: while it is typed, Create offers the suffixed address. */
+  let taken: { name: string; n: number } | undefined;
 
   const close = () => {
     pop.hidden = true;
@@ -145,7 +151,9 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
     const typed = input.value.trim();
     const shown = suggest(c.list, exclude(), typed);
     opts = shown.map((tag) => ({ tag }));
-    if (o.create && typed && !offline() && !exactTag(c.list, typed)) opts.push({ create: typed });
+    if (o.create && typed && !offline() && !exactTag(c.list, typed)) {
+      opts.push(taken && sameName(taken.name, typed) ? { create: typed, n: taken.n } : { create: typed });
+    }
     let msg = "";
     if (offline()) {
       msg = t("admin.tags.pick.offline");
@@ -227,37 +235,61 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
     return undefined;
   };
 
-  const createNow = async (name: string): Promise<void> => {
+  /** The created tag joins the list read so far, in the server's order. */
+  const keep = (tag: TagLite) => {
+    if (c.list.some((x) => x.id === tag.id)) return;
+    c.list.push(tag);
+    c.list.sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }) || a.id - b.id);
+  };
+
+  /**
+   * `from`: 1 for the plain slug; above, the writer agreed to another address: tries `-from`
+   * and on, at most `SUFFIX_TRIES`, as the editor does for a post's slug (sync.ts).
+   */
+  const createNow = async (name: string, from = 1): Promise<void> => {
     if (offline()) return render();
-    const slug = slugify(name);
-    const r = await o.api.call<TagLite>("POST", "/api/v1/tags", { slug, name });
-    let tag: TagLite | undefined;
-    if (r.ok) {
-      tag = r.value;
-      if (!c.list.some((x) => x.id === r.value.id)) {
-        c.list.push(r.value);
-        c.list.sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }) || a.id - b.id);
+    const last = from === 1 ? 1 : from + SUFFIX_TRIES - 1;
+    for (let n = from; n <= last; n++) {
+      const slug = slugify(name, n);
+      const r = await o.api.call<TagLite>("POST", "/api/v1/tags", { slug, name });
+      if (r.ok) {
+        keep(r.value);
+        taken = undefined;
+        return chosen(r.value, name);
       }
-    } else if (r.error.status === 409 && r.error.field === "slug") {
-      // Already there (past what was read, or made meanwhile): that tag, never a second one.
-      tag = await findBySlug(slug);
-      if (!tag) {
+      if (r.error.status !== 409 || r.error.field !== "slug") {
+        if (r.error.code === "auth.unauthenticated") return;
+        console.error(`admin tags: creating tag ${slug} failed: ${r.error.code} (${r.error.status})${r.error.field ? ` ${r.error.field}` : ""}`);
+        return say(r.error.code === "network" ? t("admin.state.network_hint") : t("admin.tags.pick.create_failed", { name }));
+      }
+      // The slug is held: by this name (made meanwhile, or past what was read) it is that tag,
+      // never a second one; by another name it is a different tag, never picked for this one.
+      const holder = await findBySlug(slug);
+      if (!holder) {
         console.error(`admin tags: tag ${slug} exists but was not found in the list`);
         return say(t("admin.tags.pick.missing"));
       }
-    } else {
-      if (r.error.code === "auth.unauthenticated") return;
-      console.error(`admin tags: creating tag ${slug} failed: ${r.error.code} (${r.error.status})${r.error.field ? ` ${r.error.field}` : ""}`);
-      return say(r.error.code === "network" ? t("admin.state.network_hint") : t("admin.tags.pick.create_failed", { name }));
+      if (takenBy(holder, name) === "use") {
+        taken = undefined;
+        return chosen(holder, name);
+      }
+      console.warn(`admin tags: slug ${slug} is held by tag ${holder.id}, not by the name typed`);
+      if (from === 1) {
+        taken = { name, n: 2 };
+        say(t("admin.tags.pick.slug_taken", { slug, tag: holder.name }));
+        return render();
+      }
     }
-    chosen(tag, name);
+    console.error(`admin tags: slug ${slugify(name, from)} and the next ${SUFFIX_TRIES - 1} are held by other tags`);
+    say(t("admin.tags.pick.slug_all_taken", { name }));
+    render();
   };
-  const create = (name: string): Promise<void> => (queue = queue.then(() => createNow(name)));
+  const create = (name: string, from?: number): Promise<void> => (queue = queue.then(() => createNow(name, from)));
 
-  const pick = async (x: Opt) => ("tag" in x ? chosen(x.tag, input.value.trim()) : create(x.create));
+  const pick = async (x: Opt) => ("tag" in x ? chosen(x.tag, input.value.trim()) : create(x.create, x.n));
 
   /**
-   * Typed text: an existing tag by name or slug, read as far as needed (up to the cap) to find
+   * Typed text: an existing tag by name, read as far as needed (up to the cap) to find
    * it, else a new one with `create`. `own`: it is the field's text, dropped if that changes meanwhile.
    */
   const commitText = async (typed: string, own: boolean) => {
@@ -271,7 +303,8 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
       if (own) input.value = "";
       return render();
     }
-    if (o.create) return void create(typed);
+    // Enter on a name whose address is taken: the suffixed create, as the listed option says.
+    if (o.create) return void create(typed, taken && sameName(taken.name, typed) ? taken.n : undefined);
     render();
   };
 
@@ -286,6 +319,7 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
   input.addEventListener("input", (e) => {
     active = -1;
     say("");
+    if (taken && !sameName(taken.name, input.value)) taken = undefined;
     // A comma that arrives as text (paste, phone keyboards send no key for it) commits too, but
     // never inside an IME composition (Vietnamese Telex): the word is not finished yet.
     if (o.create && !(e as InputEvent).isComposing && input.value.includes(",")) {

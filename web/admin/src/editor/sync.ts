@@ -35,6 +35,7 @@ import { t } from "../i18n";
 import { editHref } from "../router";
 import { toast } from "../ui";
 import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft } from "./drafts";
+import { fieldSaveError } from "./fields-logic";
 import { NO_FIELDS, type Text, createFields, fieldsInput, sameText as same, textOf } from "./meta";
 
 export interface SyncHost {
@@ -331,8 +332,12 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
   const failed = (e: ApiError) => {
     o.say(t("admin.editor.not_saved"));
     if (e.code === "auth.unauthenticated") return; // the client sends the writer to sign in
-    // A tag deleted elsewhere while its id sat in the draft: say which field to fix.
-    if (!failing) toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : e.field === "tags" ? t("admin.editor.fields.tags_gone") : t("admin.editor.sync.failed"), 6000);
+    // A tag, series or cover deleted elsewhere while its id sat in the draft, or an excerpt the
+    // server refused: say which field to fix. The draft stays; the next change tries again.
+    if (!failing) {
+      if (e.field) console.error(`admin editor: save refused: ${e.code} (${e.status}) ${e.field}`);
+      toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : (fieldSaveError(e) ?? t("admin.editor.sync.failed")), 6000);
+    }
     failing = true;
   };
 

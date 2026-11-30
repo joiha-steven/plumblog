@@ -23,6 +23,18 @@ impl PostStore for MemoryStore {
             .ok_or_else(|| post_not_found(id))
     }
 
+    async fn decide_excerpt_auto(&self, id: PostId, version: i64, auto: bool) -> Result<bool> {
+        self.write(|s| {
+            Ok(match s.posts.get_mut(&id) {
+                Some(p) if p.version == version && p.excerpt_auto.is_none() => {
+                    p.excerpt_auto = Some(auto);
+                    true
+                }
+                _ => false,
+            })
+        })
+    }
+
     async fn find_client_post(&self, author: UserId, client_id: &str) -> Result<Option<PostId>> {
         Ok(self.read(|s| s.client_post(author, client_id)))
     }

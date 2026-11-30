@@ -1553,7 +1553,11 @@ cover_hint = "Also shown when the post is shared on social media."
 cover_failed = "The cover image did not load ({code}). It is still set."
 excerpt = "Excerpt"
 excerpt_placeholder = "A sentence or two about the post."
-excerpt_hint = "Leave empty to use the start of the post."
+excerpt_hint = "Leave empty, or clear it, to use the start of the post."
+excerpt_count = "{n} / {max}"
+save_series = "Not saved: the series picked for this post was deleted. Pick another series, or none."
+save_cover = "Not saved: the cover image of this post was deleted. Choose another picture, or remove the cover."
+save_excerpt = "Not saved: the excerpt was refused. Keep it to 1,000 characters of plain text."
 
 [admin.tags.pick]
 loading = "Loading tags…"
@@ -1565,6 +1569,9 @@ failed = "The tag list did not load ({code})."
 create = "Create tag “{name}”"
 create_failed = "The tag “{name}” was not created. Try again in a moment."
 missing = "A tag with this link already exists, but it could not be found. Try again in a moment."
+create_at = "Create it with the address “{slug}”"
+slug_taken = "The address “{slug}” is taken by the tag “{tag}”. Pick that tag, or create this one with another address."
+slug_all_taken = "The tag “{name}” was not created: its address and the next ones are taken by other tags. Change the name a little and try again."
 
 [admin.editor.warning.markdown]
 math_invalid = "A formula could not be rendered; check the TeX between the dollar signs."

@@ -517,6 +517,55 @@ test("another failure says so plainly and keeps the text", async () => {
   assert.equal(e.applied, 0);
 });
 
+test("Update refused for a cover deleted elsewhere names the field, logs the code and keeps the text", async () => {
+  // As the Worker answers (posts.rs `missing_ref`): the cover id is gone.
+  const api = fakeApi({ update: (id, input) => (input.cover_media_id === 5 ? { ok: false, error: { code: "input.invalid", status: 400, field: "cover_media_id" } } : undefined) });
+  const e = setup(api, post(7, { status: "published" }));
+  e.fields = { ...noFields(), cover_media_id: 5 };
+  const log = console.error;
+  const logged = [];
+  console.error = (...a) => logged.push(a.join(" "));
+  try {
+    m.publishClick(e.host, e.anchor);
+    popup().querySelector(".btn.primary").click();
+    await until(() => toastText() === tx("admin.editor.fields.save_cover"));
+  } finally {
+    console.error = log;
+  }
+  assert.match(logged.join("\n"), /the update failed: input\.invalid \(400\) cover_media_id/);
+  assert.equal(updates(api).at(-1)[2].cover_media_id, 5);
+  assert.equal(e.applied, 0, "nothing adopted: the editor keeps its text and fields");
+  assert.equal(e.fields.cover_media_id, 5);
+});
+
+test("the excerpt field stops at 1,000 characters and counts from 900", async () => {
+  const api = fakeApi();
+  let fields = noFields();
+  const host = { api, fieldsUi: m.newFieldsUi(), fields: () => fields, setFields: (f) => (fields = { ...fields, ...f }), autoExcerpt: () => "", canUpload: false, offline: () => false };
+  const box = document.createElement("div");
+  document.body.replaceChildren(box);
+  box.append(...m.fieldSections(host));
+  const ta = box.querySelector("#pf-excerpt");
+  const count = box.querySelector("#pf-excerpt-count");
+  assert.equal(ta.getAttribute("maxlength"), "1000", "the browser cuts a longer paste at the server's cap");
+  assert.match(ta.getAttribute("aria-describedby"), /pf-excerpt-count/);
+  assert.equal(count.hidden, true);
+  const type = (text) => {
+    ta.value = text;
+    ta.dispatchEvent(new win.Event("input"));
+  };
+  type("x".repeat(899));
+  assert.equal(count.hidden, true, "not shown below 900");
+  type("x".repeat(950));
+  assert.equal(count.hidden, false);
+  assert.equal(count.textContent, "950 / 1,000");
+  // What the browser leaves of a 1,200-character paste (maxlength; checked in Chrome by worker-test).
+  type("y".repeat(1200).slice(0, Number(ta.getAttribute("maxlength"))));
+  assert.equal(count.textContent, "1,000 / 1,000");
+  assert.equal(fields.excerpt.length, 1000);
+  assert.equal(box.querySelector("#pf-excerpt-hint").textContent, tx("admin.editor.fields.excerpt_hint"));
+});
+
 test("offline: the button says so and sends nothing", async () => {
   const api = fakeApi();
   const e = setup(api, post(7));

@@ -239,6 +239,18 @@ impl PostStore for D1Store {
         }
     }
 
+    // 1 query (the admin reading a post from before migration 0017, once): a compare-and-set,
+    // as `blog` backfills (crates/cli/src/excerpt_auto.rs).
+    async fn decide_excerpt_auto(&self, id: PostId, version: i64, auto: bool) -> Result<bool> {
+        let s = self.stmt(
+            "decide_excerpt_auto",
+            "UPDATE posts SET excerpt_auto = ? WHERE id = ? AND version = ? AND excerpt_auto IS NULL",
+            &[bound(i64::from(auto)), bound(id.0), bound(version)],
+        )?;
+        let r = self.exec(s).await?;
+        Ok(Self::changes("decide_excerpt_auto", &r)? > 0)
+    }
+
     // 1 query (a create carrying a client id; save_post after a lost race), on the
     // posts_author_client index.
     async fn find_client_post(&self, author: UserId, client_id: &str) -> Result<Option<PostId>> {

@@ -1532,7 +1532,11 @@ cover_hint = "Ảnh này cũng hiện khi bài được chia sẻ lên mạng x�
 cover_failed = "Chưa tải được ảnh bìa ({code}). Ảnh vẫn được giữ cho bài."
 excerpt = "Tóm tắt"
 excerpt_placeholder = "Một hai câu giới thiệu về bài viết."
-excerpt_hint = "Để trống thì dùng phần đầu bài."
+excerpt_hint = "Để trống, hoặc xoá hết, thì dùng phần đầu bài."
+excerpt_count = "{n} / {max}"
+save_series = "Chưa lưu được: loạt bài đã chọn cho bài này đã bị xoá. Bạn chọn loạt khác, hoặc không chọn loạt nào."
+save_cover = "Chưa lưu được: ảnh bìa của bài đã bị xoá. Bạn chọn ảnh khác, hoặc bỏ ảnh bìa."
+save_excerpt = "Chưa lưu được: phần tóm tắt không hợp lệ. Bạn giữ nó trong 1.000 ký tự, chữ thường không định dạng."
 
 [admin.tags.pick]
 loading = "Đang tải thẻ…"
@@ -1544,6 +1548,9 @@ failed = "Chưa tải được danh sách thẻ ({code})."
 create = "Tạo thẻ “{name}”"
 create_failed = "Chưa tạo được thẻ “{name}”. Bạn thử lại sau ít phút nhé."
 missing = "Đã có thẻ dùng đường dẫn này nhưng chưa tìm thấy nó. Bạn thử lại sau ít phút nhé."
+create_at = "Tạo thẻ với đường dẫn “{slug}”"
+slug_taken = "Đường dẫn “{slug}” đã thuộc về thẻ “{tag}”. Bạn chọn thẻ đó, hoặc tạo thẻ này với đường dẫn khác."
+slug_all_taken = "Chưa tạo được thẻ “{name}”: đường dẫn của nó và các đường dẫn kế tiếp đều đã thuộc về thẻ khác. Bạn đổi tên một chút rồi thử lại nhé."
 
 [admin.editor.warning.markdown]
 math_invalid = "Có công thức chưa hiển thị được; hãy xem lại phần TeX giữa hai dấu đô la."

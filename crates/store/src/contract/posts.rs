@@ -1089,3 +1089,54 @@ pub async fn post_stale_equal_save<S: Store>(db: &S) -> Check {
     )?;
     version_is(db, "conflicts", v).await
 }
+
+/// An undecided excerpt is decided once, only at the version read, with nothing else moving.
+pub async fn post_decide_excerpt_auto<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let mut p = post(u, "vi", "undecided", PostStatus::Published);
+    p.excerpt_auto = None;
+    let id = save(db, p).await?;
+    let before = ok("get_post", db.get_post(id).await)?;
+    let v = version(db).await?;
+    that(
+        "a stale version writes nothing",
+        !ok(
+            "decide",
+            db.decide_excerpt_auto(id, before.version + 1, true).await,
+        )?,
+    )?;
+    that(
+        "undecided at its version: written",
+        ok(
+            "decide",
+            db.decide_excerpt_auto(id, before.version, true).await,
+        )?,
+    )?;
+    let after = ok("get_post", db.get_post(id).await)?;
+    eq!("decided", after.excerpt_auto, Some(true))?;
+    eq!(
+        "version and updated_at kept",
+        (after.version, after.updated_at),
+        (before.version, before.updated_at),
+    )?;
+    version_is(db, "a decision is not new content", v).await?;
+    that(
+        "a decided row is never decided again",
+        !ok(
+            "decide",
+            db.decide_excerpt_auto(id, before.version, false).await,
+        )?,
+    )?;
+    eq!(
+        "still the first decision",
+        ok("get_post", db.get_post(id).await)?.excerpt_auto,
+        Some(true),
+    )?;
+    that(
+        "no such post: nothing written",
+        !ok(
+            "decide",
+            db.decide_excerpt_auto(PostId(id.0 + 1000), 1, true).await,
+        )?,
+    )
+}

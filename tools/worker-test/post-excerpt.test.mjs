@@ -1,6 +1,7 @@
 // A written excerpt survives an update that sends only the Markdown (the admin's autosave),
 // `excerpt: ""` returns it to automatic, and `excerpt_auto` says which one the post has
-// (migration 0017). A row from before the migration (NULL) is decided on its next update.
+// (migration 0017). A row from before the migration (NULL) is decided on its next update, or
+// on the single-post read the editor opens it with (written back), so that read never says unknown.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -75,7 +76,6 @@ test("a row from before the migration (NULL) is decided and written on its next 
   const a = await ok("POST", "/api/v1/posts", { lang: "en", slug: "ex-c", title: "C", markdown: "Old auto body." }, 201);
   const b = await ok("POST", "/api/v1/posts", { lang: "en", slug: "ex-d", title: "D", markdown: "Old body.", excerpt: "Old written." }, 201);
   w.exec(`UPDATE posts SET excerpt_auto = NULL WHERE id IN (${a.id}, ${b.id})`);
-  assert.equal((await ok("GET", `/api/v1/posts/${b.id}`)).excerpt_auto, false, "unknown reads as written, the safe side");
 
   // Another field only: nothing about the excerpt matters, so the row stays unknown (no render).
   const t = await ok("PATCH", `/api/v1/posts/${a.id}`, { expected_version: a.version, title: "C2" });
@@ -90,4 +90,48 @@ test("a row from before the migration (NULL) is decided and written on its next 
   assert.equal(pb.excerpt, "Old written.", "different from the old body's automatic excerpt: it was written");
   assert.equal(pb.excerpt_auto, false);
   assert.equal(stored(b.id).excerpt_auto, 0, "self-healed");
+});
+
+test("the single-post read decides a NULL row by the update's rule and writes it back; lists do not render", async () => {
+  const a = await ok("POST", "/api/v1/posts", { lang: "en", slug: "ex-e", title: "E", markdown: "Auto from the body." }, 201);
+  const b = await ok("POST", "/api/v1/posts", { lang: "en", slug: "ex-f", title: "F", markdown: "Body F.", excerpt: "Written F." }, 201);
+  w.exec(`UPDATE posts SET excerpt_auto = NULL WHERE id IN (${a.id}, ${b.id})`);
+  // A list never renders per row (CPU budget): an undecided row reads as written there.
+  const list = await ok("GET", "/api/v1/posts?limit=100");
+  assert.equal(list.posts.find((x) => x.id === a.id).excerpt_auto, false);
+  assert.equal(stored(a.id).excerpt_auto, null, "a list writes nothing");
+
+  const ga = await ok("GET", `/api/v1/posts/${a.id}`);
+  assert.equal(ga.excerpt_auto, true, "equal to its body's automatic excerpt: automatic");
+  assert.equal(ga.version, a.version, "no version bump: an open editor sees no conflict");
+  assert.equal(stored(a.id).excerpt_auto, 1, "written back");
+  const gb = await ok("GET", `/api/v1/posts/${b.id}`);
+  assert.equal(gb.excerpt_auto, false, "differs: written, the safe side");
+  assert.equal(stored(b.id).excerpt_auto, 0, "written back");
+
+  // What the editor then sends on autosave: the body only. The automatic excerpt follows it.
+  const pa = await ok("PATCH", `/api/v1/posts/${a.id}`, { expected_version: ga.version, markdown: "A new start." });
+  assert.equal(pa.excerpt, "A new start.");
+  assert.equal(pa.excerpt_auto, true);
+});
+
+test("a save naming a series, cover or tag deleted elsewhere is refused with that field", async () => {
+  const series = await ok("POST", "/api/v1/series", { slug: "gone-series", title: "Gone series" }, 201);
+  const tag = await ok("POST", "/api/v1/tags", { slug: "gone-tag", name: "Gone tag" }, 201);
+  const made = await ok("POST", "/api/v1/posts", { lang: "en", slug: "ex-g", title: "G", markdown: "Body G." }, 201);
+  w.exec(`DELETE FROM series WHERE id = ${series.id}`);
+  w.exec(`DELETE FROM tags WHERE id = ${tag.id}`);
+  for (const [body, field] of [
+    [{ series_id: series.id }, "series_id"],
+    [{ cover_media_id: 999999 }, "cover_media_id"],
+    [{ tags: [tag.id] }, "tags"],
+  ]) {
+    const r = await api("PATCH", `/api/v1/posts/${made.id}`, { expected_version: made.version, markdown: "Edited.", ...body });
+    assert.equal(r.status, 400, r.text);
+    assert.equal(r.json.error, "input.invalid", r.text);
+    assert.equal(r.json.field, field, r.text);
+  }
+  const created = await api("POST", "/api/v1/posts", { lang: "en", slug: "ex-h", title: "H", markdown: "x", series_id: series.id });
+  assert.equal(created.json.field, "series_id", created.text);
+  assert.equal(stored(made.id).excerpt_auto, 1, "nothing was written");
 });

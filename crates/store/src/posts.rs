@@ -364,6 +364,12 @@ pub trait PostStore {
     }
     /// `PostNotFound`.
     async fn get_post(&self, id: PostId) -> Result<Post>;
+    /// Records whether an undecided excerpt (`excerpt_auto` unknown) is automatic, only while the
+    /// post is still at `version` and undecided: an edit or a decision made meanwhile wins. The
+    /// version and `updated_at` stay (the content does not change, so an open editor sees no
+    /// conflict) and the content version is not bumped (readers see nothing new). `Ok(false)`:
+    /// nothing written (moved on, decided, or no such post).
+    async fn decide_excerpt_auto(&self, id: PostId, version: i64, auto: bool) -> Result<bool>;
     /// The post `author` created with `client_id` (see [`SavePost::client_id`]), any status.
     async fn find_client_post(&self, author: UserId, client_id: &str) -> Result<Option<PostId>>;
     /// Any status.

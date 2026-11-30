@@ -1,9 +1,7 @@
 /**
- * Pure parts of the tag picker (pick.ts): matching, the exact-name rule and the read budget.
+ * Pure parts of the tag picker (pick.ts): matching, the exact-name rule, a taken slug and the read budget.
  * Tested by admin-test.
  */
-
-import { slugify } from "../editor/sync";
 
 export interface TagLite {
   id: number;
@@ -37,16 +35,25 @@ export function suggest(all: readonly TagLite[], exclude: readonly number[], typ
   return out;
 }
 
+/** Whether two names are the same tag name: case and accents ignored, d-stroke as d. */
+export const sameName = (a: string, b: string): boolean => fold(a) !== "" && fold(a) === fold(b);
+
 /**
- * The tag that typed text names: the same name (case and accents ignored), else the same slug,
- * which a create would be refused for anyway (409), so it is that tag.
+ * The tag that typed text names: the same name only. Never the same slug: `slugify` maps every
+ * non-Latin name to "untitled" and C, C++ and C# to "c", so a slug match would attach a wrong tag.
  */
 export function exactTag(all: readonly TagLite[], typed: string): TagLite | undefined {
-  const q = fold(typed);
-  if (!q) return undefined;
-  const slug = slugify(typed);
-  return all.find((tg) => fold(tg.name) === q) ?? all.find((tg) => tg.slug === slug);
+  return all.find((tg) => sameName(tg.name, typed));
 }
+
+/** Suffixes tried after a create the writer agreed to put at another address (-2 .. -6). */
+export const SUFFIX_TRIES = 5;
+
+/**
+ * What a create refused for its slug does with the tag that holds it: the same name is that tag
+ * (made meanwhile, or past the cap), any other name is a different tag and is never used.
+ */
+export const takenBy = (holder: TagLite, typed: string): "use" | "other" => (sameName(holder.name, typed) ? "use" : "other");
 
 /** Whether reading stopped at the cap with tags left on the server. */
 export const capped = (pages: number, next: string | null): boolean => pages >= TAG_PAGES && next !== null;

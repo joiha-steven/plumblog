@@ -16,7 +16,7 @@ import { t } from "../i18n";
 import { nameOf, refuseFile, sizedSrc } from "../media/logic";
 import { closePop, openPop } from "../ui";
 import { type TagCache, mountTagPicker, newTagCache } from "../tags/pick";
-import { excerptLines, excerptPlaceholder } from "./fields-logic";
+import { EXCERPT_COUNT_FROM, EXCERPT_MAX, excerptLines, excerptPlaceholder } from "./fields-logic";
 import { libraryContent } from "./library";
 import type { Fields } from "./meta";
 
@@ -355,8 +355,16 @@ function coverField(host: FieldsHost): HTMLElement {
 function excerptField(host: FieldsHost): HTMLElement {
   const generic = t("admin.editor.fields.excerpt_placeholder");
   const auto = excerptPlaceholder(host.autoExcerpt(), generic);
-  const ta = h("textarea", { class: "textarea grow", id: "pf-excerpt", rows: 3, "aria-describedby": "pf-excerpt-hint", placeholder: auto });
+  // The browser cuts typing and pastes at the server's cap, so a save is never refused for length.
+  const ta = h("textarea", { class: "textarea grow", id: "pf-excerpt", rows: 3, maxlength: EXCERPT_MAX, "aria-describedby": "pf-excerpt-hint pf-excerpt-count", placeholder: auto });
   ta.value = host.fields().excerpt;
+  const count = h("span", { class: "count", id: "pf-excerpt-count" });
+  const counted = () => {
+    const n = ta.value.length;
+    count.textContent = n >= EXCERPT_COUNT_FROM ? t("admin.editor.fields.excerpt_count", { n, max: EXCERPT_MAX }) : "";
+    count.hidden = n < EXCERPT_COUNT_FROM;
+  };
+  counted();
   let width = 0;
   /**
    * Content height in px at the current width: of the value, or of `text` put in for the
@@ -402,6 +410,7 @@ function excerptField(host: FieldsHost): HTMLElement {
   ta.addEventListener("input", () => {
     // Blank is the automatic excerpt: "" is what the server takes for it.
     host.setFields({ excerpt: ta.value.trim() ? ta.value : "" });
+    counted();
     fit();
   });
   // One observer per editor: the last draw's goes when the panel is drawn again or closed.
@@ -422,6 +431,7 @@ function excerptField(host: FieldsHost): HTMLElement {
     h("label", { class: "k", for: "pf-excerpt" }, t("admin.editor.fields.excerpt")),
     ta,
     h("span", { class: "hint", id: "pf-excerpt-hint" }, t("admin.editor.fields.excerpt_hint")),
+    count,
   );
 }
 

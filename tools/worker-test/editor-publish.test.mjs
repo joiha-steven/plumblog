@@ -591,3 +591,39 @@ test("toolbar keys share one centre line, Escape then Tab leaves the text for a 
     await context.close();
   }
 });
+
+// A row from before migration 0017 (excerpt_auto NULL) whose excerpt is automatic: the editor
+// shows it as the placeholder and autosave sends the body only, so the excerpt follows the body.
+test("editing a post whose excerpt flag was unknown keeps an automatic excerpt automatic", async () => {
+  const made = await api("POST", "/api/v1/posts", { lang: "en", slug: "undecided-auto", title: "Undecided", markdown: "Old start." });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const id = made.json.id;
+  w.exec(`UPDATE posts SET excerpt_auto = NULL WHERE id = ${id}`);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  const patches = [];
+  page.on("request", (r) => r.method() === "PATCH" && r.url().endsWith(`/api/v1/posts/${id}`) && patches.push(r.postDataJSON()));
+  const excerpt = page.getByLabel(tx("admin.editor.fields.excerpt"), { exact: true });
+  try {
+    await page.goto(at(`/admin/posts/${id}`));
+    await page.getByRole("button", { name: tx("admin.editor.pub.settings"), exact: true }).click();
+    assert.equal(await excerpt.inputValue(), "", "automatic: empty, not the text as if written");
+    assert.equal(await excerpt.getAttribute("placeholder"), "Old start.");
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" More.");
+    await page.locator(".saved", { hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+    assert.ok(patches.length >= 1, "autosaved");
+    assert.ok(patches.every((b) => !("excerpt" in b)), JSON.stringify(patches));
+    assert.deepEqual(w.query(`SELECT excerpt, excerpt_auto FROM posts WHERE id = ${id}`)[0], { excerpt: "Old start. More.", excerpt_auto: 1 });
+
+    // A 1,200-character paste: Chrome keeps 1,000 (maxlength, the server's cap) and the counter says so.
+    await excerpt.focus();
+    await page.keyboard.insertText("w".repeat(1200));
+    assert.equal((await excerpt.inputValue()).length, 1000);
+    assert.equal(await page.locator("#pf-excerpt-count").textContent(), "1,000 / 1,000");
+  } finally {
+    await context.close();
+  }
+});

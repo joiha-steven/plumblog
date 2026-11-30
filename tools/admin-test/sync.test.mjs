@@ -519,6 +519,58 @@ test("a failed save keeps the local draft, says so once, and retries on the next
   assert.equal(draftKeys().length, 0);
 });
 
+/** As the Worker answers a save naming a series or cover deleted elsewhere (posts.rs `missing_ref`). */
+const refuseGone = (known) => (input) => {
+  for (const field of ["series_id", "cover_media_id"]) {
+    if (input[field] != null && !known[field].includes(input[field])) return { ok: false, error: { code: "input.invalid", status: 400, field } };
+  }
+  return undefined;
+};
+
+test("a save refused for a series or cover deleted elsewhere names the field, logs the code and keeps the draft", async () => {
+  const known = { series_id: [1], cover_media_id: [1] };
+  const p = post(9, "T", "a");
+  for (const [field, value, key] of [["series_id", 4, "admin.editor.fields.save_series"], ["cover_media_id", 5, "admin.editor.fields.save_cover"]]) {
+    reset("/admin/posts/9");
+    const refuse = refuseGone(known);
+    const api = fakeApi({ update: (id, input) => refuse(input) ?? { ok: true, value: post(id, input.title, input.markdown, input.expected_version + 1) } });
+    const e = editor(api, { post: p, key: "1:post-9", title: "T", body: "a" });
+    e.fields = { ...noFields(), [field]: value };
+    const log = console.error;
+    const logged = [];
+    console.error = (...a) => logged.push(a.join(" "));
+    try {
+      await e.save("T", "ab");
+      await settle(80);
+    } finally {
+      console.error = log;
+    }
+    assert.equal(api.calls.filter((c) => c[0] === "update").at(-1)[2][field], value, `the update sent ${field}`);
+    assert.equal(document.querySelector(".toast")?.textContent, key);
+    assert.equal(e.said.at(-1), "admin.editor.not_saved");
+    assert.match(logged.join("\n"), new RegExp(`input\\.invalid \\(400\\) ${field}`));
+    assert.equal(rows.get("1:post-9").body, "ab", "the draft is kept");
+    e.sync.stop();
+  }
+  // A new post: the create is refused the same way.
+  reset();
+  const refuse = refuseGone(known);
+  const api = fakeApi({ create: (input) => refuse(input) ?? { ok: true, value: post(7, input.title, input.markdown) } });
+  const e = editor(api);
+  e.fields = { ...noFields(), series_id: 4 };
+  const log = console.error;
+  console.error = () => undefined;
+  try {
+    await e.save("T", "a");
+    await settle(80);
+  } finally {
+    console.error = log;
+  }
+  assert.equal(document.querySelector(".toast")?.textContent, "admin.editor.fields.save_series");
+  assert.equal(rows.get(newKey()).body, "a");
+  e.sync.stop();
+});
+
 test("warnings show under the title, then clear on a save without them", async () => {
   reset("/admin/posts/3");
   let warn = ["markdown.math_invalid"];

@@ -125,6 +125,7 @@ cases! {
     posts::post_client_id_replays,
     posts::post_client_id_concurrent,
     posts::post_stale_equal_save,
+    posts::post_decide_excerpt_auto,
     listing::post_paging_published_desc,
     listing::post_paging_updated_desc,
     listing::post_paging_series_asc,

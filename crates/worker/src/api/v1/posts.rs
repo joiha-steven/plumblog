@@ -9,7 +9,7 @@ use plumblog_model::{
 };
 use plumblog_store::{
     MediaStore, NewRevision, Post, PostCursor, PostKind, PostOrder, PostQuery, PostStatus,
-    PostStore, PostSummary, SavePost, Saved, SettingsStore, valid_client_id,
+    PostStore, PostSummary, SavePost, Saved, SettingsStore, TaxonomyStore, valid_client_id,
 };
 use plumblog_syslog::EventKind;
 
@@ -431,10 +431,42 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     ))
 }
 
-/// `GET /api/v1/posts/<id>`, any status.
+/// `GET /api/v1/posts/<id>`, any status. The read the editor opens a post with, so it never
+/// answers an unknown `excerpt_auto`: an undecided row is decided here by the rule an update
+/// uses and written back (self-heal, once per post: one render and one write).
 pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    let post = ctx.store.get_post(PostId(input.id())).await?;
+    let mut post = ctx.store.get_post(PostId(input.id())).await?;
+    decide_on_read(ctx, &mut post).await;
     Ok(answer_again(ctx, 200, &post, &[]).await)
+}
+
+/// Decides an undecided excerpt for the answer and stores it if the row is still the one read.
+/// A failed or lost write is not the reader's problem: the answer holds the decision of the
+/// version it carries, and the row stays undecided for the next read, update or `blog` run.
+async fn decide_on_read(ctx: &Ctx, post: &mut Post) {
+    if post.excerpt_auto.is_some() {
+        return;
+    }
+    let auto = stored_is_auto(post, || render(&post.markdown).excerpt);
+    post.excerpt_auto = Some(auto);
+    match ctx
+        .store
+        .decide_excerpt_auto(post.id, post.version, auto)
+        .await
+    {
+        Ok(true) => worker::console_log!(
+            "[{}] post {}: undecided excerpt decided on read: {}",
+            ctx.request_id.as_str(),
+            post.id.0,
+            if auto { "automatic" } else { "written" }
+        ),
+        Ok(false) => {}
+        Err(e) => worker::console_error!(
+            "[{}] post {}: could not store the excerpt decision: {e}",
+            ctx.request_id.as_str(),
+            post.id.0
+        ),
+    }
 }
 
 /// The fields a create and an update share, checked.
@@ -490,10 +522,19 @@ fn render(markdown: &str) -> plumblog_markdown::Rendered {
 }
 
 /// Saves and maps a refused save: `Conflict` names `slug` or `lang` (the pair another post
-/// holds), and a bad reference (tag, series, cover, body media) stays `InvalidInput`.
+/// holds), and a bad reference (tag, series, cover, body media) stays `InvalidInput`, naming
+/// `series_id`, `cover_media_id` or `tags` when one of those is gone (deleted elsewhere while
+/// an editor held its id), so the admin can say which field to fix.
 async fn save(ctx: &Ctx, post: SavePost) -> Result<Saved> {
     let (lang_v, slug_v, id) = (post.lang.clone(), post.slug.clone(), post.id);
+    let refs = (post.series_id, post.cover_media_id, post.tag_ids.clone());
     match ctx.store.save_post_outcome(post).await {
+        Err(e) if e.code == ErrorCode::InvalidInput && e.field.is_none() => {
+            Err(match missing_ref(ctx, refs).await {
+                Some(field) => e.at(field),
+                None => e,
+            })
+        }
         Err(e) if e.code == ErrorCode::Conflict => {
             let other = ctx.store.find_post(&lang_v, &slug_v).await.ok().flatten();
             let field = match other {
@@ -504,6 +545,35 @@ async fn save(ctx: &Ctx, post: SavePost) -> Result<Saved> {
         }
         r => r,
     }
+}
+
+/// Tags read to find a deleted one after a refused save; past them the error names no field
+/// (the plain message), so a post with many tags stays inside the subrequest cap.
+const PROBE_TAGS: usize = 20;
+
+/// Which of a refused save's references no longer exists. Only on that failure path, so a save
+/// that goes through spends no read; reads stop at the first one found gone.
+async fn missing_ref(
+    ctx: &Ctx,
+    (series, cover, tags): (Option<SeriesId>, Option<MediaId>, Vec<TagId>),
+) -> Option<&'static str> {
+    let gone = |r: Result<()>| matches!(r, Err(e) if e.code == ErrorCode::NotFound);
+    if let Some(s) = series
+        && gone(ctx.store.get_series(s).await.map(drop))
+    {
+        return Some("series_id");
+    }
+    if let Some(m) = cover
+        && gone(ctx.store.get_media(m).await.map(drop))
+    {
+        return Some("cover_media_id");
+    }
+    for t in tags.into_iter().take(PROBE_TAGS) {
+        if gone(ctx.store.get_tag(t).await.map(drop)) {
+            return Some("tags");
+        }
+    }
+    None
 }
 
 fn warning_codes(r: &plumblog_markdown::Rendered) -> Vec<&'static str> {

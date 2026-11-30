@@ -21,6 +21,7 @@ import { closePop, openPop, toast } from "../ui";
 import { countWords } from "./commands";
 import type { EdState } from "./drafts";
 import { type FieldsUi, fieldSections, newFieldsUi } from "./fields";
+import { fieldSaveError } from "./fields-logic";
 import { type Fields, NO_FIELDS, type Text, fieldsInput, sameText, textOf } from "./meta";
 import { type Pub, created, fromPost, label, localValue } from "./pub";
 import { type Sync, accept, slugify } from "./sync";
@@ -113,7 +114,7 @@ const oops = (e: ApiError, what: string): void => {
   // The client sends the writer to sign in; nothing else to say.
   if (e.code === "auth.unauthenticated") return;
   console.error(`admin editor: ${what} failed: ${e.code} (${e.status})${e.field ? ` ${e.field}` : ""}`);
-  toast(e.field === "tags" ? t("admin.editor.fields.tags_gone") : t("admin.editor.pub.failed"), 6000);
+  toast(fieldSaveError(e) ?? t("admin.editor.pub.failed"), 6000);
 };
 
 /** One step at a time: the button and the panel's Unpublish and Trash are off while one is out. */

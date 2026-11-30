@@ -8,7 +8,10 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 Done:
 - **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
   cover image and excerpt without the CLI. They are saved with the text: local draft first, then
-  autosave (draft) or Update (live post).
+  autosave (draft) or Update (live post). Review fixes: a tag is picked by its name, never by its
+  slug (C++ no longer attaches C, a Russian name no longer a Japanese one); a held address offers `-2`; the editor's
+  post read decides an unknown excerpt flag and stores it; the excerpt stops at 1,000 characters;
+  a save refused for a deleted series, cover or tag names the field.
 - **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
   the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
