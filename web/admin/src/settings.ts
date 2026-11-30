@@ -7,7 +7,7 @@
 import type { Api, ApiError } from "./api/client";
 import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
 import { h } from "./dom";
-import { langs, t } from "./i18n";
+import { langs, loadArea, t } from "./i18n";
 import { HREF } from "./router";
 import { syncIcons } from "./settings-icons";
 import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
@@ -65,8 +65,8 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
 function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
-    import("./users").then(
-      (m) => m.mountUsers(content, api, { me: o.userId, offline: o.offline }),
+    Promise.all([import("./users"), loadArea("users")]).then(
+      ([m]) => m.mountUsers(content, api, { me: o.userId, offline: o.offline }),
       // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
       (e: unknown) => content.replaceChildren(chunkFailed("people", e, load, o.offline)),
     );
@@ -78,8 +78,8 @@ function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void 
 function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
-    import("./webhooks/index").then(
-      (m) => m.mountWebhooks(content, api, { offline: o.offline }),
+    Promise.all([import("./webhooks/index"), loadArea("webhooks")]).then(
+      ([m]) => m.mountWebhooks(content, api, { offline: o.offline }),
       (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
     );
   };
@@ -92,7 +92,10 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
     // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
     const top = which === "appearance" ? secHeader(t("admin.settings.appearance"), t("admin.options.appearance_hint")) : secHeader(t("admin.settings.plugins"), t("admin.options.plugins_hint"));
     content.replaceChildren(top, loadingRows(3));
-    const mount = which === "appearance" ? import("./options/index").then((m) => m.mountAppearance(content, api, offline, (status) => icons(api, status))) : import("./options/plugins").then((m) => m.mountPlugins(content, api, offline, PERMISSION_ROLES["plugin.manage"].includes(role)));
+    const mount =
+      which === "appearance"
+        ? Promise.all([import("./options/index"), loadArea("options")]).then(([m]) => m.mountAppearance(content, api, offline, (status) => icons(api, status)))
+        : Promise.all([import("./options/plugins"), loadArea("options")]).then(([m]) => m.mountPlugins(content, api, offline, PERMISSION_ROLES["plugin.manage"].includes(role)));
     mount.catch((e: unknown) => content.replaceChildren(chunkFailed("options", e, load, offline)));
   };
   load();

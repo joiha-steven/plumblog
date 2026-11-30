@@ -34,6 +34,9 @@ const en = {};
 }
 const T = (k, vars = {}) => en[`admin.users.${k}`].replace(/\{(\w+)\}/g, (_, n) => vars[n]);
 
+// The test passes all English text as core, so the area files (loadArea) have nothing to add.
+const allLoaded = async () => ({ messages: {}, fallback: {} });
+
 const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
@@ -66,7 +69,7 @@ const INVITES = () => [invite(2, "writer", Date.now() + 3 * DAY), invite(1, "own
 
 /** `refuse["METHOD /path"]` answers that call with an error; `pages` serves users in pages of that size. */
 function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, refuse = {}, hold = false, pages } = {}) {
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, allLoaded);
   m.closePop(false);
   let off = offline;
   let invites = seeded;
