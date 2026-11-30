@@ -517,6 +517,31 @@ test("Appearance: the themes list and the options block have different headings"
   assert.ok(groups.every((g) => g.tagName === "H4" && g.classList.contains("cap")), groups.map((g) => g.outerHTML).join(" "));
 });
 
+test("Appearance: a theme group heading sits closer to its fields than to the block above, and is not weaker than a field label", async () => {
+  // happy-dom has no layout, so the two gaps are read from the shipped CSS: the grid gap of the
+  // container plus the heading's own margin (the h4 has no reset, so its margin must be explicit).
+  const style = win.document.createElement("style");
+  style.textContent = ["tokens.css", "components.css"].map((f) => readFileSync(new URL(`../../web/admin/css/${f}`, import.meta.url), "utf8")).join("\n");
+  win.document.head.append(style);
+  try {
+    const a = await mount("appearance");
+    const h4 = a.box.querySelector("h4.grp.cap");
+    const px = (v) => Number.parseFloat(v) || 0;
+    const cs = (el) => win.getComputedStyle(el);
+    const above = px(cs(a.box.querySelector("form.opts").parentElement).gap) + px(cs(h4).marginTop);
+    const below = px(cs(h4.closest("section")).gap) + px(cs(h4).marginBottom);
+    assert.ok(below > 0 && below < above, `gap below ${below}px must be smaller than gap above ${above}px`);
+    // Not weaker than the field labels under it: same size or larger, heavier, full text colour.
+    const label = a.box.querySelector(".field > label, .field > .label");
+    assert.ok(label);
+    assert.ok(px(cs(h4).fontSize) >= px(cs(label).fontSize), "not smaller than a label");
+    assert.ok(Number(cs(h4).fontWeight) > Number(cs(label).fontWeight), "heavier than a label");
+    assert.equal(cs(h4).color, cs(a.box.querySelector(".sec h3.grp")).color, "same colour as the h3 above, not faint");
+  } finally {
+    style.remove();
+  }
+});
+
 test("Plugins: switching sends PUT, clears the reason, and a refused switch goes back with a message", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/quiet": { code: "internal", status: 500 } } });
   const sw = (i) => s.box.querySelectorAll("section.sec .pk input.sw")[i];
