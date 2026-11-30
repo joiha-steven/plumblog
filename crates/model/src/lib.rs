@@ -5,6 +5,7 @@ use std::fmt;
 pub mod api;
 pub mod image;
 pub mod shape;
+pub mod site_image;
 pub mod sizes;
 pub mod sort_key;
 pub mod ts;

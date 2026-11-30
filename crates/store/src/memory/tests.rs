@@ -50,6 +50,7 @@ fn post(author: UserId, slug: &str, status: PostStatus) -> SavePost {
         html: "<h1>x</h1>".into(),
         toc_json: "[]".into(),
         excerpt: String::new(),
+        excerpt_auto: Some(true),
         word_count: 1,
         reading_minutes: 1,
         pinned: false,

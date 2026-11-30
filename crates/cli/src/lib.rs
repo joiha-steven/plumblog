@@ -7,6 +7,7 @@ pub mod cloudflare;
 pub mod d1;
 pub mod deploy;
 pub mod dump;
+pub mod excerpt_auto;
 pub mod help;
 mod lock;
 mod markers;

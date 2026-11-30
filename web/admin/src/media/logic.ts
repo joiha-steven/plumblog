@@ -112,14 +112,53 @@ export async function sha256Of(file: Blob): Promise<string | undefined> {
 }
 
 /** How a failed upload reads to the writer; the screen turns each into its own words. */
-export type UploadFault = "unreadable" | "too_big" | "offline" | "forbidden" | "refused" | "failed";
+export type UploadFault = "unreadable" | "too_big" | "offline" | "forbidden" | "refused" | "daily_quota" | "rate_limited" | "failed";
 export function faultOf(e: { code: string; status: number }): UploadFault {
   if (e.code === "network") return "offline";
+  if (e.code === "media.daily_quota") return "daily_quota";
+  if (e.code === "api.rate_limited") return "rate_limited";
   if (e.code === "api.body_too_large") return "too_big";
   if (e.code === "auth.forbidden") return "forbidden";
   // Status 0 is the client's own check: the browser could not read the picture.
   if (e.code === "input.invalid") return e.status === 0 ? "unreadable" : "refused";
   return "failed";
+}
+
+const GIB = 2 ** 30;
+const MIB = 2 ** 20;
+
+/** A size in the admin's language: whole MB below 1 GB, else GB with one decimal ("2 GB", "0.1 GB"). */
+export function sizeText(bytes: number, lang: string): string {
+  if (bytes < GIB) return new Intl.NumberFormat(lang, { style: "unit", unit: "megabyte", unitDisplay: "short", maximumFractionDigits: 0 }).format(bytes / MIB);
+  return new Intl.NumberFormat(lang, { style: "unit", unit: "gigabyte", unitDisplay: "short", maximumFractionDigits: 1 }).format(bytes / GIB);
+}
+
+/** The next 00:00 UTC after `now` (ms), when the daily cap starts over. */
+export const nextResetAt = (now: number): number => (Math.floor(now / 86_400_000) + 1) * 86_400_000;
+
+/** The reset in local time and in UTC ("07:00", "00:00"); `timeZone` is for tests, the reader's own by default. */
+export function resetTimes(resetsAt: number, lang: string, timeZone?: string): { time: string; utc: string } {
+  const at = (zone: string | undefined): string => new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit", ...(zone ? { timeZone: zone } : {}) }).format(resetsAt);
+  return { time: at(timeZone), utc: at("UTC") };
+}
+
+/**
+ * The locale message (`admin.media.<key>`) and values for an upload refused by the daily cap:
+ * `up_daily_quota_off` when the limit is 0, `up_daily_quota` when nothing is left today, `up_daily_quota_over` when the picture is bigger
+ * than what is left, `up_daily_quota_short` when the server's answer lacks the numbers (then the
+ * reset is the next 00:00 UTC after `now`). `timeZone` is for tests.
+ */
+export function quotaMessage(
+  e: { limit_bytes?: number; left_bytes?: number; resets_at?: number },
+  lang: string,
+  now: number,
+  timeZone?: string,
+): { key: "up_daily_quota" | "up_daily_quota_over" | "up_daily_quota_off" | "up_daily_quota_short"; args: Record<string, string> } {
+  // A limit of 0 is uploads turned off: no reset time, since it does not open at 00:00 UTC.
+  if (e.limit_bytes === 0) return { key: "up_daily_quota_off", args: {} };
+  if (e.limit_bytes === undefined || e.left_bytes === undefined || e.resets_at === undefined) return { key: "up_daily_quota_short", args: resetTimes(nextResetAt(now), lang, timeZone) };
+  const args = { limit: sizeText(e.limit_bytes, lang), left: sizeText(e.left_bytes, lang), ...resetTimes(e.resets_at, lang, timeZone) };
+  return { key: e.left_bytes > 0 ? "up_daily_quota_over" : "up_daily_quota", args };
 }
 
 /** Which single message a picture's sizes end with; each is the locale key `admin.media.up_sizes_<note>`. */
@@ -220,10 +259,22 @@ export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants
 }
 
 /** What ends a whole run at once: the session is gone, or the blog cannot be reached. */
-export type BackfillHalt = "session" | "offline";
+export type BackfillHalt = "session" | "offline" | "daily_quota" | "uploads_off";
 
 /** The run-ending reason for an API error, or null when only that picture is affected. */
-export const haltOf = (e: { code: string }): BackfillHalt | null => (e.code === "auth.unauthenticated" ? "session" : e.code === "network" ? "offline" : null);
+export function haltOf(e: { code: string; limit_bytes?: number }): BackfillHalt | null {
+  if (e.code === "auth.unauthenticated") return "session";
+  if (e.code === "network") return "offline";
+  // Every further size would be refused too, until 00:00 UTC.
+  if (e.code !== "media.daily_quota") return null;
+  return e.limit_bytes === 0 ? "uploads_off" : "daily_quota";
+}
+
+/** A backfill step that ends the whole run. */
+export type HaltStep = `halt_${BackfillHalt}`;
+const HALT_STEPS: Record<HaltStep, BackfillHalt> = { halt_session: "session", halt_offline: "offline", halt_daily_quota: "daily_quota", halt_uploads_off: "uploads_off" };
+export const isHaltStep = (s: string): s is HaltStep => Object.hasOwn(HALT_STEPS, s);
+export const haltOfStep = (s: HaltStep): BackfillHalt => HALT_STEPS[s];
 
 /** Why one picture's sizes failed in a backfill; each is the locale key `admin.media.bf_why_<why>`. */
 export type BackfillWhy = "original" | "store" | "none" | "big" | "slow" | "unreadable";

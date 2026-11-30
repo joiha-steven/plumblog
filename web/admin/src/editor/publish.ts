@@ -1,10 +1,12 @@
 /**
  * Publishing from the editor (docs/ARCHITECTURE.md, Admin and editor): the confirm popover,
- * the post settings panel (link, when, unpublish, trash) and the one update they send. Its own
- * lazy chunk, loaded on the first click of Publish or of the settings button.
+ * the post settings panel (link, tags, series, cover, excerpt, when, unpublish, trash) and the
+ * one update they send. Its own lazy chunk, loaded on the first click of Publish or of the
+ * settings button.
  *
- * Publishing is ONE update with the editor's current text, the status, the time (for later)
- * and the slug (only if it changed), conditional on the version sync.ts holds. A new post is
+ * Publishing is ONE update with the editor's current text, the post fields the writer changed
+ * (meta.ts), the status, the time (for later) and the slug (only if it changed), conditional on
+ * the version sync.ts holds. A new post is
  * created first by sync's own path (`flush`), never by a second create here. A stale version
  * goes to the same choice banner sync uses; nothing is picked silently.
  */
@@ -18,6 +20,9 @@ import { HREF, go } from "../router";
 import { closePop, openPop, toast } from "../ui";
 import { countWords } from "./commands";
 import type { EdState } from "./drafts";
+import { type FieldsUi, fieldSections, newFieldsUi } from "./fields";
+import { fieldSaveError } from "./fields-logic";
+import { type Fields, NO_FIELDS, type Text, fieldsInput, sameText, textOf } from "./meta";
 import { type Pub, created, fromPost, label, localValue } from "./pub";
 import { type Sync, accept, slugify } from "./sync";
 
@@ -33,6 +38,8 @@ export interface PubUi {
   slugError?: string | undefined;
   /** A publish step is out: the panel's Unpublish and Trash wait for it. */
   busy?: boolean | undefined;
+  /** The post fields' loaded lists and names (fields.ts), kept while the editor is open. */
+  fields?: FieldsUi | undefined;
 }
 
 export interface PubHost {
@@ -45,7 +52,19 @@ export interface PubHost {
   st: EdState;
   lang: string;
   ui: PubUi;
-  text(): [string, string];
+  /** The editor's text and post fields. */
+  text(): Text;
+  fields(): Fields;
+  /** A post field changed in the panel: kept like a keystroke (local draft, then autosave or Update). */
+  setFields(f: Partial<Fields>): void;
+  /** The server's automatic excerpt, "" when none is known. */
+  autoExcerpt(): string;
+  /** The `media.upload` permission. */
+  canUpload: boolean;
+  /** The server answered with `p` (its automatic excerpt and tag names follow). */
+  saved(p: Post): void;
+  /** Tag names from the server copies seen, shared with the tag chips (fields.ts `FieldsUi.names`). */
+  tagNames: Map<number, string>;
   sync(): Sync | undefined;
   offline(): boolean;
   wide(): boolean;
@@ -97,10 +116,8 @@ const oops = (e: ApiError, what: string): void => {
   // The client sends the writer to sign in; nothing else to say.
   if (e.code === "auth.unauthenticated") return;
   console.error(`admin editor: ${what} failed: ${e.code} (${e.status})${e.field ? ` ${e.field}` : ""}`);
-  toast(t("admin.editor.pub.failed"), 6000);
+  toast(fieldSaveError(e) ?? t("admin.editor.pub.failed"), 6000);
 };
-
-const sameText = (a: [string, string], p: Post): boolean => a[0] === p.title && a[1] === p.markdown;
 
 /** One step at a time: the button and the panel's Unpublish and Trash are off while one is out. */
 function lock(host: PubHost, on: boolean): void {
@@ -130,8 +147,8 @@ async function stale(host: PubHost, id: number, action: string): Promise<boolean
     console.warn(`admin editor: post ${p.id} is ${p.status} on the server, the editor had ${host.pub.status}`);
     host.live(p);
   }
-  if (sameText(host.text(), p)) {
-    Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: [p.title, p.markdown] });
+  if (sameText(host.text(), textOf(p))) {
+    Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: textOf(p) });
     if (!moved) return true;
     toast(t("admin.editor.pub.status_moved"), 6000);
     return false;
@@ -201,6 +218,7 @@ async function send(host: PubHost, sync: Sync | undefined, action: string, build
 /** The server's answer is now what the editor shows. */
 function adopt(host: PubHost, p: Post): void {
   if (p.status === "trashed") return;
+  host.saved(p);
   fromPost(host.pub, p).typed = undefined;
   host.ui.slugError = undefined;
   host.applied();
@@ -277,8 +295,9 @@ async function publish(host: PubHost, plan: SlugPlan): Promise<void> {
   const later = pub.later;
   const wasScheduled = pub.status === "scheduled";
   const p = await commit(host, label(pub), () => {
-    const [title, markdown] = host.text();
-    const input: PostUpdateInput = { expected_version: st.version ?? 0, title, markdown, status: later ? "scheduled" : "published" };
+    const [title, markdown, fields] = host.text();
+    // The fields kept on this device until now go live with the text.
+    const input: PostUpdateInput = { expected_version: st.version ?? 0, title, markdown, ...fieldsInput(fields, st.server?.[2] ?? NO_FIELDS), status: later ? "scheduled" : "published" };
     // Now: the server keeps a live post's time; a scheduled one would keep its future time, so say now.
     if (later) input.published_at = atMs(pub.at);
     else if (wasScheduled) input.published_at = Date.now();
@@ -329,7 +348,7 @@ export async function restore(host: PubHost): Promise<void> {
   const p = r.value;
   // Restore changes only the status (version + 1): a text based on the trashed copy is based on
   // this one. One based on an older copy keeps its version, so its first save asks (409).
-  if (st.version === p.version - 1) Object.assign(st, { base: p.updated_at, version: p.version, server: [p.title, p.markdown] });
+  if (st.version === p.version - 1) Object.assign(st, { base: p.updated_at, version: p.version, server: textOf(p) });
   host.live(p);
   toast(t("admin.editor.pub.restored"), 5000);
 }
@@ -354,6 +373,7 @@ export function closePanel(host: PubHost): void {
   ui.opener = undefined;
   ui.panel?.remove();
   ui.panel = undefined;
+  ui.fields?.unobserve?.();
   (opener?.isConnected ? opener : host.root.querySelector<HTMLElement>("[data-panel-btn]"))?.focus();
 }
 
@@ -414,6 +434,22 @@ function draw(host: PubHost): void {
   const { pub, ui, st } = host;
   const panel = ui.panel;
   if (!panel) return;
+  // A redraw (the post was created, its status moved) while the writer is in a field keeps them
+  // there: the same field gets focus and caret back, and text typed into the tag field stays.
+  const was = document.activeElement;
+  const text = (e: Element | null): e is HTMLInputElement => e?.tagName === "INPUT" || e?.tagName === "TEXTAREA";
+  const keep =
+    was instanceof HTMLElement && panel.contains(was) && was.id
+      ? { id: was.id, from: text(was) ? was.selectionStart : null, to: text(was) ? was.selectionEnd : null, tag: was.id === "pf-tags" && text(was) ? was.value : undefined }
+      : undefined;
+  queueMicrotask(() => {
+    if (!keep) return;
+    const el = panel.querySelector<HTMLElement>(`#${keep.id}`);
+    if (!el || el === was) return;
+    if (keep.tag !== undefined && text(el)) el.value = keep.tag;
+    el.focus();
+    if (text(el) && keep.from !== null && keep.to !== null) el.setSelectionRange(keep.from, keep.to);
+  });
   // A scheduled post shows its time; "later" with no time yet starts a day from now.
   if (!pub.at && pub.status === "scheduled" && pub.publishedAt) pub.at = localValue(pub.publishedAt);
   const plan = slugPlan(pub, host.text()[0]);
@@ -430,6 +466,7 @@ function draw(host: PubHost): void {
       pub.typed = slug.value;
       ui.slugError = undefined;
       err.textContent = "";
+      err.hidden = true;
     },
     onchange: () => {
       // Normalised once the writer leaves the field; emptied, it goes back to following the title.
@@ -438,7 +475,9 @@ function draw(host: PubHost): void {
     },
   });
   const prefix = `/${host.lang}/`;
+  // Hidden while empty, so it adds no gap under the field.
   const err = h("p", { class: "err", role: "alert" }, ui.slugError ?? "");
+  err.hidden = !ui.slugError;
   const at = h("input", {
     class: "input",
     type: "datetime-local",
@@ -478,10 +517,24 @@ function draw(host: PubHost): void {
       h(
         "div",
         { class: "psec" },
-        h("div", { class: "prow" }, h("label", { class: "k", for: "pub-slug" }, t("admin.editor.pub.slug")), h("div", { class: "prefix" }, h("span", {}, prefix), slug)),
-        err,
-        h("span", { class: "hint", id: "pub-slug-hint" }, pub.status === "published" ? t("admin.editor.pub.slug_hint_pub") : t("admin.editor.pub.slug_hint")),
+        h(
+          "div",
+          { class: "prow" },
+          h("label", { class: "k", for: "pub-slug" }, t("admin.editor.pub.slug")),
+          h("div", { class: "prefix" }, h("span", {}, prefix), slug),
+          err,
+          h("span", { class: "hint", id: "pub-slug-hint" }, pub.status === "published" ? t("admin.editor.pub.slug_hint_pub") : t("admin.editor.pub.slug_hint")),
+        ),
       ),
+      ...fieldSections({
+        api: host.api,
+        fieldsUi: (ui.fields ??= newFieldsUi(host.tagNames)),
+        fields: host.fields,
+        setFields: host.setFields,
+        autoExcerpt: host.autoExcerpt,
+        canUpload: host.canUpload,
+        offline: host.offline,
+      }),
       h(
         "div",
         { class: "psec" },

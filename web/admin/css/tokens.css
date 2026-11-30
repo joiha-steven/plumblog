@@ -16,6 +16,8 @@
   --read: "Inter", Inter-fallback, -apple-system, "Segoe UI", system-ui, sans-serif;
   --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-title: 650;
+  /* Room a hint keeps before its text arrives, so nothing below moves: three lines on phones, two wider, never less than a control (Try again). */
+  --hint-hold: max(2lh, var(--ctl)); --hint-hold-narrow: max(3lh, var(--ctl));
   --lh-1: 1; --lh-tight: 1.2; --lh-snug: 1.35; --lh-ui: 1.45; --lh-body: 1.55;
   --ls-title: -.01em;
   --ls-display: -.018em; --ls-write-title: -.016em; --lh-read: 1.7;
@@ -38,6 +40,8 @@
   --type-bar: var(--fw-medium) var(--fs-11)/var(--lh-1) var(--ui);
   --type-mono: var(--fw-regular) var(--fs-12)/var(--lh-snug) var(--mono);
   --type-field: var(--fw-regular) var(--fs-14)/var(--lh-snug) var(--ui);
+  /* A field value in mono (a link): the field's size, so every value in a form reads at one size. */
+  --type-field-mono: var(--fw-regular) var(--fs-14)/var(--lh-snug) var(--mono);
 
   /* Space: 2 / 4 / 6 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48 / 56 px. */
   --sp-1: 1px; --sp-2: 2px; --sp-4: 4px; --sp-6: 6px; --sp-8: 8px; --sp-12: 12px; --sp-16: 16px;
@@ -106,7 +110,8 @@
 @media (pointer: coarse), (max-width: 599px) {
   :root { --ctl: 44px; --ctl-in: 44px; --ctl-tool: 44px; --pot: 44px; --ctl-lg: 44px; --ctl-sub: 44px; --ctl-rail: 44px; --ctl-chip: 44px; --chip-ib: 44px;
     --type-ctl: var(--fw-medium) var(--fs-14)/var(--lh-1) var(--ui);
-    --type-field: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--ui); }
+    --type-field: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--ui);
+    --type-field-mono: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--mono); }
 }
 @media (max-width: 599px) {
   :root { --gutter: var(--sp-16); --head-h: 52px; --stack: var(--sp-16); --toast-y: calc(var(--bar-h) + var(--bar-gap) * 2); }

@@ -4,6 +4,7 @@
 //! except plugin options, which may hold a plugin's secrets. The origin is session only.
 //! Values are JSON, stored as re-serialised from the strict parse.
 
+use plumblog_model::site_image::site_image_ok;
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
 use plumblog_render::PluginMeta;
 use plumblog_store::comment;
@@ -15,6 +16,7 @@ use plumblog_store::{
 use super::{Input, Principal, changed, stored_json};
 use crate::api::body::{Out, json_string, object};
 use crate::api::{Ctx, Reply, site};
+use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 
 /// Longest redirect path; real URLs are far shorter.
 const MAX_PATH: usize = 1000;
@@ -154,6 +156,13 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         // The same rule the sign-in code reads it with, so a stored origin always loads.
         let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
         site::parse(&text).map_err(|why| invalid("value", &why))?;
+    }
+    if key == SITE_ICON_KEY || key == SITE_IMAGE_KEY {
+        // The rule the reader reads them with, so what is stored is always shown.
+        let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
+        if !site_image_ok(&text) {
+            return Err(invalid("value", "a /media/... path or an https URL"));
+        }
     }
     if let Some(decl) = api::INT_SETTINGS.iter().find(|d| d.key == key) {
         let n = value

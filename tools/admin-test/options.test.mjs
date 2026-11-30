@@ -755,8 +755,66 @@ async function freshSplit() {
   };
   const hide = (f) => renameSync(join(d, f), join(d, `${f}.hidden`));
   const show = (f) => renameSync(join(d, `${f}.hidden`), join(d, f));
-  return { mod: await import(join(d, "stdin.js")), extra: find(/var MORE\b|const MORE\b/, "extra chunk"), core: find(/async function loadOptions/, "options chunk"), hide, show };
+  return {
+    mod: await import(join(d, "stdin.js")),
+    extra: find(/var MORE\b|const MORE\b/, "extra chunk"),
+    core: find(/async function loadOptions/, "options chunk"),
+    form: find(/async function optionsForm/, "form chunk"),
+    text: (f) => readFileSync(join(d, f), "utf8"),
+    hide,
+    show,
+  };
 }
+
+// The Appearance chunk must stay under one TCP window (scripts/admin-build only warns): the form
+// code is its own chunk, asked for once the theme list can be drawn.
+test("the split keeps the form code out of the Appearance (options) chunk", async () => {
+  const sp = await freshSplit();
+  assert.notEqual(sp.core, sp.form);
+  assert.doesNotMatch(sp.text(sp.core), /function optionsForm\b/, "options/index.ts must import form.ts lazily");
+  // Nor as a static dependency of it (esbuild keeps a shared module in its own chunk, imported up front).
+  assert.ok(!sp.text(sp.core).includes(`from "./${sp.form}"`), "the options chunk must not import the form chunk statically");
+  assert.ok(sp.text(sp.core).includes(`import("./${sp.form}")`), "the options chunk asks for the form chunk lazily");
+});
+
+test("Appearance (split build): the form chunk gone says so, logs, and Try again draws the form; online it reloads", async () => {
+  const sp = await freshSplit();
+  sp.hide(sp.form);
+  await quiet(async (log) => {
+    const a = await mount("appearance", { mod: sp.mod, offline: true });
+    assert.match(a.$("[role=alert]").textContent, /Can't reach the blog/);
+    assert.equal(a.$(".skel"), null, "no skeleton left behind");
+    assert.ok(log.some((l) => /settings form failed to load/.test(l)), "logged for the next agent");
+    sp.show(sp.form);
+    a.click([...a.box.querySelectorAll("button")].find((b) => b.textContent === "Try again"));
+    await settle();
+    assert.ok(a.$("form #app-title"), "retry draws the form");
+  });
+  const sp2 = await freshSplit();
+  sp2.hide(sp2.form);
+  let reloads = 0;
+  Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
+  await quiet(async () => {
+    const b = await mount("appearance", { mod: sp2.mod });
+    b.click([...b.box.querySelectorAll("button")].find((x) => x.textContent === "Try again"));
+  });
+  assert.equal(reloads, 1);
+});
+
+test("Plugins (split build): the form chunk gone says so, logs, and Try again draws the form", async () => {
+  const sp = await freshSplit();
+  sp.hide(sp.form);
+  await quiet(async (log) => {
+    const s = await mount("plugins", { mod: sp.mod, plugins: PLUGINS, pluginDecls: PDECLS, offline: true });
+    const panel = [...s.box.querySelectorAll("div[role=group]")].at(-1);
+    assert.match(panel.textContent, /Can't reach the blog/);
+    assert.ok(log.some((l) => /plugin options failed to load/.test(l)));
+    sp.show(sp.form);
+    s.click([...panel.querySelectorAll("button")].find((b) => b.textContent === "Try again"));
+    await settle();
+    assert.ok(panel.querySelector("form"), "retry draws the form");
+  });
+});
 
 const quiet = async (fn) => {
   const orig = console.error;

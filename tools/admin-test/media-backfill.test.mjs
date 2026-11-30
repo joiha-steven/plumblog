@@ -63,6 +63,19 @@ test("an API error ends the whole run only when the session is gone or the blog 
   for (const code of ["auth.forbidden", "store.not_found", "internal", "bad_response"]) assert.equal(m.haltOf({ code }), null, code);
 });
 
+test("the daily upload cap ends the run with its own reason: every further size would be refused", () => {
+  assert.equal(m.haltOf({ code: "media.daily_quota" }), "daily_quota");
+  assert.equal(m.haltOf({ code: "api.rate_limited" }), null, "a minute's limit is retried by the client, then only that picture fails");
+  assert.equal(m.isHaltStep("halt_daily_quota"), true);
+  assert.equal(m.haltOfStep("halt_daily_quota"), "daily_quota");
+  assert.equal(m.haltOfStep("halt_session"), "session");
+  // A limit of 0 is uploads turned off: its own reason, which promises no reset time.
+  assert.equal(m.haltOf({ code: "media.daily_quota", limit_bytes: 0 }), "uploads_off");
+  assert.equal(m.haltOf({ code: "media.daily_quota", limit_bytes: 1 }), "daily_quota");
+  assert.equal(m.haltOfStep("halt_uploads_off"), "uploads_off");
+  for (const step of ["done", "refused", "store", "toString"]) assert.equal(m.isHaltStep(step), false, step);
+});
+
 test("a picture is done when a size is stored, else it fails for a reason a person can read", () => {
   const ok = { storeFailed: false, made: 6, skipped: [] };
   assert.equal(m.backfillOutcome(ok), "done");

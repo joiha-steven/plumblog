@@ -11,7 +11,7 @@ blog guide write
 
 ## Steps
 
-1. `GET /api/v1/posts/{id}` for the source post (`markdown`, `title`, `excerpt`, `lang`).
+1. `GET /api/v1/posts/{id}` for the source post (`markdown`, `title`, `excerpt`, `excerpt_auto`, `lang`).
 2. Translate the title, the excerpt and the body. Keep the Markdown structure exactly:
    headings, lists, footnote labels, link and image targets, code blocks, math and
    `> [!NOTE]` markers stay as they are; translate only the text, including figure captions
@@ -19,7 +19,9 @@ blog guide write
 3. Pick a slug in the target language's words (`a-z`, `0-9`, `-`; transliterate, drop marks).
 4. `POST /api/v1/posts` with the target `lang` (a tag like `vi`, `pt-br`), the new `slug`,
    `title`, `markdown`, the same `kind`, `tags`, `series_id` and `cover_media_id`, and
-   `translation_of` = the source post's id (any post of the group works).
+   `translation_of` = the source post's id (any post of the group works), plus the
+   translated `excerpt` only when the source's `excerpt_auto` is false (written by hand); an
+   automatic one is cut from the translated body by itself.
 5. Status: save as `draft` and let the owner publish, unless they asked you to publish.
 
 Errors: `translation_of` "no such post" means a wrong id; a 409 on `lang` means the group
