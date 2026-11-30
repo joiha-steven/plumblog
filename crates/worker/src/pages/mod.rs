@@ -368,9 +368,9 @@ async fn answer(
 }
 
 /// Where the admin's PNG icon of `size` is kept (bucket `MEDIA`). One fixed key per size, so a
-/// re-upload replaces it. `blog backup` copies only what the `media` table lists, so a restore
-/// brings back the hash rows without these objects: the links then lead to 404s until the owner
-/// next opens Settings, whose status reads the objects and redraws.
+/// re-upload replaces it. `blog backup` copies only what the `media` table lists, so it has no
+/// copy of these; `blog restore` removes the hash rows with them, and the site serves its SVG
+/// icons until the owner next opens Settings, which draws them again.
 #[must_use]
 pub fn icon_png_key(size: u16) -> String {
     format!("site/icon-{size}.png")
