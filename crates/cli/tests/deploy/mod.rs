@@ -1615,3 +1615,86 @@ fn deploy_fixes_missing_and_wrong_tag_sort_keys() {
     ok(&again);
     assert!(!again.out.contains("Tag sort keys"), "{}", again.out);
 }
+
+/// Tags, series and posts of a site from before migration 0016: two published posts in `vi`,
+/// one in `en`, a draft and a page, tagged and in series.
+const TAXON_SITE: &str = "\
+    INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) \
+      VALUES (900, 'w', 'w', 'W', 'writer', 0, 0); \
+    INSERT INTO tags (id, slug, name) VALUES (1, 'a', 'A'), (2, 'b', 'B'); \
+    INSERT INTO series (id, slug, title) VALUES (1, 's', 'S'); \
+    INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, \
+      title, markdown, html, created_at, updated_at, series_id) VALUES \
+      (1, 'post', 1, 'vi', 'p1', 'published', 1, 900, 't', 'm', 'h', 1, 1, 1), \
+      (2, 'post', 2, 'vi', 'p2', 'published', 1, 900, 't', 'm', 'h', 1, 1, 1), \
+      (3, 'post', 3, 'en', 'p3', 'published', 1, 900, 't', 'm', 'h', 1, 1, NULL), \
+      (4, 'post', 4, 'vi', 'p4', 'draft', NULL, 900, 't', 'm', 'h', 1, 1, 1), \
+      (5, 'page', 5, 'vi', 'p5', 'published', 1, 900, 't', 'm', 'h', 1, 1, 1); \
+    INSERT INTO post_tags VALUES (1, 1), (1, 2), (2, 1), (3, 1), (4, 1), (5, 1);";
+
+fn taxon_counts(fake: &Fake) -> Vec<String> {
+    fake.sql(
+        "db-1",
+        "SELECT 't' || tag_id || lang || posts AS r FROM tag_counts WHERE posts <> 0 \
+         UNION ALL SELECT 's' || series_id || lang || posts FROM series_counts WHERE posts <> 0 \
+         ORDER BY 1",
+    )
+    .iter()
+    .map(|r| r["r"].as_str().unwrap().to_owned())
+    .collect()
+}
+
+/// Migration 0016 backfills the counters of an existing site; later drift (here written by
+/// hand) is corrected in the migration step of the next deploy, reported; the deploy after
+/// that writes nothing and says nothing about it.
+#[test]
+fn deploy_backfills_then_corrects_tag_and_series_counts() {
+    let (fake, dir, bundle) = set_up(&all_but_last());
+    assert_eq!(all_but_last().last().unwrap().name, "0015_tag_sort_key.sql");
+    fake.exec("db-1", TAXON_SITE);
+    let want = ["s1vi2", "t1en1", "t1vi2", "t2vi1"]
+        .map(str::to_owned)
+        .to_vec();
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(r.out.contains("0016_taxon_counts.sql"), "{}", r.out);
+    assert!(!r.out.contains("post counts corrected"), "{}", r.out);
+    assert_eq!(taxon_counts(&fake), want);
+
+    fake.exec(
+        "db-1",
+        "UPDATE tag_counts SET posts = 7 WHERE tag_id = 1 AND lang = 'vi'; \
+         DELETE FROM series_counts; INSERT INTO tag_counts VALUES (2, 'en', 3);",
+    );
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(
+        r.out
+            .contains("Tag and series post counts corrected: 3 rows"),
+        "{}",
+        r.out
+    );
+    assert_eq!(taxon_counts(&fake), want);
+    let again = deploy(&fake, &dir, &bundle);
+    ok(&again);
+    assert!(!again.out.contains("post counts"), "{}", again.out);
+}
+
+/// A database without the counter triggers (restored from a hand-edited dump) stops the deploy
+/// in its migration step, with the names, before any code is uploaded.
+#[test]
+fn deploy_stops_when_count_triggers_are_missing() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec("db-1", "DROP TRIGGER posts_count_update;");
+    let skip = fake.requests().len();
+    let r = deploy(&fake, &dir, &bundle);
+    assert_eq!(code(&r), Code::CountTriggersMissing);
+    let e = r.result.as_ref().unwrap_err();
+    assert!(e.message.contains("posts_count_update"), "{}", e.message);
+    assert!(
+        calls(&fake.requests(), skip)
+            .iter()
+            .all(|c| !c.ends_with("/versions")),
+        "no code uploaded"
+    );
+}

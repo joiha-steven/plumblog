@@ -6,6 +6,10 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Tag and series counters (#207).** `/tag` and `/series` (and `/<lang>/` forms) read at most 500
+  counter rows per miss (was every tagged post of the language); footer Tags/Series links are exact.
+  Counters kept by triggers (migration 0016) on every write path, healed by `blog` after migrations
+  (10,000 tags and series: 43 read requests, 0 writes in steady state; wiped counters: 17,602 rows written).
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).
@@ -25,7 +29,6 @@ Done:
 
   Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
 - Open follow-ups:
-  - #207: index counters, which also replace the windowed footer presence flags.
   - #216: PNG and apple-touch-icon.
   - #217: admin fields for `site_icon` and `site_image`.
   - Design audit items 12 (date column width) and 21 (title balance) are not started.
