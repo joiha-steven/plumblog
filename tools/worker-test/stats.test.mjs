@@ -116,7 +116,8 @@ export default class extends WorkerEntrypoint {
     const env = { ...this.env, STATS: h.has("x-test-unbound") ? undefined : stats };
     const cf = JSON.parse(h.get("x-test-cf") ?? "{}");
     // Hits only: the wasm side (feeds, pages) gets the real bindings.
-    if (u.pathname !== "/_pb/hit") return new Entry(this.ctx, env).fetch(new Request(req, { cf }));
+    // A feed GET opts in to counting with x-test-count (its render's own calls are counted too).
+    if (u.pathname !== "/_pb/hit" && !h.has("x-test-count")) return new Entry(this.ctx, env).fetch(new Request(req, { cf }));
     env.DB = counted(this.env.DB, "d1", h.has("x-test-d1-fail") ? "1" : null);
     const role = h.get("x-test-race");
     env.MEDIA = counted(this.env.MEDIA, "r2", h.get("x-test-r2-fail"), role === "hold");
@@ -777,6 +778,48 @@ test("R2 head failing: counted as off, nothing written, logged once per isolate"
   assert.deepEqual(saltObjects().filter((o) => o.key === saltKey()), [], "no salt work");
   // A failure is not cached: the next hit asks R2 again and counts.
   await withCalls(view());
+});
+
+/** A feed GET's subrequests by kind, counted over the render and the stats work together. */
+async function feedCalls(headers = {}) {
+  const f = await fetch(`${worker.url}/feed.xml`, { headers: { "user-agent": "Feedly/1.0 (3 subscribers)", "x-test-count": "1", ...headers } });
+  assert.equal(f.status, 200);
+  await f.arrayBuffer();
+  return JSON.parse(f.headers.get("x-test-calls"));
+}
+const minus = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] - b[k]]));
+
+test("feed GET with stats on and no salt for the day: counted, and no salt is created", async () => {
+  await clock(23);
+  await points();
+  // The render's own calls: the same feed with no STATS binding does no stats work at all.
+  const base = await feedCalls({ "x-test-unbound": "1" });
+  assert.equal((await points()).length, 0);
+  // Stats work only: the "on" and salt lookup (nothing for the day yet), the marker head, the
+  // entry put (no salt body), the point. No salt put, no D1.
+  assert.deepEqual(minus(await feedCalls(), base), { d1: 0, r2: 1, cache: 2, fetch: 0, ae: 1 });
+  assert.equal((await points()).length, 1);
+  assert.deepEqual(saltObjects().filter((o) => o.key === saltKey()), [], "no salt for the day");
+  // The answer is held by the isolate now: the next feed adds only its point.
+  assert.deepEqual(minus(await feedCalls(), base), { d1: 0, r2: 0, cache: 0, fetch: 0, ae: 1 });
+  assert.deepEqual(saltObjects().filter((o) => o.key === saltKey()), [], "still no salt");
+});
+
+test("flag refresh while the salt is cached: the next hit re-reads the marker, never the salt", async () => {
+  await clock(25);
+  const at = (ms) => fetch(`${worker.url}/__stats/clock?shift=${25 * DAY + ms}`).then((r) => assert.equal(r.status, 200));
+  await withCalls(view());
+  const salt = await r2Hex(saltKey());
+  assert.equal(salt?.length, 64, "the day has its salt");
+  await at(30_000);
+  // Flag still fresh: the isolate answers, so only the visitor and post flags touch the cache.
+  assert.deepEqual((await withCalls(view())).calls, { d1: 0, r2: 0, cache: 3, fetch: 0, ae: 1 });
+  await at(61_000);
+  // Flag expired (60 s), salt entry alive: the entry lookup and its put, the marker head, then
+  // the flag lookups and puts as above. No salt read, put or delete.
+  assert.deepEqual((await withCalls(view())).calls, { d1: 0, r2: 1, cache: 5, fetch: 0, ae: 1 });
+  assert.equal(await r2Hex(saltKey()), salt, "the salt is unchanged");
+  assert.deepEqual(saltObjects().filter((o) => o.key === saltKey()), [{ key: saltKey(), size: 32 }]);
 });
 
 test("neither the IP nor the visitor hash was ever logged", () => {
