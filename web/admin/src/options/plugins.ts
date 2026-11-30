@@ -11,7 +11,8 @@ import { h } from "../dom";
 import { getOnce, listPath } from "../early";
 import { t } from "../i18n";
 import { seg } from "../seg";
-import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
+import { chunkFailed, empty, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
+import { extRow } from "./ext";
 
 const core = (): Promise<typeof import("./index")> => import("./index");
 

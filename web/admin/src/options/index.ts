@@ -9,7 +9,8 @@ import type { OptionDeclarations, ThemeList } from "../api/model.gen";
 import { h } from "../dom";
 import { activeThemePaths, getOnce, listPath } from "../early";
 import { lang, t } from "../i18n";
-import { chunkFailed, empty, failed, forbidden, sectionTop, themeSlot } from "../ui";
+import { chunkFailed, empty, failed, forbidden, sectionTop } from "../ui";
+import { themeSlot } from "./ext";
 import { optionsForm } from "./form";
 
 // The Plugins screen reaches the form code through this chunk, as its own chunk is kept small.
