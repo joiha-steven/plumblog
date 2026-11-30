@@ -58,7 +58,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   if (active === "general") general(content, api, o.offline);
   else if (active === "users") usersSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
-  else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active);
+  else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active, o.role);
 }
 
 /** People is its own chunk: the General form never carries it. */
@@ -87,7 +87,7 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
 }
 
 /** Appearance and Plugins draw forms from declarations: a chunk of their own, loaded when asked for. */
-function options(content: HTMLElement, api: Api, offline: () => boolean, which: "appearance" | "plugins"): void {
+function options(content: HTMLElement, api: Api, offline: () => boolean, which: "appearance" | "plugins", role: Role): void {
   const load = (): void => {
     // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
     const top = which === "appearance" ? secHeader(t("admin.settings.appearance"), t("admin.options.appearance_hint")) : secHeader(t("admin.settings.plugins"), t("admin.options.plugins_hint"));
@@ -96,7 +96,7 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
     const mount =
       which === "appearance"
         ? Promise.all([import("./options/index"), area]).then(([m]) => m.mountAppearance(content, api, offline, (status) => icons(api, status)))
-        : Promise.all([import("./options/plugins"), area]).then(([m]) => m.mountPlugins(content, api, offline));
+        : Promise.all([import("./options/plugins"), area]).then(([m]) => m.mountPlugins(content, api, offline, PERMISSION_ROLES["plugin.manage"].includes(role)));
     mount.catch((e: unknown) => content.replaceChildren(chunkFailed("options", e, load, offline)));
   };
   load();

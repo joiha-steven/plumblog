@@ -21,13 +21,16 @@ export function getOnce<T>(api: Api, path: string): Promise<Result<T>> {
 /** The server's reserved name for the active theme on the two read routes (never a real theme name). */
 export const ACTIVE_THEME = "_active";
 
+/** The installed theme or plugin list in the UI language (descriptions are translated); read by Appearance and Plugins. */
+export const listPath = (kind: "themes" | "plugins"): string => `/api/v1/${kind}?lang=${encodeURIComponent(lang())}`;
+
 /** The active theme's two GETs (declarations, stored values); Appearance reads them with `getOnce`. */
 export function activeThemePaths(): string[] {
   const base = `/api/v1/themes/${ACTIVE_THEME}`;
   return [`${base}/declarations?lang=${encodeURIComponent(lang())}`, `${base}/options`];
 }
 
-/** The active theme's options, started at boot: asking by the alias needs no answer from the theme list. */
+/** Appearance's three GETs at boot: the alias needs no answer from the theme list, so all run in parallel. */
 export function startThemes(api: Api): void {
-  startEarly(api, activeThemePaths());
+  startEarly(api, [...activeThemePaths(), listPath("themes")]);
 }
