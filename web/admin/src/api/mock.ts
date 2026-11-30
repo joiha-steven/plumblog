@@ -247,7 +247,9 @@ const optionStates = new WeakMap<URLSearchParams, OptionState>();
 async function optionsCall<T>(params: URLSearchParams, method: Method, path: string, body: Body): Promise<Result<T> | undefined> {
   const url = /^\/api\/v1\/(themes|plugins)(?:\/([a-z0-9_-]+)(?:\/(declarations|options)(?:\/([a-z0-9_]+))?)?)?(?:\?lang=([\w-]+))?$/.exec(path);
   if (!url) return undefined;
-  const [, kind, name, what, key, lang] = url;
+  const [, kind, named, what, key, lang] = url;
+  // `_active`: the server's alias for the active theme on the read routes.
+  const name = kind === "themes" && method === "GET" && named === "_active" ? "spring" : named;
   const mode = params.get("mock");
   if (mode === "loading") await new Promise(() => undefined);
   await new Promise((r) => setTimeout(r, 250));

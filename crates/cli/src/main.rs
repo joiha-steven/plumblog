@@ -65,6 +65,9 @@ fn api_reference() -> String {
                 r.session_only_keys.join(", ")
             );
         }
+        if !r.note.is_empty() {
+            let _ = writeln!(o, "note: {}", r.note);
+        }
         let _ = writeln!(
             o,
             "body: {}, limit {} bytes\nanswer: {} {}",

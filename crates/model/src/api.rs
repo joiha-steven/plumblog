@@ -351,10 +351,16 @@ pub struct Route {
     /// Set where an existing item may be answered instead of a new one.
     pub dedupe: Option<Dedupe>,
     pub status: u16,
+    /// A sentence the reference shows for a behaviour the table cannot express (empty: none).
+    pub note: &'static str,
     /// Name of the response shape; `none` for an empty 204; [`ORIGINAL`] for the stored bytes
     /// themselves.
     pub response: &'static str,
 }
+
+/// `{name}` may be `_active` on the two theme read routes: the theme that renders (never a real
+/// name: those start with a letter). The router serves it through `{name}`; writes refuse it.
+const ACTIVE_THEME_NOTE: &str = "`{name}` may be `_active`: the theme that renders now (read only; PUT and DELETE refuse it, 400 `input.invalid`)";
 
 const WRITE: Access = Access::Require(Permission::WritePost);
 const PUBLISH_OR_ANY: &[Permission] = &[Permission::PublishPost, Permission::EditAnyPost];
@@ -522,6 +528,7 @@ const fn route(
         variants: None,
         dedupe: None,
         status,
+        note: "",
         response,
     }
 }
@@ -1033,24 +1040,30 @@ pub const ROUTES: &[Route] = &[
         "theme_list",
     ),
     // Read like theme option values: what a theme declares shows on reader pages anyway.
-    route(
-        RouteId::ThemeDeclarations,
-        Method::Get,
-        "/api/v1/themes/{name}/declarations",
-        Access::Read,
-        DECLARATIONS,
-        200,
-        "option_declarations",
-    ),
-    route(
-        RouteId::ThemeOptions,
-        Method::Get,
-        "/api/v1/themes/{name}/options",
-        Access::Read,
-        OWNER,
-        200,
-        "values",
-    ),
+    Route {
+        note: ACTIVE_THEME_NOTE,
+        ..route(
+            RouteId::ThemeDeclarations,
+            Method::Get,
+            "/api/v1/themes/{name}/declarations",
+            Access::Read,
+            DECLARATIONS,
+            200,
+            "option_declarations",
+        )
+    },
+    Route {
+        note: ACTIVE_THEME_NOTE,
+        ..route(
+            RouteId::ThemeOptions,
+            Method::Get,
+            "/api/v1/themes/{name}/options",
+            Access::Read,
+            OWNER,
+            200,
+            "values",
+        )
+    },
     route(
         RouteId::ThemeOptionPut,
         Method::Put,

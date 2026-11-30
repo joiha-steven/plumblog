@@ -43,6 +43,10 @@ export function failed(err: ApiError, retry: () => void): HTMLElement {
   );
 }
 
+/** A section's heading and intro lines. Settings draws it before the section's own chunk has loaded. */
+export const secHeader = (title: string, ...lines: string[]): HTMLElement =>
+  h("header", { class: "sec" }, h("h2", {}, title), ...lines.map((l) => h("p", { class: "hint" }, l)));
+
 /** Placeholder rows while a list loads; widths vary so it reads as text, not a grid. */
 export function loadingRows(n = 5): HTMLElement {
   const widths = ["45%", "60%", "38%", "52%", "41%"];

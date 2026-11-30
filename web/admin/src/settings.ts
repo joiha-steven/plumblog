@@ -9,7 +9,7 @@ import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { langs, t } from "./i18n";
 import { HREF } from "./router";
-import { failed, loadingRows } from "./ui";
+import { failed, loadingRows, secHeader } from "./ui";
 
 interface Entry {
   key: string;
@@ -94,14 +94,14 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
 /** Appearance and Plugins draw forms from declarations: a chunk of their own, loaded when asked for. */
 function options(content: HTMLElement, api: Api, offline: () => boolean, which: "appearance" | "plugins"): void {
   const load = (): void => {
-    content.replaceChildren(loadingRows(3));
-    import("./options/index").then(
-      (m) => (which === "appearance" ? m.mountAppearance(content, api, offline) : m.mountPlugins(content, api, offline)),
-      (e: unknown) => {
-        console.error("admin: options failed to load", e);
-        content.replaceChildren(failed({ code: "network", status: 0 }, load));
-      },
-    );
+    // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
+    const top = which === "appearance" ? secHeader(t("admin.settings.appearance"), t("admin.options.appearance_hint")) : secHeader(t("admin.settings.plugins"), t("admin.options.plugins_hint"));
+    content.replaceChildren(top, loadingRows(3));
+    const mount = which === "appearance" ? import("./options/index").then((m) => m.mountAppearance(content, api, offline)) : import("./options/plugins").then((m) => m.mountPlugins(content, api, offline));
+    mount.catch((e: unknown) => {
+      console.error("admin: options failed to load", e);
+      content.replaceChildren(failed({ code: "network", status: 0 }, load));
+    });
   };
   load();
 }

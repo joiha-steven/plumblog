@@ -8,6 +8,7 @@
 import type { Api, ApiError } from "../api/client";
 import type { Webhook, WebhookCreated, WebhookEvent, WebhookList } from "../api/model.gen";
 import { h } from "../dom";
+import { getOnce } from "../early";
 import { t } from "../i18n";
 import { icon } from "../icons";
 import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
@@ -81,7 +82,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
   async function load(): Promise<void> {
     list.replaceChildren(loadingRows(2));
     addBox.hidden = true;
-    const r = await api.call<WebhookList>("GET", "/api/v1/webhooks");
+    const r = await getOnce<WebhookList>(api, "/api/v1/webhooks");
     if (!r.ok) {
       logFailure("loading the list", r.error);
       list.replaceChildren(failed(r.error, () => void load()));
