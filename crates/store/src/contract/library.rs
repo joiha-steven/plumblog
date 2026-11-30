@@ -819,6 +819,34 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
         ok("get_post", db.get_post(d).await)?.tag_ids,
         asc(&[t_draft, t_live]),
     )?;
+    let (got, names) = ok(
+        "get_post_with_tag_names",
+        db.get_post_with_tag_names(d).await,
+    )?;
+    eq!(
+        "tag names in tag_ids order",
+        names,
+        got.tag_ids
+            .iter()
+            .map(|t| if *t == t_draft { "D" } else { "L" }.to_owned())
+            .collect::<Vec<_>>(),
+    )?;
+    // Any character a stored name holds comes back whole (a dump from elsewhere may hold
+    // control characters the API refuses): a tag name never makes a post unreadable.
+    let odd_name = "A\u{1e}B\u{1f}C \"q\" 'r'\nD";
+    let t_odd = ok("ensure_tag", db.ensure_tag("odd", odd_name).await)?;
+    let mut odd_post = post(author, "vi", "odd", PostStatus::Draft);
+    odd_post.tag_ids = vec![t_odd];
+    let odd_post = save(db, odd_post).await?;
+    eq!(
+        "odd tag name round-trips",
+        ok(
+            "get_post_with_tag_names",
+            db.get_post_with_tag_names(odd_post).await
+        )?
+        .1,
+        vec![odd_name.to_owned()],
+    )?;
     let v = version(db).await?;
     let rename = |id, slug: &str| Tag {
         id,
@@ -842,12 +870,30 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
         ok("get_post", db.get_post(d).await)?.tag_ids,
         vec![t_live],
     )?;
+    eq!(
+        "renamed tag's name, deleted tag's gone",
+        ok(
+            "get_post_with_tag_names",
+            db.get_post_with_tag_names(d).await,
+        )?
+        .1,
+        vec!["LL".to_owned()],
+    )?;
     ok("delete_tag (published)", db.delete_tag(t_live).await)?;
     version_is(db, "delete_tag on a published post'db tag", v + 2).await?;
     eq!(
         "published post unlinked",
         ok("get_post", db.get_post(p).await)?.tag_ids,
         Vec::new(),
+    )?;
+    eq!(
+        "no tags, no names",
+        ok(
+            "get_post_with_tag_names",
+            db.get_post_with_tag_names(p).await,
+        )?
+        .1,
+        Vec::<String>::new(),
     )?;
     let mut q = PostQuery::new(PostOrder::UpdatedDesc, 10);
     q.tag = Some(t_live);

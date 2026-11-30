@@ -125,21 +125,29 @@ for (const [kind, key] of [["tags", "tags"], ["series", "series"]]) {
   });
 }
 
+// Series keep their own merge picker (taxonomy/pick.ts); tags use the editor's (tags/pick.ts).
+const SERIES = TAGS.map((x) => ({ id: x.id, slug: x.slug, title: x.name, description: "" }));
+const seriesAnswers = (extra = {}) => ({
+  "GET /api/v1/series": ok({ series: SERIES, next_cursor: null }),
+  "GET /api/v1/series/1/usage": ok({ posts: 2 }),
+  ...extra,
+});
+
 test("two quick searches fetch a page once: no duplicate suggestions", async () => {
   let gets = 0;
   const api = fakeApi(
-    listAnswers({
-      "GET /api/v1/tags": async () => {
+    seriesAnswers({
+      "GET /api/v1/series": async () => {
         gets++;
         await sleep(30);
-        return ok({ tags: TAGS, next_cursor: null });
+        return ok({ series: SERIES, next_cursor: null });
       },
     }),
   );
   // The list screen needs its own (instant) first page; the picker reads limit=100.
   const slow = api.call;
-  api.call = (method, path, body) => (path.includes("limit=100") ? slow(method, path, body) : Promise.resolve(ok({ tags: TAGS, next_cursor: null })));
-  const box = mount("tags", api);
+  api.call = (method, path, body) => (path.includes("limit=100") ? slow(method, path, body) : Promise.resolve(ok({ series: SERIES, next_cursor: null })));
+  const box = mount("series", api);
   await settle();
   await openMerge(box);
   type("o");
@@ -147,7 +155,7 @@ test("two quick searches fetch a page once: no duplicate suggestions", async () 
   await sleep(120);
   await settle();
   assert.equal(gets, 1, "one page request");
-  assert.deepEqual(options(), ["#Notes"]);
+  assert.deepEqual(options(), ["Notes"]);
 });
 
 for (const [name, answer, text] of [
@@ -155,16 +163,29 @@ for (const [name, answer, text] of [
   ["a dropped connection says it cannot reach the blog", err("network", 0), "admin.state.network_title"],
   ["any other failure says something went wrong", err("internal", 500), "admin.state.error_title"],
 ]) {
-  test(`merge picker: ${name}`, async () => {
-    const api = fakeApi(listAnswers());
+  test(`series merge picker: ${name}`, async () => {
+    const api = fakeApi(seriesAnswers());
     const slow = api.call;
     api.call = (method, path, body) => (path.includes("limit=100") ? Promise.resolve(answer) : slow(method, path, body));
-    const box = mount("tags", api);
+    const box = mount("series", api);
     await settle();
     await openMerge(box);
     assert.equal(pop().querySelector(".field .hint[role=status]").textContent, en[text]);
   });
 }
+
+test("tag merge picker: a failed tag list says so in words, never a raw key", async () => {
+  const api = fakeApi(listAnswers());
+  const slow = api.call;
+  api.call = (method, path, body) => (path.includes("limit=100") ? Promise.resolve(err("auth.forbidden", 403)) : slow(method, path, body));
+  const box = mount("tags", api);
+  await settle();
+  await openMerge(box);
+  type("n");
+  await settle();
+  const note = pop().querySelector(".combo-pop .hint[role=status]").textContent;
+  assert.equal(note, en["admin.tags.pick.failed"].replace("{code}", "auth.forbidden"));
+});
 
 // happy-dom has no default key actions, so only what our own handlers do is checked here: the
 // real Enter / Space / Tab / Escape walk is tools/worker-test/row-menu-keys.test.mjs, in Chrome.

@@ -66,7 +66,8 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
     const tx = /^\/api\/v1\/(tags|series)(?:\/(\d+)(?:\/(usage|merge))?)?$/.exec(url.pathname);
     const rd = url.pathname === "/api/v1/redirects";
     if (!tx && !rd) return undefined;
-    if (tx?.[1] === "tags" && method === "GET" && !tx[3]) return undefined;
+    // The tag list and creating a tag or series are mock.ts's (the editor's picker uses them).
+    if (tx && ((tx[1] === "tags" && method === "GET" && !tx[3]) || (!tx[2] && method !== "GET"))) return undefined;
     if (mode === "loading") await new Promise(() => undefined);
     await new Promise((r) => setTimeout(r, 200));
     if (mode === "offline") return fail("network", 0);

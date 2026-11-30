@@ -221,6 +221,7 @@ const SUMMARY: &[Prop] = &[
     p("author_id", Ty::Int),
     p("title", Ty::Str),
     p("excerpt", Ty::Str),
+    p("excerpt_auto", Ty::Bool),
     p("word_count", Ty::Int),
     p("reading_minutes", Ty::Int),
     p("pinned", Ty::Bool),
@@ -235,6 +236,8 @@ const SUMMARY: &[Prop] = &[
 ];
 
 const FULL: &[Prop] = &[
+    // The names of `tags`, same order: the editor draws its tag chips from the post it opens.
+    list("tag_names", Ty::Str),
     p("markdown", Ty::Str),
     p("html", Ty::Str),
     list("media_ids", Ty::Int),

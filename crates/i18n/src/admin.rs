@@ -25,10 +25,12 @@ mod build {
     /// Key prefix -> area file. The admin loads the text of a lazy part (editor, Settings
     /// sections...) with that part instead of with every page, so the shell carries only the core
     /// file. The area is the key's second segment, `admin.<area>.*`; `account` and `tokens` share
-    /// one file because they share one chunk. Anything not listed (`error.*`, nav, lists, state,
+    /// one file because they share one chunk. `tags` (the tag picker) is its own area: the editor and the
+    /// Tags screen both load it. Anything not listed (`error.*`, nav, lists, state,
     /// and every prefix added later) is core, so a new key never goes missing.
     pub const AREA_PREFIXES: &[(&str, &str)] = &[
         ("admin.editor.", "editor"),
+        ("admin.tags.", "tags"),
         ("admin.syslog.", "syslog"),
         ("admin.webhooks.", "webhooks"),
         ("admin.media.", "media"),
@@ -60,6 +62,7 @@ mod build {
         "comments",
         "taxonomy",
         "redirects",
+        "tags",
     ];
 
     /// Keys under an area prefix that the shell itself shows (before, or without, loading the

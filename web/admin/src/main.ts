@@ -73,7 +73,7 @@ async function editor(route: Route): Promise<void> {
     post = r.value;
   }
   try {
-    const [{ mountEditor }] = await Promise.all([import("./editor/index"), loadArea("editor")]);
+    const [{ mountEditor }] = await Promise.all([import("./editor/index"), loadArea("editor"), loadArea("tags")]);
     const user = me?.ok ? me.value.id : 0;
     await mountEditor({ root, api, post, user, upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role), lang: boot.lang, nonce: boot.nonce, offline: () => forceOffline || !navigator.onLine });
   } catch (e) {
@@ -180,6 +180,7 @@ if (isAuth(first)) {
     startEarly(api, [taxaFirst(first)]);
     void import("./taxonomy/index").catch(() => undefined);
     void loadArea("taxonomy").catch(() => undefined);
+    void loadArea("tags").catch(() => undefined);
   } else if (first === "settings" && (current().section === "appearance" || current().section === "plugins")) {
     // Appearance and Plugins, the same way: their first list and both chunks alongside `me`.
     if (current().section === "appearance") startThemes(api);

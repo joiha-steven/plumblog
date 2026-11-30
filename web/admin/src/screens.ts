@@ -70,7 +70,7 @@ const mediaBox = (me: Me, api: Api): HTMLElement =>
 /** Tags and series share one chunk: the same list, rename, merge and delete. */
 const taxonomyBox = (kind: "tags" | "series", api: Api): HTMLElement =>
   lazyBox("taxa", kind, async (box) => {
-    const [{ mountTaxonomy }] = await Promise.all([import("./taxonomy/index"), loadArea("taxonomy")]);
+    const [{ mountTaxonomy }] = await Promise.all([import("./taxonomy/index"), loadArea("taxonomy"), loadArea("tags")]);
     box.replaceChildren();
     mountTaxonomy(box, kind, api);
   });

@@ -89,6 +89,7 @@ fn live_post(author: UserId, slug: &str) -> SavePost {
         html: String::new(),
         toc_json: "[]".to_owned(),
         excerpt: String::new(),
+        excerpt_auto: Some(true),
         word_count: 0,
         reading_minutes: 0,
         pinned: false,

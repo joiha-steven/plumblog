@@ -223,7 +223,8 @@ test("merge: type without accents to find the target, the source is left out, co
   input.value = "ha noi";
   input.dispatchEvent(new win.Event("input"));
   await settle();
-  assert.deepEqual(options(), ["#H\u00e0 N\u1ed9i"]);
+  // The editor's tag picker (tags/pick.ts) names tags without the "#".
+  assert.deepEqual(options(), ["H\u00e0 N\u1ed9i"]);
   input.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter" }));
   await settle();
   assert.equal(go.disabled, false);

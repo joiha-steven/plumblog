@@ -39,3 +39,5 @@ atomicity; a lost answer between them left two rows).
 Measured cost of a merge: 366 D1 rows written for a tag on 100 posts, 7,206 on 2,000 (about 3.6 a post, 7% of Free's 100,000 rows a day; up to ~9% if billed D1 counts cascade index entries local D1 does not); the batch is all-or-nothing, so a refusal at the cap leaves nothing half merged.
 
 UI text: `admin.taxa.*`, `admin.taxa_tags.*` and `admin.taxa_series.*` load as the `taxonomy` area, `admin.redirects.*` as `redirects` (its title and intro stay in `settings`, which draws them first), so the admin shell carries none of it.
+
+Tag merge uses the editor's shared tag picker (`tags/pick.ts`) since #244; its text moved from the `editor` area to its own `tags` area, and `slugify` to `editor/slug.ts` (no UI text), so the Tags screen loads neither the editor's sync code nor its text. Series keep `taxonomy/pick.ts`: the shared picker reads tags only.

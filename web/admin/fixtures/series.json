@@ -1,20 +1,5 @@
 [
-  {
-    "id": 1,
-    "slug": "da-lat-diary",
-    "title": "Nhật ký Đà Lạt",
-    "description": ""
-  },
-  {
-    "id": 2,
-    "slug": "bread-at-home",
-    "title": "Bread at home",
-    "description": ""
-  },
-  {
-    "id": 3,
-    "slug": "reading-2026",
-    "title": "Đọc sách năm 2026",
-    "description": ""
-  }
+  { "id": 1, "slug": "da-lat-notes", "title": "Ghi chép Đà Lạt", "description": "Bảy ngày trên cao nguyên." },
+  { "id": 2, "slug": "slow-mornings", "title": "Buổi sáng chậm", "description": "" },
+  { "id": 3, "slug": "reading-year", "title": "Một năm đọc sách", "description": "Mỗi tháng một cuốn." }
 ]

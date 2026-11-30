@@ -10,6 +10,7 @@ import { h } from "../dom";
 import { num, t } from "../i18n";
 import { HREF } from "../router";
 import { type Item, picker } from "./pick";
+import { mountTagPicker } from "../tags/pick";
 import { getOnce, taxaFirst } from "../early";
 import { closePop, empty, failed, loadingRows, openPop, rowMenu, toast } from "../ui";
 
@@ -217,6 +218,24 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
 
   /** Pick the one to keep from the list as loaded so far, then confirm with the count. */
   /** Pick the one to keep (type to filter), then confirm with the real count. */
+  function tagField(skip: number, msg: HTMLElement, pick: (i: Item | null) => void): HTMLElement {
+    const box = h("div");
+    const p = mountTagPicker(box, {
+      api,
+      id: "tx-into",
+      label: t("admin.taxa.merge_into"),
+      exclude: () => [skip],
+      clearOnPick: false,
+      offline: () => !navigator.onLine,
+      onChange: (tg) => pick({ id: tg.id, slug: tg.slug, label: tg.name }),
+      onError: (text) => (msg.textContent = text),
+    });
+    // Typing after a pick means a new search: nothing is chosen until the next pick.
+    p.input.classList.add("input");
+    p.input.addEventListener("input", () => pick(null));
+    return h("div", { class: "field" }, h("label", { for: "tx-into" }, t("admin.taxa.merge_into")), box);
+  }
+
   function merge(x: Taxon, anchor: HTMLElement): void {
     const msg = h("div", { class: "auth-alert", role: "alert" });
     const text = h("p", { class: "hint" });
@@ -227,7 +246,12 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
       go.disabled = !into;
       text.textContent = into && count ? per(k, "merge_hint", { posts: count, from: shown(k, x), into: shown(k, into), path: pathOf(k, x.slug), to: pathOf(k, into.slug) }) : "";
     };
-    const field = picker(api, k, x.id, (i) => shown(k, i), (r) => taxon(k, r as unknown as Raw), (i) => ((into = i), explain()));
+    const pick = (i: Item | null): void => {
+      into = i;
+      explain();
+    };
+    // Tags use the editor's tag picker; series keep their own (the shared one reads tags only).
+    const field = k === "tags" ? tagField(x.id, msg, pick) : picker(api, k, x.id, (i) => shown(k, i), (r) => taxon(k, r as unknown as Raw), pick);
     go.addEventListener("click", () => {
       const target = into;
       if (!target) return;

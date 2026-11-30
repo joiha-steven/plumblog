@@ -53,6 +53,7 @@ import logEntries from "../../fixtures/log.json";
 import mediaFixtures from "../../fixtures/media.json";
 import posts from "../../fixtures/posts.json";
 import settingsFixture from "../../fixtures/settings.json";
+import seriesFixtures from "../../fixtures/series.json";
 import tagFixtures from "../../fixtures/tags.json";
 import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
@@ -420,6 +421,8 @@ const warningsOf = (markdown: string): RenderWarning[] =>
   (markdown.match(/\$\$/g)?.length ?? 0) % 2 === 1 ? ["markdown.math_invalid"] : [];
 
 const wordsOf = (markdown: string): number => markdown.split(/\s+/).filter(Boolean).length;
+/** A rough automatic excerpt (the server's comes from the rendered text): the first 30 words, marks dropped. */
+const autoExcerpt = (markdown: string): string => markdown.replace(/[#*_>`[\]()!~=-]+/g, " ").split(/\s+/).filter(Boolean).slice(0, 30).join(" ");
 
 const nextResetAt = (now: number): number => (Math.floor(now / 86_400_000) + 1) * 86_400_000;
 
@@ -472,10 +475,17 @@ export function mockApi(params: URLSearchParams): Api {
       ? []
       : [
           ...(tagFixtures as Tag[]),
+          // `?tags=huge`: past the editor's 1,000-tag cap.
+          ...(tagMode === "huge" ? Array.from({ length: 1050 }, (_, i) => ({ id: 2000 + i, slug: `bulk-${i}`, name: `Kho ${String(i).padStart(4, "0")}` })) : []),
           ...(tagMode === "many" ? Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, slug: `extra-${i}`, name: i % 7 === 0 ? `M\u1ed9t th\u1ebb c\u00f3 c\u00e1i t\u00ean r\u1ea5t d\u00e0i s\u1ed1 ${i} \u0111\u1ec3 th\u1eed ch\u1ed7 c\u1eaft ch\u1eef` : `Th\u1ebb ${i}` })) : []),
         ];
   if (tagMode === "many") for (const [i, p] of store.entries()) if (p.kind === "post") p.tags = [...p.tags, 100 + (i % 60)];
-  const tagsCall = async <T>(path: string): Promise<Result<T>> => {
+  /** A whole post as the server answers it: `tag_names` follow `tags` (none when a tag is unknown here, e.g. `?tags=none`). */
+  const full = (p: Post): Post => {
+    const names = p.tags.map((id) => tags.find((x) => x.id === id)?.name);
+    return { ...structuredClone(p), tag_names: names.every((n) => n !== undefined) ? names : [] };
+  };
+  const tagsCall = async <T>(path: string, method: Method = "GET", body?: Body): Promise<Result<T>> => {
     await settle();
     const bad = down<T>();
     if (bad) return bad;
@@ -488,6 +498,17 @@ export function mockApi(params: URLSearchParams): Api {
         .sort((a, b) => b.posts - a.posts || a.name.localeCompare(b.name) || a.id - b.id)
         .slice(0, 8);
       return { ok: true, value: { tags: used, more: tags.length > used.length } satisfies TagTop as T };
+    }
+    if (method === "POST") {
+      // Like the server: any writer may add a tag; a slug in use is 409 on `slug`.
+      const slug = typeof body?.["slug"] === "string" ? body["slug"] : "";
+      const name = typeof body?.["name"] === "string" ? body["name"].trim() : "";
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return fail("input.invalid", 400, { field: "slug" });
+      if (!name) return fail("input.invalid", 400, { field: "name" });
+      if (tags.some((x) => x.slug === slug)) return fail("store.conflict", 409, { field: "slug" });
+      const tg = { id: Math.max(0, ...tags.map((x) => x.id)) + 1, slug, name };
+      tags.push(tg);
+      return { ok: true, value: tg as T };
     }
     const one = /^\/api\/v1\/tags\/(\d+)$/.exec(url.pathname);
     if (one) {
@@ -504,6 +525,20 @@ export function mockApi(params: URLSearchParams): Api {
     return { ok: true, value: { tags: page, next_cursor: sorted.length > from + limit ? btoa(String(from + limit)) : null } as T };
   };
   let taxonomy: ReturnType<typeof import("./mock-taxonomy")["taxonomyMock"]> | undefined;
+  /** `/api/v1/series`, by slug like the server; `?mock=empty` has none. The cursor is the last slug, base64. */
+  const seriesCall = async <T>(path: string): Promise<Result<T>> => {
+    await settle();
+    const bad = down<T>();
+    if (bad) return bad;
+    const url = new URL(path, location.origin);
+    const after = url.searchParams.get("cursor");
+    const limit = Number(url.searchParams.get("limit") ?? 20);
+    const all = (mode === "empty" ? [] : seriesFixtures).slice().sort((a, b) => (a.slug < b.slug ? -1 : 1));
+    const rest = after === null ? all : all.filter((x) => x.slug > atob(after));
+    const page = rest.slice(0, limit);
+    const last = page[page.length - 1];
+    return { ok: true, value: { series: page, next_cursor: rest.length > limit && last ? btoa(last.slug) : null } as T };
+  };
   let webhooks: Promise<Awaited<typeof import("./mock-webhooks")>["webhooksMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
   // Its own chunk: the mock is part of the dev shell, which has a size budget too.
   let moderation: Promise<Awaited<typeof import("./mock-comments")>["commentsMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
@@ -539,7 +574,7 @@ export function mockApi(params: URLSearchParams): Api {
       const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)));
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
-        const { markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
+        const { tag_names: _t, markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
         return summary;
       });
       const next = offset + limit < all.length ? btoa(String(offset + limit)) : null;
@@ -556,7 +591,7 @@ export function mockApi(params: URLSearchParams): Api {
       await settle();
       if (mode === "offline") return fail("network", 0);
       const p = store.find((x) => x.id === id);
-      return p ? { ok: true, value: structuredClone(p) } : fail("post.not_found", 404);
+      return p ? { ok: true, value: full(p) } : fail("post.not_found", 404);
     },
     async logList(q) {
       // `?log=loading|error|offline|empty` forces a state on the log alone (`?mock=` also stops `me`, so the shell fails first).
@@ -605,7 +640,8 @@ export function mockApi(params: URLSearchParams): Api {
         published_at: input.published_at ?? (status === "published" ? now : null),
         author_id: 1,
         title: input.title,
-        excerpt: input.excerpt ?? "",
+        excerpt: input.excerpt || autoExcerpt(input.markdown),
+        excerpt_auto: !input.excerpt,
         word_count: words,
         reading_minutes: Math.max(1, Math.round(words / 200)),
         pinned: input.pinned ?? false,
@@ -617,6 +653,7 @@ export function mockApi(params: URLSearchParams): Api {
         updated_at: now,
         version: 1,
         tags: input.tags ?? [],
+        tag_names: [],
         markdown: input.markdown,
         html: "",
         media_ids: [],
@@ -624,7 +661,7 @@ export function mockApi(params: URLSearchParams): Api {
         notices: [],
       };
       store.push(post);
-      return { ok: true, value: structuredClone(post) };
+      return { ok: true, value: full(post) };
     },
     async updatePost(id, input: PostUpdateInput) {
       await settle();
@@ -650,6 +687,10 @@ export function mockApi(params: URLSearchParams): Api {
       }
       for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (fields[k] === undefined) delete fields[k];
       Object.assign(p, fields);
+      // Like the server: "" asks for the automatic excerpt, a written one stays until replaced.
+      if (fields.excerpt !== undefined) p.excerpt_auto = fields.excerpt === "";
+      if (p.excerpt_auto && (fields.excerpt !== undefined || fields.markdown !== undefined)) p.excerpt = autoExcerpt(p.markdown);
+      if (fields.tags !== undefined) p.tags = [...new Set(fields.tags)].sort((a, b) => a - b);
       if (fields.markdown !== undefined) {
         p.word_count = wordsOf(p.markdown);
         p.reading_minutes = Math.max(1, Math.round(p.word_count / 200));
@@ -658,7 +699,7 @@ export function mockApi(params: URLSearchParams): Api {
       p.version += 1;
       p.updated_at = Date.now();
       if (p.status === "published" && p.published_at === null) p.published_at = p.updated_at;
-      return { ok: true, value: structuredClone(p) };
+      return { ok: true, value: full(p) };
     },
     // The mock's site icons are always current, so Settings never draws or uploads any.
     async putBlob() {
@@ -673,7 +714,8 @@ export function mockApi(params: URLSearchParams): Api {
         const xm = await taxonomy<T>(method, path, body);
         if (xm) return xm;
       }
-      if (method === "GET" && path.startsWith("/api/v1/tags")) return tagsCall<T>(path);
+      if ((method === "GET" && path.startsWith("/api/v1/tags")) || (method === "POST" && path === "/api/v1/tags")) return tagsCall<T>(path, method, body);
+      if (method === "GET" && path.startsWith("/api/v1/series")) return seriesCall<T>(path);
       if (method === "GET" && path === "/api/v1/site/icons") {
         const sizes = [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null }));
         return { ok: true, value: { hash: "0".repeat(64), sizes } as T };
@@ -708,7 +750,7 @@ export function mockApi(params: URLSearchParams): Api {
       } else p.status = p.trashed_from ?? "draft";
       p.version += 1;
       p.updated_at = Date.now();
-      return { ok: true, value: structuredClone(p) as T };
+      return { ok: true, value: full(p) as T };
     },
     // The library lives in memory like the posts; `usage` is kept beside each item and sent only with one.
     async media(q) {

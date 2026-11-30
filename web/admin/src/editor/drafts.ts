@@ -19,9 +19,11 @@ export interface Draft {
   rev: number;
   /** Unix milliseconds, for display only: never compared with a server time. */
   savedAt: number;
+  /** The post fields (tags, series, cover, excerpt) the writer changed against the server copy (meta.ts); absent: none. */
+  meta?: Meta | undefined;
 }
 
-import type { Post } from "../api/model.gen";
+import type { Meta, Text } from "./meta";
 
 /** The editor's saving state, shared with index.ts. */
 export interface EdState {
@@ -36,36 +38,10 @@ export interface EdState {
   paused: boolean;
   /** The server copy moved on and the writer has not chosen yet: nothing is sent. */
   hold: boolean;
-  /** The text the server holds (title, body); undefined for a post never saved. */
-  server: [string, string] | undefined;
+  /** What the server holds (title, body, fields); undefined for a post never saved. */
+  server: Text | undefined;
   /** Every draft read-modify-write runs through this chain, so none interleave. */
   q: Promise<unknown>;
-}
-
-/**
- * The editor's starting state from the stored draft and the server copy. The draft is the
- * writer's latest text, unless the server copy moved on since the version the draft started
- * from (its `updated_at` for drafts that do not know the version): then both exist, nothing is
- * sent (`hold`) and the writer chooses (never a silent pick).
- */
-export function startState(key: string, local: Draft | undefined, post: Post | undefined): { st: EdState; fromLocal: boolean; serverMoved: boolean } {
-  const same = local !== undefined && post !== undefined && local.title === post.title && local.body === post.markdown;
-  const fromLocal = local !== undefined && !same;
-  const serverMoved =
-    fromLocal && post !== undefined && (local.version === undefined ? local.base !== post.updated_at : local.version !== post.version);
-  const st: EdState = {
-    key,
-    base: fromLocal ? local.base : (post?.updated_at ?? null),
-    // Until the writer picks, the draft keeps the version it started from, so a reload still
-    // sees the server copy as moved and asks again (only the pick, index.ts adopt, changes it).
-    version: serverMoved ? local?.version : post?.version,
-    rev: local?.rev ?? 0,
-    paused: false,
-    hold: serverMoved,
-    server: post && [post.title, post.markdown],
-    q: Promise.resolve(),
-  };
-  return { st, fromLocal, serverMoved };
 }
 
 export type SaveResult = "saved" | "conflict" | "failed";
@@ -475,6 +451,7 @@ function isDraft(v: unknown): v is Draft {
     (d.base === null || typeof d.base === "number") &&
     (d.version === undefined || typeof d.version === "number") &&
     typeof d.rev === "number" &&
-    typeof d.savedAt === "number"
+    typeof d.savedAt === "number" &&
+    (d.meta === undefined || (typeof d.meta === "object" && d.meta !== null))
   );
 }
