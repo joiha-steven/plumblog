@@ -143,13 +143,22 @@ export function resetTimes(resetsAt: number, lang: string, timeZone?: string): {
 }
 
 /**
- * The values for the locale message of a refused upload past the daily cap (`up_daily_quota`);
- * `null` when the server's answer lacks the numbers (then `up_daily_quota_short` is used with
- * `resetTimes`).
+ * The locale message (`admin.media.<key>`) and values for an upload refused by the daily cap:
+ * `up_daily_quota_off` when the limit is 0, `up_daily_quota` when nothing is left today, `up_daily_quota_over` when the picture is bigger
+ * than what is left, `up_daily_quota_short` when the server's answer lacks the numbers (then the
+ * reset is the next 00:00 UTC after `now`). `timeZone` is for tests.
  */
-export function quotaArgs(e: { limit_bytes?: number; left_bytes?: number; resets_at?: number }, lang: string, timeZone?: string): { limit: string; left: string; time: string; utc: string } | null {
-  if (e.limit_bytes === undefined || e.left_bytes === undefined || e.resets_at === undefined) return null;
-  return { limit: sizeText(e.limit_bytes, lang), left: sizeText(e.left_bytes, lang), ...resetTimes(e.resets_at, lang, timeZone) };
+export function quotaMessage(
+  e: { limit_bytes?: number; left_bytes?: number; resets_at?: number },
+  lang: string,
+  now: number,
+  timeZone?: string,
+): { key: "up_daily_quota" | "up_daily_quota_over" | "up_daily_quota_off" | "up_daily_quota_short"; args: Record<string, string> } {
+  // A limit of 0 is uploads turned off: no reset time, since it does not open at 00:00 UTC.
+  if (e.limit_bytes === 0) return { key: "up_daily_quota_off", args: {} };
+  if (e.limit_bytes === undefined || e.left_bytes === undefined || e.resets_at === undefined) return { key: "up_daily_quota_short", args: resetTimes(nextResetAt(now), lang, timeZone) };
+  const args = { limit: sizeText(e.limit_bytes, lang), left: sizeText(e.left_bytes, lang), ...resetTimes(e.resets_at, lang, timeZone) };
+  return { key: e.left_bytes > 0 ? "up_daily_quota_over" : "up_daily_quota", args };
 }
 
 /** Which single message a picture's sizes end with; each is the locale key `admin.media.up_sizes_<note>`. */
@@ -250,19 +259,20 @@ export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants
 }
 
 /** What ends a whole run at once: the session is gone, or the blog cannot be reached. */
-export type BackfillHalt = "session" | "offline" | "daily_quota";
+export type BackfillHalt = "session" | "offline" | "daily_quota" | "uploads_off";
 
 /** The run-ending reason for an API error, or null when only that picture is affected. */
-export function haltOf(e: { code: string }): BackfillHalt | null {
+export function haltOf(e: { code: string; limit_bytes?: number }): BackfillHalt | null {
   if (e.code === "auth.unauthenticated") return "session";
   if (e.code === "network") return "offline";
   // Every further size would be refused too, until 00:00 UTC.
-  return e.code === "media.daily_quota" ? "daily_quota" : null;
+  if (e.code !== "media.daily_quota") return null;
+  return e.limit_bytes === 0 ? "uploads_off" : "daily_quota";
 }
 
 /** A backfill step that ends the whole run. */
 export type HaltStep = `halt_${BackfillHalt}`;
-const HALT_STEPS: Record<HaltStep, BackfillHalt> = { halt_session: "session", halt_offline: "offline", halt_daily_quota: "daily_quota" };
+const HALT_STEPS: Record<HaltStep, BackfillHalt> = { halt_session: "session", halt_offline: "offline", halt_daily_quota: "daily_quota", halt_uploads_off: "uploads_off" };
 export const isHaltStep = (s: string): s is HaltStep => Object.hasOwn(HALT_STEPS, s);
 export const haltOfStep = (s: HaltStep): BackfillHalt => HALT_STEPS[s];
 

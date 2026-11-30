@@ -79,6 +79,11 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== Fields: wells recessed into the surface ===== */
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); align-content: start; }
 .field > .seg { justify-self: start; }
+/* A number with its unit right after it ("2 GB"): the field keeps the width, the unit its own. */
+.hint.hold { min-height: var(--hint-hold); }
+@media (max-width: 479px) { .hint.hold { min-height: var(--hint-hold-narrow); } }
+.with-unit { display: flex; align-items: center; gap: var(--sp-8); }
+.with-unit > .unit { flex: none; font: var(--type-field); color: var(--muted); }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-16); }
 @media (max-width: 767px) { .two { grid-template-columns: minmax(0, 1fr); } }
 .input, .select, .textarea { width: 100%; height: var(--ctl); padding: 0 var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--line-ctl); background-color: var(--well); font: var(--type-field); --raise: var(--sh-well); }

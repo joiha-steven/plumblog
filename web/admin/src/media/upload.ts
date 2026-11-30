@@ -10,7 +10,7 @@ import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { toast } from "../ui";
-import { Pool, UPLOAD_PARALLEL, UPLOAD_TYPES, faultOf, nextResetAt, quotaArgs, refuseFile, resetTimes, sha256Of, sizesNote } from "./logic";
+import { Pool, UPLOAD_PARALLEL, UPLOAD_TYPES, faultOf, quotaMessage, refuseFile, sha256Of, sizesNote } from "./logic";
 
 export interface UploadHost {
   api: Api;
@@ -71,7 +71,7 @@ export function mountUpload(host: UploadHost): Uploader {
   }
 
   /** The words for a refused or failed file. */
-  const faultText = (fault: ReturnType<typeof faultOf>, name: string, field?: string, err?: Parameters<typeof quotaArgs>[0]): string => {
+  const faultText = (fault: ReturnType<typeof faultOf>, name: string, field?: string, err?: Parameters<typeof quotaMessage>[0]): string => {
     // The field name is for the log; the writer gets what it means.
     const refused = (): string => {
       if (field === "sha256") return t("admin.media.up_bad_hash", { name });
@@ -89,8 +89,10 @@ export function mountUpload(host: UploadHost): Uploader {
       case "forbidden":
         return t("admin.media.up_forbidden");
       case "daily_quota": {
-        const q = err && quotaArgs(err, lang());
-        return q ? t("admin.media.up_daily_quota", q) : t("admin.media.up_daily_quota_short", resetTimes(nextResetAt(Date.now()), lang()));
+        const q = quotaMessage(err ?? {}, lang(), Date.now());
+        if (q.key === "up_daily_quota_over") return t("admin.media.up_daily_quota_over", q.args);
+        if (q.key === "up_daily_quota_off") return t("admin.media.up_daily_quota_off");
+        return q.key === "up_daily_quota" ? t("admin.media.up_daily_quota", q.args) : t("admin.media.up_daily_quota_short", q.args);
       }
       case "rate_limited":
         return t("admin.media.up_rate_limited");

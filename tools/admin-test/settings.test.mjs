@@ -49,17 +49,23 @@ const GIB = 2 ** 30;
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
-async function mount({ settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, usage = USAGE } = {}) {
+async function mount({ settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, usage = USAGE, usageReads = null } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   let offline = off;
   const calls = [];
+  const onces = [];
   let release;
   const gate = new Promise((r) => (release = r));
   let loads = 0;
   const api = {
-    call: async (method, path, body) => {
+    call: async (method, path, body, once) => {
       calls.push({ method, path, body });
-      if (path === "/api/v1/media/usage") return usage ? { ok: true, value: usage } : { ok: false, error: { code: "internal", status: 500 } };
+      if (method !== "GET") onces.push(once === true);
+      // `usageReads`: one function per read, in order, each answering when it likes (out-of-order tests).
+      if (path === "/api/v1/media/usage") {
+        if (usageReads) return usageReads.shift()();
+        return usage ? { ok: true, value: usage } : { ok: false, error: { code: "internal", status: 500 } };
+      }
       if (method === "GET") return ++loads === 1 && loadFails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { settings } };
       if (hold) await gate;
       const key = path.split("/").pop();
@@ -83,7 +89,7 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
     await tick();
     await tick();
   };
-  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, release, writes: () => calls.filter((c) => c.method !== "GET") };
+  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, onces, release, writes: () => calls.filter((c) => c.method !== "GET") };
 }
 
 test("shows the stored values, and the defaults for keys that are absent", async () => {
@@ -275,13 +281,19 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
   assert.equal(s.$("#set-upload_daily_bytes").value, "5");
   assert.equal(s.$("label[for=set-upload_daily_bytes]").textContent, "Daily upload limit");
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("step"), "0.1");
-  assert.match(s.$("#set-upload-usage").textContent, /^Used 0\.4 of 2 GB today\. It starts over at 00:00 UTC\.$/);
+  // The reset reads like the media screen's: the reader's time, then 00:00 UTC.
+  const local = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(USAGE.resets_at);
+  assert.equal(s.$("#set-upload-usage").textContent, `Used 0.4 of 2 GB today. It starts over at ${local} (00:00 UTC).`);
+  // The unit sits right after the number.
+  assert.equal(s.$("#set-upload_daily_bytes").nextElementSibling.textContent, "GB");
   assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /0 turns uploads off/);
   s = await mount({ settings: { ...STORED, upload_daily_bytes: Math.round(0.5 * GIB) } });
   assert.equal(s.$("#set-upload_daily_bytes").value, "0.5");
   s = await mount();
   assert.equal(s.$("#set-upload_daily_bytes").value, "");
-  assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder"), "2");
+  // No grey "2" that reads as a value: the help line names the default.
+  assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder"), null);
+  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2 GB\.$/);
 });
 
 test("a small use still shows, and a limit of 0 says uploads are off", async () => {
@@ -328,7 +340,7 @@ test("a limit out of range or with two decimals is refused under the field befor
 
 test("the usage line is quiet when it cannot be read, and the field still saves", async () => {
   const s = await mount({ usage: null });
-  assert.equal(s.$("#set-upload-usage").textContent, "Today's use could not be loaded. The limit starts over at 00:00 UTC.");
+  assert.match(s.$("#set-upload-usage").textContent, /^Today's use could not be loaded\. The limit starts over at \d\d:\d\d( [AP]M)? \(00:00 UTC\)\.$/);
   s.type("upload_daily_bytes", "3");
   await s.submit();
   assert.equal(s.writes()[0].body.value, 3 * GIB);
@@ -345,4 +357,62 @@ test("the limit cannot be saved offline, and a refused write shows the error und
   await s.submit();
   assert.match(s.$("#set-upload_daily_bytes-err").textContent, /Only the owner/);
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("aria-invalid"), "true");
+});
+
+test("the usage line says it is loading, in room kept for its text, until today's use arrives", async () => {
+  let answer;
+  const s = await mount({ usageReads: [() => new Promise((r) => (answer = r))] });
+  const line = s.$("#set-upload-usage");
+  assert.equal(line.textContent, "Loading today's use\u2026");
+  assert.ok(line.classList.contains("hold"), "keeps room, so Save does not move");
+  answer({ ok: true, value: USAGE });
+  await tick();
+  assert.match(line.textContent, /^Used 0\.4 of 2 GB today/);
+});
+
+test("two usage reads answered out of order: the latest one wins", async () => {
+  let first;
+  const s = await mount({
+    settings: { ...STORED, upload_daily_bytes: 2 * GIB },
+    usageReads: [() => new Promise((r) => (first = r)), async () => ({ ok: true, value: { ...USAGE, limit_bytes: 3 * GIB } })],
+  });
+  s.type("upload_daily_bytes", "3");
+  await s.submit();
+  await tick();
+  assert.match(s.$("#set-upload-usage").textContent, /of 3 GB/);
+  // The first read answers last, with the old limit: it is dropped.
+  first({ ok: true, value: USAGE });
+  await tick();
+  assert.match(s.$("#set-upload-usage").textContent, /of 3 GB/);
+});
+
+test("a usage line that failed offline is read again when the connection returns", async () => {
+  const s = await mount({ usageReads: [async () => ({ ok: false, error: { code: "network", status: 0 } }), async () => ({ ok: true, value: USAGE })] });
+  assert.match(s.$("#set-upload-usage").textContent, /^Today's use could not be loaded/);
+  s.go(true);
+  s.go(false);
+  await tick();
+  assert.match(s.$("#set-upload-usage").textContent, /^Used 0\.4 of 2 GB today/);
+  assert.equal(s.calls.filter((c) => c.path === "/api/v1/media/usage").length, 2);
+});
+
+test("a save refused for too many changes says so at once with the wait, and never waits to retry", async () => {
+  const s = await mount({ fail: { site_title: { code: "api.rate_limited", status: 429, retry_after: 42 } } });
+  s.type("site_title", "New title");
+  await s.submit();
+  assert.equal(s.$("#set-site_title-err").textContent, "Too many changes in a minute. Wait 42 seconds, then save again.");
+  assert.deepEqual(s.onces, [true], "sent with once: the client returns the 429 instead of waiting");
+});
+
+test("a small cap never reads as 0 (off), and a stored value the Worker ignores reads as the default", async () => {
+  let s = await mount({ settings: { ...STORED, upload_daily_bytes: 10 * 2 ** 20 }, usage: { ...USAGE, limit_bytes: 10 * 2 ** 20 } });
+  assert.equal(s.$("#set-upload_daily_bytes").value, "0.0098");
+  assert.match(s.$("#set-upload-usage").textContent, /of 0\.0098 GB/);
+  for (const bad of [-5, 1.5, 2 ** 41, "2"]) {
+    s = await mount({ settings: { ...STORED, upload_daily_bytes: bad } });
+    assert.equal(s.$("#set-upload_daily_bytes").value, "", String(bad));
+  }
+  // Uploads off names no reset time.
+  s = await mount({ usage: { used_bytes: 0, limit_bytes: 0, left_bytes: 0, resets_at: USAGE.resets_at } });
+  assert.doesNotMatch(s.$("#set-upload-usage").textContent, /UTC|\d\d:\d\d/);
 });

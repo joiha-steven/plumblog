@@ -122,9 +122,19 @@ function toText(stored: Record<string, unknown>): Values {
     site_per_page: typeof per === "number" || typeof per === "string" ? String(per) : "",
     // On unless stored as `false`, as the Worker reads it.
     site_comments: stored["site_comments"] === false ? "false" : "true",
-    // Whole bytes shown as GiB with one decimal; absent reads as empty (the default applies).
-    upload_daily_bytes: typeof stored["upload_daily_bytes"] === "number" ? String(Math.round((stored["upload_daily_bytes"] / GIB) * 10) / 10) : "",
+    upload_daily_bytes: capText(stored["upload_daily_bytes"]),
   };
+}
+
+/**
+ * The stored cap as the field shows it, in GB. A value the Worker ignores for the default (not
+ * whole bytes from 0 to 2^40) reads as empty, as absent does. One decimal from 0.1 GB; below
+ * that two significant digits, so a small cap never reads as 0 (uploads off).
+ */
+function capText(b: unknown): string {
+  if (typeof b !== "number" || !Number.isInteger(b) || b < 0 || b > MAX_GIB * GIB) return "";
+  const v = b / GIB;
+  return String(v === 0 || v >= 0.1 ? Math.round(v * 10) / 10 : Number(v.toPrecision(2)));
 }
 
 const same = (a: string, b: string): boolean => a.trim() === b.trim();
@@ -176,6 +186,8 @@ function explain(e: ApiError): string {
       return t("admin.settings.err_forbidden");
     case "input.invalid":
       return t("admin.settings.err_invalid");
+    case "api.rate_limited":
+      return t("admin.settings.err_rate_limited", { secs: String(e.retry_after ?? 60) });
     default:
       return t("admin.settings.err_other", { code: e.code });
   }
@@ -235,19 +247,39 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, usage: P
   );
   const per = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
 
-  const cap = h("input", { class: "input", type: "number", inputmode: "decimal", min: 0, max: MAX_GIB, step: 0.1, value: initial.upload_daily_bytes, placeholder: "2" });
-  const usageLine = h("span", { class: "hint", id: "set-upload-usage" });
-  const gib = (bytes: number, digits: number): string => new Intl.NumberFormat(lang(), { maximumFractionDigits: digits }).format(bytes / GIB);
+  // No placeholder: a grey "2" read as a value. Empty means the default, and the help line says so.
+  const cap = h("input", { class: "input", type: "number", inputmode: "decimal", min: 0, max: MAX_GIB, step: 0.1, value: initial.upload_daily_bytes });
+  // It keeps room for its longest text while loading, so the Save button below never moves.
+  const usageLine = h("span", { class: "hint hold", id: "set-upload-usage" }, t("admin.settings.upload_usage_loading"));
+  // One decimal from 0.1 GB; below that two significant digits, so a small use or cap still shows.
+  const gib = (bytes: number): string => {
+    const v = bytes / GIB;
+    return new Intl.NumberFormat(lang(), v > 0 && v < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 }).format(v);
+  };
+  let usageSeq = 0;
+  let usageFailed = false;
+  // When the limit starts over, in the reader's time and in UTC, as the media screen says it.
+  const reset = (at: number): { time: string } => ({ time: new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit" }).format(at) });
   const paintUsage = (u: UploadUsage | null): void => {
-    if (!u) usageLine.textContent = t("admin.settings.upload_usage_unavailable");
+    usageFailed = !u;
+    if (!u) usageLine.textContent = t("admin.settings.upload_usage_unavailable", reset((Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000));
     else if (u.limit_bytes === 0) usageLine.textContent = t("admin.settings.upload_usage_off");
     // A small use still shows: 0.04 and not 0.
-    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes, u.used_bytes > 0 && u.used_bytes < GIB / 10 ? 2 : 1), limit: gib(u.limit_bytes, 1) });
+    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gib(u.limit_bytes), ...reset(u.resets_at) });
   };
-  void usage.then(paintUsage);
+  // Reads can overlap (the first one, one after a save, one when the connection returns): the latest wins.
+  const showUsage = (read: Promise<UploadUsage | null>): void => {
+    const n = ++usageSeq;
+    void read.then((u) => n === usageSeq && paintUsage(u));
+  };
+  showUsage(usage);
   const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint"), cap);
   // Between the help line and the error, so an error stays last, under everything.
   fields.upload_daily_bytes.err.before(usageLine);
+  // The unit right after the number, in the admin's language (Intl's short "gigabyte").
+  const unitRow = h("div", { class: "with-unit" });
+  cap.replaceWith(unitRow);
+  unitRow.append(cap, h("span", { class: "unit" }, new Intl.NumberFormat(lang(), { style: "unit", unit: "gigabyte" }).formatToParts(1).find((p) => p.type === "unit")?.value ?? ""));
 
   // The Comments switch holds "true"/"false" in the same map as the text fields.
   const comments = h("input", { class: "sw", type: "checkbox", role: "switch", id: "set-site_comments", name: "site_comments", checked: initial.site_comments === "true" });
@@ -276,7 +308,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, usage: P
     status.textContent = offline() ? t("admin.settings.offline") : "";
   };
   const save = h("button", { class: "btn primary", type: "submit" }, t("admin.settings.save"));
-  const dirty = (): Key[] => KEYS.filter((k) => !same(cur[k], base[k]));
+  // Unreadable text in the cap field reads as "" like an empty field; it still counts as an edit, so Save can say why it refuses.
+  const dirty = (): Key[] => KEYS.filter((k) => !same(cur[k], base[k]) || (k === "upload_daily_bytes" && cap.validity.badInput));
   const refresh = (): void => {
     save.disabled = saving || offline() || dirty().length === 0;
     comments.disabled = saving || offline();
@@ -311,7 +344,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, usage: P
       fields.site_per_page.input.focus();
       return;
     }
-    if (!gibOk(cur.upload_daily_bytes)) {
+    // A number field with text it cannot read ("1e", "abc") reports an empty value: saving that
+    // would delete the key and quietly bring the 2 GB default back, so it is refused instead.
+    if (todo.includes("upload_daily_bytes") && (cap.validity.badInput || !gibOk(cur.upload_daily_bytes))) {
       setError("upload_daily_bytes", t("admin.settings.err_upload_limit"));
       fields.upload_daily_bytes.input.focus();
       return;
@@ -326,10 +361,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, usage: P
       const v = cur[key].trim();
       const r =
         key === "site_comments"
-          ? await api.call<undefined>("PUT", path, { value: v === "true" })
+          ? await api.call<undefined>("PUT", path, { value: v === "true" }, true)
           : key !== "site_lang" && v === ""
-            ? await api.call<undefined>("DELETE", path)
-            : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : key === "upload_daily_bytes" ? Math.round(Number(v) * GIB) : v });
+            ? await api.call<undefined>("DELETE", path, undefined, true)
+            : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : key === "upload_daily_bytes" ? Math.round(Number(v) * GIB) : v }, true);
       if (r.ok) {
         base[key] = cur[key];
       } else {
@@ -339,7 +374,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, usage: P
     }
     saving = false;
     // The limit changed: today's line follows it.
-    if (todo.includes("upload_daily_bytes") && !fields.upload_daily_bytes.err.textContent) void loadUsage(api).then(paintUsage);
+    if (todo.includes("upload_daily_bytes") && !fields.upload_daily_bytes.err.textContent) showUsage(loadUsage(api));
     if (firstBad) {
       status.className = "err";
       status.textContent = t("admin.settings.not_saved");
@@ -366,6 +401,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, usage: P
     }
     if (!saving) idle();
     refresh();
+    if (!offline() && usageFailed) showUsage(loadUsage(api));
   };
   addEventListener("online", link);
   addEventListener("offline", link);

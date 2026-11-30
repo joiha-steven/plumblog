@@ -146,9 +146,11 @@ export interface Api {
   previewUrl: string | undefined;
   /**
    * Any API route: a flat JSON body (the Worker refuses unknown keys), a Result back. A 204
-   * or empty answer resolves to `undefined`.
+   * or empty answer resolves to `undefined`. `once`: a write answered 429 `api.rate_limited`
+   * comes back at once instead of waiting to retry, for a form that says so and lets the person
+   * save again.
    */
-  call<T>(method: Method, path: string, body?: JsonBody): Promise<Result<T>>;
+  call<T>(method: Method, path: string, body?: JsonBody, once?: boolean): Promise<Result<T>>;
   /** One page of the media library, newest first; `next_cursor` goes back in as `cursor`. */
   media(q: MediaListQuery): Promise<Result<MediaPage>>;
   /** One item with `usage`. */
@@ -228,44 +230,34 @@ function extraOf(err: unknown, retryAfter: string | null | undefined): Extra {
   const e = (err ?? {}) as Record<string, unknown>;
   const extra: Extra = {};
   if (typeof e["field"] === "string") extra.field = e["field"];
-  if (typeof e["version"] === "number") extra.version = e["version"];
   if (Array.isArray(e["posts"])) extra.posts = e["posts"].filter((p): p is number => typeof p === "number");
-  for (const k of ["limit_bytes", "left_bytes", "resets_at"] as const) {
-    const v = e[k];
-    if (typeof v === "number") extra[k] = v;
-  }
+  // Every number the answer carries: `version`, and the daily cap's `limit_bytes`, `left_bytes`, `resets_at`.
+  for (const [k, v] of Object.entries(e)) if (typeof v === "number") (extra as Record<string, number>)[k] = v;
   const secs = Number(retryAfter);
   if (retryAfter && Number.isFinite(secs) && secs >= 0) extra.retry_after = secs;
   return extra;
 }
 
-/** The longest a rate-limited write waits before its one retry (the server asks for 60). */
-const MAX_RETRY_WAIT_S = 60;
-
-/** How a rate-limited write waits; tests replace `sleep` so none really does. Resolves false when `signal` aborted first. */
-export const pause = {
-  sleep: (ms: number, signal?: AbortSignal): Promise<boolean> =>
-    new Promise((done) => {
-      if (signal?.aborted) return done(false);
-      const timer = setTimeout(() => done(true), ms);
-      signal?.addEventListener("abort", () => (clearTimeout(timer), done(false)), { once: true });
-    }),
-};
-
 /**
  * A write answered 429 `api.rate_limited` (300 a minute per token or session) waits for
- * `Retry-After` (at most 60 s) and is sent once more; a second 429 is returned as it is, so
- * the screen says so. Only writes come here (GET is never limited), and `send` builds its body
- * each time, so a file or blob is sent whole again. A daily-cap refusal never retries: the
- * cap holds until 00:00 UTC.
+ * `Retry-After` and is sent once more (`./retry`, loaded only then); a second 429 is returned as it is, so the
+ * screen says so. Only writes come here (GET is never limited), and `send` builds its body each
+ * time, so a file or blob is sent whole again. A daily-cap refusal never retries: the cap holds
+ * until 00:00 UTC.
  */
-async function retrying<T>(send: () => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
-  const first = await send();
-  if (first.ok || first.error.code !== "api.rate_limited") return first;
-  const secs = Math.min(first.error.retry_after ?? MAX_RETRY_WAIT_S, MAX_RETRY_WAIT_S);
-  console.warn(`api: rate limited, one retry in ${secs} s`);
-  if (!(await pause.sleep(secs * 1000, signal))) return fail("cancelled", 0);
-  return send();
+function retrying<T>(send: () => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
+  return send().then((first) =>
+    first.ok || first.error.code !== "api.rate_limited"
+      ? first
+      : import("./retry").then(
+          (m) => m.again(first, send, signal),
+          (e: unknown) => {
+            // The retry code could not load (offline, or a new deploy replaced the chunk): the 429 stands.
+            console.error("api: loading the retry code failed", e);
+            return first;
+          },
+        ),
+  );
 }
 
 function request<T>(method: Method, path: string, body: JsonBody | undefined, emptyOk: boolean, ms: number): Promise<Result<T>> {
@@ -529,7 +521,7 @@ export function httpApi(ms = REQUEST_MS): Api {
     createPost: (input) => request<Post>("POST", "/api/v1/posts", bodyOf(input), false, 0),
     updatePost: (id, input) => request<Post>("PATCH", `/api/v1/posts/${id}`, bodyOf(input), false, ms),
     previewUrl: undefined,
-    call: (method, path, body) => request(method, path, body, true, ms),
+    call: (method, path, body, once) => (once ? requestOnce(method, path, body, true, ms) : request(method, path, body, true, ms)),
     media: (q) => getJson<MediaPage>(`/api/v1/media${queryOf(q)}`),
     mediaItem: (id) => getJson<MediaItem>(`/api/v1/media/${id}`),
     setMediaAlt: (id, alt) => request<MediaItem>("PATCH", `/api/v1/media/${id}`, { alt }, false, ms),

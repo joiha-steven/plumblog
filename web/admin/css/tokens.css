@@ -16,6 +16,8 @@
   --read: "Inter", Inter-fallback, -apple-system, "Segoe UI", system-ui, sans-serif;
   --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-title: 650;
+  /* Room a hint keeps before its text arrives, so nothing below moves: three lines on phones, two wider. */
+  --hint-hold: 2lh; --hint-hold-narrow: 3lh;
   --lh-1: 1; --lh-tight: 1.2; --lh-snug: 1.35; --lh-ui: 1.45; --lh-body: 1.55;
   --ls-title: -.01em;
   --ls-display: -.018em; --ls-write-title: -.016em; --lh-read: 1.7;

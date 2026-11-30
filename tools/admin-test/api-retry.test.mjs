@@ -1,12 +1,16 @@
-// A rate-limited write waits for Retry-After (at most 60 s) and is sent once more (web/admin/src/api/client.ts,
-// `retrying`). GET is never retried, a daily-cap refusal never is, and the error carries the cap's numbers.
+// A rate-limited write waits for Retry-After (at most 60 s) and is sent once more (web/admin/src/api/client.ts
+// `retrying`, the wait in retry.ts). GET is never retried, a daily-cap refusal never is, and the error carries the cap's numbers.
 // `pause.sleep` is replaced, so nothing here waits.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build } from "esbuild";
 
 const root = new URL("../../", import.meta.url);
-const out = await build({ entryPoints: [new URL("web/admin/src/api/client.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
+// The retry wait is its own lazily loaded module; one bundle holds both so the test can replace its `pause`.
+const out = await build({
+  stdin: { contents: 'export * from "./client"; export { pause } from "./retry";', resolveDir: new URL("web/admin/src/api/", root).pathname, loader: "ts" },
+  bundle: true, write: false, format: "esm", logLevel: "silent",
+});
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
 const reply = (status, body, headers = {}) => new Response(body === undefined ? "" : JSON.stringify(body), { status, headers });
