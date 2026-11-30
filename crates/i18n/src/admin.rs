@@ -59,6 +59,7 @@ mod build {
         "admin.comments.no_permission_title",
         "admin.editor.pub.failed",
         "admin.editor.pub.restored",
+        "admin.options.by",
     ];
 
     /// Keys that live in another area than their prefix says: Settings draws them before the

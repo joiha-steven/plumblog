@@ -1,8 +1,8 @@
 /**
  * Settings > Plugins: the plugin list and each plugin's options form. Apart from index.ts so that
  * Appearance, the page people open far more often, does not download this code: its chunk stays
- * small enough to arrive in one round trip on a slow link. The form code is reached through the
- * index chunk, loaded beside this one.
+ * small enough to arrive in one round trip on a slow link. The form code (form.ts) and the options
+ * reader (index.ts) are loaded when a plugin's options are first opened.
  */
 
 import type { Api } from "../api/client";
@@ -11,10 +11,10 @@ import { h } from "../dom";
 import { getOnce, listPath } from "../early";
 import { t } from "../i18n";
 import { seg } from "../seg";
-import { chunkFailed, empty, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
-import { extRow } from "./ext";
+import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
-const core = (): Promise<typeof import("./index")> => import("./index");
+/** The form code and the options reader, each in its own chunk (loaded on first use, then cached). */
+const core = () => Promise.all([import("./index"), import("./form")]).then(([i, f]) => ({ loadOptions: i.loadOptions, optionsForm: f.optionsForm, explain: f.explain }));
 
 const enc = encodeURIComponent;
 
