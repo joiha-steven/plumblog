@@ -575,11 +575,15 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     // the endpoint refuses, never the endpoint counting for a plugin that is off.
     if enabled {
         ctx.store.put_plugin(state).await?;
-        marker(ctx, n, true).await?;
+        pause(ctx, "enable:before_marker").await;
     } else {
         marker(ctx, n, false).await?;
+        pause(ctx, "disable:before_d1").await;
         ctx.store.put_plugin(state).await?;
+        pause(ctx, "disable:before_marker").await;
     }
+    // Then the marker converges on D1 whatever other toggle overlaps this one (`converge`).
+    converge(ctx, n, enabled).await?;
     let action = if enabled {
         "plugin.enable"
     } else {
@@ -587,6 +591,38 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     };
     changed(ctx, p, action, n).await;
     Ok(Reply::empty())
+}
+
+/// After this request's D1 write: writes the marker as `on`, re-reads D1, and while the two
+/// differ writes the marker again from what it read. Why any overlap of toggles converges:
+/// the last marker write overall, by some request R, is followed by R's own read, and R stops
+/// only when that read equals what it wrote. The last D1 write comes before that marker
+/// write, since its own request writes the marker after it, so R's read sees D1's final
+/// state and the marker matches it. Reading D1 only before the write would not do: two
+/// requests may both read, then write in the reverse order.
+async fn converge(ctx: &Ctx, id: &str, mut on: bool) -> Result<()> {
+    for round in 0..4 {
+        marker(ctx, id, on).await?;
+        if round == 0 && on {
+            pause(ctx, "enable:before_check").await;
+        }
+        let now = ctx
+            .store
+            .list_plugins()
+            .await?
+            .iter()
+            .any(|p| p.id == id && p.enabled);
+        if now == on {
+            return Ok(());
+        }
+        on = now;
+    }
+    // Only a storm of toggles gets here; the next toggle or `blog deploy` sets it right.
+    worker::console_error!("plugin.marker_unsettled id={id}");
+    Err(Error::new(
+        ErrorCode::PluginMarkerFailed,
+        format!("plugin {id}: its state kept changing while its R2 marker was written; try again"),
+    ))
 }
 
 /// Puts (`on`) or deletes the plugin's marker `plugins/on/<id>` in the MEDIA bucket.
@@ -604,6 +640,37 @@ async fn marker(ctx: &Ctx, id: &str, on: bool) -> Result<()> {
             format!("plugin {id}: its R2 marker {key} was not changed: {e}"),
         )
     })
+}
+
+/// Test builds only (the cargo feature, `PLUMBLOG_CONTRACT_TESTS` and `PLUMBLOG_TEST_PAUSES`):
+/// holds this toggle at `point` while the test table `test_pause` names it, so a test can run
+/// another toggle in between (tools/worker-test/plugin-marker.test.mjs). Bounded at ~10 s.
+#[cfg(feature = "contract-tests")]
+async fn pause(ctx: &Ctx, point: &str) {
+    let env = &ctx.env;
+    let unlocked = env
+        .var("PLUMBLOG_CONTRACT_TESTS")
+        .is_ok_and(|v| v.to_string() == "wipe-db")
+        && env.var("PLUMBLOG_TEST_PAUSES").is_ok();
+    let Ok(db) = env.d1("DB") else { return };
+    if !unlocked {
+        return;
+    }
+    for _ in 0..400 {
+        let held = db
+            .prepare("SELECT 1 AS held FROM test_pause WHERE point = ?1")
+            .bind(&[point.into()]);
+        match held {
+            Ok(q) if matches!(q.first::<i64>(Some("held")).await, Ok(Some(_))) => {}
+            _ => return,
+        }
+        worker::Delay::from(std::time::Duration::from_millis(25)).await;
+    }
+}
+
+#[cfg(not(feature = "contract-tests"))]
+fn pause(_: &Ctx, _: &str) -> std::future::Ready<()> {
+    std::future::ready(())
 }
 
 /// The marker's bucket; a test build may name a missing binding to make every marker write

@@ -1227,3 +1227,27 @@ fn a_restore_reconciles_the_plugin_markers_from_the_restored_table() {
     ok(&restore_with(&fake, &dir, &opts(&bundle, true)));
     assert_eq!(crate::deploy::plugin_markers(&fake), ["stats"]);
 }
+
+/// A restore whose marker put fails still deletes the live site's marker for a plugin the
+/// backup has off, and says so in one plain line.
+#[test]
+fn a_restore_with_a_failed_marker_put_still_deletes_the_stray_marker() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec(
+        DB,
+        "INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 0, 1), ('reading-time', 1, 1)",
+    );
+    save_backup(&fake, &dir);
+    fake.exec(DB, "UPDATE plugins SET enabled = 1 WHERE id = 'stats'");
+    crate::backup::put_object(&fake, "plugins/on/stats", "", None);
+    fake.fail_on("/objects/plugins/on/reading-time", Failure::Status(500));
+    let r = restore_with(&fake, &dir, &opts(&bundle, true));
+    ok(&r);
+    assert_eq!(crate::deploy::plugin_markers(&fake), Vec::<String>::new());
+    assert!(
+        r.out
+            .contains("Could not update which plugins the site marks as on"),
+        "{}",
+        r.out
+    );
+}

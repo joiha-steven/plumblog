@@ -951,7 +951,7 @@ fn d1_restore(st: &mut State, req: &Recorded, id: &str) -> (u16, Value) {
 /// `GET /accounts/<a>/r2/buckets/<bucket>/objects/<key>`: the object's bytes with an `ETag`,
 /// or a JSON 404 (R2 code 10007). `PUT` stores the body (replacing any object, as R2 does)
 /// and answers an envelope; `DELETE` removes it (absent or not) and answers an envelope.
-/// `GET .../objects?prefix=` lists keys under the prefix, one page. Keys keep their slashes
+/// `GET .../objects?prefix=` lists keys under the prefix, by cursor. Keys keep their slashes
 /// and arrive percent-encoded.
 fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
     let segs: Vec<&str> = req.path.split('/').skip(1).collect();
@@ -995,7 +995,24 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
             .map(|k| json!({"key": &k[bucket.len() + 1..]}))
             .collect();
         keys.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
-        return json(ok(&Value::Array(keys)));
+        // Paged as the API documents it (at most 1000 a page; `is_truncated` says whether
+        // to go on). The cursor comes on every page, the last one included, which the
+        // docs allow: only `is_truncated` ends the listing.
+        let per = query(&req.query, "per_page")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(1000)
+            .clamp(1, 1000);
+        let from = query(&req.query, "cursor")
+            .and_then(|v| v.strip_prefix("c-")?.parse::<usize>().ok())
+            .unwrap_or(0);
+        let page: Vec<Value> = keys.iter().skip(from).take(per).cloned().collect();
+        let next = from + page.len();
+        return json((
+            200,
+            json!({"success": true, "errors": [], "messages": [], "result": page,
+                   "result_info": {"cursor": format!("c-{next}"), "delimited": [],
+                                   "is_truncated": next < keys.len(), "per_page": per}}),
+        ));
     }
     if req.method == "DELETE" {
         st.objects.remove(&format!("{bucket}/{key}"));

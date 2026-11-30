@@ -79,6 +79,11 @@ Analytics salt (#233; local R2 is miniflare, so these are proved only here):
    the hit was written (`blog stats` or the Analytics Engine SQL API). This proves the deployed
    `stats.mjs` module part loads by `import()` on real Cloudflare.
 
+Plugin markers (#233; the fake only follows the docs):
+1. List markers with more than one page on real R2: put 1,001 objects `plugins/on/drill-<n>`
+   (`wrangler r2 object put ... --remote`), run `$B deploy`, then check that every one is gone
+   and only enabled plugins keep a marker. Note whether the last page carried a `cursor`.
+
 Keep logs worth keeping where the owner keeps measurements, never in the repo, and never name that place in the repo, a PR or an issue.
 
 ## 4. Delete everything and verify

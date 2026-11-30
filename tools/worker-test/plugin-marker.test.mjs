@@ -17,15 +17,17 @@ INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expire
   (13, 1, 'boss', '${createHash("sha256").update(TOKEN).digest("hex")}', 'owner', ${T}, NULL, NULL);`;
 const BEACON = "<script>(function(R){";
 
-let bound, broken;
+let bound, broken, racing;
 before(async () => {
-  [bound, broken] = await Promise.all([
+  [bound, broken, racing] = await Promise.all([
     startWorker({ seedSql: SEED }),
     startWorker({ seedSql: SEED, unbind: ["STATS"], vars: { PLUMBLOG_TEST_MARKER_BUCKET: "NO_SUCH_BUCKET" } }),
+    // PLUMBLOG_TEST_PAUSES: a toggle holds at the step named in the table test_pause.
+    startWorker({ seedSql: SEED, vars: { PLUMBLOG_TEST_PAUSES: "1" } }),
   ]);
 });
 after(async () => {
-  await Promise.all([bound?.stop(), broken?.stop()]);
+  await Promise.all([bound?.stop(), broken?.stop(), racing?.stop()]);
 });
 
 async function api(w, method, path, body) {
@@ -99,4 +101,56 @@ test("requires = [\"STATS\"] with no STATS binding: enabled, yet no beacon, and 
   assert.deepEqual(p.missing, ["STATS"]);
   const html = await page(broken);
   assert.ok(!html.includes(BEACON) && !html.includes("/_pb/hit"), "no beacon without the binding");
+});
+
+/** Polls (bounded) until `ok()` holds. */
+async function until(ok, what, ms = 8_000) {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) assert.fail(`timed out waiting for: ${what}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+const hasMarker = (w) => markers(w).includes("plugins/on/stats");
+
+/**
+ * From the state `start`, runs the toggle `first` until it holds at `point` (seen when
+ * `reached()` holds), then the whole of the opposite toggle, then the rest of `first`. The
+ * end state must be the same in D1 and R2, and D1 must hold `final`.
+ */
+async function interleave(point, start, first, reached, final) {
+  const w = racing;
+  w.exec("CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY); DELETE FROM test_pause;");
+  assert.equal((await toggle(w, start)).status, 204);
+  assert.deepEqual([enabledInD1(w), hasMarker(w)], [start ? 1 : 0, start], "the start state");
+  w.exec(`INSERT INTO test_pause (point) VALUES ('${point}')`);
+  const held = toggle(w, first);
+  try {
+    await until(reached, `${point} reached`);
+    assert.equal((await toggle(w, !first)).status, 204, "the toggle in between");
+  } finally {
+    w.exec("DELETE FROM test_pause");
+  }
+  assert.equal((await held).status, 204, "the held toggle");
+  assert.deepEqual(
+    { d1: enabledInD1(w), marker: hasMarker(w) },
+    { d1: final ? 1 : 0, marker: final },
+    "D1 and the R2 marker agree after the two toggles",
+  );
+}
+
+test("enable writes D1, a whole disable runs, enable puts the marker: both end off", async () => {
+  await interleave("enable:before_marker", false, true, () => enabledInD1(racing) === 1, false);
+});
+
+test("disable deletes the marker, a whole enable runs, disable writes D1: both end off", async () => {
+  await interleave("disable:before_d1", true, false, () => !hasMarker(racing), false);
+});
+
+test("disable writes D1, a whole enable runs, disable goes on: both end on", async () => {
+  await interleave("disable:before_marker", true, false, () => enabledInD1(racing) === 0, true);
+});
+
+test("enable puts the marker, a whole disable runs, enable goes on: both end off", async () => {
+  await interleave("enable:before_check", false, true, () => hasMarker(racing), false);
 });

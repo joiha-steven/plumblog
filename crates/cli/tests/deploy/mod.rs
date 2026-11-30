@@ -1716,3 +1716,59 @@ fn a_failed_marker_reconcile_is_reported_and_the_deploy_goes_on() {
         r.out
     );
 }
+
+/// A put that fails must not stop the delete of a stray marker (the direction that keeps an
+/// off plugin from counting): the stray goes, and the failure is still one plain line.
+#[test]
+fn a_failed_marker_put_still_deletes_a_stray_marker() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec(
+        "db-1",
+        "INSERT INTO plugins (id, enabled, updated_at) VALUES ('reading-time', 1, 1), ('stats', 0, 1)",
+    );
+    crate::backup::put_object(&fake, "plugins/on/stats", "", None);
+    fake.fail_on("/objects/plugins/on/reading-time", Failure::Status(500));
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert_eq!(
+        plugin_markers(&fake),
+        Vec::<String>::new(),
+        "the stray is gone"
+    );
+    assert!(
+        r.out
+            .contains("Could not update which plugins the site marks as on"),
+        "{}",
+        r.out
+    );
+}
+
+/// More markers than one list page holds (R2 lists at most 1000 a page): every page is read,
+/// and the listing ends where the API says it does (`is_truncated`), not on the cursor.
+#[test]
+fn deploy_reconciles_markers_over_more_than_one_list_page() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec(
+        "db-1",
+        "INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1)",
+    );
+    for i in 0..1001 {
+        crate::backup::put_object(&fake, &format!("plugins/on/gone-{i:04}"), "", None);
+    }
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(
+        !r.out.contains("Could not update which plugins"),
+        "{}",
+        r.out
+    );
+    assert_eq!(plugin_markers(&fake), ["stats"]);
+    let lists = fake
+        .requests()
+        .iter()
+        .filter(|q| {
+            q.method == "GET" && q.path.ends_with("/objects") && q.query.contains("prefix=plugins")
+        })
+        .count();
+    assert_eq!(lists, 2, "two pages, then stop");
+}

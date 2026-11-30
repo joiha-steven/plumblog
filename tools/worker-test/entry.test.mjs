@@ -260,13 +260,15 @@ describe("embedded theme", () => {
       assert.equal(r.res.headers.get(MARK), "js", `${p}: cache survived the restart`);
       assert.equal(r.res.headers.get("x-plumblog-cache"), "hit", p);
       assert.equal(r.res.headers.get("x-plumblog-wasm"), null, `${p} loaded wasm`);
-      assert.equal(r.res.headers.get("x-plumblog-stats"), p === "/feed.xml" ? "loaded" : null, `${p}: stats.mjs`);
+      // The feed imports it after its answer (ctx.waitUntil): checked on a later response.
+      if (p !== "/feed.xml") assert.equal(r.res.headers.get("x-plumblog-stats"), null, `${p}: stats.mjs`);
     }
     const miss = await read(w, "/no-such-post");
     assert.equal(miss.res.status, 404);
     assert.equal(miss.res.headers.get("x-plumblog-wasm"), "loaded", "the marker works: a miss loads wasm");
     const after = await get(w, "/healthz");
     assert.equal(after.headers.get("x-plumblog-wasm"), "loaded", "and sticks for the isolate");
+    assert.equal(after.headers.get("x-plumblog-stats"), "loaded", "the feed loaded stats.mjs");
     await after.text();
   });
 

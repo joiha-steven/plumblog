@@ -12,9 +12,9 @@ use crate::d1::Database;
 use crate::deploy::Site;
 use crate::setup::Run;
 
-/// Puts a marker for every plugin enabled in D1 and deletes every other `plugins/on/*`
-/// object. Never fails the command: a failure is one plain line, and the next deploy tries
-/// again. A missing marker only stops the plugin's D1-free code; a stray one is what this
+/// Deletes every `plugins/on/*` object whose plugin is not enabled in D1, then puts a marker
+/// for every enabled one. Never fails the command: a failure is one plain line, and the next
+/// deploy tries again. A missing marker only stops the plugin's D1-free code; a stray one is what this
 /// removes.
 pub(crate) fn reconcile(run: &mut Run, site: &Site, db: &Database) {
     if let Err(e) = sync(run, site, db) {
@@ -34,27 +34,42 @@ fn sync(run: &Run, site: &Site, db: &Database) -> Result<(), ApiError> {
             .param("bucket_name", site.bucket.clone())
             .param("object_key", key.to_owned())
     };
-    for id in &on {
-        let key = format!("{PLUGIN_ON_PREFIX}{id}");
-        run.client.put_object(
-            &object(Endpoint::R2ObjectPut, &key).raw("application/octet-stream", Vec::new()),
-        )?;
-    }
+    // Deletes first and every call tried: a stray "on" marker lets an off plugin act (the
+    // stats endpoint counts), a missing one only keeps it idle, so no failed put may skip a
+    // delete. The first error is what the command reports.
+    let mut first: Option<ApiError> = None;
     let listed = run.client.call_all(
         &Call::new(Endpoint::R2ObjectList)
             .param("bucket_name", site.bucket.clone())
             .query("prefix", PLUGIN_ON_PREFIX),
         1000,
         None,
-    )?;
-    for key in listed
-        .iter()
-        .filter_map(|o| o.get("key").and_then(Value::as_str))
-    {
-        let id = key.strip_prefix(PLUGIN_ON_PREFIX).unwrap_or_default();
-        if !on.iter().any(|o| o == id) {
-            run.client.call(&object(Endpoint::R2ObjectDelete, key))?;
+    );
+    match listed {
+        Ok(listed) => {
+            for key in listed
+                .iter()
+                .filter_map(|o| o.get("key").and_then(Value::as_str))
+            {
+                let id = key.strip_prefix(PLUGIN_ON_PREFIX).unwrap_or_default();
+                if !on.iter().any(|o| o == id)
+                    && let Err(e) = run.client.call(&object(Endpoint::R2ObjectDelete, key))
+                {
+                    first.get_or_insert(e);
+                }
+            }
+        }
+        Err(e) => {
+            first.get_or_insert(e);
         }
     }
-    Ok(())
+    for id in &on {
+        let key = format!("{PLUGIN_ON_PREFIX}{id}");
+        if let Err(e) = run.client.put_object(
+            &object(Endpoint::R2ObjectPut, &key).raw("application/octet-stream", Vec::new()),
+        ) {
+            first.get_or_insert(e);
+        }
+    }
+    first.map_or(Ok(()), Err)
 }

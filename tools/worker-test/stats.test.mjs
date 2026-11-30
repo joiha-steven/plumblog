@@ -98,10 +98,26 @@ for (const m of ["match", "put", "delete"]) {
 const realFetch = globalThis.fetch;
 globalThis.fetch = (...a) => (calls.fetch++, realFetch(...a));
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+// The entry counts a feed in ctx.waitUntil, after its answer: the points and a counted
+// request's call totals wait for that work, so they see it.
+const pending = new Set();
+const tracked = (ctx) => new Proxy(ctx, {
+  get(t, k) {
+    if (k !== "waitUntil") return typeof t[k] === "function" ? t[k].bind(t) : t[k];
+    return (p) => {
+      const q = Promise.resolve(p).catch(() => {}).finally(() => pending.delete(q));
+      pending.add(q);
+      t.waitUntil(p);
+    };
+  },
+});
+const settled = async () => {
+  while (pending.size) await Promise.all([...pending]);
+};
 export default class extends WorkerEntrypoint {
   async fetch(req) {
     const u = new URL(req.url);
-    if (u.pathname === "/__stats/points") return Response.json({ points: points.splice(0), bad: bad.splice(0) });
+    if (u.pathname === "/__stats/points") return await settled(), Response.json({ points: points.splice(0), bad: bad.splice(0) });
     if (u.pathname === "/__stats/clock") return (shift = Number(u.searchParams.get("shift"))), new Response("ok");
     // An R2 object's bytes as hex (GET), or one written unconditionally from hex (PUT).
     if (u.pathname === "/__stats/r2") {
@@ -117,7 +133,7 @@ export default class extends WorkerEntrypoint {
     const cf = JSON.parse(h.get("x-test-cf") ?? "{}");
     // Hits only: the wasm side (feeds, pages) gets the real bindings.
     // A feed GET opts in to counting with x-test-count (its render's own calls are counted too).
-    if (u.pathname !== "/_pb/hit" && !h.has("x-test-count")) return new Entry(this.ctx, env).fetch(new Request(req, { cf }));
+    if (u.pathname !== "/_pb/hit" && !h.has("x-test-count")) return new Entry(tracked(this.ctx), env).fetch(new Request(req, { cf }));
     env.DB = counted(this.env.DB, "d1", h.has("x-test-d1-fail") ? "1" : null);
     const role = h.get("x-test-race");
     env.MEDIA = counted(this.env.MEDIA, "r2", h.get("x-test-r2-fail"), role === "hold");
@@ -125,8 +141,11 @@ export default class extends WorkerEntrypoint {
     if (role === "release") await until(() => race?.waiting);
     shiftAfterCache = Number(h.get("x-test-shift-after-cache") ?? 0);
     reset();
-    const res = await new Entry(this.ctx, env).fetch(new Request(req, { cf }));
+    const res = await new Entry(tracked(this.ctx), env).fetch(new Request(req, { cf }));
+    const atAnswer = JSON.stringify(calls);
+    await settled();
     const out = new Response(res.body, res);
+    out.headers.set("x-test-calls-at-answer", atAnswer);
     out.headers.set("x-test-calls", JSON.stringify(calls));
     if (role === "release") race.open = true;
     return out;
@@ -820,6 +839,25 @@ test("flag refresh while the salt is cached: the next hit re-reads the marker, n
   assert.deepEqual((await withCalls(view())).calls, { d1: 0, r2: 1, cache: 5, fetch: 0, ae: 1 });
   assert.equal(await r2Hex(saltKey()), salt, "the salt is unchanged");
   assert.deepEqual(saltObjects().filter((o) => o.key === saltKey()), [{ key: saltKey(), size: 32 }]);
+});
+
+test("a feed is answered before its stats work: the reader never waits for it", async () => {
+  await clock(26);
+  await points();
+  const base = await feedCalls({ "x-test-unbound": "1" });
+  const f = await fetch(`${worker.url}/feed.xml`, { headers: { "user-agent": "Feedly/1.0 (3 subscribers)", "x-test-count": "1" } });
+  assert.equal(f.status, 200);
+  await f.arrayBuffer();
+  const total = JSON.parse(f.headers.get("x-test-calls"));
+  const atAnswer = JSON.parse(f.headers.get("x-test-calls-at-answer"));
+  // The marker head, the entry put and the point come after the answer. The cache lookup may
+  // start in the same tick as the answer (it is counted when called, not when done).
+  const late = minus(total, atAnswer);
+  assert.deepEqual({ ...late, cache: late.cache >= 1 }, { d1: 0, r2: 1, cache: true, fetch: 0, ae: 1 });
+  assert.equal(total.cache - base.cache, 2, "the lookup and the put, once each");
+  assert.equal((await points()).length, 1);
+  // Back to the day the next tests expect (the switch tests' salt, cached).
+  await clock(25);
 });
 
 test("neither the IP nor the visitor hash was ever logged", () => {

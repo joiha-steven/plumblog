@@ -189,11 +189,12 @@ async function due(t, env, c) {
 // Analytics (docs/ARCHITECTURE.md, Analytics) lives in ./stats.mjs, imported only for POST
 // /_pb/hit and feed fetches. If that import fails, nothing is counted and the answer is the same
 // (a hit 204, a feed its page): logged once per isolate. Test builds can make it fail on purpose.
+// Runs the module's `f` (hit or feed); a failure inside `f` is the caller's to log.
 let statsMod, statsFailed;
-const stats = (req, env) =>
-  (env.PLUMBLOG_CONTRACT_TESTS && req.headers.has("x-test-stats-import-fail") ? Promise.reject(new Error("test: import refused")) : (statsMod ??= import("./stats.mjs")))
-    .catch((e) => (statsFailed || ((statsFailed = 1), console.error(`stats.import_failed: ${e}`)), null));
 const lib = { norm, isLangSearch, inLang };
+const stats = (req, url, env, f) =>
+  (env.PLUMBLOG_CONTRACT_TESTS && req.headers.has("x-test-stats-import-fail") ? Promise.reject(new Error("test: import refused")) : (statsMod ??= import("./stats.mjs")))
+    .then((m) => m[f](req, url, env, lib), (e) => (statsFailed || ((statsFailed = 1), console.error(`stats.import_failed: ${e}`)), null));
 
 export default class extends WorkerEntrypoint {
   async fetch(req) {
@@ -203,8 +204,7 @@ export default class extends WorkerEntrypoint {
     if (url.pathname === "/_pb/hit") {
       let res;
       try {
-        const m = await stats(req, env);
-        res = m && (await m.hit(req, url, env, lib));
+        res = await stats(req, url, env, "hit");
       } catch (e) {
         // The beacon ignores the answer; the log says why this view was not counted.
         console.error(`stats.hit_failed: ${e}`);
@@ -215,8 +215,9 @@ export default class extends WorkerEntrypoint {
     }
     // A feed fetch is counted once answered, and only a 2xx or 304: a scanner's 404 is no reader.
     // The literal test keeps the stats module away from every other answer.
-    const out = async (res) => {
-      if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) await (await stats(req, env))?.feed(req, url, env, lib);
+    // Counted after the answer (waitUntil), so a reader never waits for the stats lookups.
+    const out = (res) => {
+      if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
       return withLoadedMark(secure(res, url), env);
     };
     let q, miss;
