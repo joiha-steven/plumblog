@@ -982,17 +982,18 @@ fn put_secret(run: &mut Run, script: &str, name: &str, value: &str) -> Result<()
     run.client.call(&call).map(drop).map_err(|e| run.api(&e))
 }
 
-/// Part of applying migrations: tag sort keys the SQL could not compute, on every run (one
-/// indexed read when none is missing), so the step ends with every key filled.
-fn fill_tag_keys(run: &mut Run, db: &Database, recorded: &[String]) -> Result<(), Failure> {
+/// Part of applying migrations: every tag's sort key made equal to its name's, which SQL
+/// cannot compute, on every run (one read per tag, no write when all match), so the step ends
+/// with every key right, including empty or stale ones an older Worker left.
+fn sync_tag_keys(run: &mut Run, db: &Database, recorded: &[String]) -> Result<(), Failure> {
     if !recorded.iter().any(|m| m == tag_keys::MIGRATION) {
         return Ok(());
     }
-    let filled = tag_keys::fill(db, |_| {}).map_err(|e| run.api(&e))?;
-    if filled > 0 {
+    let done = tag_keys::sync(db, |_| {}).map_err(|e| run.api(&e))?;
+    if done.written > 0 {
         run.line(
-            key!("cli.setup.tag_keys_filled"),
-            &[("count", filled.to_string())],
+            key!("cli.setup.tag_keys_written"),
+            &[("count", done.written.to_string())],
         );
     }
     Ok(())
@@ -1052,7 +1053,7 @@ pub(crate) fn apply_migrations_undoing_to(
                 let latest = report.recorded.last().cloned().unwrap_or_default();
                 run.line(key!("cli.setup.migrations_current"), &[("name", latest)]);
             }
-            fill_tag_keys(run, db, &report.recorded)
+            sync_tag_keys(run, db, &report.recorded)
         }
         Err(e @ (migrations::Error::Before(_) | migrations::Error::Foreign(_))) => {
             Err(migration_error(run, e))

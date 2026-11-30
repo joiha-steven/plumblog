@@ -7,8 +7,8 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 
 Done:
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
-  Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` fills
-  keys of existing tags after migrations (10,000-tag dry run: 20 batches, rerun writes 0).
+  Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
+  keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).
 - **Admin sidebar sub-items.** Drafts / Scheduled / Published (Trash while it has posts) with
   counts and up to 8 recent, frequent tags under Posts, "All tags" popover, tag filter `?tag=`; filter row
   counts below 1100 px. Status counts now capped at 1000 per status, new `GET /api/v1/tags/top`,
