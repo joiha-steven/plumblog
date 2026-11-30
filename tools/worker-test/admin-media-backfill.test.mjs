@@ -485,14 +485,14 @@ test("the daily limit stops the run with its own line: when it opens again, or t
       await count(page, 2);
       await click(page, "admin.media.bf_button");
       await finished(page);
-      // en-US in UTC: the reset reads "12:00 AM"; uploads off names no time at all.
-      const want = tx(key, { time: "12:00 AM" });
+      // en-US in UTC: the reset reads "12:00 AM (00:00 UTC)" as one phrase; uploads off names no time at all.
+      const want = tx(key, { time: "12:00\u00a0AM\u00a0(00:00\u00a0UTC)" });
       // The end of the run is the tray's last row now (it was the panel above the grid).
       assert.equal(await page.locator(".tray .bf-line", { hasText: want.slice(0, 30) }).innerText(), want);
       // Said aloud with the rest of the result, reset time included.
       const said = (await spoken(page, "polite")).join(" ");
       assert.ok(said.includes(want), `spoken: ${said}`);
-      if (key === "admin.media.bf_halt_quota") assert.ok(said.includes("12:00 AM"), "the reset time is spoken");
+      if (key === "admin.media.bf_halt_quota") assert.ok(said.includes("12:00\u00a0AM\u00a0(00:00\u00a0UTC)"), "the reset time is spoken");
       assert.equal(originals(requests).length, 1, "nothing more is fetched after the refusal");
       assert.equal(pendingCount(), 2);
     } finally {

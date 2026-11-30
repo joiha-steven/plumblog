@@ -57,7 +57,8 @@ let seq = 0;
 function spoken(n: Node): string {
   const c = n.cloneNode(true) as HTMLElement;
   c.querySelectorAll?.("p, li").forEach((e) => e.append(" "));
-  return (c.textContent ?? "").replace(/\s+/g, " ").trim();
+  // ASCII whitespace only: \s would also turn the no-break spaces that hold "102 MB" together into plain ones.
+  return (c.textContent ?? "").replace(/[\x20\x09-\x0d]+/g, " ").trim();
 }
 
 export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {

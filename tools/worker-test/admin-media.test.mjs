@@ -1159,10 +1159,10 @@ test("a daily-limit refusal says what is left, or that uploads are off, and has 
     await page.route("**/api/v1/media?**", (r) =>
       r.request().method() === "POST" ? r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: "media.daily_quota", ...answers[next++] }) }) : r.continue(),
     );
-    // en-US in UTC: the reset reads "12:00 AM" next to "(00:00 UTC)".
+    // en-US in UTC: the reset reads "12:00 AM (00:00 UTC)", one phrase joined by no-break spaces.
     const want = [
-      fill(tx("admin.media.up_daily_quota_over"), { left: "102 MB", limit: "2 GB", time: "12:00 AM" }),
-      fill(tx("admin.media.up_daily_quota"), { limit: "2 GB", time: "12:00 AM" }),
+      fill(tx("admin.media.up_daily_quota_over"), { left: "102\u00a0MB", limit: "2\u00a0GB", time: "12:00\u00a0AM\u00a0(00:00\u00a0UTC)" }),
+      fill(tx("admin.media.up_daily_quota"), { limit: "2\u00a0GB", time: "12:00\u00a0AM\u00a0(00:00\u00a0UTC)" }),
       tx("admin.media.up_daily_quota_off"),
     ];
     for (const [i, text] of want.entries()) {
@@ -1173,9 +1173,9 @@ test("a daily-limit refusal says what is left, or that uploads are off, and has 
       assert.equal(await row.locator("button", { hasText: tx("admin.state.retry") }).count(), 0, "no Retry on a daily-limit refusal");
       // Announced at once, reset time included, from the tray's assertive region (rows are not live).
       assert.ok((await page.locator(".media > [aria-live=assertive] p").allInnerTexts()).includes(text), "the refusal is spoken");
-      if (i < 2) assert.ok(text.includes("12:00 AM"), "the reset time is in what is spoken");
+      if (i < 2) assert.ok(text.includes("12:00\u00a0AM\u00a0(00:00\u00a0UTC)"), "the reset time is in what is spoken, as one phrase");
     }
-    assert.ok(!/at 12:00 AM/.test(want[2]), "uploads off promises no reset time");
+    assert.ok(!/12:00/.test(want[2]), "uploads off promises no reset time");
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
