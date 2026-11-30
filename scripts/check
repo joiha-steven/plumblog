@@ -73,9 +73,13 @@ release_target="$PWD/target/worker-release-build"
 (cd crates/worker && "$wb" --release --out-dir ../../target/worker-release \
   -- --target-dir "$release_target" > ../../target/worker-release.log 2>&1) \
   || { tail -20 target/worker-release.log >&2; fail "worker-build --release failed (see target/worker-release.log)"; }
+# Gzip size as Python's zlib makes it (level 9, no name or time in the header): the same bytes on
+# every machine with stock zlib. gzip itself is not: GNU gzip (CI) and macOS gzip differed by 27 B
+# on the same entry.mjs, and Node's zlib is Chromium's fork, which differs again.
+gz() { python3 -c 'import gzip, sys; print(len(gzip.compress(open(sys.argv[1], "rb").read(), 9, mtime=0)))' "$1"; }
 WASM_FILE=target/worker-release/index_bg.wasm
 [ -s "$WASM_FILE" ] || fail "worker-build produced no $WASM_FILE"
-size=$(gzip -9 -c "$WASM_FILE" | wc -c | tr -d ' ')
+size=$(gz "$WASM_FILE")
 echo "check: worker.wasm gzip = $size bytes (budget $WASM_GZIP_BUDGET_BYTES; deployed form, after wasm-opt)"
 [ "$size" -le "$WASM_GZIP_BUDGET_BYTES" ] || fail "worker wasm gzip $size > budget $WASM_GZIP_BUDGET_BYTES"
 raw=$(wc -c < "$WASM_FILE" | tr -d ' ')
@@ -85,7 +89,7 @@ echo "check: worker.wasm raw = $raw bytes (budget $WASM_RAW_BUDGET_BYTES)"
 scripts/worker-entry target/worker-release || fail "worker entry (above)"
 # Shipped with its comments stripped (scripts/worker-entry): it must still parse.
 node --check target/worker-release/entry.mjs || fail "the shipped entry.mjs does not parse"
-size=$(gzip -9 -c target/worker-release/entry.mjs | wc -c | tr -d ' ')
+size=$(gz target/worker-release/entry.mjs)
 echo "check: entry.mjs gzip = $size bytes (budget $ENTRY_GZIP_BUDGET_BYTES)"
 [ "$size" -le "$ENTRY_GZIP_BUDGET_BYTES" ] || fail "entry.mjs gzip $size > budget $ENTRY_GZIP_BUDGET_BYTES"
 
