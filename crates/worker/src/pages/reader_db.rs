@@ -111,6 +111,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         origin: text(ORIGIN_KEY).filter(|o| !o.is_empty()),
         icon: image_url(SITE_ICON_KEY, text(SITE_ICON_KEY)),
         image: image_url(SITE_IMAGE_KEY, text(SITE_IMAGE_KEY)),
+        icon_png: plumblog_model::api::ICON_PNG_SETTINGS.map(text),
     }
 }
 
@@ -122,14 +123,7 @@ fn image_url(key: &str, value: Option<String>) -> Option<String> {
     if v.is_empty() {
         return None;
     }
-    let ok = v.len() <= 2048
-        && (v.starts_with("/media/") || v.starts_with("https://"))
-        && !v.contains("..")
-        // No escapes in a site path: `%2e%2e` would walk out of /media/ once decoded.
-        && !(v.starts_with('/') && v.contains('%'))
-        && !v
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || "\"'<>\\".contains(c));
+    let ok = plumblog_model::site_image::site_image_ok(v);
     if !ok {
         warn(&format!(
             "settings.bad_value key={key} value={v:?}: expected /media/... or an https URL"

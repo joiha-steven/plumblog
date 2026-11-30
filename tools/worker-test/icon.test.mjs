@@ -31,6 +31,23 @@ async function put(key, value) {
   });
   assert.equal(res.status, 204, await res.text());
 }
+/** An empty value is no longer a PUT: unset is a DELETE. */
+async function clear(key) {
+  const res = await fetch(`${worker.url}/api/v1/settings/${key}`, { method: "DELETE", headers: { authorization: `Bearer ${TOKEN}`, origin: worker.url } });
+  assert.equal(res.status, 204, await res.text());
+}
+/** Plants a value the API now refuses (as an older or hand-edited site may hold), then bumps the content version. */
+async function plant(key, value) {
+  worker.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('${key}', '${JSON.stringify(value).replaceAll("'", "''")}', ${Date.now()});`);
+  await put("site_footer", `bump ${Math.random()}`);
+}
+function putRaw(key, value) {
+  return fetch(`${worker.url}/api/v1/settings/${key}`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${TOKEN}`, origin: worker.url, "content-type": "application/json" },
+    body: JSON.stringify({ value }),
+  });
+}
 async function post(slug, body = {}) {
   const res = await fetch(`${worker.url}/api/v1/posts`, {
     method: "POST",
@@ -129,7 +146,7 @@ test("/favicon.ico is cached at the edge by content version", async () => {
   const after = await get("/favicon.ico");
   assert.equal(after.headers.get("x-plumblog-cache"), "miss");
   assert.equal(after.headers.get("location"), `${worker.url}/media/4/fav.png`);
-  await put("site_icon", "");
+  await clear("site_icon");
   await put("site_title", "\u0110\u00E0 L\u1EA1t");
 });
 
@@ -143,12 +160,29 @@ test("site_icon replaces the mark in the page, the manifest and the favicon redi
 });
 
 test("an invalid site_icon falls back to the mark and is logged", async () => {
-  await put("site_icon", "javascript:alert(1)");
+  await plant("site_icon", "javascript:alert(1)");
   assert.match(await (await get("/")).text(), /<link rel="icon" href="\/icon\.svg">/);
   const warned = /settings\.bad_value key=site_icon/;
   for (const end = Date.now() + 5000; !warned.test(worker.log()) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50));
   assert.match(worker.log(), warned);
-  await put("site_icon", "");
+  await clear("site_icon");
+});
+
+test("PUT refuses a site_icon or site_image the reader would ignore, and stores nothing", async () => {
+  const bad = ["http://x.test/i.png", "//host/x", "data:image/png;base64,AAAA", "javascript:alert(1)", "/media/%2e%2e/x", "/media/../x", "/media/a b", 'https://x.test/"', "/other/x", `https://x.test/${"a".repeat(2034)}`, "", 7, null];
+  for (const key of ["site_icon", "site_image"]) {
+    for (const value of bad) {
+      const res = await putRaw(key, value);
+      assert.equal(res.status, 400, `${key} ${JSON.stringify(value).slice(0, 40)}`);
+      assert.deepEqual(await res.json(), { error: "input.invalid", field: "value" });
+    }
+    const list = await (await fetch(`${worker.url}/api/v1/settings`, { headers: { authorization: `Bearer ${TOKEN}` } })).json();
+    assert.equal(list.settings[key], undefined, `${key} stays unset`);
+  }
+  assert.equal((await putRaw("site_icon", "https://x.test/i.png")).status, 204);
+  assert.equal((await putRaw("site_icon", "/media/a.png")).status, 204);
+  const del = await fetch(`${worker.url}/api/v1/settings/site_icon`, { method: "DELETE", headers: { authorization: `Bearer ${TOKEN}`, origin: worker.url } });
+  assert.equal(del.status, 204);
 });
 
 test("site_image is the social card of pages without a cover; a cover still wins", async () => {
@@ -158,7 +192,7 @@ test("site_image is the social card of pages without a cover; a cover still wins
   assert.match(home, /<meta name="twitter:image" content="https:\/\/blog\.test\/media\/9\/card\.png">/);
   await post("plain");
   assert.match(await (await get("/plain")).text(), /og:image" content="https:\/\/blog\.test\/media\/9\/card\.png"/);
-  await put("site_image", "ftp://nope/c.png");
+  await plant("site_image", "ftp://nope/c.png");
   assert.doesNotMatch(await (await get("/")).text(), /og:image/);
 });
 

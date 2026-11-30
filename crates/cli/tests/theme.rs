@@ -825,14 +825,19 @@ fn plugin_check_flags_a_bad_plugin() {
     let (_t, dir) = hello();
     std::fs::write(dir.join("assets/admin.js"), "x").unwrap();
     std::fs::write(dir.join(".env"), "x").unwrap();
-    std::fs::write(dir.join("README.md"), "x").unwrap();
+    std::fs::write(dir.join("NOTES.md"), "x").unwrap();
+    std::fs::write(dir.join("README.md"), "x").unwrap(); // the one root file a plugin may add
     edit(&dir, "assets/hello.js", |s| {
         format!("{s}\n// ghp_0123456789abcdefghijklmnopqrstuvwxyz\n")
     });
     let f = plugin_findings(&dir);
     assert!(has(&f, Kind::FileAdmin, "assets/admin.js", None), "{f:?}");
     assert!(has(&f, Kind::FileSecretName, ".env", None), "{f:?}");
-    assert!(has(&f, Kind::FileStray, "README.md", None), "{f:?}");
+    assert!(has(&f, Kind::FileStray, "NOTES.md", None), "{f:?}");
+    assert!(
+        !f.iter().any(|x| x.file == "README.md"),
+        "README.md is allowed: {f:?}"
+    );
     assert!(
         has(&f, Kind::FileSecretContent, "assets/hello.js", None),
         "{f:?}"

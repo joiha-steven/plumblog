@@ -241,15 +241,19 @@ test("mock: themes, declarations in the asked language, options and plugin switc
   ok(await mock.call("DELETE", "/api/v1/themes/spring/options"));
   assert.deepEqual(ok(await mock.call("GET", "/api/v1/themes/spring/options")).options, {});
   const plugins = ok(await mock.call("GET", "/api/v1/plugins")).plugins;
-  assert.equal(plugins.length, 2);
+  assert.equal(plugins.length, 4, "three bundled plugins, then one removed from the build");
+  assert.deepEqual(plugins.map((p) => p.available), [true, true, true, false]);
   ok(await mock.call("PUT", "/api/v1/plugins/reading-progress", { enabled: true }));
   const now = ok(await mock.call("GET", "/api/v1/plugins")).plugins.find((p) => p.name === "reading-progress");
   assert.deepEqual([now.enabled, now.disabled_reason], [true, null]);
-  assert.deepEqual(check("option_declarations", ok(await mock.call("GET", "/api/v1/plugins/newsletter/declarations?lang=en"))), []);
+  assert.deepEqual(check("option_declarations", ok(await mock.call("GET", "/api/v1/plugins/reading-progress/declarations?lang=en"))), []);
+  const gone = await mock.call("PUT", "/api/v1/plugins/newsletter", { enabled: true });
+  assert.ok(!gone.ok && gone.error.code === "store.not_found" && gone.error.status === 404, "a removed plugin cannot be switched on");
   // The forced states.
   const bad = await a("options=unavailable").call("GET", "/api/v1/themes/spring/declarations?lang=en");
   assert.ok(!bad.ok && bad.error.code === "theme.unavailable" && bad.error.status === 409);
   assert.ok(ok(await a("options=unavailable").call("GET", "/api/v1/themes")).themes.some((t) => !t.available));
+  assert.deepEqual(check("plugin_list", { plugins }), []);
   assert.deepEqual(ok(await a("mock=empty").call("GET", "/api/v1/plugins")).plugins, []);
   assert.deepEqual(ok(await a("options=bare").call("GET", "/api/v1/themes/spring/declarations?lang=en")).options, []);
   const refused = await a("options=invalid").call("PUT", "/api/v1/themes/spring/options/excerpt_words", { value: 10 });

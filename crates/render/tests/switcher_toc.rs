@@ -47,6 +47,7 @@ fn site(langs: &[&str]) -> Site {
         rss_url: "/rss.xml".into(),
         json_feed_url: "/feed.json".into(),
         icon_url: "data:,".into(),
+        touch_icon_url: None,
         image_url: None,
         author: None,
         footer: String::new(),

@@ -1,5 +1,10 @@
 # Text of the spring theme, English. Templates call t("section.key", name=value);
 # {name} placeholders are filled from those arguments.
+[meta]
+# Name and one line shown in the installed themes list.
+name = "Spring"
+description = "A calm, sans-serif theme in black and white with one accent color. Reading comes first."
+
 [site]
 # The page description when the site and the page have none.
 description_fallback = "Posts from {site}"
@@ -69,6 +74,8 @@ error_check = "The spam check did not pass. Please try again; your text is still
 error_rate = "Too many comments from your connection. Please wait a few minutes."
 
 [date]
+# The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
+# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
 # Post dates in lists and post headers; {month} is one of the month_N names below.
 short = "{month} {day}, {year}"
 month_1 = "Jan"

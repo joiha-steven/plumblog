@@ -1,0 +1,10 @@
+[meta]
+name = "Liên kết ra ngoài"
+description = "Đánh dấu các liên kết sang trang khác trong bài bằng một mũi tên nhỏ, và có thể mở chúng trong thẻ mới."
+
+[external]
+label = "mở một trang khác"
+
+[options]
+new_tab = "Mở trong thẻ mới"
+new_tab_help = "Các liên kết sang trang khác sẽ mở trong thẻ mới."

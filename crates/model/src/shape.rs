@@ -221,6 +221,7 @@ const SUMMARY: &[Prop] = &[
     p("author_id", Ty::Int),
     p("title", Ty::Str),
     p("excerpt", Ty::Str),
+    p("excerpt_auto", Ty::Bool),
     p("word_count", Ty::Int),
     p("reading_minutes", Ty::Int),
     p("pinned", Ty::Bool),
@@ -235,6 +236,8 @@ const SUMMARY: &[Prop] = &[
 ];
 
 const FULL: &[Prop] = &[
+    // The names of `tags`, same order: the editor draws its tag chips from the post it opens.
+    list("tag_names", Ty::Str),
     p("markdown", Ty::Str),
     p("html", Ty::Str),
     list("media_ids", Ty::Int),
@@ -321,6 +324,14 @@ const COMMENT_COUNTS: &[Prop] = &[
     p("cap", Ty::Int),
 ];
 
+/// Today's upload cap and use (UTC day); `resets_at` is the next 00:00 UTC in ms.
+const UPLOAD_USAGE: &[Prop] = &[
+    p("used_bytes", Ty::Int),
+    p("limit_bytes", Ty::Int),
+    p("left_bytes", Ty::Int),
+    p("resets_at", Ty::Int),
+];
+
 /// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.
 const WEBHOOK: &[Prop] = &[
     p("id", Ty::Int),
@@ -378,9 +389,32 @@ const THEME_LIST: &[Prop] = &[list("themes", Ty::Shape("theme_info"))];
 /// `available` is false only for a pushed theme that did not load (the default renders).
 const THEME_INFO: &[Prop] = &[
     p("name", Ty::Str),
+    // `meta.name` from its own locales in `?lang=`; `name` is the id (folder).
+    nullable("title", Ty::Str),
     nullable("version", Ty::Str),
+    nullable("description", Ty::Str),
+    nullable("author", Ty::Str),
     p("active", Ty::Bool),
     p("source", Ty::Code("THEME_SOURCES")),
+    p("available", Ty::Bool),
+];
+
+/// `GET /api/v1/plugins`: every bundled plugin, then stored states of plugins no longer bundled.
+const PLUGIN_LIST: &[Prop] = &[list("plugins", Ty::Shape("plugin_info"))];
+
+/// `available` is false for a stored state whose plugin is no longer bundled; its version,
+/// description and author are then null. `enabled` is false and `updated_at` null for a
+/// bundled plugin that was never switched.
+const PLUGIN_INFO: &[Prop] = &[
+    p("name", Ty::Str),
+    // `meta.name` from its own locales in `?lang=`; `name` is the id (folder).
+    nullable("title", Ty::Str),
+    nullable("version", Ty::Str),
+    nullable("description", Ty::Str),
+    nullable("author", Ty::Str),
+    p("enabled", Ty::Bool),
+    nullable("disabled_reason", Ty::Str),
+    nullable("updated_at", Ty::Int),
     p("available", Ty::Bool),
 ];
 
@@ -537,6 +571,11 @@ pub const SHAPES: &[Shape] = &[
         props: COMMENT_COUNTS,
     },
     Shape {
+        name: "upload_usage",
+        extends: None,
+        props: UPLOAD_USAGE,
+    },
+    Shape {
         name: "webhook",
         extends: None,
         props: WEBHOOK,
@@ -615,6 +654,16 @@ pub const SHAPES: &[Shape] = &[
         name: "theme_info",
         extends: None,
         props: THEME_INFO,
+    },
+    Shape {
+        name: "plugin_list",
+        extends: None,
+        props: PLUGIN_LIST,
+    },
+    Shape {
+        name: "plugin_info",
+        extends: None,
+        props: PLUGIN_INFO,
     },
     Shape {
         name: "option_declarations",

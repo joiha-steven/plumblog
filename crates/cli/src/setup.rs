@@ -7,9 +7,8 @@ use crate::cloudflare::{ApiError, ApiToken, Call, Client, Endpoint, TokenError, 
 use crate::d1::{self, Database};
 use crate::migrations::{self, Migration};
 use crate::state::{self, D1State, FailedMigration, R2State, SiteState, StateError};
-use crate::tag_keys;
-use crate::taxon_counts;
 use crate::text::{Code, Text};
+use crate::{excerpt_auto, tag_keys, taxon_counts};
 use plumblog_i18n::{Key, key};
 use plumblog_store::{ORIGIN_KEY, SITE_ID_KEY, SITE_LANG_KEY, TURNSTILE_SITE_KEY};
 use serde::Deserialize;
@@ -1026,6 +1025,23 @@ fn sync_taxon_counts(run: &mut Run, db: &Database, recorded: &[String]) -> Resul
     Ok(())
 }
 
+/// Part of applying migrations: every post whose excerpt is not yet known to be written or
+/// automatic gets decided from its stored Markdown (`crates/cli/src/excerpt_auto.rs`). Reads only
+/// undecided rows, so a run with nothing to do is one read of no row and prints nothing.
+fn sync_excerpt_auto(run: &mut Run, db: &Database, recorded: &[String]) -> Result<(), Failure> {
+    if !recorded.iter().any(|m| m == excerpt_auto::MIGRATION) {
+        return Ok(());
+    }
+    let done = excerpt_auto::sync(db, |_| {}).map_err(|e| run.api(&e))?;
+    if done.written > 0 {
+        run.line(
+            key!("cli.setup.excerpt_auto_written"),
+            &[("count", done.written.to_string())],
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_migrations(
     run: &mut Run,
     db: &Database,
@@ -1081,7 +1097,8 @@ pub(crate) fn apply_migrations_undoing_to(
                 run.line(key!("cli.setup.migrations_current"), &[("name", latest)]);
             }
             sync_tag_keys(run, db, &report.recorded)?;
-            sync_taxon_counts(run, db, &report.recorded)
+            sync_taxon_counts(run, db, &report.recorded)?;
+            sync_excerpt_auto(run, db, &report.recorded)
         }
         Err(e @ (migrations::Error::Before(_) | migrations::Error::Foreign(_))) => {
             Err(migration_error(run, e))

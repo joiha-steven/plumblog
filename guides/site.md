@@ -21,13 +21,16 @@ with the defaults. A malformed value falls back to its default.
 | `site_lang` | language code (`en`, `pt-br`) | `en` |
 | `site_languages` | array of language codes | `[site_lang]` |
 | `site_per_page` | integer 1-50 | 10 |
-| `site_icon` | `/media/...` path of an uploaded image, or an https URL: the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |
-| `site_image` | same forms: the social card of pages without a cover (needs `origin`) | none |
+| `site_icon` | `/media/...` path of an uploaded image, or an https URL (no spaces, quotes, `..` or `%` in a site path, at most 2048 bytes; `PUT` refuses anything else with `input.invalid`; also a field in Settings > General): the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |
+| `site_image` | same forms and rule (also a field in Settings > General): the social card of pages without a cover (needs `origin`) | none |
 | `site_comments` | `true` or `false` | `true` |
 | `upload_daily_bytes` | integer 0 to 2^40: bytes of uploads a UTC day; a signed-in owner only, never a token (403) | 2147483648 (2 GiB) |
 
+PNG home screen icons (iOS `apple-touch-icon`, 192 and 512 for install prompts) are drawn by the admin: a site set up only with the CLI gets them after the owner opens Settings in the admin once, and again after a title or theme color change. Until then the site serves its SVG icons only. After a restore, open Settings once too: backups do not carry these PNGs.
+
 `upload_daily_bytes` is the upload protection that works on Cloudflare's Free plan: the per-minute
-write limit does not take effect there (issue #197). Lower it if a token might leak.
+write limit does not take effect there (issue #197). Lower it if a token might leak. The owner sets
+it in the admin (Settings > General, "Daily upload limit", in GB, counted in 1024s like every size the admin shows); `GET /api/v1/media/usage` shows today's use.
 
 `site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.

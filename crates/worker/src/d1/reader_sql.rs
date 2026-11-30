@@ -499,6 +499,7 @@ mod plans {
             include_str!("../../../../migrations/0012_posts_author_listing.sql"),
             include_str!("../../../../migrations/0015_tag_sort_key.sql"),
             include_str!("../../../../migrations/0016_taxon_counts.sql"),
+            include_str!("../../../../migrations/0017_post_excerpt_auto.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }
@@ -566,6 +567,53 @@ mod plans {
                     && !l.starts_with("SCAN (subquery")),
                 "{name}: full scan {l:?}:\n{all}"
             );
+        }
+    }
+
+    /// `get_post_with_tag_names` (d1/posts.rs): one statement, the post by primary key and each
+    /// tag by primary key; every pair comes back whole even when names hold commas or quotes.
+    #[test]
+    fn post_with_tag_names_reads_tags_by_key() {
+        let c = db();
+        let sql = super::super::posts::post_with_tag_names_sql();
+        check(
+            &c,
+            "get_post_with_tag_names",
+            &sql,
+            &[
+                "SEARCH pt USING PRIMARY KEY (post_id=?)",
+                "SEARCH t USING INTEGER PRIMARY KEY",
+            ],
+            false,
+        );
+        c.execute_batch(
+            "INSERT INTO tags (id, slug, name) VALUES (7, 'a', 'Cats, dogs'), (3, 'b', 'He said \"hi\"'), \
+             (9, 'c', 'A' || char(30) || 'B' || char(31) || 'C' || char(10) || 'D'); \
+             INSERT INTO post_tags (post_id, tag_id) VALUES (1, 7), (1, 3), (1, 9);",
+        )
+        .unwrap();
+        let pairs: String = c
+            .query_row(&sql, [1], |r| r.get(r.as_ref().column_count() - 1))
+            .unwrap();
+        let ids = [
+            plumblog_model::TagId(3),
+            plumblog_model::TagId(7),
+            plumblog_model::TagId(9),
+        ];
+        assert_eq!(
+            super::super::posts::parse_tag_names(&pairs, &ids).unwrap(),
+            ["He said \"hi\"", "Cats, dogs", "A\u{1e}B\u{1f}C\nD"]
+        );
+        let parse = super::super::posts::parse_tag_names;
+        assert!(parse("", &[]).unwrap().is_empty());
+        assert!(parse("[]", &[]).unwrap().is_empty());
+        for broken in [
+            "3",
+            "[{\"id\":3}]",
+            "[{\"id\":\"x\",\"name\":\"A\"}]",
+            "[{\"id\":4,\"name\":\"A\"}]",
+        ] {
+            assert!(parse(broken, &ids).is_err(), "{broken:?}");
         }
     }
 

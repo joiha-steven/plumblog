@@ -1127,3 +1127,71 @@ test("when this browser gives no hash the file still goes, without sha256, and i
     await context.close();
   }
 });
+
+test("a daily-limit refusal says what is left, or that uploads are off, and has no Retry button", async () => {
+  const GIB = 2 ** 30;
+  const answers = [
+    { limit_bytes: 2 * GIB, left_bytes: 102 * 2 ** 20, resets_at: Date.UTC(2030, 0, 2) },
+    { limit_bytes: 2 * GIB, left_bytes: 0, resets_at: Date.UTC(2030, 0, 2) },
+    { limit_bytes: 0, left_bytes: 0, resets_at: Date.UTC(2030, 0, 2) },
+  ];
+  const { context, page, problems } = await open(w3, "will", "/admin/media", { allow: /admin media: uploading|api: POST|status of 429/ });
+  try {
+    await page.locator(".up-add").waitFor();
+    let next = 0;
+    await page.route("**/api/v1/media?**", (r) =>
+      r.request().method() === "POST" ? r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: "media.daily_quota", ...answers[next++] }) }) : r.continue(),
+    );
+    // en-US in UTC: the reset reads "12:00 AM" next to "(00:00 UTC)".
+    const want = [
+      fill(tx("admin.media.up_daily_quota_over"), { left: "102 MB", limit: "2 GB", time: "12:00 AM" }),
+      fill(tx("admin.media.up_daily_quota"), { limit: "2 GB", time: "12:00 AM" }),
+      tx("admin.media.up_daily_quota_off"),
+    ];
+    for (const [i, text] of want.entries()) {
+      await page.locator(".up-add input[type=file]").setInputFiles(pngFile(`cap-${i}.png`, 5, 5, [i * 60, 90, 140]));
+      const row = page.locator(".up-row.is-err", { hasText: text });
+      await row.waitFor();
+      assert.equal(await row.locator(".up-msg").innerText(), text);
+      assert.equal(await row.locator("button", { hasText: tx("admin.state.retry") }).count(), 0, "no Retry on a daily-limit refusal");
+    }
+    assert.ok(!/at 12:00 AM/.test(want[2]), "uploads off promises no reset time");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("an upload answered 429 api.rate_limited waits and sends the same file once more over XHR", async () => {
+  // The retry wait is a lazy chunk in the admin; here one bundle holds both, so its `pause` can be made instant.
+  const clientJs = (
+    await build({
+      stdin: { contents: 'export * from "./client"; export { pause } from "./retry";', resolveDir: new URL("../../web/admin/src/api/", import.meta.url).pathname, loader: "ts" },
+      bundle: true, write: false, format: "esm", logLevel: "silent",
+    })
+  ).outputFiles[0].text;
+  const { context, page, problems } = await open(w2, "owner", "/admin/media", { allow: /api: POST|rate limited|status of 429/ });
+  try {
+    await page.route(at(w2, "/admin/test-retry-client.js"), (r) => r.fulfill({ contentType: "text/javascript", body: clientJs }));
+    const bodies = [];
+    let seen = 0;
+    await page.route("**/api/v1/media?**", (r) => {
+      if (r.request().method() !== "POST") return r.continue();
+      bodies.push(r.request().postDataBuffer()?.length ?? 0);
+      return ++seen === 1 ? r.fulfill({ status: 429, headers: { "retry-after": "7" }, contentType: "application/json", body: '{"error":"api.rate_limited"}' }) : r.continue();
+    });
+    const bytes = png(9, 7, [30, 160, 90]);
+    const out = await page.evaluate(async (data) => {
+      const m = await import("/admin/test-retry-client.js");
+      const waits = [];
+      m.pause.sleep = async (ms) => (waits.push(ms), true);
+      const r = await m.httpApi().upload(new File([new Uint8Array(data)], "again.png", { type: "image/png" }), () => undefined);
+      return { ok: r.ok, waits };
+    }, [...bytes]);
+    assert.deepEqual(out, { ok: true, waits: [7000] });
+    assert.deepEqual(bodies, [bytes.length, bytes.length], "the whole file went out twice");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});

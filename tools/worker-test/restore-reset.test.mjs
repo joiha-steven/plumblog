@@ -66,3 +66,55 @@ describe("restore credential reset", () => {
     assert.deepEqual(w.query("SELECT id, revoked_at FROM api_tokens"), [{ id: 1, revoked_at: Number(now) }]);
   });
 });
+
+// A backup holds the PNG icon hash rows but not the PNG objects (it copies what the `media`
+// table lists). Restored as they were, the rows would link every page to icons that 404; the
+// reset removes them, so pages fall back to the SVG icons until Settings draws the PNGs again.
+describe("restore and the admin-drawn PNG icons", () => {
+  let r;
+  const OWNER = b64u(randomBytes(32));
+  before(async () => {
+    r = await startWorker({
+      seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, created_at, updated_at) VALUES
+          (1, 'olga', 'olga', 'Olga', 'owner', NULL, ${T}, ${T});
+        INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (${sq(sha256hex(OWNER))}, 1, ${T}, ${T + DAY});
+        INSERT INTO settings (key, value_json, updated_at) VALUES ('site_title', '"Plum"', ${T});`,
+    });
+  });
+  after(async () => {
+    await r?.stop();
+  });
+  const page = async (path) => {
+    const res = await fetch(r.url + path);
+    return { status: res.status, text: await res.text() };
+  };
+  const TOUCH = '<link rel="apple-touch-icon" href="/apple-touch-icon.png">';
+
+  test("after the reset no page links a PNG icon whose object the restore did not bring back", async () => {
+    const st = await fetch(`${r.url}/api/v1/site/icons`, { headers: { cookie: `${COOKIE}=${OWNER}` } });
+    assert.equal(st.status, 200);
+    const { hash } = await st.json();
+    // The state an import leaves: the backup's rows, current for these settings, and an R2
+    // bucket without the objects. The import moves the content version, so pages re-render.
+    const rows = [180, 192, 512].map((s) => `('site_icon_png_${s}', ${sq(JSON.stringify(hash))}, ${T})`).join(", ");
+    d1Batch(r.state, [
+      { sql: `INSERT INTO settings (key, value_json, updated_at) VALUES ${rows}`, params: [] },
+      { sql: "UPDATE site SET content_version = content_version + 1 WHERE id = 1", params: [] },
+    ]);
+    // Without the reset: every page links an icon that is not there.
+    assert.ok((await page("/")).text.includes(TOUCH));
+    assert.equal((await page("/apple-touch-icon.png")).status, 404);
+
+    const now = String(Date.now());
+    d1Batch(r.state, [
+      ...RESET.map((s) => ({ sql: s.sql, params: s.params.map((p) => (p === "$now" ? now : p)) })),
+      { sql: "UPDATE site SET content_version = content_version + 1 WHERE id = 1", params: [] },
+    ]);
+    const home = await page("/");
+    assert.equal(home.status, 200);
+    assert.ok(!home.text.includes("apple-touch-icon"), "no apple-touch-icon link");
+    const manifest = JSON.parse((await page("/manifest.webmanifest")).text);
+    assert.deepEqual(manifest.icons.filter((i) => i.type === "image/png"), []);
+    assert.deepEqual(r.query("SELECT key FROM settings WHERE key LIKE 'site_icon_png_%'"), []);
+  });
+});
