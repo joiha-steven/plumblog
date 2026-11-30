@@ -176,14 +176,33 @@ fn status(code: ErrorCode) -> u16 {
         // client's fault.
         ErrorCode::OriginMissing
         | ErrorCode::WebhookKeyInvalid
-        | ErrorCode::CommentsUnavailable => 503,
+        | ErrorCode::CommentsUnavailable
+        | ErrorCode::DailyLimit => 503,
     }
 }
 
-/// The write limit counts per minute: a client told when to retry does not hammer.
-fn set_retry_after(res: &mut Response) -> worker::Result<()> {
-    let period = plumblog_model::api::WRITE_LIMIT.period.to_string();
-    res.headers_mut().set("retry-after", &period)
+/// Seconds a client should wait before trying again, when the error says it helps to.
+fn retry_after(e: Option<&Error>) -> Option<String> {
+    match e? {
+        e if e.code == ErrorCode::RateLimited => {
+            Some(plumblog_model::api::WRITE_LIMIT.period.to_string())
+        }
+        // Until the next 00:00 UTC, when the Free plan's daily limits start over.
+        e if e.code == ErrorCode::DailyLimit => {
+            let at = e.numbers.iter().find(|(n, _)| *n == "resets_at");
+            Some(wait_until(at.map_or(0, |(_, ms)| *ms), now_ms()).to_string())
+        }
+        _ => None,
+    }
+}
+
+fn now_ms() -> i64 {
+    i64::try_from(worker::Date::now().as_millis()).unwrap_or(0)
+}
+
+/// Whole seconds from `now` to `at` (both ms), rounded up, within 1 s and one day.
+fn wait_until(at: i64, now: i64) -> i64 {
+    ((at - now + 999) / 1000).clamp(1, 86_400)
 }
 
 pub(crate) fn request_id(req: &Request, crypto: Option<&WebCrypto>) -> RequestId {
@@ -359,10 +378,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
             .origin()
             .ascii_serialization();
         let ctx = Ctx {
-            store: D1Store::new(
-                env.d1("DB")
-                    .map_err(|e| Error::new(ErrorCode::Internal, format!("D1 binding: {e}")))?,
-            ),
+            store: store_for(&req, env)?,
             crypto,
             env: env.clone(),
             now: i64::try_from(worker::Date::now().as_millis())
@@ -412,7 +428,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
         route(&ctx, &principal, &method, &path, &body).await
     }
     .await;
-    let retry_after = matches!(&result, Err(e) if e.code == ErrorCode::RateLimited);
+    let retry_after = retry_after(result.as_ref().err());
     let mut reply = match result {
         Ok(r) => r,
         Err(e) => {
@@ -435,8 +451,8 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
     if is_mcp && unauthenticated {
         res.headers_mut().set("www-authenticate", "Bearer")?;
     }
-    if retry_after {
-        set_retry_after(&mut res)?;
+    if let Some(seconds) = retry_after {
+        res.headers_mut().set("retry-after", &seconds)?;
     }
     Ok(res)
 }
@@ -534,4 +550,55 @@ fn probe_enabled(env: &Env) -> bool {
 #[cfg(not(feature = "contract-tests"))]
 fn probe_enabled(_env: &Env) -> bool {
     false
+}
+
+fn store_for(req: &Request, env: &Env) -> Result<D1Store> {
+    #[allow(unused_mut)]
+    let mut store = D1Store::new(
+        env.d1("DB")
+            .map_err(|e| Error::new(ErrorCode::Internal, format!("D1 binding: {e}")))?,
+    );
+    // Test builds only, behind the two locks of `/__contract` (the cargo feature and the
+    // variable only tools/wrangler.dev.toml sets): `x-test-d1-daily-limit: read|write`
+    // fakes D1's daily-limit refusal for that request.
+    #[cfg(feature = "contract-tests")]
+    if env
+        .var("PLUMBLOG_CONTRACT_TESTS")
+        .is_ok_and(|v| v.to_string() == "wipe-db")
+    {
+        store.fake_daily_limit = match req
+            .headers()
+            .get("x-test-d1-daily-limit")
+            .ok()
+            .flatten()
+            .as_deref()
+        {
+            Some("read") => Some("read"),
+            Some("write") => Some("write"),
+            _ => None,
+        };
+    }
+    #[cfg(not(feature = "contract-tests"))]
+    let _ = req;
+    Ok(store)
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::wait_until;
+
+    #[test]
+    fn retry_after_counts_up_to_the_reset_and_stays_in_a_day() {
+        const DAY: i64 = 86_400_000;
+        assert_eq!(
+            wait_until(DAY, DAY - 1),
+            1,
+            "one ms before midnight waits one second"
+        );
+        assert_eq!(wait_until(DAY, DAY - 1_000), 1);
+        assert_eq!(wait_until(DAY, DAY - 1_001), 2);
+        assert_eq!(wait_until(DAY, 0), 86_400);
+        assert_eq!(wait_until(DAY, DAY), 1, "never zero");
+        assert_eq!(wait_until(2 * DAY, 0), 86_400, "never over a day");
+    }
 }

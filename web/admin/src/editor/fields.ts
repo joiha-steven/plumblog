@@ -14,7 +14,7 @@ import { h } from "../dom";
 import { icon } from "../icons";
 import { t } from "../i18n";
 import { nameOf, refuseFile, sizedSrc } from "../media/logic";
-import { closePop, openPop } from "../ui";
+import { closePop, errorHint, openPop } from "../ui";
 import { type TagCache, mountTagPicker, newTagCache } from "../tags/pick";
 import { EXCERPT_COUNT_FROM, EXCERPT_MAX, excerptLines, excerptPlaceholder } from "./fields-logic";
 import { libraryContent } from "./library";
@@ -64,7 +64,7 @@ const say = (p: HTMLElement, text: string): void => {
   p.textContent = text;
   p.hidden = !text;
 };
-const failText = (e: ApiError): string => (e.code === "network" ? t("admin.state.network_hint") : t("admin.state.error_hint", { code: e.code }));
+const failText = (e: ApiError): string => (e.code === "network" ? t("admin.state.network_hint") : errorHint(e));
 
 /* ---------- tags ---------- */
 

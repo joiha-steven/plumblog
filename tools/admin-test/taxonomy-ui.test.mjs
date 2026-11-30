@@ -125,6 +125,25 @@ for (const [kind, key] of [["tags", "tags"], ["series", "series"]]) {
   });
 }
 
+test("tag merge: a refused write on D1's daily quota says when it resets, never a raw key", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const api = fakeApi(listAnswers({ "POST /api/v1/tags/1/merge": { ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } } }));
+  const box = mount("tags", api);
+  await settle();
+  await openMerge(box);
+  type("hanoi");
+  await settle();
+  document.querySelector("#tx-into").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter" }));
+  await settle();
+  pop().querySelector(".btn.primary").click();
+  await settle();
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  const shown = pop().querySelector(".auth-alert").textContent;
+  assert.equal(shown, T("admin.state.daily_limit", { time }));
+  assert.match(shown, /^The blog has used today's free database quota\. Nothing was changed\. Try again after \d{1,2}:\d{2}/);
+  assert.ok(!shown.includes("store.daily_limit") && !shown.includes("{"));
+});
+
 // Series keep their own merge picker (taxonomy/pick.ts); tags use the editor's (tags/pick.ts).
 const SERIES = TAGS.map((x) => ({ id: x.id, slug: x.slug, title: x.name, description: "" }));
 const seriesAnswers = (extra = {}) => ({

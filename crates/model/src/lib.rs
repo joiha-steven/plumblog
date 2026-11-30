@@ -133,6 +133,9 @@ stable_codes! {
         // be passed: the error carries `limit_bytes`, `left_bytes` and `resets_at` (ms, the
         // next 00:00 UTC).
         UploadQuota => "media.daily_quota",
+        // D1 refused because the Free plan's daily row read or write limit is used up: every
+        // query fails until 00:00 UTC. The error carries `resets_at` (ms, the next 00:00 UTC).
+        DailyLimit => "store.daily_limit",
     }
 }
 
@@ -431,6 +434,7 @@ mod tests {
                 (ErrorCode::PageCleanupFailed, "pages.cleanup_failed"),
                 (ErrorCode::RateLimited, "api.rate_limited"),
                 (ErrorCode::UploadQuota, "media.daily_quota"),
+                (ErrorCode::DailyLimit, "store.daily_limit"),
             ]
         );
     }

@@ -48,6 +48,7 @@ export const ERROR_CODES = [
   "pages.cleanup_failed",
   "api.rate_limited",
   "media.daily_quota",
+  "store.daily_limit",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

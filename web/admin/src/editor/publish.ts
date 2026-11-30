@@ -17,7 +17,7 @@ import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, num, t } from "../i18n";
 import { HREF, go } from "../router";
-import { closePop, openPop, toast } from "../ui";
+import { closePop, limitText, openPop, toast } from "../ui";
 import { countWords } from "./commands";
 import type { EdState } from "./drafts";
 import { type FieldsUi, fieldSections, newFieldsUi } from "./fields";
@@ -116,7 +116,7 @@ const oops = (e: ApiError, what: string): void => {
   // The client sends the writer to sign in; nothing else to say.
   if (e.code === "auth.unauthenticated") return;
   console.error(`admin editor: ${what} failed: ${e.code} (${e.status})${e.field ? ` ${e.field}` : ""}`);
-  toast(fieldSaveError(e) ?? t("admin.editor.pub.failed"), 6000);
+  toast(fieldSaveError(e) ?? limitText(e) ?? t("admin.editor.pub.failed"), 6000);
 };
 
 /** One step at a time: the button and the panel's Unpublish and Trash are off while one is out. */

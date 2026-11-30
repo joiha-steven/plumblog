@@ -33,7 +33,7 @@ import type { Post, PostCreateInput, RenderWarning } from "../api/model.gen";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { editHref } from "../router";
-import { toast } from "../ui";
+import { limitText, toast } from "../ui";
 import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft } from "./drafts";
 import { fieldSaveError } from "./fields-logic";
 import { NO_FIELDS, type Text, createFields, fieldsInput, sameText as same, textOf } from "./meta";
@@ -324,7 +324,7 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     // server refused: say which field to fix. The draft stays; the next change tries again.
     if (!failing) {
       if (e.field) console.error(`admin editor: save refused: ${e.code} (${e.status}) ${e.field}`);
-      toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : (fieldSaveError(e) ?? t("admin.editor.sync.failed")), 6000);
+      toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : (fieldSaveError(e) ?? limitText(e) ?? t("admin.editor.sync.failed")), 6000);
     }
     failing = true;
   };

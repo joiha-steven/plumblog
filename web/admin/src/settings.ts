@@ -10,7 +10,7 @@ import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF } from "./router";
 import { resetPhrase, unitText } from "./units";
-import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
+import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
 
 interface Entry {
   key: string;
@@ -247,7 +247,7 @@ function explain(e: ApiError, image = false): string {
     case "api.rate_limited":
       return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
     default:
-      return t("admin.settings.err_other", { code: e.code });
+      return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }
 }
 

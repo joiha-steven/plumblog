@@ -70,6 +70,10 @@ Restore (code-1's drill):
    This is slow: 246 files took 13 min.
 3. Compare with the source on the same URLs: status, `<title>`, a shasum of `<main>` with hosts stripped, and media answering 200.
 
+D1 daily limit (#252, not done yet): once, capture D1's real "daily row read/write limit" error
+text and HTTP status (e.g. fill the Free quota on the drill site), and update the matcher
+`d1::daily_limit` and its test if the text differs from the documented one.
+
 Keep logs worth keeping where the owner keeps measurements, never in the repo, and never name that place in the repo, a PR or an issue.
 
 ## 4. Delete everything and verify
