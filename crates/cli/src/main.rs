@@ -4,7 +4,7 @@ use plumblog_cli::help;
 use plumblog_cli::release::{self, Version, fetch::Source};
 use plumblog_cli::text::{Code, Text, pick_lang};
 use plumblog_cli::token as api_token_cmd;
-use plumblog_cli::{admin, backup, deploy, migrations, restore, setup, theme};
+use plumblog_cli::{admin, backup, deploy, migrations, restore, setup, stats, theme};
 use plumblog_i18n::{Key, key};
 use std::{fmt::Write, path::Path, process::ExitCode};
 
@@ -243,6 +243,15 @@ enum Command {
         #[command(subcommand)]
         action: TokenAction,
     },
+    Stats {
+        #[command(subcommand)]
+        action: StatsAction,
+    },
+}
+
+#[derive(Clone, Copy, Subcommand)]
+enum StatsAction {
+    Connect,
 }
 
 #[derive(Subcommand)]
@@ -341,6 +350,13 @@ fn admin_help(c: clap::Command, text: &Text) -> clap::Command {
                     a.help(t(key!("cli.admin.keep_tokens_help")))
                 })
         })
+}
+
+/// `blog stats`'s help texts.
+fn stats_help(c: clap::Command, text: &Text) -> clap::Command {
+    let t = |k: Key| text.t(k, &[]);
+    c.about(t(key!("cli.stats.about")))
+        .mut_subcommand("connect", |c| c.about(t(key!("cli.stats.connect_about"))))
 }
 
 /// `blog token`'s help texts.
@@ -566,6 +582,7 @@ fn command(text: &Text) -> clap::Command {
         .mut_subcommand("plugin", |c| plugin_help(c, text))
         .mut_subcommand("admin", |c| admin_help(c, text))
         .mut_subcommand("token", |c| token_help(c, text))
+        .mut_subcommand("stats", |c| stats_help(c, text))
         .mut_subcommand("rollback", |c| {
             c.about(t(key!("cli.rollback.about")))
                 .mut_arg("to", |a| {
@@ -847,6 +864,33 @@ fn admin_reset(text: &Text, action: AdminAction) -> Result<String, (Code, String
         &mut client,
         creds.account_id.as_deref(),
         opts,
+        &cx,
+        &mut out,
+    )
+    .map_err(|f| (f.code, f.message))?;
+    Ok(String::new())
+}
+
+/// `blog stats connect`: the check and the secret put, to stdout. The token is read from the
+/// environment or `.env`, never from the command line.
+fn stats_command(text: &Text, action: StatsAction) -> Result<String, (Code, String)> {
+    let StatsAction::Connect = action;
+    let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
+    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let migrations = migrations::bundled();
+    let cx = setup::Context {
+        dir: Path::new("."),
+        migrations: &migrations,
+        now_ms: now_ms(),
+        text,
+    };
+    let token = stats::read_token(Path::new("."), &|k| std::env::var(k).ok(), &cx)
+        .map_err(|f| (f.code, f.message))?;
+    let mut out = std::io::stdout().lock();
+    stats::connect(
+        &mut client,
+        creds.account_id.as_deref(),
+        &token,
         &cx,
         &mut out,
     )
@@ -1155,6 +1199,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         Some(c @ (Command::Theme { .. } | Command::Plugin { .. })) => theme_command(text, c),
         Some(Command::Admin { action }) => admin_reset(text, action),
         Some(Command::Token { action }) => token_command(text, action),
+        Some(Command::Stats { action }) => stats_command(text, action),
         None => return Outcome::Help(help::render(&cmd, &[], text)),
     };
     match result {

@@ -3,6 +3,22 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-12-01
+
+Done:
+- **Analytics, part 2: collection (#233, merged).** The bundled `stats` plugin puts a cookieless
+  beacon on each page; `POST /_pb/hit` and feed fetches write Analytics Engine points without
+  wasm or D1, only while the plugin is on (R2 marker), with a daily salt in R2 for visitors.
+- **Analytics, part 3: provisioning.** `blog deploy` binds `STATS` to the dataset
+  `plumblog_<site id>` (the Worker's marker, so a drill that restores the demo's backup still
+  counts on its own), the same on every deploy; secrets stay. New `blog stats connect`: reads
+  `STATS_READ_TOKEN` from the environment or `.env`, checks it with one SQL API `SHOW TABLES`, then
+  stores it as a Worker secret; 401, 403 and no network each say what to do and store nothing,
+  the token never shows. `blog guide analytics` says how to make the read-only token.
+- Open follow-ups:
+  - Part 4: the read API (`GET /api/v1/stats`), the nightly rollup and the admin screen.
+  - The drill in the `throwaway-site` skill: STATS on real Cloudflare, a real read-only token.
+
 ## 2026-11-30
 
 Done:

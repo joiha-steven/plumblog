@@ -261,6 +261,8 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
         json!({"type": "assets", "name": "ASSETS"}),
         json!({"type": "version_metadata", "name": "CF_VERSION_METADATA"}),
         json!({"type": "plain_text", "name": "PLUMBLOG_SITE_ID", "text": marker}),
+        json!({"type": "analytics_engine", "name": "STATS",
+            "dataset": format!("plumblog_{marker}")}),
     ];
     for l in plumblog_model::api::RATE_LIMITS {
         want.push(json!({"type": "ratelimit", "name": l.binding,
@@ -638,6 +640,61 @@ fn secrets_survive_the_new_version() {
             assert!(!r.body.contains(&webhook) && !r.body.contains(&turnstile));
         }
     }
+}
+
+/// The `STATS` bindings of a version's metadata.
+fn stats_bindings(meta: &Value) -> Vec<Value> {
+    meta["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["name"] == "STATS")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn every_deploy_binds_stats_to_the_sites_own_dataset() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let stats_token = "tok_STATS_read_only_0123456789";
+    fake.state()
+        .scripts
+        .get_mut("plumblog")
+        .unwrap()
+        .secrets
+        .insert("STATS_READ_TOKEN".into(), stats_token.into());
+    ok(&deploy(&fake, &dir, &bundle));
+    ok(&deploy(&fake, &dir, &bundle));
+    let marker = load(&dir).script_marker.unwrap();
+    let want = vec![json!({"type": "analytics_engine", "name": "STATS",
+        "dataset": format!("plumblog_{marker}")})];
+    // Once per version, the same each time: a redeploy changes nothing.
+    assert_eq!(stats_bindings(&metadata(&fake, V2)), want);
+    assert_eq!(
+        stats_bindings(&metadata(&fake, "00000000-0000-4000-8000-000000000003")),
+        want
+    );
+    // The read token set by `blog stats connect` is kept by keep_bindings, never re-sent.
+    assert_eq!(
+        secret(&fake, "STATS_READ_TOKEN").as_deref(),
+        Some(stats_token)
+    );
+    assert!(
+        !fake
+            .requests()
+            .iter()
+            .any(|r| r.path.ends_with("/versions") && r.body.contains(stats_token))
+    );
+
+    // Another site (another folder, so another marker) gets another dataset.
+    let (fake2, dir2, bundle2) = set_up(&migrations::bundled());
+    ok(&deploy(&fake2, &dir2, &bundle2));
+    let other = load(&dir2).script_marker.unwrap();
+    assert_ne!(other, marker);
+    assert_eq!(
+        stats_bindings(&metadata(&fake2, V2))[0]["dataset"],
+        format!("plumblog_{other}")
+    );
 }
 
 #[test]

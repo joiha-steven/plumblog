@@ -506,6 +506,15 @@ fn upload_version(
             {"type": "assets", "name": "ASSETS"},
             {"type": "version_metadata", "name": VERSION_BINDING},
             {"type": "plain_text", "name": setup::MARKER_BINDING, "text": marker},
+            // As the upload metadata docs list it:
+            // https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/
+            // The dataset is made on the first write; one per site (from the marker, never
+            // from D1, which a restore copies), so a drill never writes into the demo's.
+            {
+                "type": "analytics_engine",
+                "name": plumblog_model::STATS_BINDING,
+                "dataset": plumblog_model::stats_dataset(&marker),
+            },
         ],
         "keep_bindings": KEEP_BINDINGS,
         "assets": assets,

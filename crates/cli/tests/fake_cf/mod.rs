@@ -152,6 +152,8 @@ pub struct State {
     pub objects: HashMap<String, Object>,
     /// R2 stores something other than what a `PUT` sent (a write damaged on the way).
     pub mangle_puts: bool,
+    /// Analytics Engine datasets (made by a Worker's first write), for `SHOW TABLES`.
+    pub datasets: Vec<String>,
     pub requests: Vec<Recorded>,
     /// `(n, failure)`: the n-th request (1-based, counting every request) fails.
     pub failures: Vec<(usize, Failure)>,
@@ -694,6 +696,7 @@ fn route(st: &mut State, req: &Recorded) -> (u16, Value) {
         }
         (_, ["accounts", _, "d1", ..]) => route_d1(st, req, &segs, &need),
         (_, ["accounts", _, "r2", ..]) => route_r2(st, req, &segs, &need),
+        (_, ["accounts", _, "analytics_engine", "sql"]) => analytics_sql(st, req, &need),
         (_, ["accounts", _, "workers", ..]) => route_workers(st, req, &segs, &need),
         (_, ["zones", ..]) => route_zones(st, req, &segs, &need),
         (_, ["accounts", _, "challenges", ..]) => route_turnstile(st, req, &segs, &need),
@@ -1127,6 +1130,28 @@ const SCRIPT_OPS: &[&str] = &[
     "deployments",
     "schedules",
 ];
+
+/// The Analytics Engine SQL API: `POST` with the SQL text as the body and a token with
+/// Account Analytics Read; the reply is the rows (FORMAT JSON), not the envelope.
+/// <https://developers.cloudflare.com/analytics/analytics-engine/sql-api/>
+fn analytics_sql(st: &State, req: &Recorded, need: &dyn Fn(&str) -> bool) -> (u16, Value) {
+    if req.method != "POST" {
+        return err(405, 10000, "method not allowed");
+    }
+    if !need("Account | Account Analytics | Read") {
+        return err(403, 10000, "Authentication error");
+    }
+    let sql = req.body.trim();
+    if sql.eq_ignore_ascii_case("SHOW TABLES") {
+        let data: Vec<Value> = st.datasets.iter().map(|d| json!({"dataset": d})).collect();
+        let rows = data.len();
+        return (
+            200,
+            json!({"meta": [{"name": "dataset", "type": "String"}], "data": data, "rows": rows}),
+        );
+    }
+    err(422, 10000, "only SHOW TABLES is faked")
+}
 
 /// Worker scripts, secrets, workers.dev and custom domains.
 fn route_workers(

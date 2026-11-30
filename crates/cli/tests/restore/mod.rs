@@ -342,6 +342,122 @@ fn another_sites_backup_needs_allow_other_site() {
     };
     ok(&restore_with(&fake, &dir, &o));
     assert_eq!(setting(&fake, "site_id").unwrap(), theirs);
+    // A restore uploads no version; the next deploy still counts into this site's own
+    // dataset, never the one of the site the backup came from (a drill restoring the demo).
+    fake.state().site.script = "plumblog".into();
+    ok(&deploy_or_rollback(&fake, &dir, &bundle, None));
+    let marker = load(&dir).script_marker.unwrap();
+    let st = fake.state();
+    let meta = &st.versions.last().unwrap().metadata;
+    let stats: Vec<&Value> = meta["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["name"] == "STATS")
+        .collect();
+    assert_eq!(
+        stats,
+        [
+            &serde_json::json!({"type": "analytics_engine", "name": "STATS",
+            "dataset": format!("plumblog_{marker}")})
+        ]
+    );
+}
+
+/// `blog stats connect` with a read token Cloudflare accepts for analytics.
+fn stats_connect(fake: &Fake, dir: &TempDir) -> Ran {
+    let read = "tok_READ_drill_0123456789abcdef";
+    fake.state().tokens.insert(
+        read.into(),
+        crate::fake_cf::Token::user(&["Account | Account Analytics | Read"]),
+    );
+    let mut c = client(fake, GOOD);
+    let migs = migrations::bundled();
+    let text = en();
+    let cx = Context {
+        dir: &dir.0,
+        migrations: &migs,
+        now_ms: NOW,
+        text: &text,
+    };
+    let token = plumblog_cli::cloudflare::ApiToken::new(read).unwrap();
+    let mut buf = Vec::new();
+    let result = plumblog_cli::stats::connect(&mut c, None, &token, &cx, &mut buf);
+    Ran {
+        result,
+        out: String::from_utf8(buf).unwrap(),
+    }
+}
+
+/// The drill flow: restore another site's backup (its own site id and origin), then connect
+/// stats. The folder's marks no longer match the database, so it is refused until `blog setup
+/// --change-origin` records them again (plain `blog setup` refuses the origin change).
+#[test]
+fn after_restoring_another_sites_backup_stats_connect_needs_setup_change_origin() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let ours = setting(&fake, "site_id").unwrap();
+    let theirs = "\"0123456789abcdef0123456789abcdef\"";
+    let text = save_backup(&fake, &dir);
+    let origin = "https://plumblog.steven.workers.dev";
+    assert!(text.contains(origin));
+    write_file(
+        &dir,
+        &text
+            .replace(&ours, theirs)
+            .replace(origin, "https://demo.example.com"),
+    );
+    let o = Options {
+        allow_other_site: true,
+        ..opts(&bundle, true)
+    };
+    ok(&restore_with(&fake, &dir, &o));
+    assert_eq!(setting(&fake, "site_id").unwrap(), theirs);
+
+    let r = stats_connect(&fake, &dir);
+    assert_eq!(code(&r), Code::AdminResetForeign, "{}", r.out);
+    assert!(
+        message(&r).contains("`blog setup --change-origin`"),
+        "{}",
+        message(&r)
+    );
+
+    // Plain setup refuses: the restored database carries the other site's origin.
+    let s = setup_with(
+        &fake,
+        &dir,
+        &SetupOptions::default(),
+        &migrations::bundled(),
+        &en(),
+    );
+    assert_eq!(
+        s.result.as_ref().err().map(|e| e.code),
+        Some(Code::OriginChangeUnconfirmed),
+        "{}",
+        s.out
+    );
+    let r = stats_connect(&fake, &dir);
+    assert_eq!(code(&r), Code::AdminResetForeign, "{}", r.out);
+
+    // With --change-origin it records the database's site id and puts the origin back.
+    let change = SetupOptions {
+        change_origin: true,
+        ..SetupOptions::default()
+    };
+    setup_ok(&setup_with(
+        &fake,
+        &dir,
+        &change,
+        &migrations::bundled(),
+        &en(),
+    ));
+    assert_eq!(
+        load(&dir).site_id.as_deref(),
+        Some("0123456789abcdef0123456789abcdef")
+    );
+    assert_eq!(setting(&fake, "origin").unwrap(), format!("\"{origin}\""));
+    let r = stats_connect(&fake, &dir);
+    ok(&r);
+    assert!(crate::setup::secret(&fake, "STATS_READ_TOKEN").is_some());
 }
 
 #[test]

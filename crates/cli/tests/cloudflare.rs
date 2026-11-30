@@ -11,6 +11,7 @@ mod fake_release;
 mod restore;
 mod restore_media;
 mod setup;
+mod stats;
 mod tag_keys;
 mod update;
 

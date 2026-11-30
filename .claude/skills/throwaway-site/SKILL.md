@@ -78,6 +78,9 @@ Analytics salt (#233; local R2 is miniflare, so these are proved only here):
 3. Enable the `stats` plugin, open a post, then check the tail: no `stats.import_failed`, and
    the hit was written (`blog stats` or the Analytics Engine SQL API). This proves the deployed
    `stats.mjs` module part loads by `import()` on real Cloudflare.
+4. Deploy binds STATS on real Cloudflare (dataset `plumblog_<site_id>` = Worker's `PLUMBLOG_SITE_ID`, after the first hit); `blog stats connect` with a read-only token (Account Analytics Read only) answers 200.
+5. `blog stats connect` with a token that has Workers Scripts Edit but no Account Analytics Read shows the permission message (401 vs 403 on the real SQL API).
+6. `blog deploy` on an account that has never used Analytics Engine accepts the `analytics_engine` binding.
 
 Plugin markers (#233; the fake only follows the docs):
 1. List markers with more than one page on real R2: put 1,001 objects `plugins/on/drill-<n>`
