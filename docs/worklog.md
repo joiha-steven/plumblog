@@ -8,9 +8,9 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 Done:
 - **API writes limited on the Free plan (#197).** A second drill showed Cloudflare's rate-limit
   binding never refuses on Free, even when wrangler deploys it. Writes are now counted in D1: 300 a
-  minute and a daily budget of database rows per token or non-owner user (`write_daily_rows`,
-  default 25,000, a quarter of the Free allowance; the owner's own session is not day-capped). A
-  refusal writes 0 rows. Anonymous search is still not limited per minute on Free. Every write
+  minute and a daily budget of database rows per user, shared by all their tokens (`write_daily_rows`,
+  default 25,000, a quarter of the Free allowance; each write reserves 40 rows up front; the owner's
+  own session is not day-capped). A refusal writes 0 rows. Anonymous search is still not limited per minute on Free. Every write
   route and its protection is a generated table in ARCHITECTURE; one editor autosave writes 33
   rows (#251). Follow-ups #235, #236, #237, #248.
 - **Tags, series and redirects in the admin.** Posts > Tags and Series (rename, merge into another,

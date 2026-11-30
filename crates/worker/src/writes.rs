@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use plumblog_auth::ratelimit::{GLOBAL_CAP, LOCK_AFTER, TURNSTILE_AFTER, WINDOW_MS};
 use plumblog_model::api::{
     self, Access, DEFAULT_UPLOAD_DAILY_BYTES, DEFAULT_WRITE_DAILY_ROWS, Method,
-    UPLOAD_DAILY_BYTES_SETTING, WRITE_DAILY_ROWS_SETTING, WRITE_LIMIT,
+    UPLOAD_DAILY_BYTES_SETTING, WRITE_DAILY_ROWS_SETTING, WRITE_LIMIT, WRITE_ROWS_ESTIMATE,
 };
 
 use crate::api::limit::{COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS, OPTIONS_PER_WINDOW};
@@ -167,9 +167,10 @@ fn describe(g: Guard) -> String {
     let min = WINDOW_MS / 60_000;
     match g {
         Guard::WriteCounter => format!(
-            "the `{}` binding, then a D1 count per token or session user: {} per {} s, and the \
-             rows its writes wrote today under the setting `{WRITE_DAILY_ROWS_SETTING}` \
-             (default {DEFAULT_WRITE_DAILY_ROWS}); the owner's own session: the minute only. \
+            "the `{}` binding, then a D1 count per user (all its tokens and sessions): {} per \
+             {} s, and the rows its writes wrote today under the setting \
+             `{WRITE_DAILY_ROWS_SETTING}` (default {DEFAULT_WRITE_DAILY_ROWS}; each write \
+             reserves {WRITE_ROWS_ESTIMATE} first); the owner's own session: the minute only. \
              Anonymous: 401 before any count",
             WRITE_LIMIT.binding, WRITE_LIMIT.limit, WRITE_LIMIT.period
         ),

@@ -205,6 +205,7 @@ cases! {
     site::log_claim_once_a_minute,
     site::rate_count_per_minute,
     site::rate_count_daily_rows,
+    site::rate_count_reserve,
     site::log_detail_redacted,
     site::log_retention_job,
     site::log_retention_job_record_failure,

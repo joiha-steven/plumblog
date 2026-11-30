@@ -42,9 +42,10 @@ pub struct Ctx {
     /// This request's own origin (from the Host header): the CSRF check's reference while the
     /// site has no configured origin. Never used for passkeys or Turnstile (see `site`).
     pub request_origin: String,
-    /// The caller key and UTC day of a write the daily budget counts, set when it was allowed
-    /// (`v1::write_limit`); `v1::settle_writes` adds the request's rows to it.
-    pub write_day: std::cell::RefCell<Option<(String, i64)>>,
+    /// The caller key, UTC day and rows reserved of a write the daily budget counts, set when
+    /// it was allowed (`v1::write_limit`); `v1::settle_writes` trades the reservation for the
+    /// request's rows.
+    pub write_day: std::cell::RefCell<Option<(String, i64, i64)>>,
 }
 
 impl Ctx {

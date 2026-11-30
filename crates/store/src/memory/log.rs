@@ -112,11 +112,14 @@ impl LogStore for MemoryStore {
             if n >= i64::from(slot.minute_limit) {
                 return Ok(Counted::Minute);
             }
-            if cap.is_some_and(|c| day_rows >= c) {
+            let reserve = if cap.is_some() { slot.reserve } else { 0 };
+            if cap.is_some_and(|c| day_rows.saturating_add(reserve) > c) {
                 return Ok(Counted::Day);
             }
-            s.rate_counts
-                .insert(slot.key.to_owned(), (minute, n + 1, day, day_rows));
+            s.rate_counts.insert(
+                slot.key.to_owned(),
+                (minute, n + 1, day, day_rows.saturating_add(reserve)),
+            );
             Ok(Counted::Allowed)
         })
     }
@@ -126,7 +129,7 @@ impl LogStore for MemoryStore {
             if let Some(r) = s.rate_counts.get_mut(key)
                 && r.2 == day
             {
-                r.3 += rows;
+                r.3 = r.3.saturating_add(rows).max(0);
             }
             Ok(())
         })

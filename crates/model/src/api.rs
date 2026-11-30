@@ -73,12 +73,17 @@ pub const UPLOAD_DAILY_BYTES_SETTING: &str = "upload_daily_bytes";
 /// original can carry eight 8 MB sizes.
 pub const DEFAULT_UPLOAD_DAILY_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 
-/// Setting: most D1 rows the writes of one token or non-owner session user may write in a UTC
-/// day (the owner's own session is not capped). The Free plan allows 100,000 rows written a
+/// Setting: most D1 rows the writes of one user (all its API tokens and, but for the owner,
+/// its sessions) may write in a UTC day (the owner's own session is not capped). The Free plan allows 100,000 rows written a
 /// day for the whole site: 25,000 lets one leaked token spend a quarter, leaving the owner and
 /// readers' comments room, while thousands of agent saves still fit.
 pub const WRITE_DAILY_ROWS_SETTING: &str = "write_daily_rows";
 pub const DEFAULT_WRITE_DAILY_ROWS: i64 = 25_000;
+/// D1 rows a write under `write_daily_rows` reserves in its day before it runs, replaced by
+/// its real count after. About one draft save (26 to 42 rows measured, 2026-11-30): writes in
+/// flight together cannot all pass just under the cap, and a typical one passes it by a row or
+/// two at most.
+pub const WRITE_ROWS_ESTIMATE: i64 = 40;
 
 /// A setting whose value the API checks: an integer in `min..=max`, `default` while unset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,7 +129,7 @@ pub const SEARCH_LIMIT: RateLimit = RateLimit {
     limit: 30,
     period: 60,
 };
-/// API and MCP writes, uploads included, per token or session user.
+/// API and MCP writes, uploads included, per user (all its tokens and sessions).
 pub const WRITE_LIMIT: RateLimit = RateLimit {
     binding: "WRITE_LIMIT",
     limit: 300,

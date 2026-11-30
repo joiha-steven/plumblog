@@ -1,6 +1,6 @@
 -- plumblog schema v18: per-caller write counters in D1 (docs/ARCHITECTURE.md, Rate limits;
 -- issue #197). The WRITE_LIMIT binding never refuses on the Free plan, so D1 counts writes
--- too. One row per caller (`write:token:<id>` or `write:user:<id>`):
+-- too. One row per user (`write:user:<id>`, shared by all their tokens and sessions):
 -- - `n` writes in UTC minute `minute` (ms / 60 000), for the per-minute limit;
 -- - `day_rows` D1 rows its writes wrote in UTC day `day` (ms / 86 400 000), for the daily
 --   budget (setting `write_daily_rows`).

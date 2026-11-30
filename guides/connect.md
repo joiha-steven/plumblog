@@ -39,9 +39,9 @@ A tool that fails returns `isError` with `{"error": "<code>", "field": "<name>"}
 field and call again; on `store.conflict` read the post again before you write. A request the
 server refuses outright (no token, wrong token, body too large) is a JSON-RPC error with the
 same `error` code in its `data`.
-Limits, on every plan: `api.rate_limited` (429, `Retry-After: 60`) after 300 writes a minute
-per token: wait a minute. `api.daily_write_limit` (429) when the token's writes today reached
-`write_daily_rows` database rows (default 25 000; one post save is about 40): the error has
+Limits, on every plan, per user (all its tokens share them; a new token does not help):
+`api.rate_limited` (429, `Retry-After: 60`) after 300 writes a minute: wait a minute.
+`api.daily_write_limit` (429) when the user's writes today reached `write_daily_rows` rows (default 25 000; a post save is ~40): the error has
 `resets_at` (ms, next 00:00 UTC) and `Retry-After`; stop and continue after it, never retry
 sooner. `media.daily_quota` (429) when today's uploads would pass `upload_daily_bytes`: the
 error has `limit_bytes`, `left_bytes` and `resets_at` (ms, next 00:00 UTC); the site owner can
