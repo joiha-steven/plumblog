@@ -15,11 +15,13 @@
 //! Subrequests, counted as the rest of the cron counts them (every D1, R2 and fetch call is
 //! one): steady state 2 (`content_version` and the done head; plus the theme fetch on a fresh
 //! isolate with a pushed theme). Worst case: never more than the earlier jobs left (45 on a
-//! normal run, whose JS gate, publish and delivery checks take 5): [`FIXED`] 3 + [`LOG_RESERVE`] 2 +
-//! [`DONE_PUT`] 1 + marker, post list and handled list 4 + the pages (6 + 3 x 13 + 6 + 9 = 60 with comments
-//! open and no plugin; [`page_cost`]) + cleanup (at most [`CLEANUP_LISTS`] 16 lists and one
-//! delete) = 87 for everything at once, so after a change a full pre-render can take three
-//! runs, resuming by heads (a page already stored costs one head).
+//! normal run, whose JS gate, publish and delivery checks take 5): [`FIXED`] 3 +
+//! [`LOG_RESERVE`] 2 + [`DONE_PUT`] 1 + marker, post list and handled list 4 + the pages
+//! (6 + 3 x 13 + 6 + 9 = 60 with comments open, whatever the number of bundled plugins, since
+//! their options come in the same read as the theme's; [`page_cost`]) + cleanup (at most
+//! [`CLEANUP_LISTS`] 16 lists and one delete) = 87 for everything at once, so after a change a
+//! full pre-render can take three runs, resuming by heads (a page already stored costs one
+//! head).
 
 use super::cache;
 use super::db::{Db, ExtSource};
@@ -57,7 +59,8 @@ const DONE_PUT: u32 = 1;
 /// Before the pages: the marker put, settings plus feed reads for the newest posts, and the
 /// list of pages already handled.
 const LIST_COST: u32 = 4;
-/// D1 reads of every page (settings, theme options) and R2 calls (head, put).
+/// D1 reads of every page (settings, theme and plugin options in one read) and R2 calls
+/// (head, put).
 const PAGE_BASE: u32 = 4;
 /// D1 reads by route (`reader_db.rs`, `db.rs`): home 2 (count, rows); post 5 (post with its
 /// author, media, translations, neighbours, related posts for a tagged post) plus comments up
@@ -127,15 +130,16 @@ fn retired(current: &str, ids: &[(String, Option<u64>)]) -> Vec<String> {
         .collect()
 }
 
-/// D1 reads a page at `path` may make, by its route, plus the theme's plugin reads.
-fn page_cost(path: &str, plugin_reads: u32) -> u32 {
+/// D1 reads a page at `path` may make, by its route. The theme's options and the enabled
+/// plugins' are one read, already in [`PAGE_BASE`].
+fn page_cost(path: &str) -> u32 {
     let route = match routes::parse(path) {
         Route::Home { .. } => HOME_READS,
         Route::Feed { .. } => FEED_READS,
         Route::Sitemap => SITEMAP_READS,
         _ => POST_READS,
     };
-    PAGE_BASE + route + plugin_reads
+    PAGE_BASE + route
 }
 
 /// One part's outcome for the logs.
@@ -269,12 +273,6 @@ async fn prerender(
     ];
     paths.extend(posts);
     paths.truncate(PRERENDER_MAX);
-    let plugins = crate::theme_runtime::current().map_or(0, |t| t.plugin_names().len());
-    let plugin_reads = match u32::try_from(plugins) {
-        Ok(0) => 0,
-        Ok(n) => n.saturating_add(1),
-        Err(_) => u32::MAX,
-    };
     let tag = crate::theme_runtime::cache_tag();
     let skip = handled_prefix(id, version, tag);
     crate::subrequests::count();
@@ -307,7 +305,7 @@ async fn prerender(
                 continue;
             }
         }
-        if !b.take(page_cost(path, plugin_reads) - 1) {
+        if !b.take(page_cost(path) - 1) {
             report.unfinished = true;
             break;
         }
@@ -603,6 +601,6 @@ mod tests {
     fn the_list_uses_the_reader_routes() {
         assert_eq!(routes::parse(routes::SITEMAP), routes::Route::Sitemap);
         assert_eq!(routes::feed(None, routes::FeedFormat::Atom), "/feed.xml");
-        assert!(page_cost("/a-post", 0) > page_cost("/", 0));
+        assert!(page_cost("/a-post") > page_cost("/"));
     }
 }

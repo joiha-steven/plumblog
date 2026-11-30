@@ -177,6 +177,7 @@ cases! {
     site::settings_round_trip,
     site::options_round_trip,
     site::plugins_round_trip,
+    site::render_options_per_plugin,
     site::webhooks_round_trip,
     site::webhook_secret_set,
     deliveries::deliveries_round_trip,

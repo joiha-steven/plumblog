@@ -60,7 +60,7 @@ pub use redirects::{
     MAX_HOPS, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects, from_is_live,
     normalize_from, normalize_to, other_spelling, post_key,
 };
-pub use settings::{OptionOwner, PluginState, SettingsStore};
+pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{
     ChallengePurpose, ChallengeStore, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY, LoginLimitStore,
     MAX_FAILURE_KEYS, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
