@@ -37,6 +37,8 @@ export interface FormOptions {
   offline: () => boolean;
   /** Makes element ids unique when several forms (plugin tabs) share a page. */
   prefix: string;
+  /** The form sits under a block heading of its own: group headings drop one level, to the caption style. */
+  nested?: boolean;
   /** Runs after values were saved or reset, with the status line (Appearance: the icons follow the theme's colors). */
   afterSave?: ((status: HTMLElement) => void) | undefined;
 }
@@ -318,7 +320,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
   place(null, null);
   const known = new Set(o.decls.groups.map((g) => g.key));
   for (const g of o.decls.groups) {
-    const heading = h("h3", { class: "grp", id: `${o.prefix}-g-${g.key}` }, g.icon && hasIcon(g.icon) ? icon(g.icon) : null, g.label);
+    const heading = h(o.nested ? "h4" : "h3", { class: o.nested ? "grp cap" : "grp", id: `${o.prefix}-g-${g.key}` }, g.icon && hasIcon(g.icon) ? icon(g.icon) : null, g.label);
     place(g.key, heading);
   }
   // An option naming a group the theme did not declare still shows.

@@ -1,0 +1,15 @@
+name = "reading-progress"
+version = "0.1.0"
+author = "plumblog"
+slots = ["body_end"]
+css = ["assets/reading-progress.css"]
+
+[options.thickness]
+type = "choice"
+label = "options.thickness"
+help = "options.thickness_help"
+default = "thin"
+choices = [
+  { value = "thin", label = "options.thickness_thin" },
+  { value = "thick", label = "options.thickness_thick" },
+]

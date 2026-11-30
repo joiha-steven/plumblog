@@ -1,0 +1,12 @@
+name = "back-to-top"
+version = "0.1.0"
+author = "plumblog"
+slots = ["body_end"]
+css = ["assets/back-to-top.css"]
+js = ["assets/back-to-top.js"]
+
+[options.posts_only]
+type = "toggle"
+label = "options.posts_only"
+help = "options.posts_only_help"
+default = false

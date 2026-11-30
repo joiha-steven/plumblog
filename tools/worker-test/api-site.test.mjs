@@ -666,11 +666,21 @@ describe("api v1 site", () => {
     // Options of one owner kind never leak into the other.
     await api(w, "PUT", "/api/v1/themes/spring/options/only_theme", { as: AS.ownerToken, body: { value: true } });
     assert.deepEqual((await api(w, "GET", "/api/v1/plugins/spring/options", { as: AS.ownerToken })).json.options, {});
-    for (const enabled of [true, false]) {
-      assert.equal((await api(w, "PUT", "/api/v1/plugins/reading-time", { as: AS.ownerToken, body: { enabled } })).status, 204);
-      const list = await api(w, "GET", "/api/v1/plugins", { as: AS.readToken });
-      assert.deepEqual(list.json.plugins.map((p) => [p.name, p.enabled, p.disabled_reason]), [["reading-time", enabled, null]]);
-    }
+    // A plugin that is not bundled cannot be enabled, and nothing is stored.
+    const bundled = (await api(w, "GET", "/api/v1/plugins", { as: AS.readToken })).json.plugins.map((p) => p.name);
+    assert.ok(!bundled.includes("reading-time"));
+    assertError(await api(w, "PUT", "/api/v1/plugins/reading-time", { as: AS.ownerToken, body: { enabled: true } }), 404, "store.not_found", "name");
+    assert.deepEqual(w.query("SELECT id FROM plugins WHERE id = 'reading-time'"), []);
+    // A stored state of a plugin that is no longer bundled can still be switched off, and is
+    // listed as unavailable.
+    w.exec("INSERT INTO plugins (id, enabled, disabled_reason, updated_at) VALUES ('reading-time', 1, NULL, 5)");
+    assert.equal((await api(w, "PUT", "/api/v1/plugins/reading-time", { as: AS.ownerToken, body: { enabled: false } })).status, 204);
+    const list = await api(w, "GET", "/api/v1/plugins", { as: AS.readToken });
+    // Bundled first, then the stored state of a plugin no longer bundled.
+    assert.deepEqual(list.json.plugins.slice(0, -1).map((p) => p.name), bundled);
+    assert.deepEqual(list.json.plugins.slice(-1).map((p) => [p.name, p.enabled, p.disabled_reason, p.available, p.version, p.description, p.author]), [
+      ["reading-time", false, null, false, null, null, null],
+    ]);
     assertError(await api(w, "PUT", "/api/v1/plugins/reading-time", { as: AS.ownerToken, body: { enabled: "yes" } }), 400, "input.invalid", "enabled");
   });
 

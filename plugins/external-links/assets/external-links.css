@@ -1,0 +1,6 @@
+/* The arrow is generated content with an empty alternative; screen readers get the hidden
+   text the script adds instead. */
+@media screen {
+  a[data-external]::after { content: "\2197"; content: "\2197" / ""; display: inline-block; margin-inline-start: .15em; font-size: .8em; text-decoration: none; opacity: .7; }
+}
+.ext-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

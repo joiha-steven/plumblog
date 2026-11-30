@@ -1,0 +1,7 @@
+/* A fixed bar: it takes no space in the page, so nothing shifts. */
+.rp { position: fixed; inset: 0 0 auto 0; z-index: 40; pointer-events: none; }
+.rp-thin { height: 2px; }
+.rp-thick { height: 5px; }
+.rp i { display: block; height: 100%; background: var(--c-accent, #8a2d6f); transform: scaleX(0); transform-origin: 0 50%; }
+.rp:dir(rtl) i { transform-origin: 100% 50%; }
+@media print { .rp { display: none; } }
