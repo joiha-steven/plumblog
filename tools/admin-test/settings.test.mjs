@@ -8,11 +8,22 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
+for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+// happy-dom reports no paints: this one reports the form's largest paint as soon as it is observed.
+globalThis.PerformanceObserver = class {
+  constructor(cb) {
+    this.cb = cb;
+  }
+  observe() {
+    // Every form on the page (earlier tests leave theirs): the newest is the one observing.
+    setTimeout(() => this.cb({ getEntries: () => [...document.querySelectorAll("form")].map((element) => ({ element })) }));
+  }
+  disconnect() {}
+};
 
 const en = {};
 {
@@ -81,10 +92,8 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
   m.mountSettings(box, api, { role: "owner", offline: () => offline });
   await tick();
   await tick();
-  // Today's use is read after the form's first frame.
-  await new Promise((r) => win.requestAnimationFrame(r));
-  await tick();
-  await tick();
+  // Today's use is read once the form's largest paint is reported (the stub above reports it at once).
+  for (let i = 0; i < 4; i++) await tick();
   const $ = (s) => box.querySelector(s);
   const type = (id, v) => {
     const el = $(`#set-${id}`);

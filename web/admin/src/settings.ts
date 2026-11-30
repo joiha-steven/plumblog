@@ -294,9 +294,6 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
     const n = ++usageSeq;
     void read.then((u) => n === usageSeq && paintUsage(u));
   };
-  // Read once the form has painted: a request that ends before the page's largest paint counts
-  // toward it in Lighthouse's estimate, and the line keeps its room while it waits.
-  requestAnimationFrame(() => setTimeout(() => showUsage(loadUsage(api))));
   const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint"), cap);
   // Between the help line and the error, so an error stays last, under everything.
   fields.upload_daily_bytes.err.before(usageLine);
@@ -434,8 +431,38 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
   addEventListener("offline", link);
 
   refresh();
-  if (!offline()) icons(api, status);
+  // Nobody waits for these two, and the line keeps its room meanwhile.
+  afterPaint(form, () => {
+    showUsage(loadUsage(api));
+    if (!offline()) icons(api, status);
+  });
   return form;
+}
+
+/**
+ * Runs `fn` once the browser reports the form's largest paint (or after 1 s, where it reports
+ * none): a request that ends before the page's LCP counts toward it in Lighthouse's estimate.
+ */
+function afterPaint(form: HTMLElement, fn: () => void): void {
+  let done = false;
+  let seen: PerformanceObserver | undefined;
+  const go = (): void => {
+    if (done) return;
+    done = true;
+    seen?.disconnect();
+    clearTimeout(timer);
+    fn();
+  };
+  const timer = setTimeout(go, 1000);
+  try {
+    seen = new PerformanceObserver((list) => {
+      if (list.getEntries().some((e) => form.contains((e as LargestContentfulPaint).element))) setTimeout(go);
+    });
+    seen.observe({ type: "largest-contentful-paint", buffered: true });
+  } catch (e) {
+    // No LCP entries in this browser: the timer runs it.
+    console.warn("admin settings: no paint timing here, waiting 1 s", e);
+  }
 }
 
 function langName(code: string): string {
