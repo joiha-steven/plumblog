@@ -5,7 +5,7 @@ import { PERMISSION_ROLES } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { loadArea, t } from "../i18n";
 import { HREF } from "../router";
-import { empty, failed, head, loadingRows } from "../ui";
+import { chunkFailed, empty, head, loadingRows } from "../ui";
 
 export function syslogScreen(me: Me, api: Api): Child[] {
   if (!PERMISSION_ROLES["syslog.view"].includes(me.role)) {
@@ -31,9 +31,7 @@ export function syslogScreen(me: Me, api: Api): Child[] {
     Promise.all([import("./screen"), import("../settings"), loadArea("syslog"), loadArea("settings")]).then(
       ([m, s]) => m.mountSyslog({ find, body, api, nav: s.settingsNav(me.role, "log") }),
       (e: unknown) => {
-        // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-        console.error("admin: system log failed to load", e);
-        body.replaceChildren(failed({ code: "network", status: 0 }, load));
+        body.replaceChildren(chunkFailed("system log", e, load, () => !navigator.onLine));
       },
     );
   };

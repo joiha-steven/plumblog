@@ -127,6 +127,8 @@ test("Posts and Pages need only core text: no area request", async () => {
 
 test("offline: the code chunk loads but its text does not, so the screen says it could not load, with Try again", async () => {
   let down = true;
+  // Really offline: online, a failed load means a deploy renamed the file and Try again reloads (chunk-retry.test.mjs).
+  navigator.onLine = false;
   const l = loader(() => down);
   m.initI18n(boot("en"), CORE, l.fn);
   const api = { call: async () => ({ ok: true, value: { tokens: [], passkeys: [], settings: {} } }) };
@@ -146,13 +148,16 @@ test("offline: the code chunk loads but its text does not, so the screen says it
     assert.ok(l.calls.some((c) => c.endsWith(`/${area}`)), `${name} asked for the ${area} area: ${l.calls}`);
     // Back online: Try again asks again and the failed state goes away.
     down = false;
+    navigator.onLine = true;
     l.calls.length = 0;
     retry.click();
     await settle();
     assert.ok(!box.querySelector("[role=alert] > .empty"), `${name}: failed state gone after retry`);
     assert.ok(l.calls.some((c) => c.endsWith(`/${area}`)), `${name} retried ${area}`);
     down = true;
+    navigator.onLine = false;
   }
+  navigator.onLine = true;
 });
 
 test("offline in a Settings section: that section says it could not load, the rest of Settings stays", async () => {

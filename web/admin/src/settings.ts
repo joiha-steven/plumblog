@@ -92,11 +92,10 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
     // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
     const top = which === "appearance" ? secHeader(t("admin.settings.appearance"), t("admin.options.appearance_hint")) : secHeader(t("admin.settings.plugins"), t("admin.options.plugins_hint"));
     content.replaceChildren(top, loadingRows(3));
-    const area = loadArea("options");
     const mount =
       which === "appearance"
-        ? Promise.all([import("./options/index"), area]).then(([m]) => m.mountAppearance(content, api, offline, (status) => icons(api, status)))
-        : Promise.all([import("./options/plugins"), area]).then(([m]) => m.mountPlugins(content, api, offline, PERMISSION_ROLES["plugin.manage"].includes(role)));
+        ? Promise.all([import("./options/index"), loadArea("options")]).then(([m]) => m.mountAppearance(content, api, offline, (status) => icons(api, status)))
+        : Promise.all([import("./options/plugins"), loadArea("options")]).then(([m]) => m.mountPlugins(content, api, offline, PERMISSION_ROLES["plugin.manage"].includes(role)));
     mount.catch((e: unknown) => content.replaceChildren(chunkFailed("options", e, load, offline)));
   };
   load();

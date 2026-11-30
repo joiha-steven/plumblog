@@ -12,7 +12,7 @@ import { commentsScreen } from "./comments/load";
 import { pagesList, postsList } from "./lists";
 import { HREF, type Screen } from "./router";
 import { syslogScreen } from "./syslog/load";
-import { empty, failed, head, loadingRows } from "./ui";
+import { chunkFailed, empty, head, loadingRows } from "./ui";
 
 /** In the header the label folds away on phones (`.new-label`); in an empty state it stays. */
 const newPost = (folding: boolean): HTMLElement =>
@@ -34,9 +34,7 @@ function lazyBox(cls: string, what: string, mount: (box: HTMLElement) => Promise
   const load = (): void => {
     box.replaceChildren(wait());
     mount(box).catch((e: unknown) => {
-      // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-      console.error(`admin: ${what} failed to load`, e);
-      box.replaceChildren(failed({ code: "network", status: 0 }, load));
+      box.replaceChildren(chunkFailed(what, e, load, () => !navigator.onLine));
     });
   };
   load();
@@ -64,9 +62,7 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
     Promise.all([import("./settings"), loadArea("settings")]).then(
       ([m]) => m.mountSettings(box, api, { role: me.role, userId: me.id, section, offline: () => !navigator.onLine }),
       (e: unknown) => {
-        // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-        console.error("admin: settings failed to load", e);
-        box.replaceChildren(failed({ code: "network", status: 0 }, load));
+        box.replaceChildren(chunkFailed("settings", e, load, () => !navigator.onLine));
       },
     );
   };

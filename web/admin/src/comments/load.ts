@@ -4,7 +4,7 @@ import type { Api, Me } from "../api/client";
 import { type Child, h } from "../dom";
 import { loadArea, t } from "../i18n";
 import { HREF } from "../router";
-import { empty, failed, head, loadingRows } from "../ui";
+import { chunkFailed, empty, head, loadingRows } from "../ui";
 import { canModerate } from "./logic";
 
 export function lock(): HTMLElement {
@@ -27,9 +27,7 @@ export function commentsScreen(me: Me, api: Api): Child[] {
     Promise.all([import("./screen"), loadArea("comments")]).then(
       ([m]) => m.mountComments(body, api, { offline: () => !navigator.onLine }),
       (e: unknown) => {
-        // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-        console.error("admin: comments failed to load", e);
-        body.replaceChildren(failed({ code: "network", status: 0 }, load));
+        body.replaceChildren(chunkFailed("comments", e, load, () => !navigator.onLine));
       },
     );
   };

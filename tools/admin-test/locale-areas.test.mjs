@@ -3,7 +3,8 @@
 // no module can draw a key whose text is not loaded by then:
 //  - the shell (main.ts and what it imports statically) uses core keys only;
 //  - a lazy entry's modules use core keys, or keys of the areas that entry loads;
-//  - every import() call site also calls loadArea() for those areas, in its own block;
+//  - every import() that mounts a screen sits in a `Promise.all([import(...), loadArea(...)])` with
+//    those areas, so the mount waits for its own text (a `void import(...)` warm-up draws nothing);
 //  - CORE_KEYS lists exactly the lazy-prefix keys the shell uses (none missing, none stale).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -137,25 +138,27 @@ test("a lazy entry's modules use only core keys and the keys of the areas it loa
 function masked(text) {
   return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g, (m) => m[0] + " ".repeat(m.length - 2) + m[m.length - 1]);
 }
-/** The `{...}` block around `index` (the whole file at top level): where a call site's own `loadArea` calls live. */
-function blockAround(text, index) {
+/** The `[...]` of the `Promise.all([` whose element the import at `index` is, or `null` when it is in none. */
+function allArray(text, index) {
   const code = masked(text);
   let depth = 0;
-  let start = 0;
+  let start = -1;
   for (let i = index - 1; i >= 0; i--) {
-    if (code[i] === "}") depth++;
-    else if (code[i] === "{" && depth-- === 0) {
-      start = i;
+    const c = code[i];
+    if (c === "]" || c === ")" || c === "}") depth++;
+    else if (c === "(" || c === "{" || c === "[") {
+      if (depth-- > 0) continue;
+      if (c === "[" && /Promise\.all\(\s*$/.test(code.slice(Math.max(0, i - 20), i))) start = i;
       break;
     }
   }
-  if (start === 0 && code[0] !== "{") return text;
+  if (start < 0) return null;
   depth = 0;
   for (let i = start; i < code.length; i++) {
-    if (code[i] === "{") depth++;
-    else if (code[i] === "}" && --depth === 0) return text.slice(start, i + 1);
+    if (code[i] === "[") depth++;
+    else if (code[i] === "]" && --depth === 0) return text.slice(start, i + 1);
   }
-  return text.slice(start);
+  return null;
 }
 const RESOLVE = (from, spec) => {
   const base = SRC + [...from.slice(SRC.length).split("/").slice(0, -1), ...spec.split("/")].reduce((a, p) => (p === ".." ? a.slice(0, -1) : p === "." ? a : [...a, p]), []).join("/");
@@ -178,12 +181,17 @@ test("every import() call site loads the areas its target needs, beyond what its
       const target = RESOLVE(from, site[1]);
       if (target === undefined || LOADS[rel(target)] === undefined) continue; // a fixture, the mock, or no text
       const line = text.slice(0, site.index).split("\n").length;
-      const block = blockAround(text, site.index);
-      for (const a of LOADS[rel(target)].filter((x) => !have.has(x))) {
+      const need = LOADS[rel(target)].filter((x) => !have.has(x));
+      const warmUp = /\bvoid\s+$/.test(text.slice(0, site.index)) && text.startsWith(".catch(() => undefined)", site.index + site[0].length);
+      if (need.length === 0 || warmUp) continue; // a warm-up draws nothing
+      const all = allArray(text, site.index);
+      assert.ok(all, `${from}:${line} imports ${rel(target)}, whose text is not loaded yet: write Promise.all([import(...), loadArea(...)])`);
+      for (const a of need) {
         checked++;
-        assert.ok(block.includes(`loadArea("${a}")`), `${from}:${line} imports ${rel(target)} but its block never calls loadArea("${a}")`);
+        assert.ok(all.includes(`loadArea("${a}")`), `${from}:${line} imports ${rel(target)} but its Promise.all never waits for loadArea("${a}")`);
       }
     }
   }
-  assert.ok(checked >= 20, `only ${checked} (site, area) pairs were checked: the call-site scan lost its sites`);
+  // 16 = the mounts today (warm-ups `void import(...)` are not counted): a drop means the scan lost sites.
+  assert.ok(checked >= 16, `only ${checked} (site, area) pairs were checked: the call-site scan lost its sites`);
 });

@@ -14,7 +14,7 @@ import { screen } from "./screens";
 import { shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
-import { closePop, failed, followNetwork, loadingRows, offlineBanner, toast } from "./ui";
+import { chunkFailed, closePop, failed, followNetwork, loadingRows, offlineBanner, toast } from "./ui";
 
 const boot = readBoot();
 initI18n(boot, await loadText(boot.lang));
@@ -77,10 +77,8 @@ async function editor(route: Route): Promise<void> {
     const user = me?.ok ? me.value.id : 0;
     await mountEditor({ root, api, post, user, upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role), lang: boot.lang, nonce: boot.nonce, offline: () => forceOffline || !navigator.onLine });
   } catch (e) {
-    // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-    console.error("admin: editor failed to load", e);
     const main = shell(root, "posts", boot.site, me?.ok ? me.value : undefined, signOut);
-    main.append(failed({ code: "network", status: 0 }, () => void editor(route)));
+    main.append(chunkFailed("editor", e, () => void editor(route), () => forceOffline || !navigator.onLine));
   }
 }
 
