@@ -1,8 +1,8 @@
 /**
  * Settings > Webhooks: the owner's list of addresses that hear about posts (create, switch on/off,
- * delete). Over `/api/v1/webhooks` (issue #180). Its own chunk, loaded by settings.ts. The signing
- * secret comes back once, in the create answer; it lives in this module's DOM until the owner is
- * done with it or leaves, and nowhere else.
+ * delete, new secret). Over `/api/v1/webhooks` (issues #180, #210). Its own chunk, loaded by
+ * settings.ts. The signing secret comes back once, in the create or rotate answer; it lives in this
+ * module's DOM until the owner is done with it or leaves, and nowhere else.
  */
 
 import type { Api, ApiError } from "../api/client";
@@ -169,6 +169,8 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
     sw.addEventListener("change", () => void toggle(w, sw));
     const del = h("button", { class: "btn danger", type: "button", "data-act": "delete", "aria-describedby": urlId }, t("admin.webhooks.delete"));
     del.addEventListener("click", () => confirmDelete(w, del));
+    const rot = h("button", { class: "btn", type: "button", "data-act": "rotate", "aria-describedby": urlId }, t("admin.webhooks.rotate"));
+    rot.addEventListener("click", () => confirmRotate(w, rot));
     return h(
       "div",
       { class: "item", "data-id": String(w.id) },
@@ -185,7 +187,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
         // The last delivery is its own line, in its state's colour.
         h("span", { class: "pk-meta wh-last", "data-state": w.last_delivery?.state ?? "none" }, lastText(w.last_delivery)),
       ),
-      h("div", { class: "wh-act" }, h("label", { class: "sw-hit" }, sw), del),
+      h("div", { class: "wh-act" }, h("label", { class: "sw-hit" }, sw), rot, del),
     );
   }
 
@@ -256,6 +258,54 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
       anchor,
       h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, t("admin.webhooks.delete_title")), h("p", { class: "hint" }, t("admin.webhooks.delete_hint", { url: w.url }))), msg, h("div", { class: "btn-row end" }, cancel, go)),
       t("admin.webhooks.delete"),
+    );
+  }
+
+  /** No overlap (docs/ARCHITECTURE.md): the old secret stops at once, so the owner confirms first. */
+  function confirmRotate(w: WebhookItem, anchor: HTMLElement): void {
+    const msg = h("div", { class: "auth-alert", role: "alert" });
+    const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
+    const go = h("button", { class: "btn danger", type: "button" }, t("admin.webhooks.rotate_submit"));
+    go.addEventListener("click", () => {
+      if (busy || o.offline()) return;
+      busy = true;
+      msg.textContent = "";
+      cancel.disabled = true;
+      go.disabled = true;
+      go.textContent = t("admin.webhooks.rotate_busy");
+      void api.call<WebhookCreated>("POST", `/api/v1/webhooks/${w.id}/secret`).then((r) => {
+        busy = false;
+        cancel.disabled = false;
+        go.disabled = false;
+        go.textContent = t("admin.webhooks.rotate_submit");
+        if (!r.ok) {
+          logFailure(`rotating the secret of webhook ${w.id}`, r.error);
+          const f = classify(r.error);
+          if (f === "gone") {
+            closePop(false);
+            return gone(w.id);
+          }
+          msg.textContent = say(f, r.error);
+          return;
+        }
+        closePop(false);
+        // The answer is the webhook as written; its last delivery has not changed.
+        const { secret, ...hook } = r.value;
+        items = items.map((x) => (x.id === w.id ? { ...hook, last_delivery: w.last_delivery } : x));
+        draw();
+        showSecret(hook.url, secret);
+      });
+    });
+    openPop(
+      anchor,
+      h(
+        "div",
+        { class: "confirm" },
+        h("div", { class: "confirm-q" }, h("strong", {}, t("admin.webhooks.rotate_title")), h("p", { class: "hint" }, t("admin.webhooks.rotate_hint", { url: w.url }))),
+        msg,
+        h("div", { class: "btn-row end" }, cancel, go),
+      ),
+      t("admin.webhooks.rotate"),
     );
   }
 

@@ -1,12 +1,13 @@
-//! Outgoing webhooks (issue #180): list, create, enable or disable, delete. Owner work
-//! (`settings.manage`), like the other site settings; an owner-scope token may do it too.
-//! The signing secret is shown once, in the create answer, and never logged: the system log
-//! gets the webhook id, its host and events, never its full URL (a path may carry a token).
+//! Outgoing webhooks (issues #180, #210): list, create, enable or disable, delete, rotate the
+//! secret. Owner work (`settings.manage`), like the other site settings; an owner-scope token may
+//! do it too. The signing secret is shown once, in the create or rotate answer, and never logged:
+//! the system log gets the webhook id, its host and events, never its full URL (a path may carry
+//! a token).
 
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{LastDelivery, Webhook, WebhookStore};
 use plumblog_syslog::EventKind;
-use plumblog_webhook::{Policy, WebhookEvent, create_webhook, ssrf};
+use plumblog_webhook::{Policy, WebhookEvent, create_webhook, rotate_secret, ssrf};
 
 use super::Input;
 use super::export::invalid;
@@ -194,6 +195,36 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     ctx.store.delete_webhook(w.id).await?;
     log(ctx, p, &w, "webhook.delete").await;
     Ok(Reply::empty())
+}
+
+/// `POST /api/v1/webhooks/{id}/secret`: 200 with the webhook as written and its new `whsec_`
+/// secret, once. The old secret stops working at once (no overlap, docs/ARCHITECTURE.md).
+/// One write, no read after it: a failed read would lose the only copy of the new secret.
+pub async fn rotate(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    let raw = raw_key(&ctx.env);
+    let made = match rotate_secret(&ctx.store, &WebCrypto, raw.as_deref(), input.id()).await {
+        Ok(m) => m,
+        Err(e) => {
+            let rid = ctx.request_id.as_str();
+            if e.code == ErrorCode::WebhookKeyInvalid {
+                worker::console_error!("[{rid}] webhook.rotate failed: {e}");
+                // The owner must set the Worker secret: say so where they look.
+                let event = p
+                    .event(ctx, EventKind::Error)
+                    .subject("webhook.rotate_secret")
+                    .error(e.code);
+                ctx.syslog(event).await;
+            } else if e.code != ErrorCode::NotFound {
+                worker::console_error!("[{rid}] webhook.rotate failed: {e}");
+            }
+            return Err(e);
+        }
+    };
+    log(ctx, p, &made.webhook, "webhook.secret_rotated").await;
+    Ok(Reply::json(
+        200,
+        webhook_json(&made.webhook, Some(&made.secret)),
+    ))
 }
 
 #[cfg(test)]

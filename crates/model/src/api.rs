@@ -233,6 +233,7 @@ pub enum RouteId {
     WebhookCreate,
     WebhookUpdate,
     WebhookDelete,
+    WebhookRotateSecret,
     UserList,
     LogList,
     UserRole,
@@ -906,6 +907,17 @@ pub const ROUTES: &[Route] = &[
         204,
         "none",
     ),
+    // A new `whsec_` secret, in the answer once; the old one stops working at once (no
+    // overlap: a leaked secret must). Answer: the webhook as written, plus the secret.
+    route(
+        RouteId::WebhookRotateSecret,
+        Method::Post,
+        "/api/v1/webhooks/{id}/secret",
+        SETTINGS,
+        ID,
+        200,
+        "webhook_created",
+    ),
     route(
         RouteId::UserList,
         Method::Get,
@@ -1170,6 +1182,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::WebhookCreate => Some("webhook_create"),
         RouteId::WebhookUpdate => Some("webhook_update"),
         RouteId::WebhookDelete => Some("webhook_delete"),
+        RouteId::WebhookRotateSecret => Some("webhook_rotate_secret"),
         RouteId::UserList => Some("user_list"),
         RouteId::LogList => Some("log_list"),
         RouteId::PostList => Some("post_list"),

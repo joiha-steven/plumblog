@@ -1,5 +1,5 @@
 // Settings > Webhooks (web/admin/src/webhooks) in happy-dom against a fake Api: list, create with the
-// secret shown once, switch, delete with a confirm, field errors under their fields, a vanished
+// secret shown once, switch, delete and new secret with a confirm, field errors under their fields, a vanished
 // webhook, offline, and the pure error mapping.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -73,6 +73,10 @@ function setup({ hooks = HOOKS(), offline = false, refuse = {} } = {}) {
       if (key === "POST /api/v1/webhooks") return { ok: true, value: { ...hook(9, body.url, body.events), secret: "whsec_SECRET" } };
       if ((r = /^PATCH \/api\/v1\/webhooks\/(\d+)$/.exec(key))) return { ok: true, value: { ...hooks.find((x) => x.id === Number(r[1])), enabled: body.enabled } };
       if (/^DELETE \/api\/v1\/webhooks\/\d+$/.test(key)) return { ok: true, value: undefined };
+      if ((r = /^POST \/api\/v1\/webhooks\/(\d+)\/secret$/.exec(key))) {
+        const { last_delivery: _, ...bare } = hooks.find((x) => x.id === Number(r[1]));
+        return { ok: true, value: { ...bare, secret: "whsec_NEW" } };
+      }
       throw new Error(`unexpected ${key}`);
     },
   };
@@ -314,4 +318,79 @@ test("offline: the list stays, every control that writes is off and the reason s
   s.go(false);
   assert.ok(writers().every((b) => !b.disabled));
   assert.ok($(s.box, "p.hint[hidden]"));
+});
+
+const rotate = async (s, id) => {
+  btn(s.box.querySelector(`.item[data-id="${id}"]`), T("rotate")).click();
+  await settle();
+  return document.querySelector(".pop");
+};
+
+test("new secret asks first and says the receiver rejects deliveries until updated; cancel sends nothing", async () => {
+  const s = await ready();
+  const pop = await rotate(s, 1);
+  assert.match(pop.textContent, new RegExp(T("rotate_title").replace("?", "\\?")));
+  assert.ok(pop.textContent.includes(T("rotate_hint", { url: "https://a.example.com/x" })));
+  assert.ok(pop.textContent.includes("The receiving service will reject deliveries until you paste the new secret there."));
+  btn(pop, "Cancel").click();
+  await settle();
+  assert.equal(s.writes().length, 0);
+  assert.equal($(s.box, "input[readonly]"), null);
+});
+
+test("confirming a new secret posts once, shows it once with Copy like after create, and keeps the row and its last delivery", async () => {
+  const s = await ready({ hooks: [hook(1, "https://a.example.com/x", ["post.published"], false, last("delivered", 1, 204, null)), hook(2, "https://b.example.com/y")] });
+  btn(await rotate(s, 1), T("rotate_submit")).click();
+  await settle();
+  assert.deepEqual(s.writes(), [{ method: "POST", path: "/api/v1/webhooks/1/secret", body: undefined }]);
+  assert.equal(document.querySelector(".pop"), null, "the confirm closed");
+  assert.equal($(s.box, "input[readonly]").value, "whsec_NEW");
+  assert.equal(s.box.querySelectorAll("input[readonly]").length, 1);
+  assert.ok(s.box.textContent.includes(T("secret_once")));
+  assert.ok(s.box.textContent.includes(T("secret_title", { host: "a.example.com" })));
+  const row = s.box.querySelector('.item[data-id="1"]');
+  assert.match($(row, ".wh-last").textContent, /delivered \(HTTP 204\)/);
+  assert.equal($(row, ".sw").checked, false);
+  assert.deepEqual([...s.box.querySelectorAll(".item")].map((r) => r.dataset.id), ["2", "1"]);
+  btn(s.box, T("copy")).click();
+  await settle();
+  assert.equal(copied, "whsec_NEW");
+  btn(s.box, T("done")).click();
+  assert.ok(!s.box.textContent.includes("whsec_NEW"), "shown once: gone after done");
+});
+
+test("a refused new secret says why in the confirm, shows no secret; a bad key gets its own words", async () => {
+  for (const [error, text] of [
+    [{ code: "webhook.key_invalid", status: 503 }, T("err_key")],
+    [{ code: "internal", status: 500 }, T("err_other", { code: "internal" })],
+    [{ code: "network", status: 0 }, T("err_network")],
+  ]) {
+    const s = await ready({ refuse: { "POST /api/v1/webhooks/1/secret": error } });
+    const pop = await rotate(s, 1);
+    btn(pop, T("rotate_submit")).click();
+    await settle();
+    assert.equal($(pop, ".auth-alert").textContent, text, error.code);
+    assert.equal($(s.box, "input[readonly]"), null);
+    assert.equal(s.box.querySelectorAll(".item").length, 2);
+    m.closePop(false);
+  }
+});
+
+test("a new secret for a webhook already gone (404): the row goes, the list is read again, no secret", async () => {
+  const s = await ready({ refuse: { "POST /api/v1/webhooks/1/secret": { code: "store.not_found", status: 404 } } });
+  btn(await rotate(s, 1), T("rotate_submit")).click();
+  await settle();
+  assert.equal(document.querySelector(".pop"), null);
+  assert.equal(s.calls.filter((c) => c.method === "GET").length, 2);
+  assert.equal($(s.box, "input[readonly]"), null);
+});
+
+test("offline: New secret is off, and a confirm left open sends nothing", async () => {
+  const s = await ready();
+  const pop = await rotate(s, 1);
+  s.go(true);
+  assert.ok([...s.box.querySelectorAll('[data-act="rotate"]')].every((b) => b.disabled));
+  btn(pop, T("rotate_submit")).click();
+  await settle();
+  assert.equal(s.writes().length, 0);
 });

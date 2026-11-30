@@ -2,8 +2,9 @@
  * The mock's webhooks (`/api/v1/webhooks`, Settings): in memory, five samples (one with a very long
  * address; one last delivery in each state, and none); `?webhooks=long` gives the failed delivery an error code with no words and no breaks; `?webhooks=0` starts with none, `error` fails the list, and `blocked|events|key|limit` make a
  * create fail as the server does (`webhook.url_blocked` under the address, `input.invalid` on events, 503
- * `webhook.key_invalid`, `webhook.limit_reached`); `gone` makes a switch or delete answer 404;
- * `?role=writer`: 403. The secret is made up and shown once, as the real one.
+ * `webhook.key_invalid`, `webhook.limit_reached`); `gone` makes a switch, delete or new secret answer 404, `rotatekey` makes a new secret answer 503
+ * `webhook.key_invalid`;
+ * `?role=writer`: 403. The secrets are made up and shown once, as the real ones.
  */
 
 import { type JsonBody, type Method, type Result, fail } from "./client";
@@ -32,7 +33,7 @@ export function webhooksMock(params: URLSearchParams) {
         ];
 
   return async <T>(method: Method, path: string, body: Body): Promise<Result<T> | undefined> => {
-    const m = /^\/api\/v1\/webhooks(?:\/(\d+))?$/.exec(path);
+    const m = /^\/api\/v1\/webhooks(?:\/(\d+)(\/secret)?)?$/.exec(path);
     if (!m) return undefined;
     const mode = params.get("mock");
     if (mode === "loading") await new Promise(() => undefined);
@@ -53,6 +54,11 @@ export function webhooksMock(params: URLSearchParams) {
     }
     const target = hooks.find((x) => x.id === Number(m[1]));
     if (flag === "gone" || !target) return fail("store.not_found", 404);
+    if (m[2] !== undefined) {
+      if (method !== "POST") return fail("api.not_found", 404);
+      if (flag === "rotatekey") return fail("webhook.key_invalid", 503);
+      return { ok: true, value: { ...bare(target), secret: "whsec_Rt7nW2xJcQ5vHs9LpK0aZe4UyMbG8dFiN3oT6rVq1kA=" } as T };
+    }
     if (method === "PATCH") {
       if (typeof body?.["enabled"] !== "boolean") return fail("input.invalid", 400, { field: "enabled" });
       target.enabled = body["enabled"];

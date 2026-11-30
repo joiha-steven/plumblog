@@ -514,6 +514,28 @@ const STATES = [
     },
   ],
   [
+    "webhooks-rotate-confirm",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await (await centred(page.locator('.item[data-id="2"] [data-act=rotate]'))).click();
+      await page.waitForSelector(".confirm");
+      await settle(page, ".pop");
+    },
+  ],
+  [
+    "webhooks-rotated",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await (await centred(page.locator('.item[data-id="2"] [data-act=rotate]'))).click();
+      await page.waitForSelector(".confirm");
+      await (await centred(page.locator(".confirm .btn.danger"))).click();
+      await page.waitForSelector("input[readonly]");
+      await page.locator("input[readonly]").scrollIntoViewIfNeeded();
+    },
+  ],
+  [
     "webhooks-gone",
     "/admin/settings/webhooks?webhooks=gone",
     ".item",

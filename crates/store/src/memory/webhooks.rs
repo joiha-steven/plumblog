@@ -83,6 +83,17 @@ impl WebhookStore for MemoryStore {
         })
     }
 
+    async fn set_webhook_secret(&self, id: i64, secret: &str) -> Result<Webhook> {
+        self.write(|s| {
+            let w = s
+                .webhooks
+                .get_mut(&id)
+                .ok_or_else(|| not_found("webhook", id))?;
+            secret.clone_into(&mut w.secret);
+            Ok(w.clone())
+        })
+    }
+
     async fn delete_webhook(&self, id: i64) -> Result<()> {
         self.write(|s| {
             s.webhooks

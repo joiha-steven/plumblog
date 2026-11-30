@@ -549,6 +549,49 @@ pub async fn webhooks_round_trip<S: Store>(db: &S) -> Check {
     )
 }
 
+/// Rotation (#210): one write of the secret alone, the row as written back, `NotFound`.
+pub async fn webhook_secret_set<S: Store>(db: &S) -> Check {
+    let a = ok(
+        "create_webhook",
+        db.create_webhook(NewWebhook {
+            url: "https://a.example/in".into(),
+            events: "post.published".into(),
+            secret: "old-sealed".into(),
+            enabled: false,
+            created_at: T0,
+        })
+        .await,
+    )?;
+    let before = ok("list_webhooks", db.list_webhooks().await)?
+        .into_iter()
+        .find(|w| w.id == a)
+        .ok_or("webhook missing")?;
+    let got = ok(
+        "set_webhook_secret",
+        db.set_webhook_secret(a, "new-sealed").await,
+    )?;
+    let want = Webhook {
+        secret: "new-sealed".into(),
+        ..before
+    };
+    eq!("set_webhook_secret returns the row", got, want.clone())?;
+    let stored = ok("list_webhooks", db.list_webhooks().await)?
+        .into_iter()
+        .find(|w| w.id == a)
+        .ok_or("webhook missing")?;
+    eq!("only the secret changed", stored, want)?;
+    fails(
+        "set_webhook_secret missing",
+        db.set_webhook_secret(a + 1000, "x").await,
+        ErrorCode::NotFound,
+    )?;
+    eq!(
+        "a missing id adds no row",
+        ok("list_webhooks", db.list_webhooks().await)?.len(),
+        1,
+    )
+}
+
 fn log_query() -> LogQuery<'static> {
     LogQuery {
         limit: 100,
