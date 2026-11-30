@@ -197,7 +197,7 @@ fn the_database_alone_is_exported_without_a_deploy() {
         last_backup_setting(&fake),
         json!({"at": 1_790_000_000, "database": true, "media": null, "complete": false})
     );
-    assert!(!dir.0.join(".blog-deploy.lock").exists());
+    assert!(crate::lock_is_free(&dir.0), "the run released the lock");
 }
 
 #[test]
@@ -525,7 +525,7 @@ fn out_chooses_the_folder_and_a_held_lock_stops_the_run() {
     ));
     assert!(dir.0.join("elsewhere/media/media/a/a.png").exists());
     assert!(!dir.0.join("backups").exists());
-    std::fs::write(dir.0.join(".blog-deploy.lock"), "1\n").unwrap();
+    let _holder = crate::HeldLock::start(&dir.0);
     assert_eq!(code(&backup(&fake, &dir)), Code::DeployLocked);
 }
 

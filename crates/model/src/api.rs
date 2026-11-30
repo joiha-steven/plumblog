@@ -41,7 +41,58 @@ pub const DEFAULT_LIMIT: u32 = 20;
 /// `auth.forbidden`. The origin is what browser writes and passkeys are checked against, so
 /// changing it can lock the owner out, like the `/api/auth` routes tokens may not use. The
 /// Turnstile site key guards sign-in: a leaked owner token must not be able to turn it off.
-pub const SESSION_ONLY_SETTINGS: &[&str] = &["origin", "turnstile_site_key"];
+/// The daily upload cap joins them: a leaked owner token must not lift it and fill R2.
+pub const SESSION_ONLY_SETTINGS: &[&str] =
+    &["origin", "turnstile_site_key", UPLOAD_DAILY_BYTES_SETTING];
+
+/// Setting: most bytes the API stores in a UTC day, originals and sizes together.
+pub const UPLOAD_DAILY_BYTES_SETTING: &str = "upload_daily_bytes";
+/// R2's free tier holds 10 GB, so at 2 GiB a day a leaked token needs at least five days to
+/// fill it, time for the owner to see the log and revoke it. Sizes count too: a tiny
+/// original can carry eight 8 MB sizes.
+pub const DEFAULT_UPLOAD_DAILY_BYTES: i64 = 2 * 1024 * 1024 * 1024;
+
+/// A setting whose value the API checks: an integer in `min..=max`, `default` while unset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IntSetting {
+    pub key: &'static str,
+    pub min: i64,
+    pub max: i64,
+    pub default: i64,
+}
+
+/// Every setting with a checked value; any other key takes any JSON value.
+pub const INT_SETTINGS: &[IntSetting] = &[IntSetting {
+    key: UPLOAD_DAILY_BYTES_SETTING,
+    // 0 stops uploads; 1 TiB is far past any blog's day and well inside D1's exact integers.
+    min: 0,
+    max: 1 << 40,
+    default: DEFAULT_UPLOAD_DAILY_BYTES,
+}];
+
+/// A Cloudflare Workers rate limiting binding: at most `limit` calls per key in `period`
+/// seconds, counted per data centre and approximately (docs/ARCHITECTURE.md, Rate limits).
+/// `blog deploy` and tools/wrangler.dev.toml declare each of [`RATE_LIMITS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RateLimit {
+    pub binding: &'static str,
+    pub limit: u32,
+    pub period: u32,
+}
+
+/// Anonymous searches the cache did not answer, per client address.
+pub const SEARCH_LIMIT: RateLimit = RateLimit {
+    binding: "SEARCH_LIMIT",
+    limit: 30,
+    period: 60,
+};
+/// API and MCP writes, uploads included, per token or session user.
+pub const WRITE_LIMIT: RateLimit = RateLimit {
+    binding: "WRITE_LIMIT",
+    limit: 300,
+    period: 60,
+};
+pub const RATE_LIMITS: &[RateLimit] = &[SEARCH_LIMIT, WRITE_LIMIT];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -207,6 +258,7 @@ pub enum RouteId {
     PostRestore,
     PostDelete,
     TagList,
+    TagTop,
     TagGet,
     TagCreate,
     TagUpdate,
@@ -224,6 +276,15 @@ pub enum RouteId {
     MediaOriginal,
     MediaVariant,
     CommentList,
+    CommentQueue,
+    CommentCounts,
+    CommentModerate,
+    CommentDelete,
+    WebhookList,
+    WebhookCreate,
+    WebhookUpdate,
+    WebhookDelete,
+    WebhookRotateSecret,
     UserList,
     LogList,
     UserRole,
@@ -343,10 +404,16 @@ pub struct Route {
     /// Set where an existing item may be answered instead of a new one.
     pub dedupe: Option<Dedupe>,
     pub status: u16,
+    /// A sentence the reference shows for a behaviour the table cannot express (empty: none).
+    pub note: &'static str,
     /// Name of the response shape; `none` for an empty 204; [`ORIGINAL`] for the stored bytes
     /// themselves.
     pub response: &'static str,
 }
+
+/// `{name}` may be `_active` on the two theme read routes: the theme that renders (never a real
+/// name: those start with a letter). The router serves it through `{name}`; writes refuse it.
+const ACTIVE_THEME_NOTE: &str = "`{name}` may be `_active`: the theme that renders now (read only; PUT and DELETE refuse it, 400 `input.invalid`)";
 
 const WRITE: Access = Access::Require(Permission::WritePost);
 const PUBLISH_OR_ANY: &[Permission] = &[Permission::PublishPost, Permission::EditAnyPost];
@@ -435,6 +502,12 @@ const MEDIA_VARIANT: &[Field] = &[
     query_req("height", Type::Int),
     query_req("sha256", Type::Str),
 ];
+const MODERATE: Access = Access::Require(Permission::ModerateComments);
+const COMMENT_QUEUE: &[Field] = &[
+    query("status", Type::Str),
+    query("cursor", Type::Str),
+    query("limit", Type::Int),
+];
 /// An id-ordered listing: `cursor` is the last id of the previous page.
 const BY_ID: &[Field] = &[query("cursor", Type::Str), query("limit", Type::Int)];
 const LOG: &[Field] = &[
@@ -508,6 +581,7 @@ const fn route(
         variants: None,
         dedupe: None,
         status,
+        note: "",
         response,
     }
 }
@@ -620,6 +694,16 @@ pub const ROUTES: &[Route] = &[
         PAGE_FILTERS,
         200,
         "tag_list",
+    ),
+    // Before `/api/v1/tags/{id}`: the first route whose path matches wins.
+    route(
+        RouteId::TagTop,
+        Method::Get,
+        "/api/v1/tags/top",
+        Access::Read,
+        &[],
+        200,
+        "tag_top",
     ),
     route(
         RouteId::TagGet,
@@ -800,6 +884,98 @@ pub const ROUTES: &[Route] = &[
         200,
         "comment_page",
     ),
+    // The moderation queue: one status (`pending` when absent), oldest first, paged by
+    // (created_at, id); each item names its post's title and public URL.
+    route(
+        RouteId::CommentQueue,
+        Method::Get,
+        "/api/v1/comments/queue",
+        MODERATE,
+        COMMENT_QUEUE,
+        200,
+        "comment_queue_page",
+    ),
+    // Comments per status (the admin's pending badge).
+    route(
+        RouteId::CommentCounts,
+        Method::Get,
+        "/api/v1/comments/counts",
+        MODERATE,
+        &[],
+        200,
+        "comment_counts",
+    ),
+    // `status`: `approved`, `spam` or `trashed`. Approving shows it on the post page at once.
+    route(
+        RouteId::CommentModerate,
+        Method::Put,
+        "/api/v1/comments/{id}/status",
+        MODERATE,
+        &[path("id"), req("status", Type::Str)],
+        204,
+        "none",
+    ),
+    // For good: replies to it go too.
+    route(
+        RouteId::CommentDelete,
+        Method::Delete,
+        "/api/v1/comments/{id}",
+        MODERATE,
+        ID,
+        204,
+        "none",
+    ),
+    // Never the signing secret.
+    route(
+        RouteId::WebhookList,
+        Method::Get,
+        "/api/v1/webhooks",
+        SETTINGS,
+        &[],
+        200,
+        "webhook_list",
+    ),
+    // `url`: https and a public host (as checked again before every send). `events`: a
+    // non-empty array of webhook event codes. The answer holds the `whsec_` secret, once.
+    route(
+        RouteId::WebhookCreate,
+        Method::Post,
+        "/api/v1/webhooks",
+        SETTINGS,
+        &[req("url", Type::Str), req("events", Type::Json)],
+        201,
+        "webhook_created",
+    ),
+    route(
+        RouteId::WebhookUpdate,
+        Method::Patch,
+        "/api/v1/webhooks/{id}",
+        SETTINGS,
+        &[path("id"), req("enabled", Type::Bool)],
+        200,
+        "webhook",
+    ),
+    // Its queued deliveries go too.
+    route(
+        RouteId::WebhookDelete,
+        Method::Delete,
+        "/api/v1/webhooks/{id}",
+        SETTINGS,
+        ID,
+        204,
+        "none",
+    ),
+    // A new `whsec_` secret, in the answer once; the old one stops working at once (no
+    // overlap: a leaked secret must). Answer: the webhook as written, plus the secret.
+    route(
+        RouteId::WebhookRotateSecret,
+        Method::Post,
+        "/api/v1/webhooks/{id}/secret",
+        SETTINGS,
+        ID,
+        200,
+        "webhook_created",
+    ),
     route(
         RouteId::UserList,
         Method::Get,
@@ -938,24 +1114,30 @@ pub const ROUTES: &[Route] = &[
         "theme_list",
     ),
     // Read like theme option values: what a theme declares shows on reader pages anyway.
-    route(
-        RouteId::ThemeDeclarations,
-        Method::Get,
-        "/api/v1/themes/{name}/declarations",
-        Access::Read,
-        DECLARATIONS,
-        200,
-        "option_declarations",
-    ),
-    route(
-        RouteId::ThemeOptions,
-        Method::Get,
-        "/api/v1/themes/{name}/options",
-        Access::Read,
-        OWNER,
-        200,
-        "values",
-    ),
+    Route {
+        note: ACTIVE_THEME_NOTE,
+        ..route(
+            RouteId::ThemeDeclarations,
+            Method::Get,
+            "/api/v1/themes/{name}/declarations",
+            Access::Read,
+            DECLARATIONS,
+            200,
+            "option_declarations",
+        )
+    },
+    Route {
+        note: ACTIVE_THEME_NOTE,
+        ..route(
+            RouteId::ThemeOptions,
+            Method::Get,
+            "/api/v1/themes/{name}/options",
+            Access::Read,
+            OWNER,
+            200,
+            "values",
+        )
+    },
     route(
         RouteId::ThemeOptionPut,
         Method::Put,
@@ -1056,6 +1238,15 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::InviteRevoke => None,
         RouteId::Me => Some("me"),
         RouteId::CommentList => Some("comment_list"),
+        RouteId::CommentQueue => Some("comment_queue"),
+        RouteId::CommentCounts => Some("comment_counts"),
+        RouteId::CommentModerate => Some("comment_moderate"),
+        RouteId::CommentDelete => Some("comment_delete"),
+        RouteId::WebhookList => Some("webhook_list"),
+        RouteId::WebhookCreate => Some("webhook_create"),
+        RouteId::WebhookUpdate => Some("webhook_update"),
+        RouteId::WebhookDelete => Some("webhook_delete"),
+        RouteId::WebhookRotateSecret => Some("webhook_rotate_secret"),
         RouteId::UserList => Some("user_list"),
         RouteId::LogList => Some("log_list"),
         RouteId::PostList => Some("post_list"),
@@ -1066,6 +1257,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::PostRestore => Some("post_restore"),
         RouteId::PostDelete => Some("post_delete"),
         RouteId::TagList => Some("tag_list"),
+        RouteId::TagTop => Some("tag_top"),
         RouteId::TagGet => Some("tag_get"),
         RouteId::TagCreate => Some("tag_create"),
         RouteId::TagUpdate => Some("tag_update"),

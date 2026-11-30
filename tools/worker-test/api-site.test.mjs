@@ -192,7 +192,7 @@ describe("api v1 site", () => {
     assert.ok(put.fields.some((f) => f.name === "value" && f.type === "json"));
     for (const method of ["PUT", "DELETE"]) {
       const r2 = r.json.routes.find((x) => x.method === method && x.path === "/api/v1/settings/{key}");
-      assert.deepEqual(r2.session_only_keys, ["origin", "turnstile_site_key"], method);
+      assert.deepEqual(r2.session_only_keys, ["origin", "turnstile_site_key", "upload_daily_bytes"], method);
     }
     const opts = (kind) => r.json.routes.find((x) => x.method === "GET" && x.path === `/api/v1/${kind}/{name}/options`);
     assert.equal(opts("plugins").access, "plugin.manage");
@@ -587,6 +587,23 @@ describe("api v1 site", () => {
     const back = await api(w, "DELETE", "/api/v1/settings/origin", { as: AS.ownerSession, origin: "https://blog.example" });
     assert.equal(back.status, 204, back.text);
     assert.equal(settingRow("origin"), undefined);
+  });
+
+  test("settings: the site Comments switch (site_comments) is owner only and takes only a boolean", async () => {
+    const path = "/api/v1/settings/site_comments";
+    assert.equal(settingRow("site_comments"), undefined, "unset reads as on");
+    for (const as of [AS.readToken, AS.writerToken, AS.writerSession]) {
+      assertError(await api(w, "PUT", path, { as, body: { value: false } }), 403, "auth.forbidden");
+    }
+    assert.equal(settingRow("site_comments"), undefined);
+    for (const value of ["off", 0, null, "false"]) {
+      assertError(await api(w, "PUT", path, { as: AS.ownerToken, body: { value } }), 400, "input.invalid", "value");
+    }
+    assert.equal((await api(w, "PUT", path, { as: AS.ownerSession, body: { value: false } })).status, 204);
+    assert.equal(settingRow("site_comments"), "false");
+    assert.equal((await api(w, "PUT", path, { as: AS.ownerSession, body: { value: true } })).status, 204);
+    assert.equal(settingRow("site_comments"), "true");
+    assert.equal((await api(w, "DELETE", path, { as: AS.ownerSession })).status, 204);
   });
 
   test("settings: turnstile_site_key is session only; a leaked owner token cannot turn Turnstile off", async () => {

@@ -1,0 +1,1 @@
+- 2026-11-27 Images: AVIF encoded in the browser.

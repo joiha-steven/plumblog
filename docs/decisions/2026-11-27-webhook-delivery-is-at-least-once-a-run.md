@@ -1,0 +1,1 @@
+- 2026-11-27 Webhook delivery is at-least-once: a run that dies mid-send is retried after its lease, so receivers dedupe by `webhook-id`. Each run's deliveries are capped by the 50-subrequest budget, counting D1 calls conservatively.

@@ -1,0 +1,1 @@
+- 2026-11-28 API v1 hardening: duplicate JSON keys found by sorting keyed hashes (not quadratic) and at most 4096 values per document, so any 160 KiB body parses in under 1 ms natively; `origin` and `turnstile_site_key` settable and clearable by a session only; plugin options readable by owners only.

@@ -152,6 +152,25 @@ for f in "$out"/chunks/*.js; do
   case " $(echo $shell_files) " in *" $f "*) continue ;; esac
   check_size "$f" "$CHUNK_JS_BUDGET" "chunk"
 done
+# Soft guard, never a failure. Lighthouse's simulated mobile network lets a request send 3 TCP
+# segments (6 requests active: 4380 bytes) before it waits a round trip, so a Settings chunk on
+# the LCP path whose transfer size (gzip, as served) is over it costs one more 150 ms round
+# trip. That cost issue #223 its 100. The response headers count too (about 250 bytes measured),
+# so the guard adds them to the gzip size. Section chunks: settings, users, options, plugins, webhooks, comments.
+TCP_WINDOW=4380
+HEADERS=250
+node -e '
+  const m = require(process.argv[1]).outputs;
+  const re = /web\/admin\/src\/(settings|users(\/index)?|options\/index|options\/plugins|webhooks\/index|comments\/screen)\.ts$/;
+  for (const f of Object.keys(m)) if (re.test(m[f].entryPoint ?? "")) console.log(f);
+' "$PWD/$meta" | while read -r f; do
+  [ -e "$f" ] || continue
+  size=$(gz "$f")
+  echo "admin-build: settings section $(basename "$f") gzip = $size bytes (one TCP window $TCP_WINDOW, minus ~$HEADERS of headers)"
+  if [ $((size + HEADERS)) -gt "$TCP_WINDOW" ]; then
+    echo "admin-build: WARNING: $(basename "$f") is over one TCP window ($size + $HEADERS > $TCP_WINDOW): on the LCP path it costs a round trip in Lighthouse mobile"
+  fi
+done
 # The auth part: its entry chunks and every chunk they import statically, minus the shell.
 auth_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[3].split("\n")), seen = new Set();

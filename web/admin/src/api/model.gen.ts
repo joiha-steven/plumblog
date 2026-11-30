@@ -26,8 +26,11 @@ export const ERROR_CODES = [
   "webhook.url_blocked",
   "webhook.secret_unreadable",
   "webhook.delivery_failed",
+  "webhook.limit_reached",
   "input.too_complex",
   "post.published_in_future",
+  "redirect.from_invalid",
+  "redirect.from_live",
   "comments.unavailable",
   "comments.closed",
   "comments.name_invalid",
@@ -42,6 +45,8 @@ export const ERROR_CODES = [
   "pages.store_failed",
   "pages.prerender_failed",
   "pages.cleanup_failed",
+  "api.rate_limited",
+  "media.daily_quota",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -107,6 +112,21 @@ export const COMMENT_STATUSES = [
 ] as const;
 export type CommentStatus = (typeof COMMENT_STATUSES)[number];
 
+export const WEBHOOK_EVENTS = [
+  "post.published",
+  "post.updated",
+  "post.deleted",
+] as const;
+export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
+
+export const DELIVERY_STATES = [
+  "waiting",
+  "retrying",
+  "delivered",
+  "failed",
+] as const;
+export type DeliveryState = (typeof DELIVERY_STATES)[number];
+
 export const RENDER_WARNINGS = [
   "markdown.math_invalid",
 ] as const;
@@ -163,6 +183,7 @@ export const LOG_KINDS = [
   "comment.created",
   "comment.moderated",
   "media.missing_sizes",
+  "api.limit_refused",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 
@@ -226,6 +247,18 @@ export interface PostCounts {
   scheduled: number;
   published: number;
   trashed: number;
+  cap: number;
+}
+export interface TagTop {
+  tags: TagUse[];
+  more: boolean;
+}
+export interface TagUse {
+  id: number;
+  slug: string;
+  name: string;
+  posts: number;
+  capped: boolean;
 }
 export interface Comment {
   id: number;
@@ -240,6 +273,52 @@ export interface Comment {
 export interface CommentPage {
   comments: Comment[];
   next_cursor: string | null;
+}
+export interface CommentQueueItem {
+  id: number;
+  post_id: number;
+  post_title: string;
+  post_status: PostStatus;
+  post_url: string | null;
+  author_name: string;
+  body_html: string;
+  status: CommentStatus;
+  created_at: number;
+}
+export interface CommentQueuePage {
+  comments: CommentQueueItem[];
+  next_cursor: string | null;
+}
+export interface CommentCounts {
+  pending: number;
+  approved: number;
+  spam: number;
+  trashed: number;
+  cap: number;
+}
+export interface Webhook {
+  id: number;
+  url: string;
+  events: WebhookEvent[];
+  enabled: boolean;
+  created_at: number;
+}
+export interface WebhookCreated extends Webhook {
+  secret: string;
+}
+export interface WebhookDelivery {
+  event: string;
+  created_at: number;
+  state: DeliveryState;
+  attempts: number;
+  status: number | null;
+  error: string | null;
+}
+export interface WebhookItem extends Webhook {
+  last_delivery: WebhookDelivery | null;
+}
+export interface WebhookList {
+  webhooks: WebhookItem[];
 }
 export interface User {
   id: number;
@@ -492,6 +571,18 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "scheduled": "integer",
     "published": "integer",
     "trashed": "integer",
+    "cap": "integer",
+  },
+  "tag_top": {
+    "tags": "shape:tag_use[]",
+    "more": "boolean",
+  },
+  "tag_use": {
+    "id": "integer",
+    "slug": "string",
+    "name": "string",
+    "posts": "integer",
+    "capped": "boolean",
   },
   "comment": {
     "id": "integer",
@@ -506,6 +597,62 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "comment_page": {
     "comments": "shape:comment[]",
     "next_cursor": "string|null",
+  },
+  "comment_queue_item": {
+    "id": "integer",
+    "post_id": "integer",
+    "post_title": "string",
+    "post_status": "code:POST_STATUSES",
+    "post_url": "string|null",
+    "author_name": "string",
+    "body_html": "string",
+    "status": "code:COMMENT_STATUSES",
+    "created_at": "integer",
+  },
+  "comment_queue_page": {
+    "comments": "shape:comment_queue_item[]",
+    "next_cursor": "string|null",
+  },
+  "comment_counts": {
+    "pending": "integer",
+    "approved": "integer",
+    "spam": "integer",
+    "trashed": "integer",
+    "cap": "integer",
+  },
+  "webhook": {
+    "id": "integer",
+    "url": "string",
+    "events": "code:WEBHOOK_EVENTS[]",
+    "enabled": "boolean",
+    "created_at": "integer",
+  },
+  "webhook_created": {
+    "id": "integer",
+    "url": "string",
+    "events": "code:WEBHOOK_EVENTS[]",
+    "enabled": "boolean",
+    "created_at": "integer",
+    "secret": "string",
+  },
+  "webhook_delivery": {
+    "event": "string",
+    "created_at": "integer",
+    "state": "code:DELIVERY_STATES",
+    "attempts": "integer",
+    "status": "integer|null",
+    "error": "string|null",
+  },
+  "webhook_item": {
+    "id": "integer",
+    "url": "string",
+    "events": "code:WEBHOOK_EVENTS[]",
+    "enabled": "boolean",
+    "created_at": "integer",
+    "last_delivery": "shape:webhook_delivery|null",
+  },
+  "webhook_list": {
+    "webhooks": "shape:webhook_item[]",
   },
   "user": {
     "id": "integer",

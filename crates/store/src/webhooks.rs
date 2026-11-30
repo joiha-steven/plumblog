@@ -2,6 +2,12 @@
 
 use plumblog_model::Result;
 
+/// Most webhooks a site keeps. One event queues a delivery per webhook, and a normal cron run
+/// sends at most 15 (the Worker's `webhooks::delivery_limit`, a test there ties the two), so
+/// with this many an event reaches every receiver in the next run even when the sends after
+/// the response were skipped. Far more than a blog notifies.
+pub const MAX_WEBHOOKS: usize = 15;
+
 /// A row of `webhooks`. `secret` is readable by design: deliveries are signed with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Webhook {
@@ -26,13 +32,75 @@ pub struct NewWebhook {
 // Workers are single-threaded, so futures need not be `Send` (see plumblog_auth::Crypto).
 #[allow(async_fn_in_trait)]
 pub trait WebhookStore {
+    /// `WebhookLimit` when [`MAX_WEBHOOKS`] exist already, checked in the same write, so two
+    /// creates at once cannot pass it together.
     async fn create_webhook(&self, webhook: NewWebhook) -> Result<i64>;
     /// Ordered by id.
     async fn list_webhooks(&self) -> Result<Vec<Webhook>>;
+    /// Like [`Self::list_webhooks`], each with its newest delivery (highest id) if any, in one
+    /// read of at most one delivery row per webhook; never the payload.
+    async fn list_webhooks_with_last_delivery(
+        &self,
+    ) -> Result<Vec<(Webhook, Option<LastDelivery>)>>;
     /// Writes every field except `id` and `created_at`. `NotFound`.
     async fn update_webhook(&self, webhook: &Webhook) -> Result<()>;
+    /// Replaces only the (sealed) secret, in one write, and returns the row as written, so a
+    /// rotation needs no read after it and cannot undo a concurrent enable or disable.
+    /// `NotFound`.
+    async fn set_webhook_secret(&self, id: i64, secret: &str) -> Result<Webhook>;
     /// `NotFound`.
     async fn delete_webhook(&self, id: i64) -> Result<()>;
+}
+
+/// Where a delivery stands, derived from its row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeliveryState {
+    /// Queued, no attempt started.
+    Waiting,
+    /// Attempted and due (or leased) again.
+    Retrying,
+    Delivered,
+    /// Given up.
+    Failed,
+}
+
+impl DeliveryState {
+    /// The code the API and admin use.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Retrying => "retrying",
+            Self::Delivered => "delivered",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// The newest delivery of a webhook: the row without its payload and message id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LastDelivery {
+    pub event: String,
+    pub created_at_ms: i64,
+    pub attempts: i64,
+    pub next_at_ms: Option<i64>,
+    pub last_status: Option<i64>,
+    pub last_error: Option<String>,
+}
+
+impl LastDelivery {
+    #[must_use]
+    pub fn state(&self) -> DeliveryState {
+        if self.attempts == 0 {
+            DeliveryState::Waiting
+        } else if self.next_at_ms.is_some() {
+            DeliveryState::Retrying
+        } else if self.last_error.is_some() {
+            DeliveryState::Failed
+        } else {
+            DeliveryState::Delivered
+        }
+    }
 }
 
 /// A delivery to queue (`webhook_deliveries`): due at once (`next_at_ms = created_at_ms`),
@@ -101,4 +169,41 @@ pub trait DeliveryStore {
     /// Deletes at most `limit` finished rows created before `created_before_ms`, oldest
     /// first (`created_at_ms`, id); returns how many went. Pending rows are never pruned.
     async fn prune_deliveries(&self, created_before_ms: i64, limit: u32) -> Result<u64>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DeliveryState, LastDelivery};
+
+    fn row(attempts: i64, next: Option<i64>, error: Option<&str>) -> LastDelivery {
+        LastDelivery {
+            event: "post.published".into(),
+            created_at_ms: 1,
+            attempts,
+            next_at_ms: next,
+            last_status: None,
+            last_error: error.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn state_follows_the_row() {
+        use DeliveryState::{Delivered, Failed, Retrying, Waiting};
+        assert_eq!(row(0, Some(1), None).state(), Waiting);
+        assert_eq!(row(1, Some(9), Some("status")).state(), Retrying);
+        assert_eq!(row(2, Some(9), None).state(), Retrying, "leased, in flight");
+        assert_eq!(row(1, None, None).state(), Delivered);
+        assert_eq!(row(3, None, Some("status")).state(), Failed);
+    }
+
+    /// The admin's generated state list (`shape::DELIVERY_STATES`) is this enum.
+    #[test]
+    fn shape_list_matches_the_enum() {
+        use DeliveryState::{Delivered, Failed, Retrying, Waiting};
+        let codes: Vec<_> = [Waiting, Retrying, Delivered, Failed]
+            .iter()
+            .map(|s| s.as_str())
+            .collect();
+        assert_eq!(plumblog_model::shape::DELIVERY_STATES, codes);
+    }
 }

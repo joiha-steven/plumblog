@@ -1,0 +1,1 @@
+- 2026-11-27 Comments built, off by default. Email/newsletter deferred.

@@ -738,19 +738,25 @@ fn size_findings(
 /// Templates added after themes were first pushed: a theme without one is still served (the
 /// default theme's template fills in), so this is a warning.
 fn fallback_template_findings(files: &DirFiles) -> Vec<Finding> {
-    ["series.html", "author.html"]
-        .into_iter()
-        .filter(|name| files.read(&format!("templates/{name}")).is_none())
-        .map(|name| {
-            Finding::new(
-                Level::Warning,
-                Kind::ThemeTemplateDefault,
-                format!("templates/{name}").as_str(),
-                None,
-            )
-            .arg("file", name)
-        })
-        .collect()
+    [
+        "series.html",
+        "author.html",
+        "tags.html",
+        "series-index.html",
+        "archive-index.html",
+    ]
+    .into_iter()
+    .filter(|name| files.read(&format!("templates/{name}")).is_none())
+    .map(|name| {
+        Finding::new(
+            Level::Warning,
+            Kind::ThemeTemplateDefault,
+            format!("templates/{name}").as_str(),
+            None,
+        )
+        .arg("file", name)
+    })
+    .collect()
 }
 
 /// Renders every page kind over the sample blog; each failure or missing text key is a

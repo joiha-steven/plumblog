@@ -43,6 +43,34 @@ export function failed(err: ApiError, retry: () => void): HTMLElement {
   );
 }
 
+/** A lazy chunk that did not load (offline, or a deploy renamed it). Logged; online, a retry reloads the page, since the old name is gone for good. */
+export function chunkFailed(what: string, e: unknown, retry: () => void, offline: () => boolean): HTMLElement {
+  console.error(`admin: ${what} failed to load`, e);
+  return failed({ code: "network", status: 0 }, offline() ? retry : () => location.reload());
+}
+
+/**
+ * Keeps the heading settings.ts already drew (a new equal-size one drawn later would become the LCP)
+ * or draws it with skeleton rows; `below` swaps everything under it.
+ */
+export function sectionTop(box: HTMLElement, title: string, ...lines: string[]): { top: HTMLElement; below: (...nodes: Node[]) => void } {
+  const first = box.firstElementChild;
+  const early = first instanceof HTMLElement && first.matches("header.sec") ? first : null;
+  const top = early ?? secHeader(title, ...lines);
+  if (!early) box.replaceChildren(top, loadingRows(3));
+  return {
+    top,
+    below: (...nodes) => {
+      while (top.nextSibling) top.nextSibling.remove();
+      top.after(...nodes);
+    },
+  };
+}
+
+/** A section's heading and intro lines. Settings draws it before the section's own chunk has loaded. */
+export const secHeader = (title: string, ...lines: string[]): HTMLElement =>
+  h("header", { class: "sec" }, h("h2", {}, title), ...lines.map((l) => h("p", { class: "hint" }, l)));
+
 /** Placeholder rows while a list loads; widths vary so it reads as text, not a grid. */
 export function loadingRows(n = 5): HTMLElement {
   const widths = ["45%", "60%", "38%", "52%", "41%"];
@@ -81,17 +109,18 @@ export function offlineBanner(): HTMLElement {
   );
 }
 
-let pop: { el: HTMLElement; anchor: HTMLElement } | undefined;
+let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined } | undefined;
 
 export function closePop(refocus = true): void {
   if (!pop) return;
-  const { el, anchor } = pop;
+  const { el, anchor, onClose } = pop;
   pop = undefined;
   el.remove();
   anchor.setAttribute("aria-expanded", "false");
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", onKey, true);
   if (refocus) anchor.focus();
+  onClose?.();
 }
 
 function outside(e: Event): void {
@@ -116,6 +145,8 @@ export interface PopOptions {
   keepFocus?: boolean;
   /** Below the anchor instead of beside it. */
   below?: boolean;
+  /** Called once it has closed, however that happened. */
+  onClose?: () => void;
 }
 
 export function openPop(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions = {}): HTMLElement | undefined {
@@ -145,7 +176,7 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
   el.style.left = `${Math.max(edge, Math.min(x, vw - p.width - edge))}px`;
   el.style.top = `${Math.max(edge, y)}px`;
   anchor.setAttribute("aria-expanded", "true");
-  pop = { el, anchor };
+  pop = { el, anchor, onClose: o.onClose };
   setTimeout(() => document.addEventListener("pointerdown", outside, true));
   document.addEventListener("keydown", onKey, true);
   if (!o.keepFocus) el.querySelector<HTMLElement>("input, button, a")?.focus();

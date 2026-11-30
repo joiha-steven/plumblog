@@ -341,36 +341,8 @@ fn put_record(run: &mut Run, rec: &DeployRecord) -> Result<(), Failure> {
     )
 }
 
-/// One setup, deploy or rollback at a time per site folder: two runs would race on the
-/// migrations and the state file. A lock left by a crash is named in the error, to be
-/// removed by hand.
-pub(crate) struct Lock(PathBuf);
-
-pub const LOCK_FILE: &str = ".blog-deploy.lock";
-
-impl Lock {
-    pub(crate) fn take(cx: &Context) -> Result<Self, Failure> {
-        let p = cx.dir.join(LOCK_FILE);
-        match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-            Ok(mut f) => {
-                let _ = writeln!(f, "{}", std::process::id());
-                Ok(Self(p))
-            }
-            Err(e) => Err(Failure::new(
-                Code::DeployLocked,
-                cx.text,
-                key!("cli.error.deploy_locked"),
-                &[("path", p.display().to_string()), ("reason", e.to_string())],
-            )),
-        }
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
+pub use crate::lock::LOCK_FILE;
+pub(crate) use crate::lock::Lock;
 
 /// What the export is for: only the wording of its failures differs.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -484,6 +456,22 @@ fn upload_assets(run: &mut Run, site: &Site, b: &Bundle) -> Result<ApiToken, Fai
     }
 }
 
+/// The rate limit `namespace_id` of `binding` on the site with script marker `marker`: a
+/// positive integer (as text, `1..=i32::MAX`) from FNV-1a over both, so it is the same on
+/// every deploy of the site and differs between sites and bindings (a collision needs two
+/// random markers to meet in 2^31). A lost state file means a new marker and fresh counters,
+/// which is harmless.
+#[must_use]
+pub fn ratelimit_namespace(marker: &str, binding: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in marker.bytes().chain([0]).chain(binding.bytes()) {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    let max = u64::from(i32::MAX.unsigned_abs());
+    (h % max + 1).to_string()
+}
+
 /// A new version, not deployed: multipart with `metadata` and every module (part name and
 /// file name = module name, types as wrangler's `moduleTypeMimeType`). Secrets are kept by
 /// `keep_bindings`, never re-sent.
@@ -494,7 +482,7 @@ fn upload_version(
     b: &Bundle,
     assets_jwt: &ApiToken,
     theme: Option<&ThemeRecord>,
-) -> Result<String, Failure> {
+) -> Result<(String, Option<String>), Failure> {
     // Every version carries the marker, so setup keeps recognising the script; a site set up
     // before markers gets one now.
     let marker = if let Some(m) = run.state.script_marker.clone() {
@@ -545,10 +533,77 @@ fn upload_version(
                 })?;
             list.push(json!({"type": "plain_text", "name": THEME_TAG_BINDING, "text": tag}));
         }
+        // As wrangler 4.160.0 sends `[[ratelimits]]`. Counters are per namespace on the
+        // account, so each site gets its own ids (from its marker) and never shares them.
+        for l in plumblog_model::api::RATE_LIMITS {
+            list.push(json!({
+                "type": "ratelimit",
+                "name": l.binding,
+                "namespace_id": ratelimit_namespace(&marker, l.binding),
+                "simple": {"limit": l.limit, "period": l.period},
+            }));
+        }
         for name in secrets {
             list.push(json!({"type": "inherit", "name": name}));
         }
     }
+    // An account may refuse `ratelimit` bindings: the version then ships once more without
+    // them rather than failing the deploy (the Worker allows and warns when one is missing).
+    // Cloudflare's words are kept: nobody has seen such a refusal yet (issue #197).
+    let mut refusal = None;
+    let r = match send_version(run, site, b, assets_jwt, &metadata) {
+        Err(e) if ratelimit_refused(&e) => {
+            if let Some(list) = metadata["bindings"].as_array_mut() {
+                list.retain(|x| x["type"] != "ratelimit");
+            }
+            refusal = Some(refusal_text(run, &e, assets_jwt));
+            send_version(run, site, b, assets_jwt, &metadata)
+        }
+        r => r,
+    }
+    .map_err(|e| run.api(&e))?;
+    let id = str_at(&r, "id")
+        .map(str::to_string)
+        .ok_or_else(|| run.api(&malformed(Endpoint::VersionUpload, "no id")))?;
+    run.line(key!("cli.deploy.version"), &[("version", id.clone())]);
+    if let Some(text) = &refusal {
+        run.line(
+            key!("cli.deploy.rate_limits_off"),
+            &[("refusal", text.clone())],
+        );
+    }
+    Ok((id, refusal))
+}
+
+/// Cloudflare's refusal as one line for the record, the log and the warning: the status and
+/// each error's code and message, with the API token and the assets JWT hidden, control
+/// characters replaced, at most 500 characters.
+fn refusal_text(run: &Run, e: &ApiError, assets_jwt: &ApiToken) -> String {
+    let messages: Vec<String> = e
+        .errors
+        .iter()
+        .map(|m| format!("{} {}", m.code, m.message))
+        .collect();
+    let text = format!(
+        "HTTP {}: {}",
+        e.status.map_or_else(|| "-".to_owned(), |s| s.to_string()),
+        messages.join("; ")
+    );
+    run.client
+        .scrub(&text, &[assets_jwt])
+        .chars()
+        .take(500)
+        .collect()
+}
+
+/// One `POST .../versions` with `metadata` and the bundle's modules.
+fn send_version(
+    run: &Run,
+    site: &Site,
+    b: &Bundle,
+    assets_jwt: &ApiToken,
+    metadata: &Value,
+) -> Result<Value, ApiError> {
     let metadata = metadata.to_string();
     let mut parts = vec![Part {
         name: "metadata",
@@ -566,7 +621,7 @@ fn upload_version(
     }
     let (ctype, body) = bundle::multipart(&parts);
     let hidden = ApiToken::new(assets_jwt.expose())
-        .map_err(|_| run.api(&malformed(Endpoint::VersionUpload, "jwt")))?;
+        .map_err(|_| malformed(Endpoint::VersionUpload, "jwt"))?;
     // `?bindings_inherit=strict` as wrangler 4.160.0 sends it with `keep_bindings`
     // (cli.js `versions upload` and `deploy`).
     let call = Call::new(Endpoint::VersionUpload)
@@ -574,12 +629,25 @@ fn upload_version(
         .query("bindings_inherit", "strict")
         .raw(ctype, body)
         .secret(hidden);
-    let r = run.client.call(&call).map_err(|e| run.api(&e))?;
-    let id = str_at(&r, "id")
-        .map(str::to_string)
-        .ok_or_else(|| run.api(&malformed(Endpoint::VersionUpload, "no id")))?;
-    run.line(key!("cli.deploy.version"), &[("version", id.clone())]);
-    Ok(id)
+    run.client.call(&call)
+}
+
+/// Cloudflare refused the upload because of its `ratelimit` bindings: a 4xx reply (not auth,
+/// not 429, which is the API's own throttling) whose error messages name the binding type or
+/// one of our limit bindings. Network, auth and other refusals are never retried.
+fn ratelimit_refused(e: &ApiError) -> bool {
+    let status = matches!(e.status, Some(s) if (400..500).contains(&s) && s != 429);
+    matches!(e.kind, ApiErrorKind::Http)
+        && status
+        && e.errors.iter().any(|m| {
+            let lower = m.message.to_ascii_lowercase();
+            ["ratelimit", "rate limit", "rate_limit"]
+                .iter()
+                .any(|w| lower.contains(w))
+                || plumblog_model::api::RATE_LIMITS
+                    .iter()
+                    .any(|l| m.message.contains(l.binding))
+        })
 }
 
 /// [`plumblog_render::pushed::theme_tag`] of the `hash` in the `theme.json` among `assets`,
@@ -1014,8 +1082,10 @@ fn ship(
 ) -> Result<(String, String), Failure> {
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
-    let version = upload_version(run, site, b, &assets_jwt, theme.as_ref())?;
+    let (version, refusal) = upload_version(run, site, b, &assets_jwt, theme.as_ref())?;
     rec.version = Some(version.clone());
+    rec.rate_limits_off = refusal.is_some();
+    rec.rate_limits_refusal = refusal;
     put_record(run, rec)?;
     let previous = active_version(run.client, &site.worker).map_err(|e| run.api(&e))?;
     rec.previous = Some(previous.clone());
@@ -1183,18 +1253,22 @@ fn log_run(run: &mut Run, db: &Database, rec: &DeployRecord) {
         || "default".to_string(),
         |t| format!("{} {}", t.name, store::short(&t.hash)),
     );
-    events.push(
-        Event::new(EventKind::Deploy, rid, at_ms(cx))
-            .subject(&format!(
-                "{verb} {} {} (previous {})",
-                rec.version.as_deref().unwrap_or("-"),
-                rec.outcome,
-                rec.previous.as_deref().unwrap_or("-")
-            ))
-            .field("smoke", rec.smoke.as_deref().unwrap_or(""))
-            .field("migrations", &rec.migrations.len().to_string())
-            .field("theme", &theme),
-    );
+    let mut event = Event::new(EventKind::Deploy, rid, at_ms(cx))
+        .subject(&format!(
+            "{verb} {} {} (previous {})",
+            rec.version.as_deref().unwrap_or("-"),
+            rec.outcome,
+            rec.previous.as_deref().unwrap_or("-")
+        ))
+        .field("smoke", rec.smoke.as_deref().unwrap_or(""))
+        .field("migrations", &rec.migrations.len().to_string())
+        .field("theme", &theme);
+    if rec.rate_limits_off {
+        event = event
+            .field("rate_limits", "off")
+            .field("refusal", rec.rate_limits_refusal.as_deref().unwrap_or(""));
+    }
+    events.push(event);
     log_events(run, db, &events);
 }
 
@@ -1921,6 +1995,67 @@ fn restore_db(run: &mut Run, site: &Site, bookmark: &str, clear: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn refusal(kind: ApiErrorKind, status: u16, message: &str) -> ApiError {
+        ApiError {
+            kind,
+            endpoint: Some(Endpoint::VersionUpload),
+            status: Some(status),
+            errors: vec![crate::cloudflare::CloudflareMessage {
+                code: 10021,
+                message: message.into(),
+            }],
+            detail: String::new(),
+            tries: 1,
+        }
+    }
+
+    /// Only a 4xx about the ratelimit bindings is retried without them.
+    #[test]
+    fn only_a_ratelimit_refusal_is_retried() {
+        let http = ApiErrorKind::Http;
+        let name = plumblog_model::api::RATE_LIMITS[0].binding;
+        for yes in [
+            "Unknown binding type 'ratelimit'",
+            "Rate Limit bindings are not available on your plan",
+            &format!("binding {name} is invalid"),
+        ] {
+            assert!(ratelimit_refused(&refusal(http, 400, yes)), "{yes}");
+        }
+        for (kind, status, msg) in [
+            (http, 400, "binding WEBHOOK_KEY could not be inherited"),
+            (http, 429, "rate limit exceeded"),
+            (http, 500, "ratelimit backend unavailable"),
+            (ApiErrorKind::InvalidToken, 401, "ratelimit"),
+            (ApiErrorKind::MissingPermission(None), 403, "ratelimit"),
+            (ApiErrorKind::Network, 400, "ratelimit"),
+        ] {
+            assert!(
+                !ratelimit_refused(&refusal(kind, status, msg)),
+                "{status} {msg}"
+            );
+        }
+    }
+
+    /// Stable per (site, binding), different across both, always a positive i32 as text.
+    #[test]
+    fn ratelimit_namespaces_are_stable_distinct_and_in_range() {
+        let a = ratelimit_namespace("marker-a", "SEARCH_LIMIT");
+        assert_eq!(a, ratelimit_namespace("marker-a", "SEARCH_LIMIT"));
+        assert_ne!(a, ratelimit_namespace("marker-a", "WRITE_LIMIT"));
+        assert_ne!(a, ratelimit_namespace("marker-b", "SEARCH_LIMIT"));
+        // The separator keeps ("ab", "C") apart from ("a", "bC").
+        assert_ne!(
+            ratelimit_namespace("ab", "C"),
+            ratelimit_namespace("a", "bC")
+        );
+        for i in 0..2000 {
+            let n: i64 = ratelimit_namespace(&format!("m{i}"), "WRITE_LIMIT")
+                .parse()
+                .unwrap();
+            assert!((1..=i64::from(i32::MAX)).contains(&n), "{n}");
+        }
+    }
 
     /// The tag follows the uploaded `theme.json`, whatever a record says; a file changed after
     /// listing, or a missing one, is refused.

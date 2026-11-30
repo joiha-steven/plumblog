@@ -32,7 +32,10 @@ pub use auth::{
     ApiToken, Invite, InviteStore, NewInvite, NewPasskey, NewSession, NewToken, Passkey,
     PasskeyStore, Proof, Session, SessionStore, TokenStore,
 };
-pub use comments::{Actor, Checked, Comment, CommentStatus, CommentStore, Moderation, NewComment};
+pub use comments::{
+    Actor, COUNT_CAP, Checked, Comment, CommentCounts, CommentStatus, CommentStore, Moderation,
+    NewComment, QueuedComment,
+};
 /// Comment rules shared by every caller (limits, open, moderation).
 pub mod comment {
     pub use crate::comments::{
@@ -47,11 +50,16 @@ pub use posts::{
     PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
 };
 pub use reader::{
-    READER_MAX_OFFSET, READER_SITEMAP_MAX, ReaderAuthor, ReaderCover, ReaderFilter, ReaderLink,
-    ReaderNeighbours, ReaderPage, ReaderPost, ReaderRow, ReaderSeries, ReaderSitemapRow,
-    ReaderStore, ReaderTag, ReaderTaxonPage, year_bounds, year_of,
+    READER_MAX_OFFSET, READER_PRESENCE_WINDOW, READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS,
+    ReaderAuthor, ReaderCover, ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours,
+    ReaderPage, ReaderPost, ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow,
+    ReaderSlugsTaken, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount,
+    year_bounds, year_of,
 };
-pub use redirects::{Redirect, RedirectStore};
+pub use redirects::{
+    MAX_HOPS, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects, from_is_live,
+    normalize_from, normalize_to, other_spelling, post_key,
+};
 pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{
     ChallengePurpose, ChallengeStore, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY, LoginLimitStore,
@@ -61,10 +69,14 @@ pub use signin::{
     SETUP_CODE_HASH_KEY, SITE_ID_KEY, SITE_LANG_KEY, SetupStore, TURNSTILE_SITE_KEY,
     is_internal_setting, public_settings, setup_hash_json,
 };
-pub use taxonomy::{NewSeries, Series, Tag, TaxonomyStore};
+pub use taxonomy::{
+    NewSeries, Series, TAG_COUNT_CAP, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW, TOP_TAGS, Tag, TagCursor,
+    TagUse, TaxonomyStore,
+};
 pub use users::{Admin, NewUser, ProfileUpdate, SiteStore, User, UserStore};
 pub use webhooks::{
-    AttemptResult, Delivery, DeliveryStore, NewDelivery, NewWebhook, Webhook, WebhookStore,
+    AttemptResult, Delivery, DeliveryState, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery,
+    NewWebhook, Webhook, WebhookStore,
 };
 
 /// Largest page any list query returns, so one request cannot read a whole table.

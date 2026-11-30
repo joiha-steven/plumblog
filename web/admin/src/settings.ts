@@ -9,7 +9,7 @@ import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { langs, t } from "./i18n";
 import { HREF } from "./router";
-import { failed, loadingRows } from "./ui";
+import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
 
 interface Entry {
   key: string;
@@ -24,6 +24,7 @@ const ENTRIES: readonly Entry[] = [
   { key: "users", href: "/admin/settings/users", label: () => t("admin.settings.users"), permission: "user.manage" },
   { key: "appearance", href: "/admin/settings/appearance", label: () => t("admin.settings.appearance"), permission: "theme.manage" },
   { key: "plugins", href: "/admin/settings/plugins", label: () => t("admin.settings.plugins"), permission: "plugin.manage" },
+  { key: "webhooks", href: "/admin/settings/webhooks", label: () => t("admin.webhooks.title"), permission: "settings.manage" },
   { key: "log", href: HREF.syslog, label: () => t("admin.syslog.title"), permission: "syslog.view" },
 ];
 
@@ -55,6 +56,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   box.replaceChildren(h("div", { class: "settings" }, nav, content));
   if (active === "general") general(content, api, o.offline);
   else if (active === "users") usersSection(content, api, o);
+  else if (active === "webhooks") webhooksSection(content, api, o);
   else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active);
 }
 
@@ -64,11 +66,20 @@ function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void 
     content.replaceChildren(loadingRows(3));
     import("./users").then(
       (m) => m.mountUsers(content, api, { me: o.userId, offline: o.offline }),
-      (e: unknown) => {
-        // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-        console.error("admin: people failed to load", e);
-        content.replaceChildren(failed({ code: "network", status: 0 }, load));
-      },
+      // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
+      (e: unknown) => content.replaceChildren(chunkFailed("people", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
+/** Webhooks is its own chunk too. */
+function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    content.replaceChildren(loadingRows(3));
+    import("./webhooks/index").then(
+      (m) => m.mountWebhooks(content, api, { offline: o.offline }),
+      (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
     );
   };
   load();
@@ -77,21 +88,18 @@ function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void 
 /** Appearance and Plugins draw forms from declarations: a chunk of their own, loaded when asked for. */
 function options(content: HTMLElement, api: Api, offline: () => boolean, which: "appearance" | "plugins"): void {
   const load = (): void => {
-    content.replaceChildren(loadingRows(3));
-    import("./options/index").then(
-      (m) => (which === "appearance" ? m.mountAppearance(content, api, offline) : m.mountPlugins(content, api, offline)),
-      (e: unknown) => {
-        console.error("admin: options failed to load", e);
-        content.replaceChildren(failed({ code: "network", status: 0 }, load));
-      },
-    );
+    // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
+    const top = which === "appearance" ? secHeader(t("admin.settings.appearance"), t("admin.options.appearance_hint")) : secHeader(t("admin.settings.plugins"), t("admin.options.plugins_hint"));
+    content.replaceChildren(top, loadingRows(3));
+    const mount = which === "appearance" ? import("./options/index").then((m) => m.mountAppearance(content, api, offline)) : import("./options/plugins").then((m) => m.mountPlugins(content, api, offline));
+    mount.catch((e: unknown) => content.replaceChildren(chunkFailed("options", e, load, offline)));
   };
   load();
 }
 
 // --- General ---
 
-const KEYS = ["site_title", "site_description", "site_footer", "site_lang", "site_per_page"] as const;
+const KEYS = ["site_title", "site_description", "site_footer", "site_lang", "site_per_page", "site_comments"] as const;
 type Key = (typeof KEYS)[number];
 type Values = Record<Key, string>;
 
@@ -109,6 +117,8 @@ function toText(stored: Record<string, unknown>): Values {
     site_footer: str("site_footer"),
     site_lang: str("site_lang") || DEFAULT_LANG,
     site_per_page: typeof per === "number" || typeof per === "string" ? String(per) : "",
+    // On unless stored as `false`, as the Worker reads it.
+    site_comments: stored["site_comments"] === false ? "false" : "true",
   };
 }
 
@@ -204,6 +214,27 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
   );
   const per = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
 
+  // The Comments switch holds "true"/"false" in the same map as the text fields.
+  const comments = h("input", { class: "sw", type: "checkbox", role: "switch", id: "set-site_comments", name: "site_comments", checked: initial.site_comments === "true" });
+  comments.checked = initial.site_comments === "true";
+  comments.setAttribute("aria-describedby", "set-site_comments-hint");
+  const commentsErr = h("span", { class: "err", id: "set-site_comments-err" });
+  commentsErr.hidden = true;
+  fields.site_comments = { input: comments, err: commentsErr, hintId: "set-site_comments-hint" };
+  comments.addEventListener("change", () => {
+    cur.site_comments = comments.checked ? "true" : "false";
+    if (!saving) idle();
+    setError("site_comments", undefined);
+    refresh();
+  });
+  const commentsField = h(
+    "div",
+    { class: "field" },
+    h("label", { class: "opt between", for: "set-site_comments" }, h("span", {}, t("admin.settings.comments")), h("span", { class: "sw-hit" }, comments)),
+    h("span", { class: "hint", id: "set-site_comments-hint" }, t("admin.settings.comments_hint")),
+    commentsErr,
+  );
+
   const status = h("span", { class: "hint", role: "status" });
   const idle = (): void => {
     status.className = "hint";
@@ -213,6 +244,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
   const dirty = (): Key[] => KEYS.filter((k) => !same(cur[k], base[k]));
   const refresh = (): void => {
     save.disabled = saving || offline() || dirty().length === 0;
+    comments.disabled = saving || offline();
   };
 
   const form = h(
@@ -224,6 +256,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
     field("site_footer", t("admin.settings.footer"), t("admin.settings.footer_hint"), area("site_footer", "")),
     field("site_lang", t("admin.settings.lang"), t("admin.settings.lang_hint"), select),
     field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per),
+    commentsField,
     h("div", { class: "btn-row" }, save, status),
   );
   idle();
@@ -251,9 +284,11 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
       const path = `/api/v1/settings/${key}`;
       const v = cur[key].trim();
       const r =
-        key !== "site_lang" && v === ""
-          ? await api.call<undefined>("DELETE", path)
-          : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : v });
+        key === "site_comments"
+          ? await api.call<undefined>("PUT", path, { value: v === "true" })
+          : key !== "site_lang" && v === ""
+            ? await api.call<undefined>("DELETE", path)
+            : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : v });
       if (r.ok) {
         base[key] = cur[key];
       } else {

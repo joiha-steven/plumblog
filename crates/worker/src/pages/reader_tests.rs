@@ -16,7 +16,7 @@ mod icon;
 fn get(db: &MemoryStore, path: &str) -> (u16, String) {
     match run(render(&Db(db), &Db(db), &Db(db), path, "")).unwrap() {
         Outcome::Page { status, body, .. } => (status, body),
-        Outcome::Redirect(to) => (301, to),
+        Outcome::Redirect(to) | Outcome::Stored(to) => (301, to),
         Outcome::TempRedirect(to) => (302, to),
     }
 }
@@ -152,7 +152,7 @@ fn published(db: &MemoryStore, kind: PostKind, slug: &str, cover: Option<MediaId
 #[test]
 fn a_static_page_shows_no_comment_form() {
     let db = seeded();
-    run(db.put_setting("comments.enabled", "true", 1)).unwrap();
+    run(db.put_setting(plumblog_store::comment::SETTING_ENABLED, "true", 1)).unwrap();
     commentable(&db, PostKind::Post, "a-post");
     commentable(&db, PostKind::Page, "about");
     assert!(
@@ -174,8 +174,12 @@ impl super::db::ExtSource for NoComments<'_> {
     async fn content_version(&self) -> Result<u64, String> {
         self.0.content_version().await
     }
-    async fn render_options(&self, theme: &str) -> Result<plumblog_store::RenderOptions, String> {
-        self.0.render_options(theme).await
+    async fn render_options(
+        &self,
+        theme: &str,
+        bundled: &[&str],
+    ) -> Result<plumblog_store::RenderOptions, String> {
+        self.0.render_options(theme, bundled).await
     }
     fn comments(
         &self,
@@ -189,7 +193,7 @@ impl super::db::ExtSource for NoComments<'_> {
 #[test]
 fn a_static_page_reads_no_comments_and_stays_cacheable() {
     let db = seeded();
-    run(db.put_setting("comments.enabled", "true", 1)).unwrap();
+    run(db.put_setting(plumblog_store::comment::SETTING_ENABLED, "true", 1)).unwrap();
     commentable(&db, PostKind::Page, "about");
     commentable(&db, PostKind::Post, "a-post");
     let ext = NoComments(Db(&db));

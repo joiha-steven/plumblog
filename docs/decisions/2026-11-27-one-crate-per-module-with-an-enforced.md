@@ -1,0 +1,1 @@
+- 2026-11-27 One crate per module with an enforced dependency graph; logic is storage-agnostic behind store traits.

@@ -1,16 +1,29 @@
 //! Reader reads: published posts only, in the orders D1 uses.
 
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 
 use super::{MemoryStore, State, count};
 use crate::{
-    Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_SITEMAP_MAX,
-    ReaderAuthor, ReaderCover, ReaderFilter, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost,
-    ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderStore, ReaderTag, ReaderTaxonPage, Tag,
-    page_len, year_bounds, year_of,
+    Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_PRESENCE_WINDOW,
+    READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor, ReaderCover, ReaderFilter,
+    ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated,
+    ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag,
+    ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, Tag, page_len, year_bounds, year_of,
 };
+
+/// The `limit` tags (or series) with most posts; ties keep the older one first.
+fn most_used(mut found: Vec<ReaderTaxonCount>, limit: u32) -> Vec<ReaderTaxonCount> {
+    found.sort_by_key(|c| Reverse(c.count));
+    found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    found
+}
+
+fn count_of(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
 
 fn listed(p: &Post) -> bool {
     p.status == PostStatus::Published && p.kind == PostKind::Post
@@ -30,6 +43,12 @@ fn date_key(p: &Post) -> (i64, PostId) {
 }
 
 impl State {
+    fn slug_taken(&self, lang: &str, slug: &str) -> bool {
+        self.posts
+            .values()
+            .any(|p| p.status == PostStatus::Published && p.lang == lang && p.slug == slug)
+    }
+
     /// Tags of `p` ascending by id, as D1 returns them.
     fn reader_tags_of(&self, p: &Post) -> Vec<ReaderTag> {
         p.tag_ids
@@ -376,6 +395,169 @@ impl ReaderStore for MemoryStore {
                         .any(|p| listed(p) && p.lang == **l && p.series_id == Some(series))
                 })
                 .cloned()
+                .collect()
+        }))
+    }
+    async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
+        Ok(self.read(|s| {
+            let found = s
+                .tags
+                .values()
+                .filter_map(|t| {
+                    let count = s
+                        .posts
+                        .values()
+                        .filter(|p| listed(p) && p.lang == lang && p.tag_ids.contains(&t.id))
+                        .count();
+                    (count > 0).then(|| ReaderTaxonCount {
+                        slug: t.slug.clone(),
+                        name: t.name.clone(),
+                        description: String::new(),
+                        count: count_of(count),
+                    })
+                })
+                .collect();
+            most_used(found, limit)
+        }))
+    }
+
+    async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
+        Ok(self.read(|s| {
+            let found = s
+                .series
+                .values()
+                .filter_map(|x| {
+                    let count = s
+                        .posts
+                        .values()
+                        .filter(|p| listed(p) && p.lang == lang && p.series_id == Some(x.id))
+                        .count();
+                    (count > 0).then(|| ReaderTaxonCount {
+                        slug: x.slug.clone(),
+                        name: x.title.clone(),
+                        description: x.description.clone(),
+                        count: count_of(count),
+                    })
+                })
+                .collect();
+            most_used(found, limit)
+        }))
+    }
+
+    async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>> {
+        Ok(self.read(|s| {
+            let mut years: BTreeMap<i32, u64> = BTreeMap::default();
+            for p in s.posts.values().filter(|p| listed(p)) {
+                let year = p
+                    .published_at
+                    .and_then(|at| i32::try_from(year_of(at)).ok())
+                    .filter(|y| year_bounds(*y).is_some());
+                if let Some(y) = year {
+                    *years.entry(y).or_default() += 1;
+                }
+            }
+            years
+                .into_iter()
+                .rev()
+                .map(|(year, count)| ReaderYearCount { year, count })
+                .collect()
+        }))
+    }
+
+    async fn reader_index_presence(&self, langs: &[String]) -> Result<Vec<ReaderIndexPresence>> {
+        Ok(self.read(|s| {
+            let archive = s.posts.values().any(listed);
+            langs
+                .iter()
+                .map(|l| {
+                    // As the SQL: the language's newest posts only (`READER_PRESENCE_WINDOW`).
+                    let mut mine: Vec<_> = s
+                        .posts
+                        .values()
+                        .filter(|p| listed(p) && p.lang == *l)
+                        .collect();
+                    mine.sort_by_key(|p| std::cmp::Reverse((p.pinned, p.published_at)));
+                    let window = &mine[..mine.len().min(READER_PRESENCE_WINDOW)];
+                    let tags = window.iter().any(|p| !p.tag_ids.is_empty());
+                    let series = window.iter().any(|p| p.series_id.is_some());
+                    ReaderIndexPresence {
+                        lang: l.clone(),
+                        tags,
+                        series,
+                        archive,
+                        taken: ReaderSlugsTaken {
+                            tag: s.slug_taken(l, "tag"),
+                            series: s.slug_taken(l, "series"),
+                        },
+                    }
+                })
+                .collect()
+        }))
+    }
+
+    async fn reader_settings(
+        &self,
+        lang: Option<&str>,
+    ) -> Result<(Vec<(String, String)>, ReaderIndexPresence)> {
+        let rows = crate::SettingsStore::all_settings(self).await?;
+        let lang = lang.map_or_else(
+            || {
+                rows.iter()
+                    .find(|(k, _)| k == "site_lang")
+                    .and_then(|(_, v)| v.trim().strip_prefix('"')?.strip_suffix('"'))
+                    .unwrap_or("en")
+                    .to_owned()
+            },
+            str::to_owned,
+        );
+        let found = self
+            .reader_index_presence(std::slice::from_ref(&lang))
+            .await?;
+        let presence = found.into_iter().next().ok_or_else(|| {
+            plumblog_model::Error::new(
+                plumblog_model::ErrorCode::Storage,
+                "reader_settings: no presence row",
+            )
+        })?;
+        Ok((rows, presence))
+    }
+
+    async fn reader_related(&self, post: PostId, limit: u32) -> Result<Vec<ReaderRelated>> {
+        Ok(self.read(|s| {
+            let Some(me) = s.posts.get(&post).filter(|p| listed(p)) else {
+                return Vec::new();
+            };
+            // The same bounds as the SQL: the first tags by id, and of each the posts last
+            // created (highest id), whatever their status or language.
+            let mut mine = me.tag_ids.clone();
+            mine.sort_unstable();
+            mine.truncate(RELATED_TAGS);
+            let mut shared: BTreeMap<PostId, (usize, &Post)> = BTreeMap::new();
+            for t in mine {
+                let mut with: Vec<&Post> = s
+                    .posts
+                    .values()
+                    .filter(|p| p.tag_ids.contains(&t))
+                    .collect();
+                with.sort_by_key(|p| Reverse(p.id));
+                for p in with.into_iter().take(RELATED_PER_TAG) {
+                    if listed(p) && p.lang == me.lang && p.translation_group != me.translation_group
+                    {
+                        shared.entry(p.id).or_insert((0, p)).0 += 1;
+                    }
+                }
+            }
+            let mut found: Vec<(usize, &Post)> = shared.into_values().collect();
+            found.sort_by_key(|(n, p)| Reverse((*n, date_key(p))));
+            found
+                .into_iter()
+                .take(usize::try_from(limit).unwrap_or(usize::MAX))
+                .map(|(_, p)| ReaderRelated {
+                    lang: p.lang.clone(),
+                    slug: p.slug.clone(),
+                    title: p.title.clone(),
+                    published_at: p.published_at.unwrap_or(0),
+                })
                 .collect()
         }))
     }

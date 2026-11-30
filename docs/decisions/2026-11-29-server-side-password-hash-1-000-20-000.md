@@ -1,0 +1,1 @@
+- 2026-11-29 Server-side password hash 1 000 -> 20 000 PBKDF2 iterations (~2 ms of the 10 ms budget in workerd), old hashes upgraded on sign-in; the real cost against an offline attack stays the browser's 600 000. Reader security headers set in the JS entry, not in Rust, so cached pages served without wasm carry them too.

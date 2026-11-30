@@ -1,0 +1,1 @@
+- 2026-11-27 Webhook secrets sealed with AES-256-GCM without associated data. Binding a ciphertext to its webhook id would need insert-then-seal (two writes), and only stops someone with D1 write access from swapping secrets between rows, who can already change the URLs.

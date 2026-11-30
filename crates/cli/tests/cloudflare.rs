@@ -10,6 +10,7 @@ mod fake_release;
 mod restore;
 mod restore_media;
 mod setup;
+mod tag_keys;
 mod update;
 
 use fake_cf::{Failure, Fake, Owner, State, Token};
@@ -288,6 +289,97 @@ fn bad_api_base_is_refused() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("PLUMBLOG_CF_API_BASE"), "{stderr}");
     assert_no_token(&out, &dir, GOOD);
+}
+
+/// Set only in the child [`hold_lock_child`] runs in: the folder whose lock it holds.
+const HOLD_ENV: &str = "PLUMBLOG_TEST_HOLD_LOCK_DIR";
+/// The host the child writes into the lock, so a refusal can be seen naming it.
+const HOLDER_HOST: &str = "lock-helper-host";
+
+/// Not a test on its own: the child [`HeldLock`] starts. It holds the folder lock the way a
+/// `blog` run does (an OS lock on the file, content naming it), then waits to be killed
+/// (60 s at most, so it never lingers).
+#[test]
+#[ignore = "helper process for HeldLock"]
+fn hold_lock_child() {
+    use std::io::Write;
+    let Some(dir) = std::env::var_os(HOLD_ENV) else {
+        return;
+    };
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(Path::new(&dir).join(plumblog_cli::deploy::LOCK_FILE))
+        .unwrap();
+    f.try_lock().expect("child takes the lock");
+    f.set_len(0).unwrap();
+    let pid = std::process::id();
+    write!(
+        f,
+        "pid={pid}\nhost={HOLDER_HOST}\nstarted=2026-01-02T03:04:05Z\ncommand=blog deploy\n"
+    )
+    .unwrap();
+    println!("locked {pid}");
+    std::io::stdout().flush().unwrap();
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+/// Another process holding a folder's lock, as a running `blog` would; killed and reaped on
+/// drop, even when the test panics. A second handle in this process would not prove anything:
+/// flock is per open file, so only another process shows what another run sees.
+struct HeldLock(std::process::Child);
+
+impl HeldLock {
+    fn start(dir: &Path) -> Self {
+        use std::io::BufRead;
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "hold_lock_child", "--ignored", "--nocapture"])
+            .env(HOLD_ENV, dir)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let out = std::io::BufReader::new(child.stdout.take().unwrap());
+        let held = Self(child);
+        for line in out.lines() {
+            if line.unwrap().contains("locked ") {
+                return held;
+            }
+        }
+        panic!("the helper exited before it took the lock");
+    }
+    fn pid(&self) -> u32 {
+        self.0.id()
+    }
+}
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A refusal names the [`HeldLock`] child. Windows cannot read a range another process
+/// holds locked, so there the refusal says the holder is unknown.
+fn names_holder(msg: &str, pid: u32) -> bool {
+    if cfg!(windows) {
+        msg.contains("cannot read which run")
+    } else {
+        msg.contains(&format!("process {pid} on {HOLDER_HOST}"))
+            && msg.contains("2026-01-02T03:04:05Z")
+    }
+}
+
+/// The folder's lock file is there and no process holds it: a run ended and released it.
+fn lock_is_free(dir: &Path) -> bool {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.join(plumblog_cli::deploy::LOCK_FILE))
+        .is_ok_and(|f| f.try_lock().is_ok())
 }
 
 // --- the real `blog` binary ---

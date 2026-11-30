@@ -1,0 +1,1 @@
+- 2026-11-28 `blog setup` on the REST API: idempotent by name lookups, state written after each step; migrations in wrangler's `d1_migrations` format, one non-atomic request each behind a Time Travel bookmark; settings and setup code written with the Worker store's own SQL; no `wrangler.toml` for users.

@@ -124,7 +124,7 @@ fn without_yes_only_the_plan_is_printed_and_r2_is_not_called() {
     assert!(calls.is_empty(), "{calls:?}");
     assert!(r2(&fake, "media/a/a.png").is_none());
     assert_eq!(snapshot(&dir.0.join("backups")), before);
-    assert!(!dir.0.join(".blog-deploy.lock").exists());
+    assert!(crate::lock_is_free(&dir.0), "the run released the lock");
 }
 
 #[test]
@@ -444,7 +444,7 @@ fn from_names_an_absolute_folder_and_a_held_lock_stops_the_run() {
     };
     ok(&restore_with(&fake, &dir, &opts));
     assert_eq!(r2(&fake, "media/a/a.png").as_deref(), Some("AAAA"));
-    std::fs::write(dir.0.join(".blog-deploy.lock"), "1\n").unwrap();
+    let _holder = crate::HeldLock::start(&dir.0);
     assert_eq!(code(&restore_with(&fake, &dir, &opts)), Code::DeployLocked);
 }
 

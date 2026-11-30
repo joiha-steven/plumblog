@@ -9,6 +9,8 @@ use plumblog_store::{
 };
 use worker::wasm_bindgen::JsValue;
 
+use super::redirects::live_paths_of;
+
 use super::{
     D1Store, Row, bound, bump_if, flag, int, invalid, limit, not_found, probe_limit, storage, text,
 };
@@ -286,31 +288,36 @@ impl PostStore for D1Store {
         self.rows(s).await?.iter_mut().map(read_summary).collect()
     }
 
-    // 1 query: a covering scan of `posts_listing` (see `reader_sql::post_counts`).
+    // 1 query: four capped ranges of `posts_listing` (see `reader_sql::post_counts`).
     async fn count_posts_by_status(
         &self,
         kind: Option<PostKind>,
         lang: Option<&str>,
     ) -> Result<PostCounts> {
-        let mut params = Vec::new();
+        let mut once = Vec::new();
         if let Some(k) = kind {
-            params.push(text(k.as_str()));
+            once.push(text(k.as_str()));
         }
         if let Some(l) = lang {
-            params.push(text(l));
+            once.push(text(l));
         }
+        // The same filter binds once per status.
+        let params: Vec<JsValue> = (0..4).flat_map(|_| once.iter().cloned()).collect();
         let s = self.stmt(
             "count_posts_by_status",
             &super::reader_sql::post_counts(kind.is_some(), lang.is_some()),
             &params,
         )?;
-        let mut counts = PostCounts::default();
-        for mut r in self.rows(s).await? {
-            // An unknown status is an error, never a silently missing count.
-            let status = r.code("post status", PostStatus::parse)?;
-            counts.add(status, r.int()?);
-        }
-        Ok(counts)
+        let mut r = self
+            .row(s)
+            .await?
+            .ok_or_else(|| storage("count_posts_by_status", "no row"))?;
+        Ok(PostCounts {
+            draft: r.int()?,
+            scheduled: r.int()?,
+            published: r.int()?,
+            trashed: r.int()?,
+        })
     }
 
     async fn trash_post(&self, id: PostId, now: i64) -> Result<()> {
@@ -352,9 +359,11 @@ impl PostStore for D1Store {
         // published takes its path back from any redirect away from it.
         let take_path = self.stmt(
             "restore_post_take_path",
-            "DELETE FROM redirects WHERE from_path = (SELECT '/' || lang || '/' || slug \
-             FROM posts WHERE id = ? AND status = 'trashed' AND trashed_from = 'published')",
-            &[bound(id.0)],
+            &format!(
+                "DELETE FROM redirects WHERE from_path IN {}",
+                live_paths_of("id = ? AND status = 'trashed' AND trashed_from = 'published'")
+            ),
+            &[bound(id.0), bound(id.0)],
         )?;
         let results = self
             .batch("restore_post", vec![bump, take_path, up])
@@ -380,8 +389,18 @@ impl PostStore for D1Store {
             "DELETE FROM posts WHERE id = ? AND status = 'trashed'",
             &[bound(id.0)],
         )?;
-        let results = self.batch("delete_post", vec![fts, del]).await?;
-        if Self::changes("delete_post", &results[1])? == 0 {
+        // Rows that pointed at the post's path (either spelling) have no page to reach now;
+        // while it only sat in the trash they stayed, for a restore.
+        let rows = self.stmt(
+            "delete_post_redirects",
+            &format!(
+                "DELETE FROM redirects WHERE to_path IN {}",
+                live_paths_of("id = ? AND status = 'trashed'")
+            ),
+            &[bound(id.0), bound(id.0)],
+        )?;
+        let results = self.batch("delete_post", vec![fts, rows, del]).await?;
+        if Self::changes("delete_post", &results[2])? == 0 {
             return Err(explain_miss(self, id, "must be trashed before it is deleted").await);
         }
         Ok(())
@@ -396,10 +415,10 @@ impl PostStore for D1Store {
         let redirects = self.stmt(
             "publish_due_redirects",
             &format!(
-                "DELETE FROM redirects WHERE from_path IN \
-                 (SELECT '/' || lang || '/' || slug FROM posts WHERE {due})"
+                "DELETE FROM redirects WHERE from_path IN {}",
+                live_paths_of(due)
             ),
-            &p(),
+            &[p(), p()].concat(),
         )?;
         let bump = bump_if(
             self,

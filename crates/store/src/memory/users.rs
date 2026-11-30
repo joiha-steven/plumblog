@@ -157,6 +157,26 @@ impl UserStore for MemoryStore {
         Ok((rows, more))
     }
 
+    // The memory store writes in one step, so a stale read cannot happen; this counts the
+    // attempt D1's guard would have cost, so both stores answer alike.
+    #[cfg(any(test, feature = "test-seed"))]
+    async fn update_profile_stale(
+        &self,
+        id: UserId,
+        profile: ProfileUpdate,
+        now: i64,
+        read_old: &str,
+    ) -> Result<u32> {
+        let current = self.read(|s| s.users.get(&id).map(|u| u.slug.clone()));
+        let attempts = if current.as_deref().is_some_and(|c| c != read_old) {
+            2
+        } else {
+            1
+        };
+        self.update_profile(id, profile, now).await?;
+        Ok(attempts)
+    }
+
     async fn update_profile(&self, id: UserId, profile: ProfileUpdate, now: i64) -> Result<()> {
         self.write(|s| {
             s.user_mut(id)?;

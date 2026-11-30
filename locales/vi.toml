@@ -5,6 +5,7 @@ title_fallback = "Trang chưa đặt tên"
 [error]
 page_failed = "Trang này tạm thời chưa hiện được. Bạn thử lại sau một phút nhé."
 page_not_found = "Trang này không tồn tại."
+search_rate_limited = "Mạng của bạn tìm kiếm quá nhiều trong một lúc. Bạn thử lại sau một phút nhé."
 
 [error.theme]
 unavailable = "Giao diện đã đẩy lên của trang không tải được, nên chưa kiểm được các thiết lập của nó. Hãy đẩy lại giao diện rồi đổi thiết lập."
@@ -15,8 +16,18 @@ too_complex = "Yêu cầu này chứa quá nhiều mục. Bạn gửi ít hơn m
 [error.user]
 last_owner = "Trang cần ít nhất một chủ đang hoạt động. Hãy cho một người khác làm chủ trước."
 
+[error.redirect]
+from_live = "Đã có một trang đang đăng ở địa chỉ đó, nên chuyển hướng từ đây sẽ làm trang bị ẩn. Hãy gỡ hoặc đổi địa chỉ của trang trước."
+from_invalid = "Địa chỉ cũ chỉ được là đường dẫn, không có ? hay #. Chuyển hướng chỉ khớp đường dẫn của trang, không khớp phần truy vấn hay phần neo."
+
 [error.post]
 published_in_future = "Bài đã đăng không thể có ngày ở tương lai. Hãy hẹn giờ đăng, hoặc đăng ngay."
+
+[error.api]
+rate_limited = "Quá nhiều thao tác trong một lúc. Chờ một phút rồi thử lại nhé."
+
+[error.media]
+daily_quota = "Mỗi ngày trang này nhận tối đa {limit} dữ liệu tải lên, hôm nay còn {left}. Giới hạn đặt lại lúc 00:00 UTC. Chủ trang có thể nâng giới hạn bằng cài đặt upload_daily_bytes, chỉ khi đã đăng nhập, không đổi được bằng API token."
 
 [syslog]
 redacted = "[đã ẩn]"
@@ -34,9 +45,20 @@ main = "Chính"
 posts = "Bài viết"
 pages = "Trang"
 media = "Media"
+comments = "Bình luận"
 settings = "Cài đặt"
 account = "Tài khoản và tuỳ chọn"
 me = "Tài khoản"
+# The sidebar's most used tags and its link to every tag.
+tags = "Thẻ"
+all_tags = "Tất cả thẻ"
+tags_failed = "Không tải được thẻ."
+# A count that reached its cap: "1,000+" (the number is already formatted).
+at_least = "{n}+"
+# The trash as a place (sidebar item, list filter); a post's status is admin.status.trashed.
+trash = "Thùng rác"
+# A tag as the sidebar and the filter chip name it.
+tag_name = "#{name}"
 
 [admin.role]
 owner = "Chủ blog"
@@ -82,6 +104,8 @@ device_title = "Trên thiết bị này"
 restore = "Khôi phục"
 restore_named = "Khôi phục {title}"
 device_kept = "Lưu trên thiết bị này, {when}"
+empty_tag = "Chưa có bài nào gắn thẻ này"
+tag_clear = "Bỏ lọc theo thẻ"
 
 [admin.list.lc]
 # The status inside a sentence ("Chưa có bài {status} nào").
@@ -175,6 +199,52 @@ bf_scan_failed = "Không kiểm tra được ảnh nào chưa có cỡ nhỏ hơ
 bf_halt_session = "Bạn đã bị đăng xuất nên việc dừng lại. Hãy đăng nhập rồi chạy lại."
 bf_halt_offline = "Không kết nối được với blog nên việc dừng lại. Hãy chạy lại khi có mạng."
 
+[admin.comments]
+count_over = "{n}+"
+filter = "Hiển thị"
+on = "Ở bài"
+more = "Xem thêm"
+less = "Thu gọn"
+no_permission_title = "Bạn không thể duyệt bình luận"
+no_permission_hint = "Tài khoản của bạn chưa có quyền này. Cần thì hãy nhờ chủ blog."
+act_named = "{action}, bình luận của {name}"
+already_gone = "Bình luận này đã không còn nữa."
+err_action = "Chưa làm được. Bạn thử lại nhé."
+err_forbidden = "Bạn không thể sửa bình luận này."
+delete_q = "Xoá bình luận này?"
+delete_hint = "Bình luận bị xoá hẳn, kèm các phản hồi của nó. Không hoàn tác được."
+delete_yes = "Xoá hẳn"
+
+[admin.comments.tab]
+pending = "Chờ duyệt"
+approved = "Đã duyệt"
+spam = "Spam"
+trashed = "Thùng rác"
+
+[admin.comments.act]
+approved = "Duyệt"
+spam = "Spam"
+trashed = "Thùng rác"
+delete = "Xoá"
+
+[admin.comments.done]
+approved = "Đã duyệt bình luận."
+spam = "Đã đánh dấu là spam."
+trashed = "Đã chuyển vào thùng rác."
+delete = "Đã xoá bình luận."
+
+[admin.comments.empty]
+pending = "Không có bình luận nào chờ duyệt"
+approved = "Chưa có bình luận nào được duyệt"
+spam = "Không có spam"
+trashed = "Thùng rác trống"
+
+[admin.comments.empty_hint]
+pending = "Khi có người đọc bình luận, bình luận sẽ chờ ở đây cho tới khi bạn duyệt."
+approved = "Bình luận bạn duyệt sẽ hiện dưới bài viết."
+spam = "Bình luận bạn đánh dấu là spam được giữ ở đây cho tới khi bạn xoá."
+trashed = "Bình luận bạn chuyển vào thùng rác được giữ ở đây cho tới khi bạn xoá."
+
 [admin.state]
 loading = "Đang tải"
 retry = "Thử lại"
@@ -227,6 +297,7 @@ r2 = "Kho R2 {name}: {status}"
 bookmark = "Đã lấy mốc Time Travel trước khi cập nhật cơ sở dữ liệu: {bookmark}"
 migrations_applied = "Đã cập nhật cơ sở dữ liệu: {list}"
 migrations_current = "Cơ sở dữ liệu: đã mới nhất ({name})"
+tag_keys_written = "Đã cập nhật khoá sắp xếp cho {count} thẻ"
 worker_created = "Worker {name}: đã tạo (bản tạm, trả lời 503 cho tới khi chạy `blog deploy`)"
 worker_reused = "Worker {name}: đã có sẵn"
 marker_pending = "Worker này chưa có dấu {binding} (do bản blog setup cũ tạo); lần blog deploy tới sẽ thêm vào."
@@ -268,6 +339,7 @@ exporting = "Đang lưu một bản cơ sở dữ liệu vào backups/ (trang v�
 exported = "Đã lưu cơ sở dữ liệu: {file} ({tables} bảng, {rows} dòng)"
 assets = "File tĩnh: tải lên {uploaded}, có sẵn trên Cloudflare {kept}"
 version = "Đã tải lên phiên bản Worker: {version}"
+rate_limits_off = "Lưu ý: Cloudflare không nhận các ràng buộc giới hạn tần suất, nên phiên bản này không giới hạn lượt tìm kiếm và lượt ghi qua API (phiên bản đã được tải lên lại mà không có chúng). Giới hạn dung lượng tải lên mỗi ngày vẫn áp dụng. Cloudflare trả lời: {refusal}"
 previous = "Phiên bản đang chạy trang trước đó: {version}"
 previous_none = "Trước đó chưa có phiên bản nào chạy trang."
 deployed = "Phiên bản {version} giờ nhận mọi truy cập."
@@ -651,7 +723,9 @@ smoke_base_refused = "{var} chỉ dùng khi chạy thử và phải là địa c
 rollback_no_record = "Trong {path} không có lần đưa lên nào ghi phiên bản trước đó, nên blog không biết phải quay về phiên bản nào. Hãy thêm --to <mã-phiên-bản> với một trong các phiên bản gần đây của Worker."
 rollback_version_unknown = "{version} không phải một trong các phiên bản gần đây của Worker (Cloudflare chỉ đưa lên lại được 100 phiên bản gần nhất). Gần nhất: {list}"
 rollback_db_unconfirmed = "Khôi phục cơ sở dữ liệu về mốc {bookmark} sẽ ghi đè toàn bộ cơ sở dữ liệu bằng trạng thái lúc đó: mọi thứ lưu sau thời điểm ấy (bài viết, bình luận, người dùng, cài đặt) sẽ mất, và các truy vấn đang chạy sẽ bị huỷ. Nếu đúng ý bạn, hãy chạy lại với --yes: `blog rollback --db {bookmark} --yes`"
-deploy_locked = "Đang có một lần blog setup, deploy, rollback, backup hoặc restore khác chạy cho thư mục này ({path} đang có: {reason}). Hãy đợi nó xong. Nếu không có lần nào đang chạy (một lần chạy bị dừng giữa chừng), hãy xoá {path} rồi thử lại."
+deploy_locked = "Một lần blog setup, deploy, rollback, backup hoặc restore khác đang giữ thư mục này: {path} ghi tiến trình {pid} trên {host}, bắt đầu {started} ({command}). Hãy đợi nó xong rồi thử lại. Đừng xoá {path}: khoá tự được nhả khi lần chạy đó kết thúc, kể cả khi nó bị buộc dừng."
+deploy_locked_unknown = "Một lần blog setup, deploy, rollback, backup hoặc restore khác đang giữ thư mục này ({path}); blog không đọc được đó là lần chạy nào ({reason}). Hãy đợi nó xong rồi thử lại. Đừng xoá {path}: khoá tự được nhả khi lần chạy đó kết thúc, kể cả khi nó bị buộc dừng."
+deploy_lock_unwritable = "Không lấy được khoá thư mục {path}: {reason}. Hãy kiểm tra thư mục này ghi được và nằm trên ổ đĩa của máy, rồi thử lại."
 bundle_symlink = "Gói có một liên kết tượng trưng (symlink): {path}. Gói phải chứa file thật; hãy chép file vào. Chưa có gì thay đổi trên Cloudflare."
 bundle_older = "Gói cũ hơn cơ sở dữ liệu: thiếu các bản cập nhật cơ sở dữ liệu đã chạy ({list}). Đưa gói này lên là chạy mã cũ trên cấu trúc dữ liệu mới. Hãy đưa lên gói mới hơn, hoặc thêm --allow-older nếu bạn cố ý (bản cập nhật chỉ đảm bảo chạy được với bản phát hành ngay trước)."
 cron_failed = "Phiên bản {version} đã được đưa lên và qua kiểm tra, nhưng đặt lịch chạy định kỳ bị lỗi: {error} Bài hẹn giờ và webhook sẽ chờ tới khi lịch được đặt. Hãy chạy lại blog deploy; lệnh sẽ đặt lại lịch."
@@ -682,6 +756,12 @@ theme_invalid = "Không đẩy giao diện lên được: {path}: {reason}."
 theme_push_pending = "Gói này có các bản cập nhật cơ sở dữ liệu mà trang chưa chạy ({list}). Đẩy giao diện không bao giờ cập nhật cơ sở dữ liệu: hãy chạy `blog deploy` trước, rồi đẩy giao diện."
 theme_rollback_unknown = "Phiên bản {version} không do một lần đẩy giao diện được ghi trong thư mục này tạo ra. Các phiên bản gần đây có giao diện: {list}. Xem `blog theme list`."
 theme_rollback_no_record = "Trong {path} không có lần đẩy giao diện nào, nên không có giao diện nào để quay lại. `blog rollback` quay về phiên bản trước lần đưa lên gần nhất."
+
+[cli.lock]
+unknown = "không rõ"
+reason_empty = "tệp trống"
+reason_format = "nội dung không phải khoá của blog"
+reason_io = "không đọc được tệp"
 
 [cli.reason]
 # Lý do một file phát hành hay chữ ký bị từ chối: phần {reason} của release.archive_invalid,
@@ -963,6 +1043,8 @@ lang = "Ngôn ngữ của trang"
 lang_hint = "Ngôn ngữ của các trang do chính trang tạo ra. Đổi ngôn ngữ sẽ chuyển bài viết của ngôn ngữ đó sang địa chỉ mới và làm hỏng các liên kết cũ."
 per_page = "Số bài mỗi trang"
 per_page_hint = "Mỗi danh sách hiện bao nhiêu bài trước khi sang trang kế, từ 1 đến {max}. Để trống thì dùng 10."
+comments = "Bình luận"
+comments_hint = "Tắt thì mọi bài đều mất khung bình luận và không nhận bình luận mới. Bình luận đã duyệt vẫn hiện, bạn vẫn kiểm duyệt được. Mỗi bài vẫn có công tắc riêng."
 save = "Lưu thay đổi"
 saving = "Đang lưu..."
 saved = "Đã lưu."
@@ -981,6 +1063,7 @@ appearance_hint = "Những lựa chọn mà giao diện đang dùng cho phép. N
 theme_line = "Giao diện {name}, phiên bản {version}"
 theme_line_bare = "Giao diện {name}"
 unavailable = "Giao diện {name} chưa tải được nên chưa hiện được các tùy chọn của nó. Hãy đẩy giao diện lên lại rồi quay lại đây."
+unavailable_bare = "Giao diện chưa tải được nên chưa hiện được các tùy chọn của nó. Hãy đẩy giao diện lên lại rồi quay lại đây."
 no_options = "Giao diện này không có tùy chọn"
 no_options_hint = "Không có gì để chỉnh: giao diện giữ nguyên dáng vẻ tác giả đã làm."
 default_label = "Mặc định: {value}"
@@ -1167,6 +1250,76 @@ err_date = "Hãy chọn một ngày trong tương lai."
 err_scope = "Vai trò của bạn không tạo được mã có quyền cao như vậy. Hãy chọn quyền thấp hơn."
 err_gone = "Mã này không còn nữa. Danh sách đã được làm mới."
 err_input = "Blog không nhận các thông tin này. Hãy kiểm tra lại rồi thử lần nữa."
+
+[admin.webhooks]
+title = "Webhook"
+intro = "Webhook báo cho một dịch vụ khác khi bài được đăng, sửa hoặc gỡ, để bản tin, nhóm chat hay một lần dựng lại trang phản ứng theo. Mỗi lần gọi đều có chữ ký, nên bên nhận kiểm được là từ blog này."
+offline = "Đang ngoại tuyến, nên chưa thay đổi được webhook cho tới khi có mạng."
+empty = "Chưa có webhook nào"
+empty_hint = "Thêm một cái khi có dịch vụ khác cần biết về bài của bạn."
+add = "Thêm webhook"
+add_submit = "Tạo webhook"
+add_busy = "Đang tạo…"
+url = "Địa chỉ cần gọi"
+url_hint = "Một địa chỉ https mở ra internet. Blog gửi từng sự kiện tới đó."
+url_placeholder = "https://example.com/hooks/blog"
+events = "Sự kiện"
+events_hint = "Chọn ít nhất một."
+event_published = "Bài được đăng"
+event_updated = "Bài được sửa"
+event_deleted = "Bài bị gỡ"
+created = "Thêm ngày {date}"
+state_on = "Đang bật"
+state_off = "Tạm dừng"
+last_none = "Chưa gửi lần nào"
+last_waiting = "Lần gửi gần nhất: {event}, xếp hàng lúc {when}, đang chờ gửi"
+last_sending = "Lần gửi gần nhất: {event}, xếp hàng lúc {when}, đang gửi"
+last_delivered = "Lần gửi gần nhất: {event}, xếp hàng lúc {when}, đã gửi xong"
+last_delivered_status = "Lần gửi gần nhất: {event}, xếp hàng lúc {when}, đã gửi xong (HTTP {status})"
+last_retrying = "Lần gửi gần nhất: {event}, xếp hàng lúc {when}, sẽ thử lại (lần {attempts}: {reason})"
+last_failed = "Lần gửi gần nhất: {event}, xếp hàng lúc {when}, đã bỏ cuộc ({reason})"
+http = "HTTP {status}"
+fail_redirect = "địa chỉ chuyển hướng sang nơi khác"
+fail_status = "nơi nhận trả về lỗi"
+fail_timeout = "nơi nhận không trả lời kịp"
+fail_network = "không kết nối được"
+fail_url_blocked = "địa chỉ này không còn được phép"
+fail_key_invalid = "khóa ký chưa hợp lệ"
+fail_secret_unreadable = "không đọc được mã bí mật đã lưu"
+fail_disabled = "webhook đã tạm dừng"
+fail_abandoned = "việc gửi bị ngắt quãng nhiều lần"
+fail_crypto = "ký không thành công"
+enabled_label = "Gửi sự kiện tới {url}"
+on_toast = "Đã bật webhook"
+off_toast = "Đã tạm dừng webhook"
+delete = "Xoá"
+delete_title = "Xoá webhook này?"
+delete_hint = "{url} sẽ không nhận tin về bài của bạn nữa, và các sự kiện đang chờ gửi bị bỏ. Không hoàn tác được."
+delete_submit = "Xoá webhook"
+delete_busy = "Đang xoá…"
+delete_toast = "Đã xoá webhook"
+gone_toast = "Webhook này đã không còn. Danh sách đã được làm mới."
+rotate = "Đổi khoá ký"
+rotate_title = "Thay khoá ký bằng khoá mới?"
+rotate_hint = "Khoá ký đang dùng cho {url} hết hiệu lực ngay. Dịch vụ nhận sẽ từ chối mọi lần gửi cho tới khi bạn dán khoá mới vào đó."
+rotate_submit = "Tạo khoá mới"
+rotate_busy = "Đang tạo…"
+secret_title = "Khoá ký của {host}"
+secret_once = "Hãy chép ngay. Khoá chỉ hiện đúng một lần này; mất thì đổi khoá ký để có khoá mới."
+secret_verify = "Bên nhận dùng khoá này để kiểm từng lần gọi, theo chuẩn Standard Webhooks (các header webhook-id, webhook-timestamp và webhook-signature)."
+copy = "Chép"
+copied = "Đã chép."
+copy_failed = "Trình duyệt không cho chép. Hãy chọn khoá rồi chép bằng tay."
+done = "Tôi đã chép"
+err_url = "Địa chỉ này không được phép. Dùng địa chỉ https của một trang công khai, không kèm tên đăng nhập hay mật khẩu."
+err_url_empty = "Nhập địa chỉ cần gọi."
+err_events = "Chọn ít nhất một sự kiện."
+err_key = "Blog chưa ký được webhook: khoá ký bị thiếu hoặc không hợp lệ. Chưa lưu gì."
+err_limit = "Blog đã có số webhook tối đa cho phép. Hãy xoá bớt một cái."
+err_network = "Không có kết nối. Kiểm tra mạng rồi thử lại."
+err_forbidden = "Chỉ chủ blog mới quản lý được webhook."
+err_input = "Blog không nhận các thông tin này. Kiểm tra rồi thử lại."
+err_other = "Không được ({code}). Hãy thử lại."
 
 [admin.users]
 title = "Thành viên"
@@ -1496,6 +1649,7 @@ error = "Lỗi"
 comment_created = "Có bình luận mới"
 comment_moderated = "Bình luận được duyệt"
 media_missing_sizes = "Ảnh chưa có bản thu nhỏ"
+api_limit_refused = "Chạm giới hạn"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -1523,8 +1677,11 @@ webhook_key_invalid = "Khóa webhook không hợp lệ"
 webhook_url_blocked = "Địa chỉ webhook không được phép"
 webhook_secret_unreadable = "Không đọc được mã bí mật của webhook"
 webhook_delivery_failed = "Địa chỉ webhook không trả lời"
+webhook_limit_reached = "Trang đã có số webhook tối đa; hãy xóa bớt một webhook trước"
 input_too_complex = "Yêu cầu có quá nhiều mục"
 post_published_in_future = "Bài đã đăng không thể có ngày ở tương lai"
+redirect_from_invalid = "Địa chỉ cũ của chuyển hướng có phần truy vấn hoặc phần neo"
+redirect_from_live = "Địa chỉ cũ của chuyển hướng là một trang đang đăng"
 comments_unavailable = "Bình luận chưa dùng được"
 comments_closed = "Bài này đã đóng bình luận"
 comments_name_invalid = "Tên người bình luận không được chấp nhận"
@@ -1539,4 +1696,6 @@ pages_store_failed = "Trang vẫn hiện bình thường nhưng chưa lưu đư�
 user_last_owner = "Giữ lại chủ blog cuối cùng"
 pages_prerender_failed = "Chưa chuẩn bị sẵn được các trang; người đọc vẫn xem được, chỉ lần xem đầu chậm hơn"
 pages_cleanup_failed = "Chưa xoá được các bản sao cũ của trang; lần chạy sau sẽ thử lại"
+api_rate_limited = "Một token hay phiên đăng nhập thao tác quá nhiều trong một phút"
+media_daily_quota = "Đã chạm giới hạn tải lên trong ngày"
 

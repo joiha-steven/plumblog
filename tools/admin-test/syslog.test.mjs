@@ -27,6 +27,7 @@ async function bundle(file) {
 const query = await bundle("web/admin/src/syslog/query.ts");
 const mock = await bundle("web/admin/src/api/mock.ts");
 const screen = await bundle("web/admin/src/syslog/screen.ts");
+const settings = await bundle("web/admin/src/settings.ts");
 
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r.value);
 const api = (qs = "") => mock.mockApi(new URLSearchParams(qs));
@@ -194,7 +195,7 @@ function mount(a, url = "/admin/settings/log") {
   const find = document.createElement("div");
   const body = document.createElement("div");
   document.body.append(find, body);
-  screen.mountSyslog({ find, body, api: a, role: "owner" });
+  screen.mountSyslog({ find, body, api: a, nav: settings.settingsNav("owner", "log") });
   return { find, body };
 }
 const button = (el, text) => [...el.querySelectorAll("button")].find((b) => b.textContent === text);

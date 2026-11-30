@@ -12,9 +12,9 @@ import { t } from "../i18n";
 import { hasIcon, icon } from "../icons";
 import { seg } from "../seg";
 
-type Val = unknown;
+export type Val = unknown;
 
-interface Control {
+export interface Control {
   node: HTMLElement;
   /** The focusable elements that carry aria-invalid and aria-describedby. */
   targets: HTMLElement[];
@@ -22,6 +22,8 @@ interface Control {
   group: boolean;
   get(): Val;
   set(v: Val): void;
+  /** Lazy controls (extra.ts) bring their own extras, so form.ts carries none of their code. */
+  extras?: { desc: string[]; notes: HTMLElement[]; show(v: Val): string; check(v: Val): string | undefined };
 }
 
 export interface FormOptions {
@@ -79,10 +81,6 @@ function defaultText(d: OptionDeclaration, v: Val): string {
       const c = v as { light: string; dark: string };
       return `${c.light} / ${c.dark}`;
     }
-    case "list":
-      return Array.isArray(v) && v.length > 0 ? v.join(", ") : t("admin.options.none");
-    case "image":
-      return v === "" || v === null ? t("admin.options.none") : String(v);
     default:
       return v === "" || v === null ? t("admin.options.empty_text") : String(v);
   }
@@ -90,7 +88,7 @@ function defaultText(d: OptionDeclaration, v: Val): string {
 
 // --- one control per field type ---
 
-type Make = (d: OptionDeclaration, id: string, def: Val, changed: () => void) => Control;
+export type Make = (d: OptionDeclaration, id: string, def: Val, changed: () => void) => Control;
 
 const text: Make = (d, id, def, changed) => {
   const el = h("input", { class: "input", type: "text", id, autocomplete: "off", maxlength: d.max_len, placeholder: def === "" ? null : String(def) });
@@ -114,19 +112,6 @@ const num: Make = (d, id, def, changed) => {
     group: false,
     get: () => (el.value.trim() === "" ? null : Number(el.value)),
     set: (v) => void (el.value = v === null || v === undefined ? "" : String(v)),
-  };
-};
-
-/** Media ids are typed in: the admin has no reusable picture picker yet (the editor's is bound to the post). */
-const image: Make = (_d, id, _def, changed) => {
-  const el = h("input", { class: "input", type: "number", id, inputmode: "numeric", min: 1, step: 1, placeholder: t("admin.options.none") });
-  el.addEventListener("input", changed);
-  return {
-    node: el,
-    targets: [el],
-    group: false,
-    get: () => (el.value.trim() === "" ? "" : Number(el.value)),
-    set: (v) => void (el.value = v === "" || v === null || v === undefined ? "" : String(v)),
   };
 };
 
@@ -204,53 +189,9 @@ const color: Make = (d, id, def, changed) => {
   };
 };
 
-const list: Make = (d, id, _def, changed) => {
-  const rows = h("div", { class: "list-f" });
-  const add = h("button", { class: "btn", type: "button" }, icon("plus"), t("admin.options.list_add"));
-  const inputs = (): HTMLInputElement[] => [...rows.querySelectorAll("input")];
-  const sync = (): void => {
-    inputs().forEach((el, i) => {
-      el.setAttribute("aria-label", t("admin.options.list_item", { n: i + 1 }));
-      el.parentElement?.querySelector("button")?.setAttribute("aria-label", t("admin.options.list_remove", { n: i + 1 }));
-    });
-    add.disabled = d.max_items !== null && inputs().length >= d.max_items;
-  };
-  const row = (value: string): HTMLInputElement => {
-    const el = h("input", { class: "input", type: "text", autocomplete: "off", maxlength: d.max_len });
-    el.value = value;
-    el.addEventListener("input", changed);
-    const del = h("button", { class: "ib", type: "button" }, icon("close"));
-    del.addEventListener("click", () => {
-      const at = inputs().indexOf(el);
-      el.parentElement?.remove();
-      sync();
-      (inputs()[at] ?? inputs()[at - 1] ?? add).focus();
-      changed();
-    });
-    rows.append(h("div", { class: "list-row" }, el, del));
-    sync();
-    return el;
-  };
-  add.addEventListener("click", () => {
-    row("").focus();
-    changed();
-  });
-  const node = h("div", { class: "list-f", id, role: "group" }, rows, h("div", { class: "btn-row" }, add));
-  return {
-    node,
-    targets: [node],
-    group: true,
-    // A blank line is not an item.
-    get: () => inputs().map((el) => el.value.trim()).filter((v) => v !== ""),
-    set: (v) => {
-      rows.replaceChildren();
-      for (const s of Array.isArray(v) ? v : []) row(String(s));
-      sync();
-    },
-  };
-};
-
-const MAKE: Record<string, Make> = { short_text: text, long_text: area, number: num, choice, color, image, list };
+const MAKE: Record<string, Make> = { short_text: text, long_text: area, number: num, choice, color };
+/** Types whose controls live in extra.ts, fetched only when a declaration uses one (keeps this chunk under one TCP window). */
+const LAZY = new Set(["image", "list"]);
 
 /** A toggle is its own label: the row is the switch's tap area. */
 function toggle(d: OptionDeclaration, id: string, changed: () => void): Control & { row: HTMLElement } {
@@ -278,8 +219,6 @@ function problem(d: OptionDeclaration, v: Val): string | undefined {
   } else if (d.type === "color") {
     const c = v as Record<string, string>;
     if (!MODES.every((m) => HEX.test(c[m] ?? ""))) return t("admin.options.err_color");
-  } else if (d.type === "image") {
-    if (v !== "" && !(typeof v === "number" && Number.isInteger(v) && v > 0)) return t("admin.options.err_image");
   }
   return undefined;
 }
@@ -309,7 +248,13 @@ interface Entry {
   def: Val;
 }
 
-export function optionsForm(o: FormOptions): HTMLFormElement {
+/** Awaits the lazy controls first, so no field ever renders half. */
+export async function optionsForm(o: FormOptions): Promise<HTMLFormElement> {
+  const more = o.decls.options.some((d) => LAZY.has(d.type)) ? (await import("./extra")).MORE : {};
+  return buildForm(o, { ...MAKE, ...more });
+}
+
+function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement {
   const base: Record<string, Val> = {};
   const entries: Entry[] = [];
   let saving = false;
@@ -326,11 +271,11 @@ export function optionsForm(o: FormOptions): HTMLFormElement {
       if (!saving) idle();
       refresh();
     };
-    const ctl: Control & { row?: HTMLElement } = d.type === "toggle" ? toggle(d, id, changed) : (MAKE[d.type] as Make)(d, id, def, changed);
+    const ctl: Control & { row?: HTMLElement } = d.type === "toggle" ? toggle(d, id, changed) : (make[d.type] as Make)(d, id, def, changed);
     entry.ctl = ctl;
     ctl.set(o.stored[d.key] !== undefined ? normal(d, o.stored[d.key]) : def);
     base[d.key] = ctl.get();
-    const desc = [d.help ? hintId : "", d.type === "list" && d.max_items !== null ? `${id}-max` : "", `${id}-def`].filter(Boolean).join(" ");
+    const desc = [d.help ? hintId : "", ...(ctl.extras?.desc ?? []), `${id}-def`].filter(Boolean).join(" ");
     for (const el of ctl.targets) el.setAttribute("aria-describedby", desc);
     if (ctl.group) ctl.node.setAttribute("aria-labelledby", `${id}-label`);
 
@@ -341,10 +286,9 @@ export function optionsForm(o: FormOptions): HTMLFormElement {
     const label = d.type === "toggle" ? (ctl as { row?: HTMLElement }).row : ctl.group ? h("span", { class: "label", id: `${id}-label` }, d.label) : h("label", { for: id }, d.label);
     const note = [
       d.help ? h("span", { class: "hint", id: hintId }, d.help) : null,
-      d.type === "list" && d.max_items !== null ? h("span", { class: "hint", id: `${id}-max` }, t("admin.options.list_max", { max: d.max_items })) : null,
-      d.type === "image" ? h("span", { class: "hint" }, t("admin.options.image_hint")) : null,
+      ...(ctl.extras?.notes ?? []),
     ];
-    const defHint = h("span", { class: "hint", id: `${id}-def` }, t("admin.options.default_label", { value: defaultText(d, def) }));
+    const defHint = h("span", { class: "hint", id: `${id}-def` }, t("admin.options.default_label", { value: ctl.extras?.show(def) ?? defaultText(d, def) }));
     const node = h("div", { class: "field" }, label, d.type === "toggle" ? null : ctl.node, ...note, err, h("div", { class: "btn-row" }, defHint, reset));
     return { entry, node };
   };
@@ -425,7 +369,7 @@ export function optionsForm(o: FormOptions): HTMLFormElement {
     if (todo.length === 0) return;
     let firstBad: Entry | undefined;
     for (const e of todo) {
-      const msg = problem(e.d, e.ctl.get());
+      const msg = e.ctl.extras?.check(e.ctl.get()) ?? problem(e.d, e.ctl.get());
       if (msg !== undefined) {
         setError(e, msg);
         firstBad ??= e;

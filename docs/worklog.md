@@ -1,7 +1,34 @@
 # Work log
 
-What got done, day by day, newest first. Short: the why behind a choice belongs in the decision
-log of `docs/ARCHITECTURE.md`, the detail in the PR or issue. Update it when a work session ends.
+What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
+file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
+
+## 2026-11-30
+
+Done:
+- **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
+  Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
+  keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).
+- **Admin sidebar sub-items.** Drafts / Scheduled / Published (Trash while it has posts) with
+  counts and up to 8 recent, frequent tags under Posts, "All tags" popover, tag filter `?tag=`; filter row
+  counts below 1100 px. Status counts now capped at 1000 per status, new `GET /api/v1/tags/top`,
+  both with bounded reads pinned by tests.
+- **Webhook secret rotation (#210).** Settings > Webhooks has "New secret" on each webhook: it asks first, says the receiver rejects deliveries until the new secret is pasted there, then shows the new secret once with Copy. API `POST /api/v1/webhooks/{id}/secret` and MCP `webhook_rotate_secret`, owner only. No overlap: the old secret stops at once; queued deliveries go out signed with the new one.
+- **Webhooks show their last delivery (#209).** Settings > Webhooks says, per webhook, what the latest delivery was, when it was queued, and whether it was delivered, is waiting, will retry or was given up, with the reason in words. One D1 read, one delivery row per webhook; the payload and secret never leave the server.
+- **Reader gaps closed (#191, #193, #194, #203, #206).** Readers now get:
+  - A language switcher, and a "not translated yet" page that shows the original.
+  - An automatic table of contents.
+  - Author pages and a byline.
+  - A site icon (tab and maskable drawings), a manifest and a default social image.
+  - Tag, series and archive index pages linked from the footer, and related posts.
+  - Renamed posts and authors keep their old URLs: chains up to 5 hops, edge-cached deterministic redirects, and the query kept on every redirect.
+
+  Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
+- Open follow-ups:
+  - #207: index counters, which also replace the windowed footer presence flags.
+  - #216: PNG and apple-touch-icon.
+  - #217: admin fields for `site_icon` and `site_image`.
+  - Design audit items 12 (date column width) and 21 (title balance) are not started.
 
 ## 2026-11-30
 
@@ -47,6 +74,11 @@ Done:
   - Setup language fix (#127).
   - Theme tag smoke check (#118).
   - Theme push carries fonts (#153, #110 verified on a throwaway site).
+  - A killed `blog` run no longer blocks the folder (#200): `.blog-deploy.lock` is an OS file
+    lock the kernel frees when a run ends however it ends; a held lock refuses, naming the
+    holder's pid, host, start and command. Network drives may ignore it: one machine per folder.
+    Windows is unverified until the first release run tests it; older `blog` versions refuse a
+    folder with the file (CHANGELOG.md).
 - **CI and checks.**
   - Two CI shards, ~11 min (#169, #170).
   - Machine-wide check lock (#155).

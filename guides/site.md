@@ -23,8 +23,13 @@ with the defaults. A malformed value falls back to its default.
 | `site_per_page` | integer 1-50 | 10 |
 | `site_icon` | `/media/...` path of an uploaded image, or an https URL: the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |
 | `site_image` | same forms: the social card of pages without a cover (needs `origin`) | none |
+| `site_comments` | `true` or `false` | `true` |
+| `upload_daily_bytes` | integer 0 to 2^40: bytes of uploads a UTC day; a signed-in owner only, never a token (403) | 2147483648 (2 GiB) |
 
-Changing a setting changes the public site at once. Set `site_lang` before publishing:
+`upload_daily_bytes` is the upload protection that works on Cloudflare's Free plan: the per-minute
+write limit does not take effect there (issue #197). Lower it if a token might leak.
+
+`site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.
 The first `blog setup` sets `site_lang` from the CLI language (`--lang`, `PLUMBLOG_LANG`, OS locale, else `en`); later runs never touch it.
 
@@ -37,5 +42,8 @@ The first `blog setup` sets `site_lang` from the CLI language (`--lang`, `PLUMBL
   `scheduled`. The home page lists the default language only.
 - Only published posts and pages are public; drafts, scheduled and trashed posts are 404.
 - Unpublish: `PATCH` the post with `status: "draft"` and `published_at: null`.
+- Index pages: `/tag` and `/series` (`/<lang>/tag`, `/<lang>/series`) list every tag or series
+  of a language with its post count, `/archive` lists the years; an index with nothing in it is a 404.
+  A post page shows up to 3 related posts (same language, shared tags).
 - Listings are numbered (`/page/2`); a page past the last, or past 10,000 posts, is a 404.
 - Feeds: `/feed.xml`, `/rss.xml`, `/feed.json` (default language), `/<lang>/feed.xml` for others.

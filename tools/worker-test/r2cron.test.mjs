@@ -61,7 +61,7 @@ async function storeHome(w) {
   await storedRow(w, `pages/${id}/v${contentVersion(w)}/`);
   await storedRow(w, `pages/${id}/.seen`);
 }
-test("after a content change the cron stores home, the 3 newest posts, the feed and the sitemap as a reader miss would, in 2 runs; a further run stores nothing", async () => {
+test("after a content change the cron stores home, the 3 newest posts, the feed and the sitemap as a reader miss would, in 3 runs; a further run stores nothing", async () => {
   await withWorker({ sample: true }, async (w) => {
     bump(w);
     const id = await versionId(w);
@@ -81,11 +81,12 @@ test("after a content change the cron stores home, the 3 newest posts, the feed 
     deleteKeys(w, paths.map(key));
     emptyCache(w);
 
-    // Cleanup runs first, then as many pages as the budget holds (home and 2 posts); the
-    // second run heads those and stores the rest (pages/prerender.rs module docs).
+    // Cleanup runs first, then as many pages as the budget holds; each later run heads those
+    // and stores the rest. A post costs 13 subrequests at worst (related posts, comments and
+    // Turnstile reads included), so six pages take three runs (pages/prerender.rs module docs).
     const runs = await cronUntilDone(w);
     console.log(`pre-render done in ${runs} run(s)`);
-    assert.equal(runs, 2);
+    assert.equal(runs, 3);
     for (const p of paths) {
       const row = r2Row(w, key(p));
       assert.ok(row, `${p} not pre-rendered`);
@@ -235,7 +236,7 @@ test("an R2 failure during the cron logs pages.prerender_failed; the publish job
 test("a post rendered without its comments (not cacheable) is never stored, is marked handled, and does not hold back the done marker", async () => {
   await withWorker({ sample: true }, async (w) => {
     w.exec(
-      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('comments.enabled', 'true', 0); " +
+      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0); " +
         "UPDATE posts SET comments_enabled = 1; ALTER TABLE comments RENAME TO comments_gone",
     );
     bump(w);
@@ -281,8 +282,10 @@ test("worst-case runs make no more subrequests than they budget, and budget at m
   const recv = await receiver();
   try {
     await withWorker({ sample: true }, async (w) => {
-      // Comments open: the costliest post pages.
-      w.exec("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('comments.enabled', 'true', 0); UPDATE posts SET comments_enabled = 1");
+      // The costliest post pages: tagged posts (the related-posts read), comments open and a
+      // Turnstile key with an origin (the key's two reads), so every optional read happens.
+      w.exec("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), ('origin', '\"https://blog.test\"', 0), ('turnstile_site_key', '\"1x00000000000000000000AA\"', 0); UPDATE posts SET comments_enabled = 1");
+      assert.ok(Number(w.query("SELECT count(*) AS n FROM post_tags")[0].n) > 0, "the sample posts have tags");
       const hook = await fetch(`${w.url}/__webhooks/create?${new URLSearchParams({ url: recv.url, events: "post.published" })}`, { method: "POST" });
       assert.equal(hook.status, 200, await hook.text());
       await storeHome(w);

@@ -1,0 +1,1 @@
+- 2026-11-28 Passkey sign-in at the site-wide cap: the Turnstile token verified by options is carried to the sign-in by its challenge, stored under a domain-separated hash, so one token suffices (issue #63). No schema change.

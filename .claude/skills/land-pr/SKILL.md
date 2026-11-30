@@ -64,17 +64,19 @@ A failure unrelated to the change (a flaky test also seen on main): rerun only t
 `gh run rerun <run-id> --failed`. Say so on the PR, and open or update an issue for the flake.
 Never rerun until it is green without saying so.
 
-## 5. Merge conflict on docs/ARCHITECTURE.md
+## 5. Merge conflict
 
-Several PRs append to the decision log (`## Decision log`, one dated line each), so they often conflict.
 Merge main in. Never rebase:
 
 ```sh
 git fetch -q origin && git merge origin/main
-# in the conflict, keep BOTH lines (theirs and yours), in date order; drop the markers
-git add docs/ARCHITECTURE.md && git commit --no-edit   # the hook runs the check again
+git add <resolved files> && git commit --no-edit   # the hook runs the check again
 git push
 ```
+
+Decisions are one file each in `docs/decisions/`, so they do not conflict. A branch from before
+that split that still adds a `- YYYY-MM-DD ...` line to ARCHITECTURE's Decision log: move the line
+into its own `docs/decisions/YYYY-MM-DD-<slug>.md` (text unchanged); `scripts/check` refuses it.
 
 For a conflict in code, resolve it by reading both sides. If tests change meaning, say so on the PR.
 

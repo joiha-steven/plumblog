@@ -6,6 +6,7 @@ pub mod api;
 pub mod image;
 pub mod shape;
 pub mod sizes;
+pub mod sort_key;
 pub mod ts;
 
 /// Whether `id` is an anchor the reader page itself owns and public links already use:
@@ -85,9 +86,15 @@ stable_codes! {
         WebhookUrlBlocked => "webhook.url_blocked",
         WebhookSecretUnreadable => "webhook.secret_unreadable",
         WebhookDeliveryFailed => "webhook.delivery_failed",
+        // The site already has `plumblog_store::MAX_WEBHOOKS`: delete one first.
+        WebhookLimit => "webhook.limit_reached",
         TooComplex => "input.too_complex",
         // `status` published with a `published_at` in the future: use `scheduled` instead.
         PostPublishedInFuture => "post.published_in_future",
+        // A redirect's `from` with a `?query` or `#fragment`: the reader matches paths only.
+        RedirectFromInvalid => "redirect.from_invalid",
+        // A redirect away from the path of a published post: the post would never be seen.
+        RedirectFromLive => "redirect.from_live",
         // Reader comments (docs/ARCHITECTURE.md, Reader site): the form redirects with one
         // of these, and the theme maps it to a message, so input is never echoed back.
         CommentsUnavailable => "comments.unavailable",
@@ -116,6 +123,13 @@ stable_codes! {
         // The cron could not delete retired pages from R2 (system log only): readers are not
         // affected; old objects stay until a later run deletes them.
         PageCleanupFailed => "pages.cleanup_failed",
+        // Too many API writes (uploads included) by one token or session in a minute
+        // (`api::WRITE_LIMIT`): wait a minute (`Retry-After`).
+        RateLimited => "api.rate_limited",
+        // The site's daily upload byte cap (setting `api::UPLOAD_DAILY_BYTES_SETTING`) would
+        // be passed: the error carries `limit_bytes`, `left_bytes` and `resets_at` (ms, the
+        // next 00:00 UTC).
+        UploadQuota => "media.daily_quota",
     }
 }
 
@@ -128,6 +142,9 @@ pub struct Error {
     /// The request field at fault, for input errors: API answers name it so a client can
     /// point at it.
     pub field: Option<String>,
+    /// Numbers a client needs to act on the error (a quota and what is left), sent as extra
+    /// integer members of the error object next to `error`.
+    pub numbers: Vec<(&'static str, i64)>,
 }
 
 impl Error {
@@ -136,7 +153,15 @@ impl Error {
             code,
             detail: detail.into(),
             field: None,
+            numbers: Vec::new(),
         }
+    }
+
+    /// The same error with one more number for the client (see [`Error::numbers`]).
+    #[must_use]
+    pub fn with_number(mut self, name: &'static str, value: i64) -> Self {
+        self.numbers.push((name, value));
+        self
     }
 
     /// The same error, naming the request field at fault (the first one named wins).
@@ -320,6 +345,22 @@ impl TokenScope {
     }
 }
 
+/// `en`, `vi`, `pt-br`, `es-419`: a 2-3 letter language with optional 2-8 character region or
+/// script parts. The one check for site languages and URL prefixes; the redirects SQL
+/// (`d1/redirects.rs`) repeats it in GLOB and a worker-test keeps the two equal.
+#[must_use]
+pub fn is_lang(s: &str) -> bool {
+    let mut parts = s.split('-');
+    let primary = parts.next().unwrap_or("");
+    (2..=3).contains(&primary.len())
+        && primary.bytes().all(|b| b.is_ascii_lowercase())
+        && parts.all(|p| {
+            (2..=8).contains(&p.len())
+                && p.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -365,8 +406,11 @@ mod tests {
                     "webhook.secret_unreadable"
                 ),
                 (ErrorCode::WebhookDeliveryFailed, "webhook.delivery_failed"),
+                (ErrorCode::WebhookLimit, "webhook.limit_reached"),
                 (ErrorCode::TooComplex, "input.too_complex"),
                 (ErrorCode::PostPublishedInFuture, "post.published_in_future"),
+                (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
+                (ErrorCode::RedirectFromLive, "redirect.from_live"),
                 (ErrorCode::CommentsUnavailable, "comments.unavailable"),
                 (ErrorCode::CommentsClosed, "comments.closed"),
                 (ErrorCode::CommentName, "comments.name_invalid"),
@@ -381,6 +425,8 @@ mod tests {
                 (ErrorCode::PageStoreFailed, "pages.store_failed"),
                 (ErrorCode::PagePrerenderFailed, "pages.prerender_failed"),
                 (ErrorCode::PageCleanupFailed, "pages.cleanup_failed"),
+                (ErrorCode::RateLimited, "api.rate_limited"),
+                (ErrorCode::UploadQuota, "media.daily_quota"),
             ]
         );
     }

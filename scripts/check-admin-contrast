@@ -9,6 +9,10 @@ const { join } = require("node:path");
 const TEXT = ["--accent", "--signal", "--mark"];
 const SURFACES = ["--bg", "--surface", "--field", "--key", "--float", "--well", "--paper", "--code-bg"];
 const MIN = 4.5;
+// Non-text: what identifies a control (WCAG 1.4.11), 3:1 on every surface. An off switch is known by
+// its outline alone; an on switch by its filled track.
+const NON_TEXT = ["--sw-edge", "--signal"];
+const MIN_NON_TEXT = 3;
 
 const css = readFileSync(join(__dirname, "../web/admin/css/tokens.css"), "utf8");
 /** The custom properties declared in the first block whose selector starts with `selector`. */
@@ -35,7 +39,7 @@ const ratio = (a, b) => {
 
 let bad = 0;
 for (const [name, t] of Object.entries(themes)) {
-  for (const fg of TEXT) {
+  for (const [fg, min] of [...TEXT.map((x) => [x, MIN]), ...NON_TEXT.map((x) => [x, MIN_NON_TEXT])]) {
     for (const bg of SURFACES) {
       if (!t[fg] || !t[bg]) {
         console.log(`  ${name}: ${fg} or ${bg} is not a plain #rrggbb in tokens.css`);
@@ -43,14 +47,14 @@ for (const [name, t] of Object.entries(themes)) {
         continue;
       }
       const r = ratio(t[fg], t[bg]);
-      if (r < MIN) {
-        console.log(`  ${name}: ${fg} ${t[fg]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1, below ${MIN}`);
+      if (r < min) {
+        console.log(`  ${name}: ${fg} ${t[fg]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1, below ${min}`);
         bad++;
       }
     }
   }
 }
-for (const fg of TEXT) {
+for (const fg of [...TEXT, ...NON_TEXT]) {
   if (themes["dark (system)"][fg] !== themes["dark (chosen)"][fg]) {
     console.log(`  ${fg} differs between the two dark blocks`);
     bad++;
