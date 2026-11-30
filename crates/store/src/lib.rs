@@ -69,7 +69,10 @@ pub use signin::{
     SETUP_CODE_HASH_KEY, SITE_ID_KEY, SITE_LANG_KEY, SetupStore, TURNSTILE_SITE_KEY,
     is_internal_setting, public_settings, setup_hash_json,
 };
-pub use taxonomy::{NewSeries, Series, Tag, TaxonomyStore};
+pub use taxonomy::{
+    NewSeries, Series, TAG_COUNT_CAP, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW, TOP_TAGS, Tag, TagUse,
+    TaxonomyStore,
+};
 pub use users::{Admin, NewUser, ProfileUpdate, SiteStore, User, UserStore};
 pub use webhooks::{
     AttemptResult, Delivery, DeliveryStore, MAX_WEBHOOKS, NewDelivery, NewWebhook, Webhook,

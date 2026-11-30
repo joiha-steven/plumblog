@@ -99,6 +99,8 @@ cases! {
     library::public_media_follows_live_posts,
     library::reader_post_media_lists_body_media,
     library::taxonomy_paging,
+    library::top_tags_counts,
+    library::top_tags_ties,
     library::tags_round_trip,
     library::tag_links_and_versions,
     library::tag_delete_stales_editors,

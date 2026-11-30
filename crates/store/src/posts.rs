@@ -265,7 +265,8 @@ pub struct PostCursor {
     pub id: PostId,
 }
 
-/// How many posts hold each status; a status with none is 0.
+/// How many posts hold each status, each at most [`COUNT_CAP`](crate::COUNT_CAP) (shared with
+/// comments: reading every post of a huge site on each admin view would spend the D1 read budget); a status with none is 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PostCounts {
     pub draft: i64,
@@ -360,7 +361,8 @@ pub trait PostStore {
     /// Every post of the group, any status, ordered by lang.
     async fn list_translations(&self, group: PostId) -> Result<Vec<PostSummary>>;
     async fn list_posts(&self, query: &PostQuery) -> Result<Vec<PostSummary>>;
-    /// Posts per status, any status (trash included), of `kind` and `lang` when given.
+    /// Posts per status, any status (trash included), of `kind` and `lang` when given; each
+    /// count stops at [`COUNT_CAP`](crate::COUNT_CAP).
     async fn count_posts_by_status(
         &self,
         kind: Option<PostKind>,

@@ -244,12 +244,26 @@ const PAGE: &[Prop] = &[
     nullable("counts", Ty::Shape("post_counts")),
 ];
 
-/// Posts per status; every key is always there.
+/// Posts per status; every key is always there. Each count stops at `cap`: a count equal
+/// to it means that many or more.
 const COUNTS: &[Prop] = &[
     p("draft", Ty::Int),
     p("scheduled", Ty::Int),
     p("published", Ty::Int),
     p("trashed", Ty::Int),
+    p("cap", Ty::Int),
+];
+
+/// The most used tags (`GET /api/v1/tags/top`) and whether the site has other tags.
+const TAG_TOP: &[Prop] = &[list("tags", Ty::Shape("tag_use")), p("more", Ty::Bool)];
+
+/// A tag and its posts (kind post, not trashed); `capped`: `posts` is a lower bound.
+const TAG_USE: &[Prop] = &[
+    p("id", Ty::Int),
+    p("slug", Ty::Str),
+    p("name", Ty::Str),
+    p("posts", Ty::Int),
+    p("capped", Ty::Bool),
 ];
 
 /// Every comment, any status (`GET /api/v1/comments`, for export).
@@ -462,6 +476,16 @@ pub const SHAPES: &[Shape] = &[
         name: "post_counts",
         extends: None,
         props: COUNTS,
+    },
+    Shape {
+        name: "tag_top",
+        extends: None,
+        props: TAG_TOP,
+    },
+    Shape {
+        name: "tag_use",
+        extends: None,
+        props: TAG_USE,
     },
     Shape {
         name: "comment",

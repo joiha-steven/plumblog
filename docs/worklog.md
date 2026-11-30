@@ -6,6 +6,10 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Admin sidebar sub-items.** Drafts / Scheduled / Published (Trash while it has posts) with
+  counts and up to 8 recent, frequent tags under Posts, "All tags" popover, tag filter `?tag=`; filter row
+  counts below 1100 px. Status counts now capped at 1000 per status, new `GET /api/v1/tags/top`,
+  both with bounded reads pinned by tests.
 - **Reader gaps closed (#191, #193, #194, #203, #206).** Readers now get:
   - A language switcher, and a "not translated yet" page that shows the original.
   - An automatic table of contents.

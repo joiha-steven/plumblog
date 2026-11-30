@@ -51,6 +51,16 @@ settings = "Settings"
 account = "Account and options"
 # Under the account icon in the phone bar.
 me = "Account"
+# The sidebar's most used tags and its link to every tag.
+tags = "Tags"
+all_tags = "All tags"
+tags_failed = "Tags could not load."
+# A count that reached its cap: "1,000+" (the number is already formatted).
+at_least = "{n}+"
+# The trash as a place (sidebar item, list filter); a post's status is admin.status.trashed.
+trash = "Trash"
+# A tag as the sidebar and the filter chip name it.
+tag_name = "#{name}"
 
 [admin.role]
 owner = "Owner"
@@ -97,6 +107,8 @@ device_title = "On this device"
 restore = "Restore"
 restore_named = "Restore {title}"
 device_kept = "Kept on this device, {when}"
+empty_tag = "No posts with this tag"
+tag_clear = "Show posts with any tag"
 
 [admin.list.lc]
 # The status inside a sentence ("No {status} posts yet").

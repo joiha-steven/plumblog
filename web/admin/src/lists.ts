@@ -9,6 +9,7 @@ import { h } from "./dom";
 import { type DraftEntry, listDrafts } from "./editor/drafts";
 import { lang, t } from "./i18n";
 import { HREF, editHref } from "./router";
+import { countOf, currentCounts, liveCount, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
 import { empty, failed, loadingRows, toast } from "./ui";
 
 export const FILTERS = ["all", "draft", "scheduled", "published", "trashed"] as const;
@@ -23,7 +24,12 @@ const MAX_EXTRA = 5;
 const STRIP = 3;
 
 /** The first request a list makes for a filter, before any "Load more". */
-const firstQuery = (kind: PostKind, filter: Filter): PostListQuery => ({ kind, limit: PAGE, ...(filter === "all" ? {} : { status: filter }) });
+const firstQuery = (kind: PostKind, filter: Filter, tag: number | null = null): PostListQuery => ({
+  kind,
+  limit: PAGE,
+  ...(filter === "all" ? {} : { status: filter }),
+  ...(tag === null ? {} : { tag }),
+});
 
 /** A first page asked for at boot, used once by the list that asks the same. */
 let early: { key: string; page: Promise<Result<PostPage>> } | undefined;
@@ -33,7 +39,7 @@ let early: { key: string; page: Promise<Result<PostPage>> } | undefined;
  * one round trip less before the rows show (the excerpts are the largest paint on phones).
  */
 export function prefetch(api: Api, kind: PostKind, search: string): void {
-  const q = firstQuery(kind, kind === "post" ? filterOf(search) : "all");
+  const q = kind === "post" ? firstQuery(kind, filterOf(search), navFilter(search).tag) : firstQuery(kind, "all");
   early = { key: JSON.stringify(q), page: api.posts(q) };
 }
 
@@ -147,7 +153,7 @@ const colhead = (): HTMLElement =>
  * One list of one kind and filter. It owns its loading, empty and error states; a new filter
  * is a new `pager`, so a late answer for the old one lands in a box nobody sees.
  */
-function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement): HTMLElement {
+function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement, tag: number | null = null): HTMLElement {
   const box = h("div");
   const rowsEl = h("div", { class: "rows" });
   const tail = h("div", { class: "more" });
@@ -193,12 +199,14 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
     let err: ApiError | undefined;
     let added = 0;
     for (let asked = 0; ; asked++) {
-      const q = { ...firstQuery(kind, filter), ...(cursor === null ? {} : { cursor }) };
+      const q = { ...firstQuery(kind, filter, tag), ...(cursor === null ? {} : { cursor }) };
       const r = await ask(api, q);
       if (!r.ok) {
         err = r.error;
         break;
       }
+      // A first page carries the per-status counts; the sidebar and filter row take them from here.
+      if (kind === "post") takeCounts(r.value.counts);
       const keep = filter === "all" ? r.value.posts.filter((p) => p.status !== "trashed") : r.value.posts;
       rows.push(...keep);
       added += keep.length;
@@ -250,43 +258,67 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const strip = deviceStrip(o.user, o.drafts ?? listDrafts);
   const body = h("div");
   const buttons = new Map<Filter, HTMLButtonElement>();
+  const nums = new Map<Filter, HTMLElement>();
   const names: Record<Filter, string> = {
     all: t("admin.list.all"),
     draft: statusName("draft"),
     scheduled: statusName("scheduled"),
     published: statusName("published"),
-    trashed: statusName("trashed"),
+    trashed: t("admin.nav.trash"),
   };
-  const emptyFor = (f: Filter): (() => HTMLElement) => () =>
-    f === "all"
-      ? empty({ icon: "posts", title: t("admin.posts.empty"), hint: t("admin.posts.empty_hint"), action: o.newPost() })
-      : f === "trashed"
-        ? empty({ icon: "posts", title: t("admin.list.empty_status", { status: t("admin.list.lc.trashed") }) })
-        : empty({
-            icon: "posts",
-            title: t("admin.list.empty_status", { status: lower(f) }),
-            hint: f === "scheduled" ? t("admin.list.empty_scheduled_hint") : t("admin.list.empty_hint"),
-            action: o.newPost(),
-          });
-  const apply = (f: Filter): void => {
-    for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === f));
-    strip.hidden = f !== "all";
-    body.replaceChildren(pager(api, "post", f, emptyFor(f)));
+  const emptyFor = (f: Filter, tag: number | null): (() => HTMLElement) => () =>
+    tag !== null
+      ? empty({ icon: "posts", title: t("admin.list.empty_tag") })
+      : f === "all"
+        ? empty({ icon: "posts", title: t("admin.posts.empty"), hint: t("admin.posts.empty_hint"), action: o.newPost() })
+        : f === "trashed"
+          ? empty({ icon: "posts", title: t("admin.list.empty_status", { status: t("admin.list.lc.trashed") }) })
+          : empty({
+              icon: "posts",
+              title: t("admin.list.empty_status", { status: lower(f) }),
+              hint: f === "scheduled" ? t("admin.list.empty_scheduled_hint") : t("admin.list.empty_hint"),
+              action: o.newPost(),
+            });
+  const seg = h("div", { class: "seg", role: "group", "aria-label": t("admin.list.filter") });
+  const filters = h("div", { class: "filters" }, seg);
+  /** Counts beside each filter, from the sidebar's data; empty until they arrive. */
+  const fillNums = (): void => {
+    const c = currentCounts();
+    for (const [f, el] of nums) el.textContent = !c ? "" : f === "all" ? liveCount(c) : countOf(c, f);
   };
-  const pick = (f: Filter): void => {
+  const go = (f: Filter, tag: number | null): void => {
     const url = new URL(location.href);
     if (f === "all") url.searchParams.delete("status");
     else url.searchParams.set("status", f);
+    if (tag === null) url.searchParams.delete("tag");
+    else url.searchParams.set("tag", String(tag));
     const next = url.pathname + url.search;
     // A new history entry, so Back returns to the filter before; the router reads the same
     // address again on popstate and draws the list from it.
     if (next !== location.pathname + location.search) history.pushState(null, "", next);
-    apply(f);
+    apply(f, tag);
+    syncNav();
   };
-  for (const f of FILTERS) buttons.set(f, h("button", { type: "button", "aria-pressed": "false", onclick: () => pick(f) }, names[f]));
-  const filters = h("div", { class: "filters" }, h("div", { class: "seg", role: "group", "aria-label": t("admin.list.filter") }, ...buttons.values()));
+  const apply = (f: Filter, tag: number | null): void => {
+    for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === f));
+    strip.hidden = f !== "all" || tag !== null;
+    // Wide screens filter from the sidebar; the row stays there only to show and clear a tag.
+    filters.className = tag === null ? "filters rail-only" : "filters";
+    // The tag last, so its name arriving later moves nothing (no layout shift); the row is
+    // scrolled to its end so the filter in force is in view on a phone, where the row scrolls.
+    filters.replaceChildren(seg, ...(tag === null ? [] : [tagChip(tag, () => go(f, null), () => (filters.scrollLeft = filters.scrollWidth))]));
+    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag));
+  };
+  for (const f of FILTERS) {
+    const n = h("span", { class: "n" });
+    nums.set(f, n);
+    buttons.set(f, h("button", { type: "button", "aria-pressed": "false", onclick: () => go(f, navFilter().tag) }, names[f], h("span", { class: "sr" }, " "), n));
+  }
+  seg.append(...buttons.values());
+  fillNums();
+  onNavData(fillNums, () => seg.isConnected, true);
   root.append(strip, filters, body);
-  apply(filterOf(location.search));
+  apply(filterOf(location.search), navFilter().tag);
   return root;
 }
 
