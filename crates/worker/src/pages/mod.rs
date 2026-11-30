@@ -390,7 +390,9 @@ const CROSSED_ICON_CACHE: &str = "public, max-age=60";
 
 thread_local! {
     /// Keys already warned about in this isolate: a crossed icon is requested on every page
-    /// view until Settings redraws it, and one line per isolate says enough.
+    /// view until Settings redraws it, and one line per isolate says enough. Never cleared, so a
+    /// long-lived isolate logs a later crossing of the same size only once too: acceptable, as
+    /// the status the admin reads reports every stale size, and the set holds at most three keys.
     static CROSSED_WARNED: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::default();
 }

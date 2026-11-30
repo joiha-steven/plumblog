@@ -85,7 +85,6 @@ async function putSetting(key, value) {
   return { status: res.status, json: await res.json().catch(() => null) };
 }
 
-/** Waits (at most 5 s) for `re` in the Worker log: wrangler prints it after the response under load. */
 /** Width and height from a PNG's IHDR. */
 const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
 
@@ -102,6 +101,7 @@ function removeObject(key) {
   }
 }
 
+/** Waits (at most 5 s) for `re` in the Worker log: wrangler prints it after the response under load. */
 async function logged(re) {
   const until = Date.now() + 5_000;
   while (!re.test(worker.log()) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
@@ -272,6 +272,14 @@ test("a hash row whose object carries other inputs is served briefly; a missing 
     assert.equal(res.headers.get("etag"), null, "no validator for other inputs");
     assert.deepEqual(pngSize(Buffer.from(await res.arrayBuffer())), [size, size]);
   }
+  // No edge copy: at the same content version every request still runs the Worker. (Copies are
+  // written after the response, so look for one over a while, as the hit check below does.)
+  for (let i = 0; i < 20; i++) {
+    const again = await get(PATHS[180]);
+    assert.notEqual(again.headers.get("x-plumblog-cache"), "hit", `request ${i + 2}: a crossed icon was kept at the edge`);
+    assert.equal(again.headers.get("cache-control"), "public, max-age=60");
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
   await logged(/icon\.png_crossed path=\/apple-touch-icon\.png key=site\/icon-180\.png/);
   await logged(/icon\.png_crossed path=\/icon-192\.png key=site\/icon-192\.png/);
   // The 512 object is gone (an upload lost between its R2 put and its row): only that is a 404.
@@ -283,6 +291,14 @@ test("a hash row whose object carries other inputs is served briefly; a missing 
   const s = (await status()).json;
   assert.deepEqual(s.sizes.map((x) => x.fresh), [false, false, false]);
   for (const size of SIZES) assert.equal((await upload(size, hash)).status, 204);
+  // The same way of looking does find the edge copy of a current icon.
+  let hit;
+  for (let i = 0; i < 40 && !hit; i++) {
+    const r = await get(PATHS[180]);
+    if (r.headers.get("x-plumblog-cache") === "hit") hit = r;
+    else await new Promise((ok) => setTimeout(ok, 100));
+  }
+  assert.ok(hit, "a current icon is kept at the edge");
   for (const size of SIZES) {
     const res = await get(PATHS[size]);
     assert.equal(res.status, 200);
