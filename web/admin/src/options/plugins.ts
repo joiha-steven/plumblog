@@ -121,5 +121,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
   if (first) show(first);
   follow();
   const picker = canManage && names.length > 1 ? seg(t("admin.options.plugin_pick"), names, first, (n) => n, show) : null;
+  // One key per bundled plugin: more than a phone row holds, so they wrap (components.css `.seg.wrap`).
+  picker?.classList.add("wrap");
   return [list, picker ? h("div", { class: "sec" }, picker) : null, first ? panel : null].filter((x): x is HTMLElement => x !== null);
 }

@@ -132,6 +132,7 @@ published = "published"
 trashed = "trashed"
 
 [admin.media]
+pick_hint = "Pick a picture to see its details."
 empty = "No pictures yet"
 empty_hint = "Pictures you add to posts show up here."
 empty_alt = "Every picture has a description"
