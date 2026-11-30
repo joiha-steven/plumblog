@@ -222,10 +222,9 @@ export function sideNav(screen: Screen): { subs: HTMLElement; tags: HTMLElement 
 
 /** The management screens, last in the block: one entry each, always there for a signed-in writer. */
 function manageLinks(screen: Screen): HTMLElement[] {
-  return [
-    h("a", { href: HREF.tags, "aria-current": screen === "tags" ? "page" : null }, h("span", { class: "lbl" }, t("admin.nav.all_tags"))),
-    h("a", { href: HREF.series, "aria-current": screen === "series" ? "page" : null }, h("span", { class: "lbl" }, t("admin.nav.manage_series"))),
-  ];
+  return (["tags", "series"] as const).map((to) =>
+    h("a", { href: HREF[to], "aria-current": screen === to ? "page" : null }, h("span", { class: "lbl" }, to === "tags" ? t("admin.nav.all_tags") : t("admin.nav.manage_series"))),
+  );
 }
 
 function tagList(current: number | null, screen: Screen): HTMLElement[] {

@@ -26,9 +26,6 @@ export const inSettings = (s: Screen): boolean => SETTINGS_SCREENS.includes(s);
 /** Sections drawn by the settings screen itself, at /admin/settings/<id> ("general" is /admin/settings). */
 export const SETTINGS_SECTIONS: readonly string[] = ["users", "appearance", "plugins", "webhooks", "redirects"];
 
-/** Tags and series live under Posts: the top-nav item and its sub-item both mark them. */
-export const inTaxonomy = (s: Screen): s is "tags" | "series" => s === "tags" || s === "series";
-
 export const editHref = (id: number): string => `/admin/posts/${id}`;
 
 export interface Route {

@@ -1140,8 +1140,6 @@ trashed = "Đã xoá"
 
 [admin.common]
 cancel = "Huỷ"
-delete = "Xoá"
-save = "Lưu"
 
 [admin.auth]
 title_reset = "Vào lại {site}"
@@ -1604,6 +1602,8 @@ green = "Xanh lá"
 pink = "Hồng"
 
 [admin.taxa]
+delete = "Xoá"
+save = "Lưu"
 # The row's menu button: "Actions for #Travel".
 actions = "Thao tác cho {name}"
 rename = "Đổi tên"
@@ -1646,6 +1646,8 @@ delete_hint = "{posts} sẽ rời khỏi loạt; các bài vẫn còn nguyên. {
 merge_hint = "{posts} chuyển từ {from} sang cuối {into}. Sau đó {from} bị xoá, và {path} chuyển sang {to}."
 
 [admin.redirects]
+delete = "Xoá"
+save = "Lưu"
 # The row's "⋯" button.
 actions = "Thao tác cho chuyển hướng từ {from}"
 title = "Chuyển hướng"

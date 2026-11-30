@@ -7,7 +7,7 @@ import { type IconName, icon } from "./icons";
 import { t } from "./i18n";
 import { canModerate } from "./comments/logic";
 import { badge } from "./comments/pending";
-import { HREF, type Screen, inSettings, inTaxonomy } from "./router";
+import { HREF, type Screen, inSettings } from "./router";
 import { navFilter, postsCount, sideNav } from "./sidenav";
 import { langSwitch, seg } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
@@ -26,7 +26,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
         href: HREF[to],
         "aria-current": (to === "posts" ? postsHere : screen === to || (to === "settings" && inSettings(screen))) ? "page" : null,
         // Tags and series: their sub-item is current; on the icon rail, where sub-items are hidden, Posts shows it.
-        class: to === "posts" && inTaxonomy(screen) ? "in-sub" : null,
+        class: to === "posts" && (screen === "tags" || screen === "series") ? "in-sub" : null,
       },
       icon(ic),
       h("span", { class: "lbl" }, label),

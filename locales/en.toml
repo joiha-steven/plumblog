@@ -1161,8 +1161,6 @@ trashed = "Trashed"
 
 [admin.common]
 cancel = "Cancel"
-delete = "Delete"
-save = "Save"
 
 [admin.auth]
 title_reset = "Get back into {site}"
@@ -1625,6 +1623,8 @@ green = "Green"
 pink = "Pink"
 
 [admin.taxa]
+delete = "Delete"
+save = "Save"
 # The row's menu button: "Actions for #Travel".
 actions = "Actions for {name}"
 rename = "Rename"
@@ -1667,6 +1667,8 @@ delete_hint = "{posts} leave the series; the posts themselves stay. {path} will 
 merge_hint = "{posts} move from {from} to the end of {into}. {from} is then deleted, and {path} redirects to {to}."
 
 [admin.redirects]
+delete = "Delete"
+save = "Save"
 # The row's "⋯" button.
 actions = "Actions for the redirect from {from}"
 title = "Redirects"
