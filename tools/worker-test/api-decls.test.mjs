@@ -4,7 +4,7 @@
 // only for their gate and 404; crates/render/tests/extensions.rs covers a loaded plugin.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { after, before, test } from "node:test";
 
 import * as gen from "../../web/admin/src/api/model.gen.ts";
@@ -82,9 +82,42 @@ async function mcp(method, params) {
 test("the theme list shows the embedded default theme, active", async () => {
   const { themes } = shaped("theme_list", await get("/api/v1/themes"));
   const version = theme("theme.toml").match(/^version = "(.*)"$/m)[1];
-  assert.deepEqual(themes, [{ name: "spring", version, active: true, source: "embedded", available: true }]);
+  // `key` of the theme's own `[meta]` table in `locales/<lang>.toml`.
+  const meta = (lang, key) => {
+    const table = theme(`locales/${lang}.toml`).match(/^\[meta\]\n([\s\S]*?)(?=^\[)/m)[1];
+    return table.match(new RegExp(`^${key} = "(.*)"$`, "m"))[1];
+  };
+  const description = (lang) => meta(lang, "description");
+  assert.deepEqual(themes, [
+    { name: "spring", title: meta("en", "name"), version, description: description("en"), author: "plumblog", active: true, source: "embedded", available: true },
+  ]);
   // Any signed-in caller, like theme option values.
   shaped("theme_list", await get("/api/v1/themes", WRITER));
+  // Description in the asked language, English for one the theme lacks.
+  const vi = shaped("theme_list", await get("/api/v1/themes?lang=vi_VN")).themes[0];
+  assert.equal(vi.description, description("vi"));
+  assert.equal(vi.title, "Spring");
+  assert.equal(shaped("theme_list", await get("/api/v1/themes?lang=fr")).themes[0].description, description("en"));
+});
+
+// The bundled plugins are the folders of plugins/, each with `[meta] description` in its locales.
+const bundled = readdirSync(new URL("../../plugins/", import.meta.url), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+const pluginMeta = (name, lang, key) =>
+  new RegExp(`^${key} = "(.*)"$`, "m").exec(readFileSync(new URL(`../../plugins/${name}/locales/${lang}.toml`, import.meta.url), "utf8"))[1];
+const pluginDescription = (name, lang) => pluginMeta(name, lang, "description");
+
+test("the plugin list names every bundled plugin, off until enabled, for any signed-in caller", async () => {
+  assert.ok(bundled.length >= 3, "the sample plugins are bundled");
+  const en = shaped("plugin_list", await get("/api/v1/plugins")).plugins;
+  assert.deepEqual(en.map((p) => [p.name, p.enabled, p.available, p.updated_at, p.author]), bundled.map((n) => [n, false, true, null, "plumblog"]));
+  assert.deepEqual(en.map((p) => p.description), bundled.map((n) => pluginDescription(n, "en")));
+  // Description in the asked language, for writers too.
+  const vi = shaped("plugin_list", await get("/api/v1/plugins?lang=vi", WRITER)).plugins;
+  assert.deepEqual(vi.map((p) => p.description), bundled.map((n) => pluginDescription(n, "vi")));
+  // The human name is the package's own `meta.name`, translated too.
+  assert.deepEqual(en.map((p) => p.title), bundled.map((n) => pluginMeta(n, "en", "name")));
+  assert.deepEqual(vi.map((p) => p.title), bundled.map((n) => pluginMeta(n, "vi", "name")));
+  refused(await get("/api/v1/plugins", null), 401, "auth.unauthenticated");
 });
 
 test("the default theme's declarations match its theme.toml", async () => {
@@ -208,7 +241,14 @@ test("_active with a bound theme that did not load is 409 theme.unavailable", as
 
 test("the reference documents _active on the two theme read routes only", async () => {
   const ref = (await get("/api/v1/reference")).json;
+  // Every route with a note, exactly: the two theme reads (`_active`) and the icon upload.
   const noted = ref.routes.filter((r) => r.note !== "").map((r) => `${r.method} ${r.path}`).sort();
-  assert.deepEqual(noted, ["GET /api/v1/themes/{name}/declarations", "GET /api/v1/themes/{name}/options"]);
-  assert.match(ref.routes.find((r) => r.path === "/api/v1/themes/{name}/options" && r.method === "GET").note, /_active/);
+  assert.deepEqual(noted, ["GET /api/v1/themes/{name}/declarations", "GET /api/v1/themes/{name}/options", "PUT /api/v1/site/icons/{size}"]);
+  const note = (method, path) => ref.routes.find((r) => r.method === method && r.path === path).note;
+  for (const path of ["/api/v1/themes/{name}/declarations", "/api/v1/themes/{name}/options"]) assert.match(note("GET", path), /_active/);
+  const icon = note("PUT", "/api/v1/site/icons/{size}");
+  assert.doesNotMatch(icon, /_active/);
+  assert.match(icon, /180, 192 or 512/);
+  assert.match(icon, /image\/png/);
+  assert.match(icon, /`hash`/);
 });

@@ -1,8 +1,8 @@
-//! Writes the admin client's UI text as one ES module per language (`<lang>.js`), for
+//! Writes the admin client's UI text as a core ES module per language (`<lang>.js`) plus one per area (`<lang>/<area>.js`), for
 //! `scripts/admin-build`: `cargo run -q -p plumblog-i18n --example admin_locales -- LOCALES OUT`.
 //! The text lives in the admin bundle, not the Worker (docs/ARCHITECTURE.md, Admin and editor).
 
-use plumblog_i18n::admin::admin_module;
+use plumblog_i18n::admin::admin_files;
 use std::path::Path;
 use std::{env, fs, process};
 
@@ -34,10 +34,17 @@ fn run(locales: &Path, out: &Path) -> Result<(), String> {
             .file_stem()
             .and_then(|s| s.to_str())
             .ok_or("locale file name")?;
-        let module = admin_module(&read(&p)?, &en, lang == "en")
+        let files = admin_files(&read(&p)?, &en, lang == "en")
             .map_err(|e| format!("{}: {e}", p.display()))?;
-        let dest = out.join(format!("{lang}.js"));
-        fs::write(&dest, module).map_err(|e| format!("{}: {e}", dest.display()))?;
+        let area_dir = out.join(lang);
+        fs::create_dir_all(&area_dir).map_err(|e| format!("{}: {e}", area_dir.display()))?;
+        for f in files {
+            let dest = match f.area {
+                None => out.join(format!("{lang}.js")),
+                Some(a) => area_dir.join(format!("{a}.js")),
+            };
+            fs::write(&dest, f.module).map_err(|e| format!("{}: {e}", dest.display()))?;
+        }
     }
     Ok(())
 }

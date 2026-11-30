@@ -5,6 +5,7 @@
 
 mod comments;
 mod export;
+mod icons;
 mod input;
 mod log;
 mod media;
@@ -87,7 +88,13 @@ pub fn check_access(p: &Principal, m: &Method, path: &str) -> Result<()> {
 ///
 /// `Unauthenticated`, `Forbidden`, or `NotFound` for an unknown item or a path id that is not
 /// one.
-pub async fn check_before_body(ctx: &Ctx, p: &Principal, m: &Method, path: &str) -> Result<()> {
+pub async fn check_before_body(
+    ctx: &Ctx,
+    p: &Principal,
+    m: &Method,
+    path: &str,
+    content_type: Option<&str>,
+) -> Result<()> {
     check_access(p, m, path)?;
     // A raw body is a write: its limit is checked here, so a refused upload is never read
     // (`dispatch` skips raw routes for that reason).
@@ -96,6 +103,13 @@ pub async fn check_before_body(ctx: &Ctx, p: &Principal, m: &Method, path: &str)
         && route.body == Body::Original
     {
         write_limit(ctx, p).await?;
+    }
+    // An icon is a PNG whatever its bytes say: refuse another declared type unread.
+    if method(m)
+        .and_then(|m| api::find(m, path).ok())
+        .is_some_and(|(r, _)| r.id == RouteId::SiteIconPut)
+    {
+        icons::content_type(content_type)?;
     }
     if let Some(id) = owned_before_body(m, path)? {
         media::owned(ctx, p, plumblog_model::MediaId(id)).await?;
@@ -295,12 +309,14 @@ pub async fn dispatch(
         RouteId::SettingList => settings::list(ctx).await,
         RouteId::SettingPut => settings::put(ctx, p, &input).await,
         RouteId::SettingDelete => settings::delete(ctx, p, &input).await,
-        RouteId::ThemeList => settings::themes(ctx).await,
+        RouteId::SiteIcons => icons::status(ctx, p).await,
+        RouteId::SiteIconPut => icons::put(ctx, p, &input, body).await,
+        RouteId::ThemeList => settings::themes(ctx, &input).await,
         RouteId::ThemeDeclarations => settings::declarations(ctx, p, theme, &input).await,
         RouteId::ThemeOptions => settings::options(ctx, p, theme, &input).await,
         RouteId::ThemeOptionPut => settings::option_put(ctx, p, theme, &input).await,
         RouteId::ThemeOptionsDelete => settings::options_delete(ctx, p, theme, &input).await,
-        RouteId::PluginList => settings::plugins(ctx).await,
+        RouteId::PluginList => settings::plugins(ctx, &input).await,
         RouteId::PluginPut => settings::plugin_put(ctx, p, &input).await,
         RouteId::PluginDeclarations => settings::declarations(ctx, p, plugin, &input).await,
         RouteId::PluginOptions => settings::options(ctx, p, plugin, &input).await,
