@@ -288,31 +288,36 @@ impl PostStore for D1Store {
         self.rows(s).await?.iter_mut().map(read_summary).collect()
     }
 
-    // 1 query: a covering scan of `posts_listing` (see `reader_sql::post_counts`).
+    // 1 query: four capped ranges of `posts_listing` (see `reader_sql::post_counts`).
     async fn count_posts_by_status(
         &self,
         kind: Option<PostKind>,
         lang: Option<&str>,
     ) -> Result<PostCounts> {
-        let mut params = Vec::new();
+        let mut once = Vec::new();
         if let Some(k) = kind {
-            params.push(text(k.as_str()));
+            once.push(text(k.as_str()));
         }
         if let Some(l) = lang {
-            params.push(text(l));
+            once.push(text(l));
         }
+        // The same filter binds once per status.
+        let params: Vec<JsValue> = (0..4).flat_map(|_| once.iter().cloned()).collect();
         let s = self.stmt(
             "count_posts_by_status",
             &super::reader_sql::post_counts(kind.is_some(), lang.is_some()),
             &params,
         )?;
-        let mut counts = PostCounts::default();
-        for mut r in self.rows(s).await? {
-            // An unknown status is an error, never a silently missing count.
-            let status = r.code("post status", PostStatus::parse)?;
-            counts.add(status, r.int()?);
-        }
-        Ok(counts)
+        let mut r = self
+            .row(s)
+            .await?
+            .ok_or_else(|| storage("count_posts_by_status", "no row"))?;
+        Ok(PostCounts {
+            draft: r.int()?,
+            scheduled: r.int()?,
+            published: r.int()?,
+            trashed: r.int()?,
+        })
     }
 
     async fn trash_post(&self, id: PostId, now: i64) -> Result<()> {

@@ -12,6 +12,7 @@ import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
 import { shell } from "./shell";
+import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
 import { closePop, failed, followNetwork, loadingRows, offlineBanner, toast } from "./ui";
 
@@ -22,7 +23,8 @@ applyTheme(storedTheme());
 const params = new URLSearchParams(location.search);
 // The mock and its fixtures load as their own chunk: imported statically they sat in the shell,
 // pushing the dev build over the shell budget the real build is held to.
-const api: Api = MOCK ? (await import("./api/mock")).mockApi(params) : httpApi();
+// Watched: writes to posts and tags refresh the sidebar counts (sidenav.ts).
+const api: Api = watch(MOCK ? (await import("./api/mock")).mockApi(params) : httpApi());
 const forceOffline = MOCK && params.get("mock") === "offline";
 const root = document.getElementById("app") ?? document.body.appendChild(h("div", { id: "app" }));
 

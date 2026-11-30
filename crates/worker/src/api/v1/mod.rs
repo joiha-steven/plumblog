@@ -171,6 +171,7 @@ pub async fn dispatch(
         RouteId::PostRestore => posts::trash(ctx, p, &input, false).await,
         RouteId::PostDelete => posts::delete(ctx, p, &input).await,
         RouteId::TagList => taxonomy::tag_list(ctx, &input).await,
+        RouteId::TagTop => taxonomy::tag_top(ctx).await,
         RouteId::TagGet => taxonomy::tag_get(ctx, &input).await,
         RouteId::TagCreate => taxonomy::tag_create(ctx, p, &input).await,
         RouteId::TagUpdate => taxonomy::tag_update(ctx, p, &input).await,

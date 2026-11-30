@@ -10,8 +10,8 @@ use std::task::{Context, Poll, Waker};
 use plumblog_model::{Error, ErrorCode, PostId, RequestId, Result};
 use plumblog_store::memory::MemoryStore;
 use plumblog_store::{
-    AttemptResult, Delivery, DeliveryStore, LogQuery, LogStore, NewDelivery, NewWebhook,
-    PostStatus, Webhook, WebhookStore,
+    AttemptResult, Delivery, DeliveryStore, LastDelivery, LogQuery, LogStore, NewDelivery,
+    NewWebhook, PostStatus, Webhook, WebhookStore,
 };
 use plumblog_syslog::{Event, EventKind, LogSink, Scope, Severity};
 
@@ -263,6 +263,11 @@ impl WebhookStore for NoReads {
         self.0.create_webhook(w).await
     }
     async fn list_webhooks(&self) -> Result<Vec<Webhook>> {
+        Err(Error::new(ErrorCode::Storage, "D1 unavailable"))
+    }
+    async fn list_webhooks_with_last_delivery(
+        &self,
+    ) -> Result<Vec<(Webhook, Option<LastDelivery>)>> {
         Err(Error::new(ErrorCode::Storage, "D1 unavailable"))
     }
     async fn update_webhook(&self, w: &Webhook) -> Result<()> {
@@ -741,6 +746,11 @@ impl WebhookStore for NoClaims {
     }
     async fn list_webhooks(&self) -> Result<Vec<Webhook>> {
         self.0.list_webhooks().await
+    }
+    async fn list_webhooks_with_last_delivery(
+        &self,
+    ) -> Result<Vec<(Webhook, Option<LastDelivery>)>> {
+        self.0.list_webhooks_with_last_delivery().await
     }
     async fn update_webhook(&self, w: &Webhook) -> Result<()> {
         self.0.update_webhook(w).await

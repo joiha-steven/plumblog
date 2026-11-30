@@ -6,6 +6,11 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Admin sidebar sub-items.** Drafts / Scheduled / Published (Trash while it has posts) with
+  counts and up to 8 recent, frequent tags under Posts, "All tags" popover, tag filter `?tag=`; filter row
+  counts below 1100 px. Status counts now capped at 1000 per status, new `GET /api/v1/tags/top`,
+  both with bounded reads pinned by tests.
+- **Webhooks show their last delivery (#209).** Settings > Webhooks says, per webhook, what the latest delivery was, when it was queued, and whether it was delivered, is waiting, will retry or was given up, with the reason in words. One D1 read, one delivery row per webhook; the payload and secret never leave the server.
 - **Reader gaps closed (#191, #193, #194, #203, #206).** Readers now get:
   - A language switcher, and a "not translated yet" page that shows the original.
   - An automatic table of contents.

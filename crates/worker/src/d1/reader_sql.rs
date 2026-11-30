@@ -4,7 +4,8 @@
 //! fails when the plan drifts.
 
 use plumblog_store::{
-    READER_PRESENCE_WINDOW, RELATED_PER_TAG, RELATED_TAGS, ReaderFilter, year_bounds,
+    COUNT_CAP, READER_PRESENCE_WINDOW, RELATED_PER_TAG, RELATED_TAGS, ReaderFilter, TAG_COUNT_CAP,
+    TOP_TAG_CANDIDATES, TOP_TAG_WINDOW, TOP_TAGS, year_bounds,
 };
 
 use super::comments::COMMENT_COLS;
@@ -60,25 +61,68 @@ pub(super) fn count(from: &str) -> String {
     format!("SELECT COUNT(*) FROM {from}")
 }
 
-/// Posts per status (admin list pills), any status. A covering scan of `posts_listing`
-/// (status, kind, lang): grouped by its first column, so no sort and no table read. Named
-/// explicitly: without it the planner takes `posts_admin` (no filter) or `posts_lang_slug`
-/// (lang, then a TEMP B-TREE for the GROUP BY).
+/// Posts per status (admin sidebar and list pills), any status, each count stopping at
+/// `COUNT_CAP`: one row of four capped sub-counts, each a range of `posts_listing` (status,
+/// kind, lang) read from the index alone and at most `COUNT_CAP` entries, so a huge site costs
+/// at most 4 x `COUNT_CAP` rows read, not one per post. Without a kind it names both kinds, so
+/// a language filter is still a seek per kind, never a walk over the other languages. Named
+/// explicitly: without it the planner may take `posts_admin` (status, then table reads).
+/// Binds the kind (when given) and the language (when given), once per status.
 pub(super) fn post_counts(kind: bool, lang: bool) -> String {
-    let mut wh = Vec::new();
-    if kind {
-        wh.push("kind = ?");
-    }
-    if lang {
-        wh.push("lang = ?");
-    }
-    let wh = if wh.is_empty() {
-        String::new()
+    let mut wh = String::from(if kind {
+        " AND kind = ?"
     } else {
-        format!(" WHERE {}", wh.join(" AND "))
+        " AND kind IN ('post', 'page')"
+    });
+    if lang {
+        wh.push_str(" AND lang = ?");
+    }
+    let one = |status: &str| {
+        format!(
+            "(SELECT COUNT(*) FROM (SELECT 1 FROM posts INDEXED BY posts_listing \
+             WHERE status = '{status}'{wh} LIMIT {COUNT_CAP}))"
+        )
     };
-    format!("SELECT status, COUNT(*) FROM posts INDEXED BY posts_listing{wh} GROUP BY status")
+    format!(
+        "SELECT {}, {}, {}, {}",
+        one("draft"),
+        one("scheduled"),
+        one("published"),
+        one("trashed")
+    )
 }
+
+/// The sidebar's recent, frequent tags (`TaxonomyStore::top_tags`), one statement, bounded
+/// whatever the site's size: the `TOP_TAG_WINDOW` newest links (`post_tags` primary key
+/// backwards), of which only posts of kind `post` not in the trash count (each by primary key);
+/// the `TOP_TAG_CANDIDATES` tags seen most there, ties by tag id (a TEMP B-TREE over those
+/// few rows); each tag by primary key, counted over its newest `TAG_COUNT_CAP` + 1 links
+/// (`post_tags_tag` backwards, each post by primary key). One correlated subquery answers
+/// both numbers as `links * PACK + posts` (both at most `TAG_COUNT_CAP` + 1), so the links
+/// are read once. The first column is the number of tags, read up to `TOP_TAGS` + 1, so
+/// "more tags" is known even when no tag is used. Worst case rows read: `TOP_TAGS` + 1 +
+/// 2 x `TOP_TAG_WINDOW` + `TOP_TAG_CANDIDATES` x (1 + 2 x (`TAG_COUNT_CAP` + 1)), about 2,850.
+pub(super) fn top_tags() -> String {
+    let links = TAG_COUNT_CAP + 1;
+    let total = TOP_TAGS + 1;
+    format!(
+        "SELECT b.total, c.id, c.slug, c.name, c.packed FROM \
+         (SELECT COUNT(*) AS total FROM (SELECT 1 FROM tags LIMIT {total})) b \
+         LEFT JOIN (SELECT t.id, t.slug, t.name, \
+           (SELECT COUNT(*) * {PACK} + COUNT(p.id) FROM \
+             (SELECT post_id FROM post_tags WHERE tag_id = t.id ORDER BY post_id DESC LIMIT {links}) l \
+             LEFT JOIN posts p ON p.id = l.post_id AND p.kind = 'post' AND p.status <> 'trashed') \
+             AS packed \
+          FROM (SELECT w.tag_id FROM \
+             (SELECT post_id, tag_id FROM post_tags ORDER BY post_id DESC, tag_id DESC LIMIT {TOP_TAG_WINDOW}) w \
+             CROSS JOIN posts wp ON wp.id = w.post_id WHERE wp.kind = 'post' AND wp.status <> 'trashed' \
+             GROUP BY w.tag_id ORDER BY COUNT(*) DESC, w.tag_id LIMIT {TOP_TAG_CANDIDATES}) h \
+          CROSS JOIN tags t ON t.id = h.tag_id) c ON 1"
+    )
+}
+
+/// `top_tags` packs a tag's links and posts into one integer: `links * PACK + posts`.
+pub(super) const PACK: i64 = 1024;
 
 /// One page of a listing. The inner query pages over the index alone (ids and sort keys);
 /// only the page's rows are then read in full, with their tags.
@@ -858,17 +902,6 @@ mod plans {
             false,
         );
 
-        // The admin's status counts: an index alone, grouped without a sort.
-        for (kind, lang) in [(false, false), (true, false), (false, true), (true, true)] {
-            check(
-                &c,
-                &format!("post counts kind={kind} lang={lang}"),
-                &post_counts(kind, lang),
-                &["COVERING INDEX posts_listing"],
-                false,
-            );
-        }
-
         // Pages walk the index in order: no sort.
         check(&c, "rows home", &rows(&home, true), &["posts_home"], false);
         check(&c, "rows tag", &rows(&tag, false), &["post_tags_tag"], true);
@@ -1107,6 +1140,133 @@ mod plans {
                     "SEARCH {table} USING INTEGER PRIMARY KEY (rowid>?)"
                 )],
                 "{name}"
+            );
+        }
+    }
+
+    /// The admin's status counts and top tags (`post_counts`, `top_tags`).
+    #[test]
+    fn admin_counts_use_the_index_they_are_meant_to() {
+        let c = db();
+        // The admin's status counts: capped ranges of one index, no table read, no sort.
+        for (kind, lang) in [(false, false), (true, false), (false, true), (true, true)] {
+            let sql = post_counts(kind, lang);
+            check_scans(
+                &c,
+                &format!("post counts kind={kind} lang={lang}"),
+                &sql,
+                &["COVERING INDEX posts_listing (status=? AND kind=?"],
+                false,
+                &["CONSTANT ROW"],
+            );
+            assert!(
+                !plan(&c, &sql)
+                    .iter()
+                    .any(|l| l.contains("SEARCH posts USING INDEX"))
+            );
+        }
+        // The sidebar's top tags: the newest links by primary key, each candidate by
+        // `post_tags_tag`, posts and tags by primary key; sorts only the window's few rows.
+        check_scans(
+            &c,
+            "top tags",
+            &top_tags(),
+            &[
+                "post_tags_tag (tag_id=?)",
+                "SEARCH wp USING INTEGER PRIMARY KEY",
+                "SEARCH t USING INTEGER PRIMARY KEY",
+                "SEARCH p USING INTEGER PRIMARY KEY",
+            ],
+            true,
+            &["post_tags", "w", "l", "h", "b", "c LEFT-JOIN"],
+        );
+    }
+
+    /// A site of `n` posts spread over the four statuses, each with three of 30 tags.
+    fn site(n: u32) -> Connection {
+        let c = db();
+        c.execute_batch(&format!(
+            "DELETE FROM posts; \
+             WITH RECURSIVE t(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM t WHERE i < 30) \
+             INSERT INTO tags (id, slug, name) SELECT i, 't' || i, 'T' || i FROM t; \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {n}) \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, trashed_from, \
+             published_at, author_id, title, markdown, html, created_at, updated_at) \
+             SELECT i, 'post', i, 'en', 'x' || i, \
+             CASE i % 4 WHEN 0 THEN 'draft' WHEN 1 THEN 'scheduled' WHEN 2 THEN 'published' \
+             ELSE 'trashed' END, CASE i % 4 WHEN 3 THEN 'draft' END, \
+             CASE WHEN i % 4 IN (1, 2) THEN i END, 1, 't', 'm', 'h', i, i FROM n; \
+             INSERT OR IGNORE INTO post_tags (post_id, tag_id) \
+             SELECT id, id % 30 + 1 FROM posts UNION ALL SELECT id, id * 7 % 30 + 1 FROM posts \
+             UNION ALL SELECT id, id * 13 % 30 + 1 FROM posts;"
+        ))
+        .unwrap();
+        c
+    }
+
+    /// SQLite's VM steps for one run of `sql`: they grow with every row a statement visits,
+    /// so equal steps on a site ten times larger means the reads do not grow with the site.
+    fn steps(c: &Connection, sql: &str) -> i32 {
+        let mut st = c.prepare(sql).unwrap();
+        let n = st.parameter_count();
+        let args = std::iter::repeat_n(Value::Text("post".into()), n);
+        let mut rows = st.query(params_from_iter(args)).unwrap();
+        while rows.next().unwrap().is_some() {}
+        drop(rows);
+        st.get_status(rusqlite::StatementStatus::VmStep)
+    }
+
+    /// The admin's counts and top tags read a bounded number of rows: 4,000 posts or
+    /// 40,000, the same work (every status and tag is past its cap in both). The grouped
+    /// count they replace grows with the site, which shows the measure sees a scan.
+    #[test]
+    fn admin_counts_do_not_grow_with_the_site() {
+        let small = site(4_000);
+        let large = site(40_000);
+        for sql in [
+            post_counts(true, false),
+            post_counts(false, false),
+            top_tags(),
+        ] {
+            let (a, b) = (steps(&small, &sql), steps(&large, &sql));
+            assert_eq!(a, b, "steps grew with the site ({a} -> {b}):\n{sql}");
+        }
+        let old = "SELECT status, COUNT(*) FROM posts INDEXED BY posts_listing \
+                   WHERE kind = ? GROUP BY status";
+        assert!(steps(&large, old) > 5 * steps(&small, old));
+    }
+
+    /// The capped answers themselves: each status stops at `COUNT_CAP`, each tag at
+    /// `TAG_COUNT_CAP` + 1 links, of which only kind `post`, not trashed, count as posts.
+    #[test]
+    fn admin_counts_stop_at_their_caps() {
+        let c = site(40_000);
+        let row: Vec<i64> = c
+            .query_row(
+                &post_counts(true, false),
+                ["post", "post", "post", "post"],
+                |r| (0..4).map(|i| r.get(i)).collect(),
+            )
+            .unwrap();
+        assert_eq!(row, [COUNT_CAP; 4]);
+        let mut st = c.prepare(&top_tags()).unwrap();
+        let rows: Vec<(i64, i64)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(4)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(rows.len(), TOP_TAG_CANDIDATES);
+        for (total, packed) in rows {
+            assert_eq!(total, i64::try_from(TOP_TAGS).unwrap() + 1);
+            assert_eq!(
+                packed / PACK,
+                TAG_COUNT_CAP + 1,
+                "links read stop at the cap + 1"
+            );
+            // Trashed posts are read but not counted.
+            assert!(
+                (1..=TAG_COUNT_CAP + 1).contains(&(packed % PACK)),
+                "{packed}"
             );
         }
     }

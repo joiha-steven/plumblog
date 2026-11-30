@@ -6,9 +6,9 @@
 
 use plumblog_model::{PostId, Role, UserId};
 use plumblog_store::{
-    COUNT_CAP, CommentCounts, CommentStore, NewPasskey, NewRevision, NewUser, PasskeyStore,
-    PostKind, PostStatus, PostStore, Proof, RedirectStore, SavePost, SettingsStore, SiteStore,
-    TaxonomyStore, UserStore,
+    COUNT_CAP, CommentCounts, CommentStore, MAX_WEBHOOKS, NewPasskey, NewRevision, NewUser,
+    NewWebhook, PasskeyStore, PostKind, PostStatus, PostStore, Proof, RedirectStore, SavePost,
+    SettingsStore, SiteStore, TaxonomyStore, UserStore, WebhookStore,
 };
 
 use super::post_save::Old;
@@ -21,6 +21,7 @@ pub const CASES: &[&str] = &[
     "d1_last_owner_guard_in_batch",
     "d1_last_passkey_guard_in_batch",
     "d1_comment_counts_read_a_bounded_number_of_rows",
+    "d1_webhook_list_reads_one_delivery_per_webhook",
 ];
 
 /// `None` if `name` is not a D1-only case.
@@ -32,6 +33,7 @@ pub async fn run(name: &str, db: &D1Store) -> Option<Result<(), String>> {
         "d1_last_owner_guard_in_batch" => last_owner_guard_in_batch(db).await,
         "d1_last_passkey_guard_in_batch" => last_passkey_guard_in_batch(db).await,
         "d1_comment_counts_read_a_bounded_number_of_rows" => comment_counts_bounded(db).await,
+        "d1_webhook_list_reads_one_delivery_per_webhook" => webhook_list_bounded(db).await,
         _ => return None,
     };
     Some(out.map_err(|e| format!("{name}: {e}")))
@@ -301,5 +303,56 @@ async fn comment_counts_bounded(db: &D1Store) -> Result<(), String> {
     check(
         &format!("counts read {read} rows; the bound is 4 * cap + 4"),
         i64::try_from(read).map_err(|x| x.to_string())? <= 4 * COUNT_CAP + 4,
+    )
+}
+
+/// The webhook list with last deliveries must not grow with the deliveries kept.
+async fn webhook_list_bounded(db: &D1Store) -> Result<(), String> {
+    let e = |e: plumblog_model::Error| e.to_string();
+    let each: i64 = 500;
+    for i in 0..MAX_WEBHOOKS {
+        let w = NewWebhook {
+            url: format!("https://{i}.example"),
+            events: "post.published".to_owned(),
+            secret: "v1:x:y".to_owned(),
+            enabled: true,
+            created_at: 1,
+        };
+        db.create_webhook(w).await.map_err(e)?;
+    }
+    let seed = db
+        .stmt(
+            "selftest_seed_deliveries",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) \
+             INSERT INTO webhook_deliveries (webhook_id, msg_id, event, payload, attempts, \
+             next_at_ms, created_at_ms) \
+             SELECT w.id, 'm', 'post.published', '{}', 0, n.i, n.i FROM n, webhooks w",
+            &[bound(each)],
+        )
+        .map_err(e)?;
+    db.exec(seed).await.map_err(e)?;
+    let all = db.list_webhooks_with_last_delivery().await.map_err(e)?;
+    check(
+        "every webhook has its newest delivery",
+        all.len() == MAX_WEBHOOKS
+            && all
+                .iter()
+                .all(|(_, d)| d.as_ref().is_some_and(|d| d.created_at_ms == each)),
+    )?;
+    // The same statement the store runs, with its meta (the read path returns rows only).
+    let q = db
+        .stmt("selftest_last", &super::webhooks::last_delivery_sql(), &[])
+        .map_err(e)?;
+    let r = db.exec(q).await.map_err(e)?;
+    let read = r
+        .meta()
+        .map_err(|x| x.to_string())?
+        .and_then(|m| m.rows_read)
+        .ok_or("D1 reported no rows_read")?;
+    // Unbounded it would read MAX_WEBHOOKS * each = 7500.
+    let bound = 5 * MAX_WEBHOOKS;
+    check(
+        &format!("the list read {read} rows; the bound is 5 * webhooks = {bound}"),
+        read <= bound,
     )
 }
