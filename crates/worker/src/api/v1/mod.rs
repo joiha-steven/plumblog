@@ -285,9 +285,16 @@ async fn settle_writes(ctx: &Ctx) {
     }
 }
 
-/// The limit key of a caller: its user's, whatever token or session it writes with.
+/// The limit key of a caller: its user's, whatever token or session it writes with, except
+/// the owner's own signed-in session, which counts its minute on a row of its own (never
+/// day-capped), so the owner's tokens at the limit (an agent, an import) never block the editor.
 fn caller_key(p: &Principal) -> Result<String> {
-    Ok(limits::write_key(p.user()?.id.0))
+    let key = limits::write_key(p.user()?.id.0);
+    Ok(if day_exempt(p) {
+        format!("{key}:session")
+    } else {
+        key
+    })
 }
 
 /// One `api.limit_refused` system log entry for a refusal with `code`, at most once a minute

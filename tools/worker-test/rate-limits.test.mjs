@@ -293,6 +293,11 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
   });
   const post = (bearer, body = {}) => api("POST", "/api/v1/posts", { bearer, body, on: free });
   /** The counter statements the Worker logged for `key`, oldest first. */
+  // The Worker log can reach us a moment after the reply: wait (up to 2 s) for `pattern`.
+  const logSince = async (mark, pattern) => {
+    for (let i = 0; i < 40 && !pattern.test(free.log().slice(mark)); i++) await new Promise((r) => setTimeout(r, 50));
+    return free.log().slice(mark);
+  };
   const counted = (key, log = free.log()) =>
     [...log.matchAll(new RegExp(`rate_count ${key} minute=(\\d+) day=(\\d+) counted=(Allowed|Minute|Day) rows_read=(\\d+) rows_written=(\\d+)`, "g"))].map((m) => ({
       minute: Number(m[1]),
@@ -380,25 +385,44 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
       assert.ok(retry >= 1 && Math.abs(retry - left) <= 5, `${who}: Retry-After ${retry}, ${left} s to 00:00 UTC`);
       assert.equal(free.query(`SELECT COUNT(*) AS n FROM tags WHERE slug = 'day-${key.replaceAll(":", "-")}'`)[0].n, 0, `${who}: nothing written`);
       assert.deepEqual(dayOf(key), { day: today(), day_rows: 25_000 }, `${who}: the refusal added nothing`);
-      assert.deepEqual(counted(key, free.log().slice(mark)).map((c) => [c.by, c.written]), [["Day", 0]], `${who}: the refusal wrote no row`);
+      assert.deepEqual(counted(key, await logSince(mark, new RegExp(`rate_count ${key} `))).map((c) => [c.by, c.written]), [["Day", 0]], `${who}: the refusal wrote no row`);
       assert.doesNotMatch(free.log().slice(mark), /write_rows /, `${who}: no rows added after a refusal`);
     }
     // One api.limit_refused row per caller and minute: a second refusal adds none.
     assert.equal((await tag({ bearer: FREE.owner }, "day-again")).status, 429);
     assert.ok([3, 4].includes(refusedDay() - before), `one log row per caller (3), or 4 if a minute turned: ${refusedDay() - before}`);
-    // The owner's own session: past the cap its own tokens are held at (the same row), still
-    // writes (its minute is still limited), and reserves nothing.
+    // The owner's own session: past the cap its own tokens are held at, still writes (its
+    // minute is still limited, on a row of its own) and adds nothing to the day.
     atCap("write:user:101");
     const own = await tag({ cookie: FREE_OWNER_SESSION }, "day-owner-session");
     assert.equal(own.status, 201, own.text);
     assert.equal(dayOf("write:user:101").day_rows, 25_000, "the owner's session adds no rows to its day");
-    // At its minute's limit too, the owner's session is refused by the minute, never the day.
+    // At its own minute's limit, the owner's session is refused by the minute, never the day.
     const minute = Math.floor(Date.now() / 60_000);
-    free.exec(`UPDATE rate_counts SET minute = ${minute + 1}, n = 300 WHERE key = 'write:user:101'`);
+    free.exec(`UPDATE rate_counts SET minute = ${minute + 1}, n = 300 WHERE key = 'write:user:101:session'`);
     const held = await tag({ cookie: FREE_OWNER_SESSION }, "day-owner-full-minute");
     assert.equal(held.status, 429, held.text);
     assert.deepEqual(held.json, { error: "api.rate_limited" });
     assert.equal(held.headers.get("retry-after"), "60");
+  });
+
+  test("owner tokens at 300 a minute don't block the owner's browser save", async () => {
+    const tag = (as, slug) => api("POST", "/api/v1/tags", { ...site(as), body: { slug, name: slug }, on: free });
+    const minute = Math.floor(Date.now() / 60_000);
+    // The owner's session starts with an empty minute of its own (an earlier test filled it).
+    free.exec("DELETE FROM rate_counts WHERE key = 'write:user:101:session'");
+    // The owner's tokens (an MCP agent, an import) filled the user's minute; a stamp one minute
+    // ahead keeps it full whatever minute this runs in.
+    free.exec(`INSERT INTO rate_counts (key, minute, n, day, day_rows) VALUES ('write:user:101', ${minute + 1}, 300, ${today()}, 0)
+      ON CONFLICT (key) DO UPDATE SET minute = excluded.minute, n = 300`);
+    try {
+      const agent = await tag({ bearer: FREE.owner }, "owner-token-full-minute");
+      assert.equal(agent.status, 429, agent.text);
+      const save = await tag({ cookie: FREE_OWNER_SESSION }, "owner-session-own-minute");
+      assert.equal(save.status, 201, save.text);
+    } finally {
+      free.exec("DELETE FROM rate_counts WHERE key IN ('write:user:101', 'write:user:101:session')");
+    }
   });
 
   test("the day restarts at 00:00 UTC; a day stamped ahead (another isolate's clock) is not reset by a late one", async () => {
@@ -454,7 +478,7 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
   test("write_daily_rows: an owner session sets it, a token gets 403, out of range is 400; the cap follows it", async () => {
     const put = (as, value) => api("PUT", "/api/v1/settings/write_daily_rows", { ...site(as), body: { value }, on: free });
     // Callers left at the cap by the tests above: a capped write is refused before its handler.
-    free.exec("DELETE FROM rate_counts WHERE key IN ('write:user:101', 'write:user:102', 'write:user:204')");
+    free.exec("DELETE FROM rate_counts WHERE key IN ('write:user:101', 'write:user:101:session', 'write:user:102', 'write:user:204')");
     for (const [who, as] of [["an owner token", { bearer: FREE.owner }], ["a writer token", { bearer: FREE.day }], ["a writer session", { cookie: FREE_WRITER_SESSION }]]) {
       const r = await put(as, 10);
       assert.equal(r.status, 403, `${who}: ${r.text}`);
