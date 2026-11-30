@@ -7,7 +7,7 @@ export interface Boot {
   nonce: string;
 }
 
-/** A language's UI text: `/admin/i18n/<lang>.js` (core) or `/admin/i18n/<lang>/<area>.js`, built by scripts/admin-build. */
+/** A language's UI text: `/admin/i18n/<lang>.js` (core) or `/admin/i18n/<lang>/<area>-<hash>.js`, built by scripts/admin-build. */
 export interface Text {
   /** Flat locale keys of the language; plural forms as `key.one`, `key.other`... */
   messages: Record<string, string>;
@@ -45,16 +45,33 @@ export async function loadText(lang: string): Promise<Text> {
 }
 
 /**
- * One area's text (the part a lazy screen needs, see `loadArea` in i18n.ts), in `lang`, else in
- * English like the core text. Throws when no file loads (offline, a deploy renamed it): the caller
- * shows its "could not load" state instead of a screen of raw keys.
+ * Where this build's text for an area lives: the file name carries a content hash that the
+ * build embedded in this script, so a tab opened before a deploy keeps asking for the text its
+ * own code was built with. Undefined when the build has no such file (a language or area it
+ * lacks).
  */
-export async function loadAreaText(lang: string, area: string): Promise<Text> {
-  let last: unknown;
+export function areaUrl(lang: string, area: string): string | undefined {
+  const hash = AREA_HASHES[lang]?.[area];
+  return hash === undefined ? undefined : `/admin/i18n/${encodeURIComponent(lang)}/${encodeURIComponent(area)}-${hash}.js`;
+}
+
+/**
+ * One area's text (the part a lazy screen needs, see `loadArea` in i18n.ts), in `lang`, else in
+ * English like the core text. Throws when no file loads (offline, or a deploy removed this
+ * build's file): the caller shows its "could not load" state instead of a screen of raw keys.
+ * `load` imports a URL; tests pass their own.
+ */
+export async function loadAreaText(
+  lang: string,
+  area: string,
+  load: (url: string) => Promise<unknown> = (url) => import(url),
+): Promise<Text> {
+  let last: unknown = new Error(`no UI text for area ${area}`);
   for (const l of lang === "en" ? ["en"] : [lang, "en"]) {
-    const url = `/admin/i18n/${encodeURIComponent(l)}/${encodeURIComponent(area)}.js`;
+    const url = areaUrl(l, area);
+    if (url === undefined) continue;
     try {
-      return ((await import(url)) as { default: Text }).default;
+      return ((await load(url)) as { default: Text }).default;
     } catch (e) {
       console.error(`admin: UI text ${url} failed to load`, e);
       last = e;

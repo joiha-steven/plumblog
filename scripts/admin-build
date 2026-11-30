@@ -63,9 +63,16 @@ cp web/admin/src/encode/notices.txt "$enc/license-libavif-libaom.txt" || fail "c
   --outdir="$enc" --entry-names='worker-[hash]' --metafile="$encmeta" || fail "esbuild: image encoder worker"
 worker_name=$(cd "$enc" && ls worker-*.js)
 [ "$(echo "$worker_name" | wc -w | tr -d ' ')" = 1 ] || fail "expected one encoder worker file, got: $worker_name"
+# UI text, one module per language from locales/*.toml (crates/i18n `admin`): part of the
+# admin, not the Worker, so it never counts against the wasm budget. Built before the admin
+# script: each area file gets a content hash in its name, and the script embeds the map of
+# those names, so a shell asks only for the text it was built with (web/admin/src/boot.ts).
+cargo run -q -p plumblog-i18n --example admin_locales -- locales "$out/i18n" \
+  || fail "UI text modules (locales/*.toml, above)"
+area_hashes=$(node tools/admin-areas.mjs "$out/i18n") || fail "hashing the UI text areas (tools/admin-areas.mjs, above)"
 "$bin/esbuild" web/admin/src/main.ts "${common[@]}" --format=esm --splitting \
   --outdir="$out" --entry-names=app --chunk-names='chunks/[name]-[hash]' --define:MOCK="$mock" \
-  --define:ENCODER_WORKER_URL="\"/admin/encode/$worker_name\"" --define:ENCODER_WASM_URL="\"/admin/encode/$wasm_name\"" \
+  --define:AREA_HASHES="$area_hashes" --define:ENCODER_WORKER_URL="\"/admin/encode/$worker_name\"" --define:ENCODER_WASM_URL="\"/admin/encode/$wasm_name\"" \
   --metafile="$meta" || fail "esbuild: admin script"
 "$bin/esbuild" web/admin/src/app.css "${common[@]}" --outfile="$out/app.css" \
   || fail "esbuild: admin stylesheet"
@@ -83,11 +90,6 @@ sed -e 's#{{fonts}}#fonts#g' -e 's#font-display:swap#font-display:optional#g' "$
 if grep -q 'font-display:swap' "$out/app.css"; then
   fail "a font face still swaps late ($fonts/faces.css changed form?)"
 fi
-# UI text, one module per language from locales/*.toml (crates/i18n `admin`): part of the
-# admin, not the Worker, so it never counts against the wasm budget.
-cargo run -q -p plumblog-i18n --example admin_locales -- locales "$out/i18n" \
-  || fail "UI text modules (locales/*.toml, above)"
-
 # The mock's pictures, at the paths web/admin/fixtures/post-1.txt uses.
 if $mock; then cp -R web/admin/fixtures/media "$out/mock"; fi
 
@@ -99,8 +101,8 @@ list=$(printf '%s\n' $files | sed 's/.*/"&"/' | paste -sd, -)
 "$bin/esbuild" web/admin/src/sw.ts "${common[@]}" --format=iife --outfile="$out/sw.js" \
   --define:BUILD="\"$build\"" --define:ASSETS="[$list]" || fail "esbuild: service worker"
 
-# Hashed chunks never change: cache them for a year. Everything else revalidates, so a deploy
-# is seen on the next load.
+# Hashed chunks and area text files never change: cache them for a year. Everything else
+# revalidates, so a deploy is seen on the next load.
 cat > "$out/_headers" <<'HEADERS'
 /admin/chunks/*
   Cache-Control: public, max-age=31536000, immutable
@@ -112,11 +114,18 @@ cat > "$out/_headers" <<'HEADERS'
   Cache-Control: no-cache
 /admin/sw.js
   Cache-Control: no-cache
-/admin/i18n/*
-  Cache-Control: no-cache
 /admin/fonts/*
   Cache-Control: public, max-age=604800
 HEADERS
+# The core text files revalidate, the hashed area files do not. One rule per file or folder:
+# a `*` also matches slashes, so one rule over /admin/i18n/* would add no-cache to the areas too
+# (matching rules are merged, their Cache-Control values joined).
+for f in "$out"/i18n/*.js; do
+  printf '/admin/i18n/%s\n  Cache-Control: no-cache\n' "$(basename "$f")" >> "$out/_headers"
+done
+for d in "$out"/i18n/*/; do
+  printf '/admin/i18n/%s/*\n  Cache-Control: public, max-age=31536000, immutable\n' "$(basename "$d")" >> "$out/_headers"
+done
 
 gz() { gzip -9 -c "$1" | wc -c | tr -d ' '; }
 over=""
@@ -150,7 +159,7 @@ for f in $shell_files; do
   echo "admin-build:   shell file ${f#"$out"/} gzip = $s bytes"
 done
 # Plus one language's core text, which every page loads too: the largest. The area files
-# (i18n/<lang>/<area>.js) load with their lazy part, so each is held to the chunk budget instead.
+# (i18n/<lang>/<area>-<hash>.js) load with their lazy part, so each is held to the chunk budget instead.
 text_size=0
 for f in "$out"/i18n/*.js; do
   s=$(gz "$f"); [ "$s" -le "$text_size" ] || text_size=$s

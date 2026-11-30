@@ -3,7 +3,7 @@
 // no module can draw a key whose text is not loaded by then:
 //  - the shell (main.ts and what it imports statically) uses core keys only;
 //  - a lazy entry's modules use core keys, or keys of the areas that entry loads;
-//  - every import() site also calls loadArea() for those areas;
+//  - every import() call site also calls loadArea() for those areas, in its own block;
 //  - CORE_KEYS lists exactly the lazy-prefix keys the shell uses (none missing, none stale).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -133,21 +133,57 @@ test("a lazy entry's modules use only core keys and the keys of the areas it loa
   assert.deepEqual([...bad], []);
 });
 
-test("every import() site loads the areas its target needs, beyond what its own entry already has", () => {
+/** `text` with comments and the insides of strings/templates blanked (same length), so braces can be matched. */
+function masked(text) {
+  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g, (m) => m[0] + " ".repeat(m.length - 2) + m[m.length - 1]);
+}
+/** The `{...}` block around `index` (the whole file at top level): where a call site's own `loadArea` calls live. */
+function blockAround(text, index) {
+  const code = masked(text);
+  let depth = 0;
+  let start = 0;
+  for (let i = index - 1; i >= 0; i--) {
+    if (code[i] === "}") depth++;
+    else if (code[i] === "{" && depth-- === 0) {
+      start = i;
+      break;
+    }
+  }
+  if (start === 0 && code[0] !== "{") return text;
+  depth = 0;
+  for (let i = start; i < code.length; i++) {
+    if (code[i] === "{") depth++;
+    else if (code[i] === "}" && --depth === 0) return text.slice(start, i + 1);
+  }
+  return text.slice(start);
+}
+const RESOLVE = (from, spec) => {
+  const base = SRC + [...from.slice(SRC.length).split("/").slice(0, -1), ...spec.split("/")].reduce((a, p) => (p === ".." ? a.slice(0, -1) : p === "." ? a : [...a, p]), []).join("/");
+  return [`${base}.ts`, `${base}/index.ts`].find((f) => inputs[f]);
+};
+
+// Per call site, not per file: a file with four import() sites must load the areas at each one.
+test("every import() call site loads the areas its target needs, beyond what its own entry already has", () => {
   const owner = (f) => {
     if (shell.has(f)) return new Set();
     const sets = [...closures].filter(([t, c]) => t.startsWith(SRC) && c.has(f)).map(([t]) => LOADS[rel(t)]);
     assert.ok(sets.length > 0, `${f} is in no known entry`);
     return new Set(sets[0].filter((a) => sets.every((s) => s.includes(a))));
   };
-  for (const [target, importers] of dynamic) {
-    if (!target.startsWith(SRC)) continue;
-    for (const from of importers) {
-      const text = readFileSync(rootPath + from, "utf8");
-      const have = owner(from);
+  let checked = 0;
+  for (const from of tsFiles(new Set(Object.keys(inputs)))) {
+    const text = readFileSync(rootPath + from, "utf8");
+    const have = owner(from);
+    for (const site of text.matchAll(/(?<!typeof\s+)\bimport\(\s*"(\.[^"]+)"\s*\)/g)) {
+      const target = RESOLVE(from, site[1]);
+      if (target === undefined || LOADS[rel(target)] === undefined) continue; // a fixture, the mock, or no text
+      const line = text.slice(0, site.index).split("\n").length;
+      const block = blockAround(text, site.index);
       for (const a of LOADS[rel(target)].filter((x) => !have.has(x))) {
-        assert.ok(text.includes(`loadArea("${a}")`), `${from} imports ${rel(target)} but never calls loadArea("${a}")`);
+        checked++;
+        assert.ok(block.includes(`loadArea("${a}")`), `${from}:${line} imports ${rel(target)} but its block never calls loadArea("${a}")`);
       }
     }
   }
+  assert.ok(checked >= 20, `only ${checked} (site, area) pairs were checked: the call-site scan lost its sites`);
 });
