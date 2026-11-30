@@ -76,17 +76,20 @@ test("on: D1 enabled and the marker put; off: marker deleted and D1 disabled; th
   assert.ok(!(await page(bound)).includes(BEACON));
 });
 
-test("marker put fails on enable: a plain error, logged, and the plugin stays enabled in D1", async () => {
+test("marker put fails on enable: a plain error, logged, and D1 is put back to off", async () => {
   const r = await toggle(broken, true);
   assert.equal(r.status, 503);
   assert.deepEqual(r.json, { error: "plugin.marker_failed" });
-  assert.equal(enabledInD1(broken), 1, "D1 was committed first");
+  assert.equal(enabledInD1(broken), 0, "the enable was undone, so the switch the admin flips back shows D1");
   assert.deepEqual(markers(broken), []);
   await logged(broken, /plugin\.marker_failed id=stats on=true/);
+  await logged(broken, /plugin\.toggle_undone id=stats on=false/);
 });
 
 test("marker delete fails on disable: the toggle fails and D1 is unchanged", async () => {
-  assert.equal(enabledInD1(broken), 1, "left enabled by the test above");
+  // The marker bucket refuses every write, so "on" can only be set in D1 here.
+  broken.exec("INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1) ON CONFLICT (id) DO UPDATE SET enabled = 1");
+  assert.equal(enabledInD1(broken), 1);
   const r = await toggle(broken, false);
   assert.equal(r.status, 503);
   assert.deepEqual(r.json, { error: "plugin.marker_failed" });
@@ -113,16 +116,21 @@ async function until(ok, what, ms = 8_000) {
 }
 const hasMarker = (w) => markers(w).includes("plugins/on/stats");
 
+/** Empties the test-only pause and failure tables (test_pause, test_fail). */
+const reset = (w) =>
+  w.exec("CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY); DELETE FROM test_pause; CREATE TABLE IF NOT EXISTS test_fail (point TEXT PRIMARY KEY); DELETE FROM test_fail;");
+
 /**
  * From the state `start`, runs the toggle `first` until it holds at `point` (seen when
  * `reached()` holds), then the whole of the opposite toggle, then the rest of `first`. The
  * end state must be the same in D1 and R2, and D1 must hold `final`.
  */
-async function interleave(point, start, first, reached, final) {
+async function interleave(point, start, first, reached, final, { fail = null, heldStatus = 204 } = {}) {
   const w = racing;
-  w.exec("CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY); DELETE FROM test_pause;");
+  reset(w);
   assert.equal((await toggle(w, start)).status, 204);
   assert.deepEqual([enabledInD1(w), hasMarker(w)], [start ? 1 : 0, start], "the start state");
+  if (fail) w.exec(`INSERT INTO test_fail (point) VALUES ('${fail}')`);
   w.exec(`INSERT INTO test_pause (point) VALUES ('${point}')`);
   const held = toggle(w, first);
   try {
@@ -131,7 +139,8 @@ async function interleave(point, start, first, reached, final) {
   } finally {
     w.exec("DELETE FROM test_pause");
   }
-  assert.equal((await held).status, 204, "the held toggle");
+  assert.equal((await held).status, heldStatus, "the held toggle");
+  w.exec("DELETE FROM test_fail");
   assert.deepEqual(
     { d1: enabledInD1(w), marker: hasMarker(w) },
     { d1: final ? 1 : 0, marker: final },
@@ -153,4 +162,39 @@ test("disable writes D1, a whole enable runs, disable goes on: both end on", asy
 
 test("enable puts the marker, a whole disable runs, enable goes on: both end off", async () => {
   await interleave("enable:before_check", false, true, () => hasMarker(racing), false);
+});
+
+// A step that fails inside the convergence (test_fail) must not leave the marker on while
+// D1 is off, nor D1 different from what the admin's switch shows once it flips back (the
+// request's prior state): the failed toggle deletes the marker, then puts D1 and the marker
+// back as they were.
+test("enable's D1 re-read fails after a whole disable ran: 503, and both end off", async () => {
+  await interleave("enable:before_marker", false, true, () => enabledInD1(racing) === 1, false, { fail: "enable:check", heldStatus: 503 });
+});
+
+test("disable's marker delete fails after a whole enable ran: 503, and both end on", async () => {
+  await interleave("disable:before_d1", true, false, () => !hasMarker(racing), true, { fail: "disable:marker", heldStatus: 503 });
+});
+
+/** One toggle with `fail` injected, from `start`: a 503, and D1 and the marker back at `start`. */
+async function failedToggle(start, fail) {
+  const w = racing;
+  reset(w);
+  assert.equal((await toggle(w, start)).status, 204);
+  w.exec(`INSERT INTO test_fail (point) VALUES ('${fail}')`);
+  const r = await toggle(w, !start);
+  w.exec("DELETE FROM test_fail");
+  assert.equal(r.status, 503);
+  assert.deepEqual(r.json, { error: "plugin.marker_failed" });
+  assert.deepEqual({ d1: enabledInD1(w), marker: hasMarker(w) }, { d1: start ? 1 : 0, marker: start }, "put back as it was");
+}
+
+test("enable whose D1 re-read fails: 503, and D1 and the marker are off again", async () => {
+  await failedToggle(false, "enable:check");
+  await logged(racing, /plugin\.converge_failed id=stats .*marker_delete=done/);
+});
+
+test("disable whose marker delete fails after the D1 write: 503, and D1 and the marker are on again", async () => {
+  await failedToggle(true, "disable:marker");
+  await logged(racing, /plugin\.toggle_undone id=stats on=true/);
 });
