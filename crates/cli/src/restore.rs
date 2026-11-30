@@ -24,6 +24,7 @@ use crate::setup::{self, Context, Failure, Run, printable};
 use crate::state::{RollbackRecord, SiteState, push_capped};
 use crate::text::Code;
 use plumblog_i18n::{Key, key};
+use plumblog_model::api::ICON_PNG_SETTINGS;
 use plumblog_store::{OWNER_RESET_KEYS, SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY};
 use plumblog_syslog::{Event, EventKind};
 use serde_json::{Value, json};
@@ -450,17 +451,21 @@ const CREDENTIAL_RESET: &[(&str, &str)] = &[
     ("invites", "DELETE FROM invites WHERE used_at IS NULL"),
     // WebAuthn challenges: short-lived, but one taken since the backup would be usable again.
     ("auth_challenges", "DELETE FROM auth_challenges"),
-    // The owner reset and setup codes ([`reset_settings`]).
+    // The owner reset and setup codes, and the PNG icon hashes ([`reset_settings`]).
     ("settings", ""),
 ];
 
-/// The one-time codes kept in settings: every owner reset key and the setup code (which only
-/// works while no user exists; `blog setup` makes a new one).
+/// Settings rows a restore removes: the one-time codes (every owner reset key and the setup
+/// code, which only works while no user exists; `blog setup` makes a new one), and the hashes
+/// of the admin-drawn PNG icons. A backup holds those rows but not the PNG objects (it copies
+/// what the `media` table lists), so a restored hash would link every page to icons that
+/// answer 404; without it the site serves its SVG icons until Settings draws the PNGs again.
 fn reset_settings() -> Vec<&'static str> {
     OWNER_RESET_KEYS
         .iter()
         .copied()
         .chain([SETUP_CODE_HASH_KEY, SETUP_CODE_EXPIRES_KEY])
+        .chain(ICON_PNG_SETTINGS)
         .collect()
 }
 

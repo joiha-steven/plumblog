@@ -151,6 +151,8 @@ export interface Api {
    * save again.
    */
   call<T>(method: Method, path: string, body?: JsonBody, once?: boolean): Promise<Result<T>>;
+  /** `PUT` of raw bytes (a site icon PNG the settings chunk drew), typed by the blob; empty answer. */
+  putBlob(path: string, blob: Blob): Promise<Result<undefined>>;
   /** One page of the media library, newest first; `next_cursor` goes back in as `cursor`. */
   media(q: MediaListQuery): Promise<Result<MediaPage>>;
   /** One item with `usage`. */
@@ -260,7 +262,7 @@ function retrying<T>(send: () => Promise<Result<T>>, signal?: AbortSignal): Prom
   );
 }
 
-function request<T>(method: Method, path: string, body: JsonBody | undefined, emptyOk: boolean, ms: number): Promise<Result<T>> {
+function request<T>(method: Method, path: string, body: JsonBody | Blob | undefined, emptyOk: boolean, ms: number): Promise<Result<T>> {
   const once = (): Promise<Result<T>> => requestOnce<T>(method, path, body, emptyOk, ms);
   return method === "GET" ? once() : retrying(once);
 }
@@ -268,7 +270,7 @@ function request<T>(method: Method, path: string, body: JsonBody | undefined, em
 async function requestOnce<T>(
   method: Method,
   path: string,
-  body: JsonBody | undefined,
+  body: JsonBody | Blob | undefined,
   emptyOk: boolean,
   /** The bound, or 0 for none. */
   ms: number,
@@ -285,14 +287,17 @@ async function requestOnce<T>(
 async function answer<T>(
   method: Method,
   path: string,
-  body: JsonBody | undefined,
+  body: JsonBody | Blob | undefined,
   emptyOk: boolean,
   signal: AbortSignal,
   ms: number,
 ): Promise<Result<T>> {
   const headers: Record<string, string> = { accept: "application/json" };
   const init: RequestInit = { method, credentials: "same-origin", headers, signal };
-  if (body !== undefined) {
+  if (body instanceof Blob) {
+    headers["content-type"] = body.type;
+    init.body = body;
+  } else if (body !== undefined) {
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);
   }
@@ -522,6 +527,7 @@ export function httpApi(ms = REQUEST_MS): Api {
     updatePost: (id, input) => request<Post>("PATCH", `/api/v1/posts/${id}`, bodyOf(input), false, ms),
     previewUrl: undefined,
     call: (method, path, body, once) => (once ? requestOnce(method, path, body, true, ms) : request(method, path, body, true, ms)),
+    putBlob: (path, blob) => request<undefined>("PUT", path, blob, true, ms),
     media: (q) => getJson<MediaPage>(`/api/v1/media${queryOf(q)}`),
     mediaItem: (id) => getJson<MediaItem>(`/api/v1/media/${id}`),
     setMediaAlt: (id, alt) => request<MediaItem>("PATCH", `/api/v1/media/${id}`, { alt }, false, ms),

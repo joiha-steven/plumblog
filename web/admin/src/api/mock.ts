@@ -652,10 +652,19 @@ export function mockApi(params: URLSearchParams): Api {
       if (p.status === "published" && p.published_at === null) p.published_at = p.updated_at;
       return { ok: true, value: structuredClone(p) };
     },
+    // The mock's site icons are always current, so Settings never draws or uploads any.
+    async putBlob() {
+      await settle();
+      return down<undefined>() ?? { ok: true, value: undefined };
+    },
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",
     async call<T>(method: Method, path: string, body?: Body): Promise<Result<T>> {
       if (method === "GET" && path.startsWith("/api/v1/tags")) return tagsCall<T>(path);
+      if (method === "GET" && path === "/api/v1/site/icons") {
+        const sizes = [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null }));
+        return { ok: true, value: { hash: "0".repeat(64), sizes } as T };
+      }
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);
       if (method === "GET" && path === "/api/v1/media/usage") return usageCall<T>(params);
