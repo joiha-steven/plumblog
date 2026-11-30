@@ -27,9 +27,11 @@ with the defaults. A malformed value falls back to its default.
 | `upload_daily_bytes` | integer 0 to 2^40: bytes of uploads a UTC day; a signed-in owner only, never a token (403) | 2147483648 (2 GiB) |
 | `write_daily_rows` | integer 0 to 1000000: database rows one API token or non-owner user may write a UTC day; a signed-in owner only, never a token (403) | 25000 |
 
+PNG home screen icons (iOS `apple-touch-icon`, 192 and 512 for install prompts) are drawn by the admin: a site set up only with the CLI gets them after the owner opens Settings in the admin once, and again after a title or theme color change. Until then the site serves its SVG icons only. After a restore, open Settings once too: backups do not carry these PNGs.
+
 Both caps work on Cloudflare's Free plan. `write_daily_rows` keeps one token or non-owner user
 to about a quarter of the Free plan's 100 000 rows written a day; the owner's own signed-in
-session is not capped, and several tokens together still can use it all. Lower it if a token
+session has no daily cap (300 a minute still applies), and several tokens together still can use it all. Lower it if a token
 might leak; raise it for a big import (`blog guide import`). Anonymous searches are not limited
 per minute on the Free plan (issue #197).
 

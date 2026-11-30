@@ -208,7 +208,14 @@ test("_active with a bound theme that did not load is 409 theme.unavailable", as
 
 test("the reference documents _active on the two theme read routes only", async () => {
   const ref = (await get("/api/v1/reference")).json;
+  // Every route with a note, exactly: the two theme reads (`_active`) and the icon upload.
   const noted = ref.routes.filter((r) => r.note !== "").map((r) => `${r.method} ${r.path}`).sort();
-  assert.deepEqual(noted, ["GET /api/v1/themes/{name}/declarations", "GET /api/v1/themes/{name}/options"]);
-  assert.match(ref.routes.find((r) => r.path === "/api/v1/themes/{name}/options" && r.method === "GET").note, /_active/);
+  assert.deepEqual(noted, ["GET /api/v1/themes/{name}/declarations", "GET /api/v1/themes/{name}/options", "PUT /api/v1/site/icons/{size}"]);
+  const note = (method, path) => ref.routes.find((r) => r.method === method && r.path === path).note;
+  for (const path of ["/api/v1/themes/{name}/declarations", "/api/v1/themes/{name}/options"]) assert.match(note("GET", path), /_active/);
+  const icon = note("PUT", "/api/v1/site/icons/{size}");
+  assert.doesNotMatch(icon, /_active/);
+  assert.match(icon, /180, 192 or 512/);
+  assert.match(icon, /image\/png/);
+  assert.match(icon, /`hash`/);
 });

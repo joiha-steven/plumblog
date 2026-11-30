@@ -124,7 +124,12 @@ pub async fn list(ctx: &Ctx) -> Result<Reply> {
 /// and so is the last backup record, which only `blog backup` may write.
 fn writable_key(key: &str) -> Result<()> {
     name("key", key)?;
-    if is_internal_setting(key) || key == SITE_ID_KEY || key == LAST_BACKUP_KEY {
+    // The PNG icon hashes: only an upload may say which inputs a stored PNG was drawn from.
+    if is_internal_setting(key)
+        || key == SITE_ID_KEY
+        || key == LAST_BACKUP_KEY
+        || api::ICON_PNG_SETTINGS.contains(&key)
+    {
         return Err(invalid("key", "not writable"));
     }
     Ok(())

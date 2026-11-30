@@ -1056,6 +1056,8 @@ err_network = "Không kết nối được với blog. Kiểm tra mạng rồi l
 err_forbidden = "Chỉ chủ blog mới đổi được cài đặt."
 err_invalid = "Blog không nhận giá trị này."
 err_other = "Blog chưa lưu được mục này ({code}). Thử lại sau ít phút."
+icons_failed = "Chưa cập nhật được biểu tượng trên màn hình chính ({code}). Mở lại Cài đặt để thử lại."
+icons_cross_origin = "Biểu tượng của trang nằm trên một website khác nên không tạo được biểu tượng màn hình chính từ nó. Hãy tải nó lên mục Media rồi dùng địa chỉ đó."
 appearance = "Giao diện"
 plugins = "Tiện ích"
 

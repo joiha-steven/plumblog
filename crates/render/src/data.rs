@@ -75,6 +75,9 @@ pub struct Site {
     pub rss_url: String,
     pub json_feed_url: String,
     pub icon_url: String,
+    /// The iOS home screen icon (`/apple-touch-icon.png`), only while one is stored for the
+    /// current icon; themes link it as `apple-touch-icon`.
+    pub touch_icon_url: Option<String>,
     /// Social card image when a page has no cover; site-relative or absolute.
     pub image_url: Option<String>,
     /// Named as the author in feeds and JSON-LD; the site itself when `None`.

@@ -218,6 +218,7 @@ impl ReaderSource for SampleSource {
             origin: (!SAMPLE_SITE.origin.is_empty()).then(|| SAMPLE_SITE.origin.to_owned()),
             icon: None,
             image: None,
+            icon_png: [None, None, None],
         })
     }
 

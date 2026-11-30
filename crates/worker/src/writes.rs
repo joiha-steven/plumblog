@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 
 use plumblog_auth::ratelimit::{GLOBAL_CAP, LOCK_AFTER, TURNSTILE_AFTER, WINDOW_MS};
 use plumblog_model::api::{
-    self, Access, Body, DEFAULT_UPLOAD_DAILY_BYTES, DEFAULT_WRITE_DAILY_ROWS, Method,
+    self, Access, DEFAULT_UPLOAD_DAILY_BYTES, DEFAULT_WRITE_DAILY_ROWS, Method,
     UPLOAD_DAILY_BYTES_SETTING, WRITE_DAILY_ROWS_SETTING, WRITE_LIMIT,
 };
 
@@ -255,7 +255,9 @@ fn table() -> String {
         })
         .collect();
     for r in api::ROUTES.iter().filter(|r| r.method != Method::Get) {
-        let guard = if r.body == Body::Original {
+        // Only these two reserve upload bytes (`media::reserve`); another raw body, such as
+        // a site icon PNG at its fixed key, has the write counter alone.
+        let guard = if matches!(r.id, api::RouteId::MediaUpload | api::RouteId::MediaVariant) {
             Guard::Upload
         } else {
             Guard::WriteCounter

@@ -143,6 +143,9 @@ pub struct Settings {
     pub icon: Option<String>,
     /// Default social card image for pages without a cover, same URL forms as `icon`.
     pub image: Option<String>,
+    /// The inputs hash each uploaded PNG icon was drawn from, in `ICON_PNG_SIZES` order; a size
+    /// is served and linked only while its hash is the current one (`docs::icon_inputs_hash`).
+    pub icon_png: [Option<String>; 3],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

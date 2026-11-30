@@ -137,7 +137,7 @@ fn a_site_icon_replaces_the_mark_in_the_page_and_the_manifest() {
 #[test]
 fn the_icon_and_manifest_stay_fresh_for_five_minutes_but_pages_revalidate() {
     use super::super::{FILE_CACHE_CONTROL, docs, policy_for};
-    for ct in [docs::SVG, docs::MANIFEST] {
+    for ct in [docs::SVG, docs::MANIFEST, docs::PNG] {
         assert_eq!(policy_for(ct, 200, true), (true, FILE_CACHE_CONTROL));
         assert_eq!(policy_for(ct, 200, false), (false, "no-store"));
     }
@@ -207,4 +207,74 @@ fn the_site_image_is_the_social_card_of_pages_without_a_cover() {
     set(&db, "origin", "\"https://blog.example\"");
     set(&db, "site_image", "\"ftp://x/c.png\"");
     assert!(!get(&db, "/").1.contains("og:image"));
+}
+
+/// The inputs hash the reader expects now, as `GET /api/v1/site/icons` gives it.
+fn current_hash(db: &MemoryStore) -> String {
+    use crate::pages::source::ReaderSource;
+    let theme = crate::theme_runtime::current().unwrap();
+    let s = run(crate::pages::db::Db(db).settings()).unwrap();
+    crate::pages::docs::icon_pngs(theme, &s).hash
+}
+
+fn store_hashes(db: &MemoryStore, hash: &str) {
+    for key in plumblog_model::api::ICON_PNG_SETTINGS {
+        set(db, key, &format!("\"{hash}\""));
+    }
+}
+
+const TOUCH: &str = "<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">";
+const PNGS: [&str; 3] = ["/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"];
+
+/// Nothing PNG: no touch link, only the `svgs` SVG manifest entries, every PNG route a 404.
+fn svg_only(db: &MemoryStore, svgs: usize) {
+    assert!(!body(db, "/").contains("apple-touch-icon"));
+    assert_eq!(manifest(db)["icons"].as_array().unwrap().len(), svgs);
+    for p in PNGS {
+        assert_eq!(get(db, p).0, 404, "{p}");
+    }
+}
+
+#[test]
+fn png_icons_are_linked_and_served_only_while_drawn_from_the_current_inputs() {
+    let db = seeded();
+    svg_only(&db, 2);
+    // A hash from other inputs (an old title, theme or icon) is stale.
+    store_hashes(&db, &"0".repeat(64));
+    svg_only(&db, 2);
+    let hash = current_hash(&db);
+    store_hashes(&db, &hash);
+    assert!(body(&db, "/").contains(TOUCH));
+    assert!(body(&db, "/first-post").contains(TOUCH));
+    assert!(body(&db, "/vi/bai-viet-dau-tien").contains(TOUCH));
+    let m = manifest(&db);
+    let icons = m["icons"].as_array().unwrap();
+    assert_eq!(icons.len(), 4, "{m}");
+    assert_eq!(icons[0]["src"], "/icon.svg");
+    assert_eq!(icons[1]["src"], "/icon-maskable.svg");
+    for (entry, size) in icons[2..].iter().zip([192, 512]) {
+        assert_eq!(entry["src"], format!("/icon-{size}.png"));
+        assert_eq!(entry["sizes"], format!("{size}x{size}"));
+        assert_eq!(entry["type"], "image/png");
+        assert_eq!(entry["purpose"], "any");
+    }
+    // The route answers the hash the stored object must carry (`serve` reads R2).
+    for p in PNGS {
+        assert_eq!(get(&db, p), (200, hash.clone()), "{p}");
+    }
+    // Same first letter, same colors: the same mark, so the PNGs stay current.
+    set(&db, "site_title", "\"Pebbles\"");
+    assert_eq!(current_hash(&db), hash);
+    assert!(body(&db, "/").contains(TOUCH));
+    // A new letter is another drawing: back to today's SVG-only output.
+    set(&db, "site_title", "\"Quiet\"");
+    assert_ne!(current_hash(&db), hash);
+    svg_only(&db, 2);
+    store_hashes(&db, &current_hash(&db));
+    assert!(body(&db, "/").contains(TOUCH));
+    // So is an owner icon (whose manifest has one SVG entry).
+    let before = current_hash(&db);
+    set(&db, "site_icon", "\"/media/7/icon.png\"");
+    assert_ne!(current_hash(&db), before);
+    svg_only(&db, 1);
 }

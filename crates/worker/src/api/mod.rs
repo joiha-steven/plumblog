@@ -183,6 +183,21 @@ fn status(code: ErrorCode) -> u16 {
     }
 }
 
+/// A raw `/api/v1` body, read only after [`v1::check_before_body`] passes, so a refused
+/// upload is never read.
+async fn raw_v1_body(
+    ctx: &Ctx,
+    principal: &Principal,
+    method: &Method,
+    path: &str,
+    req: &mut Request,
+    max: usize,
+) -> Result<Vec<u8>> {
+    let content_type = req.headers().get("content-type").ok().flatten();
+    v1::check_before_body(ctx, principal, method, path, content_type.as_deref()).await?;
+    read_body(req, max).await
+}
+
 /// The request's query pairs.
 fn query_of(req: &Request) -> Result<Vec<(String, String)>> {
     let url = req
@@ -418,8 +433,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
         if path.starts_with(v1::PREFIX) {
             return v1::settled(&ctx, async {
                 let body = if raw {
-                    v1::check_before_body(&ctx, &principal, &method, &path).await?;
-                    read_body(&mut req, max).await?
+                    raw_v1_body(&ctx, &principal, &method, &path, &mut req, max).await?
                 } else {
                     body
                 };
