@@ -524,6 +524,7 @@ export function mockApi(params: URLSearchParams): Api {
     const page = sorted.slice(from, from + limit);
     return { ok: true, value: { tags: page, next_cursor: sorted.length > from + limit ? btoa(String(from + limit)) : null } as T };
   };
+  let taxonomy: ReturnType<typeof import("./mock-taxonomy")["taxonomyMock"]> | undefined;
   /** `/api/v1/series`, by slug like the server; `?mock=empty` has none. The cursor is the last slug, base64. */
   const seriesCall = async <T>(path: string): Promise<Result<T>> => {
     await settle();
@@ -708,6 +709,11 @@ export function mockApi(params: URLSearchParams): Api {
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",
     async call<T>(method: Method, path: string, body?: Body): Promise<Result<T>> {
+      if (/^\/api\/v1\/(tags|series|redirects)/.test(path)) {
+        taxonomy ??= (await import("./mock-taxonomy")).taxonomyMock(params, tags, store);
+        const xm = await taxonomy<T>(method, path, body);
+        if (xm) return xm;
+      }
       if ((method === "GET" && path.startsWith("/api/v1/tags")) || (method === "POST" && path === "/api/v1/tags")) return tagsCall<T>(path, method, body);
       if (method === "GET" && path.startsWith("/api/v1/series")) return seriesCall<T>(path);
       if (method === "GET" && path === "/api/v1/site/icons") {

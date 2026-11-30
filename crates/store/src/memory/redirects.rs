@@ -39,6 +39,34 @@ impl State {
         }
     }
 
+    /// What D1's `taxon_redirect_stmts` does: one row per language with published posts
+    /// (`langs`), `/<lang>/<section>/<old>` -> `/<lang>/<section>/<new>`; no-op when the
+    /// slugs are equal.
+    pub(super) fn redirect_taxon(
+        &mut self,
+        section: &str,
+        mut langs: Vec<String>,
+        old: &str,
+        new: &str,
+        now: i64,
+    ) {
+        if old == new {
+            return;
+        }
+        langs.sort();
+        langs.dedup();
+        for l in langs {
+            let (from, to) = (
+                format!("/{l}/{section}/{old}"),
+                format!("/{l}/{section}/{new}"),
+            );
+            if self.put_redirect(&from, &to, now).is_err() {
+                // Only from == to can fail, and the slugs differ.
+                unreachable!("taxon slug rows differ");
+            }
+        }
+    }
+
     /// Shared with `save_post`, which moves a published post's old path.
     pub(super) fn default_lang(&self) -> String {
         default_lang(self.settings.get("site_lang").map(|(v, _)| v.as_str()))
@@ -49,6 +77,21 @@ impl State {
         let lang = self.default_lang();
         self.redirects.remove(&other_spelling(&lang, path));
         self.redirects.remove(path);
+    }
+
+    /// The owner's rows must not hide a published post.
+    fn refuse_live_from(&self, from: &str) -> Result<()> {
+        let lang = self.default_lang();
+        if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
+            let live = self
+                .posts
+                .values()
+                .any(|p| p.status == PostStatus::Published && p.lang == l && p.slug == slug);
+            if live {
+                return Err(from_is_live());
+            }
+        }
+        Ok(())
     }
 
     /// Rows are keyed as the caller spells them (`from` without a trailing slash, `to` as
@@ -127,20 +170,43 @@ impl RedirectStore for MemoryStore {
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()> {
         // The shared helper does not bump: save_post bumps once for the whole save.
         self.write(|s| {
-            let lang = s.default_lang();
-            if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
-                let live = s
-                    .posts
-                    .values()
-                    .any(|p| p.status == PostStatus::Published && p.lang == l && p.slug == slug);
-                if live {
-                    return Err(from_is_live());
-                }
-            }
+            s.refuse_live_from(from)?;
             s.put_redirect(from, to, now)?;
             s.bump();
             Ok(())
         })
+    }
+
+    async fn replace_redirect(&self, replaces: &str, from: &str, to: &str, now: i64) -> Result<()> {
+        // `write` keeps nothing of a refused draft: the delete goes only with the new row.
+        self.write(|s| {
+            s.refuse_live_from(from)?;
+            let lang = s.default_lang();
+            let old = normalize_from(replaces);
+            s.redirects.remove(&other_spelling(&lang, &old));
+            s.redirects.remove(&old);
+            s.put_redirect(from, to, now)?;
+            s.bump();
+            Ok(())
+        })
+    }
+
+    async fn find_redirect_hit_except(
+        &self,
+        path: &str,
+        default_lang: &str,
+        ignore: &str,
+    ) -> Result<Option<RedirectHit>> {
+        let ignore = normalize_from(ignore);
+        let other = other_spelling(default_lang, &ignore);
+        Ok(self.read(|s| {
+            follow_redirects(default_lang, path, |p| {
+                if p == ignore || p == other {
+                    return None;
+                }
+                s.redirects.get(p).map(|r| r.to_path.clone())
+            })
+        }))
     }
 
     async fn delete_redirect(&self, from: &str) -> Result<()> {
@@ -154,6 +220,26 @@ impl RedirectStore for MemoryStore {
             }
             Ok(())
         })
+    }
+
+    async fn redirects_page(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<(Vec<Redirect>, bool)> {
+        Ok(self.read(|s| {
+            let n = crate::page_len(limit);
+            let mut rows: Vec<Redirect> = s
+                .redirects
+                .values()
+                .filter(|r| after.is_none_or(|a| r.from_path.as_str() > a))
+                .take(n + 1)
+                .cloned()
+                .collect();
+            let more = rows.len() > n;
+            rows.truncate(n);
+            (rows, more)
+        }))
     }
 
     async fn list_redirects(&self) -> Result<Vec<Redirect>> {

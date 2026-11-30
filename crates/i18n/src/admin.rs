@@ -25,11 +25,12 @@ mod build {
     /// Key prefix -> area file. The admin loads the text of a lazy part (editor, Settings
     /// sections...) with that part instead of with every page, so the shell carries only the core
     /// file. The area is the key's second segment, `admin.<area>.*`; `account` and `tokens` share
-    /// one file because they share one chunk, as do `tags` (the tag picker) and `editor`. Anything not listed (`error.*`, nav, lists, state,
+    /// one file because they share one chunk. `tags` (the tag picker) is its own area: the editor and the
+    /// Tags screen both load it. Anything not listed (`error.*`, nav, lists, state,
     /// and every prefix added later) is core, so a new key never goes missing.
     pub const AREA_PREFIXES: &[(&str, &str)] = &[
         ("admin.editor.", "editor"),
-        ("admin.tags.", "editor"),
+        ("admin.tags.", "tags"),
         ("admin.syslog.", "syslog"),
         ("admin.webhooks.", "webhooks"),
         ("admin.media.", "media"),
@@ -40,12 +41,28 @@ mod build {
         ("admin.options.", "options"),
         ("admin.settings.", "settings"),
         ("admin.comments.", "comments"),
+        // One chunk draws tags and series.
+        ("admin.taxa.", "taxonomy"),
+        ("admin.taxa_tags.", "taxonomy"),
+        ("admin.taxa_series.", "taxonomy"),
+        ("admin.redirects.", "redirects"),
     ];
 
     /// The area files, each written for every language (empty ones too: an import never 404s).
     pub const ADMIN_AREAS: &[&str] = &[
-        "editor", "syslog", "webhooks", "media", "users", "auth", "account", "options", "settings",
+        "editor",
+        "syslog",
+        "webhooks",
+        "media",
+        "users",
+        "auth",
+        "account",
+        "options",
+        "settings",
         "comments",
+        "taxonomy",
+        "redirects",
+        "tags",
     ];
 
     /// Keys under an area prefix that the shell itself shows (before, or without, loading the
@@ -68,6 +85,8 @@ mod build {
     /// every section loads the `settings` area.
     pub const AREA_KEYS: &[(&str, &str)] = &[
         ("admin.webhooks.title", "settings"),
+        ("admin.redirects.title", "settings"),
+        ("admin.redirects.intro", "settings"),
         ("admin.syslog.title", "settings"),
         ("admin.options.appearance_hint", "settings"),
         ("admin.options.plugins_hint", "settings"),
