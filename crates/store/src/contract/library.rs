@@ -807,6 +807,18 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
         ok("get_post", db.get_post(d).await)?.tag_ids,
         asc(&[t_draft, t_live]),
     )?;
+    let (got, names) = ok(
+        "get_post_with_tag_names",
+        db.get_post_with_tag_names(d).await,
+    )?;
+    eq!(
+        "tag names in tag_ids order",
+        names,
+        got.tag_ids
+            .iter()
+            .map(|t| if *t == t_draft { "D" } else { "L" }.to_owned())
+            .collect::<Vec<_>>(),
+    )?;
     let v = version(db).await?;
     let rename = |id, slug: &str| Tag {
         id,
@@ -830,12 +842,30 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
         ok("get_post", db.get_post(d).await)?.tag_ids,
         vec![t_live],
     )?;
+    eq!(
+        "renamed tag's name, deleted tag's gone",
+        ok(
+            "get_post_with_tag_names",
+            db.get_post_with_tag_names(d).await,
+        )?
+        .1,
+        vec!["LL".to_owned()],
+    )?;
     ok("delete_tag (published)", db.delete_tag(t_live).await)?;
     version_is(db, "delete_tag on a published post'db tag", v + 2).await?;
     eq!(
         "published post unlinked",
         ok("get_post", db.get_post(p).await)?.tag_ids,
         Vec::new(),
+    )?;
+    eq!(
+        "no tags, no names",
+        ok(
+            "get_post_with_tag_names",
+            db.get_post_with_tag_names(p).await,
+        )?
+        .1,
+        Vec::<String>::new(),
     )?;
     let mut q = PostQuery::new(PostOrder::UpdatedDesc, 10);
     q.tag = Some(t_live);

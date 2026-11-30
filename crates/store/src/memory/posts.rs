@@ -23,6 +23,19 @@ impl PostStore for MemoryStore {
             .ok_or_else(|| post_not_found(id))
     }
 
+    async fn get_post_with_tag_names(&self, id: PostId) -> Result<(Post, Vec<String>)> {
+        self.read(|s| {
+            let post = s.posts.get(&id)?.clone();
+            let names = post
+                .tag_ids
+                .iter()
+                .filter_map(|t| s.tags.get(t).map(|t| t.name.clone()))
+                .collect();
+            Some((post, names))
+        })
+        .ok_or_else(|| post_not_found(id))
+    }
+
     async fn decide_excerpt_auto(&self, id: PostId, version: i64, auto: bool) -> Result<bool> {
         self.write(|s| {
             Ok(match s.posts.get_mut(&id) {

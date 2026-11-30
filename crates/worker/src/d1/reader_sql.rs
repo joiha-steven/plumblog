@@ -588,6 +588,42 @@ mod plans {
         }
     }
 
+    /// `get_post_with_tag_names` (d1/posts.rs): one statement, the post by primary key and each
+    /// tag by primary key; every pair comes back whole even when names hold commas or quotes.
+    #[test]
+    fn post_with_tag_names_reads_tags_by_key() {
+        let c = db();
+        let sql = super::super::posts::post_with_tag_names_sql();
+        check(
+            &c,
+            "get_post_with_tag_names",
+            &sql,
+            &[
+                "SEARCH pt USING PRIMARY KEY (post_id=?)",
+                "SEARCH t USING INTEGER PRIMARY KEY",
+            ],
+            false,
+        );
+        c.execute_batch(
+            "INSERT INTO tags (id, slug, name) VALUES (7, 'a', 'Cats, dogs'), (3, 'b', 'He said \"hi\"'); \
+             INSERT INTO post_tags (post_id, tag_id) VALUES (1, 7), (1, 3);",
+        )
+        .unwrap();
+        let pairs: String = c
+            .query_row(&sql, [1], |r| r.get(r.as_ref().column_count() - 1))
+            .unwrap();
+        let ids = [plumblog_model::TagId(3), plumblog_model::TagId(7)];
+        assert_eq!(
+            super::super::posts::parse_tag_names(&pairs, &ids).unwrap(),
+            ["He said \"hi\"", "Cats, dogs"]
+        );
+        let parse = super::super::posts::parse_tag_names;
+        assert!(parse("", &[]).unwrap().is_empty());
+        for broken in ["3", "x\u{1f}A", "3\u{1f}A"] {
+            assert!(parse(broken, &ids).is_err(), "{broken:?}");
+        }
+    }
+
     /// `find_client_post` (d1/posts.rs) and the partial unique index behind the create replay.
     #[test]
     fn client_id_lookup_uses_its_index_and_is_unique_per_author() {

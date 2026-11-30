@@ -12,3 +12,12 @@ own version handling, and a live post would change on the site before Update, un
 Only the fields the writer changed are sent; the server keeps a written excerpt across new
 bodies (`excerpt_auto`), so an unchanged one is never resent. Tags compare as a set (the server
 keeps them sorted).
+
+Tag names come with the post (`tag_names` on every whole-post answer, in `tags` order) so the
+panel's chips are named on their first paint. Asking one tag at a time drew chips before their
+names: when the names came the "Add a tag" input moved and the row could wrap, a layout shift
+(measured on #244: input 26 px right and 56 px down, panel 56 px taller). The names cost no extra
+D1 statement: the single-post read gains one subquery of `id US name` pairs (each tag by primary
+key; pairs, so `group_concat` order cannot mismatch ids and names). Lists do not carry them. An id
+no server copy named still reads alone, with the row held hidden until all settle; that row can
+still grow when shown.

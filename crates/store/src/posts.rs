@@ -364,6 +364,9 @@ pub trait PostStore {
     }
     /// `PostNotFound`.
     async fn get_post(&self, id: PostId) -> Result<Post>;
+    /// [`PostStore::get_post`] plus the names of its tags, in `tag_ids` order, in the same
+    /// read: the editor draws its tag chips from the post it opens, never a name at a time.
+    async fn get_post_with_tag_names(&self, id: PostId) -> Result<(Post, Vec<String>)>;
     /// Records whether an undecided excerpt (`excerpt_auto` unknown) is automatic, only while the
     /// post is still at `version` and undecided: an edit or a decision made meanwhile wins. The
     /// version and `updated_at` stay (the content does not change, so an open editor sees no

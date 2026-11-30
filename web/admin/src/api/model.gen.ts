@@ -221,6 +221,7 @@ export interface PostSummary {
   tags: number[];
 }
 export interface Post extends PostSummary {
+  tag_names: string[];
   markdown: string;
   html: string;
   media_ids: number[];
@@ -228,6 +229,7 @@ export interface Post extends PostSummary {
   notices: Notice[];
 }
 export interface PostSaved extends PostSummary {
+  tag_names: string[];
   markdown: string;
   html: string;
   media_ids: number[];
@@ -525,6 +527,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "updated_at": "integer",
     "version": "integer",
     "tags": "integer[]",
+    "tag_names": "string[]",
     "markdown": "string",
     "html": "string",
     "media_ids": "integer[]",
@@ -555,6 +558,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "updated_at": "integer",
     "version": "integer",
     "tags": "integer[]",
+    "tag_names": "string[]",
     "markdown": "string",
     "html": "string",
     "media_ids": "integer[]",

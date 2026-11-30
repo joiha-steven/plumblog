@@ -24,7 +24,11 @@ import type { Fields } from "./meta";
 export interface FieldsUi {
   /** Tag list pages the picker read, kept while the editor is open. */
   tagCache: TagCache;
-  /** Names of tags on the post, by id (from the list, a create, or `GET /api/v1/tags/{id}`). */
+  /**
+   * Names of tags on the post, by id: the editor's map of `tag_names` from the server copies
+   * (index.ts), plus picks and creates; `GET /api/v1/tags/{id}` only for ids none of those named
+   * (a local draft's tags from an earlier session).
+   */
   names: Map<number, string>;
   /**
    * Tags whose name is not known: "asked" while its one request is out, "gone" after a 404 (deleted
@@ -49,7 +53,7 @@ export interface FieldsHost {
   offline(): boolean;
 }
 
-export const newFieldsUi = (): FieldsUi => ({ tagCache: newTagCache(), names: new Map(), nameState: new Map(), covers: new Map() });
+export const newFieldsUi = (names = new Map<number, string>()): FieldsUi => ({ tagCache: newTagCache(), names, nameState: new Map(), covers: new Map() });
 
 const errLine = (id: string): HTMLElement => {
   const p = h("p", { class: "err", id, role: "alert" });
@@ -129,26 +133,30 @@ function tagsField(host: FieldsHost): HTMLElement {
     for (const old of well.querySelectorAll(":scope > .tag")) old.remove();
     const ids = host.fields().tags;
     let gone = false;
+    let pending = false;
     for (const id of ids) {
       const name = ui.names.get(id);
       const state = ui.nameState.get(id);
       gone ||= state === "gone";
-      // Still loading (asked, or about to be by loadNames below, on this very draw): the chip keeps
-      // its place, hidden, for the moment its name takes. A failed or deleted one shows a plain
-      // label and its remove key, so it can always be taken off.
+      // Still loading (asked, or about to be by loadNames below, on this very draw). A failed or
+      // deleted one shows a plain label and its remove key, so it can always be taken off.
       const n = { id: String(id) };
       const loading = name === undefined && (state === undefined || state === "asked");
+      pending ||= loading;
       const label = name ?? (loading ? "\u2026" : state === "gone" ? t("admin.editor.fields.tag_gone", n) : t("admin.editor.fields.tag_unknown", n));
       well.insertBefore(
         h(
           "span",
-          { class: loading ? "tag is-pending" : state === "gone" ? "tag gone" : "tag" },
+          { class: state === "gone" ? "tag gone" : "tag" },
           h("span", {}, label),
           h("button", { type: "button", class: "ib", "aria-label": t("admin.editor.fields.tag_remove", { name: label }), onclick: () => remove(id) }, icon("close")),
         ),
         picker.input,
       );
     }
+    // A name still loading holds the whole row out of sight (its frame keeps at least one control
+    // row): the chips then show at once, never one by one pushing the input along.
+    well.classList.toggle("is-pending", pending);
     const goneText = t("admin.editor.fields.tags_gone");
     if (gone) say(err, goneText);
     else if (err.textContent === goneText) say(err, "");

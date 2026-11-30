@@ -523,6 +523,60 @@ test("the settings panel sets tags (existing and new), series and excerpt; autos
   }
 });
 
+// Review of #244: the chips were drawn before their names (one GET /api/v1/tags/{id} each), so
+// when the names came the "Add a tag" input moved and the row could wrap: a layout shift. The
+// post now carries `tag_names`; a slow tag read must change nothing on screen.
+test("the settings panel draws a post's tag chips named at first paint: nothing moves after", async () => {
+  const names = ["Slow mornings by the river", "Night trains across the north", "Small kitchens, big pots"];
+  const ids = [];
+  for (const [i, name] of names.entries()) {
+    const r = await api("POST", "/api/v1/tags", { slug: `shift-${i}`, name });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    ids.push(r.json.id);
+  }
+  const made = await api("POST", "/api/v1/posts", { lang: "en", slug: "no-shift", title: "No shift", markdown: "Body.", tags: ids });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  assert.deepEqual(made.json.tag_names, names, "the create answer names its tags in `tags` order");
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(`page error: ${e}`));
+  // A slow network for single tag reads, so a chip waiting for one would show it.
+  const nameReads = [];
+  await page.route(/\/api\/v1\/tags\/\d+$/, async (route) => {
+    nameReads.push(route.request().url());
+    await new Promise((r) => setTimeout(r, 800));
+    await route.continue();
+  });
+  const gear = page.getByRole("button", { name: tx("admin.editor.pub.settings"), exact: true });
+  const measure = () =>
+    page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => {
+            const r = document.querySelector(".panel .tags input").getBoundingClientRect();
+            done({ x: r.x, y: r.y, body: document.querySelector(".panel .panel-body").scrollHeight, well: document.querySelector(".panel .tags").getBoundingClientRect().height });
+          }),
+        ),
+    );
+  try {
+    await page.goto(at(`/admin/posts/${made.json.id}`));
+    await gear.click();
+    await page.locator(".panel .tags input").waitFor();
+    const first = await measure();
+    for (const name of names) await page.locator(".panel .tags .tag > span", { hasText: name }).waitFor({ state: "visible" });
+    await page.waitForTimeout(1000); // past the slow read a waiting chip would have made
+    const later = await measure();
+    assert.deepEqual(later, first, "the Add a tag input and the panel keep their place once names show");
+    assert.deepEqual(await page.locator(".panel .tags .tag > span").allTextContents(), names);
+    assert.deepEqual(nameReads, [], "the names came with the post, not one read per tag");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 // Design audit batch 5: the "more" key sat 8 px high (it shared the list footer's `.more` class),
 // Escape then Tab dropped focus on <body>, and the selection bubble stayed up under a toolbar popover.
 test("toolbar keys share one centre line, Escape then Tab leaves the text for a control, a bar popover replaces the bubble", async () => {

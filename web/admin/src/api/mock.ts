@@ -461,6 +461,11 @@ export function mockApi(params: URLSearchParams): Api {
           ...(tagMode === "many" ? Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, slug: `extra-${i}`, name: i % 7 === 0 ? `M\u1ed9t th\u1ebb c\u00f3 c\u00e1i t\u00ean r\u1ea5t d\u00e0i s\u1ed1 ${i} \u0111\u1ec3 th\u1eed ch\u1ed7 c\u1eaft ch\u1eef` : `Th\u1ebb ${i}` })) : []),
         ];
   if (tagMode === "many") for (const [i, p] of store.entries()) if (p.kind === "post") p.tags = [...p.tags, 100 + (i % 60)];
+  /** A whole post as the server answers it: `tag_names` follow `tags` (none when a tag is unknown here, e.g. `?tags=none`). */
+  const full = (p: Post): Post => {
+    const names = p.tags.map((id) => tags.find((x) => x.id === id)?.name);
+    return { ...structuredClone(p), tag_names: names.every((n) => n !== undefined) ? names : [] };
+  };
   const tagsCall = async <T>(path: string, method: Method = "GET", body?: Body): Promise<Result<T>> => {
     await settle();
     const bad = down<T>();
@@ -549,7 +554,7 @@ export function mockApi(params: URLSearchParams): Api {
       const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)));
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
-        const { markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
+        const { tag_names: _t, markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
         return summary;
       });
       const next = offset + limit < all.length ? btoa(String(offset + limit)) : null;
@@ -566,7 +571,7 @@ export function mockApi(params: URLSearchParams): Api {
       await settle();
       if (mode === "offline") return fail("network", 0);
       const p = store.find((x) => x.id === id);
-      return p ? { ok: true, value: structuredClone(p) } : fail("post.not_found", 404);
+      return p ? { ok: true, value: full(p) } : fail("post.not_found", 404);
     },
     async logList(q) {
       // `?log=loading|error|offline|empty` forces a state on the log alone (`?mock=` also stops `me`, so the shell fails first).
@@ -628,6 +633,7 @@ export function mockApi(params: URLSearchParams): Api {
         updated_at: now,
         version: 1,
         tags: input.tags ?? [],
+        tag_names: [],
         markdown: input.markdown,
         html: "",
         media_ids: [],
@@ -635,7 +641,7 @@ export function mockApi(params: URLSearchParams): Api {
         notices: [],
       };
       store.push(post);
-      return { ok: true, value: structuredClone(post) };
+      return { ok: true, value: full(post) };
     },
     async updatePost(id, input: PostUpdateInput) {
       await settle();
@@ -673,7 +679,7 @@ export function mockApi(params: URLSearchParams): Api {
       p.version += 1;
       p.updated_at = Date.now();
       if (p.status === "published" && p.published_at === null) p.published_at = p.updated_at;
-      return { ok: true, value: structuredClone(p) };
+      return { ok: true, value: full(p) };
     },
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",
@@ -709,7 +715,7 @@ export function mockApi(params: URLSearchParams): Api {
       } else p.status = p.trashed_from ?? "draft";
       p.version += 1;
       p.updated_at = Date.now();
-      return { ok: true, value: structuredClone(p) as T };
+      return { ok: true, value: full(p) as T };
     },
     // The library lives in memory like the posts; `usage` is kept beside each item and sent only with one.
     async media(q) {

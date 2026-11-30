@@ -124,6 +124,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tags:focus-within { border-color: var(--signal); box-shadow: var(--focus-ring); }
 /* Tag field: chips inside a well. */
 .tags { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: var(--sp-4); min-height: var(--ctl); border: 1px solid var(--line-ctl); border-radius: var(--r-10); background: var(--well); box-shadow: var(--sh-well); align-items: center; }
+/* Tag names still loading (editor fields.ts): the frame stays, its contents show in one go. */
+.tags.is-pending > * { visibility: hidden; }
 .tags input { border: 0; outline: 0; background: transparent; flex: 1; min-width: var(--thumb-w); height: var(--ctl-chip); padding: 0 var(--sp-4); font: var(--type-field); }
 /* A field with suggestions (the tags field): its listbox opens under it, over what follows. */
 .combo { position: relative; }

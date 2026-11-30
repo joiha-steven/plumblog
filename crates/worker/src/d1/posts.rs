@@ -30,6 +30,18 @@ pub(super) const SUMMARY_COLS: &str = "p.id, p.kind, p.translation_group, p.lang
      p.cover_media_id, p.series_id, p.series_position, p.created_at, p.updated_at, p.version, \
      (SELECT group_concat(tag_id) FROM post_tags WHERE post_id = p.id)";
 
+/// `get_post_with_tag_names`: [`POST_COLS`] plus the post's tags as `id US name` pairs joined by
+/// RS (ASCII unit and record separators, which a tag name never holds: the API refuses control
+/// characters). Pairs, not a second list, so the order `group_concat` picks cannot mismatch them.
+pub(super) fn post_with_tag_names_sql() -> String {
+    format!(
+        "SELECT {POST_COLS}, \
+         (SELECT group_concat(t.id || char(31) || t.name, char(30)) \
+         FROM post_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = p.id) \
+         FROM posts p WHERE p.id = ?"
+    )
+}
+
 const REVISION_COLS: &str = "id, post_id, author_id, title, markdown, created_at";
 
 pub(super) fn post_not_found(id: PostId) -> Error {
@@ -51,6 +63,35 @@ fn tag_ids(r: &mut Row) -> Result<Vec<TagId>> {
         .collect::<Result<Vec<TagId>>>()?;
     ids.sort_unstable();
     Ok(ids)
+}
+
+/// The pairs of [`post_with_tag_names_sql`] -> the names in `ids` order. A pair that does not
+/// parse, or an id with no pair, is a storage error: never a chip with a wrong name.
+pub(super) fn parse_tag_names(list: &str, ids: &[TagId]) -> Result<Vec<String>> {
+    let bad = || {
+        storage(
+            "tags",
+            &format!("bad tag name list {list:?} for ids {ids:?}"),
+        )
+    };
+    let mut pairs = Vec::with_capacity(ids.len());
+    for pair in list.split('\u{1e}').filter(|p| !p.is_empty()) {
+        let (id, name) = pair.split_once('\u{1f}').ok_or_else(bad)?;
+        let id = id.parse::<i64>().map_err(|_| bad())?;
+        pairs.push((TagId(id), name));
+    }
+    if pairs.len() != ids.len() {
+        return Err(bad());
+    }
+    ids.iter()
+        .map(|id| {
+            pairs
+                .iter()
+                .find(|(t, _)| t == id)
+                .map(|(_, n)| (*n).to_owned())
+                .ok_or_else(bad)
+        })
+        .collect()
 }
 
 pub(super) fn read_post(r: &mut Row) -> Result<Post> {
@@ -237,6 +278,22 @@ impl PostStore for D1Store {
             Some(mut r) => read_post(&mut r),
             None => Err(post_not_found(id)),
         }
+    }
+
+    // 1 query (the editor opening a post, every post save answer): get_post plus a subquery
+    // reading the post's post_tags keys and each tag row by primary key.
+    async fn get_post_with_tag_names(&self, id: PostId) -> Result<(Post, Vec<String>)> {
+        let s = self.stmt(
+            "get_post_with_tag_names",
+            &post_with_tag_names_sql(),
+            &[bound(id.0)],
+        )?;
+        let Some(mut r) = self.row(s).await? else {
+            return Err(post_not_found(id));
+        };
+        let post = read_post(&mut r)?;
+        let names = parse_tag_names(&r.opt_text()?.unwrap_or_default(), &post.tag_ids)?;
+        Ok((post, names))
     }
 
     // 1 query (the admin reading a post from before migration 0017, once): a compare-and-set,

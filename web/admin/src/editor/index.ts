@@ -168,6 +168,21 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const ui: PubUi = {};
   /** The server's automatic excerpt, the excerpt field's placeholder while none is written. */
   let autoExcerpt = post?.excerpt_auto ? post.excerpt : "";
+  /**
+   * Tag names by id from every server copy seen (`tag_names`, in `tags` order): the panel's chips
+   * draw named on their first paint, so nothing moves when they would have arrived (fields.ts).
+   */
+  const tagNames = new Map<number, string>();
+  const learnNames = (p: Post) => {
+    // A list that does not match `tags` is not trusted: a name on the wrong chip is worse than a late one.
+    if (p.tag_names.length === p.tags.length) p.tags.forEach((id, i) => tagNames.set(id, p.tag_names[i] ?? ""));
+  };
+  /** A save's answer: its automatic excerpt and its tag names. */
+  const learn = (p: Post) => {
+    autoExcerpt = p.excerpt_auto ? p.excerpt : "";
+    learnNames(p);
+  };
+  if (post) learnNames(post);
   const lang = post?.lang ?? o.lang;
   const pub = newPub(post);
   const start = fromLocal ? local : undefined;
@@ -455,6 +470,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   /** The server copy moved on since this device's draft began. Either pick bases the text on it. */
   const serverChoice = (p: Post) => {
     pendingServer = p;
+    learnNames(p);
     // A tab choice is open (paused): it hands back to this one once picked (otherTab settle).
     if (st.paused && choiceSlot.childElementCount > 0) return;
     const adopt = () => {
@@ -1265,12 +1281,10 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
           live,
           made: (p) => {
             created(pub, p);
-            autoExcerpt = p.excerpt_auto ? p.excerpt : "";
+            learn(p);
             ui.draw?.();
           },
-          saved: (p) => {
-            autoExcerpt = p.excerpt_auto ? p.excerpt : "";
-          },
+          saved: learn,
           note,
         });
       },
@@ -1308,6 +1322,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   };
   /** The server copy's status moved on elsewhere (sync.ts learn, or a publish step's stale read). */
   function live(p: Post): void {
+    learnNames(p);
     trashed = p.status === "trashed";
     if (!trashed) fromPost(pub, p);
     restatus();
@@ -1352,9 +1367,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     live,
     trashed: () => trashed,
     choose: serverChoice,
-    saved: (p) => {
-      autoExcerpt = p.excerpt_auto ? p.excerpt : "";
-    },
+    saved: learn,
+    tagNames,
   };
   const loadPublish = (f: (m: typeof import("./publish")) => void) =>
     void import("./publish").then(f, (e: unknown) => {

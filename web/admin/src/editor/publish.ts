@@ -61,8 +61,10 @@ export interface PubHost {
   autoExcerpt(): string;
   /** The `media.upload` permission. */
   canUpload: boolean;
-  /** The server answered with `p` (its automatic excerpt follows). */
+  /** The server answered with `p` (its automatic excerpt and tag names follow). */
   saved(p: Post): void;
+  /** Tag names from the server copies seen, shared with the tag chips (fields.ts `FieldsUi.names`). */
+  tagNames: Map<number, string>;
   sync(): Sync | undefined;
   offline(): boolean;
   wide(): boolean;
@@ -526,7 +528,7 @@ function draw(host: PubHost): void {
       ),
       ...fieldSections({
         api: host.api,
-        fieldsUi: (ui.fields ??= newFieldsUi()),
+        fieldsUi: (ui.fields ??= newFieldsUi(host.tagNames)),
         fields: host.fields,
         setFields: host.setFields,
         autoExcerpt: host.autoExcerpt,

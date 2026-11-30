@@ -205,10 +205,27 @@ fn summary_fields(p: &PostSummary) -> Vec<(&'static str, Out)> {
     ]
 }
 
-/// A whole post: the summary plus its Markdown, HTML and the media its body uses, with the ids
-/// of shown media that lack sizes (the `notices` list).
-fn post_json_with(p: &Post, warnings: &[&str], unsized_media: &[i64]) -> String {
+/// A whole post: the summary plus its tag names (in `tags` order, so the editor draws its chips
+/// at once), Markdown, HTML and the media its body uses, with the ids of shown media that lack
+/// sizes (the `notices` list).
+fn post_json_with(
+    p: &Post,
+    tag_names: &[String],
+    warnings: &[&str],
+    unsized_media: &[i64],
+) -> String {
     let mut out = summary_fields(&PostSummary::from(p));
+    out.push((
+        "tag_names",
+        Out::Raw(format!(
+            "[{}]",
+            tag_names
+                .iter()
+                .map(|n| quote(n))
+                .collect::<Vec<_>>()
+                .join(",")
+        )),
+    ));
     out.push(("markdown", Out::Str(p.markdown.clone())));
     out.push(("html", Out::Str(p.html.clone())));
     out.push((
@@ -249,7 +266,7 @@ async fn answer(
     ctx: &Ctx,
     p: &Principal,
     status: u16,
-    post: &Post,
+    (post, tag_names): (&Post, &[String]),
     warnings: &[&str],
 ) -> Result<Reply> {
     let unsized_media = missing_sizes(ctx, post).await;
@@ -258,15 +275,23 @@ async fn answer(
     }
     Ok(Reply::json(
         status,
-        post_json_with(post, warnings, &unsized_media),
+        post_json_with(post, tag_names, warnings, &unsized_media),
     ))
 }
 
 /// The answer to a read or a replay of a save: the post with its notices computed again, never
 /// logged (the real write did that).
-async fn answer_again(ctx: &Ctx, status: u16, post: &Post, warnings: &[&str]) -> Reply {
+async fn answer_again(
+    ctx: &Ctx,
+    status: u16,
+    (post, tag_names): (&Post, &[String]),
+    warnings: &[&str],
+) -> Reply {
     let unsized_media = missing_sizes(ctx, post).await;
-    Reply::json(status, post_json_with(post, warnings, &unsized_media))
+    Reply::json(
+        status,
+        post_json_with(post, tag_names, warnings, &unsized_media),
+    )
 }
 
 /// The media a reader sees on a saved post: its body images and its cover, ascending.
@@ -435,9 +460,12 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
 /// answers an unknown `excerpt_auto`: an undecided row is decided here by the rule an update
 /// uses and written back (self-heal, once per post: one render and one write).
 pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    let mut post = ctx.store.get_post(PostId(input.id())).await?;
+    let (mut post, names) = ctx
+        .store
+        .get_post_with_tag_names(PostId(input.id()))
+        .await?;
     decide_on_read(ctx, &mut post).await;
-    Ok(answer_again(ctx, 200, &post, &[]).await)
+    Ok(answer_again(ctx, 200, (&post, &names), &[]).await)
 }
 
 /// Decides an undecided excerpt for the answer and stores it if the row is still the one read.
@@ -690,16 +718,16 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if !saved.wrote {
         return replay(ctx, saved.id, input.str("title")).await;
     }
-    let post = ctx.store.get_post(saved.id).await?;
+    let (post, names) = ctx.store.get_post_with_tag_names(saved.id).await?;
     log(ctx, p, "post.create", &post).await;
-    answer(ctx, p, 201, &post, &warning_codes(&r)).await
+    answer(ctx, p, 201, (&post, &names), &warning_codes(&r)).await
 }
 
 /// The answer to a repeated `client_id`: the post as the first create's 201 would show it
 /// now, its warnings from its stored Markdown. `title`: the request's, to spot a client that
 /// reused an id for another post (it gets the old post back, never a new one).
 async fn replay(ctx: &Ctx, id: PostId, title: Option<&str>) -> Result<Reply> {
-    let post = ctx.store.get_post(id).await?;
+    let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
     if title.is_some_and(|t| t != post.title) {
         worker::console_warn!(
             "[{}] POST post: client_id repeated with another title; answering post {} \
@@ -717,7 +745,7 @@ async fn replay(ctx: &Ctx, id: PostId, title: Option<&str>) -> Result<Reply> {
         );
     }
     let r = render(&post.markdown);
-    Ok(answer_again(ctx, 201, &post, &warning_codes(&r)).await)
+    Ok(answer_again(ctx, 201, (&post, &names), &warning_codes(&r)).await)
 }
 
 /// The derived body of an updated post.
@@ -910,16 +938,16 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
                 ctx.request_id.as_str(),
                 id.0
             );
-            let post = ctx.store.get_post(id).await?;
-            return Ok(answer_again(ctx, 200, &post, &warnings).await);
+            let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
+            return Ok(answer_again(ctx, 200, (&post, &names), &warnings).await);
         }
         Ok(_) => {}
         Err(e) if e.code == ErrorCode::Conflict => return conflict(ctx, id, expected, e).await,
         Err(e) => return Err(e),
     }
-    let post = ctx.store.get_post(id).await?;
+    let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
     log(ctx, p, "post.update", &post).await;
-    answer(ctx, p, 200, &post, &warnings).await
+    answer(ctx, p, 200, (&post, &names), &warnings).await
 }
 
 /// A refused update: a stale version (another save won, maybe at the same moment) is a 409
@@ -963,14 +991,14 @@ pub async fn trash(ctx: &Ctx, p: &Principal, input: &Input, to_trash: bool) -> R
     } else {
         ctx.store.restore_post(post.id, ctx.now).await?;
     }
-    let post = ctx.store.get_post(post.id).await?;
+    let (post, names) = ctx.store.get_post_with_tag_names(post.id).await?;
     let action = if to_trash {
         "post.trash"
     } else {
         "post.restore"
     };
     log(ctx, p, action, &post).await;
-    Ok(answer_again(ctx, 200, &post, &[]).await)
+    Ok(answer_again(ctx, 200, (&post, &names), &[]).await)
 }
 
 /// `DELETE /api/v1/posts/<id>`: permanent, only from the trash.
@@ -1229,9 +1257,9 @@ mod tests {
     #[test]
     fn notices_are_in_the_json_when_there_are_any() {
         let post = post_with(PostStatus::Published, "", None);
-        assert!(post_json_with(&post, &[], &[]).contains(r#""notices":[]"#));
+        assert!(post_json_with(&post, &[], &[], &[]).contains(r#""notices":[]"#));
         assert!(
-            post_json_with(&post, &[], &[3, 5])
+            post_json_with(&post, &[], &[], &[3, 5])
                 .contains(r#""notices":[{"code":"media.missing_sizes","ids":[3,5]}]"#)
         );
     }
