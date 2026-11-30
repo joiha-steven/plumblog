@@ -28,6 +28,9 @@ const en = {};
   }
 }
 
+// The test passes all English text as core, so the area files (loadArea) have nothing to add.
+const allLoaded = async () => ({ messages: {}, fallback: {} });
+
 const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
@@ -119,7 +122,7 @@ const ACTIVE = { name: "spring", version: "0.2.0", active: true, source: "embedd
 
 /** `routes` maps "METHOD path" to a result; GETs of the lists default to the fixtures above. */
 async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, plugins = [], pluginDecls = {}, pluginStored = {}, offline: off = false, fail = {}, hold = false, mod = m } = {}) {
-  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, allLoaded);
   let offline = off;
   const calls = [];
   let release;
@@ -343,7 +346,7 @@ test("Appearance: a theme with no options, a failed load and a retry", async () 
   assert.equal(none.$("form"), null);
 
   let fails = true;
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
   const calls = [];
   const api = {
     call: async (method, path) => {
@@ -467,7 +470,7 @@ test("Plugins: no plugins is an empty state, a failed list can be retried", asyn
 });
 
 test("Appearance: the active theme is asked for by the alias, with no theme list", async () => {
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
   const calls = [];
   const api = {
     call: async (method, path) => {
@@ -610,7 +613,7 @@ test("Plugins (split build): the options chunk gone says so and retries; a refus
 test("Plugins: the heading drawn early stays through the load", async () => {
   const box = document.createElement("div");
   document.body.append(box);
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
   const api = { call: async (_m, path) => (path === "/api/v1/plugins" ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
   m.mountSettings(box, api, { role: "owner", offline: () => false, section: "plugins" });
   const head = box.querySelector("header.sec");

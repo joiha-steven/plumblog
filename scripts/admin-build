@@ -13,11 +13,12 @@ cd "$(dirname "$0")/.."
 
 # Budgets, gzip -9 bytes. Shell: what every admin page loads. Chunks: each lazily loaded part
 # (the editor lands as one). CSS: the whole admin stylesheet.
-# Shell: 32.4 KB when set to 33 KB (#229). Every KB here is paid on every page's LCP path (the UI
-# text alone is ~13 KB, past the TCP slow-start window), and #208 grew it 2.7 KB with no failure
-# under the old 35 KB. The 1.3 KB margin fits a small fix, not a feature: raise it in the same
-# commit that adds the feature, saying why, after looking at the per-file lines the build prints.
-SHELL_JS_BUDGET=$((33 * 1024))
+# Shell: 21584 bytes measured (core UI text 2262 bytes in vi) when set to 23040 (admin locale
+# areas; was 33792 from #229). Every byte here is paid on every page's LCP path, and #208 grew it
+# 2.7 KB with no failure under the old budget. The 1456-byte margin fits a small fix, not a feature: raise it
+# in the same commit that adds the feature, saying why, after looking at the per-file lines the
+# build prints. A screen's UI text belongs in its area file (crates/i18n/src/admin.rs), not core.
+SHELL_JS_BUDGET=$((22 * 1024 + 512))
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
@@ -148,11 +149,16 @@ for f in $shell_files; do
   s=$(gz "$f"); shell_size=$((shell_size + s))
   echo "admin-build:   shell file ${f#"$out"/} gzip = $s bytes"
 done
-# Plus one language's text, which every page loads too: the largest.
+# Plus one language's core text, which every page loads too: the largest. The area files
+# (i18n/<lang>/<area>.js) load with their lazy part, so each is held to the chunk budget instead.
 text_size=0
 for f in "$out"/i18n/*.js; do
   s=$(gz "$f"); [ "$s" -le "$text_size" ] || text_size=$s
-  echo "admin-build:   text $(basename "$f") gzip = $s bytes"
+  echo "admin-build:   text core $(basename "$f") gzip = $s bytes"
+done
+for f in "$out"/i18n/*/*.js; do
+  [ -e "$f" ] || continue
+  check_size "$f" "$CHUNK_JS_BUDGET" "text area $(basename "$(dirname "$f")")/"
 done
 shell_size=$((shell_size + text_size))
 echo "admin-build: shell ($(echo $shell_files | wc -w | tr -d ' ') files + text $text_size) gzip = $shell_size bytes (budget $SHELL_JS_BUDGET)"
