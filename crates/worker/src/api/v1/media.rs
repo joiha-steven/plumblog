@@ -80,6 +80,23 @@ async fn reserve(ctx: &Ctx, p: &Principal, bytes: i64) -> Result<i64> {
     .with_number("resets_at", (day + 1).saturating_mul(DAY_MS)))
 }
 
+/// `GET /api/v1/media/usage`: today's use of the cap, from the same `daily_cap` the upload path
+/// applies. Two D1 reads: the setting, then one `upload_usage` row by primary key.
+pub async fn usage(ctx: &Ctx) -> Result<Reply> {
+    let day = ctx.now.div_euclid(DAY_MS);
+    let limit = daily_cap(ctx).await?;
+    let used = ctx.store.upload_bytes(day).await?;
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("used_bytes", Out::Int(used)),
+            ("limit_bytes", Out::Int(limit)),
+            ("left_bytes", Out::Int(limit.saturating_sub(used).max(0))),
+            ("resets_at", Out::Int((day + 1).saturating_mul(DAY_MS))),
+        ]),
+    ))
+}
+
 /// Gives back a reservation whose R2 put stored nothing. Bytes reserved for an object that
 /// was stored and later removed (a lost race, a failed row) stay counted: conservative, and
 /// those paths are rare.

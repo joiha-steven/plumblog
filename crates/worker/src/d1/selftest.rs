@@ -6,9 +6,9 @@
 
 use plumblog_model::{PostId, Role, UserId};
 use plumblog_store::{
-    COUNT_CAP, CommentCounts, CommentStore, MAX_WEBHOOKS, NewPasskey, NewRevision, NewUser,
-    NewWebhook, PasskeyStore, PostKind, PostStatus, PostStore, Proof, RedirectStore, SavePost,
-    SettingsStore, SiteStore, TaxonomyStore, UserStore, WebhookStore,
+    COUNT_CAP, CommentCounts, CommentStore, MAX_WEBHOOKS, MediaStore, NewPasskey, NewRevision,
+    NewUser, NewWebhook, PasskeyStore, PostKind, PostStatus, PostStore, Proof, RedirectStore,
+    SavePost, SettingsStore, SiteStore, TaxonomyStore, UserStore, WebhookStore,
 };
 
 use super::post_save::Old;
@@ -23,6 +23,7 @@ pub const CASES: &[&str] = &[
     "d1_render_options_is_one_statement",
     "d1_comment_counts_read_a_bounded_number_of_rows",
     "d1_webhook_list_reads_one_delivery_per_webhook",
+    "d1_upload_usage_reads_one_row",
 ];
 
 /// `None` if `name` is not a D1-only case.
@@ -36,6 +37,7 @@ pub async fn run(name: &str, db: &D1Store) -> Option<Result<(), String>> {
         "d1_render_options_is_one_statement" => render_options_is_one_statement(db).await,
         "d1_comment_counts_read_a_bounded_number_of_rows" => comment_counts_bounded(db).await,
         "d1_webhook_list_reads_one_delivery_per_webhook" => webhook_list_bounded(db).await,
+        "d1_upload_usage_reads_one_row" => upload_usage_one_row(db).await,
         _ => return None,
     };
     Some(out.map_err(|e| format!("{name}: {e}")))
@@ -87,6 +89,7 @@ fn live_post(author: UserId, slug: &str) -> SavePost {
         html: String::new(),
         toc_json: "[]".to_owned(),
         excerpt: String::new(),
+        excerpt_auto: Some(true),
         word_count: 0,
         reading_minutes: 0,
         pinned: false,
@@ -334,6 +337,40 @@ async fn comment_counts_bounded(db: &D1Store) -> Result<(), String> {
         &format!("counts read {read} rows; the bound is 4 * cap + 4"),
         i64::try_from(read).map_err(|x| x.to_string())? <= 4 * COUNT_CAP + 4,
     )
+}
+
+/// `GET /api/v1/media/usage` reads today's total by primary key: one row, however many days
+/// the table keeps (it is never pruned).
+async fn upload_usage_one_row(db: &D1Store) -> Result<(), String> {
+    let e = |e: plumblog_model::Error| e.to_string();
+    let seed = db
+        .stmt(
+            "selftest_seed_usage",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) \
+             INSERT INTO upload_usage (day, bytes) SELECT i, i FROM n",
+            &[],
+        )
+        .map_err(e)?;
+    db.exec(seed).await.map_err(e)?;
+    check(
+        "the total of day 500",
+        db.upload_bytes(500).await.map_err(e)? == 500,
+    )?;
+    // The statement the store runs, with its meta (the read path returns rows only).
+    let q = db
+        .stmt(
+            "selftest_usage",
+            "SELECT bytes FROM upload_usage WHERE day = ?",
+            &[bound(500)],
+        )
+        .map_err(e)?;
+    let r = db.exec(q).await.map_err(e)?;
+    let read = r
+        .meta()
+        .map_err(|x| x.to_string())?
+        .and_then(|m| m.rows_read)
+        .ok_or("D1 reported no rows_read")?;
+    check(&format!("usage read {read} rows, want 1"), read == 1)
 }
 
 /// The webhook list with last deliveries must not grow with the deliveries kept.

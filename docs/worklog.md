@@ -7,6 +7,16 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 
 Done:
 - **Site icon and social image fields (#217).** Settings > General has both: an address, "Choose from Media", a light/dark icon preview and a 1.91:1 card preview, the shared rule shown inline. `PUT /api/v1/settings/site_icon` and `site_image` now refuse bad values (400 `input.invalid`), by the same predicate the reader uses, moved to `crates/model`; one JSON file of cases is run by the Rust and admin tests.
+- **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
+  cover image and excerpt without the CLI. They are saved with the text: local draft first, then
+  autosave (draft) or Update (live post). Review fixes: a tag is picked by its name, never by its
+  slug (C++ no longer attaches C, a Russian name no longer a Japanese one); a held address offers `-2`; the editor's
+  post read decides an unknown excerpt flag and stores it; the excerpt stops at 1,000 characters;
+  a save refused for a deleted series, cover or tag names the field.
+- **Daily upload limit in the admin.** `GET /api/v1/media/usage` (owner and writer), a "Daily
+  upload limit" field with today's use in Settings > General, plain messages when an upload or
+  the "make sizes" run hits the cap, and one retry of a write after `Retry-After` when the
+  per-minute limit refuses it.
 - **Installed themes and plugins in Settings (option B, part 1).** Appearance lists the themes and Plugins lists every bundled plugin with version, translated description and author; the API and MCP lists carry the same (`?lang=`). Three sample plugins (`reading-progress`, `back-to-top`, `external-links`) and a plugin-writing guide (`guides/plugin-writing.md`). Part 2 (choosing the active theme in the admin, with the deploy smoke check following the choice) is next.
 - **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
   the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
