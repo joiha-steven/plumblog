@@ -10,7 +10,7 @@ import { h } from "../dom";
 import { getOnce } from "../early";
 import { t } from "../i18n";
 import { seg } from "../seg";
-import { empty, failed, loadingRows, secHeader } from "../ui";
+import { chunkFailed, empty, failed, loadingRows, sectionTop } from "../ui";
 
 const core = (): Promise<typeof import("./index")> => import("./index");
 
@@ -25,14 +25,14 @@ const enc = encodeURIComponent;
 
 export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean): void {
   const load = (): void => {
-    box.replaceChildren(loadingRows(3));
+    // The heading settings.ts drew stays; only what is under it changes.
+    const { below } = sectionTop(box, t("admin.settings.plugins"), t("admin.options.plugins_hint"));
     void getOnce<{ plugins: Plugin[] }>(api, "/api/v1/plugins").then((r) => {
       if (!r.ok) return box.replaceChildren(failed(r.error, load));
-      const top = secHeader(t("admin.settings.plugins"), t("admin.options.plugins_hint"));
       if (r.value.plugins.length === 0) {
-        return box.replaceChildren(top, empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }));
+        return below(empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }));
       }
-      box.replaceChildren(top, ...pluginList(api, r.value.plugins, offline));
+      below(...pluginList(api, r.value.plugins, offline));
     });
   };
   load();
@@ -64,7 +64,9 @@ function pluginList(api: Api, plugins: Plugin[], offline: () => boolean): HTMLEl
           p.disabled_reason = null;
         } else {
           sw.checked = !want;
-          err.textContent = `${t("admin.options.plugin_failed", { name: p.name })} ${(await core()).explain(r.error)}`;
+          // The reason lives in the form chunk; if that is gone too, the plain line still says it.
+          const why = await core().then((c) => c.explain(r.error), (e: unknown) => (console.error("admin: plugin form code failed to load", e), ""));
+          err.textContent = `${t("admin.options.plugin_failed", { name: p.name })} ${why}`.trim();
           err.hidden = false;
         }
         paint();
@@ -95,6 +97,9 @@ function pluginList(api: Api, plugins: Plugin[], offline: () => boolean): HTMLEl
     const shown = cache.get(name);
     if (shown) return panel.replaceChildren(shown);
     panel.replaceChildren(loadingRows(3));
+    const fail = (e: unknown): void => {
+      if (panel.getAttribute("aria-label") === t("admin.options.plugin_options", { name })) panel.replaceChildren(chunkFailed("plugin options", e, () => show(name), offline));
+    };
     void core().then(({ loadOptions, optionsForm }) => loadOptions(api, `/api/v1/plugins/${enc(name)}`).then(async (r) => {
       let node: HTMLElement;
       if (!r.ok) node = r.error.code === "store.not_found" ? h("p", { class: "hint" }, t("admin.options.plugin_missing")) : failed(r.error, () => show(name));
@@ -103,7 +108,7 @@ function pluginList(api: Api, plugins: Plugin[], offline: () => boolean): HTMLEl
       // Only a form is kept: a failure is tried again on the next visit.
       if (r.ok) cache.set(name, node);
       if (panel.getAttribute("aria-label") === t("admin.options.plugin_options", { name })) panel.replaceChildren(node);
-    }));
+    })).catch(fail);
   };
   const first = plugins[0]?.name ?? "";
   show(first);

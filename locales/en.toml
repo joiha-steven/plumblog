@@ -1072,6 +1072,7 @@ appearance_hint = "Choices the active theme offers. Readers see a change as soon
 theme_line = "Theme {name}, version {version}"
 theme_line_bare = "Theme {name}"
 unavailable = "The theme {name} did not load, so its options cannot be shown. Push the theme again, then come back here."
+unavailable_bare = "The theme did not load, so its options cannot be shown. Push the theme again, then come back here."
 no_options = "This theme has no options"
 no_options_hint = "There is nothing to change: the theme looks the way its author made it."
 default_label = "Default: {value}"

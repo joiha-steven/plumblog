@@ -3,7 +3,7 @@
 // whole-form reset, server errors on the field, offline, plugin switches, and the empty and
 // unavailable states.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -514,4 +514,116 @@ test("Appearance (split build): extra.ts is fetched only for a theme that declar
   const c = await mount("appearance", { mod: ms, decls: plain });
   assert.ok(c.$("#app-title"));
   assert.equal(loads(), 1, "a later theme without them still does not fetch it again");
+});
+
+/** A fresh split build (nothing imported yet), so a chunk can be made to vanish like after a deploy. */
+async function freshSplit() {
+  const d = mkdtempSync(join(tmpdir(), "options-gone-"));
+  await build({
+    stdin: {
+      contents: `export { mountSettings } from ${JSON.stringify(src("settings.ts"))};
+        export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      resolveDir: new URL("tools/", root).pathname,
+      loader: "ts",
+    },
+    bundle: true,
+    splitting: true,
+    outdir: d,
+    chunkNames: "[name]-[hash]",
+    format: "esm",
+    logLevel: "silent",
+    nodePaths: [new URL("tools/node_modules", root).pathname],
+  });
+  const fs = readdirSync(d);
+  const find = (re, what) => {
+    const f = fs.find((x) => re.test(readFileSync(join(d, x), "utf8")) && x !== "stdin.js");
+    assert.ok(f, what);
+    return f;
+  };
+  const hide = (f) => renameSync(join(d, f), join(d, `${f}.hidden`));
+  const show = (f) => renameSync(join(d, `${f}.hidden`), join(d, f));
+  return { mod: await import(join(d, "stdin.js")), extra: find(/var MORE\b|const MORE\b/, "extra chunk"), core: find(/async function loadOptions/, "options chunk"), hide, show };
+}
+
+const quiet = async (fn) => {
+  const orig = console.error;
+  const seen = [];
+  console.error = (...a) => seen.push(a.join(" "));
+  try {
+    await fn(seen);
+  } finally {
+    console.error = orig;
+  }
+};
+
+test("Appearance (split build): a lazy chunk that is gone says so, logs, and Try again loads it", async () => {
+  const sp = await freshSplit();
+  sp.hide(sp.extra);
+  const rich = DECLS("rich", [opt("logo", "image", { default: "" })]);
+  await quiet(async (log) => {
+    const a = await mount("appearance", { mod: sp.mod, decls: rich, offline: true });
+    assert.match(a.$("[role=alert]").textContent, /Can't reach the blog/);
+    assert.equal(a.$(".skel"), null, "no skeleton left behind");
+    assert.ok(log.some((l) => /settings form failed to load/.test(l)), "logged for the next agent");
+    sp.show(sp.extra);
+    a.click([...a.box.querySelectorAll("button")].find((b) => b.textContent === "Try again"));
+    await settle();
+    assert.ok(a.$("form #app-logo"), "retry draws the form");
+  });
+  // Online, the chunk is gone for good: Try again reloads the page.
+  const sp2 = await freshSplit();
+  sp2.hide(sp2.extra);
+  let reloads = 0;
+  Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
+  await quiet(async () => {
+    const b = await mount("appearance", { mod: sp2.mod, decls: rich });
+    b.click([...b.box.querySelectorAll("button")].find((x) => x.textContent === "Try again"));
+  });
+  assert.equal(reloads, 1);
+});
+
+test("Plugins (split build): the options chunk gone says so and retries; a refused switch still shows its text", async () => {
+  const sp = await freshSplit();
+  sp.hide(sp.core);
+  await quiet(async (log) => {
+    const s = await mount("plugins", { mod: sp.mod, plugins: PLUGINS, pluginDecls: PDECLS, offline: true, fail: { "PUT /api/v1/plugins/quiet": { code: "internal", status: 500 } } });
+    const panel = [...s.box.querySelectorAll("div[role=group]")].at(-1);
+    assert.match(panel.textContent, /Can't reach the blog/);
+    assert.ok(log.some((l) => /plugin options failed to load/.test(l)));
+    // A refused switch while the form code is gone: the line is the plain one, the switch is usable again.
+    s.go(false);
+    const sw = s.box.querySelectorAll("section.sec label.opt input")[2];
+    sw.checked = true;
+    sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+    await settle();
+    assert.equal(sw.checked, false, "reverted");
+    assert.equal(sw.disabled, false, "usable again");
+    assert.match(s.box.querySelectorAll("section.sec .err")[2].textContent, /quiet was not changed/);
+    sp.show(sp.core);
+    s.go(true);
+    s.click([...panel.querySelectorAll("button")].find((b) => b.textContent === "Try again"));
+    await settle();
+    assert.ok(panel.querySelector("form"), "retry draws the form");
+  });
+});
+
+test("Plugins: the heading drawn early stays through the load", async () => {
+  const box = document.createElement("div");
+  document.body.append(box);
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  const api = { call: async (_m, path) => (path === "/api/v1/plugins" ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
+  m.mountSettings(box, api, { role: "owner", offline: () => false, section: "plugins" });
+  const head = box.querySelector("header.sec");
+  assert.ok(head, "settings draws the heading at once");
+  await settle();
+  assert.equal(box.querySelector("header.sec"), head, "the very same node");
+  assert.ok(box.querySelector("section.sec"));
+});
+
+test("Appearance: a bound theme that did not load, with no name known, is said without one", async () => {
+  const gone = { code: "theme.unavailable", status: 409 };
+  const b = await mount("appearance", { fail: { "GET /api/v1/themes/_active/declarations": gone, "GET /api/v1/themes": { code: "network", status: 0 } } });
+  const text = b.$("[role=alert]").textContent;
+  assert.match(text, /The theme did not load/);
+  assert.doesNotMatch(text, /The theme\s{2}/, "no empty name left in the sentence");
 });
