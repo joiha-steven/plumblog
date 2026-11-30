@@ -108,7 +108,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     const more = rowMenu(label, [
       [t("admin.taxa.rename"), (a) => rename(x, a)],
       [t("admin.taxa.merge"), (a) => merge(x, a)],
-      [t("admin.taxa.delete"), (a) => remove(x, a)],
+      [t("admin.common.delete"), (a) => remove(x, a)],
     ]);
     const main = [
       h("div", { class: "row-main" }, h("span", { class: "row-title" }, shown(k, x)), h("span", { class: "row-ex tx-path" }, pathOf(k, x.slug))),
@@ -142,7 +142,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     btn.removeAttribute("aria-busy");
     if (r.ok) return done(r.value);
     console.error(`admin ${k}: ${what} failed: ${r.error.code} (${r.error.status})`);
-    if (r.error.code === "store.not_found") {
+    if (r.error.code === "store.not_found" || (r.error.code === "input.invalid" && r.error.field === "into")) {
       // Someone else deleted it meanwhile: the list is stale, so load it again.
       closePop(false);
       toast(per(k, "gone"));
@@ -157,7 +157,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     const slug = h("input", { class: "input", id: "tx-slug", value: x.slug, maxlength: 100, autocomplete: "off", spellcheck: false });
     const note = h("p", { class: "hint", id: "tx-slug-hint" }, t("admin.taxa.slug_hint", { from: pathOf(k, x.slug) }));
     slug.setAttribute("aria-describedby", "tx-slug-hint");
-    const save = h("button", { class: "btn primary", type: "submit" }, t("admin.taxa.save"));
+    const save = h("button", { class: "btn primary", type: "submit" }, t("admin.common.save"));
     const form = h(
       "form",
       {
@@ -202,7 +202,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
   function remove(x: Taxon, anchor: HTMLElement): void {
     const msg = h("div", { class: "auth-alert", role: "alert" });
     const text = h("p", { class: "hint" }, t("admin.state.loading"));
-    const go = h("button", { class: "btn danger", type: "button" }, t("admin.taxa.delete"));
+    const go = h("button", { class: "btn danger", type: "button" }, t("admin.common.delete"));
     go.addEventListener("click", () =>
       void write(go, msg, `deleting ${x.id}`, () => api.call("DELETE", `${base}/${x.id}`), () => {
         closePop(false);
@@ -211,7 +211,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
         toast(t("admin.taxa.deleted", { name: shown(k, x) }));
       }),
     );
-    openPop(anchor, panel(t("admin.taxa.delete_title", { name: shown(k, x) }), [text], go, msg), t("admin.taxa.delete"));
+    openPop(anchor, panel(t("admin.taxa.delete_title", { name: shown(k, x) }), [text], go, msg), t("admin.common.delete"));
     void usage(x).then((n) => (text.textContent = per(k, "delete_hint", { posts: n, path: pathOf(k, x.slug) })));
   }
 

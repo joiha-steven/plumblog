@@ -79,6 +79,21 @@ impl State {
         self.redirects.remove(path);
     }
 
+    /// The owner's rows must not hide a published post.
+    fn refuse_live_from(&self, from: &str) -> Result<()> {
+        let lang = self.default_lang();
+        if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
+            let live = self
+                .posts
+                .values()
+                .any(|p| p.status == PostStatus::Published && p.lang == l && p.slug == slug);
+            if live {
+                return Err(from_is_live());
+            }
+        }
+        Ok(())
+    }
+
     /// Rows are keyed as the caller spells them (`from` without a trailing slash, `to` as
     /// given); chains and loops are removed across both spellings of a URL.
     pub(super) fn put_redirect(&mut self, from: &str, to: &str, now: i64) -> Result<()> {
@@ -155,20 +170,43 @@ impl RedirectStore for MemoryStore {
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()> {
         // The shared helper does not bump: save_post bumps once for the whole save.
         self.write(|s| {
-            let lang = s.default_lang();
-            if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
-                let live = s
-                    .posts
-                    .values()
-                    .any(|p| p.status == PostStatus::Published && p.lang == l && p.slug == slug);
-                if live {
-                    return Err(from_is_live());
-                }
-            }
+            s.refuse_live_from(from)?;
             s.put_redirect(from, to, now)?;
             s.bump();
             Ok(())
         })
+    }
+
+    async fn replace_redirect(&self, replaces: &str, from: &str, to: &str, now: i64) -> Result<()> {
+        // `write` keeps nothing of a refused draft: the delete goes only with the new row.
+        self.write(|s| {
+            s.refuse_live_from(from)?;
+            let lang = s.default_lang();
+            let old = normalize_from(replaces);
+            s.redirects.remove(&other_spelling(&lang, &old));
+            s.redirects.remove(&old);
+            s.put_redirect(from, to, now)?;
+            s.bump();
+            Ok(())
+        })
+    }
+
+    async fn find_redirect_hit_except(
+        &self,
+        path: &str,
+        default_lang: &str,
+        ignore: &str,
+    ) -> Result<Option<RedirectHit>> {
+        let ignore = normalize_from(ignore);
+        let other = other_spelling(default_lang, &ignore);
+        Ok(self.read(|s| {
+            follow_redirects(default_lang, path, |p| {
+                if p == ignore || p == other {
+                    return None;
+                }
+                s.redirects.get(p).map(|r| r.to_path.clone())
+            })
+        }))
     }
 
     async fn delete_redirect(&self, from: &str) -> Result<()> {

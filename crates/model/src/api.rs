@@ -1099,7 +1099,11 @@ pub const ROUTES: &[Route] = &[
         Method::Put,
         "/api/v1/redirects",
         SETTINGS,
-        &[req("from", Type::Str), req("to", Type::Str)],
+        &[
+            req("from", Type::Str),
+            req("to", Type::Str),
+            opt("replaces", Type::Str),
+        ],
         204,
         "none",
     ),

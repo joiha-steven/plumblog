@@ -146,7 +146,7 @@ export function watch(a: Api): Api {
     createPost: (input) => after(a.createPost(input), true),
     updatePost: (id, input) => after(a.updatePost(id, input), touches(input)),
     call: <T>(method: Parameters<Api["call"]>[0], path: string, body?: Parameters<Api["call"]>[2]) =>
-      after(a.call<T>(method, path, body), method !== "GET" && (/^\/api\/v1\/tags(\/|$)/.test(path) || /^\/api\/v1\/posts\/\d+(\/(trash|restore))?$/.test(path)) && (method !== "PATCH" || touches(body))),
+      after(a.call<T>(method, path, body), method !== "GET" && (/^\/api\/v1\/tags(\/|$)/.test(path) || (/^\/api\/v1\/posts\/\d+(\/(trash|restore))?$/.test(path) && (method !== "PATCH" || touches(body))))),
   };
   if (typeof matchMedia === "function") matchMedia(WIDE).addEventListener("change", () => ensure());
   addEventListener("online", () => {

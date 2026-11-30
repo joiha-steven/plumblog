@@ -276,19 +276,49 @@ test("redirects: from and to the same path is refused before asking the server",
   assert.ok(!api.calls.some((c) => c.method === "PUT"));
 });
 
-test("redirects: editing the old address writes the new row first, then removes the old one", async () => {
-  const api = redirectsApi(ok(undefined), err("network", 0));
+/** Opens the edit form of the first row, sets its old address to `from` and saves; the writes sent. */
+const editFrom = async (api, from) => {
   const box = mount("redirects", api);
   await settle();
   await menuItem(box, 0, 0);
-  const from = document.querySelector("#rd-from");
-  assert.equal(from.value, "/old", "the full path is in the form");
-  from.value = "/older";
+  document.querySelector("#rd-from").value = from;
   box.querySelector(".rd-add form").requestSubmit();
   await settle();
-  const writes = api.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
-  assert.deepEqual(writes, ["PUT /api/v1/redirects", "DELETE /api/v1/redirects?from=%2Fold"]);
-  assert.equal(document.querySelector(".toast").textContent, en["admin.redirects.saved_old_kept"]);
+  return api.calls.filter((c) => c.method !== "GET");
+};
+
+test("redirects: an edit is one write that names the row it replaces, never a delete", async () => {
+  const api = redirectsApi(ok(undefined));
+  const box = mount("redirects", api);
+  await settle();
+  await menuItem(box, 0, 0);
+  assert.equal(document.querySelector("#rd-from").value, "/old", "the full path is in the form");
+  document.querySelector("#rd-from").value = "/older";
+  box.querySelector(".rd-add form").requestSubmit();
+  await settle();
+  const writes = api.calls.filter((c) => c.method !== "GET");
+  assert.deepEqual(writes, [{ method: "PUT", path: "/api/v1/redirects", body: { from: "/older", to: "/new", replaces: "/old" } }]);
+  assert.equal(document.querySelector(".toast").textContent, en["admin.redirects.saved"]);
+});
+
+test("redirects: an edit to the same row in another spelling sends no delete", async () => {
+  // A trailing slash is the same row to the server: a delete after the write would remove it.
+  assert.deepEqual(await editFrom(redirectsApi(ok(undefined)), "/old/"), [
+    { method: "PUT", path: "/api/v1/redirects", body: { from: "/old/", to: "/new", replaces: "/old" } },
+  ]);
+  // So is the other encoding of the same address.
+  const cafe = [{ from: "/caf%C3%A9", to: "/new", created_at: Date.UTC(2026, 0, 1) }];
+  const api = fakeApi({ "GET /api/v1/redirects": ok({ redirects: cafe, next_cursor: null }), "PUT /api/v1/redirects": ok(undefined), "DELETE /api/v1/redirects": ok(undefined) });
+  assert.deepEqual(await editFrom(api, "/caf\u00e9"), [
+    { method: "PUT", path: "/api/v1/redirects", body: { from: "/caf\u00e9", to: "/new", replaces: "/caf%C3%A9" } },
+  ]);
+  assert.equal(document.querySelector(".toast").textContent, en["admin.redirects.saved"]);
+});
+
+test("redirects: a failed edit says so and keeps the form open", async () => {
+  const api = redirectsApi(err("redirect.loop", 400, "to"));
+  assert.equal((await editFrom(api, "/older")).length, 1);
+  assert.equal(document.querySelector("#rd-to-err").textContent, en["admin.redirects.err_loop"]);
 });
 
 test("redirects offline: nothing is sent, the form says so", async () => {

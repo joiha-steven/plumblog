@@ -28,6 +28,19 @@ pub trait RedirectStore {
     /// redirect from `to`, if any (no loops). One atomic write; bumps the content version
     /// (reader responses depend on redirects).
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()>;
+    /// An edit: deletes the row from `replaces` (either spelling) and writes `from -> to` as
+    /// [`Self::put_redirect`] does, in one atomic write with one bump, so a refused write
+    /// keeps the old row. `replaces` naming the same row as `from` is a plain upsert; one
+    /// without a row only writes.
+    async fn replace_redirect(&self, replaces: &str, from: &str, to: &str, now: i64) -> Result<()>;
+    /// [`Self::find_redirect_hit`] as if the row from `ignore` (either spelling) were gone:
+    /// the loop check of an edit that replaces that row.
+    async fn find_redirect_hit_except(
+        &self,
+        path: &str,
+        default_lang: &str,
+        ignore: &str,
+    ) -> Result<Option<RedirectHit>>;
     /// Writes one row exactly as given: no normalizing, no collapsing, bumps the version.
     /// Only for tests that need rows an older build could have written; never call it
     /// from a request.

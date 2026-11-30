@@ -4,7 +4,7 @@
  * the same contract (an element, the chosen item, a change callback).
  */
 
-import type { Api } from "../api/client";
+import type { Api, ApiError } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
 
@@ -31,21 +31,29 @@ const SHOW = 8;
 function source(api: Api, base: string, key: "tags" | "series", toItem: (r: Record<string, unknown>) => Item) {
   const all: Item[] = [];
   let cursor: string | null | undefined;
-  return async (q: string, skip: number): Promise<{ hits: Item[]; failed: boolean }> => {
-    const want = fold(q.trim());
-    const hits = (): Item[] => all.filter((x) => x.id !== skip && fold(x.label).includes(want)).slice(0, SHOW);
-    while (hits().length < SHOW && cursor !== null) {
+  // One page request at a time, shared by every search waiting on it, so no page is added twice.
+  let page: Promise<ApiError | undefined> | undefined;
+  const next = (): Promise<ApiError | undefined> =>
+    (page ??= (async () => {
       const qs = new URLSearchParams({ limit: "100" });
       if (cursor) qs.set("cursor", cursor);
       const r = await api.call<Record<string, unknown> & { next_cursor: string | null }>("GET", `${base}?${qs}`);
-      if (!r.ok) {
-        console.error(`admin ${key}: merge targets failed: ${r.error.code} (${r.error.status})`);
-        return { hits: hits(), failed: true };
-      }
+      if (!r.ok) return r.error;
       all.push(...(r.value[key] as Record<string, unknown>[]).map(toItem));
       cursor = r.value.next_cursor;
+      return undefined;
+    })().finally(() => (page = undefined)));
+  return async (q: string, skip: number): Promise<{ hits: Item[]; failed?: ApiError | undefined }> => {
+    const want = fold(q.trim());
+    const hits = (): Item[] => all.filter((x) => x.id !== skip && fold(x.label).includes(want)).slice(0, SHOW);
+    while (hits().length < SHOW && cursor !== null) {
+      const failed = await next();
+      if (failed) {
+        console.error(`admin ${key}: merge targets failed: ${failed.code} (${failed.status})`);
+        return { hits: hits(), failed };
+      }
     }
-    return { hits: hits(), failed: false };
+    return { hits: hits() };
   };
 }
 
@@ -78,7 +86,7 @@ export function picker(api: Api, key: "tags" | "series", skip: number, show: (x:
     at = hits.length ? 0 : -1;
     list.replaceChildren(...hits.map((x, i) => h("a", { id: `tx-opt-${i}`, role: "option", href: "#", onclick: (e: Event) => (e.preventDefault(), choose(x)) }, h("span", { class: "lbl" }, show(x)))));
     input.setAttribute("aria-expanded", String(hits.length > 0));
-    note.textContent = r.failed ? t("admin.state.network_title") : hits.length ? "" : t("admin.taxa.pick_none");
+    note.textContent = r.failed ? (r.failed.code === "network" || !r.failed.status ? t("admin.state.network_title") : r.failed.status === 403 ? t("admin.state.no_permission_title") : t("admin.state.error_title")) : hits.length ? "" : t("admin.taxa.pick_none");
     mark();
   };
   input.addEventListener("input", () => void run());

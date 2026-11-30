@@ -78,7 +78,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
   function row(r: Redirect): HTMLElement {
     const more = rowMenu(t("admin.redirects.actions", { from: r.from }), [
       [t("admin.redirects.edit"), (a) => edit(r, a)],
-      [t("admin.taxa.delete"), (a) => remove(r, a)],
+      [t("admin.common.delete"), (a) => remove(r, a)],
     ]);
     return h(
       "div",
@@ -113,7 +113,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
     const from = field("rd-from", t("admin.redirects.from"), r?.from ?? "", t("admin.redirects.from_hint"));
     const to = field("rd-to", t("admin.redirects.to_label"), r?.to ?? "", t("admin.redirects.to_hint"));
     const msg = h("div", { class: "auth-alert", role: "alert", tabindex: "-1" });
-    const save = h("button", { class: "btn primary", type: "submit" }, r ? t("admin.taxa.save") : t("admin.redirects.add"));
+    const save = h("button", { class: "btn primary", type: "submit" }, r ? t("admin.common.save") : t("admin.redirects.add"));
     const close = (): void => {
       addBox.replaceChildren(addBtn);
       addBtn.setAttribute("aria-expanded", "false");
@@ -147,9 +147,9 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
       busy = true;
       save.disabled = true;
       save.setAttribute("aria-busy", "true");
-      const put = await api.call("PUT", "/api/v1/redirects", { from: a, to: b });
-      // The old row goes only once the new one is in, so a failure never loses the redirect.
-      const old = put.ok && r && r.from !== a ? await api.call("DELETE", `/api/v1/redirects?${new URLSearchParams({ from: r.from })}`) : put;
+      // An edit names the row it replaces: the server swaps them in one write, and treats
+      // another spelling of the same address as the same row (a delete here would remove it).
+      const put = await api.call("PUT", "/api/v1/redirects", r ? { from: a, to: b, replaces: r.from } : { from: a, to: b });
       busy = false;
       save.disabled = false;
       save.removeAttribute("aria-busy");
@@ -157,9 +157,8 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
         console.error(`admin redirects: saving ${a} failed: ${put.error.code} (${put.error.status})`);
         return fail(put.error);
       }
-      if (!old.ok) console.error(`admin redirects: removing the old ${r?.from ?? ""} failed: ${old.error.code} (${old.error.status})`);
       close();
-      toast(old.ok ? t("admin.redirects.saved") : t("admin.redirects.saved_old_kept"));
+      toast(t("admin.redirects.saved"));
       void load(false);
     };
     const form = h(
@@ -186,7 +185,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
 
   function remove(r: Redirect, anchor: HTMLElement): void {
     const msg = h("div", { class: "auth-alert", role: "alert" });
-    const go = h("button", { class: "btn danger", type: "button" }, t("admin.taxa.delete"));
+    const go = h("button", { class: "btn danger", type: "button" }, t("admin.common.delete"));
     go.addEventListener("click", () => {
       if (busy) return;
       if (o.offline()) return void (msg.textContent = t("admin.state.network_title"));
@@ -215,7 +214,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
         msg,
         h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
       ),
-      t("admin.taxa.delete"),
+      t("admin.common.delete"),
     );
   }
 

@@ -92,8 +92,16 @@ fn other_sql(x: &str) -> String {
 }
 
 /// SQL of the reader's lookup (`?1` path, `?2` default language, `?3` `MAX_HOPS`): the last
-/// target, and whether the walk met a visited URL or ran past the hop limit.
-fn walk_sql() -> String {
+/// target, and whether the walk met a visited URL or ran past the hop limit. With `except`,
+/// the rows from `?4` and `?5` (one row's two spellings) count as absent.
+fn walk_sql(except: bool) -> String {
+    let skip = |r: &str| {
+        if except {
+            format!(" AND {r}.from_path NOT IN (?4, ?5)")
+        } else {
+            String::new()
+        }
+    };
     format!(
         "WITH RECURSIVE w(n, cur, seen, bad) AS ( \
            SELECT 0, ?1, '|' || ?1 || '|' || COALESCE({o1}, ?1) || '|', 0 \
@@ -101,13 +109,15 @@ fn walk_sql() -> String {
            SELECT w.n + 1, r.to_path, \
                   w.seen || r.to_path || '|' || COALESCE({o2}, r.to_path) || '|', \
                   instr(w.seen, '|' || r.to_path || '|') > 0 \
-           FROM w JOIN redirects r ON r.from_path = w.cur OR (r.from_path = {o3} \
-                AND NOT EXISTS (SELECT 1 FROM redirects e WHERE e.from_path = w.cur)) \
+           FROM w JOIN redirects r ON (r.from_path = w.cur OR (r.from_path = {o3} \
+                AND NOT EXISTS (SELECT 1 FROM redirects e WHERE e.from_path = w.cur{se}))){sr} \
            WHERE w.n <= ?3 AND w.bad = 0) \
          SELECT cur, bad OR n > ?3 FROM w WHERE n > 0 ORDER BY n DESC LIMIT 1",
         o1 = other_sql("?1"),
         o2 = other_sql("r.to_path"),
         o3 = other_sql("w.cur"),
+        se = skip("e"),
+        sr = skip("r"),
     )
 }
 
@@ -335,6 +345,60 @@ pub(super) async fn taxon_redirect_stmts(
     Ok(stmts)
 }
 
+impl D1Store {
+    /// The one row of a walk statement ([`walk_sql`]), if any.
+    async fn hit(&self, s: Stmt) -> Result<Option<RedirectHit>> {
+        self.row(s)
+            .await?
+            .map(|mut r| {
+                Ok(RedirectHit {
+                    to: r.text()?,
+                    refused: r.int()? != 0,
+                })
+            })
+            .transpose()
+    }
+
+    /// `put_redirect`, after deleting the row from `replaces` (both spellings) in the same
+    /// batch: a refused write rolls the delete back. Deleting first makes a `replaces` that
+    /// is the same row as `from` a plain upsert.
+    async fn put_redirect_after(
+        &self,
+        replaces: Option<&str>,
+        from: &str,
+        to: &str,
+        now: i64,
+    ) -> Result<()> {
+        // save_post shares the statements and bumps once itself, so the bump is added here.
+        let lang = site_lang(self).await?;
+        let mut stmts = Vec::new();
+        // The owner's rows must not hide a published post: refused while one lives there.
+        if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
+            stmts.push(super::guard(
+                self,
+                "put_redirect_not_live",
+                "NOT EXISTS (SELECT 1 FROM posts WHERE status = 'published' AND lang = ? AND slug = ?)",
+                &[text(&l), text(&slug)],
+            )?);
+        }
+        if let Some(old) = replaces {
+            let old = normalize_from(old);
+            stmts.push(self.stmt(
+                "replace_redirect_old",
+                "DELETE FROM redirects WHERE from_path IN (?, ?)",
+                &[text(&old), text(&other_spelling(&lang, &old))],
+            )?);
+        }
+        stmts.extend(put_redirect_stmts(self, &lang, from, to, now)?);
+        stmts.push(bump(self)?);
+        match self.batch_guarded("put_redirect", stmts).await {
+            Ok(_) => Ok(()),
+            Err(super::Failure::Guard) => Err(from_is_live()),
+            Err(super::Failure::Error(e)) => Err(e),
+        }
+    }
+}
+
 impl RedirectStore for D1Store {
     // 1 query (before every reader 404).
     async fn find_redirect(&self, path: &str) -> Result<Option<String>> {
@@ -355,22 +419,37 @@ impl RedirectStore for D1Store {
     ) -> Result<Option<RedirectHit>> {
         let s = self.stmt(
             "find_redirect_hit",
-            &walk_sql(),
+            &walk_sql(false),
             &[
                 text(path),
                 text(default_lang),
                 int(i64::try_from(MAX_HOPS).unwrap_or(5))?,
             ],
         )?;
-        self.row(s)
-            .await?
-            .map(|mut r| {
-                Ok(RedirectHit {
-                    to: r.text()?,
-                    refused: r.int()? != 0,
-                })
-            })
-            .transpose()
+        self.hit(s).await
+    }
+
+    // 1 query, as `find_redirect_hit`; only the owner's redirect edits ask it.
+    async fn find_redirect_hit_except(
+        &self,
+        path: &str,
+        default_lang: &str,
+        ignore: &str,
+    ) -> Result<Option<RedirectHit>> {
+        let ignore = normalize_from(ignore);
+        let other = other_spelling(default_lang, &ignore);
+        let s = self.stmt(
+            "find_redirect_hit_except",
+            &walk_sql(true),
+            &[
+                text(path),
+                text(default_lang),
+                int(i64::try_from(MAX_HOPS).unwrap_or(5))?,
+                text(&ignore),
+                text(&other),
+            ],
+        )?;
+        self.hit(s).await
     }
 
     #[cfg(any(test, feature = "contract-tests"))]
@@ -387,25 +466,11 @@ impl RedirectStore for D1Store {
     }
 
     async fn put_redirect(&self, from: &str, to: &str, now: i64) -> Result<()> {
-        // save_post shares the statements and bumps once itself, so the bump is added here.
-        let lang = site_lang(self).await?;
-        let mut stmts = Vec::new();
-        // The owner's rows must not hide a published post: refused while one lives there.
-        if let Some((l, slug)) = post_key(&lang, &normalize_from(from)) {
-            stmts.push(super::guard(
-                self,
-                "put_redirect_not_live",
-                "NOT EXISTS (SELECT 1 FROM posts WHERE status = 'published' AND lang = ? AND slug = ?)",
-                &[text(&l), text(&slug)],
-            )?);
-        }
-        stmts.extend(put_redirect_stmts(self, &lang, from, to, now)?);
-        stmts.push(bump(self)?);
-        match self.batch_guarded("put_redirect", stmts).await {
-            Ok(_) => Ok(()),
-            Err(super::Failure::Guard) => Err(from_is_live()),
-            Err(super::Failure::Error(e)) => Err(e),
-        }
+        self.put_redirect_after(None, from, to, now).await
+    }
+
+    async fn replace_redirect(&self, replaces: &str, from: &str, to: &str, now: i64) -> Result<()> {
+        self.put_redirect_after(Some(replaces), from, to, now).await
     }
 
     async fn delete_redirect(&self, from: &str) -> Result<()> {

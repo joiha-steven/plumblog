@@ -28,3 +28,11 @@ Date: 2026-11-30. Section: `docs/ARCHITECTURE.md`, Admin and editor (screens) an
   reads list pages only until it has matches; it is a seam for the editor's tag combobox.
 - Links at the end of the posts filter row on phones: off-screen in a horizontal scroller and
   mixed with status filters.
+
+Redirect edits are one write (review fix): the screen sent `PUT {from: new}` then `DELETE {from: old}`, so
+an edit to the same row in another spelling (`/old` -> `/old/`, `/caf%C3%A9` -> the accented form) deleted
+the row it had just written while saying "Saved". `PUT /api/v1/redirects` now takes `replaces`; the store
+deletes that row and writes the new one in one batch (`replace_redirect`), and the loop check ignores the
+replaced row (`find_redirect_hit_except`), so reversing a row is allowed. Rejected: comparing spellings in
+the admin (a second copy of the store's key rules, in the size-bound shell) and keeping two requests (no
+atomicity; a lost answer between them left two rows).

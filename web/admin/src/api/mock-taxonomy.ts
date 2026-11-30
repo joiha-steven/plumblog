@@ -1,8 +1,8 @@
 /**
  * The mock's tag and series writes, series list, usage counts and redirects, in memory:
  * `PATCH|DELETE /api/v1/{tags,series}/{id}`, `GET .../{id}/usage`, `POST .../{id}/merge`,
- * `GET /api/v1/series`, `GET|PUT|DELETE /api/v1/redirects`. A rename that moves the address and a
- * merge add a redirect, as the server does. `?redirects=0` starts with none; a redirect from
+ * `GET /api/v1/series`, `GET|PUT|DELETE /api/v1/redirects` (`replaces` included). A rename that
+ * moves the address and a merge add a redirect, as the server does. `?redirects=0` starts with none; a redirect from
  * `/live-post` is refused as live, one that comes back to its start as a loop. Tag reads stay in mock.ts.
  */
 
@@ -92,14 +92,29 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
       if (!to.startsWith("/") || to.startsWith("//")) return fail("input.invalid", 400, { field: "to" });
       if (/[?#]/.test(from)) return fail("redirect.from_invalid", 400, { field: "from" });
       if (from === "/live-post") return fail("redirect.from_live", 400, { field: "from" });
+      // An edit names the row it replaces: the walk skips it and the swap is one write.
+      // A trailing slash or another encoding is the same row, as on the server.
+      const key = (p: string): string => {
+        let d = p;
+        try {
+          d = decodeURI(p);
+        } catch {
+          // A stray % stays as typed.
+        }
+        return d.length > 1 ? d.replace(/\/$/, "") : d;
+      };
+      const old = typeof b.replaces === "string" ? key(b.replaces) : undefined;
+      if (b.replaces !== undefined && (typeof b.replaces !== "string" || !b.replaces.startsWith("/"))) return fail("input.invalid", 400, { field: "replaces" });
       // A loop: the target already leads back here.
       let cur = to;
       for (let i = 0; i < 6; i++) {
-        if (cur === from) return fail("redirect.loop", 400, { field: "to" });
-        const next = redirects.find((r) => r.from === cur);
+        if (key(cur) === key(from)) return fail("redirect.loop", 400, { field: "to" });
+        const next = redirects.find((r) => key(r.from) === key(cur) && key(r.from) !== old);
         if (!next) break;
         cur = next.to;
       }
+      const i = old === undefined ? -1 : redirects.findIndex((r) => key(r.from) === old);
+      if (i >= 0) redirects.splice(i, 1);
       addRedirect(from, to);
       return { ok: true, value: undefined as T };
     }

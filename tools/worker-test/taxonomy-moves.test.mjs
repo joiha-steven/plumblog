@@ -223,3 +223,32 @@ test("the owner's redirect writes refuse loops, live pages and other roles", asy
   await refused(await api("PUT", "/redirects", { from: "/w", to: "/x" }, WRITER), 403, "auth.forbidden");
   await refused(await api("PUT", "/redirects", { from: "/w", to: "/x" }, READ), 403, "auth.forbidden");
 });
+
+test("an edit replaces its row in one write: same row in another spelling, reversal, stale", async () => {
+  const rows = async (prefix) => (await ok("GET", "/redirects")).redirects.map((r) => `${r.from} -> ${r.to}`).filter((l) => l.startsWith(prefix));
+  // The same row under a trailing slash: still one row, and the reader still answers.
+  await ok("PUT", "/redirects", { from: "/ed-old", to: "/ed-new" }, 204);
+  await ok("PUT", "/redirects", { from: "/ed-old/", to: "/ed-newer", replaces: "/ed-old" }, 204);
+  assert.deepEqual(await rows("/ed-old"), ["/ed-old -> /ed-newer"]);
+  assert.deepEqual(await answer("/ed-old"), [301, "/ed-newer"]);
+  // The same row under the other encoding, both ways round.
+  await ok("PUT", "/redirects", { from: "/ed-caf\u00e9", to: "/ed-x" }, 204);
+  await ok("PUT", "/redirects", { from: "/ed-caf%C3%A9", to: "/ed-y", replaces: "/ed-caf%C3%A9" }, 204);
+  await ok("PUT", "/redirects", { from: "/ed-caf\u00e9", to: "/ed-z", replaces: "/ed-caf%C3%A9" }, 204);
+  assert.deepEqual(await rows("/ed-caf"), ["/ed-caf%C3%A9 -> /ed-z"]);
+  assert.deepEqual(await answer("/ed-caf%C3%A9"), [301, "/ed-z"]);
+  // A reversal names the row it replaces; without that it is still a loop.
+  await ok("PUT", "/redirects", { from: "/ed-a", to: "/ed-b" }, 204);
+  await refused(await api("PUT", "/redirects", { from: "/ed-b", to: "/ed-a" }), 400, "redirect.loop", "to");
+  assert.deepEqual(await rows("/ed-"), ["/ed-a -> /ed-b", "/ed-caf%C3%A9 -> /ed-z", "/ed-old -> /ed-newer"]);
+  await ok("PUT", "/redirects", { from: "/ed-b", to: "/ed-a", replaces: "/ed-a" }, 204);
+  assert.deepEqual(await rows("/ed-"), ["/ed-b -> /ed-a", "/ed-caf%C3%A9 -> /ed-z", "/ed-old -> /ed-newer"]);
+  assert.deepEqual(await answer("/ed-b"), [301, "/ed-a"]);
+  // A row someone else already removed: the edit still writes the new one.
+  await ok("PUT", "/redirects", { from: "/ed-c", to: "/ed-d", replaces: "/ed-gone" }, 204);
+  assert.deepEqual(await rows("/ed-c -"), ["/ed-c -> /ed-d"]);
+  // A bad replaces is refused like a bad from, and the same roles may edit as may write.
+  await refused(await api("PUT", "/redirects", { from: "/ed-e", to: "/ed-f", replaces: "nope" }), 400, "input.invalid", "replaces");
+  await refused(await api("PUT", "/redirects", { from: "/ed-e", to: "/ed-f", replaces: "/ed-c" }, WRITER), 403, "auth.forbidden");
+  assert.deepEqual(await rows("/ed-c -"), ["/ed-c -> /ed-d"]);
+});

@@ -532,3 +532,114 @@ pub async fn redirects_page_keyset<S: Store>(db: &S) -> Check {
     let (rows, more) = ok("past the end", db.redirects_page(Some("/z"), 2).await)?;
     eq!("empty past the end", (rows.len(), more), (0, false))
 }
+
+/// An edit whose new `from` is the same row in another spelling (a trailing slash, an
+/// encoding) keeps exactly that one row, pointing at the new target.
+pub async fn redirect_replace_same_row<S: Store>(db: &S) -> Check {
+    ok("put", db.put_redirect("/old", "/new", T0).await)?;
+    ok(
+        "edit",
+        db.replace_redirect("/old", "/old/", "/newer", T0 + 1).await,
+    )?;
+    eq!(
+        "slash: one row",
+        lines(db).await?,
+        strs(&["/old -> /newer"])
+    )?;
+    ok("put", db.put_redirect("/caf\u{e9}", "/x", T0).await)?;
+    ok(
+        "edit",
+        db.replace_redirect("/caf%C3%A9", "/caf\u{e9}", "/y", T0 + 1)
+            .await,
+    )?;
+    ok(
+        "edit back",
+        db.replace_redirect("/caf\u{e9}", "/caf%c3%a9/", "/z", T0 + 2)
+            .await,
+    )?;
+    ok(
+        "edit",
+        db.replace_redirect("/old", "/en/old", "/w", T0 + 3).await,
+    )?;
+    eq!(
+        "encoding and language prefix: one row each",
+        lines(db).await?,
+        strs(&["/caf%C3%A9 -> /z", "/en/old -> /w"])
+    )?;
+    eq!(
+        "the reader follows",
+        hit(db, "/old").await?,
+        Some("/w".to_owned())
+    )
+}
+
+/// An edit to another row moves it in one write (one version bump); a refused edit writes
+/// nothing; a `replaces` without a row only writes the new one.
+pub async fn redirect_replace_moves<S: Store>(db: &S) -> Check {
+    ok("put", db.put_redirect("/a", "/t", T0).await)?;
+    let v = version(db).await?;
+    ok("edit", db.replace_redirect("/a", "/b", "/t", T0 + 1).await)?;
+    eq!("moved", lines(db).await?, strs(&["/b -> /t"]))?;
+    eq!("one write", version(db).await?, v + 1)?;
+    let u = user(db, "mai").await?;
+    save(db, post(u, "en", "live", PostStatus::Published)).await?;
+    let v = version(db).await?;
+    fails(
+        "edit onto a live post",
+        db.replace_redirect("/b", "/live", "/t", T0 + 2).await,
+        ErrorCode::RedirectFromLive,
+    )?;
+    eq!(
+        "a refused edit keeps the row",
+        lines(db).await?,
+        strs(&["/b -> /t"])
+    )?;
+    eq!("and writes nothing", version(db).await?, v)?;
+    ok(
+        "stale",
+        db.replace_redirect("/gone", "/c", "/t2", T0 + 3).await,
+    )?;
+    eq!(
+        "a stale replaces still writes",
+        lines(db).await?,
+        strs(&["/b -> /t", "/c -> /t2"])
+    )
+}
+
+/// Reversing a row: the loop walk that ignores the replaced row (either spelling) finds
+/// nothing, and the edit leaves only the reversed row. Without ignoring it, the walk from the
+/// new target comes back to the new `from`: still a loop.
+pub async fn redirect_reversal<S: Store>(db: &S) -> Check {
+    ok("put", db.put_redirect("/a", "/b", T0).await)?;
+    let walk = |ignore: &'static str| async move {
+        Ok::<_, String>(
+            ok(
+                "except",
+                db.find_redirect_hit_except("/a", "en", ignore).await,
+            )?
+            .map(|h| h.to),
+        )
+    };
+    eq!(
+        "without replaces: a loop",
+        hit(db, "/a").await?,
+        Some("/b".to_owned())
+    )?;
+    eq!("ignoring the row", walk("/a").await?, None)?;
+    eq!("ignoring its other spelling", walk("/en/a/").await?, None)?;
+    eq!(
+        "ignoring another row",
+        walk("/z").await?,
+        Some("/b".to_owned())
+    )?;
+    ok(
+        "reverse",
+        db.replace_redirect("/a", "/b", "/a", T0 + 1).await,
+    )?;
+    eq!("reversed", lines(db).await?, strs(&["/b -> /a"]))?;
+    eq!(
+        "the reader follows",
+        hit(db, "/b").await?,
+        Some("/a".to_owned())
+    )
+}

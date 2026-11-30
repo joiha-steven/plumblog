@@ -191,3 +191,36 @@ test("each sub-item and tag reads as one phrase with its count", async () => {
   assert.match(subs.querySelector("a.sub").textContent, /^admin\.status\.draft\s+13$/);
   assert.match(tags.querySelector(".side-tags a").textContent, /^admin\.nav\.tag_name\s+4$/);
 });
+
+test("a tag rename or slug change refreshes the sidebar; merge and delete do too", async () => {
+  const m = await load();
+  let name = "Old";
+  let n = 2;
+  const fake = fakeApi({
+    posts: okCounts(1),
+    "GET /api/v1/tags/top": async () => ({ ok: true, value: top([[1, name, n]]) }),
+    "PATCH /api/v1/tags/1": async () => ({ ok: true, value: {} }),
+    "POST /api/v1/tags/1/merge": async () => ({ ok: true, value: {} }),
+    "DELETE /api/v1/tags/1": async () => ({ ok: true, value: {} }),
+  });
+  const api = m.watch(fake);
+  const { tags } = mountSide(m);
+  await sleep(10);
+  assert.equal(fake.count("GET /api/v1/tags/top"), 1);
+  name = "New";
+  n = 7;
+  await api.call("PATCH", "/api/v1/tags/1", { name });
+  await sleep(DEBOUNCE);
+  assert.equal(fake.count("GET /api/v1/tags/top"), 2, "rename refetches");
+  // The test locale shows keys, not names; the count proves the row was redrawn from the new answer.
+  assert.match(tags.querySelector(".side-tags a").textContent, /^admin\.nav\.tag_name\s+7$/, "the sidebar redrew");
+  await api.call("PATCH", "/api/v1/tags/1", { slug: "new" });
+  await sleep(DEBOUNCE);
+  assert.equal(fake.count("GET /api/v1/tags/top"), 3, "slug change refetches");
+  await api.call("POST", "/api/v1/tags/1/merge", { into: 2 });
+  await sleep(DEBOUNCE);
+  assert.equal(fake.count("GET /api/v1/tags/top"), 4, "merge refetches");
+  await api.call("DELETE", "/api/v1/tags/1");
+  await sleep(DEBOUNCE);
+  assert.equal(fake.count("GET /api/v1/tags/top"), 5, "delete refetches");
+});

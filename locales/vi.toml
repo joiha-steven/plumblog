@@ -1116,6 +1116,8 @@ trashed = "Đã xoá"
 
 [admin.common]
 cancel = "Huỷ"
+delete = "Xoá"
+save = "Lưu"
 
 [admin.auth]
 title_reset = "Vào lại {site}"
@@ -1582,8 +1584,6 @@ pink = "Hồng"
 actions = "Thao tác cho {name}"
 rename = "Đổi tên"
 merge = "Gộp vào…"
-delete = "Xoá"
-save = "Lưu"
 name = "Tên"
 slug = "Địa chỉ"
 # The current address, shown under the address field.
@@ -1624,7 +1624,7 @@ merge_hint = "{posts} chuyển từ {from} sang cuối {into}. Sau đó {from} b
 # The row's "⋯" button.
 actions = "Thao tác cho chuyển hướng từ {from}"
 title = "Chuyển hướng"
-intro = "Đưa người đọc từ địa chỉ cũ sang địa chỉ mới, ví dụ sau khi chuyển từ blog khác. Đổi địa chỉ một bài thì blog tự thêm dòng ở đây."
+intro = "Đưa người đọc từ địa chỉ cũ sang địa chỉ mới. Đổi địa chỉ một bài thì blog tự thêm dòng ở đây."
 empty = "Chưa có chuyển hướng nào"
 empty_hint = "Thêm khi một link cũ cần dẫn tới blog này."
 add = "Thêm chuyển hướng"
@@ -1635,14 +1635,13 @@ delete_title = "Xoá chuyển hướng này?"
 delete_hint = "Người vào {from} sẽ thấy “không tìm thấy”."
 deleted = "Đã xoá chuyển hướng."
 saved = "Đã lưu chuyển hướng."
-saved_old_kept = "Đã lưu, nhưng chưa xoá được dòng cũ. Hãy xoá nó trong danh sách."
 from = "Địa chỉ cũ"
 from_hint = "Đường dẫn trên blog này, như /2019/05/bai-cu, không có ? hay #."
 to_label = "Địa chỉ mới"
 to_hint = "Nơi người đọc được đưa tới, như /bai-moi."
 # The second line of a row.
 to = "→ {to}"
-err_live = "Một bài đang đăng ở địa chỉ này. Đổi địa chỉ bài đó trước, hoặc chọn địa chỉ cũ khác."
+err_live = "Một bài đang đăng ở địa chỉ này. Hãy chọn địa chỉ cũ khác."
 err_loop = "Người đọc sẽ bị đưa đi vòng tròn: địa chỉ mới đã dẫn về địa chỉ cũ."
 err_query = "Địa chỉ cũ không được có ? hay #."
 err_path = "Bắt đầu bằng một dấu / và không có khoảng trắng, như /bai-cu."

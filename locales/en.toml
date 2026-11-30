@@ -1137,6 +1137,8 @@ trashed = "Trashed"
 
 [admin.common]
 cancel = "Cancel"
+delete = "Delete"
+save = "Save"
 
 [admin.auth]
 title_reset = "Get back into {site}"
@@ -1603,8 +1605,6 @@ pink = "Pink"
 actions = "Actions for {name}"
 rename = "Rename"
 merge = "Merge into…"
-delete = "Delete"
-save = "Save"
 name = "Name"
 slug = "Address"
 # The current address, shown under the address field.
@@ -1645,7 +1645,7 @@ merge_hint = "{posts} move from {from} to the end of {into}. {from} is then dele
 # The row's "⋯" button.
 actions = "Actions for the redirect from {from}"
 title = "Redirects"
-intro = "Send visitors from an old address to a new one, for example after moving from another blog. Changing a post's address adds one here by itself."
+intro = "Send visitors from an old address to a new one. Changing a post's address adds one here by itself."
 empty = "No redirects yet"
 empty_hint = "Add one when an old link should lead to this site."
 add = "Add redirect"
@@ -1656,14 +1656,13 @@ delete_title = "Delete this redirect?"
 delete_hint = "Visitors to {from} will see “not found”."
 deleted = "Redirect deleted."
 saved = "Redirect saved."
-saved_old_kept = "Saved, but the old one could not be removed. Delete it from the list."
 from = "Old address"
 from_hint = "A path on this site, like /2019/05/old-post, without ? or #."
 to_label = "New address"
 to_hint = "Where visitors go instead, like /new-post."
 # The second line of a row.
 to = "→ {to}"
-err_live = "A published post lives here. Change that post's address first, or pick another old address."
+err_live = "A published post lives here. Pick another old address."
 err_loop = "Visitors would go in a circle: the new address already leads back to the old one."
 err_query = "The old address cannot have ? or #."
 err_path = "Start with a single / and use no spaces, like /old-post."
