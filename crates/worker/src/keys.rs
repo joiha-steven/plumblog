@@ -13,6 +13,9 @@ pub const SITE_TITLE_FALLBACK: Key = key!("site.title_fallback");
 /// Plain-text body of a 404 where no theme page applies.
 pub const PAGE_NOT_FOUND: Key = key!("error.page_not_found");
 
+/// Plain-text body of a 429 for an anonymous search over the per-minute limit.
+pub const SEARCH_RATE_LIMITED: Key = key!("error.search_rate_limited");
+
 /// Heading of the post list in llms.txt.
 pub const LLMS_POSTS: Key = key!("llms.posts");
 

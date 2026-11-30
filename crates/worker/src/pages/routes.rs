@@ -4,7 +4,8 @@
 //! `/<lang>/tag/<slug>`, `/<lang>/series/<slug>`, `/<lang>/author/<slug>` for another language) and `/archive/<year>` (each with
 //! `/page/N`). Redirect targets are always built here as `/`-rooted paths with no `//`, so a
 //! request path can never turn into an off-site `Location`.
-//! `/search?q=` and `/<lang>/search?q=`. The names in [`RESERVED`] cannot be post slugs.
+//! `/tag`, `/series` and `/<lang>/tag`, `/<lang>/series` list every tag or series of a language,
+//! `/archive` every year. `/search?q=` and `/<lang>/search?q=`. The names in [`RESERVED`] cannot be post slugs.
 
 /// Which listing a tag, series or author route is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,7 +16,7 @@ pub enum Taxon {
 }
 
 impl Taxon {
-    const fn segment(self) -> &'static str {
+    pub(super) const fn segment_name(self) -> &'static str {
         match self {
             Self::Tag => "tag",
             Self::Series => "series",
@@ -76,6 +77,14 @@ pub enum Route {
         year: i32,
         page: usize,
     },
+    /// `/tag`, `/series` (`lang` `None`: the default language) and `/<lang>/tag`,
+    /// `/<lang>/series`. Whether `lang` is a site language only the page knows.
+    TaxonIndex {
+        kind: Taxon,
+        lang: Option<String>,
+    },
+    /// `/archive`: every year with posts (archives are not per language).
+    ArchiveIndex,
     /// `/feed.xml` (Atom), `/rss.xml`, `/feed.json`; `/<lang>/...` for other languages.
     Feed {
         lang: Option<String>,
@@ -95,11 +104,23 @@ pub enum Route {
     Icon,
     /// `/icon-maskable.svg`: the mark on a plate with padding, for the manifest's maskable entry.
     IconMaskable,
+    /// `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`: the admin's PNG rendering of
+    /// the icon at this size, served only while it is current.
+    IconPng(u16),
     Manifest,
     Favicon,
     /// One canonical URL per page: `/page/1` and trailing slashes redirect.
     Redirect(String),
     NotFound,
+}
+
+/// The taxon of an index page's path segment (`tag` or `series`).
+fn index_kind(segment: &str) -> Taxon {
+    if segment == "tag" {
+        Taxon::Tag
+    } else {
+        Taxon::Series
+    }
 }
 
 pub fn parse(path: &str) -> Route {
@@ -143,6 +164,18 @@ pub fn parse(path: &str) -> Route {
         {
             taxon(kind, Some(lang), slug, rest)
         }
+        // `/series` is not owned (see `is_owned`): the page serves a post stored with the slug first.
+        [kind @ ("tag" | "series")] => Route::TaxonIndex {
+            kind: index_kind(kind),
+            lang: None,
+        },
+        ["archive"] => Route::ArchiveIndex,
+        [lang, kind @ ("tag" | "series")] if is_lang(lang) && !RESERVED.contains(lang) => {
+            Route::TaxonIndex {
+                kind: index_kind(kind),
+                lang: Some((*lang).to_owned()),
+            }
+        }
         ["archive", y] => match year(y) {
             Some(year) => Route::Archive { year, page: 1 },
             None => Route::NotFound,
@@ -171,6 +204,7 @@ pub fn parse(path: &str) -> Route {
         ["llms.txt"] => Route::Llms,
         ["icon.svg"] => Route::Icon,
         ["icon-maskable.svg"] => Route::IconMaskable,
+        [file] if icon_png_size(file).is_some() => Route::IconPng(icon_png_size(file).unwrap_or(0)),
         ["manifest.webmanifest"] => Route::Manifest,
         ["favicon.ico"] => Route::Favicon,
         [file] if FeedFormat::from_file(file).is_some() => Route::Feed {
@@ -282,13 +316,27 @@ fn taxon(kind: &str, lang: Option<&str>, slug: &str, rest: &[&str]) -> Route {
 /// `/<lang>/` (`lang` `None` is the root).
 fn taxon_in(kind: Taxon, lang: Option<&str>, slug: &str, n: usize) -> String {
     let prefix = lang.map_or_else(String::new, |l| format!("/{l}"));
-    let seg = kind.segment();
+    let seg = kind.segment_name();
     if n <= 1 {
         format!("{prefix}/{seg}/{slug}")
     } else {
         format!("{prefix}/{seg}/{slug}/page/{n}")
     }
 }
+
+/// The index page of tags or series in `lang`: `/tag`, `/series` for the default language,
+/// else `/<lang>/tag`, `/<lang>/series`.
+pub fn taxon_index_in(kind: Taxon, lang: &str, default_lang: &str) -> String {
+    let prefix = if lang == default_lang {
+        String::new()
+    } else {
+        format!("/{lang}")
+    };
+    format!("{prefix}/{}", kind.segment_name())
+}
+
+/// The archive index: every year with posts, whatever its language.
+pub const ARCHIVE_INDEX: &str = "/archive";
 
 /// Page `n` of tag `slug` in `lang`: `/tag/<slug>` for the default language, else
 /// `/<lang>/tag/<slug>`.
@@ -319,6 +367,21 @@ pub fn author_in(lang: &str, default_lang: &str, slug: &str, n: usize) -> String
 /// The generated site mark; `/favicon.ico` and the manifest point here when no icon is set.
 pub const ICON: &str = "/icon.svg";
 pub const ICON_MASKABLE: &str = "/icon-maskable.svg";
+/// The PNG icon paths by size (`plumblog_model::api::ICON_PNG_SIZES`): 180 is the iOS home
+/// screen icon, at the name iOS also asks for unprompted.
+pub const ICON_PNGS: [(u16, &str); 3] = [
+    (180, "/apple-touch-icon.png"),
+    (192, "/icon-192.png"),
+    (512, "/icon-512.png"),
+];
+
+/// The size of the PNG icon at `/<file>`, if it is one.
+fn icon_png_size(file: &str) -> Option<u16> {
+    ICON_PNGS
+        .iter()
+        .find(|(_, path)| path.strip_prefix('/') == Some(file))
+        .map(|(size, _)| *size)
+}
 
 /// The default language's search page; results are `?q=` on it.
 pub const SEARCH: &str = "/search";

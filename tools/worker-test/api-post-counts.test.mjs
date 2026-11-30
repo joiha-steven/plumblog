@@ -1,10 +1,16 @@
+// `counts` on GET /api/v1/posts, and GET /api/v1/tags/top (the admin sidebar's tags).
 // `counts` on GET /api/v1/posts: posts per status for the admin's filter pills. First page
 // only; follows kind and lang, nothing else; trash included; a read token gets it too.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 
+import * as gen from "../../web/admin/src/api/model.gen.ts";
+import { checkShape } from "../shape-check.mjs";
 import { startWorker } from "./harness.mjs";
+
+const { SHAPES, ...rest } = gen;
+const lists = Object.fromEntries(Object.entries(rest).filter(([, v]) => Array.isArray(v)));
 
 const DAY = 86_400_000;
 const T = Date.now();
@@ -34,11 +40,13 @@ async function api(method, path, body, headers = { cookie: `__Host-plumblog_sess
   const text = await res.text();
   return { status: res.status, json: text ? JSON.parse(text) : null, text };
 }
-const counts = (d, s, p, t) => ({ draft: d, scheduled: s, published: p, trashed: t });
+// Every count stops at `cap` (crates/store COUNT_CAP); these sites stay far below it.
+const counts = (d, s, p, t) => ({ draft: d, scheduled: s, published: p, trashed: t, cap: 1000 });
 
 test("counts: first page only, per status, filtered by kind and lang and nothing else", async () => {
   const empty = await api("GET", "/api/v1/posts");
   assert.equal(empty.status, 200, empty.text);
+  checkShape(SHAPES, lists, "post_counts", empty.json.counts);
   assert.deepEqual(empty.json.counts, counts(0, 0, 0, 0), "every key is present, 0 when none");
 
   // slug, kind, lang, status
@@ -103,3 +111,39 @@ test("counts: first page only, per status, filtered by kind and lang and nothing
   const asRead = await get("", { authorization: `Bearer ${readToken}` });
   assert.deepEqual(asRead.counts, counts(3, 2, 3, 1));
 });
+
+test("tags/top: posts per tag (kind post, not trashed), most first; any signed-in reader; /tags/{id} still routes", async () => {
+  // The first test left tag "t" on draft post "a" only.
+  const t2 = await api("POST", "/api/v1/tags", { slug: "u", name: "U" });
+  const unused = await api("POST", "/api/v1/tags", { slug: "v", name: "V" });
+  assert.equal(t2.status, 201, t2.text);
+  assert.equal(unused.status, 201, unused.text);
+  const made = [];
+  for (const [slug, kind] of [["u1", "post"], ["u2", "post"], ["u3", "page"]]) {
+    const r = await api("POST", "/api/v1/posts", { slug, kind, lang: "en", status: "draft", title: slug, markdown: "x", tags: [t2.json.id] });
+    assert.equal(r.status, 201, r.text);
+    made.push(r.json.id);
+  }
+  // A trashed post is read but not counted.
+  assert.equal((await api("POST", `/api/v1/posts/${made[1]}/trash`)).status, 200);
+  const top = await api("GET", "/api/v1/tags/top");
+  assert.equal(top.status, 200, top.text);
+  checkShape(SHAPES, lists, "tag_top", top.json);
+  assert.deepEqual(top.json, {
+    tags: [
+      { id: top.json.tags[0]?.id, slug: "t", name: "T", posts: 1, capped: false },
+      { id: t2.json.id, slug: "u", name: "U", posts: 1, capped: false },
+    ],
+    more: true,
+  });
+  for (const headers of [{ cookie: `__Host-plumblog_session=${writerSession}` }, { authorization: `Bearer ${readToken}` }]) {
+    const r = await api("GET", "/api/v1/tags/top", undefined, headers);
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, top.json);
+  }
+  assert.equal((await api("GET", "/api/v1/tags/top", undefined, {})).status, 401);
+  const one = await api("GET", `/api/v1/tags/${unused.json.id}`);
+  assert.equal(one.status, 200, one.text);
+  assert.equal(one.json.slug, "v");
+});
+

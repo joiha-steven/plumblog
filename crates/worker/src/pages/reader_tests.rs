@@ -132,6 +132,7 @@ fn published(db: &MemoryStore, kind: PostKind, slug: &str, cover: Option<MediaId
         html: "<p>x</p>".to_owned(),
         toc_json: "[]".to_owned(),
         excerpt: String::new(),
+        excerpt_auto: Some(true),
         word_count: 1,
         reading_minutes: 1,
         pinned: false,
@@ -152,7 +153,7 @@ fn published(db: &MemoryStore, kind: PostKind, slug: &str, cover: Option<MediaId
 #[test]
 fn a_static_page_shows_no_comment_form() {
     let db = seeded();
-    run(db.put_setting("comments.enabled", "true", 1)).unwrap();
+    run(db.put_setting(plumblog_store::comment::SETTING_ENABLED, "true", 1)).unwrap();
     commentable(&db, PostKind::Post, "a-post");
     commentable(&db, PostKind::Page, "about");
     assert!(
@@ -174,11 +175,12 @@ impl super::db::ExtSource for NoComments<'_> {
     async fn content_version(&self) -> Result<u64, String> {
         self.0.content_version().await
     }
-    async fn theme_options(&self, theme: &str) -> Result<Vec<(String, String)>, String> {
-        self.0.theme_options(theme).await
-    }
-    async fn enabled_plugins(&self) -> Result<Vec<(String, Vec<(String, String)>)>, String> {
-        self.0.enabled_plugins().await
+    async fn render_options(
+        &self,
+        theme: &str,
+        bundled: &[&str],
+    ) -> Result<plumblog_store::RenderOptions, String> {
+        self.0.render_options(theme, bundled).await
     }
     fn comments(
         &self,
@@ -192,7 +194,7 @@ impl super::db::ExtSource for NoComments<'_> {
 #[test]
 fn a_static_page_reads_no_comments_and_stays_cacheable() {
     let db = seeded();
-    run(db.put_setting("comments.enabled", "true", 1)).unwrap();
+    run(db.put_setting(plumblog_store::comment::SETTING_ENABLED, "true", 1)).unwrap();
     commentable(&db, PostKind::Page, "about");
     commentable(&db, PostKind::Post, "a-post");
     let ext = NoComments(Db(&db));
@@ -369,6 +371,7 @@ fn publish(db: &MemoryStore, lang: &str, slug: &str, at: i64) {
         html: "<p>x</p>".to_owned(),
         toc_json: "[]".to_owned(),
         excerpt: String::new(),
+        excerpt_auto: Some(true),
         word_count: 1,
         reading_minutes: 1,
         pinned: false,

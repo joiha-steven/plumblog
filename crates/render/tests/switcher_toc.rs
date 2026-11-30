@@ -47,10 +47,12 @@ fn site(langs: &[&str]) -> Site {
         rss_url: "/rss.xml".into(),
         json_feed_url: "/feed.json".into(),
         icon_url: "data:,".into(),
+        touch_icon_url: None,
         image_url: None,
         author: None,
         footer: String::new(),
         nav: vec![],
+        indexes: plumblog_render::SiteIndexes::default(),
         languages: if langs.len() < 2 {
             vec![]
         } else {
@@ -89,6 +91,7 @@ fn post(md: &str, lang: &str, title: &str) -> Post {
         translations: vec![],
         notices: vec![],
         series: None,
+        related: vec![],
         author: None,
     }
 }

@@ -72,10 +72,12 @@ fn site() -> Site {
         rss_url: "/rss.xml".into(),
         json_feed_url: "/feed.json".into(),
         icon_url: "data:,".into(),
+        touch_icon_url: None,
         image_url: None,
         author: None,
         footer: "Footer".into(),
         nav: vec![],
+        indexes: plumblog_render::SiteIndexes::default(),
         languages: vec![],
     }
 }
@@ -504,6 +506,7 @@ fn whole_numbers_stored_as_floats_still_count() {
         translations: vec![],
         notices: vec![],
         series: None,
+        related: vec![],
         author: None,
     };
     let home = |t: &Theme| {
@@ -708,4 +711,212 @@ fn declarations_carry_text_in_the_asked_language_with_english_behind() {
     // vi.toml lacks `cover`: that one label falls back to English.
     assert_eq!(option(&hello, "cover")["label"], "Cover");
     assert!(theme.declarations(Some("nope"), "en").is_none());
+}
+
+// ---- the sample plugins in plugins/ (guides/plugin-writing.md) ----
+
+fn bundled(name: &str) -> Vec<(String, String)> {
+    dir_files(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../plugins")
+            .join(name),
+    )
+}
+
+fn load_bundled(name: &str) -> Plugin {
+    Plugin::load(name, &refs(&bundled(name)), &format!("/plugin/{name}"))
+        .unwrap_or_else(|e| panic!("{}", e.detail))
+}
+
+/// Spring with plugin `name` loaded and enabled with `options` (raw JSON values).
+fn with_bundled(name: &str, options: &[(&str, &str)]) -> (Theme, Vec<String>) {
+    let theme = theme_with(&spring(), vec![load_bundled(name)]).unwrap();
+    let stored = options.iter().map(|(k, v)| s(k, v)).collect();
+    theme.with_options(&[], &[(name.to_owned(), stored)])
+}
+
+fn sample_post() -> Post {
+    Post {
+        url: "/hello".into(),
+        title: "Hello".into(),
+        lang: "en".into(),
+        published_at: 1_772_668_800,
+        pinned: false,
+        excerpt: None,
+        body: Rendered {
+            html: "<p>See <a href=\"https://example.org/x\">elsewhere</a>.</p>".into(),
+            excerpt: "See elsewhere.".into(),
+            reading_minutes: 1,
+            ..Rendered::default()
+        },
+        tags: vec![],
+        cover: None,
+        thumb: None,
+        media: std::collections::BTreeMap::default(),
+        translations: vec![],
+        notices: vec![],
+        series: None,
+        author: None,
+        related: vec![],
+    }
+}
+
+/// The page `theme` renders for the sample post in language `lang`.
+fn post_html(theme: &Theme, lang: &str) -> String {
+    let r = theme
+        .render_reporting(
+            &site(),
+            &PageInfo {
+                lang: lang.into(),
+                canonical: "https://example.com/hello".into(),
+                origin: "https://example.com".into(),
+            },
+            &Body::Post {
+                post: &sample_post(),
+                prev: None,
+                next: None,
+                comments: None,
+            },
+        )
+        .unwrap();
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    r.html
+}
+
+/// A plugin that is loaded but not enabled adds nothing to any page, CSS included.
+fn assert_zero_when_off(name: &str) {
+    let off = theme_with(&spring(), vec![load_bundled(name)]).unwrap();
+    let bare = theme_with(&spring(), Vec::new()).unwrap();
+    assert_eq!(off.css(), bare.css());
+    assert_eq!(post_html(&off, "en"), post_html(&bare, "en"));
+    assert_eq!(home(&off).html, home(&bare).html);
+}
+
+#[test]
+fn reading_progress_shows_on_posts_only_with_its_thickness() {
+    let (thin, problems) = with_bundled("reading-progress", &[]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let html = post_html(&thin, "en");
+    assert!(html.contains("<div class=\"rp rp-thin\" aria-hidden=\"true\">"));
+    assert!(thin.css().contains(".rp{"), "css inlined");
+    // The inline script stays under the 1 KB gzip budget (raw bytes here, so stricter).
+    let script = html.split("<script>(()=>{var a=").nth(1).unwrap();
+    let script = &script[..script.find("</script>").unwrap()];
+    assert!(script.len() < 1024, "{} bytes", script.len());
+    assert!(
+        !home(&thin).html.contains("class=\"rp "),
+        "not on the home page"
+    );
+
+    let (thick, problems) = with_bundled("reading-progress", &[("thickness", "\"thick\"")]);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(post_html(&thick, "en").contains("class=\"rp rp-thick\""));
+
+    // A value outside the choices falls back to the default and is reported.
+    let (bad, problems) = with_bundled("reading-progress", &[("thickness", "\"huge\"")]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(post_html(&bad, "en").contains("class=\"rp rp-thin\""));
+    assert_zero_when_off("reading-progress");
+}
+
+#[test]
+fn back_to_top_is_translated_and_can_be_limited_to_posts() {
+    let (on, problems) = with_bundled("back-to-top", &[]);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(home(&on).html.contains("data-btt"), "every page by default");
+    let en = post_html(&on, "en");
+    assert!(en.contains("<span class=\"btt-text\">Back to top</span>"));
+    assert!(en.contains("<script src=\"/plugin/back-to-top/back-to-top.js\" defer></script>"));
+    let vi = post_html(&on, "vi");
+    assert!(vi.contains("<span class=\"btt-text\">L\u{ea}n \u{111}\u{1ea7}u trang</span>"));
+
+    let (posts, problems) = with_bundled("back-to-top", &[("posts_only", "true")]);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(!home(&posts).html.contains("data-btt"));
+    assert!(post_html(&posts, "en").contains("data-btt"));
+    assert_zero_when_off("back-to-top");
+}
+
+#[test]
+fn external_links_hands_its_text_and_setting_to_the_script() {
+    let (on, problems) = with_bundled("external-links", &[]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let html = post_html(&on, "en");
+    assert!(html.contains("<span hidden data-ext-links data-label=\"opens another site\"></span>"));
+    assert!(
+        html.contains("<script src=\"/plugin/external-links/external-links.js\" defer></script>")
+    );
+    assert!(post_html(&on, "vi").contains("data-label=\"m\u{1edf} m\u{1ed9}t trang kh\u{e1}c\""));
+
+    let (tab, problems) = with_bundled("external-links", &[("new_tab", "true")]);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(post_html(&tab, "en").contains("data-label=\"opens another site\" data-new-tab>"));
+    assert_zero_when_off("external-links");
+}
+
+#[test]
+fn bundled_plugins_have_a_readme_and_a_description_in_both_languages() {
+    for name in ["reading-progress", "back-to-top", "external-links"] {
+        let files = bundled(name);
+        assert!(
+            files.iter().any(|(p, _)| p == "README.md"),
+            "{name}: README"
+        );
+        for lang in ["en", "vi"] {
+            let path = format!("locales/{lang}.toml");
+            let text = &files.iter().find(|(p, _)| *p == path).unwrap().1;
+            assert!(
+                text.contains("[meta]\nname = \"") && text.contains("\ndescription = \""),
+                "{name}/{lang}: [meta] name and description"
+            );
+        }
+    }
+}
+
+/// The installed list shows author from the manifest and description from `meta.description`
+/// in the asked language; English behind a missing language, `None` when nothing says one.
+#[test]
+fn author_and_description_come_from_manifest_and_locales() {
+    let theme = theme_with(&spring(), vec![plugin(&hello()).unwrap()]).unwrap();
+    assert_eq!(theme.author(), Some("plumblog"));
+    assert!(
+        theme
+            .description("vi")
+            .unwrap()
+            .starts_with("M\u{1eab}u nh\u{1eb9}")
+    );
+    assert!(theme.description("fr").unwrap().starts_with("A calm"));
+    let metas = |lang: &str| theme.plugin_meta(lang);
+    let en = &metas("en")[0];
+    assert_eq!(en.name, "hello");
+    assert_eq!(en.author.as_deref(), Some("Test Author"));
+    assert_eq!(en.description.as_deref(), Some("Says hello."));
+    assert_eq!(
+        metas("vi-VN")[0].description.as_deref(),
+        Some("Hello in vi.")
+    );
+    assert_eq!(metas("fr")[0].description.as_deref(), Some("Says hello."));
+    // The human name is `meta.name`, English behind a language that lacks it.
+    assert_eq!(en.title.as_deref(), Some("Hello"));
+    assert_eq!(metas("vi")[0].title.as_deref(), Some("Hello"));
+    assert_eq!(theme.title("vi").as_deref(), Some("Spring"));
+
+    // No author, no description: both are None.
+    let bare = edit(&hello(), "plugin.toml", |t| {
+        t.replace("author = \"Test Author\"\n", "")
+    });
+    let bare = edit(&bare, "locales/en.toml", |t| {
+        t.replace(
+            "[meta]\nname = \"Hello\"\ndescription = \"Says hello.\"\n",
+            "",
+        )
+    });
+    let bare = edit(&bare, "locales/vi.toml", |t| {
+        t.replace("[meta]\ndescription = \"Hello in vi.\"\n", "")
+    });
+    let p = plugin(&bare).unwrap();
+    assert_eq!(
+        (p.author(), p.description("en"), p.title("en")),
+        (None, None, None)
+    );
 }

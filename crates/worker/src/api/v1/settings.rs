@@ -4,7 +4,10 @@
 //! except plugin options, which may hold a plugin's secrets. The origin is session only.
 //! Values are JSON, stored as re-serialised from the strict parse.
 
+use plumblog_model::site_image::site_image_ok;
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
+use plumblog_render::PluginMeta;
+use plumblog_store::comment;
 use plumblog_store::{
     LAST_BACKUP_KEY, ORIGIN_KEY, OptionOwner, PluginState, RedirectStore, SITE_ID_KEY,
     SettingsStore, is_internal_setting, public_settings,
@@ -13,6 +16,7 @@ use plumblog_store::{
 use super::{Input, Principal, changed, stored_json};
 use crate::api::body::{Out, json_string, object};
 use crate::api::{Ctx, Reply, site};
+use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 
 /// Longest redirect path; real URLs are far shorter.
 const MAX_PATH: usize = 1000;
@@ -123,7 +127,12 @@ pub async fn list(ctx: &Ctx) -> Result<Reply> {
 /// and so is the last backup record, which only `blog backup` may write.
 fn writable_key(key: &str) -> Result<()> {
     name("key", key)?;
-    if is_internal_setting(key) || key == SITE_ID_KEY || key == LAST_BACKUP_KEY {
+    // The PNG icon hashes: only an upload may say which inputs a stored PNG was drawn from.
+    if is_internal_setting(key)
+        || key == SITE_ID_KEY
+        || key == LAST_BACKUP_KEY
+        || api::ICON_PNG_SETTINGS.contains(&key)
+    {
         return Err(invalid("key", "not writable"));
     }
     Ok(())
@@ -147,6 +156,28 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         // The same rule the sign-in code reads it with, so a stored origin always loads.
         let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
         site::parse(&text).map_err(|why| invalid("value", &why))?;
+    }
+    if key == SITE_ICON_KEY || key == SITE_IMAGE_KEY {
+        // The rule the reader reads them with, so what is stored is always shown.
+        let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
+        if !site_image_ok(&text) {
+            return Err(invalid("value", "a /media/... path or an https URL"));
+        }
+    }
+    if let Some(decl) = api::INT_SETTINGS.iter().find(|d| d.key == key) {
+        let n = value
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|n| (decl.min..=decl.max).contains(n));
+        if n.is_none() {
+            let why = format!("an integer from {} to {}", decl.min, decl.max);
+            return Err(invalid("value", &why));
+        }
+    }
+    // Anything but a JSON bool would read as "on" (see `comment::site_enabled`), so refuse it.
+    if key == comment::SETTING_ENABLED && value != "true" && value != "false" {
+        return Err(invalid("value", "true or false"));
     }
     ctx.store.put_setting(key, &value, ctx.now).await?;
     changed(ctx, p, "setting.put", key).await;
@@ -174,8 +205,47 @@ fn manage(owner: OptionOwner) -> Permission {
 /// or plugin that is not installed are kept and simply not read.
 fn owner_name(input: &Input) -> Result<&str> {
     let n = input.str("name").unwrap_or_default();
+    if n == ACTIVE {
+        return Err(invalid(
+            "name",
+            "_active is read-only; write under the theme's own name",
+        ));
+    }
     name("name", n)?;
     Ok(n)
+}
+
+/// A reserved theme name for the two read routes (declarations, options): the theme that
+/// renders now. Real names start with a letter ([`name`]), so it can never be one. It lets the
+/// admin ask for a theme's options in parallel with the theme list instead of after it.
+const ACTIVE: &str = "_active";
+
+/// The name a theme read route addresses: `_active` resolved to the theme that renders (the
+/// pushed one, else the embedded default), any other name checked as before. A bound pushed
+/// theme that did not load is 409 `theme.unavailable`, as for its own name.
+async fn read_name(ctx: &Ctx, owner: OptionOwner, input: &Input) -> Result<String> {
+    use crate::theme_runtime as rt;
+    if owner != OptionOwner::Theme || input.str("name") != Some(ACTIVE) {
+        return Ok(owner_name(input)?.to_owned());
+    }
+    rt::prepare(&ctx.env).await;
+    if let Some(t) = rt::pushed() {
+        return Ok(t.name().to_owned());
+    }
+    let bound = rt::bound(&ctx.env);
+    if !bound.is_empty() {
+        return Err(Error::new(
+            ErrorCode::ThemeUnavailable,
+            format!("theme {bound} is the pushed theme but did not load; push it again"),
+        ));
+    }
+    let embedded = rt::embedded().map_err(|e| {
+        Error::new(
+            ErrorCode::Internal,
+            format!("the theme did not load: {}", e.detail),
+        )
+    })?;
+    Ok(embedded.name().to_owned())
 }
 
 /// Theme options are read by any signed-in caller; plugin options only like they are written,
@@ -185,7 +255,8 @@ pub async fn options(ctx: &Ctx, p: &Principal, owner: OptionOwner, input: &Input
         OptionOwner::Theme => p.require_read()?,
         OptionOwner::Plugin => p.require(manage(owner))?,
     };
-    let rows = ctx.store.options(owner, owner_name(input)?).await?;
+    let n = read_name(ctx, owner, input).await?;
+    let rows = ctx.store.options(owner, &n).await?;
     Ok(Reply::json(200, values_json(ctx, "options", &rows)))
 }
 
@@ -253,29 +324,34 @@ async fn check_option(
 /// `GET /api/v1/themes`: the embedded default and the theme `PLUMBLOG_THEME` binds, if any.
 /// Only these two can render, so only they are installed; a pushed theme that did not load
 /// is listed unavailable, with the default active.
-pub async fn themes(ctx: &Ctx) -> Result<Reply> {
+pub async fn themes(ctx: &Ctx, input: &Input) -> Result<Reply> {
     use crate::theme_runtime as rt;
     rt::prepare(&ctx.env).await;
-    let entry = |name: &str, version: Option<&str>, active: bool, source: &str, available: bool| {
+    let lang = input.str("lang").unwrap_or("en");
+    let entry = |t: Option<&plumblog_render::Theme>, name: &str, active: bool, source: &str| {
+        let opt = |v: Option<String>| v.map_or(Out::Null, Out::Str);
         object(&[
             ("name", Out::Str(name.to_owned())),
+            ("title", opt(t.and_then(|t| t.title(lang)))),
             (
                 "version",
-                version.map_or(Out::Null, |v| Out::Str(v.to_owned())),
+                opt(t.and_then(|t| t.version()).map(str::to_owned)),
             ),
+            ("description", opt(t.and_then(|t| t.description(lang)))),
+            ("author", opt(t.and_then(|t| t.author()).map(str::to_owned))),
             ("active", Out::Bool(active)),
             ("source", Out::Str(source.to_owned())),
-            ("available", Out::Bool(available)),
+            ("available", Out::Bool(t.is_some())),
         ])
     };
     let mut items = Vec::new();
     let pushed = rt::pushed();
     if let Some(t) = pushed {
-        items.push(entry(t.name(), t.version(), true, "pushed", true));
+        items.push(entry(Some(t), t.name(), true, "pushed"));
     } else {
         let bound = rt::bound(&ctx.env);
         if !bound.is_empty() {
-            items.push(entry(&bound, None, false, "pushed", false));
+            items.push(entry(None, &bound, false, "pushed"));
         }
     }
     let embedded = rt::embedded().map_err(|e| {
@@ -287,11 +363,10 @@ pub async fn themes(ctx: &Ctx) -> Result<Reply> {
     // A pushed theme may reuse the default's name; it is the one that renders.
     if pushed.is_none_or(|t| t.name() != embedded.name()) {
         items.push(entry(
+            Some(embedded),
             embedded.name(),
-            embedded.version(),
             pushed.is_none(),
             "embedded",
-            true,
         ));
     }
     Ok(Reply::json(
@@ -318,7 +393,8 @@ pub async fn declarations(
         OptionOwner::Theme => p.require_read()?,
         OptionOwner::Plugin => p.require(manage(owner))?,
     };
-    let n = owner_name(input)?;
+    let n = read_name(ctx, owner, input).await?;
+    let n = n.as_str();
     // Tags are case-insensitive (BCP 47) and often written with `_` (vi_VN).
     let lang = input
         .str("lang")
@@ -379,24 +455,80 @@ pub async fn options_delete(
     Ok(Reply::empty())
 }
 
-/// Plugins with a stored state; a bundled plugin without one is disabled.
-pub async fn plugins(ctx: &Ctx) -> Result<Reply> {
-    let items: Vec<String> = ctx
-        .store
-        .list_plugins()
-        .await?
-        .iter()
-        .map(|s| {
-            object(&[
-                ("name", Out::Str(s.id.clone())),
-                ("enabled", Out::Bool(s.enabled)),
-                (
-                    "disabled_reason",
-                    s.disabled_reason.clone().map_or(Out::Null, Out::Str),
-                ),
-                ("updated_at", Out::Int(s.updated_at)),
-            ])
+/// One row of `GET /api/v1/plugins`.
+#[derive(Debug, PartialEq, Eq)]
+struct PluginRow {
+    name: String,
+    meta: Option<PluginMeta>,
+    state: Option<PluginState>,
+}
+
+/// Every bundled plugin with its stored state (none: disabled), then stored states of
+/// plugins that are no longer bundled. Each group is ordered by name.
+fn merge_plugins(bundled: Vec<PluginMeta>, mut stored: Vec<PluginState>) -> Vec<PluginRow> {
+    stored.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut rows: Vec<PluginRow> = bundled
+        .into_iter()
+        .map(|m| PluginRow {
+            name: m.name.clone(),
+            state: stored
+                .iter()
+                .position(|s| s.id == m.name)
+                .map(|i| stored.remove(i)),
+            meta: Some(m),
         })
+        .collect();
+    rows.extend(stored.into_iter().map(|s| PluginRow {
+        name: s.id.clone(),
+        meta: None,
+        state: Some(s),
+    }));
+    rows
+}
+
+impl PluginRow {
+    fn json(&self) -> String {
+        let opt = |v: Option<&String>| v.cloned().map_or(Out::Null, Out::Str);
+        let meta = self.meta.as_ref();
+        let state = self.state.as_ref();
+        object(&[
+            ("name", Out::Str(self.name.clone())),
+            ("title", opt(meta.and_then(|m| m.title.as_ref()))),
+            ("version", opt(meta.map(|m| &m.version))),
+            (
+                "description",
+                opt(meta.and_then(|m| m.description.as_ref())),
+            ),
+            ("author", opt(meta.and_then(|m| m.author.as_ref()))),
+            ("enabled", Out::Bool(state.is_some_and(|s| s.enabled))),
+            (
+                "disabled_reason",
+                opt(state.and_then(|s| s.disabled_reason.as_ref())),
+            ),
+            (
+                "updated_at",
+                state.map_or(Out::Null, |s| Out::Int(s.updated_at)),
+            ),
+            ("available", Out::Bool(meta.is_some())),
+        ])
+    }
+}
+
+/// `GET /api/v1/plugins`: every bundled plugin, switched on or not, with its metadata in
+/// `?lang=`, then stored states whose plugin is gone (`available: false`).
+pub async fn plugins(ctx: &Ctx, input: &Input) -> Result<Reply> {
+    use crate::theme_runtime as rt;
+    rt::prepare(&ctx.env).await;
+    let theme = rt::current().map_err(|e| {
+        Error::new(
+            ErrorCode::Internal,
+            format!("the theme did not load: {}", e.detail),
+        )
+    })?;
+    let bundled = theme.plugin_meta(input.str("lang").unwrap_or("en"));
+    let items: Vec<String> = merge_plugins(bundled, ctx.store.list_plugins().await?)
+        .iter()
+        .map(PluginRow::json)
         .collect();
     Ok(Reply::json(
         200,
@@ -405,10 +537,24 @@ pub async fn plugins(ctx: &Ctx) -> Result<Reply> {
 }
 
 /// `PUT /api/v1/plugins/<name>`: enable or disable; clears an automatic disable's reason.
+/// Only a bundled plugin can be enabled; a stored state of a removed one can still be
+/// switched off.
 pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    use crate::theme_runtime as rt;
     p.require(Permission::ManagePlugins)?;
     let n = owner_name(input)?;
     let enabled = input.bool("enabled").unwrap_or(false);
+    if enabled {
+        rt::prepare(&ctx.env).await;
+        let bundled = rt::current().is_ok_and(|t| t.plugin_names().contains(&n));
+        if !bundled {
+            return Err(Error::new(
+                ErrorCode::NotFound,
+                format!("no installed plugin named {n}"),
+            )
+            .at("name"));
+        }
+    }
     ctx.store
         .put_plugin(PluginState {
             id: n.to_owned(),
@@ -428,7 +574,59 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
 
 #[cfg(test)]
 mod tests {
-    use super::{name, site_path, writable_key};
+    use super::{PluginRow, merge_plugins, name, site_path, writable_key};
+    use plumblog_render::PluginMeta;
+    use plumblog_store::PluginState;
+
+    fn meta(name: &str) -> PluginMeta {
+        PluginMeta {
+            name: name.into(),
+            title: Some(format!("{name} title")),
+            version: "1.0.0".into(),
+            description: Some(format!("{name} text")),
+            author: None,
+        }
+    }
+
+    fn state(id: &str, enabled: bool) -> PluginState {
+        PluginState {
+            id: id.into(),
+            enabled,
+            disabled_reason: None,
+            updated_at: 7,
+        }
+    }
+
+    #[test]
+    fn plugin_list_merges_bundled_and_stored() {
+        // Bundled and never stored: listed, disabled, no update time.
+        let rows = merge_plugins(vec![meta("toc")], vec![]);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].state.is_none() && rows[0].meta.is_some());
+        let json = rows[0].json();
+        assert!(json.contains(r#""enabled":false"#), "{json}");
+        assert!(json.contains(r#""updated_at":null"#), "{json}");
+        assert!(json.contains(r#""available":true"#), "{json}");
+        assert!(json.contains(r#""description":"toc text""#), "{json}");
+        assert!(json.contains(r#""title":"toc title""#), "{json}");
+        assert!(json.contains(r#""author":null"#), "{json}");
+        // Stored and bundled: one row with both; stored but gone: after, unavailable.
+        let rows = merge_plugins(
+            vec![meta("a"), meta("toc")],
+            vec![state("zzz", true), state("toc", true)],
+        );
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["a", "toc", "zzz"]);
+        assert!(rows[1].json().contains(r#""enabled":true"#));
+        assert!(rows[1].json().contains(r#""updated_at":7"#));
+        let gone: &PluginRow = &rows[2];
+        let json = gone.json();
+        assert!(json.contains(r#""available":false"#), "{json}");
+        assert!(json.contains(r#""version":null"#), "{json}");
+        assert!(json.contains(r#""description":null"#), "{json}");
+        assert!(json.contains(r#""title":null"#), "{json}");
+        assert!(json.contains(r#""enabled":true"#), "{json}");
+    }
 
     #[test]
     fn rules() {
@@ -438,6 +636,8 @@ mod tests {
         for bad in ["", "1a", "Title", "a.b", "a/b", "_a", &"a".repeat(65)] {
             assert!(name("key", bad).is_err(), "{bad}");
         }
+        // The alias must never be a real theme name.
+        assert!(name("name", super::ACTIVE).is_err());
         for ok in ["/", "/old", "/en/a-b?x=1", "/%20"] {
             assert!(site_path("from", ok).is_ok(), "{ok}");
         }

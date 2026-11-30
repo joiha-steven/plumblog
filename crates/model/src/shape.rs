@@ -10,6 +10,10 @@ pub const POST_STATUSES: &[&str] = &["draft", "scheduled", "published", "trashed
 pub const POST_KINDS: &[&str] = &["post", "page"];
 /// `CommentStatus` in `crates/store`.
 pub const COMMENT_STATUSES: &[&str] = &["pending", "approved", "spam", "trashed"];
+/// `WebhookEvent` in `crates/webhook`.
+pub const WEBHOOK_EVENTS: &[&str] = &["post.published", "post.updated", "post.deleted"];
+/// `DeliveryState` in `crates/store`.
+pub const DELIVERY_STATES: &[&str] = &["waiting", "retrying", "delivered", "failed"];
 /// `plumblog_markdown::WARNING_CODES`.
 pub const RENDER_WARNINGS: &[&str] = &["markdown.math_invalid"];
 /// Codes of the `notices` a saved post carries: things that did not stop the save but need a
@@ -57,6 +61,7 @@ pub const LOG_KINDS: &[&str] = &[
     "comment.created",
     "comment.moderated",
     "media.missing_sizes",
+    "api.limit_refused",
 ];
 /// `plumblog_syslog::Severity`, lowest first (also the `level` filter of `GET /api/v1/log`).
 pub const LOG_LEVELS: &[&str] = &["info", "warning", "error"];
@@ -86,6 +91,16 @@ pub const CODE_LISTS: &[CodeList] = &[
         constant: "COMMENT_STATUSES",
         ty: "CommentStatus",
         values: COMMENT_STATUSES,
+    },
+    CodeList {
+        constant: "WEBHOOK_EVENTS",
+        ty: "WebhookEvent",
+        values: WEBHOOK_EVENTS,
+    },
+    CodeList {
+        constant: "DELIVERY_STATES",
+        ty: "DeliveryState",
+        values: DELIVERY_STATES,
     },
     CodeList {
         constant: "RENDER_WARNINGS",
@@ -206,6 +221,7 @@ const SUMMARY: &[Prop] = &[
     p("author_id", Ty::Int),
     p("title", Ty::Str),
     p("excerpt", Ty::Str),
+    p("excerpt_auto", Ty::Bool),
     p("word_count", Ty::Int),
     p("reading_minutes", Ty::Int),
     p("pinned", Ty::Bool),
@@ -220,6 +236,8 @@ const SUMMARY: &[Prop] = &[
 ];
 
 const FULL: &[Prop] = &[
+    // The names of `tags`, same order: the editor draws its tag chips from the post it opens.
+    list("tag_names", Ty::Str),
     p("markdown", Ty::Str),
     p("html", Ty::Str),
     list("media_ids", Ty::Int),
@@ -237,12 +255,26 @@ const PAGE: &[Prop] = &[
     nullable("counts", Ty::Shape("post_counts")),
 ];
 
-/// Posts per status; every key is always there.
+/// Posts per status; every key is always there. Each count stops at `cap`: a count equal
+/// to it means that many or more.
 const COUNTS: &[Prop] = &[
     p("draft", Ty::Int),
     p("scheduled", Ty::Int),
     p("published", Ty::Int),
     p("trashed", Ty::Int),
+    p("cap", Ty::Int),
+];
+
+/// The most used tags (`GET /api/v1/tags/top`) and whether the site has other tags.
+const TAG_TOP: &[Prop] = &[list("tags", Ty::Shape("tag_use")), p("more", Ty::Bool)];
+
+/// A tag and its posts (kind post, not trashed); `capped`: `posts` is a lower bound.
+const TAG_USE: &[Prop] = &[
+    p("id", Ty::Int),
+    p("slug", Ty::Str),
+    p("name", Ty::Str),
+    p("posts", Ty::Int),
+    p("capped", Ty::Bool),
 ];
 
 /// Every comment, any status (`GET /api/v1/comments`, for export).
@@ -262,6 +294,74 @@ const COMMENT_PAGE: &[Prop] = &[
     list("comments", Ty::Shape("comment")),
     nullable("next_cursor", Ty::Str),
 ];
+
+/// A comment in the moderation queue (`GET /api/v1/comments/queue`): what a moderator needs
+/// to decide, with its post for context. `body_html` is the sanitized rendering readers see.
+const COMMENT_QUEUE_ITEM: &[Prop] = &[
+    p("id", Ty::Int),
+    p("post_id", Ty::Int),
+    p("post_title", Ty::Str),
+    p("post_status", Ty::Code("POST_STATUSES")),
+    // `null` unless the post is published: a draft, scheduled or trashed post has no page.
+    nullable("post_url", Ty::Str),
+    p("author_name", Ty::Str),
+    p("body_html", Ty::Str),
+    p("status", Ty::Code("COMMENT_STATUSES")),
+    p("created_at", Ty::Int),
+];
+
+const COMMENT_QUEUE_PAGE: &[Prop] = &[
+    list("comments", Ty::Shape("comment_queue_item")),
+    nullable("next_cursor", Ty::Str),
+];
+
+/// Comments per status; every key is always there.
+const COMMENT_COUNTS: &[Prop] = &[
+    p("pending", Ty::Int),
+    p("approved", Ty::Int),
+    p("spam", Ty::Int),
+    p("trashed", Ty::Int),
+    p("cap", Ty::Int),
+];
+
+/// Today's upload cap and use (UTC day); `resets_at` is the next 00:00 UTC in ms.
+const UPLOAD_USAGE: &[Prop] = &[
+    p("used_bytes", Ty::Int),
+    p("limit_bytes", Ty::Int),
+    p("left_bytes", Ty::Int),
+    p("resets_at", Ty::Int),
+];
+
+/// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.
+const WEBHOOK: &[Prop] = &[
+    p("id", Ty::Int),
+    p("url", Ty::Str),
+    list("events", Ty::Code("WEBHOOK_EVENTS")),
+    p("enabled", Ty::Bool),
+    p("created_at", Ty::Int),
+];
+
+/// `POST /api/v1/webhooks`: the webhook plus its `whsec_` signing secret, in this answer
+/// only (it is stored sealed and never shown again).
+const WEBHOOK_CREATED: &[Prop] = &[p("secret", Ty::Str)];
+
+/// A webhook's newest delivery, without its payload. `event` is the stored code (a row from a
+/// newer version may hold one this admin does not know). `error` is a failure code of the
+/// sender (`redirect`, `status`, `timeout`, `network`, ...), `status` the HTTP status if one
+/// came back. `created_at` is when it was queued.
+const WEBHOOK_DELIVERY: &[Prop] = &[
+    p("event", Ty::Str),
+    p("created_at", Ty::Int),
+    p("state", Ty::Code("DELIVERY_STATES")),
+    p("attempts", Ty::Int),
+    nullable("status", Ty::Int),
+    nullable("error", Ty::Str),
+];
+
+/// A webhook in the list: the webhook plus its newest delivery, `null` before the first.
+const WEBHOOK_ITEM: &[Prop] = &[nullable("last_delivery", Ty::Shape("webhook_delivery"))];
+
+const WEBHOOK_LIST: &[Prop] = &[list("webhooks", Ty::Shape("webhook_item"))];
 
 /// A user as `GET /api/v1/users` answers it: never the password hash, sessions, passkeys or
 /// tokens. `role` is a `Role` code (`ROLES` in the TS), which is emitted from the enum, not
@@ -289,9 +389,32 @@ const THEME_LIST: &[Prop] = &[list("themes", Ty::Shape("theme_info"))];
 /// `available` is false only for a pushed theme that did not load (the default renders).
 const THEME_INFO: &[Prop] = &[
     p("name", Ty::Str),
+    // `meta.name` from its own locales in `?lang=`; `name` is the id (folder).
+    nullable("title", Ty::Str),
     nullable("version", Ty::Str),
+    nullable("description", Ty::Str),
+    nullable("author", Ty::Str),
     p("active", Ty::Bool),
     p("source", Ty::Code("THEME_SOURCES")),
+    p("available", Ty::Bool),
+];
+
+/// `GET /api/v1/plugins`: every bundled plugin, then stored states of plugins no longer bundled.
+const PLUGIN_LIST: &[Prop] = &[list("plugins", Ty::Shape("plugin_info"))];
+
+/// `available` is false for a stored state whose plugin is no longer bundled; its version,
+/// description and author are then null. `enabled` is false and `updated_at` null for a
+/// bundled plugin that was never switched.
+const PLUGIN_INFO: &[Prop] = &[
+    p("name", Ty::Str),
+    // `meta.name` from its own locales in `?lang=`; `name` is the id (folder).
+    nullable("title", Ty::Str),
+    nullable("version", Ty::Str),
+    nullable("description", Ty::Str),
+    nullable("author", Ty::Str),
+    p("enabled", Ty::Bool),
+    nullable("disabled_reason", Ty::Str),
+    nullable("updated_at", Ty::Int),
     p("available", Ty::Bool),
 ];
 
@@ -413,6 +536,16 @@ pub const SHAPES: &[Shape] = &[
         props: COUNTS,
     },
     Shape {
+        name: "tag_top",
+        extends: None,
+        props: TAG_TOP,
+    },
+    Shape {
+        name: "tag_use",
+        extends: None,
+        props: TAG_USE,
+    },
+    Shape {
         name: "comment",
         extends: None,
         props: COMMENT,
@@ -421,6 +554,51 @@ pub const SHAPES: &[Shape] = &[
         name: "comment_page",
         extends: None,
         props: COMMENT_PAGE,
+    },
+    Shape {
+        name: "comment_queue_item",
+        extends: None,
+        props: COMMENT_QUEUE_ITEM,
+    },
+    Shape {
+        name: "comment_queue_page",
+        extends: None,
+        props: COMMENT_QUEUE_PAGE,
+    },
+    Shape {
+        name: "comment_counts",
+        extends: None,
+        props: COMMENT_COUNTS,
+    },
+    Shape {
+        name: "upload_usage",
+        extends: None,
+        props: UPLOAD_USAGE,
+    },
+    Shape {
+        name: "webhook",
+        extends: None,
+        props: WEBHOOK,
+    },
+    Shape {
+        name: "webhook_created",
+        extends: Some("webhook"),
+        props: WEBHOOK_CREATED,
+    },
+    Shape {
+        name: "webhook_delivery",
+        extends: None,
+        props: WEBHOOK_DELIVERY,
+    },
+    Shape {
+        name: "webhook_item",
+        extends: Some("webhook"),
+        props: WEBHOOK_ITEM,
+    },
+    Shape {
+        name: "webhook_list",
+        extends: None,
+        props: WEBHOOK_LIST,
     },
     Shape {
         name: "user",
@@ -476,6 +654,16 @@ pub const SHAPES: &[Shape] = &[
         name: "theme_info",
         extends: None,
         props: THEME_INFO,
+    },
+    Shape {
+        name: "plugin_list",
+        extends: None,
+        props: PLUGIN_LIST,
+    },
+    Shape {
+        name: "plugin_info",
+        extends: None,
+        props: PLUGIN_INFO,
     },
     Shape {
         name: "option_declarations",

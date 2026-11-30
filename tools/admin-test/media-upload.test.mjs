@@ -3,6 +3,7 @@
 // and the queue that keeps at most two files in flight.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 
@@ -98,4 +99,60 @@ test("a sizes run ends in at most one message: cancel, refused size, nothing mad
   assert.equal(run({ made: 0, skipped: [] }), "none", "no sizes and no reason is still a message");
   assert.equal(run({ made: 3, skipped: [{ reason: "encoder_unavailable", mime: "image/avif" }] }), "no_avif");
   assert.equal(run({ made: 3, skipped: [{ reason: "native_unsupported", mime: "image/webp" }] }), "some");
+});
+
+test("the daily cap and the write limit are named, and neither is a generic failure", () => {
+  assert.equal(m.faultOf({ code: "media.daily_quota", status: 429 }), "daily_quota");
+  assert.equal(m.faultOf({ code: "api.rate_limited", status: 429 }), "rate_limited");
+});
+
+test("sizes read in MB below 1 GB and in GB with one decimal above, in the admin's language", () => {
+  assert.equal(m.sizeText(0, "en"), "0 MB");
+  assert.equal(m.sizeText(100 * 2 ** 20, "en"), "100 MB");
+  assert.equal(m.sizeText(2 ** 30, "en"), "1 GB");
+  assert.equal(m.sizeText(2 * 2 ** 30, "en"), "2 GB");
+  assert.equal(m.sizeText(Math.round(1.56 * 2 ** 30), "en"), "1.6 GB");
+  assert.match(m.sizeText(Math.round(1.56 * 2 ** 30), "vi"), /^1,6\s?GB$/, "a decimal comma in Vietnamese");
+});
+
+test("the reset is shown in the reader's time and in UTC", () => {
+  const at = Date.UTC(2026, 10, 30, 0, 0);
+  assert.equal(m.nextResetAt(Date.UTC(2026, 10, 29, 23, 59, 59)), at);
+  assert.equal(m.nextResetAt(Date.UTC(2026, 10, 29, 0, 0, 0)), at);
+  assert.deepEqual(m.resetTimes(at, "en-GB", "Asia/Ho_Chi_Minh"), { time: "07:00", utc: "00:00" });
+  assert.deepEqual(m.resetTimes(at, "en-GB", "America/New_York"), { time: "19:00", utc: "00:00" });
+});
+
+/** One locale's `[admin.media]` messages, filled like the admin's `t()`. */
+const media = (lang) => {
+  const msgs = {};
+  let section = "";
+  for (const line of readFileSync(new URL(`../../locales/${lang}.toml`, import.meta.url), "utf8").split("\n")) {
+    const sec = /^\[(.+)\]$/.exec(line);
+    if (sec) section = sec[1];
+    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
+    if (kv && section === "admin.media") msgs[kv[1]] = kv[2];
+  }
+  return ({ key, args }) => msgs[key].replace(/\{(\w+)\}/g, (_, k) => args[k]);
+};
+
+test("a picture bigger than what is left says so; only nothing left says the limit is reached", () => {
+  const at = Date.UTC(2026, 10, 30);
+  const over = { limit_bytes: 2 * 2 ** 30, left_bytes: Math.round(0.1 * 2 ** 30), resets_at: at };
+  const none = { ...over, left_bytes: 0 };
+  const en = media("en");
+  const vi = media("vi");
+  assert.equal(en(m.quotaMessage(over, "en-GB", 0, "Asia/Ho_Chi_Minh")), "This picture is bigger than what is left today (102 MB of 2 GB). Uploads open again at 07:00 (00:00 UTC).");
+  assert.equal(vi(m.quotaMessage(over, "vi", 0, "Asia/Ho_Chi_Minh")), "\u1ea2nh n\u00e0y l\u1edbn h\u01a1n ph\u1ea7n c\u00f2n l\u1ea1i h\u00f4m nay (c\u00f2n 102 MB trong 2 GB). C\u00f3 th\u1ec3 t\u1ea3i l\u00ean l\u1ea1i l\u00fac 07:00 (00:00 UTC).");
+  assert.equal(en(m.quotaMessage(none, "en-GB", 0, "Asia/Ho_Chi_Minh")), "Today's upload limit of 2 GB is reached. Uploads open again at 07:00 (00:00 UTC).");
+  assert.equal(vi(m.quotaMessage(none, "vi", 0, "Asia/Ho_Chi_Minh")), "\u0110\u00e3 ch\u1ea1m gi\u1edbi h\u1ea1n t\u1ea3i l\u00ean h\u00f4m nay (2 GB). C\u00f3 th\u1ec3 t\u1ea3i l\u00ean l\u1ea1i l\u00fac 07:00 (00:00 UTC).");
+  // A limit of 0 is uploads turned off: no reset time, in either language.
+  const off = m.quotaMessage({ ...none, limit_bytes: 0 }, "en-GB", 0, "Asia/Ho_Chi_Minh");
+  assert.deepEqual(off, { key: "up_daily_quota_off", args: {} });
+  assert.equal(en(off), "Uploads are turned off for this site. The owner can turn them on in Settings > General.");
+  assert.equal(vi(off), "T\u1ea3i l\u00ean \u0111ang t\u1eaft cho trang n\u00e0y. Ch\u1ee7 trang c\u00f3 th\u1ec3 b\u1eadt l\u1ea1i trong C\u00e0i \u0111\u1eb7t > Chung.");
+  // Without the numbers: the short message, with the next 00:00 UTC after now.
+  const short = m.quotaMessage({ limit_bytes: 1 }, "en-GB", at - 1, "Asia/Ho_Chi_Minh");
+  assert.deepEqual(short, { key: "up_daily_quota_short", args: { time: "07:00", utc: "00:00" } });
+  assert.equal(en(short), "Today's upload limit is reached. Uploads open again at 07:00 (00:00 UTC).");
 });

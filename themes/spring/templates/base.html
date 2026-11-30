@@ -9,6 +9,9 @@
 <meta name="description" content="{{ description }}">
 <link rel="canonical" href="{{ page.canonical }}">
 <link rel="icon" href="{{ site.icon_url }}">
+{%- if site.touch_icon_url %}
+<link rel="apple-touch-icon" href="{{ site.touch_icon_url }}">
+{%- endif %}
 <link rel="manifest" href="/manifest.webmanifest">
 {%- for alt in page.seo.alternates %}
 <link rel="alternate" hreflang="{{ alt.lang }}" href="{{ alt.url }}">
@@ -122,7 +125,16 @@
 </main>
 <footer class="wrap site-foot">
   <a class="site-name" href="{{ site.home_url }}">{{ site.title }}</a>
-  <p>{{ site.footer }} &middot; <a href="{{ site.feed_url }}">{{ t("nav.feed") }}</a></p>
+  {#- Index pages (each only when it has something to list), then the feed. #}
+  <nav class="foot-links" aria-label="{{ t("browse.label") }}">
+    {%- if site.indexes.tags_url %}<a href="{{ site.indexes.tags_url }}">{{ t("browse.tags") }}</a>{% endif %}
+    {%- if site.indexes.series_url %}<a href="{{ site.indexes.series_url }}">{{ t("browse.series") }}</a>{% endif %}
+    {%- if site.indexes.archive_url %}<a href="{{ site.indexes.archive_url }}">{{ t("browse.archive") }}</a>{% endif %}
+    <a href="{{ site.feed_url }}">{{ t("nav.feed") }}</a>
+  </nav>
+  {%- if site.footer %}
+  <p class="foot-note">{{ site.footer }}</p>
+  {%- endif %}
   {{ slot("footer") }}
 </footer>
 {{ slot("body_end") }}

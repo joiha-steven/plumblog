@@ -34,6 +34,7 @@ export const KIND_GROUPS = [
       "auth.sign_in_failed",
       "auth.sign_in_locked",
       "auth.global_cap",
+      "api.limit_refused",
       "auth.password_changed",
       "auth.owner_reset",
       "auth.owner_reset_redeemed",

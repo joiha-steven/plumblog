@@ -1,8 +1,8 @@
 //! Loading a theme and rendering pages with it.
 
 use crate::data::{
-    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, LanguageLink, LinkData,
-    PageInfo, Post, PostData, Site, civil, cut_words, toc_tree,
+    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, IndexItem, LanguageLink,
+    LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, civil, cut_words, toc_tree,
 };
 use crate::keys;
 use crate::options::{self, FieldType, Group, OptionDecl, Owner, Schema};
@@ -75,6 +75,9 @@ pub(crate) struct Manifest {
     name: String,
     #[serde(default)]
     version: Option<String>,
+    /// Who made the theme; shown in the installed list.
+    #[serde(default)]
+    author: Option<String>,
     #[serde(default)]
     fonts: Fonts,
     #[serde(default)]
@@ -119,6 +122,8 @@ struct Colors {
 struct Shared {
     name: String,
     version: Option<String>,
+    author: Option<String>,
+    descriptions: Descriptions,
     env: Environment<'static>,
     schema: Schema,
     slots: Vec<String>,
@@ -141,6 +146,8 @@ struct Shared {
 struct PluginInfo {
     name: String,
     version: String,
+    author: Option<String>,
+    descriptions: Descriptions,
     schema: Schema,
     /// Shared with the partials' `t()`, for the option labels the admin shows.
     catalogs: Arc<Catalogs>,
@@ -232,6 +239,65 @@ impl Catalogs {
 
 const FALLBACK_LANG: &str = "en";
 
+/// Locale key holding a theme's or plugin's one-line description (not a manifest field, so
+/// it is translated like any other text).
+pub(crate) const DESCRIPTION_KEY: &str = "meta.description";
+/// A theme's or plugin's human name in its own locales (the folder name is its id).
+pub(crate) const NAME_KEY: &str = "meta.name";
+
+/// `meta.description` per language, from the extension's own locale files only (a theme that
+/// borrows the default theme's keys does not borrow its description).
+#[derive(Default)]
+pub(crate) struct Descriptions {
+    description: BTreeMap<String, String>,
+    name: BTreeMap<String, String>,
+}
+
+impl Descriptions {
+    pub(crate) fn from_strings(strings: &BTreeMap<String, HashMap<String, String>>) -> Self {
+        let pick = |key: &str| {
+            strings
+                .iter()
+                .filter_map(|(l, s)| Some((l.clone(), s.get(key)?.clone())))
+                .collect()
+        };
+        Self {
+            description: pick(DESCRIPTION_KEY),
+            name: pick(NAME_KEY),
+        }
+    }
+
+    /// `meta.description` in `lang` (`vi_VN`, `vi-vn`: then `vi`), else English, else `None`.
+    pub(crate) fn get(&self, lang: &str) -> Option<String> {
+        in_lang(&self.description, lang)
+    }
+
+    /// `meta.name`, the human name, with the same fallbacks.
+    pub(crate) fn name(&self, lang: &str) -> Option<String> {
+        in_lang(&self.name, lang)
+    }
+}
+
+fn in_lang(map: &BTreeMap<String, String>, lang: &str) -> Option<String> {
+    let lang = lang.to_ascii_lowercase().replace('_', "-");
+    let primary = lang.split('-').next().unwrap_or_default();
+    [lang.as_str(), primary, FALLBACK_LANG]
+        .into_iter()
+        .find_map(|l| map.get(l))
+        .cloned()
+}
+
+/// What the installed list shows of a bundled plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginMeta {
+    pub name: String,
+    /// `meta.name` in the asked language; `None` when the plugin has none.
+    pub title: Option<String>,
+    pub version: String,
+    pub description: Option<String>,
+    pub author: Option<String>,
+}
+
 impl Theme {
     /// Loads `theme`, taking any template or locale key it lacks from `default` (the default
     /// theme; `None` when loading the default theme itself), with every option at its
@@ -268,6 +334,11 @@ impl Theme {
         }
         let strings = locale_strings(theme, default)?;
         let english = strings.get(FALLBACK_LANG).cloned().unwrap_or_default();
+        let descriptions = if default.is_some() {
+            Descriptions::from_strings(&locale_strings(theme, None)?)
+        } else {
+            Descriptions::from_strings(&strings)
+        };
         let tokens: BTreeSet<String> = manifest.colors.light.keys().cloned().collect();
         let schema = Schema::check(
             "theme.toml",
@@ -306,6 +377,8 @@ impl Theme {
             name: manifest.name,
             env,
             version: manifest.version,
+            author: manifest.author,
+            descriptions,
             schema,
             slots: manifest.slots,
             image_sizes: manifest
@@ -387,6 +460,44 @@ impl Theme {
     #[must_use]
     pub fn version(&self) -> Option<&str> {
         self.shared.version.as_deref()
+    }
+
+    /// `author` from `theme.toml`, when it says one.
+    #[must_use]
+    pub fn author(&self) -> Option<&str> {
+        self.shared.author.as_deref()
+    }
+
+    /// The theme's `meta.description` in `lang`, English as fallback.
+    #[must_use]
+    pub fn description(&self, lang: &str) -> Option<String> {
+        self.shared.descriptions.get(lang)
+    }
+
+    /// The theme's `meta.name` (human name) in `lang`, English as fallback.
+    #[must_use]
+    pub fn title(&self, lang: &str) -> Option<String> {
+        self.shared.descriptions.name(lang)
+    }
+
+    /// Name, version, author and description (in `lang`) of each bundled plugin that loaded,
+    /// ordered by name.
+    #[must_use]
+    pub fn plugin_meta(&self, lang: &str) -> Vec<PluginMeta> {
+        let mut all: Vec<PluginMeta> = self
+            .shared
+            .plugins
+            .iter()
+            .map(|p| PluginMeta {
+                name: p.name.clone(),
+                title: p.descriptions.name(lang),
+                version: p.version.clone(),
+                description: p.descriptions.get(lang),
+                author: p.author.clone(),
+            })
+            .collect();
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        all
     }
 
     /// The option declarations of this theme, or of bundled plugin `plugin`, as the JSON the
@@ -601,14 +712,14 @@ impl Theme {
                 posts,
                 older_url,
                 newer_url,
-            } => (
+            } => plain(
                 PageKind::Home,
-                site.description.clone(),
-                ser(HomeData {
+                site,
+                HomeData {
                     posts: entries(posts),
                     older_url: older_url.as_deref(),
                     newer_url: newer_url.as_deref(),
-                }),
+                },
             ),
             Body::Post {
                 post,
@@ -621,30 +732,30 @@ impl Theme {
                 posts,
                 older_url,
                 newer_url,
-            } => (
+            } => plain(
                 PageKind::Tag,
-                site.description.clone(),
-                ser(TagData {
+                site,
+                TagData {
                     tag,
                     posts: entries(posts),
                     older_url: older_url.as_deref(),
                     newer_url: newer_url.as_deref(),
-                }),
+                },
             ),
             Body::Author {
                 author,
                 posts,
                 older_url,
                 newer_url,
-            } => (
+            } => plain(
                 PageKind::Author,
-                site.description.clone(),
-                ser(AuthorData {
+                site,
+                AuthorData {
                     author,
                     posts: entries(posts),
                     older_url: older_url.as_deref(),
                     newer_url: newer_url.as_deref(),
-                }),
+                },
             ),
             Body::Series {
                 series,
@@ -666,33 +777,40 @@ impl Theme {
                 years,
                 older_url,
                 newer_url,
-            } => (
-                PageKind::Archive,
-                site.description.clone(),
-                ser(ArchiveData {
-                    year: *year,
-                    posts: entries(posts),
-                    years,
-                    older_url: older_url.as_deref(),
-                    newer_url: newer_url.as_deref(),
-                }),
+            } => archive_data(
+                site,
+                *year,
+                entries(posts),
+                years,
+                older_url.as_deref(),
+                newer_url.as_deref(),
             ),
-            Body::NotFound { recent } => (
+            Body::TagIndex { items } => plain(PageKind::TagIndex, site, IndexData { items }),
+            Body::SeriesIndex { items } => plain(PageKind::SeriesIndex, site, IndexData { items }),
+            Body::ArchiveIndex { years } => {
+                plain(PageKind::ArchiveIndex, site, YearsData { years })
+            }
+            Body::NotFound { recent } => plain(
                 PageKind::NotFound,
-                site.description.clone(),
-                ser(NotFoundData {
+                site,
+                NotFoundData {
                     posts: entries(recent),
-                }),
+                },
             ),
-            Body::Search { query, posts, more } => (
+            Body::Search { query, posts, more } => plain(
                 PageKind::Search,
-                site.description.clone(),
-                ser(SearchData {
-                    query,
-                    results: entries(posts),
-                    more: *more,
-                }),
+                site,
+                self.search_data(query, posts, *more),
             ),
+        }
+    }
+
+    /// The search page's template data.
+    fn search_data<'a>(&self, query: &'a str, posts: &[&'a Post], more: bool) -> SearchData<'a> {
+        SearchData {
+            query,
+            results: self.entries(posts),
+            more,
         }
     }
 
@@ -729,6 +847,19 @@ impl Theme {
             author: post.author.as_ref(),
             prev: link(prev),
             next: link(next),
+            related: post
+                .related
+                .iter()
+                .map(|r| {
+                    let date = civil(r.published_at);
+                    RelatedData {
+                        title: &r.title,
+                        url: &r.url,
+                        date_iso: format!("{:04}-{:02}-{:02}", date.0, date.1, date.2),
+                        date_display: self.date_display(&post.lang, date),
+                    }
+                })
+                .collect(),
         };
         let comments = comments.map(|c| self.comments(chrome, c));
         (
@@ -779,6 +910,9 @@ impl Theme {
             Body::Archive { year, .. } => {
                 Some(self.text(lang, keys::ARCHIVE_TITLE, &[("year", year.to_string())]))
             }
+            Body::TagIndex { .. } => Some(self.text(lang, keys::BROWSE_TAGS, &[])),
+            Body::SeriesIndex { .. } => Some(self.text(lang, keys::BROWSE_SERIES, &[])),
+            Body::ArchiveIndex { .. } => Some(self.text(lang, keys::BROWSE_ARCHIVE, &[])),
             _ => None,
         }
     }
@@ -973,6 +1107,16 @@ struct SeriesData<'a> {
 }
 
 #[derive(Serialize)]
+struct IndexData<'a> {
+    items: &'a [IndexItem],
+}
+
+#[derive(Serialize)]
+struct YearsData<'a> {
+    years: &'a [YearItem],
+}
+
+#[derive(Serialize)]
 struct ArchiveData<'a> {
     year: i32,
     posts: Vec<EntryData<'a>>,
@@ -1023,6 +1167,33 @@ fn html_formatter(
 
 fn write_error(e: std::fmt::Error) -> minijinja::Error {
     minijinja::Error::new(minijinja::ErrorKind::WriteFailure, e.to_string())
+}
+
+/// The year archive page's template data.
+fn archive_data<'a>(
+    site: &Site,
+    year: i32,
+    posts: Vec<EntryData<'a>>,
+    years: &'a [crate::Link],
+    older_url: Option<&'a str>,
+    newer_url: Option<&'a str>,
+) -> (PageKind, String, Value) {
+    plain(
+        PageKind::Archive,
+        site,
+        ArchiveData {
+            year,
+            posts,
+            years,
+            older_url,
+            newer_url,
+        },
+    )
+}
+
+/// A page with the site's description and no other meta of its own.
+fn plain(kind: PageKind, site: &Site, data: impl Serialize) -> (PageKind, String, Value) {
+    (kind, site.description.clone(), ser(data))
 }
 
 fn link(p: Option<&Post>) -> Option<LinkData<'_>> {
@@ -1205,6 +1376,8 @@ fn partial_env(
             slots: p.partials.iter().map(|(s, _)| s.clone()).collect(),
             name: p.name.clone(),
             version: p.version,
+            author: p.author,
+            descriptions: p.descriptions,
             schema: p.schema,
             catalogs: Arc::clone(&catalogs),
             css: p.css,

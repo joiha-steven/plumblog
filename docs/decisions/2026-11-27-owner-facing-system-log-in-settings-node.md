@@ -1,0 +1,1 @@
+- 2026-11-27 Owner-facing system log in Settings; Node.js is contributor-only.

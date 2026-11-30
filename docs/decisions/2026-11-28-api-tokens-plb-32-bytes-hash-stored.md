@@ -1,0 +1,1 @@
+- 2026-11-28 API tokens: `plb_` + 32 bytes, hash stored, scopes read < writer < owner capped by the current role, Bearer skips Origin and ignores the cookie, `/api/auth/*` session only; migration 0005 rebuilds `api_tokens` for `read`.

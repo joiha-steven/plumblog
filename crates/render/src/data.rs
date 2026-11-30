@@ -75,14 +75,54 @@ pub struct Site {
     pub rss_url: String,
     pub json_feed_url: String,
     pub icon_url: String,
+    /// The iOS home screen icon (`/apple-touch-icon.png`), only while one is stored for the
+    /// current icon; themes link it as `apple-touch-icon`.
+    pub touch_icon_url: Option<String>,
     /// Social card image when a page has no cover; site-relative or absolute.
     pub image_url: Option<String>,
     /// Named as the author in feeds and JSON-LD; the site itself when `None`.
     pub author: Option<String>,
     pub footer: String,
     pub nav: Vec<NavItem>,
+    /// The index pages that exist in the page's language; each `None` when it would be empty.
+    pub indexes: SiteIndexes,
     /// Every language the site offers, the default first; fewer than two shows no switcher.
     pub languages: Vec<SiteLanguage>,
+}
+
+/// Links to the tag, series and archive index pages (`/tag`, `/series`, `/archive`).
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SiteIndexes {
+    pub tags_url: Option<String>,
+    pub series_url: Option<String>,
+    pub archive_url: Option<String>,
+}
+
+/// One row of the tag or series index: the page, and how many posts it lists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct IndexItem {
+    pub name: String,
+    pub url: String,
+    /// A series' description; empty for a tag or a series without one.
+    pub description: String,
+    pub count: usize,
+}
+
+/// One row of the archive index.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct YearItem {
+    pub year: i32,
+    pub url: String,
+    pub count: usize,
+}
+
+/// A post related to the one on the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelatedPost {
+    pub title: String,
+    pub url: String,
+    /// Unix seconds, UTC.
+    pub published_at: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -150,6 +190,8 @@ pub struct Post {
     pub notices: Vec<Alternate>,
     /// Set on the post page only.
     pub series: Option<SeriesRef>,
+    /// Set on the post page only: posts sharing a tag, best first.
+    pub related: Vec<RelatedPost>,
     /// Set on the post page only; `None` for a static page. Feeds and lists leave it out.
     pub author: Option<AuthorRef>,
 }
@@ -196,6 +238,18 @@ pub enum Body<'a> {
         years: Vec<Link>,
         older_url: Option<String>,
         newer_url: Option<String>,
+    },
+    /// `/tag`: every tag of the page's language, in the order given.
+    TagIndex {
+        items: &'a [IndexItem],
+    },
+    /// `/series`: every series of the page's language, in the order given.
+    SeriesIndex {
+        items: &'a [IndexItem],
+    },
+    /// `/archive`: every year with posts, in the order given.
+    ArchiveIndex {
+        years: &'a [YearItem],
     },
     NotFound {
         recent: &'a [&'a Post],
@@ -301,6 +355,16 @@ pub(crate) struct PostData<'a> {
     pub author: Option<&'a AuthorRef>,
     pub prev: Option<LinkData<'a>>,
     pub next: Option<LinkData<'a>>,
+    pub related: Vec<RelatedData<'a>>,
+}
+
+/// One related post (title, link, date).
+#[derive(Serialize)]
+pub(crate) struct RelatedData<'a> {
+    pub title: &'a str,
+    pub url: &'a str,
+    pub date_iso: String,
+    pub date_display: String,
 }
 
 /// One line of a post's table of contents.

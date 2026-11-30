@@ -9,7 +9,7 @@ use plumblog_model::{
 };
 use plumblog_store::{
     MediaStore, NewRevision, Post, PostCursor, PostKind, PostOrder, PostQuery, PostStatus,
-    PostStore, PostSummary, SavePost, Saved, SettingsStore, valid_client_id,
+    PostStore, PostSummary, SavePost, Saved, SettingsStore, TaxonomyStore, valid_client_id,
 };
 use plumblog_syslog::EventKind;
 
@@ -188,6 +188,9 @@ fn summary_fields(p: &PostSummary) -> Vec<(&'static str, Out)> {
         ("author_id", Out::Int(p.author_id.0)),
         ("title", Out::Str(p.title.clone())),
         ("excerpt", Out::Str(p.excerpt.clone())),
+        // Unknown (a row not yet decided) reads as written: the admin then shows the text as
+        // the author's, never as a placeholder it may replace.
+        ("excerpt_auto", Out::Bool(p.excerpt_auto.unwrap_or(false))),
         ("word_count", Out::Int(p.word_count)),
         ("reading_minutes", Out::Int(p.reading_minutes)),
         ("pinned", Out::Bool(p.pinned)),
@@ -202,10 +205,27 @@ fn summary_fields(p: &PostSummary) -> Vec<(&'static str, Out)> {
     ]
 }
 
-/// A whole post: the summary plus its Markdown, HTML and the media its body uses, with the ids
-/// of shown media that lack sizes (the `notices` list).
-fn post_json_with(p: &Post, warnings: &[&str], unsized_media: &[i64]) -> String {
+/// A whole post: the summary plus its tag names (in `tags` order, so the editor draws its chips
+/// at once), Markdown, HTML and the media its body uses, with the ids of shown media that lack
+/// sizes (the `notices` list).
+fn post_json_with(
+    p: &Post,
+    tag_names: &[String],
+    warnings: &[&str],
+    unsized_media: &[i64],
+) -> String {
     let mut out = summary_fields(&PostSummary::from(p));
+    out.push((
+        "tag_names",
+        Out::Raw(format!(
+            "[{}]",
+            tag_names
+                .iter()
+                .map(|n| quote(n))
+                .collect::<Vec<_>>()
+                .join(",")
+        )),
+    ));
     out.push(("markdown", Out::Str(p.markdown.clone())));
     out.push(("html", Out::Str(p.html.clone())));
     out.push((
@@ -246,7 +266,7 @@ async fn answer(
     ctx: &Ctx,
     p: &Principal,
     status: u16,
-    post: &Post,
+    (post, tag_names): (&Post, &[String]),
     warnings: &[&str],
 ) -> Result<Reply> {
     let unsized_media = missing_sizes(ctx, post).await;
@@ -255,15 +275,23 @@ async fn answer(
     }
     Ok(Reply::json(
         status,
-        post_json_with(post, warnings, &unsized_media),
+        post_json_with(post, tag_names, warnings, &unsized_media),
     ))
 }
 
 /// The answer to a read or a replay of a save: the post with its notices computed again, never
 /// logged (the real write did that).
-async fn answer_again(ctx: &Ctx, status: u16, post: &Post, warnings: &[&str]) -> Reply {
+async fn answer_again(
+    ctx: &Ctx,
+    status: u16,
+    (post, tag_names): (&Post, &[String]),
+    warnings: &[&str],
+) -> Reply {
     let unsized_media = missing_sizes(ctx, post).await;
-    Reply::json(status, post_json_with(post, warnings, &unsized_media))
+    Reply::json(
+        status,
+        post_json_with(post, tag_names, warnings, &unsized_media),
+    )
 }
 
 /// The media a reader sees on a saved post: its body images and its cover, ascending.
@@ -359,7 +387,8 @@ fn decode_cursor(order: PostOrder, text: &str) -> Result<PostCursor> {
 /// `GET /api/v1/posts`: one page, any status (drafts and trash included: every caller here
 /// is signed in), keyset-paged. `next_cursor` is `null` on the last page.
 ///
-/// `counts` (posts per status, for the admin's filter pills) is sent on the first page only
+/// `counts` (posts per status, each stopping at `cap`, for the admin's sidebar and filter
+/// pills) is sent on the first page only
 /// (no `cursor`), `null` after. It follows `kind` and `lang` like the list, and nothing
 /// else: `status`, `tag`, `series` and `author` do not narrow it, because the pills show
 /// every status. It needs no filter of its own: the list already shows every status to any
@@ -404,6 +433,7 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
             ("scheduled", Out::Int(c.scheduled)),
             ("published", Out::Int(c.published)),
             ("trashed", Out::Int(c.trashed)),
+            ("cap", Out::Int(plumblog_store::COUNT_CAP)),
         ]))
     } else {
         Out::Null
@@ -426,10 +456,45 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     ))
 }
 
-/// `GET /api/v1/posts/<id>`, any status.
+/// `GET /api/v1/posts/<id>`, any status. The read the editor opens a post with, so it never
+/// answers an unknown `excerpt_auto`: an undecided row is decided here by the rule an update
+/// uses and written back (self-heal, once per post: one render and one write).
 pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    let post = ctx.store.get_post(PostId(input.id())).await?;
-    Ok(answer_again(ctx, 200, &post, &[]).await)
+    let (mut post, names) = ctx
+        .store
+        .get_post_with_tag_names(PostId(input.id()))
+        .await?;
+    decide_on_read(ctx, &mut post).await;
+    Ok(answer_again(ctx, 200, (&post, &names), &[]).await)
+}
+
+/// Decides an undecided excerpt for the answer and stores it if the row is still the one read.
+/// A failed or lost write is not the reader's problem: the answer holds the decision of the
+/// version it carries, and the row stays undecided for the next read, update or `blog` run.
+async fn decide_on_read(ctx: &Ctx, post: &mut Post) {
+    if post.excerpt_auto.is_some() {
+        return;
+    }
+    let auto = stored_is_auto(post, || render(&post.markdown).excerpt);
+    post.excerpt_auto = Some(auto);
+    match ctx
+        .store
+        .decide_excerpt_auto(post.id, post.version, auto)
+        .await
+    {
+        Ok(true) => worker::console_log!(
+            "[{}] post {}: undecided excerpt decided on read: {}",
+            ctx.request_id.as_str(),
+            post.id.0,
+            if auto { "automatic" } else { "written" }
+        ),
+        Ok(false) => {}
+        Err(e) => worker::console_error!(
+            "[{}] post {}: could not store the excerpt decision: {e}",
+            ctx.request_id.as_str(),
+            post.id.0
+        ),
+    }
 }
 
 /// The fields a create and an update share, checked.
@@ -485,10 +550,19 @@ fn render(markdown: &str) -> plumblog_markdown::Rendered {
 }
 
 /// Saves and maps a refused save: `Conflict` names `slug` or `lang` (the pair another post
-/// holds), and a bad reference (tag, series, cover, body media) stays `InvalidInput`.
+/// holds), and a bad reference (tag, series, cover, body media) stays `InvalidInput`, naming
+/// `series_id`, `cover_media_id` or `tags` when one of those is gone (deleted elsewhere while
+/// an editor held its id), so the admin can say which field to fix.
 async fn save(ctx: &Ctx, post: SavePost) -> Result<Saved> {
     let (lang_v, slug_v, id) = (post.lang.clone(), post.slug.clone(), post.id);
+    let refs = (post.series_id, post.cover_media_id, post.tag_ids.clone());
     match ctx.store.save_post_outcome(post).await {
+        Err(e) if e.code == ErrorCode::InvalidInput && e.field.is_none() => {
+            Err(match missing_ref(ctx, refs).await {
+                Some(field) => e.at(field),
+                None => e,
+            })
+        }
         Err(e) if e.code == ErrorCode::Conflict => {
             let other = ctx.store.find_post(&lang_v, &slug_v).await.ok().flatten();
             let field = match other {
@@ -499,6 +573,35 @@ async fn save(ctx: &Ctx, post: SavePost) -> Result<Saved> {
         }
         r => r,
     }
+}
+
+/// Tags read to find a deleted one after a refused save; past them the error names no field
+/// (the plain message), so a post with many tags stays inside the subrequest cap.
+const PROBE_TAGS: usize = 20;
+
+/// Which of a refused save's references no longer exists. Only on that failure path, so a save
+/// that goes through spends no read; reads stop at the first one found gone.
+async fn missing_ref(
+    ctx: &Ctx,
+    (series, cover, tags): (Option<SeriesId>, Option<MediaId>, Vec<TagId>),
+) -> Option<&'static str> {
+    let gone = |r: Result<()>| matches!(r, Err(e) if e.code == ErrorCode::NotFound);
+    if let Some(s) = series
+        && gone(ctx.store.get_series(s).await.map(drop))
+    {
+        return Some("series_id");
+    }
+    if let Some(m) = cover
+        && gone(ctx.store.get_media(m).await.map(drop))
+    {
+        return Some("cover_media_id");
+    }
+    for t in tags.into_iter().take(PROBE_TAGS) {
+        if gone(ctx.store.get_tag(t).await.map(drop)) {
+            return Some("tags");
+        }
+    }
+    None
 }
 
 fn warning_codes(r: &plumblog_markdown::Rendered) -> Vec<&'static str> {
@@ -561,10 +664,9 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let markdown = input.str("markdown").unwrap_or_default().to_owned();
     let r = render(&markdown);
     let text = post_body::plain_text(&r.html);
-    let excerpt = c
-        .excerpt
-        .filter(|e| !e.is_empty())
-        .unwrap_or_else(|| r.excerpt.clone());
+    let written = c.excerpt.filter(|e| !e.is_empty());
+    let excerpt_auto = Some(written.is_none());
+    let excerpt = written.unwrap_or_else(|| r.excerpt.clone());
     not_reserved(
         ctx,
         input.str("lang").unwrap_or_default(),
@@ -587,6 +689,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             markdown,
             toc_json: post_body::toc_json(&r.toc),
             excerpt,
+            excerpt_auto,
             word_count: post_body::word_count(&text),
             reading_minutes: i64::from(r.reading_minutes),
             pinned: input.bool("pinned").unwrap_or(false),
@@ -615,16 +718,16 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if !saved.wrote {
         return replay(ctx, saved.id, input.str("title")).await;
     }
-    let post = ctx.store.get_post(saved.id).await?;
+    let (post, names) = ctx.store.get_post_with_tag_names(saved.id).await?;
     log(ctx, p, "post.create", &post).await;
-    answer(ctx, p, 201, &post, &warning_codes(&r)).await
+    answer(ctx, p, 201, (&post, &names), &warning_codes(&r)).await
 }
 
 /// The answer to a repeated `client_id`: the post as the first create's 201 would show it
 /// now, its warnings from its stored Markdown. `title`: the request's, to spot a client that
 /// reused an id for another post (it gets the old post back, never a new one).
 async fn replay(ctx: &Ctx, id: PostId, title: Option<&str>) -> Result<Reply> {
-    let post = ctx.store.get_post(id).await?;
+    let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
     if title.is_some_and(|t| t != post.title) {
         worker::console_warn!(
             "[{}] POST post: client_id repeated with another title; answering post {} \
@@ -642,7 +745,7 @@ async fn replay(ctx: &Ctx, id: PostId, title: Option<&str>) -> Result<Reply> {
         );
     }
     let r = render(&post.markdown);
-    Ok(answer_again(ctx, 201, &post, &warning_codes(&r)).await)
+    Ok(answer_again(ctx, 201, (&post, &names), &warning_codes(&r)).await)
 }
 
 /// The derived body of an updated post.
@@ -652,40 +755,69 @@ struct Body {
     word_count: i64,
     reading_minutes: i64,
     excerpt: String,
+    excerpt_auto: Option<bool>,
     warnings: Vec<&'static str>,
 }
 
+/// Whether a stored excerpt is automatic. A row not yet decided (`None`, from before migration
+/// 0017) is automatic iff it equals the automatic excerpt of its stored Markdown, the rule
+/// `blog` backfills with; `auto_of_old` renders that Markdown only when it is asked for.
+fn stored_is_auto(old: &Post, auto_of_old: impl FnOnce() -> String) -> bool {
+    old.excerpt_auto
+        .unwrap_or_else(|| old.excerpt == auto_of_old())
+}
+
 /// A new Markdown body is rendered; without one the stored rendering stays (it may not come
-/// from this renderer, e.g. imported HTML). A written excerpt is kept until replaced; `""`
-/// or a new body without one gets the automatic excerpt.
+/// from this renderer, e.g. imported HTML). `excerpt`: `""` is the automatic excerpt, any other
+/// text a written one; absent keeps what the post has, so a written excerpt survives a new body
+/// (the admin's autosave sends only the body) and an automatic one follows it.
 fn body_for_update(old: &Post, markdown: Option<&str>, excerpt: Option<&str>) -> Body {
-    match markdown {
-        Some(md) => {
-            let r = render(md);
-            Body {
-                toc_json: post_body::toc_json(&r.toc),
-                word_count: post_body::word_count(&post_body::plain_text(&r.html)),
-                reading_minutes: i64::from(r.reading_minutes),
-                excerpt: match excerpt {
-                    Some(e) if !e.is_empty() => e.to_owned(),
-                    _ => r.excerpt.clone(),
-                },
-                warnings: warning_codes(&r),
-                html: r.html,
-            }
-        }
-        None => Body {
+    let Some(md) = markdown else {
+        let (excerpt, excerpt_auto) = match excerpt {
+            Some("") => (render(&old.markdown).excerpt, Some(true)),
+            Some(e) => (e.to_owned(), Some(false)),
+            // Neither the body nor the excerpt changes: an undecided row stays undecided
+            // rather than spend a render on it (Workers Free allows 10 ms of CPU).
+            None => (old.excerpt.clone(), old.excerpt_auto),
+        };
+        return Body {
             html: old.html.clone(),
             toc_json: old.toc_json.clone(),
             word_count: old.word_count,
             reading_minutes: old.reading_minutes,
-            excerpt: match excerpt {
-                Some("") => render(&old.markdown).excerpt,
-                Some(e) => e.to_owned(),
-                None => old.excerpt.clone(),
-            },
+            excerpt,
+            excerpt_auto,
             warnings: Vec::new(),
-        },
+        };
+    };
+    let r = render(md);
+    let (excerpt, excerpt_auto) = match excerpt {
+        Some("") => (r.excerpt.clone(), true),
+        Some(e) => (e.to_owned(), false),
+        None => {
+            // An unchanged body needs no second render.
+            let auto = stored_is_auto(old, || {
+                if md == old.markdown {
+                    r.excerpt.clone()
+                } else {
+                    render(&old.markdown).excerpt
+                }
+            });
+            if auto {
+                (r.excerpt.clone(), true)
+            } else {
+                (old.excerpt.clone(), false)
+            }
+        }
+    };
+    Body {
+        toc_json: post_body::toc_json(&r.toc),
+        word_count: post_body::word_count(&post_body::plain_text(&r.html)),
+        reading_minutes: i64::from(r.reading_minutes),
+        excerpt,
+        excerpt_auto: Some(excerpt_auto),
+        warnings: warning_codes(&r),
+        html: r.html,
     }
 }
 
@@ -747,6 +879,7 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         word_count,
         reading_minutes,
         excerpt,
+        excerpt_auto,
         warnings,
     } = body_for_update(&old, new_markdown, c.excerpt.as_deref());
     let title = c.title.unwrap_or_else(|| old.title.clone());
@@ -777,6 +910,7 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         html,
         toc_json,
         excerpt,
+        excerpt_auto,
         word_count,
         reading_minutes,
         pinned: input.bool("pinned").unwrap_or(old.pinned),
@@ -804,16 +938,16 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
                 ctx.request_id.as_str(),
                 id.0
             );
-            let post = ctx.store.get_post(id).await?;
-            return Ok(answer_again(ctx, 200, &post, &warnings).await);
+            let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
+            return Ok(answer_again(ctx, 200, (&post, &names), &warnings).await);
         }
         Ok(_) => {}
         Err(e) if e.code == ErrorCode::Conflict => return conflict(ctx, id, expected, e).await,
         Err(e) => return Err(e),
     }
-    let post = ctx.store.get_post(id).await?;
+    let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
     log(ctx, p, "post.update", &post).await;
-    answer(ctx, p, 200, &post, &warnings).await
+    answer(ctx, p, 200, (&post, &names), &warnings).await
 }
 
 /// A refused update: a stale version (another save won, maybe at the same moment) is a 409
@@ -857,14 +991,14 @@ pub async fn trash(ctx: &Ctx, p: &Principal, input: &Input, to_trash: bool) -> R
     } else {
         ctx.store.restore_post(post.id, ctx.now).await?;
     }
-    let post = ctx.store.get_post(post.id).await?;
+    let (post, names) = ctx.store.get_post_with_tag_names(post.id).await?;
     let action = if to_trash {
         "post.trash"
     } else {
         "post.restore"
     };
     log(ctx, p, action, &post).await;
-    Ok(answer_again(ctx, 200, &post, &[]).await)
+    Ok(answer_again(ctx, 200, (&post, &names), &[]).await)
 }
 
 /// `DELETE /api/v1/posts/<id>`: permanent, only from the trash.
@@ -881,7 +1015,8 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_cursor, encode_cursor, lang, post_json_with, published_at, slug, unsized_shown,
+        body_for_update, decode_cursor, encode_cursor, lang, post_json_with, published_at, render,
+        slug, unsized_shown,
     };
     use plumblog_model::ErrorCode;
     use plumblog_model::PostId;
@@ -963,6 +1098,7 @@ mod tests {
             html: html.to_owned(),
             toc_json: "[]".to_owned(),
             excerpt: String::new(),
+            excerpt_auto: Some(true),
             word_count: 0,
             reading_minutes: 0,
             pinned: false,
@@ -974,6 +1110,98 @@ mod tests {
             updated_at: 1,
             version: 1,
             tag_ids: Vec::new(),
+        }
+    }
+
+    /// A stored post whose excerpt is `excerpt` and whose flag is `auto`.
+    fn with_excerpt(markdown: &str, excerpt: &str, auto: Option<bool>) -> Post {
+        let mut p = post_with(PostStatus::Draft, "<p>old</p>", None);
+        p.markdown = markdown.to_owned();
+        p.excerpt = excerpt.to_owned();
+        p.excerpt_auto = auto;
+        p
+    }
+
+    fn excerpt_after(
+        old: &Post,
+        md: Option<&str>,
+        excerpt: Option<&str>,
+    ) -> (String, Option<bool>) {
+        let b = body_for_update(old, md, excerpt);
+        (b.excerpt, b.excerpt_auto)
+    }
+
+    #[test]
+    fn update_keeps_a_written_excerpt_and_lets_an_automatic_one_follow() {
+        let auto_old = render("Old body.").excerpt;
+        let written = with_excerpt("Old body.", "Mine.", Some(false));
+        let auto = with_excerpt("Old body.", &auto_old, Some(true));
+        let new = Some("New body.");
+        let w = |s: &str| (s.to_owned(), Some(false));
+        let a = |s: &str| (s.to_owned(), Some(true));
+
+        // Markdown only (the admin's autosave): written survives, automatic follows.
+        assert_eq!(excerpt_after(&written, new, None), w("Mine."));
+        assert_eq!(excerpt_after(&auto, new, None), a("New body."));
+        // "" is automatic, from the new body or else the stored one.
+        assert_eq!(excerpt_after(&written, new, Some("")), a("New body."));
+        assert_eq!(excerpt_after(&written, None, Some("")), a("Old body."));
+        // Text is written, whatever the post had.
+        assert_eq!(excerpt_after(&auto, new, Some("X.")), w("X."));
+        assert_eq!(excerpt_after(&auto, None, Some("X.")), w("X."));
+        // Neither given: nothing about the excerpt changes.
+        assert_eq!(excerpt_after(&written, None, None), w("Mine."));
+        assert_eq!(excerpt_after(&auto, None, None), a(&auto_old));
+    }
+
+    #[test]
+    fn an_undecided_row_is_decided_against_its_stored_markdown() {
+        let auto_old = render("Old body.").excerpt;
+        let was_auto = with_excerpt("Old body.", &auto_old, None);
+        let was_written = with_excerpt("Old body.", "Mine.", None);
+        // A new body: decided and written back (self-heal).
+        assert_eq!(
+            excerpt_after(&was_auto, Some("New body."), None),
+            ("New body.".to_owned(), Some(true))
+        );
+        assert_eq!(
+            excerpt_after(&was_written, Some("New body."), None),
+            ("Mine.".to_owned(), Some(false))
+        );
+        // The same body again: decided from the one render.
+        assert_eq!(
+            excerpt_after(&was_written, Some("Old body."), None),
+            ("Mine.".to_owned(), Some(false))
+        );
+        assert_eq!(
+            excerpt_after(&was_auto, Some("Old body."), None),
+            (auto_old.clone(), Some(true))
+        );
+        // Nothing about the excerpt changes: stays undecided, no render spent.
+        assert_eq!(
+            excerpt_after(&was_written, None, None),
+            ("Mine.".to_owned(), None)
+        );
+        // An explicit excerpt decides it without looking at the old one.
+        assert_eq!(
+            excerpt_after(&was_written, None, Some("")),
+            (auto_old, Some(true))
+        );
+    }
+
+    #[test]
+    fn json_reads_an_undecided_excerpt_as_written() {
+        for (stored, shown) in [(Some(true), true), (Some(false), false), (None, false)] {
+            let p = with_excerpt("x", "x", stored);
+            let fields = super::summary_fields(&plumblog_store::PostSummary::from(&p));
+            let got = fields
+                .iter()
+                .find(|(k, _)| *k == "excerpt_auto")
+                .map(|(_, v)| v);
+            assert!(
+                matches!(got, Some(super::Out::Bool(b)) if *b == shown),
+                "{stored:?}"
+            );
         }
     }
 
@@ -1029,9 +1257,9 @@ mod tests {
     #[test]
     fn notices_are_in_the_json_when_there_are_any() {
         let post = post_with(PostStatus::Published, "", None);
-        assert!(post_json_with(&post, &[], &[]).contains(r#""notices":[]"#));
+        assert!(post_json_with(&post, &[], &[], &[]).contains(r#""notices":[]"#));
         assert!(
-            post_json_with(&post, &[], &[3, 5])
+            post_json_with(&post, &[], &[], &[3, 5])
                 .contains(r#""notices":[{"code":"media.missing_sizes","ids":[3,5]}]"#)
         );
     }

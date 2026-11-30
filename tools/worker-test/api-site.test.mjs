@@ -192,7 +192,7 @@ describe("api v1 site", () => {
     assert.ok(put.fields.some((f) => f.name === "value" && f.type === "json"));
     for (const method of ["PUT", "DELETE"]) {
       const r2 = r.json.routes.find((x) => x.method === method && x.path === "/api/v1/settings/{key}");
-      assert.deepEqual(r2.session_only_keys, ["origin", "turnstile_site_key"], method);
+      assert.deepEqual(r2.session_only_keys, ["origin", "turnstile_site_key", "upload_daily_bytes"], method);
     }
     const opts = (kind) => r.json.routes.find((x) => x.method === "GET" && x.path === `/api/v1/${kind}/{name}/options`);
     assert.equal(opts("plugins").access, "plugin.manage");
@@ -589,6 +589,23 @@ describe("api v1 site", () => {
     assert.equal(settingRow("origin"), undefined);
   });
 
+  test("settings: the site Comments switch (site_comments) is owner only and takes only a boolean", async () => {
+    const path = "/api/v1/settings/site_comments";
+    assert.equal(settingRow("site_comments"), undefined, "unset reads as on");
+    for (const as of [AS.readToken, AS.writerToken, AS.writerSession]) {
+      assertError(await api(w, "PUT", path, { as, body: { value: false } }), 403, "auth.forbidden");
+    }
+    assert.equal(settingRow("site_comments"), undefined);
+    for (const value of ["off", 0, null, "false"]) {
+      assertError(await api(w, "PUT", path, { as: AS.ownerToken, body: { value } }), 400, "input.invalid", "value");
+    }
+    assert.equal((await api(w, "PUT", path, { as: AS.ownerSession, body: { value: false } })).status, 204);
+    assert.equal(settingRow("site_comments"), "false");
+    assert.equal((await api(w, "PUT", path, { as: AS.ownerSession, body: { value: true } })).status, 204);
+    assert.equal(settingRow("site_comments"), "true");
+    assert.equal((await api(w, "DELETE", path, { as: AS.ownerSession })).status, 204);
+  });
+
   test("settings: turnstile_site_key is session only; a leaked owner token cannot turn Turnstile off", async () => {
     const path = "/api/v1/settings/turnstile_site_key";
     for (const as of [AS.ownerToken, AS.writerToken, AS.readToken]) {
@@ -649,11 +666,21 @@ describe("api v1 site", () => {
     // Options of one owner kind never leak into the other.
     await api(w, "PUT", "/api/v1/themes/spring/options/only_theme", { as: AS.ownerToken, body: { value: true } });
     assert.deepEqual((await api(w, "GET", "/api/v1/plugins/spring/options", { as: AS.ownerToken })).json.options, {});
-    for (const enabled of [true, false]) {
-      assert.equal((await api(w, "PUT", "/api/v1/plugins/reading-time", { as: AS.ownerToken, body: { enabled } })).status, 204);
-      const list = await api(w, "GET", "/api/v1/plugins", { as: AS.readToken });
-      assert.deepEqual(list.json.plugins.map((p) => [p.name, p.enabled, p.disabled_reason]), [["reading-time", enabled, null]]);
-    }
+    // A plugin that is not bundled cannot be enabled, and nothing is stored.
+    const bundled = (await api(w, "GET", "/api/v1/plugins", { as: AS.readToken })).json.plugins.map((p) => p.name);
+    assert.ok(!bundled.includes("reading-time"));
+    assertError(await api(w, "PUT", "/api/v1/plugins/reading-time", { as: AS.ownerToken, body: { enabled: true } }), 404, "store.not_found", "name");
+    assert.deepEqual(w.query("SELECT id FROM plugins WHERE id = 'reading-time'"), []);
+    // A stored state of a plugin that is no longer bundled can still be switched off, and is
+    // listed as unavailable.
+    w.exec("INSERT INTO plugins (id, enabled, disabled_reason, updated_at) VALUES ('reading-time', 1, NULL, 5)");
+    assert.equal((await api(w, "PUT", "/api/v1/plugins/reading-time", { as: AS.ownerToken, body: { enabled: false } })).status, 204);
+    const list = await api(w, "GET", "/api/v1/plugins", { as: AS.readToken });
+    // Bundled first, then the stored state of a plugin no longer bundled.
+    assert.deepEqual(list.json.plugins.slice(0, -1).map((p) => p.name), bundled);
+    assert.deepEqual(list.json.plugins.slice(-1).map((p) => [p.name, p.enabled, p.disabled_reason, p.available, p.version, p.description, p.author]), [
+      ["reading-time", false, null, false, null, null, null],
+    ]);
     assertError(await api(w, "PUT", "/api/v1/plugins/reading-time", { as: AS.ownerToken, body: { enabled: "yes" } }), 400, "input.invalid", "enabled");
   });
 

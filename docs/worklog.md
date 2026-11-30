@@ -1,7 +1,47 @@
 # Work log
 
-What got done, day by day, newest first. Short: the why behind a choice belongs in the decision
-log of `docs/ARCHITECTURE.md`, the detail in the PR or issue. Update it when a work session ends.
+What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
+file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
+
+## 2026-11-30
+
+Done:
+- **Site icon and social image fields (#217).** Settings > General has both: an address, "Choose from Media", a light/dark icon preview and a 1.91:1 card preview, the shared rule shown inline. `PUT /api/v1/settings/site_icon` and `site_image` now refuse bad values (400 `input.invalid`), by the same predicate the reader uses, moved to `crates/model`; one JSON file of cases is run by the Rust and admin tests.
+- **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
+  cover image and excerpt without the CLI. They are saved with the text: local draft first, then
+  autosave (draft) or Update (live post). Review fixes: a tag is picked by its name, never by its
+  slug (C++ no longer attaches C, a Russian name no longer a Japanese one); a held address offers `-2`; the editor's
+  post read decides an unknown excerpt flag and stores it; the excerpt stops at 1,000 characters;
+  a save refused for a deleted series, cover or tag names the field.
+- **Daily upload limit in the admin.** `GET /api/v1/media/usage` (owner and writer), a "Daily
+  upload limit" field with today's use in Settings > General, plain messages when an upload or
+  the "make sizes" run hits the cap, and one retry of a write after `Retry-After` when the
+  per-minute limit refuses it.
+- **Installed themes and plugins in Settings (option B, part 1).** Appearance lists the themes and Plugins lists every bundled plugin with version, translated description and author; the API and MCP lists carry the same (`?lang=`). Three sample plugins (`reading-progress`, `back-to-top`, `external-links`) and a plugin-writing guide (`guides/plugin-writing.md`). Part 2 (choosing the active theme in the admin, with the deploy smoke check following the choice) is next.
+- **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
+  the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
+- **PNG icons (#216).** The admin draws `/apple-touch-icon.png` (180, on the theme plate) and `/icon-192.png`, `/icon-512.png` on a canvas when Settings opens or a title or Appearance save changes the mark, and uploads them (`PUT /api/v1/site/icons/{size}`, owner). The reader links and serves each only while its stored inputs hash is current (about 5 us per render); stale is today's SVG-only output. CLI-only sites get them after the owner opens Settings once.
+- **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
+  Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
+  keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).
+- **Admin sidebar sub-items.** Drafts / Scheduled / Published (Trash while it has posts) with
+  counts and up to 8 recent, frequent tags under Posts, "All tags" popover, tag filter `?tag=`; filter row
+  counts below 1100 px. Status counts now capped at 1000 per status, new `GET /api/v1/tags/top`,
+  both with bounded reads pinned by tests.
+- **Webhook secret rotation (#210).** Settings > Webhooks has "New secret" on each webhook: it asks first, says the receiver rejects deliveries until the new secret is pasted there, then shows the new secret once with Copy. API `POST /api/v1/webhooks/{id}/secret` and MCP `webhook_rotate_secret`, owner only. No overlap: the old secret stops at once; queued deliveries go out signed with the new one.
+- **Webhooks show their last delivery (#209).** Settings > Webhooks says, per webhook, what the latest delivery was, when it was queued, and whether it was delivered, is waiting, will retry or was given up, with the reason in words. One D1 read, one delivery row per webhook; the payload and secret never leave the server.
+- **Reader gaps closed (#191, #193, #194, #203, #206).** Readers now get:
+  - A language switcher, and a "not translated yet" page that shows the original.
+  - An automatic table of contents.
+  - Author pages and a byline.
+  - A site icon (tab and maskable drawings), a manifest and a default social image.
+  - Tag, series and archive index pages linked from the footer, and related posts.
+  - Renamed posts and authors keep their old URLs: chains up to 5 hops, edge-cached deterministic redirects, and the query kept on every redirect.
+
+  Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
+- Open follow-ups:
+  - #207: index counters, which also replace the windowed footer presence flags.
+  - Design audit items 12 (date column width) and 21 (title balance) are not started.
 
 ## 2026-11-29
 
@@ -36,6 +76,11 @@ Done:
   - Setup language fix (#127).
   - Theme tag smoke check (#118).
   - Theme push carries fonts (#153, #110 verified on a throwaway site).
+  - A killed `blog` run no longer blocks the folder (#200): `.blog-deploy.lock` is an OS file
+    lock the kernel frees when a run ends however it ends; a held lock refuses, naming the
+    holder's pid, host, start and command. Network drives may ignore it: one machine per folder.
+    Windows is unverified until the first release run tests it; older `blog` versions refuse a
+    folder with the file (CHANGELOG.md).
 - **CI and checks.**
   - Two CI shards, ~11 min (#169, #170).
   - Machine-wide check lock (#155).

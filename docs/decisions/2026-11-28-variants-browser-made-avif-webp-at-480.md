@@ -1,0 +1,1 @@
+- 2026-11-28 Variants: browser-made AVIF+WebP at 480/960/1600/2400 px, AVIF wasm encoder as its own lazy chunk (budget 1.5 MB gzip, first upload only), native toBlob first, original-only fallback; stored by POST /api/v1/media/{id}/variants; not an MCP tool.

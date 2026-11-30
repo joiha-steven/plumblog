@@ -29,6 +29,9 @@ scripts/check-lock-test || fail "check lock tests (above)"
 step "drill teardown"
 scripts/drill-teardown-test || fail "drill teardown tests (above)"
 
+step "admin CSS check tests"
+scripts/check-admin-css-test || fail "admin CSS check tests (above)"
+
 step "fmt"
 cargo fmt --all --check || fail "rustfmt: run 'cargo fmt --all'"
 
@@ -105,7 +108,7 @@ worker   futures-core           # Stream trait to read theme.json in bounded chu
 worker   roxmltree              # tests only: feeds and sitemap parse as real XML
 worker   rusqlite               # tests only: EXPLAIN QUERY PLAN of every reader query
 worker   serde_json             # tests only: edits the JSON form of the embedded theme
-model    serde_json             # tests only: reads tests/sizes-cases.json, the cases the admin node tests run too
+model    serde_json             # tests only: reads tests/sizes-cases.json and site-image-cases.json, the cases the admin node tests run too
 cli      clap                   # argument parsing for the `blog` binary
 cli      ureq                   # blocking HTTPS to the Cloudflare REST API (setup, deploy)
 cli      serde                  # typed Cloudflare API responses
@@ -117,6 +120,7 @@ cli      miniz_oxide            # DEFLATE for release .tar.gz/.zip (pure Rust)
 cli      md-5                   # MD5 of R2 objects: single-part ETags (`blog backup`, later restore)
 cli      rusqlite               # tests only: the fake D1 runs real SQLite
 markdown unicode-normalization  # NFC before heading ids (pure Rust, no I/O)
+model unicode-normalization  # NFD before the tag sort key, so composed and decomposed names sort alike (pure Rust, no I/O)
 render   minijinja              # theme templates (pure Rust, no I/O)
 render   toml                   # feature `toml` only: TOML -> JSON for blog and the Worker build script, never in the wasm
 render   serde                  # typed theme manifest and template data
@@ -200,8 +204,12 @@ for f in "${files[@]}"; do
     README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|docs/ARCHITECTURE.md) ;;
     # The owner reads progress here (asked for it 2026-11-29); one file, not a notes folder.
     docs/worklog.md) ;;
+    # One file per decision, so parallel PRs never edit one shared log (step "decision files").
+    docs/decisions/*.md) ;;
     guides/*/*) case "$f" in *.md) bad+="$f "; echo "  guides must be top level: $f" ;; esac ;;
     guides/*.md) ;;
+    # A bundled plugin's README for people (the loader allows exactly this one root file).
+    plugins/*/README.md) ;;
     # Renderer fixtures are Markdown input, not docs; byte-exact output needs real .md files.
     crates/markdown/tests/fixtures/*.md) ;;
     # Repeated workflows (3+ times) become skills; one SKILL.md per skill folder, nothing else.
@@ -210,13 +218,34 @@ for f in "${files[@]}"; do
     *.md) bad+="$f "; echo "  not allowed: $f" ;;
   esac
 done
-[ -z "$bad" ] || fail "markdown outside allowlist (fixed files, top-level guides/*.md, .claude/skills/<name>/SKILL.md): $bad"
+[ -z "$bad" ] || fail "markdown outside allowlist (fixed files, top-level guides/*.md, plugins/<name>/README.md, .claude/skills/<name>/SKILL.md): $bad"
+
+step "decision files"
+# Decisions were one shared list at the end of docs/ARCHITECTURE.md; every PR appended to it, so
+# every merge made all open PRs conflict. Now one file each, and the list must not come back.
+bad=""
+for f in "${files[@]}"; do
+  case "$f" in
+    docs/decisions/*)
+      name=${f#docs/decisions/}
+      if ! [[ "$name" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*\.md$ ]]; then
+        bad+="$f "; echo "  name must be YYYY-MM-DD-<lowercase-slug>.md: $f"
+      elif [ -e "$f" ] && ! grep -q '[^[:space:]]' "$f"; then
+        bad+="$f "; echo "  empty decision file: $f"
+      fi ;;
+  esac
+done
+if grep -nE '^- [0-9]{4}-[0-9]{2}-[0-9]{2} ' docs/ARCHITECTURE.md; then
+  bad+="docs/ARCHITECTURE.md "; echo "  dated decision lines in ARCHITECTURE: move each to docs/decisions/"
+fi
+[ -z "$bad" ] || fail "decision files: $bad"
 
 step "english-only paths"
 bad=""
 for f in "${files[@]}"; do
   case "$f" in
     README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|LICENSE|NOTICE|Cargo.toml|Cargo.lock|docs/ARCHITECTURE.md) continue ;;
+    plugins/*/README.md) printf '%s' "$f" | LC_ALL=C grep -Eq '^plugins/[a-z0-9-]+/README\.md$' && continue ;;
   esac
   case "$f" in *$'\n'*) bad+="newline-in-path "; echo "  bad path (newline): ${f//$'\n'/\\n}"; continue ;; esac
   rc=0
@@ -230,17 +259,17 @@ done
 step "english-only source"
 bad=""
 for f in "${files[@]}"; do
-  # Themes ship their own UI text (themes/<name>/locales/), so a theme zip is self-contained.
+  # Themes and plugins ship their own UI text (their locales/), so a zip is self-contained.
   # Renderer fixtures must hold real Vietnamese, Russian and Chinese text to test it.
   # The admin mock's posts must hold real Vietnamese to show how writing in it looks.
-  case "$f" in locales/*|guides/*|themes/*/locales/*|crates/markdown/tests/fixtures/*|web/admin/fixtures/*|LICENSE) continue ;; esac
+  case "$f" in locales/*|guides/*|themes/*/locales/*|plugins/*/locales/*|crates/markdown/tests/fixtures/*|web/admin/fixtures/*|LICENSE) continue ;; esac
   rc=0
   # -I skips binary files; the class allows printable ASCII plus whitespace.
   hits=$(LC_ALL=C grep -nI '[^ -~[:space:]]' "$f") || rc=$?
   [ "$rc" -le 1 ] || fail "grep error while scanning $f"
   if [ "$rc" -eq 0 ]; then bad+="$f "; echo "$hits" | sed "s|^|  $f:|" | cut -c1-120; fi
 done
-[ -z "$bad" ] || fail "non-ASCII characters outside locales/, themes/*/locales/ and guides/: $bad"
+[ -z "$bad" ] || fail "non-ASCII characters outside locales/, themes/*/locales/, plugins/*/locales/ and guides/: $bad"
 
 step "no uppercase styling in web/ and themes/"
 # All-caps and small-caps are hard to read, worst for Vietnamese diacritics; write words in normal case.

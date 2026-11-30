@@ -1,0 +1,1 @@
+- 2026-11-28 TOML stays out of the Worker (issue #65): themes, plugins and locales are authored in TOML but the Worker loads JSON, converted at build time (embedded files) or by `blog theme push` (pushed ones). `THEME_API` is 2, the first released format, so there is no conversion from 1. Comments in TOML do not reach the document, so they no longer count toward its size cap.

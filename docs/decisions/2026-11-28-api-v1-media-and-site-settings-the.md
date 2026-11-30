@@ -1,0 +1,1 @@
+- 2026-11-28 API v1 media and site settings: the upload body is the original bytes (20 MiB cap, read only after the access check), magic bytes and header size checked, R2 written before D1 and removed after it; redirects, settings and options are owner routes, internal settings and `site_id` never writable; word counts use the renderer's counter.

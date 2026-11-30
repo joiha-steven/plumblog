@@ -1,0 +1,1 @@
+- 2026-11-27 minimal theme first, font Inter with unicode-range subsets; footnotes as sidenotes.

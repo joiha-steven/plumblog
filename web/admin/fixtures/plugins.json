@@ -1,16 +1,48 @@
 {
   "plugins": [
     {
-      "name": "newsletter",
+      "name": "back-to-top",
+      "title": "Back to top",
+      "version": "0.1.0",
+      "description": "A button that appears after one screen of scrolling and takes the reader back to the top.",
+      "author": "plumblog",
+      "enabled": false,
+      "disabled_reason": null,
+      "updated_at": null,
+      "available": true
+    },
+    {
+      "name": "external-links",
+      "title": "External links",
+      "version": "0.1.0",
+      "description": "Marks links to other sites in a post with a small arrow, and can open them in a new tab.",
+      "author": "plumblog",
       "enabled": true,
       "disabled_reason": null,
-      "updated_at": 1795000000
+      "updated_at": 1795100000,
+      "available": true
     },
     {
       "name": "reading-progress",
+      "title": "Reading progress",
+      "version": "0.1.0",
+      "description": "A thin bar at the top of each post that fills as the reader scrolls through it.",
+      "author": "plumblog",
       "enabled": false,
       "disabled_reason": "its partial failed to render three times in a row",
-      "updated_at": 1795100000
+      "updated_at": 1795200000,
+      "available": true
+    },
+    {
+      "name": "newsletter",
+      "title": null,
+      "version": null,
+      "description": null,
+      "author": null,
+      "enabled": true,
+      "disabled_reason": null,
+      "updated_at": 1795000000,
+      "available": false
     }
   ],
   "declarations": {
@@ -289,43 +321,36 @@
     "reading-progress": {
       "en": {
         "name": "reading-progress",
-        "version": "0.3.1",
+        "version": "0.1.0",
         "lang": "en",
         "groups": [],
         "options": [
           {
-            "key": "thin",
-            "label": "Thin bar",
-            "help": null,
-            "type": "toggle",
-            "label_key": "options.thin",
-            "help_key": null,
+            "key": "thickness",
+            "label": "Bar thickness",
+            "help": "How tall the progress bar is.",
+            "type": "choice",
+            "label_key": "options.thickness",
+            "help_key": "options.thickness_help",
             "group": null,
             "icon": null,
             "token": null,
             "min": null,
             "max": null,
             "step": null,
-            "default": false,
-            "choices": [],
-            "max_len": null,
-            "max_items": null
-          },
-          {
-            "key": "height",
-            "label": "Bar height (px)",
-            "help": "From 2 to 8.",
-            "type": "number",
-            "label_key": "options.height",
-            "help_key": "options.height_help",
-            "group": null,
-            "icon": null,
-            "token": null,
-            "min": 2,
-            "max": 8,
-            "step": 1,
-            "default": 3,
-            "choices": [],
+            "default": "thin",
+            "choices": [
+              {
+                "label": "Thin",
+                "value": "thin",
+                "label_key": "options.thickness_thin"
+              },
+              {
+                "label": "Thick",
+                "value": "thick",
+                "label_key": "options.thickness_thick"
+              }
+            ],
             "max_len": null,
             "max_items": null
           }
@@ -333,17 +358,56 @@
       },
       "vi": {
         "name": "reading-progress",
-        "version": "0.3.1",
+        "version": "0.1.0",
         "lang": "vi",
         "groups": [],
         "options": [
           {
-            "key": "thin",
-            "label": "Thanh mảnh",
-            "help": null,
+            "key": "thickness",
+            "label": "Độ dày thanh",
+            "help": "Chiều cao của thanh tiến độ.",
+            "type": "choice",
+            "label_key": "options.thickness",
+            "help_key": "options.thickness_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "default": "thin",
+            "choices": [
+              {
+                "label": "Mỏng",
+                "value": "thin",
+                "label_key": "options.thickness_thin"
+              },
+              {
+                "label": "Dày",
+                "value": "thick",
+                "label_key": "options.thickness_thick"
+              }
+            ],
+            "max_len": null,
+            "max_items": null
+          }
+        ]
+      }
+    },
+    "back-to-top": {
+      "en": {
+        "name": "back-to-top",
+        "version": "0.1.0",
+        "lang": "en",
+        "groups": [],
+        "options": [
+          {
+            "key": "posts_only",
+            "label": "Posts only",
+            "help": "Show the button on post pages only, not on the home page or lists.",
             "type": "toggle",
-            "label_key": "options.thin",
-            "help_key": null,
+            "label_key": "options.posts_only",
+            "help_key": "options.posts_only_help",
             "group": null,
             "icon": null,
             "token": null,
@@ -354,21 +418,83 @@
             "choices": [],
             "max_len": null,
             "max_items": null
-          },
+          }
+        ]
+      },
+      "vi": {
+        "name": "back-to-top",
+        "version": "0.1.0",
+        "lang": "vi",
+        "groups": [],
+        "options": [
           {
-            "key": "height",
-            "label": "Độ cao thanh (px)",
-            "help": "Từ 2 đến 8.",
-            "type": "number",
-            "label_key": "options.height",
-            "help_key": "options.height_help",
+            "key": "posts_only",
+            "label": "Chỉ trong bài viết",
+            "help": "Chỉ hiện nút ở trang bài viết, không hiện ở trang chủ hay danh sách.",
+            "type": "toggle",
+            "label_key": "options.posts_only",
+            "help_key": "options.posts_only_help",
             "group": null,
             "icon": null,
             "token": null,
-            "min": 2,
-            "max": 8,
-            "step": 1,
-            "default": 3,
+            "min": null,
+            "max": null,
+            "step": null,
+            "default": false,
+            "choices": [],
+            "max_len": null,
+            "max_items": null
+          }
+        ]
+      }
+    },
+    "external-links": {
+      "en": {
+        "name": "external-links",
+        "version": "0.1.0",
+        "lang": "en",
+        "groups": [],
+        "options": [
+          {
+            "key": "new_tab",
+            "label": "Open in a new tab",
+            "help": "Links to other sites open in a new tab.",
+            "type": "toggle",
+            "label_key": "options.new_tab",
+            "help_key": "options.new_tab_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "default": false,
+            "choices": [],
+            "max_len": null,
+            "max_items": null
+          }
+        ]
+      },
+      "vi": {
+        "name": "external-links",
+        "version": "0.1.0",
+        "lang": "vi",
+        "groups": [],
+        "options": [
+          {
+            "key": "new_tab",
+            "label": "Mở trong tab mới",
+            "help": "Liên kết tới trang khác sẽ mở trong tab mới.",
+            "type": "toggle",
+            "label_key": "options.new_tab",
+            "help_key": "options.new_tab_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "default": false,
             "choices": [],
             "max_len": null,
             "max_items": null
@@ -386,6 +512,18 @@
         "Bluesky"
       ]
     },
-    "reading-progress": {}
+    "reading-progress": {},
+    "back-to-top": {},
+    "external-links": {}
+  },
+  "description_vi": {
+    "back-to-top": "Nút hiện ra sau khi cuộn hết một màn hình, đưa người đọc về đầu trang.",
+    "external-links": "Đánh dấu các liên kết sang trang khác trong bài bằng một mũi tên nhỏ, và có thể mở chúng trong thẻ mới.",
+    "reading-progress": "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài."
+  },
+  "title_vi": {
+    "back-to-top": "Về đầu trang",
+    "external-links": "Liên kết ra ngoài",
+    "reading-progress": "Tiến độ đọc"
   }
 }

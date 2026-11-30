@@ -8,10 +8,13 @@
 //! left behind is logged with its key.
 
 use plumblog_auth::{Crypto, base64url};
-use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT, MAX_MEDIA_BODY, MEDIA_MIMES};
+use plumblog_model::api::{
+    DEFAULT_LIMIT, DEFAULT_UPLOAD_DAILY_BYTES, INT_SETTINGS, MAX_LIMIT, MAX_MEDIA_BODY,
+    MEDIA_MIMES, UPLOAD_DAILY_BYTES_SETTING,
+};
 use plumblog_model::sizes::{self, Stored};
 use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, image};
-use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia};
+use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia, SettingsStore};
 use worker::js_sys::Reflect;
 use worker::wasm_bindgen::JsValue;
 use worker::{Bucket, HttpMetadata};
@@ -26,6 +29,84 @@ const MAX_ALT: usize = 1000;
 const MAX_NAME: usize = 100;
 /// Largest side accepted, a sanity bound well past any camera.
 const MAX_SIDE: i64 = 1 << 16;
+
+/// One UTC day, the period of the upload cap.
+const DAY_MS: i64 = 86_400_000;
+
+/// The daily upload cap: the `upload_daily_bytes` setting, else the default. A stored value
+/// out of range (written before the check, or by hand) is logged and the default used.
+async fn daily_cap(ctx: &Ctx) -> Result<i64> {
+    let Some(text) = ctx.store.get_setting(UPLOAD_DAILY_BYTES_SETTING).await? else {
+        return Ok(DEFAULT_UPLOAD_DAILY_BYTES);
+    };
+    let range = INT_SETTINGS
+        .iter()
+        .find(|s| s.key == UPLOAD_DAILY_BYTES_SETTING)
+        .map_or(0..=i64::MAX, |s| s.min..=s.max);
+    match text.trim().parse::<i64>() {
+        Ok(n) if range.contains(&n) => Ok(n),
+        _ => {
+            worker::console_error!(
+                "[{}] setting {UPLOAD_DAILY_BYTES_SETTING} is not an integer in range; \
+                 using the default {DEFAULT_UPLOAD_DAILY_BYTES}",
+                ctx.request_id.as_str()
+            );
+            Ok(DEFAULT_UPLOAD_DAILY_BYTES)
+        }
+    }
+}
+
+/// Reserves `bytes` of today's upload cap before anything goes to R2; the day reserved on.
+/// A refusal is a Worker log line, a system log entry at most once a minute per caller
+/// (`v1::log_refusal`), and an error carrying the cap, what is left today and when it resets.
+async fn reserve(ctx: &Ctx, p: &Principal, bytes: i64) -> Result<i64> {
+    let day = ctx.now.div_euclid(DAY_MS);
+    let cap = daily_cap(ctx).await?;
+    if ctx.store.reserve_upload_bytes(day, bytes, cap).await? {
+        return Ok(day);
+    }
+    let used = ctx.store.upload_bytes(day).await?;
+    worker::console_log!(
+        "[{}] media.daily_quota {bytes} bytes, {used} of {cap} used",
+        ctx.request_id.as_str()
+    );
+    super::log_refusal(ctx, p, ErrorCode::UploadQuota, UPLOAD_DAILY_BYTES_SETTING).await;
+    Err(Error::new(
+        ErrorCode::UploadQuota,
+        format!("{bytes} bytes would pass the daily cap {cap} ({used} used today)"),
+    )
+    .with_number("limit_bytes", cap)
+    .with_number("left_bytes", cap.saturating_sub(used).max(0))
+    .with_number("resets_at", (day + 1).saturating_mul(DAY_MS)))
+}
+
+/// `GET /api/v1/media/usage`: today's use of the cap, from the same `daily_cap` the upload path
+/// applies. Two D1 reads: the setting, then one `upload_usage` row by primary key.
+pub async fn usage(ctx: &Ctx) -> Result<Reply> {
+    let day = ctx.now.div_euclid(DAY_MS);
+    let limit = daily_cap(ctx).await?;
+    let used = ctx.store.upload_bytes(day).await?;
+    Ok(Reply::json(
+        200,
+        object(&[
+            ("used_bytes", Out::Int(used)),
+            ("limit_bytes", Out::Int(limit)),
+            ("left_bytes", Out::Int(limit.saturating_sub(used).max(0))),
+            ("resets_at", Out::Int((day + 1).saturating_mul(DAY_MS))),
+        ]),
+    ))
+}
+
+/// Gives back a reservation whose R2 put stored nothing. Bytes reserved for an object that
+/// was stored and later removed (a lost race, a failed row) stay counted: conservative, and
+/// those paths are rare.
+async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes: i64) {
+    if let Err(e) = store.release_upload_bytes(day, bytes).await {
+        worker::console_error!(
+            "[{rid}] upload cap: releasing {bytes} bytes of day {day} failed: {e}"
+        );
+    }
+}
 
 fn invalid(field: &str, why: &str) -> Error {
     Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
@@ -566,22 +647,26 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
         Slot::Full => return Err(full()),
     }
     let r2 = bucket(ctx)?;
-    r2.put(key.clone(), body)
+    let rid = ctx.request_id.as_str();
+    let bytes = i64::try_from(body.len()).unwrap_or(i64::MAX);
+    let day = reserve(ctx, p, bytes).await?;
+    let put = r2
+        .put(key.clone(), body)
         .http_metadata(HttpMetadata {
             content_type: Some(mime.to_owned()),
             ..HttpMetadata::default()
         })
         .sha256(sum)
         .execute()
-        .await
-        .map_err(|e| {
-            if checksum_mismatch(&e) {
-                invalid("sha256", "not the SHA-256 of the body")
-            } else {
-                Error::new(ErrorCode::Storage, format!("R2 put {key}: {e}"))
-            }
-        })?;
-    let rid = ctx.request_id.as_str();
+        .await;
+    if let Err(e) = put {
+        release(&ctx.store, rid, day, bytes).await;
+        return Err(if checksum_mismatch(&e) {
+            invalid("sha256", "not the SHA-256 of the body")
+        } else {
+            Error::new(ErrorCode::Storage, format!("R2 put {key}: {e}"))
+        });
+    }
     let remove = || async {
         if let Err(e) = r2.delete(key.clone()).await {
             worker::console_error!(
@@ -701,6 +786,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     let key = format!("media/{}/{name}", base64url::encode(&random));
     let bytes = i64::try_from(body.len()).unwrap_or(i64::MAX);
     let r2 = bucket(ctx)?;
+    let day = reserve(ctx, p, bytes).await?;
     let mut put = r2.put(key.clone(), body).http_metadata(HttpMetadata {
         content_type: Some(mime.to_owned()),
         ..HttpMetadata::default()
@@ -708,14 +794,16 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     if let Some((_, sum)) = &sha256 {
         put = put.sha256(sum.clone());
     }
-    // A put R2 refuses stores nothing (writes are atomic), so a mismatch leaves no object.
-    put.execute().await.map_err(|e| {
-        if sha256.is_some() && checksum_mismatch(&e) {
+    // A put R2 refuses stores nothing (writes are atomic), so a mismatch leaves no object
+    // and its reservation is given back.
+    if let Err(e) = put.execute().await {
+        release(&ctx.store, ctx.request_id.as_str(), day, bytes).await;
+        return Err(if sha256.is_some() && checksum_mismatch(&e) {
             invalid("sha256", "not the SHA-256 of the body")
         } else {
             Error::new(ErrorCode::Storage, format!("R2 put {key}: {e}"))
-        }
-    })?;
+        });
+    }
     let new = NewMedia {
         r2_key: key.clone(),
         mime: mime.to_owned(),

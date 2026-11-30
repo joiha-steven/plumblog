@@ -2,8 +2,8 @@ use super::db::Db;
 use super::routes::{Route, parse};
 use super::sample::SampleSource;
 use super::source::{
-    AuthorInfo, Filter, Neighbours, ReaderSource, SeriesInfo, Settings, SitemapPost, Slice,
-    StoredPost, Tag, TaxonPage,
+    AuthorInfo, Filter, IndexEntry, IndexPresence, Neighbours, ReaderSource, SeriesInfo, Settings,
+    SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
 use super::{Outcome, render};
 use plumblog_model::Result;
@@ -148,6 +148,18 @@ impl ReaderSource for Fixture {
         self.reads.set(self.reads.get() + 1);
         self.posts.years().await
     }
+    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+        self.posts.tag_index(lang, limit).await
+    }
+    async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+        self.posts.series_index(lang, limit).await
+    }
+    async fn year_counts(&self) -> Result<Vec<YearCount>> {
+        self.posts.year_counts().await
+    }
+    async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
+        self.posts.index_presence(langs).await
+    }
     async fn post_exists(&self, lang: &str, slug: &str) -> Result<bool> {
         self.reads.set(self.reads.get() + 1);
         self.posts.post_exists(lang, slug).await
@@ -173,14 +185,14 @@ fn router_owned_segments_are_not_posts() {
         );
         assert!(super::routes::RESERVED.contains(&owned), "{owned}");
     }
-    // `series` is reserved for new posts, but `/series` alone stays a post path so a post
-    // stored before the series pages is still served.
+    // `series` is reserved for new posts. `/series` is the series index, but the page serves
+    // a post stored with that slug before the index existed (taxon_tests).
     assert!(super::routes::RESERVED.contains(&"series"));
     assert_eq!(
         parse("/series"),
-        Route::Post {
-            lang: None,
-            slug: "series".into()
+        Route::TaxonIndex {
+            kind: super::routes::Taxon::Series,
+            lang: None
         }
     );
 }
@@ -345,7 +357,32 @@ fn routes_parse_to_one_canonical_url() {
         }
     );
     assert_eq!(parse("/Hello"), Route::NotFound);
-    assert_eq!(parse("/tag"), Route::NotFound);
+    assert_eq!(
+        parse("/tag"),
+        Route::TaxonIndex {
+            kind: super::routes::Taxon::Tag,
+            lang: None
+        }
+    );
+    assert_eq!(parse("/archive"), Route::ArchiveIndex);
+    assert_eq!(parse("/tag/"), Route::Redirect("/tag".into()));
+    assert_eq!(parse("/vi/series/"), Route::Redirect("/vi/series".into()));
+    assert_eq!(
+        parse("/vi/tag"),
+        Route::TaxonIndex {
+            kind: super::routes::Taxon::Tag,
+            lang: Some("vi".into())
+        }
+    );
+    // The archive is not per language; `/<lang>/archive` is an ordinary post path.
+    assert_eq!(
+        parse("/vi/archive"),
+        Route::Post {
+            lang: Some("vi".into()),
+            slug: "archive".into()
+        }
+    );
+    assert_eq!(parse("/archive/"), Route::Redirect("/archive".into()));
     assert_eq!(
         parse("/tag/rust"),
         Route::Tag {
@@ -562,6 +599,74 @@ fn every_page_renders_without_a_blowup() {
     }
 }
 
+/// The biggest tag index a page ever lists (`INDEX_MAX` entries) renders within the same
+/// budget as any page; the `perf` line is the number `scripts/perf` shows.
+#[test]
+fn every_page_renders_a_full_tag_index() {
+    let fixture = Fixture::new(|posts, _| {
+        let first = posts[0].clone();
+        posts.clear();
+        for i in 0..super::INDEX_MAX {
+            let mut p = first.clone();
+            p.slug = format!("tagged-{i}");
+            p.tags = vec![Tag {
+                id: plumblog_model::TagId(0),
+                slug: format!("tag-{i}"),
+                name: format!("Tag number {i:03}"),
+            }];
+            posts.push(p);
+        }
+    });
+    let (status, _, html) = get_from(&fixture, "/tag");
+    assert_eq!(status, 200);
+    assert_eq!(html.matches("class=\"count\"").count(), super::INDEX_MAX);
+    let mut per = std::time::Duration::MAX;
+    for _ in 0..50 {
+        let start = std::time::Instant::now();
+        get_from(&fixture, "/tag");
+        per = per.min(start.elapsed());
+    }
+    eprintln!(
+        "perf page render /tag with {} entries: {per:?} (budget 2ms natively)",
+        super::INDEX_MAX
+    );
+    if std::env::var_os("PLUMBLOG_PERF_STRICT").is_some() {
+        assert!(per.as_micros() < 2_000, "/tag took {per:?} natively");
+    }
+}
+
+/// The PNG icon check (`docs::icon_pngs`: both marks formatted and hashed) runs on every page
+/// render for the `apple-touch-icon` link, so it must stay a small part of one; the `perf`
+/// line is the number `scripts/perf` shows.
+#[test]
+fn every_page_renders_with_a_cheap_icon_check() {
+    let theme = crate::theme_runtime::current().unwrap();
+    let mut settings = super::reader_db::parse_settings(&[]);
+    settings.title = "Plum Notes".to_owned();
+    settings.icon_png = [Some("0".repeat(64)), None, None];
+    let (mut check, mut page) = (std::time::Duration::MAX, std::time::Duration::MAX);
+    for _ in 0..100 {
+        let start = std::time::Instant::now();
+        std::hint::black_box(super::docs::icon_pngs(
+            theme,
+            std::hint::black_box(&settings),
+        ));
+        check = check.min(start.elapsed());
+        let start = std::time::Instant::now();
+        get("/");
+        page = page.min(start.elapsed());
+    }
+    let share = check.as_secs_f64() / page.as_secs_f64();
+    eprintln!(
+        "perf icon png check per page: {check:?}, {:.1}% of the home page render ({page:?})",
+        share * 100.0
+    );
+    // A backstop, not the budget. Measured on a laptop: 5 us, 6.5% of the home page in release
+    // (scripts/perf; 0.25% of the 2 ms native page budget), 14% in a debug build, where the
+    // hash is slower relative to the templates. Half the page means it grew several times.
+    assert!(share < 0.5, "icon check {check:?} vs page {page:?}");
+}
+
 /// Comments stored before `0004_comment_html.sql` have no HTML: the page renders them from
 /// the Markdown; newer rows use the HTML stored at submit.
 #[test]
@@ -601,6 +706,55 @@ fn comment_without_stored_html_is_rendered_from_markdown() {
         [render_comment("*a*").html.as_str(), "<p>stored</p>\n"]
     );
     assert_eq!(html[0], "<p><em>a</em></p>\n");
+}
+
+/// The form shows only when both switches are on and Turnstile is set up (a form that can only
+/// answer "unavailable" is worse than none); off closes it but keeps what readers already saw.
+#[test]
+fn form_needs_the_switches_and_turnstile_and_approved_comments_stay() {
+    use super::db::ExtSource;
+    use plumblog_store::{CommentStatus, CommentStore, NewComment, PostStore, SettingsStore};
+
+    let db = MemoryStore::default();
+    run(super::seed::sample_posts(&db)).unwrap();
+    let post = run(db.find_post("en", "first-post")).unwrap().unwrap();
+    run(db.add_comment(NewComment {
+        post_id: post.id,
+        parent_id: None,
+        author_name: "A".into(),
+        body: "kept".into(),
+        body_html: Some("<p>kept</p>\n".into()),
+        status: CommentStatus::Approved,
+        created_at: 1,
+    }))
+    .unwrap();
+    let mut shown = run(SampleSource::get().post("en", "first-post"))
+        .unwrap()
+        .unwrap()
+        .post;
+    shown.id = post.id;
+    shown.comments_enabled = true;
+    let read_post = |db: &MemoryStore, p: &_| run(Db(db).comments(p, "en")).unwrap().unwrap();
+    let read = |db: &MemoryStore| read_post(db, &shown);
+    let none = read(&db);
+    assert!(
+        !none.open,
+        "switches on by default, but no Turnstile: no form"
+    );
+    assert_eq!(none.turnstile_key, "");
+    run(db.put_setting(plumblog_store::TURNSTILE_SITE_KEY, "\"site-key\"", 2)).unwrap();
+    run(db.put_setting(plumblog_store::ORIGIN_KEY, "\"https://example.org\"", 3)).unwrap();
+    let on = read(&db);
+    assert!(on.open, "unset switch is on, Turnstile ready");
+    assert_eq!(on.turnstile_key, "site-key");
+    run(db.put_setting(plumblog_store::comment::SETTING_ENABLED, "false", 4)).unwrap();
+    let off = read(&db);
+    assert!(!off.open);
+    assert_eq!(off.items.len(), 1);
+    run(db.put_setting(plumblog_store::comment::SETTING_ENABLED, "true", 5)).unwrap();
+    let mut closed = shown.clone();
+    closed.comments_enabled = false;
+    assert!(!read_post(&db, &closed).open, "post switch off: no form");
 }
 
 #[test]

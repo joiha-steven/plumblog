@@ -10,6 +10,12 @@ import { DatabaseSync } from "node:sqlite";
 
 import { cacheFile, seedSample, startWorker } from "./harness.mjs";
 
+// Each request from its own IPv6 /64: the hit polls and variants send more uncached searches a
+// minute than the per-address search limit allows (that limit: rate-limits.test.mjs).
+let client = 0;
+const fetch = (url, init = {}) =>
+  globalThis.fetch(url, { ...init, headers: { "cf-connecting-ip": `2001:db8:5c:${(++client).toString(16)}::1`, ...init.headers } });
+
 const MARK = "x-plumblog-entry";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const url = (path, q) => (q === undefined ? path : `${path}?q=${encodeURIComponent(q)}`);

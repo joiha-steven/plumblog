@@ -3,7 +3,9 @@
 //! route, checks its access and input against the table, then calls the handler. Session
 //! cookie or API token alike, except routes marked `session_only` (user admin).
 
+mod comments;
 mod export;
+mod icons;
 mod input;
 mod log;
 mod media;
@@ -12,16 +14,18 @@ mod posts;
 mod settings;
 mod taxonomy;
 mod users;
+mod webhooks;
 
 use plumblog_auth::json;
 use plumblog_model::api::{self, Access, Body, Field, Method as M, ROUTES, Route, RouteId};
 use plumblog_model::{Error, ErrorCode, Result, TokenScope};
-use plumblog_store::OptionOwner;
+use plumblog_store::{LogStore, OptionOwner};
 use plumblog_syslog::EventKind;
 use worker::Method;
 
 use super::body::{Out, object, quote};
 use super::{Ctx, Principal, Reply};
+use crate::limits;
 pub use input::{Input, Nullable, write_json};
 
 pub const PREFIX: &str = "/api/v1/";
@@ -84,8 +88,29 @@ pub fn check_access(p: &Principal, m: &Method, path: &str) -> Result<()> {
 ///
 /// `Unauthenticated`, `Forbidden`, or `NotFound` for an unknown item or a path id that is not
 /// one.
-pub async fn check_before_body(ctx: &Ctx, p: &Principal, m: &Method, path: &str) -> Result<()> {
+pub async fn check_before_body(
+    ctx: &Ctx,
+    p: &Principal,
+    m: &Method,
+    path: &str,
+    content_type: Option<&str>,
+) -> Result<()> {
     check_access(p, m, path)?;
+    // A raw body is a write: its limit is checked here, so a refused upload is never read
+    // (`dispatch` skips raw routes for that reason).
+    if let Some((route, _)) = method(m).and_then(|m| api::find(m, path).ok())
+        && is_write(route)
+        && route.body == Body::Original
+    {
+        write_limit(ctx, p).await?;
+    }
+    // An icon is a PNG whatever its bytes say: refuse another declared type unread.
+    if method(m)
+        .and_then(|m| api::find(m, path).ok())
+        .is_some_and(|(r, _)| r.id == RouteId::SiteIconPut)
+    {
+        icons::content_type(content_type)?;
+    }
     if let Some(id) = owned_before_body(m, path)? {
         media::owned(ctx, p, plumblog_model::MediaId(id)).await?;
     }
@@ -102,6 +127,76 @@ fn owned_before_body(m: &Method, path: &str) -> Result<Option<i64>> {
             .map(|(k, v)| input::path_id(k, v))
             .transpose(),
         _ => Ok(None),
+    }
+}
+
+/// Anything but a read: every method but GET changes something.
+fn is_write(route: &Route) -> bool {
+    route.method != M::Get
+}
+
+/// The per-minute write limit of this token or session user (`api::WRITE_LIMIT`). A refusal
+/// is logged to the system log at most once a minute per caller ([`log_refusal`]), so a
+/// client hammering past the limit does not turn each refusal into a log row.
+///
+/// # Errors
+///
+/// `RateLimited` over the limit; `Unauthenticated` for an anonymous caller (never reached:
+/// access is checked first).
+async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
+    let key = caller_key(p)?;
+    let rid = ctx.request_id.as_str();
+    if limits::allows(&ctx.env, api::WRITE_LIMIT, &key, rid).await {
+        return Ok(());
+    }
+    worker::console_log!("[{rid}] api.rate_limited {key}");
+    log_refusal(ctx, p, ErrorCode::RateLimited, api::WRITE_LIMIT.binding).await;
+    Err(Error::new(
+        ErrorCode::RateLimited,
+        format!(
+            "{key}: over {} writes in {} s",
+            api::WRITE_LIMIT.limit,
+            api::WRITE_LIMIT.period
+        ),
+    ))
+}
+
+/// The limit key of a token or a session user.
+fn caller_key(p: &Principal) -> Result<String> {
+    let user = p.user()?;
+    let token = match p {
+        Principal::Token { token_id, .. } => Some(*token_id),
+        _ => None,
+    };
+    Ok(limits::write_key(token, user.id.0))
+}
+
+/// One `api.limit_refused` system log entry for a refusal with `code`, at most once a minute
+/// per caller, whatever the code: a client retrying past a limit (an encoder backfilling
+/// hundreds of sizes after the daily cap) must not turn each refusal into a log row. The
+/// minute is claimed in D1 (`LogStore::claim_log_minute`, an `INSERT OR IGNORE` that writes
+/// nothing for a minute already claimed), not with a rate limiting binding, which does not
+/// refuse on the Free plan (issue #197). The Worker log has every refusal.
+pub(super) async fn log_refusal(ctx: &Ctx, p: &Principal, code: ErrorCode, limit: &str) {
+    let rid = ctx.request_id.as_str();
+    let Ok(key) = caller_key(p) else {
+        return;
+    };
+    let minute = ctx.now.div_euclid(60_000);
+    let claimed = match ctx.store.claim_log_minute(&key, minute).await {
+        Ok(c) => c,
+        Err(e) => {
+            worker::console_error!("[{rid}] refusal log claim for {key}: {e}; not logged");
+            false
+        }
+    };
+    if claimed {
+        ctx.syslog(
+            p.event(ctx, EventKind::LimitRefused)
+                .error(code)
+                .field("limit", limit),
+        )
+        .await;
     }
 }
 
@@ -156,6 +251,10 @@ pub async fn dispatch(
         .and_then(|m| api::find(m, path).map_err(|_| not_found()))?;
     // Access first: an anonymous or read-only caller learns nothing from input checks.
     access(p, route)?;
+    // Before input checks and side effects; raw bodies were limited in `check_before_body`.
+    if is_write(route) && route.body != Body::Original {
+        write_limit(ctx, p).await?;
+    }
     let input = Input::parse(route, &path_values, query, &body)?;
     let (theme, plugin) = (OptionOwner::Theme, OptionOwner::Plugin);
     match route.id {
@@ -169,6 +268,7 @@ pub async fn dispatch(
         RouteId::PostRestore => posts::trash(ctx, p, &input, false).await,
         RouteId::PostDelete => posts::delete(ctx, p, &input).await,
         RouteId::TagList => taxonomy::tag_list(ctx, &input).await,
+        RouteId::TagTop => taxonomy::tag_top(ctx).await,
         RouteId::TagGet => taxonomy::tag_get(ctx, &input).await,
         RouteId::TagCreate => taxonomy::tag_create(ctx, p, &input).await,
         RouteId::TagUpdate => taxonomy::tag_update(ctx, p, &input).await,
@@ -180,12 +280,22 @@ pub async fn dispatch(
         RouteId::SeriesDelete => taxonomy::series_delete(ctx, p, &input).await,
         RouteId::MediaList => media::list(ctx, &input).await,
         RouteId::MediaGet => media::get(ctx, &input).await,
+        RouteId::MediaUsage => media::usage(ctx).await,
         RouteId::MediaUpload => media::upload(ctx, p, &input, body).await,
         RouteId::MediaUpdate => media::update(ctx, p, &input).await,
         RouteId::MediaDelete => media::delete(ctx, p, &input).await,
         RouteId::MediaOriginal => media::original(ctx, &input).await,
         RouteId::MediaVariant => media::add_variant(ctx, p, &input, body).await,
         RouteId::CommentList => export::comments(ctx, &input).await,
+        RouteId::CommentQueue => comments::queue(ctx, &input).await,
+        RouteId::CommentCounts => comments::counts(ctx).await,
+        RouteId::CommentModerate => comments::set_status(ctx, p, &input).await,
+        RouteId::CommentDelete => comments::delete(ctx, p, &input).await,
+        RouteId::WebhookList => webhooks::list(ctx).await,
+        RouteId::WebhookCreate => webhooks::create(ctx, p, &input).await,
+        RouteId::WebhookUpdate => webhooks::update(ctx, p, &input).await,
+        RouteId::WebhookDelete => webhooks::delete(ctx, p, &input).await,
+        RouteId::WebhookRotateSecret => webhooks::rotate(ctx, p, &input).await,
         RouteId::UserList => export::users(ctx, &input).await,
         RouteId::LogList => log::list(ctx, &input).await,
         RouteId::UserRole => users::set_role(ctx, p, &input).await,
@@ -200,12 +310,14 @@ pub async fn dispatch(
         RouteId::SettingList => settings::list(ctx).await,
         RouteId::SettingPut => settings::put(ctx, p, &input).await,
         RouteId::SettingDelete => settings::delete(ctx, p, &input).await,
-        RouteId::ThemeList => settings::themes(ctx).await,
+        RouteId::SiteIcons => icons::status(ctx, p).await,
+        RouteId::SiteIconPut => icons::put(ctx, p, &input, body).await,
+        RouteId::ThemeList => settings::themes(ctx, &input).await,
         RouteId::ThemeDeclarations => settings::declarations(ctx, p, theme, &input).await,
         RouteId::ThemeOptions => settings::options(ctx, p, theme, &input).await,
         RouteId::ThemeOptionPut => settings::option_put(ctx, p, theme, &input).await,
         RouteId::ThemeOptionsDelete => settings::options_delete(ctx, p, theme, &input).await,
-        RouteId::PluginList => settings::plugins(ctx).await,
+        RouteId::PluginList => settings::plugins(ctx, &input).await,
         RouteId::PluginPut => settings::plugin_put(ctx, p, &input).await,
         RouteId::PluginDeclarations => settings::declarations(ctx, p, plugin, &input).await,
         RouteId::PluginOptions => settings::options(ctx, p, plugin, &input).await,
@@ -245,6 +357,7 @@ fn route_json(r: &Route) -> String {
             list(r.session_only_keys.iter().map(|k| quote(k)).collect()),
         ),
         ("session_only", Out::Bool(r.session_only)),
+        ("note", Out::Str(r.note.to_owned())),
         ("fields", list(r.fields.iter().map(field_json).collect())),
         (
             "max_body",
@@ -275,10 +388,23 @@ fn route_json(r: &Route) -> String {
 #[must_use]
 pub fn reference() -> String {
     let routes: Vec<String> = ROUTES.iter().map(route_json).collect();
+    let settings: Vec<String> = api::INT_SETTINGS
+        .iter()
+        .map(|s| {
+            object(&[
+                ("key", Out::Str(s.key.to_owned())),
+                ("type", Out::Str(api::Type::Int.as_str().to_owned())),
+                ("min", Out::Int(s.min)),
+                ("max", Out::Int(s.max)),
+                ("default", Out::Int(s.default)),
+            ])
+        })
+        .collect();
     object(&[
         ("version", Out::Str("v1".to_owned())),
         ("max_limit", Out::Int(i64::from(api::MAX_LIMIT))),
         ("routes", Out::Raw(format!("[{}]", routes.join(",")))),
+        ("settings", Out::Raw(format!("[{}]", settings.join(",")))),
     ])
 }
 

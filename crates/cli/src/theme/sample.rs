@@ -5,7 +5,8 @@
 use super::embed::SAMPLE_FILES;
 use plumblog_markdown::Options;
 use plumblog_render::{
-    Body, CommentItem, Comments, Link, PageInfo, Post, Report, Site, Theme, ThemeError,
+    Body, CommentItem, Comments, IndexItem, Link, PageInfo, Post, RelatedPost, Report, Site,
+    SiteIndexes, Theme, ThemeError, YearItem,
 };
 
 pub const ORIGIN: &str = "http://127.0.0.1";
@@ -96,6 +97,7 @@ impl Sample {
                     translations: Vec::new(),
                     notices: Vec::new(),
                     series: None,
+                    related: Vec::new(),
                     author: None,
                 };
                 (post, year)
@@ -117,10 +119,17 @@ impl Sample {
             json_feed_url: "/feed.json".to_owned(),
             // `data:,` keeps the browser from asking for /favicon.ico.
             icon_url: "data:,".to_owned(),
+            touch_icon_url: None,
             image_url: None,
             author: None,
             footer: field(&s, "footer").to_owned(),
             nav: Vec::new(),
+            // The footer links are shown, so the check renders them.
+            indexes: SiteIndexes {
+                tags_url: Some("/tag".to_owned()),
+                series_url: Some("/series".to_owned()),
+                archive_url: Some("/archive".to_owned()),
+            },
             languages: Vec::new(),
         };
         Self {
@@ -145,6 +154,7 @@ impl Sample {
         v.push(format!("{first}?comments=off"));
         v.push(format!("/tag/{tag}"));
         v.push(format!("/archive/{year}"));
+        v.extend(["/tag", "/series", "/archive"].map(str::to_owned));
         v.push("/search".to_owned());
         v.push("/search?q=post".to_owned());
         v.push("/no-such-page".to_owned());
@@ -195,6 +205,11 @@ impl Sample {
             [] => at.home(1),
             ["page", n] => page_n(n).and_then(|n| at.home(n)),
             ["tag", tag, rest @ ..] => at.tag(tag, rest),
+            ["tag"] => Some(at.tag_index()),
+            // Vietnamese names, to check accents and long words in the index.
+            ["vi", "tag"] => Some(Route { lang: "vi", ..at }.tag_index_vi()),
+            ["series"] => Some(at.series_index()),
+            ["archive"] => Some(at.archive_index()),
             ["archive", year, rest @ ..] => at.archive(year, rest),
             ["search"] => Some(at.search()),
             [slug] => at.post(slug),
@@ -359,6 +374,77 @@ impl Route<'_> {
         }))
     }
 
+    fn tag_index_vi(&self) -> Rendered {
+        let item = |name: &str, slug: &str, count| IndexItem {
+            name: name.to_owned(),
+            url: format!("/vi/tag/{slug}"),
+            description: String::new(),
+            count,
+        };
+        let items = [
+            item("\u{103}n u\u{1ED1}ng", "an-uong", 1),
+            item("\u{110}\u{E0} L\u{1EA1}t", "da-lat", 12),
+            item(
+                "M\u{1ED9}t th\u{1EBB} c\u{F3} t\u{EA}n d\u{E0}i kh\u{E1}c th\u{1B0}\u{1EDD}ng \u{111}\u{1EC3} th\u{1EED} vi\u{1EC7}c xu\u{1ED1}ng d\u{F2}ng tr\u{EA}n m\u{E0}n h\u{EC}nh h\u{1EB9}p",
+                "dai",
+                3,
+            ),
+        ];
+        self.render(&Body::TagIndex { items: &items })
+    }
+
+    fn tag_index(&self) -> Rendered {
+        let mut items: Vec<IndexItem> = Vec::new();
+        for t in self.all().into_iter().flat_map(|p| &p.tags) {
+            match items.iter_mut().find(|i| i.name == t.name) {
+                Some(i) => i.count += 1,
+                None => items.push(IndexItem {
+                    name: t.name.clone(),
+                    url: t.url.clone(),
+                    description: String::new(),
+                    count: 1,
+                }),
+            }
+        }
+        self.render(&Body::TagIndex { items: &items })
+    }
+
+    /// The sample has no series: two made up, one with a description, one with a very long name.
+    fn series_index(&self) -> Rendered {
+        let items = vec![
+            IndexItem {
+                name: "A sample series".to_owned(),
+                url: "/series/sample".to_owned(),
+                description: "Posts that belong together.".to_owned(),
+                count: 3,
+            },
+            IndexItem {
+                name: "A series with a very long name that has to wrap on a narrow screen"
+                    .to_owned(),
+                url: "/series/long".to_owned(),
+                description: String::new(),
+                count: 1,
+            },
+        ];
+        self.render(&Body::SeriesIndex { items: &items })
+    }
+
+    fn archive_index(&self) -> Rendered {
+        let mut years: Vec<YearItem> = Vec::new();
+        for (_, y) in &self.sample.posts {
+            match years.iter_mut().find(|i| i.year == *y) {
+                Some(i) => i.count += 1,
+                None => years.push(YearItem {
+                    year: *y,
+                    url: format!("/archive/{y}"),
+                    count: 1,
+                }),
+            }
+        }
+        years.sort_by_key(|y| std::cmp::Reverse(y.year));
+        self.render(&Body::ArchiveIndex { years: &years })
+    }
+
     fn search(&self) -> Rendered {
         let query = self.param("q").unwrap_or("").replace('+', " ");
         let needle = query.to_lowercase();
@@ -384,8 +470,20 @@ impl Route<'_> {
         let all = self.all();
         let i = all.iter().position(|p| p.url == format!("/{slug}"))?;
         let comments = (self.param("comments") != Some("off")).then(sample_comments);
+        // The next posts stand in for related ones.
+        let mut post = all[i].clone();
+        post.related = all
+            .iter()
+            .filter(|p| p.url != post.url)
+            .take(3)
+            .map(|p| RelatedPost {
+                title: p.title.clone(),
+                url: p.url.clone(),
+                published_at: p.published_at,
+            })
+            .collect();
         Some(self.render(&Body::Post {
-            post: all[i],
+            post: &post,
             prev: i.checked_sub(1).map(|j| all[j]),
             next: all.get(i + 1).copied(),
             comments: comments.as_ref(),

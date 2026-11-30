@@ -50,6 +50,7 @@ fn post(author: UserId, slug: &str, status: PostStatus) -> SavePost {
         html: "<h1>x</h1>".into(),
         toc_json: "[]".into(),
         excerpt: String::new(),
+        excerpt_auto: Some(true),
         word_count: 1,
         reading_minutes: 1,
         pinned: false,
@@ -152,4 +153,16 @@ fn publish_search_rename_and_failed_save() {
     let mut next = PostQuery::new(PostOrder::UpdatedDesc, 1);
     next.after = Some(PostOrder::UpdatedDesc.cursor(&page[0]));
     assert_eq!(run(s.list_posts(&next)).unwrap()[0].id, id);
+}
+
+/// Like D1, each status count stops at `COUNT_CAP`.
+#[test]
+fn post_counts_stop_at_the_cap() {
+    let s = MemoryStore::default();
+    let u = user(&s, "alice");
+    for i in 0..=crate::COUNT_CAP {
+        run(s.save_post(post(u, &format!("d{i}"), PostStatus::Draft))).unwrap();
+    }
+    let c = run(s.count_posts_by_status(None, None)).unwrap();
+    assert_eq!((c.draft, c.published), (crate::COUNT_CAP, 0));
 }

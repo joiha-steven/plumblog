@@ -84,8 +84,23 @@ time: here removing 60 KB of unused font preloads moved LCP 1.8 s to 1.2 s, more
 
 - Only the performance category is the goal. SEO shows 54 by design (`noindex` on the admin).
 - localhost is HTTP/1.1 (6 connections per origin); production is HTTP/2. Scores can differ there.
+  The shell is 12 requests (CSS, app.js, the locale, 9 shared chunks), so Lantern queues them in
+  2-3 waves; each extra early request (e.g. preloading a screen's chunk from the Worker) can cost
+  a wave instead of saving one: it made People 100 -> 99 in #229 and was dropped.
+- The core locale chunk `i18n/<lang>.js` is already modulepreloaded from the HTML head (`admin.rs`).
+  Its cost is size, not discovery: the whole text (13.4 KB gzip) ended at ~1.36 s simulated, the LCP
+  floor of every screen (#229); it is now the core file (~2.3 KB) and each lazy screen loads its area
+  file `i18n/<lang>/<area>-<hash>.js` beside its chunk (`loadArea`). Posts/Pages/Drafts add no request.
 - Editor FCP is noisy (1.1 s or 2.2 s between identical runs); judge it over 3+ runs.
 - Run only one `scripts/worker-test` or `scripts/check` at a time (shared ports and target dirs).
 - Shut the server down afterwards by the PID you started it with (`kill $!` right after the `&`).
   Never a `pgrep`/`pkill` pattern: other sessions run the same command line.
 - Rebuild the Worker after changing `PLUMBLOG_ADMIN_PRELOAD` or the admin: the list is embedded at compile time.
+- Mobile LCP is simulated (Lantern), and a chunk on the LCP path whose transfer size is over 3 TCP segments (4380 bytes
+  when 6 requests are active) costs one more 150 ms round trip. Appearance's options chunk (4.5 KB) sat just over it
+  (LCP 1.54 s, score 99-100); People's (3.5 KB) did not (1.40 s). Check `transferSize` of the last request to end
+  before LCP. To see the simulated graph: run Lighthouse with `-G`, then load `latest-run/` artifacts into
+  `computed/metrics/lantern-largest-contentful-paint.js` and print `nodeTimings`.
+  Transfer size is gzip plus ~250 B of headers, so the real gzip limit is ~4130 B (`scripts/admin-build` warns).
+- A Settings section whose chunk and first API read start only after the Settings chunk runs adds
+  155 ms per hop: start both from `main.ts` with `me`, as People and Webhooks do (#223).

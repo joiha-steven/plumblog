@@ -20,7 +20,9 @@ import { createEditor, inCode, removeCard, showCard } from "./cm";
 import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePrefix, wrap } from "./commands";
 import { libraryContent } from "./library";
 import { mdAlt, mdUrl } from "./md-text";
-import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey, startState } from "./drafts";
+import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey } from "./drafts";
+import { draftFields, draftText, startState } from "./start";
+import { type Fields, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fieldsOf, sameText, textOf } from "./meta";
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
@@ -152,14 +154,35 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   // holds nothing new and goes; every other is offered, newest first, one choice after another
   // (none comes back on the next open), never taken in silently. Typing meanwhile goes to this
   // page's own copy, never to theirs.
-  const opening: [string, string] = [local?.title ?? post?.title ?? "", local?.body ?? post?.markdown ?? ""];
+  /** Tags, series, cover and excerpt as the editor shows them: the server copy's with the draft's changes (meta.ts). */
+  let fields: Fields = draftFields(fromLocal ? local : undefined, post);
+  const opening: Text = [local?.title ?? post?.title ?? "", local?.body ?? post?.markdown ?? "", fields];
   const offers: { key: string; rev: number }[] = [];
   for (const c of await loadSides(key)) {
-    if (c.draft.title === opening[0] && c.draft.body === opening[1]) await dropDraft(c.key, c.draft.rev);
+    if (sameText(draftText(c.draft, post), opening)) await dropDraft(c.key, c.draft.rev);
     else offers.push({ key: c.key, rev: c.draft.rev });
   }
   if (offers.length) st.paused = true;
   let sync: Sync | undefined;
+  /** The settings panel's state (publish.ts). */
+  const ui: PubUi = {};
+  /** The server's automatic excerpt, the excerpt field's placeholder while none is written. */
+  let autoExcerpt = post?.excerpt_auto ? post.excerpt : "";
+  /**
+   * Tag names by id from every server copy seen (`tag_names`, in `tags` order): the panel's chips
+   * draw named on their first paint, so nothing moves when they would have arrived (fields.ts).
+   */
+  const tagNames = new Map<number, string>();
+  const learnNames = (p: Post) => {
+    // A list that does not match `tags` is not trusted: a name on the wrong chip is worse than a late one.
+    if (p.tag_names.length === p.tags.length) p.tags.forEach((id, i) => tagNames.set(id, p.tag_names[i] ?? ""));
+  };
+  /** A save's answer: its automatic excerpt and its tag names. */
+  const learn = (p: Post) => {
+    autoExcerpt = p.excerpt_auto ? p.excerpt : "";
+    learnNames(p);
+  };
+  if (post) learnNames(post);
   const lang = post?.lang ?? o.lang;
   const pub = newPub(post);
   const start = fromLocal ? local : undefined;
@@ -350,6 +373,12 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     if (s) st.q = st.q.then(() => dropDraft(s.key, s.rev));
     return st.q;
   };
+  /** The fields changed against the server copy, as a draft keeps them; undefined when none. */
+  const metaNow = (): Meta | undefined => {
+    const m = diffFields(fields, st.server?.[2] ?? NO_FIELDS);
+    return Object.keys(m).length ? m : undefined;
+  };
+  const snapshot = (): Omit<Draft, "rev"> => ({ title: titleIn.value, body: view.state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now(), meta: metaNow() });
   const saveNow = async (): Promise<SaveResult> => {
     const mark = edits;
     // `unsaved` stays true while this write waits behind a draft move (st.q): a page hidden
@@ -357,7 +386,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     const landed = () => {
       if (edits === mark) unsaved = false;
     };
-    const d = { title: titleIn.value, body: view.state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now() };
+    const d = snapshot();
     const paused = st.paused;
     // After any draft move or drop sync.ts has queued, so it reads the current key and rev.
     const job = st.q.then(() => (paused ? saveSide(d) : saveDraft(st.key, d, st.rev)));
@@ -409,7 +438,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   setSaved(fromLocal || (post && pub.status === "draft") ? here() : "", true);
 
   /* ---------- two texts: the writer chooses, never a silent pick ---------- */
-  const setText = (tt: string, bb: string) => {
+  const setText = (tt: string, bb: string, ff: Fields) => {
+    fields = ff;
+    ui.draw?.();
     titleIn.value = tt;
     title = tt;
     fit();
@@ -439,17 +470,18 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   /** The server copy moved on since this device's draft began. Either pick bases the text on it. */
   const serverChoice = (p: Post) => {
     pendingServer = p;
+    learnNames(p);
     // A tab choice is open (paused): it hands back to this one once picked (otherTab settle).
     if (st.paused && choiceSlot.childElementCount > 0) return;
     const adopt = () => {
       pendingServer = undefined;
-      Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: [p.title, p.markdown] });
+      Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: textOf(p) });
     };
     choice(
       t("admin.editor.conflict.server_title"),
       t("admin.editor.conflict.server_hint"),
       [t("admin.editor.conflict.keep_mine"), () => (adopt(), dirty())],
-      [t("admin.editor.conflict.use_saved"), () => (adopt(), setText(p.title, p.markdown))],
+      [t("admin.editor.conflict.use_saved"), () => (adopt(), setText(p.title, p.markdown, fieldsOf(p)))],
     );
   };
   /**
@@ -494,7 +526,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
           if (d) {
             st.base = d.base;
             st.version = d.version;
-            setText(d.title, d.body);
+            // A copy's fields were saved as changes against the server copy, as this page's are.
+            setText(d.title, d.body, applyMeta(st.server?.[2] ?? NO_FIELDS, d.meta));
           }
           await settle(theirs?.rev);
         },
@@ -502,6 +535,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     );
   };
 
+  const text = (): Text => [titleIn.value, view.state.doc.toString(), fields];
   const count = () => {
     const words = countWords(`${titleIn.value} ${view.state.doc.toString()}`);
     // A blank page has no reading time: "0 words, 1 min" would be wrong.
@@ -543,11 +577,31 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     bubble?.remove();
     bubble = undefined;
   };
+  // A toolbar popover opened from the bar (not from the bubble) replaces the bubble: two floating bars
+  // over one selection compete, and the popover may sit right where the bubble is.
+  // When it closes with the selection still there and the text had focus, the text gets focus back and
+  // the bubble returns, without reselecting. Deferred: closing because another popover opens is not that.
+  const dropBubble = (anchor: Element): { onClose?: () => void } => {
+    if (bubble?.contains(anchor)) return {};
+    hideBubble();
+    if (!view.hasFocus) return {};
+    return {
+      onClose: () =>
+        requestAnimationFrame(() => {
+          if (openPopEl() || view.state.selection.main.empty) return;
+          view.focus();
+          showBubble();
+        }),
+    };
+  };
   const showBubble = () => {
     const r = view.state.selection.main;
     // On touch screens the system's own menu sits on a selection and the bottom bar already
     // acts on it: a floating bubble would only fight them.
     if (r.empty || !view.hasFocus || matchMedia("(pointer: coarse)").matches) return hideBubble();
+    // Not while a popover from the bar is open over this selection.
+    const pop = openPopEl();
+    if (pop && !bubble && !pop.classList.contains("slash")) return;
     const a = view.coordsAtPos(r.from);
     const b = view.coordsAtPos(r.to);
     if (!a || !b) return hideBubble();
@@ -914,6 +968,25 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       },
     },
   });
+  // Escape then Tab leaves the text (CodeMirror's tab-focus mode, 2 s). The text is the last stop in the
+  // page, so the browser would drop focus on <body>: go to the next control after it, else the page's first.
+  let escAt = 0;
+  // A plain listener: CodeMirror skips its own handlers for a Tab it lets through.
+  view.contentDOM.addEventListener("keydown", tabOut);
+  function tabOut(e: KeyboardEvent): void {
+    if (e.key === "Escape") escAt = Date.now();
+    else if (e.key === "Tab" && !e.shiftKey && Date.now() - escAt <= 2000) {
+      const keys = [...document.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")].filter(
+        (k) => k.tabIndex >= 0 && !(k as HTMLButtonElement).disabled && k.getClientRects().length > 0 && !view.dom.contains(k),
+      );
+      const next = keys.find((k) => view.contentDOM.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) ?? keys[0];
+      if (next) {
+        e.preventDefault();
+        escAt = 0;
+        next.focus();
+      }
+    } else if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) escAt = 0;
+  }
   count();
 
   /* ---------- title ---------- */
@@ -968,7 +1041,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       ),
     );
     menu.addEventListener("mousedown", (e) => e.preventDefault());
-    openPop(btn, menu, toolName("heading"), { below: true });
+    openPop(btn, menu, toolName("heading"), { below: true, ...dropBubble(btn) });
   };
   const highlightMenu = (btn: HTMLElement) => {
     // The color already on the selection shows as selected; picking it again removes it.
@@ -995,7 +1068,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     pots.addEventListener("mousedown", (e) => e.preventDefault());
     // A pointer leaves focus in the text (keys and menus never take it): it stays there, so no
     // focus ring shows on a pot nobody tabbed to. From the keyboard, focus moves to the pots.
-    openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots", keepFocus: view.hasFocus });
+    openPop(btn, pots, toolName("highlight"), { below: true, cls: "pop-pots", keepFocus: view.hasFocus, ...dropBubble(btn) });
   };
   const moreMenu = (btn: HTMLElement) => {
     const hidden = TOOLS.flat().filter((x) => x.id !== "heading" && !toolbar.querySelector<HTMLElement>(`[data-tool="${x.id}"]`)?.offsetParent);
@@ -1030,7 +1103,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       closePop(false);
       runTool(id, btn);
     });
-    openPop(btn, menu, t("admin.editor.more_tools"), { below: !phone() });
+    openPop(btn, menu, t("admin.editor.more_tools"), { below: !phone(), ...dropBubble(btn) });
   };
   const runTool = (id: string, btn?: HTMLElement) => {
     const actions: Record<string, () => void> = {
@@ -1095,7 +1168,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     h("span", { class: "sep", "aria-hidden": "true" }),
     h(
       "button",
-      { class: "ib more", type: "button", "data-tool": "more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": t("admin.editor.more_tools"), title: t("admin.editor.more_tools") },
+      { class: "ib", type: "button", "data-tool": "more", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": t("admin.editor.more_tools"), title: t("admin.editor.more_tools") },
       icon("more"),
     ),
   );
@@ -1133,7 +1206,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
    */
   const leaving = () => {
     if (!unsaved) return void flush();
-    const d = { title: titleIn.value, body: view.state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now() };
+    const d = snapshot();
     const to = ownNext();
     if (putNow(to.key, { ...d, rev: to.rev })) own = to;
     const paused = st.paused;
@@ -1202,25 +1275,25 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
           draft: pub.status === "draft",
           offline: o.offline,
           alive: () => root.isConnected,
-          text: () => [titleIn.value, view.state.doc.toString()],
+          text,
           say: (s) => setSaved(s),
           choose: serverChoice,
           live,
           made: (p) => {
             created(pub, p);
+            learn(p);
             ui.draw?.();
           },
+          saved: learn,
           note,
         });
       },
       (e: unknown) => console.error("admin editor: loading the server sync failed; drafts stay on this device", e),
     );
   };
-  const ui: PubUi = {};
   /** The status line follows the text: "Saved" only while the server holds exactly what is here. */
   const line = () => {
-    const sv = st.server;
-    setSaved(sv && sv[0] === titleIn.value && sv[1] === view.state.doc.toString() ? t("admin.editor.saved") : here(), true);
+    setSaved(sameText(text(), st.server) ? t("admin.editor.saved") : here(), true);
   };
   /** `pub.status` changed: the chip, the button and draft saving follow it. */
   const restatus = () => {
@@ -1249,6 +1322,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   };
   /** The server copy's status moved on elsewhere (sync.ts learn, or a publish step's stale read). */
   function live(p: Post): void {
+    learnNames(p);
     trashed = p.status === "trashed";
     if (!trashed) fromPost(pub, p);
     restatus();
@@ -1270,7 +1344,15 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     st,
     lang,
     ui,
-    text: () => [titleIn.value, view.state.doc.toString()],
+    text,
+    fields: () => fields,
+    setFields: (f) => {
+      // Kept like a keystroke: in the local draft first, then autosave (a draft) or Update (live).
+      fields = { ...fields, ...f };
+      dirty();
+    },
+    autoExcerpt: () => autoExcerpt,
+    canUpload: o.upload,
     sync: () => sync,
     offline: o.offline,
     wide,
@@ -1285,6 +1367,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     live,
     trashed: () => trashed,
     choose: serverChoice,
+    saved: learn,
+    tagNames,
   };
   const loadPublish = (f: (m: typeof import("./publish")) => void) =>
     void import("./publish").then(f, (e: unknown) => {

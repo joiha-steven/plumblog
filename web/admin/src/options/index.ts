@@ -1,158 +1,92 @@
 /**
- * Settings > Appearance and Settings > Plugins: forms generated from option declarations
- * (form.ts). Their own lazy chunk, loaded by settings.ts. Nothing here knows a theme or plugin.
+ * Settings > Appearance: a form generated from the active theme's option declarations (form.ts).
+ * Its own lazy chunk, loaded by settings.ts, and kept under one TCP window (see plugins.ts):
+ * Plugins lives apart, and the form code is its own chunk, asked for when this one runs: the theme
+ * list (the page's largest paint) is drawn without it. Nothing here knows a theme.
  */
 
-import type { Api, ApiError } from "../api/client";
-import type { OptionDeclarations, ThemeList } from "../api/model.gen";
+import type { Api, ApiError, Result } from "../api/client";
+import type { OptionDeclarations, ThemeInfo, ThemeList } from "../api/model.gen";
 import { h } from "../dom";
-import { getOnce } from "../early";
+import { activeThemePaths, getOnce, listPath } from "../early";
 import { lang, t } from "../i18n";
-import { seg } from "../seg";
-import { empty, failed, loadingRows } from "../ui";
-import { explain, optionsForm } from "./form";
+import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
-interface Plugin {
-  name: string;
-  enabled: boolean;
-  disabled_reason: string | null;
-  updated_at: number;
+const themeRow = (x: ThemeInfo): HTMLElement =>
+  extRow({
+    id: `thn-${x.name}`,
+    name: x.title ?? x.name,
+    ident: x.name,
+    version: x.version,
+    description: x.description,
+    author: x.author,
+    state: x.available ? null : h("div", { class: "pk-meta" }, h("span", {}, t("admin.options.theme_unloaded"))),
+    end: x.active ? h("span", { class: "usr-tag" }, t("admin.options.active")) : null,
+  });
+
+/** Every theme as a row; a trailing action (switching theme) fits in the row's end slot. */
+const themeList = (themes: ThemeInfo[]): HTMLElement =>
+  h(
+    "section",
+    { class: "sec", "aria-label": t("admin.options.themes") },
+    h("h3", { class: "grp" }, t("admin.options.themes")),
+    h("div", { class: "pk-list", role: "list" }, ...themes.map(themeRow)),
+    h("p", { class: "hint" }, ...withCode((a) => t("admin.options.themes_add", a), { command: "blog theme push <folder>" })),
+  );
+
+/** The theme list, or its error with a Retry that asks for the list alone (the page's other content does not wait on it). */
+function themeSlot(first: Result<ThemeList>, again: () => Promise<Result<ThemeList>>): HTMLElement {
+  const slot = h("div");
+  const paint = (r: Result<ThemeList>): void => slot.replaceChildren(r.ok ? themeList(r.value.themes) : failed(r.error, retry));
+  // The error stays until the answer replaces it.
+  const retry = (): void => void again().then(paint);
+  paint(first);
+  return slot;
 }
 
 const enc = encodeURIComponent;
 
 /** Declarations and stored values of one theme or plugin, or the error that stopped either. */
-async function loadOptions(api: Api, path: string): Promise<{ ok: true; decls: OptionDeclarations; stored: Record<string, unknown> } | { ok: false; error: ApiError }> {
-  const [d, s] = await Promise.all([
-    api.call<OptionDeclarations>("GET", `${path}/declarations?lang=${enc(lang())}`),
-    api.call<{ options: Record<string, unknown> }>("GET", `${path}/options`),
-  ]);
+export async function loadOptions(api: Api, path: string, [declarations, values] = [`${path}/declarations?lang=${enc(lang())}`, `${path}/options`]): Promise<{ ok: true; decls: OptionDeclarations; stored: Record<string, unknown> } | { ok: false; error: ApiError }> {
+  const [d, s] = await Promise.all([getOnce<OptionDeclarations>(api, declarations), getOnce<{ options: Record<string, unknown> }>(api, values)]);
   if (!d.ok) return d;
   if (!s.ok) return s;
   return { ok: true, decls: d.value, stored: s.value.options ?? {} };
 }
 
-/** A section's intro; without a title where the tab above already names it (Appearance). */
-const header = (title: string | null, ...lines: string[]): HTMLElement =>
-  h("header", { class: "sec" }, title === null ? null : h("h2", {}, title), ...lines.map((l) => h("p", { class: "hint" }, l)));
-
 // --- Appearance ---
 
-export function mountAppearance(box: HTMLElement, api: Api, offline: () => boolean): void {
-  const unavailable = (name: string): HTMLElement =>
-    h("div", { class: "sec", role: "alert" }, h("p", {}, t("admin.options.unavailable", { name })));
+/** `afterSave`: settings.ts redraws the PNG icons, which carry the theme's colors (its chunk has that code, this one stays small). */
+export function mountAppearance(box: HTMLElement, api: Api, offline: () => boolean, afterSave?: (status: HTMLElement) => void): void {
+  const unavailable = (name?: string): HTMLElement =>
+    h("div", { class: "sec", role: "alert" }, h("h2", {}, t("admin.settings.appearance")), h("p", {}, name ? t("admin.options.unavailable", { name }) : t("admin.options.unavailable_bare")));
 
   const load = (): void => {
-    box.replaceChildren(loadingRows(3));
+    const { below } = sectionTop(box, t("admin.settings.appearance"), t("admin.options.appearance_hint"));
     void (async () => {
-      const list = await getOnce<ThemeList>(api, "/api/v1/themes");
-      if (!list.ok) return box.replaceChildren(failed(list.error, load));
+      // The alias answers for the active theme without the theme list, so the two reads run side by
+      // side (both started at boot): the list only names themes, and any theme that did not load.
+      // The form code: its own chunk, kept off the largest paint's path (measured: fetched beside
+      // this one at boot it delayed the theme list on a slow link).
+      const form = import("./form");
+      form.catch(() => undefined); // awaited below only when a form is drawn
+      const [r, list] = await Promise.all([loadOptions(api, "", activeThemePaths() as [string, string]), getOnce<ThemeList>(api, listPath("themes"))]);
+      if (!list.ok && list.error.code === "auth.forbidden") return box.replaceChildren(forbidden());
+      // The list only names themes: when it fails the form still shows, with the error and a Retry in its place.
+      const themes = themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes")));
       // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
-      const bad = list.value.themes.find((x) => !x.available);
-      if (bad) return box.replaceChildren(unavailable(bad.name));
-      const active = list.value.themes.find((x) => x.active);
-      if (!active) return box.replaceChildren(failed({ code: "bad_response", status: 200 }, load));
-      const path = `/api/v1/themes/${enc(active.name)}`;
-      const r = await loadOptions(api, path);
-      if (!r.ok) return box.replaceChildren(r.error.code === "theme.unavailable" ? unavailable(active.name) : failed(r.error, load));
-      const line = active.version ? t("admin.options.theme_line", { name: active.name, version: active.version }) : t("admin.options.theme_line_bare", { name: active.name });
-      const top = header(null, t("admin.options.appearance_hint"), line);
-      if (r.decls.options.length === 0) {
-        return box.replaceChildren(top, empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
+      if (!r.ok && r.error.code === "theme.unavailable") {
+        return box.replaceChildren(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined), themes);
       }
-      box.replaceChildren(top, optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", heading: "h2" }));
-    })();
-  };
-  load();
-}
-
-// --- Plugins ---
-
-export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean): void {
-  const load = (): void => {
-    box.replaceChildren(loadingRows(3));
-    void getOnce<{ plugins: Plugin[] }>(api, "/api/v1/plugins").then((r) => {
       if (!r.ok) return box.replaceChildren(failed(r.error, load));
-      const top = header(t("admin.settings.plugins"), t("admin.options.plugins_hint"));
-      if (r.value.plugins.length === 0) {
-        return box.replaceChildren(top, empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }));
+      const path = `/api/v1/themes/${enc(r.decls.name)}`;
+      if (r.decls.options.length === 0) {
+        return below(themes, empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
       }
-      box.replaceChildren(top, ...pluginList(api, r.value.plugins, offline));
-    });
+      below(themes, loadingRows(3));
+      const { optionsForm } = await form;
+      below(themes, h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave })));
+    })().catch((e: unknown) => box.replaceChildren(chunkFailed("settings form", e, load, offline)));
   };
   load();
-}
-
-function pluginList(api: Api, plugins: Plugin[], offline: () => boolean): HTMLElement[] {
-  const switches: { sw: HTMLInputElement; busy: boolean }[] = [];
-  const rows = plugins.map((p) => {
-    const state = h("span", { class: "hint" });
-    const err = h("span", { class: "err", role: "alert" });
-    err.hidden = true;
-    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled });
-    const me = { sw, busy: false };
-    switches.push(me);
-    const paint = (): void => {
-      state.textContent = p.enabled ? t("admin.options.on") : p.disabled_reason ? t("admin.options.plugin_reason", { reason: p.disabled_reason }) : t("admin.options.off");
-    };
-    paint();
-    sw.addEventListener("change", () => {
-      void (async () => {
-        const want = sw.checked;
-        me.busy = true;
-        err.hidden = true;
-        follow();
-        const r = await api.call<undefined>("PUT", `/api/v1/plugins/${enc(p.name)}`, { enabled: want });
-        me.busy = false;
-        if (r.ok) {
-          p.enabled = want;
-          p.disabled_reason = null;
-        } else {
-          sw.checked = !want;
-          err.textContent = `${t("admin.options.plugin_failed", { name: p.name })} ${explain(r.error)}`;
-          err.hidden = false;
-        }
-        paint();
-        follow();
-      })();
-    });
-    return h("div", { class: "field" }, h("label", { class: "opt between" }, h("span", { class: "opt-wrap" }, h("span", {}, p.name), state), h("span", { class: "sw-hit" }, sw)), err);
-  });
-  // A switch cannot be flipped while its write is out or the connection is down.
-  let seen = false;
-  const follow = (): void => {
-    if (list.isConnected) seen = true;
-    else if (seen) {
-      removeEventListener("online", follow);
-      removeEventListener("offline", follow);
-      return;
-    }
-    for (const s of switches) s.sw.disabled = s.busy || offline();
-  };
-  addEventListener("online", follow);
-  addEventListener("offline", follow);
-
-  const list = h("section", { class: "sec", "aria-label": t("admin.settings.plugins") }, ...rows);
-  const panel = h("div", { role: "group" });
-  const cache = new Map<string, HTMLElement>();
-  const show = (name: string): void => {
-    panel.setAttribute("aria-label", t("admin.options.plugin_options", { name }));
-    const shown = cache.get(name);
-    if (shown) return panel.replaceChildren(shown);
-    panel.replaceChildren(loadingRows(3));
-    void loadOptions(api, `/api/v1/plugins/${enc(name)}`).then((r) => {
-      let node: HTMLElement;
-      if (!r.ok) node = r.error.code === "store.not_found" ? h("p", { class: "hint" }, t("admin.options.plugin_missing")) : failed(r.error, () => show(name));
-      else if (r.decls.options.length === 0) node = h("p", { class: "hint" }, t("admin.options.plugin_no_options"));
-      else node = optionsForm({ api, path: `/api/v1/plugins/${enc(name)}`, decls: r.decls, stored: r.stored, offline, prefix: `plg-${name}` });
-      // Only a form is kept: a failure is tried again on the next visit.
-      if (r.ok) cache.set(name, node);
-      if (panel.getAttribute("aria-label") === t("admin.options.plugin_options", { name })) panel.replaceChildren(node);
-    });
-  };
-  const first = plugins[0]?.name ?? "";
-  show(first);
-  follow();
-  const picker = plugins.length > 1 ? seg(t("admin.options.plugin_pick"), plugins.map((p) => p.name), first, (n) => n, show) : null;
-  return [list, picker ? h("div", { class: "sec" }, picker) : null, panel].filter((x): x is HTMLElement => x !== null);
 }

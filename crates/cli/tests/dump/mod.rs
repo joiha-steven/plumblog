@@ -830,6 +830,30 @@ fn a_refused_id_counter_write_only_warns() {
         "{out}"
     );
     assert!(out.contains("SQLITE_AUTH"), "{out}");
+    // The backup's tags had no sort key (written by SQL above); the restore fills them like
+    // every migration step does. Checked, then cleared so the rest compares as is.
+    for row in fake.sql(DB, "SELECT name, sort_key FROM tags") {
+        let name = row["name"].as_str().unwrap();
+        assert_eq!(
+            row["sort_key"].as_str(),
+            Some(plumblog_model::sort_key::tag_sort_key(name).as_str()),
+            "{row:?}"
+        );
+    }
+    fake.exec(DB, "UPDATE tags SET sort_key = ''");
+    // Its posts had no excerpt_auto either (migration 0017); the restore decides them too.
+    for row in fake.sql(DB, "SELECT markdown, excerpt, excerpt_auto FROM posts") {
+        let auto = plumblog_cli::excerpt_auto::is_auto(
+            row["markdown"].as_str().unwrap(),
+            row["excerpt"].as_str().unwrap(),
+        );
+        assert_eq!(
+            row["excerpt_auto"].as_i64(),
+            Some(i64::from(auto)),
+            "{row:?}"
+        );
+    }
+    fake.exec(DB, "UPDATE posts SET excerpt_auto = NULL");
     // The data is the backup's, but for the one-time codes every restore deletes.
     let mut after = live(&fake);
     let mut want = snapshot(&import_into_empty(&text));

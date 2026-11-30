@@ -373,6 +373,26 @@ textarea.field { resize: vertical; line-height: 1.55; }
   .toc a { display: flex; align-items: center; min-height: var(--tap); padding-block: 0; }
 }
 
+/* --- reader: index pages and related posts --- */
+.index-list { margin: 0 0 var(--space); padding: 0; list-style: none; }
+.index-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--s-4); border-bottom: 1px solid var(--c-rule); }
+.index-list a { display: inline-flex; flex: 1 1 auto; align-items: center; min-width: 0; min-height: var(--tap); overflow-wrap: anywhere; }
+.index-list .count { font-size: var(--t-sm); color: var(--c-text-2); white-space: nowrap; }
+.index-desc { flex: 0 0 100%; margin: 0 0 var(--s-3); font-size: var(--t-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
+.foot-links { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0 var(--s-4); }
+.foot-links a { position: relative; display: inline-flex; align-items: center; min-height: var(--tap); } /* box = text width, so gaps are even */
+.foot-links a::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: max(100%, var(--tap)); transform: translateX(-50%); } /* finger-sized hit area, no layout effect */
+.foot-note { order: 3; flex: 1 0 100%; }
+@media (min-width: 640px) {
+  .foot-links { flex: 0 1 auto; justify-content: flex-end; }
+}
+.related { margin-top: calc(var(--s-7) * 1.5); }
+.related h2 { margin: 0 0 var(--s-2); font-size: var(--t-md); }
+.related-list { margin: 0; padding: 0; list-style: none; }
+.related-list li { padding-block: var(--s-2); }
+.related-list a { display: block; min-height: var(--tap); padding-block: var(--s-2); overflow-wrap: anywhere; }
+.related-list time { display: block; font-size: var(--t-sm); color: var(--c-text-2); }
+
 /* --- reader: author --- */
 .byline { overflow-wrap: anywhere; }
 .byline a { position: relative; }

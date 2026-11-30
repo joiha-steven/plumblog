@@ -1,4 +1,9 @@
 # Text of the spring theme, Vietnamese.
+[meta]
+# Name and one line shown in the installed themes list.
+name = "Spring"
+description = "Mẫu nhẹ nhàng, chữ không chân, đen trắng với một màu nhấn. Ưu tiên việc đọc."
+
 [site]
 # The page description when the site and the page have none.
 description_fallback = "Bài viết từ {site}"
@@ -68,6 +73,8 @@ error_check = "Chưa qua được bước chống spam. Bạn thử lại nhé; 
 error_rate = "Kết nối của bạn gửi quá nhiều bình luận. Đợi vài phút rồi thử lại."
 
 [date]
+# The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
+# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
 short = "{day} {month}, {year}"
 month_1 = "thg 1"
 month_2 = "thg 2"
@@ -115,6 +122,17 @@ excerpt_words = "Độ dài đoạn trích (chữ)"
 excerpt_words_help = "Dùng khi bài chưa có đoạn trích riêng. 0 là ẩn đoạn trích."
 sidenotes = "Chú thích bên lề"
 sidenotes_help = "Tắt: chú thích nằm cuối bài."
+
+# reader: index pages and related posts
+[browse]
+label = "Duyệt"
+tags = "Thẻ"
+series = "Loạt bài"
+archive = "Lưu trữ"
+posts = { other = "{count} bài" }
+
+[related]
+title = "Bài liên quan"
 
 # reader: language switcher and untranslated notice
 [lang]

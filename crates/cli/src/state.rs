@@ -86,6 +86,13 @@ pub struct DeployRecord {
     /// The pushed theme this version serves; `None`: the embedded default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<ThemeRecord>,
+    /// Cloudflare refused the `ratelimit` bindings, so this version shipped without them:
+    /// the search and API write limits are off (the Worker allows and warns).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rate_limits_off: bool,
+    /// Cloudflare's refusal of those bindings (status, codes, messages; secrets hidden).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limits_refusal: Option<String>,
 }
 
 /// A pushed theme as a deploy record names it. Its files are kept in

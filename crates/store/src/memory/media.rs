@@ -10,6 +10,33 @@ use crate::{Media, MediaQuery, MediaStore, NewMedia, PostStatus, probe_len};
     reason = "in-memory stand-in for async D1 storage"
 )]
 impl MediaStore for MemoryStore {
+    async fn reserve_upload_bytes(&self, day: i64, bytes: i64, cap: i64) -> Result<bool> {
+        if bytes < 0 {
+            return Err(invalid(format!("upload bytes {bytes} < 0")));
+        }
+        self.write(|s| {
+            let total = s.upload_usage.get(&day).copied().unwrap_or(0);
+            let fits = total.checked_add(bytes).is_some_and(|t| t <= cap);
+            if fits {
+                s.upload_usage.insert(day, total + bytes);
+            }
+            Ok(fits)
+        })
+    }
+
+    async fn release_upload_bytes(&self, day: i64, bytes: i64) -> Result<()> {
+        self.write(|s| {
+            if let Some(total) = s.upload_usage.get_mut(&day) {
+                *total = total.saturating_sub(bytes).max(0);
+            }
+            Ok(())
+        })
+    }
+
+    async fn upload_bytes(&self, day: i64) -> Result<i64> {
+        Ok(self.read(|s| s.upload_usage.get(&day).copied().unwrap_or(0)))
+    }
+
     async fn create_media(&self, media: NewMedia) -> Result<MediaId> {
         self.write(|s| {
             // The schema's CHECKs.

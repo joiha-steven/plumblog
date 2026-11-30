@@ -6,7 +6,10 @@
 use std::fmt::Write;
 
 #[cfg(feature = "toml")]
-pub use build::{ADMIN_SECTIONS, admin_module, admin_text};
+pub use build::{
+    ADMIN_AREAS, ADMIN_SECTIONS, AREA_KEYS, AREA_PREFIXES, AdminFile, CORE_KEYS, admin_files,
+    admin_module, admin_text, area_of,
+};
 
 #[cfg(feature = "toml")]
 mod build {
@@ -19,6 +22,121 @@ mod build {
     /// with.
     pub const ADMIN_SECTIONS: &[&str] = &["admin.", "error."];
 
+    /// Key prefix -> area file. The admin loads the text of a lazy part (editor, Settings
+    /// sections...) with that part instead of with every page, so the shell carries only the core
+    /// file. The area is the key's second segment, `admin.<area>.*`; `account` and `tokens` share
+    /// one file because they share one chunk, as do `tags` (the tag picker) and `editor`. Anything not listed (`error.*`, nav, lists, state,
+    /// and every prefix added later) is core, so a new key never goes missing.
+    pub const AREA_PREFIXES: &[(&str, &str)] = &[
+        ("admin.editor.", "editor"),
+        ("admin.tags.", "editor"),
+        ("admin.syslog.", "syslog"),
+        ("admin.webhooks.", "webhooks"),
+        ("admin.media.", "media"),
+        ("admin.users.", "users"),
+        ("admin.auth.", "auth"),
+        ("admin.account.", "account"),
+        ("admin.tokens.", "account"),
+        ("admin.options.", "options"),
+        ("admin.settings.", "settings"),
+        ("admin.comments.", "comments"),
+    ];
+
+    /// The area files, each written for every language (empty ones too: an import never 404s).
+    pub const ADMIN_AREAS: &[&str] = &[
+        "editor", "syslog", "webhooks", "media", "users", "auth", "account", "options", "settings",
+        "comments",
+    ];
+
+    /// Keys under an area prefix that the shell itself shows (before, or without, loading the
+    /// area), so they stay in core. `tools/admin-test/locale-areas.test.mjs` fails when a shell
+    /// module uses a lazy key not listed here, and when a listed key is no longer used by the shell.
+    pub const CORE_KEYS: &[&str] = &[
+        "admin.account.err_signout",
+        "admin.account.signout",
+        "admin.account.title",
+        "admin.comments.count_over",
+        "admin.comments.no_permission_hint",
+        "admin.comments.no_permission_title",
+        "admin.editor.pub.failed",
+        "admin.editor.pub.restored",
+        "admin.options.by",
+    ];
+
+    /// Keys that live in another area than their prefix says: Settings draws them before the
+    /// section they name has loaded (the nav's labels, the Appearance and Plugins intro), and
+    /// every section loads the `settings` area.
+    pub const AREA_KEYS: &[(&str, &str)] = &[
+        ("admin.webhooks.title", "settings"),
+        ("admin.syslog.title", "settings"),
+        ("admin.options.appearance_hint", "settings"),
+        ("admin.options.plugins_hint", "settings"),
+    ];
+
+    /// The area file a key lives in; `None` is core. A plural key (`a.n.one`) follows its prefix.
+    #[must_use]
+    pub fn area_of(key: &str) -> Option<&'static str> {
+        if CORE_KEYS.contains(&key) {
+            return None;
+        }
+        if let Some((_, a)) = AREA_KEYS.iter().find(|(k, _)| *k == key) {
+            return Some(a);
+        }
+        AREA_PREFIXES
+            .iter()
+            .find(|(p, _)| key.starts_with(p))
+            .map(|(_, a)| *a)
+    }
+
+    /// One file of the admin text: `area` is `None` for core.
+    pub struct AdminFile {
+        pub area: Option<&'static str>,
+        pub module: String,
+    }
+
+    /// [`admin_module`] split by [`area_of`]: core first, then every area of [`ADMIN_AREAS`].
+    /// Same module shape and the same fallback rules, per file.
+    ///
+    /// # Errors
+    ///
+    /// A locale file that does not parse.
+    pub fn admin_files(own_src: &str, en_src: &str, is_en: bool) -> Result<Vec<AdminFile>> {
+        let (own, fallback) = admin_text(own_src, en_src, is_en)?;
+        let part = |area: Option<&str>| {
+            let pick = |m: &BTreeMap<String, String>| {
+                m.iter()
+                    .filter(|(k, _)| area_of(k) == area)
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect::<BTreeMap<_, _>>()
+            };
+            module(&pick(&own), &pick(&fallback))
+        };
+        let mut files = vec![AdminFile {
+            area: None,
+            module: part(None),
+        }];
+        files.extend(ADMIN_AREAS.iter().map(|a| AdminFile {
+            area: Some(a),
+            module: part(Some(a)),
+        }));
+        Ok(files)
+    }
+
+    fn module(own: &BTreeMap<String, String>, fallback: &BTreeMap<String, String>) -> String {
+        let map = |m: &BTreeMap<String, String>| {
+            let items: Vec<String> = m
+                .iter()
+                .map(|(k, v)| format!("{}:{}", json_string(k), json_string(v)))
+                .collect();
+            format!("{{{}}}", items.join(","))
+        };
+        format!(
+            "export default {{\"messages\":{},\"fallback\":{}}};\n",
+            map(own),
+            map(fallback)
+        )
+    }
+
     /// One language's admin text with English behind it, as a module:
     /// `export default {"messages":{...},"fallback":{...}};`. `fallback` holds the English keys
     /// the language lacks; a plural message the language has in any form takes no English forms.
@@ -28,18 +146,7 @@ mod build {
     /// A locale file that does not parse.
     pub fn admin_module(own_src: &str, en_src: &str, is_en: bool) -> Result<String> {
         let (own, fallback) = admin_text(own_src, en_src, is_en)?;
-        let map = |m: &BTreeMap<String, String>| {
-            let items: Vec<String> = m
-                .iter()
-                .map(|(k, v)| format!("{}:{}", json_string(k), json_string(v)))
-                .collect();
-            format!("{{{}}}", items.join(","))
-        };
-        Ok(format!(
-            "export default {{\"messages\":{},\"fallback\":{}}};\n",
-            map(&own),
-            map(&fallback)
-        ))
+        Ok(module(&own, &fallback))
     }
 
     /// The messages and English fallback [`admin_module`] writes.
@@ -118,7 +225,30 @@ pub fn json_string(s: &str) -> String {
 
 #[cfg(all(test, feature = "toml"))]
 mod tests {
-    use super::{admin_module, admin_text, json_string};
+    use super::{
+        ADMIN_AREAS, AREA_PREFIXES, admin_files, admin_module, admin_text, area_of, json_string,
+    };
+    use std::collections::BTreeMap;
+
+    const REAL_EN: &str = include_str!("../../../locales/en.toml");
+    const REAL_VI: &str = include_str!("../../../locales/vi.toml");
+
+    /// Reads `{"messages":{..},"fallback":{..}}` back out of a module.
+    fn read(module: &str) -> (BTreeMap<String, String>, BTreeMap<String, String>) {
+        let json = module
+            .strip_prefix("export default ")
+            .and_then(|m| m.strip_suffix(";\n"))
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(json).unwrap();
+        let get = |k: &str| {
+            v[k].as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned()))
+                .collect()
+        };
+        (get("messages"), get("fallback"))
+    }
 
     const EN: &str = "[site]\nname = \"S\"\n[admin]\ntitle = \"T\"\n[admin.nav]\nposts = \"Posts\"\npages = \"Pages\"\n[admin.ed]\nwords = { one = \"{count} word\", other = \"{count} words\" }\n[error]\nnot_found = \"Gone\"\n";
     const VI: &str = "[admin.nav]\nposts = \"B\u{e0}i\"\n[admin.ed]\nwords = { other = \"{count} ch\u{1eef}\" }\n";
@@ -155,5 +285,111 @@ mod tests {
             json_string("a\"b\\c\n\u{1}\u{2028}"),
             "\"a\\\"b\\\\c\\n\\u0001\\u2028\""
         );
+    }
+
+    #[test]
+    fn unmapped_prefixes_go_to_core_and_account_shares_tokens() {
+        assert_eq!(area_of("error.not_found"), None);
+        assert_eq!(area_of("admin.nav.posts"), None);
+        assert_eq!(area_of("admin.title"), None);
+        assert_eq!(area_of("admin.brand_new.x"), None);
+        assert_eq!(area_of("admin.editor.words.one"), Some("editor"));
+        assert_eq!(area_of("admin.account.name"), Some("account"));
+        assert_eq!(area_of("admin.tokens.name"), Some("account"));
+        for (_, a) in AREA_PREFIXES {
+            assert!(ADMIN_AREAS.contains(a), "{a} has no file");
+        }
+        for a in ADMIN_AREAS {
+            assert!(AREA_PREFIXES.iter().any(|(_, x)| x == a), "{a} unused");
+        }
+    }
+
+    #[test]
+    fn area_keys_override_their_prefix() {
+        for (k, a) in super::AREA_KEYS {
+            assert!(ADMIN_AREAS.contains(a), "{a} has no file");
+            assert_ne!(area_of(k), None, "{k}");
+            assert!(
+                admin_text(REAL_EN, REAL_EN, true)
+                    .unwrap()
+                    .0
+                    .contains_key(*k),
+                "{k} is not in en.toml"
+            );
+        }
+        assert_eq!(area_of("admin.webhooks.title"), Some("settings"));
+        assert_eq!(area_of("admin.webhooks.name"), Some("webhooks"));
+    }
+
+    #[test]
+    fn core_keys_override_their_prefix() {
+        for k in super::CORE_KEYS {
+            assert_eq!(area_of(k), None, "{k}");
+            assert!(
+                AREA_PREFIXES.iter().any(|(p, _)| k.starts_with(p)),
+                "{k} is not under an area"
+            );
+            // A key that is not in en.toml is a typo, and would never match a shell use.
+            assert!(
+                admin_text(REAL_EN, REAL_EN, true)
+                    .unwrap()
+                    .0
+                    .contains_key(*k),
+                "{k} is not in en.toml"
+            );
+        }
+    }
+
+    #[test]
+    fn each_area_file_holds_only_its_keys_and_its_own_fallback() {
+        let files = admin_files(VI, EN, false).unwrap();
+        assert_eq!(files.len(), 1 + ADMIN_AREAS.len());
+        let (core, core_fb) = read(&files[0].module);
+        assert_eq!(
+            core.keys().collect::<Vec<_>>(),
+            ["admin.ed.words.other", "admin.nav.posts"]
+        );
+        assert_eq!(
+            core_fb.keys().collect::<Vec<_>>(),
+            ["admin.nav.pages", "admin.title", "error.not_found"]
+        );
+        // `ed` is unmapped, so it stays in core; mapped areas get exactly their keys.
+        let en = "[admin.editor]\nsave = \"Save\"\nwords = { one = \"w\", other = \"ws\" }\n[admin.tokens]\nname = \"N\"\n";
+        let vi = "[admin.editor]\nwords = { other = \"c\" }\n";
+        let files = admin_files(vi, en, false).unwrap();
+        let area = |n: &str| {
+            let f = files.iter().find(|f| f.area == Some(n)).unwrap();
+            read(&f.module)
+        };
+        let (m, fb) = area("editor");
+        assert_eq!(m.keys().collect::<Vec<_>>(), ["admin.editor.words.other"]);
+        assert_eq!(fb.keys().collect::<Vec<_>>(), ["admin.editor.save"]);
+        let (m, fb) = area("account");
+        assert!(m.is_empty());
+        assert_eq!(fb.keys().collect::<Vec<_>>(), ["admin.tokens.name"]);
+        assert!(area("syslog").0.is_empty() && area("syslog").1.is_empty());
+    }
+
+    #[test]
+    fn core_and_areas_together_are_exactly_the_single_module() {
+        for (own, is_en) in [(REAL_EN, true), (REAL_VI, false)] {
+            let whole = read(&admin_module(own, REAL_EN, is_en).unwrap());
+            let (mut msgs, mut fb) = (BTreeMap::new(), BTreeMap::new());
+            for f in admin_files(own, REAL_EN, is_en).unwrap() {
+                let (m, b) = read(&f.module);
+                // Every key goes to exactly one file: none seen before, and it is in the right one.
+                for k in m.keys().chain(b.keys()) {
+                    assert_eq!(area_of(k), f.area, "{k}");
+                }
+                for (k, v) in m {
+                    assert!(msgs.insert(k.clone(), v).is_none(), "{k} twice");
+                }
+                for (k, v) in b {
+                    assert!(fb.insert(k.clone(), v).is_none(), "{k} twice");
+                }
+            }
+            assert_eq!(msgs, whole.0);
+            assert_eq!(fb, whole.1);
+        }
     }
 }

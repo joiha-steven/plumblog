@@ -9,7 +9,7 @@ use crate::api::body::json_string;
 use plumblog_markdown::render_comment;
 use plumblog_render::{CommentItem, Comments};
 use plumblog_store::{
-    CommentStatus, CommentStore, ORIGIN_KEY, OptionOwner, PostStore, PostSummary, SettingsStore,
+    CommentStatus, CommentStore, ORIGIN_KEY, PostStore, PostSummary, RenderOptions, SettingsStore,
     SiteStore, TURNSTILE_SITE_KEY, comment,
 };
 
@@ -24,10 +24,9 @@ pub trait ExtSource {
     /// Bumped by every write readers can see, option changes included; part of every cache
     /// key and `ETag`.
     async fn content_version(&self) -> Result<u64, String>;
-    /// `(key, value_json)` of the theme's stored options.
-    async fn theme_options(&self, theme: &str) -> Result<Vec<(String, String)>, String>;
-    /// Enabled plugins with their stored options, in id order.
-    async fn enabled_plugins(&self) -> Result<Vec<(String, Vec<(String, String)>)>, String>;
+    /// The theme's stored `(key, value_json)` options and the enabled plugins with theirs, in
+    /// id order. One read: pages pay it on every miss.
+    async fn render_options(&self, theme: &str, bundled: &[&str]) -> Result<RenderOptions, String>;
     /// The comment section of a post; `None` when the site has comments off. The newest
     /// [`COMMENTS_SHOWN`] approved comments, oldest first, with the HTML stored at submit.
     async fn comments(
@@ -69,37 +68,20 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
     }
 
     // 1 query.
-    async fn theme_options(&self, theme: &str) -> Result<Vec<(String, String)>, String> {
-        self.0.options(OptionOwner::Theme, theme).await.map_err(err)
+    async fn render_options(&self, theme: &str, bundled: &[&str]) -> Result<RenderOptions, String> {
+        self.0.render_options(theme, bundled).await.map_err(err)
     }
 
-    // 1 query, plus 1 per enabled plugin.
-    async fn enabled_plugins(&self) -> Result<Vec<(String, Vec<(String, String)>)>, String> {
-        let mut out = Vec::new();
-        for p in self.0.list_plugins().await.map_err(err)? {
-            if p.enabled {
-                let options = self
-                    .0
-                    .options(OptionOwner::Plugin, &p.id)
-                    .await
-                    .map_err(err)?;
-                out.push((p.id, options));
-            }
-        }
-        Ok(out)
-    }
-
-    // 1 query when the site has comments off; else 1 more (the post's approved comments), and
-    // 2 for the Turnstile key when the form is open. The post comes from the page's own read.
+    // 1 query for the site switch, 1 more for the post's approved comments, and 2 for the
+    // Turnstile key when both switches are on. The post comes from the page's own read.
     async fn comments(
         &self,
         post: &StoredPost,
         default_lang: &str,
     ) -> Result<Option<Comments>, String> {
-        if !comment::site_enabled(self.0).await.map_err(err)? {
-            return Ok(None);
-        }
-        let open = post.comments_enabled;
+        // Site switch off: no form, but the comments already approved stay readable.
+        let site = comment::site_enabled(self.0).await.map_err(err)?;
+        let switched_on = site && post.comments_enabled;
         let (rows, more) = self
             .0
             .latest_comments(post.id, CommentStatus::Approved, COMMENTS_SHOWN)
@@ -107,13 +89,14 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
             .map_err(err)?;
         // Settings only, never the Worker secret: settings writes bump the content version, so
         // cached pages follow them. A page with a widget but no secret says "unavailable" on
-        // send. Read only for a page with an open form; a read error fails the render, so it
-        // is never cached.
-        let turnstile_key = if open {
+        // send, so the form shows only when the key (and origin) are set. Read only when both
+        // switches are on; a read error fails the render, so it is never cached.
+        let turnstile_key = if switched_on {
             self.turnstile_key().await?
         } else {
             String::new()
         };
+        let open = !turnstile_key.is_empty();
         let items = rows
             .into_iter()
             .map(|c| CommentItem {
