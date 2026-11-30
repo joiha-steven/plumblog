@@ -184,7 +184,7 @@ export function mountBackfill(host: BackfillHost): () => void {
     const line = stopped ? t("admin.media.bf_stopped", made) : t("admin.media.bf_done", made);
     const msg = h("p", { class: "tray-msg up-msg" }, icon(totals.failed.length ? "alert" : "check"), line);
     const extra: HTMLElement[] = [];
-    if (totals.halt) extra.push(h("p", { class: "bf-line" }, totals.halt === "session" ? t("admin.media.bf_halt_session") : totals.halt === "offline" ? t("admin.media.bf_halt_offline") : totals.halt === "uploads_off" ? t("admin.media.bf_halt_off") : t("admin.media.bf_halt_quota", resetTimes(nextResetAt(Date.now()), lang()))));
+    if (totals.halt) extra.push(h("p", { class: "bf-line" }, totals.halt === "session" ? t("admin.media.bf_halt_session") : totals.halt === "offline" ? t("admin.media.bf_halt_offline") : totals.halt === "outdated" ? t("admin.media.bf_halt_outdated") : totals.halt === "uploads_off" ? t("admin.media.bf_halt_off") : t("admin.media.bf_halt_quota", resetTimes(nextResetAt(Date.now()), lang()))));
     if (notYours) extra.push(h("p", { class: "bf-line" }, t("admin.media.bf_not_yours", { n: String(notYours) })));
     if (totals.failed.length) {
       // i18n: admin.media.bf_why_original admin.media.bf_why_store admin.media.bf_why_none admin.media.bf_why_big admin.media.bf_why_slow admin.media.bf_why_unreadable

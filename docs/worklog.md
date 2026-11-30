@@ -6,6 +6,11 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Admin shell 798 B lighter (#254).** The picture calls (upload, sizes, originals) moved from
+  the shell into a chunk loaded on first use (22,733 to 21,935 B gzip). If that chunk does not
+  load: offline it is a dropped connection and Retry works once back; online a deploy renamed it,
+  so the upload row, editor card, cover field and Make sizes say the admin was updated and offer
+  a reload. One `waitSecs` in the shell reads `Retry-After` for both the retry and Settings.
 - **Tags, series and redirects in the admin.** Posts > Tags and Series (rename, merge into another,
   delete; confirms say how many posts) and Settings > Redirects (list, add, edit, delete; a loop or a
   live post's address refused in words). New API: `.../{id}/usage`, `.../{id}/merge`, redirect paging,

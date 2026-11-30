@@ -4,7 +4,7 @@
  * Adding a section: one line in `ENTRIES` (and a renderer in `SECTIONS` when this file draws it).
  */
 
-import type { Api, ApiError } from "./api/client";
+import { type Api, type ApiError, waitSecs } from "./api/client";
 import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "./api/model.gen";
 import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
@@ -245,7 +245,7 @@ function explain(e: ApiError, image = false): string {
     case "input.invalid":
       return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
-      return t("admin.settings.err_rate_limited", { secs: String(e.retry_after ?? 60) });
+      return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
     default:
       return t("admin.settings.err_other", { code: e.code });
   }

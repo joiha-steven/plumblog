@@ -113,9 +113,10 @@ export async function sha256Of(file: Blob): Promise<string | undefined> {
 }
 
 /** How a failed upload reads to the writer; the screen turns each into its own words. */
-export type UploadFault = "unreadable" | "too_big" | "offline" | "forbidden" | "refused" | "daily_quota" | "rate_limited" | "failed";
+export type UploadFault = "unreadable" | "too_big" | "offline" | "outdated" | "forbidden" | "refused" | "daily_quota" | "rate_limited" | "failed";
 export function faultOf(e: { code: string; status: number }): UploadFault {
   if (e.code === "network") return "offline";
+  if (e.code === "outdated") return "outdated";
   if (e.code === "media.daily_quota") return "daily_quota";
   if (e.code === "api.rate_limited") return "rate_limited";
   if (e.code === "api.body_too_large") return "too_big";
@@ -263,12 +264,13 @@ export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants
 }
 
 /** What ends a whole run at once: the session is gone, or the blog cannot be reached. */
-export type BackfillHalt = "session" | "offline" | "daily_quota" | "uploads_off";
+export type BackfillHalt = "session" | "offline" | "outdated" | "daily_quota" | "uploads_off";
 
 /** The run-ending reason for an API error, or null when only that picture is affected. */
 export function haltOf(e: { code: string; limit_bytes?: number }): BackfillHalt | null {
   if (e.code === "auth.unauthenticated") return "session";
   if (e.code === "network") return "offline";
+  if (e.code === "outdated") return "outdated";
   // Every further size would be refused too, until 00:00 UTC.
   if (e.code !== "media.daily_quota") return null;
   return e.limit_bytes === 0 ? "uploads_off" : "daily_quota";
@@ -276,7 +278,7 @@ export function haltOf(e: { code: string; limit_bytes?: number }): BackfillHalt 
 
 /** A backfill step that ends the whole run. */
 export type HaltStep = `halt_${BackfillHalt}`;
-const HALT_STEPS: Record<HaltStep, BackfillHalt> = { halt_session: "session", halt_offline: "offline", halt_daily_quota: "daily_quota", halt_uploads_off: "uploads_off" };
+const HALT_STEPS: Record<HaltStep, BackfillHalt> = { halt_session: "session", halt_offline: "offline", halt_outdated: "outdated", halt_daily_quota: "daily_quota", halt_uploads_off: "uploads_off" };
 export const isHaltStep = (s: string): s is HaltStep => Object.hasOwn(HALT_STEPS, s);
 export const haltOfStep = (s: HaltStep): BackfillHalt => HALT_STEPS[s];
 

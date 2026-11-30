@@ -731,7 +731,7 @@ test("a usage line that failed offline is read again when the connection returns
 });
 
 test("a save refused for too many changes says so at once with the wait, and never waits to retry", async () => {
-  const s = await mount({ fail: { site_title: { code: "api.rate_limited", status: 429, retry_after: 42 } } });
+  const s = await mount({ fail: { site_title: { code: "api.rate_limited", status: 429, retry_after: "42" } } });
   s.type("site_title", "New title");
   await s.submit();
   assert.equal(s.$("#set-site_title-err").textContent, "Too many changes in a minute. Wait 42 seconds, then save again.");
