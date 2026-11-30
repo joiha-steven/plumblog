@@ -462,6 +462,91 @@ pub async fn plugins_round_trip<S: Store>(db: &S) -> Check {
     )
 }
 
+/// What a reader page reads: the theme's options and, for the enabled plugins among the
+/// bundled names, each plugin's own options. Sorted before comparing, so the row order of an
+/// implementation does not matter but a lost "enabled" marker or a leaked row does.
+pub async fn render_options_per_plugin<S: Store>(db: &S) -> Check {
+    let kv = |k: &str, x: &str| (k.to_owned(), x.to_owned());
+    let plugin = |id: &str, enabled| PluginState {
+        id: id.into(),
+        enabled,
+        disabled_reason: None,
+        updated_at: 1,
+    };
+    let read = |bundled: &'static [&'static str]| async move {
+        let (mut theme_options, mut plugins) =
+            ok("render_options", db.render_options("plum", bundled).await)?;
+        theme_options.sort();
+        plugins.sort();
+        for (_, options) in &mut plugins {
+            options.sort();
+        }
+        Ok::<_, String>((theme_options, plugins))
+    };
+    for (owner, id, key, value) in [
+        (OptionOwner::Theme, "plum", "b", "2"),
+        (OptionOwner::Theme, "plum", "a", "1"),
+        (OptionOwner::Theme, "other", "z", "9"),
+    ] {
+        ok("put_option", db.put_option(owner, id, key, value, T0).await)?;
+    }
+    eq!(
+        "no plugins: the theme's options only",
+        read(&["alpha", "beta"]).await?,
+        (vec![kv("a", "1"), kv("b", "2")], vec![]),
+    )?;
+    eq!(
+        "nothing bundled: the theme's options only",
+        read(&[]).await?,
+        (vec![kv("a", "1"), kv("b", "2")], vec![]),
+    )?;
+    // A disabled plugin is not listed, its options not returned.
+    ok("put_plugin", db.put_plugin(plugin("alpha", false)).await)?;
+    ok(
+        "put_option",
+        db.put_option(OptionOwner::Plugin, "alpha", "x", "1", T0)
+            .await,
+    )?;
+    eq!(
+        "a disabled plugin is left out",
+        read(&["alpha", "beta"]).await?.1,
+        vec![],
+    )?;
+    // Enabled with no stored options: still listed.
+    ok("put_plugin", db.put_plugin(plugin("beta", true)).await)?;
+    eq!(
+        "an enabled plugin without options is listed",
+        read(&["alpha", "beta"]).await?.1,
+        vec![("beta".to_owned(), vec![])],
+    )?;
+    // Several enabled plugins: each gets only its own options. `gamma` is enabled with
+    // options but not bundled, so it is not read.
+    ok("put_plugin", db.put_plugin(plugin("alpha", true)).await)?;
+    ok("put_plugin", db.put_plugin(plugin("gamma", true)).await)?;
+    for (id, key, value) in [("beta", "y", "2"), ("alpha", "w", "3"), ("gamma", "g", "4")] {
+        ok(
+            "put_option",
+            db.put_option(OptionOwner::Plugin, id, key, value, T0).await,
+        )?;
+    }
+    eq!(
+        "each enabled bundled plugin gets only its own options",
+        read(&["alpha", "beta"]).await?,
+        (
+            vec![kv("a", "1"), kv("b", "2")],
+            vec![
+                ("alpha".to_owned(), vec![kv("w", "3"), kv("x", "1")]),
+                ("beta".to_owned(), vec![kv("y", "2")]),
+            ],
+        ),
+    )?;
+    eq!(
+        "nothing bundled: no plugin, even enabled ones with options",
+        read(&[]).await?.1,
+        vec![],
+    )
+}
+
 pub async fn webhooks_round_trip<S: Store>(db: &S) -> Check {
     let nw = |url: &str| NewWebhook {
         url: url.into(),
