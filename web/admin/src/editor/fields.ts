@@ -133,14 +133,16 @@ function tagsField(host: FieldsHost): HTMLElement {
       const name = ui.names.get(id);
       const state = ui.nameState.get(id);
       gone ||= state === "gone";
-      // Still asked: the chip keeps its place, hidden, for the moment its name takes. A failed or
-      // deleted one shows a plain label and its remove key, so it can always be taken off.
+      // Still loading (asked, or about to be by loadNames below, on this very draw): the chip keeps
+      // its place, hidden, for the moment its name takes. A failed or deleted one shows a plain
+      // label and its remove key, so it can always be taken off.
       const n = { id: String(id) };
-      const label = name ?? (state === "asked" ? "\u2026" : state === "gone" ? t("admin.editor.fields.tag_gone", n) : t("admin.editor.fields.tag_unknown", n));
+      const loading = name === undefined && (state === undefined || state === "asked");
+      const label = name ?? (loading ? "\u2026" : state === "gone" ? t("admin.editor.fields.tag_gone", n) : t("admin.editor.fields.tag_unknown", n));
       well.insertBefore(
         h(
           "span",
-          { class: name === undefined && state === "asked" ? "tag is-pending" : state === "gone" ? "tag gone" : "tag" },
+          { class: loading ? "tag is-pending" : state === "gone" ? "tag gone" : "tag" },
           h("span", {}, label),
           h("button", { type: "button", class: "ib", "aria-label": t("admin.editor.fields.tag_remove", { name: label }), onclick: () => remove(id) }, icon("close")),
         ),

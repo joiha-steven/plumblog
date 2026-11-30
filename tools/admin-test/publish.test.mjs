@@ -776,3 +776,28 @@ test("tag names already read by the picker are not asked again", async () => {
   assert.equal(ui.names.get(6), "Six");
   assert.equal(settled, 1);
 });
+
+test("while a tag's name is still loading its chip is held hidden, never shown with the fallback label", async () => {
+  let answer;
+  const pending = new Promise((r) => (answer = r));
+  const api = {
+    async call(_method, path) {
+      if (/^\/api\/v1\/tags\/\d+$/.test(path)) return pending;
+      if (path.startsWith("/api/v1/series")) return { ok: true, value: { series: [], next_cursor: null } };
+      return { ok: false, error: { code: "network", status: 0 } };
+    },
+  };
+  let fields = { ...noFields(), tags: [8] };
+  const host = { api, fieldsUi: m.newFieldsUi(), fields: () => fields, setFields: (f) => (fields = { ...fields, ...f }), autoExcerpt: () => "", canUpload: false, offline: () => false };
+  const box = document.createElement("div");
+  document.body.replaceChildren(box);
+  box.append(...m.fieldSections(host));
+  const chip = () => box.querySelector(".tags .tag");
+  // The first draw, before any answer: a placeholder kept out of sight, not "Tag #8".
+  assert.equal(chip().className, "tag is-pending");
+  assert.notEqual(chip().querySelector("span").textContent, tx("admin.editor.fields.tag_unknown", { id: "8" }));
+  answer({ ok: true, value: { id: 8, slug: "eight", name: "Eight" } });
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(chip().className, "tag");
+  assert.equal(chip().querySelector("span").textContent, "Eight");
+});
