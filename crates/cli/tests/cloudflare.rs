@@ -5,6 +5,7 @@ mod api_tokens;
 mod backup;
 mod deploy;
 mod dump;
+mod excerpt_auto;
 mod fake_cf;
 mod fake_release;
 mod restore;

@@ -53,6 +53,7 @@ import logEntries from "../../fixtures/log.json";
 import mediaFixtures from "../../fixtures/media.json";
 import posts from "../../fixtures/posts.json";
 import settingsFixture from "../../fixtures/settings.json";
+import seriesFixtures from "../../fixtures/series.json";
 import tagFixtures from "../../fixtures/tags.json";
 import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
@@ -413,6 +414,8 @@ const warningsOf = (markdown: string): RenderWarning[] =>
   (markdown.match(/\$\$/g)?.length ?? 0) % 2 === 1 ? ["markdown.math_invalid"] : [];
 
 const wordsOf = (markdown: string): number => markdown.split(/\s+/).filter(Boolean).length;
+/** A rough automatic excerpt (the server's comes from the rendered text): the first 30 words, marks dropped. */
+const autoExcerpt = (markdown: string): string => markdown.replace(/[#*_>`[\]()!~=-]+/g, " ").split(/\s+/).filter(Boolean).slice(0, 30).join(" ");
 
 export function mockApi(params: URLSearchParams): Api {
   const mode = params.get("mock");
@@ -453,10 +456,12 @@ export function mockApi(params: URLSearchParams): Api {
       ? []
       : [
           ...(tagFixtures as Tag[]),
+          // `?tags=huge`: past the editor's 1,000-tag cap.
+          ...(tagMode === "huge" ? Array.from({ length: 1050 }, (_, i) => ({ id: 2000 + i, slug: `bulk-${i}`, name: `Kho ${String(i).padStart(4, "0")}` })) : []),
           ...(tagMode === "many" ? Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, slug: `extra-${i}`, name: i % 7 === 0 ? `M\u1ed9t th\u1ebb c\u00f3 c\u00e1i t\u00ean r\u1ea5t d\u00e0i s\u1ed1 ${i} \u0111\u1ec3 th\u1eed ch\u1ed7 c\u1eaft ch\u1eef` : `Th\u1ebb ${i}` })) : []),
         ];
   if (tagMode === "many") for (const [i, p] of store.entries()) if (p.kind === "post") p.tags = [...p.tags, 100 + (i % 60)];
-  const tagsCall = async <T>(path: string): Promise<Result<T>> => {
+  const tagsCall = async <T>(path: string, method: Method = "GET", body?: Body): Promise<Result<T>> => {
     await settle();
     const bad = down<T>();
     if (bad) return bad;
@@ -469,6 +474,17 @@ export function mockApi(params: URLSearchParams): Api {
         .sort((a, b) => b.posts - a.posts || a.name.localeCompare(b.name) || a.id - b.id)
         .slice(0, 8);
       return { ok: true, value: { tags: used, more: tags.length > used.length } satisfies TagTop as T };
+    }
+    if (method === "POST") {
+      // Like the server: any writer may add a tag; a slug in use is 409 on `slug`.
+      const slug = typeof body?.["slug"] === "string" ? body["slug"] : "";
+      const name = typeof body?.["name"] === "string" ? body["name"].trim() : "";
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return fail("input.invalid", 400, { field: "slug" });
+      if (!name) return fail("input.invalid", 400, { field: "name" });
+      if (tags.some((x) => x.slug === slug)) return fail("store.conflict", 409, { field: "slug" });
+      const tg = { id: Math.max(0, ...tags.map((x) => x.id)) + 1, slug, name };
+      tags.push(tg);
+      return { ok: true, value: tg as T };
     }
     const one = /^\/api\/v1\/tags\/(\d+)$/.exec(url.pathname);
     if (one) {
@@ -483,6 +499,20 @@ export function mockApi(params: URLSearchParams): Api {
     const sorted = [...tags].sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }) || a.id - b.id);
     const page = sorted.slice(from, from + limit);
     return { ok: true, value: { tags: page, next_cursor: sorted.length > from + limit ? btoa(String(from + limit)) : null } as T };
+  };
+  /** `/api/v1/series`, by slug like the server; `?mock=empty` has none. The cursor is the last slug, base64. */
+  const seriesCall = async <T>(path: string): Promise<Result<T>> => {
+    await settle();
+    const bad = down<T>();
+    if (bad) return bad;
+    const url = new URL(path, location.origin);
+    const after = url.searchParams.get("cursor");
+    const limit = Number(url.searchParams.get("limit") ?? 20);
+    const all = (mode === "empty" ? [] : seriesFixtures).slice().sort((a, b) => (a.slug < b.slug ? -1 : 1));
+    const rest = after === null ? all : all.filter((x) => x.slug > atob(after));
+    const page = rest.slice(0, limit);
+    const last = page[page.length - 1];
+    return { ok: true, value: { series: page, next_cursor: rest.length > limit && last ? btoa(last.slug) : null } as T };
   };
   let webhooks: Promise<Awaited<typeof import("./mock-webhooks")>["webhooksMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
   // Its own chunk: the mock is part of the dev shell, which has a size budget too.
@@ -585,7 +615,8 @@ export function mockApi(params: URLSearchParams): Api {
         published_at: input.published_at ?? (status === "published" ? now : null),
         author_id: 1,
         title: input.title,
-        excerpt: input.excerpt ?? "",
+        excerpt: input.excerpt || autoExcerpt(input.markdown),
+        excerpt_auto: !input.excerpt,
         word_count: words,
         reading_minutes: Math.max(1, Math.round(words / 200)),
         pinned: input.pinned ?? false,
@@ -630,6 +661,10 @@ export function mockApi(params: URLSearchParams): Api {
       }
       for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (fields[k] === undefined) delete fields[k];
       Object.assign(p, fields);
+      // Like the server: "" asks for the automatic excerpt, a written one stays until replaced.
+      if (fields.excerpt !== undefined) p.excerpt_auto = fields.excerpt === "";
+      if (p.excerpt_auto && (fields.excerpt !== undefined || fields.markdown !== undefined)) p.excerpt = autoExcerpt(p.markdown);
+      if (fields.tags !== undefined) p.tags = [...new Set(fields.tags)].sort((a, b) => a - b);
       if (fields.markdown !== undefined) {
         p.word_count = wordsOf(p.markdown);
         p.reading_minutes = Math.max(1, Math.round(p.word_count / 200));
@@ -643,7 +678,8 @@ export function mockApi(params: URLSearchParams): Api {
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",
     async call<T>(method: Method, path: string, body?: Body): Promise<Result<T>> {
-      if (method === "GET" && path.startsWith("/api/v1/tags")) return tagsCall<T>(path);
+      if ((method === "GET" && path.startsWith("/api/v1/tags")) || (method === "POST" && path === "/api/v1/tags")) return tagsCall<T>(path, method, body);
+      if (method === "GET" && path.startsWith("/api/v1/series")) return seriesCall<T>(path);
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);
       const pm = await people<T>(method, path, body);

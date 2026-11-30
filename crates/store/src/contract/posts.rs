@@ -17,6 +17,7 @@ pub async fn post_insert_and_update<S: Store>(db: &S) -> Check {
     let mut p = post(u, "vi", "hello", PostStatus::Draft);
     p.kind = PostKind::Page;
     p.excerpt = "ex".into();
+    p.excerpt_auto = Some(false);
     p.word_count = 42;
     p.reading_minutes = 3;
     p.pinned = true;
@@ -63,13 +64,14 @@ pub async fn post_insert_and_update<S: Store>(db: &S) -> Check {
         "more fields",
         (
             got.excerpt.as_str(),
+            got.excerpt_auto,
             got.word_count,
             got.reading_minutes,
             got.pinned,
             got.comments_enabled,
             got.tag_ids.clone(),
         ),
-        ("ex", 42, 3, true, false, vec![tag]),
+        ("ex", Some(false), 42, 3, true, false, vec![tag]),
     )?;
     let found = ok("find_post", db.find_post("vi", "hello").await)?;
     eq!("find_post", found, Some(got.clone()))?;
@@ -85,6 +87,8 @@ pub async fn post_insert_and_update<S: Store>(db: &S) -> Check {
     edit.title = "New".into();
     edit.tag_ids = Vec::new();
     edit.translation_group = Some(PostId(id.0 + 1000));
+    // Unknown is stored as such (NULL in D1), not as a default.
+    edit.excerpt_auto = None;
     edit.now = 800;
     eq!("update returns the id", save(db, edit).await?, id)?;
     let after = ok("get_post", db.get_post(id).await)?;
@@ -98,8 +102,9 @@ pub async fn post_insert_and_update<S: Store>(db: &S) -> Check {
             after.published_at,
             after.title.as_str(),
             after.tag_ids,
+            after.excerpt_auto,
         ),
-        (PostStatus::Published, Some(700), "New", Vec::new()),
+        (PostStatus::Published, Some(700), "New", Vec::new(), None),
     )?;
     fails(
         "get_post missing",

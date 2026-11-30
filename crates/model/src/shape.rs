@@ -221,6 +221,7 @@ const SUMMARY: &[Prop] = &[
     p("author_id", Ty::Int),
     p("title", Ty::Str),
     p("excerpt", Ty::Str),
+    p("excerpt_auto", Ty::Bool),
     p("word_count", Ty::Int),
     p("reading_minutes", Ty::Int),
     p("pinned", Ty::Bool),

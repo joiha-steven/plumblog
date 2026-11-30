@@ -517,6 +517,7 @@ mod plans {
             include_str!("../../../../migrations/0009_theme_spring.sql"),
             include_str!("../../../../migrations/0012_posts_author_listing.sql"),
             include_str!("../../../../migrations/0015_tag_sort_key.sql"),
+            include_str!("../../../../migrations/0017_post_excerpt_auto.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }

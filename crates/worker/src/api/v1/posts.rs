@@ -188,6 +188,9 @@ fn summary_fields(p: &PostSummary) -> Vec<(&'static str, Out)> {
         ("author_id", Out::Int(p.author_id.0)),
         ("title", Out::Str(p.title.clone())),
         ("excerpt", Out::Str(p.excerpt.clone())),
+        // Unknown (a row not yet decided) reads as written: the admin then shows the text as
+        // the author's, never as a placeholder it may replace.
+        ("excerpt_auto", Out::Bool(p.excerpt_auto.unwrap_or(false))),
         ("word_count", Out::Int(p.word_count)),
         ("reading_minutes", Out::Int(p.reading_minutes)),
         ("pinned", Out::Bool(p.pinned)),
@@ -563,10 +566,9 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let markdown = input.str("markdown").unwrap_or_default().to_owned();
     let r = render(&markdown);
     let text = post_body::plain_text(&r.html);
-    let excerpt = c
-        .excerpt
-        .filter(|e| !e.is_empty())
-        .unwrap_or_else(|| r.excerpt.clone());
+    let written = c.excerpt.filter(|e| !e.is_empty());
+    let excerpt_auto = Some(written.is_none());
+    let excerpt = written.unwrap_or_else(|| r.excerpt.clone());
     not_reserved(
         ctx,
         input.str("lang").unwrap_or_default(),
@@ -589,6 +591,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             markdown,
             toc_json: post_body::toc_json(&r.toc),
             excerpt,
+            excerpt_auto,
             word_count: post_body::word_count(&text),
             reading_minutes: i64::from(r.reading_minutes),
             pinned: input.bool("pinned").unwrap_or(false),
@@ -654,40 +657,69 @@ struct Body {
     word_count: i64,
     reading_minutes: i64,
     excerpt: String,
+    excerpt_auto: Option<bool>,
     warnings: Vec<&'static str>,
 }
 
+/// Whether a stored excerpt is automatic. A row not yet decided (`None`, from before migration
+/// 0017) is automatic iff it equals the automatic excerpt of its stored Markdown, the rule
+/// `blog` backfills with; `auto_of_old` renders that Markdown only when it is asked for.
+fn stored_is_auto(old: &Post, auto_of_old: impl FnOnce() -> String) -> bool {
+    old.excerpt_auto
+        .unwrap_or_else(|| old.excerpt == auto_of_old())
+}
+
 /// A new Markdown body is rendered; without one the stored rendering stays (it may not come
-/// from this renderer, e.g. imported HTML). A written excerpt is kept until replaced; `""`
-/// or a new body without one gets the automatic excerpt.
+/// from this renderer, e.g. imported HTML). `excerpt`: `""` is the automatic excerpt, any other
+/// text a written one; absent keeps what the post has, so a written excerpt survives a new body
+/// (the admin's autosave sends only the body) and an automatic one follows it.
 fn body_for_update(old: &Post, markdown: Option<&str>, excerpt: Option<&str>) -> Body {
-    match markdown {
-        Some(md) => {
-            let r = render(md);
-            Body {
-                toc_json: post_body::toc_json(&r.toc),
-                word_count: post_body::word_count(&post_body::plain_text(&r.html)),
-                reading_minutes: i64::from(r.reading_minutes),
-                excerpt: match excerpt {
-                    Some(e) if !e.is_empty() => e.to_owned(),
-                    _ => r.excerpt.clone(),
-                },
-                warnings: warning_codes(&r),
-                html: r.html,
-            }
-        }
-        None => Body {
+    let Some(md) = markdown else {
+        let (excerpt, excerpt_auto) = match excerpt {
+            Some("") => (render(&old.markdown).excerpt, Some(true)),
+            Some(e) => (e.to_owned(), Some(false)),
+            // Neither the body nor the excerpt changes: an undecided row stays undecided
+            // rather than spend a render on it (Workers Free allows 10 ms of CPU).
+            None => (old.excerpt.clone(), old.excerpt_auto),
+        };
+        return Body {
             html: old.html.clone(),
             toc_json: old.toc_json.clone(),
             word_count: old.word_count,
             reading_minutes: old.reading_minutes,
-            excerpt: match excerpt {
-                Some("") => render(&old.markdown).excerpt,
-                Some(e) => e.to_owned(),
-                None => old.excerpt.clone(),
-            },
+            excerpt,
+            excerpt_auto,
             warnings: Vec::new(),
-        },
+        };
+    };
+    let r = render(md);
+    let (excerpt, excerpt_auto) = match excerpt {
+        Some("") => (r.excerpt.clone(), true),
+        Some(e) => (e.to_owned(), false),
+        None => {
+            // An unchanged body needs no second render.
+            let auto = stored_is_auto(old, || {
+                if md == old.markdown {
+                    r.excerpt.clone()
+                } else {
+                    render(&old.markdown).excerpt
+                }
+            });
+            if auto {
+                (r.excerpt.clone(), true)
+            } else {
+                (old.excerpt.clone(), false)
+            }
+        }
+    };
+    Body {
+        toc_json: post_body::toc_json(&r.toc),
+        word_count: post_body::word_count(&post_body::plain_text(&r.html)),
+        reading_minutes: i64::from(r.reading_minutes),
+        excerpt,
+        excerpt_auto: Some(excerpt_auto),
+        warnings: warning_codes(&r),
+        html: r.html,
     }
 }
 
@@ -749,6 +781,7 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         word_count,
         reading_minutes,
         excerpt,
+        excerpt_auto,
         warnings,
     } = body_for_update(&old, new_markdown, c.excerpt.as_deref());
     let title = c.title.unwrap_or_else(|| old.title.clone());
@@ -779,6 +812,7 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         html,
         toc_json,
         excerpt,
+        excerpt_auto,
         word_count,
         reading_minutes,
         pinned: input.bool("pinned").unwrap_or(old.pinned),
@@ -883,7 +917,8 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 #[cfg(test)]
 mod tests {
     use super::{
-        decode_cursor, encode_cursor, lang, post_json_with, published_at, slug, unsized_shown,
+        body_for_update, decode_cursor, encode_cursor, lang, post_json_with, published_at, render,
+        slug, unsized_shown,
     };
     use plumblog_model::ErrorCode;
     use plumblog_model::PostId;
@@ -965,6 +1000,7 @@ mod tests {
             html: html.to_owned(),
             toc_json: "[]".to_owned(),
             excerpt: String::new(),
+            excerpt_auto: Some(true),
             word_count: 0,
             reading_minutes: 0,
             pinned: false,
@@ -976,6 +1012,98 @@ mod tests {
             updated_at: 1,
             version: 1,
             tag_ids: Vec::new(),
+        }
+    }
+
+    /// A stored post whose excerpt is `excerpt` and whose flag is `auto`.
+    fn with_excerpt(markdown: &str, excerpt: &str, auto: Option<bool>) -> Post {
+        let mut p = post_with(PostStatus::Draft, "<p>old</p>", None);
+        p.markdown = markdown.to_owned();
+        p.excerpt = excerpt.to_owned();
+        p.excerpt_auto = auto;
+        p
+    }
+
+    fn excerpt_after(
+        old: &Post,
+        md: Option<&str>,
+        excerpt: Option<&str>,
+    ) -> (String, Option<bool>) {
+        let b = body_for_update(old, md, excerpt);
+        (b.excerpt, b.excerpt_auto)
+    }
+
+    #[test]
+    fn update_keeps_a_written_excerpt_and_lets_an_automatic_one_follow() {
+        let auto_old = render("Old body.").excerpt;
+        let written = with_excerpt("Old body.", "Mine.", Some(false));
+        let auto = with_excerpt("Old body.", &auto_old, Some(true));
+        let new = Some("New body.");
+        let w = |s: &str| (s.to_owned(), Some(false));
+        let a = |s: &str| (s.to_owned(), Some(true));
+
+        // Markdown only (the admin's autosave): written survives, automatic follows.
+        assert_eq!(excerpt_after(&written, new, None), w("Mine."));
+        assert_eq!(excerpt_after(&auto, new, None), a("New body."));
+        // "" is automatic, from the new body or else the stored one.
+        assert_eq!(excerpt_after(&written, new, Some("")), a("New body."));
+        assert_eq!(excerpt_after(&written, None, Some("")), a("Old body."));
+        // Text is written, whatever the post had.
+        assert_eq!(excerpt_after(&auto, new, Some("X.")), w("X."));
+        assert_eq!(excerpt_after(&auto, None, Some("X.")), w("X."));
+        // Neither given: nothing about the excerpt changes.
+        assert_eq!(excerpt_after(&written, None, None), w("Mine."));
+        assert_eq!(excerpt_after(&auto, None, None), a(&auto_old));
+    }
+
+    #[test]
+    fn an_undecided_row_is_decided_against_its_stored_markdown() {
+        let auto_old = render("Old body.").excerpt;
+        let was_auto = with_excerpt("Old body.", &auto_old, None);
+        let was_written = with_excerpt("Old body.", "Mine.", None);
+        // A new body: decided and written back (self-heal).
+        assert_eq!(
+            excerpt_after(&was_auto, Some("New body."), None),
+            ("New body.".to_owned(), Some(true))
+        );
+        assert_eq!(
+            excerpt_after(&was_written, Some("New body."), None),
+            ("Mine.".to_owned(), Some(false))
+        );
+        // The same body again: decided from the one render.
+        assert_eq!(
+            excerpt_after(&was_written, Some("Old body."), None),
+            ("Mine.".to_owned(), Some(false))
+        );
+        assert_eq!(
+            excerpt_after(&was_auto, Some("Old body."), None),
+            (auto_old.clone(), Some(true))
+        );
+        // Nothing about the excerpt changes: stays undecided, no render spent.
+        assert_eq!(
+            excerpt_after(&was_written, None, None),
+            ("Mine.".to_owned(), None)
+        );
+        // An explicit excerpt decides it without looking at the old one.
+        assert_eq!(
+            excerpt_after(&was_written, None, Some("")),
+            (auto_old, Some(true))
+        );
+    }
+
+    #[test]
+    fn json_reads_an_undecided_excerpt_as_written() {
+        for (stored, shown) in [(Some(true), true), (Some(false), false), (None, false)] {
+            let p = with_excerpt("x", "x", stored);
+            let fields = super::summary_fields(&plumblog_store::PostSummary::from(&p));
+            let got = fields
+                .iter()
+                .find(|(k, _)| *k == "excerpt_auto")
+                .map(|(_, v)| v);
+            assert!(
+                matches!(got, Some(super::Out::Bool(b)) if *b == shown),
+                "{stored:?}"
+            );
         }
     }
 

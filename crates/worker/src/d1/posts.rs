@@ -19,14 +19,14 @@ use super::{
 /// and its tags are one query.
 pub(super) const POST_COLS: &str = "p.id, p.kind, p.translation_group, p.lang, p.slug, p.status, \
      p.trashed_from, p.published_at, p.author_id, p.title, p.markdown, p.html, p.toc_json, \
-     p.excerpt, p.word_count, p.reading_minutes, p.pinned, p.comments_enabled, \
+     p.excerpt, p.excerpt_auto, p.word_count, p.reading_minutes, p.pinned, p.comments_enabled, \
      p.cover_media_id, p.series_id, p.series_position, p.created_at, p.updated_at, p.version, \
      (SELECT group_concat(tag_id) FROM post_tags WHERE post_id = p.id)";
 
 /// [`POST_COLS`] without the bodies: list pages never load them.
 pub(super) const SUMMARY_COLS: &str = "p.id, p.kind, p.translation_group, p.lang, p.slug, p.status, \
      p.trashed_from, p.published_at, p.author_id, p.title, \
-     p.excerpt, p.word_count, p.reading_minutes, p.pinned, p.comments_enabled, \
+     p.excerpt, p.excerpt_auto, p.word_count, p.reading_minutes, p.pinned, p.comments_enabled, \
      p.cover_media_id, p.series_id, p.series_position, p.created_at, p.updated_at, p.version, \
      (SELECT group_concat(tag_id) FROM post_tags WHERE post_id = p.id)";
 
@@ -69,6 +69,7 @@ pub(super) fn read_post(r: &mut Row) -> Result<Post> {
         html: r.text()?,
         toc_json: r.text()?,
         excerpt: r.text()?,
+        excerpt_auto: r.opt_flag()?,
         word_count: r.int()?,
         reading_minutes: r.int()?,
         pinned: r.flag()?,
@@ -96,6 +97,7 @@ pub(super) fn read_summary(r: &mut Row) -> Result<PostSummary> {
         author_id: UserId(r.int()?),
         title: r.text()?,
         excerpt: r.text()?,
+        excerpt_auto: r.opt_flag()?,
         word_count: r.int()?,
         reading_minutes: r.int()?,
         pinned: r.flag()?,

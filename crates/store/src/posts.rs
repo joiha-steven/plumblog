@@ -41,6 +41,10 @@ pub struct Post {
     pub html: String,
     pub toc_json: String,
     pub excerpt: String,
+    /// `Some(true)`: computed from the Markdown, follows it; `Some(false)`: written, kept until
+    /// replaced; `None`: unknown (a row from before migration 0017, or one an older Worker
+    /// wrote), decided on its next update or by `blog` on deploy.
+    pub excerpt_auto: Option<bool>,
     pub word_count: i64,
     pub reading_minutes: i64,
     pub pinned: bool,
@@ -71,6 +75,8 @@ pub struct PostSummary {
     pub author_id: UserId,
     pub title: String,
     pub excerpt: String,
+    /// As [`Post::excerpt_auto`].
+    pub excerpt_auto: Option<bool>,
     pub word_count: i64,
     pub reading_minutes: i64,
     pub pinned: bool,
@@ -98,6 +104,7 @@ impl From<&Post> for PostSummary {
             author_id: p.author_id,
             title: p.title.clone(),
             excerpt: p.excerpt.clone(),
+            excerpt_auto: p.excerpt_auto,
             word_count: p.word_count,
             reading_minutes: p.reading_minutes,
             pinned: p.pinned,
@@ -156,6 +163,8 @@ pub struct SavePost {
     pub html: String,
     pub toc_json: String,
     pub excerpt: String,
+    /// As [`Post::excerpt_auto`]; `None` writes unknown (an update that did not need to decide).
+    pub excerpt_auto: Option<bool>,
     pub word_count: i64,
     pub reading_minutes: i64,
     pub pinned: bool,
@@ -201,7 +210,7 @@ pub fn valid_client_id(v: &str) -> bool {
 
 impl SavePost {
     /// True when `stored` already holds every column this update would write: kind, address,
-    /// status, `published_at`, author, title, Markdown, rendering (html, toc, excerpt, counts),
+    /// status, `published_at`, author, title, Markdown, rendering (html, toc, excerpt and whether it is automatic, counts),
     /// flags, cover, series and the tag set. Body media and search text follow from the html.
     /// Exact comparison: an update from a stale version that matches is a save that already
     /// happened (its answer was lost), not another writer's change.
@@ -221,6 +230,7 @@ impl SavePost {
             && self.html == stored.html
             && self.toc_json == stored.toc_json
             && self.excerpt == stored.excerpt
+            && self.excerpt_auto == stored.excerpt_auto
             && self.word_count == stored.word_count
             && self.reading_minutes == stored.reading_minutes
             && self.pinned == stored.pinned
