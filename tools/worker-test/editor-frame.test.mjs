@@ -125,7 +125,7 @@ const measure = (page, lines) =>
       const el = document.querySelector(s);
       return el ? box(el) : null;
     };
-    return { lines: [...document.querySelectorAll(sel)].slice(0, 12).map(box), title: one(".title-in"), tools: one(".tools"), head: one(".ed-top"), placeholder: one(sel.replace(/> \.cm-line$/, ".cm-placeholder")) };
+    return { lines: [...document.querySelectorAll(sel)].slice(0, 12).map(box), title: one(".title-in"), col: one(".ed-write .col"), tools: one(".tools"), head: one(".ed-top"), placeholder: one(sel.replace(/> \.cm-line$/, ".cm-placeholder")) };
   }, lines);
 
 function near(a, b, what) {
@@ -152,12 +152,51 @@ for (const width of [375, 768, 1440]) {
         assert.equal(editor.lines.length >= frame.lines.length, true);
         frame.lines.forEach((l, i) => near(l, editor.lines[i], `${width} ${path} line ${i + 1}`));
         near(frame.title, editor.title, `${width} ${path} title`);
+        near(frame.col, editor.col, `${width} ${path} column`);
         near(frame.tools, editor.tools, `${width} ${path} toolbar`);
         near(frame.head, editor.head, `${width} ${path} top bar`);
         if (path.endsWith("new")) near(frame.placeholder, editor.placeholder, `${width} placeholder`);
       } finally {
         await context.close();
       }
+    }
+  });
+}
+
+// The column is 64ch of the writing face: a frame drawn while that face is loading takes the
+// fallback's width and jumps when it lands within font-display: optional's 100 ms (a layout shift
+// at the handover on a slow line, where a new post's frame paints before the font). The face is
+// held back 700 ms here: the frame must wait for it, and nothing may shift.
+for (const width of [768, 1440]) {
+  test(`${width} px: a new post's frame waits for the writing face, and nothing shifts at the handover`, async () => {
+    const { context, page, release } = await heldPage(width);
+    try {
+      await page.route("**/admin/fonts/inter-latin.woff2", async (route) => {
+        await new Promise((r) => setTimeout(r, 700));
+        await route.continue();
+      });
+      await page.addInitScript(() => {
+        window.__shifts = [];
+        new PerformanceObserver((l) => window.__shifts.push(...l.getEntries().map((e) => e.value))).observe({ type: "layout-shift", buffered: true });
+        new MutationObserver(() => {
+          if (window.__faceAtFrame === undefined && document.querySelector("[data-frame]")) window.__faceAtFrame = document.fonts.check("1em Inter");
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await page.goto(at("/admin/posts/new"));
+      await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+      assert.equal(await page.evaluate(() => window.__faceAtFrame), true, "the frame was drawn before the writing face was in");
+      const frame = await measure(page, "[data-frame] .fr-content > .cm-line");
+      await page.waitForTimeout(200); // past font-display: optional's swap window
+      release();
+      await page.locator(".cm-content .cm-line").first().waitFor();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const editor = await measure(page, ".cm-content > .cm-line");
+      near(frame.col, editor.col, `${width} column`);
+      near(frame.title, editor.title, `${width} title`);
+      near(frame.placeholder, editor.placeholder, `${width} placeholder`);
+      assert.deepEqual(await page.evaluate(() => window.__shifts), [], "layout shifts");
+    } finally {
+      await context.close();
     }
   });
 }

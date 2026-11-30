@@ -631,7 +631,8 @@ test("toolbar keys share one centre line, Escape then Tab leaves the text for a 
   const page = await context.newPage();
   try {
     await page.goto(at(`/admin/posts/${made.json.id}`));
-    await page.locator(".cm-line", { hasText: "Second" }).dblclick();
+    // The editor's own line, not the read-only frame's copy drawn while the editor loads.
+    await page.locator(".cm-editor .cm-line", { hasText: "Second" }).dblclick();
     await page.locator(".bubble").waitFor();
     await page.getByRole("toolbar", { name: tx("admin.editor.toolbar") }).locator('[data-tool="heading"]').click();
     await page.locator(".pop").waitFor();

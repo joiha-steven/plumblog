@@ -43,6 +43,13 @@ export async function openEditor(c: Ctx): Promise<void> {
     if (!r.ok) return c.fail(failed(r.error, c.retry));
     post = r.value;
   }
+  // The column is 64ch of the writing face (--read), so a frame drawn while that face is still
+  // loading takes the fallback's width and jumps when it lands (font-display: optional swaps it in
+  // within 100 ms of first use). A new post paints before the face on a slow line: wait for it,
+  // a second at most. Already in (a post, usually): no wait.
+  const face = getComputedStyle(document.documentElement).getPropertyValue("--read");
+  await Promise.race([document.fonts?.load(`1em ${face}`).catch(() => undefined), new Promise((r) => setTimeout(r, 1000))]);
+  if (!c.live()) return;
   const frame = drawFrame(c.root, post, c.lang);
   // The frame of the next animation frame: the one with the text has been painted by then. A
   // hidden tab runs no animation frames, so a timer starts it there.

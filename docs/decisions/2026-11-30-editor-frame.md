@@ -46,4 +46,6 @@ still imports shell chunks only. The frame's bars and toolbar are `inert` (a `ta
 button still took focus on a click), its loading line is a live region outside them, and its
 title is named like the title field. A frame that throws falls back to the editor alone (the
 writer gets an editor, not a stuck loading line; it costs a second GET in that case only).
-
+The frame also waits (1 s at most) for the writing face: on a slow line a new post's frame painted
+before it, so its 64ch column took the fallback's width and shifted when the face landed
+(font-display: optional swaps within 100 ms of first use), CLS 0.02 at 768 px.
