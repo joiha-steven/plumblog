@@ -44,7 +44,7 @@ before(async () => {
     const res = await fetch(`${w.url}/__seed`, { method: "POST" });
     assert.equal(res.status, 200, await res.text());
     sql(
-      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('comments.enabled', 'true', 0), " +
+      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), " +
         `('origin', '"${w.url}"', 0), ('turnstile_site_key', '"${SITE_KEY}"', 0); ` +
         "UPDATE posts SET comments_enabled = 1 WHERE slug = 'first-post'; UPDATE site SET content_version = content_version + 1",
       w,
@@ -261,11 +261,11 @@ test("key set, no secret: unavailable, nothing written, no limit count", async (
   assert.equal(limiter(), n, "no limiter row");
 });
 
-test("key set, no origin: no widget and unavailable, and setting the key changes the page", async () => {
+test("key set, no origin: no form at all, a direct post is unavailable, and setting the origin changes the page", async () => {
   const keep = sql("SELECT value_json FROM settings WHERE key = 'origin'")[0].value_json;
   sql("DELETE FROM settings WHERE key = 'origin'; UPDATE site SET content_version = content_version + 1");
   try {
-    assert.match(commentsOf(await (await get(POST)).text()), /data-turnstile=""/);
+    assert.doesNotMatch(commentsOf(await (await get(POST)).text()), /data-turnstile|<form/, "no form that could only fail");
     verifyCalls.length = 0;
     const limiterBefore = sql("SELECT count(*) AS n FROM login_failures")[0].n;
     await refusedWith("comments.unavailable", { name: "A", body: "hi" }, { client: "noorigin" });
@@ -400,15 +400,23 @@ test("closed comments are refused: post off, draft, site off", async () => {
   assert.equal((await send({ name: "A", body: "hi" }, opts("/no-such-post"))).status, 404);
   assert.deepEqual(snapshot(), before);
 
-  sql("UPDATE settings SET value_json = 'false' WHERE key = 'comments.enabled'");
+  // Site switch off: the form is gone and posts are refused, but an approved comment stays.
+  sql("INSERT INTO comments (post_id, author_name, body, status, created_at) SELECT id, 'Kept', 'Approved before the switch.', 'approved', 1 FROM posts WHERE slug = 'first-post'");
+  sql("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'false', 0)");
   bump();
   try {
     await closed(POST);
-    assert.ok(!(await (await get(POST)).text()).includes('id="comments"'), "site off: no section at all");
+    const page = await (await get(POST)).text();
+    assert.ok(!page.includes(`action="${POST}/comments"`), "site off: no form");
+    assert.ok(commentsOf(page).includes("Approved before the switch."), "site off: approved comments stay");
   } finally {
-    sql("UPDATE settings SET value_json = 'true' WHERE key = 'comments.enabled'");
+    sql("DELETE FROM settings WHERE key = 'site_comments'");
+    sql("DELETE FROM comments WHERE author_name = 'Kept'");
     bump();
   }
+  // Unset is on: the form is back and a post is accepted.
+  assert.ok((await (await get(POST)).text()).includes(`action="${POST}/comments"`), "unset: form is back");
+  assert.deepEqual(await send({ name: "A", body: "on again" }, { client: "switch-on" }), { status: 303, to: pending });
 });
 
 test("a full-length Vietnamese comment fits the form cap", async () => {

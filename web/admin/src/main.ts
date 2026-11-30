@@ -3,6 +3,8 @@
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
 import { PERMISSION_ROLES, type Post } from "./api/model.gen";
 import { loadText, readBoot } from "./boot";
+import { canModerate } from "./comments/logic";
+import { refreshPending } from "./comments/pending";
 import { h } from "./dom";
 import { startEarly } from "./early";
 import { initI18n, t } from "./i18n";
@@ -95,6 +97,7 @@ function render(): void {
   else {
     main.append(...screen(name, me.value, api, route.section).filter((c): c is HTMLElement => c instanceof HTMLElement));
     if (navigated) main.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+    if (canModerate(me.value.role) && name !== "comments") void refreshPending(api);
   }
 }
 

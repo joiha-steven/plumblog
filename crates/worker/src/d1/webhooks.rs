@@ -1,6 +1,7 @@
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{
-    AttemptResult, Delivery, DeliveryStore, NewDelivery, NewWebhook, Webhook, WebhookStore,
+    AttemptResult, Delivery, DeliveryStore, MAX_WEBHOOKS, NewDelivery, NewWebhook, Webhook,
+    WebhookStore,
 };
 use worker::wasm_bindgen::JsValue;
 
@@ -10,16 +11,25 @@ impl WebhookStore for D1Store {
     async fn create_webhook(&self, w: NewWebhook) -> Result<i64> {
         let s = self.stmt(
             "create_webhook",
-            "INSERT INTO webhooks (url, events, secret, enabled, created_at) VALUES (?, ?, ?, ?, ?)",
+            // One statement, so the count and the insert cannot be split by another create.
+            "INSERT INTO webhooks (url, events, secret, enabled, created_at) \
+             SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM webhooks) < ?",
             &[
                 text(&w.url),
                 text(&w.events),
                 text(&w.secret),
                 flag(w.enabled),
                 int(w.created_at)?,
+                bound(i64::try_from(MAX_WEBHOOKS).unwrap_or(i64::MAX)),
             ],
         )?;
         let r = self.exec(s).await?;
+        if Self::changes("create_webhook", &r)? == 0 {
+            return Err(Error::new(
+                ErrorCode::WebhookLimit,
+                format!("the site already has {MAX_WEBHOOKS} webhooks"),
+            ));
+        }
         Self::last_row_id("create_webhook", &r)
     }
 

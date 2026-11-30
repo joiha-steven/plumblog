@@ -236,7 +236,7 @@ test("an R2 failure during the cron logs pages.prerender_failed; the publish job
 test("a post rendered without its comments (not cacheable) is never stored, is marked handled, and does not hold back the done marker", async () => {
   await withWorker({ sample: true }, async (w) => {
     w.exec(
-      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('comments.enabled', 'true', 0); " +
+      "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0); " +
         "UPDATE posts SET comments_enabled = 1; ALTER TABLE comments RENAME TO comments_gone",
     );
     bump(w);
@@ -284,7 +284,7 @@ test("worst-case runs make no more subrequests than they budget, and budget at m
     await withWorker({ sample: true }, async (w) => {
       // The costliest post pages: tagged posts (the related-posts read), comments open and a
       // Turnstile key with an origin (the key's two reads), so every optional read happens.
-      w.exec("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('comments.enabled', 'true', 0), ('origin', '\"https://blog.test\"', 0), ('turnstile_site_key', '\"1x00000000000000000000AA\"', 0); UPDATE posts SET comments_enabled = 1");
+      w.exec("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), ('origin', '\"https://blog.test\"', 0), ('turnstile_site_key', '\"1x00000000000000000000AA\"', 0); UPDATE posts SET comments_enabled = 1");
       assert.ok(Number(w.query("SELECT count(*) AS n FROM post_tags")[0].n) > 0, "the sample posts have tags");
       const hook = await fetch(`${w.url}/__webhooks/create?${new URLSearchParams({ url: recv.url, events: "post.published" })}`, { method: "POST" });
       assert.equal(hook.status, 200, await hook.text());

@@ -2,6 +2,12 @@
 
 use plumblog_model::Result;
 
+/// Most webhooks a site keeps. One event queues a delivery per webhook, and a normal cron run
+/// sends at most 15 (the Worker's `webhooks::delivery_limit`, a test there ties the two), so
+/// with this many an event reaches every receiver in the next run even when the sends after
+/// the response were skipped. Far more than a blog notifies.
+pub const MAX_WEBHOOKS: usize = 15;
+
 /// A row of `webhooks`. `secret` is readable by design: deliveries are signed with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Webhook {
@@ -26,6 +32,8 @@ pub struct NewWebhook {
 // Workers are single-threaded, so futures need not be `Send` (see plumblog_auth::Crypto).
 #[allow(async_fn_in_trait)]
 pub trait WebhookStore {
+    /// `WebhookLimit` when [`MAX_WEBHOOKS`] exist already, checked in the same write, so two
+    /// creates at once cannot pass it together.
     async fn create_webhook(&self, webhook: NewWebhook) -> Result<i64>;
     /// Ordered by id.
     async fn list_webhooks(&self) -> Result<Vec<Webhook>>;

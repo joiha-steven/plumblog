@@ -38,6 +38,7 @@
  * Tags (`/api/v1/tags`, `/api/v1/tags/top`, `/api/v1/tags/{id}`) from fixtures/tags.json, counted over the posts
  * like the server (kind post, not trashed, at most 8, `more` when the site has others): `?tags=none` (no tags),
  * `many` (60 more, some with long names), `error` (the top list fails); `?counts=cap` puts published at the cap.
+ * Webhooks (`/api/v1/webhooks`): mock-webhooks.ts, its own chunk (flags in its header).
  *
  * Posts live in memory, from fixtures/posts.json, and reset on page load; the long post (id 1)
  * keeps its body in post-1.txt, so its `markdown` in the JSON is empty and is filled in here.
@@ -480,6 +481,9 @@ export function mockApi(params: URLSearchParams): Api {
     const last = page.at(-1);
     return { ok: true, value: { tags: page, next_cursor: rest.length > limit && last ? btoa(last.slug) : null } as T };
   };
+  let webhooks: Promise<Awaited<typeof import("./mock-webhooks")>["webhooksMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
+  // Its own chunk: the mock is part of the dev shell, which has a size budget too.
+  let moderation: Promise<Awaited<typeof import("./mock-comments")>["commentsMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
   const down = <T>(): Result<T> | undefined => {
     if (mode === "error") return fail("internal", 500);
     if (mode === "offline") return fail("network", 0);
@@ -641,6 +645,16 @@ export function mockApi(params: URLSearchParams): Api {
       if (sm) return settingsCall<T>(params, method, sm[1], body);
       const pm = await people<T>(method, path, body);
       if (pm) return pm;
+      if (path.startsWith("/api/v1/webhooks")) {
+        webhooks ??= import("./mock-webhooks").then((m) => m.webhooksMock(params));
+        const wm = await (await webhooks)<T>(method, path, body);
+        if (wm) return wm;
+      }
+      if (path.startsWith("/api/v1/comments/")) {
+        moderation ??= import("./mock-comments").then((m) => m.commentsMock(params));
+        const cm = await (await moderation)<T>(method, path, body);
+        if (cm) return cm;
+      }
       const om = await optionsCall<T>(params, method, path, body);
       if (om) return om;
       const m = /^\/api\/v1\/posts\/(\d+)\/(trash|restore)$/.exec(path);

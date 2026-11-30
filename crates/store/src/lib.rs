@@ -32,7 +32,10 @@ pub use auth::{
     ApiToken, Invite, InviteStore, NewInvite, NewPasskey, NewSession, NewToken, Passkey,
     PasskeyStore, Proof, Session, SessionStore, TokenStore,
 };
-pub use comments::{Actor, Checked, Comment, CommentStatus, CommentStore, Moderation, NewComment};
+pub use comments::{
+    Actor, COUNT_CAP, Checked, Comment, CommentCounts, CommentStatus, CommentStore, Moderation,
+    NewComment, QueuedComment,
+};
 /// Comment rules shared by every caller (limits, open, moderation).
 pub mod comment {
     pub use crate::comments::{
@@ -43,8 +46,8 @@ pub mod comment {
 pub use log::{LogEntry, LogQuery, LogStore, RETENTION_JOB, kinds_at_least, retention_job};
 pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
 pub use posts::{
-    COUNT_CAP, NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder, PostQuery,
-    PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
+    NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder, PostQuery, PostStatus,
+    PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
 };
 pub use reader::{
     READER_MAX_OFFSET, READER_PRESENCE_WINDOW, READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS,
@@ -72,7 +75,8 @@ pub use taxonomy::{
 };
 pub use users::{Admin, NewUser, ProfileUpdate, SiteStore, User, UserStore};
 pub use webhooks::{
-    AttemptResult, Delivery, DeliveryStore, NewDelivery, NewWebhook, Webhook, WebhookStore,
+    AttemptResult, Delivery, DeliveryStore, MAX_WEBHOOKS, NewDelivery, NewWebhook, Webhook,
+    WebhookStore,
 };
 
 /// Largest page any list query returns, so one request cannot read a whole table.
