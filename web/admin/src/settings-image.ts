@@ -7,8 +7,7 @@
 import type { Api, MediaItem } from "./api/client";
 import { h } from "./dom";
 import { t } from "./i18n";
-import { libraryContent } from "./editor/library";
-import { closePop, openPop } from "./ui";
+import { closePop, openPop, toast } from "./ui";
 
 export type ImageKind = "icon" | "image";
 
@@ -45,20 +44,26 @@ export function chooseButton(api: Api, input: HTMLInputElement): HTMLButtonEleme
   const btn = h("button", { class: "btn", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false" }, t("admin.settings.choose"));
   btn.addEventListener("click", () => {
     // The editor's picture library, without its Upload choice: this is a pick, not an upload.
-    // Imported statically (this file is already a lazy chunk): a dynamic import would make the
-    // library an entry point of its own and split the shell's icon module into one more file.
-    const content = libraryContent({
-      api,
-      canUpload: false,
-      onUpload: () => undefined,
-      onPick: (item: MediaItem) => {
-        closePop();
-        input.value = item.src;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        input.dispatchEvent(new Event("change", { bubbles: true }));
+    import("./settings-picker").then(
+      (m) => {
+        const content = m.libraryContent({
+          api,
+          canUpload: false,
+          onUpload: () => undefined,
+          onPick: (item: MediaItem) => {
+            closePop();
+            input.value = item.src;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+          },
+        });
+        openPop(btn, content, t("admin.settings.choose"), { below: true });
       },
-    });
-    openPop(btn, content, t("admin.settings.choose"), { below: true });
+      (e: unknown) => {
+        console.error("settings: the media picker did not load", e);
+        toast(t("admin.state.network_hint"), 6000);
+      },
+    );
   });
   return btn;
 }
