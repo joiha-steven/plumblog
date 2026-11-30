@@ -167,11 +167,12 @@ fn describe(g: Guard) -> String {
     let min = WINDOW_MS / 60_000;
     match g {
         Guard::WriteCounter => format!(
-            "the `{}` binding, then a D1 count per user (all its tokens and sessions): {} per \
-             {} s, and the rows its writes wrote today under the setting \
+            "the `{}` binding, then a D1 count per user (all its tokens; a \
+             non-owner's sessions too): {} per {} s, and the rows its writes wrote today under the setting \
              `{WRITE_DAILY_ROWS_SETTING}` (default {DEFAULT_WRITE_DAILY_ROWS}; each write \
-             reserves {WRITE_ROWS_ESTIMATE} first); the owner's own session: the minute only. \
-             Anonymous: 401 before any count",
+             reserves {WRITE_ROWS_ESTIMATE} first); the owner's browser session has its own \
+             minute row (`write:user:<id>:session`) and no day cap, so a token can't block the \
+             owner's saves. Anonymous: 401 before any count",
             WRITE_LIMIT.binding, WRITE_LIMIT.limit, WRITE_LIMIT.period
         ),
         Guard::Upload => format!(

@@ -135,8 +135,9 @@ fn is_write(route: &Route) -> bool {
     route.method != M::Get
 }
 
-/// The write limits of this caller's user, shared by all its tokens and sessions (tokens cost
-/// nothing to mint, #235). Per minute (`api::WRITE_LIMIT`): the binding first (free, and it
+/// The write limits of this caller's user, shared by all its tokens and, for a non-owner, its
+/// sessions (tokens cost nothing to mint, #235); the owner's browser session counts its minute on its own
+/// row (`write:user:<id>:session`) with no day cap, so a token can't block the owner's saves. Per minute (`api::WRITE_LIMIT`): the binding first (free, and it
 /// refuses on a paid plan and locally), then a D1 count per UTC minute
 /// (`LogStore::count_write`), since the binding never refuses on the Free plan (issue #197).
 /// Per day: the D1 rows its writes wrote today stay under the setting `write_daily_rows`; a

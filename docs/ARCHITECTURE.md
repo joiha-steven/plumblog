@@ -203,7 +203,7 @@ Users do not need Rust: releases ship the built Worker and `blog` binaries for m
 | PUT | `/api/v1/plugins/{name}/options/{key}` | token or session, `plugin.manage` | write counter |
 | DELETE | `/api/v1/plugins/{name}/options` | token or session, `plugin.manage` | write counter |
 
-- write counter: the `WRITE_LIMIT` binding, then a D1 count per user (all its tokens and sessions): 300 per 60 s, and the rows its writes wrote today under the setting `write_daily_rows` (default 25000; each write reserves 40 first); the owner's own session: the minute only. Anonymous: 401 before any count.
+- write counter: the `WRITE_LIMIT` binding, then a D1 count per user (all its tokens; a non-owner's sessions too): 300 per 60 s, and the rows its writes wrote today under the setting `write_daily_rows` (default 25000; each write reserves 40 first); the owner's browser session has its own minute row (`write:user:<id>:session`) and no day cap, so a token can't block the owner's saves. Anonymous: 401 before any count.
 - write counter + upload cap: the write counter, checked before the body is read, then the daily byte cap `upload_daily_bytes` (default 2 GiB) before R2.
 - write counter (write tools): tool calls that write dispatch through `/api/v1`, so the write counter (and the upload cap) apply; reads and protocol messages write nothing.
 - sign-in counters: D1 `login_failures` counters per login or code and per address in a 15-minute window, counted before the secret is checked: Turnstile after 5 failures, locked at 20; site-wide cap of 50 anonymous attempts a window, past it each needs Turnstile.
