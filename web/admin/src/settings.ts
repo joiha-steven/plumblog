@@ -9,7 +9,6 @@ import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "
 import { h } from "./dom";
 import { lang, langs, t } from "./i18n";
 import { HREF } from "./router";
-import { syncIcons } from "./settings-icons";
 import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
 
 interface Entry {
@@ -103,11 +102,18 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
  * in the theme's colors), quietly: only a failure shows, in `status`, the form's status line.
  */
 function icons(api: Api, status: HTMLElement): void {
-  void syncIcons(api).then((msg) => {
-    if (msg === undefined || !status.isConnected) return;
-    status.className = "err";
-    status.textContent = msg;
-  });
+  // Its own lazy chunk: it runs after the form is drawn, so it stays off the settings chunk that
+  // the page's first paint waits for (one TCP window).
+  void import("./settings-icons").then(
+    (m) =>
+      m.syncIcons(api).then((why) => {
+        if (why === undefined || !status.isConnected) return;
+        status.className = "err";
+        status.textContent = "cross" in why ? t("admin.settings.icons_cross_origin") : t("admin.settings.icons_failed", { code: why.code });
+      }),
+    // The next visit to Settings tries again; nothing on the page depends on it.
+    (e: unknown) => console.error("admin settings: the icon code failed to load", e),
+  );
 }
 
 // --- General ---

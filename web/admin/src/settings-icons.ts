@@ -7,7 +7,6 @@
  */
 
 import type { Api } from "./api/client";
-import { t } from "./i18n";
 
 interface IconSize {
   size: number;
@@ -42,36 +41,40 @@ class DrawError extends Error {
 /** Saves in a row run one after another, so each draws from the inputs its save left. */
 let queue: Promise<unknown> = Promise.resolve();
 
+/** Why a sync failed, for the settings status line: the browser refused to read the theme's colors, or an error code. */
+export type IconsFailure = { cross: true } | { code: string };
+
 /**
- * Draws and uploads every stale size; nothing when all are current. Resolves to a message for
- * the settings status line, or undefined on success. Never throws; failures go to the console.
+ * Draws and uploads every stale size; nothing when all are current. Resolves to why it failed
+ * (settings.ts words it; no i18n import here, which would split i18n out of the shell's chunk
+ * now that this module is lazy), or undefined on success. Never throws; failures go to the console.
  */
-export function syncIcons(api: Api): Promise<string | undefined> {
+export function syncIcons(api: Api): Promise<IconsFailure | undefined> {
   // Anything sync did not foresee still ends as a message, never an unhandled rejection.
   const run = queue.then(() => sync(api)).catch((e: unknown) => {
     console.error("icons: sync failed unexpectedly", e);
-    return t("admin.settings.icons_failed", { code: "unexpected" });
+    return { code: "unexpected" };
   });
   queue = run;
   return run;
 }
 
-async function sync(api: Api): Promise<string | undefined> {
+async function sync(api: Api): Promise<IconsFailure | undefined> {
   const st = await api.call<IconStatus>("GET", "/api/v1/site/icons");
   if (!st.ok) {
     console.error(`icons: GET /api/v1/site/icons failed: ${st.error.code} (${st.error.status})`);
-    return t("admin.settings.icons_failed", { code: st.error.code });
+    return { code: st.error.code };
   }
   const { hash, sizes } = st.value ?? {};
   // An answer of another shape (an older Worker, a proxy) is a failure, not a throw.
   if (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash) || !Array.isArray(sizes)) {
     console.error("icons: GET /api/v1/site/icons: not a status answer", st.value);
-    return t("admin.settings.icons_failed", { code: "bad_response" });
+    return { code: "bad_response" };
   }
   for (const s of sizes as unknown[]) {
     if (!isSize(s)) {
       console.error("icons: GET /api/v1/site/icons: not a size entry", s);
-      return t("admin.settings.icons_failed", { code: "bad_response" });
+      return { code: "bad_response" };
     }
     if (s.fresh) continue;
     let png: Blob;
@@ -80,12 +83,12 @@ async function sync(api: Api): Promise<string | undefined> {
     } catch (e) {
       const cross = e instanceof DrawError && e.crossOrigin;
       console.error(`icons: drawing size=${s.size} src=${s.src} failed${cross ? " (another origin)" : ""}`, e);
-      return cross ? t("admin.settings.icons_cross_origin") : t("admin.settings.icons_failed", { code: "draw" });
+      return cross ? { cross: true } : { code: "draw" };
     }
     const r = await api.putBlob(`/api/v1/site/icons/${s.size}?hash=${hash}`, png);
     if (!r.ok) {
       console.error(`icons: upload size=${s.size} src=${s.src} failed: ${r.error.code} (${r.error.status}) field=${r.error.field ?? ""}`);
-      return t("admin.settings.icons_failed", { code: r.error.code });
+      return { code: r.error.code };
     }
   }
   return undefined;
