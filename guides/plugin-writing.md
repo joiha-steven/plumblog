@@ -20,6 +20,11 @@ such as `"0.1.0"`; `slots` are ones the theme offers (`head`, `body_start`, `bod
 files in `assets/`. Unknown keys are refused. Options follow `blog guide options` and are read
 as `plugin.options.<key>`.
 
+`requires` (optional) lists Worker binding names the plugin needs, such as `requires = ["STATS"]`.
+While the site lacks one, the plugin is inactive and renders nothing, even when switched on. Its
+row in Settings shows "Not working yet: redeploy the site with the command blog deploy."; running
+`blog deploy` adds the binding and the plugin starts.
+
 **Partials.** A partial only fills its slot: no `extends`, `block`, `include`, `import`, `from`,
 `autoescape`, `| safe`, `| tojson`. It sees `site`, `page` (`page.kind`: `post`, `home`, `tag`...;
 `page.lang`), `plugin.name`, `plugin.options` and `t("section.key", name=value)` over its own

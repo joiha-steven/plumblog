@@ -357,25 +357,6 @@ export function wrangler(args) {
 }
 
 /**
- * The dev config without its `[[ratelimits]]` bindings, as a Worker on the Free plan runs (the
- * bindings exist there but never refuse, issue #197), so a test reaches the D1 write counter.
- * Written to a temp dir with the config's `../` paths made absolute; pass it as `config`.
- */
-export function configWithoutRateLimits() {
-  const text = readFileSync(CONFIG, "utf8")
-    .split(/\n(?=\[)/)
-    .filter((block) => !block.startsWith("[[ratelimits]]"))
-    .join("\n")
-    .replaceAll('"../', `"${ROOT}/`);
-  if (/ratelimits/.test(text.replace(/^#.*$/gm, ""))) throw new Error(`configWithoutRateLimits: a ratelimits binding is left in\n${text}`);
-  const entry = { state: mkdtempSync(join(RUN_DIR, "plumblog-config-")), pgid: null, pgidFile: null, portLock: null };
-  live.add(entry);
-  const file = join(entry.state, "wrangler.toml");
-  writeFileSync(file, text);
-  return file;
-}
-
-/**
  * A fresh directory for a local D1 (`--persist-to`), removed by remove() and, like the
  * Worker's state, on exit, Ctrl-C or a crash.
  */
@@ -393,7 +374,6 @@ export function makeStateDir() {
  * Ready means this start's own Worker answered with its own token (`/__instance`), not just
  * that something answers on the port. `port` pins the port; only the harness's own test uses it.
  * `assets` replaces the static assets directory (default: the build's, see `ASSETS_DIR`).
- * `config` replaces tools/wrangler.dev.toml (e.g. [`configWithoutRateLimits`]).
  */
 /** Empties the database and saves the sample site (settings, posts, tags, one translated pair). */
 export async function seedSample(worker) {
@@ -401,10 +381,22 @@ export async function seedSample(worker) {
   if (res.status !== 200) throw new Error(`/__seed: ${res.status} ${await res.text()}`);
 }
 
-export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null, config = CONFIG } = {}) {
+/** tools/wrangler.dev.toml without the sections that bind `names`, its relative paths made absolute. */
+function configWithout(names) {
+  const sections = readFileSync(CONFIG, "utf8").split(/\n(?=\[)/);
+  const kept = sections.filter((s) => !names.some((n) => new RegExp(`^(?:binding|name) = "${n}"$`, "m").test(s)));
+  if (kept.length !== sections.length - names.length) throw new Error(`unbind: not every one of ${names} is bound in ${CONFIG}`);
+  return kept.join("\n").replaceAll('"../', `"${ROOT}/`);
+}
+
+export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null, main = join(OUT, "entry.mjs"), unbind = [] } = {}) {
+  // `main`: a test-only module wrapping the build's entry.mjs (stats.test.mjs fakes bindings there).
+  // `unbind`: binding names to leave out, as a deploy without them (e.g. ["STATS"]).
   // `state`: the dir a previous worker left (stop({ keepState: true })): same D1 and cache, new isolate.
   const entry = { state: state ?? mkdtempSync(join(RUN_DIR, "plumblog-wrangler-")), pgid: null, pgidFile: null, portLock: null, keepState: false };
   live.add(entry);
+  let config = CONFIG;
+  if (unbind.length > 0) writeFileSync((config = join(entry.state, "wrangler.toml")), configWithout(unbind));
   const common = ["--config", config, "--persist-to", entry.state];
   const who = basename(process.argv[1] ?? "worker-test");
   const token = randomUUID();
@@ -435,7 +427,7 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
   // The inspector port 0 lets the OS pick: nothing here connects to it.
   const child = spawn(
     WRANGLER,
-    ["dev", join(OUT, "entry.mjs"), "--assets", assets, ...common, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", "0",
+    ["dev", main, "--assets", assets, ...common, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", "0",
       "--show-interactive-dev-session=false", "--log-level", "log",
       // Serves /__scheduled so tests can fire the cron trigger.
       "--test-scheduled",
@@ -516,6 +508,16 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
   await stop();
   throw new Error(`${who}: wrangler dev on ${url} not ready after ${READY_TIMEOUT_MS} ms; last response: ${last}\n${log}`);
 }
+
+/**
+ * Waits for the page URL to match after a client-side route change (history.pushState or
+ * replaceState, as the editor does when a draft becomes a post). That is no new document, so no
+ * `load` follows it, yet Playwright's default `waitUntil: "load"` still waits for the frame's load
+ * state; on CI that state was once missing and the wait timed out on the right URL (#259; why it
+ * was missing is not known, it never happened locally). The URL is the signal; callers then wait
+ * for what the page shows.
+ */
+export const waitForRoute = (page, url, options = {}) => page.waitForURL(url, { ...options, waitUntil: "commit" });
 
 /**
  * A browser whose pages drop their `route` handlers before closing. A handler still holding a

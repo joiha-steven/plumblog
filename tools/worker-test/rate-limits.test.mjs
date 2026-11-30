@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 
-import { configWithoutRateLimits, r2File, seedSample, startWorker } from "./harness.mjs";
+import { r2File, seedSample, startWorker } from "./harness.mjs";
 
 const DAY = 86_400_000;
 const T = Date.now();
@@ -251,7 +251,7 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
   const FREE_WRITER_SESSION = b64u(randomBytes(32));
   let free;
   before(async () => {
-    free = await startWorker({ config: configWithoutRateLimits() });
+    free = await startWorker({ unbind: ["SEARCH_LIMIT", "WRITE_LIMIT"] });
     await seedSample(free);
     free.exec(`INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
         (101, 'rl-olga', 'rl-olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}),

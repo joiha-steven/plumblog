@@ -582,6 +582,7 @@ impl D1Store {
             "webhooks",
             "system_log",
             "users",
+            "stats_daily",
             "upload_usage",
             "log_claims",
             "rate_counts",

@@ -1280,6 +1280,8 @@ fn replace(
     // The import already reset the tables the dump has; again, last, for those the migrations
     // created and for anything signed in since.
     let reset = final_reset(run, db, date, undo);
+    // The imported plugins table may differ from the markers the Worker reads.
+    crate::markers::reconcile(run, site, db);
     // The first failure is the answer; the others are printed.
     let mut first = None;
     for r in [counted, after, reset] {
