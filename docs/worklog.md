@@ -6,6 +6,12 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Tag and series counters (#207).** `/tag` and `/series` (and `/<lang>/` forms) read at most 500
+  counter rows per miss (was every tagged post of the language); footer Tags/Series links are exact.
+  Counters kept by triggers (migration 0016) on every write path, healed by `blog` after migrations
+  (10,000 tags and series: 43 read requests, 0 writes in steady state; wiped counters: 17,602
+  counter rows, about twice that billed with their index). Real-D1 drill: `blog`'s one-request
+  migration creates all 6 triggers; counts equal a recount after every write path.
 - **Admin shell 798 B lighter (#254).** The picture calls (upload, sizes, originals) moved from
   the shell into a chunk loaded on first use (22,733 to 21,935 B gzip). If that chunk does not
   load: offline it is a dropped connection and Retry works once back; online a deploy renamed it,
@@ -50,7 +56,6 @@ Done:
 
   Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
 - Open follow-ups:
-  - #207: index counters, which also replace the windowed footer presence flags.
   - Design audit items 12 (date column width) and 21 (title balance) are not started.
 
 ## 2026-11-30
