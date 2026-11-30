@@ -7,7 +7,8 @@
 // tools/worker-test/entry.test.mjs and r2pages.test.mjs pin them to the Rust side. Cron runs
 // load wasm only when a job has work (`due`, pinned by crongate.test.mjs). Anonymous searches
 // are kept under the page key plus `?q=<norm(q)>`, stored by this file after a wasm miss
-// (search-cache.test.mjs).
+// (search-cache.test.mjs). Analytics hits (POST /_pb/hit) and feed fetches are counted by
+// ./stats.mjs, imported only for them (stats.test.mjs).
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { WorkerEntrypoint } from "cloudflare:workers";
 
@@ -21,9 +22,11 @@ let app;
 // a static import included, shows.
 const load = () => (app ??= import("./index.js"));
 const withLoadedMark = (res, env) => {
-  if (globalThis.__plumblogWasmLoaded !== true || !env.PLUMBLOG_CONTRACT_TESTS) return res;
+  const g = globalThis;
+  if (!env.PLUMBLOG_CONTRACT_TESTS || !(g.__plumblogWasmLoaded || g.__plumblogStatsLoaded)) return res;
   const out = new Response(res.body, res);
-  out.headers.set("x-plumblog-wasm", "loaded");
+  if (g.__plumblogWasmLoaded === true) out.headers.set("x-plumblog-wasm", "loaded");
+  if (g.__plumblogStatsLoaded === true) out.headers.set("x-plumblog-stats", "loaded");
   return out;
 };
 const wasm = async () => (await load()).default;
@@ -60,14 +63,12 @@ const MARK = "x-plumblog-entry";
 // /<lang>/search), which `searchQ` takes.
 // First segments the router owns (pages::routes::RESERVED): never a language, so /tag/search is a page. (`/series` and `/author` alone may still be posts: see routes.rs.)
 const OWNED = new Set(["page", "tag", "series", "author", "archive", "search", "theme", "plugin", "media", "admin", "api", "healthz"]);
-const isLangSearch = (p) => {
-  const m = /^\/([a-z]{2,3}(?:-[a-z0-9]{2,8})*)\/search$/.exec(p);
+/** Whether `p` is /<lang>/<rest> (`rest` a regex source; the language as the router reads it). */
+const inLang = (p, rest) => {
+  const m = new RegExp(`^/([a-z]{2,3}(?:-[a-z0-9]{2,8})*)/(?:${rest})$`).exec(p);
   return m !== null && !OWNED.has(m[1]);
 };
-// A path spelled as Rust's slug::encode_path spells it (upper hex; URL parsing already encodes
-// raw non-ASCII). Another spelling goes to wasm, which redirects it before any read and keeps
-// nothing: a cache or R2 key per hex case would let random spellings cost a lookup each.
-const isCanonical = (p) => p.replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase()) === p;
+const isLangSearch = (p) => inLang(p, "search");
 const isReaderPath = (p) =>
   !(p.startsWith("/api/") || p === "/mcp" || p.startsWith("/media/") || p === "/admin" || p.startsWith("/admin/") || p === "/healthz" || p === "/search" || isLangSearch(p));
 
@@ -185,16 +186,45 @@ async function due(t, env, c) {
   return (await bucket.head(`pages/${id}/.done-v${r.v}${tag}`)) ? [] : ["pages"];
 }
 
+// Analytics (docs/ARCHITECTURE.md, Analytics) lives in ./stats.mjs, imported only for POST
+// /_pb/hit and feed fetches. If that import fails, nothing is counted and the answer is the same
+// (a hit 204, a feed its page): logged once per isolate. Test builds can make it fail on purpose.
+// Runs the module's `f` (hit or feed); a failure inside `f` is the caller's to log.
+let statsMod, statsFailed;
+const lib = { norm, isLangSearch, inLang };
+const stats = (req, url, env, f) =>
+  (env.PLUMBLOG_CONTRACT_TESTS && req.headers.has("x-test-stats-import-fail") ? Promise.reject(new Error("test: import refused")) : (statsMod ??= import("./stats.mjs")))
+    .then((m) => m[f](req, url, env, lib), (e) => (statsFailed || ((statsFailed = 1), console.error(`stats.import_failed: ${e}`)), null));
+
 export default class extends WorkerEntrypoint {
   async fetch(req) {
     const url = new URL(req.url);
     const { env, ctx } = this;
     if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(secure(healthz(env), url), env);
+    if (url.pathname === "/_pb/hit") {
+      let res;
+      try {
+        res = await stats(req, url, env, "hit");
+      } catch (e) {
+        // The beacon ignores the answer; the log says why this view was not counted.
+        console.error(`stats.hit_failed: ${e}`);
+      }
+      res ||= new Response(null, { status: 204 });
+      res.headers.set(MARK, "js");
+      return withLoadedMark(secure(res, url), env);
+    }
+    // A feed fetch is counted once answered, and only a 2xx or 304: a scanner's 404 is no reader.
+    // The literal test keeps the stats module away from every other answer.
+    // Counted after the answer (waitUntil), so a reader never waits for the stats lookups.
+    const out = (res) => {
+      if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
+      return withLoadedMark(secure(res, url), env);
+    };
     let q, miss;
-    if ((req.method === "GET" || req.method === "HEAD") && isCanonical(url.pathname) && (isReaderPath(url.pathname) || (q = searchQ(req, url)) !== undefined)) {
+    if ((req.method === "GET" || req.method === "HEAD") && (isReaderPath(url.pathname) || (q = searchQ(req, url)) !== undefined)) {
       try {
         const res = await cached(req, url, env, ctx, q);
-        if (res instanceof Response) return withLoadedMark(secure(res, url), env);
+        if (res instanceof Response) return out(res);
         miss = res;
       } catch (e) {
         console.warn(`entry: cache or R2 fast path failed, wasm takes over: ${e}`);
@@ -205,7 +235,7 @@ export default class extends WorkerEntrypoint {
     // key names (a pushed theme that failed to load renders the default, untagged).
     const h = res.headers;
     if (miss && req.method === "GET" && res.status === 200 && /^public/.test(h.get("cache-control")) && (h.get("x-plumblog-theme") ?? "") === miss[1].slice(2)) put(ctx, miss[0], res);
-    return withLoadedMark(secure(res, url), env);
+    return out(res);
   }
 
   // Cron gate (issue #124): most */10 runs have nothing to do and a cold wasm start costs

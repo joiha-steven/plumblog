@@ -252,19 +252,39 @@ describe("embedded theme", () => {
     const health = await get(w, "/healthz");
     assert.equal(health.headers.get(MARK), "js");
     assert.equal(health.headers.get("x-plumblog-wasm"), null, "healthz loaded wasm");
+    assert.equal(health.headers.get("x-plumblog-stats"), null, "healthz loaded stats.mjs");
     await health.text();
+    // The feed comes last: it is the one cache hit that loads the analytics module.
     for (const p of paths) {
       const r = await read(w, p);
       assert.equal(r.res.headers.get(MARK), "js", `${p}: cache survived the restart`);
       assert.equal(r.res.headers.get("x-plumblog-cache"), "hit", p);
       assert.equal(r.res.headers.get("x-plumblog-wasm"), null, `${p} loaded wasm`);
+      // The feed imports it after its answer (ctx.waitUntil): checked on a later response.
+      if (p !== "/feed.xml") assert.equal(r.res.headers.get("x-plumblog-stats"), null, `${p}: stats.mjs`);
     }
     const miss = await read(w, "/no-such-post");
     assert.equal(miss.res.status, 404);
     assert.equal(miss.res.headers.get("x-plumblog-wasm"), "loaded", "the marker works: a miss loads wasm");
     const after = await get(w, "/healthz");
     assert.equal(after.headers.get("x-plumblog-wasm"), "loaded", "and sticks for the isolate");
+    assert.equal(after.headers.get("x-plumblog-stats"), "loaded", "the feed loaded stats.mjs");
     await after.text();
+  });
+
+  // The shipped shape (scripts/worker-entry's entry.mjs and stats.mjs, as wrangler runs them):
+  // a hit is answered by the imported analytics module, without wasm.
+  test("POST /_pb/hit through the shipped entry.mjs and stats.mjs: 204 from JS", async () => {
+    const res = await fetch(`${w.url}/_pb/hit`, {
+      method: "POST",
+      body: JSON.stringify({ k: "v", p: "/reading-on-screens", l: "en" }),
+      headers: { "content-type": "text/plain;charset=UTF-8", "sec-fetch-site": "same-origin", origin: w.url, "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0" },
+    });
+    assert.equal(res.status, 204);
+    assert.equal(res.headers.get(MARK), "js");
+    assert.equal(res.headers.get("x-plumblog-stats"), "loaded");
+    assert.equal(await res.text(), "");
+    assert.doesNotMatch(w.log(), /stats\.(hit_failed|import_failed)/);
   });
 
   test("a D1 failure in the fast path hands over to wasm, which fails exactly as before", async () => {

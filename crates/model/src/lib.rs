@@ -134,8 +134,25 @@ stable_codes! {
         // be passed: the error carries `limit_bytes`, `left_bytes` and `resets_at` (ms, the
         // next 00:00 UTC).
         UploadQuota => "media.daily_quota",
+        // One token or session user passed its share of the D1 rows written in a UTC day
+        // (setting `api::WRITE_DAILY_ROWS_SETTING`): the error carries `resets_at` (ms, the
+        // next 00:00 UTC); `Retry-After` counts the seconds to it.
+        DailyWriteLimit => "api.daily_write_limit",
+        // A plugin was turned on in D1 but its R2 marker (`PLUGIN_ON_PREFIX`) was not written,
+        // so code that reads the marker (the stats hit endpoint) still treats it as off: turn
+        // it on again.
+        PluginMarkerFailed => "plugin.marker_failed",
+        // A plugin was turned off in D1 but its R2 marker could not be removed, so code that
+        // reads the marker may still act for it until the next toggle or `blog deploy`.
+        PluginCleanupPending => "plugin.cleanup_pending",
     }
 }
+
+/// R2 key prefix of the markers that mirror each plugin's enabled state (`plugins/on/<id>`,
+/// docs/ARCHITECTURE.md, Plugins): code that must not read D1, such as the analytics hit
+/// endpoint, checks the marker instead. The plugin route writes it, `blog deploy` and
+/// `blog restore` reconcile it from D1.
+pub const PLUGIN_ON_PREFIX: &str = "plugins/on/";
 
 /// One error type across crates. `detail` is for logs and agents, never shown to readers:
 /// user-facing text comes from the locale key derived from `code`.
@@ -432,6 +449,9 @@ mod tests {
                 (ErrorCode::PageCleanupFailed, "pages.cleanup_failed"),
                 (ErrorCode::RateLimited, "api.rate_limited"),
                 (ErrorCode::UploadQuota, "media.daily_quota"),
+                (ErrorCode::DailyWriteLimit, "api.daily_write_limit"),
+                (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
+                (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
             ]
         );
     }

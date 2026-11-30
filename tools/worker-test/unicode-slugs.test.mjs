@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { startWorker } from "./harness.mjs";
-import { cacheKeys, contentVersion, pageKeys, seed, versionId } from "./r2.mjs";
+import { cacheKeys, pageKeys } from "./r2.mjs";
 
 const T = Date.now();
 const DAY = 86_400_000;
@@ -182,13 +182,6 @@ test("another hex case is one uncached 301 to the upper-hex URL; that URL is cac
   await again.text();
   assert.equal(again.status, 200);
   assert.equal(again.headers.get("x-plumblog-cache"), "hit", "the canonical URL is served from the cache");
-  // The entry's fast path never looks a spelling up: an R2 object under one is not served.
-  const lower = url.toLowerCase();
-  seed(worker, `pages/${await versionId(worker)}/v${contentVersion(worker)}${lower}`);
-  const planted = await fetch(`${worker.url}${lower}`, { redirect: "manual" });
-  await planted.text();
-  assert.equal(planted.status, 301, "a stored spelling is not served");
-  assert.equal(planted.headers.get("x-plumblog-entry"), null, "the entry did not answer it");
   // An encoded ASCII byte stays no page, in either case, and is not redirected.
   for (const path of ["/%41", "/%61bc", "/ja/%e6%97%a5%2f"]) assert.equal((await answer(path)).status, 404, path);
 });

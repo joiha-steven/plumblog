@@ -31,10 +31,17 @@ last_owner = "The site needs at least one active owner. Make another user owner 
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "Too many changes in a short time. Wait a minute, then try again."
+daily_write_limit = "This token or account has made as many changes as it may today. It can write again after 00:00 UTC. The site owner can raise the limit with the setting write_daily_rows, from a signed-in session only."
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
 daily_quota = "This site takes at most {limit} of uploads a day, and {left} is left today. The limit resets at 00:00 UTC. The site owner can raise it with the setting upload_daily_bytes, from a signed-in session only, not with an API token."
+
+[error.plugin]
+# The switch that code outside the database reads (an R2 marker) was not written or removed.
+marker_failed = "The plugin could not be switched everywhere. Try again in a moment."
+# Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
+cleanup_pending = "The plugin is off in settings, but it may keep working for a while: its switch outside the database could not be removed yet. Switch it off again later, or run blog deploy."
 
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
@@ -332,6 +339,7 @@ bookmark = "Time Travel bookmark taken before migrating: {bookmark}"
 migrations_applied = "Database migrations applied: {list}"
 migrations_current = "Database migrations: up to date (latest {name})"
 tag_keys_written = "Tag sort keys updated: {count}"
+taxon_counts_written = "Tag and series post counts corrected: {count} rows"
 excerpt_auto_written = "Post excerpts marked as written or automatic: {count}"
 worker_created = "Worker {name}: created (a placeholder that answers 503 until `blog deploy`)"
 worker_reused = "Worker {name}: already there"
@@ -396,6 +404,7 @@ tag_doc_missing = "theme.json is not among the files this version uploads"
 tag_doc_changed = "theme.json changed after it was listed for upload"
 log_failed = "Note: the deploy could not be written to the site's system log: {error}"
 done = "Deployed version {version} to {origin}."
+markers_failed = "Could not update which plugins the site marks as on ({error}). Until this command runs again, a plugin may stay off, or one switched off may keep running."
 theme_default_help = "Switch to the default theme: do not carry the pushed theme to the new version"
 theme_dropped = "The pushed theme {name} is dropped (--theme-default): the new version uses the default theme."
 theme_local = "Keeping the pushed theme {name} ({hash}) from this folder's copy."
@@ -625,6 +634,8 @@ r2_list = "list R2 buckets"
 r2_create = "create the media bucket"
 r2_object_get = "read a media file, to back it up or to check it before restoring it"
 r2_object_put = "put a media file back from a backup"
+r2_object_list = "list which plugins the site marks as on"
+r2_object_delete = "remove the mark of a plugin that is off"
 script_upload = "upload the Worker the first time"
 version_upload = "upload a new Worker version"
 version_list = "list Worker versions"
@@ -686,6 +697,7 @@ state_unwritable = "Cannot write {path}: {reason}."
 state_mismatch = "{path} was made for {flag} \"{saved}\", not \"{given}\". Run blog in that site's own folder, or leave out {flag}."
 origin_change_unconfirmed = "The database already stores the site address {old}, but this run would use {new} (for example because site.local.toml is missing or this is another folder). Nothing was changed. To keep the old address, run with --domain set to its host; to really move the site, add --change-origin (passkeys made for the old address stop working)."
 migration_restore_pending = "Database migration {name} failed in an earlier run, and the database may be half migrated. Restore it first: `{restore}` (Time Travel bookmark {bookmark}); until then, change nothing else on the site. blog runs no migration and keeps that bookmark while the failure is recorded in {path}. If you already restored the database another way, add --clear-failed-migration."
+count_triggers_missing = "The database is missing the triggers that keep tag and series post counts right ({names}), most likely because it was restored from an edited backup. blog stopped here and uploaded no code. Restore a backup made by blog backup and run the command again: without the triggers the counts on /tag and /series would go wrong with every new post."
 database_foreign = "The D1 database {name} already has tables ({tables}) but no d1_migrations table, so it was not made by blog. It was left untouched. Choose another name with --name, or delete that database yourself if it is not needed."
 script_foreign = "A Worker named {name} already exists in this account, and blog did not make it for this site (it has no {binding} marker and this folder has no record of it). blog changed nothing: it would publish that Worker on workers.dev and replace its code. Choose another name with --name."
 rollback_unrecorded = "blog has no record of which migrations version {version} expects (it was not deployed by blog from this folder), so going back to it could run old code on a newer database. Nothing was changed. Add --allow-older if this is on purpose."
@@ -1143,8 +1155,9 @@ resetting = "Resetting..."
 reset_done = "Everything is back to its default."
 mode_light = "Light"
 mode_dark = "Dark"
-color_pick = "{mode}: pick a color"
 color_hex = "{mode}: color code"
+color_custom = "Custom: {value}"
+color_custom_none = "Custom color"
 list_add = "Add item"
 list_item = "Item {n}"
 list_remove = "Remove item {n}"
@@ -1167,6 +1180,7 @@ plugin_pick = "Plugin options"
 plugin_options = "Options of {name}"
 plugin_no_options = "This plugin has no options."
 plugin_missing = "This plugin is not installed on the site, so there is nothing to show."
+plugin_inactive = "Not working yet: redeploy the site with the command blog deploy."
 plugin_removed = "Removed from this build"
 plugins_add = "Plugins come with the build: add a folder to {folder} and run {command}."
 themes = "Themes"
@@ -1535,6 +1549,7 @@ load_other = "Load that version"
 [admin.editor.sync]
 failed = "Could not save to the site. Your text is kept on this device; it is sent again when you next edit or come back online."
 slug_taken = "Could not save to the site: posts with this title's address already exist. Change the title a little and keep writing."
+daily_limit = "Could not save to the site: your account reached today's write limit. Your text is kept on this device and can be sent again after {time}."
 slow = "Still saving to the site. Your text is safe on this device."
 
 [admin.editor.pub]
@@ -1886,4 +1901,7 @@ pages_prerender_failed = "Pages could not be prepared in advance; readers still 
 pages_cleanup_failed = "Old saved copies of pages could not be removed yet; the next run tries again"
 api_rate_limited = "Too many changes in a minute from one token or session"
 media_daily_quota = "The daily upload limit was reached"
+api_daily_write_limit = "A token or account reached its daily write limit"
+plugin_marker_failed = "A plugin switch was not fully applied; try again"
+plugin_cleanup_pending = "A plugin is off in settings, but its marker is still to be removed"
 
