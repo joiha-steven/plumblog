@@ -25,6 +25,7 @@ const ENTRIES: readonly Entry[] = [
   { key: "appearance", href: "/admin/settings/appearance", label: () => t("admin.settings.appearance"), permission: "theme.manage" },
   { key: "plugins", href: "/admin/settings/plugins", label: () => t("admin.settings.plugins"), permission: "plugin.manage" },
   { key: "webhooks", href: "/admin/settings/webhooks", label: () => t("admin.webhooks.title"), permission: "settings.manage" },
+  { key: "redirects", href: "/admin/settings/redirects", label: () => t("admin.redirects.title"), permission: "settings.manage" },
   { key: "log", href: HREF.syslog, label: () => t("admin.syslog.title"), permission: "syslog.view" },
 ];
 
@@ -40,13 +41,17 @@ export interface SettingsOptions {
 
 /** The section list for `role`, `active` marked current. Exported so a section drawn by another screen shows the same list. */
 export function settingsNav(role: Role, active: string): HTMLElement {
-  return h(
+  const nav = h(
     "nav",
     { class: "subnav", "aria-label": t("admin.settings.sections") },
     ...ENTRIES.filter((e) => PERMISSION_ROLES[e.permission].includes(role)).map((e) =>
       h("a", { href: e.href, "aria-current": e.key === active ? "page" : null }, h("span", {}, e.label())),
     ),
   );
+  // On phones the list is a scrolling strip: bring the open section's tab into view before the first
+  // paint (instant, nearest), so a section at the end, like Redirects, never opens with its tab off-screen.
+  requestAnimationFrame(() => nav.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  return nav;
 }
 
 export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): void {
@@ -57,6 +62,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   if (active === "general") general(content, api, o.offline);
   else if (active === "users") usersSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
+  else if (active === "redirects") redirectsSection(content, api, o);
   else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active);
 }
 
@@ -80,6 +86,18 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
     import("./webhooks/index").then(
       (m) => m.mountWebhooks(content, api, { offline: o.offline }),
       (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
+/** Redirects: a chunk of its own as well. */
+function redirectsSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    content.replaceChildren(loadingRows(3));
+    import("./redirects/index").then(
+      (m) => m.mountRedirects(content, api, { offline: o.offline }),
+      (e: unknown) => content.replaceChildren(chunkFailed("redirects", e, load, o.offline)),
     );
   };
   load();

@@ -196,3 +196,12 @@ export function toast(text: string, ms = 2600, link?: { text: string; href: stri
   document.body.append(el);
   toastTimer = setTimeout(() => el.remove(), ms);
 }
+
+/** A row's actions behind one "more" (three dots) button (tags, series, redirects): the same control on every list. */
+export function rowMenu(label: string, items: readonly (readonly [string, (anchor: HTMLElement) => void])[]): HTMLButtonElement {
+  const btn = h("button", { class: "ib", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": label, title: label }, icon("more"));
+  btn.addEventListener("click", () =>
+    openPop(btn, h("div", {}, ...items.map(([text, act]) => h("button", { class: "menu-item", type: "button", onclick: () => (closePop(false), act(btn)) }, text))), label),
+  );
+  return btn;
+}

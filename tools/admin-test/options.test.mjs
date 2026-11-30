@@ -11,7 +11,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings/appearance" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
+for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -379,7 +379,7 @@ test("Appearance: a bound theme that did not load is said plainly, with no form"
 
 test("Settings list shows Appearance and Plugins for the owner only", async () => {
   const s = await mount("appearance");
-  assert.deepEqual([...s.box.querySelectorAll(".subnav a")].map((a) => a.textContent), ["General", "People", "Appearance", "Plugins", "Webhooks", "System log"]);
+  assert.deepEqual([...s.box.querySelectorAll(".subnav a")].map((a) => a.textContent), ["General", "People", "Appearance", "Plugins", "Webhooks", "Redirects", "System log"]);
   assert.equal(s.$(".subnav a[aria-current=page]").textContent, "Appearance");
   const box = document.createElement("div");
   m.mountSettings(box, { call: async () => ({ ok: false, error: { code: "network", status: 0 } }) }, { role: "writer", offline: () => false });

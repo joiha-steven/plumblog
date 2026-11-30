@@ -1,0 +1,2 @@
+/* Posts > Tags and Posts > Series: the shared list rows; the address under the name is a path, so mono. */
+.tx-path { font: var(--type-mono); }

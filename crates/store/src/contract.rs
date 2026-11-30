@@ -10,6 +10,7 @@ mod find;
 mod kit;
 mod library;
 mod listing;
+mod moves;
 mod posts;
 mod reader;
 mod reset;
@@ -109,6 +110,14 @@ cases! {
     library::series_round_trip,
     library::series_links_and_versions,
     library::series_delete_stales_editors,
+    moves::taxon_usage_counts,
+    moves::tag_usage_is_not_capped,
+    moves::tag_merge_moves_links,
+    moves::series_merge_appends_in_order,
+    moves::taxon_slug_change_redirects,
+    moves::taxon_rename_refusals_write_nothing,
+    moves::taxon_rename_with_a_stale_slug_retries,
+    moves::redirects_page_keyset,
     posts::post_insert_and_update,
     posts::post_save_errors,
     posts::post_save_is_atomic,

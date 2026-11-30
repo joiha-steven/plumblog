@@ -31,6 +31,7 @@ export const ERROR_CODES = [
   "post.published_in_future",
   "redirect.from_invalid",
   "redirect.from_live",
+  "redirect.loop",
   "comments.unavailable",
   "comments.closed",
   "comments.name_invalid",
@@ -259,6 +260,9 @@ export interface TagUse {
   name: string;
   posts: number;
   capped: boolean;
+}
+export interface TaxonUsage {
+  posts: number;
 }
 export interface Comment {
   id: number;
@@ -583,6 +587,9 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "name": "string",
     "posts": "integer",
     "capped": "boolean",
+  },
+  "taxon_usage": {
+    "posts": "integer",
   },
   "comment": {
     "id": "integer",

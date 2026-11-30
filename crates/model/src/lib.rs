@@ -95,6 +95,8 @@ stable_codes! {
         RedirectFromInvalid => "redirect.from_invalid",
         // A redirect away from the path of a published post: the post would never be seen.
         RedirectFromLive => "redirect.from_live",
+        // A redirect whose target already leads back to its `from`: visitors would go in a circle.
+        RedirectLoop => "redirect.loop",
         // Reader comments (docs/ARCHITECTURE.md, Reader site): the form redirects with one
         // of these, and the theme maps it to a message, so input is never echoed back.
         CommentsUnavailable => "comments.unavailable",
@@ -411,6 +413,7 @@ mod tests {
                 (ErrorCode::PostPublishedInFuture, "post.published_in_future"),
                 (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
                 (ErrorCode::RedirectFromLive, "redirect.from_live"),
+                (ErrorCode::RedirectLoop, "redirect.loop"),
                 (ErrorCode::CommentsUnavailable, "comments.unavailable"),
                 (ErrorCode::CommentsClosed, "comments.closed"),
                 (ErrorCode::CommentName, "comments.name_invalid"),

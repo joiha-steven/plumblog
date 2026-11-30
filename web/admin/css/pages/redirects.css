@@ -1,0 +1,3 @@
+/* Settings > Redirects: the shared list rows; both paths are mono (the row's text styles ellipsize them). */
+.rd-path { font: var(--type-mono); }
+.rd-add { padding-top: var(--sp-16); }

@@ -274,6 +274,10 @@ const TAG_USE: &[Prop] = &[
     p("capped", Ty::Bool),
 ];
 
+/// How many posts (kind post, not trashed) carry a tag or are in a series, exactly
+/// (`GET /api/v1/tags/{id}/usage`, `/series/{id}/usage`).
+const TAXON_USAGE: &[Prop] = &[p("posts", Ty::Int)];
+
 /// Every comment, any status (`GET /api/v1/comments`, for export).
 const COMMENT: &[Prop] = &[
     p("id", Ty::Int),
@@ -510,6 +514,11 @@ pub const SHAPES: &[Shape] = &[
         name: "tag_use",
         extends: None,
         props: TAG_USE,
+    },
+    Shape {
+        name: "taxon_usage",
+        extends: None,
+        props: TAXON_USAGE,
     },
     Shape {
         name: "comment",

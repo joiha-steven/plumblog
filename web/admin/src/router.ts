@@ -1,6 +1,6 @@
 /** History routing under /admin/; the Worker answers every admin path with the same shell. */
 
-export type Screen = "posts" | "pages" | "media" | "comments" | "settings" | "syslog" | "account" | "new" | "edit" | "missing" | AuthScreen;
+export type Screen = "posts" | "tags" | "series" | "pages" | "media" | "comments" | "settings" | "syslog" | "account" | "new" | "edit" | "missing" | AuthScreen;
 
 /** The signed-out pages: a full page load each (their CSP differs), never client-side routing. */
 export type AuthScreen = "signin" | "setup" | "invite" | "reset";
@@ -8,6 +8,8 @@ export const isAuth = (s: Screen): s is AuthScreen => s === "signin" || s === "s
 
 export const HREF = {
   posts: "/admin/",
+  tags: "/admin/tags",
+  series: "/admin/series",
   pages: "/admin/pages",
   media: "/admin/media",
   comments: "/admin/comments",
@@ -22,7 +24,10 @@ const SETTINGS_SCREENS: readonly Screen[] = ["settings", "syslog"];
 export const inSettings = (s: Screen): boolean => SETTINGS_SCREENS.includes(s);
 
 /** Sections drawn by the settings screen itself, at /admin/settings/<id> ("general" is /admin/settings). */
-export const SETTINGS_SECTIONS: readonly string[] = ["users", "appearance", "plugins", "webhooks"];
+export const SETTINGS_SECTIONS: readonly string[] = ["users", "appearance", "plugins", "webhooks", "redirects"];
+
+/** Tags and series live under Posts: the top-nav item and its sub-item both mark them. */
+export const inTaxonomy = (s: Screen): s is "tags" | "series" => s === "tags" || s === "series";
 
 export const editHref = (id: number): string => `/admin/posts/${id}`;
 

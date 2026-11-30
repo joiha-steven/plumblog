@@ -1,0 +1,154 @@
+/**
+ * The mock's tag and series writes, series list, usage counts and redirects, in memory:
+ * `PATCH|DELETE /api/v1/{tags,series}/{id}`, `GET .../{id}/usage`, `POST .../{id}/merge`,
+ * `GET /api/v1/series`, `GET|PUT|DELETE /api/v1/redirects`. A rename that moves the address and a
+ * merge add a redirect, as the server does. `?redirects=0` starts with none; a redirect from
+ * `/live-post` is refused as live, one that comes back to its start as a loop. Tag reads stay in mock.ts.
+ */
+
+import seriesFixtures from "../../fixtures/series.json";
+import { type JsonBody, type Method, type Result, fail } from "./client";
+
+type Body = JsonBody | undefined;
+const DAY = 86_400_000;
+
+interface Tag {
+  id: number;
+  slug: string;
+  name: string;
+}
+interface Series {
+  id: number;
+  slug: string;
+  title: string;
+  description: string;
+}
+interface Redirect {
+  from: string;
+  to: string;
+  created_at: number;
+}
+/** The posts as far as this mock needs them. */
+interface PostRef {
+  kind: string;
+  status: string;
+  tags: number[];
+  series_id: number | null;
+}
+
+export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRef[]) {
+  const mode = params.get("mock");
+  const series: Series[] =
+    mode === "empty"
+      ? []
+      : (seriesFixtures as Series[]).map((x) => ({ ...x }));
+  for (const [i, p] of posts.entries()) if (series.length && i % 4 === 0) p.series_id = series[i % series.length]?.id ?? null;
+  const redirects: Redirect[] =
+    mode === "empty" || params.get("redirects") === "0"
+      ? []
+      : [
+          { from: "/2019/05/old-hanoi-post", to: "/a-slow-week-in-hanoi", created_at: Date.now() - 40 * DAY },
+          { from: "/en/coffee-hoi-an", to: "/en/morning-coffee-in-hoi-an", created_at: Date.now() - 12 * DAY },
+          { from: "/tag/food", to: "/tag/cooking", created_at: Date.now() - 3 * DAY },
+          { from: "/blog/archive/a-very-long-imported-address-from-the-old-wordpress-site-that-nobody-remembers", to: "/archive", created_at: Date.now() - 90 * DAY },
+        ];
+  const addRedirect = (from: string, to: string): void => {
+    for (const r of redirects) if (r.to === from) r.to = to;
+    const i = redirects.findIndex((r) => r.from === to);
+    if (i >= 0) redirects.splice(i, 1);
+    const old = redirects.find((r) => r.from === from);
+    if (old) Object.assign(old, { to, created_at: Date.now() });
+    else redirects.push({ from, to, created_at: Date.now() });
+  };
+
+  return async <T>(method: Method, path: string, body: Body): Promise<Result<T> | undefined> => {
+    const url = new URL(path, location.origin);
+    const tx = /^\/api\/v1\/(tags|series)(?:\/(\d+)(?:\/(usage|merge))?)?$/.exec(url.pathname);
+    const rd = url.pathname === "/api/v1/redirects";
+    if (!tx && !rd) return undefined;
+    if (tx?.[1] === "tags" && method === "GET" && !tx[3]) return undefined;
+    if (mode === "loading") await new Promise(() => undefined);
+    await new Promise((r) => setTimeout(r, 200));
+    if (mode === "offline") return fail("network", 0);
+    if (mode === "error") return fail("internal", 500);
+    const b = (body ?? {}) as Record<string, unknown>;
+
+    if (rd) {
+      if (method === "GET") {
+        const sorted = [...redirects].sort((a, c) => (a.from < c.from ? -1 : 1));
+        const from = Number(url.searchParams.get("cursor") ?? 0);
+        const limit = Number(url.searchParams.get("limit") ?? 50);
+        return { ok: true, value: { redirects: sorted.slice(from, from + limit), next_cursor: sorted.length > from + limit ? String(from + limit) : null } as T };
+      }
+      if (params.get("role") === "writer") return fail("auth.forbidden", 403);
+      if (method === "DELETE") {
+        const i = redirects.findIndex((r) => r.from === url.searchParams.get("from"));
+        if (i >= 0) redirects.splice(i, 1);
+        return { ok: true, value: undefined as T };
+      }
+      const from = String(b.from ?? "");
+      const to = String(b.to ?? "");
+      if (!from.startsWith("/") || from.startsWith("//")) return fail("input.invalid", 400, { field: "from" });
+      if (!to.startsWith("/") || to.startsWith("//")) return fail("input.invalid", 400, { field: "to" });
+      if (/[?#]/.test(from)) return fail("redirect.from_invalid", 400, { field: "from" });
+      if (from === "/live-post") return fail("redirect.from_live", 400, { field: "from" });
+      // A loop: the target already leads back here.
+      let cur = to;
+      for (let i = 0; i < 6; i++) {
+        if (cur === from) return fail("redirect.loop", 400, { field: "to" });
+        const next = redirects.find((r) => r.from === cur);
+        if (!next) break;
+        cur = next.to;
+      }
+      addRedirect(from, to);
+      return { ok: true, value: undefined as T };
+    }
+
+    const kind = tx?.[1] as "tags" | "series";
+    const list: (Tag | Series)[] = kind === "tags" ? tags : series;
+    const id = Number(tx?.[2]);
+    const one = list.find((x) => x.id === id);
+    const prefix = kind === "tags" ? "/tag/" : "/series/";
+    const uses = (x: number): PostRef[] => posts.filter((p) => (kind === "tags" ? p.tags.includes(x) : p.series_id === x));
+    if (method === "GET" && !tx?.[2]) {
+      const sorted = [...series].sort((a, c) => a.title.localeCompare(c.title, "vi") || a.id - c.id);
+      const from = Number(url.searchParams.get("cursor") ?? 0);
+      const limit = Number(url.searchParams.get("limit") ?? 20);
+      return { ok: true, value: { series: sorted.slice(from, from + limit), next_cursor: sorted.length > from + limit ? String(from + limit) : null } as T };
+    }
+    if (!one) return fail("store.not_found", 404);
+    // As the server and the sidebar count: posts (not pages) that are not in the trash.
+    if (method === "GET" && tx?.[3] === "usage") return { ok: true, value: { posts: uses(id).filter((p) => p.kind === "post" && p.status !== "trashed").length } as T };
+    if (method === "GET") return { ok: true, value: one as T };
+    if (method === "PATCH") {
+      const slug = typeof b.slug === "string" ? b.slug : one.slug;
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return fail("input.invalid", 400, { field: "slug" });
+      if (list.some((x) => x.slug === slug && x.id !== id)) return fail("store.conflict", 409, { field: "slug" });
+      const label = kind === "tags" ? b.name : b.title;
+      if (label !== undefined && String(label).trim() === "") return fail("input.invalid", 400, { field: kind === "tags" ? "name" : "title" });
+      if (slug !== one.slug) addRedirect(prefix + one.slug, prefix + slug);
+      Object.assign(one, { slug, ...(label === undefined ? {} : kind === "tags" ? { name: label } : { title: label }) });
+      return { ok: true, value: structuredClone(one) as T };
+    }
+    if (method === "DELETE") {
+      for (const p of uses(id)) {
+        if (kind === "tags") p.tags = p.tags.filter((x) => x !== id);
+        else p.series_id = null;
+      }
+      list.splice(list.indexOf(one), 1);
+      return { ok: true, value: undefined as T };
+    }
+    if (method === "POST" && tx?.[3] === "merge") {
+      const into = list.find((x) => x.id === Number(b.into));
+      if (!into || into.id === id) return fail("input.invalid", 400, { field: "into" });
+      for (const p of uses(id)) {
+        if (kind === "tags") p.tags = [...new Set(p.tags.map((x) => (x === id ? into.id : x)))];
+        else p.series_id = into.id;
+      }
+      list.splice(list.indexOf(one), 1);
+      addRedirect(prefix + one.slug, prefix + into.slug);
+      return { ok: true, value: structuredClone(into) as T };
+    }
+    return undefined;
+  };
+}

@@ -263,11 +263,15 @@ pub enum RouteId {
     TagCreate,
     TagUpdate,
     TagDelete,
+    TagUsage,
+    TagMerge,
     SeriesList,
     SeriesGet,
     SeriesCreate,
     SeriesUpdate,
     SeriesDelete,
+    SeriesUsage,
+    SeriesMerge,
     MediaList,
     MediaGet,
     MediaUpload,
@@ -472,6 +476,7 @@ const POST_UPDATE: &[Field] = &[
 ];
 
 const ID: &[Field] = &[path("id")];
+const MERGE: &[Field] = &[path("id"), req("into", Type::Int)];
 
 const MEDIA: Access = Access::Require(Permission::UploadMedia);
 const SETTINGS: Access = Access::Require(Permission::ManageSettings);
@@ -742,6 +747,24 @@ pub const ROUTES: &[Route] = &[
         "none",
     ),
     route(
+        RouteId::TagUsage,
+        Method::Get,
+        "/api/v1/tags/{id}/usage",
+        Access::Read,
+        ID,
+        200,
+        "taxon_usage",
+    ),
+    route(
+        RouteId::TagMerge,
+        Method::Post,
+        "/api/v1/tags/{id}/merge",
+        WRITE,
+        MERGE,
+        200,
+        "tag",
+    ),
+    route(
         RouteId::SeriesList,
         Method::Get,
         "/api/v1/series",
@@ -794,6 +817,24 @@ pub const ROUTES: &[Route] = &[
         ID,
         204,
         "none",
+    ),
+    route(
+        RouteId::SeriesUsage,
+        Method::Get,
+        "/api/v1/series/{id}/usage",
+        Access::Read,
+        ID,
+        200,
+        "taxon_usage",
+    ),
+    route(
+        RouteId::SeriesMerge,
+        Method::Post,
+        "/api/v1/series/{id}/merge",
+        WRITE,
+        MERGE,
+        200,
+        "series",
     ),
     route(
         RouteId::MediaList,
@@ -1049,7 +1090,7 @@ pub const ROUTES: &[Route] = &[
         Method::Get,
         "/api/v1/redirects",
         Access::Read,
-        &[],
+        PAGE_FILTERS,
         200,
         "redirect_list",
     ),
@@ -1262,11 +1303,15 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::TagCreate => Some("tag_create"),
         RouteId::TagUpdate => Some("tag_update"),
         RouteId::TagDelete => Some("tag_delete"),
+        RouteId::TagUsage => Some("tag_usage"),
+        RouteId::TagMerge => Some("tag_merge"),
         RouteId::SeriesList => Some("series_list"),
         RouteId::SeriesGet => Some("series_get"),
         RouteId::SeriesCreate => Some("series_create"),
         RouteId::SeriesUpdate => Some("series_update"),
         RouteId::SeriesDelete => Some("series_delete"),
+        RouteId::SeriesUsage => Some("series_usage"),
+        RouteId::SeriesMerge => Some("series_merge"),
         RouteId::MediaList => Some("media_list"),
         RouteId::MediaGet => Some("media_get"),
         RouteId::MediaUpdate => Some("media_update"),

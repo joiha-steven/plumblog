@@ -4,11 +4,13 @@
 //! except plugin options, which may hold a plugin's secrets. The origin is session only.
 //! Values are JSON, stored as re-serialised from the strict parse.
 
+use plumblog_auth::base64url;
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
 use plumblog_store::comment;
 use plumblog_store::{
     LAST_BACKUP_KEY, ORIGIN_KEY, OptionOwner, PluginState, RedirectStore, SITE_ID_KEY,
-    SettingsStore, is_internal_setting, public_settings,
+    SettingsStore, default_lang, is_internal_setting, normalize_from, other_spelling,
+    public_settings,
 };
 
 use super::{Input, Principal, changed, stored_json};
@@ -61,11 +63,28 @@ fn values_json(ctx: &Ctx, wrap: &str, rows: &[(String, String)]) -> String {
     object(&[(wrap, Out::Raw(object(&fields)))])
 }
 
-pub async fn redirects(ctx: &Ctx) -> Result<Reply> {
-    let items: Vec<String> = ctx
-        .store
-        .list_redirects()
-        .await?
+/// `GET /api/v1/redirects`: keyset pages by `from_path` when `limit` or `cursor` is given,
+/// else every row (the CLI and MCP read them all at once).
+pub async fn redirects(ctx: &Ctx, input: &Input) -> Result<Reply> {
+    let (rows, next) = if input.int("limit").is_none() && input.str("cursor").is_none() {
+        (ctx.store.list_redirects().await?, None)
+    } else {
+        let (limit, after) = super::taxonomy::page_args(input)?;
+        // Only a stored path (it starts with `/`) is a cursor this list handed out.
+        if after.as_deref().is_some_and(|a| !a.starts_with('/')) {
+            return Err(invalid(
+                "cursor",
+                "not a cursor of this listing; start again from the first page (no cursor)",
+            ));
+        }
+        let (rows, more) = ctx.store.redirects_page(after.as_deref(), limit).await?;
+        let next = rows
+            .last()
+            .filter(|_| more)
+            .map(|r| base64url::encode(r.from_path.as_bytes()));
+        (rows, next)
+    };
+    let items: Vec<String> = rows
         .iter()
         .map(|r| {
             object(&[
@@ -77,11 +96,38 @@ pub async fn redirects(ctx: &Ctx) -> Result<Reply> {
         .collect();
     Ok(Reply::json(
         200,
-        object(&[("redirects", Out::Raw(format!("[{}]", items.join(","))))]),
+        object(&[
+            ("redirects", Out::Raw(format!("[{}]", items.join(",")))),
+            ("next_cursor", next.map_or(Out::Null, Out::Str)),
+        ]),
     ))
 }
 
-/// `PUT /api/v1/redirects`: upsert; the store rewrites chains and drops loops.
+/// Refuses `from -> to` when the rows already stored lead from `to` back to `from` (either
+/// spelling), or into a loop or a chain the reader would not follow: the owner gets the
+/// refusal instead of the store silently dropping the row that closes the loop.
+async fn refuse_loop(ctx: &Ctx, from: &str, to: &str) -> Result<()> {
+    // The reader looks up the path only, without a trailing slash.
+    let path = |p: &str| normalize_from(p.split(['?', '#']).next().unwrap_or(p));
+    let lang = default_lang(ctx.store.get_setting("site_lang").await?.as_deref());
+    let Some(hit) = ctx.store.find_redirect_hit(&path(to), &lang).await? else {
+        return Ok(());
+    };
+    let (end, from) = (path(&hit.to), normalize_from(from));
+    if hit.refused || end == from || other_spelling(&lang, &end) == from {
+        // Refused too when the target's own chain is already broken (a cycle or too many hops,
+        // rows an older build left): the new row would end in a 404 as well. The log says which.
+        let why = if hit.refused {
+            format!("to: the redirects from {to:?} already go in a circle or run too long")
+        } else {
+            format!("to: following the redirects from {to:?} leads back to {from:?}")
+        };
+        return Err(Error::new(ErrorCode::RedirectLoop, why).at("to"));
+    }
+    Ok(())
+}
+
+/// `PUT /api/v1/redirects`: upsert; the store rewrites chains. A loop is refused.
 pub async fn redirect_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManageSettings)?;
     let from = input.str("from").unwrap_or_default();
@@ -99,6 +145,7 @@ pub async fn redirect_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Rep
     if from == to {
         return Err(invalid("to", "same as from"));
     }
+    refuse_loop(ctx, from, to).await?;
     ctx.store.put_redirect(from, to, ctx.now).await?;
     changed(ctx, p, "redirect.put", from).await;
     Ok(Reply::empty())

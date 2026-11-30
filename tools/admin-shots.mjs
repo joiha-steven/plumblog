@@ -249,19 +249,6 @@ const STATES = [
   ["posts-counts-cap", "/admin/?counts=cap", ROWS],
   ["posts-writer", "/admin/?role=writer", ROWS],
   [
-    "posts-all-tags",
-    "/admin/?tags=many",
-    ROWS,
-    async (page) => {
-      const all = page.locator(".side-tags button");
-      if (await all.isVisible()) {
-        await all.click();
-        await page.waitForSelector(".pop-tags .menu-item");
-        await settle(page, ".pop-tags");
-      }
-    },
-  ],
-  [
     "posts-more",
     "/admin/",
     ROWS,
@@ -433,6 +420,72 @@ const STATES = [
     },
   ],
   // Settings > Webhooks: the list, every state, the create form, its refusals, and the one-time secret.
+  ["tags", "/admin/tags", ROWS],
+  ["tags-empty", "/admin/tags?mock=empty", ".main .empty"],
+  ["tags-offline", "/admin/tags?mock=offline", ".main [role=alert] .empty"],
+  ["series", "/admin/series", ROWS],
+  ["tags-menu", "/admin/tags", ROWS, async (page) => page.locator(".row-act .ib").nth(1).click()],
+  [
+    "tags-delete-confirm",
+    "/admin/tags",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").nth(2).click();
+      await page.waitForFunction(() => /\d/.test(document.querySelector(".pop .confirm-q .hint")?.textContent ?? ""));
+    },
+  ],
+  [
+    "tags-rename-taken",
+    "/admin/tags",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").nth(0).click();
+      await page.fill("#tx-slug", "notes");
+      await page.locator("form.confirm button[type=submit]").click();
+      await page.waitForSelector("#tx-slug[aria-invalid=true]");
+    },
+  ],
+  [
+    "tags-merge",
+    "/admin/tags",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").nth(1).click();
+      await page.fill("#tx-into", "ha noi");
+      await page.waitForSelector("#tx-into-list [role=option]");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => /\d/.test(document.querySelector(".pop .confirm-q > .hint")?.textContent ?? ""));
+    },
+  ],
+  ["posts-menu", "/admin/", ROWS, async (page) => page.locator(".head .ib.rail-only").click(), (w) => w < 1100],
+  ["redirects", "/admin/settings/redirects", ROWS],
+  ["redirects-empty", "/admin/settings/redirects?redirects=0", ".settings-main .empty"],
+  [
+    "redirects-loop",
+    "/admin/settings/redirects",
+    ROWS,
+    async (page) => {
+      await page.locator(".rd-add > button").click();
+      await page.fill("#rd-from", "/tag/cooking");
+      await page.fill("#rd-to", "/tag/food");
+      await page.locator(".rd-add button[type=submit]").click();
+      await page.waitForSelector("#rd-to[aria-invalid=true]");
+      await page.locator(".rd-add").scrollIntoViewIfNeeded();
+    },
+  ],
+  [
+    "redirects-edit",
+    "/admin/settings/redirects",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").first().click();
+      await page.locator(".rd-add").scrollIntoViewIfNeeded();
+    },
+  ],
   ["webhooks", "/admin/settings/webhooks", ".item"],
   ["webhooks-long-error", "/admin/settings/webhooks?webhooks=long", ".item"],
   ["webhooks-empty", "/admin/settings/webhooks?webhooks=0", ".settings-main .empty"],
@@ -1153,7 +1206,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "posts-all-tags", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "webhooks-long-error"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "webhooks-long-error"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

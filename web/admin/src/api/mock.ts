@@ -484,6 +484,7 @@ export function mockApi(params: URLSearchParams): Api {
     const page = sorted.slice(from, from + limit);
     return { ok: true, value: { tags: page, next_cursor: sorted.length > from + limit ? btoa(String(from + limit)) : null } as T };
   };
+  let taxonomy: ReturnType<typeof import("./mock-taxonomy")["taxonomyMock"]> | undefined;
   let webhooks: Promise<Awaited<typeof import("./mock-webhooks")>["webhooksMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
   // Its own chunk: the mock is part of the dev shell, which has a size budget too.
   let moderation: Promise<Awaited<typeof import("./mock-comments")>["commentsMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
@@ -643,6 +644,11 @@ export function mockApi(params: URLSearchParams): Api {
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",
     async call<T>(method: Method, path: string, body?: Body): Promise<Result<T>> {
+      if (/^\/api\/v1\/(tags|series|redirects)/.test(path)) {
+        taxonomy ??= (await import("./mock-taxonomy")).taxonomyMock(params, tags, store);
+        const xm = await taxonomy<T>(method, path, body);
+        if (xm) return xm;
+      }
       if (method === "GET" && path.startsWith("/api/v1/tags")) return tagsCall<T>(path);
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);

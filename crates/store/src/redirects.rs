@@ -44,6 +44,13 @@ pub trait RedirectStore {
     async fn delete_redirect(&self, from: &str) -> Result<()>;
     /// Ordered by `from_path`.
     async fn list_redirects(&self) -> Result<Vec<Redirect>>;
+    /// Rows with `from_path` strictly after `after`, ordered by `from_path`; at most `limit`
+    /// (capped at [`crate::MAX_PAGE`]) and whether more follow. 1 query, on the primary key.
+    async fn redirects_page(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<(Vec<Redirect>, bool)>;
 }
 
 /// Redirects the reader follows for one request, at most.
@@ -134,31 +141,31 @@ pub fn normalize_to(path: &str) -> String {
     encode(path)
 }
 
+/// The reader sections whose `/<section>/<slug>` page is also `/<default lang>/<section>/<slug>`.
+pub const SECTIONS: [&str; 3] = ["author", "tag", "series"];
+
 /// The same URL in its other spelling: `/<slug>` is `/<default lang>/<slug>` and
-/// `/author/<slug>` is `/<default lang>/author/<slug>`, and back. The path itself when it has
-/// no other (any other language, any deeper path).
+/// `/<section>/<slug>` ([`SECTIONS`]) is `/<default lang>/<section>/<slug>`, and back. The path
+/// itself when it has no other (any other language, any deeper path).
 #[must_use]
 pub fn other_spelling(default_lang: &str, path: &str) -> String {
     let single = |s: &str| !s.is_empty() && !s.contains('/');
+    let section = |r: &str| {
+        r.split_once('/')
+            .is_some_and(|(sec, slug)| SECTIONS.contains(&sec) && single(slug))
+    };
     let Some(rest) = path.strip_prefix('/') else {
         return path.to_owned();
     };
-    if single(rest) {
+    if single(rest) || section(rest) {
         return format!("/{default_lang}/{rest}");
-    }
-    if let Some(slug) = rest.strip_prefix("author/").filter(|s| single(s)) {
-        return format!("/{default_lang}/author/{slug}");
     }
     match rest
         .strip_prefix(default_lang)
         .and_then(|r| r.strip_prefix('/'))
     {
-        Some(slug) if single(slug) => format!("/{slug}"),
-        Some(r) => match r.strip_prefix("author/").filter(|s| single(s)) {
-            Some(slug) => format!("/author/{slug}"),
-            None => path.to_owned(),
-        },
-        None => path.to_owned(),
+        Some(r) if single(r) || section(r) => format!("/{r}"),
+        _ => path.to_owned(),
     }
 }
 
@@ -224,6 +231,17 @@ mod tests {
         assert_eq!(other_spelling("en", "/en/author/mai"), "/author/mai");
         assert_eq!(other_spelling("en", "/vi/author/mai"), "/vi/author/mai");
         assert_eq!(other_spelling("en", "/author/mai/x"), "/author/mai/x");
+        assert_eq!(other_spelling("en", "/tag/rust"), "/en/tag/rust");
+        assert_eq!(other_spelling("en", "/en/tag/rust"), "/tag/rust");
+        assert_eq!(other_spelling("en", "/vi/tag/rust"), "/vi/tag/rust");
+        assert_eq!(other_spelling("en", "/tag/rust/page/2"), "/tag/rust/page/2");
+        assert_eq!(other_spelling("en", "/series/go"), "/en/series/go");
+        assert_eq!(other_spelling("vi", "/vi/series/go"), "/series/go");
+        assert_eq!(other_spelling("en", "/en/series/go/x"), "/en/series/go/x");
+        assert_eq!(other_spelling("en", "/tags/rust"), "/tags/rust");
+        assert_eq!(other_spelling("en", "/tag"), "/en/tag");
+        assert_eq!(other_spelling("en", "/en/tag"), "/tag");
+        assert_eq!(other_spelling("en", "/tag/"), "/tag/");
     }
 
     #[test]

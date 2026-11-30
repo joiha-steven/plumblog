@@ -12,7 +12,7 @@ import { commentsScreen } from "./comments/load";
 import { pagesList, postsList } from "./lists";
 import { HREF, type Screen } from "./router";
 import { syslogScreen } from "./syslog/load";
-import { empty, failed, head, loadingRows } from "./ui";
+import { closePop, empty, failed, head, loadingRows, openPop } from "./ui";
 
 /** In the header the label folds away on phones (`.new-label`); in an empty state it stays. */
 const newPost = (folding: boolean): HTMLElement =>
@@ -22,6 +22,23 @@ const newPost = (folding: boolean): HTMLElement =>
     icon("plus"),
     folding ? h("span", { class: "new-label" }, t("admin.posts.new")) : t("admin.posts.new"),
   );
+
+/**
+ * Tags and Series where the sidebar's block is hidden (below 1100 px): a menu beside "New post",
+ * so they are one tap away on every width and never mixed into the status filters.
+ */
+function postsMenu(): HTMLElement {
+  const btn = h("button", { class: "ib rail-only", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": t("admin.posts.more"), title: t("admin.posts.more") }, icon("more"));
+  btn.addEventListener("click", () =>
+    openPop(
+      btn,
+      h("div", {}, h("a", { class: "menu-item", href: HREF.tags, onclick: () => closePop(false) }, t("admin.nav.all_tags")), h("a", { class: "menu-item", href: HREF.series, onclick: () => closePop(false) }, t("admin.nav.manage_series"))),
+      t("admin.posts.more"),
+      { below: true },
+    ),
+  );
+  return btn;
+}
 
 /** A screen that lives in its own chunk, which the shell never carries; `mount` loads it into the box. */
 function lazyBox(cls: string, what: string, mount: (box: HTMLElement) => Promise<void>): HTMLElement {
@@ -53,6 +70,14 @@ const mediaBox = (me: Me, api: Api): HTMLElement =>
     mountMedia(box, me, api);
   });
 
+/** Tags and series share one chunk: the same list, rename, merge and delete. */
+const taxonomyBox = (kind: "tags" | "series", api: Api): HTMLElement =>
+  lazyBox("taxa", kind, async (box) => {
+    const { mountTaxonomy } = await import("./taxonomy/index");
+    box.replaceChildren();
+    mountTaxonomy(box, kind, api);
+  });
+
 /** Settings lives in its own chunk: the shell never carries it. */
 function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement {
   const box = h("div", { class: "settings-box" });
@@ -74,7 +99,10 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
 export function screen(name: Screen, me: Me, api: Api, section?: string): Child[] {
   switch (name) {
     case "posts":
-      return [head(t("admin.nav.posts"), newPost(true)), postsList(api, { user: me.id, newPost: () => newPost(false) })];
+      return [head(t("admin.nav.posts"), postsMenu(), newPost(true)), postsList(api, { user: me.id, newPost: () => newPost(false) })];
+    case "tags":
+    case "series":
+      return [head(name === "tags" ? t("admin.nav.tags") : t("admin.nav.manage_series")), taxonomyBox(name, api)];
     case "pages":
       return [head(t("admin.nav.pages")), pagesList(api)];
     case "media":
