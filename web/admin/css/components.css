@@ -131,6 +131,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .combo-opts { margin: 0; padding: 0; list-style: none; }
 .combo-opts .menu-item { cursor: pointer; }
 .combo-opts .menu-item, .combo-pop .hint { white-space: normal; overflow-wrap: anywhere; }
+/* A long tag name wraps: the row grows from the control height instead of spilling over the next one. */
+.combo-opts .menu-item { height: auto; min-height: var(--ctl); padding-block: var(--sp-6); }
 .combo-pop .hint { padding: var(--sp-4) var(--sp-12); }
 /* Password field with a show/hide key inside. */
 .pw { position: relative; }
