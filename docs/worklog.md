@@ -9,6 +9,8 @@ Done:
 - **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
   cover image and excerpt without the CLI. They are saved with the text: local draft first, then
   autosave (draft) or Update (live post).
+- **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
+  the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).

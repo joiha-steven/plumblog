@@ -25,25 +25,30 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 .posts { display: grid; gap: var(--row-gap); }
 /* Year groups and the pinned list continue the same rhythm: one row gap between every row. */
 .posts.pinned, .year:not(:last-of-type) { margin-bottom: var(--row-gap); }
-.entry { display: grid; grid-template-columns: 7rem 1fr; column-gap: 1.25rem; text-decoration: none; color: inherit; }
-.entry > .entry-title { grid-column: 2; grid-row: 1; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; transition: color var(--dur-state) ease-out; }
+/* The date column fits the longest shipped date on one line ("14 thg 12, 2024": 15 mono
+   characters of .6em at --t-xs), so no date wraps at any width. */
+.entry { --date-w: calc(var(--t-xs) * 9); display: grid; grid-template-columns: var(--date-w) 1fr; column-gap: 1.25rem; text-decoration: none; color: inherit; }
+/* pretty, not the heading default balance: the title runs as wide as the excerpt below it. */
+.entry > .entry-title { grid-column: 2; grid-row: 1; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; text-wrap: pretty; transition: color var(--dur-state) ease-out; }
 .entry > .excerpt { grid-column: 2; font-size: var(--t-sm); }
 .entry > .meta { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; margin-top: .3em; }
 .entry > .meta > * + *::before { content: none; }
+.entry > .meta > * { white-space: nowrap; }
 .entry .pin { color: var(--c-text); }
 .entry .read { display: none; }
 .entry:hover > .entry-title { color: var(--c-accent); }
 /* Images are an owner option; when on, every row gets the same small 4:3 picture on the right. */
 .thumb { grid-column: 3; grid-row: 1 / span 2; width: 6rem; aspect-ratio: 4 / 3; margin-left: 1.25rem; border-radius: var(--r-sm); overflow: hidden; background: var(--c-surface); }
 .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.entry:has(.thumb) { grid-template-columns: 7rem 1fr auto; }
+.entry:has(.thumb) { grid-template-columns: var(--date-w) 1fr auto; }
 /* Wide screens: the date column hangs in the margin so titles line up with post text. */
 @media (min-width: 64rem) {
-  .entry { margin-left: -8.25rem; }
+  .entry { margin-left: calc(-1 * (var(--date-w) + 1.25rem)); }
 }
-/* Phones: one column, date under the excerpt. */
+/* Phones: one column, date under the excerpt; a picture gets its own column beside the title. */
 @media (max-width: 34rem) {
-  .entry, .entry:has(.thumb) { grid-template-columns: 1fr auto; }
+  .entry { grid-template-columns: 1fr; }
+  .entry:has(.thumb) { grid-template-columns: 1fr auto; }
   .entry > .entry-title, .entry > .excerpt { grid-column: 1; }
   .entry > .excerpt { grid-column: 1 / -1; }
   .entry > .meta { grid-column: 1; grid-row: auto; flex-direction: row; margin-top: .5em; }
