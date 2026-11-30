@@ -498,6 +498,16 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
 }
 
 /**
+ * Waits for the page URL to match after a client-side route change (history.pushState or
+ * replaceState, as the editor does when a draft becomes a post). That is no new document, so no
+ * `load` follows it, yet Playwright's default `waitUntil: "load"` still waits for the frame's load
+ * state; on CI that state was once missing and the wait timed out on the right URL (#259; why it
+ * was missing is not known, it never happened locally). The URL is the signal; callers then wait
+ * for what the page shows.
+ */
+export const waitForRoute = (page, url, options = {}) => page.waitForURL(url, { ...options, waitUntil: "commit" });
+
+/**
  * A browser whose pages drop their `route` handlers before closing. A handler still holding a
  * request (a test's held or rerouted fetch, or a background request the page sent meanwhile) would
  * otherwise reject with "Request context disposed" after the test ended, failing an unrelated
