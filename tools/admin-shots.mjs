@@ -91,6 +91,8 @@ const centred = async (loc) => {
   await loc.evaluate((el) => el.scrollIntoView({ block: "center" }));
   return loc;
 };
+// The daily upload limit field and today's use under it.
+const toUploadLimit = (page) => page.evaluate(() => document.querySelector("#set-upload-usage").scrollIntoView({ block: "center" }));
 const toTokens = (page) => page.evaluate(() => document.querySelector("#acct-tok").scrollIntoView({ block: "start" }));
 const tokForm = async (page) => {
   await page.click(".tok-add button");
@@ -327,6 +329,12 @@ const STATES = [
     await pick(page, pic("lies.png", [196, 86, 31]), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
     await page.waitForFunction(() => document.querySelectorAll(".up-row.is-err").length === 2);
   }],
+  // The daily upload cap is reached: the row says so and has no Retry button.
+  ["media-daily-quota", "/admin/media?upload=quota", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, pic("harbour-at-dawn.png", [196, 86, 31]));
+    await page.waitForSelector(".up-row.is-err");
+  }],
   // Sizes after an upload (mock encoder): `?sizes=slow` is still making them, `none` finds no encoder, `part` makes WebP only.
   ["media-sizes-progress", "/admin/media?sizes=slow", MEDIA_GRID, async (page) => {
     await mediaLoaded(page);
@@ -350,6 +358,14 @@ const STATES = [
   ["offline", "/admin/?mock=offline", "main [role=alert]"],
   ["no-permission", "/admin/settings?role=writer"],
   ["settings", "/admin/settings", "#set-site_title", toCommentsSwitch],
+  ["settings-upload-limit", "/admin/settings", "#set-upload-usage", toUploadLimit],
+  ["settings-upload-limit-error", "/admin/settings", "#set-upload_daily_bytes", async (page) => {
+    await (await centred(page.locator("#set-upload_daily_bytes"))).fill("0.25");
+    await (await centred(page.locator("button[type=submit]"))).click();
+    await page.waitForSelector("#set-upload_daily_bytes-err:not([hidden])");
+    await toUploadLimit(page);
+  }],
+  ["settings-upload-limit-unavailable", "/admin/settings?usage=error", "#set-upload-usage", toUploadLimit],
   ["settings-empty", "/admin/settings?mock=empty", "#set-site_title"],
   ["settings-loading", "/admin/settings?mock=loading"],
   ["settings-error", "/admin/settings?mock=error", "main [role=alert]"],
@@ -1206,7 +1222,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "webhooks-long-error"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "webhooks-long-error"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

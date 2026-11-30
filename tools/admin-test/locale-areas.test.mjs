@@ -42,6 +42,8 @@ const LOADS = {
   "taxonomy/index.ts": ["taxonomy"],
   "redirects/index.ts": ["settings", "redirects"],
   "encode/index.ts": [],
+  "api/retry.ts": [], // the wait before a rate-limited write's one retry: no text
+  "settings-icons.ts": [], // returns failure codes; settings.ts words them
 };
 
 const out = await build({

@@ -284,6 +284,7 @@ pub async fn dispatch(
         RouteId::SeriesMerge => taxonomy::series_merge(ctx, p, &input).await,
         RouteId::MediaList => media::list(ctx, &input).await,
         RouteId::MediaGet => media::get(ctx, &input).await,
+        RouteId::MediaUsage => media::usage(ctx).await,
         RouteId::MediaUpload => media::upload(ctx, p, &input, body).await,
         RouteId::MediaUpdate => media::update(ctx, p, &input).await,
         RouteId::MediaDelete => media::delete(ctx, p, &input).await,
