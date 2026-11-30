@@ -6,7 +6,7 @@
 
 import type { Api, MediaItem } from "./api/client";
 import { h } from "./dom";
-import { t } from "./i18n";
+import { loadArea, t } from "./i18n";
 import { chunkFailed, closePop, openPop } from "./ui";
 
 export type ImageKind = "icon" | "image";
@@ -53,9 +53,10 @@ export function chooseButton(api: Api, input: HTMLInputElement, offline: () => b
     if (loading) return;
     loading = true;
     btn.setAttribute("aria-busy", "true");
-    import("./settings-picker")
+    // The library draws the editor's picture labels: their text loads beside the code.
+    Promise.all([import("./settings-picker"), loadArea("editor")])
       .then(
-        (m) => {
+        ([m]) => {
           // The editor's picture library, without its Upload choice: this is a pick, not an upload.
           const content = m.libraryContent({
             api,

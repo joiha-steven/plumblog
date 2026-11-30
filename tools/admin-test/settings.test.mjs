@@ -52,7 +52,8 @@ const STORED = { site_title: "S\u1ed5 tay c\u1ee7a Lan", site_description: "Ghi 
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
 async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [] } = {}) {
-  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  // `en` holds every key already, areas included: loading one adds nothing.
+  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   let offline = off;
   const calls = [];
   let mediaCalls = 0;
