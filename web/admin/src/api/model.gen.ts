@@ -244,6 +244,18 @@ export interface PostCounts {
   scheduled: number;
   published: number;
   trashed: number;
+  cap: number;
+}
+export interface TagTop {
+  tags: TagUse[];
+  more: boolean;
+}
+export interface TagUse {
+  id: number;
+  slug: string;
+  name: string;
+  posts: number;
+  capped: boolean;
 }
 export interface Comment {
   id: number;
@@ -556,6 +568,18 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "scheduled": "integer",
     "published": "integer",
     "trashed": "integer",
+    "cap": "integer",
+  },
+  "tag_top": {
+    "tags": "shape:tag_use[]",
+    "more": "boolean",
+  },
+  "tag_use": {
+    "id": "integer",
+    "slug": "string",
+    "name": "string",
+    "posts": "integer",
+    "capped": "boolean",
   },
   "comment": {
     "id": "integer",

@@ -207,6 +207,7 @@ pub enum RouteId {
     PostRestore,
     PostDelete,
     TagList,
+    TagTop,
     TagGet,
     TagCreate,
     TagUpdate,
@@ -634,6 +635,16 @@ pub const ROUTES: &[Route] = &[
         PAGE_FILTERS,
         200,
         "tag_list",
+    ),
+    // Before `/api/v1/tags/{id}`: the first route whose path matches wins.
+    route(
+        RouteId::TagTop,
+        Method::Get,
+        "/api/v1/tags/top",
+        Access::Read,
+        &[],
+        200,
+        "tag_top",
     ),
     route(
         RouteId::TagGet,
@@ -1169,6 +1180,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::PostRestore => Some("post_restore"),
         RouteId::PostDelete => Some("post_delete"),
         RouteId::TagList => Some("tag_list"),
+        RouteId::TagTop => Some("tag_top"),
         RouteId::TagGet => Some("tag_get"),
         RouteId::TagCreate => Some("tag_create"),
         RouteId::TagUpdate => Some("tag_update"),
