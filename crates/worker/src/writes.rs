@@ -33,6 +33,7 @@ enum Guard {
     NoneYet,
     SessionRenewal,
     PageStore,
+    OncePerSite,
     TestOnly,
 }
 
@@ -49,6 +50,7 @@ const ALL_GUARDS: &[Guard] = &[
     Guard::NoneYet,
     Guard::SessionRenewal,
     Guard::PageStore,
+    Guard::OncePerSite,
     Guard::TestOnly,
 ];
 
@@ -119,7 +121,7 @@ const OTHER: &[Write] = &[
     ),
     w("POST", "/api/auth/tokens", "session", Guard::NoneYet),
     w("DELETE", "/api/auth/tokens/{id}", "session", Guard::NoneYet),
-    w("POST", "/mcp", "token or session", Guard::Mcp),
+    w("POST", "/mcp", "token", Guard::Mcp),
     w(
         "POST",
         "/{slug}/comments, /{lang}/{slug}/comments",
@@ -133,6 +135,7 @@ const OTHER: &[Write] = &[
         Guard::SessionRenewal,
     ),
     w("GET", "/* (reader pages)", "anonymous", Guard::PageStore),
+    w("GET", "/api/auth/params", "anonymous", Guard::OncePerSite),
     w(
         "any",
         "/__contract, /__seed, /__option, /__moderate, /__preview, /__instance, /__webhooks/*, /__crypto, /api/__probe/*",
@@ -155,6 +158,7 @@ fn label(g: Guard) -> &'static str {
         Guard::NoneYet => "none yet (#235)",
         Guard::SessionRenewal => "session renewal",
         Guard::PageStore => "page store",
+        Guard::OncePerSite => "once per site",
         Guard::TestOnly => "test builds only",
     }
 }
@@ -215,6 +219,9 @@ fn describe(g: Guard) -> String {
                              (key per deployed version, content version, theme and path; no \
                              query string), so writes are bounded by the pages that exist, not \
                              by requests; a failed put adds a system log row"
+            .to_owned(),
+        Guard::OncePerSite => "the first call creates the site id setting (`ensure_site_id`); \
+                               every later one finds it and writes nothing"
             .to_owned(),
         Guard::TestOnly => "compiled only with the `contract-tests` feature and enabled only \
                             by a variable tools/wrangler.dev.toml sets; never in a release"

@@ -25,7 +25,7 @@ command and the API.
 - **No release is published.** You build plumblog from this repo (steps below).
 - No language switcher on the public site.
 - No bundled plugins (the plugin system works; the `plugins/` folder is empty).
-- Limits on Cloudflare's free plan (issue #197): its per-minute limiter does nothing there, so each API token and each writer who is not the owner is capped in the database at 300 writes a minute and 25 000 rows a day (a post save is about 35; a quarter of the free allowance; a big import takes days); uploads stop at about 2 GB a day. Not capped: your own signed-in owner session and visitor searches (answered from cache when repeated). Several tokens together can still use up the day's writes, and the site then saves nothing until 00:00 UTC: revoke a token you think has leaked.
+- Limits on Cloudflare's free plan (issue #197): its per-minute limiter does nothing there, so each API token and each writer who is not the owner is capped in the database at 300 writes a minute and 25 000 rows a day (a post save is about 40; a quarter of the free allowance; a big import takes days); uploads stop at about 2 GB a day. Not capped: your own signed-in owner session per day (it keeps the 300 a minute) and visitor searches (answered from cache when repeated). Several tokens together can still use up the day's writes, and the site then saves nothing until 00:00 UTC: revoke a token you think has leaked.
 
 ## Deploy your own
 

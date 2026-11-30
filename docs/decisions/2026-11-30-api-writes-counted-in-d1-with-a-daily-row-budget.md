@@ -6,7 +6,7 @@ What limits each abuse-prone path after this change:
 |---|---|---|
 | `/search`, `/<lang>/search` misses | anonymous | binding only (`SEARCH_LIMIT`; refuses under `wrangler dev`, never on Free, untested on Paid); on Free: search cache, 100-character query, 20 results |
 | non-GET `/api/v1/*` | token or session | binding, then D1 counter: 300 a minute, `write_daily_rows` a day (owner session: minute only) |
-| `/mcp` tool calls that write | token or session | same as `/api/v1` (they dispatch through it) |
+| `/mcp` tool calls that write | token | same as `/api/v1` (they dispatch through it) |
 | media upload and sizes | token or session | D1 counter (before the body is read), then the daily byte cap `upload_daily_bytes` |
 | non-GET `/api/v1/*` | anonymous | refused 401 before any count |
 | comment submit | anonymous | Turnstile, D1 counter 5 per 10 minutes per address, size caps |
