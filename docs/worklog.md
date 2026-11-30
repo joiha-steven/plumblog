@@ -11,9 +11,11 @@ Done:
   minute and a daily budget of database rows per token or non-owner user (`write_daily_rows`,
   default 25,000, a quarter of the Free allowance; the owner's own session is not day-capped). A
   refusal writes 0 rows. Anonymous search is still not limited per minute on Free. Follow-ups
-  #235, #236, #237.
+  #235, #236, #237, #248.
 - **Smaller MathML (#160).** Runs of upright letters are one `<mi>`; 41 formulas on the demo
   post go from 506 to 415 elements, rendering unchanged (Firefox pixel-identical).
+- **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
+  the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).
