@@ -77,12 +77,18 @@ for (const width of [768, 1440]) {
     try {
       await page.goto(at("/admin/"), { waitUntil: "networkidle" });
       await keepDrafts(page);
-      // The local read is slower than the list (as a cold database can be), the order that used to push the list down.
+      // The local read finishes only after the list's rows exist (as a cold database can), the order that
+      // used to push the list down. Held by an event, not a delay, so a busy machine cannot reorder it.
       await context.addInitScript(() => {
+        const listDrawn = new Promise((resolve) => {
+          // Two frames: the list must have been painted before the read lands, or both share one frame.
+          const seen = () => document.querySelector(".rows .row .row-title") && (requestAnimationFrame(() => requestAnimationFrame(resolve)), true);
+          new MutationObserver((_, mo) => seen() && mo.disconnect()).observe(document, { childList: true, subtree: true });
+        });
         const open = IDBFactory.prototype.open;
         IDBFactory.prototype.open = function (...a) {
           const req = open.apply(this, a);
-          Object.defineProperty(req, "onsuccess", { set: (f) => req.addEventListener("success", (e) => setTimeout(() => f.call(req, e), 200)) });
+          Object.defineProperty(req, "onsuccess", { set: (f) => req.addEventListener("success", (e) => void listDrawn.then(() => f.call(req, e))) });
           return req;
         };
       });

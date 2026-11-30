@@ -147,7 +147,7 @@ const colhead = (): HTMLElement =>
  * One list of one kind and filter. It owns its loading, empty and error states; a new filter
  * is a new `pager`, so a late answer for the old one lands in a box nobody sees.
  */
-function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement): HTMLElement {
+function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement, onFirst?: () => void): HTMLElement {
   const box = h("div");
   const rowsEl = h("div", { class: "rows" });
   const tail = h("div", { class: "more" });
@@ -170,6 +170,8 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
     tail.replaceChildren(...(err ? [failed(err, () => void load(true))] : cursor !== null ? [more] : []));
     if (first !== undefined && first < rows.length) (rowsEl.children[first] as HTMLElement).focus();
     else if (err) tail.querySelector("button")?.focus();
+    onFirst?.();
+    onFirst = undefined;
   };
 
   /** A restored row leaves the list; focus moves to a neighbour's Restore so the keyboard keeps its place. */
@@ -244,6 +246,9 @@ export interface PostsOptions {
   drafts?: (user: number) => Promise<DraftEntry[]>;
 }
 
+/** How long a drawn posts list waits for the kept-drafts read; a local read takes tens of ms, this only guards a stuck store. */
+const LOCAL_WAIT_MS = 1000;
+
 /** Posts, with the status filter and the strip of drafts kept on this device. */
 export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const root = h("div");
@@ -255,7 +260,9 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     root.hidden = false;
   };
   void done.finally(reveal);
-  setTimeout(reveal, 300);
+  // The wait is counted from the list's own first page, not from mount: a slow network or a busy
+  // machine must not use it up before there is anything to show.
+  const waitLocal = (): void => void setTimeout(reveal, LOCAL_WAIT_MS);
   const body = h("div");
   const buttons = new Map<Filter, HTMLButtonElement>();
   const names: Record<Filter, string> = {
@@ -279,7 +286,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const apply = (f: Filter): void => {
     for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === f));
     strip.hidden = f !== "all";
-    body.replaceChildren(pager(api, "post", f, emptyFor(f)));
+    body.replaceChildren(pager(api, "post", f, emptyFor(f), waitLocal));
   };
   const pick = (f: Filter): void => {
     const url = new URL(location.href);

@@ -1,0 +1,1 @@
+- 2026-11-27 Editor: Markdown source with toolbar, live styling, paste/drop images.

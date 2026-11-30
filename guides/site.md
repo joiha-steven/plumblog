@@ -23,8 +23,9 @@ with the defaults. A malformed value falls back to its default.
 | `site_per_page` | integer 1-50 | 10 |
 | `site_icon` | `/media/...` path of an uploaded image, or an https URL: the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |
 | `site_image` | same forms: the social card of pages without a cover (needs `origin`) | none |
+| `site_comments` | `true` or `false` | `true` |
 
-Changing a setting changes the public site at once. Set `site_lang` before publishing:
+`site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.
 The first `blog setup` sets `site_lang` from the CLI language (`--lang`, `PLUMBLOG_LANG`, OS locale, else `en`); later runs never touch it.
 

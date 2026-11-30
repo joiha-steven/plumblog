@@ -1,0 +1,9 @@
+/* Settings > Webhooks. Rows are the shared .item with the .pk-main look; only the address needs its own: mono (it is already one ellipsized line). */
+.wh-url { font: var(--type-mono); }
+/* On a phone the address gets the full line and the switch and Delete wrap below it. */
+.wh-list .pk-main { flex: 1 1 var(--item-main-min); }
+.wh-act { display: flex; align-items: center; gap: var(--sp-8); flex: none; margin-inline-start: auto; }
+/* Meta items wrap whole and carry no separator, so a dot can never start or end a line. */
+.wh-list .pk-meta { column-gap: var(--sp-16); }
+.wh-list .pk-meta > span { white-space: nowrap; }
+.wh-list .pk-meta > span + span::before { content: none; }

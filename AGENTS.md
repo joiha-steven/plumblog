@@ -22,7 +22,8 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 - No reader layout in code: page structure belongs to theme templates.
 - Core stays minimal. A feature that is not essential to a working blog belongs in a theme or plugin.
 - New dependency: only in the workspace `Cargo.toml`, with a `# why` comment that beats writing the code.
-- Decisions go in `docs/ARCHITECTURE.md`, progress in `docs/worklog.md` (updated when work ends); no other notes, plans or reports as files.
+- Decisions go in `docs/ARCHITECTURE.md` (the section) plus one new file `docs/decisions/YYYY-MM-DD-<slug>.md`
+  (one file per decision, so parallel PRs never conflict on a shared log); progress in `docs/worklog.md` (updated when work ends); no other notes, plans or reports as files.
 - Generate references from code; never hand-write them.
 - Small, scoped changes. No renames or refactors outside the task.
 - Errors are never silent: a plain message for the user, enough in the log for the next agent.

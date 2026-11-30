@@ -1,10 +1,17 @@
-use plumblog_model::Result;
+use plumblog_model::{Error, ErrorCode, Result};
 
 use super::{MemoryStore, conflict, count, invalid, next_rowid, not_found};
 use crate::{
-    AttemptResult, Delivery, DeliveryStore, NewDelivery, NewWebhook, Webhook, WebhookStore,
-    page_len,
+    AttemptResult, Delivery, DeliveryStore, MAX_WEBHOOKS, NewDelivery, NewWebhook, Webhook,
+    WebhookStore, page_len,
 };
+
+fn limit() -> Error {
+    Error::new(
+        ErrorCode::WebhookLimit,
+        format!("the site already has {MAX_WEBHOOKS} webhooks"),
+    )
+}
 
 #[expect(
     clippy::unused_async_trait_impl,
@@ -13,6 +20,9 @@ use crate::{
 impl WebhookStore for MemoryStore {
     async fn create_webhook(&self, webhook: NewWebhook) -> Result<i64> {
         self.write(|s| {
+            if s.webhooks.len() >= MAX_WEBHOOKS {
+                return Err(limit());
+            }
             let id = next_rowid(&s.webhooks);
             s.webhooks.insert(
                 id,

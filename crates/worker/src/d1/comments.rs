@@ -1,10 +1,12 @@
 use plumblog_model::{CommentId, PostId, Result};
-use plumblog_store::{Comment, CommentStatus, CommentStore, NewComment};
+use plumblog_store::{
+    Comment, CommentCounts, CommentStatus, CommentStore, NewComment, PostStatus, QueuedComment,
+};
 use worker::wasm_bindgen::JsValue;
 
 use super::{
-    D1Store, Failure, Row, bound, bump, bump_if, guard, int, invalid, limit, not_found, opt_int,
-    opt_text, text,
+    D1Store, Failure, Row, bound, bump, bump_if, guard, int, invalid, not_found, opt_int, opt_text,
+    text,
 };
 
 pub(super) const COMMENT_COLS: &str =
@@ -151,27 +153,60 @@ impl CommentStore for D1Store {
         self.rows(s).await?.iter_mut().map(read_comment).collect()
     }
 
-    // 1 query.
+    // 1 query: the post is joined, so the queue's links need no second read.
     async fn list_comments_by_status(
         &self,
         status: CommentStatus,
         after: Option<(i64, CommentId)>,
         limit_n: u32,
-    ) -> Result<Vec<Comment>> {
+    ) -> Result<(Vec<QueuedComment>, bool)> {
+        let keep = plumblog_store::page_len(limit_n);
         let (at, id) = match after {
             Some((at, id)) => (bound(at), bound(id.0)),
             None => (JsValue::NULL, JsValue::NULL),
         };
         let s = self.stmt(
             "list_comments_by_status",
-            &format!(
-                "SELECT {COMMENT_COLS} FROM comments \
-                 WHERE status = ?1 AND (?2 IS NULL OR (created_at, id) > (?2, ?3)) \
-                 ORDER BY created_at, id LIMIT ?4"
-            ),
-            &[text(status.as_str()), at, id, limit(limit_n)],
+            "SELECT c.id, c.post_id, c.parent_id, c.author_name, c.body, c.body_html, c.status, \
+             c.created_at, p.lang, p.slug, p.title, p.status FROM comments c JOIN posts p ON p.id = c.post_id \
+             WHERE c.status = ?1 AND (?2 IS NULL OR (c.created_at, c.id) > (?2, ?3)) \
+             ORDER BY c.created_at, c.id LIMIT ?4",
+            &[
+                text(status.as_str()),
+                at,
+                id,
+                bound(i64::try_from(keep).unwrap_or(0) + 1),
+            ],
         )?;
-        self.rows(s).await?.iter_mut().map(read_comment).collect()
+        let mut rows = self
+            .rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                Ok(QueuedComment {
+                    comment: read_comment(r)?,
+                    post_lang: r.text()?,
+                    post_slug: r.text()?,
+                    post_title: r.text()?,
+                    post_status: r.code("post status", PostStatus::parse)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let more = rows.len() > keep;
+        rows.truncate(keep);
+        Ok((rows, more))
+    }
+
+    // 1 query, at most COUNT_CAP index entries read per status: `comments_status` covers it.
+    async fn count_comments_by_status(&self) -> Result<CommentCounts> {
+        let s = self.stmt("count_comments_by_status", &count_sql(), &[])?;
+        let mut counts = CommentCounts::default();
+        for mut r in self.rows(s).await? {
+            // An unknown status is an error, never a silently missing count.
+            let status = r.code("comment status", CommentStatus::parse)?;
+            counts.add(status, r.int()?);
+        }
+        Ok(counts)
     }
 
     async fn set_comment_status(&self, id: CommentId, status: CommentStatus) -> Result<()> {
@@ -223,4 +258,17 @@ impl CommentStore for D1Store {
         }
         Ok(())
     }
+}
+
+/// One count per status, each over at most `COUNT_CAP` rows.
+pub(crate) fn count_sql() -> String {
+    ["pending", "approved", "spam", "trashed"]
+        .map(|st| {
+            format!(
+                "SELECT '{st}', count(*) FROM \
+                 (SELECT 1 FROM comments WHERE status = '{st}' LIMIT {})",
+                plumblog_store::COUNT_CAP
+            )
+        })
+        .join(" UNION ALL ")
 }

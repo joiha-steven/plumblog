@@ -1,0 +1,1 @@
+- 2026-11-27 Reader site and admin are installable web apps with distinct manifests and icon colors; no offline reading.

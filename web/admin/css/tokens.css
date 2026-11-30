@@ -65,7 +65,7 @@
   --sw-w: 36px; --sw-h: 20px; --knob: 16px; --tick: 18px;
   --pot: 30px;
   --thumb-w: 72px; --thumb-h: 48px; --thumb-min: 168px;
-  --measure: 560px; --measure-wide: 960px; --pop-w: 200px; --pop-w-lg: 340px;
+  --measure: 560px; --measure-wide: 960px; --pop-w: 200px; --pop-w-lg: 340px; --item-main-min: 200px; /* a list row's text column before its controls wrap below */
   --find-w: 420px; --msg-w: 400px; --kv-key: 88px; --caption-w: 60ch; --lb-side: 80px;
   --col-status: 96px; --col-date: 150px; --col-lang: 72px;
   --col-level: 112px; --col-meta: 176px; --log-key: 128px;
@@ -116,7 +116,7 @@
 
 /* ---------- Color themes ---------- */
 :root, .t-light {
-  --bg: #f3f2ef; --surface: #ffffff; --field: #f7f6f3; --line: #e7e5e0; --line-strong: #d6d3cd; --line-ctl: #ccc8c1;
+  --bg: #f3f2ef; --surface: #ffffff; --field: #f7f6f3; --line: #e7e5e0; --line-strong: #d6d3cd; --line-ctl: #ccc8c1; --sw-edge: #8a8781;
   --text: #1f1e1c; --muted: #55524c; --faint: #6b6761;
   --ink: #252421; --ink-fg: #fbfaf8; --ink-press: #0f0e0d; --tint: 37 36 33; --tint-inv: 251 250 248;
   --key: #fdfcfa; --float: #ffffff; --well: #f0eee9; --signal: #b04c1b; --signal-edge: #a94816; --accent: #b04c1b; --ring: rgb(176 76 27 / .45);
@@ -136,11 +136,12 @@
   --sh-float: inset 0 1px 0 rgb(255 255 255 / .75), 0 1px 2px rgb(0 0 0 / .07), 0 8px 22px rgb(0 0 0 / .08);
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23fbfaf8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3 3 3-3' fill='none' stroke='%236b6761' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  /* The date field's calendar mark, in --muted. */ --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2355524c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.75' y='5' width='16.5' height='15.25' rx='2'/%3E%3Cpath d='M3.75 10h16.5M8 3v4M16 3v4'/%3E%3C/svg%3E");
   --read-size: clamp(16px, 15.2px + .2vw, 17px); --read-weight: 400;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #1a1918; --surface: #222120; --field: #1d1c1b; --line: #312f2d; --line-strong: #3e3c39; --line-ctl: #4a4743;
+  --bg: #1a1918; --surface: #222120; --field: #1d1c1b; --line: #312f2d; --line-strong: #3e3c39; --line-ctl: #4a4743; --sw-edge: #817d77;
   --text: #ebe9e5; --muted: #bdb9b2; --faint: #9e9a93;
   --ink: #ebe9e5; --ink-fg: #1a1918; --ink-press: #cfccc6; --tint: 235 233 229; --tint-inv: 26 25 24;
   --key: #353330; --float: #2d2b29; --well: #1b1a19; --signal: #e4885a; --signal-edge: #c8693a; --accent: #e4885a; --ring: rgb(228 136 90 / .5);
@@ -160,11 +161,12 @@
   --sh-float: inset 0 1px 0 rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .5), 0 8px 22px rgb(0 0 0 / .35);
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%231a1918' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3 3 3-3' fill='none' stroke='%239e9a93' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  /* The date field's calendar mark, in --muted. */ --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bdb9b2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.75' y='5' width='16.5' height='15.25' rx='2'/%3E%3Cpath d='M3.75 10h16.5M8 3v4M16 3v4'/%3E%3C/svg%3E");
   --read-weight: 380;
   color-scheme: dark;
 } }
 :root[data-theme="dark"], .t-dark {
-  --bg: #1a1918; --surface: #222120; --field: #1d1c1b; --line: #312f2d; --line-strong: #3e3c39; --line-ctl: #4a4743;
+  --bg: #1a1918; --surface: #222120; --field: #1d1c1b; --line: #312f2d; --line-strong: #3e3c39; --line-ctl: #4a4743; --sw-edge: #817d77;
   --text: #ebe9e5; --muted: #bdb9b2; --faint: #9e9a93;
   --ink: #ebe9e5; --ink-fg: #1a1918; --ink-press: #cfccc6; --tint: 235 233 229; --tint-inv: 26 25 24;
   --key: #353330; --float: #2d2b29; --well: #1b1a19; --signal: #e4885a; --signal-edge: #c8693a; --accent: #e4885a; --ring: rgb(228 136 90 / .5);
@@ -184,6 +186,7 @@
   --sh-float: inset 0 1px 0 rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .5), 0 8px 22px rgb(0 0 0 / .35);
   --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%231a1918' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 6.5l3 3 3-3' fill='none' stroke='%239e9a93' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  /* The date field's calendar mark, in --muted. */ --calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bdb9b2' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.75' y='5' width='16.5' height='15.25' rx='2'/%3E%3Cpath d='M3.75 10h16.5M8 3v4M16 3v4'/%3E%3C/svg%3E");
   --read-weight: 380;
   color-scheme: dark;
 }

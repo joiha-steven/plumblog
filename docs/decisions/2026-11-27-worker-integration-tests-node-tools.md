@@ -1,0 +1,1 @@
+- 2026-11-27 Worker integration tests: Node tools pinned in `tools/` (keeps repo root Rust-only), real wasm via pinned worker-build under `wrangler dev` with a dev-only `tools/wrangler.dev.toml`; run by `scripts/worker-test`, part of `scripts/check`.

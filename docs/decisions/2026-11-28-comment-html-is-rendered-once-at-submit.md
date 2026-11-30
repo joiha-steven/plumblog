@@ -1,0 +1,1 @@
+- 2026-11-28 Comment HTML is rendered once at submit and stored (`comments.body_html`), so a later renderer change never rewrites old comments. If one must (a security fix in `render_comment`), run a re-render job over `comments` that rewrites `body_html` from `body` in batches and bumps the content version once.

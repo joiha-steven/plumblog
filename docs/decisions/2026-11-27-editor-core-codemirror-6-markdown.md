@@ -1,0 +1,1 @@
+- 2026-11-27 Editor core: CodeMirror 6 (Markdown language only, standard keymap; chunk 108 KB of 110 KB gzip), live styling by decorations, IndexedDB drafts, preview as a script-free same-origin frame of the Worker-rendered page, CSP nonce for CodeMirror's one `<style>`.

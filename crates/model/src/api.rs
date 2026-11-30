@@ -224,6 +224,14 @@ pub enum RouteId {
     MediaOriginal,
     MediaVariant,
     CommentList,
+    CommentQueue,
+    CommentCounts,
+    CommentModerate,
+    CommentDelete,
+    WebhookList,
+    WebhookCreate,
+    WebhookUpdate,
+    WebhookDelete,
     UserList,
     LogList,
     UserRole,
@@ -434,6 +442,12 @@ const MEDIA_VARIANT: &[Field] = &[
     query_req("width", Type::Int),
     query_req("height", Type::Int),
     query_req("sha256", Type::Str),
+];
+const MODERATE: Access = Access::Require(Permission::ModerateComments);
+const COMMENT_QUEUE: &[Field] = &[
+    query("status", Type::Str),
+    query("cursor", Type::Str),
+    query("limit", Type::Int),
 ];
 /// An id-ordered listing: `cursor` is the last id of the previous page.
 const BY_ID: &[Field] = &[query("cursor", Type::Str), query("limit", Type::Int)];
@@ -800,6 +814,87 @@ pub const ROUTES: &[Route] = &[
         200,
         "comment_page",
     ),
+    // The moderation queue: one status (`pending` when absent), oldest first, paged by
+    // (created_at, id); each item names its post's title and public URL.
+    route(
+        RouteId::CommentQueue,
+        Method::Get,
+        "/api/v1/comments/queue",
+        MODERATE,
+        COMMENT_QUEUE,
+        200,
+        "comment_queue_page",
+    ),
+    // Comments per status (the admin's pending badge).
+    route(
+        RouteId::CommentCounts,
+        Method::Get,
+        "/api/v1/comments/counts",
+        MODERATE,
+        &[],
+        200,
+        "comment_counts",
+    ),
+    // `status`: `approved`, `spam` or `trashed`. Approving shows it on the post page at once.
+    route(
+        RouteId::CommentModerate,
+        Method::Put,
+        "/api/v1/comments/{id}/status",
+        MODERATE,
+        &[path("id"), req("status", Type::Str)],
+        204,
+        "none",
+    ),
+    // For good: replies to it go too.
+    route(
+        RouteId::CommentDelete,
+        Method::Delete,
+        "/api/v1/comments/{id}",
+        MODERATE,
+        ID,
+        204,
+        "none",
+    ),
+    // Never the signing secret.
+    route(
+        RouteId::WebhookList,
+        Method::Get,
+        "/api/v1/webhooks",
+        SETTINGS,
+        &[],
+        200,
+        "webhook_list",
+    ),
+    // `url`: https and a public host (as checked again before every send). `events`: a
+    // non-empty array of webhook event codes. The answer holds the `whsec_` secret, once.
+    route(
+        RouteId::WebhookCreate,
+        Method::Post,
+        "/api/v1/webhooks",
+        SETTINGS,
+        &[req("url", Type::Str), req("events", Type::Json)],
+        201,
+        "webhook_created",
+    ),
+    route(
+        RouteId::WebhookUpdate,
+        Method::Patch,
+        "/api/v1/webhooks/{id}",
+        SETTINGS,
+        &[path("id"), req("enabled", Type::Bool)],
+        200,
+        "webhook",
+    ),
+    // Its queued deliveries go too.
+    route(
+        RouteId::WebhookDelete,
+        Method::Delete,
+        "/api/v1/webhooks/{id}",
+        SETTINGS,
+        ID,
+        204,
+        "none",
+    ),
     route(
         RouteId::UserList,
         Method::Get,
@@ -1056,6 +1151,14 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::InviteRevoke => None,
         RouteId::Me => Some("me"),
         RouteId::CommentList => Some("comment_list"),
+        RouteId::CommentQueue => Some("comment_queue"),
+        RouteId::CommentCounts => Some("comment_counts"),
+        RouteId::CommentModerate => Some("comment_moderate"),
+        RouteId::CommentDelete => Some("comment_delete"),
+        RouteId::WebhookList => Some("webhook_list"),
+        RouteId::WebhookCreate => Some("webhook_create"),
+        RouteId::WebhookUpdate => Some("webhook_update"),
+        RouteId::WebhookDelete => Some("webhook_delete"),
         RouteId::UserList => Some("user_list"),
         RouteId::LogList => Some("log_list"),
         RouteId::PostList => Some("post_list"),

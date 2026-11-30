@@ -44,4 +44,6 @@ contributor work: a fork, a build, and a deploy of that build. Plugin files are 
 site: never put tokens or keys in them.
 
 For anything that needs server code (newsletters, syncing, notifications), build a separate
-service that uses the API instead of a plugin (no route creates outgoing webhooks yet).
+service that uses the API instead of a plugin, with an outgoing webhook (`POST /api/v1/webhooks`,
+owner only, at most 15 per site; the owner can also add them in Settings → Webhooks) to hear about
+published, updated and deleted posts.

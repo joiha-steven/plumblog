@@ -1,0 +1,1 @@
+- 2026-11-28 Lighthouse on admin pages: Performance, Accessibility and Best Practices must be 100 (CLS 0); SEO is exempt, because admin pages are `noindex` by design and carry no meta description (`/admin/signin` and `/admin/reset` score 54). Reader pages keep 100 in every category.

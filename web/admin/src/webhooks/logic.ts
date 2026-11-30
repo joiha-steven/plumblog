@@ -1,0 +1,42 @@
+/** Pure parts of Settings > Webhooks: no DOM, tested by tools/admin-test/webhooks.test.mjs. */
+
+import type { ApiError } from "../api/client";
+import { WEBHOOK_EVENTS, type Webhook, type WebhookEvent } from "../api/model.gen";
+
+export const EVENTS: readonly WebhookEvent[] = WEBHOOK_EVENTS;
+
+/** What went wrong, as the screen needs it: where to say it and which words to use. */
+export type Fault = "url" | "events" | "key" | "limit" | "network" | "forbidden" | "gone" | "input" | "other";
+
+/** Any code the screen does not know falls to `other`, which shows the code, so a new server code is still readable. */
+export function classify(e: ApiError): Fault {
+  if (e.code === "network") return "network";
+  if (e.code === "auth.forbidden") return "forbidden";
+  if (e.code === "webhook.url_blocked") return "url";
+  if (e.code === "webhook.key_invalid") return "key";
+  if (e.code === "webhook.limit_reached") return "limit";
+  if (e.code === "input.invalid") return e.field === "events" ? "events" : e.field === "url" ? "url" : "input";
+  if (e.status === 404) return "gone";
+  return "other";
+}
+
+/** Faults that belong under a field; the rest go in the form's alert. */
+export const fieldOf = (f: Fault): "url" | "events" | undefined => (f === "url" || f === "events" ? f : undefined);
+
+/** The address as typed, trimmed. The server decides what is allowed; this only catches an empty box. */
+export const cleanUrl = (raw: string): string => raw.trim();
+
+/** The chosen events in the API's own order, so the same choice always sends the same body. */
+export const pickEvents = (chosen: ReadonlySet<WebhookEvent>): WebhookEvent[] => EVENTS.filter((e) => chosen.has(e));
+
+/** Newest first. */
+export const newestFirst = (all: readonly Webhook[]): Webhook[] => [...all].sort((a, b) => b.created_at - a.created_at || b.id - a.id);
+
+/** The host of an address for sentences; the whole text when it does not parse. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}

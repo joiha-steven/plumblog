@@ -99,7 +99,7 @@ test("daily retention and prune jobs at their per-run bounds: each counts its co
 test("the whole daily slot with everything at once: every job and the run hold their budget", async () => {
   for (const posts of [PUBLISH_CAP + 2, 5]) {
     await withWorker(async (w, recv) => {
-      w.exec("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('comments.enabled', 'true', 0); UPDATE posts SET comments_enabled = 1");
+      w.exec("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0); UPDATE posts SET comments_enabled = 1");
       const hook = await createHook(w, recv);
       const id = await versionId(w);
       const cv = contentVersion(w);
