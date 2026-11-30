@@ -819,6 +819,22 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
             .map(|t| if *t == t_draft { "D" } else { "L" }.to_owned())
             .collect::<Vec<_>>(),
     )?;
+    // Any character a stored name holds comes back whole (a dump from elsewhere may hold
+    // control characters the API refuses): a tag name never makes a post unreadable.
+    let odd_name = "A\u{1e}B\u{1f}C \"q\" 'r'\nD";
+    let t_odd = ok("ensure_tag", db.ensure_tag("odd", odd_name).await)?;
+    let mut odd_post = post(author, "vi", "odd", PostStatus::Draft);
+    odd_post.tag_ids = vec![t_odd];
+    let odd_post = save(db, odd_post).await?;
+    eq!(
+        "odd tag name round-trips",
+        ok(
+            "get_post_with_tag_names",
+            db.get_post_with_tag_names(odd_post).await
+        )?
+        .1,
+        vec![odd_name.to_owned()],
+    )?;
     let v = version(db).await?;
     let rename = |id, slug: &str| Tag {
         id,

@@ -605,21 +605,32 @@ mod plans {
             false,
         );
         c.execute_batch(
-            "INSERT INTO tags (id, slug, name) VALUES (7, 'a', 'Cats, dogs'), (3, 'b', 'He said \"hi\"'); \
-             INSERT INTO post_tags (post_id, tag_id) VALUES (1, 7), (1, 3);",
+            "INSERT INTO tags (id, slug, name) VALUES (7, 'a', 'Cats, dogs'), (3, 'b', 'He said \"hi\"'), \
+             (9, 'c', 'A' || char(30) || 'B' || char(31) || 'C' || char(10) || 'D'); \
+             INSERT INTO post_tags (post_id, tag_id) VALUES (1, 7), (1, 3), (1, 9);",
         )
         .unwrap();
         let pairs: String = c
             .query_row(&sql, [1], |r| r.get(r.as_ref().column_count() - 1))
             .unwrap();
-        let ids = [plumblog_model::TagId(3), plumblog_model::TagId(7)];
+        let ids = [
+            plumblog_model::TagId(3),
+            plumblog_model::TagId(7),
+            plumblog_model::TagId(9),
+        ];
         assert_eq!(
             super::super::posts::parse_tag_names(&pairs, &ids).unwrap(),
-            ["He said \"hi\"", "Cats, dogs"]
+            ["He said \"hi\"", "Cats, dogs", "A\u{1e}B\u{1f}C\nD"]
         );
         let parse = super::super::posts::parse_tag_names;
         assert!(parse("", &[]).unwrap().is_empty());
-        for broken in ["3", "x\u{1f}A", "3\u{1f}A"] {
+        assert!(parse("[]", &[]).unwrap().is_empty());
+        for broken in [
+            "3",
+            "[{\"id\":3}]",
+            "[{\"id\":\"x\",\"name\":\"A\"}]",
+            "[{\"id\":4,\"name\":\"A\"}]",
+        ] {
             assert!(parse(broken, &ids).is_err(), "{broken:?}");
         }
     }

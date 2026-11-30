@@ -30,13 +30,15 @@ pub(super) const SUMMARY_COLS: &str = "p.id, p.kind, p.translation_group, p.lang
      p.cover_media_id, p.series_id, p.series_position, p.created_at, p.updated_at, p.version, \
      (SELECT group_concat(tag_id) FROM post_tags WHERE post_id = p.id)";
 
-/// `get_post_with_tag_names`: [`POST_COLS`] plus the post's tags as `id US name` pairs joined by
-/// RS (ASCII unit and record separators, which a tag name never holds: the API refuses control
-/// characters). Pairs, not a second list, so the order `group_concat` picks cannot mismatch them.
+/// `get_post_with_tag_names`: [`POST_COLS`] plus the post's tags as one JSON array of
+/// `{"id", "name"}` objects (`json_group_array`, JSON1 in D1). JSON, not a separator-joined
+/// list: any character a stored name holds (control characters from an old dump included)
+/// round-trips, so a tag name can never make a post unreadable. Pairs, not a second list, so the
+/// order the aggregate picks cannot mismatch ids and names.
 pub(super) fn post_with_tag_names_sql() -> String {
     format!(
         "SELECT {POST_COLS}, \
-         (SELECT group_concat(t.id || char(31) || t.name, char(30)) \
+         (SELECT json_group_array(json_object('id', t.id, 'name', t.name)) \
          FROM post_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = p.id) \
          FROM posts p WHERE p.id = ?"
     )
@@ -65,8 +67,8 @@ fn tag_ids(r: &mut Row) -> Result<Vec<TagId>> {
     Ok(ids)
 }
 
-/// The pairs of [`post_with_tag_names_sql`] -> the names in `ids` order. A pair that does not
-/// parse, or an id with no pair, is a storage error: never a chip with a wrong name.
+/// The JSON array of [`post_with_tag_names_sql`] -> the names in `ids` order. An array that
+/// does not parse, or an id with no entry, is a storage error: never a chip with a wrong name.
 pub(super) fn parse_tag_names(list: &str, ids: &[TagId]) -> Result<Vec<String>> {
     let bad = || {
         storage(
@@ -74,10 +76,22 @@ pub(super) fn parse_tag_names(list: &str, ids: &[TagId]) -> Result<Vec<String>> 
             &format!("bad tag name list {list:?} for ids {ids:?}"),
         )
     };
-    let mut pairs = Vec::with_capacity(ids.len());
-    for pair in list.split('\u{1e}').filter(|p| !p.is_empty()) {
-        let (id, name) = pair.split_once('\u{1f}').ok_or_else(bad)?;
-        let id = id.parse::<i64>().map_err(|_| bad())?;
+    // No tags: the aggregate over no rows is "[]"; an absent column reads as "".
+    let entries: Vec<serde_json::Value> = if list.is_empty() {
+        Vec::new()
+    } else {
+        serde_json::from_str(list).map_err(|_| bad())?
+    };
+    let mut pairs = Vec::with_capacity(entries.len());
+    for e in &entries {
+        let id = e
+            .get("id")
+            .and_then(serde_json::Value::as_i64)
+            .ok_or_else(bad)?;
+        let name = e
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(bad)?;
         pairs.push((TagId(id), name));
     }
     if pairs.len() != ids.len() {
