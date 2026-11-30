@@ -134,7 +134,8 @@ test("error mapping: field errors go under their field, an unknown code shows it
 
 test("each row says how its last delivery went, in words; no delivery yet says so", async () => {
   const text = async (d) => $((await ready({ hooks: [hook(1, "https://a.example.com/x", ["post.published"], true, d)] })).box, ".wh-last").textContent;
-  const when = /Jun 3, 2026/;
+  // The time shown is when the delivery was queued, and the line says so.
+  const when = /queued Jun 3, 2026/;
   assert.equal(await text(null), T("last_none"));
   const waiting = await text(last("waiting", 0, null, null));
   assert.match(waiting, when);
@@ -179,10 +180,13 @@ test("lists newest first with events, state and date; the long address is one li
   const rows = [...box.querySelectorAll(".item")];
   assert.deepEqual(rows.map((r) => r.dataset.id), ["3", "2", "1"]);
   assert.equal($(rows[0], ".wh-url").getAttribute("title"), long);
-  assert.match($(rows[1], ".pk-meta").textContent, new RegExp(`${T("event_updated")}, ${T("event_deleted")}${T("state_off")}`));
+  assert.match($(rows[1], ".pk-meta").textContent, new RegExp(`^${T("event_updated")}, ${T("event_deleted")}\u00a0\u00b7\u00a0${T("state_off")}\u00a0\u00b7\u00a0`));
   assert.equal($(rows[1], ".sw").checked, false);
   assert.equal($(rows[2], ".sw").checked, true);
   assert.match($(rows[2], ".pk-meta").textContent, /2026/);
+  // Facts are one line of text; the last delivery is a line of its own.
+  assert.equal(rows[2].querySelectorAll(".pk-meta").length, 2);
+  assert.equal(rows[2].querySelectorAll(".pk-meta > span").length, 1);
 });
 
 test("empty list says what webhooks are for", async () => {

@@ -176,14 +176,14 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
         "div",
         { class: "pk-main" },
         h("span", { class: "pk-name wh-url", id: urlId, title: w.url }, w.url),
+        // One muted line of facts that wraps as text: a no-break space each side of the dot, so a dot never starts or ends a line.
         h(
           "span",
           { class: "pk-meta" },
-          h("span", {}, w.events.map(eventName).join(", ")),
-          h("span", {}, w.enabled ? t("admin.webhooks.state_on") : t("admin.webhooks.state_off")),
-          h("span", {}, t("admin.webhooks.created", { date: dateOf(w.created_at) })),
-          h("span", { class: "wh-last", "data-state": w.last_delivery?.state ?? "none" }, lastText(w.last_delivery)),
+          h("span", {}, [w.events.map(eventName).join(", "), w.enabled ? t("admin.webhooks.state_on") : t("admin.webhooks.state_off"), t("admin.webhooks.created", { date: dateOf(w.created_at) })].join("\u00a0\u00b7\u00a0")),
         ),
+        // The last delivery is its own line, in its state's colour.
+        h("span", { class: "pk-meta wh-last", "data-state": w.last_delivery?.state ?? "none" }, lastText(w.last_delivery)),
       ),
       h("div", { class: "wh-act" }, h("label", { class: "sw-hit" }, sw), del),
     );
