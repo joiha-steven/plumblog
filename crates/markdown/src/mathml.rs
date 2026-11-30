@@ -379,7 +379,7 @@ const MI_NORMAL: &str = "<mi mathvariant=\"normal\">";
 /// Fewer elements, same rendering (issue #160). pulldown-latex writes one
 /// `<mi mathvariant="normal">` per upright letter (`\mathrm{PbCO_3}`: four `mi` and an
 /// `msub`) and wraps a `\mathrm{...}` formula in an `<mrow>` that `<math>` already is.
-/// - A run of two or more such letters in a row becomes one `<mi>`: an `mi` of more than
+/// - A run of two or more such ASCII letters becomes one `<mi>`: an `mi` of more than
 ///   one character is upright by default in `MathML` Core, as pulldown-latex's own
 ///   `<mi>sin</mi>` relies on. Digits (`mn`), other variants and single letters stay.
 /// - An `<mrow>` without attributes that is the only child of `<math>` is dropped.
@@ -399,11 +399,16 @@ pub fn compact(safe: &str) -> String {
             rest = &rest[len..];
             continue;
         }
-        let Some(end) = rest.starts_with('<').then(|| rest.find('>')).flatten() else {
+        if !rest.starts_with('<') {
             let text = rest.find('<').unwrap_or(rest.len());
             out.push_str(&rest[..text]);
             rest = &rest[text..];
             continue;
+        }
+        // `sanitize` never leaves an unclosed tag; if one comes anyway, change nothing
+        // rather than loop on it.
+        let Some(end) = rest.find('>') else {
+            return safe.to_owned();
         };
         let tag = &rest[..=end];
         if tag.starts_with("</") {
@@ -419,7 +424,7 @@ pub fn compact(safe: &str) -> String {
 }
 
 /// The letters of two or more `<mi mathvariant="normal">X</mi>` in a row at the start of
-/// `s`, each X one alphabetic character, and the length they take.
+/// `s`, each X one ASCII letter, and the length they take.
 fn upright_run(s: &str) -> Option<(String, usize)> {
     let mut letters = String::new();
     let mut count = 0;
@@ -429,7 +434,9 @@ fn upright_run(s: &str) -> Option<(String, usize)> {
         let (Some(c), true) = (chars.next(), chars.as_str().starts_with("</mi>")) else {
             break;
         };
-        if !c.is_alphabetic() {
+        // ASCII letters only: `\Gamma\Delta` is a product of two variables more often
+        // than a name, and a screen reader should meet them one by one (see the decision).
+        if !c.is_ascii_alphabetic() {
             break;
         }
         letters.push(c);
@@ -526,15 +533,40 @@ mod tests {
         // Non-letters (an escaped `<`, an operator in `mi`) end a run.
         let src = format!("<math>{}{N}&lt;</mi>{}</math>", mi("a"), mi("b"));
         assert_eq!(compact(&src), src);
-        let src = format!(
-            "<math><mrow>{}{}</mrow><mi>x</mi></math>",
-            mi("\u{394}"),
-            mi("H")
-        );
+        // Greek letters stay one `mi` each: `\Gamma\Delta` (two variables) and `\Delta H`.
+        let src = format!("<math>{}{}{}</math>", mi("\u{393}"), mi("\u{394}"), mi("H"));
+        assert_eq!(compact(&src), src);
+        let src = format!("<math><mrow>{}{}</mrow><mi>x</mi></math>", mi("O"), mi("H"));
         assert_eq!(
             compact(&src),
-            "<math><mrow><mi>\u{394}H</mi></mrow><mi>x</mi></math>"
+            "<math><mrow><mi>OH</mi></mrow><mi>x</mi></math>"
         );
+    }
+
+    /// A `<` without a `>` used to loop forever; it must return the input unchanged.
+    #[test]
+    fn an_unclosed_tag_is_left_as_is() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(compact("<math><mi"));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("compact returned within 5 s");
+        assert_eq!(got, "<math><mi");
+    }
+
+    /// Elements that count their children (`mfrac`, `mroot`, `munderover`): two upright
+    /// letters there are two arguments and must stay two.
+    #[test]
+    fn no_merge_in_elements_that_count_children() {
+        let two = format!("{N}a</mi>{N}b</mi>");
+        for parent in ["mfrac", "mroot"] {
+            let src = format!("<math><{parent}>{two}</{parent}></math>");
+            assert_eq!(compact(&src), src);
+        }
+        let src = format!("<math><munderover><mo>x</mo>{two}</munderover></math>");
+        assert_eq!(compact(&src), src);
     }
 
     #[test]

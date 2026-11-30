@@ -9,3 +9,5 @@ Rows $\frac{\mathrm a}{\mathrm{bc}}$ and $\sqrt{\mathrm{ab}}$.
 Other variants $\mathbf{AB}$ and $\mathit{AB}$ stay.
 
 Two groups $\mathrm{a}\mathrm{b}$ keep their rows.
+
+Greek $\Gamma\Delta$ stays two letters; ligature pairs $\mathrm{diff}$, $\mathrm{coeff}$ and $\mathrm{fi}$ merge like `\operatorname`.
