@@ -14,6 +14,7 @@ use plumblog_store::{
     SettingsStore, default_lang, is_internal_setting, normalize_from, other_spelling,
     public_settings,
 };
+use plumblog_syslog::EventKind;
 
 use super::{Input, Principal, changed, stored_json};
 use crate::api::body::{Out, json_string, object};
@@ -653,13 +654,6 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
             .at("name"));
         }
     }
-    // What a failed toggle puts back: the admin flips its switch back on any error.
-    let was = ctx
-        .store
-        .list_plugins()
-        .await?
-        .into_iter()
-        .find(|s| s.id == n);
     let state = PluginState {
         id: n.to_owned(),
         enabled,
@@ -669,25 +663,29 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     // The R2 marker mirrors the state for code that never reads D1 (the stats hit endpoint).
     // Ordered so a failure leaves at worst "on in D1, off in R2": a beacon may render while
     // the endpoint refuses, never the endpoint counting for a plugin that is off. A failure
-    // before anything changed returns at once; any later one is undone (`undo`).
-    let done = if enabled {
-        ctx.store.put_plugin(state).await?;
+    // before anything changed just returns; later ones: `failed_enable`, `failed_disable`.
+    if enabled {
+        // What a failed enable puts back, if D1 still holds this request's write.
+        let was = ctx
+            .store
+            .list_plugins()
+            .await?
+            .into_iter()
+            .find(|s| s.id == n);
+        let written = ctx.store.toggle_plugin(&state).await?;
         pause(ctx, "enable:before_marker").await;
         // Then the marker converges on D1 whatever toggle overlaps this one (`converge`).
-        converge(ctx, n, true).await
+        if let Err(f) = converge(ctx, n, true).await {
+            return Err(failed_enable(ctx, p, n, was, written, f).await);
+        }
     } else {
         marker(ctx, n, false).await?;
         pause(ctx, "disable:before_d1").await;
-        match ctx.store.put_plugin(state).await {
-            Ok(()) => {
-                pause(ctx, "disable:before_marker").await;
-                converge(ctx, n, false).await
-            }
-            Err(e) => Err(e),
+        ctx.store.toggle_plugin(&state).await?;
+        pause(ctx, "disable:before_marker").await;
+        if let Err(f) = converge(ctx, n, false).await {
+            failed_disable(ctx, p, n, f).await?;
         }
-    };
-    if let Err(e) = done {
-        return Err(undo(ctx, n, was, e).await);
     }
     let action = if enabled {
         "plugin.enable"
@@ -698,77 +696,152 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     Ok(Reply::empty())
 }
 
-/// After this request's D1 write: writes the marker as `on`, re-reads D1, and while the two
-/// differ writes the marker again from what it read. Why any overlap of toggles converges:
-/// the last marker write overall, by some request R, is followed by R's own read, and R stops
-/// only when that read equals what it wrote. The last D1 write comes before that marker
-/// write, since its own request writes the marker after it, so R's read sees D1's final
-/// state and the marker matches it. Reading D1 only before the write would not do: two
-/// requests may both read, then write in the reverse order.
-///
-/// On any error it deletes the marker once more before returning it: an error may come right
-/// after this request put the marker while another toggle had already switched D1 off, and a
-/// missing marker only keeps the plugin idle.
-async fn converge(ctx: &Ctx, id: &str, on: bool) -> Result<()> {
-    let done = settle(ctx, id, on).await;
-    if let Err(e) = &done {
-        let deleted = marker(ctx, id, false)
-            .await
-            .map_or_else(|d| d.detail, |()| "done".to_owned());
-        worker::console_error!(
-            "plugin.converge_failed id={id} on={on} error={} marker_delete={deleted}",
-            e.detail
-        );
-    }
-    done
+/// A step of `converge` that failed, and why.
+struct Failed {
+    step: &'static str,
+    error: Error,
 }
 
-/// After a failed toggle: puts the plugin back as it was before this request (`was`; none
-/// stored means off), as one more D1 write plus `converge`, so D1 and the marker agree with
-/// the switch the admin flips back. Overlapping toggles still converge, as each undo is a D1
-/// write followed by a marker write. If the undo fails too, `converge` has deleted the
-/// marker; the next toggle or `blog deploy` sets it right. Returns the toggle's own error.
-async fn undo(ctx: &Ctx, id: &str, was: Option<PluginState>, err: Error) -> Error {
+/// An enable whose D1 write landed but whose marker did not converge. The marker is deleted
+/// (the safe direction), then the enable is undone only while D1 still holds this request's
+/// own write (`enabled = 1` and the `updated_at` it stored, unique per row: `toggle_plugin`),
+/// so it never turns off a plugin another request has just enabled with a 204. Either way the
+/// marker then converges on what D1 says. One log line and one system log entry; returns the
+/// error to answer (503 `plugin.marker_failed`: the admin re-reads the row).
+async fn failed_enable(
+    ctx: &Ctx,
+    p: &Principal,
+    id: &str,
+    was: Option<PluginState>,
+    written: i64,
+    f: Failed,
+) -> Error {
+    let cleanup = outcome(cleanup(ctx, id, "enable:cleanup").await);
     let back = PluginState {
         id: id.to_owned(),
         enabled: was.as_ref().is_some_and(|s| s.enabled),
         disabled_reason: was.and_then(|s| s.disabled_reason),
         updated_at: ctx.now,
     };
-    let on = back.enabled;
-    let undone = match ctx.store.put_plugin(back).await {
-        Ok(()) => converge(ctx, id, on).await,
-        Err(e) => Err(e),
+    let undo = match ctx.store.undo_enable(&back, written).await {
+        Ok(true) => match converge(ctx, id, back.enabled).await {
+            Ok(()) => "undone".to_owned(),
+            Err(g) => format!("undone, marker {} failed: {}", g.step, g.error.detail),
+        },
+        Ok(false) => match converge(ctx, id, false).await {
+            Ok(()) => "kept: D1 changed since this write".to_owned(),
+            Err(g) => format!("kept, marker {} failed: {}", g.step, g.error.detail),
+        },
+        Err(e) => format!("failed: {}", e.detail),
     };
-    let outcome = undone.map_or_else(|e| format!("failed: {}", e.detail), |()| "done".to_owned());
-    worker::console_error!(
-        "plugin.toggle_undone id={id} on={on} error={} undo={outcome}",
-        err.detail
-    );
-    err
+    report(ctx, p, id, true, &f, &cleanup, &undo).await;
+    f.error
 }
 
-/// `converge`'s loop, without its cleanup on error.
-async fn settle(ctx: &Ctx, id: &str, mut on: bool) -> Result<()> {
+/// A disable whose D1 write landed but whose marker did not converge. Never undone: off is
+/// the safe side, and an undo could turn on a plugin another request has just switched off.
+/// The marker delete is tried once more; if that works, the disable stands (204, logged).
+/// If not, the answer is 503 `plugin.cleanup_pending`: off in settings, the marker still to
+/// remove, so the plugin may act until the next toggle or `blog deploy`.
+async fn failed_disable(ctx: &Ctx, p: &Principal, id: &str, f: Failed) -> Result<()> {
+    let retried = cleanup(ctx, id, "disable:cleanup").await;
+    let done = retried.is_ok();
+    report(
+        ctx,
+        p,
+        id,
+        false,
+        &f,
+        &outcome(retried),
+        "never (off is the safe side)",
+    )
+    .await;
+    if done {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::PluginCleanupPending,
+        format!("plugin {id}: off in settings; its R2 marker is still to be removed"),
+    ))
+}
+
+/// One more marker delete after a failure (the safe direction); `point` is a test hook.
+async fn cleanup(ctx: &Ctx, id: &str, point: &str) -> Result<()> {
+    fail_at(ctx, point).await?;
+    marker(ctx, id, false).await
+}
+
+fn outcome(r: Result<()>) -> String {
+    r.map_or_else(|e| format!("failed: {}", e.detail), |()| "done".to_owned())
+}
+
+/// The one Worker log line and the one system log entry (seen in the admin's log, with the
+/// error code's plain message) for a toggle that failed after its D1 write.
+async fn report(
+    ctx: &Ctx,
+    p: &Principal,
+    id: &str,
+    on: bool,
+    f: &Failed,
+    cleanup: &str,
+    undo: &str,
+) {
+    worker::console_error!(
+        "plugin.toggle_failed id={id} on={on} step={} error={} cleanup={cleanup} undo={undo}",
+        f.step,
+        f.error.detail
+    );
+    let code = if !on && cleanup != "done" {
+        ErrorCode::PluginCleanupPending
+    } else {
+        f.error.code
+    };
+    ctx.syslog(
+        p.event(ctx, EventKind::PluginChanged)
+            .subject(id)
+            .field(
+                "action",
+                if on {
+                    "plugin.enable"
+                } else {
+                    "plugin.disable"
+                },
+            )
+            .field("step", f.step)
+            .field("cleanup", cleanup)
+            .field("undo", undo)
+            .error(code),
+    )
+    .await;
+}
+
+/// After this request's D1 write: writes the marker as `on`, re-reads D1, and while the two
+/// differ writes the marker again from what it read. Why any overlap of toggles converges:
+/// the last marker write overall, by some request R, is followed by R's own read, and R stops
+/// only when that read equals what it wrote. The last D1 write comes before that marker
+/// write, since its own request writes the marker after it, so R's read sees D1's final
+/// state and the marker matches it. Reading D1 only before the write would not do: two
+/// requests may both read, then write in the reverse order. Logs nothing: the caller does.
+async fn converge(ctx: &Ctx, id: &str, mut on: bool) -> std::result::Result<(), Failed> {
+    let failed = |step, error| Failed { step, error };
     for round in 0..4 {
-        fail_at(
-            ctx,
-            if on {
-                "enable:marker"
-            } else {
-                "disable:marker"
-            },
-        )
-        .await?;
-        marker(ctx, id, on).await?;
+        let point = if on {
+            "enable:marker"
+        } else {
+            "disable:marker"
+        };
+        fail_at(ctx, point).await.map_err(|e| failed("marker", e))?;
+        marker(ctx, id, on).await.map_err(|e| failed("marker", e))?;
         if round == 0 && on {
             pause(ctx, "enable:before_check").await;
         }
-        fail_at(ctx, if on { "enable:check" } else { "disable:check" }).await?;
+        let point = if on { "enable:check" } else { "disable:check" };
+        fail_at(ctx, point).await.map_err(|e| failed("check", e))?;
         let now = ctx
             .store
             .list_plugins()
-            .await?
+            .await
+            .map_err(|e| failed("check", e))?
             .iter()
             .any(|p| p.id == id && p.enabled);
         if now == on {
@@ -777,10 +850,14 @@ async fn settle(ctx: &Ctx, id: &str, mut on: bool) -> Result<()> {
         on = now;
     }
     // Only a storm of toggles gets here; the next toggle or `blog deploy` sets it right.
-    worker::console_error!("plugin.marker_unsettled id={id}");
-    Err(Error::new(
-        ErrorCode::PluginMarkerFailed,
-        format!("plugin {id}: its state kept changing while its R2 marker was written; try again"),
+    Err(failed(
+        "unsettled",
+        Error::new(
+            ErrorCode::PluginMarkerFailed,
+            format!(
+                "plugin {id}: its state kept changing while its R2 marker was written; try again"
+            ),
+        ),
     ))
 }
 
@@ -793,18 +870,18 @@ async fn marker(ctx: &Ctx, id: &str, on: bool) -> Result<()> {
         Err(e) => Err(e),
     };
     done.map_err(|e| {
-        worker::console_error!("plugin.marker_failed id={id} on={on} detail={e}");
         Error::new(
             ErrorCode::PluginMarkerFailed,
-            format!("plugin {id}: its R2 marker {key} was not changed: {e}"),
+            format!("plugin {id}: its R2 marker {key} (on={on}) was not changed: {e}"),
         )
     })
 }
 
 /// Test builds only (the cargo feature, `PLUMBLOG_CONTRACT_TESTS` and `PLUMBLOG_TEST_PAUSES`):
-/// whether the test table `table` names `point` (a missing table names nothing).
+/// whether `sql` (bound to `point` and this request's id) returns a row; a missing test table
+/// returns none.
 #[cfg(feature = "contract-tests")]
-async fn test_row(ctx: &Ctx, table: &str, point: &str) -> bool {
+async fn test_row(ctx: &Ctx, sql: &str, point: &str) -> bool {
     let env = &ctx.env;
     let unlocked = env
         .var("PLUMBLOG_CONTRACT_TESTS")
@@ -814,31 +891,42 @@ async fn test_row(ctx: &Ctx, table: &str, point: &str) -> bool {
     if !unlocked {
         return false;
     }
-    let sql = format!("SELECT 1 AS held FROM {table} WHERE point = ?1");
-    match db.prepare(&sql).bind(&[point.into()]) {
+    match db
+        .prepare(sql)
+        .bind(&[point.into(), ctx.request_id.as_str().into()])
+    {
         Ok(q) => matches!(q.first::<i64>(Some("held")).await, Ok(Some(_))),
         Err(_) => false,
     }
 }
 
-/// Test builds only: holds this toggle at `point` while the table `test_pause` names it, so a
-/// test can run another toggle in between (tools/worker-test/plugin-marker.test.mjs). Bounded
-/// at ~10 s.
+/// Test builds only: the first toggle to reach `point` while the table `test_pause` names it
+/// claims the row and is held there until the test sets `released`, so the test can run a
+/// whole other toggle in between (tools/worker-test/plugin-marker.test.mjs). Bounded at ~10 s.
 #[cfg(feature = "contract-tests")]
 async fn pause(ctx: &Ctx, point: &str) {
+    let claim = "UPDATE test_pause SET holder = ?2 WHERE point = ?1 AND holder IS NULL \
+                 RETURNING 1 AS held";
+    if !test_row(ctx, claim, point).await {
+        return;
+    }
+    let held = "SELECT 1 AS held FROM test_pause WHERE point = ?1 AND holder = ?2 AND released = 0";
     for _ in 0..400 {
-        if !test_row(ctx, "test_pause", point).await {
+        worker::Delay::from(std::time::Duration::from_millis(25)).await;
+        if !test_row(ctx, held, point).await {
             return;
         }
-        worker::Delay::from(std::time::Duration::from_millis(25)).await;
     }
 }
 
-/// Test builds only: fails this step while the table `test_fail` names `point`.
+/// Test builds only: fails this step while the table `test_fail` names `point`, for the
+/// toggle that claimed a pause (or any toggle if none did).
 #[cfg(feature = "contract-tests")]
 async fn fail_at(ctx: &Ctx, point: &str) -> Result<()> {
-    if test_row(ctx, "test_fail", point).await {
-        worker::console_error!("plugin.test_failure point={point}");
+    let sql = "SELECT 1 AS held FROM test_fail WHERE point = ?1 AND \
+               (NOT EXISTS (SELECT 1 FROM test_pause WHERE holder IS NOT NULL) \
+                OR EXISTS (SELECT 1 FROM test_pause WHERE holder = ?2))";
+    if test_row(ctx, sql, point).await {
         return Err(Error::new(
             ErrorCode::PluginMarkerFailed,
             format!("test: a failure injected at {point}"),

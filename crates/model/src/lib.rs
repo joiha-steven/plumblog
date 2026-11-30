@@ -137,6 +137,9 @@ stable_codes! {
         // so code that reads the marker (the stats hit endpoint) still treats it as off: turn
         // it on again.
         PluginMarkerFailed => "plugin.marker_failed",
+        // A plugin was turned off in D1 but its R2 marker could not be removed, so code that
+        // reads the marker may still act for it until the next toggle or `blog deploy`.
+        PluginCleanupPending => "plugin.cleanup_pending",
     }
 }
 
@@ -442,6 +445,7 @@ mod tests {
                 (ErrorCode::RateLimited, "api.rate_limited"),
                 (ErrorCode::UploadQuota, "media.daily_quota"),
                 (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
+                (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
             ]
         );
     }

@@ -31,6 +31,7 @@ daily_quota = "Mỗi ngày trang này nhận tối đa {limit} dữ liệu tải
 
 [error.plugin]
 marker_failed = "Chưa đổi được trạng thái tiện ích ở mọi nơi. Đợi một lát rồi thử lại."
+cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng có thể vẫn chạy thêm một lúc vì chưa gỡ được công tắc nằm ngoài cơ sở dữ liệu. Hãy tắt lại sau, hoặc chạy blog deploy."
 
 [syslog]
 redacted = "[đã ẩn]"
@@ -1862,4 +1863,5 @@ pages_cleanup_failed = "Chưa xoá được các bản sao cũ của trang; lầ
 api_rate_limited = "Một token hay phiên đăng nhập thao tác quá nhiều trong một phút"
 media_daily_quota = "Đã chạm giới hạn tải lên trong ngày"
 plugin_marker_failed = "Chưa đổi xong trạng thái tiện ích; hãy thử lại"
+plugin_cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng dấu bật của nó chưa được gỡ"
 
