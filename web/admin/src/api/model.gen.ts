@@ -296,6 +296,12 @@ export interface CommentCounts {
   trashed: number;
   cap: number;
 }
+export interface UploadUsage {
+  used_bytes: number;
+  limit_bytes: number;
+  left_bytes: number;
+  resets_at: number;
+}
 export interface Webhook {
   id: number;
   url: string;
@@ -636,6 +642,12 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "spam": "integer",
     "trashed": "integer",
     "cap": "integer",
+  },
+  "upload_usage": {
+    "used_bytes": "integer",
+    "limit_bytes": "integer",
+    "left_bytes": "integer",
+    "resets_at": "integer",
   },
   "webhook": {
     "id": "integer",

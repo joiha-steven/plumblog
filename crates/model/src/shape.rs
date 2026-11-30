@@ -321,6 +321,14 @@ const COMMENT_COUNTS: &[Prop] = &[
     p("cap", Ty::Int),
 ];
 
+/// Today's upload cap and use (UTC day); `resets_at` is the next 00:00 UTC in ms.
+const UPLOAD_USAGE: &[Prop] = &[
+    p("used_bytes", Ty::Int),
+    p("limit_bytes", Ty::Int),
+    p("left_bytes", Ty::Int),
+    p("resets_at", Ty::Int),
+];
+
 /// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.
 const WEBHOOK: &[Prop] = &[
     p("id", Ty::Int),
@@ -558,6 +566,11 @@ pub const SHAPES: &[Shape] = &[
         name: "comment_counts",
         extends: None,
         props: COMMENT_COUNTS,
+    },
+    Shape {
+        name: "upload_usage",
+        extends: None,
+        props: UPLOAD_USAGE,
     },
     Shape {
         name: "webhook",

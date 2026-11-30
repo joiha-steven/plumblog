@@ -7,7 +7,7 @@
  * token never answers, to hold the busy state for a screenshot); otherwise a call succeeds after a short wait.
  * Adding or removing a passkey (account screen): `reauth_wrong|reauth|conflict|origin|unsupported|turnstile`
  * fail as the server does (`turnstile`: removing only; adding sends its token after the browser prompt), before any browser prompt (no real WebAuthn runs in shots); `?passkeys=0`
- * starts with none. Removing works on a list kept in memory. `?upload=fail` makes uploads fail
+ * starts with none. Removing works on a list kept in memory. `?upload=quota` answers 429 `media.daily_quota` (and `?usage=error|off` shapes `GET /api/v1/media/usage`); `?upload=fail` makes uploads fail
  * halfway and `?upload=slow` takes 20 s. API tokens (`/api/auth/tokens`, account screen): `?tokens=0|error|forbidden`.
  *
  * Publishing: a post update with `status` follows the server's rules (a draft carries no time, a
@@ -421,6 +421,18 @@ const warningsOf = (markdown: string): RenderWarning[] =>
 
 const wordsOf = (markdown: string): number => markdown.split(/\s+/).filter(Boolean).length;
 
+const nextResetAt = (now: number): number => (Math.floor(now / 86_400_000) + 1) * 86_400_000;
+
+/** `GET /api/v1/media/usage`: 0.4 GiB used of the cap setting (default 2 GiB); `?usage=error` fails it, `?usage=off` is a cap of 0. */
+function usageCall<T>(params: URLSearchParams): Result<T> {
+  if (params.get("usage") === "error") return fail("internal", 500);
+  const GIB = 2 ** 30;
+  const set = settings?.["upload_daily_bytes"];
+  const limit = params.get("usage") === "off" ? 0 : typeof set === "number" ? set : 2 * GIB;
+  const used = Math.round(0.4 * GIB);
+  return { ok: true, value: { used_bytes: used, limit_bytes: limit, left_bytes: Math.max(0, limit - used), resets_at: nextResetAt(Date.now()) } as T };
+}
+
 export function mockApi(params: URLSearchParams): Api {
   const mode = params.get("mock");
   const up = params.get("upload");
@@ -662,6 +674,7 @@ export function mockApi(params: URLSearchParams): Api {
       }
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);
+      if (method === "GET" && path === "/api/v1/media/usage") return usageCall<T>(params);
       const pm = await people<T>(method, path, body);
       if (pm) return pm;
       if (path.startsWith("/api/v1/webhooks")) {
@@ -753,6 +766,7 @@ export function mockApi(params: URLSearchParams): Api {
         });
         if (signal?.aborted) return fail("cancelled", 0);
         if (up === "fail" && i > steps / 2) return fail("internal", 500);
+        if (up === "quota" && i > 2) return fail("media.daily_quota", 429, { limit_bytes: 2 * 2 ** 30, left_bytes: Math.round(0.1 * 2 ** 30), resets_at: nextResetAt(Date.now()) });
         progress(i / steps);
       }
       const url = URL.createObjectURL(file);

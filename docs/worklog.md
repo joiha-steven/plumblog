@@ -6,6 +6,10 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Daily upload limit in the admin.** `GET /api/v1/media/usage` (owner and writer), a "Daily
+  upload limit" field with today's use in Settings > General, plain messages when an upload or
+  the "make sizes" run hits the cap, and one retry of a write after `Retry-After` when the
+  per-minute limit refuses it.
 - **Installed themes and plugins in Settings (option B, part 1).** Appearance lists the themes and Plugins lists every bundled plugin with version, translated description and author; the API and MCP lists carry the same (`?lang=`). Three sample plugins (`reading-progress`, `back-to-top`, `external-links`) and a plugin-writing guide (`guides/plugin-writing.md`). Part 2 (choosing the active theme in the admin, with the deploy smoke check following the choice) is next.
 - **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
   the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
