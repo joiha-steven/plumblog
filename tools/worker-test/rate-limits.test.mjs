@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 
-import { r2File, seedSample, startWorker } from "./harness.mjs";
+import { configWithoutRateLimits, r2File, seedSample, startWorker } from "./harness.mjs";
 
 const DAY = 86_400_000;
 const T = Date.now();
@@ -71,8 +71,8 @@ after(async () => {
   await w?.stop();
 });
 
-async function api(method, path, { bearer, cookie, body, raw, headers = {} } = {}) {
-  const h = { origin: w.url, ...headers };
+async function api(method, path, { bearer, cookie, body, raw, headers = {}, on = w } = {}) {
+  const h = { origin: on.url, ...headers };
   if (bearer) h.authorization = `Bearer ${bearer}`;
   if (cookie) h.cookie = `${COOKIE}=${cookie}`;
   let payload = raw;
@@ -80,7 +80,7 @@ async function api(method, path, { bearer, cookie, body, raw, headers = {} } = {
     h["content-type"] = "application/json";
     payload = JSON.stringify(body);
   }
-  const res = await fetch(w.url + path, { method, headers: h, body: payload });
+  const res = await fetch(on.url + path, { method, headers: h, body: payload });
   const text = await res.text();
   return { status: res.status, headers: res.headers, text, json: text && text.startsWith("{") ? JSON.parse(text) : null };
 }
@@ -227,6 +227,233 @@ describe("writes", () => {
   });
 });
 
+// The Free plan accepts the WRITE_LIMIT binding but never refuses (issue #197), so the D1
+// counter (`rate_counts`, LogStore::count_write) is what holds writes there. This Worker runs
+// without the bindings (the missing-binding path allows), so only D1 can refuse. Test builds
+// log each counter statement's D1 meta: `rate_count <key> minute=.. allowed=.. rows_read=..
+// rows_written=..`.
+describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () => {
+  const FREE = { a: newSecret(), b: newSecret(), broken: newSecret(), owner: newSecret(), day: newSecret(), cost: newSecret() };
+  const FREE_OWNER_SESSION = b64u(randomBytes(32));
+  const FREE_WRITER_SESSION = b64u(randomBytes(32));
+  let free;
+  before(async () => {
+    free = await startWorker({ config: configWithoutRateLimits() });
+    await seedSample(free);
+    free.exec(`INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
+        (101, 'rl-olga', 'rl-olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}),
+        (102, 'rl-will', 'rl-will', 'Will', 'writer', NULL, NULL, ${T}, ${T});
+      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
+        (${sq(sha256hex(FREE_OWNER_SESSION))}, 101, ${T}, ${T + DAY}),
+        (${sq(sha256hex(FREE_WRITER_SESSION))}, 102, ${T}, ${T + DAY});
+      INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
+        (31, 102, 'free-a', ${sq(sha256hex(FREE.a))}, 'writer', ${T}, NULL, NULL),
+        (32, 102, 'free-b', ${sq(sha256hex(FREE.b))}, 'writer', ${T}, NULL, NULL),
+        (33, 102, 'free-broken', ${sq(sha256hex(FREE.broken))}, 'writer', ${T}, NULL, NULL),
+        (34, 101, 'free-owner-bot', ${sq(sha256hex(FREE.owner))}, 'owner', ${T}, NULL, NULL),
+        (35, 102, 'free-day', ${sq(sha256hex(FREE.day))}, 'writer', ${T}, NULL, NULL),
+        (36, 102, 'free-cost', ${sq(sha256hex(FREE.cost))}, 'writer', ${T}, NULL, NULL);
+      INSERT INTO media (id, r2_key, mime, bytes, width, height, created_at, uploaded_by) VALUES
+        (901, 'o/901.jpg', 'image/jpeg', 10, 4, 3, ${T}, 102),
+        (902, 'o/902.jpg', 'image/jpeg', 10, 4, 3, ${T}, 102),
+        (903, 'o/903.jpg', 'image/jpeg', 10, 4, 3, ${T}, 102);`);
+  });
+  after(async () => {
+    await free?.stop();
+  });
+  const post = (bearer, body = {}) => api("POST", "/api/v1/posts", { bearer, body, on: free });
+  /** The counter statements the Worker logged for `key`, oldest first. */
+  const counted = (key, log = free.log()) =>
+    [...log.matchAll(new RegExp(`rate_count ${key} minute=(\\d+) day=(\\d+) counted=(Allowed|Minute|Day) rows_read=(\\d+) rows_written=(\\d+)`, "g"))].map((m) => ({
+      minute: Number(m[1]),
+      allowed: m[3] === "Allowed",
+      by: m[3],
+      read: Number(m[4]),
+      written: Number(m[5]),
+    }));
+  const row = (key) => free.query(`SELECT minute, n FROM rate_counts WHERE key = ${sq(key)}`)[0];
+  const today = () => Math.floor(Date.now() / DAY);
+  /** A caller at today's cap (the default 25,000 rows), its minute long past. */
+  const atCap = (key, day = today(), rows = 25_000) =>
+    free.exec(`INSERT INTO rate_counts (key, minute, n, day, day_rows) VALUES (${sq(key)}, 0, 1, ${day}, ${rows})
+      ON CONFLICT (key) DO UPDATE SET minute = 0, n = 1, day = ${day}, day_rows = ${rows}`);
+  /** A session write must come from the site's own origin, which the sample sets. */
+  const site = (as) => {
+    if (!as.cookie) return as;
+    const r = free.query("SELECT value_json FROM settings WHERE key = 'origin'")[0];
+    return { ...as, headers: r ? { origin: JSON.parse(r.value_json) } : {} };
+  };
+  const dayOf = (key) => free.query(`SELECT day, day_rows FROM rate_counts WHERE key = ${sq(key)}`)[0];
+
+  test("the 301st write in a minute is 429 api.rate_limited from D1 alone; a refusal writes no row; another token still writes", async () => {
+    await freshWindow(30);
+    for (let i = 0; i < 300; i++) {
+      const r = await post(FREE.a);
+      assert.equal(r.status, 400, `write ${i + 1}: ${r.text}`);
+    }
+    const over = await post(FREE.a, { lang: "en", slug: "free-over", title: "Over", markdown: "x" });
+    assert.equal(over.status, 429, over.text);
+    assert.deepEqual(over.json, { error: "api.rate_limited" });
+    assert.equal(over.headers.get("retry-after"), "60");
+    assert.equal(free.query("SELECT COUNT(*) AS n FROM posts WHERE slug = 'free-over'")[0].n, 0, "nothing written");
+    assert.equal((await api("POST", "/api/v1/tags", { bearer: FREE.a, body: { slug: "t", name: "T" }, on: free })).status, 429);
+    assert.equal(free.query("SELECT COUNT(*) AS n FROM system_log WHERE kind = 'api.limit_refused' AND error_code = 'api.rate_limited'")[0].n, 1, "logged once");
+    assert.equal(row("write:token:31").n, 300, "refusals left the count at the limit");
+    // The cost, from D1's own meta (local D1; wrangler dev): an allowed write's counter
+    // statement writes one row, a refused one none; neither reports a row read (the upsert's
+    // key lookup is not counted as a read here).
+    const runs = counted("write:token:31");
+    assert.equal(runs.length, 302, "one counter statement per write");
+    const cost = (allowed) => [...new Set(runs.filter((r) => r.allowed === allowed).map((r) => `read ${r.read} written ${r.written}`))];
+    assert.equal(runs.filter((r) => r.allowed).length, 300);
+    assert.deepEqual(cost(true), ["read 0 written 1"], "an allowed write");
+    assert.deepEqual(cost(false), ["read 0 written 0"], "a refusal");
+    assert.equal((await post(FREE.b, { lang: "en", slug: "free-other", title: "Other", markdown: "x" })).status, 201);
+  });
+
+  test("the next minute starts fresh, on the same row", async () => {
+    await freshWindow(10);
+    const key = "write:token:32";
+    assert.equal((await post(FREE.b)).status, 400);
+    const now = row(key).minute;
+    // As if this caller hit the limit a minute ago.
+    free.exec(`UPDATE rate_counts SET minute = ${now - 1}, n = 300 WHERE key = ${sq(key)}`);
+    assert.equal((await post(FREE.b)).status, 400, "allowed: a new minute");
+    assert.deepEqual(row(key), { minute: now, n: 1 });
+    // A count stamped a minute ahead (another isolate's clock) is not reset by a late clock.
+    free.exec(`UPDATE rate_counts SET minute = ${now + 1}, n = 300 WHERE key = ${sq(key)}`);
+    assert.equal((await post(FREE.b)).status, 429);
+    assert.deepEqual(row(key), { minute: now + 1, n: 300 });
+    assert.equal(free.query("SELECT COUNT(*) AS n FROM rate_counts WHERE key = " + sq(key))[0].n, 1, "one row per caller");
+  });
+
+  test("a token at its day's row cap is 429 api.daily_write_limit until 00:00 UTC, writing no row; owner tokens and writer sessions too; the owner's session is not capped", async () => {
+    const refusedDay = () => free.query("SELECT COUNT(*) AS n FROM system_log WHERE kind = 'api.limit_refused' AND error_code = 'api.daily_write_limit'")[0].n;
+    const before = refusedDay();
+    const tag = (as, slug) => api("POST", "/api/v1/tags", { ...site(as), body: { slug, name: slug }, on: free });
+    for (const [who, key, as] of [
+      ["an owner token", "write:token:34", { bearer: FREE.owner }],
+      ["a writer token", "write:token:35", { bearer: FREE.day }],
+      ["a writer session", "write:user:102", { cookie: FREE_WRITER_SESSION }],
+    ]) {
+      atCap(key);
+      const mark = free.log().length;
+      const r = await tag(as, `day-${key.replaceAll(":", "-")}`);
+      assert.equal(r.status, 429, `${who}: ${r.text}`);
+      assert.equal(r.json.error, "api.daily_write_limit", who);
+      const reset = (today() + 1) * DAY;
+      assert.equal(r.json.resets_at, reset, who);
+      const retry = Number(r.headers.get("retry-after"));
+      const left = Math.ceil((reset - Date.now()) / 1000);
+      assert.ok(retry >= 1 && Math.abs(retry - left) <= 5, `${who}: Retry-After ${retry}, ${left} s to 00:00 UTC`);
+      assert.equal(free.query(`SELECT COUNT(*) AS n FROM tags WHERE slug = 'day-${key.replaceAll(":", "-")}'`)[0].n, 0, `${who}: nothing written`);
+      assert.deepEqual(dayOf(key), { day: today(), day_rows: 25_000 }, `${who}: the refusal added nothing`);
+      assert.deepEqual(counted(key, free.log().slice(mark)).map((c) => [c.by, c.written]), [["Day", 0]], `${who}: the refusal wrote no row`);
+      assert.doesNotMatch(free.log().slice(mark), /write_rows /, `${who}: no rows added after a refusal`);
+    }
+    // One api.limit_refused row per caller and minute: a second refusal adds none.
+    assert.equal((await tag({ bearer: FREE.owner }, "day-again")).status, 429);
+    assert.ok([3, 4].includes(refusedDay() - before), `one log row per caller (3), or 4 if a minute turned: ${refusedDay() - before}`);
+    // The owner's own session: past the cap, still writes (its minute is still limited).
+    atCap("write:user:101");
+    const own = await tag({ cookie: FREE_OWNER_SESSION }, "day-owner-session");
+    assert.equal(own.status, 201, own.text);
+    assert.equal(dayOf("write:user:101").day_rows, 25_000, "the owner's session adds no rows to its day");
+    // At its minute's limit too, the owner's session is refused by the minute, never the day.
+    const minute = Math.floor(Date.now() / 60_000);
+    free.exec(`UPDATE rate_counts SET minute = ${minute + 1}, n = 300 WHERE key = 'write:user:101'`);
+    const held = await tag({ cookie: FREE_OWNER_SESSION }, "day-owner-full-minute");
+    assert.equal(held.status, 429, held.text);
+    assert.deepEqual(held.json, { error: "api.rate_limited" });
+    assert.equal(held.headers.get("retry-after"), "60");
+  });
+
+  test("the day restarts at 00:00 UTC; a day stamped ahead (another isolate's clock) is not reset by a late one", async () => {
+    const key = "write:token:35";
+    atCap(key, today() - 1);
+    const r = await api("POST", "/api/v1/tags", { bearer: FREE.day, body: { slug: "new-day", name: "New day" }, on: free });
+    assert.equal(r.status, 201, r.text);
+    const d = dayOf(key);
+    assert.equal(d.day, today());
+    assert.ok(d.day_rows > 0 && d.day_rows < 50, `a new day counts this write's rows only: ${d.day_rows}`);
+    atCap(key, today() + 1);
+    const late = await api("POST", "/api/v1/tags", { bearer: FREE.day, body: { slug: "late", name: "Late" }, on: free });
+    assert.equal(late.status, 429, late.text);
+    assert.equal(late.json.error, "api.daily_write_limit");
+  });
+
+  test("a write adds exactly D1's own rows_written to its day: counter + work + the add itself; measured costs", async () => {
+    const key = "write:token:36";
+    /** Runs one request; returns D1's rows per statement in it and what the day gained. */
+    const measure = async (method, path, body) => {
+      const before = dayOf(key)?.day_rows ?? 0;
+      const mark = free.log().length;
+      const r = await api(method, path, { bearer: FREE.cost, body, on: free });
+      const log = free.log().slice(mark);
+      const stmts = [...log.matchAll(/d1\.rows (\S+) written=(\d+)/g)].map((m) => [m[1], Number(m[2])]);
+      const total = stmts.reduce((t, [, n]) => t + n, 0);
+      const added = [...log.matchAll(new RegExp(`write_rows ${key} day=\\d+ rows=(\\d+)`, "g"))].map((m) => Number(m[1]));
+      return { r, stmts, total, added, gained: dayOf(key).day_rows - before };
+    };
+    const tags = [];
+    for (const slug of ["cost-a", "cost-b", "cost-c"]) {
+      const t = await measure("POST", "/api/v1/tags", { slug, name: slug });
+      assert.equal(t.r.status, 201, t.r.text);
+      assert.deepEqual(t.added, [t.total], "the sum added is D1's total for the request");
+      assert.equal(t.gained, t.total, "and the day gained exactly that");
+      tags.push(t.r.json.id);
+    }
+    const md = (word) => `# Draft ${word}\n\nSome text ${word}.\n\n![a](/media/901.avif)\n\n![b](/media/902.avif)\n\n![c](/media/903.avif)\n`;
+    const create = await measure("POST", "/api/v1/posts", { lang: "en", slug: "cost-draft", title: "Cost draft", markdown: md("one"), tags });
+    assert.equal(create.r.status, 201, create.r.text);
+    assert.deepEqual(create.r.json.media_ids, [901, 902, 903]);
+    assert.equal(create.gained, create.total);
+    assert.deepEqual(create.added, [create.total]);
+    const save = await measure("PATCH", `/api/v1/posts/${create.r.json.id}`, { expected_version: create.r.json.version, title: "Cost draft", markdown: md("two") });
+    assert.equal(save.r.status, 200, save.r.text);
+    assert.equal(save.gained, save.total);
+    for (const m of [create, save]) {
+      assert.deepEqual(m.stmts.filter(([n]) => n === "count_write" || n === "add_day_rows"), [["count_write", 1], ["add_day_rows", 1]], "the budget's own cost: 2 rows");
+    }
+    console.log(`measured rows_written: post create (3 tags, 3 images) ${create.total} = ${JSON.stringify(create.stmts)}; draft save (PATCH title+markdown, 3 tags, 3 images) ${save.total} = ${JSON.stringify(save.stmts)}`);
+  });
+
+  test("write_daily_rows: an owner session sets it, a token gets 403, out of range is 400; the cap follows it", async () => {
+    const put = (as, value) => api("PUT", "/api/v1/settings/write_daily_rows", { ...site(as), body: { value }, on: free });
+    // Callers left at the cap by the tests above: a capped write is refused before its handler.
+    free.exec("DELETE FROM rate_counts WHERE key IN ('write:token:34', 'write:token:35', 'write:user:101', 'write:user:102')");
+    for (const [who, as] of [["an owner token", { bearer: FREE.owner }], ["a writer token", { bearer: FREE.day }], ["a writer session", { cookie: FREE_WRITER_SESSION }]]) {
+      const r = await put(as, 10);
+      assert.equal(r.status, 403, `${who}: ${r.text}`);
+    }
+    assert.equal(free.query("SELECT COUNT(*) AS n FROM settings WHERE key = 'write_daily_rows'")[0].n, 0);
+    for (const bad of [-1, 1_000_001, "many", 1.5]) assert.equal((await put({ cookie: FREE_OWNER_SESSION }, bad)).status, 400, `value ${bad}`);
+    assert.equal((await put({ cookie: FREE_OWNER_SESSION }, 30)).status, 204);
+    // Writer token 35 starts a fresh day at the lowered cap of 30 rows.
+    atCap("write:token:35", today(), 30);
+    const r = await api("POST", "/api/v1/tags", { bearer: FREE.day, body: { slug: "low-cap", name: "Low" }, on: free });
+    assert.equal(r.status, 429, r.text);
+    assert.equal(r.json.error, "api.daily_write_limit");
+    atCap("write:token:35", today(), 29);
+    assert.equal((await api("POST", "/api/v1/tags", { bearer: FREE.day, body: { slug: "low-cap", name: "Low" }, on: free })).status, 201, "one write under the cap, whatever its size");
+    assert.ok(dayOf("write:token:35").day_rows > 30, "it may pass the cap by its own rows");
+    assert.equal((await api("DELETE", "/api/v1/settings/write_daily_rows", { ...site({ cookie: FREE_OWNER_SESSION }), on: free })).status, 204);
+    const ref = await api("GET", "/api/v1/reference", { bearer: FREE.owner, on: free });
+    assert.deepEqual(ref.json.settings.find((s) => s.key === "write_daily_rows"), { key: "write_daily_rows", type: "integer", min: 0, max: 1_000_000, default: 25_000 });
+  });
+
+  test("a D1 error in the counter allows the write and says so in the log", async () => {
+    free.exec("ALTER TABLE rate_counts RENAME TO rate_counts_away");
+    try {
+      const r = await post(FREE.broken, { lang: "en", slug: "free-broken", title: "Broken", markdown: "x" });
+      assert.equal(r.status, 201, r.text);
+      assert.match(free.log(), /write count for write:token:33 failed, allowing: /);
+    } finally {
+      free.exec("ALTER TABLE rate_counts_away RENAME TO rate_counts");
+    }
+  });
+});
+
 describe("daily upload cap", () => {
   const today = () => Math.floor(Date.now() / DAY);
   const upload = (name) =>
@@ -344,6 +571,6 @@ describe("daily upload cap", () => {
     assert.equal((await del({ cookie: SESSION })).status, 204);
     assert.equal((await upload("open.jpg")).status, 201, "back to the default");
     const ref = await api("GET", "/api/v1/reference", { bearer: TOK.owner });
-    assert.deepEqual(ref.json.settings, [{ key: "upload_daily_bytes", type: "integer", min: 0, max: 2 ** 40, default: cap }]);
+    assert.deepEqual(ref.json.settings.find((s) => s.key === "upload_daily_bytes"), { key: "upload_daily_bytes", type: "integer", min: 0, max: 2 ** 40, default: cap });
   });
 });

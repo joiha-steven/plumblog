@@ -42,6 +42,9 @@ pub struct Ctx {
     /// This request's own origin (from the Host header): the CSRF check's reference while the
     /// site has no configured origin. Never used for passkeys or Turnstile (see `site`).
     pub request_origin: String,
+    /// The caller key and UTC day of a write the daily budget counts, set when it was allowed
+    /// (`v1::write_limit`); `v1::settle_writes` adds the request's rows to it.
+    pub write_day: std::cell::RefCell<Option<(String, i64)>>,
 }
 
 impl Ctx {
@@ -161,7 +164,8 @@ fn status(code: ErrorCode) -> u16 {
         ErrorCode::Locked
         | ErrorCode::CommentRateLimited
         | ErrorCode::RateLimited
-        | ErrorCode::UploadQuota => 429,
+        | ErrorCode::UploadQuota
+        | ErrorCode::DailyWriteLimit => 429,
         // The pages.* codes are only ever logged; 500 if an API answer ever carries one.
         ErrorCode::Storage
         | ErrorCode::Internal
@@ -179,10 +183,26 @@ fn status(code: ErrorCode) -> u16 {
     }
 }
 
-/// The write limit counts per minute: a client told when to retry does not hammer.
-fn set_retry_after(res: &mut Response) -> worker::Result<()> {
-    let period = plumblog_model::api::WRITE_LIMIT.period.to_string();
-    res.headers_mut().set("retry-after", &period)
+/// The request's query pairs.
+fn query_of(req: &Request) -> Result<Vec<(String, String)>> {
+    let url = req
+        .url()
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("request url: {e}")))?;
+    Ok(url.query_pairs().into_owned().collect())
+}
+
+/// `Retry-After` seconds for a write limit, so a client told when to retry does not hammer:
+/// the minute's period, or the seconds to the day's reset (`resets_at`, rounded up).
+fn retry_after(e: &Error) -> Option<i64> {
+    match e.code {
+        ErrorCode::RateLimited => Some(i64::from(plumblog_model::api::WRITE_LIMIT.period)),
+        ErrorCode::DailyWriteLimit => {
+            let resets_at = e.numbers.iter().find(|(k, _)| *k == "resets_at")?.1;
+            let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX);
+            Some(((resets_at - now).max(0) + 999) / 1000).map(|s| s.max(1))
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn request_id(req: &Request, crypto: Option<&WebCrypto>) -> RequestId {
@@ -369,9 +389,11 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
             request_id: rid.clone(),
             ip: req.headers().get("cf-connecting-ip").ok().flatten(),
             request_origin,
+            write_day: std::cell::RefCell::default(),
         };
+        // A write's rows go to its caller's day after the answer, error or not.
         if is_mcp {
-            return mcp::handle(&ctx, &mut req).await;
+            return v1::settled(&ctx, mcp::handle(&ctx, &mut req)).await;
         }
         // A token request carries its credential explicitly, and with no CORS a cross-site
         // page cannot send an `Authorization` header; it also never uses the cookie.
@@ -394,22 +416,22 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
         let (principal, cookie) = principal::resolve(&ctx, &req).await?;
         gate_cookie = cookie;
         if path.starts_with(v1::PREFIX) {
-            let body = if raw {
-                v1::check_before_body(&ctx, &principal, &method, &path).await?;
-                read_body(&mut req, max).await?
-            } else {
-                body
-            };
-            let url = req
-                .url()
-                .map_err(|e| Error::new(ErrorCode::Internal, format!("request url: {e}")))?;
-            let query: Vec<(String, String)> = url.query_pairs().into_owned().collect();
-            return v1::dispatch(&ctx, &principal, &method, &path, &query, body).await;
+            return v1::settled(&ctx, async {
+                let body = if raw {
+                    v1::check_before_body(&ctx, &principal, &method, &path).await?;
+                    read_body(&mut req, max).await?
+                } else {
+                    body
+                };
+                let query = query_of(&req)?;
+                v1::dispatch(&ctx, &principal, &method, &path, &query, body).await
+            })
+            .await;
         }
         route(&ctx, &principal, &method, &path, &body).await
     }
     .await;
-    let retry_after = matches!(&result, Err(e) if e.code == ErrorCode::RateLimited);
+    let retry_after = result.as_ref().err().and_then(retry_after);
     let mut reply = match result {
         Ok(r) => r,
         Err(e) => {
@@ -432,8 +454,8 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
     if is_mcp && unauthenticated {
         res.headers_mut().set("www-authenticate", "Bearer")?;
     }
-    if retry_after {
-        set_retry_after(&mut res)?;
+    if let Some(secs) = retry_after {
+        res.headers_mut().set("retry-after", &secs.to_string())?;
     }
     Ok(res)
 }

@@ -43,7 +43,10 @@ pub mod comment {
         site_enabled, submit,
     };
 }
-pub use log::{LogEntry, LogQuery, LogStore, RETENTION_JOB, kinds_at_least, retention_job};
+pub use log::{
+    Counted, DayCap, LogEntry, LogQuery, LogStore, RETENTION_JOB, WriteSlot, day_cap_of,
+    kinds_at_least, retention_job,
+};
 pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
 pub use posts::{
     NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder, PostQuery, PostStatus,

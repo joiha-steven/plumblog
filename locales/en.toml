@@ -31,6 +31,7 @@ last_owner = "The site needs at least one active owner. Make another user owner 
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "Too many changes in a short time. Wait a minute, then try again."
+daily_write_limit = "This token or account has made as many changes as it may today. It can write again after 00:00 UTC. The site owner can raise the limit with the setting write_daily_rows, from a signed-in session only."
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
@@ -1482,6 +1483,7 @@ load_other = "Load that version"
 [admin.editor.sync]
 failed = "Could not save to the site. Your text is kept on this device; it is sent again when you next edit or come back online."
 slug_taken = "Could not save to the site: posts with this title's address already exist. Change the title a little and keep writing."
+daily_limit = "Could not save to the site: your account reached today's write limit. Your text is kept on this device and can be sent again after {time}."
 slow = "Still saving to the site. Your text is safe on this device."
 
 [admin.editor.pub]
@@ -1719,4 +1721,5 @@ pages_prerender_failed = "Pages could not be prepared in advance; readers still 
 pages_cleanup_failed = "Old saved copies of pages could not be removed yet; the next run tries again"
 api_rate_limited = "Too many changes in a minute from one token or session"
 media_daily_quota = "The daily upload limit was reached"
+api_daily_write_limit = "A token or account reached its daily write limit"
 

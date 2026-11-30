@@ -2,7 +2,7 @@ use plumblog_model::Result;
 use plumblog_syslog::{Event, LogSink, Severity};
 
 use super::{MemoryStore, count, invalid, next_rowid};
-use crate::{LogEntry, LogQuery, LogStore, probe_len};
+use crate::{Counted, DayCap, LogEntry, LogQuery, LogStore, WriteSlot, day_cap_of, probe_len};
 
 #[expect(
     clippy::unused_async_trait_impl,
@@ -85,6 +85,50 @@ impl LogStore for MemoryStore {
         self.write(|s| {
             s.log_claims.retain(|(_, m)| *m >= minute - 1);
             Ok(s.log_claims.insert((key.to_owned(), minute)))
+        })
+    }
+
+    async fn count_write(&self, slot: &WriteSlot<'_>) -> Result<Counted> {
+        self.write(|s| {
+            let cap = match slot.day_cap {
+                DayCap::None => None,
+                DayCap::Setting(d) => Some(day_cap_of(
+                    &d,
+                    s.settings.get(d.key).map(|(v, _)| v.as_str()),
+                )),
+            };
+            let old = s.rate_counts.get(slot.key).copied();
+            let (minute, n, day, day_rows) = old.unwrap_or((slot.minute, 0, slot.day, 0));
+            let (minute, n) = if slot.minute > minute {
+                (slot.minute, 0)
+            } else {
+                (minute, n)
+            };
+            let (day, day_rows) = if slot.day > day {
+                (slot.day, 0)
+            } else {
+                (day, day_rows)
+            };
+            if n >= i64::from(slot.minute_limit) {
+                return Ok(Counted::Minute);
+            }
+            if cap.is_some_and(|c| day_rows >= c) {
+                return Ok(Counted::Day);
+            }
+            s.rate_counts
+                .insert(slot.key.to_owned(), (minute, n + 1, day, day_rows));
+            Ok(Counted::Allowed)
+        })
+    }
+
+    async fn add_day_rows(&self, key: &str, day: i64, rows: i64) -> Result<()> {
+        self.write(|s| {
+            if let Some(r) = s.rate_counts.get_mut(key)
+                && r.2 == day
+            {
+                r.3 += rows;
+            }
+            Ok(())
         })
     }
 }

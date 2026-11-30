@@ -190,6 +190,8 @@ cases! {
     site::log_filters_combined_and_paged,
     site::log_prune,
     site::log_claim_once_a_minute,
+    site::rate_count_per_minute,
+    site::rate_count_daily_rows,
     site::log_detail_redacted,
     site::log_retention_job,
     site::log_retention_job_record_failure,

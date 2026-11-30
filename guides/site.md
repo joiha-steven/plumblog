@@ -25,9 +25,13 @@ with the defaults. A malformed value falls back to its default.
 | `site_image` | same forms: the social card of pages without a cover (needs `origin`) | none |
 | `site_comments` | `true` or `false` | `true` |
 | `upload_daily_bytes` | integer 0 to 2^40: bytes of uploads a UTC day; a signed-in owner only, never a token (403) | 2147483648 (2 GiB) |
+| `write_daily_rows` | integer 0 to 1000000: database rows one API token or non-owner user may write a UTC day; a signed-in owner only, never a token (403) | 25000 |
 
-`upload_daily_bytes` is the upload protection that works on Cloudflare's Free plan: the per-minute
-write limit does not take effect there (issue #197). Lower it if a token might leak.
+Both caps work on Cloudflare's Free plan. `write_daily_rows` keeps one token or non-owner user
+to about a quarter of the Free plan's 100 000 rows written a day; the owner's own signed-in
+session is not capped, and several tokens together still can use it all. Lower it if a token
+might leak; raise it for a big import (`blog guide import`). Anonymous searches are not limited
+per minute on the Free plan (issue #197).
 
 `site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.

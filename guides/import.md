@@ -42,6 +42,10 @@ Images: from the export's uploads folder, or download the URLs the posts use.
    the owner to press "Make sizes" in the admin's media library), a `media.missing_sizes` notice
    on a post is a to-do, and every failure in the log is explained to the owner.
 
+Pace: writes count against `write_daily_rows` (default 25 000 rows a day; a post save is ~40). The
+Free plan's database takes 100 000 rows written a day, so a big import spans days: on
+`api.daily_write_limit` stop, tell the owner, resume from your log after `resets_at` (00:00 UTC).
+
 ## Converting
 
 - Raw HTML is dropped by the renderer, so convert it all: `<figure>` to an image with a

@@ -6,6 +6,14 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **API writes limited on the Free plan (#197).** A second drill showed Cloudflare's rate-limit
+  binding never refuses on Free, even when wrangler deploys it. Writes are now counted in D1: 300 a
+  minute and a daily budget of database rows per token or non-owner user (`write_daily_rows`,
+  default 25,000, a quarter of the Free allowance; the owner's own session is not day-capped). A
+  refusal writes 0 rows. Anonymous search is still not limited per minute on Free. Follow-ups
+  #235, #236, #237.
+- **Smaller MathML (#160).** Runs of upright letters are one `<mi>`; 41 formulas on the demo
+  post go from 506 to 415 elements, rendering unchanged (Firefox pixel-identical).
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).

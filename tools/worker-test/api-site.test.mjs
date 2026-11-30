@@ -192,7 +192,7 @@ describe("api v1 site", () => {
     assert.ok(put.fields.some((f) => f.name === "value" && f.type === "json"));
     for (const method of ["PUT", "DELETE"]) {
       const r2 = r.json.routes.find((x) => x.method === method && x.path === "/api/v1/settings/{key}");
-      assert.deepEqual(r2.session_only_keys, ["origin", "turnstile_site_key", "upload_daily_bytes"], method);
+      assert.deepEqual(r2.session_only_keys, ["origin", "turnstile_site_key", "upload_daily_bytes", "write_daily_rows"], method);
     }
     const opts = (kind) => r.json.routes.find((x) => x.method === "GET" && x.path === `/api/v1/${kind}/{name}/options`);
     assert.equal(opts("plugins").access, "plugin.manage");

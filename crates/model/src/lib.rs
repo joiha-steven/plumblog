@@ -130,6 +130,10 @@ stable_codes! {
         // be passed: the error carries `limit_bytes`, `left_bytes` and `resets_at` (ms, the
         // next 00:00 UTC).
         UploadQuota => "media.daily_quota",
+        // One token or session user passed its share of the D1 rows written in a UTC day
+        // (setting `api::WRITE_DAILY_ROWS_SETTING`): the error carries `resets_at` (ms, the
+        // next 00:00 UTC); `Retry-After` counts the seconds to it.
+        DailyWriteLimit => "api.daily_write_limit",
     }
 }
 
@@ -427,6 +431,7 @@ mod tests {
                 (ErrorCode::PageCleanupFailed, "pages.cleanup_failed"),
                 (ErrorCode::RateLimited, "api.rate_limited"),
                 (ErrorCode::UploadQuota, "media.daily_quota"),
+                (ErrorCode::DailyWriteLimit, "api.daily_write_limit"),
             ]
         );
     }

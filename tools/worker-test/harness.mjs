@@ -357,6 +357,25 @@ export function wrangler(args) {
 }
 
 /**
+ * The dev config without its `[[ratelimits]]` bindings, as a Worker on the Free plan runs (the
+ * bindings exist there but never refuse, issue #197), so a test reaches the D1 write counter.
+ * Written to a temp dir with the config's `../` paths made absolute; pass it as `config`.
+ */
+export function configWithoutRateLimits() {
+  const text = readFileSync(CONFIG, "utf8")
+    .split(/\n(?=\[)/)
+    .filter((block) => !block.startsWith("[[ratelimits]]"))
+    .join("\n")
+    .replaceAll('"../', `"${ROOT}/`);
+  if (/ratelimits/.test(text.replace(/^#.*$/gm, ""))) throw new Error(`configWithoutRateLimits: a ratelimits binding is left in\n${text}`);
+  const entry = { state: mkdtempSync(join(RUN_DIR, "plumblog-config-")), pgid: null, pgidFile: null, portLock: null };
+  live.add(entry);
+  const file = join(entry.state, "wrangler.toml");
+  writeFileSync(file, text);
+  return file;
+}
+
+/**
  * A fresh directory for a local D1 (`--persist-to`), removed by remove() and, like the
  * Worker's state, on exit, Ctrl-C or a crash.
  */
@@ -374,6 +393,7 @@ export function makeStateDir() {
  * Ready means this start's own Worker answered with its own token (`/__instance`), not just
  * that something answers on the port. `port` pins the port; only the harness's own test uses it.
  * `assets` replaces the static assets directory (default: the build's, see `ASSETS_DIR`).
+ * `config` replaces tools/wrangler.dev.toml (e.g. [`configWithoutRateLimits`]).
  */
 /** Empties the database and saves the sample site (settings, posts, tags, one translated pair). */
 export async function seedSample(worker) {
@@ -381,11 +401,11 @@ export async function seedSample(worker) {
   if (res.status !== 200) throw new Error(`/__seed: ${res.status} ${await res.text()}`);
 }
 
-export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null } = {}) {
+export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null, config = CONFIG } = {}) {
   // `state`: the dir a previous worker left (stop({ keepState: true })): same D1 and cache, new isolate.
   const entry = { state: state ?? mkdtempSync(join(RUN_DIR, "plumblog-wrangler-")), pgid: null, pgidFile: null, portLock: null, keepState: false };
   live.add(entry);
-  const common = ["--config", CONFIG, "--persist-to", entry.state];
+  const common = ["--config", config, "--persist-to", entry.state];
   const who = basename(process.argv[1] ?? "worker-test");
   const token = randomUUID();
   let port;

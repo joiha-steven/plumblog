@@ -35,6 +35,8 @@ export interface ApiError {
   version?: number;
   /** The posts that use a picture, present on a refused delete (409 `store.conflict`). */
   posts?: number[];
+  /** When a daily limit resets (ms, the next 00:00 UTC), present on `api.daily_write_limit`. */
+  resetsAt?: number;
 }
 
 /** Any JSON value; request bodies are built from it. */
@@ -208,7 +210,7 @@ export async function flushLocal(ms = 2000): Promise<void> {
  */
 export const REQUEST_MS = 20_000;
 
-export const fail = <T>(code: ApiError["code"], status: number, extra: Pick<ApiError, "field" | "version" | "posts"> = {}): Result<T> => ({
+export const fail = <T>(code: ApiError["code"], status: number, extra: Pick<ApiError, "field" | "version" | "posts" | "resetsAt"> = {}): Result<T> => ({
   ok: false,
   error: { code, status, ...extra },
 });
@@ -269,7 +271,7 @@ async function answer<T>(
     return fail("bad_response", res.status);
   }
   if (!res.ok) {
-    const err = parsed as { error?: unknown; field?: unknown; version?: unknown; posts?: unknown } | null;
+    const err = parsed as { error?: unknown; field?: unknown; version?: unknown; posts?: unknown; resets_at?: unknown } | null;
     const code = err?.error;
     console.warn(`api: ${method} ${path}: ${res.status} ${String(code)}`);
     if (res.status === 401 && code === "auth.unauthenticated" && !path.startsWith("/api/auth/")) {
@@ -279,10 +281,11 @@ async function answer<T>(
         console.error("api: session.expired hook failed", e);
       }
     }
-    const extra: Pick<ApiError, "field" | "version" | "posts"> = {};
+    const extra: Pick<ApiError, "field" | "version" | "posts" | "resetsAt"> = {};
     if (typeof err?.field === "string") extra.field = err.field;
     if (typeof err?.version === "number") extra.version = err.version;
     if (Array.isArray(err?.posts)) extra.posts = err.posts.filter((p): p is number => typeof p === "number");
+    if (typeof err?.resets_at === "number") extra.resetsAt = err.resets_at;
     return fail(isCode(code) ? code : "bad_response", res.status, extra);
   }
   return { ok: true, value: parsed as T };
