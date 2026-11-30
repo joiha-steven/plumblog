@@ -104,6 +104,9 @@ pub enum Route {
     Icon,
     /// `/icon-maskable.svg`: the mark on a plate with padding, for the manifest's maskable entry.
     IconMaskable,
+    /// `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`: the admin's PNG rendering of
+    /// the icon at this size, served only while it is current.
+    IconPng(u16),
     Manifest,
     Favicon,
     /// One canonical URL per page: `/page/1` and trailing slashes redirect.
@@ -201,6 +204,7 @@ pub fn parse(path: &str) -> Route {
         ["llms.txt"] => Route::Llms,
         ["icon.svg"] => Route::Icon,
         ["icon-maskable.svg"] => Route::IconMaskable,
+        [file] if icon_png_size(file).is_some() => Route::IconPng(icon_png_size(file).unwrap_or(0)),
         ["manifest.webmanifest"] => Route::Manifest,
         ["favicon.ico"] => Route::Favicon,
         [file] if FeedFormat::from_file(file).is_some() => Route::Feed {
@@ -363,6 +367,21 @@ pub fn author_in(lang: &str, default_lang: &str, slug: &str, n: usize) -> String
 /// The generated site mark; `/favicon.ico` and the manifest point here when no icon is set.
 pub const ICON: &str = "/icon.svg";
 pub const ICON_MASKABLE: &str = "/icon-maskable.svg";
+/// The PNG icon paths by size (`plumblog_model::api::ICON_PNG_SIZES`): 180 is the iOS home
+/// screen icon, at the name iOS also asks for unprompted.
+pub const ICON_PNGS: [(u16, &str); 3] = [
+    (180, "/apple-touch-icon.png"),
+    (192, "/icon-192.png"),
+    (512, "/icon-512.png"),
+];
+
+/// The size of the PNG icon at `/<file>`, if it is one.
+fn icon_png_size(file: &str) -> Option<u16> {
+    ICON_PNGS
+        .iter()
+        .find(|(_, path)| path.strip_prefix('/') == Some(file))
+        .map(|(size, _)| *size)
+}
 
 /// The default language's search page; results are `?q=` on it.
 pub const SEARCH: &str = "/search";

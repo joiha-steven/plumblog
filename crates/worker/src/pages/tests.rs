@@ -635,6 +635,38 @@ fn every_page_renders_a_full_tag_index() {
     }
 }
 
+/// The PNG icon check (`docs::icon_pngs`: both marks formatted and hashed) runs on every page
+/// render for the `apple-touch-icon` link, so it must stay a small part of one; the `perf`
+/// line is the number `scripts/perf` shows.
+#[test]
+fn every_page_renders_with_a_cheap_icon_check() {
+    let theme = crate::theme_runtime::current().unwrap();
+    let mut settings = super::reader_db::parse_settings(&[]);
+    settings.title = "Plum Notes".to_owned();
+    settings.icon_png = [Some("0".repeat(64)), None, None];
+    let (mut check, mut page) = (std::time::Duration::MAX, std::time::Duration::MAX);
+    for _ in 0..100 {
+        let start = std::time::Instant::now();
+        std::hint::black_box(super::docs::icon_pngs(
+            theme,
+            std::hint::black_box(&settings),
+        ));
+        check = check.min(start.elapsed());
+        let start = std::time::Instant::now();
+        get("/");
+        page = page.min(start.elapsed());
+    }
+    let share = check.as_secs_f64() / page.as_secs_f64();
+    eprintln!(
+        "perf icon png check per page: {check:?}, {:.1}% of the home page render ({page:?})",
+        share * 100.0
+    );
+    // A backstop, not the budget. Measured on a laptop: 5 us, 6.5% of the home page in release
+    // (scripts/perf; 0.25% of the 2 ms native page budget), 14% in a debug build, where the
+    // hash is slower relative to the templates. Half the page means it grew several times.
+    assert!(share < 0.5, "icon check {check:?} vs page {page:?}");
+}
+
 /// Comments stored before `0004_comment_html.sql` have no HTML: the page renders them from
 /// the Markdown; newer rows use the HTML stored at submit.
 #[test]

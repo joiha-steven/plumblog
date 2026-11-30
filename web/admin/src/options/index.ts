@@ -27,7 +27,8 @@ export async function loadOptions(api: Api, path: string, [declarations, values]
 
 // --- Appearance ---
 
-export function mountAppearance(box: HTMLElement, api: Api, offline: () => boolean): void {
+/** `afterSave`: settings.ts redraws the PNG icons, which carry the theme's colors (its chunk has that code, this one stays small). */
+export function mountAppearance(box: HTMLElement, api: Api, offline: () => boolean, afterSave?: (status: HTMLElement) => void): void {
   const unavailable = (name?: string): HTMLElement =>
     h("div", { class: "sec", role: "alert" }, h("h2", {}, t("admin.settings.appearance")), h("p", {}, name ? t("admin.options.unavailable", { name }) : t("admin.options.unavailable_bare")));
 
@@ -49,7 +50,7 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       if (r.decls.options.length === 0) {
         return below(empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
       }
-      below(await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app" }));
+      below(await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", afterSave }));
     })().catch((e: unknown) => box.replaceChildren(chunkFailed("settings form", e, load, offline)));
   };
   load();

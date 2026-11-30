@@ -111,6 +111,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         origin: text(ORIGIN_KEY).filter(|o| !o.is_empty()),
         icon: image_url(SITE_ICON_KEY, text(SITE_ICON_KEY)),
         image: image_url(SITE_IMAGE_KEY, text(SITE_IMAGE_KEY)),
+        icon_png: plumblog_model::api::ICON_PNG_SETTINGS.map(text),
     }
 }
 

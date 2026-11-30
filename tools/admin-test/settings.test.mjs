@@ -42,6 +42,8 @@ const out = await build({
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
+/** `GET /api/v1/site/icons` when every PNG icon is current: nothing to draw. */
+const ICONS_FRESH = { hash: "0".repeat(64), sizes: [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null })) };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const STORED = { site_title: "S\u1ed5 tay c\u1ee7a Lan", site_description: "Ghi ch\u00e9p v\u1ec1 n\u1ea5u \u0103n", site_lang: "vi", site_per_page: 12 };
 
@@ -55,6 +57,8 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
   let loads = 0;
   const api = {
     call: async (method, path, body) => {
+      // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
+      if (path === "/api/v1/site/icons") return { ok: true, value: ICONS_FRESH };
       calls.push({ method, path, body });
       if (method === "GET") return ++loads === 1 && loadFails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { settings } };
       if (hold) await gate;
