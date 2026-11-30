@@ -592,6 +592,24 @@ test("Plugins: a switch whose R2 marker was not written says so in plain words",
   assert.doesNotMatch(err, /plugin\.marker_failed/);
 });
 
+test("Plugins: after a failed switch the row shows what the server reports: a disable left off, cleanup pending", async () => {
+  const plugins = structuredClone(PLUGINS);
+  const s = await mount("plugins", { plugins, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/news": { code: "plugin.cleanup_pending", status: 503 } } });
+  const sw = s.box.querySelectorAll("section.sec .pk input.sw")[0];
+  assert.equal(sw.checked, true);
+  // What the server stored: off in settings, its marker still to remove.
+  plugins.find((p) => p.name === "news").enabled = false;
+  sw.checked = false;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal(sw.checked, false, "off, as the server's row says");
+  const put = s.calls.findIndex((c) => c.method === "PUT");
+  assert.ok(s.calls.slice(put + 1).some((c) => c.method === "GET" && c.path === "/api/v1/plugins?lang=en"), "the row is read again");
+  const err = s.box.querySelectorAll("section.sec .err")[0].textContent;
+  assert.match(err, /^The plugin is off in settings, but it may keep working for a while/);
+  assert.doesNotMatch(err, /was not changed/);
+});
+
 test("Plugins: one hint under the list names the folder and the deploy command; the empty state has it too", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
   const hint = s.$("section.sec p.hint");

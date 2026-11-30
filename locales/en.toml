@@ -39,6 +39,8 @@ daily_quota = "This site takes at most {limit} of uploads a day, and {left} is l
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
 marker_failed = "The plugin could not be switched everywhere. Try again in a moment."
+# Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
+cleanup_pending = "The plugin is off in settings, but it may keep working for a while: its switch outside the database could not be removed yet. Switch it off again later, or run blog deploy."
 
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
@@ -1898,4 +1900,5 @@ pages_cleanup_failed = "Old saved copies of pages could not be removed yet; the 
 api_rate_limited = "Too many changes in a minute from one token or session"
 media_daily_quota = "The daily upload limit was reached"
 plugin_marker_failed = "A plugin switch was not fully applied; try again"
+plugin_cleanup_pending = "A plugin is off in settings, but its marker is still to be removed"
 
