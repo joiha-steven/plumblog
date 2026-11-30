@@ -212,7 +212,8 @@ const FILE_CACHE_CONTROL: &str = "public, max-age=300, s-maxage=31536000";
 /// [`cache_policy`], with the longer browser freshness of the icon and the manifest.
 fn policy_for(content_type: &str, status: u16, cacheable: bool) -> (bool, &'static str) {
     let (store, control) = cache_policy(status, cacheable);
-    let file = content_type == docs::SVG || content_type == docs::MANIFEST;
+    let file =
+        content_type == docs::SVG || content_type == docs::MANIFEST || content_type == docs::PNG;
     (
         store,
         if store && file {
@@ -338,13 +339,112 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             } else {
                 None
             };
-            let mut resp = Response::ok(body)?.with_status(status).with_headers(h);
-            if store && matches!(lookup, cache::Lookup::Miss) {
+            let mut resp = answer(env, &path, content_type, body, status, h).await?;
+            // An icon whose object is missing is answered 404 here: never kept.
+            if store && matches!(lookup, cache::Lookup::Miss) && resp.status_code() == status {
                 cache::put_later(ctx, env, key, resp.cloned()?, stored);
             }
             Ok(resp)
         }
     }
+}
+
+/// A rendered page's response; a PNG icon's comes from R2 ([`icon_answer`]).
+async fn answer(
+    env: &Env,
+    path: &str,
+    content_type: &str,
+    body: String,
+    status: u16,
+    h: Headers,
+) -> Result<Response> {
+    if content_type == docs::PNG {
+        // An R2 failure is a logged 500 like any render failure, never kept.
+        return Ok(icon_answer(env, path, &body, status, h)
+            .await
+            .unwrap_or_else(|e| failure(&format!("icon {path}: R2: {e}"))));
+    }
+    Ok(Response::ok(body)?.with_status(status).with_headers(h))
+}
+
+/// Where the admin's PNG icon of `size` is kept (bucket `MEDIA`). One fixed key per size, so a
+/// re-upload replaces it. `blog backup` copies only what the `media` table lists, so a restore
+/// brings back the hash rows without these objects: the links then lead to 404s until the owner
+/// next opens Settings, whose status reads the objects and redraws.
+#[must_use]
+pub fn icon_png_key(size: u16) -> String {
+    format!("site/icon-{size}.png")
+}
+
+/// The R2 object metadata naming the inputs hash a stored PNG icon was drawn from.
+pub const ICON_HASH_META: &str = "hash";
+
+/// The answer to a PNG icon route that `route` found current (`hash`): the stored object, sent
+/// only when it carries that hash. A missing or other object (an upload lost between its R2 put
+/// and its hash row, or two uploads racing) is a 404 that nothing keeps, and a warning.
+async fn icon_answer(
+    env: &Env,
+    path: &str,
+    hash: &str,
+    status: u16,
+    h: Headers,
+) -> Result<Response> {
+    let size = match routes::parse(path) {
+        Route::IconPng(size) if status == 200 => size,
+        _ => return Ok(failure(&format!("png outcome on {path} status={status}"))),
+    };
+    let key = icon_png_key(size);
+    let object = env.bucket("MEDIA")?.get(&key).execute().await?;
+    let found = match &object {
+        Some(o) => o
+            .custom_metadata()
+            .ok()
+            .and_then(|m| m.get(ICON_HASH_META).cloned()),
+        None => None,
+    };
+    let bytes = match (object, found) {
+        (Some(o), Some(f)) if f == hash => match o.body() {
+            Some(b) => Some(b.bytes().await?),
+            None => None,
+        },
+        (o, f) => {
+            worker::console_warn!(
+                "pages: icon.png_missing path={path} key={key} want_hash={hash} object={} object_hash={f:?}: \
+                 answering 404 until the admin uploads it again (Settings)",
+                o.is_some()
+            );
+            None
+        }
+    };
+    let Some(bytes) = bytes else {
+        let nf = Headers::new();
+        nf.set("content-type", "text/plain; charset=utf-8")?;
+        nf.set("cache-control", "no-store")?;
+        return Ok(Response::ok(core_text("en", keys::PAGE_NOT_FOUND))?
+            .with_status(404)
+            .with_headers(nf));
+    };
+    h.set("content-type", docs::PNG)?;
+    Ok(Response::from_bytes(bytes)?.with_headers(h))
+}
+
+/// The PNG icon inputs of this site, read as a page render reads them: what `GET
+/// /api/v1/site/icons` answers.
+///
+/// # Errors
+/// The theme, its options or the settings could not be read; a hash from defaults would name
+/// other inputs than the pages use, so there is no partial answer.
+pub async fn icon_status(
+    store: &D1Store,
+) -> std::result::Result<(docs::IconPngs, Settings), String> {
+    let base = theme().map_err(|e| format!("theme: {e}"))?;
+    let db = Db(store);
+    let (theme, complete) = configured(base, &db).await?;
+    if !complete {
+        return Err("theme options unreadable".to_owned());
+    }
+    let settings = db.settings().await.map_err(err)?;
+    Ok((docs::icon_pngs(&theme, &settings), settings))
 }
 
 /// The R2 copy of a page the Cache API is about to keep, or `None` when the guards
@@ -361,7 +461,8 @@ fn stored_copy(
     cache_control: &'static str,
     theme: Option<&'static str>,
 ) -> Result<Option<cache::Stored>> {
-    let Some(id) = crate::version_id(env) else {
+    // A PNG outcome's body is a hash, not the icon (see `icon_answer`): R2 has the icon already.
+    let Some(id) = crate::version_id(env).filter(|_| content_type != docs::PNG) else {
         return Ok(None);
     };
     let headers = req.headers();
@@ -415,6 +516,10 @@ async fn render_stored(
         return Ok(None);
     };
     let (store, cache_control) = policy_for(content_type, status, cacheable);
+    // A PNG outcome's body is a hash, not the icon (see `icon_answer`): R2 has the icon already.
+    if content_type == docs::PNG {
+        return Ok(None);
+    }
     let key = cache::store_key(id, version, crate::theme_runtime::cache_tag(), path);
     if !store || !cache::may_store(true, false, body.len(), &key, cache::store_limit(env)) {
         return Ok(None);
@@ -626,7 +731,7 @@ pub async fn preview(
     let settings = src.settings().await.map_err(err)?;
     let failed = Cell::new(false);
     let origin = public_origin(&settings);
-    let p = Pages {
+    let mut p = Pages {
         src,
         theme,
         site: site(&settings, &settings.lang),
@@ -642,6 +747,7 @@ pub async fn preview(
         footer: None,
         all_presence: RefCell::new(None),
     };
+    p.site.touch_icon_url = p.touch_icon_url();
     let post = Post {
         url: "/".to_owned(),
         title: title.to_owned(),
@@ -709,7 +815,7 @@ async fn route(
         .await
         .map_err(err)?;
     let origin = public_origin(&settings);
-    let p = Pages {
+    let mut p = Pages {
         src,
         theme,
         site: site(&settings, &settings.lang),
@@ -725,6 +831,7 @@ async fn route(
         footer: Some(footer),
         all_presence: RefCell::new(None),
     };
+    p.site.touch_icon_url = p.touch_icon_url();
     let mut form_only = false;
     let page = match parsed {
         Route::Redirect(to) => return Ok(Outcome::Redirect(to)),
@@ -785,6 +892,14 @@ async fn route(
         Route::Llms => return Ok(doc(docs::TEXT, p.llms(&settings).await?)),
         Route::Icon => return Ok(doc(docs::SVG, p.icon_svg())),
         Route::IconMaskable => return Ok(doc(docs::SVG, p.icon_maskable_svg())),
+        // Stale or never drawn: a 404 like any other, so nothing keeps it and the admin's next
+        // upload shows at once.
+        Route::IconPng(size) => {
+            return Ok(match p.icon_png(size) {
+                Some(hash) => doc(docs::PNG, hash),
+                None => p.missing(path).await?,
+            });
+        }
         Route::Manifest => return Ok(doc(docs::MANIFEST, p.manifest())),
         Route::Favicon => return Ok(favicon(&settings)),
         // `/<seg>/search` where `seg` is no site language: an ordinary post path as before.
@@ -1090,6 +1205,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         let indexes = self.indexes(lang);
         let other = (lang != self.info.lang).then(|| {
             let mut site = site(self.settings, lang);
+            site.touch_icon_url.clone_from(&self.site.touch_icon_url);
             // A language's home is its own: the site name links there, and so does the
             // Blog in the page's structured data.
             if matches!(body, Body::Home { .. }) {
@@ -1962,6 +2078,8 @@ fn site(s: &Settings, lang: &str) -> Site {
         image_url: s.image.clone(),
         author: None,
         icon_url: s.icon.clone().unwrap_or_else(|| routes::ICON.to_owned()),
+        // Needs the theme's colors: `route` sets it.
+        touch_icon_url: None,
         footer: s.footer.clone(),
         nav: Vec::new(),
         indexes: SiteIndexes::default(),

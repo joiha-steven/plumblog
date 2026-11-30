@@ -1076,6 +1076,8 @@ err_network = "Can't reach the blog. Check your connection and save again."
 err_forbidden = "Only the owner can change settings."
 err_invalid = "The blog did not accept this value."
 err_other = "The blog could not save this ({code}). Try again in a moment."
+icons_failed = "The home screen icons could not be updated ({code}). Open Settings again to retry."
+icons_cross_origin = "The site icon is on another website, so no home screen icons can be made from it. Upload it to Media and use that address instead."
 appearance = "Appearance"
 plugins = "Plugins"
 
