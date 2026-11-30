@@ -65,9 +65,16 @@ const GIB = 2 ** 30;
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
-async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null } = {}) {
+async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, areaFails = 0 } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
-  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
+  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
+    // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
+    if (areaFails > 0) {
+      areaFails--;
+      throw new Error(`area ${area} did not load`);
+    }
+    return { messages: {}, fallback: {} };
+  });
   let offline = off;
   const calls = [];
   const onces = [];
@@ -475,6 +482,24 @@ test("picker chunk gone, online: Try again reloads the page (a deploy renamed it
     else delete globalThis.location;
   }
   assert.equal(reloads, 1);
+});
+
+test("the editor's text failing to load: the picker says so once, and Try again loads it", async () => {
+  await quiet(async (log) => {
+    const s = await mount({ library: [], areaFails: 1 });
+    s.drop(); // offline: Try again retries in place instead of reloading
+    chooseButtons(s)[0].dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !document.querySelector(".pop [role=alert]"); i++) await tick();
+    assert.equal(document.querySelectorAll(".pop [role=alert]").length, 1, "one message");
+    assert.match(document.querySelector(".pop [role=alert]").textContent, /Can't reach the blog/);
+    assert.equal(document.querySelector(".libpop"), null, "no library drawn without its text");
+    assert.ok(log.some((l) => /media picker failed to load/.test(l)), "logged for the next agent");
+    [...document.querySelectorAll(".pop button")].find((x) => x.textContent === "Try again").dispatchEvent(new win.Event("click", { bubbles: true }));
+    for (let i = 0; i < 40 && !document.querySelector(".libpop .lib-msg"); i++) await tick();
+    assert.match(document.querySelector(".libpop .lib-msg").textContent, /No pictures/, "retry opens the library");
+    assert.equal(document.querySelectorAll(".pop [role=alert]").length, 0, "the message is gone");
+    document.querySelector(".libpop")?.closest(".pop")?.remove();
+  });
 });
 
 test("a bad address stored before the rule is named on its field but never blocks saving the title", async () => {
