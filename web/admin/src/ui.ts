@@ -201,7 +201,8 @@ export function toast(text: string, ms = 2600, link?: { text: string; href: stri
 export function rowMenu(label: string, items: readonly (readonly [string, (anchor: HTMLElement) => void])[]): HTMLButtonElement {
   const btn = h("button", { class: "ib", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": label, title: label }, icon("more"));
   btn.addEventListener("click", () =>
-    openPop(btn, h("div", {}, ...items.map(([text, act]) => h("button", { class: "menu-item", type: "button", onclick: () => (closePop(false), act(btn)) }, text))), label),
+    // Below the button (above when there is no room), so the menu never covers it.
+    openPop(btn, h("div", {}, ...items.map(([text, act]) => h("button", { class: "menu-item", type: "button", onclick: () => (closePop(false), act(btn)) }, text))), label, { below: true }),
   );
   return btn;
 }

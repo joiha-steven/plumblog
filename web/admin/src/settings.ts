@@ -94,7 +94,8 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
 /** Redirects: a chunk of its own as well. */
 function redirectsSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
   const load = (): void => {
-    content.replaceChildren(loadingRows(3));
+    // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
+    content.replaceChildren(secHeader(t("admin.redirects.title"), t("admin.redirects.intro")), loadingRows(3));
     import("./redirects/index").then(
       (m) => m.mountRedirects(content, api, { offline: o.offline }),
       (e: unknown) => content.replaceChildren(chunkFailed("redirects", e, load, o.offline)),

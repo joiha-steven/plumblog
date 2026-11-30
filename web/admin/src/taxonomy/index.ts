@@ -10,6 +10,7 @@ import { h } from "../dom";
 import { num, t } from "../i18n";
 import { HREF } from "../router";
 import { type Item, picker } from "./pick";
+import { getOnce, taxaFirst } from "../early";
 import { closePop, empty, failed, loadingRows, openPop, rowMenu, toast } from "../ui";
 
 export type Kind = "tags" | "series";
@@ -63,9 +64,10 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
   let busy = false;
 
   const page = async (after: string | null) => {
-    const qs = new URLSearchParams({ limit: String(PAGE) });
-    if (after) qs.set("cursor", after);
-    return api.call<Record<Kind, Raw[]> & { next_cursor: string | null }>("GET", `${base}?${qs}`);
+    type Page = Record<Kind, Raw[]> & { next_cursor: string | null };
+    // The first page may already be on its way (started at boot, early.ts).
+    if (!after) return getOnce<Page>(api, taxaFirst(k));
+    return api.call<Page>("GET", `${base}?${new URLSearchParams({ limit: String(PAGE), cursor: after })}`);
   };
 
   const draw = (): void => {

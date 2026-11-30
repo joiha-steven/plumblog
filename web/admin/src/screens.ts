@@ -10,9 +10,9 @@ import { icon } from "./icons";
 import { t } from "./i18n";
 import { commentsScreen } from "./comments/load";
 import { pagesList, postsList } from "./lists";
-import { HREF, type Screen } from "./router";
+import { HREF, type Screen, go } from "./router";
 import { syslogScreen } from "./syslog/load";
-import { closePop, empty, failed, head, loadingRows, openPop } from "./ui";
+import { empty, failed, head, loadingRows, rowMenu } from "./ui";
 
 /** In the header the label folds away on phones (`.new-label`); in an empty state it stays. */
 const newPost = (folding: boolean): HTMLElement =>
@@ -28,15 +28,11 @@ const newPost = (folding: boolean): HTMLElement =>
  * so they are one tap away on every width and never mixed into the status filters.
  */
 function postsMenu(): HTMLElement {
-  const btn = h("button", { class: "ib rail-only", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": t("admin.posts.more"), title: t("admin.posts.more") }, icon("more"));
-  btn.addEventListener("click", () =>
-    openPop(
-      btn,
-      h("div", {}, h("a", { class: "menu-item", href: HREF.tags, onclick: () => closePop(false) }, t("admin.nav.all_tags")), h("a", { class: "menu-item", href: HREF.series, onclick: () => closePop(false) }, t("admin.nav.manage_series"))),
-      t("admin.posts.more"),
-      { below: true },
-    ),
-  );
+  const btn = rowMenu(t("admin.posts.more"), [
+    [t("admin.nav.all_tags"), () => go(HREF.tags)],
+    [t("admin.nav.manage_series"), () => go(HREF.series)],
+  ]);
+  btn.classList.add("rail-only");
   return btn;
 }
 

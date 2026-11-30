@@ -9,7 +9,8 @@ import type { Api, ApiError } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { icon } from "../icons";
-import { closePop, empty, failed, loadingRows, openPop, rowMenu, toast } from "../ui";
+import { REDIRECTS_FIRST, getOnce } from "../early";
+import { closePop, empty, failed, loadingRows, openPop, rowMenu, sectionTop, toast } from "../ui";
 
 export interface Redirect {
   from: string;
@@ -59,9 +60,9 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
 
   const load = async (append: boolean): Promise<void> => {
     if (!append) list.replaceChildren(loadingRows(3));
-    const qs = new URLSearchParams({ limit: String(PAGE) });
-    if (append && cursor) qs.set("cursor", cursor);
-    const r = await api.call<{ redirects: Redirect[]; next_cursor: string | null }>("GET", `/api/v1/redirects?${qs}`);
+    type Page = { redirects: Redirect[]; next_cursor: string | null };
+    // The first page may already be on its way (started at boot, early.ts).
+    const r = append && cursor ? await api.call<Page>("GET", `/api/v1/redirects?${new URLSearchParams({ limit: String(PAGE), cursor })}`) : await getOnce<Page>(api, REDIRECTS_FIRST);
     if (!r.ok) {
       console.error(`admin redirects: list failed: ${r.error.code} (${r.error.status})`);
       (append ? tail : list).replaceChildren(failed(r.error, () => void load(append)));
@@ -77,7 +78,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
   function row(r: Redirect): HTMLElement {
     const more = rowMenu(t("admin.redirects.actions", { from: r.from }), [
       [t("admin.redirects.edit"), (a) => edit(r, a)],
-      [t("admin.redirects.delete"), (a) => remove(r, a)],
+      [t("admin.taxa.delete"), (a) => remove(r, a)],
     ]);
     return h(
       "div",
@@ -112,7 +113,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
     const from = field("rd-from", t("admin.redirects.from"), r?.from ?? "", t("admin.redirects.from_hint"));
     const to = field("rd-to", t("admin.redirects.to_label"), r?.to ?? "", t("admin.redirects.to_hint"));
     const msg = h("div", { class: "auth-alert", role: "alert", tabindex: "-1" });
-    const save = h("button", { class: "btn primary", type: "submit" }, r ? t("admin.redirects.save") : t("admin.redirects.add_submit"));
+    const save = h("button", { class: "btn primary", type: "submit" }, r ? t("admin.taxa.save") : t("admin.redirects.add"));
     const close = (): void => {
       addBox.replaceChildren(addBtn);
       addBtn.setAttribute("aria-expanded", "false");
@@ -185,7 +186,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
 
   function remove(r: Redirect, anchor: HTMLElement): void {
     const msg = h("div", { class: "auth-alert", role: "alert" });
-    const go = h("button", { class: "btn danger", type: "button" }, t("admin.redirects.delete"));
+    const go = h("button", { class: "btn danger", type: "button" }, t("admin.taxa.delete"));
     go.addEventListener("click", () => {
       if (busy) return;
       if (o.offline()) return void (msg.textContent = t("admin.state.network_title"));
@@ -214,11 +215,12 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
         msg,
         h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
       ),
-      t("admin.redirects.delete"),
+      t("admin.taxa.delete"),
     );
   }
 
   addBox.append(addBtn);
-  box.replaceChildren(h("section", { class: "sec", "aria-labelledby": "rd-h" }, h("h2", { id: "rd-h" }, t("admin.redirects.title")), h("p", { class: "hint" }, t("admin.redirects.intro")), list, tail, addBox));
+  // Keeps the heading settings.ts drew (as Appearance does); "Add" sits above the list, so rows arriving move nothing.
+  sectionTop(box, t("admin.redirects.title"), t("admin.redirects.intro")).below(h("section", { class: "sec" }, addBox, list, tail));
   void load(false);
 }
