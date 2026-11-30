@@ -89,6 +89,8 @@ struct State {
     upload_usage: BTreeMap<i64, i64>,
     /// `log_claims`: (key, minute).
     log_claims: std::collections::BTreeSet<(String, i64)>,
+    /// `rate_counts`: key -> (`minute`, `n`, `day`, `day_rows`).
+    rate_counts: BTreeMap<String, (i64, i64, i64, i64)>,
 }
 
 impl Default for State {
@@ -123,6 +125,7 @@ impl Default for State {
             log: BTreeMap::new(),
             upload_usage: BTreeMap::new(),
             log_claims: std::collections::BTreeSet::new(),
+            rate_counts: BTreeMap::new(),
         }
     }
 }

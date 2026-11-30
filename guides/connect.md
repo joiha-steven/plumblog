@@ -39,9 +39,12 @@ A tool that fails returns `isError` with `{"error": "<code>", "field": "<name>"}
 field and call again; on `store.conflict` read the post again before you write. A request the
 server refuses outright (no token, wrong token, body too large) is a JSON-RPC error with the
 same `error` code in its `data`.
-Limits: `api.rate_limited` (429, `Retry-After: 60`) after 300 writes a minute per token: wait
-a minute. On Cloudflare's Free plan this limit did not take effect in our test (issue #197),
-so do not count on it. `media.daily_quota` (429) when today's uploads would pass `upload_daily_bytes`: the
+Limits, on every plan, per user (all its tokens share them; a new token does not help; the
+owner's browser session counts its minute apart, so an agent at the limit never blocks it):
+`api.rate_limited` (429, `Retry-After: 60`) after 300 writes a minute: wait a minute.
+`api.daily_write_limit` (429) when the user's writes today reached `write_daily_rows` rows (default 25 000; a post save is ~40): the error has
+`resets_at` (ms, next 00:00 UTC) and `Retry-After`; stop and continue after it, never retry
+sooner. `media.daily_quota` (429) when today's uploads would pass `upload_daily_bytes`: the
 error has `limit_bytes`, `left_bytes` and `resets_at` (ms, next 00:00 UTC); the site owner can
 raise it with the setting `upload_daily_bytes`, from a signed-in session only, never with an
 API token (`blog guide site`). `GET /api/v1/media/usage` (tool `media_usage`, needs `media.upload`)

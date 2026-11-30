@@ -1236,7 +1236,7 @@ mod tests {
         assert_eq!(
             text.matches(
                 "session only (API tokens get 403) for keys: origin, turnstile_site_key, \
-                 upload_daily_bytes\n"
+                 upload_daily_bytes, write_daily_rows\n"
             )
             .count(),
             2

@@ -48,6 +48,7 @@ export const ERROR_CODES = [
   "pages.cleanup_failed",
   "api.rate_limited",
   "media.daily_quota",
+  "api.daily_write_limit",
   "plugin.marker_failed",
   "plugin.cleanup_pending",
 ] as const;
