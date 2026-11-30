@@ -44,7 +44,7 @@ fn params(values: &[&str]) -> Value {
     Value::Array(values.iter().map(|v| json!(v)).collect())
 }
 
-fn malformed(detail: String) -> ApiError {
+pub(crate) fn malformed(detail: String) -> ApiError {
     ApiError {
         kind: ApiErrorKind::Malformed,
         endpoint: Some(Endpoint::D1Query),

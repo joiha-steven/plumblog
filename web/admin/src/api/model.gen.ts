@@ -45,6 +45,8 @@ export const ERROR_CODES = [
   "pages.store_failed",
   "pages.prerender_failed",
   "pages.cleanup_failed",
+  "api.rate_limited",
+  "media.daily_quota",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -117,6 +119,14 @@ export const WEBHOOK_EVENTS = [
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
+export const DELIVERY_STATES = [
+  "waiting",
+  "retrying",
+  "delivered",
+  "failed",
+] as const;
+export type DeliveryState = (typeof DELIVERY_STATES)[number];
+
 export const RENDER_WARNINGS = [
   "markdown.math_invalid",
 ] as const;
@@ -173,6 +183,7 @@ export const LOG_KINDS = [
   "comment.created",
   "comment.moderated",
   "media.missing_sizes",
+  "api.limit_refused",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 
@@ -236,6 +247,18 @@ export interface PostCounts {
   scheduled: number;
   published: number;
   trashed: number;
+  cap: number;
+}
+export interface TagTop {
+  tags: TagUse[];
+  more: boolean;
+}
+export interface TagUse {
+  id: number;
+  slug: string;
+  name: string;
+  posts: number;
+  capped: boolean;
 }
 export interface Comment {
   id: number;
@@ -283,8 +306,19 @@ export interface Webhook {
 export interface WebhookCreated extends Webhook {
   secret: string;
 }
+export interface WebhookDelivery {
+  event: string;
+  created_at: number;
+  state: DeliveryState;
+  attempts: number;
+  status: number | null;
+  error: string | null;
+}
+export interface WebhookItem extends Webhook {
+  last_delivery: WebhookDelivery | null;
+}
 export interface WebhookList {
-  webhooks: Webhook[];
+  webhooks: WebhookItem[];
 }
 export interface User {
   id: number;
@@ -537,6 +571,18 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "scheduled": "integer",
     "published": "integer",
     "trashed": "integer",
+    "cap": "integer",
+  },
+  "tag_top": {
+    "tags": "shape:tag_use[]",
+    "more": "boolean",
+  },
+  "tag_use": {
+    "id": "integer",
+    "slug": "string",
+    "name": "string",
+    "posts": "integer",
+    "capped": "boolean",
   },
   "comment": {
     "id": "integer",
@@ -589,8 +635,24 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "created_at": "integer",
     "secret": "string",
   },
+  "webhook_delivery": {
+    "event": "string",
+    "created_at": "integer",
+    "state": "code:DELIVERY_STATES",
+    "attempts": "integer",
+    "status": "integer|null",
+    "error": "string|null",
+  },
+  "webhook_item": {
+    "id": "integer",
+    "url": "string",
+    "events": "code:WEBHOOK_EVENTS[]",
+    "enabled": "boolean",
+    "created_at": "integer",
+    "last_delivery": "shape:webhook_delivery|null",
+  },
   "webhook_list": {
-    "webhooks": "shape:webhook[]",
+    "webhooks": "shape:webhook_item[]",
   },
   "user": {
     "id": "integer",

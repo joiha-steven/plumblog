@@ -6,7 +6,8 @@ use super::kit::{
     Check, Got, T0, asc, eq, fails, media, ok, post, save, that, update, user, version, version_is,
 };
 use crate::{
-    MAX_PAGE, MediaQuery, NewSeries, PostKind, PostOrder, PostQuery, PostStatus, Series, Store, Tag,
+    MAX_PAGE, MediaQuery, NewSeries, PostKind, PostOrder, PostQuery, PostStatus, Series, Store,
+    Tag, TagCursor,
 };
 
 fn page(before: Option<(i64, MediaId)>, missing_alt_only: bool, limit: u32) -> MediaQuery {
@@ -18,25 +19,26 @@ fn page(before: Option<(i64, MediaId)>, missing_alt_only: bool, limit: u32) -> M
     }
 }
 
-/// `tags_page` / `series_page`: slug order (not name or insertion order), 101 rows over two
-/// pages at the cap with the probe row intact, a cursor past the end, a limit of 0, and the
-/// by-id reads.
+/// `tags_page` by display name, `series_page` by slug (not insertion order): 101 rows over
+/// two pages at the cap with the probe row intact, a cursor after a deleted row, a cursor past
+/// the end, a limit of 0, and the by-id reads.
 pub async fn taxonomy_paging<S: Store>(db: &S) -> Check {
-    let (empty, more) = ok("tags_page empty", db.tags_page(None, 10).await)?;
-    eq!("empty page", (empty.len(), more), (0, false))?;
-    // Names run against slugs, and insertion runs against both.
+    let (empty, next) = ok("tags_page empty", db.tags_page(None, 10).await)?;
+    eq!("empty page", (empty.len(), next), (0, None))?;
+    // Names run against slugs ("N 9" < "N 10": numbers by value), and insertion runs against
+    // both.
     let mut slugs = Vec::new();
     for i in (0..101).rev() {
         let slug = format!("t{i:03}");
         ok(
             "ensure_tag",
-            db.ensure_tag(&slug, &format!("N{}", 100 - i)).await,
+            db.ensure_tag(&slug, &format!("N {}", 100 - i)).await,
         )?;
         ok(
             "create_series",
             db.create_series(NewSeries {
                 slug: slug.clone(),
-                title: format!("N{}", 100 - i),
+                title: format!("N {}", 100 - i),
                 description: String::new(),
             })
             .await,
@@ -45,40 +47,50 @@ pub async fn taxonomy_paging<S: Store>(db: &S) -> Check {
     }
     slugs.sort();
     let first = slugs[..100].to_vec();
+    // "N 0" is t100, "N 100" is t000.
+    let by_name: Vec<String> = slugs.iter().rev().cloned().collect();
 
-    let (p1, more) = ok("tags_page 1", db.tags_page(None, MAX_PAGE).await)?;
+    let (p1, next) = ok("tags_page 1", db.tags_page(None, MAX_PAGE).await)?;
     eq!(
-        "tags page 1 slugs",
+        "tags page 1 is in name order",
         p1.iter().map(|t| t.slug.clone()).collect::<Vec<_>>(),
-        first.clone()
+        by_name[..100].to_vec()
     )?;
-    that("tags page 1 has more", more)?;
-    let (p2, more) = ok(
-        "tags_page 2",
-        db.tags_page(Some(&p1[99].slug), MAX_PAGE).await,
+    let Some(next) = next else {
+        return Err("tags page 1 has no next cursor".into());
+    };
+    eq!("the cursor is the last row's id", next.id, p1[99].id)?;
+    let (p2, more) = ok("tags_page 2", db.tags_page(Some(&next), MAX_PAGE).await)?;
+    eq!("tags page 2", (p2.len(), more), (1, None))?;
+    eq!("tags page 2 slug", p2[0].slug, by_name[100])?;
+    let (_, from_first) = ok("tags_page 1 of 1", db.tags_page(None, 1).await)?;
+    let (exact, more) = ok(
+        "tags_page exact",
+        db.tags_page(from_first.as_ref(), 100).await,
     )?;
-    eq!("tags page 2", (p2.len(), more), (1, false))?;
-    eq!("tags page 2 slug", p2[0].slug.as_str(), slugs[100].as_str())?;
-    let (exact, more) = ok("tags_page exact", db.tags_page(Some("t000"), 100).await)?;
     eq!(
         "a page that ends the list has no more",
         (exact.len(), more),
-        (100, false)
+        (100, None)
     )?;
-    // A cursor is a slug value, not a row: deleting the last row of a page between two
+    // A cursor is a key value, not a row: deleting the last row of a page between two
     // requests must not stop the walk.
     ok("delete_tag", db.delete_tag(p1[99].id).await)?;
     let (after_gone, more) = ok(
         "tags_page after a deleted cursor",
-        db.tags_page(Some(&p1[99].slug), MAX_PAGE).await,
+        db.tags_page(Some(&next), MAX_PAGE).await,
     )?;
     eq!(
         "walk continues past a deleted cursor",
         (after_gone.iter().map(|t| t.id).collect::<Vec<_>>(), more),
-        (vec![p2[0].id], false)
+        (vec![p2[0].id], None)
     )?;
-    let (none, more) = ok("tags_page past", db.tags_page(Some("t100"), 5).await)?;
-    eq!("past the end", (none.len(), more), (0, false))?;
+    let past = TagCursor {
+        sort_key: "~".into(),
+        id: TagId(i64::MAX),
+    };
+    let (none, more) = ok("tags_page past", db.tags_page(Some(&past), 5).await)?;
+    eq!("past the end", (none.len(), more), (0, None))?;
     let (zero, _) = ok("tags_page 0", db.tags_page(None, 0).await)?;
     eq!("limit 0 returns nothing", zero.len(), 0)?;
 
@@ -115,6 +127,115 @@ pub async fn taxonomy_paging<S: Store>(db: &S) -> Check {
         db.get_series(SeriesId(999_999)).await,
         ErrorCode::NotFound,
     )
+}
+
+fn owned(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// Slugs of every tag, walking `tags_page` `per` rows at a time.
+async fn walk_tags<S: Store>(db: &S, per: u32) -> Result<Vec<String>, String> {
+    let mut seen = Vec::new();
+    let mut cursor: Option<TagCursor> = None;
+    loop {
+        let (rows, next) = ok("tags_page walk", db.tags_page(cursor.as_ref(), per).await)?;
+        seen.extend(rows.iter().map(|t| t.slug.clone()));
+        match next {
+            Some(n) => cursor = Some(n),
+            None => return Ok(seen),
+        }
+        if seen.len() > 1000 {
+            return Err("tags_page walk does not end".into());
+        }
+    }
+}
+
+/// `tags_page` orders by display name with Vietnamese letters and tones and numbers by value;
+/// a rename moves a tag; rows an older Worker wrote (empty key) come first, by id, and a walk
+/// through them pages like any other key.
+pub async fn tags_by_name<S: Store>(db: &S) -> Check {
+    // Slug, name; inserted in this order, which is not the name order.
+    let rows = [
+        ("zebra", "Zebra"),
+        ("the-10", "Th\u{1ebb} 10"),
+        ("da-lat", "\u{110}\u{e0} L\u{1ea1}t"),
+        ("the-2", "Th\u{1ebb} 2"),
+        ("dua", "D\u{1eeb}a"),
+        ("an-vat", "\u{103}n v\u{1eb7}t"),
+        ("the-1", "Th\u{1ebb} 1"),
+        ("du-lich", "Du l\u{1ecb}ch"),
+        ("am-thuc", "\u{1ea8}m th\u{1ef1}c"),
+        ("the-100", "Th\u{1ebb} 100"),
+        ("a", "a"),
+        ("o-mai", "\u{d4} mai"),
+        ("ostrich", "Ostrich"),
+        ("ua", "\u{1af}a"),
+        ("uong", "U\u{1ed1}ng"),
+        ("emoji", "\u{1f35c} Ph\u{1edf}"),
+    ];
+    let mut ids = Vec::new();
+    for (slug, name) in rows {
+        ids.push(ok("ensure_tag", db.ensure_tag(slug, name).await)?);
+    }
+    let want = [
+        "a", "an-vat", "am-thuc", "du-lich", "dua", "da-lat", "ostrich", "o-mai", "the-1", "the-2",
+        "the-10", "the-100", "uong", "ua", "zebra", "emoji",
+    ];
+    eq!("name order", walk_tags(db, MAX_PAGE).await?, owned(&want))?;
+    eq!(
+        "name order, 3 per page",
+        walk_tags(db, 3).await?,
+        owned(&want)
+    )?;
+
+    // A rename moves the tag; the slug stays.
+    let zebra = ok("get_tag", db.get_tag(ids[0]).await)?;
+    ok(
+        "update_tag rename",
+        db.update_tag(&Tag {
+            name: "\u{102}n chay".into(),
+            ..zebra
+        })
+        .await,
+    )?;
+    let moved = [
+        "a", "zebra", "an-vat", "am-thuc", "du-lich", "dua", "da-lat", "ostrich", "o-mai", "the-1",
+        "the-2", "the-10", "the-100", "uong", "ua", "emoji",
+    ];
+    eq!(
+        "a rename moves the tag",
+        walk_tags(db, 4).await?,
+        owned(&moved)
+    )?;
+
+    // Rows with no key yet (an older Worker wrote them) come first, by id.
+    ok("raw key", db.put_tag_sort_key_raw(ids[11], "").await)?;
+    ok("raw key", db.put_tag_sort_key_raw(ids[1], "").await)?;
+    let mut legacy = vec!["the-10", "o-mai"];
+    legacy.extend(moved.iter().filter(|s| !["the-10", "o-mai"].contains(s)));
+    eq!(
+        "empty keys first, by id",
+        walk_tags(db, 1).await?,
+        owned(&legacy)
+    )?;
+    let (first, next) = ok("tags_page 1", db.tags_page(None, 1).await)?;
+    eq!("first row", first[0].slug.as_str(), "the-10")?;
+    eq!(
+        "a cursor on an empty key",
+        next.map(|c| (c.sort_key, c.id)),
+        Some((String::new(), ids[1]))
+    )?;
+    // Saving the tag again writes its key.
+    let the10 = ok("get_tag", db.get_tag(ids[1]).await)?;
+    ok("update_tag same name", db.update_tag(&the10).await)?;
+    let mut after = vec!["o-mai"];
+    after.extend(moved.iter().filter(|s| **s != "o-mai"));
+    eq!(
+        "an update writes the key",
+        walk_tags(db, 5).await?,
+        owned(&after)
+    )?;
+    Ok(())
 }
 
 pub async fn media_round_trip<S: Store>(db: &S) -> Check {
@@ -1042,4 +1163,193 @@ pub async fn reader_post_media_lists_body_media<S: Store>(db: &S) -> Check {
     eq!("another post's", rows.len(), 1)?;
     let none = ok("reader_post_media bare", db.reader_post_media(bare).await)?;
     eq!("no media", none.len(), 0)
+}
+
+/// The daily upload counter: the first reserve creates the day, later ones add up, a reserve
+/// that would pass the cap changes nothing (also on a new day, and exactly at the cap it
+/// fits), days are independent, and a release subtracts but never below 0. Two uploads at
+/// once are safe because each reserve is one statement; this case pins its arithmetic.
+pub async fn upload_usage_reserve_and_release<S: Store>(db: &S) -> Check {
+    const DAY: i64 = 20_000;
+    eq!(
+        "unused day",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        0
+    )?;
+    that(
+        "first reserve",
+        ok("reserve", db.reserve_upload_bytes(DAY, 600, 1000).await)?,
+    )?;
+    that(
+        "second reserve",
+        ok("reserve", db.reserve_upload_bytes(DAY, 300, 1000).await)?,
+    )?;
+    eq!(
+        "accumulated",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        900
+    )?;
+    that(
+        "over the cap is refused",
+        !ok("reserve", db.reserve_upload_bytes(DAY, 101, 1000).await)?,
+    )?;
+    eq!(
+        "refusal kept the row",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        900
+    )?;
+    that(
+        "exactly the cap fits",
+        ok("reserve", db.reserve_upload_bytes(DAY, 100, 1000).await)?,
+    )?;
+    eq!(
+        "at the cap",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        1000
+    )?;
+    eq!(
+        "next day starts at 0",
+        ok("upload_bytes", db.upload_bytes(DAY + 1).await)?,
+        0
+    )?;
+    that(
+        "a first reserve over the cap is refused",
+        !ok(
+            "reserve",
+            db.reserve_upload_bytes(DAY + 1, 1001, 1000).await,
+        )?,
+    )?;
+    eq!(
+        "refused first reserve wrote nothing",
+        ok("upload_bytes", db.upload_bytes(DAY + 1).await)?,
+        0
+    )?;
+    that(
+        "the next day has its own cap",
+        ok(
+            "reserve",
+            db.reserve_upload_bytes(DAY + 1, 1000, 1000).await,
+        )?,
+    )?;
+    fails(
+        "negative reserve",
+        db.reserve_upload_bytes(DAY, -1, 1000).await,
+        ErrorCode::InvalidInput,
+    )?;
+    ok("release", db.release_upload_bytes(DAY, 400).await)?;
+    eq!(
+        "released",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        600
+    )?;
+    that(
+        "released bytes can be used again",
+        ok("reserve", db.reserve_upload_bytes(DAY, 400, 1000).await)?,
+    )?;
+    ok("release", db.release_upload_bytes(DAY, 5000).await)?;
+    eq!(
+        "release stops at 0",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        0
+    )?;
+    ok(
+        "release unknown day",
+        db.release_upload_bytes(DAY + 9, 10).await,
+    )?;
+    eq!(
+        "release made no row",
+        ok("upload_bytes", db.upload_bytes(DAY + 9).await)?,
+        0
+    )?;
+    eq!(
+        "other day untouched",
+        ok("upload_bytes", db.upload_bytes(DAY + 1).await)?,
+        1000
+    )?;
+    Ok(())
+}
+
+/// `top_tags`: nothing on an empty store; unused tags only set `more`; posts of kind post
+/// that are not trashed count, ordered by count then name; at most `TOP_TAGS` answered.
+pub async fn top_tags_counts<S: Store>(db: &S) -> Check {
+    let names = async || {
+        let (used, more) = ok("top_tags", db.top_tags().await)?;
+        let got: Vec<(String, i64, bool)> = used
+            .into_iter()
+            .map(|u| (u.tag.name, u.posts, u.capped))
+            .collect();
+        Ok::<_, String>((got, more))
+    };
+    eq!("empty store", names().await?, (vec![], false))?;
+    let alice = user(db, "alice").await?;
+    let tag = async |slug: &str| {
+        ok(
+            "ensure_tag",
+            db.ensure_tag(slug, &slug.to_uppercase()).await,
+        )
+    };
+    let (ta, tb, tc, td) = (
+        tag("a").await?,
+        tag("b").await?,
+        tag("c").await?,
+        tag("d").await?,
+    );
+    eq!("unused tags", names().await?, (vec![], true))?;
+
+    let mut seq = 0;
+    let mut tagged = async |tags: Vec<TagId>, kind: PostKind, status: PostStatus| {
+        seq += 1;
+        let mut new = post(alice, "en", &format!("p{seq}"), status);
+        new.kind = kind;
+        new.tag_ids = tags;
+        save(db, new).await
+    };
+    tagged(vec![ta, tb], PostKind::Post, PostStatus::Draft).await?;
+    tagged(vec![ta], PostKind::Post, PostStatus::Published).await?;
+    tagged(vec![ta, td], PostKind::Post, PostStatus::Scheduled).await?;
+    let gone = tagged(vec![tb], PostKind::Post, PostStatus::Published).await?;
+    tagged(vec![tc], PostKind::Page, PostStatus::Published).await?;
+    ok("trash_post", db.trash_post(gone, T0 + 1).await)?;
+    let row = |name: &str, n: i64| (name.to_owned(), n, false);
+    eq!(
+        "counted, ordered, pages and trash left out",
+        names().await?,
+        (vec![row("A", 3), row("B", 1), row("D", 1)], true)
+    )?;
+
+    let mut extra = Vec::new();
+    for i in 0..8 {
+        extra.push(tag(&format!("x{i}")).await?);
+    }
+    tagged(extra, PostKind::Post, PostStatus::Draft).await?;
+    let (got, more) = names().await?;
+    eq!(
+        "capped at TOP_TAGS",
+        (got.len(), more),
+        (crate::TOP_TAGS, true)
+    )?;
+    eq!("most used first", got[0].clone(), row("A", 3))
+}
+
+/// `top_tags` ties: equal hits pick the lower tag ids as candidates, equal counts sort by name
+/// (then id), in every store. Names run against ids so the two rules give different answers.
+pub async fn top_tags_ties<S: Store>(db: &S) -> Check {
+    let alice = user(db, "alice").await?;
+    let mut ids = Vec::new();
+    for i in 1..=14 {
+        let id = ok(
+            "ensure_tag",
+            db.ensure_tag(&format!("t{i:02}"), &format!("N{:02}", 15 - i))
+                .await,
+        )?;
+        ids.push(id);
+    }
+    let mut p = post(alice, "en", "all-tags", PostStatus::Draft);
+    p.tag_ids = ids;
+    save(db, p).await?;
+    let (used, more) = ok("top_tags", db.top_tags().await)?;
+    let names: Vec<String> = used.iter().map(|u| u.tag.name.clone()).collect();
+    // Candidates: the 12 lowest ids (names N14..N03); answered: the first 8 of those by name.
+    let want: Vec<String> = (3..=10).map(|n| format!("N{n:02}")).collect();
+    eq!("ties", (names, more), (want, true))
 }

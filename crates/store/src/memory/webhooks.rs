@@ -2,8 +2,8 @@ use plumblog_model::{Error, ErrorCode, Result};
 
 use super::{MemoryStore, conflict, count, invalid, next_rowid, not_found};
 use crate::{
-    AttemptResult, Delivery, DeliveryStore, MAX_WEBHOOKS, NewDelivery, NewWebhook, Webhook,
-    WebhookStore, page_len,
+    AttemptResult, Delivery, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery, NewWebhook,
+    Webhook, WebhookStore, page_len,
 };
 
 fn limit() -> Error {
@@ -43,6 +43,32 @@ impl WebhookStore for MemoryStore {
         Ok(self.read(|s| s.webhooks.values().cloned().collect()))
     }
 
+    async fn list_webhooks_with_last_delivery(
+        &self,
+    ) -> Result<Vec<(Webhook, Option<LastDelivery>)>> {
+        Ok(self.read(|s| {
+            s.webhooks
+                .values()
+                .map(|w| {
+                    let last = s
+                        .deliveries
+                        .values()
+                        .rev()
+                        .find(|d| d.webhook_id == w.id)
+                        .map(|d| LastDelivery {
+                            event: d.event.clone(),
+                            created_at_ms: d.created_at_ms,
+                            attempts: d.attempts,
+                            next_at_ms: d.next_at_ms,
+                            last_status: d.last_status,
+                            last_error: d.last_error.clone(),
+                        });
+                    (w.clone(), last)
+                })
+                .collect()
+        }))
+    }
+
     async fn update_webhook(&self, webhook: &Webhook) -> Result<()> {
         self.write(|s| {
             let w = s
@@ -54,6 +80,17 @@ impl WebhookStore for MemoryStore {
                 ..webhook.clone()
             };
             Ok(())
+        })
+    }
+
+    async fn set_webhook_secret(&self, id: i64, secret: &str) -> Result<Webhook> {
+        self.write(|s| {
+            let w = s
+                .webhooks
+                .get_mut(&id)
+                .ok_or_else(|| not_found("webhook", id))?;
+            secret.clone_into(&mut w.secret);
+            Ok(w.clone())
         })
     }
 

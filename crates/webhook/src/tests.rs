@@ -10,8 +10,8 @@ use std::task::{Context, Poll, Waker};
 use plumblog_model::{Error, ErrorCode, PostId, RequestId, Result};
 use plumblog_store::memory::MemoryStore;
 use plumblog_store::{
-    AttemptResult, Delivery, DeliveryStore, LogQuery, LogStore, NewDelivery, NewWebhook,
-    PostStatus, Webhook, WebhookStore,
+    AttemptResult, Delivery, DeliveryStore, LastDelivery, LogQuery, LogStore, NewDelivery,
+    NewWebhook, PostStatus, Webhook, WebhookStore,
 };
 use plumblog_syslog::{Event, EventKind, LogSink, Scope, Severity};
 
@@ -265,8 +265,16 @@ impl WebhookStore for NoReads {
     async fn list_webhooks(&self) -> Result<Vec<Webhook>> {
         Err(Error::new(ErrorCode::Storage, "D1 unavailable"))
     }
+    async fn list_webhooks_with_last_delivery(
+        &self,
+    ) -> Result<Vec<(Webhook, Option<LastDelivery>)>> {
+        Err(Error::new(ErrorCode::Storage, "D1 unavailable"))
+    }
     async fn update_webhook(&self, w: &Webhook) -> Result<()> {
         self.0.update_webhook(w).await
+    }
+    async fn set_webhook_secret(&self, id: i64, secret: &str) -> Result<Webhook> {
+        self.0.set_webhook_secret(id, secret).await
     }
     async fn delete_webhook(&self, id: i64) -> Result<()> {
         self.0.delete_webhook(id).await
@@ -378,14 +386,102 @@ fn rotate_replaces_the_secret() {
     let made = create(&db, &cr, &[WebhookEvent::PostPublished]);
     let before = webhooks(&db)[0].clone();
     let again = run(rotate_secret(&db, &cr, Some(&key()), made.id)).unwrap();
-    assert_ne!(again, made.secret);
+    assert!(again.secret.starts_with("whsec_"), "{}", again.secret);
+    assert_ne!(again.secret, made.secret);
     let after = webhooks(&db)[0].clone();
     assert_ne!(after.secret, before.secret);
+    assert!(!after.secret.contains(&again.secret), "stored unsealed");
+    assert_eq!(again.webhook, after);
+    assert_eq!(again.id, made.id);
     assert_eq!((after.url, after.events), (before.url, before.events));
     let e = run(rotate_secret(&db, &cr, None, made.id)).unwrap_err();
     assert_eq!(e.code, ErrorCode::WebhookKeyInvalid);
     let e = run(rotate_secret(&db, &cr, Some(&key()), made.id + 9)).unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);
+    assert_eq!(
+        webhooks(&db)[0].secret,
+        after.secret,
+        "a failed rotate wrote"
+    );
+}
+
+/// Like create: the answer comes from the write, so a failing read cannot lose the new secret
+/// after the old one stopped working.
+#[test]
+fn rotate_needs_no_read() {
+    let (db, cr) = (NoReads(MemoryStore::default()), FakeCrypto::default());
+    let made = create(&db.0, &cr, &[WebhookEvent::PostPublished]);
+    let again = run(rotate_secret(&db, &cr, Some(&key()), made.id)).unwrap();
+    let [saved] = webhooks(&db.0).try_into().unwrap();
+    assert_eq!(again.webhook, saved);
+    assert_ne!(again.secret, made.secret);
+}
+
+/// No overlap: a delivery that failed before the rotation is retried signed with the new
+/// secret only (the run opens the secret when it sends, not when it queues).
+#[test]
+fn retry_after_rotation_signs_with_the_new_secret() {
+    let (db, cr, http) = (
+        MemoryStore::default(),
+        FakeCrypto::default(),
+        FakeHttp::default(),
+    );
+    let made = create(&db, &cr, &[WebhookEvent::PostPublished]);
+    run(enqueue(&db, &cr, WebhookEvent::PostPublished, &post(), T)).unwrap();
+    http.answer(Ok(500));
+    assert_eq!(deliver(&db, &cr, &http, T, Some(&key())).failed, 1);
+    let new = run(rotate_secret(&db, &cr, Some(&key()), made.id)).unwrap();
+    http.sent.take();
+    let at = T + 11 * 60_000;
+    assert_eq!(deliver(&db, &cr, &http, at, Some(&key())).delivered, 1);
+    let [sent] = http.sent.take().try_into().unwrap();
+    assert_eq!(
+        header(&sent, "webhook-signature"),
+        sig_of(&sent, at, &new.secret)
+    );
+    assert_ne!(
+        header(&sent, "webhook-signature"),
+        sig_of(&sent, at, &made.secret)
+    );
+}
+
+/// A delivery queued before the rotation and not yet sent (attempts 0) goes out signed with
+/// the new secret only.
+#[test]
+fn queued_before_rotation_signs_with_the_new_secret() {
+    let (db, cr, http) = (
+        MemoryStore::default(),
+        FakeCrypto::default(),
+        FakeHttp::default(),
+    );
+    let made = create(&db, &cr, &[WebhookEvent::PostPublished]);
+    run(enqueue(&db, &cr, WebhookEvent::PostPublished, &post(), T)).unwrap();
+    let new = run(rotate_secret(&db, &cr, Some(&key()), made.id)).unwrap();
+    assert_eq!(deliver(&db, &cr, &http, T, Some(&key())).delivered, 1);
+    let [sent] = http.sent.take().try_into().unwrap();
+    assert_eq!(
+        header(&sent, "webhook-signature"),
+        sig_of(&sent, T, &new.secret)
+    );
+    assert_ne!(
+        header(&sent, "webhook-signature"),
+        sig_of(&sent, T, &made.secret)
+    );
+}
+
+fn header(sent: &Sent, k: &str) -> String {
+    sent.1.iter().find(|(n, _)| *n == k).unwrap().1.clone()
+}
+
+/// The signature `whsec` gives this request under the fake HMAC.
+fn sig_of(sent: &Sent, at: i64, whsec: &str) -> String {
+    let secret = Secret::parse_display(whsec).unwrap();
+    let mac = mix(&[
+        b"hmac",
+        secret.bytes(),
+        format!("{}.{}.{}", header(sent, "webhook-id"), at / 1000, sent.2).as_bytes(),
+    ]);
+    format!("v1,{}", b64::encode(&mac))
 }
 
 #[test]
@@ -742,8 +838,16 @@ impl WebhookStore for NoClaims {
     async fn list_webhooks(&self) -> Result<Vec<Webhook>> {
         self.0.list_webhooks().await
     }
+    async fn list_webhooks_with_last_delivery(
+        &self,
+    ) -> Result<Vec<(Webhook, Option<LastDelivery>)>> {
+        self.0.list_webhooks_with_last_delivery().await
+    }
     async fn update_webhook(&self, w: &Webhook) -> Result<()> {
         self.0.update_webhook(w).await
+    }
+    async fn set_webhook_secret(&self, id: i64, secret: &str) -> Result<Webhook> {
+        self.0.set_webhook_secret(id, secret).await
     }
     async fn delete_webhook(&self, id: i64) -> Result<()> {
         self.0.delete_webhook(id).await

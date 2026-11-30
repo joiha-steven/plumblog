@@ -7,6 +7,8 @@ title_fallback = "Untitled site"
 page_failed = "This page cannot be shown right now. Please try again in a minute."
 # Plain text for a comment form posted to something that is not a public post.
 page_not_found = "This page does not exist."
+# Plain text for an anonymous search over the per-minute limit (HTTP 429).
+search_rate_limited = "Too many searches from your network in a short time. Please try again in a minute."
 
 [error.redirect]
 from_live = "A published page already lives at that address, so a redirect from it would hide the page. Unpublish or rename the page first."
@@ -25,6 +27,14 @@ too_complex = "This request holds too many items. Send less at a time."
 [error.user]
 # Demoting, disabling or deleting the only active owner is refused.
 last_owner = "The site needs at least one active owner. Make another user owner first."
+
+[error.api]
+# An API token or session sent more than 300 writes in a minute (HTTP 429).
+rate_limited = "Too many changes in a short time. Wait a minute, then try again."
+
+[error.media]
+# The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
+daily_quota = "This site takes at most {limit} of uploads a day, and {left} is left today. The limit resets at 00:00 UTC. The site owner can raise it with the setting upload_daily_bytes, from a signed-in session only, not with an API token."
 
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
@@ -51,6 +61,16 @@ settings = "Settings"
 account = "Account and options"
 # Under the account icon in the phone bar.
 me = "Account"
+# The sidebar's most used tags and its link to every tag.
+tags = "Tags"
+all_tags = "All tags"
+tags_failed = "Tags could not load."
+# A count that reached its cap: "1,000+" (the number is already formatted).
+at_least = "{n}+"
+# The trash as a place (sidebar item, list filter); a post's status is admin.status.trashed.
+trash = "Trash"
+# A tag as the sidebar and the filter chip name it.
+tag_name = "#{name}"
 
 [admin.role]
 owner = "Owner"
@@ -97,6 +117,8 @@ device_title = "On this device"
 restore = "Restore"
 restore_named = "Restore {title}"
 device_kept = "Kept on this device, {when}"
+empty_tag = "No posts with this tag"
+tag_clear = "Show posts with any tag"
 
 [admin.list.lc]
 # The status inside a sentence ("No {status} posts yet").
@@ -298,6 +320,7 @@ r2 = "R2 bucket {name}: {status}"
 bookmark = "Time Travel bookmark taken before migrating: {bookmark}"
 migrations_applied = "Database migrations applied: {list}"
 migrations_current = "Database migrations: up to date (latest {name})"
+tag_keys_written = "Tag sort keys updated: {count}"
 worker_created = "Worker {name}: created (a placeholder that answers 503 until `blog deploy`)"
 worker_reused = "Worker {name}: already there"
 marker_pending = "This Worker has no {binding} marker yet (made by an older blog setup); the next blog deploy adds it."
@@ -339,6 +362,7 @@ exporting = "Saving a copy of the database to backups/ (the site stays up; the r
 exported = "Database saved: {file} ({tables} tables, {rows} rows)"
 assets = "Static files: {uploaded} uploaded, {kept} already on Cloudflare"
 version = "Worker version uploaded: {version}"
+rate_limits_off = "Warning: Cloudflare refused the rate limit bindings, so search and API write limits are off for this version (the version was uploaded again without them). The daily upload cap still applies. Cloudflare said: {refusal}"
 previous = "Version serving the site until now: {version}"
 previous_none = "No version was serving the site yet."
 deployed = "Version {version} now serves all requests."
@@ -1069,6 +1093,7 @@ appearance_hint = "Choices the active theme offers. Readers see a change as soon
 theme_line = "Theme {name}, version {version}"
 theme_line_bare = "Theme {name}"
 unavailable = "The theme {name} did not load, so its options cannot be shown. Push the theme again, then come back here."
+unavailable_bare = "The theme did not load, so its options cannot be shown. Push the theme again, then come back here."
 no_options = "This theme has no options"
 no_options_hint = "There is nothing to change: the theme looks the way its author made it."
 default_label = "Default: {value}"
@@ -1276,6 +1301,24 @@ event_deleted = "Post removed"
 created = "Added {date}"
 state_on = "On"
 state_off = "Paused"
+last_none = "No deliveries yet"
+last_waiting = "Last delivery: {event}, queued {when}, waiting to be sent"
+last_sending = "Last delivery: {event}, queued {when}, being sent now"
+last_delivered = "Last delivery: {event}, queued {when}, delivered"
+last_delivered_status = "Last delivery: {event}, queued {when}, delivered (HTTP {status})"
+last_retrying = "Last delivery: {event}, queued {when}, will retry (attempt {attempts}: {reason})"
+last_failed = "Last delivery: {event}, queued {when}, gave up ({reason})"
+http = "HTTP {status}"
+fail_redirect = "the address redirected"
+fail_status = "the receiver answered with an error"
+fail_timeout = "no answer in time"
+fail_network = "could not connect"
+fail_url_blocked = "the address is no longer allowed"
+fail_key_invalid = "the signing key is not valid"
+fail_secret_unreadable = "the stored secret can't be read"
+fail_disabled = "the webhook was paused"
+fail_abandoned = "sending kept being cut short"
+fail_crypto = "signing failed"
 enabled_label = "Send events to {url}"
 on_toast = "Webhook is on"
 off_toast = "Webhook is paused"
@@ -1286,8 +1329,13 @@ delete_submit = "Delete webhook"
 delete_busy = "Deleting…"
 delete_toast = "Webhook deleted"
 gone_toast = "That webhook was already gone. The list is refreshed."
+rotate = "New secret"
+rotate_title = "Replace the signing secret?"
+rotate_hint = "The secret for {url} stops working at once. The receiving service will reject deliveries until you paste the new secret there."
+rotate_submit = "Make a new secret"
+rotate_busy = "Making…"
 secret_title = "Signing secret for {host}"
-secret_once = "Copy it now. It is shown only this once; if you lose it, delete the webhook and create a new one."
+secret_once = "Copy it now. It is shown only this once; if you lose it, make a new secret."
 secret_verify = "The receiver checks each call with this secret, as the Standard Webhooks specification describes (the webhook-id, webhook-timestamp and webhook-signature headers)."
 copy = "Copy"
 copied = "Copied."
@@ -1631,6 +1679,7 @@ error = "Error"
 comment_created = "Comment received"
 comment_moderated = "Comment moderated"
 media_missing_sizes = "Images without sizes"
+api_limit_refused = "Limit reached"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -1677,4 +1726,6 @@ pages_store_failed = "A page was shown but could not be saved for other regions;
 user_last_owner = "The last active owner was kept"
 pages_prerender_failed = "Pages could not be prepared in advance; readers still get them, the first visit is just slower"
 pages_cleanup_failed = "Old saved copies of pages could not be removed yet; the next run tries again"
+api_rate_limited = "Too many changes in a minute from one token or session"
+media_daily_quota = "The daily upload limit was reached"
 

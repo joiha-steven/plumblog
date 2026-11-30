@@ -26,8 +26,10 @@ export function syslogScreen(me: Me, api: Api): Child[] {
   const body = h("div", { class: "settings-box" });
   const load = (): void => {
     body.replaceChildren(loadingRows());
-    import("./screen").then(
-      (m) => m.mountSyslog({ find, body, api, role: me.role }),
+    // settings.ts is loaded here, not imported by screen.ts: a static import would pull it into a
+    // shared chunk and add a hop to every Settings section's load.
+    Promise.all([import("./screen"), import("../settings")]).then(
+      ([m, s]) => m.mountSyslog({ find, body, api, nav: s.settingsNav(me.role, "log") }),
       (e: unknown) => {
         // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
         console.error("admin: system log failed to load", e);

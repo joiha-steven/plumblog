@@ -60,7 +60,7 @@ pub use redirects::{
     MAX_HOPS, Redirect, RedirectHit, RedirectStore, default_lang, follow_redirects, from_is_live,
     normalize_from, normalize_to, other_spelling, post_key,
 };
-pub use settings::{OptionOwner, PluginState, SettingsStore};
+pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{
     ChallengePurpose, ChallengeStore, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY, LoginLimitStore,
     MAX_FAILURE_KEYS, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
@@ -69,11 +69,14 @@ pub use signin::{
     SETUP_CODE_HASH_KEY, SITE_ID_KEY, SITE_LANG_KEY, SetupStore, TURNSTILE_SITE_KEY,
     is_internal_setting, public_settings, setup_hash_json,
 };
-pub use taxonomy::{NewSeries, Series, Tag, TaxonomyStore};
+pub use taxonomy::{
+    NewSeries, Series, TAG_COUNT_CAP, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW, TOP_TAGS, Tag, TagCursor,
+    TagUse, TaxonomyStore,
+};
 pub use users::{Admin, NewUser, ProfileUpdate, SiteStore, User, UserStore};
 pub use webhooks::{
-    AttemptResult, Delivery, DeliveryStore, MAX_WEBHOOKS, NewDelivery, NewWebhook, Webhook,
-    WebhookStore,
+    AttemptResult, Delivery, DeliveryState, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery,
+    NewWebhook, Webhook, WebhookStore,
 };
 
 /// Largest page any list query returns, so one request cannot read a whole table.

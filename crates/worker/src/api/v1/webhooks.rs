@@ -1,12 +1,13 @@
-//! Outgoing webhooks (issue #180): list, create, enable or disable, delete. Owner work
-//! (`settings.manage`), like the other site settings; an owner-scope token may do it too.
-//! The signing secret is shown once, in the create answer, and never logged: the system log
-//! gets the webhook id, its host and events, never its full URL (a path may carry a token).
+//! Outgoing webhooks (issues #180, #210): list, create, enable or disable, delete, rotate the
+//! secret. Owner work (`settings.manage`), like the other site settings; an owner-scope token may
+//! do it too. The signing secret is shown once, in the create or rotate answer, and never logged:
+//! the system log gets the webhook id, its host and events, never its full URL (a path may carry
+//! a token).
 
 use plumblog_model::{Error, ErrorCode, Result};
-use plumblog_store::{Webhook, WebhookStore};
+use plumblog_store::{LastDelivery, Webhook, WebhookStore};
 use plumblog_syslog::EventKind;
-use plumblog_webhook::{Policy, WebhookEvent, create_webhook, ssrf};
+use plumblog_webhook::{Policy, WebhookEvent, create_webhook, rotate_secret, ssrf};
 
 use super::Input;
 use super::export::invalid;
@@ -37,6 +38,27 @@ fn webhook_json(w: &Webhook, secret: Option<&str>) -> String {
         fields.push(("secret", Out::Str(s.to_owned())));
     }
     object(&fields)
+}
+
+/// Key for key as `shape::WEBHOOK_DELIVERY`. Named one by one: the payload is never read, so it
+/// cannot reach the answer.
+fn delivery_json(d: &LastDelivery) -> String {
+    object(&[
+        ("event", Out::Str(d.event.clone())),
+        ("created_at", Out::Int(d.created_at_ms)),
+        ("state", Out::Str(d.state().as_str().to_owned())),
+        ("attempts", Out::Int(d.attempts)),
+        ("status", d.last_status.map_or(Out::Null, Out::Int)),
+        ("error", d.last_error.clone().map_or(Out::Null, Out::Str)),
+    ])
+}
+
+/// A list item: [`webhook_json`] and `"last_delivery"` last (`shape::WEBHOOK_ITEM`).
+fn item_json(w: &Webhook, last: Option<&LastDelivery>) -> String {
+    let mut j = webhook_json(w, None);
+    j.pop(); // the closing brace
+    let d = last.map_or_else(|| "null".to_owned(), delivery_json);
+    format!("{j},\"last_delivery\":{d}}}")
 }
 
 /// The `events` field: a non-empty array of known codes.
@@ -83,14 +105,14 @@ async fn log(ctx: &Ctx, p: &Principal, w: &Webhook, action: &str) {
     ctx.syslog(event).await;
 }
 
-/// `GET /api/v1/webhooks`: every webhook by id, never a secret.
+/// `GET /api/v1/webhooks`: every webhook by id with its newest delivery, never a secret.
 pub async fn list(ctx: &Ctx) -> Result<Reply> {
     let items: Vec<String> = ctx
         .store
-        .list_webhooks()
+        .list_webhooks_with_last_delivery()
         .await?
         .iter()
-        .map(|w| webhook_json(w, None))
+        .map(|(w, last)| item_json(w, last.as_ref()))
         .collect();
     Ok(Reply::json(
         200,
@@ -175,10 +197,40 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     Ok(Reply::empty())
 }
 
+/// `POST /api/v1/webhooks/{id}/secret`: 200 with the webhook as written and its new `whsec_`
+/// secret, once. The old secret stops working at once (no overlap, docs/ARCHITECTURE.md).
+/// One write, no read after it: a failed read would lose the only copy of the new secret.
+pub async fn rotate(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    let raw = raw_key(&ctx.env);
+    let made = match rotate_secret(&ctx.store, &WebCrypto, raw.as_deref(), input.id()).await {
+        Ok(m) => m,
+        Err(e) => {
+            let rid = ctx.request_id.as_str();
+            if e.code == ErrorCode::WebhookKeyInvalid {
+                worker::console_error!("[{rid}] webhook.rotate failed: {e}");
+                // The owner must set the Worker secret: say so where they look.
+                let event = p
+                    .event(ctx, EventKind::Error)
+                    .subject("webhook.rotate_secret")
+                    .error(e.code);
+                ctx.syslog(event).await;
+            } else if e.code != ErrorCode::NotFound {
+                worker::console_error!("[{rid}] webhook.rotate failed: {e}");
+            }
+            return Err(e);
+        }
+    };
+    log(ctx, p, &made.webhook, "webhook.secret_rotated").await;
+    Ok(Reply::json(
+        200,
+        webhook_json(&made.webhook, Some(&made.secret)),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::webhook_json;
-    use plumblog_store::Webhook;
+    use super::{item_json, webhook_json};
+    use plumblog_store::{LastDelivery, Webhook};
 
     fn row() -> Webhook {
         Webhook {
@@ -203,5 +255,26 @@ mod tests {
         let made = webhook_json(&row(), Some("whsec_x"));
         assert!(made.ends_with(r#","secret":"whsec_x"}"#), "{made}");
         assert!(!made.contains("sealed"), "{made}");
+    }
+
+    /// The list item carries the delivery's state and error, and nothing that could be a
+    /// payload or secret.
+    #[test]
+    fn item_shows_the_last_delivery_only() {
+        assert!(item_json(&row(), None).ends_with(r#","last_delivery":null}"#));
+        let last = LastDelivery {
+            event: "post.published".into(),
+            created_at_ms: 5,
+            attempts: 2,
+            next_at_ms: Some(9),
+            last_status: Some(500),
+            last_error: Some("status".into()),
+        };
+        let j = item_json(&row(), Some(&last));
+        assert!(
+            j.ends_with(r#","last_delivery":{"event":"post.published","created_at":5,"state":"retrying","attempts":2,"status":500,"error":"status"}}"#),
+            "{j}"
+        );
+        assert!(!j.contains("secret") && !j.contains("payload"), "{j}");
     }
 }

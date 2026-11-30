@@ -13,7 +13,11 @@ cd "$(dirname "$0")/.."
 
 # Budgets, gzip -9 bytes. Shell: what every admin page loads. Chunks: each lazily loaded part
 # (the editor lands as one). CSS: the whole admin stylesheet.
-SHELL_JS_BUDGET=$((35 * 1024))
+# Shell: 32.4 KB when set to 33 KB (#229). Every KB here is paid on every page's LCP path (the UI
+# text alone is ~13 KB, past the TCP slow-start window), and #208 grew it 2.7 KB with no failure
+# under the old 35 KB. The 1.3 KB margin fits a small fix, not a feature: raise it in the same
+# commit that adds the feature, saying why, after looking at the per-file lines the build prints.
+SHELL_JS_BUDGET=$((33 * 1024))
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
@@ -140,10 +144,16 @@ for f in $shell_files; do
   [ "$f" = "$out/app.js" ] || echo "/admin/${f#"$out"/}"
 done | sort > "$preload"
 shell_size=0
-for f in $shell_files; do shell_size=$((shell_size + $(gz "$f"))); done
+for f in $shell_files; do
+  s=$(gz "$f"); shell_size=$((shell_size + s))
+  echo "admin-build:   shell file ${f#"$out"/} gzip = $s bytes"
+done
 # Plus one language's text, which every page loads too: the largest.
 text_size=0
-for f in "$out"/i18n/*.js; do s=$(gz "$f"); [ "$s" -le "$text_size" ] || text_size=$s; done
+for f in "$out"/i18n/*.js; do
+  s=$(gz "$f"); [ "$s" -le "$text_size" ] || text_size=$s
+  echo "admin-build:   text $(basename "$f") gzip = $s bytes"
+done
 shell_size=$((shell_size + text_size))
 echo "admin-build: shell ($(echo $shell_files | wc -w | tr -d ' ') files + text $text_size) gzip = $shell_size bytes (budget $SHELL_JS_BUDGET)"
 [ "$shell_size" -le "$SHELL_JS_BUDGET" ] || over+="shell $shell_size > $SHELL_JS_BUDGET; "
@@ -151,6 +161,25 @@ for f in "$out"/chunks/*.js; do
   [ -e "$f" ] || continue
   case " $(echo $shell_files) " in *" $f "*) continue ;; esac
   check_size "$f" "$CHUNK_JS_BUDGET" "chunk"
+done
+# Soft guard, never a failure. Lighthouse's simulated mobile network lets a request send 3 TCP
+# segments (6 requests active: 4380 bytes) before it waits a round trip, so a Settings chunk on
+# the LCP path whose transfer size (gzip, as served) is over it costs one more 150 ms round
+# trip. That cost issue #223 its 100. The response headers count too (about 250 bytes measured),
+# so the guard adds them to the gzip size. Section chunks: settings, users, options, plugins, webhooks, comments.
+TCP_WINDOW=4380
+HEADERS=250
+node -e '
+  const m = require(process.argv[1]).outputs;
+  const re = /web\/admin\/src\/(settings|users(\/index)?|options\/index|options\/plugins|webhooks\/index|comments\/screen)\.ts$/;
+  for (const f of Object.keys(m)) if (re.test(m[f].entryPoint ?? "")) console.log(f);
+' "$PWD/$meta" | while read -r f; do
+  [ -e "$f" ] || continue
+  size=$(gz "$f")
+  echo "admin-build: settings section $(basename "$f") gzip = $size bytes (one TCP window $TCP_WINDOW, minus ~$HEADERS of headers)"
+  if [ $((size + HEADERS)) -gt "$TCP_WINDOW" ]; then
+    echo "admin-build: WARNING: $(basename "$f") is over one TCP window ($size + $HEADERS > $TCP_WINDOW): on the LCP path it costs a round trip in Lighthouse mobile"
+  fi
 done
 # The auth part: its entry chunks and every chunk they import statically, minus the shell.
 auth_files=$(node -e '

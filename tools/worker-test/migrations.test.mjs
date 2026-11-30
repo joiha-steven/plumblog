@@ -277,6 +277,36 @@ test("media after every migration: sha256 unique per uploader, NULLs distinct, l
   }
 });
 
+// 0014 (rate limits): applied and recorded like every migration (`blog deploy` tracks them
+// the way wrangler does); upload_usage has one row per day, never negative; log_claims takes a
+// caller's minute once (INSERT OR IGNORE writes nothing the second time); a re-run changes nothing.
+test("upload_usage and log_claims after every migration: recorded, one row per day or claim, bytes >= 0", () => {
+  const db = makeStateDir();
+  try {
+    wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", db.dir]);
+    const names = query(db.dir, "SELECT name FROM d1_migrations").map((r) => r.name);
+    assert.ok(names.includes("0014_rate_limits.sql"), JSON.stringify(names));
+    assert.deepEqual(
+      query(db.dir, "PRAGMA table_info(upload_usage)").map((c) => [c.name, c.type, c.pk]),
+      [["day", "INTEGER", 1], ["bytes", "INTEGER", 0]],
+    );
+    const run = (sql) => d1Exec(db.dir, sql);
+    run("INSERT INTO upload_usage (day, bytes) VALUES (20000, 5)");
+    assert.throws(() => run("INSERT INTO upload_usage (day, bytes) VALUES (20000, 6)"), /UNIQUE|PRIMARY/i);
+    assert.throws(() => run("INSERT INTO upload_usage (day, bytes) VALUES (20001, -1)"), /CHECK/i);
+    run("INSERT OR IGNORE INTO log_claims (key, minute) VALUES ('write:token:1', 7)");
+    run("INSERT OR IGNORE INTO log_claims (key, minute) VALUES ('write:token:1', 7)");
+    run("INSERT OR IGNORE INTO log_claims (key, minute) VALUES ('write:token:2', 7)");
+    assert.throws(() => run("INSERT INTO log_claims (key, minute) VALUES ('write:token:1', 7)"), /UNIQUE|PRIMARY/i);
+    assert.equal(query(db.dir, "SELECT COUNT(*) AS n FROM log_claims")[0].n, 2);
+    executeFile(db.dir, join(MIGRATIONS, "0014_rate_limits.sql"));
+    assert.deepEqual(query(db.dir, "SELECT day, bytes FROM upload_usage"), [{ day: 20000, bytes: 5 }], "a re-run keeps the rows");
+    assert.equal(query(db.dir, "SELECT COUNT(*) AS n FROM log_claims")[0].n, 2, "a re-run keeps the claims");
+  } finally {
+    db.remove();
+  }
+});
+
 // The default theme was renamed `minimal` -> `spring` after schema 8: a site that saved theme
 // options under `minimal` must find them under `spring` once the later migrations ran.
 test("theme options saved under minimal are under spring after the upgrade", () => {

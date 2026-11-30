@@ -32,6 +32,10 @@ fn description(r: &Route) -> String {
         d.push_str("; may need ");
         d.push_str(&also.join(", "));
     }
+    // An AI client must know the secret in this answer is the only copy it will ever see.
+    if r.response == "webhook_created" {
+        d.push_str("; returns the signing secret once: store it, it cannot be read again");
+    }
     d
 }
 
@@ -276,6 +280,23 @@ mod tests {
             call("post_create", &post).unwrap_err().0,
             ErrorCode::BodyTooLarge
         );
+    }
+
+    /// An AI client must learn from the tool list that the webhook secret is shown once.
+    #[test]
+    fn secret_tools_say_the_secret_is_shown_once() {
+        let all = list(|_| true);
+        for name in ["webhook_create", "webhook_rotate_secret"] {
+            let after = all
+                .split(&format!(r#""name":"{name}","description":""#))
+                .nth(1)
+                .unwrap_or_default();
+            let desc = after.split('"').next().unwrap_or_default();
+            assert!(
+                desc.contains("returns the signing secret once: store it, it cannot be read again"),
+                "{name}: {desc}"
+            );
+        }
     }
 
     #[test]

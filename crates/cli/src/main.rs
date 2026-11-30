@@ -30,14 +30,16 @@ const GENERATED: &[Generated] = &[
 /// `blog guide api`: the Worker's `/api/v1` route table, the same data that routes requests
 /// and answers `GET /api/v1/reference`.
 fn api_reference() -> String {
-    use plumblog_model::api::{Access, MAX_LIMIT, ROUTES};
+    use plumblog_model::api::{Access, INT_SETTINGS, MAX_LIMIT, ROUTES, RouteId};
     let mut o = format!(
         "# HTTP API v1\n\n\
          JSON over HTTPS. Send `Authorization: Bearer plb_...` (an API token) or use the admin \
          session. Errors: `{{\"error\": \"<code>\", \"field\": \"<name>\"}}` (`field` only for input \
          errors). Lists page with an opaque `cursor` (`next_cursor` of the previous page) and \
          `limit` <= {MAX_LIMIT}; follow `next_cursor` until it is null, as a filtered page (such as \
-         `missing_sizes=true`) may be short or empty before the end. Integers only, no floats. `GET /api/v1/reference` serves this \
+         `missing_sizes=true`) may be short or empty before the end; a 400 `input.invalid` on \
+         `cursor` (one kept across an upgrade, or made up) means start again from the first page. \
+         Tags list in display-name order, series by slug. Integers only, no floats. `GET /api/v1/reference` serves this \
          table as JSON.\n"
     );
     for r in ROUTES {
@@ -64,6 +66,9 @@ fn api_reference() -> String {
                 "session only (API tokens get 403) for keys: {}",
                 r.session_only_keys.join(", ")
             );
+        }
+        if !r.note.is_empty() {
+            let _ = writeln!(o, "note: {}", r.note);
         }
         let _ = writeln!(
             o,
@@ -96,6 +101,15 @@ fn api_reference() -> String {
                 f.ty.as_str(),
                 f.at.as_str()
             );
+        }
+        if r.id == RouteId::SettingPut {
+            for s in INT_SETTINGS {
+                let _ = writeln!(
+                    o,
+                    "checked key `{}`: integer {}..={}, default {} while unset",
+                    s.key, s.min, s.max, s.default
+                );
+            }
         }
     }
     o
@@ -1221,11 +1235,16 @@ mod tests {
         ));
         assert_eq!(
             text.matches(
-                "session only (API tokens get 403) for keys: origin, turnstile_site_key\n"
+                "session only (API tokens get 403) for keys: origin, turnstile_site_key, \
+                 upload_daily_bytes\n"
             )
             .count(),
             2
         );
+        assert!(text.contains(
+            "checked key `upload_daily_bytes`: integer 0..=1099511627776, default 2147483648 \
+             while unset\n"
+        ));
         assert!(guide_list(&en()).contains("api"));
     }
 

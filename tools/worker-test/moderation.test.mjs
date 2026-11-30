@@ -229,7 +229,7 @@ test("MCP lists the moderation tools for the owner", async () => {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   });
   const names = (await res.json()).result.tools.map((t) => t.name);
-  for (const n of ["comment_queue", "comment_counts", "comment_moderate", "comment_delete", "webhook_list", "webhook_create", "webhook_update", "webhook_delete"]) {
+  for (const n of ["comment_queue", "comment_counts", "comment_moderate", "comment_delete", "webhook_list", "webhook_create", "webhook_update", "webhook_delete", "webhook_rotate_secret"]) {
     assert.ok(names.includes(n), n);
   }
 });

@@ -153,3 +153,15 @@ fn publish_search_rename_and_failed_save() {
     next.after = Some(PostOrder::UpdatedDesc.cursor(&page[0]));
     assert_eq!(run(s.list_posts(&next)).unwrap()[0].id, id);
 }
+
+/// Like D1, each status count stops at `COUNT_CAP`.
+#[test]
+fn post_counts_stop_at_the_cap() {
+    let s = MemoryStore::default();
+    let u = user(&s, "alice");
+    for i in 0..=crate::COUNT_CAP {
+        run(s.save_post(post(u, &format!("d{i}"), PostStatus::Draft))).unwrap();
+    }
+    let c = run(s.count_posts_by_status(None, None)).unwrap();
+    assert_eq!((c.draft, c.published), (crate::COUNT_CAP, 0));
+}

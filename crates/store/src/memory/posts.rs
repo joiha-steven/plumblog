@@ -65,6 +65,14 @@ impl PostStore for MemoryStore {
                     counts.add(p.status, 1);
                 }
             }
+            for n in [
+                &mut counts.draft,
+                &mut counts.scheduled,
+                &mut counts.published,
+                &mut counts.trashed,
+            ] {
+                *n = (*n).min(crate::COUNT_CAP);
+            }
             Ok(counts)
         })
     }
