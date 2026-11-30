@@ -4,12 +4,14 @@
 //! times. A case returns `Err` instead of panicking: a panic in wasm aborts the Worker.
 
 mod accounts;
+mod counts;
 mod deliveries;
 mod export;
 mod find;
 mod kit;
 mod library;
 mod listing;
+mod moves;
 mod posts;
 mod reader;
 mod reset;
@@ -109,6 +111,17 @@ cases! {
     library::series_round_trip,
     library::series_links_and_versions,
     library::series_delete_stales_editors,
+    moves::taxon_usage_counts,
+    moves::tag_usage_is_not_capped,
+    moves::tag_merge_moves_links,
+    moves::series_merge_appends_in_order,
+    moves::taxon_slug_change_redirects,
+    moves::taxon_rename_refusals_write_nothing,
+    moves::taxon_rename_with_a_stale_slug_retries,
+    moves::redirects_page_keyset,
+    moves::redirect_replace_same_row,
+    moves::redirect_replace_moves,
+    moves::redirect_reversal,
     posts::post_insert_and_update,
     posts::post_save_errors,
     posts::post_save_is_atomic,
@@ -146,7 +159,10 @@ cases! {
     reader::reader_feed_and_sitemap,
     reader::reader_indexes_and_related,
     reader::reader_related_is_bounded,
-    reader::reader_presence_window,
+    counts::reader_counts_follow_post_status,
+    counts::reader_counts_follow_post_edits,
+    counts::reader_counts_follow_taxonomy_writes,
+    counts::reader_presence_is_exact,
     find::search_vietnamese,
     find::search_scope_and_order,
     find::search_hostile_input,

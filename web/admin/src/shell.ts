@@ -22,13 +22,18 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
   const link = (to: keyof typeof HREF, ic: IconName, label: string, ...extra: HTMLElement[]) =>
     h(
       "a",
-      { href: HREF[to], "aria-current": (to === "posts" ? postsHere : screen === to || (to === "settings" && inSettings(screen))) ? "page" : null },
+      {
+        href: HREF[to],
+        "aria-current": (to === "posts" ? postsHere : screen === to || (to === "settings" && inSettings(screen))) ? "page" : null,
+        // Tags and series: their sub-item is current; on the icon rail, where sub-items are hidden, Posts shows it.
+        class: to === "posts" && (screen === "tags" || screen === "series") ? "in-sub" : null,
+      },
       icon(ic),
       h("span", { class: "lbl" }, label),
       ...extra,
     );
   // Only a signed-in sidebar has counts and tags: the API needs the session.
-  const side = me ? sideNav(screen === "posts") : undefined;
+  const side = me ? sideNav(screen) : undefined;
   const meButton = h(
     "button",
     {

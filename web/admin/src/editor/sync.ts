@@ -37,6 +37,9 @@ import { toast } from "../ui";
 import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft } from "./drafts";
 import { fieldSaveError } from "./fields-logic";
 import { NO_FIELDS, type Text, createFields, fieldsInput, sameText as same, textOf } from "./meta";
+import { slugify } from "./slug";
+
+export { slugify };
 
 export interface SyncHost {
   api: Api;
@@ -88,7 +91,6 @@ export interface Sync {
   stop(): void;
 }
 
-const MAX_SLUG = 100;
 const SLUG_TRIES = 5;
 /** Sends of a create with no answer after the first, waiting `retry`, 2x, 4x... in between. */
 const CREATE_RETRIES = 4;
@@ -132,20 +134,6 @@ function forgetCreateId(key: string): void {
   forgetStoredCreateId(key);
 }
 
-/** A URL slug from a title: diacritics folded, `a-z 0-9` and inner hyphens, at most 100. */
-export const slugify = (title: string, n = 1): string => {
-  const tail = n > 1 ? `-${n}` : "";
-  const s = title
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[\u0111\u0110]/g, "d")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+/, "")
-    .slice(0, MAX_SLUG - tail.length)
-    .replace(/-+$/, "");
-  return (s || "untitled") + tail;
-};
 
 /**
  * Creates by new-post draft key, shared by every mount of the editor in this page (online and

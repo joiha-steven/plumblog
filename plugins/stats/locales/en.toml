@@ -1,0 +1,7 @@
+[meta]
+name = "Stats"
+description = "Counts views and how far people read, without cookies."
+
+[options]
+respect_dnt = "Respect Do Not Track and GPC"
+respect_dnt_help = "Browsers that send these signals are then not counted. Turning stats on or off takes up to a minute to apply."

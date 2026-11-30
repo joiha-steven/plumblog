@@ -4,11 +4,12 @@
  * Adding a section: one line in `ENTRIES` (and a renderer in `SECTIONS` when this file draws it).
  */
 
-import type { Api, ApiError } from "./api/client";
+import { type Api, type ApiError, waitSecs } from "./api/client";
 import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "./api/model.gen";
 import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF } from "./router";
+import { resetPhrase, unitText } from "./units";
 import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
 
 interface Entry {
@@ -25,6 +26,7 @@ const ENTRIES: readonly Entry[] = [
   { key: "appearance", href: "/admin/settings/appearance", label: () => t("admin.settings.appearance"), permission: "theme.manage" },
   { key: "plugins", href: "/admin/settings/plugins", label: () => t("admin.settings.plugins"), permission: "plugin.manage" },
   { key: "webhooks", href: "/admin/settings/webhooks", label: () => t("admin.webhooks.title"), permission: "settings.manage" },
+  { key: "redirects", href: "/admin/settings/redirects", label: () => t("admin.redirects.title"), permission: "settings.manage" },
   { key: "log", href: HREF.syslog, label: () => t("admin.syslog.title"), permission: "syslog.view" },
 ];
 
@@ -40,13 +42,17 @@ export interface SettingsOptions {
 
 /** The section list for `role`, `active` marked current. Exported so a section drawn by another screen shows the same list. */
 export function settingsNav(role: Role, active: string): HTMLElement {
-  return h(
+  const nav = h(
     "nav",
     { class: "subnav", "aria-label": t("admin.settings.sections") },
     ...ENTRIES.filter((e) => PERMISSION_ROLES[e.permission].includes(role)).map((e) =>
       h("a", { href: e.href, "aria-current": e.key === active ? "page" : null }, h("span", {}, e.label())),
     ),
   );
+  // On phones the list is a scrolling strip: bring the open section's tab into view before the first
+  // paint (instant, nearest), so a section at the end, like Redirects, never opens with its tab off-screen.
+  requestAnimationFrame(() => nav.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  return nav;
 }
 
 export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): void {
@@ -57,6 +63,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   if (active === "general") general(content, api, o.offline, o.role);
   else if (active === "users") usersSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
+  else if (active === "redirects") redirectsSection(content, api, o);
   else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active, o.role);
 }
 
@@ -80,6 +87,19 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
     Promise.all([import("./webhooks/index"), loadArea("webhooks")]).then(
       ([m]) => m.mountWebhooks(content, api, { offline: o.offline }),
       (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
+/** Redirects: a chunk of its own as well. */
+function redirectsSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
+    content.replaceChildren(secHeader(t("admin.redirects.title"), t("admin.redirects.intro")), loadingRows(3));
+    Promise.all([import("./redirects/index"), loadArea("redirects")]).then(
+      ([m]) => m.mountRedirects(content, api, { offline: o.offline }),
+      (e: unknown) => content.replaceChildren(chunkFailed("redirects", e, load, o.offline)),
     );
   };
   load();
@@ -225,7 +245,7 @@ function explain(e: ApiError, image = false): string {
     case "input.invalid":
       return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
-      return t("admin.settings.err_rate_limited", { secs: String(e.retry_after ?? 60) });
+      return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
     default:
       return t("admin.settings.err_other", { code: e.code });
   }
@@ -317,14 +337,14 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   // It keeps room for its longest text while loading, so the Save button below never moves.
   const usageLine = h("span", { class: "hint hold", id: "set-upload-usage" }, t("admin.settings.upload_usage_loading"));
   // One decimal from 0.1 GB; below that two significant digits, so a small use or cap still shows.
-  const gib = (bytes: number): string => {
-    const v = bytes / GIB;
-    return new Intl.NumberFormat(lang(), v > 0 && v < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 }).format(v);
-  };
+  const digits = (v: number): Intl.NumberFormatOptions => (v > 0 && v < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 });
+  const gib = (bytes: number): string => new Intl.NumberFormat(lang(), digits(bytes / GIB)).format(bytes / GIB);
+  // The limit with its unit ("2 GB"), number and unit on one line.
+  const gibUnit = (bytes: number): string => unitText(bytes / GIB, "gigabyte", lang(), digits(bytes / GIB));
   let usageSeq = 0;
   let usageFailed = false;
-  // When the limit starts over, in the reader's time; the message adds "(00:00 UTC)", as the media screen says it.
-  const reset = (at: number): { time: string } => ({ time: new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit" }).format(at) });
+  // When the limit starts over: the reader's time, then UTC, as the media screen says it.
+  const reset = (at: number): { time: string } => ({ time: resetPhrase(at, lang()) });
   const paintUsage = (u: UploadUsage | null): void => {
     usageFailed = !u;
     usageLine.classList.toggle("act", !u);
@@ -336,7 +356,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       );
     else if (u.limit_bytes === 0) usageLine.textContent = t("admin.settings.upload_usage_off");
     // A small use still shows: 0.04 and not 0.
-    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gib(u.limit_bytes), ...reset(u.resets_at) });
+    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gibUnit(u.limit_bytes), ...reset(u.resets_at) });
   };
   // Reads can overlap (the first one, one after a save, one when the connection returns): the latest wins.
   const showUsage = (read: Promise<UploadUsage | null>): void => {

@@ -177,6 +177,12 @@ async fn configured(
             (Vec::new(), Vec::new())
         }
     };
+    // A plugin whose Worker bindings are missing (plugin.toml `requires`) is not active, so
+    // none of its partials render; the admin's plugin list says why.
+    let plugins: Vec<_> = plugins
+        .into_iter()
+        .filter(|(id, _)| crate::theme_runtime::missing(base.plugin_requires(id)).is_empty())
+        .collect();
     let (theme, problems) = base.with_options(&stored, &plugins);
     for p in problems {
         warn(&p);

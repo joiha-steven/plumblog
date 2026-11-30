@@ -31,6 +31,7 @@ export const ERROR_CODES = [
   "post.published_in_future",
   "redirect.from_invalid",
   "redirect.from_live",
+  "redirect.loop",
   "comments.unavailable",
   "comments.closed",
   "comments.name_invalid",
@@ -47,6 +48,8 @@ export const ERROR_CODES = [
   "pages.cleanup_failed",
   "api.rate_limited",
   "media.daily_quota",
+  "plugin.marker_failed",
+  "plugin.cleanup_pending",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -263,6 +266,9 @@ export interface TagUse {
   posts: number;
   capped: boolean;
 }
+export interface TaxonUsage {
+  posts: number;
+}
 export interface Comment {
   id: number;
   post_id: number;
@@ -408,6 +414,7 @@ export interface PluginInfo {
   disabled_reason: string | null;
   updated_at: number | null;
   available: boolean;
+  missing: string[];
 }
 export interface OptionDeclarations {
   name: string;
@@ -615,6 +622,9 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "posts": "integer",
     "capped": "boolean",
   },
+  "taxon_usage": {
+    "posts": "integer",
+  },
   "comment": {
     "id": "integer",
     "post_id": "integer",
@@ -775,6 +785,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "disabled_reason": "string|null",
     "updated_at": "integer|null",
     "available": "boolean",
+    "missing": "string[]",
   },
   "option_declarations": {
     "name": "string",

@@ -277,6 +277,10 @@ const TAG_USE: &[Prop] = &[
     p("capped", Ty::Bool),
 ];
 
+/// How many posts (kind post, not trashed) carry a tag or are in a series, exactly
+/// (`GET /api/v1/tags/{id}/usage`, `/series/{id}/usage`).
+const TAXON_USAGE: &[Prop] = &[p("posts", Ty::Int)];
+
 /// Every comment, any status (`GET /api/v1/comments`, for export).
 const COMMENT: &[Prop] = &[
     p("id", Ty::Int),
@@ -416,6 +420,8 @@ const PLUGIN_INFO: &[Prop] = &[
     nullable("disabled_reason", Ty::Str),
     nullable("updated_at", Ty::Int),
     p("available", Ty::Bool),
+    // Worker bindings its plugin.toml `requires` that the deployment lacks; any: not active.
+    list("missing", Ty::Str),
 ];
 
 /// A theme's or plugin's option declarations, serialised from `plumblog_render`'s own types
@@ -544,6 +550,11 @@ pub const SHAPES: &[Shape] = &[
         name: "tag_use",
         extends: None,
         props: TAG_USE,
+    },
+    Shape {
+        name: "taxon_usage",
+        extends: None,
+        props: TAXON_USAGE,
     },
     Shape {
         name: "comment",

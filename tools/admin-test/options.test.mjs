@@ -11,7 +11,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings/appearance" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
+for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -426,7 +426,7 @@ test("Appearance: a writer's 403 on the theme list is a plain no-permission mess
 
 test("Settings list shows Appearance and Plugins for the owner only", async () => {
   const s = await mount("appearance");
-  assert.deepEqual([...s.box.querySelectorAll(".subnav a")].map((a) => a.textContent), ["General", "People", "Appearance", "Plugins", "Webhooks", "System log"]);
+  assert.deepEqual([...s.box.querySelectorAll(".subnav a")].map((a) => a.textContent), ["General", "People", "Appearance", "Plugins", "Webhooks", "Redirects", "System log"]);
   assert.equal(s.$(".subnav a[aria-current=page]").textContent, "Appearance");
   const box = document.createElement("div");
   m.mountSettings(box, { call: async () => ({ ok: false, error: { code: "network", status: 0 } }) }, { role: "writer", offline: () => false });
@@ -434,9 +434,9 @@ test("Settings list shows Appearance and Plugins for the owner only", async () =
 });
 
 const PLUGINS = [
-  { name: "news", version: "1.0.0", description: "News bar.", author: null, enabled: true, disabled_reason: null, updated_at: 1, available: true },
-  { name: "bar", version: "1.0.0", description: null, author: "plumblog", enabled: false, disabled_reason: "it failed", updated_at: 2, available: true },
-  { name: "quiet", version: "1.0.0", description: null, author: null, enabled: false, disabled_reason: null, updated_at: 3, available: true },
+  { name: "news", version: "1.0.0", description: "News bar.", author: null, enabled: true, disabled_reason: null, updated_at: 1, available: true, missing: [] },
+  { name: "bar", version: "1.0.0", description: null, author: "plumblog", enabled: false, disabled_reason: "it failed", updated_at: 2, available: true, missing: [] },
+  { name: "quiet", version: "1.0.0", description: null, author: null, enabled: false, disabled_reason: null, updated_at: 3, available: true, missing: [] },
 ];
 const PDECLS = {
   news: DECLS("news", [opt("heading", "short_text", { default: "Join", max_len: 40 })]),
@@ -605,6 +605,18 @@ test("Plugins: each plugin has a switch; only an exceptional state gets a line, 
   assert.equal(rows[0].querySelector("input").getAttribute("role"), "switch");
 });
 
+test("Plugins: a plugin whose required Worker binding is missing says to redeploy, in the row's state line", async () => {
+  const counter = { name: "counter", title: "Counter", version: "1.0.0", description: null, author: null, enabled: true, disabled_reason: null, updated_at: 4, available: true, missing: ["STATS"] };
+  const s = await mount("plugins", { plugins: [...PLUGINS, counter], pluginDecls: PDECLS });
+  const rows = [...s.box.querySelectorAll("section.sec .pk")];
+  assert.equal(rows.length, 4);
+  assert.equal(rows[3].querySelector("input").checked, true, "still switched on");
+  assert.equal(rows[3].querySelector("#pks-counter").textContent, "Not working yet: redeploy the site with the command blog deploy.");
+  assert.equal(rows[3].querySelector("input").getAttribute("aria-describedby"), "pks-counter");
+  assert.deepEqual(rows.map((r) => /Not working yet/.test(r.textContent)), [false, false, false, true]);
+  assert.equal(rows[0].querySelector("input").getAttribute("role"), "switch");
+});
+
 test("Plugins: rows show the human title (id and author on the meta line); a plugin without one shows its id", async () => {
   const titled = PLUGINS.map((p, i) => (i === 0 ? { ...p, title: "News bar", author: "plumblog" } : p));
   const s = await mount("plugins", { plugins: titled, pluginDecls: PDECLS });
@@ -619,7 +631,7 @@ test("Plugins: rows show the human title (id and author on the meta line); a plu
 });
 
 test("Plugins and Appearance: every element id in the document is unique, even for plugins foo and state-foo", async () => {
-  const mk = (name) => ({ name, version: "1", description: null, author: null, enabled: false, disabled_reason: "x", updated_at: 1, available: true });
+  const mk = (name) => ({ name, version: "1", description: null, author: null, enabled: false, disabled_reason: "x", updated_at: 1, available: true, missing: [] });
   const dg = (n) => DECLS(n, [opt("heading", "short_text", { default: "a", max_len: 9, group: "g" })], [{ key: "g", label: "G", label_key: "g.g", icon: null }]);
   const s = await mount("plugins", { plugins: [mk("foo"), mk("state-foo")], pluginDecls: { foo: dg("foo"), "state-foo": dg("state-foo") } });
   const ids = (box) => [...box.querySelectorAll("[id]")].map((e) => e.id);
@@ -713,6 +725,36 @@ test("Plugins: switching sends PUT, clears the reason, and a refused switch goes
   assert.equal(sw(0).disabled, true, "no switching offline");
 });
 
+test("Plugins: a switch whose R2 marker was not written says so in plain words", async () => {
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/news": { code: "plugin.marker_failed", status: 503 } } });
+  const sw = s.box.querySelectorAll("section.sec .pk input.sw")[0];
+  sw.checked = false;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal(sw.checked, true, "reverted");
+  const err = s.box.querySelectorAll("section.sec .err")[0].textContent;
+  assert.match(err, /news was not changed\. The plugin could not be switched everywhere\. Try again in a moment\./);
+  assert.doesNotMatch(err, /plugin\.marker_failed/);
+});
+
+test("Plugins: after a failed switch the row shows what the server reports: a disable left off, cleanup pending", async () => {
+  const plugins = structuredClone(PLUGINS);
+  const s = await mount("plugins", { plugins, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/news": { code: "plugin.cleanup_pending", status: 503 } } });
+  const sw = s.box.querySelectorAll("section.sec .pk input.sw")[0];
+  assert.equal(sw.checked, true);
+  // What the server stored: off in settings, its marker still to remove.
+  plugins.find((p) => p.name === "news").enabled = false;
+  sw.checked = false;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal(sw.checked, false, "off, as the server's row says");
+  const put = s.calls.findIndex((c) => c.method === "PUT");
+  assert.ok(s.calls.slice(put + 1).some((c) => c.method === "GET" && c.path === "/api/v1/plugins?lang=en"), "the row is read again");
+  const err = s.box.querySelectorAll("section.sec .err")[0].textContent;
+  assert.match(err, /^The plugin is off in settings, but it may keep working for a while/);
+  assert.doesNotMatch(err, /was not changed/);
+});
+
 test("Plugins: one hint under the list names the folder and the deploy command; the empty state has it too", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
   const hint = s.$("section.sec p.hint");
@@ -723,7 +765,7 @@ test("Plugins: one hint under the list names the folder and the deploy command; 
 });
 
 test("Plugins: a plugin removed from the build says so; it can be switched off if stored on, never on", async () => {
-  const gone = { name: "old", version: null, description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: false };
+  const gone = { name: "old", version: null, description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: false, missing: [] };
   const gone2 = { ...gone, name: "older", enabled: false };
   const s = await mount("plugins", { plugins: [PLUGINS[0], gone, gone2], pluginDecls: PDECLS });
   const rows = [...s.box.querySelectorAll("section.sec .pk")];

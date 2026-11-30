@@ -130,6 +130,7 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PostPublishedInFuture
         | ErrorCode::RedirectFromInvalid
         | ErrorCode::RedirectFromLive
+        | ErrorCode::RedirectLoop
         | ErrorCode::PasskeyInvalid
         | ErrorCode::WebhookUrlBlocked
         | ErrorCode::CommentName
@@ -175,7 +176,10 @@ fn status(code: ErrorCode) -> u16 {
         // client's fault.
         ErrorCode::OriginMissing
         | ErrorCode::WebhookKeyInvalid
-        | ErrorCode::CommentsUnavailable => 503,
+        | ErrorCode::CommentsUnavailable
+        // R2 refused the plugin's marker write: a storage fault, worth a retry.
+        | ErrorCode::PluginMarkerFailed
+        | ErrorCode::PluginCleanupPending => 503,
     }
 }
 

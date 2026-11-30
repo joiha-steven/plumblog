@@ -96,6 +96,8 @@ stable_codes! {
         RedirectFromInvalid => "redirect.from_invalid",
         // A redirect away from the path of a published post: the post would never be seen.
         RedirectFromLive => "redirect.from_live",
+        // A redirect whose target already leads back to its `from`: visitors would go in a circle.
+        RedirectLoop => "redirect.loop",
         // Reader comments (docs/ARCHITECTURE.md, Reader site): the form redirects with one
         // of these, and the theme maps it to a message, so input is never echoed back.
         CommentsUnavailable => "comments.unavailable",
@@ -131,8 +133,21 @@ stable_codes! {
         // be passed: the error carries `limit_bytes`, `left_bytes` and `resets_at` (ms, the
         // next 00:00 UTC).
         UploadQuota => "media.daily_quota",
+        // A plugin was turned on in D1 but its R2 marker (`PLUGIN_ON_PREFIX`) was not written,
+        // so code that reads the marker (the stats hit endpoint) still treats it as off: turn
+        // it on again.
+        PluginMarkerFailed => "plugin.marker_failed",
+        // A plugin was turned off in D1 but its R2 marker could not be removed, so code that
+        // reads the marker may still act for it until the next toggle or `blog deploy`.
+        PluginCleanupPending => "plugin.cleanup_pending",
     }
 }
+
+/// R2 key prefix of the markers that mirror each plugin's enabled state (`plugins/on/<id>`,
+/// docs/ARCHITECTURE.md, Plugins): code that must not read D1, such as the analytics hit
+/// endpoint, checks the marker instead. The plugin route writes it, `blog deploy` and
+/// `blog restore` reconcile it from D1.
+pub const PLUGIN_ON_PREFIX: &str = "plugins/on/";
 
 /// One error type across crates. `detail` is for logs and agents, never shown to readers:
 /// user-facing text comes from the locale key derived from `code`.
@@ -412,6 +427,7 @@ mod tests {
                 (ErrorCode::PostPublishedInFuture, "post.published_in_future"),
                 (ErrorCode::RedirectFromInvalid, "redirect.from_invalid"),
                 (ErrorCode::RedirectFromLive, "redirect.from_live"),
+                (ErrorCode::RedirectLoop, "redirect.loop"),
                 (ErrorCode::CommentsUnavailable, "comments.unavailable"),
                 (ErrorCode::CommentsClosed, "comments.closed"),
                 (ErrorCode::CommentName, "comments.name_invalid"),
@@ -428,6 +444,8 @@ mod tests {
                 (ErrorCode::PageCleanupFailed, "pages.cleanup_failed"),
                 (ErrorCode::RateLimited, "api.rate_limited"),
                 (ErrorCode::UploadQuota, "media.daily_quota"),
+                (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
+                (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
             ]
         );
     }

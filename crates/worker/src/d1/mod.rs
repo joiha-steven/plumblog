@@ -157,6 +157,8 @@ impl D1Store {
                 ),
             )));
         }
+        #[cfg(feature = "contract-tests")]
+        log_rows_written(what, &names, &results);
         Ok(results)
     }
 
@@ -304,6 +306,34 @@ pub(crate) fn bump(store: &D1Store) -> Result<Stmt> {
     bump_if(store, "1", &[])
 }
 
+/// Test builds only: logs `d1.batch <what> statements=N rows_written=M parts=a:1,b:2`, M summed
+/// over the batch's `meta.rows_written` and `parts` the same per statement (in order), so a
+/// worker-test can hold a batch to its D1 write budget.
+#[cfg(feature = "contract-tests")]
+fn log_rows_written(what: &str, names: &[&str], results: &[D1Result]) {
+    let each: Vec<usize> = results
+        .iter()
+        .map(|r| {
+            r.meta()
+                .ok()
+                .flatten()
+                .and_then(|m| m.rows_written)
+                .unwrap_or(0)
+        })
+        .collect();
+    let parts: Vec<String> = names
+        .iter()
+        .zip(&each)
+        .map(|(n, c)| format!("{n}:{c}"))
+        .collect();
+    worker::console_log!(
+        "d1.batch {what} statements={} rows_written={} parts={}",
+        results.len(),
+        each.iter().sum::<usize>(),
+        parts.join(",")
+    );
+}
+
 /// Everything D1 says about an error: its message and, for D1 errors, the SQLite cause.
 fn message(e: &worker::Error) -> String {
     match e {
@@ -446,6 +476,7 @@ impl D1Store {
             "webhooks",
             "system_log",
             "users",
+            "stats_daily",
             "upload_usage",
             "log_claims",
         ];
