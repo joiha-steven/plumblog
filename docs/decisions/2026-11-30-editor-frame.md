@@ -35,3 +35,15 @@ paint (never later; a 1 s timer covers hidden tabs), and the boot no longer warm
 frame chunk that fails or has not come within 3 s no longer holds the editor: the editor chunk
 opens the post alone. The frame's title became text: a read-only textarea still took focus and a
 caret. The post-reading code moved out of the shell into its two readers (shell back under budget).
+
+**Review fixes (2026-12-01).** Opened from inside the admin, nothing is started at boot, so
+`editor` now asks for the post at once (into `earlyPost`, still one GET); the editor chunk still
+waits for the frame's paint. A new post now waits too (boot no longer warms its chunk): measured
+on the build before, /new got slightly worse (mobile 93 to 92, LCP 3.04 to 3.20 s) because its
+chunk, started at once, stayed on the LCP path while the frame added a request. `postOnce` moved
+to `early.ts` (a shell module), so its three readers read the answer the same way and the frame
+still imports shell chunks only. The frame's bars and toolbar are `inert` (a `tabindex=-1`
+button still took focus on a click), its loading line is a live region outside them, and its
+title is named like the title field. A frame that throws falls back to the editor alone (the
+writer gets an editor, not a stuck loading line; it costs a second GET in that case only).
+

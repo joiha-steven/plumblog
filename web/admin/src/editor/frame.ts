@@ -8,10 +8,9 @@
  * compares the two.
  */
 
-import type { Api, Result } from "../api/client";
 import type { Post } from "../api/model.gen";
 import { type Child, h } from "../dom";
-import { earlyPost } from "../early";
+import { postOnce } from "../early";
 import { type IconName, icon } from "../icons";
 import { loadArea, num, t } from "../i18n";
 import { HREF } from "../router";
@@ -29,55 +28,37 @@ export interface Ctx extends Omit<EditorOptions, "post" | "start"> {
   retry(): void;
 }
 
-/** The answer main.ts asked for at boot (early.ts `earlyPost`), once; else a new GET. */
-function postOnce(api: Api, id: number): Promise<Result<Post>> {
-  const at = earlyPost.at;
-  delete earlyPost.at;
-  return at?.[0] === id ? at[1] : api.post(id);
-}
-
 /**
  * Opens the editor (docs/ARCHITECTURE.md, Admin and editor): reads the post (the answer main.ts
- * asked for at boot), paints the frame, then loads CodeMirror, which replaces it. For a post the
- * editor chunk starts only after the frame's first paint: started with it, its 116 KB compete with
- * the text for the network and the paint (Lighthouse kept them on the LCP path). A new post has no
- * text to paint first, so its chunk starts at once.
+ * asked for), paints the frame, then loads CodeMirror, which replaces it. The editor chunk starts
+ * only after the frame's first paint: started with it, its 116 KB compete with the text (or a new
+ * post's placeholder) for the network and the paint (Lighthouse kept them on the LCP path, on a
+ * post and on a new one alike).
  */
 export async function openEditor(c: Ctx): Promise<void> {
-  let ready = false;
-  let code: Promise<[typeof import("./index"), void, void]> | undefined;
-  const load = () => {
-    code ??= Promise.all([import("./index"), loadArea("editor"), loadArea("tags")]);
-    code.then(() => (ready = true), () => undefined);
-    return code;
-  };
   let post: Post | undefined;
-  if (c.id === undefined) void load();
-  else {
+  if (c.id !== undefined) {
     const r = await postOnce(c.api, c.id);
     if (!c.live()) return;
     if (!r.ok) return c.fail(failed(r.error, c.retry));
     post = r.value;
   }
-  // Not worth drawing when the editor is already here.
-  const frame = ready ? undefined : drawFrame(c.root, post, c.lang);
-  if (c.id !== undefined) {
-    // The frame of the next animation frame: the one with the text has been painted by then. A
-    // hidden tab runs no animation frames, so a timer starts it there.
-    await new Promise((go) => {
-      requestAnimationFrame(() => requestAnimationFrame(go));
-      setTimeout(go, 1000);
-    });
-  }
+  const frame = drawFrame(c.root, post, c.lang);
+  // The frame of the next animation frame: the one with the text has been painted by then. A
+  // hidden tab runs no animation frames, so a timer starts it there.
+  await new Promise((go) => {
+    requestAnimationFrame(() => requestAnimationFrame(go));
+    setTimeout(go, 1000);
+  });
   try {
-    const [{ mountEditor }] = await load();
+    const [{ mountEditor }] = await Promise.all([import("./index"), loadArea("editor"), loadArea("tags")]);
     if (!c.live()) return;
-    await mountEditor({ ...c, post, ...(frame ? { start: frame.start } : {}) });
+    await mountEditor({ ...c, post, start: frame.start });
   } catch (e) {
     if (!c.live()) return;
     const el = chunkFailed("editor", e, c.retry, c.offline);
     // The frame stays, read-only, with Try again above its title.
-    if (frame && c.root.querySelector("[data-frame]")) frame.failed(el);
+    if (c.root.querySelector("[data-frame]")) frame.failed(el);
     else c.fail(el);
   }
 }
@@ -160,8 +141,8 @@ function picture(line: string, missingAlt: string): HTMLElement | undefined {
   return box;
 }
 
-/** A button drawn as index.ts draws it, for its box only: no name, out of the tab order and the accessibility tree. */
-const still = (cls: string, ...kids: Child[]): HTMLElement => h("button", { type: "button", class: cls, tabindex: "-1", "aria-hidden": "true" }, ...kids);
+/** A button drawn as index.ts draws it, for its box only: it sits in an `inert` box (no focus, no click, not in the accessibility tree). */
+const still = (cls: string, ...kids: Child[]): HTMLElement => h("button", { type: "button", class: cls }, ...kids);
 
 /** Draws the frame into `root` (replacing what is there) for `post` (undefined: a new post). */
 export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: string): Frame {
@@ -187,10 +168,14 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
     for (const [ic, show] of g) tools.push(show === "h" ? still("ib tx", icon("heading"), icon("chev")) : still(`ib${SHOW[show] ?? ""}`, icon(ic)));
   });
   tools.push(h("span", { class: "sep", "aria-hidden": "true" }), still("ib", icon("more")));
-  const toolbar = h("div", { class: "tools", "aria-busy": "true" }, ...tools, h("span", { class: "tools-load", role: "status" }, t("admin.editor.loading")));
+  const toolbar = h("div", { class: "tools", "aria-busy": "true" }, ...tools, h("span", { class: "tools-load" }, t("admin.editor.loading")));
+  // What a screen reader hears: a live region outside the inert, busy toolbar, in the page before
+  // its text is set (a region inserted with its text is often not announced).
+  const say = h("span", { class: "sr", role: "status" });
 
   // Text, not a read-only textarea: that one still takes focus, a caret and a selection.
-  const titleIn = h("div", { class: "title-in fr-title", lang, "data-placeholder": t("admin.editor.title_placeholder") }, title);
+  // Named like the editor's title field, and read-only.
+  const titleIn = h("div", { class: "title-in fr-title", lang, role: "textbox", "aria-readonly": "true", "aria-label": t("admin.editor.title_label"), "data-placeholder": t("admin.editor.title_placeholder") }, title);
 
   // The body: CodeMirror's line boxes (.cm-line, styled by editor.css) in a box like .cm-content.
   const content = h("div", { class: "fr-content", lang });
@@ -221,9 +206,9 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
   const write = h(
     "div",
     { class: "pane ed-write" },
-    h("div", { class: "tools-wrap" }, toolbar),
+    h("div", { class: "tools-wrap", inert: "" }, toolbar),
     trashed
-      ? h("div", { class: "banner choice", role: "status" }, icon("alert"), h("div", { class: "grow" }, t("admin.editor.pub.trashed_banner")), still("btn", t("admin.editor.pub.restore")))
+      ? h("div", { class: "banner choice", role: "status", inert: "" }, icon("alert"), h("div", { class: "grow" }, t("admin.editor.pub.trashed_banner")), still("btn", t("admin.editor.pub.restore")))
       : h("div", {}),
     slot,
     h(
@@ -235,13 +220,15 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
       h("div", { class: "phone-status" }, h("span", {}, statusName, " \u00b7 ", h("span", {})), h("span", { class: "num" }, wcText)),
     ),
   );
+  // Inert while the editor loads, as the rest of the bar; live again when it failed to load.
+  const back = h("a", { class: "ib flush-start", href: HREF.posts, "aria-label": t("admin.editor.back"), title: t("admin.editor.back"), inert: "" }, icon("back"));
   const ed = h(
     "div",
     { class: width >= 1200 ? "ed wide" : "ed", "data-mode": "write", "data-frame": "" },
     h(
       "header",
       { class: "head ed-top" },
-      h("a", { class: "ib flush-start", href: HREF.posts, "aria-label": t("admin.editor.back"), title: t("admin.editor.back") }, icon("back")),
+      back,
       h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), h("span", { class: `st ${status}` }, statusName), h("span", { class: "wc" }, wcText)),
       h(
         "div",
@@ -251,8 +238,10 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
       h("div", { class: "ed-actions", inert: "" }, h("span", { class: "saved" }), h("button", { type: "button", class: "ib", "aria-pressed": "false", "aria-label": t("admin.editor.pub.settings") }, icon("panel")), pubBtn),
     ),
     h("div", { class: "ed-body" }, write, h("div", { class: "pane ed-preview" })),
+    say,
   );
   root.replaceChildren(ed);
+  setTimeout(() => (say.textContent = t("admin.editor.loading")));
 
   // Keys do nothing here (nothing in the frame is editable or focusable), so nothing typed
   // before the editor is ready can be lost or saved. A click is remembered: the editor puts its
@@ -272,6 +261,8 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
     failed: (el) => {
       toolbar.removeAttribute("aria-busy");
       toolbar.querySelector(".tools-load")?.remove();
+      say.remove();
+      back.inert = false;
       slot.replaceChildren(el);
     },
   };

@@ -27,7 +27,7 @@ import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
 import type { Ctx, FrameStart } from "./frame";
-import { earlyPost } from "../early";
+import { postOnce } from "../early";
 import { chunkFailed, failed } from "../ui";
 
 export interface EditorOptions {
@@ -115,13 +115,6 @@ let flushed: Promise<unknown> = Promise.resolve();
 
 /** A name for this tab's side copy of a draft (drafts.ts sideKey). */
 const newTab = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
-
-/** The answer main.ts asked for at boot (early.ts `earlyPost`), once; else a new GET. */
-function postOnce(api: Api, id: number): Promise<Result<Post>> {
-  const at = earlyPost.at;
-  delete earlyPost.at;
-  return at?.[0] === id ? at[1] : api.post(id);
-}
 
 /** The editor without its frame (main.ts: the frame chunk failed or did not come): frame.ts `openEditor` less the frame. */
 export async function openDirect(c: Ctx): Promise<void> {

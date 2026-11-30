@@ -7,7 +7,7 @@ import { canModerate } from "./comments/logic";
 import { refreshPending } from "./comments/pending";
 import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
-import { earlyPost, listPath, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
+import { earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
 import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
@@ -64,37 +64,62 @@ let navigated = false;
 let draws = 0;
 
 /**
+ * A post's GET, at boot beside `me` and again when `editor` runs (opened from inside the admin,
+ * nothing was started at boot), kept in `earlyPost` for its one reader (`postOnce`): never asked twice.
+ */
+function askPost(id: number | undefined): void {
+  if (id !== undefined && earlyPost.at?.[0] !== id) earlyPost.at = [id, api.post(id)];
+}
+
+/**
  * The editor is its own chunk: lists and settings never load CodeMirror. editor/frame.ts
  * `openEditor` paints the post read-only, then loads it (docs/ARCHITECTURE.md, Admin and editor).
  * Without the frame chunk (failed, or not in within 3 s: a stalled request must not hold the
- * editor back) the editor chunk opens alone.
+ * editor back), or when the frame throws, the editor chunk opens alone.
  */
 function editor(route: Route): void {
   const run = ++draws;
+  const live = () => run === draws;
   root.replaceChildren(loadingRows());
   const offline = () => forceOffline || !navigator.onLine;
+  const id = route.id;
+  // At once, not after the frame chunk. The editor chunk waits for the frame's paint (frame.ts).
+  askPost(id);
   const c: Ctx = {
     root,
     api,
-    id: route.id,
+    id,
     user: me?.ok ? me.value.id : 0,
     upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role),
     lang: boot.lang,
     nonce: boot.nonce,
     offline,
-    live: () => run === draws,
-    fail: (el) => void shell(root, "posts", boot.site, me?.ok ? me.value : undefined, signOut).append(el),
+    live,
+    // Never over another screen: the writer may have left before a late failure.
+    fail: (el) => void (live() && shell(root, "posts", boot.site, me?.ok ? me.value : undefined, signOut).append(el)),
     retry: () => editor(route),
   };
+  const alone = (): Promise<unknown> =>
+    Promise.all([import("./editor/index"), loadArea("editor"), loadArea("tags")]).then(
+      ([m]) => m.openDirect(c),
+      // A post that cannot be read gets its own screen (404, 403, offline), as on the frame path.
+      async (e: unknown) => {
+        const r = live() && id !== undefined ? await postOnce(api, id) : undefined;
+        c.fail(r?.ok === false ? failed(r.error, c.retry) : chunkFailed("editor", e, c.retry, offline));
+      },
+    );
   let went = false;
   const go = (open: () => Promise<unknown>): void => {
-    if (!went && run === draws) void open();
+    if (!went && live())
+      open().catch((e: unknown) => {
+        // The frame threw (data it cannot draw): the editor still opens, alone.
+        console.error("admin: editor frame failed", e);
+        return live() && alone();
+      });
     went = true;
   };
-  const direct = () =>
-    go(() => Promise.all([import("./editor/index"), loadArea("editor"), loadArea("tags")]).then(([m]) => m.openDirect(c), (e: unknown) => c.fail(chunkFailed("editor", e, c.retry, offline))));
-  Promise.all([import("./editor/frame"), loadArea("editor")]).then(([m]) => go(() => m.openEditor(c)), direct);
-  setTimeout(direct, 3000);
+  Promise.all([import("./editor/frame"), loadArea("editor")]).then(([m]) => go(() => m.openEditor(c)), () => go(alone));
+  setTimeout(() => go(alone), 3000);
 }
 
 function render(): void {
@@ -162,17 +187,12 @@ if (isAuth(first)) {
   addEventListener("online", network);
   addEventListener("offline", network);
   if (first === "edit" || first === "new") {
-    // The editor: its post beside `me` (editor() reads this very answer) and its chunks and text,
-    // so the read-only frame paints right after `me`. A new post asks for nothing more.
-    // A post's editor chunk waits for the frame's first paint (frame.ts openEditor).
-    const id = current().id;
-    if (id !== undefined) earlyPost.at = [id, api.post(id)];
+    // The editor: its post beside `me` (editor() reads this very answer) and the frame chunk and
+    // text, so the read-only frame paints right after `me`. A new post asks for nothing more.
+    // The editor chunk, a new post's too, waits for the frame's first paint (frame.ts openEditor).
+    askPost(current().id);
     void import("./editor/frame").catch(() => undefined);
     void loadArea("editor").catch(() => undefined);
-    if (id === undefined) {
-      void import("./editor/index").catch(() => undefined);
-      void loadArea("tags").catch(() => undefined);
-    }
   } else if (first === "posts") prefetch(api, "post", location.search);
   else if (first === "pages") prefetch(api, "page", "");
   else if (first === "account") {

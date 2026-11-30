@@ -18,6 +18,13 @@ for (const k of ["document", "Node", "HTMLElement", "Element", "addEventListener
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+// Each test is a page load of its own: the window listeners of the loads before it (popstate,
+// online) are dropped, so an in-app navigation reaches this page's router only.
+const listeners = [];
+globalThis.addEventListener = (...a) => {
+  listeners.push(a);
+  win.addEventListener(...a);
+};
 /** Animation frames: on the next tick, or queued while `raf.held` until the test runs them (`frame()`). */
 const raf = { held: false, queue: [] };
 globalThis.requestAnimationFrame = (cb) => (raf.held ? raf.queue.push(cb) : setTimeout(cb, 0), 1);
@@ -65,9 +72,11 @@ globalThis.fetch = async (path, init) => {
   if (p === "/api/v1/posts/7") {
     if (api.post === "offline") throw new TypeError("Failed to fetch");
     if (api.post === 200) return reply(200, POST);
+    if (api.post === "odd") return reply(200, { ...POST, markdown: 42 });
     const code = { 401: "auth.unauthenticated", 403: "auth.forbidden", 404: "post.not_found" }[api.post];
     return reply(api.post, { error: code });
   }
+  if (p.startsWith("/api/v1/posts?")) return reply(200, { posts: [], next_cursor: null, counts: null });
   return reply(200, {});
 };
 
@@ -138,9 +147,10 @@ const settle = async () => {
   for (let i = 0; i < 30; i++) await tick();
 };
 let run = 0;
+const logged = [];
 const quiet = async (f) => {
   const log = [console.error, console.warn];
-  console.error = console.warn = () => {};
+  console.error = console.warn = (...a) => void logged.push(a.map(String).join(" "));
   try {
     return await f();
   } finally {
@@ -156,6 +166,7 @@ async function open(path) {
   ed.imported = 0;
   ed.direct = 0;
   document.body.replaceChildren();
+  for (const a of listeners.splice(0)) win.removeEventListener(...a);
   const n = run++;
   const editorUrl = `data:text/javascript;base64,${Buffer.from(`${EDITOR}\n//${n}`).toString("base64")}`;
   await quiet(async () => {
@@ -163,6 +174,14 @@ async function open(path) {
     await settle();
   });
 }
+/** An in-app navigation (a link click or Back: the router's popstate path, render() without a page load). */
+const go = async (path) => {
+  page.path = path;
+  await quiet(async () => {
+    window.dispatchEvent(new win.PopStateEvent("popstate"));
+    await settle();
+  });
+};
 const postGets = () => api.calls.filter((c) => c === "GET /api/v1/posts/7").length;
 const alertText = () => document.querySelector("[role=alert]")?.textContent ?? "";
 const retryButton = () => [...document.querySelectorAll("[role=alert] button")].find((b) => b.textContent === "Try again");
@@ -272,12 +291,21 @@ test("edit route: the editor chunk starts in the animation frame after the frame
   }
 });
 
-test("new post: the editor chunk starts at once (no wait for a paint)", async () => {
+// Changed with the requirement (2026-12-01): a new post used to start its chunk at once; measured,
+// that kept it on the LCP path, so /new now waits for the frame's paint like a post.
+test("new post: the editor chunk starts in the animation frame after the frame's first paint, not at boot", async () => {
   reset();
   raf.held = true;
   try {
     await open("/admin/posts/new");
-    assert.equal(ed.imported, 1, "imported before any animation frame");
+    assert.ok(document.querySelector("[data-frame] .cm-placeholder"), "the frame's placeholder is drawn");
+    assert.equal(ed.imported, 0, "not at boot, nor with the frame");
+    animationFrame();
+    await settle();
+    assert.equal(ed.imported, 0, "not before that paint");
+    animationFrame();
+    await settle();
+    assert.equal(ed.imported, 1, "started right after it");
     assert.equal(ed.mounts.length, 1);
   } finally {
     raf.held = false;
@@ -389,7 +417,18 @@ test("the frame paints before the editor, read-only, and hands over scroll and t
   const title = frame.querySelector(".title-in");
   assert.equal(title.textContent, POST.title);
   assert.equal(title.tagName, "DIV", "the title is text: nothing to focus, type into or put a caret in");
-  assert.equal(frame.querySelector("input, textarea, [tabindex='0']"), null, "nothing in the frame takes focus");
+  const focusable = [...frame.querySelectorAll("a[href], button, input, textarea, select, [tabindex], [contenteditable]")];
+  assert.ok(focusable.length > 10, "the look-alikes are there");
+  assert.deepEqual(
+    focusable.filter((el) => !el.closest("[inert]")).map((el) => el.outerHTML.slice(0, 80)),
+    [],
+    "nothing in the frame takes focus: every link and button is in an inert box",
+  );
+  assert.equal(title.hasAttribute("tabindex"), false);
+  // Item 5: named like the editor's title field (index.ts: aria-label admin.editor.title_label).
+  assert.equal(title.getAttribute("role"), "textbox");
+  assert.equal(title.getAttribute("aria-readonly"), "true");
+  assert.equal(title.getAttribute("aria-label"), "Title");
   const lines = [...frame.querySelectorAll(".fr-content .cm-line")];
   assert.deepEqual(
     lines.map((l) => [l.textContent, l.className]),
@@ -403,7 +442,12 @@ test("the frame paints before the editor, read-only, and hands over scroll and t
   assert.equal(frame.querySelector("[contenteditable]"), null, "nothing in the frame is editable");
   const tools = frame.querySelector(".tools");
   assert.equal(tools.getAttribute("aria-busy"), "true");
-  assert.equal(tools.querySelector("[role=status]").textContent, "Loading the editor");
+  assert.equal(tools.textContent, "Loading the editor", "the visible line");
+  // Heard: one live region, outside the busy and inert boxes (whose content is not read).
+  const status = [...frame.querySelectorAll("[role=status]")];
+  assert.equal(status.length, 1);
+  assert.equal(status[0].textContent, "Loading the editor");
+  assert.equal(status[0].closest("[aria-busy], [inert]"), null, "the status is not inside a busy or inert box");
   assert.equal(document.querySelector("[role=toolbar]"), null, "no toolbar a test or a reader could take for the editor's");
   // Keys at the frame: nothing changes, nothing is sent.
   const before = api.calls.length;
@@ -448,6 +492,8 @@ test("editor chunk gone online: the frame stays read-only with Try again, which 
     assert.ok(frame, "the frame stays");
     assert.equal(frame.querySelector("textarea"), null, "still nothing to type into");
     assert.equal(frame.querySelector(".tools").getAttribute("aria-busy"), null, "no longer says loading");
+    assert.equal(frame.querySelector("[role=status]"), null, "nor is it heard");
+    assert.equal(frame.querySelector(".ed-top a[href]").hasAttribute("inert"), false, "Back works again: the editor is not coming");
     const retry = retryButton();
     assert.ok(retry && frame.contains(retry), "Try again in the frame");
     retry.click();
@@ -480,5 +526,152 @@ test("editor chunk fails offline: Try again tries again without a reload", async
   } finally {
     ed.fail = false;
     nav.onLine = true;
+  }
+});
+
+test("the loading status is in the page empty, then gets its text (so it is announced)", async () => {
+  reset();
+  hold();
+  const seen = [];
+  const mo = new win.MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n.matches?.("[data-frame]")) seen.push(n.querySelector("[role=status]")?.textContent);
+  });
+  mo.observe(document.body, { childList: true, subtree: true });
+  try {
+    await open("/admin/posts/7");
+    assert.deepEqual(seen, [""], "inserted with the frame, empty");
+    assert.equal(document.querySelector("[data-frame] [role=status]").textContent, "Loading the editor", "then the text");
+  } finally {
+    mo.disconnect();
+    ed.release();
+    await settle();
+  }
+});
+
+test("opened from the posts list: the post's GET starts at once, not after the frame chunk", async () => {
+  reset();
+  ed.gate = Promise.resolve();
+  await open("/admin/");
+  assert.equal(postGets(), 0);
+  globalThis.__frameHangs = true; // the frame chunk on a slow network: the GET must not wait for it
+  try {
+    await go("/admin/posts/7");
+    assert.equal(postGets(), 1, "asked while the frame chunk is still out");
+  } finally {
+    await go("/admin/");
+    globalThis.__frameHangs = false;
+  }
+});
+
+test("opened from the posts list: one GET, and the editor chunk still waits for the frame's paint", async () => {
+  reset();
+  ed.gate = Promise.resolve();
+  await open("/admin/");
+  raf.held = true;
+  try {
+    await go("/admin/posts/7");
+    assert.ok(document.querySelector("[data-frame]"), "the frame is drawn");
+    assert.equal(ed.imported, 0, "not before the frame's paint");
+    animationFrame();
+    await settle();
+    animationFrame();
+    await settle();
+    assert.equal(ed.imported, 1);
+    assert.equal(ed.mounts.length, 1);
+    assert.equal(ed.mounts[0].post.title, POST.title);
+    assert.equal(postGets(), 1, "one request for the post");
+  } finally {
+    raf.held = false;
+    animationFrame();
+  }
+});
+
+test("New post from the posts list: the frame first, then the editor chunk after its paint", async () => {
+  reset();
+  ed.gate = Promise.resolve();
+  await open("/admin/");
+  raf.held = true;
+  try {
+    await go("/admin/posts/new");
+    assert.ok(document.querySelector("[data-frame] .cm-placeholder"), "the frame is drawn");
+    assert.equal(ed.imported, 0, "not before the frame's paint");
+    animationFrame();
+    await settle();
+    animationFrame();
+    await settle();
+    assert.equal(ed.imported, 1);
+    assert.equal(ed.mounts.length, 1);
+    assert.equal(ed.mounts[0].post, undefined);
+  } finally {
+    raf.held = false;
+    animationFrame();
+  }
+});
+
+test("a frame that throws on the post's data is reported, and the editor opens without it", async () => {
+  reset({ post: "odd" });
+  ed.gate = Promise.resolve();
+  logged.length = 0;
+  await open("/admin/posts/7");
+  assert.ok(logged.some((l) => l.includes("admin: editor frame failed")), `logged: ${logged.join("\n")}`);
+  assert.equal(ed.direct, 1, "the editor opened alone");
+  assert.equal(ed.mounts.length, 1);
+  assert.ok(document.querySelector(".ed-mounted"), "not the loading rows");
+});
+
+test("the editor chunk fails after the writer left: nothing is drawn over the new screen", async () => {
+  reset();
+  hold();
+  ed.fail = true;
+  globalThis.__frameFails = true;
+  try {
+    await open("/admin/posts/7");
+    await go("/admin/");
+    const shown = document.getElementById("app").firstElementChild;
+    const gets = postGets();
+    await quiet(async () => {
+      ed.release();
+      await settle();
+    });
+    assert.ok(document.getElementById("app").firstElementChild === shown, "the posts list was not redrawn");
+    assert.equal(retryButton(), undefined, "no failure state over it");
+    assert.equal(postGets(), gets, "and the post is not asked for after leaving");
+  } finally {
+    ed.fail = false;
+    globalThis.__frameFails = false;
+  }
+});
+
+for (const [status, code] of [
+  [404, "post.not_found"],
+  [403, "auth.forbidden"],
+]) {
+  test(`frame and editor chunks both fail, the post answers ${status}: its screen, not "could not load"`, async () => {
+    reset({ post: status });
+    ed.fail = true;
+    globalThis.__frameFails = true;
+    try {
+      await open("/admin/posts/7");
+      assert.match(alertText(), new RegExp(`Code ${code.replace(".", "\\.")}`));
+      assert.ok(retryButton());
+      assert.equal(postGets(), 1);
+    } finally {
+      ed.fail = false;
+      globalThis.__frameFails = false;
+    }
+  });
+}
+
+test("frame and editor chunks both fail, the post reads: the chunk's failure with Try again", async () => {
+  reset();
+  ed.fail = true;
+  globalThis.__frameFails = true;
+  try {
+    await open("/admin/posts/7");
+    assert.match(alertText(), /No connection/);
+    assert.ok(retryButton());
+  } finally {
+    ed.fail = false;
+    globalThis.__frameFails = false;
   }
 });

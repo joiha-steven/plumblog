@@ -8,7 +8,7 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 Done:
 - **Editor frame (Plan B, build step).** On an edit route the post is asked for beside `me`, and a
   2.5 KB chunk draws the editor read-only (same boxes as CodeMirror) until CodeMirror replaces it,
-  keeping scroll and the clicked caret. Lighthouse not yet measured.
+  keeping scroll and the clicked caret. Lighthouse numbers are in the PR.
 - **Tags, series and redirects in the admin.** Posts > Tags and Series (rename, merge into another,
   delete; confirms say how many posts) and Settings > Redirects (list, add, edit, delete; a loop or a
   live post's address refused in words). New API: `.../{id}/usage`, `.../{id}/merge`, redirect paging,

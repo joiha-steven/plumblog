@@ -21,11 +21,18 @@ export function getOnce<T>(api: Api, path: string): Promise<Result<T>> {
 
 /**
  * The editor's post, asked for at boot beside `me` on an edit route (the post body is the
- * editor's LCP), through `api.post` so the mock answers it too. Read once by frame.ts and index.ts
- * `postOnce`; main.ts drops it when `me` fails or the screen is not that post's editor, so a Try
- * again or a later open asks again.
+ * editor's LCP), and by main.ts `editor` on every open, through `api.post` so the mock answers it
+ * too. Read once by `postOnce`; main.ts drops it when `me` fails or the screen is not that post's
+ * editor, so a Try again or a later open asks again.
  */
 export const earlyPost: { at?: [number, Promise<Result<Post>>] } = {};
+
+/** The answer main.ts asked for (`earlyPost`), once; else a new GET. Shared by main.ts, frame.ts and index.ts, so all three read it the same way. */
+export function postOnce(api: Api, id: number): Promise<Result<Post>> {
+  const at = earlyPost.at;
+  delete earlyPost.at;
+  return at?.[0] === id ? at[1] : api.post(id);
+}
 
 /** The server's reserved name for the active theme on the two read routes (never a real theme name). */
 export const ACTIVE_THEME = "_active";

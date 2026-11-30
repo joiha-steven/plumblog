@@ -194,9 +194,13 @@ test("keys typed into the frame change nothing and send nothing; once the editor
   }
 });
 
+const loadingText = () => tx("admin.editor.loading").replace(/\\u([0-9a-f]{4})/gi, (_, c) => String.fromCharCode(parseInt(c, 16)));
+
+/** The one live region says the editor is loading (its text comes just after the frame). */
 async function expectLoading(page) {
-  const status = page.locator("[data-frame] .tools [role=status]");
-  assert.equal(await status.textContent(), tx("admin.editor.loading").replace(/\\u([0-9a-f]{4})/gi, (_, c) => String.fromCharCode(parseInt(c, 16))));
+  const status = page.locator("[data-frame] [role=status]");
+  await status.filter({ hasText: loadingText() }).waitFor({ timeout: 2000 });
+  assert.equal(await status.count(), 1);
 }
 
 test("the frame's scroll and the clicked caret carry over to the editor", async () => {
@@ -269,6 +273,73 @@ test("editor chunk fails offline: the frame stays and Try again asks again witho
     assert.equal(await page.evaluate(() => window.__stay), 1, "no reload offline");
   } finally {
     await context.close();
+  }
+});
+
+/** What has focus, and whether it is in the frame. */
+const focusNow = (page) =>
+  page.evaluate(() => {
+    const a = document.activeElement;
+    return { tag: a?.tagName, cls: a?.getAttribute("class") ?? "", inFrame: !!a?.closest("[data-frame]") && a !== document.body };
+  });
+
+test("Tab and clicks on the frame's bar and toolbar give nothing focus, and Back does not navigate", async () => {
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at(`/admin/posts/${ids.typing}`));
+    const frame = page.locator("[data-frame]");
+    await frame.locator(".fr-content .cm-line").first().waitFor();
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      const f = await focusNow(page);
+      assert.equal(f.inFrame, false, `Tab ${i + 1} focused ${JSON.stringify(f)}`);
+    }
+    // By position, as a writer's mouse would: Playwright's own click refuses an inert target.
+    const targets = await page.evaluate(() =>
+      [...document.querySelectorAll("[data-frame] .tools > button, [data-frame] .ed-top a, [data-frame] .ed-top button")]
+        .map((el) => el.getBoundingClientRect())
+        .filter((b) => b.width > 0)
+        .map((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 })),
+    );
+    assert.ok(targets.length >= 10, `look-alikes on screen: ${targets.length}`);
+    const url = page.url();
+    for (const { x, y } of targets) {
+      await page.mouse.click(x, y);
+      const f = await focusNow(page);
+      assert.equal(f.inFrame, false, `a click at ${x},${y} focused ${JSON.stringify(f)}`);
+    }
+    assert.equal(page.url(), url, "Back did nothing while the frame shows");
+    release();
+    await page.locator(".cm-content").waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test("the frame's toolbar and word count are the editor's (icons, classes, order, text)", async () => {
+  for (const path of [`/admin/posts/${ids.boxes}`, "/admin/posts/new"]) {
+    for (const width of [375, 1440]) {
+      const { context, page, release } = await heldPage(width);
+      try {
+        const bar = (sel) =>
+          page.evaluate(
+            (s) => [...document.querySelectorAll(s)].map((el) => (el.tagName === "BUTTON" ? `${el.className} ${[...el.querySelectorAll("svg")].map((v) => v.innerHTML).join("+")}` : el.className)),
+            sel,
+          );
+        await page.goto(at(path));
+        await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+        const frame = { tools: await bar("[data-frame] .tools > :not(.tools-load)"), wc: await page.locator("[data-frame] .wc").textContent() };
+        release();
+        await page.locator(".cm-content").waitFor();
+        await page.waitForFunction(() => !!document.querySelector(".ed .wc")?.textContent);
+        const editor = { tools: await bar(".tools > *"), wc: await page.locator(".ed .wc").textContent() };
+        assert.ok(frame.tools.length > 20, `${path} ${width}: ${frame.tools.length} toolbar items`);
+        assert.deepEqual(frame.tools, editor.tools, `${path} ${width}: toolbar`);
+        assert.equal(frame.wc, editor.wc, `${path} ${width}: word count`);
+      } finally {
+        await context.close();
+      }
+    }
   }
 });
 
