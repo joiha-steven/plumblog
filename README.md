@@ -25,7 +25,7 @@ command and the API.
 - **No release is published.** You build plumblog from this repo (steps below).
 - No language switcher on the public site.
 - No bundled plugins (the plugin system works; the `plugins/` folder is empty).
-- Images in a backup cannot be put back with a `blog` command yet.
+- On the free plan, per-minute limits on searches and API writes do nothing (issue #197).
 
 ## Deploy your own
 

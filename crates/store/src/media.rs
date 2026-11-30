@@ -95,4 +95,14 @@ pub trait MediaStore {
     /// is on no reader page. Returns the deleted row's `variants_json` as it was at the
     /// delete, so a size added after the caller's read still has its object removed.
     async fn delete_media(&self, id: MediaId) -> Result<String>;
+    /// Adds `bytes` to UTC day `day`'s upload total (`upload_usage`) only while the total
+    /// stays at or under `cap`; `false` (nothing changed) when it would pass it. One statement,
+    /// so two uploads at once can never both fit where only one does. `InvalidInput` for a
+    /// negative `bytes`.
+    async fn reserve_upload_bytes(&self, day: i64, bytes: i64, cap: i64) -> Result<bool>;
+    /// Takes back a reservation whose upload failed: subtracts `bytes` from day `day`, never
+    /// below 0. One statement; an unknown day changes nothing.
+    async fn release_upload_bytes(&self, day: i64, bytes: i64) -> Result<()>;
+    /// Bytes reserved on day `day` (0 for a day with none).
+    async fn upload_bytes(&self, day: i64) -> Result<i64>;
 }

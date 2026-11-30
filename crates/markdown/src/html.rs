@@ -552,7 +552,7 @@ impl Writer {
         match push_mathml(&mut raw, Parser::new(&safe_tex, &storage), config) {
             Err(err) => self.math_error(tex, &err.to_string()),
             Ok(()) => match mathml::sanitize(&raw) {
-                Some(safe) => self.push(&safe),
+                Some(safe) => self.push(&mathml::compact(&safe)),
                 None => self.math_error(tex, "markup outside the MathML allowlist"),
             },
         }

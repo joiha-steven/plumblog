@@ -56,6 +56,11 @@ pub trait LogStore {
     /// Deletes at most `limit` entries, oldest first (`at_ms`, id), among those with
     /// `at_ms < older_than_ms` or outside the newest `keep_max`; returns how many went.
     async fn prune_log(&self, older_than_ms: u64, keep_max: u32, limit: u32) -> Result<u64>;
+    /// Claims minute `minute` (ms / 60 000) for `key` (`log_claims`): `true` the first time,
+    /// `false` after, writing nothing then (an `INSERT OR IGNORE` on the primary key). Claims
+    /// older than the minute before are deleted in the same batch, so the table holds about
+    /// one row per key that was refused in the last two minutes.
+    async fn claim_log_minute(&self, key: &str, minute: i64) -> Result<bool>;
 }
 
 /// Subject of the retention job's own `job.run` event, so the timeline shows when it ran.

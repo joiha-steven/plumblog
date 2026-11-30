@@ -1,5 +1,5 @@
 use plumblog_model::Result;
-use plumblog_store::{OptionOwner, PluginState, SettingsStore};
+use plumblog_store::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 
 use super::{D1Store, Row, bump, bump_if, flag, int, opt_text, text};
 
@@ -79,6 +79,47 @@ impl SettingsStore for D1Store {
             &[text(owner.as_str()), text(owner_id)],
         )?;
         self.rows(s).await?.iter_mut().map(pair).collect()
+    }
+
+    // 1 query: the theme's options, the options of enabled plugins among `bundled`, and one
+    // marker row per such plugin (so a plugin with no options still shows up). Names are bound
+    // as parameters. With none bundled the `plugins` table is not touched.
+    // Row order: markers, plugin options, theme.
+    async fn render_options(&self, theme: &str, bundled: &[&str]) -> Result<RenderOptions> {
+        let mut params = vec![text(theme)];
+        let sql = if bundled.is_empty() {
+            "SELECT owner_kind, owner_id, key, value_json FROM extension_options \
+             WHERE owner_kind = 'theme' AND owner_id = ? ORDER BY 1, 2, 3"
+                .to_owned()
+        } else {
+            let marks = vec!["?"; bundled.len()].join(", ");
+            params.extend(bundled.iter().map(|n| text(n)));
+            params.extend(bundled.iter().map(|n| text(n)));
+            format!(
+                "SELECT owner_kind, owner_id, key, value_json FROM extension_options \
+                 WHERE (owner_kind = 'theme' AND owner_id = ?) \
+                 OR (owner_kind = 'plugin' AND owner_id IN ({marks}) \
+                     AND owner_id IN (SELECT id FROM plugins WHERE enabled = 1)) \
+                 UNION ALL SELECT 'enabled', id, '', '' FROM plugins \
+                 WHERE enabled = 1 AND id IN ({marks}) ORDER BY 1, 2, 3"
+            )
+        };
+        let s = self.stmt("render_options", &sql, &params)?;
+        let mut theme_options = Vec::new();
+        let mut plugins: Vec<(String, Vec<(String, String)>)> = Vec::new();
+        for r in &mut self.rows(s).await? {
+            let (kind, id, key, value) = (r.text()?, r.text()?, r.text()?, r.text()?);
+            match kind.as_str() {
+                "enabled" => plugins.push((id, Vec::new())),
+                "plugin" => {
+                    if let Some((_, o)) = plugins.iter_mut().find(|(p, _)| *p == id) {
+                        o.push((key, value));
+                    }
+                }
+                _ => theme_options.push((key, value)),
+            }
+        }
+        Ok((theme_options, plugins))
     }
 
     async fn put_option(

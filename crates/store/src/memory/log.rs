@@ -80,6 +80,13 @@ impl LogStore for MemoryStore {
             Ok(count(doomed.len()))
         })
     }
+
+    async fn claim_log_minute(&self, key: &str, minute: i64) -> Result<bool> {
+        self.write(|s| {
+            s.log_claims.retain(|(_, m)| *m >= minute - 1);
+            Ok(s.log_claims.insert((key.to_owned(), minute)))
+        })
+    }
 }
 
 impl LogSink for MemoryStore {

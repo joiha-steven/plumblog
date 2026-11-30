@@ -20,6 +20,7 @@ pub const CASES: &[&str] = &[
     "d1_stale_version_writes_nothing",
     "d1_last_owner_guard_in_batch",
     "d1_last_passkey_guard_in_batch",
+    "d1_render_options_is_one_statement",
     "d1_comment_counts_read_a_bounded_number_of_rows",
     "d1_webhook_list_reads_one_delivery_per_webhook",
 ];
@@ -32,6 +33,7 @@ pub async fn run(name: &str, db: &D1Store) -> Option<Result<(), String>> {
         "d1_stale_version_writes_nothing" => stale_version_writes_nothing(db).await,
         "d1_last_owner_guard_in_batch" => last_owner_guard_in_batch(db).await,
         "d1_last_passkey_guard_in_batch" => last_passkey_guard_in_batch(db).await,
+        "d1_render_options_is_one_statement" => render_options_is_one_statement(db).await,
         "d1_comment_counts_read_a_bounded_number_of_rows" => comment_counts_bounded(db).await,
         "d1_webhook_list_reads_one_delivery_per_webhook" => webhook_list_bounded(db).await,
         _ => return None,
@@ -257,6 +259,34 @@ async fn last_passkey_guard_in_batch(db: &D1Store) -> Result<(), String> {
         "A is still there",
         db.find_passkey("a").await.map_err(e)?.is_some(),
     )
+}
+
+/// A reader page reads theme and plugin options in ONE statement, however many plugins are
+/// bundled or enabled (every D1 call counts one subrequest, which the cron budget relies on).
+async fn render_options_is_one_statement(db: &D1Store) -> Result<(), String> {
+    let e = |e: plumblog_model::Error| e.to_string();
+    for id in ["a", "b", "c"] {
+        let state = plumblog_store::PluginState {
+            id: id.to_owned(),
+            enabled: true,
+            disabled_reason: None,
+            updated_at: 1,
+        };
+        db.put_plugin(state).await.map_err(e)?;
+    }
+    for names in [&[][..], &["a"][..], &["a", "b", "c", "d"][..]] {
+        crate::subrequests::take();
+        db.render_options("plum", names).await.map_err(e)?;
+        let n = crate::subrequests::take();
+        check(
+            &format!(
+                "render_options with {} bundled used {n} statements",
+                names.len()
+            ),
+            n == 1,
+        )?;
+    }
+    Ok(())
 }
 
 /// D1 bills rows read and the admin polls the counts: with far more comments than the cap in

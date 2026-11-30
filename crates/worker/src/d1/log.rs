@@ -87,6 +87,26 @@ impl LogStore for D1Store {
         }
         Ok(deleted)
     }
+
+    // 1 batch: the sweep writes nothing while no old claim is left, the insert nothing for a
+    // minute already claimed.
+    async fn claim_log_minute(&self, key: &str, minute: i64) -> Result<bool> {
+        let sweep = self.stmt(
+            "claim_log_minute",
+            "DELETE FROM log_claims WHERE minute < ?",
+            &[bound(minute - 1)],
+        )?;
+        let claim = self.stmt(
+            "claim_log_minute",
+            "INSERT OR IGNORE INTO log_claims (key, minute) VALUES (?, ?)",
+            &[text(key), bound(minute)],
+        )?;
+        let r = self.batch("claim_log_minute", vec![sweep, claim]).await?;
+        let inserted = r
+            .get(1)
+            .ok_or_else(|| storage("claim_log_minute", "batch returned no insert result"))?;
+        Ok(Self::changes("claim_log_minute", inserted)? > 0)
+    }
 }
 
 impl LogSink for D1Store {

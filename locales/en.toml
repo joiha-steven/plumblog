@@ -7,6 +7,8 @@ title_fallback = "Untitled site"
 page_failed = "This page cannot be shown right now. Please try again in a minute."
 # Plain text for a comment form posted to something that is not a public post.
 page_not_found = "This page does not exist."
+# Plain text for an anonymous search over the per-minute limit (HTTP 429).
+search_rate_limited = "Too many searches from your network in a short time. Please try again in a minute."
 
 [error.redirect]
 from_live = "A published page already lives at that address, so a redirect from it would hide the page. Unpublish or rename the page first."
@@ -25,6 +27,14 @@ too_complex = "This request holds too many items. Send less at a time."
 [error.user]
 # Demoting, disabling or deleting the only active owner is refused.
 last_owner = "The site needs at least one active owner. Make another user owner first."
+
+[error.api]
+# An API token or session sent more than 300 writes in a minute (HTTP 429).
+rate_limited = "Too many changes in a short time. Wait a minute, then try again."
+
+[error.media]
+# The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
+daily_quota = "This site takes at most {limit} of uploads a day, and {left} is left today. The limit resets at 00:00 UTC. The site owner can raise it with the setting upload_daily_bytes, from a signed-in session only, not with an API token."
 
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
@@ -343,6 +353,7 @@ exporting = "Saving a copy of the database to backups/ (the site stays up; the r
 exported = "Database saved: {file} ({tables} tables, {rows} rows)"
 assets = "Static files: {uploaded} uploaded, {kept} already on Cloudflare"
 version = "Worker version uploaded: {version}"
+rate_limits_off = "Warning: Cloudflare refused the rate limit bindings, so search and API write limits are off for this version (the version was uploaded again without them). The daily upload cap still applies. Cloudflare said: {refusal}"
 previous = "Version serving the site until now: {version}"
 previous_none = "No version was serving the site yet."
 deployed = "Version {version} now serves all requests."
@@ -1659,6 +1670,7 @@ error = "Error"
 comment_created = "Comment received"
 comment_moderated = "Comment moderated"
 media_missing_sizes = "Images without sizes"
+api_limit_refused = "Limit reached"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -1705,4 +1717,6 @@ pages_store_failed = "A page was shown but could not be saved for other regions;
 user_last_owner = "The last active owner was kept"
 pages_prerender_failed = "Pages could not be prepared in advance; readers still get them, the first visit is just slower"
 pages_cleanup_failed = "Old saved copies of pages could not be removed yet; the next run tries again"
+api_rate_limited = "Too many changes in a minute from one token or session"
+media_daily_quota = "The daily upload limit was reached"
 
