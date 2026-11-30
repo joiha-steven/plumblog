@@ -16,7 +16,7 @@ the user's role; `--login <user>` with several owners; `--expires <days>`. Keep 
 variable, never in a file in git. `blog token list` shows tokens; `blog token revoke <id> --yes` ends one.
 
 - Send `Authorization: Bearer $TOKEN` and JSON bodies (`curl --json`); integers only.
-- Times are UTC milliseconds. Lists: `limit` <= 100, then `cursor=<next_cursor>` until null.
+- Times are UTC milliseconds. Lists: `limit` <= 100, then `cursor=<next_cursor>` until null. A 400 `input.invalid` on `cursor` means the cursor is stale (kept across an upgrade): start again without one.
 - `GET /api/v1/posts` also returns `counts` (posts per status) on the first page; `null` when `cursor` is set.
 - Errors are `{"error": "<code>", "field": "<name>"}`: fix the named field, never retry blindly.
 
@@ -32,7 +32,7 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
 - Edit: `GET /api/v1/posts/{id}` for the full post and its `version`, then
   `PATCH /api/v1/posts/{id}` with only the changed fields and `expected_version`. A 409
   `store.conflict` means someone else saved: read again, merge, never overwrite (a retried PATCH that already landed gets 200).
-- Tags and series are ids: find or create them first (`/api/v1/tags`, `/api/v1/series`; lists are paged, follow `next_cursor`).
+- Tags and series are ids: find or create them first (`/api/v1/tags`, `/api/v1/series`; lists are paged, follow `next_cursor`; tags come in display-name order, series by slug).
 - Delete: `POST /api/v1/posts/{id}/trash` (undo with `/restore`); `DELETE` only from the trash and only when the owner asked.
 - The answer may carry `warnings` (for example `markdown.math_invalid`): fix and save again.
 

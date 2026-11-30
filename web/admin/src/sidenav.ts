@@ -257,7 +257,7 @@ function tagList(current: number | null): HTMLElement[] {
   ];
 }
 
-/** Every tag, by slug, a page at a time: no counts here, so no read grows with the site. */
+/** Every tag, by display name, a page at a time: no counts here, so no read grows with the site. */
 function allTags(anchor: HTMLElement): void {
   if (!api || anchor.getAttribute("aria-busy") === "true") return;
   const a = api;
@@ -268,6 +268,14 @@ function allTags(anchor: HTMLElement): void {
     const qs = new URLSearchParams({ limit: String(ALL_PAGE) });
     if (cursor) qs.set("cursor", cursor);
     const r = await a.call<{ tags: Tag[]; next_cursor: string | null }>("GET", `/api/v1/tags?${qs}`);
+    // A cursor the server no longer accepts (one handed out before a deploy changed the tag
+    // order) never works on retry: start over from the first page.
+    if (!r.ok && cursor && r.error.status === 400 && r.error.code === "input.invalid" && r.error.field === "cursor") {
+      console.warn("admin sidebar: tag list cursor refused; reloading from the first page");
+      cursor = null;
+      list.replaceChildren();
+      return page();
+    }
     if (!r.ok) {
       console.error(`admin sidebar: tag list failed: ${r.error.code} (${r.error.status})`);
       tail.replaceChildren(

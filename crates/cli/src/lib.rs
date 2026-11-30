@@ -14,6 +14,7 @@ pub mod release;
 pub mod restore;
 pub mod setup;
 pub mod state;
+pub mod tag_keys;
 pub mod text;
 pub mod theme;
 pub mod token;

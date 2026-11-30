@@ -29,8 +29,9 @@ worker = { version = "0.9.0", features = ["d1"] }
 futures-core = "0.3"
 # Argument parsing for the `blog` CLI; derive keeps commands declarative.
 clap = { version = "4.6.7", features = ["derive"] }
-# NFC before slugging so the same heading typed on macOS (NFD) and elsewhere (NFC) gets one id;
-# composition tables are too large to hand-write correctly.
+# NFC before slugging so the same heading typed on macOS (NFD) and elsewhere (NFC) gets one id,
+# and NFD before tag sort keys (model) so every Latin letter with marks folds by one rule;
+# the Unicode tables are too large to hand-write correctly.
 unicode-normalization = "0.1.26"
 # Tests only (store): comment names drop every format character (General_Category Cf). The
 # runtime uses a small const table; a test checks it against these Unicode tables so it cannot

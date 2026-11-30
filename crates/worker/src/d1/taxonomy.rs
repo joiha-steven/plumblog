@@ -1,6 +1,7 @@
+use plumblog_model::sort_key::tag_sort_key;
 use plumblog_model::{Result, SeriesId, TagId};
 use plumblog_store::{
-    MAX_PAGE, NewSeries, Series, TAG_COUNT_CAP, TOP_TAGS, Tag, TagUse, TaxonomyStore,
+    MAX_PAGE, NewSeries, Series, TAG_COUNT_CAP, TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
 };
 use worker::wasm_bindgen::JsValue;
 
@@ -39,9 +40,9 @@ impl TaxonomyStore for D1Store {
         // exists so RETURNING yields the existing id; the name is kept).
         let s = self.stmt(
             "ensure_tag",
-            "INSERT INTO tags (slug, name) VALUES (?, ?) \
+            "INSERT INTO tags (slug, name, sort_key) VALUES (?, ?, ?) \
              ON CONFLICT (slug) DO UPDATE SET slug = excluded.slug RETURNING id",
-            &[text(slug), text(name)],
+            &[text(slug), text(name), text(&tag_sort_key(name))],
         )?;
         self.row(s)
             .await?
@@ -53,8 +54,13 @@ impl TaxonomyStore for D1Store {
     async fn update_tag(&self, tag: &Tag) -> Result<()> {
         let up = self.stmt(
             "update_tag",
-            "UPDATE tags SET slug = ?, name = ? WHERE id = ?",
-            &[text(&tag.slug), text(&tag.name), bound(tag.id.0)],
+            "UPDATE tags SET slug = ?, name = ?, sort_key = ? WHERE id = ?",
+            &[
+                text(&tag.slug),
+                text(&tag.name),
+                text(&tag_sort_key(&tag.name)),
+                bound(tag.id.0),
+            ],
         )?;
         // A missing tag has no post links, so this bump is a no-op then.
         let bump = bump_if(self, TAG_IS_PUBLISHED, &[bound(tag.id.0)])?;
@@ -133,23 +139,46 @@ impl TaxonomyStore for D1Store {
         Ok((used, more))
     }
 
-    // 1 query: one row past the page tells whether more follow.
-    async fn tags_page(&self, after: Option<&str>, limit_n: u32) -> Result<(Vec<Tag>, bool)> {
+    // 1 query: one row past the page tells whether more follow. The first page starts after
+    // ('', 0): every key is >= '' and every id > 0, so one statement serves both.
+    async fn tags_page(
+        &self,
+        after: Option<&TagCursor>,
+        limit_n: u32,
+    ) -> Result<(Vec<Tag>, Option<TagCursor>)> {
         let n = limit_n.min(MAX_PAGE);
+        let (key, id) = after.map_or(("", 0), |c| (c.sort_key.as_str(), c.id.0));
         let s = self.stmt(
             "tags_page",
-            &reader_sql::taxonomy_page("tags", TAG_COLS),
-            &[text(after.unwrap_or_default()), JsValue::from(n + 1)],
+            &reader_sql::tags_by_name(TAG_COLS),
+            &[text(key), bound(id), text(key), JsValue::from(n + 1)],
         )?;
-        let mut rows: Vec<Tag> = self
-            .rows(s)
-            .await?
-            .iter_mut()
-            .map(read_tag)
-            .collect::<Result<_>>()?;
+        let mut rows = Vec::new();
+        for r in &mut self.rows(s).await? {
+            let tag = read_tag(r)?;
+            rows.push((tag, r.text()?));
+        }
         let more = rows.len() > n as usize;
         rows.truncate(n as usize);
-        Ok((rows, more))
+        let next = rows.last().filter(|_| more).map(|(t, k)| TagCursor {
+            sort_key: k.clone(),
+            id: t.id,
+        });
+        Ok((rows.into_iter().map(|(t, _)| t).collect(), next))
+    }
+
+    #[cfg(any(test, feature = "contract-tests"))]
+    async fn put_tag_sort_key_raw(&self, id: TagId, sort_key: &str) -> Result<()> {
+        let s = self.stmt(
+            "put_tag_sort_key_raw",
+            "UPDATE tags SET sort_key = ? WHERE id = ?",
+            &[text(sort_key), bound(id.0)],
+        )?;
+        let r = self.exec(s).await?;
+        if Self::changes("put_tag_sort_key_raw", &r)? == 0 {
+            return Err(not_found("tag", id.0));
+        }
+        Ok(())
     }
 
     async fn delete_tag(&self, id: TagId) -> Result<()> {

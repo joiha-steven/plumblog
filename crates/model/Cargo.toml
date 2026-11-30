@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+# Tag sort keys (src/sort_key.rs) decompose names to NFD; already linked into the Worker by
+# markdown and store.
+unicode-normalization.workspace = true
+
 [lints]
 workspace = true
 
