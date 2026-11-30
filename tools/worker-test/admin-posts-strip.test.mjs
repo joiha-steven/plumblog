@@ -1,5 +1,6 @@
 // The posts list with drafts kept on this device (real Worker, system Chrome): the strip and the list
-// appear together, so nothing already drawn in the main area is pushed down (layout shift 0).
+// appear together, so nothing already drawn in the main area is pushed down (layout shift 0), and the
+// screen's frame shows at once: only the rows wait for the local read.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -85,18 +86,26 @@ for (const width of [768, 1440]) {
     try {
       await page.goto(at("/admin/"), { waitUntil: "networkidle" });
       await keepDrafts(page);
-      // The local read finishes only after the list's rows exist (as a cold database can), the order that
-      // used to push the list down. Held by an event, not a delay, so a busy machine cannot reorder it.
+      // The local read finishes only after the list's data has arrived (as a cold database can): the
+      // order that used to push the list down. Held by events, not a delay, so a busy machine cannot
+      // reorder it. When it is let go, the screen's frame (filters, loading rows) must already show.
       await context.addInitScript(() => {
-        const listDrawn = new Promise((resolve) => {
-          // Two frames: the list must have been painted before the read lands, or both share one frame.
-          const seen = () => document.querySelector(".rows .row .row-title") && (requestAnimationFrame(() => requestAnimationFrame(resolve)), true);
-          new MutationObserver((_, mo) => seen() && mo.disconnect()).observe(document, { childList: true, subtree: true });
+        const listIn = new Promise((resolve) => {
+          const fetch0 = window.fetch;
+          window.fetch = (...a) => {
+            const p = fetch0(...a);
+            if (String(a[0]?.url ?? a[0]).includes("/api/v1/posts")) p.then(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return p;
+          };
+        });
+        void listIn.then(() => {
+          const frame = document.querySelector("#main .rows .row[aria-hidden=true]");
+          window.__frameShown = !!frame && frame.checkVisibility();
         });
         const open = IDBFactory.prototype.open;
         IDBFactory.prototype.open = function (...a) {
           const req = open.apply(this, a);
-          Object.defineProperty(req, "onsuccess", { set: (f) => req.addEventListener("success", (e) => void listDrawn.then(() => f.call(req, e))) });
+          Object.defineProperty(req, "onsuccess", { set: (f) => req.addEventListener("success", (e) => void listIn.then(() => f.call(req, e))) });
           return req;
         };
       });
@@ -105,6 +114,7 @@ for (const width of [768, 1440]) {
       await page.locator(".rows .row .row-title", { hasText: "Strip post" }).first().waitFor();
       await page.waitForTimeout(1500);
       assert.equal(await page.locator(".device .row").count(), 2);
+      assert.equal(await page.evaluate(() => window.__frameShown), true, "the loading rows showed while the local read was still out");
       const shifts = await page.evaluate(() => window.__shifts);
       // Only the main area: this test is about the strip and the list. The sidebar's own shift (its
       // Trash item before counts arrive) is issue #240.

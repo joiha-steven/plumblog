@@ -153,7 +153,7 @@ const colhead = (): HTMLElement =>
  * One list of one kind and filter. It owns its loading, empty and error states; a new filter
  * is a new `pager`, so a late answer for the old one lands in a box nobody sees.
  */
-function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement, tag: number | null = null, onFirst?: () => void): HTMLElement {
+function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement, tag: number | null = null, top?: { el: HTMLElement; hold: () => Promise<void> }): HTMLElement {
   const box = h("div");
   const rowsEl = h("div", { class: "rows" });
   const tail = h("div", { class: "more" });
@@ -162,13 +162,17 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
   const rows: PostSummary[] = [];
   let cursor: string | null = null;
 
+  // Something drawn above the rows (the kept-drafts strip) goes inside this box with them, so the box
+  // that held the loading rows keeps its place and only its content changes.
+  const lead = (): HTMLElement[] => (top ? [top.el] : []);
+  let hold = top?.hold;
   /** `first`: the index of the first new row, which takes focus after "Load more". */
   const show = (err: ApiError | undefined, first?: number): void => {
     if (!rows.length) {
-      box.replaceChildren(err ? failed(err, () => void load(false)) : emptyState());
+      box.replaceChildren(...lead(), err ? failed(err, () => void load(false)) : emptyState());
       return;
     }
-    if (!box.contains(rowsEl)) box.replaceChildren(head, rowsEl, tail);
+    if (!box.contains(rowsEl)) box.replaceChildren(...lead(), head, rowsEl, tail);
     rowsEl.append(...rows.slice(rowsEl.childElementCount).map((p) => (filter === "trashed" ? trashedRow(api, p, gone) : row(p))));
     more.disabled = false;
     more.removeAttribute("aria-busy");
@@ -176,8 +180,6 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
     tail.replaceChildren(...(err ? [failed(err, () => void load(true))] : cursor !== null ? [more] : []));
     if (first !== undefined && first < rows.length) (rowsEl.children[first] as HTMLElement).focus();
     else if (err) tail.querySelector("button")?.focus();
-    onFirst?.();
-    onFirst = undefined;
   };
 
   /** A restored row leaves the list; focus moves to a neighbour's Restore so the keyboard keeps its place. */
@@ -215,6 +217,9 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
       cursor = r.value.next_cursor;
       if (cursor === null || added >= PAGE || asked >= MAX_EXTRA) break;
     }
+    // Rows that appear with something else above them (the kept-drafts strip) wait for it once.
+    if (!append && hold) await hold();
+    hold = undefined;
     show(err, append ? before : undefined);
   };
 
@@ -225,13 +230,12 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
 /** Where a kept draft opens: its post, or the editor with the draft id that finds it again. */
 const draftHref = (d: DraftEntry): string => (d.post !== undefined ? editHref(d.post) : `${HREF.new}?draft=${d.newId ?? ""}`);
 
-/** Drafts kept only in this browser, above the list; nothing is drawn when there are none. */
-function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[]>): { box: HTMLElement; done: Promise<void> } {
-  const box = h("section", { class: "device" });
-  const done = source(user).then(
+/** Drafts kept only in this browser, as the strip's content; none (or a failed read, logged) draws nothing. */
+function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[]>): Promise<HTMLElement[]> {
+  return source(user).then(
     (all) => {
       const kept = all.slice(0, STRIP);
-      if (!kept.length) return;
+      if (!kept.length) return [];
       const items = kept.map((d) =>
         h(
           "a",
@@ -239,11 +243,13 @@ function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[
           h("div", { class: "row-main" }, h("span", { class: "row-title" }, d.title || t("admin.posts.untitled")), h("span", { class: "row-ex" }, t("admin.list.device_kept", { when: ago(d.savedAt) }))),
         ),
       );
-      box.append(h("h2", { class: "cap dev-label" }, t("admin.list.device_title")), h("div", { class: "rows" }, ...items));
+      return [h("h2", { class: "cap dev-label" }, t("admin.list.device_title")), h("div", { class: "rows" }, ...items)];
     },
-    (e: unknown) => console.error("admin: reading drafts kept on this device failed", e),
+    (e: unknown) => {
+      console.error("admin: reading drafts kept on this device failed", e);
+      return [];
+    },
   );
-  return { box, done };
 }
 
 export interface PostsOptions {
@@ -260,17 +266,21 @@ const LOCAL_WAIT_MS = 1000;
 /** Posts, with the status filter and the strip of drafts kept on this device. */
 export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const root = h("div");
-  const { box: strip, done } = deviceStrip(o.user, o.drafts ?? listDrafts);
-  // Shown once the local read is in, so the strip never pushes a list that is already on screen.
-  root.hidden = true;
-  // A blocked local database must not hide the list for good.
-  const reveal = (): void => {
-    root.hidden = false;
+  // The strip sits under the filters, which show at once. The list draws it with its first rows, in
+  // place of the loading rows, so nothing on screen is pushed. Only a read slower than the list's data
+  // plus LOCAL_WAIT_MS (counted from the data, so a slow network cannot use it up) fills it late.
+  const strip = h("section", { class: "device" });
+  let keptKids: HTMLElement[] | undefined;
+  let drawn = false;
+  const read = deviceStrip(o.user, o.drafts ?? listDrafts).then((kids) => {
+    if (drawn) strip.replaceChildren(...kids);
+    else keptKids = kids;
+  });
+  const hold = async (): Promise<void> => {
+    await Promise.race([read, new Promise((r) => setTimeout(r, LOCAL_WAIT_MS))]);
+    drawn = true;
+    if (keptKids) strip.replaceChildren(...keptKids);
   };
-  void done.finally(reveal);
-  // The wait is counted from the list's own first page, not from mount: a slow network or a busy
-  // machine must not use it up before there is anything to show.
-  const waitLocal = (): void => void setTimeout(reveal, LOCAL_WAIT_MS);
   const body = h("div");
   const buttons = new Map<Filter, HTMLButtonElement>();
   const nums = new Map<Filter, HTMLElement>();
@@ -322,7 +332,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     // The tag last, so its name arriving later moves nothing (no layout shift); the row is
     // scrolled to its end so the filter in force is in view on a phone, where the row scrolls.
     filters.replaceChildren(seg, ...(tag === null ? [] : [tagChip(tag, () => go(f, null), () => (filters.scrollLeft = filters.scrollWidth))]));
-    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, waitLocal));
+    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, strip.hidden ? undefined : { el: strip, hold }));
   };
   for (const f of FILTERS) {
     const n = h("span", { class: "n" });
@@ -332,7 +342,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   seg.append(...buttons.values());
   fillNums();
   onNavData(fillNums, () => seg.isConnected, true);
-  root.append(strip, filters, body);
+  root.append(filters, body);
   apply(filterOf(location.search), navFilter().tag);
   return root;
 }

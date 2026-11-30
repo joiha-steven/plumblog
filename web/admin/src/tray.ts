@@ -1,8 +1,8 @@
 /**
  * The upload tray: a fixed box at the bottom of the screen that holds one row per file (or job)
  * in progress, so progress never pushes the page's own content around. It knows nothing about
- * what the rows are: the caller names them, sets their progress and ends them. Only the summary
- * line is a live region; rows and percentages are not announced.
+ * what the rows are: the caller names them, sets their progress and ends them. The summary line
+ * and each new message are announced (errors assertively, notes politely), each once; progress is not.
  */
 
 import { h } from "./dom";
@@ -61,7 +61,12 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
   const el = h("section", { class: "tray", "aria-label": opts.label, hidden: true }, h("div", { class: "tray-head" }, sum, toggle), list);
   // Room at the very end of the page, so what sits under the tray can be scrolled clear of it.
   const gap = h("div", { class: "tray-gap", "aria-hidden": "true" });
-  host.append(el, gap);
+  // Messages are spoken from regions that always exist and never hide: words written into a box
+  // that has just been unhidden are often not read. One element per message, so a message is read
+  // once when it appears and never again on a progress tick.
+  const errLive = h("div", { class: "sr", "aria-live": "assertive" });
+  const noteLive = h("div", { class: "sr", "aria-live": "polite" });
+  host.append(el, gap, errLive, noteLive);
   const root = document.documentElement;
   const ro = new ResizeObserver(() => {
     // Only a showing, attached tray owns --tray-h; another tray later must not inherit a stale value.
@@ -77,6 +82,22 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
     else root.style.setProperty("--tray-h", `${el.offsetHeight}px`);
   });
   ro.observe(el);
+
+  /** The list ends after its last whole row under the CSS cap, so a row (or its button) is never cut through. */
+  const fit = (): void => {
+    list.style.maxHeight = "";
+    const cap = parseFloat(getComputedStyle(list).maxHeight);
+    if (!(cap > 0) || list.scrollHeight <= cap) return;
+    let end = 0;
+    for (const r of list.children) {
+      const bottom = (r as HTMLElement).offsetTop - list.offsetTop + (r as HTMLElement).offsetHeight;
+      if (bottom > cap) break;
+      end = bottom;
+    }
+    if (end > 0) list.style.maxHeight = `${end}px`;
+  };
+  // A row changes height when it turns into a message; the window changes the rows' width.
+  const fitRo = new ResizeObserver(fit);
 
   /** Runs a change that may remove or replace the focused control; focus then moves on instead of dropping to the page. */
   const keepFocus = (change: () => void): void => {
@@ -103,13 +124,15 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
   };
   toggle.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
 
-  const rows = new Map<HTMLElement, { state: State; counted: boolean; finished: boolean }>();
+  const rows = new Map<HTMLElement, { state: State; counted: boolean; finished: boolean; unsay: () => void }>();
   let sweepTimer: ReturnType<typeof setTimeout> | undefined;
   /** Finished rows leave together, never one by one: a row leaving would move the rows above it (the tray sits at the bottom). */
   const sweep = (): void =>
     keepFocus(() => {
       for (const [r, i] of [...rows]) {
         if (!i.finished) continue;
+        i.unsay();
+        fitRo.unobserve(r);
         r.remove();
         rows.delete(r);
       }
@@ -152,14 +175,21 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
 
   function add(o: { silent?: boolean } = {}): TrayRow {
     const row = h("div", { class: "tray-row up-row" });
-    const info = { state: "run" as State, counted: !o.silent, finished: false };
+    const info = { state: "run" as State, counted: !o.silent, finished: false, unsay: (): void => say(undefined) };
     let bar: HTMLElement | undefined;
     let track: HTMLElement | undefined;
     let nameEl: HTMLElement | undefined;
     let stateEl: HTMLElement | undefined;
     let shown = "";
+    let said: HTMLElement | undefined;
+    const say = (region: HTMLElement | undefined, text = ""): void => {
+      said?.remove();
+      said = region && text ? h("p", {}, text) : undefined;
+      if (said) region?.append(said);
+    };
 
     const set = (state: State, cls: string, ...c: (Node | string)[]): void => {
+      say(undefined);
       info.state = state;
       info.finished = false;
       keepFocus(() => {
@@ -230,11 +260,13 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
         if (retry) acts.append(h("button", { type: "button", class: "btn quiet", onclick: retry }, t("admin.state.retry")));
         acts.append(dismiss());
         set("fail", "is-err", h("p", { class: "tray-msg up-msg" }, icon("alert"), text), acts);
+        say(errLive, text);
       },
       note(kind, body, o = {}) {
         const btn = dismiss(o.onDismiss);
         const msg = typeof body === "string" ? h("p", { class: "tray-msg up-msg" }, icon(kind === "dup" ? "check" : "alert"), body) : body;
         set("note", `is-${kind}`, msg, h("div", { class: "tray-acts up-acts" }, ...(o.actions ?? []), btn));
+        say(noteLive, msg.textContent?.trim());
         if (kind === "dup") {
           info.finished = true;
           later();
@@ -242,6 +274,8 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
         return btn;
       },
       remove() {
+        say(undefined);
+        fitRo.unobserve(row);
         keepFocus(() => {
           row.remove();
           rows.delete(row);
@@ -252,6 +286,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
     };
     rows.set(row, info);
     list.append(row);
+    fitRo.observe(row);
     refresh();
     later();
     return api;

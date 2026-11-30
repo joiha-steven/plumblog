@@ -494,17 +494,20 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tray-sum { min-width: 0; color: var(--text); font: var(--type-item-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tray-toggle svg { transition: rotate var(--dur-1) var(--ease); }
 .tray-toggle[aria-expanded="false"] svg { rotate: 180deg; }
-.tray-list { display: grid; gap: var(--sp-4); max-height: calc(var(--sp-56) * 4); margin-top: var(--sp-4); overflow: auto; overscroll-behavior: contain; }
+/* The cap; tray.ts trims it to the last whole row, and scrolling rests on row edges, so no row shows cut. */
+.tray-list { display: grid; gap: var(--sp-4); max-height: calc(var(--sp-56) * 4); margin-top: var(--sp-4); overflow: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; }
 .tray-list[hidden] { display: none; }
 /* Plain lines on the tray's own surface: the tray is the one card, its rows are not cards again. */
-.tray-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-8); padding: var(--sp-8) 0 var(--sp-8) calc(var(--sp-12) + var(--sp-1)); }
+.tray-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-8); padding: var(--sp-8) 0 var(--sp-8) calc(var(--sp-12) + var(--sp-1)); scroll-snap-align: start; }
 .tray-line { grid-column: 1; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-12); min-width: 0; }
 .tray-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: var(--type-item-strong); }
 /* Fixed slots: a status or a button changing never moves what is beside or under it. */
 .tray-state { flex: none; width: calc(var(--sp-56) * 2 + var(--sp-32)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; }
 .tray-bar { grid-column: 1; height: var(--sp-4); border-radius: var(--r-4); background: var(--line); overflow: hidden; }
 .tray-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform var(--dur-2) linear; }
-.tray-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; justify-content: flex-end; }
+.tray-acts { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; justify-content: flex-end; }
+/* Cancel (or the check) sits on the name's line, centred on it; the bar runs under the name alone. */
+.tray-row:not(.is-err, .is-dup, .is-note) { row-gap: 0; }
 .tray-row:not(.is-err, .is-dup, .is-note) .tray-acts { width: var(--ctl); min-height: var(--ctl); justify-content: center; }
 .tray-row.is-done .tray-acts { color: var(--st-pub); }
 /* A message row has no bar: the text, then its buttons under it. */

@@ -119,8 +119,9 @@ test("three files going up: a fixed tray with a live summary, the grid stays put
     assert.equal(await page.locator(".tray").evaluate((e) => getComputedStyle(e).position), "fixed");
     assert.deepEqual(await box(page, ".media .tile"), before, "the first tile has not moved");
     assert.ok(apart(await box(page, ".tray"), await box(page, ".up-add .btn")), "the tray does not cover the Upload button");
-    // Only the summary is announced.
+    // Inside the tray only the summary is live; progress is never spoken (the message regions stay empty).
     assert.equal(await page.locator(".tray [aria-live]").count(), 1);
+    assert.equal(await page.locator(".media [aria-live=assertive] p, .media [aria-live=polite]:not(.tray-sum) p").count(), 0);
     assert.equal(await page.locator(".tray [aria-live]").getAttribute("class"), "tray-sum");
     assert.equal(await page.locator(".tray [role=status], .tray [role=alert]").count(), 0);
     // Names stay on one line.
@@ -280,3 +281,56 @@ test("the details pane is plain layout: no card border, background, radius or pa
     await context.close();
   }
 });
+
+// The live regions that speak messages: outside the tray, so a just-unhidden tray cannot swallow them.
+const spoken = (page, live) => page.locator(`.media > [aria-live=${live}] p`).allInnerTexts();
+
+test("each new message is announced once: an error assertively, a duplicate politely; dismissing takes it back", async () => {
+  const { context, page, problems, release } = await open();
+  try {
+    release();
+    const twin = pngFile("twin.png", 13, 9, [7, 3, 1]);
+    await send(page, [twin]);
+    await page.locator(".tray").waitFor({ state: "hidden", timeout: 90_000 });
+    await send(page, [{ ...twin, name: "twin-again.png" }]);
+    const dup = page.locator(".tray .up-row.is-dup");
+    await dup.waitFor({ timeout: 90_000 });
+    assert.deepEqual(await spoken(page, "polite"), [await dup.locator(".up-msg").innerText()]);
+    await send(page, [{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") }]);
+    await page.locator(".tray .up-row.is-err").waitFor();
+    assert.deepEqual(await spoken(page, "assertive"), [tx("admin.media.up_type", { name: "notes.txt" })]);
+    await page.locator(".tray .up-row.is-err").getByRole("button", { name: tx("admin.media.up_dismiss") }).click();
+    assert.deepEqual(await spoken(page, "assertive"), [], "a dismissed message is gone from the region too");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+for (const width of [375, 1440]) {
+  test(`at ${width}px Cancel is centred on its file name's line, and with six files the list ends on a whole row`, async () => {
+    const { context, page, problems } = await open({ width, height: width < 600 ? 812 : 900 });
+    try {
+      await send(page, files(6, 40));
+      await page.waitForFunction(() => document.querySelectorAll(".tray .up-row .tray-x").length === 6);
+      const m = await page.evaluate(() => {
+        const r = (e) => e.getBoundingClientRect();
+        const mid = (e) => r(e).top + r(e).height / 2;
+        const list = r(document.querySelector(".tray-list"));
+        const rows = [...document.querySelectorAll(".tray .up-row")];
+        return {
+          off: rows.map((x) => Math.abs(mid(x.querySelector(".tray-name")) - mid(x.querySelector(".tray-x")))),
+          // Each row is wholly inside the list's box or wholly below it: none is cut through.
+          cut: rows.map((x) => r(x)).filter((b) => b.top < list.bottom - 0.5 && b.bottom > list.bottom + 0.5).length,
+          shown: rows.filter((x) => r(x).bottom <= list.bottom + 0.5).length,
+        };
+      });
+      assert.ok(Math.max(...m.off) <= 0.5, `name line vs Cancel centre ${m.off}`);
+      assert.equal(m.cut, 0, "no row is cut by the list's edge");
+      assert.ok(m.shown >= 2 && m.shown < 6, `whole rows shown ${m.shown}, the rest scroll`);
+      assert.deepEqual(problems, []);
+    } finally {
+      await context.close();
+    }
+  });
+}
