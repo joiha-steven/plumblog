@@ -10,6 +10,8 @@ Done:
   counter rows per miss (was every tagged post of the language); footer Tags/Series links are exact.
   Counters kept by triggers (migration 0016) on every write path, healed by `blog` after migrations
   (10,000 tags and series: 43 read requests, 0 writes in steady state; wiped counters: 17,602 rows written).
+- **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
+  the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).
