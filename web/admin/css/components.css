@@ -502,8 +502,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: var(--dur-off) !important; transition-duration: var(--dur-off) !important; } }
 
 /* ===== Upload tray: fixed, so progress never moves the page ===== */
-/* Above the phone bar (its height and gaps, as .main's padding counts them) with an 8px inset; from 600px bottom right. */
-.tray { position: fixed; z-index: var(--z-bar); left: max(var(--sp-8), env(safe-area-inset-left, 0px)); right: max(var(--sp-8), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-h) + var(--bar-gap) * 2 + var(--sp-8) + env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: minmax(0, 1fr); padding: var(--sp-8); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--float); box-shadow: var(--sh-float); font: var(--type-small); color: var(--muted); animation: rise var(--dur-2) var(--ease); }
+/* Above the phone bar (its height and gaps, as .main's padding counts them) with an 8px inset; from 600px bottom right.
+   Its layout box sits at the screen's bottom edge and `translate` lifts it by its own height plus --tray-b: growing or
+   shrinking then never moves its layout position, so a row changing height is not a layout shift. */
+.tray { --tray-b: calc(var(--bar-h) + var(--bar-gap) * 2 + var(--sp-8) + env(safe-area-inset-bottom, 0px)); position: fixed; z-index: var(--z-bar); left: max(var(--sp-8), env(safe-area-inset-left, 0px)); right: max(var(--sp-8), env(safe-area-inset-right, 0px)); top: 100%; translate: 0 calc(-100% - var(--tray-b)); display: grid; grid-template-columns: minmax(0, 1fr); padding: var(--sp-8); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--float); box-shadow: var(--sh-float); font: var(--type-small); color: var(--muted); animation: rise var(--dur-2) var(--ease); }
 .tray[hidden] { display: none; }
 .tray-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); padding-inline-start: calc(var(--sp-12) + var(--sp-1)); }
 .tray-sum { min-width: 0; color: var(--text); font: var(--type-item-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -538,6 +540,6 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tray-gap { display: none; height: calc(var(--tray-h, 0px) + var(--sp-8)); }
 .tray-gap.is-on { display: block; }
 @media (min-width: 600px) {
-  .tray { left: auto; right: max(var(--sp-16), env(safe-area-inset-right, 0px)); bottom: calc(var(--sp-16) + env(safe-area-inset-bottom, 0px)); width: min(var(--pop-w-lg), calc(100vw - var(--sp-32))); }
+  .tray { --tray-b: calc(var(--sp-16) + env(safe-area-inset-bottom, 0px)); left: auto; right: max(var(--sp-16), env(safe-area-inset-right, 0px)); width: min(var(--pop-w-lg), calc(100vw - var(--sp-32))); }
   .tray-gap { height: calc(var(--tray-h, 0px) + var(--sp-16)); }
 }
