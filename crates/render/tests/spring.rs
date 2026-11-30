@@ -252,6 +252,122 @@ fn options_come_from_declarations_and_owner_values() {
     assert!(html.contains("<p class=\"excerpt\">Some words here and there\u{2026}</p>"));
 }
 
+fn load_width(value: &str) -> Theme {
+    let mut chosen = BTreeMap::new();
+    chosen.insert("width".to_owned(), serde_json::json!(value));
+    load(&theme_files(), &chosen)
+}
+
+#[test]
+fn an_unknown_width_uses_standard_and_is_reported_once() {
+    let files = theme_files();
+    let theme = Theme::load(
+        &runtime(files.iter().map(|(a, b)| (a, b))),
+        None,
+        Vec::new(),
+        "/theme/assets",
+    )
+    .unwrap();
+    let stored = [("width".to_owned(), "\"huge\"".to_owned())];
+    let (huge, problems) = theme.with_options(&stored, &[]);
+    let lines: Vec<_> = problems
+        .iter()
+        .filter(|p| p.starts_with("option.invalid") && p.contains("key=width"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{problems:?}");
+    assert_eq!(huge.css(), load(&files, &BTreeMap::new()).css());
+    let (_, none) = theme.with_options(&[], &[]);
+    assert!(none.is_empty(), "{none:?}");
+}
+
+#[test]
+fn width_sheets_follow_the_style_and_standard_adds_none() {
+    let standard = load_width("standard");
+    assert_eq!(standard.css(), load(&theme_files(), &BTreeMap::new()).css());
+    assert!(!standard.css().contains("--measure:calc(28 * var(--fs))"));
+    assert!(!standard.css().contains("--measure:calc(36 * var(--fs))"));
+    for (value, measure) in [("narrow", "28"), ("wide", "36")] {
+        let css = load_width(value).css().to_owned();
+        let sheet = format!("--measure:calc({measure} * var(--fs))");
+        let at = css
+            .rfind(&sheet)
+            .unwrap_or_else(|| panic!("{value}: no sheet in ...{}", &css[css.len() - 120..]));
+        // The style sheet comes first, so a style that sets its own --measure loses to width.
+        let writer = css.find(".wrap").expect("style.css is in");
+        assert!(writer < at, "{value}: width sheet is not after style.css");
+    }
+}
+
+#[test]
+fn width_sets_the_images_sizes_and_standard_keeps_the_themes() {
+    let mut p = post("pics", "Pics", 1_790_942_400, false);
+    p.body.html =
+        "<p><img src=\"/media/3/cat.jpg\" alt=\"Cat\" loading=\"lazy\" decoding=\"async\"></p>"
+            .into();
+    p.media.insert(
+        3,
+        PostImage {
+            name: "cat.jpg".into(),
+            width: 1200,
+            height: 800,
+            variants: vec![ImageVariant {
+                name: "480-a.avif".into(),
+                mime: "image/avif".into(),
+                width: 480,
+            }],
+        },
+    );
+    p.cover = Some(Image {
+        src: "/media/9/cover.jpg".into(),
+        srcset: None,
+        width: 1600,
+        height: 900,
+        alt: "Cover".into(),
+        sources: vec![ImageSource {
+            mime: "image/avif".into(),
+            srcset: "/media/9/480-a.avif 480w".into(),
+        }],
+    });
+    for (value, sizes) in [
+        ("narrow", "(min-width: 38rem) 34rem, calc(100vw - 2rem)"),
+        ("standard", "(min-width: 42rem) 38rem, calc(100vw - 2rem)"),
+        ("wide", "(min-width: 47rem) 43rem, calc(100vw - 2rem)"),
+    ] {
+        let html = load_width(value)
+            .render(
+                &site(),
+                &page("en"),
+                &Body::Post {
+                    post: &p,
+                    prev: None,
+                    next: None,
+                    comments: None,
+                },
+            )
+            .unwrap();
+        // Not a bare `sizes="..."` count: the cover preload's `imagesizes` would match it.
+        let want = format!("sizes=\"{sizes}\"");
+        let body = html
+            .split("<source")
+            .skip(1)
+            .find(|s| s.contains("srcset=\"/media/3/"))
+            .unwrap_or_else(|| panic!("{value}: no body image source"));
+        assert!(
+            body.split('>').next().unwrap().contains(&want),
+            "{value}: body image: {body}"
+        );
+        let cover = html
+            .split("<source")
+            .skip(1)
+            .find(|s| s.contains("srcset=\"/media/9/"))
+            .unwrap_or_else(|| panic!("{value}: no cover source"));
+        assert!(
+            cover.split('>').next().unwrap().contains(&want),
+            "{value}: cover: {cover}"
+        );
+    }
+}
+
 #[test]
 fn inlined_css_fits_the_budget() {
     let files = theme_files();
@@ -275,6 +391,8 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("theme.toml.json", manifest),
         ("style.css", style),
         ("styles/writer.css", ""),
+        ("styles/width-narrow.css", ""),
+        ("styles/width-wide.css", ""),
         ("assets/fonts/faces.css", ""),
         (
             "templates/404.html",
@@ -299,6 +417,8 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("theme.toml.json", manifest),
         ("style.css", style),
         ("styles/writer.css", ""),
+        ("styles/width-narrow.css", ""),
+        ("styles/width-wide.css", ""),
         ("assets/fonts/faces.css", ""),
         ("templates/404.html", "{{ slot(\"sidebar\") }}"),
     ];
@@ -346,6 +466,8 @@ fn post_flags_reach_templates() {
         ("theme.toml.json", default.read("theme.toml.json").unwrap()),
         ("style.css", ""),
         ("styles/writer.css", ""),
+        ("styles/width-narrow.css", ""),
+        ("styles/width-wide.css", ""),
         ("assets/fonts/faces.css", ""),
         (
             "templates/post.html",

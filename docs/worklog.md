@@ -3,6 +3,13 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-12-01
+
+Done:
+- **Site width for the spring theme.** Appearance > Style now has Narrow / Standard / Wide
+  (`--measure` 28 / 32 / 36 x body size). Standard changes nothing. A choice can now carry
+  `sizes` so images are requested at the column's width. Admin form and render tests added.
+
 ## 2026-11-30
 
 Done:

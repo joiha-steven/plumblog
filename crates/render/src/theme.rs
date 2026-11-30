@@ -160,6 +160,8 @@ struct PluginInfo {
 #[derive(Clone)]
 struct Look {
     css: String,
+    /// A chosen value's `sizes`, replacing the theme's `image_sizes`.
+    sizes: Option<String>,
     colors: Colors,
     /// What templates read as `theme.options` (see `options::template_values`).
     options: BTreeMap<String, Json>,
@@ -547,6 +549,14 @@ impl Theme {
         &self.look.css
     }
 
+    /// The `sizes` of this site's images: a chosen value's, else the theme's `image_sizes`.
+    fn image_sizes(&self) -> &str {
+        self.look
+            .sizes
+            .as_deref()
+            .unwrap_or(&self.shared.image_sizes)
+    }
+
     /// Text for `key` in `lang` (theme locale, then English, then the key itself). Rust keys
     /// are checked against the default theme, which every theme's catalog includes.
     #[must_use]
@@ -641,7 +651,7 @@ impl Theme {
                 preload,
                 colors: &self.look.colors,
                 options: &self.look.options,
-                image_sizes: &self.shared.image_sizes,
+                image_sizes: self.image_sizes(),
             },
         };
         self.run(kind, ser(&ctx), data)
@@ -830,7 +840,7 @@ impl Theme {
         let html = crate::images::sized(
             &post.body.html,
             &post.media,
-            &self.shared.image_sizes,
+            self.image_sizes(),
             post.cover.is_some(),
         );
         let (toc, toc_entries) = toc_tree(&post.body.toc);
@@ -1521,6 +1531,7 @@ fn look(
 
     let mut colors = shared.colors.clone();
     let mut styles = Vec::new();
+    let mut sizes = None;
     for (key, decl) in &shared.schema.decls {
         match decl.kind {
             FieldType::Color => {
@@ -1533,13 +1544,13 @@ fn look(
             }
             FieldType::Choice => {
                 let picked = values[key].as_str().unwrap_or_default();
-                if let Some(path) = decl
-                    .choices
-                    .iter()
-                    .find(|c| c.value == picked)
-                    .and_then(|c| c.css.as_deref())
-                {
+                let chosen = decl.choices.iter().find(|c| c.value == picked);
+                if let Some(path) = chosen.and_then(|c| c.css.as_deref()) {
                     styles.push(path);
+                }
+                // Option keys run in alphabetical order, so the later key wins.
+                if let Some(s) = chosen.and_then(|c| c.sizes.as_deref()) {
+                    sizes = Some(s.to_owned());
                 }
             }
             _ => {}
@@ -1597,6 +1608,7 @@ fn look(
     (
         Look {
             css,
+            sizes,
             colors,
             options: options::template_values(&shared.schema, &values),
             values,
