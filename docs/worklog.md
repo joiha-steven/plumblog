@@ -11,6 +11,8 @@ Done:
   live post's address refused in words). New API: `.../{id}/usage`, `.../{id}/merge`, redirect paging,
   `redirect.loop`; a tag or series address change now leaves redirects like an author's. Fixed the D1
   spelling of `/<lang>/author/x` (cut one character short). No per-row tag counts until #207.
+- **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
+  the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).
