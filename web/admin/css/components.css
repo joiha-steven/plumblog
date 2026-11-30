@@ -164,6 +164,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== Choices ===== */
 /* Segmented: a recessed pill track; the chosen option is a raised key inside it. */
 .seg { display: inline-flex; padding: var(--sp-2); gap: var(--sp-2); border-radius: var(--r-pill); background: var(--well); border: 1px solid var(--line); box-shadow: var(--sh-well); max-width: 100%; }
+.seg.wait { visibility: hidden; }
 .seg button { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-6); height: var(--ctl-in); min-width: var(--ctl-in); padding: 0 var(--sp-12); border: 1px solid transparent; border-radius: var(--r-pill); background-color: transparent; color: var(--muted); font: var(--type-ctl); white-space: nowrap; }
 .seg button:hover, .seg button.is-hover { color: var(--text); }
 .seg button[aria-pressed="true"], .seg button.is-sel { background-color: var(--key); border-color: var(--line-ctl); color: var(--text); --ov: transparent; --raise: var(--sh-rest); transform: none; }

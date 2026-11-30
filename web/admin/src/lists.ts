@@ -9,7 +9,7 @@ import { h } from "./dom";
 import { type DraftEntry, listDrafts } from "./editor/drafts";
 import { lang, t } from "./i18n";
 import { HREF, editHref } from "./router";
-import { countOf, currentCounts, liveCount, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
+import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
 import { empty, failed, loadingRows, toast } from "./ui";
 
 export const FILTERS = ["all", "draft", "scheduled", "published", "trashed"] as const;
@@ -207,6 +207,7 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
       const r = await ask(api, q);
       if (!r.ok) {
         err = r.error;
+        if (kind === "post") missCounts(err);
         break;
       }
       // A first page carries the per-status counts; the sidebar and filter row take them from here.
@@ -308,6 +309,9 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const fillNums = (): void => {
     const c = currentCounts();
     for (const [f, el] of nums) el.textContent = !c ? "" : f === "all" ? liveCount(c) : countOf(c, f);
+    // Counts that land after the row is drawn would widen every button and push the next ones
+    // along (a layout shift on a slow load): the row keeps its place but shows once they settle.
+    seg.classList.toggle("wait", !countsSettled());
   };
   const go = (f: Filter, tag: number | null): void => {
     const url = new URL(location.href);

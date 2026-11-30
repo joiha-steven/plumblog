@@ -109,6 +109,13 @@ for (const width of [768, 1440]) {
           return req;
         };
       });
+      // Every posts answer (the list's early request and the sidebar's count) lands only after the
+      // filter row is drawn, as on a busy machine: the counts must not widen the buttons in place.
+      await page.route(/\/api\/v1\/posts\?/, async (route) => {
+        await page.waitForFunction(() => document.querySelector("#main .seg")).catch(() => {});
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {});
+        await route.continue();
+      });
       await page.reload({ waitUntil: "networkidle" });
       await page.locator(".device .row").first().waitFor();
       await page.locator(".rows .row .row-title", { hasText: "Strip post" }).first().waitFor();
@@ -126,3 +133,19 @@ for (const width of [768, 1440]) {
     }
   });
 }
+
+test("posts list whose counts fail: the filter row still shows, without numbers", async () => {
+  const context = await browser.newContext({ viewport: { width: 768, height: 900 }, locale: "en-US", timezoneId: "UTC" });
+  await context.addCookies([{ name: COOKIE, value: OWNER, domain: "localhost", path: "/", secure: true, httpOnly: true, sameSite: "Lax" }]);
+  const page = await context.newPage();
+  try {
+    await page.route(/\/api\/v1\/posts\?/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "boom" } }) }));
+    page.on("console", () => {});
+    await page.goto(at("/admin/"), { waitUntil: "networkidle" });
+    await page.locator("#main .seg").waitFor();
+    await page.waitForFunction(() => getComputedStyle(document.querySelector("#main .seg")).visibility === "visible", null, { timeout: 5000 });
+    assert.deepEqual(await page.locator("#main .seg .n").allTextContents(), ["", "", "", "", ""]);
+  } finally {
+    await context.close();
+  }
+});
