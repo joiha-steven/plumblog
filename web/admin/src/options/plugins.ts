@@ -19,6 +19,8 @@ interface Plugin {
   enabled: boolean;
   disabled_reason: string | null;
   updated_at: number;
+  /** Worker bindings its plugin.toml `requires` that the deployed site lacks: not active. */
+  missing?: string[];
 }
 
 const enc = encodeURIComponent;
@@ -73,7 +75,8 @@ function pluginList(api: Api, plugins: Plugin[], offline: () => boolean): HTMLEl
         follow();
       })();
     });
-    return h("div", { class: "field" }, h("label", { class: "opt between" }, h("span", { class: "opt-wrap" }, h("span", {}, p.name), state), h("span", { class: "sw-hit" }, sw)), err);
+    const inactive = p.missing?.length ? h("p", { class: "hint" }, t("admin.options.plugin_inactive")) : null;
+    return h("div", { class: "field" }, h("label", { class: "opt between" }, h("span", { class: "opt-wrap" }, h("span", {}, p.name), state), h("span", { class: "sw-hit" }, sw)), inactive, err);
   });
   // A switch cannot be flipped while its write is out or the connection is down.
   let seen = false;

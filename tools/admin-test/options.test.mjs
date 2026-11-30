@@ -398,13 +398,16 @@ const PDECLS = {
 };
 
 test("Plugins: each plugin has a switch; a disabled reason is told in plain words", async () => {
-  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+  const counter = { name: "counter", enabled: true, disabled_reason: null, updated_at: 4, missing: ["STATS"] };
+  const s = await mount("plugins", { plugins: [...PLUGINS, counter], pluginDecls: PDECLS });
   const rows = [...s.box.querySelectorAll("section.sec label.opt")];
-  assert.equal(rows.length, 3);
-  assert.deepEqual(rows.map((r) => r.querySelector("input").checked), [true, false, false]);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows.map((r) => r.querySelector("input").checked), [true, false, false, true]);
   assert.match(rows[0].textContent, /news.*On/);
   assert.match(rows[1].textContent, /Turned off automatically: it failed/);
   assert.match(rows[2].textContent, /quiet.*Off/);
+  // A Worker binding it requires is missing: on, but the row says it is not working yet.
+  assert.deepEqual(rows.map((r) => r.parentElement).map((f) => /Not working yet: redeploy the site with the command blog deploy\./.test(f.textContent)), [false, false, false, true]);
   assert.equal(rows[0].querySelector("input").getAttribute("role"), "switch");
 });
 
@@ -425,6 +428,18 @@ test("Plugins: switching sends PUT, clears the reason, and a refused switch goes
   assert.match(s.box.querySelectorAll("section.sec .err")[2].textContent, /quiet was not changed/);
   s.go(true);
   assert.equal(sw(0).disabled, true, "no switching offline");
+});
+
+test("Plugins: a switch whose R2 marker was not written says so in plain words", async () => {
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/news": { code: "plugin.marker_failed", status: 503 } } });
+  const sw = s.box.querySelectorAll("section.sec label.opt input")[0];
+  sw.checked = false;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal(sw.checked, true, "reverted");
+  const err = s.box.querySelectorAll("section.sec .err")[0].textContent;
+  assert.match(err, /news was not changed\. The plugin could not be switched everywhere\. Try again in a moment\./);
+  assert.doesNotMatch(err, /plugin\.marker_failed/);
 });
 
 test("Plugins: one tab per plugin, each with its own form and paths", async () => {

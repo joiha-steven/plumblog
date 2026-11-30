@@ -51,8 +51,9 @@ const point = (env, index, blobs, doubles) =>
 // A user agent can claim any count: capped (docs/ARCHITECTURE.md, Analytics).
 const SUBS_CAP = 1e6;
 /** A feed fetch: counted per reader, aggregators included (they are bots), never a visitor. */
-export function feed(req, url, env, { inLang }) {
+export async function feed(req, url, env, { inLang }) {
   if (!new RegExp(`^/(?:${FEEDS})$`).test(url.pathname) && !inLang(url.pathname, FEEDS)) return;
+  if (env.STATS && !(await ready(env, url.host, Date.now()))) return;
   const ua = req.headers.get("user-agent") ?? "";
   const flat = (s) => s.toLowerCase().replace(/ /g, "");
   const reader = FEED_READERS.find((n) => flat(ua).includes(flat(n))) ?? "other";
@@ -75,30 +76,45 @@ const valid = (b) => {
     Object.keys(sh).every((k) => k in b || "rsz".includes(k)) && !(b.d1 <= b.d0);
 };
 
-// The day's salt: 32 random bytes in R2 at stats/salt/<UTC day>, so no hit touches D1. Read
-// from this isolate's copy, else the colo's Cache API (until the next UTC midnight), else R2,
-// where a put that succeeds only while the key is absent creates it: two first hits of a day
-// (any isolate, any colo) agree, as the loser reads the winner's. 4 subrequests on an isolate's
-// first hit of the day (on a corrupt salt, 1 more for the hit that replaces it, 2 for one
-// that loses that put); none after.
-let salt;
-async function daySalt(env, host, day, ttl) {
-  if (salt?.[0] === day) return salt[1];
-  const ck = `https://${host}/__pb_salt/${day}`;
-  let s;
+const day = (t) => new Date(t).toISOString().slice(0, 10);
+// Whether stats is on, and the day's salt: ONE Cache API entry per colo and UTC day answers both
+// (<host>/__pb_salt/<day>, kept until midnight), so a hit stays within 10 subrequests (docs/
+// ARCHITECTURE.md, Budgets); this isolate also holds each answer. "On" is the R2 marker
+// plugins/on/<id> the plugin route mirrors (plumblog_model::PLUGIN_ON_PREFIX). The entry's
+// `x-on` header holds the answer and when it ends, 60 s after its R2 head (in the value, so the
+// test clock moves it too), so a toggle is honoured within about a minute; an R2 head failure
+// counts as off, logged once, and is not cached. Off, or a feed (`hit` unset): no salt work.
+// The salt: 32 random bytes in R2 at stats/salt/<UTC day>, so no hit touches D1; a put that
+// succeeds only while the key is absent creates it, so two first hits of a day (any isolate,
+// any colo) agree, as the loser reads the winner's.
+let on, salt;
+async function ready(env, host, now, hit) {
+  const d = day(now);
+  const memo = on?.[0] > now;
+  if (memo && !(on[1] && hit && salt?.[0] !== d)) return on[1] && (!hit || salt[1]);
+  const ck = `https://${host}/__pb_salt/${d}`;
+  let s, f, put;
   try {
     const r = await caches.default.match(ck);
-    if (r) s = new Uint8Array(await r.arrayBuffer());
+    if (r) (f = r.headers.get("x-on")?.split(" ")), (s = new Uint8Array(await r.arrayBuffer()));
   } catch (e) {
     warnOnce("stats.cache_failed: ", e);
   }
-  if (s?.length !== 32) {
+  // The isolate's answer is stale: the entry's while fresh, else R2's (and a put).
+  if (!memo)
+    try {
+      on = f?.[1] > now ? [+f[1], f[0] == "true"] : ((put = 1), [now + 6e4, !!(await env.MEDIA.head("plugins/on/stats"))]);
+    } catch (e) {
+      return warnOnce("stats.on_check_failed: ", e), false;
+    }
+  if (on[1] && hit && s?.length !== 32) {
+    put = 1;
     const R = env.MEDIA;
-    const key = `stats/salt/${day}`;
+    const key = `stats/salt/${d}`;
     const mine = crypto.getRandomValues(new Uint8Array(32));
     // A hit that started before midnight must not create the day's salt once the next day's
     // first hit has deleted it: the day would get a second salt and count visitors twice.
-    const late = () => new Date(Date.now()).toISOString().slice(0, 10) > day;
+    const late = () => day(Date.now()) > d;
     const read = async () => {
       const o = await R.get(key);
       return [o, new Uint8Array(o ? await o.arrayBuffer() : 0)];
@@ -108,29 +124,33 @@ async function daySalt(env, host, day, ttl) {
       s = mine;
       // The day's one winner deletes yesterday's salt, so its life never waits on the nightly
       // run. A failure loses no view: logged, and that run deletes it.
-      const old = `stats/salt/${new Date(Date.parse(day) - 864e5).toISOString().slice(0, 10)}`;
+      const old = `stats/salt/${day(Date.parse(d) - 864e5)}`;
       await R.delete(old).catch((e) => console.error(`stats.salt_delete_failed: ${old}: ${e}`));
     } else {
       let o;
       [o, s] = await read();
       // A corrupt salt would lose the whole day: replace it, only if it is still that object,
-      // else read whoever replaced it first.
+      // else read whoever replaced it first, and leave the entry to that winner (10
+      // subrequests at most, not 11).
       if (o && s.length !== 32) {
         console.error(`stats.hit_failed: ${key}: ${s.length} bytes, replaced`);
         if (late()) return null;
-        s = (await R.put(key, mine, { onlyIf: { etagMatches: o.etag } })) ? mine : (await read())[1];
+        if (await R.put(key, mine, { onlyIf: { etagMatches: o.etag } })) s = mine;
+        else (s = (await read())[1]), (put = 0);
       }
     }
     // Never a point with an index from a bad salt: the hit fails (stats.hit_failed).
     if (s.length !== 32) throw new Error(`${key}: ${s.length} bytes`);
-    await cacheFor(ck, s, ttl);
   }
-  salt = [day, s];
-  return s;
+  if (put) await cacheFor(ck, s, ttl(now), `${on[1]} ${on[0]}`);
+  if (s?.length === 32) salt = [d, s];
+  return on[1] && (!hit || s);
 }
-const cacheFor = async (key, body, ttl) => {
+/** Seconds to the next UTC midnight. */
+const ttl = (now) => 86400 - (Math.floor(now / 1000) % 86400);
+const cacheFor = async (key, body, ttl, on = "") => {
   try {
-    await caches.default.put(key, new Response(body, { headers: { "cache-control": `max-age=${ttl}` } }));
+    await caches.default.put(key, new Response(body, { headers: { "cache-control": `max-age=${ttl}`, "x-on": on } }));
   } catch (e) {
     warnOnce("stats.cache_failed: ", e);
   }
@@ -176,11 +196,11 @@ export async function hit(req, url, env, { norm, isLangSearch }) {
   if ((site !== null && site !== "same-origin") || (origin !== null && origin !== url.origin && !(origin === "null" && site === "same-origin")) || /__Host-plumblog_session=/.test(h.get("cookie")) ||
     BOTS.some((r) => r.test(ua)) || req.cf?.verifiedBotCategory) return bare();
   if (!env.STATS) return point(env), bare();
+  // Off (or unknown, false): nothing written and no salt work, so a forged hit costs a site
+  // with stats off nothing beyond this check. null: the day ended before its salt was made.
   const now = Date.now();
-  const ttl = 86400 - (Math.floor(now / 1000) % 86400);
-  const day = new Date(now).toISOString().slice(0, 10);
-  const s = await daySalt(env, url.host, day, ttl);
-  if (!s) return console.warn(`stats.hit_late: ${day} is over, not counted`), bare();
+  const s = await ready(env, url.host, now, 1);
+  if (!s) return s ?? console.warn(`stats.hit_late: ${day(now)} is over, not counted`), bare();
   // The IP is only ever an input here: never stored, and the hash is never logged.
   const id = new TextEncoder().encode(`\n${h.get("cf-connecting-ip") ?? ""}\n${ua}`);
   const all = new Uint8Array(s.length + id.length);
@@ -193,11 +213,11 @@ export async function hit(req, url, env, { norm, isLangSearch }) {
   const p = b.p.split(/[?#]/)[0];
   if (b.k === "h") return point(env, hash, ["depth", p, "", "", "", "", "", "", "", "", "", "", "", ""], [0, 0, b.d0, b.d1, b.e, 0, 0]), bare();
   const key = `https://${url.host}/__pb_uv/${hash}`;
-  const nv = await firstToday(key, ttl);
+  const nv = await firstToday(key, ttl(now));
   // A new visitor skips the post flag lookup (one subrequest fewer). If the visitor flag was
   // evicted or its put failed while a post flag stayed, that post counts the visitor again:
   // a known error (docs/ARCHITECTURE.md, Analytics).
-  const np = await firstToday(key + p, ttl, nv);
+  const np = await firstToday(key + p, ttl(now), nv);
   const q = new URLSearchParams(b.s ?? "");
   const cut = (k) => [...(q.get(k) ?? "").toLowerCase()].slice(0, 64).join("");
   let ref = "";

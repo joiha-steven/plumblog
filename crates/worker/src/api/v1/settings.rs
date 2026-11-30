@@ -436,14 +436,24 @@ pub async fn options_delete(
     Ok(Reply::empty())
 }
 
-/// Plugins with a stored state; a bundled plugin without one is disabled.
+/// Plugins with a stored state; a bundled plugin without one is disabled. `missing`: the
+/// Worker bindings its plugin.toml `requires` that this deployment lacks; with any, the
+/// plugin is not active even when enabled (the admin says to redeploy).
 pub async fn plugins(ctx: &Ctx) -> Result<Reply> {
+    use crate::theme_runtime as rt;
+    rt::prepare(&ctx.env).await;
+    let theme = rt::current().ok();
     let items: Vec<String> = ctx
         .store
         .list_plugins()
         .await?
         .iter()
         .map(|s| {
+            let missing = theme
+                .map(|t| rt::missing(t.plugin_requires(&s.id)))
+                .unwrap_or_default();
+            // Binding names are A-Z, 0-9 and _ (checked at load): nothing to escape.
+            let missing: Vec<String> = missing.iter().map(|b| format!("\"{b}\"")).collect();
             object(&[
                 ("name", Out::Str(s.id.clone())),
                 ("enabled", Out::Bool(s.enabled)),
@@ -452,6 +462,7 @@ pub async fn plugins(ctx: &Ctx) -> Result<Reply> {
                     s.disabled_reason.clone().map_or(Out::Null, Out::Str),
                 ),
                 ("updated_at", Out::Int(s.updated_at)),
+                ("missing", Out::Raw(format!("[{}]", missing.join(",")))),
             ])
         })
         .collect();
@@ -466,14 +477,22 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     p.require(Permission::ManagePlugins)?;
     let n = owner_name(input)?;
     let enabled = input.bool("enabled").unwrap_or(false);
-    ctx.store
-        .put_plugin(PluginState {
-            id: n.to_owned(),
-            enabled,
-            disabled_reason: None,
-            updated_at: ctx.now,
-        })
-        .await?;
+    let state = PluginState {
+        id: n.to_owned(),
+        enabled,
+        disabled_reason: None,
+        updated_at: ctx.now,
+    };
+    // The R2 marker mirrors the state for code that never reads D1 (the stats hit endpoint).
+    // Ordered so a failure leaves at worst "on in D1, off in R2": a beacon may render while
+    // the endpoint refuses, never the endpoint counting for a plugin that is off.
+    if enabled {
+        ctx.store.put_plugin(state).await?;
+        marker(ctx, n, true).await?;
+    } else {
+        marker(ctx, n, false).await?;
+        ctx.store.put_plugin(state).await?;
+    }
     let action = if enabled {
         "plugin.enable"
     } else {
@@ -481,6 +500,38 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     };
     changed(ctx, p, action, n).await;
     Ok(Reply::empty())
+}
+
+/// Puts (`on`) or deletes the plugin's marker `plugins/on/<id>` in the MEDIA bucket.
+async fn marker(ctx: &Ctx, id: &str, on: bool) -> Result<()> {
+    let key = format!("{}{id}", plumblog_model::PLUGIN_ON_PREFIX);
+    let done = match ctx.env.bucket(&marker_bucket(&ctx.env)) {
+        Ok(b) if on => b.put(&key, Vec::<u8>::new()).execute().await.map(|_| ()),
+        Ok(b) => b.delete(&key).await,
+        Err(e) => Err(e),
+    };
+    done.map_err(|e| {
+        worker::console_error!("plugin.marker_failed id={id} on={on} detail={e}");
+        Error::new(
+            ErrorCode::PluginMarkerFailed,
+            format!("plugin {id}: its R2 marker {key} was not changed: {e}"),
+        )
+    })
+}
+
+/// The marker's bucket; a test build may name a missing binding to make every marker write
+/// fail (same locks as the other test hooks: the cargo feature and `PLUMBLOG_CONTRACT_TESTS`).
+fn marker_bucket(env: &worker::Env) -> String {
+    #[cfg(feature = "contract-tests")]
+    if env
+        .var("PLUMBLOG_CONTRACT_TESTS")
+        .is_ok_and(|v| v.to_string() == "wipe-db")
+        && let Ok(v) = env.var("PLUMBLOG_TEST_MARKER_BUCKET")
+    {
+        return v.to_string();
+    }
+    let _ = env;
+    "MEDIA".to_owned()
 }
 
 #[cfg(test)]

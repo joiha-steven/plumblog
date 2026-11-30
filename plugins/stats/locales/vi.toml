@@ -1,3 +1,3 @@
 [options]
 respect_dnt = "T\u00F4n tr\u1ECDng Do Not Track v\u00E0 GPC"
-respect_dnt_help = "C\u00E1c tr\u00ECnh duy\u1EC7t g\u1EEDi t\u00EDn hi\u1EC7u n\u00E0y s\u1EBD kh\u00F4ng \u0111\u01B0\u1EE3c \u0111\u1EBFm."
+respect_dnt_help = "C\u00E1c tr\u00ECnh duy\u1EC7t g\u1EEDi t\u00EDn hi\u1EC7u n\u00E0y s\u1EBD kh\u00F4ng \u0111\u01B0\u1EE3c \u0111\u1EBFm. B\u1EADt hay t\u1EAFt th\u1ED1ng k\u00EA c\u1EA7n t\u1ED1i \u0111a m\u1ED9t ph\u00FAt \u0111\u1EC3 c\u00F3 hi\u1EC7u l\u1EF1c."

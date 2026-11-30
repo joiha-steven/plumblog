@@ -950,13 +950,15 @@ fn d1_restore(st: &mut State, req: &Recorded, id: &str) -> (u16, Value) {
 
 /// `GET /accounts/<a>/r2/buckets/<bucket>/objects/<key>`: the object's bytes with an `ETag`,
 /// or a JSON 404 (R2 code 10007). `PUT` stores the body (replacing any object, as R2 does)
-/// and answers an envelope. Keys keep their slashes and arrive percent-encoded.
+/// and answers an envelope; `DELETE` removes it (absent or not) and answers an envelope.
+/// `GET .../objects?prefix=` lists keys under the prefix, one page. Keys keep their slashes
+/// and arrive percent-encoded.
 fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
     let segs: Vec<&str> = req.path.split('/').skip(1).collect();
     let ["accounts", _, "r2", "buckets", bucket, "objects", key @ ..] = segs.as_slice() else {
         return None;
     };
-    if req.method != "GET" && req.method != "PUT" {
+    if !matches!(req.method.as_str(), "GET" | "PUT" | "DELETE") {
         return None;
     }
     let token = req
@@ -978,6 +980,27 @@ fn r2_object(st: &mut State, req: &Recorded) -> Option<(u16, String, String)> {
         .map(|s| unescape(s))
         .collect::<Vec<_>>()
         .join("/");
+    if req.method == "GET" && key.is_empty() {
+        let prefix = req
+            .query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("prefix="))
+            .map(unescape)
+            .unwrap_or_default();
+        let whole = format!("{bucket}/{prefix}");
+        let mut keys: Vec<Value> = st
+            .objects
+            .keys()
+            .filter(|k| k.starts_with(&whole))
+            .map(|k| json!({"key": &k[bucket.len() + 1..]}))
+            .collect();
+        keys.sort_by(|a, b| a["key"].as_str().cmp(&b["key"].as_str()));
+        return json(ok(&Value::Array(keys)));
+    }
+    if req.method == "DELETE" {
+        st.objects.remove(&format!("{bucket}/{key}"));
+        return json(ok(&json!({})));
+    }
     if req.method == "PUT" {
         let body = if st.mangle_puts {
             format!("{}!", req.body)

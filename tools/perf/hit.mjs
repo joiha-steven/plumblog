@@ -32,9 +32,13 @@ const env = {
     put: async (key, v, o) => (o?.onlyIf && objects.has(key) ? null : (objects.set(key, new Uint8Array(v)), {})),
     get: async (key) => objects.has(key) && { arrayBuffer: async () => objects.get(key).slice().buffer },
     delete: async (key) => void objects.delete(key),
+    head: async (key) => (objects.has(key) ? {} : null),
   },
-  STATS: { writeDataPoint() {} },
+  STATS: { writeDataPoint: () => void points++ },
 };
+// Stats on (the plugin's R2 marker): else every hit stops at the "on" check and this times nothing.
+objects.set("plugins/on/stats", new Uint8Array(1));
+let points = 0;
 const ORIGIN = "https://blog.example";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const LOAD = JSON.stringify({ k: "v", p: "/hello-world", l: "en", r: "https://www.google.com/search?q=x", s: "?utm_source=news&utm_medium=email&utm_campaign=launch" });
@@ -65,8 +69,10 @@ try {
   const { default: Entry } = await import(pathToFileURL(file).href);
   const worker = new Entry({ waitUntil() {} }, env);
   const one = async (body) => {
+    const n = points;
     const res = await worker.fetch(request(body));
     if (res.status !== 204) throw new Error(`hit answered ${res.status}`);
+    if (points !== n + 1) throw new Error("the hit wrote no point: nothing was timed");
   };
   /** CPU ms per call of `body`, over `n` calls (request construction included). */
   const cpu = async (body, n) => {

@@ -175,7 +175,9 @@ fn status(code: ErrorCode) -> u16 {
         // client's fault.
         ErrorCode::OriginMissing
         | ErrorCode::WebhookKeyInvalid
-        | ErrorCode::CommentsUnavailable => 503,
+        | ErrorCode::CommentsUnavailable
+        // R2 refused the plugin's marker write: a storage fault, worth a retry.
+        | ErrorCode::PluginMarkerFailed => 503,
     }
 }
 

@@ -216,7 +216,7 @@ export default class extends WorkerEntrypoint {
     // A feed fetch is counted once answered, and only a 2xx or 304: a scanner's 404 is no reader.
     // The literal test keeps the stats module away from every other answer.
     const out = async (res) => {
-      if (req.method === "GET" && (res.ok || res.status === 304) && /(?:feed|rss)\.xml$|feed\.json$/.test(url.pathname)) (await stats(req, env))?.feed(req, url, env, lib);
+      if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) await (await stats(req, env))?.feed(req, url, env, lib);
       return withLoadedMark(secure(res, url), env);
     };
     let q, miss;

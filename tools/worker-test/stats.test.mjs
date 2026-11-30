@@ -59,7 +59,8 @@ const until = async (f) => {
     await new Promise((ok) => setTimeout(ok, 10));
   }
 };
-// Counts every method call on a binding; \`fail\` makes each one throw instead; \`hold\`: see race.
+// Counts every method call on a binding; \`fail\` ("1", or a comma list of method names) makes
+// those throw instead; \`hold\`: see race.
 const counted = (obj, kind, fail, hold) => new Proxy(obj, {
   get(t, k) {
     const v = t[k];
@@ -76,13 +77,13 @@ const counted = (obj, kind, fail, hold) => new Proxy(obj, {
         })();
       }
       calls[kind]++;
-      if (fail) throw new Error("test: " + kind + " unavailable");
+      if (fail === "1" || fail?.split(",").includes(k)) throw new Error("test: " + kind + " unavailable");
       return v.apply(t, a);
     };
   },
 });
-// Moves the clock by this much right after the next Cache API lookup (a hit whose day ends
-// between its start and its salt create).
+// Moves the clock by this much right after the next salt lookup in the Cache API (a hit whose
+// day ends between its start and its salt create).
 let shiftAfterCache = 0;
 const C = Object.getPrototypeOf(caches.default);
 for (const m of ["match", "put", "delete"]) {
@@ -90,7 +91,7 @@ for (const m of ["match", "put", "delete"]) {
   C[m] = function (...a) {
     calls.cache++;
     const r = f.apply(this, a);
-    if (m === "match" && shiftAfterCache) (shift += shiftAfterCache), (shiftAfterCache = 0);
+    if (m === "match" && shiftAfterCache && String(a[0].url ?? a[0]).includes("/__pb_salt/")) (shift += shiftAfterCache), (shiftAfterCache = 0);
     return r;
   };
 }
@@ -106,6 +107,7 @@ export default class extends WorkerEntrypoint {
     if (u.pathname === "/__stats/r2") {
       const key = u.searchParams.get("key");
       if (req.method === "PUT") return await this.env.MEDIA.put(key, Uint8Array.from((await req.text()).match(/../g), (x) => parseInt(x, 16))), new Response("ok");
+      if (req.method === "DELETE") return await this.env.MEDIA.delete(key), new Response("ok");
       const o = await this.env.MEDIA.get(key);
       return o ? new Response(hex(await o.arrayBuffer())) : new Response("", { status: 404 });
     }
@@ -115,9 +117,9 @@ export default class extends WorkerEntrypoint {
     const cf = JSON.parse(h.get("x-test-cf") ?? "{}");
     // Hits only: the wasm side (feeds, pages) gets the real bindings.
     if (u.pathname !== "/_pb/hit") return new Entry(this.ctx, env).fetch(new Request(req, { cf }));
-    env.DB = counted(this.env.DB, "d1", h.has("x-test-d1-fail"));
+    env.DB = counted(this.env.DB, "d1", h.has("x-test-d1-fail") ? "1" : null);
     const role = h.get("x-test-race");
-    env.MEDIA = counted(this.env.MEDIA, "r2", h.has("x-test-r2-fail"), role === "hold");
+    env.MEDIA = counted(this.env.MEDIA, "r2", h.get("x-test-r2-fail"), role === "hold");
     if (role === "hold") race = { waiting: false, open: false };
     if (role === "release") await until(() => race?.waiting);
     shiftAfterCache = Number(h.get("x-test-shift-after-cache") ?? 0);
@@ -140,7 +142,13 @@ before(async () => {
   main = join(dir, "stats-wrapper.mjs");
   writeFileSync(main, WRAPPER);
   worker = await startWorker({ main });
+  await statsSwitch(true);
 });
+/** The stats plugin's R2 marker (what the plugin route writes): present means on. */
+async function statsSwitch(on) {
+  const r = await fetch(`${worker.url}/__stats/r2?key=plugins/on/stats`, { method: on ? "PUT" : "DELETE", body: on ? "01" : undefined });
+  assert.equal(r.status, 200);
+}
 after(async () => {
   await worker?.stop();
 });
@@ -564,30 +572,34 @@ test("a hit makes no D1 query: with D1 failing, the first hit of a day still wri
   assert.equal(next.calls.d1, 0);
 });
 
-test("conditional create: a salt already in R2 is never replaced, the hit uses it; at most 8 subrequests", async () => {
+test("conditional create: a salt already in R2 is never replaced, the hit uses it; 9 subrequests", async () => {
   await clock(3);
   // Another isolate or colo made the day's salt first: this isolate's put must fail and read it.
   const theirs = "5a17".repeat(16);
   assert.equal((await fetch(`${worker.url}/__stats/r2?key=${saltKey()}`, { method: "PUT", body: theirs })).status, 200);
   const ip = freshIp();
-  // Worst case: an isolate's first hit of the day with the salt in neither its memory nor the
-  // Cache API, a refused put and a get; a new visitor (visitor flag lookup and put, post flag put).
+  // Worst case: an isolate's first hit of the day with the "stats on" answer and the salt in
+  // neither its memory nor the Cache API (the clock moved a day, past both), a refused put and
+  // a get; a new visitor (visitor flag lookup and put, post flag put).
   const worst = await withCalls(view(), { ip });
   assert.equal(worst.p.indexes[0], indexFor(theirs, ip));
   assert.equal(await r2Hex(saltKey()), theirs, "the put did not overwrite");
-  // r2: refused put, get; cache: salt lookup and put, visitor flag lookup and put, post flag put.
-  assert.deepEqual(worst.calls, { d1: 0, r2: 2, cache: 5, fetch: 0, ae: 1 });
-  // Steady state: the isolate holds the salt.
+  // r2: marker head, refused put, get; cache: the one "on" and salt lookup and its put,
+  // visitor flag lookup and put, post flag put.
+  assert.deepEqual(worst.calls, { d1: 0, r2: 3, cache: 5, fetch: 0, ae: 1 });
+  // Steady state: the isolate holds the answer and the salt. Same visitor, another post: the
+  // visitor flag lookup (found), post flag lookup and put.
   const again = await withCalls(view({ p: "/another-post" }), { ip });
   assert.equal(again.p.indexes[0], worst.p.indexes[0]);
+  assert.deepEqual(again.calls, { d1: 0, r2: 0, cache: 3, fetch: 0, ae: 1 });
   const depth = await withCalls(hide(), { ip });
-  const rows = { "load hit, worst": worst, "load hit, same day": again, "hide hit": depth };
-  for (const [name, c] of Object.entries(rows)) {
+  assert.deepEqual(depth.calls, { d1: 0, r2: 0, cache: 0, fetch: 0, ae: 1 });
+  const rows = { "load hit, worst": [worst, 9], "load hit, same day": [again, 4], "hide hit": [depth, 1] };
+  for (const [name, [c, n]] of Object.entries(rows)) {
     console.log(`stats hit subrequests: ${name}: ${c.total} ${JSON.stringify(c.calls)}`);
-    assert.ok(c.total <= 8, `${name}: ${c.total}`);
+    assert.equal(c.total, n, name);
+    assert.ok(c.total <= 10, `${name}: ${c.total}`);
   }
-  assert.equal(again.calls.r2, 0);
-  assert.equal(depth.calls.r2 + depth.calls.cache, 0);
 });
 
 test("two concurrent first hits of a day agree on one salt", async () => {
@@ -620,7 +632,7 @@ test("a new UTC day: a new salt and a different index for the same IP and user a
   assert.equal(await r2Hex(saltKey(5)), null);
 });
 
-test("the day's first hit deletes yesterday's salt, in at most 8 subrequests", async () => {
+test("the day's first hit deletes yesterday's salt, in 9 subrequests", async () => {
   await clock(8);
   await withCalls(view());
   assert.notEqual(await r2Hex(saltKey(8)), null);
@@ -628,8 +640,11 @@ test("the day's first hit deletes yesterday's salt, in at most 8 subrequests", a
   const first = await withCalls(view());
   assert.equal(await r2Hex(saltKey(8)), null, "yesterday's salt deleted");
   assert.deepEqual(saltObjects().filter((o) => o.key === saltKey(9)), [{ key: saltKey(9), size: 32 }]);
-  // r2: winning put, delete; cache: salt lookup and put, visitor flag lookup and put, post flag put.
-  assert.deepEqual(first.calls, { d1: 0, r2: 2, cache: 5, fetch: 0, ae: 1 });
+  // r2: marker head, winning put, delete; cache: the one "on" and salt lookup and its put,
+  // visitor flag lookup and put, post flag put.
+  assert.deepEqual(first.calls, { d1: 0, r2: 3, cache: 5, fetch: 0, ae: 1 });
+  assert.equal(first.total, 9);
+  assert.ok(first.total <= 10);
   console.log(`stats hit subrequests: load hit, day's first (winner): ${first.total} ${JSON.stringify(first.calls)}`);
 });
 
@@ -664,10 +679,17 @@ test("a corrupt salt raced by two hits: the ETag put's loser reads the winner's 
   assert.deepEqual(ps.map((p) => p.indexes[0]).sort(), [indexFor(salt, ipA), indexFor(salt, ipB)].sort(), "both hits used the winner's salt");
   const cb = JSON.parse(b.headers.get("x-test-calls"));
   const ca = JSON.parse(ra.headers.get("x-test-calls"));
-  // Winner: refused create, get, ETag put; cache: salt lookup and put, visitor flag lookup and put, post flag put.
+  // Winner (sent once the loser waits, so the isolate already knows stats is on): refused
+  // create, get, ETag put; cache: salt lookup (a miss: the loser has not cached) and put,
+  // visitor flag lookup and put, post flag put.
   assert.deepEqual(cb, { d1: 0, r2: 3, cache: 5, fetch: 0, ae: 1 });
-  // Loser: refused create, get, refused ETag put, get again; the same cache calls.
-  assert.deepEqual(ca, { d1: 0, r2: 4, cache: 5, fetch: 0, ae: 1 });
+  // Loser, the day's first hit: marker head, refused create, get, refused ETag put, get again;
+  // cache: the one "on" and salt lookup, no put (the winner's entry), the visitor flags' three.
+  // The most any hit makes.
+  assert.deepEqual(ca, { d1: 0, r2: 5, cache: 4, fetch: 0, ae: 1 });
+  const total = (c) => c.d1 + c.r2 + c.cache + c.fetch + c.ae;
+  assert.deepEqual([total(cb), total(ca)], [9, 10]);
+  assert.ok(total(ca) <= 10);
   console.log(`stats hit subrequests: corrupt salt, ETag put won: 9 ${JSON.stringify(cb)}; lost: 10 ${JSON.stringify(ca)}`);
   assert.deepEqual(saltObjects().filter((o) => o.key === saltKey()), [{ key: saltKey(), size: 32 }]);
 });
@@ -689,12 +711,72 @@ test("a hit whose UTC day ends before it creates the salt: 204, logged, no point
 
 test("R2 failing: 204, stats.hit_failed logged, no point; the day's next hit makes a good salt", async () => {
   await clock(7);
-  await dropped(view(), { headers: { "x-test-r2-fail": "1" } });
+  // Every salt call fails; the marker head still answers, else the hit stops there as "off"
+  // (that case: "R2 head failing" below).
+  await dropped(view(), { headers: { "x-test-r2-fail": "put,get,delete" } });
   await logged(/stats\.hit_failed: Error: test: r2 unavailable/);
   assert.equal(await r2Hex(saltKey()), null);
   const ip = freshIp();
   const ok = await withCalls(view(), { ip });
   assert.equal(ok.p.indexes[0], indexFor(await r2Hex(saltKey()), ip));
+});
+
+// The stats switch (the R2 marker plugins/on/stats): read before any salt work or write, and
+// kept 60 s by the isolate and the Cache API. Each test takes a day of its own, so it starts
+// with neither holding an answer.
+test("stats off: a hit is 204 with no point and no salt object; a feed fetch writes no point", async () => {
+  await statsSwitch(false);
+  await clock(20);
+  await points();
+  const r = await hit(view());
+  assert.equal(r.status, 204);
+  // The one "on" and salt lookup (nothing for the day yet), the marker head, the entry put;
+  // nothing else.
+  assert.deepEqual(JSON.parse(r.headers.get("x-test-calls")), { d1: 0, r2: 1, cache: 2, fetch: 0, ae: 0 });
+  const f = await fetch(`${worker.url}/feed.xml`, { headers: { "user-agent": "Feedly/1.0 (3 subscribers)" } });
+  assert.equal(f.status, 200);
+  await f.arrayBuffer();
+  assert.deepEqual(await points(), []);
+  assert.deepEqual(saltObjects().filter((o) => o.key === saltKey()), [], "no salt for the day");
+  // Forged hits while off cost nothing more: the isolate holds the answer.
+  const again = await hit(view());
+  assert.deepEqual(JSON.parse(again.headers.get("x-test-calls")), { d1: 0, r2: 0, cache: 0, fetch: 0, ae: 0 });
+});
+
+test("switched on, then off: each is honoured within the 60 s staleness window", async () => {
+  await clock(21);
+  const at = (ms) => fetch(`${worker.url}/__stats/clock?shift=${21 * DAY + ms}`).then((r) => assert.equal(r.status, 200));
+  const counted = async () => {
+    await points();
+    assert.equal((await hit(view())).status, 204);
+    return (await points()).length;
+  };
+  assert.equal(await counted(), 0, "off");
+  await statsSwitch(true);
+  await at(59_000);
+  assert.equal(await counted(), 0, "on for under a minute: the stale off may still hold");
+  await at(61_000);
+  assert.equal(await counted(), 1, "on, past the window");
+  await statsSwitch(false);
+  await at(120_000);
+  assert.equal(await counted(), 1, "off for under a minute: the stale on may still hold");
+  await at(122_000);
+  assert.equal(await counted(), 0, "off, past the window");
+  await statsSwitch(true);
+  await at(183_000);
+  assert.equal(await counted(), 1, "on again");
+});
+
+test("R2 head failing: counted as off, nothing written, logged once per isolate", async () => {
+  await clock(22);
+  const fail = { "x-test-r2-fail": "head" };
+  await dropped(view(), { headers: fail });
+  await dropped(view(), { headers: fail });
+  await logged(/stats\.on_check_failed: Error: test: r2 unavailable/);
+  assert.equal(worker.log().split("stats.on_check_failed").length - 1, 1, "one line per isolate");
+  assert.deepEqual(saltObjects().filter((o) => o.key === saltKey()), [], "no salt work");
+  // A failure is not cached: the next hit asks R2 again and counts.
+  await withCalls(view());
 });
 
 test("neither the IP nor the visitor hash was ever logged", () => {
@@ -712,10 +794,13 @@ test("a new isolate reads the day's salt from the Cache API, not R2", async () =
   await worker.stop({ keepState: true });
   // Same port: the Cache API key carries the origin.
   worker = await startWorker({ main, state, port: Number(new URL(url).port) });
-  await clock(days);
+  // 30 s back on the same day, so the "on" answer cached before the restart is still fresh
+  // however long the restart took (up to 90 s).
+  assert.equal((await fetch(`${worker.url}/__stats/clock?shift=${days * DAY - 30_000}`)).status, 200);
   const c = await withCalls(view({ p: "/another-post" }), { ip });
   assert.equal(c.calls.r2, 0, JSON.stringify(c.calls));
-  // Salt lookup (found), visitor flag lookup (found), post flag lookup and put.
+  // The one "on" and salt lookup (found: cached, "on" included, by the switch tests' last
+  // hit), visitor flag lookup (found), post flag lookup and put.
   assert.deepEqual(c.calls, { d1: 0, r2: 0, cache: 4, fetch: 0, ae: 1 });
   assert.equal(c.p.indexes[0], before.indexes[0]);
 });

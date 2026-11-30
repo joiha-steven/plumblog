@@ -4,13 +4,24 @@
       "name": "newsletter",
       "enabled": true,
       "disabled_reason": null,
-      "updated_at": 1795000000
+      "updated_at": 1795000000,
+      "missing": []
     },
     {
       "name": "reading-progress",
       "enabled": false,
       "disabled_reason": "its partial failed to render three times in a row",
-      "updated_at": 1795100000
+      "updated_at": 1795100000,
+      "missing": []
+    },
+    {
+      "name": "stats",
+      "enabled": true,
+      "disabled_reason": null,
+      "updated_at": 1795200000,
+      "missing": [
+        "STATS"
+      ]
     }
   ],
   "declarations": {
@@ -369,6 +380,60 @@
             "max": 8,
             "step": 1,
             "default": 3,
+            "choices": [],
+            "max_len": null,
+            "max_items": null
+          }
+        ]
+      }
+    },
+    "stats": {
+      "en": {
+        "name": "stats",
+        "version": "0.1.0",
+        "lang": "en",
+        "groups": [],
+        "options": [
+          {
+            "key": "respect_dnt",
+            "label": "Respect Do Not Track and GPC",
+            "help": "Browsers that send these signals are then not counted. Turning stats on or off takes up to a minute to apply.",
+            "type": "toggle",
+            "label_key": "options.respect_dnt",
+            "help_key": "options.respect_dnt_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "default": true,
+            "choices": [],
+            "max_len": null,
+            "max_items": null
+          }
+        ]
+      },
+      "vi": {
+        "name": "stats",
+        "version": "0.1.0",
+        "lang": "vi",
+        "groups": [],
+        "options": [
+          {
+            "key": "respect_dnt",
+            "label": "Tôn trọng Do Not Track và GPC",
+            "help": "Các trình duyệt gửi tín hiệu này sẽ không được đếm. Bật hay tắt thống kê cần tối đa một phút để có hiệu lực.",
+            "type": "toggle",
+            "label_key": "options.respect_dnt",
+            "help_key": "options.respect_dnt_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "default": true,
             "choices": [],
             "max_len": null,
             "max_items": null

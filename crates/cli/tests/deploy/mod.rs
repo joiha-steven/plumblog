@@ -360,6 +360,8 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             // The serving version's pushed theme, if any (none here).
             format!("GET {w}/deployments"),
             format!("GET {w}/versions/{P}"),
+            // Plugin markers reconciled from D1 (no plugin is on, none to delete).
+            "GET /accounts/acc1/r2/buckets/plumblog-media/objects".into(),
             format!("POST {w}/assets-upload-session"),
             "POST /accounts/acc1/workers/assets/upload".into(),
             "POST /accounts/acc1/workers/assets/upload".into(),
@@ -1658,4 +1660,59 @@ fn deploy_fixes_missing_and_wrong_tag_sort_keys() {
     let again = deploy(&fake, &dir, &bundle);
     ok(&again);
     assert!(!again.out.contains("Tag sort keys"), "{}", again.out);
+}
+
+/// Keys under `plugins/on/` in the site's bucket.
+pub(crate) fn plugin_markers(fake: &Fake) -> Vec<String> {
+    let prefix = format!("{}/plugins/on/", crate::backup::BUCKET);
+    let mut keys: Vec<String> = fake
+        .state()
+        .objects
+        .keys()
+        .filter_map(|k| k.strip_prefix(&prefix).map(str::to_owned))
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// The R2 markers `plugins/on/<id>` (docs/ARCHITECTURE.md, Plugins) follow D1 both ways on
+/// every deploy: one for each enabled plugin, and none left for a plugin that is off or gone.
+#[test]
+fn deploy_reconciles_the_plugin_markers_from_d1() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec(
+        "db-1",
+        "INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1), ('reading-time', 0, 1)",
+    );
+    for stray in ["reading-time", "gone"] {
+        crate::backup::put_object(&fake, &format!("plugins/on/{stray}"), "", None);
+    }
+    crate::backup::put_object(&fake, "media/aaa/one.png", "ONE", None);
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(plugin_markers(&fake), ["stats"]);
+    assert!(
+        fake.state()
+            .objects
+            .contains_key(&format!("{}/media/aaa/one.png", crate::backup::BUCKET)),
+        "only plugins/on/ is touched"
+    );
+}
+
+/// A marker call that fails never fails the deploy: one plain line says to run it again.
+#[test]
+fn a_failed_marker_reconcile_is_reported_and_the_deploy_goes_on() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec(
+        "db-1",
+        "INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1)",
+    );
+    fake.fail_on("/objects/plugins/on/stats", Failure::Status(500));
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(
+        r.out
+            .contains("Could not update which plugins the site marks as on"),
+        "{}",
+        r.out
+    );
 }
