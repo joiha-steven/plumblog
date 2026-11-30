@@ -83,6 +83,14 @@ const removeConfirm = async (page) => {
   await settle(page, ".pop");
 };
 const TOKENS = ".tok";
+// The Comments switch and its help line, centred so the phone nav bar does not cover them.
+const toCommentsSwitch = (page) =>
+  page.evaluate(() => document.querySelector("#set-site_comments-hint").scrollIntoView({ block: "center" }));
+// The phone nav bar is fixed over the bottom of the screen: centre a control before using it, as a person would scroll to it.
+const centred = async (loc) => {
+  await loc.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  return loc;
+};
 const toTokens = (page) => page.evaluate(() => document.querySelector("#acct-tok").scrollIntoView({ block: "start" }));
 const tokForm = async (page) => {
   await page.click(".tok-add button");
@@ -224,6 +232,8 @@ const solidPng = (w, h, [r, g, b]) => {
 };
 const pic = (name, rgb) => ({ name, mimeType: "image/png", buffer: solidPng(64, 48, rgb) });
 const pick = (page, ...files) => page.locator(".up-add input[type=file]").setInputFiles(files);
+// A comment row, loaded.
+const CM = ".cmt";
 const STATES = [
   ["posts", "/admin/", ROWS],
   ["posts-draft", "/admin/?status=draft", ROWS],
@@ -231,6 +241,26 @@ const STATES = [
   ["posts-published", "/admin/?status=published", ROWS],
   ["posts-trash", "/admin/?status=trashed", ROWS],
   ["posts-filter-empty", "/admin/?status=scheduled&mock=empty", "main .empty"],
+  // Sidebar sub-items and tags (sidenav.ts); the filter row carries the same counts below 1100 px.
+  ["posts-tag", "/admin/?tag=10", ROWS],
+  ["posts-tags-many", "/admin/?tags=many", ROWS],
+  ["posts-tags-none", "/admin/?tags=none", ROWS],
+  ["posts-tags-error", "/admin/?tags=error", ROWS],
+  ["posts-counts-cap", "/admin/?counts=cap", ROWS],
+  ["posts-writer", "/admin/?role=writer", ROWS],
+  [
+    "posts-all-tags",
+    "/admin/?tags=many",
+    ROWS,
+    async (page) => {
+      const all = page.locator(".side-tags button");
+      if (await all.isVisible()) {
+        await all.click();
+        await page.waitForSelector(".pop-tags .menu-item");
+        await settle(page, ".pop-tags");
+      }
+    },
+  ],
   [
     "posts-more",
     "/admin/",
@@ -332,7 +362,7 @@ const STATES = [
   ["error", "/admin/?mock=error", "main [role=alert]"],
   ["offline", "/admin/?mock=offline", "main [role=alert]"],
   ["no-permission", "/admin/settings?role=writer"],
-  ["settings", "/admin/settings", "#set-site_title"],
+  ["settings", "/admin/settings", "#set-site_title", toCommentsSwitch],
   ["settings-empty", "/admin/settings?mock=empty", "#set-site_title"],
   ["settings-loading", "/admin/settings?mock=loading"],
   ["settings-error", "/admin/settings?mock=error", "main [role=alert]"],
@@ -402,6 +432,119 @@ const STATES = [
       await page.locator("#inv-h").scrollIntoViewIfNeeded();
     },
   ],
+  // Settings > Webhooks: the list, every state, the create form, its refusals, and the one-time secret.
+  ["webhooks", "/admin/settings/webhooks", ".item"],
+  ["webhooks-long-error", "/admin/settings/webhooks?webhooks=long", ".item"],
+  ["webhooks-empty", "/admin/settings/webhooks?webhooks=0", ".settings-main .empty"],
+  ["webhooks-loading", "/admin/settings/webhooks?mock=loading"],
+  ["webhooks-error", "/admin/settings/webhooks?webhooks=error", ".settings-main [role=alert] .empty"],
+  ["webhooks-writer", "/admin/settings/webhooks?role=writer"],
+  [
+    "webhooks-offline",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "onLine", { get: () => false });
+        dispatchEvent(new Event("offline"));
+      });
+      await page.waitForSelector(".item .sw:disabled");
+    },
+  ],
+  [
+    "webhooks-form",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await page.locator(".wh-add > button").click();
+      await page.locator(".wh-add").scrollIntoViewIfNeeded();
+    },
+  ],
+  [
+    "webhooks-created",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await page.locator(".wh-add > button").click();
+      await page.fill("#wh-new-url", "https://hooks.example.com/new");
+      await (await centred(page.locator(".wh-add input.cb").first())).check();
+      await (await centred(page.locator(".wh-add button[type=submit]"))).click();
+      await page.waitForSelector("input[readonly]");
+    },
+  ],
+  [
+    "webhooks-field-errors",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await page.locator(".wh-add > button").click();
+      await page.fill("#wh-new-url", "http://insecure.example.com");
+      await (await centred(page.locator(".wh-add button[type=submit]"))).click();
+      await page.waitForSelector("#wh-ev-err:not([hidden])");
+      await (await centred(page.locator(".wh-add input.cb").nth(1))).check();
+      await (await centred(page.locator(".wh-add button[type=submit]"))).click();
+      await page.waitForSelector("#wh-url-err:not([hidden])");
+      await page.locator(".wh-add").scrollIntoViewIfNeeded();
+    },
+  ],
+  ...[
+    ["webhooks-key-invalid", "key"],
+    ["webhooks-limit", "limit"],
+  ].map(([name, flag]) => [
+    name,
+    `/admin/settings/webhooks?webhooks=${flag}`,
+    ".item",
+    async (page) => {
+      await page.locator(".wh-add > button").click();
+      await page.fill("#wh-new-url", "https://hooks.example.com/new");
+      await (await centred(page.locator(".wh-add input.cb").first())).check();
+      await (await centred(page.locator(".wh-add button[type=submit]"))).click();
+      await page.waitForSelector(".wh-add .auth-alert:not(:empty)");
+      await page.locator(".wh-add").scrollIntoViewIfNeeded();
+    },
+  ]),
+  [
+    "webhooks-confirm-delete",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await page.locator('.item[data-id="2"] [data-act=delete]').click();
+      await page.waitForSelector(".confirm");
+      await settle(page, ".pop");
+    },
+  ],
+  [
+    "webhooks-rotate-confirm",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await (await centred(page.locator('.item[data-id="2"] [data-act=rotate]'))).click();
+      await page.waitForSelector(".confirm");
+      await settle(page, ".pop");
+    },
+  ],
+  [
+    "webhooks-rotated",
+    "/admin/settings/webhooks",
+    ".item",
+    async (page) => {
+      await (await centred(page.locator('.item[data-id="2"] [data-act=rotate]'))).click();
+      await page.waitForSelector(".confirm");
+      await (await centred(page.locator(".confirm .btn.danger"))).click();
+      await page.waitForSelector("input[readonly]");
+      await page.locator("input[readonly]").scrollIntoViewIfNeeded();
+    },
+  ],
+  [
+    "webhooks-gone",
+    "/admin/settings/webhooks?webhooks=gone",
+    ".item",
+    async (page) => {
+      await page.locator('.item[data-id="3"] .sw').click({ force: true });
+      await page.waitForSelector(".toast");
+      await settle(page, ".toast");
+    },
+  ],
   [
     "settings-offline",
     "/admin/settings",
@@ -423,6 +566,17 @@ const STATES = [
       await page.click("button[type=submit]");
       await page.waitForFunction(() => document.querySelector("[role=status]")?.textContent?.trim());
       await page.waitForTimeout(900);
+    },
+  ],
+  [
+    "settings-comments-off",
+    "/admin/settings",
+    "#set-site_title",
+    async (page) => {
+      await page.click("label[for=set-site_comments]");
+      await page.waitForFunction(() => !document.querySelector("#set-site_comments").checked);
+      await settle(page, ".sw");
+      await toCommentsSwitch(page);
     },
   ],
   [
@@ -842,6 +996,89 @@ const STATES = [
       await toTokens(page);
     },
   ],
+  // Comments: every tab, each state, and each action's outcome (a toast, the confirm, a row that is already gone).
+  ["comments", "/admin/comments", CM],
+  ["comments-approved", "/admin/comments?status=approved", CM],
+  ["comments-spam", "/admin/comments?status=spam", CM],
+  ["comments-trash", "/admin/comments?status=trashed", CM],
+  // A flood: the server stops counting at its cap, so pending and spam show 999+.
+  ["comments-many", "/admin/comments?mock=many", CM],
+  ["comments-empty", "/admin/comments?mock=empty", ".cmt-box .empty"],
+  ["comments-empty-trash", "/admin/comments?status=trashed&mock=empty", ".cmt-box .empty"],
+  ["comments-loading", "/admin/comments?mock=loading"],
+  ["comments-error", "/admin/comments?comments=error", ".cmt-box [role=alert]"],
+  ["comments-forbidden", "/admin/comments?comments=forbidden", ".cmt-box .empty"],
+  ["comments-writer", "/admin/comments?role=writer", CM],
+  [
+    "comments-more",
+    "/admin/comments",
+    CM,
+    async (page) => {
+      await page.locator(".more .btn").scrollIntoViewIfNeeded();
+    },
+  ],
+  [
+    "comments-open",
+    "/admin/comments",
+    CM,
+    async (page) => {
+      await page.locator(".cmt-toggle:not([hidden])").first().click();
+      await page.locator(".cmt-body.open").scrollIntoViewIfNeeded();
+    },
+  ],
+  [
+    "comments-approved-done",
+    "/admin/comments",
+    CM,
+    async (page) => {
+      await page.locator(".cmt [data-act=approved]").first().click();
+      await page.waitForSelector(".toast");
+      await settle(page, ".toast");
+    },
+  ],
+  [
+    "comments-gone",
+    "/admin/comments?comments=gone",
+    CM,
+    async (page) => {
+      await page.locator(".cmt [data-act=spam]").first().click();
+      await page.waitForSelector(".toast");
+      await settle(page, ".toast");
+    },
+  ],
+  [
+    "comments-action-failed",
+    "/admin/comments?comments=fail",
+    CM,
+    async (page) => {
+      await page.locator(".cmt [data-act=trashed]").first().click();
+      await page.waitForSelector(".toast");
+      await settle(page, ".toast");
+    },
+  ],
+  [
+    "comments-delete-confirm",
+    "/admin/comments?status=spam",
+    CM,
+    async (page) => {
+      await page.locator(".cmt [data-act=delete]").first().click();
+      await page.waitForSelector(".confirm");
+      await settle(page, ".pop");
+    },
+  ],
+  [
+    "comments-offline",
+    "/admin/comments",
+    CM,
+    async (page) => {
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "onLine", { get: () => false });
+        dispatchEvent(new Event("offline"));
+      });
+      // The shell redraws the page when the network changes; wait for the redrawn list.
+      await page.waitForSelector(".cmt [data-act]:disabled");
+    },
+  ],
   [
     "signout-confirm",
     "/admin/account",
@@ -916,7 +1153,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-field-error", "settings-offline", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "posts-all-tags", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "webhooks-long-error"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

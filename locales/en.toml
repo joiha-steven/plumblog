@@ -7,6 +7,8 @@ title_fallback = "Untitled site"
 page_failed = "This page cannot be shown right now. Please try again in a minute."
 # Plain text for a comment form posted to something that is not a public post.
 page_not_found = "This page does not exist."
+# Plain text for an anonymous search over the per-minute limit (HTTP 429).
+search_rate_limited = "Too many searches from your network in a short time. Please try again in a minute."
 
 [error.redirect]
 from_live = "A published page already lives at that address, so a redirect from it would hide the page. Unpublish or rename the page first."
@@ -25,6 +27,14 @@ too_complex = "This request holds too many items. Send less at a time."
 [error.user]
 # Demoting, disabling or deleting the only active owner is refused.
 last_owner = "The site needs at least one active owner. Make another user owner first."
+
+[error.api]
+# An API token or session sent more than 300 writes in a minute (HTTP 429).
+rate_limited = "Too many changes in a short time. Wait a minute, then try again."
+
+[error.media]
+# The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
+daily_quota = "This site takes at most {limit} of uploads a day, and {left} is left today. The limit resets at 00:00 UTC. The site owner can raise it with the setting upload_daily_bytes, from a signed-in session only, not with an API token."
 
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
@@ -46,10 +56,21 @@ main = "Main"
 posts = "Posts"
 pages = "Pages"
 media = "Media"
+comments = "Comments"
 settings = "Settings"
 account = "Account and options"
 # Under the account icon in the phone bar.
 me = "Account"
+# The sidebar's most used tags and its link to every tag.
+tags = "Tags"
+all_tags = "All tags"
+tags_failed = "Tags could not load."
+# A count that reached its cap: "1,000+" (the number is already formatted).
+at_least = "{n}+"
+# The trash as a place (sidebar item, list filter); a post's status is admin.status.trashed.
+trash = "Trash"
+# A tag as the sidebar and the filter chip name it.
+tag_name = "#{name}"
 
 [admin.role]
 owner = "Owner"
@@ -96,6 +117,8 @@ device_title = "On this device"
 restore = "Restore"
 restore_named = "Restore {title}"
 device_kept = "Kept on this device, {when}"
+empty_tag = "No posts with this tag"
+tag_clear = "Show posts with any tag"
 
 [admin.list.lc]
 # The status inside a sentence ("No {status} posts yet").
@@ -189,6 +212,52 @@ bf_scan_failed = "Could not check which pictures lack smaller sizes."
 bf_halt_session = "You were signed out, so the run stopped. Sign in and run it again."
 bf_halt_offline = "Can't reach the blog, so the run stopped. Run it again when you are back online."
 
+[admin.comments]
+count_over = "{n}+"
+filter = "Show"
+on = "On"
+more = "Show more"
+less = "Show less"
+no_permission_title = "You can't moderate comments"
+no_permission_hint = "Your account doesn't have this permission. Ask the owner if you need it."
+act_named = "{action}, comment by {name}"
+already_gone = "That comment was already gone."
+err_action = "That didn't work. Try again."
+err_forbidden = "You can't change this comment."
+delete_q = "Delete this comment?"
+delete_hint = "It is removed for good, with any replies. This can't be undone."
+delete_yes = "Delete for good"
+
+[admin.comments.tab]
+pending = "Pending"
+approved = "Approved"
+spam = "Spam"
+trashed = "Trash"
+
+[admin.comments.act]
+approved = "Approve"
+spam = "Spam"
+trashed = "Trash"
+delete = "Delete"
+
+[admin.comments.done]
+approved = "Comment approved."
+spam = "Marked as spam."
+trashed = "Moved to trash."
+delete = "Comment deleted."
+
+[admin.comments.empty]
+pending = "No comments waiting"
+approved = "No approved comments yet"
+spam = "No spam"
+trashed = "Trash is empty"
+
+[admin.comments.empty_hint]
+pending = "When a reader leaves a comment, it waits here until you approve it."
+approved = "Comments you approve show under the post."
+spam = "Comments you mark as spam are kept here until you delete them."
+trashed = "Comments you move to the trash are kept here until you delete them."
+
 [admin.state]
 loading = "Loading"
 retry = "Try again"
@@ -242,6 +311,7 @@ r2 = "R2 bucket {name}: {status}"
 bookmark = "Time Travel bookmark taken before migrating: {bookmark}"
 migrations_applied = "Database migrations applied: {list}"
 migrations_current = "Database migrations: up to date (latest {name})"
+tag_keys_written = "Tag sort keys updated: {count}"
 worker_created = "Worker {name}: created (a placeholder that answers 503 until `blog deploy`)"
 worker_reused = "Worker {name}: already there"
 marker_pending = "This Worker has no {binding} marker yet (made by an older blog setup); the next blog deploy adds it."
@@ -283,6 +353,7 @@ exporting = "Saving a copy of the database to backups/ (the site stays up; the r
 exported = "Database saved: {file} ({tables} tables, {rows} rows)"
 assets = "Static files: {uploaded} uploaded, {kept} already on Cloudflare"
 version = "Worker version uploaded: {version}"
+rate_limits_off = "Warning: Cloudflare refused the rate limit bindings, so search and API write limits are off for this version (the version was uploaded again without them). The daily upload cap still applies. Cloudflare said: {refusal}"
 previous = "Version serving the site until now: {version}"
 previous_none = "No version was serving the site yet."
 deployed = "Version {version} now serves all requests."
@@ -993,6 +1064,8 @@ lang = "Site language"
 lang_hint = "The language of the site's own pages. Changing it moves that language's posts to new addresses and breaks old links."
 per_page = "Posts per page"
 per_page_hint = "How many posts a list shows before the next page, from 1 to {max}. Leave empty for 10."
+comments = "Comments"
+comments_hint = "Off hides the comment form on every post and refuses new comments. Comments already approved stay visible, and you can still moderate them. Each post keeps its own switch too."
 save = "Save changes"
 saving = "Saving..."
 saved = "Saved."
@@ -1011,6 +1084,7 @@ appearance_hint = "Choices the active theme offers. Readers see a change as soon
 theme_line = "Theme {name}, version {version}"
 theme_line_bare = "Theme {name}"
 unavailable = "The theme {name} did not load, so its options cannot be shown. Push the theme again, then come back here."
+unavailable_bare = "The theme did not load, so its options cannot be shown. Push the theme again, then come back here."
 no_options = "This theme has no options"
 no_options_hint = "There is nothing to change: the theme looks the way its author made it."
 default_label = "Default: {value}"
@@ -1197,6 +1271,76 @@ err_date = "Pick a day in the future."
 err_scope = "Your role can't create a token with that much access. Pick a lower level."
 err_gone = "This token no longer exists. The list has been refreshed."
 err_input = "The blog did not accept these details. Check them and try again."
+
+[admin.webhooks]
+title = "Webhooks"
+intro = "A webhook tells another service when a post is published, updated or removed, so a newsletter, a chat room or a build can react. Every call is signed, so the receiver can check it came from this blog."
+offline = "You're offline, so webhooks can't be changed until you're back."
+empty = "No webhooks yet"
+empty_hint = "Add one when another service should hear about your posts."
+add = "Add a webhook"
+add_submit = "Create webhook"
+add_busy = "Creating…"
+url = "Address to call"
+url_hint = "An https address that is open to the internet. The blog sends each event there."
+url_placeholder = "https://example.com/hooks/blog"
+events = "Events"
+events_hint = "Choose at least one."
+event_published = "Post published"
+event_updated = "Post updated"
+event_deleted = "Post removed"
+created = "Added {date}"
+state_on = "On"
+state_off = "Paused"
+last_none = "No deliveries yet"
+last_waiting = "Last delivery: {event}, queued {when}, waiting to be sent"
+last_sending = "Last delivery: {event}, queued {when}, being sent now"
+last_delivered = "Last delivery: {event}, queued {when}, delivered"
+last_delivered_status = "Last delivery: {event}, queued {when}, delivered (HTTP {status})"
+last_retrying = "Last delivery: {event}, queued {when}, will retry (attempt {attempts}: {reason})"
+last_failed = "Last delivery: {event}, queued {when}, gave up ({reason})"
+http = "HTTP {status}"
+fail_redirect = "the address redirected"
+fail_status = "the receiver answered with an error"
+fail_timeout = "no answer in time"
+fail_network = "could not connect"
+fail_url_blocked = "the address is no longer allowed"
+fail_key_invalid = "the signing key is not valid"
+fail_secret_unreadable = "the stored secret can't be read"
+fail_disabled = "the webhook was paused"
+fail_abandoned = "sending kept being cut short"
+fail_crypto = "signing failed"
+enabled_label = "Send events to {url}"
+on_toast = "Webhook is on"
+off_toast = "Webhook is paused"
+delete = "Delete"
+delete_title = "Delete this webhook?"
+delete_hint = "{url} will stop hearing about your posts, and events still waiting to be sent are dropped. This can't be undone."
+delete_submit = "Delete webhook"
+delete_busy = "Deleting…"
+delete_toast = "Webhook deleted"
+gone_toast = "That webhook was already gone. The list is refreshed."
+rotate = "New secret"
+rotate_title = "Replace the signing secret?"
+rotate_hint = "The secret for {url} stops working at once. The receiving service will reject deliveries until you paste the new secret there."
+rotate_submit = "Make a new secret"
+rotate_busy = "Making…"
+secret_title = "Signing secret for {host}"
+secret_once = "Copy it now. It is shown only this once; if you lose it, make a new secret."
+secret_verify = "The receiver checks each call with this secret, as the Standard Webhooks specification describes (the webhook-id, webhook-timestamp and webhook-signature headers)."
+copy = "Copy"
+copied = "Copied."
+copy_failed = "The browser did not allow copying. Select the secret and copy it by hand."
+done = "I have copied it"
+err_url = "This address isn't allowed. Use an https address on a public site, without a user name or password."
+err_url_empty = "Enter the address to call."
+err_events = "Choose at least one event."
+err_key = "The blog can't sign webhooks yet: its signing key is missing or not valid. Nothing was saved."
+err_limit = "This blog already has the most webhooks it allows. Delete one first."
+err_network = "No connection. Check your network and try again."
+err_forbidden = "Only the owner can manage webhooks."
+err_input = "The blog did not accept these details. Check them and try again."
+err_other = "That didn't work ({code}). Try again."
 
 [admin.users]
 title = "People"
@@ -1526,6 +1670,7 @@ error = "Error"
 comment_created = "Comment received"
 comment_moderated = "Comment moderated"
 media_missing_sizes = "Images without sizes"
+api_limit_refused = "Limit reached"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -1553,6 +1698,7 @@ webhook_key_invalid = "The webhook key is not valid"
 webhook_url_blocked = "The webhook address is not allowed"
 webhook_secret_unreadable = "The webhook secret could not be read"
 webhook_delivery_failed = "The webhook address did not answer"
+webhook_limit_reached = "This site has the most webhooks it can have; delete one first"
 input_too_complex = "The request held too many items"
 post_published_in_future = "A published post cannot have a future date"
 redirect_from_invalid = "A redirect's old address had a query or fragment"
@@ -1571,4 +1717,6 @@ pages_store_failed = "A page was shown but could not be saved for other regions;
 user_last_owner = "The last active owner was kept"
 pages_prerender_failed = "Pages could not be prepared in advance; readers still get them, the first visit is just slower"
 pages_cleanup_failed = "Old saved copies of pages could not be removed yet; the next run tries again"
+api_rate_limited = "Too many changes in a minute from one token or session"
+media_daily_quota = "The daily upload limit was reached"
 

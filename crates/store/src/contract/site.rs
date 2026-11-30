@@ -4,7 +4,7 @@ use plumblog_model::{CommentId, ErrorCode, PostId, RequestId};
 use plumblog_syslog::{Event, EventKind, Severity};
 
 use super::kit::{
-    Check, Got, T0, desc, eq, event, fails, ok, post, save, user, version, version_is,
+    Check, Got, T0, desc, eq, event, fails, ok, post, save, that, user, version, version_is,
 };
 use super::posts::comment;
 use crate::{
@@ -20,7 +20,8 @@ fn at(mut c: NewComment, created_at: i64) -> NewComment {
 pub async fn comments_round_trip<S: Store>(db: &S) -> Check {
     let u = user(db, "alice").await?;
     let p = save(db, post(u, "vi", "p", PostStatus::Published)).await?;
-    let q = save(db, post(u, "vi", "q", PostStatus::Published)).await?;
+    // A draft: the queue still lists its comments, with the status saying so.
+    let q = save(db, post(u, "vi", "q", PostStatus::Draft)).await?;
     let c1 = ok(
         "add_comment",
         db.add_comment(at(comment(p, None, CommentStatus::Pending), 200))
@@ -91,22 +92,64 @@ pub async fn comments_round_trip<S: Store>(db: &S) -> Check {
         true,
     )?;
 
-    // Moderation queue across posts, paged by (created_at, id).
+    comment_queue(db, (p, q), [c1, c3, other]).await
+}
+
+/// The moderation queue across posts, paged by (`created_at`, id), each row with its post;
+/// and the counts per status. Pending: `c1` (200), `c3` (100) on `p`, `other` (T0) on `q`.
+async fn comment_queue<S: Store>(
+    db: &S,
+    (p, q): (PostId, PostId),
+    [c1, c3, other]: [CommentId; 3],
+) -> Check {
     let mut all = Vec::new();
     let mut after = None;
+    let mut mores = Vec::new();
     for _ in 0..10 {
-        let page = ok(
+        let (page, more) = ok(
             "list_comments_by_status",
             db.list_comments_by_status(CommentStatus::Pending, after, 1)
                 .await,
         )?;
         let Some(last) = page.last() else { break };
-        after = Some((last.created_at, last.id));
-        all.push((last.created_at, last.id));
+        mores.push(more);
+        after = Some((last.comment.created_at, last.comment.id));
+        all.push((last.comment.created_at, last.comment.id));
+        let (want_post, want_status) = if last.comment.id == other {
+            (q, PostStatus::Draft)
+        } else {
+            (p, PostStatus::Published)
+        };
+        eq!("queue post status", last.post_status, want_status)?;
+        let stored = ok("get_post", db.get_post(want_post).await)?;
+        eq!(
+            "queue row carries its post",
+            (
+                last.comment.post_id,
+                last.post_lang.as_str(),
+                last.post_slug.as_str(),
+                last.post_title.as_str(),
+                last.post_status,
+            ),
+            (
+                want_post,
+                stored.lang.as_str(),
+                stored.slug.as_str(),
+                stored.title.as_str(),
+                stored.status,
+            ),
+        )?;
     }
     let mut want = vec![(100, c3), (200, c1), (T0, other)];
     want.sort_unstable();
     eq!("queue pages", all, want)?;
+    eq!("queue more flags", mores, vec![true, true, false])?;
+    let (whole, more) = ok(
+        "list_comments_by_status",
+        db.list_comments_by_status(CommentStatus::Pending, None, 3)
+            .await,
+    )?;
+    eq!("queue exact page", (whole.len(), more), (3, false))?;
     eq!(
         "queue limit 0",
         ok(
@@ -114,8 +157,22 @@ pub async fn comments_round_trip<S: Store>(db: &S) -> Check {
             db.list_comments_by_status(CommentStatus::Pending, None, 0)
                 .await,
         )?
+        .0
         .len(),
         0,
+    )?;
+    eq!(
+        "count_comments_by_status",
+        ok(
+            "count_comments_by_status",
+            db.count_comments_by_status().await,
+        )?,
+        crate::CommentCounts {
+            pending: 3,
+            approved: 0,
+            spam: 2,
+            trashed: 0,
+        },
     )
 }
 
@@ -468,6 +525,70 @@ pub async fn webhooks_round_trip<S: Store>(db: &S) -> Check {
         "one left",
         ok("list_webhooks", db.list_webhooks().await)?.len(),
         1,
+    )?;
+    for i in 1..crate::MAX_WEBHOOKS {
+        ok(
+            "create_webhook up to the cap",
+            db.create_webhook(nw(&format!("https://{i}.example"))).await,
+        )?;
+    }
+    fails(
+        "create_webhook over the cap",
+        db.create_webhook(nw("https://over.example")).await,
+        ErrorCode::WebhookLimit,
+    )?;
+    ok("delete_webhook", db.delete_webhook(b).await)?;
+    ok(
+        "create_webhook after a delete",
+        db.create_webhook(nw("https://again.example")).await,
+    )?;
+    eq!(
+        "at the cap",
+        ok("list_webhooks", db.list_webhooks().await)?.len(),
+        crate::MAX_WEBHOOKS,
+    )
+}
+
+/// Rotation (#210): one write of the secret alone, the row as written back, `NotFound`.
+pub async fn webhook_secret_set<S: Store>(db: &S) -> Check {
+    let a = ok(
+        "create_webhook",
+        db.create_webhook(NewWebhook {
+            url: "https://a.example/in".into(),
+            events: "post.published".into(),
+            secret: "old-sealed".into(),
+            enabled: false,
+            created_at: T0,
+        })
+        .await,
+    )?;
+    let before = ok("list_webhooks", db.list_webhooks().await)?
+        .into_iter()
+        .find(|w| w.id == a)
+        .ok_or("webhook missing")?;
+    let got = ok(
+        "set_webhook_secret",
+        db.set_webhook_secret(a, "new-sealed").await,
+    )?;
+    let want = Webhook {
+        secret: "new-sealed".into(),
+        ..before
+    };
+    eq!("set_webhook_secret returns the row", got, want.clone())?;
+    let stored = ok("list_webhooks", db.list_webhooks().await)?
+        .into_iter()
+        .find(|w| w.id == a)
+        .ok_or("webhook missing")?;
+    eq!("only the secret changed", stored, want)?;
+    fails(
+        "set_webhook_secret missing",
+        db.set_webhook_secret(a + 1000, "x").await,
+        ErrorCode::NotFound,
+    )?;
+    eq!(
+        "a missing id adds no row",
+        ok("list_webhooks", db.list_webhooks().await)?.len(),
+        1,
     )
 }
 
@@ -778,6 +899,43 @@ pub async fn log_filters_combined_and_paged<S: Store>(db: &S) -> Check {
     };
     eq!("actor name", name_of("conf"), Some(Some("bob".to_owned())))?;
     eq!("system event has no name", name_of("dep"), Some(None))
+}
+
+/// A caller's minute is claimed once: the first claim is `true`, later ones in that minute
+/// `false`; another key or the next minute is its own; claims older than the minute before
+/// the newest are gone, so the same old minute can be claimed again.
+pub async fn log_claim_once_a_minute<S: Store>(db: &S) -> Check {
+    let claim = |k: &'static str, m: i64| db.claim_log_minute(k, m);
+    that(
+        "first claim",
+        ok("claim", claim("write:token:1", 100).await)?,
+    )?;
+    eq!(
+        "same minute again",
+        ok("claim", claim("write:token:1", 100).await)?,
+        false
+    )?;
+    that(
+        "another caller",
+        ok("claim", claim("write:user:2", 100).await)?,
+    )?;
+    that(
+        "next minute",
+        ok("claim", claim("write:token:1", 101).await)?,
+    )?;
+    eq!(
+        "the minute before is kept",
+        ok("claim", claim("write:token:1", 100).await)?,
+        false
+    )?;
+    that(
+        "a later claim",
+        ok("claim", claim("write:user:2", 102).await)?,
+    )?;
+    that(
+        "minute 100 was swept with the claim at 102",
+        ok("claim", claim("write:token:1", 100).await)?,
+    )
 }
 
 pub async fn log_prune<S: Store>(db: &S) -> Check {

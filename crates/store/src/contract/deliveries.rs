@@ -270,3 +270,52 @@ pub async fn deliveries_cascade_and_prune<S: Store>(db: &S) -> Check {
         0,
     )
 }
+
+pub async fn webhooks_with_last_delivery<S: Store>(db: &S) -> Check {
+    let none = webhook(db, "https://none.example").await?;
+    let busy = webhook(db, "https://busy.example").await?;
+    let last_of = |all: &[(crate::Webhook, Option<crate::LastDelivery>)], id: i64| {
+        all.iter()
+            .find(|(w, _)| w.id == id)
+            .and_then(|(_, d)| d.clone())
+    };
+    let all = ok("list", db.list_webhooks_with_last_delivery().await)?;
+    eq!("one entry per webhook, by id", all.len(), 2)?;
+    eq!("no delivery yet", last_of(&all, none), None)?;
+
+    let q = ok(
+        "add_deliveries",
+        db.add_deliveries(&[delivery(busy, "old", 100), delivery(busy, "new", 200)])
+            .await,
+    )?;
+    let all = ok("list", db.list_webhooks_with_last_delivery().await)?;
+    let l = last_of(&all, busy).ok_or("no last delivery")?;
+    eq!(
+        "the newest row, waiting",
+        (l.created_at_ms, l.attempts, l.state()),
+        (200, 0, crate::DeliveryState::Waiting),
+    )?;
+    ok("claim", db.claim_deliveries(500, 1_000, 10).await)?;
+    ok("fail", db.finish_attempt(q[1], 1, &retry_at(2_000)).await)?;
+    let all = ok("list", db.list_webhooks_with_last_delivery().await)?;
+    let l = last_of(&all, busy).ok_or("no last delivery")?;
+    eq!(
+        "retrying keeps its status and reason",
+        (l.state(), l.last_status, l.last_error),
+        (
+            crate::DeliveryState::Retrying,
+            Some(500),
+            Some("status".to_owned())
+        ),
+    )?;
+    ok("finish", db.finish_attempt(q[0], 1, &done(204)).await)?;
+    eq!(
+        "an older row finishing does not change which is last",
+        last_of(
+            &ok("list", db.list_webhooks_with_last_delivery().await)?,
+            busy
+        )
+        .map(|d| d.state()),
+        Some(crate::DeliveryState::Retrying),
+    )
+}

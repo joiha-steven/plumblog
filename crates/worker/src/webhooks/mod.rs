@@ -94,7 +94,7 @@ pub fn delivery_limit(used: u32) -> u32 {
 }
 
 /// The `WEBHOOK_KEY` value, if the binding exists.
-fn raw_key(env: &Env) -> Option<String> {
+pub(crate) fn raw_key(env: &Env) -> Option<String> {
     env.secret(KEY_VAR).ok().map(|s| s.to_string())
 }
 
@@ -284,6 +284,16 @@ mod tests {
         DAILY_JOBS, DELIVERY_FIXED, GATE_SUBREQUESTS, PER_DELIVERY, PUBLISH_PER_RUN, SUBREQUESTS,
         delivery_limit, gate_used, publish_used,
     };
+
+    /// One event to every webhook fits one normal cron run (`plumblog_store::MAX_WEBHOOKS`).
+    #[test]
+    fn the_webhook_cap_fits_one_cron_run() {
+        let normal = delivery_limit(gate_used(false) + publish_used(0));
+        assert!(
+            u32::try_from(plumblog_store::MAX_WEBHOOKS).unwrap() <= normal,
+            "{normal}"
+        );
+    }
 
     #[test]
     fn runs_stay_inside_the_subrequest_cap() {

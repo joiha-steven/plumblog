@@ -5,6 +5,7 @@
 //! Values are JSON, stored as re-serialised from the strict parse.
 
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
+use plumblog_store::comment;
 use plumblog_store::{
     LAST_BACKUP_KEY, ORIGIN_KEY, OptionOwner, PluginState, RedirectStore, SITE_ID_KEY,
     SettingsStore, is_internal_setting, public_settings,
@@ -148,6 +149,21 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
         site::parse(&text).map_err(|why| invalid("value", &why))?;
     }
+    if let Some(decl) = api::INT_SETTINGS.iter().find(|d| d.key == key) {
+        let n = value
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|n| (decl.min..=decl.max).contains(n));
+        if n.is_none() {
+            let why = format!("an integer from {} to {}", decl.min, decl.max);
+            return Err(invalid("value", &why));
+        }
+    }
+    // Anything but a JSON bool would read as "on" (see `comment::site_enabled`), so refuse it.
+    if key == comment::SETTING_ENABLED && value != "true" && value != "false" {
+        return Err(invalid("value", "true or false"));
+    }
     ctx.store.put_setting(key, &value, ctx.now).await?;
     changed(ctx, p, "setting.put", key).await;
     Ok(Reply::empty())
@@ -174,8 +190,47 @@ fn manage(owner: OptionOwner) -> Permission {
 /// or plugin that is not installed are kept and simply not read.
 fn owner_name(input: &Input) -> Result<&str> {
     let n = input.str("name").unwrap_or_default();
+    if n == ACTIVE {
+        return Err(invalid(
+            "name",
+            "_active is read-only; write under the theme's own name",
+        ));
+    }
     name("name", n)?;
     Ok(n)
+}
+
+/// A reserved theme name for the two read routes (declarations, options): the theme that
+/// renders now. Real names start with a letter ([`name`]), so it can never be one. It lets the
+/// admin ask for a theme's options in parallel with the theme list instead of after it.
+const ACTIVE: &str = "_active";
+
+/// The name a theme read route addresses: `_active` resolved to the theme that renders (the
+/// pushed one, else the embedded default), any other name checked as before. A bound pushed
+/// theme that did not load is 409 `theme.unavailable`, as for its own name.
+async fn read_name(ctx: &Ctx, owner: OptionOwner, input: &Input) -> Result<String> {
+    use crate::theme_runtime as rt;
+    if owner != OptionOwner::Theme || input.str("name") != Some(ACTIVE) {
+        return Ok(owner_name(input)?.to_owned());
+    }
+    rt::prepare(&ctx.env).await;
+    if let Some(t) = rt::pushed() {
+        return Ok(t.name().to_owned());
+    }
+    let bound = rt::bound(&ctx.env);
+    if !bound.is_empty() {
+        return Err(Error::new(
+            ErrorCode::ThemeUnavailable,
+            format!("theme {bound} is the pushed theme but did not load; push it again"),
+        ));
+    }
+    let embedded = rt::embedded().map_err(|e| {
+        Error::new(
+            ErrorCode::Internal,
+            format!("the theme did not load: {}", e.detail),
+        )
+    })?;
+    Ok(embedded.name().to_owned())
 }
 
 /// Theme options are read by any signed-in caller; plugin options only like they are written,
@@ -185,7 +240,8 @@ pub async fn options(ctx: &Ctx, p: &Principal, owner: OptionOwner, input: &Input
         OptionOwner::Theme => p.require_read()?,
         OptionOwner::Plugin => p.require(manage(owner))?,
     };
-    let rows = ctx.store.options(owner, owner_name(input)?).await?;
+    let n = read_name(ctx, owner, input).await?;
+    let rows = ctx.store.options(owner, &n).await?;
     Ok(Reply::json(200, values_json(ctx, "options", &rows)))
 }
 
@@ -318,7 +374,8 @@ pub async fn declarations(
         OptionOwner::Theme => p.require_read()?,
         OptionOwner::Plugin => p.require(manage(owner))?,
     };
-    let n = owner_name(input)?;
+    let n = read_name(ctx, owner, input).await?;
+    let n = n.as_str();
     // Tags are case-insensitive (BCP 47) and often written with `_` (vi_VN).
     let lang = input
         .str("lang")
@@ -438,6 +495,8 @@ mod tests {
         for bad in ["", "1a", "Title", "a.b", "a/b", "_a", &"a".repeat(65)] {
             assert!(name("key", bad).is_err(), "{bad}");
         }
+        // The alias must never be a real theme name.
+        assert!(name("name", super::ACTIVE).is_err());
         for ok in ["/", "/old", "/en/a-b?x=1", "/%20"] {
             assert!(site_path("from", ok).is_ok(), "{ok}");
         }

@@ -3,7 +3,9 @@
 // whole-form reset, server errors on the field, offline, plugin switches, and the empty and
 // unavailable states.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
@@ -31,7 +33,8 @@ const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
   stdin: {
     contents: `export { mountSettings } from ${JSON.stringify(src("settings.ts"))};
-      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { startThemes } from ${JSON.stringify(src("early.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -42,6 +45,31 @@ const out = await build({
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+
+// The same entry built as the admin is: split, so options/extra.ts (the image and list controls)
+// is its own file, fetched by a dynamic import(). Each load of that chunk is counted.
+const dir = mkdtempSync(join(tmpdir(), "options-split-"));
+await build({
+  stdin: {
+    contents: `export { mountSettings } from ${JSON.stringify(src("settings.ts"))};
+      export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { startThemes } from ${JSON.stringify(src("early.ts"))};`,
+    resolveDir: new URL("tools/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  splitting: true,
+  outdir: dir,
+  chunkNames: "[name]-[hash]",
+  format: "esm",
+  logLevel: "silent",
+  nodePaths: [new URL("tools/node_modules", root).pathname],
+});
+const files = readdirSync(dir);
+const extraFile = files.find((f) => /^extra-/.test(f));
+assert.ok(extraFile, `split build has an extra chunk (got ${files.join(", ")})`);
+writeFileSync(join(dir, extraFile), `globalThis.__extraLoads = (globalThis.__extraLoads ?? 0) + 1;\n${readFileSync(join(dir, extraFile), "utf8")}`);
+const ms = await import(join(dir, "stdin.js"));
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
@@ -68,7 +96,7 @@ const opt = (key, type, extra = {}) => ({
   ...extra,
 });
 const choices = (...v) => v.map((value) => ({ label: `C ${value}`, value, label_key: `options.${value}` }));
-const DECLS = (name, options, groups = []) => ({ name, version: "1.0.0", lang: "en", groups, options });
+const DECLS = (name, options, groups = []) => ({ name, version: "0.2.0", lang: "en", groups, options });
 const THEME = DECLS(
   "spring",
   [
@@ -90,8 +118,8 @@ const THEME = DECLS(
 const ACTIVE = { name: "spring", version: "0.2.0", active: true, source: "embedded", available: true };
 
 /** `routes` maps "METHOD path" to a result; GETs of the lists default to the fixtures above. */
-async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, plugins = [], pluginDecls = {}, pluginStored = {}, offline: off = false, fail = {}, hold = false } = {}) {
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, plugins = [], pluginDecls = {}, pluginStored = {}, offline: off = false, fail = {}, hold = false, mod = m } = {}) {
+  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   let offline = off;
   const calls = [];
   let release;
@@ -119,7 +147,7 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
   };
   const box = document.createElement("div");
   document.body.append(box);
-  m.mountSettings(box, api, { role: "owner", offline: () => offline, section });
+  mod.mountSettings(box, api, { role: "owner", offline: () => offline, section });
   await settle();
   const $ = (s) => box.querySelector(s);
   const type = (sel, v) => {
@@ -331,6 +359,9 @@ test("Appearance: a theme with no options, a failed load and a retry", async () 
   m.mountSettings(box, api, { role: "owner", offline: () => false, section: "appearance" });
   await settle();
   assert.ok(box.querySelector("[role=alert]"));
+  // The intro is drawn before the data arrives; a failure must replace it, not sit above the error.
+  assert.equal(box.querySelector("header.sec"), null, "no half-screen: intro gone when the load fails");
+  assert.equal(box.querySelector(".skel"), null);
   fails = false;
   [...box.querySelectorAll("button")].find((b) => b.textContent === "Try again" || b.className.includes("btn")).click();
   await settle();
@@ -339,17 +370,16 @@ test("Appearance: a theme with no options, a failed load and a retry", async () 
 
 test("Appearance: a bound theme that did not load is said plainly, with no form", async () => {
   const bad = { name: "journal", version: null, active: false, source: "pushed", available: false };
-  const a = await mount("appearance", { themes: [ACTIVE, bad] });
-  assert.match(a.$("[role=alert]").textContent, /The theme journal did not load/);
-  assert.equal(a.$("form"), null);
-  const b = await mount("appearance", { fail: { "GET /api/v1/themes/spring/declarations": { code: "theme.unavailable", status: 409 } } });
-  assert.match(b.$("[role=alert]").textContent, /The theme spring did not load/);
+  // The server answers the alias 409 when the bound theme did not load; the list names it.
+  const gone = { code: "theme.unavailable", status: 409 };
+  const b = await mount("appearance", { themes: [ACTIVE, bad], fail: { "GET /api/v1/themes/_active/declarations": gone } });
+  assert.match(b.$("[role=alert]").textContent, /The theme journal did not load/);
   assert.equal(b.$("form"), null);
 });
 
 test("Settings list shows Appearance and Plugins for the owner only", async () => {
   const s = await mount("appearance");
-  assert.deepEqual([...s.box.querySelectorAll(".subnav a")].map((a) => a.textContent), ["General", "People", "Appearance", "Plugins", "System log"]);
+  assert.deepEqual([...s.box.querySelectorAll(".subnav a")].map((a) => a.textContent), ["General", "People", "Appearance", "Plugins", "Webhooks", "System log"]);
   assert.equal(s.$(".subnav a[aria-current=page]").textContent, "Appearance");
   const box = document.createElement("div");
   m.mountSettings(box, { call: async () => ({ ok: false, error: { code: "network", status: 0 } }) }, { role: "writer", offline: () => false });
@@ -434,4 +464,166 @@ test("Plugins: no plugins is an empty state, a failed list can be retried", asyn
   assert.equal(s.$(".seg"), null);
   const f = await mount("plugins", { fail: { "GET /api/v1/plugins": { code: "internal", status: 500 } } });
   assert.ok(f.$("[role=alert]"));
+});
+
+test("Appearance: the active theme is asked for by the alias, with no theme list", async () => {
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  const calls = [];
+  const api = {
+    call: async (method, path) => {
+      calls.push(path);
+      if (path === "/api/v1/themes") return { ok: true, value: { themes: [ACTIVE] } };
+      if (path.includes("declarations")) return { ok: true, value: THEME };
+      return { ok: true, value: { options: {} } };
+    },
+  };
+  m.startThemes(api);
+  // Before any answer has been read: both are out, and the list is not read at all.
+  assert.deepEqual(calls, [
+    "/api/v1/themes/_active/declarations?lang=en",
+    "/api/v1/themes/_active/options",
+  ]);
+  const box = document.createElement("div");
+  document.body.append(box);
+  m.mountSettings(box, api, { role: "owner", offline: () => false, section: "appearance" });
+  await settle();
+  assert.ok(box.querySelector("form"), "the form is drawn from the early answers");
+  assert.equal(calls.length, 2, "nothing was fetched again");
+});
+
+test("Appearance (split build): extra.ts is fetched only for a theme that declares an image or a list", async () => {
+  const loads = () => globalThis.__extraLoads ?? 0;
+  const plain = DECLS("plain", [opt("title", "short_text", { default: "Hello" }), opt("dense", "toggle", { default: false })]);
+  const a = await mount("appearance", { mod: ms, decls: plain });
+  assert.ok(a.$("#app-title") && a.$("#app-dense"), "the common controls render");
+  assert.equal(loads(), 0, "no image or list: extra is not fetched");
+
+  const rich = DECLS("rich", [opt("logo", "image", { default: "" }), opt("links", "list", { default: ["x"], max_len: 10, max_items: 3 })]);
+  const b = await mount("appearance", { mod: ms, decls: rich, stored: { logo: 7, links: ["a"] } });
+  assert.equal(loads(), 1, "a theme with image and list fetches extra once");
+  assert.equal(b.$("#app-logo").value, "7", "the image control is drawn with its stored value");
+  assert.equal(b.box.querySelectorAll("#app-links input").length, 1);
+  b.click(b.$("#app-links").querySelector(".btn"));
+  b.type("#app-logo", "9");
+  b.box.querySelectorAll("#app-links input")[1].value = "b";
+  b.box.querySelectorAll("#app-links input")[1].dispatchEvent(new win.Event("input", { bubbles: true }));
+  await b.submit();
+  const sent = Object.fromEntries(b.writes().map((c) => [c.path.split("/").pop(), c.body.value]));
+  assert.deepEqual(sent, { logo: 9, links: ["a", "b"] }, "both lazy controls save typed values");
+
+  const c = await mount("appearance", { mod: ms, decls: plain });
+  assert.ok(c.$("#app-title"));
+  assert.equal(loads(), 1, "a later theme without them still does not fetch it again");
+});
+
+/** A fresh split build (nothing imported yet), so a chunk can be made to vanish like after a deploy. */
+async function freshSplit() {
+  const d = mkdtempSync(join(tmpdir(), "options-gone-"));
+  await build({
+    stdin: {
+      contents: `export { mountSettings } from ${JSON.stringify(src("settings.ts"))};
+        export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      resolveDir: new URL("tools/", root).pathname,
+      loader: "ts",
+    },
+    bundle: true,
+    splitting: true,
+    outdir: d,
+    chunkNames: "[name]-[hash]",
+    format: "esm",
+    logLevel: "silent",
+    nodePaths: [new URL("tools/node_modules", root).pathname],
+  });
+  const fs = readdirSync(d);
+  const find = (re, what) => {
+    const f = fs.find((x) => re.test(readFileSync(join(d, x), "utf8")) && x !== "stdin.js");
+    assert.ok(f, what);
+    return f;
+  };
+  const hide = (f) => renameSync(join(d, f), join(d, `${f}.hidden`));
+  const show = (f) => renameSync(join(d, `${f}.hidden`), join(d, f));
+  return { mod: await import(join(d, "stdin.js")), extra: find(/var MORE\b|const MORE\b/, "extra chunk"), core: find(/async function loadOptions/, "options chunk"), hide, show };
+}
+
+const quiet = async (fn) => {
+  const orig = console.error;
+  const seen = [];
+  console.error = (...a) => seen.push(a.join(" "));
+  try {
+    await fn(seen);
+  } finally {
+    console.error = orig;
+  }
+};
+
+test("Appearance (split build): a lazy chunk that is gone says so, logs, and Try again loads it", async () => {
+  const sp = await freshSplit();
+  sp.hide(sp.extra);
+  const rich = DECLS("rich", [opt("logo", "image", { default: "" })]);
+  await quiet(async (log) => {
+    const a = await mount("appearance", { mod: sp.mod, decls: rich, offline: true });
+    assert.match(a.$("[role=alert]").textContent, /Can't reach the blog/);
+    assert.equal(a.$(".skel"), null, "no skeleton left behind");
+    assert.ok(log.some((l) => /settings form failed to load/.test(l)), "logged for the next agent");
+    sp.show(sp.extra);
+    a.click([...a.box.querySelectorAll("button")].find((b) => b.textContent === "Try again"));
+    await settle();
+    assert.ok(a.$("form #app-logo"), "retry draws the form");
+  });
+  // Online, the chunk is gone for good: Try again reloads the page.
+  const sp2 = await freshSplit();
+  sp2.hide(sp2.extra);
+  let reloads = 0;
+  Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
+  await quiet(async () => {
+    const b = await mount("appearance", { mod: sp2.mod, decls: rich });
+    b.click([...b.box.querySelectorAll("button")].find((x) => x.textContent === "Try again"));
+  });
+  assert.equal(reloads, 1);
+});
+
+test("Plugins (split build): the options chunk gone says so and retries; a refused switch still shows its text", async () => {
+  const sp = await freshSplit();
+  sp.hide(sp.core);
+  await quiet(async (log) => {
+    const s = await mount("plugins", { mod: sp.mod, plugins: PLUGINS, pluginDecls: PDECLS, offline: true, fail: { "PUT /api/v1/plugins/quiet": { code: "internal", status: 500 } } });
+    const panel = [...s.box.querySelectorAll("div[role=group]")].at(-1);
+    assert.match(panel.textContent, /Can't reach the blog/);
+    assert.ok(log.some((l) => /plugin options failed to load/.test(l)));
+    // A refused switch while the form code is gone: the line is the plain one, the switch is usable again.
+    s.go(false);
+    const sw = s.box.querySelectorAll("section.sec label.opt input")[2];
+    sw.checked = true;
+    sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+    await settle();
+    assert.equal(sw.checked, false, "reverted");
+    assert.equal(sw.disabled, false, "usable again");
+    assert.match(s.box.querySelectorAll("section.sec .err")[2].textContent, /quiet was not changed/);
+    sp.show(sp.core);
+    s.go(true);
+    s.click([...panel.querySelectorAll("button")].find((b) => b.textContent === "Try again"));
+    await settle();
+    assert.ok(panel.querySelector("form"), "retry draws the form");
+  });
+});
+
+test("Plugins: the heading drawn early stays through the load", async () => {
+  const box = document.createElement("div");
+  document.body.append(box);
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  const api = { call: async (_m, path) => (path === "/api/v1/plugins" ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
+  m.mountSettings(box, api, { role: "owner", offline: () => false, section: "plugins" });
+  const head = box.querySelector("header.sec");
+  assert.ok(head, "settings draws the heading at once");
+  await settle();
+  assert.equal(box.querySelector("header.sec"), head, "the very same node");
+  assert.ok(box.querySelector("section.sec"));
+});
+
+test("Appearance: a bound theme that did not load, with no name known, is said without one", async () => {
+  const gone = { code: "theme.unavailable", status: 409 };
+  const b = await mount("appearance", { fail: { "GET /api/v1/themes/_active/declarations": gone, "GET /api/v1/themes": { code: "network", status: 0 } } });
+  const text = b.$("[role=alert]").textContent;
+  assert.match(text, /The theme did not load/);
+  assert.doesNotMatch(text, /The theme\s{2}/, "no empty name left in the sentence");
 });

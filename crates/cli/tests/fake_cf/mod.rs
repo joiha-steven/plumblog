@@ -226,6 +226,8 @@ pub struct State {
     pub version_assets: HashMap<String, HashMap<String, String>>,
     /// Served instead of the active version's file at that path (a file changed on the way).
     pub public_override: HashMap<String, Vec<u8>>,
+    /// Refuse every version with a `ratelimit` binding (an account that does not take them).
+    pub refuse_ratelimit: bool,
 }
 
 /// An R2 object: bytes (text, for the tests) and the `ETag` header it answers with.
@@ -1315,6 +1317,15 @@ fn new_version(st: &mut State, req: &Recorded, name: &str) -> (u16, Value) {
     let main = meta["main_module"].as_str().unwrap_or("");
     if !modules.iter().any(|m| m == main) {
         return err(400, 10021, "main_module has no part");
+    }
+    // Checked before inheritance, so a retry without them can still fail on a secret.
+    let mut bindings = meta["bindings"].as_array().into_iter().flatten();
+    if st.refuse_ratelimit && bindings.any(|b| b["type"] == "ratelimit") {
+        return err(
+            400,
+            10021,
+            "binding SEARCH_LIMIT of type ratelimit is not available for this account",
+        );
     }
     // Strict inheritance: every `inherit` binding must exist on the script.
     if query(&req.query, "bindings_inherit") != Some("strict") {

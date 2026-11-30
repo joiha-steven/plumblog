@@ -421,7 +421,7 @@ pub fn date_from_name(name: &str) -> Option<String> {
 /// A quoted SQL name.
 /// Tables the Worker empties of expired or spent rows by itself, on its cron or on use
 /// (`crates/worker/src/d1`: `auth.rs` sessions, `signin.rs` challenges and login failures,
-/// `log.rs` retention, `webhooks.rs` delivered jobs). Fewer rows in them after an import is
+/// `log.rs` retention and spent refusal-log claims, `webhooks.rs` delivered jobs). Fewer rows in them after an import is
 /// the site at work, not a lost row: it only warns. Every other table keeps the hard check.
 pub const SELF_PRUNING: &[&str] = &[
     "sessions",
@@ -429,6 +429,7 @@ pub const SELF_PRUNING: &[&str] = &[
     "login_failures",
     "system_log",
     "webhook_deliveries",
+    "log_claims",
 ];
 
 /// The command that finishes a restore whose credential reset failed (`blog restore

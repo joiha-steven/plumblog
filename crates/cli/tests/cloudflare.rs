@@ -10,6 +10,7 @@ mod fake_release;
 mod restore;
 mod restore_media;
 mod setup;
+mod tag_keys;
 mod update;
 
 use fake_cf::{Failure, Fake, Owner, State, Token};

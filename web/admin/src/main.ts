@@ -3,13 +3,16 @@
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
 import { PERMISSION_ROLES, type Post } from "./api/model.gen";
 import { loadText, readBoot } from "./boot";
+import { canModerate } from "./comments/logic";
+import { refreshPending } from "./comments/pending";
 import { h } from "./dom";
-import { startEarly } from "./early";
+import { startEarly, startThemes } from "./early";
 import { initI18n, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
 import { shell } from "./shell";
+import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
 import { closePop, failed, followNetwork, loadingRows, offlineBanner, toast } from "./ui";
 
@@ -20,7 +23,8 @@ applyTheme(storedTheme());
 const params = new URLSearchParams(location.search);
 // The mock and its fixtures load as their own chunk: imported statically they sat in the shell,
 // pushing the dev build over the shell budget the real build is held to.
-const api: Api = MOCK ? (await import("./api/mock")).mockApi(params) : httpApi();
+// Watched: writes to posts and tags refresh the sidebar counts (sidenav.ts).
+const api: Api = watch(MOCK ? (await import("./api/mock")).mockApi(params) : httpApi());
 const forceOffline = MOCK && params.get("mock") === "offline";
 const root = document.getElementById("app") ?? document.body.appendChild(h("div", { id: "app" }));
 
@@ -49,6 +53,8 @@ function signOut(anchor: HTMLElement): void {
 
 /** `undefined` while the first answer is on its way. */
 let me: Result<Me> | undefined;
+// A `me` already asked for at boot (see the webhooks route below), used once by load().
+let meCall: Promise<Result<Me>> | undefined;
 
 /** Focus moves to the new page's title on navigation, not on the first load. */
 let navigated = false;
@@ -93,13 +99,16 @@ function render(): void {
   else {
     main.append(...screen(name, me.value, api, route.section).filter((c): c is HTMLElement => c instanceof HTMLElement));
     if (navigated) main.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+    if (canModerate(me.value.role) && name !== "comments") void refreshPending(api);
   }
 }
 
 async function load(): Promise<void> {
   me = undefined;
   render();
-  me = await api.me();
+  const asked = meCall;
+  meCall = undefined;
+  me = await (asked ?? api.me());
   if (!me.ok && me.error.code === "auth.unauthenticated") {
     await toSignIn();
     return;
@@ -146,11 +155,23 @@ if (isAuth(first)) {
     startEarly(api, ["/api/v1/users", "/api/v1/invites"]);
     void import("./settings").catch(() => undefined);
     void import("./users").catch(() => undefined);
+  } else if (first === "settings" && current().section === "webhooks") {
+    // Webhooks: both chunks alongside `me`, and the list as soon as `me` says this user may
+    // manage settings (a writer must never call the webhooks API), not after the chunks run.
+    // This callback is registered before load() awaits the same promise, so it runs first.
+    meCall = api.me();
+    void meCall.then((r) => {
+      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, ["/api/v1/webhooks"]);
+    });
+    void import("./settings").catch(() => undefined);
+    void import("./webhooks/index").catch(() => undefined);
   } else if (first === "settings" && (current().section === "appearance" || current().section === "plugins")) {
     // Appearance and Plugins, the same way: their first list and both chunks alongside `me`.
-    startEarly(api, [current().section === "appearance" ? "/api/v1/themes" : "/api/v1/plugins"]);
+    if (current().section === "appearance") startThemes(api);
+    else startEarly(api, ["/api/v1/plugins"]);
     void import("./settings").catch(() => undefined);
     void import("./options/index").catch(() => undefined);
+    if (current().section === "plugins") void import("./options/plugins").catch(() => undefined);
   }
   void load();
 }
