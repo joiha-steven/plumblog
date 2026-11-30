@@ -6,6 +6,10 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Daily upload limit in the admin.** `GET /api/v1/media/usage` (owner and writer), a "Daily
+  upload limit" field with today's use in Settings > General, plain messages when an upload or
+  the "make sizes" run hits the cap, and one retry of a write after `Retry-After` when the
+  per-minute limit refuses it.
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).

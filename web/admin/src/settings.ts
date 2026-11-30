@@ -5,9 +5,9 @@
  */
 
 import type { Api, ApiError } from "./api/client";
-import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
+import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "./api/model.gen";
 import { h } from "./dom";
-import { langs, t } from "./i18n";
+import { lang, langs, t } from "./i18n";
 import { HREF } from "./router";
 import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
 
@@ -99,13 +99,16 @@ function options(content: HTMLElement, api: Api, offline: () => boolean, which: 
 
 // --- General ---
 
-const KEYS = ["site_title", "site_description", "site_footer", "site_lang", "site_per_page", "site_comments"] as const;
+const KEYS = ["site_title", "site_description", "site_footer", "site_lang", "site_per_page", "site_comments", "upload_daily_bytes"] as const;
 type Key = (typeof KEYS)[number];
 type Values = Record<Key, string>;
 
 /** What the Worker reads when `site_lang` is absent. */
 const DEFAULT_LANG = "en";
 const MAX_PER_PAGE = 50;
+const GIB = 2 ** 30;
+/** The API takes 0 to 2^40 bytes: 1024 GiB. */
+const MAX_GIB = 1024;
 
 /** The form's text for each key, from the stored JSON values; absent keys read as empty. */
 function toText(stored: Record<string, unknown>): Values {
@@ -119,6 +122,8 @@ function toText(stored: Record<string, unknown>): Values {
     site_per_page: typeof per === "number" || typeof per === "string" ? String(per) : "",
     // On unless stored as `false`, as the Worker reads it.
     site_comments: stored["site_comments"] === false ? "false" : "true",
+    // Whole bytes shown as GiB with one decimal; absent reads as empty (the default applies).
+    upload_daily_bytes: typeof stored["upload_daily_bytes"] === "number" ? String(Math.round((stored["upload_daily_bytes"] / GIB) * 10) / 10) : "",
   };
 }
 
@@ -132,15 +137,28 @@ const perPageOk = (v: string): boolean => {
   return /^\d+$/.test(s) && n >= 1 && n <= MAX_PER_PAGE;
 };
 
+/** Empty (the default applies), or GiB with at most one decimal, 0 to 1024. */
+const gibOk = (v: string): boolean => {
+  const s = v.trim();
+  return s === "" || (/^\d+(\.\d)?$/.test(s) && Number(s) <= MAX_GIB);
+};
+
+/** Today's use of the upload cap; null when it could not be read (the field still works). */
+async function loadUsage(api: Api): Promise<UploadUsage | null> {
+  const r = await api.call<UploadUsage>("GET", "/api/v1/media/usage");
+  if (!r.ok) console.warn(`admin settings: upload usage unavailable: ${r.error.code} (${r.error.status})`);
+  return r.ok ? r.value : null;
+}
+
 function general(content: HTMLElement, api: Api, offline: () => boolean): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
-    void api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings").then((r) => {
+    void Promise.all([api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings"), loadUsage(api)]).then(([r, usage]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
       }
-      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline));
+      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, usage));
     });
   };
   load();
@@ -160,7 +178,7 @@ function explain(e: ApiError): string {
   }
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLElement {
+function generalForm(api: Api, initial: Values, offline: () => boolean, usage: UploadUsage | null): HTMLElement {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
   let saving = false;
@@ -214,6 +232,20 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
   );
   const per = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
 
+  const cap = h("input", { class: "input", type: "number", inputmode: "decimal", min: 0, max: MAX_GIB, step: 0.1, value: initial.upload_daily_bytes, placeholder: "2" });
+  const usageLine = h("span", { class: "hint", id: "set-upload-usage" });
+  const gib = (bytes: number, digits: number): string => new Intl.NumberFormat(lang(), { maximumFractionDigits: digits }).format(bytes / GIB);
+  const paintUsage = (u: UploadUsage | null): void => {
+    if (!u) usageLine.textContent = t("admin.settings.upload_usage_unavailable");
+    else if (u.limit_bytes === 0) usageLine.textContent = t("admin.settings.upload_usage_off");
+    // A small use still shows: 0.04 and not 0.
+    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes, u.used_bytes > 0 && u.used_bytes < GIB / 10 ? 2 : 1), limit: gib(u.limit_bytes, 1) });
+  };
+  paintUsage(usage);
+  const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint"), cap);
+  // Between the help line and the error, so an error stays last, under everything.
+  fields.upload_daily_bytes.err.before(usageLine);
+
   // The Comments switch holds "true"/"false" in the same map as the text fields.
   const comments = h("input", { class: "sw", type: "checkbox", role: "switch", id: "set-site_comments", name: "site_comments", checked: initial.site_comments === "true" });
   comments.checked = initial.site_comments === "true";
@@ -257,6 +289,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
     field("site_lang", t("admin.settings.lang"), t("admin.settings.lang_hint"), select),
     field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per),
     commentsField,
+    capField,
     h("div", { class: "btn-row" }, save, status),
   );
   idle();
@@ -275,6 +308,11 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
       fields.site_per_page.input.focus();
       return;
     }
+    if (!gibOk(cur.upload_daily_bytes)) {
+      setError("upload_daily_bytes", t("admin.settings.err_upload_limit"));
+      fields.upload_daily_bytes.input.focus();
+      return;
+    }
     saving = true;
     status.className = "hint";
     status.textContent = t("admin.settings.saving");
@@ -288,7 +326,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
           ? await api.call<undefined>("PUT", path, { value: v === "true" })
           : key !== "site_lang" && v === ""
             ? await api.call<undefined>("DELETE", path)
-            : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : v });
+            : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : key === "upload_daily_bytes" ? Math.round(Number(v) * GIB) : v });
       if (r.ok) {
         base[key] = cur[key];
       } else {
@@ -297,6 +335,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLEle
       }
     }
     saving = false;
+    // The limit changed: today's line follows it.
+    if (todo.includes("upload_daily_bytes") && !fields.upload_daily_bytes.err.textContent) void loadUsage(api).then(paintUsage);
     if (firstBad) {
       status.className = "err";
       status.textContent = t("admin.settings.not_saved");

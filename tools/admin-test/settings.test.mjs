@@ -45,8 +45,11 @@ const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFile
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const STORED = { site_title: "S\u1ed5 tay c\u1ee7a Lan", site_description: "Ghi ch\u00e9p v\u1ec1 n\u1ea5u \u0103n", site_lang: "vi", site_per_page: 12 };
 
+const GIB = 2 ** 30;
+const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
+
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
-async function mount({ settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false } = {}) {
+async function mount({ settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, usage = USAGE } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   let offline = off;
   const calls = [];
@@ -56,6 +59,7 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
   const api = {
     call: async (method, path, body) => {
       calls.push({ method, path, body });
+      if (path === "/api/v1/media/usage") return usage ? { ok: true, value: usage } : { ok: false, error: { code: "internal", status: 500 } };
       if (method === "GET") return ++loads === 1 && loadFails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { settings } };
       if (hold) await gate;
       const key = path.split("/").pop();
@@ -264,4 +268,81 @@ test("a refused Comments write shows a message on the switch and keeps it unsave
   assert.equal(s.$("#set-site_comments").getAttribute("aria-invalid"), "true");
   assert.match(s.$("#set-site_comments-err").textContent, /Only the owner/);
   assert.equal(s.save().disabled, false);
+});
+
+test("the daily upload limit shows in GB with today's use, and empty when it was never set", async () => {
+  let s = await mount({ settings: { ...STORED, upload_daily_bytes: 5 * GIB } });
+  assert.equal(s.$("#set-upload_daily_bytes").value, "5");
+  assert.equal(s.$("label[for=set-upload_daily_bytes]").textContent, "Daily upload limit");
+  assert.equal(s.$("#set-upload_daily_bytes").getAttribute("step"), "0.1");
+  assert.match(s.$("#set-upload-usage").textContent, /^Used 0\.4 of 2 GB today\. It starts over at 00:00 UTC\.$/);
+  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /0 turns uploads off/);
+  s = await mount({ settings: { ...STORED, upload_daily_bytes: Math.round(0.5 * GIB) } });
+  assert.equal(s.$("#set-upload_daily_bytes").value, "0.5");
+  s = await mount();
+  assert.equal(s.$("#set-upload_daily_bytes").value, "");
+  assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder"), "2");
+});
+
+test("a small use still shows, and a limit of 0 says uploads are off", async () => {
+  let s = await mount({ usage: { ...USAGE, used_bytes: Math.round(0.04 * GIB) } });
+  assert.match(s.$("#set-upload-usage").textContent, /Used 0\.04 of 2 GB/);
+  s = await mount({ usage: { used_bytes: 0, limit_bytes: 0, left_bytes: 0, resets_at: USAGE.resets_at } });
+  assert.match(s.$("#set-upload-usage").textContent, /^Uploads are off/);
+});
+
+test("the limit is saved as whole bytes: 0.5 GB, 0 (uploads off), and an emptied field deletes the key", async () => {
+  let s = await mount({ settings: { ...STORED, upload_daily_bytes: 5 * GIB } });
+  s.type("upload_daily_bytes", "0.5");
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/upload_daily_bytes", body: { value: 536870912 } }]);
+  assert.equal(s.save().disabled, true);
+  s = await mount();
+  s.type("upload_daily_bytes", "0");
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/upload_daily_bytes", body: { value: 0 } }]);
+  s = await mount({ settings: { ...STORED, upload_daily_bytes: 5 * GIB } });
+  s.type("upload_daily_bytes", "");
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/settings/upload_daily_bytes", body: undefined }]);
+  s = await mount();
+  s.type("upload_daily_bytes", "1024");
+  await s.submit();
+  assert.equal(s.writes()[0].body.value, 2 ** 40, "the largest the API takes");
+});
+
+test("a limit out of range or with two decimals is refused under the field before anything is sent", async () => {
+  for (const bad of ["-1", "1025", "0.25", "1e3", "0.05"]) {
+    const s = await mount();
+    s.type("upload_daily_bytes", bad);
+    await s.submit();
+    assert.equal(s.writes().length, 0, bad);
+    const input = s.$("#set-upload_daily_bytes");
+    assert.equal(input.getAttribute("aria-invalid"), "true", bad);
+    const err = s.$(`#${input.getAttribute("aria-describedby").split(" ").find((i) => i.endsWith("-err"))}`);
+    assert.match(err.textContent, /0 to 1024 with at most one decimal/, bad);
+    s.type("upload_daily_bytes", "3");
+    assert.equal(input.getAttribute("aria-invalid"), null, "typing clears it");
+  }
+});
+
+test("the usage line is quiet when it cannot be read, and the field still saves", async () => {
+  const s = await mount({ usage: null });
+  assert.equal(s.$("#set-upload-usage").textContent, "Today's use could not be loaded. The limit starts over at 00:00 UTC.");
+  s.type("upload_daily_bytes", "3");
+  await s.submit();
+  assert.equal(s.writes()[0].body.value, 3 * GIB);
+  assert.match(s.$("[role=status]").textContent, /Saved/);
+});
+
+test("the limit cannot be saved offline, and a refused write shows the error under it", async () => {
+  let s = await mount({ offline: true });
+  s.type("upload_daily_bytes", "3");
+  assert.equal(s.save().disabled, true);
+  assert.match(s.$("[role=status]").textContent, /offline/i);
+  s = await mount({ fail: { upload_daily_bytes: { code: "auth.forbidden", status: 403 } } });
+  s.type("upload_daily_bytes", "3");
+  await s.submit();
+  assert.match(s.$("#set-upload_daily_bytes-err").textContent, /Only the owner/);
+  assert.equal(s.$("#set-upload_daily_bytes").getAttribute("aria-invalid"), "true");
 });

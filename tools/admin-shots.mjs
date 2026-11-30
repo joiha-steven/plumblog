@@ -91,6 +91,8 @@ const centred = async (loc) => {
   await loc.evaluate((el) => el.scrollIntoView({ block: "center" }));
   return loc;
 };
+// The daily upload limit field and today's use under it.
+const toUploadLimit = (page) => page.evaluate(() => document.querySelector("#set-upload-usage").scrollIntoView({ block: "center" }));
 const toTokens = (page) => page.evaluate(() => document.querySelector("#acct-tok").scrollIntoView({ block: "start" }));
 const tokForm = async (page) => {
   await page.click(".tok-add button");
@@ -340,6 +342,12 @@ const STATES = [
     await pick(page, pic("lies.png", [196, 86, 31]), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
     await page.waitForFunction(() => document.querySelectorAll(".up-row.is-err").length === 2);
   }],
+  // The daily upload cap is reached: the row says so and has no Retry button.
+  ["media-daily-quota", "/admin/media?upload=quota", MEDIA_GRID, async (page) => {
+    await mediaLoaded(page);
+    await pick(page, pic("harbour-at-dawn.png", [196, 86, 31]));
+    await page.waitForSelector(".up-row.is-err");
+  }],
   // Sizes after an upload (mock encoder): `?sizes=slow` is still making them, `none` finds no encoder, `part` makes WebP only.
   ["media-sizes-progress", "/admin/media?sizes=slow", MEDIA_GRID, async (page) => {
     await mediaLoaded(page);
@@ -363,6 +371,14 @@ const STATES = [
   ["offline", "/admin/?mock=offline", "main [role=alert]"],
   ["no-permission", "/admin/settings?role=writer"],
   ["settings", "/admin/settings", "#set-site_title", toCommentsSwitch],
+  ["settings-upload-limit", "/admin/settings", "#set-upload-usage", toUploadLimit],
+  ["settings-upload-limit-error", "/admin/settings", "#set-upload_daily_bytes", async (page) => {
+    await (await centred(page.locator("#set-upload_daily_bytes"))).fill("0.25");
+    await (await centred(page.locator("button[type=submit]"))).click();
+    await page.waitForSelector("#set-upload_daily_bytes-err:not([hidden])");
+    await toUploadLimit(page);
+  }],
+  ["settings-upload-limit-unavailable", "/admin/settings?usage=error", "#set-upload-usage", toUploadLimit],
   ["settings-empty", "/admin/settings?mock=empty", "#set-site_title"],
   ["settings-loading", "/admin/settings?mock=loading"],
   ["settings-error", "/admin/settings?mock=error", "main [role=alert]"],

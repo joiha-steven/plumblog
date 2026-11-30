@@ -99,3 +99,32 @@ test("a sizes run ends in at most one message: cancel, refused size, nothing mad
   assert.equal(run({ made: 3, skipped: [{ reason: "encoder_unavailable", mime: "image/avif" }] }), "no_avif");
   assert.equal(run({ made: 3, skipped: [{ reason: "native_unsupported", mime: "image/webp" }] }), "some");
 });
+
+test("the daily cap and the write limit are named, and neither is a generic failure", () => {
+  assert.equal(m.faultOf({ code: "media.daily_quota", status: 429 }), "daily_quota");
+  assert.equal(m.faultOf({ code: "api.rate_limited", status: 429 }), "rate_limited");
+});
+
+test("sizes read in MB below 1 GB and in GB with one decimal above, in the admin's language", () => {
+  assert.equal(m.sizeText(0, "en"), "0 MB");
+  assert.equal(m.sizeText(100 * 2 ** 20, "en"), "100 MB");
+  assert.equal(m.sizeText(2 ** 30, "en"), "1 GB");
+  assert.equal(m.sizeText(2 * 2 ** 30, "en"), "2 GB");
+  assert.equal(m.sizeText(Math.round(1.56 * 2 ** 30), "en"), "1.6 GB");
+  assert.match(m.sizeText(Math.round(1.56 * 2 ** 30), "vi"), /^1,6\s?GB$/, "a decimal comma in Vietnamese");
+});
+
+test("the reset is shown in the reader's time and in UTC", () => {
+  const at = Date.UTC(2026, 10, 30, 0, 0);
+  assert.equal(m.nextResetAt(Date.UTC(2026, 10, 29, 23, 59, 59)), at);
+  assert.equal(m.nextResetAt(Date.UTC(2026, 10, 29, 0, 0, 0)), at);
+  assert.deepEqual(m.resetTimes(at, "en-GB", "Asia/Ho_Chi_Minh"), { time: "07:00", utc: "00:00" });
+  assert.deepEqual(m.resetTimes(at, "en-GB", "America/New_York"), { time: "19:00", utc: "00:00" });
+});
+
+test("the quota message gets the cap, what is left and when it opens, or null without the numbers", () => {
+  const e = { limit_bytes: 2 * 2 ** 30, left_bytes: Math.round(0.1 * 2 ** 30), resets_at: Date.UTC(2026, 10, 30) };
+  assert.deepEqual(m.quotaArgs(e, "en-GB", "Asia/Ho_Chi_Minh"), { limit: "2 GB", left: "102 MB", time: "07:00", utc: "00:00" });
+  assert.equal(m.quotaArgs({ limit_bytes: 1 }, "en"), null);
+  assert.equal(m.quotaArgs({}, "en"), null);
+});

@@ -270,6 +270,7 @@ pub enum RouteId {
     SeriesDelete,
     MediaList,
     MediaGet,
+    MediaUsage,
     MediaUpload,
     MediaUpdate,
     MediaDelete,
@@ -804,6 +805,17 @@ pub const ROUTES: &[Route] = &[
         200,
         "media_page",
     ),
+    // Before `{id}`, which would take "usage". Today's upload cap and use. Whoever may upload may see how much room is left (the admin
+    // shows it next to the setting); a read token has no use for it.
+    route(
+        RouteId::MediaUsage,
+        Method::Get,
+        "/api/v1/media/usage",
+        MEDIA,
+        &[],
+        200,
+        "upload_usage",
+    ),
     route(
         RouteId::MediaGet,
         Method::Get,
@@ -1269,6 +1281,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::SeriesDelete => Some("series_delete"),
         RouteId::MediaList => Some("media_list"),
         RouteId::MediaGet => Some("media_get"),
+        RouteId::MediaUsage => Some("media_usage"),
         RouteId::MediaUpdate => Some("media_update"),
         RouteId::MediaDelete => Some("media_delete"),
         RouteId::RedirectList => Some("redirect_list"),

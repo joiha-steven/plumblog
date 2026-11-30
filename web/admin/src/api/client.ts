@@ -35,7 +35,14 @@ export interface ApiError {
   version?: number;
   /** The posts that use a picture, present on a refused delete (409 `store.conflict`). */
   posts?: number[];
+  /** A refused upload that would pass the daily cap (429 `media.daily_quota`): the cap, what is left today and when it resets (ms, next 00:00 UTC). */
+  limit_bytes?: number;
+  left_bytes?: number;
+  resets_at?: number;
+  /** Seconds the server asked to wait (`Retry-After`); set on 429 `api.rate_limited`. */
+  retry_after?: number;
 }
+type Extra = Omit<ApiError, "code" | "status">;
 
 /** Any JSON value; request bodies are built from it. */
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -208,7 +215,7 @@ export async function flushLocal(ms = 2000): Promise<void> {
  */
 export const REQUEST_MS = 20_000;
 
-export const fail = <T>(code: ApiError["code"], status: number, extra: Pick<ApiError, "field" | "version" | "posts"> = {}): Result<T> => ({
+export const fail = <T>(code: ApiError["code"], status: number, extra: Extra = {}): Result<T> => ({
   ok: false,
   error: { code, status, ...extra },
 });
@@ -216,7 +223,57 @@ export const fail = <T>(code: ApiError["code"], status: number, extra: Pick<ApiE
 const isCode = (c: unknown): c is ErrorCode =>
   typeof c === "string" && (ERROR_CODES as readonly string[]).includes(c);
 
-async function request<T>(
+/** What an error answer carries besides its code: the fields the screens use, and the `Retry-After` seconds. */
+function extraOf(err: unknown, retryAfter: string | null | undefined): Extra {
+  const e = (err ?? {}) as Record<string, unknown>;
+  const extra: Extra = {};
+  if (typeof e["field"] === "string") extra.field = e["field"];
+  if (typeof e["version"] === "number") extra.version = e["version"];
+  if (Array.isArray(e["posts"])) extra.posts = e["posts"].filter((p): p is number => typeof p === "number");
+  for (const k of ["limit_bytes", "left_bytes", "resets_at"] as const) {
+    const v = e[k];
+    if (typeof v === "number") extra[k] = v;
+  }
+  const secs = Number(retryAfter);
+  if (retryAfter && Number.isFinite(secs) && secs >= 0) extra.retry_after = secs;
+  return extra;
+}
+
+/** The longest a rate-limited write waits before its one retry (the server asks for 60). */
+const MAX_RETRY_WAIT_S = 60;
+
+/** How a rate-limited write waits; tests replace `sleep` so none really does. Resolves false when `signal` aborted first. */
+export const pause = {
+  sleep: (ms: number, signal?: AbortSignal): Promise<boolean> =>
+    new Promise((done) => {
+      if (signal?.aborted) return done(false);
+      const timer = setTimeout(() => done(true), ms);
+      signal?.addEventListener("abort", () => (clearTimeout(timer), done(false)), { once: true });
+    }),
+};
+
+/**
+ * A write answered 429 `api.rate_limited` (300 a minute per token or session) waits for
+ * `Retry-After` (at most 60 s) and is sent once more; a second 429 is returned as it is, so
+ * the screen says so. Only writes come here (GET is never limited), and `send` builds its body
+ * each time, so a file or blob is sent whole again. A daily-cap refusal never retries: the
+ * cap holds until 00:00 UTC.
+ */
+async function retrying<T>(send: () => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
+  const first = await send();
+  if (first.ok || first.error.code !== "api.rate_limited") return first;
+  const secs = Math.min(first.error.retry_after ?? MAX_RETRY_WAIT_S, MAX_RETRY_WAIT_S);
+  console.warn(`api: rate limited, one retry in ${secs} s`);
+  if (!(await pause.sleep(secs * 1000, signal))) return fail("cancelled", 0);
+  return send();
+}
+
+function request<T>(method: Method, path: string, body: JsonBody | undefined, emptyOk: boolean, ms: number): Promise<Result<T>> {
+  const once = (): Promise<Result<T>> => requestOnce<T>(method, path, body, emptyOk, ms);
+  return method === "GET" ? once() : retrying(once);
+}
+
+async function requestOnce<T>(
   method: Method,
   path: string,
   body: JsonBody | undefined,
@@ -269,7 +326,7 @@ async function answer<T>(
     return fail("bad_response", res.status);
   }
   if (!res.ok) {
-    const err = parsed as { error?: unknown; field?: unknown; version?: unknown; posts?: unknown } | null;
+    const err = parsed as { error?: unknown } | null;
     const code = err?.error;
     console.warn(`api: ${method} ${path}: ${res.status} ${String(code)}`);
     if (res.status === 401 && code === "auth.unauthenticated" && !path.startsWith("/api/auth/")) {
@@ -279,11 +336,7 @@ async function answer<T>(
         console.error("api: session.expired hook failed", e);
       }
     }
-    const extra: Pick<ApiError, "field" | "version" | "posts"> = {};
-    if (typeof err?.field === "string") extra.field = err.field;
-    if (typeof err?.version === "number") extra.version = err.version;
-    if (Array.isArray(err?.posts)) extra.posts = err.posts.filter((p): p is number => typeof p === "number");
-    return fail(isCode(code) ? code : "bad_response", res.status, extra);
+    return fail(isCode(code) ? code : "bad_response", res.status, extraOf(parsed, res.headers.get("retry-after")));
   }
   return { ok: true, value: parsed as T };
 }
@@ -321,7 +374,11 @@ async function sizeOf(file: File): Promise<[number, number] | undefined> {
  * `POST /api/v1/media`: the file's own bytes as the body, its metadata in the query. XHR, not
  * fetch: fetch reports no upload progress.
  */
-async function upload(file: File, progress: Progress, signal?: AbortSignal, sha256?: string): Promise<Result<Media>> {
+function upload(file: File, progress: Progress, signal?: AbortSignal, sha256?: string): Promise<Result<Media>> {
+  return retrying(() => uploadOnce(file, progress, signal, sha256), signal);
+}
+
+async function uploadOnce(file: File, progress: Progress, signal?: AbortSignal, sha256?: string): Promise<Result<Media>> {
   if (signal?.aborted) return fail("cancelled", 0);
   const size = await sizeOf(file);
   // Cancelled while the browser was reading the picture: nothing is sent.
@@ -350,10 +407,9 @@ async function upload(file: File, progress: Progress, signal?: AbortSignal, sha2
         resolve({ ok: true, value: { id: m.id, url: m.src, width: m.width, height: m.height, item: m, existing: x.status === 200 } });
         return;
       }
-      const err = body as { error?: unknown; field?: unknown } | null;
-      const code = err?.error;
+      const code = (body as { error?: unknown } | null)?.error;
       console.warn(`api: POST /api/v1/media: ${x.status} ${String(code)}`);
-      resolve(fail(isCode(code) ? code : "bad_response", x.status, typeof err?.field === "string" ? { field: err.field } : {}));
+      resolve(fail(isCode(code) ? code : "bad_response", x.status, extraOf(body, x.getResponseHeader("retry-after"))));
     };
     signal?.addEventListener(
       "abort",
@@ -370,7 +426,11 @@ async function upload(file: File, progress: Progress, signal?: AbortSignal, sha2
 }
 
 /** `POST /api/v1/media/{id}/variants`: the encoded bytes as the body, their description in the query. */
-async function addVariant(id: number, v: Variant, signal: AbortSignal | undefined, ms: number): Promise<Result<MediaItem>> {
+function addVariant(id: number, v: Variant, signal: AbortSignal | undefined, ms: number): Promise<Result<MediaItem>> {
+  return retrying(() => addVariantOnce(id, v, signal, ms), signal);
+}
+
+async function addVariantOnce(id: number, v: Variant, signal: AbortSignal | undefined, ms: number): Promise<Result<MediaItem>> {
   if (signal?.aborted) return fail("cancelled", 0);
   // The caller's cancel and the request bound both stop the fetch; only the first is a cancel.
   const stop = new AbortController();
@@ -447,7 +507,7 @@ async function sendVariant(id: number, v: Variant, signal: AbortSignal | undefin
       console.error("api: session.expired hook failed", e);
     }
   }
-  return fail(isCode(err?.error) ? err.error : "bad_response", res.status, typeof err?.field === "string" ? { field: err.field } : {});
+  return fail(isCode(err?.error) ? err.error : "bad_response", res.status, extraOf(body, res.headers.get("retry-after")));
 }
 
 /** `ms`: the request bound (REQUEST_MS); tests pass a short one. */
