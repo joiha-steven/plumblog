@@ -197,6 +197,12 @@ function general(content: HTMLElement, api: Api, offline: () => boolean): void {
 }
 
 /** The one plain message for a failed write. */
+/** The raw `Retry-After` as seconds; 60 when it is absent or unreadable (same rule as the retry in api/retry.ts, which the settings screen must not load). */
+function waitSecs(raw: string | undefined): number {
+  const n = Number(raw);
+  return raw && Number.isFinite(n) && n >= 0 ? n : 60;
+}
+
 function explain(e: ApiError): string {
   switch (e.code) {
     case "network":
@@ -206,7 +212,7 @@ function explain(e: ApiError): string {
     case "input.invalid":
       return t("admin.settings.err_invalid");
     case "api.rate_limited":
-      return t("admin.settings.err_rate_limited", { secs: String(e.retry_after ?? 60) });
+      return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
     default:
       return t("admin.settings.err_other", { code: e.code });
   }

@@ -19,7 +19,9 @@ export const pause = {
 
 /** After a first 429 `api.rate_limited`: waits for its `Retry-After` (at most 60 s, 60 when it gave none) and sends once more. */
 export async function again<T>(first: Result<T> & { ok: false }, send: () => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
-  const secs = Math.min(first.error.retry_after ?? MAX_RETRY_WAIT_S, MAX_RETRY_WAIT_S);
+  const asked = Number(first.error.retry_after);
+  // Absent or unreadable (not a number, negative): the longest wait.
+  const secs = Math.min(first.error.retry_after && Number.isFinite(asked) && asked >= 0 ? asked : MAX_RETRY_WAIT_S, MAX_RETRY_WAIT_S);
   console.warn(`api: rate limited, one retry in ${secs} s`);
   return (await pause.sleep(secs * 1000, signal)) ? send() : fail("cancelled", 0);
 }

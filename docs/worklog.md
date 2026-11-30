@@ -6,6 +6,9 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Admin shell 893 B lighter (#254).** The picture calls (upload, sizes, originals) moved from
+  the shell into a chunk loaded on first use; the `Retry-After` seconds are read by the retry
+  chunk and the Settings message, not the shell.
 - **Daily upload limit in the admin.** `GET /api/v1/media/usage` (owner and writer), a "Daily
   upload limit" field with today's use in Settings > General, plain messages when an upload or
   the "make sizes" run hits the cap, and one retry of a write after `Retry-After` when the

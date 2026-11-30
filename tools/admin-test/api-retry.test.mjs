@@ -69,7 +69,7 @@ test("rate limited twice: the second answer is the error, after one retry only",
   assert.equal(r.ok, false);
   assert.equal(r.error.code, "api.rate_limited");
   assert.equal(r.error.status, 429);
-  assert.equal(r.error.retry_after, 30);
+  assert.equal(r.error.retry_after, "30");
   assert.equal(calls.length, 2);
 }));
 
@@ -141,4 +141,27 @@ test("split build: a retry chunk that is gone logs it and returns the first 429,
   }
   assert.deepEqual(sent, ["PUT"], "no second request");
   assert.ok(logged.some((l) => /loading the retry code failed/.test(l)), "logged for the next agent");
+});
+
+test("split build: the picture calls are a chunk of their own, and one that is gone answers network, logged", async () => {
+  const d = mkdtempSync(join(tmpdir(), "media-split-"));
+  await build({ entryPoints: [new URL("web/admin/src/api/client.ts", root).pathname], bundle: true, splitting: true, outdir: d, chunkNames: "[name]-[hash]", format: "esm", logLevel: "silent" });
+  const chunk = readdirSync(d).find((f) => f !== "client.js" && readFileSync(join(d, f), "utf8").includes("/api/v1/media/"));
+  assert.ok(chunk, "upload, sizes and originals are a chunk of their own");
+  assert.ok(!readFileSync(join(d, "client.js"), "utf8").includes("/original"), "and not in the client every page loads");
+  const mod = await import(join(d, "client.js"));
+  renameSync(join(d, chunk), join(d, `${chunk}.gone`));
+  const sent = [];
+  globalThis.fetch = async (path) => (sent.push(path), reply(200, {}));
+  const logged = [];
+  const e = console.error;
+  console.error = (...a) => logged.push(a.join(" "));
+  try {
+    const r = await mod.httpApi(1000).original(7);
+    assert.deepEqual([r.ok, r.error.code, r.error.status], [false, "network", 0]);
+  } finally {
+    console.error = e;
+  }
+  assert.deepEqual(sent, [], "nothing was sent");
+  assert.ok(logged.some((l) => /loading the media client failed/.test(l)), "logged for the next agent");
 });
