@@ -314,7 +314,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Under the rows: "Load more", or the error with its retry. */
 .more { display: flex; flex-direction: column; align-items: center; gap: var(--sp-12); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-32) max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .more:empty { display: none; }
-/* Drafts kept only in this browser, above the list. */
+/* Drafts kept only in this browser, above the list. A section of its own: the page's block gap, a
+   hairline on the content edges, the gap again; nothing at all when there are none. */
+.device:empty { display: none; }
+.device { margin-bottom: var(--stack); }
+.device > .rows { padding-bottom: var(--stack); }
+.device::after { content: ""; display: block; height: 1px; margin: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) 0 max(var(--gutter), env(safe-area-inset-left, 0px)); background: var(--line); }
 .device .row { grid-template-areas: "main"; }
 .dev-label { padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-6) max(var(--gutter), env(safe-area-inset-left, 0px)); color: var(--muted); }
 @media (min-width: 900px) { .row-meta { display: contents; } }
