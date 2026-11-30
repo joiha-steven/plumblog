@@ -405,6 +405,13 @@ test("an address on another website is said in words, not loaded (the admin's CS
   await settle();
   assert.equal(s.$(".img-tile img"), null);
   assert.equal(s.$(".img-card img"), null);
+  assert.equal(s.$(".img-tiles").hidden, true, "no empty tiles");
+  assert.equal(s.$(".img-card").hidden, true, "no empty card");
+  s.type("site_icon", "/media/3/i.png");
+  await settle();
+  assert.equal(s.$(".img-tiles").hidden, false, "back for a Media picture");
+  s.type("site_icon", "https://x.test/i.png");
+  await settle();
   for (const sel of [".img-tiles + .hint", ".img-card + .hint"]) assert.match(s.$(sel).textContent, /Only pictures from Media are shown here/);
   assert.equal(s.$("#set-site_icon").getAttribute("aria-invalid"), null, "a valid address, not an error");
 });

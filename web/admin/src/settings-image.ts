@@ -95,6 +95,8 @@ export function preview(kind: ImageKind, input: HTMLInputElement): HTMLElement {
     // said in words rather than shown as a picture that always fails to load.
     const offsite = v !== "" && imageOk(v) && !v.startsWith("/");
     const src = v === "" ? (kind === "icon" ? "/icon.svg" : undefined) : imageOk(v) && !offsite ? v : undefined;
+    // Empty tiles or an empty card would read as a broken picture: the note says why instead.
+    box.hidden = offsite;
     if (kind === "icon") {
       box.replaceChildren(
         ...(
