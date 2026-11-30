@@ -1,7 +1,6 @@
 /** Shared pieces every screen composes (styles: web/admin/css/components.css). */
 
-import type { ApiError, Result } from "./api/client";
-import type { ThemeInfo, ThemeList } from "./api/model.gen";
+import type { ApiError } from "./api/client";
 import { type Child, h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { t } from "./i18n";
@@ -230,36 +229,4 @@ export function withCode(say: (args: Record<string, string>) => string, code: Re
 /** A reader without the owner's permission gets a plain message, never a broken screen. */
 export function forbidden(): HTMLElement {
   return empty({ icon: "lock", title: t("admin.state.no_permission_title"), hint: t("admin.state.no_permission_hint"), full: true });
-}
-
-const themeRow = (x: ThemeInfo): HTMLElement =>
-  extRow({
-    id: `thn-${x.name}`,
-    name: x.title ?? x.name,
-    ident: x.name,
-    version: x.version,
-    description: x.description,
-    author: x.author,
-    state: x.available ? null : h("div", { class: "pk-meta" }, h("span", {}, t("admin.options.theme_unloaded"))),
-    end: x.active ? h("span", { class: "usr-tag" }, t("admin.options.active")) : null,
-  });
-
-/** Every theme as a row; a trailing action (switching theme) fits in the row's end slot. */
-export const themeList = (themes: ThemeInfo[]): HTMLElement =>
-  h(
-    "section",
-    { class: "sec", "aria-label": t("admin.options.themes") },
-    h("h3", { class: "grp" }, t("admin.options.themes")),
-    h("div", { class: "pk-list", role: "list" }, ...themes.map(themeRow)),
-    h("p", { class: "hint" }, ...withCode((a) => t("admin.options.themes_add", a), { command: "blog theme push <folder>" })),
-  );
-
-/** The theme list, or its error with a Retry that asks for the list alone (the page's other content does not wait on it). */
-export function themeSlot(first: Result<ThemeList>, again: () => Promise<Result<ThemeList>>): HTMLElement {
-  const slot = h("div");
-  const paint = (r: Result<ThemeList>): void => slot.replaceChildren(r.ok ? themeList(r.value.themes) : failed(r.error, retry));
-  // The error stays until the answer replaces it.
-  const retry = (): void => void again().then(paint);
-  paint(first);
-  return slot;
 }

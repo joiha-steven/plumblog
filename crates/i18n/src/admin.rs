@@ -60,11 +60,7 @@ mod build {
         "admin.comments.no_permission_title",
         "admin.editor.pub.failed",
         "admin.editor.pub.restored",
-        "admin.options.active",
         "admin.options.by",
-        "admin.options.theme_unloaded",
-        "admin.options.themes",
-        "admin.options.themes_add",
     ];
 
     /// Keys that live in another area than their prefix says: Settings draws them before the
