@@ -9,7 +9,7 @@ import { h } from "./dom";
 import { type DraftEntry, listDrafts } from "./editor/drafts";
 import { lang, t } from "./i18n";
 import { HREF, editHref } from "./router";
-import { countOf, currentCounts, liveCount, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
+import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
 import { empty, failed, loadingRows, toast } from "./ui";
 
 export const FILTERS = ["all", "draft", "scheduled", "published", "trashed"] as const;
@@ -153,7 +153,7 @@ const colhead = (): HTMLElement =>
  * One list of one kind and filter. It owns its loading, empty and error states; a new filter
  * is a new `pager`, so a late answer for the old one lands in a box nobody sees.
  */
-function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement, tag: number | null = null): HTMLElement {
+function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement, tag: number | null = null, top?: { el: HTMLElement; hold: () => Promise<void> }): HTMLElement {
   const box = h("div");
   const rowsEl = h("div", { class: "rows" });
   const tail = h("div", { class: "more" });
@@ -162,13 +162,17 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
   const rows: PostSummary[] = [];
   let cursor: string | null = null;
 
+  // Something drawn above the rows (the kept-drafts strip) goes inside this box with them, so the box
+  // that held the loading rows keeps its place and only its content changes.
+  const lead = (): HTMLElement[] => (top ? [top.el] : []);
+  let hold = top?.hold;
   /** `first`: the index of the first new row, which takes focus after "Load more". */
   const show = (err: ApiError | undefined, first?: number): void => {
     if (!rows.length) {
-      box.replaceChildren(err ? failed(err, () => void load(false)) : emptyState());
+      box.replaceChildren(...lead(), err ? failed(err, () => void load(false)) : emptyState());
       return;
     }
-    if (!box.contains(rowsEl)) box.replaceChildren(head, rowsEl, tail);
+    if (!box.contains(rowsEl)) box.replaceChildren(...lead(), head, rowsEl, tail);
     rowsEl.append(...rows.slice(rowsEl.childElementCount).map((p) => (filter === "trashed" ? trashedRow(api, p, gone) : row(p))));
     more.disabled = false;
     more.removeAttribute("aria-busy");
@@ -203,6 +207,7 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
       const r = await ask(api, q);
       if (!r.ok) {
         err = r.error;
+        if (kind === "post") missCounts(err);
         break;
       }
       // A first page carries the per-status counts; the sidebar and filter row take them from here.
@@ -213,6 +218,9 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
       cursor = r.value.next_cursor;
       if (cursor === null || added >= PAGE || asked >= MAX_EXTRA) break;
     }
+    // Rows that appear with something else above them (the kept-drafts strip) wait for it once.
+    if (!append && hold) await hold();
+    hold = undefined;
     show(err, append ? before : undefined);
   };
 
@@ -223,13 +231,12 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
 /** Where a kept draft opens: its post, or the editor with the draft id that finds it again. */
 const draftHref = (d: DraftEntry): string => (d.post !== undefined ? editHref(d.post) : `${HREF.new}?draft=${d.newId ?? ""}`);
 
-/** Drafts kept only in this browser, above the list; nothing is drawn when there are none. */
-function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[]>): HTMLElement {
-  const box = h("section", { class: "device" });
-  void source(user).then(
+/** Drafts kept only in this browser, as the strip's content; none (or a failed read, logged) draws nothing. */
+function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[]>): Promise<HTMLElement[]> {
+  return source(user).then(
     (all) => {
       const kept = all.slice(0, STRIP);
-      if (!kept.length) return;
+      if (!kept.length) return [];
       const items = kept.map((d) =>
         h(
           "a",
@@ -237,11 +244,13 @@ function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[
           h("div", { class: "row-main" }, h("span", { class: "row-title" }, d.title || t("admin.posts.untitled")), h("span", { class: "row-ex" }, t("admin.list.device_kept", { when: ago(d.savedAt) }))),
         ),
       );
-      box.append(h("h2", { class: "cap dev-label" }, t("admin.list.device_title")), h("div", { class: "rows" }, ...items));
+      return [h("h2", { class: "cap dev-label" }, t("admin.list.device_title")), h("div", { class: "rows" }, ...items)];
     },
-    (e: unknown) => console.error("admin: reading drafts kept on this device failed", e),
+    (e: unknown) => {
+      console.error("admin: reading drafts kept on this device failed", e);
+      return [];
+    },
   );
-  return box;
 }
 
 export interface PostsOptions {
@@ -252,10 +261,25 @@ export interface PostsOptions {
   drafts?: (user: number) => Promise<DraftEntry[]>;
 }
 
+/** How long a drawn posts list waits for the kept-drafts read; a local read takes tens of ms, this only guards a stuck store. */
+const LOCAL_WAIT_MS = 1000;
+
 /** Posts, with the status filter and the strip of drafts kept on this device. */
 export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const root = h("div");
-  const strip = deviceStrip(o.user, o.drafts ?? listDrafts);
+  // The strip sits under the filters, which show at once. The list draws it with its first rows, in
+  // place of the loading rows, so nothing on screen is pushed. Only a read slower than the list's data
+  // plus LOCAL_WAIT_MS (counted from the data, so a slow network cannot use it up) fills it late.
+  const strip = h("section", { class: "device" });
+  const read = deviceStrip(o.user, o.drafts ?? listDrafts);
+  // Too late for the first rows: drawn when it comes.
+  let late = false;
+  void read.then((kids) => late && strip.replaceChildren(...kids));
+  const hold = (): Promise<void> =>
+    Promise.race([read, new Promise<null>((r) => setTimeout(r, LOCAL_WAIT_MS, null))]).then((kids) => {
+      if (kids) strip.replaceChildren(...kids);
+      else late = true;
+    });
   const body = h("div");
   const buttons = new Map<Filter, HTMLButtonElement>();
   const nums = new Map<Filter, HTMLElement>();
@@ -285,6 +309,9 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const fillNums = (): void => {
     const c = currentCounts();
     for (const [f, el] of nums) el.textContent = !c ? "" : f === "all" ? liveCount(c) : countOf(c, f);
+    // Counts that land after the row is drawn would widen every button and push the next ones
+    // along (a layout shift on a slow load): the row keeps its place but shows once they settle.
+    seg.classList.toggle("wait", !countsSettled());
   };
   const go = (f: Filter, tag: number | null): void => {
     const url = new URL(location.href);
@@ -307,7 +334,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     // The tag last, so its name arriving later moves nothing (no layout shift); the row is
     // scrolled to its end so the filter in force is in view on a phone, where the row scrolls.
     filters.replaceChildren(seg, ...(tag === null ? [] : [tagChip(tag, () => go(f, null), () => (filters.scrollLeft = filters.scrollWidth))]));
-    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag));
+    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, strip.hidden ? undefined : { el: strip, hold }));
   };
   for (const f of FILTERS) {
     const n = h("span", { class: "n" });
@@ -317,7 +344,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   seg.append(...buttons.values());
   fillNums();
   onNavData(fillNums, () => seg.isConnected, true);
-  root.append(strip, filters, body);
+  root.append(filters, body);
   apply(filterOf(location.search), navFilter().tag);
   return root;
 }

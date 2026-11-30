@@ -21,9 +21,10 @@ import {
 /**
  * Failures the server cannot name: no answer at all, or an answer that is not ours; the
  * writer dismissed a passkey prompt (`cancelled`), or this browser has no passkeys
- * (`unsupported`).
+ * (`unsupported`); a lazy part of the admin is gone online, since a deploy renamed it (`outdated`:
+ * only a reload helps).
  */
-export type ClientCode = "network" | "bad_response" | "cancelled" | "unsupported";
+export type ClientCode = "network" | "bad_response" | "cancelled" | "unsupported" | "outdated";
 
 export interface ApiError {
   code: ErrorCode | ClientCode;
@@ -39,8 +40,8 @@ export interface ApiError {
   limit_bytes?: number;
   left_bytes?: number;
   resets_at?: number;
-  /** Seconds the server asked to wait (`Retry-After`); set on 429 `api.rate_limited`. */
-  retry_after?: number;
+  /** The raw `Retry-After` header (seconds); set on 429 `api.rate_limited`. Kept unparsed: only the retry and the settings message read it, and neither is in the shell. */
+  retry_after?: string;
 }
 type Extra = Omit<ApiError, "code" | "status">;
 
@@ -224,20 +225,29 @@ export const fail = <T>(code: ApiError["code"], status: number, extra: Extra = {
   error: { code, status, ...extra },
 });
 
-const isCode = (c: unknown): c is ErrorCode =>
+export const isCode = (c: unknown): c is ErrorCode =>
   typeof c === "string" && (ERROR_CODES as readonly string[]).includes(c);
 
-/** What an error answer carries besides its code: the fields the screens use, and the `Retry-After` seconds. */
-function extraOf(err: unknown, retryAfter: string | null | undefined): Extra {
+/** What an error answer carries besides its code: the fields the screens use, and the raw `Retry-After`. */
+export function extraOf(err: unknown, retryAfter: string | null | undefined): Extra {
   const e = (err ?? {}) as Record<string, unknown>;
   const extra: Extra = {};
   if (typeof e["field"] === "string") extra.field = e["field"];
   if (Array.isArray(e["posts"])) extra.posts = e["posts"].filter((p): p is number => typeof p === "number");
   // Every number the answer carries: `version`, and the daily cap's `limit_bytes`, `left_bytes`, `resets_at`.
-  for (const [k, v] of Object.entries(e)) if (typeof v === "number") (extra as Record<string, number>)[k] = v;
-  const secs = Number(retryAfter);
-  if (retryAfter && Number.isFinite(secs) && secs >= 0) extra.retry_after = secs;
+  for (const [k, v] of Object.entries(e)) if (typeof v === "number" && k !== "retry_after") (extra as Record<string, number>)[k] = v;
+  if (retryAfter) extra.retry_after = retryAfter;
   return extra;
+}
+
+/**
+ * A raw `Retry-After` as the seconds a rate-limited write waits: at most 60 (what the server asks
+ * for), 60 when absent or unreadable. Here because both the retry (./retry) and the settings
+ * message read it, and settings must not load the retry code.
+ */
+export function waitSecs(raw: string | undefined): number {
+  const n = Number(raw);
+  return Math.min(raw && Number.isFinite(n) && n >= 0 ? n : 60, 60);
 }
 
 /**
@@ -247,7 +257,7 @@ function extraOf(err: unknown, retryAfter: string | null | undefined): Extra {
  * time, so a file or blob is sent whole again. A daily-cap refusal never retries: the cap holds
  * until 00:00 UTC.
  */
-function retrying<T>(send: () => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
+export function retrying<T>(send: () => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
   return send().then((first) =>
     first.ok || first.error.code !== "api.rate_limited"
       ? first
@@ -345,7 +355,6 @@ function bodyOf(input: PostCreateInput | PostUpdateInput): JsonBody {
   return out;
 }
 
-
 /** A list request's `?a=b&c=d` (empty when nothing is set); keys left undefined are not sent. */
 const queryOf = (q: object): string => {
   const qs = new URLSearchParams();
@@ -354,158 +363,18 @@ const queryOf = (q: object): string => {
   return s ? `?${s}` : "";
 };
 
-/** The picture's pixel size, as the browser decodes it; the API checks it against the file header. */
-async function sizeOf(file: File): Promise<[number, number] | undefined> {
-  try {
-    const bmp = await createImageBitmap(file);
-    const size: [number, number] = [bmp.width, bmp.height];
-    bmp.close();
-    return size;
-  } catch (e) {
-    console.error(`api: ${file.name} is not a picture this browser can read`, e);
-    return undefined;
-  }
-}
-
+/** The picture calls load on first use (`./media-client`), never with the page. */
+const media = (): Promise<typeof import("./media-client")> => import("./media-client");
 /**
- * `POST /api/v1/media`: the file's own bytes as the body, its metadata in the query. XHR, not
- * fetch: fetch reports no upload progress.
+ * The chunk did not load. Cancelled when the call was; offline, a dropped connection (a retry
+ * fetches it again: a failed import is not cached); online, a deploy renamed it, and a retry
+ * would ask for the old name forever (the `chunkFailed` rule in ui.ts).
  */
-function upload(file: File, progress: Progress, signal?: AbortSignal, sha256?: string): Promise<Result<Media>> {
-  return retrying(() => uploadOnce(file, progress, signal, sha256), signal);
-}
-
-async function uploadOnce(file: File, progress: Progress, signal?: AbortSignal, sha256?: string): Promise<Result<Media>> {
+const lost = (signal?: AbortSignal) => (e: unknown): Result<never> => {
+  console.error("api: loading the media client failed", e);
   if (signal?.aborted) return fail("cancelled", 0);
-  const size = await sizeOf(file);
-  // Cancelled while the browser was reading the picture: nothing is sent.
-  if (signal?.aborted) return fail("cancelled", 0);
-  if (!size) return fail("input.invalid", 0);
-  const q = new URLSearchParams({ name: file.name, mime: file.type, width: String(size[0]), height: String(size[1]) });
-  if (sha256) q.set("sha256", sha256);
-  const path = `/api/v1/media?${q}`;
-  return new Promise((resolve) => {
-    const x = new XMLHttpRequest();
-    x.open("POST", path);
-    x.responseType = "json";
-    x.setRequestHeader("accept", "application/json");
-    x.upload.onprogress = (e) => {
-      if (e.lengthComputable) progress(e.loaded / e.total);
-    };
-    x.onerror = () => {
-      console.error("api: POST /api/v1/media: no response");
-      resolve(fail("network", 0));
-    };
-    x.onload = () => {
-      const body: unknown = x.response;
-      // 201 for a new item, 200 for the caller's own identical one.
-      if (x.status >= 200 && x.status < 300 && body && typeof (body as MediaItem).src === "string") {
-        const m = body as MediaItem;
-        resolve({ ok: true, value: { id: m.id, url: m.src, width: m.width, height: m.height, item: m, existing: x.status === 200 } });
-        return;
-      }
-      const code = (body as { error?: unknown } | null)?.error;
-      console.warn(`api: POST /api/v1/media: ${x.status} ${String(code)}`);
-      resolve(fail(isCode(code) ? code : "bad_response", x.status, extraOf(body, x.getResponseHeader("retry-after"))));
-    };
-    signal?.addEventListener(
-      "abort",
-      () => {
-        x.abort();
-        resolve(fail("cancelled", 0));
-      },
-      { once: true },
-    );
-    // An abort that came before the listener existed fires no event.
-    if (signal?.aborted) return resolve(fail("cancelled", 0));
-    x.send(file);
-  });
-}
-
-/** `POST /api/v1/media/{id}/variants`: the encoded bytes as the body, their description in the query. */
-function addVariant(id: number, v: Variant, signal: AbortSignal | undefined, ms: number): Promise<Result<MediaItem>> {
-  return retrying(() => addVariantOnce(id, v, signal, ms), signal);
-}
-
-async function addVariantOnce(id: number, v: Variant, signal: AbortSignal | undefined, ms: number): Promise<Result<MediaItem>> {
-  if (signal?.aborted) return fail("cancelled", 0);
-  // The caller's cancel and the request bound both stop the fetch; only the first is a cancel.
-  const stop = new AbortController();
-  const timer = ms > 0 ? setTimeout(() => stop.abort(), ms) : undefined;
-  signal?.addEventListener("abort", () => stop.abort(), { once: true });
-  try {
-    return await sendVariant(id, v, signal, stop.signal, ms);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** `GET /api/v1/media/{id}/original`, bounded like the other calls; a 401 reaches `session.expired`. */
-async function original(id: number, signal: AbortSignal | undefined, ms: number): Promise<Result<Blob>> {
-  if (signal?.aborted) return fail("cancelled", 0);
-  const path = `/api/v1/media/${id}/original`;
-  const stop = new AbortController();
-  const timer = ms > 0 ? setTimeout(() => stop.abort(), ms) : undefined;
-  signal?.addEventListener("abort", () => stop.abort(), { once: true });
-  try {
-    const res = await fetch(path, { credentials: "same-origin", headers: { accept: "image/*,application/json" }, signal: stop.signal });
-    if (res.ok) return { ok: true, value: await res.blob() };
-    let err: { error?: unknown } | null = null;
-    try {
-      err = (await res.json()) as { error?: unknown } | null;
-    } catch {
-      // Not JSON: the status alone is reported.
-    }
-    const code: unknown = err?.error;
-    console.warn(`api: GET ${path}: ${res.status} ${String(code)}`);
-    if (res.status === 401 && code === "auth.unauthenticated") {
-      try {
-        session.expired();
-      } catch (e) {
-        console.error("api: session.expired hook failed", e);
-      }
-    }
-    return fail(isCode(code) ? code : "bad_response", res.status);
-  } catch (e) {
-    if (signal?.aborted) return fail("cancelled", 0);
-    console.error(`api: GET ${path}: ${stop.signal.aborted ? `no answer within ${ms} ms` : "no response"}`, e);
-    return fail("network", 0);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function sendVariant(id: number, v: Variant, signal: AbortSignal | undefined, bound: AbortSignal, ms: number): Promise<Result<MediaItem>> {
-  const q = new URLSearchParams({ mime: v.mime, width: String(v.width), height: String(v.height), sha256: v.sha256 });
-  const path = `/api/v1/media/${id}/variants?${q}`;
-  let res: Response;
-  try {
-    res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": v.mime }, body: new Blob([v.bytes.slice()], { type: v.mime }), signal: bound });
-  } catch (e) {
-    if (signal?.aborted) return fail("cancelled", 0);
-    console.error(`api: POST ${path}: ${bound.aborted ? `no answer within ${ms} ms` : "no response"}`, e);
-    return fail("network", 0);
-  }
-  let body: unknown;
-  try {
-    body = await res.json();
-  } catch (e) {
-    if (signal?.aborted) return fail("cancelled", 0);
-    console.error(`api: POST ${path}: ${res.status}, body is not JSON${bound.aborted ? ` (not read within ${ms} ms)` : ""}`, e);
-    return bound.aborted ? fail("network", 0) : fail("bad_response", res.status);
-  }
-  if (res.ok && body && typeof (body as MediaItem).src === "string") return { ok: true, value: body as MediaItem };
-  const err = body as { error?: unknown; field?: unknown } | null;
-  console.warn(`api: POST ${path}: ${res.status} ${String(err?.error)}`);
-  if (res.status === 401 && err?.error === "auth.unauthenticated") {
-    try {
-      session.expired();
-    } catch (e) {
-      console.error("api: session.expired hook failed", e);
-    }
-  }
-  return fail(isCode(err?.error) ? err.error : "bad_response", res.status, extraOf(body, res.headers.get("retry-after")));
-}
+  return fail(globalThis.navigator?.onLine === false ? "network" : "outdated", 0);
+};
 
 /** `ms`: the request bound (REQUEST_MS); tests pass a short one. */
 export function httpApi(ms = REQUEST_MS): Api {
@@ -532,8 +401,8 @@ export function httpApi(ms = REQUEST_MS): Api {
     mediaItem: (id) => getJson<MediaItem>(`/api/v1/media/${id}`),
     setMediaAlt: (id, alt) => request<MediaItem>("PATCH", `/api/v1/media/${id}`, { alt }, false, ms),
     deleteMedia: (id) => request<undefined>("DELETE", `/api/v1/media/${id}`, undefined, true, ms),
-    upload,
-    addVariant: (id, v, signal) => addVariant(id, v, signal, ms),
-    original: (id, signal) => original(id, signal, ms),
+    upload: (file, progress, signal, sha256) => media().then((m) => m.upload(file, progress, signal, sha256), lost(signal)),
+    addVariant: (id, v, signal) => media().then((m) => m.addVariant(id, v, signal, ms), lost(signal)),
+    original: (id, signal) => media().then((m) => m.original(id, signal, ms), lost(signal)),
   };
 }
