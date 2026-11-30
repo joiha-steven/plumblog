@@ -258,11 +258,17 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, usage: P
   };
   let usageSeq = 0;
   let usageFailed = false;
-  // When the limit starts over, in the reader's time and in UTC, as the media screen says it.
+  // When the limit starts over, in the reader's time; the message adds "(00:00 UTC)", as the media screen says it.
   const reset = (at: number): { time: string } => ({ time: new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit" }).format(at) });
   const paintUsage = (u: UploadUsage | null): void => {
     usageFailed = !u;
-    if (!u) usageLine.textContent = t("admin.settings.upload_usage_unavailable", reset((Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000));
+    usageLine.classList.toggle("act", !u);
+    // A failed read gets Try again beside its text (online, a 500 would otherwise stay until a reload); it fits the kept room.
+    if (!u)
+      usageLine.replaceChildren(
+        h("span", {}, t("admin.settings.upload_usage_unavailable", reset((Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000))),
+        h("button", { class: "linkbtn", type: "button", onclick: () => ((usageLine.textContent = t("admin.settings.upload_usage_loading")), usageLine.classList.remove("act"), showUsage(loadUsage(api))) }, t("admin.state.retry")),
+      );
     else if (u.limit_bytes === 0) usageLine.textContent = t("admin.settings.upload_usage_off");
     // A small use still shows: 0.04 and not 0.
     else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gib(u.limit_bytes), ...reset(u.resets_at) });

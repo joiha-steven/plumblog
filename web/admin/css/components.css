@@ -82,6 +82,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* A number with its unit right after it ("2 GB"): the field keeps the width, the unit its own. */
 .hint.hold { min-height: var(--hint-hold); }
 @media (max-width: 479px) { .hint.hold { min-height: var(--hint-hold-narrow); } }
+/* A hint with one action (Try again) at its end: the text wraps beside it, so the line keeps its height. */
+.hint.act { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); }
+.hint.act > .linkbtn { flex: none; }
 .with-unit { display: flex; align-items: center; gap: var(--sp-8); }
 .with-unit > .unit { flex: none; font: var(--type-field); color: var(--muted); }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-16); }

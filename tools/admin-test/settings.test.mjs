@@ -340,7 +340,8 @@ test("a limit out of range or with two decimals is refused under the field befor
 
 test("the usage line is quiet when it cannot be read, and the field still saves", async () => {
   const s = await mount({ usage: null });
-  assert.match(s.$("#set-upload-usage").textContent, /^Today's use could not be loaded\. The limit starts over at \d\d:\d\d( [AP]M)? \(00:00 UTC\)\.$/);
+  // The text, then Try again beside it.
+  assert.match(s.$("#set-upload-usage > span").textContent, /^Today's use could not be loaded\. The limit starts over at \d\d:\d\d( [AP]M)? \(00:00 UTC\)\.$/);
   s.type("upload_daily_bytes", "3");
   await s.submit();
   assert.equal(s.writes()[0].body.value, 3 * GIB);
@@ -415,4 +416,18 @@ test("a small cap never reads as 0 (off), and a stored value the Worker ignores 
   // Uploads off names no reset time.
   s = await mount({ usage: { used_bytes: 0, limit_bytes: 0, left_bytes: 0, resets_at: USAGE.resets_at } });
   assert.doesNotMatch(s.$("#set-upload-usage").textContent, /UTC|\d\d:\d\d/);
+});
+
+test("online, a usage read that failed (500) offers Try again on its line, which reads it again", async () => {
+  const s = await mount({ usageReads: [async () => ({ ok: false, error: { code: "internal", status: 500 } }), async () => ({ ok: true, value: USAGE })] });
+  const line = s.$("#set-upload-usage");
+  assert.match(line.textContent, /^Today's use could not be loaded/);
+  const retry = line.querySelector("button");
+  assert.equal(retry?.textContent, "Try again");
+  retry.click();
+  assert.equal(line.textContent, "Loading today's use\u2026", "says it is loading again");
+  await tick();
+  assert.match(line.textContent, /^Used 0\.4 of 2 GB today/);
+  assert.equal(line.querySelector("button"), null, "no Try again once it loaded");
+  assert.equal(s.calls.filter((c) => c.path === "/api/v1/media/usage").length, 2);
 });

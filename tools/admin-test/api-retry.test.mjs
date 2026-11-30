@@ -3,6 +3,9 @@
 // `pause.sleep` is replaced, so nothing here waits.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtempSync, readFileSync, readdirSync, renameSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { build } from "esbuild";
 
 const root = new URL("../../", import.meta.url);
@@ -101,3 +104,41 @@ test("a size sent to a rate-limited API is sent again whole", quiet(async () => 
   for (const c of calls) assert.equal(c.body.size, 3);
   assert.notEqual(calls[0].body, calls[1].body, "a new Blob each time");
 }));
+
+/** client.ts built as the admin builds it (code splitting): the retry wait is its own chunk, loaded by import("./retry"). */
+async function splitClient() {
+  const d = mkdtempSync(join(tmpdir(), "retry-split-"));
+  await build({ entryPoints: [new URL("web/admin/src/api/client.ts", root).pathname], bundle: true, splitting: true, outdir: d, chunkNames: "[name]-[hash]", format: "esm", logLevel: "silent" });
+  const chunk = readdirSync(d).find((f) => f !== "client.js" && readFileSync(join(d, f), "utf8").includes("one retry in"));
+  assert.ok(chunk, "the retry wait is a chunk of its own");
+  assert.ok(!readFileSync(join(d, "client.js"), "utf8").includes("one retry in"), "and not in the client every page loads");
+  return { mod: await import(join(d, "client.js")), gone: () => renameSync(join(d, chunk), join(d, `${chunk}.gone`)) };
+}
+
+test("split build: the first 429 loads the retry chunk, which waits and sends once more", quiet(async () => {
+  const { mod } = await splitClient();
+  const sent = [];
+  globalThis.fetch = async (path, init) => (sent.push(init?.method), sent.length === 1 ? limited("0") : reply(200, { ok: 1 }));
+  const r = await mod.httpApi(1000).call("PUT", "/api/v1/settings/site_title", { value: "x" });
+  assert.deepEqual([r.ok, sent], [true, ["PUT", "PUT"]]);
+}));
+
+test("split build: a retry chunk that is gone logs it and returns the first 429, sending nothing more", async () => {
+  const { mod, gone } = await splitClient();
+  gone();
+  const sent = [];
+  globalThis.fetch = async (path, init) => (sent.push(init?.method), limited("0"));
+  const logged = [];
+  const [w, e] = [console.warn, console.error];
+  console.warn = () => undefined;
+  console.error = (...a) => logged.push(a.join(" "));
+  try {
+    const r = await mod.httpApi(1000).call("PUT", "/api/v1/settings/site_title", { value: "x" });
+    assert.deepEqual([r.ok, r.error.code, r.error.status], [false, "api.rate_limited", 429]);
+  } finally {
+    console.warn = w;
+    console.error = e;
+  }
+  assert.deepEqual(sent, ["PUT"], "no second request");
+  assert.ok(logged.some((l) => /loading the retry code failed/.test(l)), "logged for the next agent");
+});
