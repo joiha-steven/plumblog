@@ -153,7 +153,10 @@ async function loadUsage(api: Api): Promise<UploadUsage | null> {
 function general(content: HTMLElement, api: Api, offline: () => boolean): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
-    void Promise.all([api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings"), loadUsage(api)]).then(([r, usage]) => {
+    // Both start together, but the form does not wait for the usage line: it is painted when it
+    // arrives, so the slower read never holds the page's first paint back.
+    const usage = loadUsage(api);
+    void api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings").then((r) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
@@ -178,7 +181,7 @@ function explain(e: ApiError): string {
   }
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean, usage: UploadUsage | null): HTMLElement {
+function generalForm(api: Api, initial: Values, offline: () => boolean, usage: Promise<UploadUsage | null>): HTMLElement {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
   let saving = false;
@@ -241,7 +244,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, usage: U
     // A small use still shows: 0.04 and not 0.
     else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes, u.used_bytes > 0 && u.used_bytes < GIB / 10 ? 2 : 1), limit: gib(u.limit_bytes, 1) });
   };
-  paintUsage(usage);
+  void usage.then(paintUsage);
   const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint"), cap);
   // Between the help line and the error, so an error stays last, under everything.
   fields.upload_daily_bytes.err.before(usageLine);
