@@ -5,11 +5,10 @@
  */
 
 import type { Api, ApiError } from "../api/client";
-import { LOG_KINDS, type LogEntry, type Role } from "../api/model.gen";
+import { LOG_KINDS, type LogEntry } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { lang, t } from "../i18n";
 import { seg } from "../seg";
-import { settingsNav } from "../settings";
 import { empty, failed, loadingRows, toast } from "../ui";
 import { errorMessage, kindLabel } from "./labels";
 import { levelMark } from "./mark";
@@ -21,7 +20,8 @@ export interface Mount {
   /** The `.settings-box` under the header: the section list and the log go inside it. */
   body: HTMLElement;
   api: Api;
-  role: Role;
+  /** The Settings section list, built by load.ts: importing settings.ts here would split it into a shared chunk. */
+  nav: HTMLElement;
 }
 
 /** Typing waits this long before it asks again. */
@@ -231,7 +231,7 @@ function entryList(api: Api, f: Filters, clear: () => void): HTMLElement {
   return box;
 }
 
-export function mountSyslog({ find, body, api, role }: Mount): void {
+export function mountSyslog({ find, body, api, nav }: Mount): void {
   let filters = filtersOf(location.search);
   const input = h("input", {
     class: "input",
@@ -312,6 +312,6 @@ export function mountSyslog({ find, body, api, role }: Mount): void {
   });
 
   sync();
-  body.replaceChildren(h("div", { class: "settings" }, settingsNav(role, "log"), h("div", { class: "settings-main" }, h("div", { class: "filters inset" }, level, kind, range), results)));
+  body.replaceChildren(h("div", { class: "settings" }, nav, h("div", { class: "settings-main" }, h("div", { class: "filters inset" }, level, kind, range), results)));
   results.replaceChildren(entryList(api, filters, clear));
 }

@@ -153,3 +153,62 @@ test("a language tag is read case-insensitively, with _ as -", async () => {
     assert.equal(r.structuredContent.lang, "vi", lang);
   }
 });
+
+// --- `_active`: the theme that renders, for the two read routes (the admin asks in parallel with the list) ---
+
+async function write(method, path, body) {
+  const res = await fetch(w.url + path, {
+    method,
+    headers: { origin: w.url, cookie: `__Host-plumblog_session=${OWNER}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, json: text ? JSON.parse(text) : null, text };
+}
+
+test("_active answers like the active theme's own name, for declarations and values", async () => {
+  const named = await get("/api/v1/themes/spring/declarations?lang=vi");
+  const alias = await get("/api/v1/themes/_active/declarations?lang=vi");
+  assert.equal(alias.text, named.text);
+  assert.equal(shaped("option_declarations", alias).name, "spring");
+  assert.equal((await write("PUT", "/api/v1/themes/spring/options/excerpt_words", { value: 60 })).status, 204);
+  const values = await get("/api/v1/themes/spring/options");
+  assert.equal((await get("/api/v1/themes/_active/options")).text, values.text);
+  assert.equal(values.json.options.excerpt_words, 60);
+  // Read like the named routes: any signed-in caller, nobody anonymous.
+  shaped("option_declarations", await get("/api/v1/themes/_active/declarations", WRITER));
+  refused(await get("/api/v1/themes/_active/options", null), 401, "auth.unauthenticated");
+});
+
+test("_active is read-only: writes refuse it and nothing is stored under it", async () => {
+  refused(await write("PUT", "/api/v1/themes/_active/options/excerpt_words", { value: 10 }), 400, "input.invalid");
+  refused(await write("DELETE", "/api/v1/themes/_active/options"), 400, "input.invalid");
+  assert.equal((await get("/api/v1/themes/spring/options")).json.options.excerpt_words, 60, "the real values are untouched");
+  // Plugins have no alias: the name is checked like any other.
+  refused(await get("/api/v1/plugins/_active/declarations"), 400, "input.invalid");
+});
+
+test("_active with a bound theme that did not load is 409 theme.unavailable", async () => {
+  const bound = await startWorker({
+    seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
+      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha256hex(OWNER)}', 1, ${T}, ${T + DAY});`,
+    vars: { PLUMBLOG_THEME: "ghost" },
+  });
+  try {
+    const headers = { origin: bound.url, cookie: `__Host-plumblog_session=${OWNER}` };
+    for (const what of ["declarations", "options"]) {
+      const res = await fetch(`${bound.url}/api/v1/themes/_active/${what}`, { headers });
+      assert.equal(res.status, 409, what);
+      assert.equal((await res.json()).error, "theme.unavailable");
+    }
+  } finally {
+    await bound.stop();
+  }
+});
+
+test("the reference documents _active on the two theme read routes only", async () => {
+  const ref = (await get("/api/v1/reference")).json;
+  const noted = ref.routes.filter((r) => r.note !== "").map((r) => `${r.method} ${r.path}`).sort();
+  assert.deepEqual(noted, ["GET /api/v1/themes/{name}/declarations", "GET /api/v1/themes/{name}/options"]);
+  assert.match(ref.routes.find((r) => r.path === "/api/v1/themes/{name}/options" && r.method === "GET").note, /_active/);
+});

@@ -43,6 +43,34 @@ export function failed(err: ApiError, retry: () => void): HTMLElement {
   );
 }
 
+/** A lazy chunk that did not load (offline, or a deploy renamed it). Logged; online, a retry reloads the page, since the old name is gone for good. */
+export function chunkFailed(what: string, e: unknown, retry: () => void, offline: () => boolean): HTMLElement {
+  console.error(`admin: ${what} failed to load`, e);
+  return failed({ code: "network", status: 0 }, offline() ? retry : () => location.reload());
+}
+
+/**
+ * Keeps the heading settings.ts already drew (a new equal-size one drawn later would become the LCP)
+ * or draws it with skeleton rows; `below` swaps everything under it.
+ */
+export function sectionTop(box: HTMLElement, title: string, ...lines: string[]): { top: HTMLElement; below: (...nodes: Node[]) => void } {
+  const first = box.firstElementChild;
+  const early = first instanceof HTMLElement && first.matches("header.sec") ? first : null;
+  const top = early ?? secHeader(title, ...lines);
+  if (!early) box.replaceChildren(top, loadingRows(3));
+  return {
+    top,
+    below: (...nodes) => {
+      while (top.nextSibling) top.nextSibling.remove();
+      top.after(...nodes);
+    },
+  };
+}
+
+/** A section's heading and intro lines. Settings draws it before the section's own chunk has loaded. */
+export const secHeader = (title: string, ...lines: string[]): HTMLElement =>
+  h("header", { class: "sec" }, h("h2", {}, title), ...lines.map((l) => h("p", { class: "hint" }, l)));
+
 /** Placeholder rows while a list loads; widths vary so it reads as text, not a grid. */
 export function loadingRows(n = 5): HTMLElement {
   const widths = ["45%", "60%", "38%", "52%", "41%"];

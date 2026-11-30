@@ -1055,6 +1055,7 @@ appearance_hint = "Những lựa chọn mà giao diện đang dùng cho phép. N
 theme_line = "Giao diện {name}, phiên bản {version}"
 theme_line_bare = "Giao diện {name}"
 unavailable = "Giao diện {name} chưa tải được nên chưa hiện được các tùy chọn của nó. Hãy đẩy giao diện lên lại rồi quay lại đây."
+unavailable_bare = "Giao diện chưa tải được nên chưa hiện được các tùy chọn của nó. Hãy đẩy giao diện lên lại rồi quay lại đây."
 no_options = "Giao diện này không có tùy chọn"
 no_options_hint = "Không có gì để chỉnh: giao diện giữ nguyên dáng vẻ tác giả đã làm."
 default_label = "Mặc định: {value}"

@@ -9,7 +9,7 @@ import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { langs, t } from "./i18n";
 import { HREF } from "./router";
-import { failed, loadingRows } from "./ui";
+import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
 
 interface Entry {
   key: string;
@@ -66,11 +66,8 @@ function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void 
     content.replaceChildren(loadingRows(3));
     import("./users").then(
       (m) => m.mountUsers(content, api, { me: o.userId, offline: o.offline }),
-      (e: unknown) => {
-        // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-        console.error("admin: people failed to load", e);
-        content.replaceChildren(failed({ code: "network", status: 0 }, load));
-      },
+      // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
+      (e: unknown) => content.replaceChildren(chunkFailed("people", e, load, o.offline)),
     );
   };
   load();
@@ -82,10 +79,7 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
     content.replaceChildren(loadingRows(3));
     import("./webhooks/index").then(
       (m) => m.mountWebhooks(content, api, { offline: o.offline }),
-      (e: unknown) => {
-        console.error("admin: webhooks failed to load", e);
-        content.replaceChildren(failed({ code: "network", status: 0 }, load));
-      },
+      (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
     );
   };
   load();
@@ -94,14 +88,11 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
 /** Appearance and Plugins draw forms from declarations: a chunk of their own, loaded when asked for. */
 function options(content: HTMLElement, api: Api, offline: () => boolean, which: "appearance" | "plugins"): void {
   const load = (): void => {
-    content.replaceChildren(loadingRows(3));
-    import("./options/index").then(
-      (m) => (which === "appearance" ? m.mountAppearance(content, api, offline) : m.mountPlugins(content, api, offline)),
-      (e: unknown) => {
-        console.error("admin: options failed to load", e);
-        content.replaceChildren(failed({ code: "network", status: 0 }, load));
-      },
-    );
+    // The heading and intro are the page's largest paint: draw them now, not once the chunk is in.
+    const top = which === "appearance" ? secHeader(t("admin.settings.appearance"), t("admin.options.appearance_hint")) : secHeader(t("admin.settings.plugins"), t("admin.options.plugins_hint"));
+    content.replaceChildren(top, loadingRows(3));
+    const mount = which === "appearance" ? import("./options/index").then((m) => m.mountAppearance(content, api, offline)) : import("./options/plugins").then((m) => m.mountPlugins(content, api, offline));
+    mount.catch((e: unknown) => content.replaceChildren(chunkFailed("options", e, load, offline)));
   };
   load();
 }

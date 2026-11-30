@@ -257,6 +257,7 @@ fn route_json(r: &Route) -> String {
             list(r.session_only_keys.iter().map(|k| quote(k)).collect()),
         ),
         ("session_only", Out::Bool(r.session_only)),
+        ("note", Out::Str(r.note.to_owned())),
         ("fields", list(r.fields.iter().map(field_json).collect())),
         (
             "max_body",
