@@ -723,7 +723,11 @@ async fn failed_enable(
         disabled_reason: was.and_then(|s| s.disabled_reason),
         updated_at: ctx.now,
     };
-    let undo = match ctx.store.undo_enable(&back, written).await {
+    let undone = match fail_at(ctx, "enable:undo").await {
+        Ok(()) => ctx.store.undo_enable(&back, written).await,
+        Err(e) => Err(e),
+    };
+    let undo = match undone {
         Ok(true) => match converge(ctx, id, back.enabled).await {
             Ok(()) => "undone".to_owned(),
             Err(g) => format!("undone, marker {} failed: {}", g.step, g.error.detail),
@@ -732,32 +736,46 @@ async fn failed_enable(
             Ok(()) => "kept: D1 changed since this write".to_owned(),
             Err(g) => format!("kept, marker {} failed: {}", g.step, g.error.detail),
         },
-        Err(e) => format!("failed: {}", e.detail),
+        // D1 is out of reach, and another request may have switched it off meanwhile: one
+        // more delete, so a failed cleanup cannot leave the marker on against its 204.
+        Err(e) => {
+            let again = outcome(marker(ctx, id, false).await);
+            format!("failed: {}; marker delete {again}", e.detail)
+        }
     };
-    report(ctx, p, id, true, &f, &cleanup, &undo).await;
+    report(ctx, p, id, Toggle::Enable, &f, &cleanup, &undo).await;
     f.error
 }
 
 /// A disable whose D1 write landed but whose marker did not converge. Never undone: off is
 /// the safe side, and an undo could turn on a plugin another request has just switched off.
-/// The marker delete is tried once more; if that works, the disable stands (204, logged).
-/// If not, the answer is 503 `plugin.cleanup_pending`: off in settings, the marker still to
-/// remove, so the plugin may act until the next toggle or `blog deploy`.
+/// The marker delete is tried once more; if that works, the disable stands: 204, a warning
+/// line, and no error entry (the caller writes the usual "changed" one). If not, D1 is read
+/// again: still off (or unreadable), the answer is 503 `plugin.cleanup_pending`, off in
+/// settings with the marker still to remove, so the plugin may act until the next toggle or
+/// `blog deploy`; on (another request enabled it meanwhile), the step's own error.
 async fn failed_disable(ctx: &Ctx, p: &Principal, id: &str, f: Failed) -> Result<()> {
-    let retried = cleanup(ctx, id, "disable:cleanup").await;
-    let done = retried.is_ok();
-    report(
-        ctx,
-        p,
-        id,
-        false,
-        &f,
-        &outcome(retried),
-        "never (off is the safe side)",
-    )
-    .await;
-    if done {
-        return Ok(());
+    let retried = match cleanup(ctx, id, "disable:cleanup").await {
+        Ok(()) => {
+            worker::console_warn!(
+                "plugin.toggle_retried id={id} on=false step={} error={} cleanup=done",
+                f.step,
+                f.error.detail
+            );
+            return Ok(());
+        }
+        Err(e) => format!("failed: {}", e.detail),
+    };
+    let seen = ctx
+        .store
+        .list_plugins()
+        .await
+        .ok()
+        .map(|all| all.iter().any(|s| s.id == id && s.enabled));
+    let undo = "never (off is the safe side)";
+    report(ctx, p, id, Toggle::Disable(seen), &f, &retried, undo).await;
+    if seen == Some(true) {
+        return Err(f.error);
     }
     Err(Error::new(
         ErrorCode::PluginCleanupPending,
@@ -775,23 +793,39 @@ fn outcome(r: Result<()>) -> String {
     r.map_or_else(|e| format!("failed: {}", e.detail), |()| "done".to_owned())
 }
 
+/// Which toggle failed; a disable carries its re-read of D1 (`None`: that failed too).
+#[derive(Clone, Copy, PartialEq)]
+enum Toggle {
+    Enable,
+    Disable(Option<bool>),
+}
+
 /// The one Worker log line and the one system log entry (seen in the admin's log, with the
 /// error code's plain message) for a toggle that failed after its D1 write.
 async fn report(
     ctx: &Ctx,
     p: &Principal,
     id: &str,
-    on: bool,
+    toggle: Toggle,
     f: &Failed,
     cleanup: &str,
     undo: &str,
 ) {
+    let on = toggle == Toggle::Enable;
+    let d1 = match toggle {
+        Toggle::Enable => "",
+        Toggle::Disable(None) => " d1=unread",
+        Toggle::Disable(Some(true)) => " d1=on",
+        Toggle::Disable(Some(false)) => " d1=off",
+    };
     worker::console_error!(
-        "plugin.toggle_failed id={id} on={on} step={} error={} cleanup={cleanup} undo={undo}",
+        "plugin.toggle_failed id={id} on={on} step={} error={} cleanup={cleanup} undo={undo}{d1}",
         f.step,
         f.error.detail
     );
-    let code = if !on && cleanup != "done" {
+    // Pending only while the plugin is still off (or D1 cannot say): an enable that came in
+    // between owns the marker now.
+    let code = if matches!(toggle, Toggle::Disable(None | Some(false))) {
         ErrorCode::PluginCleanupPending
     } else {
         f.error.code

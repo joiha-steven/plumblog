@@ -131,7 +131,7 @@ async function interleave(point, start, first, reached, final, { fail = null, he
   reset(w);
   assert.equal((await toggle(w, start)).status, 204);
   assert.deepEqual([enabledInD1(w), hasMarker(w)], [start ? 1 : 0, start], "the start state");
-  if (fail) w.exec(`INSERT INTO test_fail (point) VALUES ('${fail}')`);
+  for (const f of [fail ?? []].flat()) w.exec(`INSERT INTO test_fail (point) VALUES ('${f}')`);
   w.exec(`INSERT INTO test_pause (point) VALUES ('${point}')`);
   const held = toggle(w, first);
   try {
@@ -140,14 +140,15 @@ async function interleave(point, start, first, reached, final, { fail = null, he
   } finally {
     w.exec("UPDATE test_pause SET released = 1");
   }
-  const { status } = await held;
+  const res = await held;
   w.exec("DELETE FROM test_pause; DELETE FROM test_fail;");
   assert.deepEqual(
     { d1: enabledInD1(w), marker: hasMarker(w) },
     { d1: final ? 1 : 0, marker: final },
     "D1 and the R2 marker agree after the two toggles",
   );
-  assert.equal(status, heldStatus, "the held toggle");
+  assert.equal(res.status, heldStatus, "the held toggle");
+  return res;
 }
 
 test("enable writes D1, a whole disable runs, enable puts the marker: both end off", async () => {
@@ -193,20 +194,20 @@ test("two enables, one fails after the other finished: its undo does not turn of
 });
 
 /** One toggle from `start` with every point in `fail` injected; returns the answer. */
-async function failedToggle(start, fail) {
+async function failedToggle(start, fail, { pattern = /plugin\.toggle_failed/, entries = 1 } = {}) {
   const w = racing;
   reset(w);
   assert.equal((await toggle(w, start)).status, 204);
   for (const f of fail) w.exec(`INSERT INTO test_fail (point) VALUES ('${f}')`);
-  const before = { lines: lines(w, /plugin\.toggle_failed/).length, entries: failures(w).length };
+  const before = { lines: lines(w, pattern).length, entries: failures(w).length };
   const r = await toggle(w, !start);
   w.exec("DELETE FROM test_fail");
   // Earlier tests' lines match too, so wait for this request's own line, not for any.
   const end = Date.now() + 5_000;
-  while (lines(w, /plugin\.toggle_failed/).length <= before.lines && Date.now() < end) await new Promise((ok) => setTimeout(ok, 50));
-  assert.equal(lines(w, /plugin\.toggle_failed/).length, before.lines + 1, "one log line for the failed request");
-  assert.equal(failures(w).length, before.entries + 1, "one system log entry for it");
-  return { r, line: lines(w, /plugin\.toggle_failed/).at(-1), entry: failures(w).at(-1) };
+  while (lines(w, pattern).length <= before.lines && Date.now() < end) await new Promise((ok) => setTimeout(ok, 50));
+  assert.equal(lines(w, pattern).length, before.lines + 1, "one log line for the request");
+  assert.equal(failures(w).length, before.entries + entries, "its error entries in the system log");
+  return { r, line: lines(w, pattern).at(-1), entry: failures(w).at(-1) };
 }
 
 test("enable whose D1 re-read fails: 503, D1 and the marker off again, one line with every outcome", async () => {
@@ -228,9 +229,30 @@ test("disable whose marker delete and its retry fail: 503 cleanup_pending, D1 st
   assert.equal((await listed(racing)).enabled, false, "the admin's re-read shows off");
 });
 
-test("disable whose marker delete fails once: the retry removes it, 204, logged once", async () => {
-  const { r, line } = await failedToggle(true, ["disable:marker"]);
+test("disable whose marker delete fails once: the retry removes it, 204, one warning line, no error entry", async () => {
+  const changes = () => racing.query("SELECT detail FROM system_log WHERE kind = 'content.changed' AND error_code IS NULL").length;
+  const before = changes();
+  const { r, line } = await failedToggle(true, ["disable:marker"], { pattern: /plugin\.toggle_retried/, entries: 0 });
   assert.equal(r.status, 204);
   assert.deepEqual({ d1: enabledInD1(racing), marker: hasMarker(racing) }, { d1: 0, marker: false });
-  assert.match(line, /on=false step=marker .* cleanup=done undo=never/);
+  assert.match(line, /on=false step=marker .* cleanup=done/);
+  assert.equal(changes(), before + 2, "plain changed entries only: the start toggle's and this disable's");
+});
+
+test("enable whose re-read, cleanup delete and D1 undo fail after a whole disable ran: one more delete, both end off", async () => {
+  await interleave("enable:before_marker", false, true, () => enabledInD1(racing) === 1, false, {
+    fail: ["enable:check", "enable:cleanup", "enable:undo"],
+    heldStatus: 503,
+  });
+  await logged(racing, /plugin\.toggle_failed id=stats on=true step=check .*cleanup=failed: .* undo=failed: test: a failure injected at enable:undo; marker delete done/);
+});
+
+test("disable whose delete and retry fail while an enable ran in between: not cleanup_pending, D1 seen on, both end on", async () => {
+  const res = await interleave("disable:before_marker", true, false, () => enabledInD1(racing) === 0, true, {
+    fail: ["disable:marker", "disable:cleanup"],
+    heldStatus: 503,
+  });
+  assert.deepEqual(res.json, { error: "plugin.marker_failed" });
+  await logged(racing, /plugin\.toggle_failed id=stats on=false step=marker .* d1=on/);
+  assert.equal(failures(racing).at(-1).error_code, "plugin.marker_failed");
 });
