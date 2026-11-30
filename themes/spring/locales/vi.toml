@@ -73,6 +73,8 @@ error_check = "Chưa qua được bước chống spam. Bạn thử lại nhé; 
 error_rate = "Kết nối của bạn gửi quá nhiều bình luận. Đợi vài phút rồi thử lại."
 
 [date]
+# The writer list sizes its date column (styles/writer.css --date-w) to the longest date the
+# shipped locales make, 15 characters; a longer format or month name needs it re-measured.
 short = "{day} {month}, {year}"
 month_1 = "thg 1"
 month_2 = "thg 2"

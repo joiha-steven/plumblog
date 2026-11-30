@@ -39,6 +39,8 @@ export interface FormOptions {
   prefix: string;
   /** The form sits under a block heading of its own: group headings drop one level, to the caption style. */
   nested?: boolean;
+  /** Runs after values were saved or reset, with the status line (Appearance: the icons follow the theme's colors). */
+  afterSave?: ((status: HTMLElement) => void) | undefined;
 }
 
 const same = (a: Val, b: Val): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -403,6 +405,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
       status.textContent = t("admin.settings.saved");
     }
     refresh();
+    if (!firstBad) o.afterSave?.(status);
   };
 
   const focus = (e: Entry): void => (e.ctl.group ? e.ctl.node.querySelector<HTMLElement>("input, button, select") : e.ctl.targets[0])?.focus();
@@ -440,6 +443,7 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
           setError(e, undefined);
         }
         status.textContent = t("admin.options.reset_done");
+        o.afterSave?.(status);
       } else {
         status.className = "err";
         status.textContent = explain(r.error);
