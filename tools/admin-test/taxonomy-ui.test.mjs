@@ -193,6 +193,18 @@ for (const [name, answer, text] of [
   });
 }
 
+test("series merge picker: D1's daily limit says when it resets, not that something went wrong", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const api = fakeApi(seriesAnswers());
+  const slow = api.call;
+  api.call = (method, path, body) => (path.includes("limit=100") ? Promise.resolve({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) : slow(method, path, body));
+  const box = mount("series", api);
+  await settle();
+  await openMerge(box);
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  assert.equal(pop().querySelector(".field .hint[role=status]").textContent, T("admin.state.daily_limit", { time }));
+});
+
 test("tag merge picker: a failed tag list says so in words, never a raw key", async () => {
   const api = fakeApi(listAnswers());
   const slow = api.call;

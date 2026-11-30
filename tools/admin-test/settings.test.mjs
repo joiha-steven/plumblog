@@ -65,7 +65,7 @@ const GIB = 2 ** 30;
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
-async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, areaFails = 0 } = {}) {
+async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, areaFails = 0, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
@@ -83,6 +83,7 @@ async function mount({ mod = m, settings = STORED, offline: off = false, loadFai
   const gate = new Promise((r) => (release = r));
   let loads = 0;
   const api = {
+    putBlob,
     media: async () => (mediaCalls++, { ok: true, value: { media: library, next_cursor: null } }),
     call: async (method, path, body, once) => {
       // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
@@ -575,6 +576,41 @@ test("an icon sync failure shows next to the icon field as well as under Save", 
   assert.match(s.$("#set-site_icon-err").textContent, /home screen icons could not be updated/);
   assert.equal(s.$("#set-site_icon-err").hidden, false);
   assert.match(s.$(".btn-row [role=status]").textContent, /home screen icons/);
+});
+
+test("an icon sync refused on D1's daily limit says when it resets, not a code", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  const s = await mount({ icons: { ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } } });
+  assert.equal(s.$("#set-site_icon-err").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+  assert.equal(s.$(".btn-row [role=status]").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+});
+
+test("an icon upload refused on D1's daily limit says when it resets, not a code", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  // happy-dom draws nothing: stand-ins for the picture and the canvas let the sync reach its upload.
+  Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() {
+      return Promise.resolve();
+    }
+  };
+  const create = document.createElement.bind(document);
+  document.createElement = (tag, ...rest) => {
+    const el = create(tag, ...rest);
+    if (tag === "canvas") Object.assign(el, { getContext: () => ({ fillRect() {}, drawImage() {} }), toBlob: (cb) => cb(new Blob(["png"])) });
+    return el;
+  };
+  try {
+    const stale = { hash: "0".repeat(64), sizes: [{ size: 180, fresh: false, src: "/icon.svg", plate: null }] };
+    const s = await mount({ icons: { ok: true, value: stale }, putBlob: async () => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) });
+    assert.equal(s.$("#set-site_icon-err").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+  } finally {
+    document.createElement = create;
+    delete globalThis.Image;
+    delete globalThis.location;
+  }
 });
 
 test("an icon sync failure beside the field goes away when a later sync succeeds", async () => {

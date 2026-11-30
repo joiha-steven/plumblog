@@ -124,6 +124,15 @@ function picker(api) {
   return got;
 }
 
+test("picker: creating a tag on D1's daily limit says when it resets, not that the tag failed", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const g = picker({ call: async (method) => (method === "GET" ? { ok: true, value: { tags: [], next_cursor: null } } : { ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) });
+  await g.enter("Brand new");
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  assert.equal(g.said, tx("admin.state.daily_limit", { time }));
+  assert.deepEqual(g.picked, []);
+});
+
 test("picker: a name whose slug another tag holds never gets that tag; it offers the -2 address", async () => {
   const api = tagServer([JAPAN, TOKYO, C]);
   const g = picker(api);

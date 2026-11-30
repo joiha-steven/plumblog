@@ -130,10 +130,12 @@ export function mountUpload(host: UploadHost): Uploader {
         const text = faultText(fault, file.name, r.error.field, r.error);
         // The screen was left (or the row removed) while it was out: a toast, as for a success.
         if (!row.el.isConnected) return toast(text, 8000);
-        // Past the daily cap another try is refused until 00:00 UTC: no Retry button. After a
-        // deploy only a reload loads the picture code again: Retry reloads (as `chunkFailed` does).
+        // Past the daily cap another try is refused until 00:00 UTC: no Retry button. The same for
+        // D1's limit, but only when the text names its reset (no `resets_at`: the plain failure, with Retry).
+        // After a deploy only a reload loads the picture code again: Retry reloads (as `chunkFailed` does).
         if (fault === "outdated") return row.fail(text, () => location.reload());
-        return row.fail(text, fault === "daily_quota" || fault === "db_limit" ? undefined : () => send(file, row));
+        const spent = fault === "daily_quota" || (fault === "db_limit" && limitText(r.error) !== undefined);
+        return row.fail(text, spent ? undefined : () => send(file, row));
       }
       const item = r.value.item;
       if (r.value.existing) {
