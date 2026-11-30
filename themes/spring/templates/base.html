@@ -9,6 +9,9 @@
 <meta name="description" content="{{ description }}">
 <link rel="canonical" href="{{ page.canonical }}">
 <link rel="icon" href="{{ site.icon_url }}">
+{%- if site.touch_icon_url %}
+<link rel="apple-touch-icon" href="{{ site.touch_icon_url }}">
+{%- endif %}
 <link rel="manifest" href="/manifest.webmanifest">
 {%- for alt in page.seo.alternates %}
 <link rel="alternate" hreflang="{{ alt.lang }}" href="{{ alt.url }}">

@@ -142,6 +142,8 @@ const count = (page, n) => page.locator(".bf .banner p", { hasText: tx("admin.me
 const running = (page, done, total) => page.locator(".tray .up-name", { hasText: `Making sizes: ${done} of ${total}` });
 const click = (page, key) => page.locator(".bf .btn", { hasText: tx(key) }).click();
 const finished = (page) => page.locator(".tray .bf-end").waitFor({ timeout: 120_000 });
+// What the tray's message regions (outside the tray, always present) are saying now.
+const spoken = (page, live) => page.locator(`.media > [aria-live=${live}] p`).allInnerTexts();
 
 test("three pictures without sizes get them, one at a time, and the count goes to 0", async () => {
   const { context, page, problems, requests } = await open();
@@ -165,9 +167,10 @@ test("three pictures without sizes get them, one at a time, and the count goes t
     assert.equal(await page.locator(".bf").isHidden(), true, "the count notice gives way to the tray");
     await finished(page);
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), tx("admin.media.up_dismiss"), "Dismiss has focus at the end");
-    // The row is not live; the result is said once, as a toast (a live region).
+    // The row is not live; the result is said once, from the tray's polite message region (no toast too).
     assert.equal(await page.locator(".tray [role=status]").count(), 0);
-    assert.equal(await page.locator(".toast").innerText(), tx("admin.media.bf_done", { made: 3 }));
+    assert.deepEqual(await spoken(page, "polite"), [tx("admin.media.bf_done", { made: 3 })]);
+    assert.equal(await page.locator(".toast").count(), 0, "said once, not again as a toast");
     for (const n of ["a-one.jpg", "a-two.jpg", "a-three.jpg"]) assert.deepEqual(kinds(variantsOf(n)), WANTED, n);
     assert.equal(pendingCount(), 0);
     assert.ok((await panel(page).innerText()).includes(tx("admin.media.bf_done", { made: 3 })));
@@ -464,5 +467,36 @@ test("Stop between two stores leaves part of the sizes; a rerun stores only the 
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
+  }
+});
+
+test("the daily limit stops the run with its own line: when it opens again, or that uploads are off", async () => {
+  for (const [limit, key] of [[2 * 2 ** 30, "admin.media.bf_halt_quota"], [0, "admin.media.bf_halt_off"]]) {
+    await w.exec("DELETE FROM media");
+    const { context, page, requests } = await open({
+      setup: (c) =>
+        c.route("**/api/v1/media/*/variants**", (r) =>
+          r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: "media.daily_quota", limit_bytes: limit, left_bytes: 0, resets_at: Date.UTC(2030, 0, 2) }) }),
+        ),
+    });
+    try {
+      for (const [i, n] of ["q-one.jpg", "q-two.jpg"].entries()) await seed(page, OWNER, n, { n: i + 80 });
+      await page.reload();
+      await count(page, 2);
+      await click(page, "admin.media.bf_button");
+      await finished(page);
+      // en-US in UTC: the reset reads "12:00 AM"; uploads off names no time at all.
+      const want = tx(key, { time: "12:00 AM" });
+      // The end of the run is the tray's last row now (it was the panel above the grid).
+      assert.equal(await page.locator(".tray .bf-line", { hasText: want.slice(0, 30) }).innerText(), want);
+      // Said aloud with the rest of the result, reset time included.
+      const said = (await spoken(page, "polite")).join(" ");
+      assert.ok(said.includes(want), `spoken: ${said}`);
+      if (key === "admin.media.bf_halt_quota") assert.ok(said.includes("12:00 AM"), "the reset time is spoken");
+      assert.equal(originals(requests).length, 1, "nothing more is fetched after the refusal");
+      assert.equal(pendingCount(), 2);
+    } finally {
+      await context.close();
+    }
   }
 });

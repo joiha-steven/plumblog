@@ -149,6 +149,39 @@ test("each language's UI text is a static module with English behind it", async 
   assert.equal(vi.messages["admin.nav.posts"], "B\u00e0i vi\u1ebft");
 });
 
+test("each area's UI text is a hashed, immutable module per language, listed in the service worker and named in the shell", async () => {
+  const sw = await (await fetch(`${worker.url}/admin/sw.js`)).text();
+  const listed = [...sw.matchAll(/\/admin\/i18n\/(\w+)\/(\w+)-([0-9a-f]{10})\.js/g)].map((m) => [m[1], m[2], m[0]]);
+  const langs = [...new Set(listed.map(([l]) => l))].sort();
+  const areas = [...new Set(listed.map(([, a]) => a))].sort();
+  assert.deepEqual(langs, ["en", "vi"]);
+  assert.ok(areas.includes("editor") && areas.includes("settings"), areas.join());
+  assert.equal(listed.length, langs.length * areas.length, "every area of every language is precached, once");
+  assert.doesNotMatch(sw, /\/admin\/i18n\/\w+\/\w+\.js/, "no unhashed area name");
+  const mod = async (path, cache) => {
+    const res = await fetch(`${worker.url}${path}`);
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get("content-type"), /javascript/, path);
+    assert.equal(res.headers.get("cache-control"), cache, path);
+    return JSON.parse((await res.text()).replace(/^export default /, "").replace(/;\s*$/, ""));
+  };
+  for (const [, , path] of listed) await mod(path, "public, max-age=31536000, immutable");
+  const core = await mod("/admin/i18n/en.js", "no-cache");
+  const named = (l, a) => listed.find(([ll, aa]) => ll === l && aa === a)[2];
+  const editor = await mod(named("en", "editor"), "public, max-age=31536000, immutable");
+  assert.equal(core.messages["admin.editor.pub.publish"], undefined, "an area's text is not in core");
+  assert.equal(editor.messages["admin.editor.pub.publish"], "Publish");
+  assert.equal(core.messages["admin.editor.pub.restored"], "Restored from the trash", "a key the shell shows stays in core");
+  assert.equal((await mod(named("vi", "editor"), "public, max-age=31536000, immutable")).messages["admin.editor.pub.publish"] !== undefined, true);
+  // The shell carries the hash of each file, and the old unhashed URL is gone: 404, never the shell.
+  const html = await (await fetch(`${worker.url}/admin/`)).text();
+  const shellFiles = ["/admin/app.js", ...[...html.matchAll(/rel="modulepreload" href="(\/admin\/chunks\/[^"]+)"/g)].map((m) => m[1])];
+  const shellJs = (await Promise.all(shellFiles.map(async (f) => (await fetch(worker.url + f)).text()))).join("\n");
+  assert.ok(shellJs.includes(named("en", "editor").match(/-([0-9a-f]{10})\.js$/)[1]), "the shell embeds the editor area's hash");
+  const old = await fetch(`${worker.url}/admin/i18n/en/editor.js`);
+  assert.equal(old.status, 404);
+});
+
 test("hashed chunks (the editor) are cached for a year", async () => {
   const app = await (await fetch(`${worker.url}/admin/app.js`)).text();
   const chunk = /chunks\/editor-[\w-]+\.js/.exec(app)?.[0];

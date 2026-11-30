@@ -9,10 +9,9 @@
 import type { Api, Encoder, MediaItem, Me } from "../api/client";
 import { h } from "../dom";
 import { icon } from "../icons";
-import { t } from "../i18n";
+import { lang, t } from "../i18n";
 import type { Tray, TrayRow } from "../tray";
-import { toast } from "../ui";
-import { type BackfillHalt, type BackfillWhy, SCAN_PAGE, backfillOutcome, haltOf, lacksSizes, nameOf, planBackfill } from "./logic";
+import { type BackfillHalt, type BackfillWhy, type HaltStep, SCAN_PAGE, backfillOutcome, haltOf, haltOfStep, isHaltStep, lacksSizes, nameOf, nextResetAt, planBackfill, resetTimes } from "./logic";
 
 export interface BackfillHost {
   api: Api;
@@ -35,7 +34,7 @@ interface Totals {
 }
 
 /** How one picture ended; the "halt" ones end the whole run. */
-type Step = "done" | "refused" | "halt_session" | "halt_offline" | BackfillWhy;
+type Step = "done" | "refused" | HaltStep | BackfillWhy;
 
 /** Every picture without sizes, paging through the library; null if a page could not be read. */
 async function scan(api: Api, alive: () => boolean): Promise<MediaItem[] | null> {
@@ -166,8 +165,8 @@ export function mountBackfill(host: BackfillHost): () => void {
         if (over()) break;
         if (why === "done") totals.made++;
         else if (why === "refused") totals.refused++;
-        else if (why === "halt_session" || why === "halt_offline") {
-          totals.halt = why === "halt_session" ? "session" : "offline";
+        else if (isHaltStep(why)) {
+          totals.halt = haltOfStep(why);
           ctl.abort();
           break;
         } else totals.failed.push({ name, why });
@@ -185,15 +184,13 @@ export function mountBackfill(host: BackfillHost): () => void {
     const line = stopped ? t("admin.media.bf_stopped", made) : t("admin.media.bf_done", made);
     const msg = h("p", { class: "tray-msg up-msg" }, icon(totals.failed.length ? "alert" : "check"), line);
     const extra: HTMLElement[] = [];
-    if (totals.halt) extra.push(h("p", { class: "bf-line" }, totals.halt === "session" ? t("admin.media.bf_halt_session") : t("admin.media.bf_halt_offline")));
+    if (totals.halt) extra.push(h("p", { class: "bf-line" }, totals.halt === "session" ? t("admin.media.bf_halt_session") : totals.halt === "offline" ? t("admin.media.bf_halt_offline") : totals.halt === "uploads_off" ? t("admin.media.bf_halt_off") : t("admin.media.bf_halt_quota", resetTimes(nextResetAt(Date.now()), lang()))));
     if (notYours) extra.push(h("p", { class: "bf-line" }, t("admin.media.bf_not_yours", { n: String(notYours) })));
     if (totals.failed.length) {
       // i18n: admin.media.bf_why_original admin.media.bf_why_store admin.media.bf_why_none admin.media.bf_why_big admin.media.bf_why_slow admin.media.bf_why_unreadable
       const items = totals.failed.map((f) => h("li", {}, t(`admin.media.bf_why_${f.why}`, { name: f.name })));
       extra.push(h("p", { class: "bf-line" }, t("admin.media.bf_failed", { n: String(totals.failed.length) })), h("ul", { class: "bf-list" }, ...items));
     }
-    // The row is not live (only the tray's summary is), so the result is also said once as a toast.
-    toast(line, 6000);
     // The count comes back below the grid once the result is dismissed.
     const dismiss = row.note("note", h("div", { class: "bf-text bf-end" }, msg, ...extra), {
       onDismiss: () => {

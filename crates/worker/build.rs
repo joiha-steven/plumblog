@@ -160,6 +160,9 @@ fn embed_plugins(plugins_dir: &Path, out: &mut String) {
         .unwrap();
         for p in &files {
             let rel = rel(dir, p);
+            if rel == "README.md" {
+                continue; // docs for people, no wasm bytes
+            }
             let embed = !rel.starts_with("assets/") || p.extension().is_some_and(|e| e == "css");
             if embed {
                 writeln!(out, "        {},", entry(&rel, p)).unwrap();

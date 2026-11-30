@@ -1,0 +1,12 @@
+name = "external-links"
+version = "0.1.0"
+author = "plumblog"
+slots = ["after_post"]
+css = ["assets/external-links.css"]
+js = ["assets/external-links.js"]
+
+[options.new_tab]
+type = "toggle"
+label = "options.new_tab"
+help = "options.new_tab_help"
+default = false

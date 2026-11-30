@@ -270,17 +270,15 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   // place of the loading rows, so nothing on screen is pushed. Only a read slower than the list's data
   // plus LOCAL_WAIT_MS (counted from the data, so a slow network cannot use it up) fills it late.
   const strip = h("section", { class: "device" });
-  let keptKids: HTMLElement[] | undefined;
-  let drawn = false;
-  const read = deviceStrip(o.user, o.drafts ?? listDrafts).then((kids) => {
-    if (drawn) strip.replaceChildren(...kids);
-    else keptKids = kids;
-  });
-  const hold = async (): Promise<void> => {
-    await Promise.race([read, new Promise((r) => setTimeout(r, LOCAL_WAIT_MS))]);
-    drawn = true;
-    if (keptKids) strip.replaceChildren(...keptKids);
-  };
+  const read = deviceStrip(o.user, o.drafts ?? listDrafts);
+  // Too late for the first rows: drawn when it comes.
+  let late = false;
+  void read.then((kids) => late && strip.replaceChildren(...kids));
+  const hold = (): Promise<void> =>
+    Promise.race([read, new Promise<null>((r) => setTimeout(r, LOCAL_WAIT_MS, null))]).then((kids) => {
+      if (kids) strip.replaceChildren(...kids);
+      else late = true;
+    });
   const body = h("div");
   const buttons = new Map<Filter, HTMLButtonElement>();
   const nums = new Map<Filter, HTMLElement>();

@@ -7,7 +7,7 @@
  * token never answers, to hold the busy state for a screenshot); otherwise a call succeeds after a short wait.
  * Adding or removing a passkey (account screen): `reauth_wrong|reauth|conflict|origin|unsupported|turnstile`
  * fail as the server does (`turnstile`: removing only; adding sends its token after the browser prompt), before any browser prompt (no real WebAuthn runs in shots); `?passkeys=0`
- * starts with none. Removing works on a list kept in memory. `?upload=fail` makes uploads fail
+ * starts with none. Removing works on a list kept in memory. `?upload=quota` answers 429 `media.daily_quota` (and `?usage=error|off` shapes `GET /api/v1/media/usage`); `?upload=fail` makes uploads fail
  * halfway and `?upload=slow` takes 20 s. API tokens (`/api/auth/tokens`, account screen): `?tokens=0|error|forbidden`.
  *
  * Publishing: a post update with `status` follows the server's rules (a draft carries no time, a
@@ -28,7 +28,7 @@
  * values and plugin states are kept in memory; declarations answer in `?lang=` (English and Vietnamese fixtures).
  * `?mock=empty` leaves no plugins and every option at its default. `?options=` forces `invalid` (writing `excerpt_words`
  * or a plugin's `heading` fails with 400 `input.invalid`), `unavailable` (the bound theme did not load: the list says so, its
- * declarations answer 409 `theme.unavailable`), `bare` (a theme with no options) or `plugin-error` (switching a plugin fails).
+ * declarations answer 409 `theme.unavailable`), `bare` (a theme with no options), `plugin-error` (switching a plugin fails) or `list-error` (only the theme list fails).
  *
  * People and invitations (`/api/v1/users`, `/api/v1/invites`, Settings): in memory from fixtures/users.json
  * (`?mock=empty`: only you, no invitations; `?role=writer`: 403). The last-owner rule is the server's.
@@ -58,7 +58,7 @@ import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
 import { type Api, type Encoder, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
-import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type Post, type PostCreateInput, type PostPage, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type User } from "./model.gen";
+import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type PluginInfo, type Post, type PostCreateInput, type PostPage, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type ThemeInfo, type User } from "./model.gen";
 
 /** `crates/store` COUNT_CAP: each status count stops there. */
 const COUNT_CAP = 1000;
@@ -247,9 +247,13 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
 /** The mock's option values (`themes/<name>`, `plugins/<name>`) and plugin switches; reset by a page load. */
 interface OptionState {
   values: Record<string, Record<string, unknown>>;
-  plugins: { name: string; enabled: boolean; disabled_reason: string | null; updated_at: number }[];
+  plugins: PluginInfo[];
 }
 const optionStates = new WeakMap<URLSearchParams, OptionState>();
+
+/** Like the API's `?lang=`: a description in Vietnamese when the fixture has one, else as stored (English). */
+const translated = <X extends { name: string; title: string | null; description: string | null }>(x: X, vi: Record<string, string>, titles: Record<string, string>, l: string): X =>
+  l === "vi" ? { ...x, description: vi[x.name] ?? x.description, title: titles[x.name] ?? x.title } : x;
 
 /** `/api/v1/themes[...]` and `/api/v1/plugins[...]`; undefined for any other path. */
 async function optionsCall<T>(params: URLSearchParams, method: Method, path: string, body: Body): Promise<Result<T> | undefined> {
@@ -282,27 +286,30 @@ async function optionsCall<T>(params: URLSearchParams, method: Method, path: str
   }
   const { values: optionValues, plugins } = state;
   if (kind === "themes" && name === undefined) {
-    const themes = structuredClone(themeFixtures.themes) as { name: string; version: string | null; active: boolean; source: string; available: boolean }[];
-    if (flag === "unavailable") themes.push({ name: "journal", version: null, active: false, source: "pushed", available: false });
+    // `?options=list-error`: only the theme list fails, the active theme's form still loads.
+    if (flag === "list-error") return fail("internal", 500);
+    const themes = (structuredClone(themeFixtures.themes) as ThemeInfo[]).map((x) => translated(x, themeFixtures.description_vi, themeFixtures.title_vi, l));
+    if (flag === "unavailable") themes.push({ name: "gazette", title: null, version: null, description: null, author: null, active: false, source: "pushed", available: false });
     return done({ themes });
   }
-  if (kind === "plugins" && name === undefined) return writer ? fail("auth.forbidden", 403) : done({ plugins });
+  if (kind === "plugins" && name === undefined) return done({ plugins: plugins.map((x) => translated(x, pluginFixtures.description_vi, pluginFixtures.title_vi, l)) });
   if (kind === "plugins" && what === undefined && method === "PUT") {
     if (writer) return fail("auth.forbidden", 403);
     const p = plugins.find((x) => x.name === name);
-    if (!p) return fail("store.not_found", 404);
+    // Like the API: a plugin that is not in the build cannot be switched on, only off.
+    if (!p || (!p.available && body?.["enabled"] === true)) return fail("store.not_found", 404);
     if (flag === "plugin-error") return fail("internal", 500);
     p.enabled = body?.["enabled"] === true;
     p.disabled_reason = null;
     return { ok: true, value: undefined as T };
   }
   const owner = `${kind}/${name}`;
-  const known = kind === "themes" ? name === "spring" || name === "journal" : plugins.some((x) => x.name === name);
+  const known = kind === "themes" ? themeFixtures.themes.some((x) => x.name === name) : plugins.some((x) => x.name === name && x.available);
   if (!known) return fail("store.not_found", 404, { field: "name" });
   if (what === "declarations") {
     if (kind === "plugins" && writer) return fail("auth.forbidden", 403);
     if (kind === "themes") {
-      if (name === "journal" || flag === "unavailable") return fail("theme.unavailable", 409);
+      if (flag === "unavailable") return fail("theme.unavailable", 409);
       const d = structuredClone(themeFixtures.declarations[l]);
       return done(flag === "bare" ? { ...d, groups: [], options: [] } : d);
     }
@@ -413,6 +420,18 @@ const warningsOf = (markdown: string): RenderWarning[] =>
   (markdown.match(/\$\$/g)?.length ?? 0) % 2 === 1 ? ["markdown.math_invalid"] : [];
 
 const wordsOf = (markdown: string): number => markdown.split(/\s+/).filter(Boolean).length;
+
+const nextResetAt = (now: number): number => (Math.floor(now / 86_400_000) + 1) * 86_400_000;
+
+/** `GET /api/v1/media/usage`: 0.4 GiB used of the cap setting (default 2 GiB); `?usage=error` fails it, `?usage=off` is a cap of 0. */
+function usageCall<T>(params: URLSearchParams): Result<T> {
+  if (params.get("usage") === "error") return fail("internal", 500);
+  const GIB = 2 ** 30;
+  const set = settings?.["upload_daily_bytes"];
+  const limit = params.get("usage") === "off" ? 0 : typeof set === "number" ? set : 2 * GIB;
+  const used = Math.round(0.4 * GIB);
+  return { ok: true, value: { used_bytes: used, limit_bytes: limit, left_bytes: Math.max(0, limit - used), resets_at: nextResetAt(Date.now()) } as T };
+}
 
 export function mockApi(params: URLSearchParams): Api {
   const mode = params.get("mock");
@@ -640,12 +659,22 @@ export function mockApi(params: URLSearchParams): Api {
       if (p.status === "published" && p.published_at === null) p.published_at = p.updated_at;
       return { ok: true, value: structuredClone(p) };
     },
+    // The mock's site icons are always current, so Settings never draws or uploads any.
+    async putBlob() {
+      await settle();
+      return down<undefined>() ?? { ok: true, value: undefined };
+    },
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",
     async call<T>(method: Method, path: string, body?: Body): Promise<Result<T>> {
       if (method === "GET" && path.startsWith("/api/v1/tags")) return tagsCall<T>(path);
+      if (method === "GET" && path === "/api/v1/site/icons") {
+        const sizes = [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null }));
+        return { ok: true, value: { hash: "0".repeat(64), sizes } as T };
+      }
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);
+      if (method === "GET" && path === "/api/v1/media/usage") return usageCall<T>(params);
       const pm = await people<T>(method, path, body);
       if (pm) return pm;
       if (path.startsWith("/api/v1/webhooks")) {
@@ -737,6 +766,7 @@ export function mockApi(params: URLSearchParams): Api {
         });
         if (signal?.aborted) return fail("cancelled", 0);
         if (up === "fail" && i > steps / 2) return fail("internal", 500);
+        if (up === "quota" && i > 2) return fail("media.daily_quota", 429, { limit_bytes: 2 * 2 ** 30, left_bytes: Math.round(0.1 * 2 ** 30), resets_at: nextResetAt(Date.now()) });
         progress(i / steps);
       }
       const url = URL.createObjectURL(file);

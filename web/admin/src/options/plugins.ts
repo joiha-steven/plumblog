@@ -6,49 +6,52 @@
  */
 
 import type { Api } from "../api/client";
+import type { PluginInfo, PluginList } from "../api/model.gen";
 import { h } from "../dom";
-import { getOnce } from "../early";
+import { getOnce, listPath } from "../early";
 import { t } from "../i18n";
 import { seg } from "../seg";
-import { chunkFailed, empty, failed, loadingRows, sectionTop } from "../ui";
+import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 const core = (): Promise<typeof import("./index")> => import("./index");
 
-interface Plugin {
-  name: string;
-  enabled: boolean;
-  disabled_reason: string | null;
-  updated_at: number;
-}
-
 const enc = encodeURIComponent;
 
-export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean): void {
+/** `canManage`: the signed-in role holds plugin.manage; without it the list is read-only and no options form is drawn. */
+export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean, canManage = true): void {
   const load = (): void => {
     // The heading settings.ts drew stays; only what is under it changes.
     const { below } = sectionTop(box, t("admin.settings.plugins"), t("admin.options.plugins_hint"));
-    void getOnce<{ plugins: Plugin[] }>(api, "/api/v1/plugins").then((r) => {
-      if (!r.ok) return box.replaceChildren(failed(r.error, load));
+    void getOnce<PluginList>(api, listPath("plugins")).then((r) => {
+      if (!r.ok) return box.replaceChildren(r.error.code === "auth.forbidden" ? forbidden() : failed(r.error, load));
       if (r.value.plugins.length === 0) {
-        return below(empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }));
+        return below(empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }), pluginsHint());
       }
-      below(...pluginList(api, r.value.plugins, offline));
+      below(...pluginList(api, r.value.plugins, offline, canManage));
     });
   };
   load();
 }
 
-function pluginList(api: Api, plugins: Plugin[], offline: () => boolean): HTMLElement[] {
-  const switches: { sw: HTMLInputElement; busy: boolean }[] = [];
+const pluginsHint = (): HTMLElement => h("p", { class: "hint" }, ...withCode((a) => t("admin.options.plugins_add", a), { folder: "plugins/", command: "blog deploy" }));
+
+function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean): HTMLElement[] {
+  const switches: { sw: HTMLInputElement; busy: boolean; p: PluginInfo }[] = [];
   const rows = plugins.map((p) => {
-    const state = h("span", { class: "hint" });
+    // Only the exceptional states get a line; on/off is the switch itself.
+    const state = h("div", { class: "pk-meta", id: `pks-${p.name}` });
     const err = h("span", { class: "err", role: "alert" });
     err.hidden = true;
-    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled });
-    const me = { sw, busy: false };
+    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-labelledby": `pkn-${p.name}` });
+    const me = { sw, busy: false, p };
     switches.push(me);
     const paint = (): void => {
-      state.textContent = p.enabled ? t("admin.options.on") : p.disabled_reason ? t("admin.options.plugin_reason", { reason: p.disabled_reason }) : t("admin.options.off");
+      // disabled_reason is free text from storage: never shown, only its presence.
+      const line = !p.available ? t("admin.options.plugin_removed") : !p.enabled && p.disabled_reason ? t("admin.options.plugin_auto_off") : "";
+      state.replaceChildren(...(line ? [h("span", {}, line)] : []));
+      state.hidden = line === "";
+      if (line) sw.setAttribute("aria-describedby", state.id);
+      else sw.removeAttribute("aria-describedby");
     };
     paint();
     sw.addEventListener("change", () => {
@@ -66,14 +69,14 @@ function pluginList(api: Api, plugins: Plugin[], offline: () => boolean): HTMLEl
           sw.checked = !want;
           // The reason lives in the form chunk; if that is gone too, the plain line still says it.
           const why = await core().then((c) => c.explain(r.error), (e: unknown) => (console.error("admin: plugin form code failed to load", e), ""));
-          err.textContent = `${t("admin.options.plugin_failed", { name: p.name })} ${why}`.trim();
+          err.textContent = `${t("admin.options.plugin_failed", { name: p.title ?? p.name })} ${why}`.trim();
           err.hidden = false;
         }
         paint();
         follow();
       })();
     });
-    return h("div", { class: "field" }, h("label", { class: "opt between" }, h("span", { class: "opt-wrap" }, h("span", {}, p.name), state), h("span", { class: "sw-hit" }, sw)), err);
+    return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra: err, end: h("label", { class: "sw-hit" }, sw) });
   });
   // A switch cannot be flipped while its write is out or the connection is down.
   let seen = false;
@@ -84,12 +87,13 @@ function pluginList(api: Api, plugins: Plugin[], offline: () => boolean): HTMLEl
       removeEventListener("offline", follow);
       return;
     }
-    for (const s of switches) s.sw.disabled = s.busy || offline();
+    // A plugin removed from the build can be switched off if it is stored on, never back on (the API answers 404).
+    for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || (!s.p.available && !s.p.enabled);
   };
   addEventListener("online", follow);
   addEventListener("offline", follow);
 
-  const list = h("section", { class: "sec", "aria-label": t("admin.settings.plugins") }, ...rows);
+  const list = h("section", { class: "sec", "aria-label": t("admin.settings.plugins") }, h("div", { class: "pk-list", role: "list" }, ...rows), canManage ? pluginsHint() : h("p", { class: "hint" }, t("admin.options.plugins_owner_only")));
   const panel = h("div", { role: "group" });
   const cache = new Map<string, HTMLElement>();
   const show = (name: string): void => {
@@ -110,9 +114,11 @@ function pluginList(api: Api, plugins: Plugin[], offline: () => boolean): HTMLEl
       if (panel.getAttribute("aria-label") === t("admin.options.plugin_options", { name })) panel.replaceChildren(node);
     })).catch(fail);
   };
-  const first = plugins[0]?.name ?? "";
-  show(first);
+  // A plugin removed from the build has no declarations to show.
+  const names = plugins.filter((p) => p.available).map((p) => p.name);
+  const first = canManage ? (names[0] ?? "") : "";
+  if (first) show(first);
   follow();
-  const picker = plugins.length > 1 ? seg(t("admin.options.plugin_pick"), plugins.map((p) => p.name), first, (n) => n, show) : null;
-  return [list, picker ? h("div", { class: "sec" }, picker) : null, panel].filter((x): x is HTMLElement => x !== null);
+  const picker = canManage && names.length > 1 ? seg(t("admin.options.plugin_pick"), names, first, (n) => n, show) : null;
+  return [list, picker ? h("div", { class: "sec" }, picker) : null, first ? panel : null].filter((x): x is HTMLElement => x !== null);
 }

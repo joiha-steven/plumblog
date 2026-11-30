@@ -53,11 +53,18 @@ type State = "run" | "done" | "fail" | "note";
 
 let seq = 0;
 
+/** A message as one line of speech: a space after each paragraph or item, or they run together. */
+function spoken(n: Node): string {
+  const c = n.cloneNode(true) as HTMLElement;
+  c.querySelectorAll?.("p, li").forEach((e) => e.append(" "));
+  return (c.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
 export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
   const listId = `tray-list-${++seq}`;
   const sum = h("span", { class: "tray-sum", "aria-live": "polite" });
   const list = h("div", { class: "tray-list", id: listId });
-  const toggle = h("button", { type: "button", class: "ib tray-toggle", "aria-expanded": "true", "aria-controls": listId, "aria-label": t("admin.tray.collapse") }, icon("chev"));
+  const toggle = h("button", { type: "button", class: "ib tray-toggle", "aria-expanded": "true", "aria-controls": listId, "aria-label": t("admin.media.tray_collapse") }, icon("chev"));
   const el = h("section", { class: "tray", "aria-label": opts.label, hidden: true }, h("div", { class: "tray-head" }, sum, toggle), list);
   // Room at the very end of the page, so what sits under the tray can be scrolled clear of it.
   const gap = h("div", { class: "tray-gap", "aria-hidden": "true" });
@@ -120,7 +127,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
   const setOpen = (open: boolean): void => {
     list.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
-    toggle.setAttribute("aria-label", open ? t("admin.tray.collapse") : t("admin.tray.expand"));
+    toggle.setAttribute("aria-label", open ? t("admin.media.tray_collapse") : t("admin.media.tray_expand"));
   };
   toggle.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
 
@@ -228,7 +235,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
         bar = h("i", {});
         track = h("div", { class: "tray-bar", role: "progressbar", "aria-label": name, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": 0 }, bar);
         shown = name;
-        const cancel = h("button", { type: "button", class: "ib tray-x", "aria-label": cancelLabel ?? t("admin.tray.cancel", { name }), onclick: onCancel }, icon("close"));
+        const cancel = h("button", { type: "button", class: "ib tray-x", "aria-label": cancelLabel ?? t("admin.media.tray_cancel", { name }), onclick: onCancel }, icon("close"));
         share(0);
         set("run", "", h("div", { class: "tray-line" }, nameEl, stateEl), track, h("div", { class: "tray-acts up-acts" }, cancel));
         return cancel;
@@ -245,7 +252,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
       },
       done() {
         share(1);
-        if (stateEl) stateEl.textContent = t("admin.tray.done");
+        if (stateEl) stateEl.textContent = t("admin.media.tray_done");
         info.state = "done";
         info.finished = true;
         keepFocus(() => {
@@ -266,7 +273,7 @@ export function mountTray(host: HTMLElement, opts: TrayOptions): Tray {
         const btn = dismiss(o.onDismiss);
         const msg = typeof body === "string" ? h("p", { class: "tray-msg up-msg" }, icon(kind === "dup" ? "check" : "alert"), body) : body;
         set("note", `is-${kind}`, msg, h("div", { class: "tray-acts up-acts" }, ...(o.actions ?? []), btn));
-        say(noteLive, msg.textContent?.trim());
+        say(noteLive, spoken(msg));
         if (kind === "dup") {
           info.finished = true;
           later();

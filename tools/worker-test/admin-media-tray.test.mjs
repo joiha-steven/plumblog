@@ -133,11 +133,11 @@ test("three files going up: a fixed tray with a live summary, the grid stays put
     await toggle.click();
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
     assert.equal(await page.locator(".tray .tray-list").isHidden(), true);
-    assert.equal(await toggle.getAttribute("aria-label"), tx("admin.tray.expand"));
+    assert.equal(await toggle.getAttribute("aria-label"), tx("admin.media.tray_expand"));
     await toggle.click();
     assert.equal(await page.locator(".tray .tray-list").isVisible(), true);
     // Cancel takes one row out and the count with it.
-    await page.getByRole("button", { name: tx("admin.tray.cancel", { name: "tray-1.png" }) }).click();
+    await page.getByRole("button", { name: tx("admin.media.tray_cancel", { name: "tray-1.png" }) }).click();
     assert.equal(await page.locator(".tray .up-row").count(), 2);
     await summary(page).filter({ hasText: tx("admin.media.tray_sum", { done: 0, total: 2 }) }).waitFor();
     assert.deepEqual(await box(page, ".media .tile"), before, "still not moved while the rest go up");
