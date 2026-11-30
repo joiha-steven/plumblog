@@ -70,6 +70,15 @@ Restore (code-1's drill):
    This is slow: 246 files took 13 min.
 3. Compare with the source on the same URLs: status, `<title>`, a shasum of `<main>` with hosts stripped, and media answering 200.
 
+Analytics salt (#233; local R2 is miniflare, so these are proved only here):
+1. With the Worker's R2 binding (a throwaway route or `wrangler r2 object put` cannot send it), put
+   `stats/salt/<today>` twice with `onlyIf: new Headers({"if-none-match": "*"})`: the first returns
+   an object, the second must return null and leave the first's bytes in place.
+2. Put with `onlyIf: {etagMatches: <old etag>}` after the object changed: must return null.
+3. Enable the `stats` plugin, open a post, then check the tail: no `stats.import_failed`, and
+   the hit was written (`blog stats` or the Analytics Engine SQL API). This proves the deployed
+   `stats.mjs` module part loads by `import()` on real Cloudflare.
+
 Keep logs worth keeping where the owner keeps measurements, never in the repo, and never name that place in the repo, a PR or an issue.
 
 ## 4. Delete everything and verify

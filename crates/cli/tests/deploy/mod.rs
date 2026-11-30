@@ -299,6 +299,50 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
     assert!(vreq.body.contains("Content-Type: application/wasm"));
 }
 
+/// The shape scripts/worker-entry gives a real bundle: entry.mjs is the main module and the
+/// analytics module it `import()`s, stats.mjs, must be uploaded as an ES module part too.
+#[test]
+fn deploy_uploads_the_entry_and_the_stats_module_as_es_module_parts() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let w = bundle.join("worker");
+    std::fs::write(w.join("package.json"), r#"{"main": "entry.mjs"}"#).unwrap();
+    std::fs::write(
+        w.join("entry.mjs"),
+        "export default { fetch: async () => (await import(\"./stats.mjs\")).hit() };\n",
+    )
+    .unwrap();
+    std::fs::write(
+        w.join("stats.mjs"),
+        "export const hit = () => new Response(null, { status: 204 });\n",
+    )
+    .unwrap();
+    let skip = fake.requests().len();
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(metadata(&fake, V2)["main_module"], "entry.mjs");
+    let version = fake
+        .state()
+        .versions
+        .iter()
+        .find(|v| v.id == V2)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        version.modules,
+        ["entry.mjs", "index.js", "index_bg.wasm", "stats.mjs"]
+    );
+    let reqs = fake.requests();
+    let vreq = reqs[skip..]
+        .iter()
+        .find(|r| r.path.ends_with("/versions") && r.method == "POST")
+        .unwrap();
+    assert!(
+        vreq.body.contains(
+            "name=\"stats.mjs\"; filename=\"stats.mjs\"\r\nContent-Type: application/javascript+module\r\n"
+        ),
+        "stats.mjs is not an ES module part"
+    );
+}
+
 #[test]
 fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());

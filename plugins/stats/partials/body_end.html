@@ -1,8 +1,8 @@
 {# Analytics beacon; wire format: docs/ARCHITECTURE.md, Analytics. Inline on purpose: no extra request on a page
    that is otherwise 0 KB of JS. Tests: tools/theme-test/stats-beacon.test.mjs. #}
-<script>(function(R){var w=window,d=document,n=navigator,L=location,U="/_pb/hit",Q=s=>d.querySelector(s),d0,m,e,a,T,i;if(n.webdriver||w.top!=w.self||R&&(n.doNotTrack=="1"||n.globalPrivacyControl))return;
+<script>(function(R){var w=window,d=document,n=navigator,L=location,U="/_pb/hit",Q=s=>d.querySelector(s),d0,m,e,a,T,i;if(n.webdriver||w.top!=w||R&&(n.doNotTrack=="1"||n.globalPrivacyControl))return;
 function D(){var b=Q("[data-pb-body]")||Q("article")||Q("main")||d.body,r=b.getBoundingClientRect(),v=r.height>0?(w.innerHeight-r.top)/r.height:1;return Math.round(100*Math.min(1,Math.max(0,v)))}
-function S(o){var s,f;for(;(s=JSON.stringify(o)).length>1024&&(o.r||o.s);)f=(o.r||"").length>(o.s||"").length?"r":"s",o[f]=o[f].slice(0,-Math.ceil((s.length-1024)/2));n.sendBeacon&&n.sendBeacon(U,s)||fetch(U,{method:"POST",body:s,keepalive:true})}
+function S(o){var s,f;for(;(s=JSON.stringify(o)).length>1024&&(o.r||o.s);)f=(o.r||"").length>(o.s||"").length?"r":"s",o[f]=o[f].slice(0,-Math.ceil((s.length-1024)/2));n.sendBeacon&&n.sendBeacon(U,s)||fetch(U,{method:"POST",body:s,keepalive:true}).catch(()=>0)}
 function H(){var x=m=Math.max(m,D());if(i&&x>d0){S({k:"h",p:L.pathname.slice(0,512),d0:d0,d1:x,e:e});d0=x;e=0}}
 function W(){i=1;d0=e=a=0;m=D();var o={k:"v",p:L.pathname.slice(0,512),l:d.documentElement.lang.slice(0,16)},r=d.referrer.slice(0,512),s=L.search.slice(0,512);if(Q("[data-pb-no-results]"))o.z=1;if(r)o.r=r;if(s)o.s=s;S(o);clearInterval(T);T=setInterval(()=>{if(d.visibilityState=="visible"&&Date.now()-a<15e3&&e<864e5)e+=1e3},1e3)}
 function Y(){d.prerendering?d.addEventListener("prerenderingchange",Y,{once:true}):d.visibilityState=="visible"?W():d.addEventListener("visibilitychange",()=>W(),{once:true})}

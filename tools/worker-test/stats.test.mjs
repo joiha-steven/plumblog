@@ -49,24 +49,49 @@ const STATS = {
 let calls;
 const reset = () => (calls = { d1: 0, r2: 0, cache: 0, fetch: 0, ae: 0 });
 reset();
-// Counts every method call on a binding; \`fail\` makes each one throw instead.
-const counted = (obj, kind, fail) => new Proxy(obj, {
+// Two hits racing on a corrupt salt: the "hold" hit stops at its ETag-conditioned put until the
+// "release" hit (sent once the holder is waiting) has finished, then puts with its stale ETag.
+// Flags polled, not shared promises: workerd does not let one request wake another.
+let race;
+const until = async (f) => {
+  for (let i = 0; !f(); i++) {
+    if (i > 500) throw new Error("test: race hook timed out");
+    await new Promise((ok) => setTimeout(ok, 10));
+  }
+};
+// Counts every method call on a binding; \`fail\` makes each one throw instead; \`hold\`: see race.
+const counted = (obj, kind, fail, hold) => new Proxy(obj, {
   get(t, k) {
     const v = t[k];
     if (typeof v !== "function") return v;
     return (...a) => {
+      if (hold && k === "put" && a[2]?.onlyIf?.etagMatches) {
+        return (async () => {
+          const mine = calls;
+          race.waiting = true;
+          await until(() => race.open);
+          calls = mine;
+          calls[kind]++;
+          return v.apply(t, a);
+        })();
+      }
       calls[kind]++;
       if (fail) throw new Error("test: " + kind + " unavailable");
       return v.apply(t, a);
     };
   },
 });
+// Moves the clock by this much right after the next Cache API lookup (a hit whose day ends
+// between its start and its salt create).
+let shiftAfterCache = 0;
 const C = Object.getPrototypeOf(caches.default);
 for (const m of ["match", "put", "delete"]) {
   const f = C[m];
   C[m] = function (...a) {
     calls.cache++;
-    return f.apply(this, a);
+    const r = f.apply(this, a);
+    if (m === "match" && shiftAfterCache) (shift += shiftAfterCache), (shiftAfterCache = 0);
+    return r;
   };
 }
 const realFetch = globalThis.fetch;
@@ -91,11 +116,16 @@ export default class extends WorkerEntrypoint {
     // Hits only: the wasm side (feeds, pages) gets the real bindings.
     if (u.pathname !== "/_pb/hit") return new Entry(this.ctx, env).fetch(new Request(req, { cf }));
     env.DB = counted(this.env.DB, "d1", h.has("x-test-d1-fail"));
-    env.MEDIA = counted(this.env.MEDIA, "r2", h.has("x-test-r2-fail"));
+    const role = h.get("x-test-race");
+    env.MEDIA = counted(this.env.MEDIA, "r2", h.has("x-test-r2-fail"), role === "hold");
+    if (role === "hold") race = { waiting: false, open: false };
+    if (role === "release") await until(() => race?.waiting);
+    shiftAfterCache = Number(h.get("x-test-shift-after-cache") ?? 0);
     reset();
     const res = await new Entry(this.ctx, env).fetch(new Request(req, { cf }));
     const out = new Response(res.body, res);
     out.headers.set("x-test-calls", JSON.stringify(calls));
+    if (role === "release") race.open = true;
     return out;
   }
   scheduled(e) {
@@ -227,11 +257,17 @@ const BOT_UAS = [
   ["Pingdom", "Pingdom.com_bot_version_1.4_(http://www.pingdom.com/)"],
   ["StatusCake", "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 StatusCake"],
   ["generic crawler", "SomeCrawler/1.0 (+https://example.com)"],
+  ["curl", "curl/8.7.1"],
+  ["python-requests", "python-requests/2.32.3"],
+];
+// Real readers whose user agent contains "bot", "crawl" or "spider" inside another word.
+const READER_UAS = [
+  ["CUBOT phone", "Mozilla/5.0 (Linux; Android 13; CUBOT P50 Build/TP1A.220624.014) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"],
 ];
 
 // The shipped tables, read from the source (entry.mjs imports cloudflare:workers, so Node cannot
 // import it), to prove every row has its own case.
-const SRC = readFileSync(join(ROOT, "crates/worker/js/entry.mjs"), "utf8");
+const SRC = readFileSync(join(ROOT, "crates/worker/js/stats.mjs"), "utf8");
 const table = (name) => new Function(`return [${new RegExp(`export const ${name} = \\[([\\s\\S]*?)\\];`).exec(SRC)[1]}]`)();
 const BOTS = table("BOTS");
 test("BOT_UAS: each sample names its bot and every BOTS row is used", () => {
@@ -239,12 +275,19 @@ test("BOT_UAS: each sample names its bot and every BOTS row is used", () => {
   BOTS.forEach((r) => assert.ok(BOT_UAS.some(([, ua]) => r.test(ua)), `no sample for ${r}`));
 });
 for (const [name, ua] of BOT_UAS) test(`bot dropped: ${name}`, () => dropped(view(), { ua }));
+for (const [name, ua] of READER_UAS) test(`reader accepted: ${name}`, () => accepted(view(), { ua }));
 
 test("Cloudflare-verified bot dropped", () => dropped(view(), { cf: { verifiedBotCategory: "Search Engine Crawler" } }));
 test("signed-in editor (session cookie) dropped", () => dropped(view(), { headers: { cookie: "theme=dark; __Host-plumblog_session=abc" } }));
 test("cross-site Sec-Fetch-Site dropped", () => dropped(view(), { headers: { "sec-fetch-site": "cross-site" } }));
 test("same-site (not same-origin) Sec-Fetch-Site dropped", () => dropped(view(), { headers: { "sec-fetch-site": "same-site" } }));
 test("foreign Origin dropped", () => dropped(view(), { headers: { origin: "https://evil.example" } }));
+test("Origin: null with Sec-Fetch-Site: same-origin (a no-referrer page) accepted", async () => {
+  await accepted(view(), { headers: { origin: "null" } });
+});
+for (const site of ["cross-site", "same-site", "none", undefined]) {
+  test(`Origin: null with Sec-Fetch-Site ${site ?? "missing"} dropped`, () => dropped(view(), { headers: { origin: "null", "sec-fetch-site": site } }));
+}
 test("no Sec-Fetch-Site and no Origin (old browser) accepted", async () => {
   await accepted(view(), { headers: { "sec-fetch-site": undefined, origin: undefined } });
 });
@@ -432,6 +475,29 @@ test("feed GET -> one feed point with reader and subscribers, no view", async ()
   assert.deepEqual(await points(), [], "a page fetch writes nothing");
 });
 
+test("feed subscriber count claimed by the user agent is capped at 1,000,000", async () => {
+  await points();
+  for (const [n, want] of [["999999999", 1e6], ["99999999999999999999999", 1e6], ["1000000", 1e6], ["7", 7]]) {
+    const r = await fetch(`${worker.url}/feed.xml`, { headers: { "user-agent": `Feedly/1.0 (${n} subscribers)` } });
+    await r.arrayBuffer();
+    const [p] = await points();
+    assert.equal(p.doubles[6], want, n);
+  }
+});
+
+test("stats.mjs import failing: a hit is 204 with no point, a feed is served uncounted; logged once", async () => {
+  const fail = { "x-test-stats-import-fail": "1" };
+  await dropped(view(), { headers: fail });
+  await dropped(view(), { headers: fail });
+  const r = await fetch(`${worker.url}/feed.xml`, { headers: { ...fail, "user-agent": "Feedly/1.0 (3 subscribers)" } });
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /<rss|<feed/);
+  assert.deepEqual(await points(), []);
+  await logged(/stats\.import_failed: Error: test: import refused/);
+  assert.equal(worker.log().split("stats.import_failed").length - 1, 1, "one line per isolate");
+  assert.doesNotMatch(worker.log(), /stats\.hit_failed: Error: test: import refused/);
+});
+
 test("no STATS binding -> 204, nothing written, logged once", async () => {
   await dropped(view(), { headers: { "x-test-unbound": "1" } });
   await dropped(view(), { headers: { "x-test-unbound": "1" } });
@@ -579,6 +645,46 @@ test("a corrupt salt is replaced once (logged) and the day keeps one good salt",
   const b = await withCalls(view({ p: "/another-post" }), { ip });
   assert.equal(b.p.indexes[0], a.p.indexes[0]);
   assert.equal(await r2Hex(saltKey()), salt);
+});
+
+test("a corrupt salt raced by two hits: the ETag put's loser reads the winner's salt; 9 and 10 subrequests", async () => {
+  await clock(14);
+  assert.equal((await fetch(`${worker.url}/__stats/r2?key=${saltKey()}`, { method: "PUT", body: "0102" })).status, 200);
+  const [ipA, ipB] = [freshIp(), freshIp()];
+  await points();
+  // A reads the corrupt object, then waits at its ETag put; B replaces it meanwhile.
+  const a = hit(view(), { ip: ipA, headers: { "x-test-race": "hold" } });
+  const b = await hit(view(), { ip: ipB, headers: { "x-test-race": "release" } });
+  const ra = await a;
+  assert.equal(b.status, 204);
+  assert.equal(ra.status, 204);
+  const salt = await r2Hex(saltKey());
+  assert.equal(salt.length, 64, "32 bytes in R2");
+  const ps = await points();
+  assert.deepEqual(ps.map((p) => p.indexes[0]).sort(), [indexFor(salt, ipA), indexFor(salt, ipB)].sort(), "both hits used the winner's salt");
+  const cb = JSON.parse(b.headers.get("x-test-calls"));
+  const ca = JSON.parse(ra.headers.get("x-test-calls"));
+  // Winner: refused create, get, ETag put; cache: salt lookup and put, visitor flag lookup and put, post flag put.
+  assert.deepEqual(cb, { d1: 0, r2: 3, cache: 5, fetch: 0, ae: 1 });
+  // Loser: refused create, get, refused ETag put, get again; the same cache calls.
+  assert.deepEqual(ca, { d1: 0, r2: 4, cache: 5, fetch: 0, ae: 1 });
+  console.log(`stats hit subrequests: corrupt salt, ETag put won: 9 ${JSON.stringify(cb)}; lost: 10 ${JSON.stringify(ca)}`);
+  assert.deepEqual(saltObjects().filter((o) => o.key === saltKey()), [{ key: saltKey(), size: 32 }]);
+});
+
+test("a hit whose UTC day ends before it creates the salt: 204, logged, no point, no salt for the old day", async () => {
+  await clock(12);
+  await points();
+  const r = await hit(view(), { headers: { "x-test-shift-after-cache": String(DAY) } });
+  days = 13;
+  assert.equal(r.status, 204);
+  assert.deepEqual(await points(), []);
+  assert.equal(await r2Hex(saltKey(12)), null, "day 12's salt not re-created");
+  await logged(new RegExp(`stats\\.hit_late: ${dayOf(12)} is over`));
+  await clock(13);
+  const ip = freshIp();
+  const ok = await withCalls(view(), { ip });
+  assert.equal(ok.p.indexes[0], indexFor(await r2Hex(saltKey(13)), ip));
 });
 
 test("R2 failing: 204, stats.hit_failed logged, no point; the day's next hit makes a good salt", async () => {

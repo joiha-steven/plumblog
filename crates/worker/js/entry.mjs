@@ -7,8 +7,8 @@
 // tools/worker-test/entry.test.mjs and r2pages.test.mjs pin them to the Rust side. Cron runs
 // load wasm only when a job has work (`due`, pinned by crongate.test.mjs). Anonymous searches
 // are kept under the page key plus `?q=<norm(q)>`, stored by this file after a wasm miss
-// (search-cache.test.mjs). Analytics hits (POST /_pb/hit) and feed fetches are counted here too
-// (stats.test.mjs).
+// (search-cache.test.mjs). Analytics hits (POST /_pb/hit) and feed fetches are counted by
+// ./stats.mjs, imported only for them (stats.test.mjs).
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { WorkerEntrypoint } from "cloudflare:workers";
 
@@ -22,9 +22,11 @@ let app;
 // a static import included, shows.
 const load = () => (app ??= import("./index.js"));
 const withLoadedMark = (res, env) => {
-  if (globalThis.__plumblogWasmLoaded !== true || !env.PLUMBLOG_CONTRACT_TESTS) return res;
+  const g = globalThis;
+  if (!env.PLUMBLOG_CONTRACT_TESTS || !(g.__plumblogWasmLoaded || g.__plumblogStatsLoaded)) return res;
   const out = new Response(res.body, res);
-  out.headers.set("x-plumblog-wasm", "loaded");
+  if (g.__plumblogWasmLoaded === true) out.headers.set("x-plumblog-wasm", "loaded");
+  if (g.__plumblogStatsLoaded === true) out.headers.set("x-plumblog-stats", "loaded");
   return out;
 };
 const wasm = async () => (await load()).default;
@@ -184,202 +186,14 @@ async function due(t, env, c) {
   return (await bucket.head(`pages/${id}/.done-v${r.v}${tag}`)) ? [] : ["pages"];
 }
 
-// --- Analytics collection (docs/ARCHITECTURE.md, Analytics) ---
-// Here, not in wasm: two hits per view must not pay a wasm start. One Analytics Engine point
-// per accepted hit or feed fetch; the stats reader's fixed SQL names these positions, so never
-// reorder them:
-//   index1   visitor hash (feed points: "feed:" + reader)
-//   blob1 kind (view|depth|feed)  2 path  3 lang  4 channel  5 ref_host  6 utm_source
-//   7 utm_medium  8 utm_campaign  9 country  10 device  11 os  12 browser  13 search_q  14 feed_reader
-//   double1 new_visitor  2 new_post_visitor  3 depth_prev  4 depth_new  5 engaged_ms
-//   6 search_zero  7 feed_subscribers
-const once = new Set();
-const warnOnce = (m, e = "") => once.has(m) || (once.add(m), console.warn(m + e));
-/** The value of the first row of `rows` ([value, regex]) whose regex matches `s`, else `d`. */
-const pick = (s, rows, d) => (rows.find(([, r]) => r.test(s)) ?? [d])[0];
-// Bot and tool user agents: their hits are dropped. The generic row already covers Googlebot,
-// bingbot, Applebot, YandexBot, Baiduspider, DuckDuckBot, GPTBot, OAI-SearchBot, ClaudeBot,
-// PerplexityBot, CCBot, Bytespider, Amazonbot, Twitterbot, Slackbot, Discordbot, LinkedInBot,
-// TelegramBot, HeadlessChrome and UptimeRobot; stats.test.mjs has a sample UA for every name.
-export const BOTS = [
-  /ChatGPT-User|Claude-User|anthropic-ai|facebookexternalhit|WhatsApp|Lighthouse|PageSpeed|PTST|Pingdom|StatusCake/,
-  /bot|crawl|spider|slurp|monitor|headless/i,
-];
-// Referrer host (no "www.") to channel, first match wins: AI and webmail come before the
-// search engine of the same company (gemini.google.com, mail.google.com). A test per row.
-export const CHANNELS = [
-  ["ai", /^(chatgpt\.com|chat\.openai\.com|perplexity\.ai|gemini\.google\.com|copilot\.microsoft\.com|claude\.ai|poe\.com|you\.com)$/],
-  ["email", /(^|\.)(mail\.google|outlook|mail\.yahoo)\./],
-  ["feed", /(^|\.)(feedly|inoreader|newsblur|theoldreader)\./],
-  ["social", /^(t\.co|x\.com)$|(^|\.)(facebook|instagram|twitter|linkedin|reddit|news\.ycombinator|threads|bsky|youtube|pinterest|zalo)\.|mastodon|fosstodon/],
-  ["search", /(^|\.)(google|bing|duckduckgo|yahoo|yandex|baidu|ecosia|qwant|startpage)\.|^search\.brave\.com$/],
-];
-// Order matters: iOS and Android UAs also say "Mac OS X" and "Linux", Edge says "Chrome",
-// Chrome says "Safari".
-const OS = [["ios", /iPhone|iPad|iPod/], ["android", /Android/], ["windows", /Windows/], ["chromeos", /CrOS/], ["macos", /Mac OS X|Macintosh/], ["linux", /Linux/]];
-const BROWSERS = [["edge", /Edg/], ["samsung", /SamsungBrowser/], ["firefox", /Firefox|FxiOS/], ["chrome", /Chrome|CriOS/], ["safari", /Safari/]];
-const DEVICES = [["tablet", /iPad|Tablet|Android(?!.*Mobi)/], ["phone", /Mobi|iPhone|Android/]];
-const FEED_READERS = ["Feedly", "Inoreader", "NewsBlur", "NetNewsWire", "The Old Reader", "Feedbin", "Miniflux", "FreshRSS", "Reeder"];
-const FEEDS = "(?:feed|rss)\\.xml|feed\\.json";
-const isFeed = (p) => new RegExp(`^/(?:${FEEDS})$`).test(p) || inLang(p, FEEDS);
-/** An answer with no body: 204 unless `status` says otherwise. */
-const bare = (status = 204) => new Response(null, { status });
-/** Writes one point unless stats is not set up (no STATS binding: logged once). */
-const point = (env, index, blobs, doubles) =>
-  env.STATS ? env.STATS.writeDataPoint({ indexes: [index], blobs, doubles }) : warnOnce("stats.unbound");
-/** A feed fetch: counted per reader, aggregators included (they are bots), never a visitor. */
-function feed(req, url, env) {
-  const ua = req.headers.get("user-agent") ?? "";
-  const flat = (s) => s.toLowerCase().replace(/ /g, "");
-  const reader = FEED_READERS.find((n) => flat(ua).includes(flat(n))) ?? "other";
-  try {
-    point(env, `feed:${reader}`, ["feed", url.pathname, "", "", "", "", "", "", req.cf?.country ?? "", "", "", "", "", reader],
-      [0, 0, 0, 0, 0, 0, Number(/(\d+) (?:subscribers|readers)/i.exec(ua)?.[1] ?? 0)]);
-  } catch (e) {
-    console.error(`stats.feed_failed: ${e}`);
-  }
-}
-
-const str = (n) => (v) => typeof v === "string" && v.length <= n;
-const int = (hi) => (v) => Number.isInteger(v) && v >= 0 && v <= hi;
-// Hit body shapes besides `k`, which chose the shape; r, s and z are the only optional keys.
-const LOAD = { p: (v) => str(512)(v) && v[0] === "/", l: str(16), r: str(512), s: str(512), z: (v) => v === 1 };
-const HIDE = { p: LOAD.p, d0: int(100), d1: int(100), e: int(864e5) };
-const valid = (b) => {
-  const sh = b?.k === "v" ? LOAD : b?.k === "h" ? HIDE : null;
-  return sh !== null && Object.keys(b).every((k) => k === "k" || (Object.hasOwn(sh, k) && sh[k](b[k]))) &&
-    Object.keys(sh).every((k) => k in b || "rsz".includes(k)) && !(b.d1 <= b.d0);
-};
-
-// The day's salt: 32 random bytes in R2 at stats/salt/<UTC day>, so no hit touches D1. Read
-// from this isolate's copy, else the colo's Cache API (until the next UTC midnight), else R2,
-// where a put that succeeds only while the key is absent creates it: two first hits of a day
-// (any isolate, any colo) agree, as the loser reads the winner's. 4 subrequests on an isolate's
-// first hit of the day (2 more to replace a corrupt salt, once); none after.
-let salt;
-async function daySalt(env, host, day, ttl) {
-  if (salt?.[0] === day) return salt[1];
-  const ck = `https://${host}/__pb_salt/${day}`;
-  let s;
-  try {
-    const r = await caches.default.match(ck);
-    if (r) s = new Uint8Array(await r.arrayBuffer());
-  } catch (e) {
-    warnOnce("stats.cache_failed: ", e);
-  }
-  if (s?.length !== 32) {
-    const R = env.MEDIA;
-    const key = `stats/salt/${day}`;
-    const mine = crypto.getRandomValues(new Uint8Array(32));
-    const read = async () => {
-      const o = await R.get(key);
-      return [o, new Uint8Array(o ? await o.arrayBuffer() : 0)];
-    };
-    if (await R.put(key, mine, { onlyIf: new Headers({ "if-none-match": "*" }) })) {
-      s = mine;
-      // The day's one winner deletes yesterday's salt, so its life never waits on the nightly
-      // run. A failure loses no view: logged, and that run deletes it.
-      const old = `stats/salt/${new Date(Date.parse(day) - 864e5).toISOString().slice(0, 10)}`;
-      await R.delete(old).catch((e) => console.error(`stats.salt_delete_failed: ${old}: ${e}`));
-    } else {
-      let o;
-      [o, s] = await read();
-      // A corrupt salt would lose the whole day: replace it, only if it is still that object,
-      // else read whoever replaced it first.
-      if (o && s.length !== 32) {
-        console.error(`stats.hit_failed: ${key}: ${s.length} bytes, replaced`);
-        s = (await R.put(key, mine, { onlyIf: { etagMatches: o.etag } })) ? mine : (await read())[1];
-      }
-    }
-    // Never a point with an index from a bad salt: the hit fails (stats.hit_failed).
-    if (s.length !== 32) throw new Error(`${key}: ${s.length} bytes`);
-    await cacheFor(ck, s, ttl);
-  }
-  salt = [day, s];
-  return s;
-}
-const cacheFor = async (key, body, ttl) => {
-  try {
-    await caches.default.put(key, new Response(body, { headers: { "cache-control": `max-age=${ttl}` } }));
-  } catch (e) {
-    warnOnce("stats.cache_failed: ", e);
-  }
-};
-
-/**
- * 1 when the "first view today" flag `key` was absent (now set until midnight), else 0. `known`:
- * the caller knows it is absent (a new visitor has no post flag), so the lookup is skipped.
- */
-async function firstToday(key, ttl, known) {
-  try {
-    if (!known && (await caches.default.match(key))) return 0;
-  } catch (e) {
-    warnOnce("stats.cache_failed: ", e);
-  }
-  await cacheFor(key, "", ttl);
-  return 1;
-}
-
-/** POST /_pb/hit: 204 for an accepted or deliberately dropped hit (nothing tells a bot why). */
-async function hit(req, url, env) {
-  if (req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
-  const h = req.headers;
-  if (Number(h.get("content-length")) > 1024) return bare(413);
-  // Read with a cap: a chunked body has no length to check first.
-  const buf = new Uint8Array(1025);
-  let n = 0;
-  for await (const c of req.body ?? []) {
-    if (n + c.length > 1024) return bare(413);
-    buf.set(c, n);
-    n += c.length;
-  }
-  let b;
-  try {
-    b = JSON.parse(new TextDecoder().decode(buf.subarray(0, n)));
-  } catch {}
-  if (!valid(b)) return bare(400);
-  const ua = h.get("user-agent") ?? "";
-  const site = h.get("sec-fetch-site");
-  const origin = h.get("origin");
-  if ((site !== null && site !== "same-origin") || (origin !== null && origin !== url.origin) || /__Host-plumblog_session=/.test(h.get("cookie")) ||
-    BOTS.some((r) => r.test(ua)) || req.cf?.verifiedBotCategory) return bare();
-  if (!env.STATS) return point(env), bare();
-  const now = Date.now();
-  const ttl = 86400 - (Math.floor(now / 1000) % 86400);
-  const s = await daySalt(env, url.host, new Date(now).toISOString().slice(0, 10), ttl);
-  // The IP is only ever an input here: never stored, and the hash is never logged.
-  const id = new TextEncoder().encode(`\n${h.get("cf-connecting-ip") ?? ""}\n${ua}`);
-  const all = new Uint8Array(s.length + id.length);
-  all.set(s);
-  all.set(id, s.length);
-  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", all)).slice(0, 16)].map((x) => x.toString(16).padStart(2, "0")).join("");
-  // What a point keeps (docs/ARCHITECTURE.md, Analytics): the path without a query, the
-  // referrer's host, utm_source/medium/campaign and the search term (each lowercased, at most
-  // 64 characters); never the IP, the full user agent or a full URL.
-  const p = b.p.split(/[?#]/)[0];
-  if (b.k === "h") return point(env, hash, ["depth", p, "", "", "", "", "", "", "", "", "", "", "", ""], [0, 0, b.d0, b.d1, b.e, 0, 0]), bare();
-  const key = `https://${url.host}/__pb_uv/${hash}`;
-  const nv = await firstToday(key, ttl);
-  // A new visitor skips the post flag lookup (one subrequest fewer). If the visitor flag was
-  // evicted or its put failed while a post flag stayed, that post counts the visitor again:
-  // a known error (docs/ARCHITECTURE.md, Analytics).
-  const np = await firstToday(key + p, ttl, nv);
-  const q = new URLSearchParams(b.s ?? "");
-  const cut = (k) => [...(q.get(k) ?? "").toLowerCase()].slice(0, 64).join("");
-  let ref = "";
-  try {
-    ref = new URL(b.r).hostname.replace(/^www\./, "");
-  } catch {}
-  if (ref === url.hostname.replace(/^www\./, "")) ref = "";
-  // A tagged newsletter or feed link usually arrives with no referrer at all. Lowercased, as
-  // stored too, so "Email" and "email" are one medium.
-  const medium = cut("utm_medium");
-  const channel = /^(email|newsletter)$/.test(medium) ? "email" : /^(rss|feed)$/.test(medium) ? "feed" : ref ? pick(ref, CHANNELS, "other") : "direct";
-  const sq = p === "/search" || isLangSearch(p) ? [...norm(q.get("q") ?? "").toLowerCase()].slice(0, 64).join("").trim() : "";
-  point(env, hash, ["view", p, b.l, channel, ref, cut("utm_source"), medium, cut("utm_campaign"), req.cf?.country ?? "",
-    pick(ua, DEVICES, "computer"), pick(ua, OS, "other"), pick(ua, BROWSERS, "other"), sq, ""], [nv, np, 0, 0, 0, b.z ?? 0, 0]);
-  return bare();
-}
+// Analytics (docs/ARCHITECTURE.md, Analytics) lives in ./stats.mjs, imported only for POST
+// /_pb/hit and feed fetches. If that import fails, nothing is counted and the answer is the same
+// (a hit 204, a feed its page): logged once per isolate. Test builds can make it fail on purpose.
+let statsMod, statsFailed;
+const stats = (req, env) =>
+  (env.PLUMBLOG_CONTRACT_TESTS && req.headers.has("x-test-stats-import-fail") ? Promise.reject(new Error("test: import refused")) : (statsMod ??= import("./stats.mjs")))
+    .catch((e) => (statsFailed || ((statsFailed = 1), console.error(`stats.import_failed: ${e}`)), null));
+const lib = { norm, isLangSearch, inLang };
 
 export default class extends WorkerEntrypoint {
   async fetch(req) {
@@ -389,18 +203,20 @@ export default class extends WorkerEntrypoint {
     if (url.pathname === "/_pb/hit") {
       let res;
       try {
-        res = await hit(req, url, env);
+        const m = await stats(req, env);
+        res = m && (await m.hit(req, url, env, lib));
       } catch (e) {
         // The beacon ignores the answer; the log says why this view was not counted.
         console.error(`stats.hit_failed: ${e}`);
-        res = bare();
       }
+      res ||= new Response(null, { status: 204 });
       res.headers.set(MARK, "js");
       return withLoadedMark(secure(res, url), env);
     }
     // A feed fetch is counted once answered, and only a 2xx or 304: a scanner's 404 is no reader.
-    const out = (res) => {
-      if (req.method === "GET" && (res.ok || res.status === 304) && isFeed(url.pathname)) feed(req, url, env);
+    // The literal test keeps the stats module away from every other answer.
+    const out = async (res) => {
+      if (req.method === "GET" && (res.ok || res.status === 304) && /(?:feed|rss)\.xml$|feed\.json$/.test(url.pathname)) (await stats(req, env))?.feed(req, url, env, lib);
       return withLoadedMark(secure(res, url), env);
     };
     let q, miss;

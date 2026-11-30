@@ -1,4 +1,4 @@
-// CPU per analytics hit (POST /_pb/hit, crates/worker/js/entry.mjs), for scripts/perf. The hit
+// CPU per analytics hit (POST /_pb/hit, crates/worker/js/entry.mjs and stats.mjs), for scripts/perf. The hit
 // is plain JS (no wasm), so Node's V8 runs the same code workerd does; the bindings are
 // in-memory fakes that answer at once, so their own cost is counted against the hit (an over-,
 // never an under-estimate). Budget: 1 ms per hit (docs/ARCHITECTURE.md, Budgets).
@@ -16,6 +16,8 @@ if (!SRC.includes(IMPORT)) throw new Error("entry.mjs no longer imports WorkerEn
 const dir = mkdtempSync(join(tmpdir(), "plumblog-perf-hit-"));
 const file = join(dir, "entry.mjs");
 writeFileSync(file, SRC.replace(IMPORT, STUB));
+// entry.mjs import()s the analytics module from its own folder.
+writeFileSync(join(dir, "stats.mjs"), readFileSync(new URL("../../crates/worker/js/stats.mjs", import.meta.url)));
 
 const cache = new Map();
 globalThis.caches = {
@@ -29,6 +31,7 @@ const env = {
   MEDIA: {
     put: async (key, v, o) => (o?.onlyIf && objects.has(key) ? null : (objects.set(key, new Uint8Array(v)), {})),
     get: async (key) => objects.has(key) && { arrayBuffer: async () => objects.get(key).slice().buffer },
+    delete: async (key) => void objects.delete(key),
   },
   STATS: { writeDataPoint() {} },
 };

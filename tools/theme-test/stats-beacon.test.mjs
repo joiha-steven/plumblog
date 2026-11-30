@@ -73,7 +73,7 @@ function page(opts = {}) {
     Date: { now: () => env.clock },
     fetch: (url, init) => {
       env.fetched.push({ url, init });
-      return { catch() {} };
+      return opts.fetch ? opts.fetch() : Promise.resolve();
     },
     setInterval: (fn) => (env.intervals.set(env.nextId, fn), env.nextId++),
     clearInterval: (id) => env.intervals.delete(id),
@@ -313,4 +313,18 @@ test("the serialized body fits 1024 bytes even when escaping doubles the charact
   }
   const long = page({ path: "/" + "p".repeat(511), search: "?q=" + "\\".repeat(600), "no-results": {} });
   assert.ok(Buffer.byteLength(long.sent[0].body) <= 1024);
+});
+
+test("offline: a rejected fallback fetch leaves no unhandled rejection", async () => {
+  const seen = [];
+  const on = (e) => seen.push(e);
+  process.on("unhandledRejection", on);
+  try {
+    const e = page({ beacon: null, fetch: () => Promise.reject(new TypeError("Failed to fetch")) });
+    assert.equal(e.fetched.length, 1);
+    for (let i = 0; i < 3; i++) await new Promise((ok) => setImmediate(ok));
+  } finally {
+    process.off("unhandledRejection", on);
+  }
+  assert.deepEqual(seen, []);
 });
