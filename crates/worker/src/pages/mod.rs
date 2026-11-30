@@ -339,9 +339,10 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             } else {
                 None
             };
-            let mut resp = answer(env, &path, content_type, body, status, h).await?;
-            // An icon whose object is missing is answered 404 here: never kept.
-            if store && matches!(lookup, cache::Lookup::Miss) && resp.status_code() == status {
+            let (mut resp, keep) = answer(env, &path, content_type, body, status, h).await?;
+            // A missing icon object (404) or one of other inputs (served briefly) is never kept.
+            let keep = store && keep && matches!(lookup, cache::Lookup::Miss);
+            if keep && resp.status_code() == status {
                 cache::put_later(ctx, env, key, resp.cloned()?, stored);
             }
             Ok(resp)
@@ -349,7 +350,8 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     }
 }
 
-/// A rendered page's response; a PNG icon's comes from R2 ([`icon_answer`]).
+/// A rendered page's response, and whether the edge may keep it; a PNG icon's comes from R2
+/// ([`icon_answer`]).
 async fn answer(
     env: &Env,
     path: &str,
@@ -357,14 +359,17 @@ async fn answer(
     body: String,
     status: u16,
     h: Headers,
-) -> Result<Response> {
+) -> Result<(Response, bool)> {
     if content_type == docs::PNG {
         // An R2 failure is a logged 500 like any render failure, never kept.
         return Ok(icon_answer(env, path, &body, status, h)
             .await
-            .unwrap_or_else(|e| failure(&format!("icon {path}: R2: {e}"))));
+            .unwrap_or_else(|e| (failure(&format!("icon {path}: R2: {e}")), false)));
     }
-    Ok(Response::ok(body)?.with_status(status).with_headers(h))
+    Ok((
+        Response::ok(body)?.with_status(status).with_headers(h),
+        true,
+    ))
 }
 
 /// Where the admin's PNG icon of `size` is kept (bucket `MEDIA`). One fixed key per size, so a
@@ -379,19 +384,39 @@ pub fn icon_png_key(size: u16) -> String {
 /// The R2 object metadata naming the inputs hash a stored PNG icon was drawn from.
 pub const ICON_HASH_META: &str = "hash";
 
-/// The answer to a PNG icon route that `route` found current (`hash`): the stored object, sent
-/// only when it carries that hash. A missing or other object (an upload lost between its R2 put
-/// and its hash row, or two uploads racing) is a 404 that nothing keeps, and a warning.
+/// Browser freshness of a PNG icon whose object carries other inputs than its row: short, so the
+/// redraw the next Settings visit makes shows within a minute.
+const CROSSED_ICON_CACHE: &str = "public, max-age=60";
+
+thread_local! {
+    /// Keys already warned about in this isolate: a crossed icon is requested on every page
+    /// view until Settings redraws it, and one line per isolate says enough.
+    static CROSSED_WARNED: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::default();
+}
+
+/// The answer to a PNG icon route that `route` found current (`hash`), and whether the edge may
+/// keep it. The stored object carrying that hash is the icon. One carrying another hash (two
+/// tabs uploading while the inputs changed, so row and object were written in crossed order) is
+/// still a picture of this site's icon: it is served with a one-minute cache, kept nowhere, and
+/// warned about once, since the page links it and a 404 would show a broken icon; the status
+/// reports the size stale, so the next Settings visit redraws it. Only a missing object (an
+/// upload lost between its R2 put and its hash row) is a 404 that nothing keeps, and a warning.
 async fn icon_answer(
     env: &Env,
     path: &str,
     hash: &str,
     status: u16,
     h: Headers,
-) -> Result<Response> {
+) -> Result<(Response, bool)> {
     let size = match routes::parse(path) {
         Route::IconPng(size) if status == 200 => size,
-        _ => return Ok(failure(&format!("png outcome on {path} status={status}"))),
+        _ => {
+            return Ok((
+                failure(&format!("png outcome on {path} status={status}")),
+                false,
+            ));
+        }
     };
     let key = icon_png_key(size);
     let object = env.bucket("MEDIA")?.get(&key).execute().await?;
@@ -402,30 +427,41 @@ async fn icon_answer(
             .and_then(|m| m.get(ICON_HASH_META).cloned()),
         None => None,
     };
-    let bytes = match (object, found) {
-        (Some(o), Some(f)) if f == hash => match o.body() {
-            Some(b) => Some(b.bytes().await?),
-            None => None,
-        },
-        (o, f) => {
+    let crossed = object.is_some() && found.as_deref() != Some(hash);
+    if crossed {
+        let first = CROSSED_WARNED.with(|w| w.borrow_mut().insert(key.clone()));
+        if first {
             worker::console_warn!(
-                "pages: icon.png_missing path={path} key={key} want_hash={hash} object={} object_hash={f:?}: \
-                 answering 404 until the admin uploads it again (Settings)",
-                o.is_some()
+                "pages: icon.png_crossed path={path} key={key} want_hash={hash} object_hash={found:?}: \
+                 serving it for 60 s until the admin draws it again (Settings)"
             );
-            None
         }
+    }
+    let bytes = if let Some(b) = object.as_ref().and_then(worker::Object::body) {
+        Some(b.bytes().await?)
+    } else {
+        worker::console_warn!(
+            "pages: icon.png_missing path={path} key={key} want_hash={hash}: \
+             answering 404 until the admin uploads it again (Settings)"
+        );
+        None
     };
     let Some(bytes) = bytes else {
         let nf = Headers::new();
         nf.set("content-type", "text/plain; charset=utf-8")?;
         nf.set("cache-control", "no-store")?;
-        return Ok(Response::ok(core_text("en", keys::PAGE_NOT_FOUND))?
+        let resp = Response::ok(core_text("en", keys::PAGE_NOT_FOUND))?
             .with_status(404)
-            .with_headers(nf));
+            .with_headers(nf);
+        return Ok((resp, false));
     };
     h.set("content-type", docs::PNG)?;
-    Ok(Response::from_bytes(bytes)?.with_headers(h))
+    if crossed {
+        // Not the inputs the ETag names: no validator, a short life, and no edge copy.
+        h.delete("etag")?;
+        h.set("cache-control", CROSSED_ICON_CACHE)?;
+    }
+    Ok((Response::from_bytes(bytes)?.with_headers(h), !crossed))
 }
 
 /// The PNG icon inputs of this site, read as a page render reads them: what `GET

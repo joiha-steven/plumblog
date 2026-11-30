@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { deflateSync } from "node:zlib";
-import { startWorker } from "./harness.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { r2File, startWorker } from "./harness.mjs";
 
 const T = Date.now();
 const DAY = 864e5;
@@ -85,6 +86,22 @@ async function putSetting(key, value) {
 }
 
 /** Waits (at most 5 s) for `re` in the Worker log: wrangler prints it after the response under load. */
+/** Width and height from a PNG's IHDR. */
+const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+
+/** Deletes an object from the Worker's local R2 (its metadata row), as a lost upload leaves it. */
+function removeObject(key) {
+  const file = r2File(worker.state);
+  if (file === null) return;
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA busy_timeout = 10000");
+    db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(key);
+  } finally {
+    db.close();
+  }
+}
+
 async function logged(re) {
   const until = Date.now() + 5_000;
   while (!re.test(worker.log()) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
@@ -234,25 +251,42 @@ test("uploaded PNGs are linked, listed and served like /icon.svg; a new letter m
   assert.ok((await status()).json.sizes.every((x) => x.fresh), "back to the inputs the PNGs were drawn from");
 });
 
-test("a hash row whose object is missing or carries other inputs is a 404, logged, and reported stale", async () => {
-  // Rows the API would never write alone: an upload cut off after its row, or two racing.
+test("a hash row whose object carries other inputs is served briefly; a missing object is a 404; both logged and reported stale", async () => {
+  // Rows the API would never write alone: two tabs uploading while the inputs changed (row and
+  // object written in crossed order), or an upload cut off after its row.
   await putSetting("site_title", "Racing");
   const { hash } = (await status()).json;
   assert.equal((await upload(192, "0".repeat(64))).status, 204);
   const now = Date.now();
-  worker.exec(`INSERT INTO settings (key, value_json, updated_at) VALUES ('site_icon_png_180', '"${hash}"', ${now}), ('site_icon_png_192', '"${hash}"', ${now})
+  worker.exec(`INSERT INTO settings (key, value_json, updated_at) VALUES ('site_icon_png_180', '"${hash}"', ${now}), ('site_icon_png_192', '"${hash}"', ${now}), ('site_icon_png_512', '"${hash}"', ${now})
     ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; UPDATE site SET content_version = content_version + 1 WHERE id = 1;`);
-  // The 180 object holds the previous title's PNG, the 192 one a hash of zeros.
+  // The 180 object holds the previous title's PNG, the 192 one a hash of zeros: crossed. The page
+  // links them, so a 404 would be a broken icon; they are served for a minute, never kept.
+  const home = await (await get("/")).text();
+  assert.ok(home.includes(TOUCH));
   for (const size of [180, 192]) {
     const res = await get(PATHS[size]);
-    assert.equal(res.status, 404, PATHS[size]);
-    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal(res.status, 200, PATHS[size]);
+    assert.equal(res.headers.get("content-type"), "image/png");
+    assert.equal(res.headers.get("cache-control"), "public, max-age=60", PATHS[size]);
+    assert.equal(res.headers.get("etag"), null, "no validator for other inputs");
+    assert.deepEqual(pngSize(Buffer.from(await res.arrayBuffer())), [size, size]);
   }
-  await logged(/icon\.png_missing path=\/apple-touch-icon\.png key=site\/icon-180\.png/);
-  await logged(/icon\.png_missing path=\/icon-192\.png key=site\/icon-192\.png/);
+  await logged(/icon\.png_crossed path=\/apple-touch-icon\.png key=site\/icon-180\.png/);
+  await logged(/icon\.png_crossed path=\/icon-192\.png key=site\/icon-192\.png/);
+  // The 512 object is gone (an upload lost between its R2 put and its row): only that is a 404.
+  removeObject("site/icon-512.png");
+  const gone = await get(PATHS[512]);
+  assert.equal(gone.status, 404);
+  assert.equal(gone.headers.get("cache-control"), "no-store");
+  await logged(/icon\.png_missing path=\/icon-512\.png key=site\/icon-512\.png/);
   const s = (await status()).json;
   assert.deepEqual(s.sizes.map((x) => x.fresh), [false, false, false]);
-  for (const size of [180, 192]) assert.equal((await upload(size, hash)).status, 204);
-  assert.equal((await get("/apple-touch-icon.png")).status, 200);
-  assert.equal((await get("/icon-192.png")).status, 200);
+  for (const size of SIZES) assert.equal((await upload(size, hash)).status, 204);
+  for (const size of SIZES) {
+    const res = await get(PATHS[size]);
+    assert.equal(res.status, 200);
+    assert.notEqual(res.headers.get("cache-control"), "public, max-age=60", "drawn again: the icon policy");
+    assert.ok(res.headers.get("etag"));
+  }
 });
