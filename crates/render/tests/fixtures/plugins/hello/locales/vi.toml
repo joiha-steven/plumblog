@@ -2,7 +2,7 @@
 description = "Hello in vi."
 
 [hello]
-line ="{name} tu plugin"
+line = "{name} tu plugin"
 
 [options]
 group_main = "Chinh"

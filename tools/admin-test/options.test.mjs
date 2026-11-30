@@ -17,16 +17,19 @@ for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeE
 }
 Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
 
-const en = {};
-{
+/** The flat `section.key` table of a core locale file. */
+function localeTable(lang) {
+  const out = {};
   let section = "";
-  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+  for (const line of readFileSync(new URL(`../../locales/${lang}.toml`, import.meta.url), "utf8").split("\n")) {
     const s = /^\[(.+)\]$/.exec(line);
     if (s) section = s[1];
     const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
-    if (kv) en[`${section}.${kv[1]}`] = kv[2];
+    if (kv) out[`${section}.${kv[1]}`] = kv[2];
   }
+  return out;
 }
+const en = localeTable("en");
 
 const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
@@ -168,7 +171,7 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
     await settle();
   };
   const writes = () => calls.filter((c) => c.method !== "GET");
-  return { box, $, type, flip, click, save, submit, calls, writes, release, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); } };
+  return { box, $, type, flip, click, setFail: (k, v) => (v ? (fail[k] = v) : delete fail[k]), save, submit, calls, writes, release, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); } };
 }
 
 test("Appearance: each field type renders with its limits", async () => {
@@ -434,16 +437,80 @@ const PDECLS = {
   quiet: DECLS("quiet", []),
 };
 
-test("Plugins: each plugin has a switch; a disabled reason is told in plain words", async () => {
+test("Plugins: each plugin has a switch; only an exceptional state gets a line, and a stored reason is never shown", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
   const rows = [...s.box.querySelectorAll("section.sec .pk")];
   assert.equal(rows.length, 3);
   assert.deepEqual(rows.map((r) => r.querySelector("input").checked), [true, false, false]);
-  assert.match(rows[0].textContent, /news1\.0\.0.*News bar\..*On/);
-  assert.match(rows[1].textContent, /bar1\.0\.0.*by plumblog/);
-  assert.match(rows[1].textContent, /Turned off automatically: it failed/);
-  assert.match(rows[2].textContent, /quiet.*Off/);
+  assert.match(rows[0].textContent, /news1\.0\.0.*News bar\./);
+  assert.match(rows[1].textContent, /bar1\.0\.0/);
+  assert.equal(rows[1].querySelector(".pk-meta").textContent, "by plumblog", "no title: the id is already the name, so not repeated");
+  assert.match(rows[1].textContent, /Switched off automatically after errors/);
+  assert.doesNotMatch(rows[1].textContent, /it failed/, "the free-text reason from storage is not shown");
+  for (const i of [0, 2]) assert.doesNotMatch(rows[i].textContent, /\b(On|Off)\b/, "no per-row on/off line");
+  assert.equal(rows[0].querySelector("input").hasAttribute("aria-describedby"), false, "no line, nothing to describe");
+  assert.equal(rows[1].querySelector("input").getAttribute("aria-describedby"), "pks-bar");
   assert.equal(rows[0].querySelector("input").getAttribute("role"), "switch");
+});
+
+test("Plugins: rows show the human title (id and author on the meta line); a plugin without one shows its id", async () => {
+  const titled = PLUGINS.map((p, i) => (i === 0 ? { ...p, title: "News bar", author: "plumblog" } : p));
+  const s = await mount("plugins", { plugins: titled, pluginDecls: PDECLS });
+  const rows = [...s.box.querySelectorAll("section.sec .pk")];
+  assert.equal(rows[0].querySelector(".pk-name").textContent, "News bar1.0.0");
+  assert.equal(rows[0].querySelector(".pk-meta").textContent, "newsby plumblog");
+  assert.equal(rows[2].querySelector(".pk-name").textContent, "quiet1.0.0");
+  const th = await mount("appearance", { themes: [{ ...ACTIVE, title: "Spring", author: "plumblog" }] });
+  const row = th.$("section[aria-label=Themes] .pk");
+  assert.equal(row.querySelector(".pk-name").textContent, "Spring0.2.0");
+  assert.equal(row.querySelector(".pk-meta").textContent, "springby plumblog");
+});
+
+test("Plugins and Appearance: every element id in the document is unique, even for plugins foo and state-foo", async () => {
+  const mk = (name) => ({ name, version: "1", description: null, author: null, enabled: false, disabled_reason: "x", updated_at: 1, available: true });
+  const dg = (n) => DECLS(n, [opt("heading", "short_text", { default: "a", max_len: 9, group: "g" })], [{ key: "g", label: "G", label_key: "g.g", icon: null }]);
+  const s = await mount("plugins", { plugins: [mk("foo"), mk("state-foo")], pluginDecls: { foo: dg("foo"), "state-foo": dg("state-foo") } });
+  const ids = (box) => [...box.querySelectorAll("[id]")].map((e) => e.id);
+  assert.ok(ids(s.box).includes("pks-foo") && ids(s.box).includes("pkn-state-foo") && ids(s.box).includes("plg-foo-g-g"));
+  assert.equal(new Set(ids(s.box)).size, ids(s.box).length, ids(s.box).join(" "));
+  const a = await mount("appearance", { themes: [ACTIVE, { ...ACTIVE, name: "app", active: false }] });
+  assert.equal(new Set(ids(a.box)).size, ids(a.box).length, ids(a.box).join(" "));
+});
+
+test("Plugins: with a Vietnamese UI and an English stored reason, no English reason text shows", async () => {
+  // The real Vietnamese text, so the check covers vi.toml itself.
+  const vi = localeTable("vi");
+  m.initI18n({ nonce: "", site: "S", lang: "vi", langs: ["vi"] }, { messages: vi, fallback: en });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const api = { call: async (_m, path) => (path.startsWith("/api/v1/plugins?") ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
+  m.mountSettings(box, api, { role: "owner", offline: () => false, section: "plugins" });
+  await settle();
+  assert.ok(box.textContent.includes(vi["admin.options.plugin_auto_off"]));
+  assert.doesNotMatch(box.textContent, /it failed/);
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+});
+
+test("Plugins: a principal without plugin.manage reads the list, every switch is off, one plain line, no options forms", async () => {
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const calls = [];
+  const api = { call: async (method, path) => (calls.push(`${method} ${path}`), path.startsWith("/api/v1/plugins?") ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "auth.forbidden", status: 403 } }) };
+  m.mountSettings(box, api, { role: "writer", offline: () => false, section: "plugins" });
+  await settle();
+  assert.equal(box.querySelectorAll("section.sec .pk").length, 3, "the list is readable");
+  assert.deepEqual([...box.querySelectorAll("input.sw")].map((i) => i.disabled), [true, true, true]);
+  assert.ok([...box.querySelectorAll("p.hint")].some((p) => p.textContent === "Only the owner can change plugins"));
+  assert.equal(box.querySelector("form"), null);
+  assert.equal(box.querySelector(".seg"), null);
+  assert.deepEqual(calls.filter((c) => !c.startsWith("GET /api/v1/plugins?")), [], "nothing else is asked for");
+});
+
+test("Appearance: the themes list and the options block have different headings", async () => {
+  const a = await mount("appearance");
+  const heads = [...a.box.querySelectorAll("h2, h3")].map((x) => x.textContent);
+  assert.deepEqual(heads.slice(0, 3), ["Appearance", "Themes", "Customize the active theme"]);
 });
 
 test("Plugins: switching sends PUT, clears the reason, and a refused switch goes back with a message", async () => {
@@ -455,7 +522,7 @@ test("Plugins: switching sends PUT, clears the reason, and a refused switch goes
   assert.deepEqual(s.writes().map((c) => [c.method, c.path, c.body]), [["PUT", "/api/v1/plugins/bar", { enabled: true }]]);
   const row = s.box.querySelectorAll("section.sec .pk")[1];
   assert.doesNotMatch(row.textContent, /failed/);
-  assert.match(row.textContent, /On/);
+  assert.doesNotMatch(row.textContent, /Switched off|failed/);
   sw(2).checked = true;
   sw(2).dispatchEvent(new win.Event("change", { bubbles: true }));
   await settle();
@@ -480,6 +547,7 @@ test("Plugins: a plugin removed from the build says so; it can be switched off i
   const s = await mount("plugins", { plugins: [PLUGINS[0], gone, gone2], pluginDecls: PDECLS });
   const rows = [...s.box.querySelectorAll("section.sec .pk")];
   assert.match(rows[1].textContent, /old.*Removed from this build/);
+  assert.equal(rows[1].querySelector("input").getAttribute("aria-describedby"), "pks-old");
   const sw = (i) => rows[i].querySelector("input.sw");
   assert.equal(sw(1).disabled, false, "still on: can be turned off");
   assert.equal(sw(2).disabled, true, "off: cannot come back");
@@ -711,4 +779,26 @@ test("Appearance: a bound theme that did not load, with no name known, is said w
   const text = b.$("[role=alert]").textContent;
   assert.match(text, /The theme did not load/);
   assert.doesNotMatch(text, /The theme\s{2}/, "no empty name left in the sentence");
+});
+
+test("Appearance: options OK, list 500 or offline: the form shows and the list slot has a Retry that refetches only the list", async () => {
+  for (const error of [{ code: "internal", status: 500 }, { code: "network", status: 0 }]) {
+    const a = await mount("appearance", { fail: { "GET /api/v1/themes": error } });
+    assert.ok(a.$("form"), `form shows when the list is ${error.code}`);
+    const alert = a.$("[role=alert]");
+    assert.ok(alert, "an inline error stands where the list was");
+    assert.equal(a.$("section[aria-label=Themes]"), null);
+    const before = a.calls.length;
+    // The list works again; Retry asks for the list alone.
+    const retry = alert.querySelector("button");
+    assert.ok(retry);
+    a.calls.length = 0;
+    a.setFail("GET /api/v1/themes", null);
+    a.click(retry);
+    await settle();
+    assert.deepEqual(a.calls.map((c) => c.path), ["/api/v1/themes?lang=en"], "only the list is fetched again");
+    assert.ok(a.$("section[aria-label=Themes] .pk"), "the list is back");
+    assert.ok(a.$("form"), "the form stayed");
+    assert.ok(before > 0);
+  }
 });

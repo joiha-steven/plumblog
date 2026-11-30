@@ -1,4 +1,5 @@
 [meta]
+name = "External links"
 description = "Marks links to other sites in a post with a small arrow, and can open them in a new tab."
 
 [external]

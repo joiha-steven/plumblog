@@ -1,4 +1,5 @@
 [meta]
+name = "Tiến độ đọc"
 description = "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài."
 
 [options]

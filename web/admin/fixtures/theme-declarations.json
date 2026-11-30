@@ -2,6 +2,7 @@
   "themes": [
     {
       "name": "spring",
+      "title": "Spring",
       "version": "0.2.0",
       "description": "A calm, sans-serif theme in black and white with one accent color. Reading comes first.",
       "author": "plumblog",
@@ -11,6 +12,7 @@
     },
     {
       "name": "journal",
+      "title": "Journal",
       "version": "1.2.0",
       "description": "A narrow, serif theme for long essays, with generous margins and no sidebar.",
       "author": "Lan Pham",
@@ -147,7 +149,7 @@
       "groups": [
         {
           "key": "look",
-          "label": "Giao diện",
+          "label": "Diện mạo",
           "label_key": "options.group_look",
           "icon": "palette"
         },
@@ -269,7 +271,11 @@
     }
   },
   "description_vi": {
-    "spring": "Giao diện nhẹ nhàng, chữ không chân, đen trắng với một màu nhấn. Ưu tiên việc đọc.",
-    "journal": "Chủ đề có chân, cột chữ hẹp cho bài luận dài, lề rộng, không có cột bên."
+    "spring": "Mẫu nhẹ nhàng, chữ không chân, đen trắng với một màu nhấn. Ưu tiên việc đọc.",
+    "journal": "Mẫu có chân, cột chữ hẹp cho bài luận dài, lề rộng, không có cột bên."
+  },
+  "title_vi": {
+    "spring": "Spring",
+    "journal": "Nhật ký"
   }
 }

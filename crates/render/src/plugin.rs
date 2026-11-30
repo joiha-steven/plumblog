@@ -211,6 +211,12 @@ impl Plugin {
         self.descriptions.get(lang)
     }
 
+    /// The plugin's `meta.name` (human name) in `lang`, English as fallback.
+    #[must_use]
+    pub fn title(&self, lang: &str) -> Option<String> {
+        self.descriptions.name(lang)
+    }
+
     /// Bytes this plugin adds to the inlined stylesheet when enabled (size budget).
     #[must_use]
     pub fn css_len(&self) -> usize {

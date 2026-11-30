@@ -39,6 +39,10 @@
 .ext .pk-main > .pk-name { grid-column: 1; grid-row: 1; line-height: var(--ctl); }
 .ext > .pk-end { grid-column: 2; grid-row: 1; }
 .ext-ver { margin-inline-start: var(--sp-8); font: var(--type-mono); color: var(--muted); }
+.ext-id { font: var(--type-mono); }
+/* The id and author are short: one line with the dot on phones too (the passkey rows stack theirs). */
+.ext .pk-meta { flex-direction: row; }
+.ext .pk-meta > span + span::before { content: "\00b7"; margin-inline-end: var(--sp-8); }
 .ext-desc { font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
 .pk-end { display: flex; align-items: center; flex: none; min-height: var(--ctl); }
 .pk-end .usr-tag { margin-inline-start: 0; }

@@ -9,7 +9,7 @@ import type { OptionDeclarations, ThemeList } from "../api/model.gen";
 import { h } from "../dom";
 import { activeThemePaths, getOnce, listPath } from "../early";
 import { lang, t } from "../i18n";
-import { chunkFailed, empty, failed, forbidden, sectionTop, themeList } from "../ui";
+import { chunkFailed, empty, failed, forbidden, sectionTop, themeSlot } from "../ui";
 import { optionsForm } from "./form";
 
 // The Plugins screen reaches the form code through this chunk, as its own chunk is kept small.
@@ -38,18 +38,18 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       // side (both started at boot): the list only names themes, and any theme that did not load.
       const [r, list] = await Promise.all([loadOptions(api, "", activeThemePaths() as [string, string]), getOnce<ThemeList>(api, listPath("themes"))]);
       if (!list.ok && list.error.code === "auth.forbidden") return box.replaceChildren(forbidden());
+      // The list only names themes: when it fails the form still shows, with the error and a Retry in its place.
+      const themes = themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes")));
       // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
       if (!r.ok && r.error.code === "theme.unavailable") {
-        return box.replaceChildren(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined), ...(list.ok ? [themeList(list.value.themes)] : []));
+        return box.replaceChildren(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined), themes);
       }
-      if (!list.ok) return box.replaceChildren(failed(list.error, load));
       if (!r.ok) return box.replaceChildren(failed(r.error, load));
-      const themes = themeList(list.value.themes);
       const path = `/api/v1/themes/${enc(r.decls.name)}`;
       if (r.decls.options.length === 0) {
         return below(themes, empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
       }
-      below(themes, await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app" }));
+      below(themes, h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app" })));
     })().catch((e: unknown) => box.replaceChildren(chunkFailed("settings form", e, load, offline)));
   };
   load();

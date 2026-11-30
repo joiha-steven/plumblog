@@ -1,8 +1,9 @@
 [meta]
+name = "Hello"
 description = "Says hello."
 
 [hello]
-line ="{name} from a plugin"
+line = "{name} from a plugin"
 
 [options]
 group_main = "Main"

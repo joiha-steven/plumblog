@@ -1,4 +1,5 @@
 [meta]
+name = "Về đầu trang"
 description = "Nút hiện ra sau khi cuộn hết một màn hình, đưa người đọc về đầu trang."
 
 [back_to_top]

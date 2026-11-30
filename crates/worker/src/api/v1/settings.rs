@@ -318,6 +318,7 @@ pub async fn themes(ctx: &Ctx, input: &Input) -> Result<Reply> {
         let opt = |v: Option<String>| v.map_or(Out::Null, Out::Str);
         object(&[
             ("name", Out::Str(name.to_owned())),
+            ("title", opt(t.and_then(|t| t.title(lang)))),
             (
                 "version",
                 opt(t.and_then(|t| t.version()).map(str::to_owned)),
@@ -478,6 +479,7 @@ impl PluginRow {
         let state = self.state.as_ref();
         object(&[
             ("name", Out::Str(self.name.clone())),
+            ("title", opt(meta.and_then(|m| m.title.as_ref()))),
             ("version", opt(meta.map(|m| &m.version))),
             (
                 "description",
@@ -565,6 +567,7 @@ mod tests {
     fn meta(name: &str) -> PluginMeta {
         PluginMeta {
             name: name.into(),
+            title: Some(format!("{name} title")),
             version: "1.0.0".into(),
             description: Some(format!("{name} text")),
             author: None,
@@ -591,6 +594,7 @@ mod tests {
         assert!(json.contains(r#""updated_at":null"#), "{json}");
         assert!(json.contains(r#""available":true"#), "{json}");
         assert!(json.contains(r#""description":"toc text""#), "{json}");
+        assert!(json.contains(r#""title":"toc title""#), "{json}");
         assert!(json.contains(r#""author":null"#), "{json}");
         // Stored and bundled: one row with both; stored but gone: after, unavailable.
         let rows = merge_plugins(
@@ -606,6 +610,7 @@ mod tests {
         assert!(json.contains(r#""available":false"#), "{json}");
         assert!(json.contains(r#""version":null"#), "{json}");
         assert!(json.contains(r#""description":null"#), "{json}");
+        assert!(json.contains(r#""title":null"#), "{json}");
         assert!(json.contains(r#""enabled":true"#), "{json}");
     }
 

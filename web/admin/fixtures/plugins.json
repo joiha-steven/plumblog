@@ -2,6 +2,7 @@
   "plugins": [
     {
       "name": "back-to-top",
+      "title": "Back to top",
       "version": "0.1.0",
       "description": "A button that appears after one screen of scrolling and takes the reader back to the top.",
       "author": "plumblog",
@@ -12,6 +13,7 @@
     },
     {
       "name": "external-links",
+      "title": "External links",
       "version": "0.1.0",
       "description": "Marks links to other sites in a post with a small arrow, and can open them in a new tab.",
       "author": "plumblog",
@@ -22,6 +24,7 @@
     },
     {
       "name": "reading-progress",
+      "title": "Reading progress",
       "version": "0.1.0",
       "description": "A thin bar at the top of each post that fills as the reader scrolls through it.",
       "author": "plumblog",
@@ -32,6 +35,7 @@
     },
     {
       "name": "newsletter",
+      "title": null,
       "version": null,
       "description": null,
       "author": null,
@@ -516,5 +520,10 @@
     "back-to-top": "Nút hiện ra sau khi cuộn hết một màn hình, đưa người đọc về đầu trang.",
     "external-links": "Đánh dấu các liên kết sang trang khác trong bài bằng một mũi tên nhỏ, và có thể mở chúng trong thẻ mới.",
     "reading-progress": "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài."
+  },
+  "title_vi": {
+    "back-to-top": "Về đầu trang",
+    "external-links": "Liên kết ra ngoài",
+    "reading-progress": "Tiến độ đọc"
   }
 }

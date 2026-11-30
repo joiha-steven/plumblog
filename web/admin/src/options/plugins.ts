@@ -17,7 +17,8 @@ const core = (): Promise<typeof import("./index")> => import("./index");
 
 const enc = encodeURIComponent;
 
-export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean): void {
+/** `canManage`: the signed-in role holds plugin.manage; without it the list is read-only and no options form is drawn. */
+export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean, canManage = true): void {
   const load = (): void => {
     // The heading settings.ts drew stays; only what is under it changes.
     const { below } = sectionTop(box, t("admin.settings.plugins"), t("admin.options.plugins_hint"));
@@ -26,7 +27,7 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean)
       if (r.value.plugins.length === 0) {
         return below(empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }), pluginsHint());
       }
-      below(...pluginList(api, r.value.plugins, offline));
+      below(...pluginList(api, r.value.plugins, offline, canManage));
     });
   };
   load();
@@ -34,17 +35,23 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean)
 
 const pluginsHint = (): HTMLElement => h("p", { class: "hint" }, ...withCode((a) => t("admin.options.plugins_add", a), { folder: "plugins/", command: "blog deploy" }));
 
-function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean): HTMLElement[] {
+function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean): HTMLElement[] {
   const switches: { sw: HTMLInputElement; busy: boolean; p: PluginInfo }[] = [];
   const rows = plugins.map((p) => {
-    const state = h("span", { id: `plg-state-${p.name}` });
+    // Only the exceptional states get a line; on/off is the switch itself.
+    const state = h("div", { class: "pk-meta", id: `pks-${p.name}` });
     const err = h("span", { class: "err", role: "alert" });
     err.hidden = true;
-    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-labelledby": `plg-${p.name}`, "aria-describedby": state.id });
+    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-labelledby": `pkn-${p.name}` });
     const me = { sw, busy: false, p };
     switches.push(me);
     const paint = (): void => {
-      state.textContent = !p.available ? t("admin.options.plugin_removed") : p.enabled ? t("admin.options.on") : p.disabled_reason ? t("admin.options.plugin_reason", { reason: p.disabled_reason }) : t("admin.options.off");
+      // disabled_reason is free text from storage: never shown, only its presence.
+      const line = !p.available ? t("admin.options.plugin_removed") : !p.enabled && p.disabled_reason ? t("admin.options.plugin_auto_off") : "";
+      state.replaceChildren(...(line ? [h("span", {}, line)] : []));
+      state.hidden = line === "";
+      if (line) sw.setAttribute("aria-describedby", state.id);
+      else sw.removeAttribute("aria-describedby");
     };
     paint();
     sw.addEventListener("change", () => {
@@ -62,14 +69,14 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean): HT
           sw.checked = !want;
           // The reason lives in the form chunk; if that is gone too, the plain line still says it.
           const why = await core().then((c) => c.explain(r.error), (e: unknown) => (console.error("admin: plugin form code failed to load", e), ""));
-          err.textContent = `${t("admin.options.plugin_failed", { name: p.name })} ${why}`.trim();
+          err.textContent = `${t("admin.options.plugin_failed", { name: p.title ?? p.name })} ${why}`.trim();
           err.hidden = false;
         }
         paint();
         follow();
       })();
     });
-    return extRow({ id: `plg-${p.name}`, name: p.name, version: p.version, description: p.description, author: p.author, state, extra: err, end: h("label", { class: "sw-hit" }, sw) });
+    return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra: err, end: h("label", { class: "sw-hit" }, sw) });
   });
   // A switch cannot be flipped while its write is out or the connection is down.
   let seen = false;
@@ -81,12 +88,12 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean): HT
       return;
     }
     // A plugin removed from the build can be switched off if it is stored on, never back on (the API answers 404).
-    for (const s of switches) s.sw.disabled = s.busy || offline() || (!s.p.available && !s.p.enabled);
+    for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || (!s.p.available && !s.p.enabled);
   };
   addEventListener("online", follow);
   addEventListener("offline", follow);
 
-  const list = h("section", { class: "sec", "aria-label": t("admin.settings.plugins") }, h("div", { class: "pk-list", role: "list" }, ...rows), pluginsHint());
+  const list = h("section", { class: "sec", "aria-label": t("admin.settings.plugins") }, h("div", { class: "pk-list", role: "list" }, ...rows), canManage ? pluginsHint() : h("p", { class: "hint" }, t("admin.options.plugins_owner_only")));
   const panel = h("div", { role: "group" });
   const cache = new Map<string, HTMLElement>();
   const show = (name: string): void => {
@@ -109,9 +116,9 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean): HT
   };
   // A plugin removed from the build has no declarations to show.
   const names = plugins.filter((p) => p.available).map((p) => p.name);
-  const first = names[0] ?? "";
+  const first = canManage ? (names[0] ?? "") : "";
   if (first) show(first);
   follow();
-  const picker = names.length > 1 ? seg(t("admin.options.plugin_pick"), names, first, (n) => n, show) : null;
+  const picker = canManage && names.length > 1 ? seg(t("admin.options.plugin_pick"), names, first, (n) => n, show) : null;
   return [list, picker ? h("div", { class: "sec" }, picker) : null, first ? panel : null].filter((x): x is HTMLElement => x !== null);
 }

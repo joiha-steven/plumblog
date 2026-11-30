@@ -378,6 +378,8 @@ const THEME_LIST: &[Prop] = &[list("themes", Ty::Shape("theme_info"))];
 /// `available` is false only for a pushed theme that did not load (the default renders).
 const THEME_INFO: &[Prop] = &[
     p("name", Ty::Str),
+    // `meta.name` from its own locales in `?lang=`; `name` is the id (folder).
+    nullable("title", Ty::Str),
     nullable("version", Ty::Str),
     nullable("description", Ty::Str),
     nullable("author", Ty::Str),
@@ -394,6 +396,8 @@ const PLUGIN_LIST: &[Prop] = &[list("plugins", Ty::Shape("plugin_info"))];
 /// bundled plugin that was never switched.
 const PLUGIN_INFO: &[Prop] = &[
     p("name", Ty::Str),
+    // `meta.name` from its own locales in `?lang=`; `name` is the id (folder).
+    nullable("title", Ty::Str),
     nullable("version", Ty::Str),
     nullable("description", Ty::Str),
     nullable("author", Ty::Str),

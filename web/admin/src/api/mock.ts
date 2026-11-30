@@ -28,7 +28,7 @@
  * values and plugin states are kept in memory; declarations answer in `?lang=` (English and Vietnamese fixtures).
  * `?mock=empty` leaves no plugins and every option at its default. `?options=` forces `invalid` (writing `excerpt_words`
  * or a plugin's `heading` fails with 400 `input.invalid`), `unavailable` (the bound theme did not load: the list says so, its
- * declarations answer 409 `theme.unavailable`), `bare` (a theme with no options) or `plugin-error` (switching a plugin fails).
+ * declarations answer 409 `theme.unavailable`), `bare` (a theme with no options), `plugin-error` (switching a plugin fails) or `list-error` (only the theme list fails).
  *
  * People and invitations (`/api/v1/users`, `/api/v1/invites`, Settings): in memory from fixtures/users.json
  * (`?mock=empty`: only you, no invitations; `?role=writer`: 403). The last-owner rule is the server's.
@@ -252,7 +252,8 @@ interface OptionState {
 const optionStates = new WeakMap<URLSearchParams, OptionState>();
 
 /** Like the API's `?lang=`: a description in Vietnamese when the fixture has one, else as stored (English). */
-const translated = <X extends { name: string; description: string | null }>(x: X, vi: Record<string, string>, l: string): X => (l === "vi" && vi[x.name] ? { ...x, description: vi[x.name] ?? null } : x);
+const translated = <X extends { name: string; title: string | null; description: string | null }>(x: X, vi: Record<string, string>, titles: Record<string, string>, l: string): X =>
+  l === "vi" ? { ...x, description: vi[x.name] ?? x.description, title: titles[x.name] ?? x.title } : x;
 
 /** `/api/v1/themes[...]` and `/api/v1/plugins[...]`; undefined for any other path. */
 async function optionsCall<T>(params: URLSearchParams, method: Method, path: string, body: Body): Promise<Result<T> | undefined> {
@@ -285,11 +286,13 @@ async function optionsCall<T>(params: URLSearchParams, method: Method, path: str
   }
   const { values: optionValues, plugins } = state;
   if (kind === "themes" && name === undefined) {
-    const themes = (structuredClone(themeFixtures.themes) as ThemeInfo[]).map((x) => translated(x, themeFixtures.description_vi, l));
-    if (flag === "unavailable") themes.push({ name: "gazette", version: null, description: null, author: null, active: false, source: "pushed", available: false });
+    // `?options=list-error`: only the theme list fails, the active theme's form still loads.
+    if (flag === "list-error") return fail("internal", 500);
+    const themes = (structuredClone(themeFixtures.themes) as ThemeInfo[]).map((x) => translated(x, themeFixtures.description_vi, themeFixtures.title_vi, l));
+    if (flag === "unavailable") themes.push({ name: "gazette", title: null, version: null, description: null, author: null, active: false, source: "pushed", available: false });
     return done({ themes });
   }
-  if (kind === "plugins" && name === undefined) return writer ? fail("auth.forbidden", 403) : done({ plugins: plugins.map((x) => translated(x, pluginFixtures.description_vi, l)) });
+  if (kind === "plugins" && name === undefined) return done({ plugins: plugins.map((x) => translated(x, pluginFixtures.description_vi, pluginFixtures.title_vi, l)) });
   if (kind === "plugins" && what === undefined && method === "PUT") {
     if (writer) return fail("auth.forbidden", 403);
     const p = plugins.find((x) => x.name === name);

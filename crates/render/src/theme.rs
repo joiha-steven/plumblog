@@ -242,37 +242,57 @@ const FALLBACK_LANG: &str = "en";
 /// Locale key holding a theme's or plugin's one-line description (not a manifest field, so
 /// it is translated like any other text).
 pub(crate) const DESCRIPTION_KEY: &str = "meta.description";
+/// A theme's or plugin's human name in its own locales (the folder name is its id).
+pub(crate) const NAME_KEY: &str = "meta.name";
 
 /// `meta.description` per language, from the extension's own locale files only (a theme that
 /// borrows the default theme's keys does not borrow its description).
 #[derive(Default)]
-pub(crate) struct Descriptions(BTreeMap<String, String>);
+pub(crate) struct Descriptions {
+    description: BTreeMap<String, String>,
+    name: BTreeMap<String, String>,
+}
 
 impl Descriptions {
     pub(crate) fn from_strings(strings: &BTreeMap<String, HashMap<String, String>>) -> Self {
-        Self(
+        let pick = |key: &str| {
             strings
                 .iter()
-                .filter_map(|(l, s)| Some((l.clone(), s.get(DESCRIPTION_KEY)?.clone())))
-                .collect(),
-        )
+                .filter_map(|(l, s)| Some((l.clone(), s.get(key)?.clone())))
+                .collect()
+        };
+        Self {
+            description: pick(DESCRIPTION_KEY),
+            name: pick(NAME_KEY),
+        }
     }
 
-    /// In `lang` (`vi_VN`, `vi-vn`: then `vi`), else English, else `None`.
+    /// `meta.description` in `lang` (`vi_VN`, `vi-vn`: then `vi`), else English, else `None`.
     pub(crate) fn get(&self, lang: &str) -> Option<String> {
-        let lang = lang.to_ascii_lowercase().replace('_', "-");
-        let primary = lang.split('-').next().unwrap_or_default();
-        [lang.as_str(), primary, FALLBACK_LANG]
-            .into_iter()
-            .find_map(|l| self.0.get(l))
-            .cloned()
+        in_lang(&self.description, lang)
     }
+
+    /// `meta.name`, the human name, with the same fallbacks.
+    pub(crate) fn name(&self, lang: &str) -> Option<String> {
+        in_lang(&self.name, lang)
+    }
+}
+
+fn in_lang(map: &BTreeMap<String, String>, lang: &str) -> Option<String> {
+    let lang = lang.to_ascii_lowercase().replace('_', "-");
+    let primary = lang.split('-').next().unwrap_or_default();
+    [lang.as_str(), primary, FALLBACK_LANG]
+        .into_iter()
+        .find_map(|l| map.get(l))
+        .cloned()
 }
 
 /// What the installed list shows of a bundled plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginMeta {
     pub name: String,
+    /// `meta.name` in the asked language; `None` when the plugin has none.
+    pub title: Option<String>,
     pub version: String,
     pub description: Option<String>,
     pub author: Option<String>,
@@ -454,6 +474,12 @@ impl Theme {
         self.shared.descriptions.get(lang)
     }
 
+    /// The theme's `meta.name` (human name) in `lang`, English as fallback.
+    #[must_use]
+    pub fn title(&self, lang: &str) -> Option<String> {
+        self.shared.descriptions.name(lang)
+    }
+
     /// Name, version, author and description (in `lang`) of each bundled plugin that loaded,
     /// ordered by name.
     #[must_use]
@@ -464,6 +490,7 @@ impl Theme {
             .iter()
             .map(|p| PluginMeta {
                 name: p.name.clone(),
+                title: p.descriptions.name(lang),
                 version: p.version.clone(),
                 description: p.descriptions.get(lang),
                 author: p.author.clone(),

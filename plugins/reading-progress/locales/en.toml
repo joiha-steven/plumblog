@@ -1,4 +1,5 @@
 [meta]
+name = "Reading progress"
 description = "A thin bar at the top of each post that fills as the reader scrolls through it."
 
 [options]

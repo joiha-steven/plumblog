@@ -82,22 +82,29 @@ async function mcp(method, params) {
 test("the theme list shows the embedded default theme, active", async () => {
   const { themes } = shaped("theme_list", await get("/api/v1/themes"));
   const version = theme("theme.toml").match(/^version = "(.*)"$/m)[1];
-  const description = (lang) => theme(`locales/${lang}.toml`).match(/^\[meta\]\n(?:#.*\n)?description = "(.*)"$/m)[1];
+  // `key` of the theme's own `[meta]` table in `locales/<lang>.toml`.
+  const meta = (lang, key) => {
+    const table = theme(`locales/${lang}.toml`).match(/^\[meta\]\n([\s\S]*?)(?=^\[)/m)[1];
+    return table.match(new RegExp(`^${key} = "(.*)"$`, "m"))[1];
+  };
+  const description = (lang) => meta(lang, "description");
   assert.deepEqual(themes, [
-    { name: "spring", version, description: description("en"), author: "plumblog", active: true, source: "embedded", available: true },
+    { name: "spring", title: meta("en", "name"), version, description: description("en"), author: "plumblog", active: true, source: "embedded", available: true },
   ]);
   // Any signed-in caller, like theme option values.
   shaped("theme_list", await get("/api/v1/themes", WRITER));
   // Description in the asked language, English for one the theme lacks.
   const vi = shaped("theme_list", await get("/api/v1/themes?lang=vi_VN")).themes[0];
   assert.equal(vi.description, description("vi"));
+  assert.equal(vi.title, "Spring");
   assert.equal(shaped("theme_list", await get("/api/v1/themes?lang=fr")).themes[0].description, description("en"));
 });
 
 // The bundled plugins are the folders of plugins/, each with `[meta] description` in its locales.
 const bundled = readdirSync(new URL("../../plugins/", import.meta.url), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
-const pluginDescription = (name, lang) =>
-  /^description = "(.*)"$/m.exec(readFileSync(new URL(`../../plugins/${name}/locales/${lang}.toml`, import.meta.url), "utf8"))[1];
+const pluginMeta = (name, lang, key) =>
+  new RegExp(`^${key} = "(.*)"$`, "m").exec(readFileSync(new URL(`../../plugins/${name}/locales/${lang}.toml`, import.meta.url), "utf8"))[1];
+const pluginDescription = (name, lang) => pluginMeta(name, lang, "description");
 
 test("the plugin list names every bundled plugin, off until enabled, for any signed-in caller", async () => {
   assert.ok(bundled.length >= 3, "the sample plugins are bundled");
@@ -107,6 +114,9 @@ test("the plugin list names every bundled plugin, off until enabled, for any sig
   // Description in the asked language, for writers too.
   const vi = shaped("plugin_list", await get("/api/v1/plugins?lang=vi", WRITER)).plugins;
   assert.deepEqual(vi.map((p) => p.description), bundled.map((n) => pluginDescription(n, "vi")));
+  // The human name is the package's own `meta.name`, translated too.
+  assert.deepEqual(en.map((p) => p.title), bundled.map((n) => pluginMeta(n, "en", "name")));
+  assert.deepEqual(vi.map((p) => p.title), bundled.map((n) => pluginMeta(n, "vi", "name")));
   refused(await get("/api/v1/plugins", null), 401, "auth.unauthenticated");
 });
 

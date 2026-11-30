@@ -693,7 +693,7 @@ fn declarations_carry_text_in_the_asked_language_with_english_behind() {
         .collect();
     assert_eq!(values, ["writer"]);
     assert_eq!(vi["groups"][0]["key"], "look");
-    assert_eq!(vi["groups"][0]["label"], "Giao di\u{1ec7}n");
+    assert_eq!(vi["groups"][0]["label"], "Di\u{1ec7}n m\u{1ea1}o");
     assert_eq!(vi["groups"][0]["icon"], "palette");
 
     // A region tag finds its language; an unknown language gets English and says so.
@@ -865,8 +865,8 @@ fn bundled_plugins_have_a_readme_and_a_description_in_both_languages() {
             let path = format!("locales/{lang}.toml");
             let text = &files.iter().find(|(p, _)| *p == path).unwrap().1;
             assert!(
-                text.contains("[meta]\ndescription = \""),
-                "{name}/{lang}: [meta] description"
+                text.contains("[meta]\nname = \"") && text.contains("\ndescription = \""),
+                "{name}/{lang}: [meta] name and description"
             );
         }
     }
@@ -882,7 +882,7 @@ fn author_and_description_come_from_manifest_and_locales() {
         theme
             .description("vi")
             .unwrap()
-            .starts_with("Giao di\u{1ec7}n")
+            .starts_with("M\u{1eab}u nh\u{1eb9}")
     );
     assert!(theme.description("fr").unwrap().starts_with("A calm"));
     let metas = |lang: &str| theme.plugin_meta(lang);
@@ -895,17 +895,27 @@ fn author_and_description_come_from_manifest_and_locales() {
         Some("Hello in vi.")
     );
     assert_eq!(metas("fr")[0].description.as_deref(), Some("Says hello."));
+    // The human name is `meta.name`, English behind a language that lacks it.
+    assert_eq!(en.title.as_deref(), Some("Hello"));
+    assert_eq!(metas("vi")[0].title.as_deref(), Some("Hello"));
+    assert_eq!(theme.title("vi").as_deref(), Some("Spring"));
 
     // No author, no description: both are None.
     let bare = edit(&hello(), "plugin.toml", |t| {
         t.replace("author = \"Test Author\"\n", "")
     });
     let bare = edit(&bare, "locales/en.toml", |t| {
-        t.replace("[meta]\ndescription = \"Says hello.\"\n", "")
+        t.replace(
+            "[meta]\nname = \"Hello\"\ndescription = \"Says hello.\"\n",
+            "",
+        )
     });
     let bare = edit(&bare, "locales/vi.toml", |t| {
         t.replace("[meta]\ndescription = \"Hello in vi.\"\n", "")
     });
     let p = plugin(&bare).unwrap();
-    assert_eq!((p.author(), p.description("en")), (None, None));
+    assert_eq!(
+        (p.author(), p.description("en"), p.title("en")),
+        (None, None, None)
+    );
 }
