@@ -375,7 +375,7 @@ Node.js is a contributor-only tool (wrangler, Playwright, Lighthouse). Users nev
 | JS entry `crates/worker/js/entry.mjs`, gzip as shipped, whole-line comments stripped by `scripts/worker-entry` (parsed by every fresh isolate; `scripts/check` prints the size; 2 KiB until the R2 page read path) | <= 3 KiB |
 | Reader page JS | 0 KB by default, <= 5 KB with theme toggle and TOC |
 | Reader page CSS (inlined) | <= 15 KB |
-| Admin shell JS (every admin page: `app.js`, the chunks it imports statically and the largest UI text module), gzip | <= 35 KB |
+| Admin shell JS (every admin page: `app.js`, the chunks it imports statically and the largest UI text module), gzip | <= 33 KB |
 | Admin lazy chunk (editor, ...), gzip, each | <= 110 KB |
 | Admin auth part (sign-in, setup, invite, account: their chunks and what they import, minus the shell), gzip | <= 12 KB |
 | Admin CSS, gzip | <= 20 KB |

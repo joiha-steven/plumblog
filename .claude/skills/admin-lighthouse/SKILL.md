@@ -84,6 +84,12 @@ time: here removing 60 KB of unused font preloads moved LCP 1.8 s to 1.2 s, more
 
 - Only the performance category is the goal. SEO shows 54 by design (`noindex` on the admin).
 - localhost is HTTP/1.1 (6 connections per origin); production is HTTP/2. Scores can differ there.
+  The shell is 12 requests (CSS, app.js, the locale, 9 shared chunks), so Lantern queues them in
+  2-3 waves; each extra early request (e.g. preloading a screen's chunk from the Worker) can cost
+  a wave instead of saving one: it made People 100 -> 99 in #229 and was dropped.
+- The locale chunk `i18n/<lang>.js` is already modulepreloaded from the HTML head (`admin.rs`).
+  Its cost is size, not discovery: 13.4 KB gzip ends at ~1.36 s simulated, the LCP floor of
+  every screen (#229).
 - Editor FCP is noisy (1.1 s or 2.2 s between identical runs); judge it over 3+ runs.
 - Run only one `scripts/worker-test` or `scripts/check` at a time (shared ports and target dirs).
 - Shut the server down afterwards by the PID you started it with (`kill $!` right after the `&`).
