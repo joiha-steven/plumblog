@@ -516,7 +516,7 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
       assert.equal(tiny.r.status, 201, tiny.r.text);
       const create = await measure(as, "POST", "/api/v1/posts", { lang: "en", slug, title, markdown: md, client_id: randomUUID() });
       assert.equal(create.r.status, 201, create.r.text);
-      // Tags come from the tag field, not autosave: set once here, not measured.
+      // A save sends tags only when they changed (editor/meta.ts diffFields): set once here, so the measured saves are text-only.
       const tagged = await api("PATCH", `/api/v1/posts/${create.r.json.id}`, { ...site(as), body: { expected_version: create.r.json.version, tags }, on: free });
       assert.equal(tagged.status, 200, tagged.text);
       const sentence = await measure(as, "PATCH", `/api/v1/posts/${tagged.json.id}`, { expected_version: tagged.json.version, title, markdown: body("\n\nAnd then the rain came down over the hills.") });

@@ -31,6 +31,9 @@ function localeTable(lang) {
 }
 const en = localeTable("en");
 
+// The test passes all English text as core, so the area files (loadArea) have nothing to add.
+const allLoaded = async () => ({ messages: {}, fallback: {} });
+
 const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
@@ -124,7 +127,7 @@ const ACTIVE = { name: "spring", version: "0.2.0", description: null, author: nu
 
 /** `routes` maps "METHOD path" to a result; GETs of the lists default to the fixtures above. */
 async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, plugins = [], pluginDecls = {}, pluginStored = {}, offline: off = false, fail = {}, hold = false, mod = m } = {}) {
-  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, allLoaded);
   let offline = off;
   const calls = [];
   let release;
@@ -352,7 +355,7 @@ test("Appearance: a theme with no options, a failed load and a retry", async () 
   assert.equal(none.$("form"), null);
 
   let fails = true;
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
   const calls = [];
   const api = {
     call: async (method, path) => {
@@ -484,7 +487,7 @@ test("Plugins and Appearance: every element id in the document is unique, even f
 test("Plugins: with a Vietnamese UI and an English stored reason, no English reason text shows", async () => {
   // The real Vietnamese text, so the check covers vi.toml itself.
   const vi = localeTable("vi");
-  m.initI18n({ nonce: "", site: "S", lang: "vi", langs: ["vi"] }, { messages: vi, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "vi", langs: ["vi"] }, { messages: vi, fallback: en }, allLoaded);
   const box = document.createElement("div");
   document.body.append(box);
   const api = { call: async (_m, path) => (path.startsWith("/api/v1/plugins?") ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
@@ -492,11 +495,11 @@ test("Plugins: with a Vietnamese UI and an English stored reason, no English rea
   await settle();
   assert.ok(box.textContent.includes(vi["admin.options.plugin_auto_off"]));
   assert.doesNotMatch(box.textContent, /it failed/);
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, allLoaded);
 });
 
 test("Plugins: a principal without plugin.manage reads the list, every switch is off, one plain line, no options forms", async () => {
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
   const box = document.createElement("div");
   document.body.append(box);
   const calls = [];
@@ -651,7 +654,7 @@ test("Plugins: no plugins is an empty state, a failed list can be retried", asyn
 });
 
 test("Appearance: the active theme is asked for by the alias, beside the list, all three out at once", async () => {
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
   const calls = [];
   const api = {
     call: async (method, path) => {
@@ -728,8 +731,66 @@ async function freshSplit() {
   };
   const hide = (f) => renameSync(join(d, f), join(d, `${f}.hidden`));
   const show = (f) => renameSync(join(d, `${f}.hidden`), join(d, f));
-  return { mod: await import(join(d, "stdin.js")), extra: find(/var MORE\b|const MORE\b/, "extra chunk"), core: find(/async function loadOptions/, "options chunk"), hide, show };
+  return {
+    mod: await import(join(d, "stdin.js")),
+    extra: find(/var MORE\b|const MORE\b/, "extra chunk"),
+    core: find(/async function loadOptions/, "options chunk"),
+    form: find(/async function optionsForm/, "form chunk"),
+    text: (f) => readFileSync(join(d, f), "utf8"),
+    hide,
+    show,
+  };
 }
+
+// The Appearance chunk must stay under one TCP window (scripts/admin-build only warns): the form
+// code is its own chunk, asked for once the theme list can be drawn.
+test("the split keeps the form code out of the Appearance (options) chunk", async () => {
+  const sp = await freshSplit();
+  assert.notEqual(sp.core, sp.form);
+  assert.doesNotMatch(sp.text(sp.core), /function optionsForm\b/, "options/index.ts must import form.ts lazily");
+  // Nor as a static dependency of it (esbuild keeps a shared module in its own chunk, imported up front).
+  assert.ok(!sp.text(sp.core).includes(`from "./${sp.form}"`), "the options chunk must not import the form chunk statically");
+  assert.ok(sp.text(sp.core).includes(`import("./${sp.form}")`), "the options chunk asks for the form chunk lazily");
+});
+
+test("Appearance (split build): the form chunk gone says so, logs, and Try again draws the form; online it reloads", async () => {
+  const sp = await freshSplit();
+  sp.hide(sp.form);
+  await quiet(async (log) => {
+    const a = await mount("appearance", { mod: sp.mod, offline: true });
+    assert.match(a.$("[role=alert]").textContent, /Can't reach the blog/);
+    assert.equal(a.$(".skel"), null, "no skeleton left behind");
+    assert.ok(log.some((l) => /settings form failed to load/.test(l)), "logged for the next agent");
+    sp.show(sp.form);
+    a.click([...a.box.querySelectorAll("button")].find((b) => b.textContent === "Try again"));
+    await settle();
+    assert.ok(a.$("form #app-title"), "retry draws the form");
+  });
+  const sp2 = await freshSplit();
+  sp2.hide(sp2.form);
+  let reloads = 0;
+  Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
+  await quiet(async () => {
+    const b = await mount("appearance", { mod: sp2.mod });
+    b.click([...b.box.querySelectorAll("button")].find((x) => x.textContent === "Try again"));
+  });
+  assert.equal(reloads, 1);
+});
+
+test("Plugins (split build): the form chunk gone says so, logs, and Try again draws the form", async () => {
+  const sp = await freshSplit();
+  sp.hide(sp.form);
+  await quiet(async (log) => {
+    const s = await mount("plugins", { mod: sp.mod, plugins: PLUGINS, pluginDecls: PDECLS, offline: true });
+    const panel = [...s.box.querySelectorAll("div[role=group]")].at(-1);
+    assert.match(panel.textContent, /Can't reach the blog/);
+    assert.ok(log.some((l) => /plugin options failed to load/.test(l)));
+    sp.show(sp.form);
+    s.click([...panel.querySelectorAll("button")].find((b) => b.textContent === "Try again"));
+    await settle();
+    assert.ok(panel.querySelector("form"), "retry draws the form");
+  });
+});
 
 const quiet = async (fn) => {
   const orig = console.error;
@@ -796,7 +857,7 @@ test("Plugins (split build): the options chunk gone says so and retries; a refus
 test("Plugins: the heading drawn early stays through the load", async () => {
   const box = document.createElement("div");
   document.body.append(box);
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
   const api = { call: async (_m, path) => (path === "/api/v1/plugins?lang=en" ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
   m.mountSettings(box, api, { role: "owner", offline: () => false, section: "plugins" });
   const head = box.querySelector("header.sec");

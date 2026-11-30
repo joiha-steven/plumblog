@@ -46,7 +46,9 @@ per token: wait a minute. `api.daily_write_limit` (429) when the token's writes 
 sooner. `media.daily_quota` (429) when today's uploads would pass `upload_daily_bytes`: the
 error has `limit_bytes`, `left_bytes` and `resets_at` (ms, next 00:00 UTC); the site owner can
 raise it with the setting `upload_daily_bytes`, from a signed-in session only, never with an
-API token (`blog guide site`).
+API token (`blog guide site`). `GET /api/v1/media/usage` (tool `media_usage`, needs `media.upload`)
+answers `used_bytes`, `limit_bytes`, `left_bytes` and `resets_at` for today, so an uploader can
+check the room before sending.
 
 ## Check it
 

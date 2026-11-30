@@ -33,7 +33,8 @@ Images: from the export's uploads folder, or download the URLs the posts use.
    the Worker does not resize, so imported images are served at full weight until you do.
 4. Posts: convert the body to Markdown, rewrite image and internal links with the maps, then
    `POST /api/v1/posts` with the old `slug` (folded to `a-z0-9-`), `lang`, `title`,
-   `excerpt`, `tags`, `kind`, and status: published posts as `published` with the original
+   `excerpt` (only one the old site's author wrote; left out, it is cut from the body), `tags`,
+   `kind`, and status: published posts as `published` with the original
    `published_at` (UTC ms), drafts as `draft`. Keep a log: old id, new id, outcome.
 5. Old URLs: for each post whose old path differs from `/<slug>`, an owner token adds
    `PUT /api/v1/redirects` `{"from": "/2019/05/old-slug/", "to": "/old-slug"}`.
@@ -42,9 +43,8 @@ Images: from the export's uploads folder, or download the URLs the posts use.
    the owner to press "Make sizes" in the admin's media library), a `media.missing_sizes` notice
    on a post is a to-do, and every failure in the log is explained to the owner.
 
-Pace: writes count against `write_daily_rows` (default 25 000 rows a day; a post save is ~40). The
-Free plan's database takes 100 000 rows written a day, so a big import spans days: on
-`api.daily_write_limit` stop, tell the owner, resume from your log after `resets_at` (00:00 UTC).
+Pace: a post save is ~40 of `write_daily_rows` (default 25 000; Free takes 100 000 a day), so a big
+import spans days: on `api.daily_write_limit` stop, tell the owner, resume after `resets_at`.
 
 ## Converting
 

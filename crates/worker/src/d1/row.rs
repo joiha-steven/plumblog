@@ -83,6 +83,15 @@ impl Row {
         }
     }
 
+    pub fn opt_flag(&mut self) -> Result<Option<bool>> {
+        match self.opt_int()? {
+            None => Ok(None),
+            Some(0) => Ok(Some(false)),
+            Some(1) => Ok(Some(true)),
+            Some(n) => Err(self.bad("0, 1 or NULL", &JsValue::from_str(&n.to_string()))),
+        }
+    }
+
     pub fn opt_text(&mut self) -> Result<Option<String>> {
         let v = self.take()?;
         if v.is_null() || v.is_undefined() {

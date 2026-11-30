@@ -123,14 +123,7 @@ fn image_url(key: &str, value: Option<String>) -> Option<String> {
     if v.is_empty() {
         return None;
     }
-    let ok = v.len() <= 2048
-        && (v.starts_with("/media/") || v.starts_with("https://"))
-        && !v.contains("..")
-        // No escapes in a site path: `%2e%2e` would walk out of /media/ once decoded.
-        && !(v.starts_with('/') && v.contains('%'))
-        && !v
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || "\"'<>\\".contains(c));
+    let ok = plumblog_model::site_image::site_image_ok(v);
     if !ok {
         warn(&format!(
             "settings.bad_value key={key} value={v:?}: expected /media/... or an https URL"

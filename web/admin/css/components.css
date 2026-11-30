@@ -79,12 +79,25 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== Fields: wells recessed into the surface ===== */
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); align-content: start; }
 .field > .seg { justify-self: start; }
+/* A number with its unit right after it ("2 GB"): the field keeps the width, the unit its own. */
+.hint.hold { min-height: var(--hint-hold); }
+@media (max-width: 479px) { .hint.hold { min-height: var(--hint-hold-narrow); } }
+/* A hint with one action (Try again) at its end: the text wraps beside it, so the line keeps its height. */
+.hint.act { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); }
+.hint.act > .linkbtn { flex: none; }
+.with-unit { display: flex; align-items: center; gap: var(--sp-8); }
+.with-unit > .unit { flex: none; font: var(--type-field); color: var(--muted); }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-16); }
 @media (max-width: 767px) { .two { grid-template-columns: minmax(0, 1fr); } }
 .input, .select, .textarea { width: 100%; height: var(--ctl); padding: 0 var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--line-ctl); background-color: var(--well); font: var(--type-field); --raise: var(--sh-well); }
 .input.lg { height: var(--ctl-lg); }
+/* Beside a button in a .btn-row: takes the room left, and wraps below the button when there is less than a thumb-min. */
+.input.fill { flex: 1 1 var(--thumb-min); width: auto; min-width: 0; }
 .input.mono { font: var(--type-mono); }
 .textarea { height: auto; min-height: var(--area); padding: var(--sp-8) var(--sp-12); resize: vertical; }
+/* Grows with its text in whole lines (the script sets the height, 3 to 8 lines); scrolls past that. */
+.textarea.grow { min-height: 0; resize: none; overflow-y: hidden; }
+.textarea.grow.is-full { overflow-y: auto; }
 .input:hover, .select:hover, .textarea:hover, .input.is-hover, .select.is-hover { --ov: transparent; border-color: color-mix(in srgb, var(--line-ctl) 60%, var(--text)); }
 /* Date and time: the browser's own control (keyboard, screen readers, phone wheels, the locale's field order),
    in our type. Our calendar mark is drawn by the field itself, so it shows in every engine at the same spot;
@@ -114,13 +127,25 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Composite fields draw their edge inside, so the inner input keeps the full control height. */
 .prefix { display: flex; align-items: stretch; height: var(--ctl); border-radius: var(--r-10); background: var(--well); box-shadow: var(--ctl-ring), var(--sh-well); overflow: hidden; }
 /* The fixed part never shrinks or wraps: the field scrolls instead (Firefox squeezed it onto two lines). */
-.prefix span { display: grid; place-items: center; flex: none; padding: 0 0 0 var(--sp-12); color: var(--faint); font: var(--type-mono); white-space: nowrap; }
-.prefix .input { height: 100%; border: 0; box-shadow: none; background-color: transparent; padding-left: var(--sp-2); font: var(--type-mono); min-width: 0; }
+/* Its 1 px edge is a ring drawn inside, not a border: the extra --sp-1 puts its text where a bordered field's starts. */
+.prefix span { display: grid; place-items: center; flex: none; padding: 0 0 0 calc(var(--sp-12) + var(--sp-1)); color: var(--faint); font: var(--type-field-mono); white-space: nowrap; }
+.prefix .input { height: 100%; border: 0; box-shadow: none; background-color: transparent; padding-left: var(--sp-2); font: var(--type-field-mono); min-width: 0; }
 .prefix:focus-within { box-shadow: var(--signal-ring), var(--focus-ring); background: var(--surface); }
 .tags:focus-within { border-color: var(--signal); box-shadow: var(--focus-ring); }
 /* Tag field: chips inside a well. */
 .tags { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: var(--sp-4); min-height: var(--ctl); border: 1px solid var(--line-ctl); border-radius: var(--r-10); background: var(--well); box-shadow: var(--sh-well); align-items: center; }
-.tags input { border: 0; outline: 0; background: transparent; flex: 1; min-width: var(--thumb-w); height: var(--ctl-chip); padding: 0 var(--sp-4); font: var(--type-small); }
+/* Tag names still loading (editor fields.ts): the frame stays, its contents show in one go. */
+.tags.is-pending > * { visibility: hidden; }
+.tags input { border: 0; outline: 0; background: transparent; flex: 1; min-width: var(--thumb-w); height: var(--ctl-chip); padding: 0 var(--sp-4); font: var(--type-field); }
+/* A field with suggestions (the tags field): its listbox opens under it, over what follows. */
+.combo { position: relative; }
+.combo-pop { position: absolute; z-index: var(--z-pop); top: calc(100% + var(--sp-4)); left: 0; right: 0; max-height: var(--pop-h); overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-6); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
+.combo-opts { margin: 0; padding: 0; list-style: none; }
+.combo-opts .menu-item { cursor: pointer; }
+.combo-opts .menu-item, .combo-pop .hint { white-space: normal; overflow-wrap: anywhere; }
+/* A long tag name wraps: the row grows from the control height instead of spilling over the next one. */
+.combo-opts .menu-item { height: auto; min-height: var(--ctl); padding-block: var(--sp-6); }
+.combo-pop .hint { padding: var(--sp-4) var(--sp-12); }
 /* Password field with a show/hide key inside. */
 .pw { position: relative; }
 .pw .input { padding-right: calc(var(--ctl) + var(--sp-4)); }
@@ -289,6 +314,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .filters > .tag { flex: none; }
 .tag > span { overflow: hidden; text-overflow: ellipsis; }
 .tag.is-pending { visibility: hidden; }
+/* A tag deleted elsewhere, still on the post: its label says so; struck through so it reads as one to remove. */
+.tag.gone > span { color: var(--st-err); text-decoration: line-through; }
 /* Inside a column that already has the page gutter (Settings sections): no gutter of its own; on phones it bleeds to the screen edge so the row scrolls within the gutter. */
 .filters.inset { padding-inline: 0; }
 @media (max-width: 767px) { .filters.inset { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); } }
@@ -401,6 +428,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .cover img, .cover-empty { width: var(--thumb-w); height: var(--thumb-h); border-radius: var(--r-10); }
 .cover img { object-fit: cover; box-shadow: var(--line-ring); }
 .cover-empty { display: grid; place-items: center; background: var(--field); border: 1px dashed var(--line-ctl); color: var(--faint); }
+.cover-body { display: grid; gap: var(--sp-4); min-width: 0; }
+.cover-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-mono); color: var(--muted); }
 .covers { display: grid; grid-template-columns: repeat(3, var(--thumb-w)); gap: var(--sp-6); padding: var(--sp-4); }
 /* A grid that scrolls inside its popover: the padding of .covers keeps the focus ring unclipped, the negative margin keeps the tiles level with the text. */
 .covers.scroll { max-height: calc(var(--thumb-h) * 3 + var(--sp-6) * 2 + var(--sp-8)); overflow-y: auto; overscroll-behavior: contain; margin-inline: calc(-1 * var(--sp-4)); }
