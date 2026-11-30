@@ -299,6 +299,48 @@ fn width_sheets_follow_the_style_and_standard_adds_none() {
 }
 
 #[test]
+fn width_wins_over_a_style_that_sets_its_own_measure() {
+    // magazine (a draft, so offered here only) sets --measure 31 x fs; the chosen width must
+    // come after it in the cascade, and Standard keeps the style's own measure.
+    let files: Vec<(String, String)> = theme_files()
+        .into_iter()
+        .map(|(path, text)| {
+            let text = if path == "theme.toml" {
+                text.replace(
+                    "css = \"styles/magazine.css\", draft = true",
+                    "css = \"styles/magazine.css\"",
+                )
+            } else {
+                text
+            };
+            (path, text)
+        })
+        .collect();
+    let magazine = "--measure:calc(31 * var(--fs))";
+    for (width, own) in [
+        ("wide", Some("--measure:calc(36 * var(--fs))")),
+        ("standard", None),
+    ] {
+        let mut chosen = BTreeMap::new();
+        chosen.insert("style".to_owned(), serde_json::json!("magazine"));
+        chosen.insert("width".to_owned(), serde_json::json!(width));
+        let theme = load(&files, &chosen);
+        let css = theme.css();
+        let style_at = css.rfind(magazine).expect("magazine.css is in");
+        if let Some(sheet) = own {
+            let width_at = css.rfind(sheet).expect("width sheet is in");
+            assert!(
+                style_at < width_at,
+                "{width}: magazine's --measure comes after the width sheet"
+            );
+        } else {
+            assert!(!css.contains("--measure:calc(28 * var(--fs))"));
+            assert!(!css.contains("--measure:calc(36 * var(--fs))"));
+        }
+    }
+}
+
+#[test]
 fn width_sets_the_images_sizes_and_standard_keeps_the_themes() {
     let mut p = post("pics", "Pics", 1_790_942_400, false);
     p.body.html =

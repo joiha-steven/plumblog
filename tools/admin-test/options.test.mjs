@@ -462,15 +462,160 @@ test("Settings list shows Appearance and Plugins for the owner only", async () =
 });
 
 const PLUGINS = [
-  { name: "news", version: "1.0.0", description: "News bar.", author: null, enabled: true, disabled_reason: null, updated_at: 1, available: true },
-  { name: "bar", version: "1.0.0", description: null, author: "plumblog", enabled: false, disabled_reason: "it failed", updated_at: 2, available: true },
-  { name: "quiet", version: "1.0.0", description: null, author: null, enabled: false, disabled_reason: null, updated_at: 3, available: true },
+  { name: "news", version: "1.0.0", description: "News bar.", author: null, enabled: true, disabled_reason: null, updated_at: 1, available: true, missing: [] },
+  { name: "bar", version: "1.0.0", description: null, author: "plumblog", enabled: false, disabled_reason: "it failed", updated_at: 2, available: true, missing: [] },
+  { name: "quiet", version: "1.0.0", description: null, author: null, enabled: false, disabled_reason: null, updated_at: 3, available: true, missing: [] },
 ];
 const PDECLS = {
   news: DECLS("news", [opt("heading", "short_text", { default: "Join", max_len: 40 })]),
   bar: DECLS("bar", [opt("thin", "toggle", { default: false })]),
   quiet: DECLS("quiet", []),
 };
+
+// Contrast ratio of two #rrggbb colors (WCAG 2), to check the "+" stays readable on any color.
+const lum = (hex) => {
+  const n = Number.parseInt(hex.slice(1, 7), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const contrast = (a, b) => {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+const rgbHex = (rgb) => (rgb.startsWith("#") ? rgb : `#${rgb.match(/\d+/g).slice(0, 3).map((v) => Number(v).toString(16).padStart(2, "0")).join("")}`);
+const key = (el, k) => el.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+const swatches = (s, mode) => {
+  const group = s.$(`#app-accent-${mode}`).closest(".pot-row").querySelector("[role=radiogroup]");
+  return { group, theme: group.querySelectorAll("[role=radio]")[0], mine: group.querySelectorAll("[role=radio]")[1] };
+};
+
+test("Appearance: a color is a radio group per mode (the theme's color, then a custom one) with its code", async () => {
+  const s = await mount("appearance", { stored: { accent: { light: "#112233", dark: "#e2a3d2" } } });
+  const { group, theme, mine } = swatches(s, "light");
+  assert.equal(group.getAttribute("aria-labelledby"), "app-accent-light-mode");
+  assert.equal(s.$("#app-accent-light-mode").textContent, "Light");
+  assert.equal(group.querySelectorAll("[role=radio]").length, 2, "both swatches are radios of one group");
+  assert.equal(theme.getAttribute("aria-label"), "Default: #8a2d6f");
+  assert.equal(theme.style.getPropertyValue("--pot-color"), "#8a2d6f");
+  assert.deepEqual([theme.getAttribute("aria-checked"), mine.getAttribute("aria-checked")], ["false", "true"], "a stored color of its own checks the custom swatch");
+  assert.equal(mine.getAttribute("aria-label"), "Custom: #112233");
+  assert.equal(mine.style.getPropertyValue("--pot-color"), "#112233");
+  assert.deepEqual([theme.tabIndex, mine.tabIndex], [-1, 0], "roving focus: only the checked swatch is in the Tab order");
+  const picker = group.querySelector("input[type=color]");
+  assert.equal(picker.value, "#112233");
+  assert.deepEqual([picker.tabIndex, picker.getAttribute("aria-hidden")], [-1, "true"], "the hidden picker is never a Tab stop");
+  const dark = swatches(s, "dark");
+  assert.deepEqual([dark.theme.getAttribute("aria-checked"), dark.mine.getAttribute("aria-checked")], ["true", "false"], "the theme's color checks its own swatch");
+  assert.equal(dark.mine.getAttribute("aria-label"), "Custom color");
+  s.click(theme);
+  assert.equal(s.$("#app-accent-light").value, "#8a2d6f", "the theme swatch puts its color back");
+  assert.deepEqual([theme.getAttribute("aria-checked"), mine.getAttribute("aria-checked")], ["true", "false"]);
+  assert.equal(s.save().disabled, false);
+  picker.value = "#00aa00";
+  picker.dispatchEvent(new win.Event("input", { bubbles: true }));
+  assert.equal(s.$("#app-accent-light").value, "#00aa00", "the picker writes the code");
+  assert.equal(mine.getAttribute("aria-checked"), "true");
+  s.type("#app-accent-dark", "#abc");
+  assert.equal(dark.mine.style.getPropertyValue("--pot-color"), "#aabbcc", "a short code paints the custom swatch");
+  await s.submit();
+  assert.deepEqual(s.writes().map((c) => c.body.value), [{ light: "#00aa00", dark: "#abc" }]);
+});
+
+test("Appearance: arrow keys move between the swatches and select, like any radio group", async () => {
+  const s = await mount("appearance", { stored: { accent: { light: "#112233", dark: "#e2a3d2" } } });
+  document.body.append(s.box);
+  const { theme, mine } = swatches(s, "light");
+  mine.focus();
+  key(mine, "ArrowLeft");
+  assert.equal(document.activeElement, theme);
+  assert.deepEqual([theme.getAttribute("aria-checked"), s.$("#app-accent-light").value, theme.tabIndex, mine.tabIndex], ["true", "#8a2d6f", 0, -1]);
+  key(theme, "ArrowDown");
+  assert.equal(document.activeElement, mine);
+  assert.deepEqual([mine.getAttribute("aria-checked"), s.$("#app-accent-light").value], ["true", "#112233"], "back to the last custom color");
+  key(mine, "ArrowUp");
+  key(theme, "Tab");
+  assert.equal(theme.getAttribute("aria-checked"), "true", "Tab is left to the browser");
+  // With no custom color yet, an arrow only moves focus: Enter or Space then opens the picker.
+  const dark = swatches(s, "dark");
+  dark.theme.focus();
+  key(dark.theme, "ArrowRight");
+  assert.equal(document.activeElement, dark.mine);
+  assert.deepEqual([dark.theme.getAttribute("aria-checked"), s.$("#app-accent-dark").value], ["true", "#e2a3d2"]);
+});
+
+test("Appearance: an empty color code means the theme's color, not a custom one", async () => {
+  const s = await mount("appearance");
+  const { theme, mine } = swatches(s, "light");
+  s.type("#app-accent-light", "");
+  assert.deepEqual([theme.getAttribute("aria-checked"), mine.getAttribute("aria-checked")], ["true", "false"]);
+  assert.equal(s.save().disabled, true, "empty is the default: nothing to save");
+  s.type("#app-accent-light", "#123456");
+  s.type("#app-accent-light", "");
+  assert.equal(s.save().disabled, true);
+  assert.equal(s.$("#app-accent-light").closest(".pot-row").querySelector("svg").style.getPropertyValue("color"), "", "the + is plain again");
+});
+
+test("Appearance: the + on a custom color is black or white, at least 4.5:1 against it", async () => {
+  const s = await mount("appearance");
+  const plus = () => s.$("#app-accent-light").closest(".pot-row").querySelector(".pot.custom svg");
+  // Not the theme's own #8a2d6f: that one checks the theme swatch, and the "+" stays plain.
+  for (const c of ["#ffffff", "#ffff00", "#e2a3d2", "#777777", "#767676", "#3b5bdb", "#8a2d70", "#000000", "#00ff00", "#ff0000"]) {
+    s.type("#app-accent-light", c);
+    const ink = rgbHex(plus().style.getPropertyValue("color"));
+    assert.ok(contrast(ink, c) >= 4.5, `${ink} on ${c}: ${contrast(ink, c).toFixed(2)}:1`);
+  }
+});
+
+test("Appearance: the color control on a failed save, offline and without permission", async () => {
+  const forbidden = { "PUT /api/v1/themes/spring/options/accent": { code: "auth.forbidden", status: 403 } };
+  let s = await mount("appearance", { fail: forbidden });
+  s.click(swatches(s, "light").mine);
+  s.type("#app-accent-light", "#123456");
+  await s.submit();
+  assert.equal(s.$("#app-accent").getAttribute("aria-invalid"), "true");
+  assert.match(s.$("#app-accent").getAttribute("aria-describedby"), /app-accent-err/);
+  assert.match(s.$("#app-accent-err").textContent, /Only the owner/);
+  assert.equal(s.$("#app-accent-light").value, "#123456", "the choice stays on the page to try again");
+  assert.equal(swatches(s, "light").mine.getAttribute("aria-checked"), "true");
+
+  s = await mount("appearance", { fail: { "PUT /api/v1/themes/spring/options/accent": { code: "network", status: 0 } } });
+  s.type("#app-accent-light", "#123456");
+  await s.submit();
+  assert.equal(s.$("#app-accent-err").hidden, false);
+  assert.match(s.$("[role=status]").textContent, /not saved/);
+
+  s = await mount("appearance", { offline: true, stored: { accent: { light: "#112233", dark: "#e2a3d2" } } });
+  s.click(swatches(s, "light").theme);
+  assert.equal(s.$("#app-accent-light").value, "#8a2d6f", "offline, the swatches still work on the page");
+  assert.equal(s.save().disabled, true);
+  assert.match(s.$("[role=status]").textContent, /offline/i);
+});
+
+test("Appearance: one offered choice is shown as text, with nothing to pick or reset", async () => {
+  const decls = DECLS("spring", [opt("style", "choice", { default: "a", choices: choices("a") }), opt("size", "number", { default: 55 })]);
+  const s = await mount("appearance", { decls });
+  const one = s.$("#app-style");
+  assert.equal(one.tagName, "P");
+  assert.equal(one.textContent, "C a");
+  assert.equal(one.getAttribute("aria-labelledby"), "app-style-label");
+  assert.equal(one.querySelector("button"), null);
+  assert.equal(one.closest(".field").querySelector("button.linkbtn"), null);
+  s.type("#app-size", "60");
+  await s.submit();
+  assert.deepEqual(s.writes().map((c) => c.path.split("/").pop()), ["size"], "the fixed choice is never sent");
+});
+
+test("Appearance: the default line shows only once the value differs from the default", async () => {
+  const s = await mount("appearance", { stored: { size: 20 } });
+  const back = (id) => s.$(`#app-${id}-def`).parentElement;
+  assert.equal(back("title").hidden, true, "at its default: no line");
+  assert.equal(back("size").hidden, false, "a stored value of its own: Default and Reset show");
+  assert.equal(back("size").querySelector("button").disabled, false);
+  s.type("#app-title", "Other");
+  assert.equal(back("title").hidden, false, "an unsaved change shows it too");
+  s.type("#app-title", "Hello");
+  assert.equal(back("title").hidden, true);
+});
 
 test("Plugins: each plugin has a switch; only an exceptional state gets a line, and a stored reason is never shown", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
@@ -488,6 +633,18 @@ test("Plugins: each plugin has a switch; only an exceptional state gets a line, 
   assert.equal(rows[0].querySelector("input").getAttribute("role"), "switch");
 });
 
+test("Plugins: a plugin whose required Worker binding is missing says to redeploy, in the row's state line", async () => {
+  const counter = { name: "counter", title: "Counter", version: "1.0.0", description: null, author: null, enabled: true, disabled_reason: null, updated_at: 4, available: true, missing: ["STATS"] };
+  const s = await mount("plugins", { plugins: [...PLUGINS, counter], pluginDecls: PDECLS });
+  const rows = [...s.box.querySelectorAll("section.sec .pk")];
+  assert.equal(rows.length, 4);
+  assert.equal(rows[3].querySelector("input").checked, true, "still switched on");
+  assert.equal(rows[3].querySelector("#pks-counter").textContent, "Not working yet: redeploy the site with the command blog deploy.");
+  assert.equal(rows[3].querySelector("input").getAttribute("aria-describedby"), "pks-counter");
+  assert.deepEqual(rows.map((r) => /Not working yet/.test(r.textContent)), [false, false, false, true]);
+  assert.equal(rows[0].querySelector("input").getAttribute("role"), "switch");
+});
+
 test("Plugins: rows show the human title (id and author on the meta line); a plugin without one shows its id", async () => {
   const titled = PLUGINS.map((p, i) => (i === 0 ? { ...p, title: "News bar", author: "plumblog" } : p));
   const s = await mount("plugins", { plugins: titled, pluginDecls: PDECLS });
@@ -502,7 +659,7 @@ test("Plugins: rows show the human title (id and author on the meta line); a plu
 });
 
 test("Plugins and Appearance: every element id in the document is unique, even for plugins foo and state-foo", async () => {
-  const mk = (name) => ({ name, version: "1", description: null, author: null, enabled: false, disabled_reason: "x", updated_at: 1, available: true });
+  const mk = (name) => ({ name, version: "1", description: null, author: null, enabled: false, disabled_reason: "x", updated_at: 1, available: true, missing: [] });
   const dg = (n) => DECLS(n, [opt("heading", "short_text", { default: "a", max_len: 9, group: "g" })], [{ key: "g", label: "G", label_key: "g.g", icon: null }]);
   const s = await mount("plugins", { plugins: [mk("foo"), mk("state-foo")], pluginDecls: { foo: dg("foo"), "state-foo": dg("state-foo") } });
   const ids = (box) => [...box.querySelectorAll("[id]")].map((e) => e.id);
@@ -596,6 +753,36 @@ test("Plugins: switching sends PUT, clears the reason, and a refused switch goes
   assert.equal(sw(0).disabled, true, "no switching offline");
 });
 
+test("Plugins: a switch whose R2 marker was not written says so in plain words", async () => {
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/news": { code: "plugin.marker_failed", status: 503 } } });
+  const sw = s.box.querySelectorAll("section.sec .pk input.sw")[0];
+  sw.checked = false;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal(sw.checked, true, "reverted");
+  const err = s.box.querySelectorAll("section.sec .err")[0].textContent;
+  assert.match(err, /news was not changed\. The plugin could not be switched everywhere\. Try again in a moment\./);
+  assert.doesNotMatch(err, /plugin\.marker_failed/);
+});
+
+test("Plugins: after a failed switch the row shows what the server reports: a disable left off, cleanup pending", async () => {
+  const plugins = structuredClone(PLUGINS);
+  const s = await mount("plugins", { plugins, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/news": { code: "plugin.cleanup_pending", status: 503 } } });
+  const sw = s.box.querySelectorAll("section.sec .pk input.sw")[0];
+  assert.equal(sw.checked, true);
+  // What the server stored: off in settings, its marker still to remove.
+  plugins.find((p) => p.name === "news").enabled = false;
+  sw.checked = false;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.equal(sw.checked, false, "off, as the server's row says");
+  const put = s.calls.findIndex((c) => c.method === "PUT");
+  assert.ok(s.calls.slice(put + 1).some((c) => c.method === "GET" && c.path === "/api/v1/plugins?lang=en"), "the row is read again");
+  const err = s.box.querySelectorAll("section.sec .err")[0].textContent;
+  assert.match(err, /^The plugin is off in settings, but it may keep working for a while/);
+  assert.doesNotMatch(err, /was not changed/);
+});
+
 test("Plugins: one hint under the list names the folder and the deploy command; the empty state has it too", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
   const hint = s.$("section.sec p.hint");
@@ -606,7 +793,7 @@ test("Plugins: one hint under the list names the folder and the deploy command; 
 });
 
 test("Plugins: a plugin removed from the build says so; it can be switched off if stored on, never on", async () => {
-  const gone = { name: "old", version: null, description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: false };
+  const gone = { name: "old", version: null, description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: false, missing: [] };
   const gone2 = { ...gone, name: "older", enabled: false };
   const s = await mount("plugins", { plugins: [PLUGINS[0], gone, gone2], pluginDecls: PDECLS });
   const rows = [...s.box.querySelectorAll("section.sec .pk")];

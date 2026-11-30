@@ -225,9 +225,37 @@ fn a_partial_that_fails_while_rendering_is_left_out() {
     );
 }
 
+/// Broken `requires` lists and the message their load must give.
+fn bad_requires_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
+    vec![
+        (
+            edit(&hello(), "plugin.toml", |t| {
+                t.replace("version = ", "requires = [\"stats\"]\nversion = ")
+            }),
+            "requires \"stats\" is not a Worker binding name",
+        ),
+        (
+            edit(&hello(), "plugin.toml", |t| {
+                t.replace(
+                    "version = ",
+                    "requires = [\"STATS\", \"STATS\"]\nversion = ",
+                )
+            }),
+            "requires \"STATS\" twice",
+        ),
+        (
+            edit(&hello(), "plugin.toml", |t| {
+                t.replace("version = ", "requires = \"STATS\"\nversion = ")
+            }),
+            "plugin.toml.json",
+        ),
+    ]
+}
+
 /// A broken copy of the fixture and the message its load must give.
 fn bad_plugin_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
-    vec![
+    let mut cases = bad_requires_cases();
+    cases.extend([
         (
             edit(&hello(), "plugin.toml", |t| {
                 t.replace("name = \"hello\"", "name = \"other\"")
@@ -322,7 +350,8 @@ fn bad_plugin_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
                 .collect(),
             "worker.js: not part of a plugin",
         ),
-    ]
+    ]);
+    cases
 }
 
 #[test]
@@ -735,6 +764,63 @@ fn declarations_carry_text_in_the_asked_language_with_english_behind() {
     // vi.toml lacks `cover`: that one label falls back to English.
     assert_eq!(option(&hello, "cover")["label"], "Cover");
     assert!(theme.declarations(Some("nope"), "en").is_none());
+}
+
+/// The bundled `stats` plugin (plugins/stats): one inline beacon at the end of the body when
+/// enabled, nothing when not. The script's behaviour is tested in tools/theme-test.
+#[test]
+fn the_stats_plugin_puts_one_beacon_at_the_end_of_the_body() {
+    let files = dir_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/stats"));
+    let stats = Plugin::load("stats", &refs(&files), "/plugin/stats").unwrap();
+    let theme = theme_with(&spring(), vec![stats]).unwrap();
+    let on = |stored: Vec<(String, String)>| theme.with_options(&[], &[("stats".into(), stored)]).0;
+
+    let r = home(&on(vec![]));
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert_eq!(r.html.matches("<script>(function(R){").count(), 1);
+    assert_eq!(r.html.matches("/_pb/hit").count(), 1);
+    let at = r.html.find("<script>(function(R){").unwrap();
+    assert!(
+        at > r.html.find("</footer>").unwrap(),
+        "after the page content"
+    );
+    assert!(
+        r.html[at..]
+            .trim_end()
+            .ends_with("</script>\n</body>\n</html>")
+    );
+    assert!(
+        r.html.contains("})(1)</script>"),
+        "respect_dnt defaults to on"
+    );
+
+    let counted = home(&on(vec![s("respect_dnt", "false")]));
+    assert!(counted.html.contains("})(0)</script>"));
+
+    // Disabled: not a byte of it.
+    let off = home(&theme);
+    assert!(!off.html.contains("_pb/hit") && !off.html.contains("<script>(function"));
+}
+
+/// `requires` (plugin.toml): optional Worker binding names, kept in order; none by default.
+/// Whether they are bound is the Worker's call (crates/worker, `theme_runtime::missing`).
+#[test]
+fn requires_lists_worker_bindings_and_defaults_to_none() {
+    assert!(plugin(&hello()).unwrap().requires().is_empty());
+    let files = edit(&hello(), "plugin.toml", |t| {
+        t.replace(
+            "version = ",
+            "requires = [\"STATS\", \"MEDIA\"]\nversion = ",
+        )
+    });
+    let p = plugin(&files).unwrap();
+    assert_eq!(p.requires(), ["STATS", "MEDIA"]);
+    let theme = theme_with(&spring(), vec![p]).unwrap();
+    assert_eq!(theme.plugin_requires("hello"), ["STATS", "MEDIA"]);
+    assert!(theme.plugin_requires("nope").is_empty());
+    let stats = dir_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/stats"));
+    let stats = Plugin::load("stats", &refs(&stats), "/plugin/stats").unwrap();
+    assert_eq!(stats.requires(), ["STATS"], "plugins/stats/plugin.toml");
 }
 
 // ---- the sample plugins in plugins/ (guides/plugin-writing.md) ----

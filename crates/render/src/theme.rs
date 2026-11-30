@@ -154,6 +154,7 @@ struct PluginInfo {
     slots: Vec<String>,
     css: String,
     js: Vec<String>,
+    requires: Vec<String>,
 }
 
 /// One site's option values applied to the theme.
@@ -441,6 +442,17 @@ impl Theme {
             Some(name) => &self.shared.plugins.iter().find(|p| p.name == name)?.schema,
         };
         schema.check_one(key, raw)
+    }
+
+    /// The Worker bindings bundled plugin `name` requires (plugin.toml `requires`); empty for
+    /// none or an unknown name.
+    #[must_use]
+    pub fn plugin_requires(&self, name: &str) -> &[String] {
+        self.shared
+            .plugins
+            .iter()
+            .find(|p| p.name == name)
+            .map_or(&[], |p| p.requires.as_slice())
     }
 
     /// Names of the bundled plugins that loaded, for listing and enabling.
@@ -1392,6 +1404,7 @@ fn partial_env(
             catalogs: Arc::clone(&catalogs),
             css: p.css,
             js: p.js,
+            requires: p.requires,
         });
         plugin_catalogs.insert(p.name, catalogs);
     }

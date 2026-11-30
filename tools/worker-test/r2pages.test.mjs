@@ -52,7 +52,8 @@ async function hit(w, path) {
 }
 
 /** Headers a reader sees, minus the ones that say who answered and how (and transport ones). */
-const IGNORED = new Set([CACHE, MARK, WASM, "server-timing", "date", "age", "cf-cache-status", "content-length", "transfer-encoding", "content-encoding"]);
+// x-plumblog-stats: a test-build mark of the isolate (a feed imports stats.mjs after its answer).
+const IGNORED = new Set([CACHE, MARK, WASM, "x-plumblog-stats", "server-timing", "date", "age", "cf-cache-status", "content-length", "transfer-encoding", "content-encoding"]);
 const headersOf = (res) => Object.fromEntries([...res.headers].filter(([k]) => !IGNORED.has(k)));
 
 const DAY = 86_400_000;
