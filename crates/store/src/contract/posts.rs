@@ -17,6 +17,7 @@ pub async fn post_insert_and_update<S: Store>(db: &S) -> Check {
     let mut p = post(u, "vi", "hello", PostStatus::Draft);
     p.kind = PostKind::Page;
     p.excerpt = "ex".into();
+    p.excerpt_auto = Some(false);
     p.word_count = 42;
     p.reading_minutes = 3;
     p.pinned = true;
@@ -63,13 +64,14 @@ pub async fn post_insert_and_update<S: Store>(db: &S) -> Check {
         "more fields",
         (
             got.excerpt.as_str(),
+            got.excerpt_auto,
             got.word_count,
             got.reading_minutes,
             got.pinned,
             got.comments_enabled,
             got.tag_ids.clone(),
         ),
-        ("ex", 42, 3, true, false, vec![tag]),
+        ("ex", Some(false), 42, 3, true, false, vec![tag]),
     )?;
     let found = ok("find_post", db.find_post("vi", "hello").await)?;
     eq!("find_post", found, Some(got.clone()))?;
@@ -85,6 +87,8 @@ pub async fn post_insert_and_update<S: Store>(db: &S) -> Check {
     edit.title = "New".into();
     edit.tag_ids = Vec::new();
     edit.translation_group = Some(PostId(id.0 + 1000));
+    // Unknown is stored as such (NULL in D1), not as a default.
+    edit.excerpt_auto = None;
     edit.now = 800;
     eq!("update returns the id", save(db, edit).await?, id)?;
     let after = ok("get_post", db.get_post(id).await)?;
@@ -98,8 +102,9 @@ pub async fn post_insert_and_update<S: Store>(db: &S) -> Check {
             after.published_at,
             after.title.as_str(),
             after.tag_ids,
+            after.excerpt_auto,
         ),
-        (PostStatus::Published, Some(700), "New", Vec::new()),
+        (PostStatus::Published, Some(700), "New", Vec::new(), None),
     )?;
     fails(
         "get_post missing",
@@ -1083,4 +1088,55 @@ pub async fn post_stale_equal_save<S: Store>(db: &S) -> Check {
         stored
     )?;
     version_is(db, "conflicts", v).await
+}
+
+/// An undecided excerpt is decided once, only at the version read, with nothing else moving.
+pub async fn post_decide_excerpt_auto<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let mut p = post(u, "vi", "undecided", PostStatus::Published);
+    p.excerpt_auto = None;
+    let id = save(db, p).await?;
+    let before = ok("get_post", db.get_post(id).await)?;
+    let v = version(db).await?;
+    that(
+        "a stale version writes nothing",
+        !ok(
+            "decide",
+            db.decide_excerpt_auto(id, before.version + 1, true).await,
+        )?,
+    )?;
+    that(
+        "undecided at its version: written",
+        ok(
+            "decide",
+            db.decide_excerpt_auto(id, before.version, true).await,
+        )?,
+    )?;
+    let after = ok("get_post", db.get_post(id).await)?;
+    eq!("decided", after.excerpt_auto, Some(true))?;
+    eq!(
+        "version and updated_at kept",
+        (after.version, after.updated_at),
+        (before.version, before.updated_at),
+    )?;
+    version_is(db, "a decision is not new content", v).await?;
+    that(
+        "a decided row is never decided again",
+        !ok(
+            "decide",
+            db.decide_excerpt_auto(id, before.version, false).await,
+        )?,
+    )?;
+    eq!(
+        "still the first decision",
+        ok("get_post", db.get_post(id).await)?.excerpt_auto,
+        Some(true),
+    )?;
+    that(
+        "no such post: nothing written",
+        !ok(
+            "decide",
+            db.decide_excerpt_auto(PostId(id.0 + 1000), 1, true).await,
+        )?,
+    )
 }

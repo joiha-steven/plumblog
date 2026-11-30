@@ -116,6 +116,7 @@ pub fn post(author: UserId, lang: &str, slug: &str, status: PostStatus) -> SaveP
         html: format!("<h1>{slug}</h1>"),
         toc_json: "[]".to_owned(),
         excerpt: String::new(),
+        excerpt_auto: Some(true),
         word_count: 1,
         reading_minutes: 1,
         pinned: false,
