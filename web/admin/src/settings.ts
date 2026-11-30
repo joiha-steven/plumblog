@@ -4,7 +4,7 @@
  * Adding a section: one line in `ENTRIES` (and a renderer in `SECTIONS` when this file draws it).
  */
 
-import type { Api, ApiError } from "./api/client";
+import { type Api, type ApiError, waitSecs } from "./api/client";
 import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "./api/model.gen";
 import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
@@ -197,12 +197,6 @@ function general(content: HTMLElement, api: Api, offline: () => boolean): void {
 }
 
 /** The one plain message for a failed write. */
-/** The raw `Retry-After` as seconds; 60 when it is absent or unreadable (same rule as the retry in api/retry.ts, which the settings screen must not load). */
-function waitSecs(raw: string | undefined): number {
-  const n = Number(raw);
-  return raw && Number.isFinite(n) && n >= 0 ? n : 60;
-}
-
 function explain(e: ApiError): string {
   switch (e.code) {
     case "network":

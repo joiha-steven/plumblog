@@ -143,25 +143,73 @@ test("split build: a retry chunk that is gone logs it and returns the first 429,
   assert.ok(logged.some((l) => /loading the retry code failed/.test(l)), "logged for the next agent");
 });
 
-test("split build: the picture calls are a chunk of their own, and one that is gone answers network, logged", async () => {
+/** client.ts split as the admin builds it; `gone`/`back` hide and restore the picture-calls chunk. */
+async function splitMedia() {
   const d = mkdtempSync(join(tmpdir(), "media-split-"));
   await build({ entryPoints: [new URL("web/admin/src/api/client.ts", root).pathname], bundle: true, splitting: true, outdir: d, chunkNames: "[name]-[hash]", format: "esm", logLevel: "silent" });
-  const chunk = readdirSync(d).find((f) => f !== "client.js" && readFileSync(join(d, f), "utf8").includes("/api/v1/media/"));
+  // The chunk itself, not a shared one it imports (the admin's real build loads those with the shell).
+  const chunk = readdirSync(d).find((f) => f.startsWith("media-client-") && readFileSync(join(d, f), "utf8").includes("/api/v1/media/"));
   assert.ok(chunk, "upload, sizes and originals are a chunk of their own");
   assert.ok(!readFileSync(join(d, "client.js"), "utf8").includes("/original"), "and not in the client every page loads");
-  const mod = await import(join(d, "client.js"));
-  renameSync(join(d, chunk), join(d, `${chunk}.gone`));
-  const sent = [];
-  globalThis.fetch = async (path) => (sent.push(path), reply(200, {}));
+  return {
+    mod: await import(join(d, "client.js")),
+    gone: () => renameSync(join(d, chunk), join(d, `${chunk}.gone`)),
+    back: () => renameSync(join(d, `${chunk}.gone`), join(d, chunk)),
+  };
+}
+
+/** Runs `f` with navigator.onLine set to `online`, console.error collected; restores both. */
+async function asIf(online, f) {
+  const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { value: { onLine: online }, configurable: true, writable: true });
   const logged = [];
   const e = console.error;
   console.error = (...a) => logged.push(a.join(" "));
   try {
-    const r = await mod.httpApi(1000).original(7);
-    assert.deepEqual([r.ok, r.error.code, r.error.status], [false, "network", 0]);
+    return { r: await f(), logged };
   } finally {
     console.error = e;
+    if (nav) Object.defineProperty(globalThis, "navigator", nav);
+    else delete globalThis.navigator;
   }
+}
+
+test("split build: online, a picture chunk that is gone means a deploy renamed it: outdated (reload), nothing sent, logged", async () => {
+  const { mod, gone } = await splitMedia();
+  gone();
+  const sent = [];
+  globalThis.fetch = async (path) => (sent.push(path), reply(200, {}));
+  const { r, logged } = await asIf(true, () => mod.httpApi(1000).original(7));
+  assert.deepEqual([r.ok, r.error.code, r.error.status], [false, "outdated", 0]);
   assert.deepEqual(sent, [], "nothing was sent");
   assert.ok(logged.some((l) => /loading the media client failed/.test(l)), "logged for the next agent");
+});
+
+test("split build: offline it answers network, and a retry once back online loads the chunk (a failed import is not cached)", async () => {
+  const { mod, gone, back } = await splitMedia();
+  gone();
+  const api = mod.httpApi(1000);
+  const { r } = await asIf(false, () => api.upload(new Blob([new Uint8Array([1])], { type: "image/png" }), () => undefined));
+  assert.deepEqual([r.ok, r.error.code], [false, "network"]);
+  back();
+  globalThis.fetch = async () => reply(200, {});
+  const again = await asIf(true, () => api.original(7));
+  assert.equal(again.r.ok, true, "the retry recovers without a reload");
+});
+
+test("split build: a call cancelled while its chunk failed to load answers cancelled, not an error", async () => {
+  const { mod, gone } = await splitMedia();
+  gone();
+  const ctl = new AbortController();
+  ctl.abort();
+  const api = mod.httpApi(1000);
+  for (const call of [() => api.original(7, ctl.signal), () => api.addVariant(7, { mime: "image/avif", width: 1, height: 1, bytes: new Uint8Array([1]), sha256: "0".repeat(64) }, ctl.signal)]) {
+    const { r } = await asIf(true, call);
+    assert.deepEqual([r.ok, r.error.code], [false, "cancelled"]);
+  }
+});
+
+test("Retry-After: one reading for the retry wait and the settings message (at most 60, 60 when absent or unreadable)", () => {
+  const cases = [["30", 30], ["0", 0], ["1.5", 1.5], ["60", 60], ["120", 60], ["-1", 60], ["soon", 60], ["", 60], [undefined, 60]];
+  for (const [raw, secs] of cases) assert.equal(m.waitSecs(raw), secs, String(raw));
 });

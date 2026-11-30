@@ -21,9 +21,10 @@ import {
 /**
  * Failures the server cannot name: no answer at all, or an answer that is not ours; the
  * writer dismissed a passkey prompt (`cancelled`), or this browser has no passkeys
- * (`unsupported`).
+ * (`unsupported`); a lazy part of the admin is gone online, since a deploy renamed it (`outdated`:
+ * only a reload helps).
  */
-export type ClientCode = "network" | "bad_response" | "cancelled" | "unsupported";
+export type ClientCode = "network" | "bad_response" | "cancelled" | "unsupported" | "outdated";
 
 export interface ApiError {
   code: ErrorCode | ClientCode;
@@ -240,6 +241,16 @@ export function extraOf(err: unknown, retryAfter: string | null | undefined): Ex
 }
 
 /**
+ * A raw `Retry-After` as the seconds a rate-limited write waits: at most 60 (what the server asks
+ * for), 60 when absent or unreadable. Here because both the retry (./retry) and the settings
+ * message read it, and settings must not load the retry code.
+ */
+export function waitSecs(raw: string | undefined): number {
+  const n = Number(raw);
+  return Math.min(raw && Number.isFinite(n) && n >= 0 ? n : 60, 60);
+}
+
+/**
  * A write answered 429 `api.rate_limited` (300 a minute per token or session) waits for
  * `Retry-After` and is sent once more (`./retry`, loaded only then); a second 429 is returned as it is, so the
  * screen says so. Only writes come here (GET is never limited), and `send` builds its body each
@@ -354,10 +365,15 @@ const queryOf = (q: object): string => {
 
 /** The picture calls load on first use (`./media-client`), never with the page. */
 const media = (): Promise<typeof import("./media-client")> => import("./media-client");
-const lost = (e: unknown): Result<never> => {
-  // Offline, or a new deploy replaced the chunk: the same answer a dropped connection gives.
+/**
+ * The chunk did not load. Cancelled when the call was; offline, a dropped connection (a retry
+ * fetches it again: a failed import is not cached); online, a deploy renamed it, and a retry
+ * would ask for the old name forever (the `chunkFailed` rule in ui.ts).
+ */
+const lost = (signal?: AbortSignal) => (e: unknown): Result<never> => {
   console.error("api: loading the media client failed", e);
-  return fail("network", 0);
+  if (signal?.aborted) return fail("cancelled", 0);
+  return fail(globalThis.navigator?.onLine === false ? "network" : "outdated", 0);
 };
 
 /** `ms`: the request bound (REQUEST_MS); tests pass a short one. */
@@ -385,8 +401,8 @@ export function httpApi(ms = REQUEST_MS): Api {
     mediaItem: (id) => getJson<MediaItem>(`/api/v1/media/${id}`),
     setMediaAlt: (id, alt) => request<MediaItem>("PATCH", `/api/v1/media/${id}`, { alt }, false, ms),
     deleteMedia: (id) => request<undefined>("DELETE", `/api/v1/media/${id}`, undefined, true, ms),
-    upload: (file, progress, signal, sha256) => media().then((m) => m.upload(file, progress, signal, sha256), lost),
-    addVariant: (id, v, signal) => media().then((m) => m.addVariant(id, v, signal, ms), lost),
-    original: (id, signal) => media().then((m) => m.original(id, signal, ms), lost),
+    upload: (file, progress, signal, sha256) => media().then((m) => m.upload(file, progress, signal, sha256), lost(signal)),
+    addVariant: (id, v, signal) => media().then((m) => m.addVariant(id, v, signal, ms), lost(signal)),
+    original: (id, signal) => media().then((m) => m.original(id, signal, ms), lost(signal)),
   };
 }

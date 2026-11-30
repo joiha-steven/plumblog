@@ -60,6 +60,8 @@ test("a writer's work is their own uploads; the rest is counted as not theirs; t
 test("an API error ends the whole run only when the session is gone or the blog is unreachable", () => {
   assert.equal(m.haltOf({ code: "auth.unauthenticated" }), "session");
   assert.equal(m.haltOf({ code: "network" }), "offline");
+  assert.equal(m.haltOf({ code: "outdated" }), "outdated", "a deploy renamed the picture code: every further picture would fail too");
+  assert.equal(m.haltOfStep("halt_outdated"), "outdated");
   for (const code of ["auth.forbidden", "store.not_found", "internal", "bad_response"]) assert.equal(m.haltOf({ code }), null, code);
 });
 

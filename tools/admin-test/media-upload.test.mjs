@@ -36,6 +36,7 @@ test("upload controls are offered to those with media.upload, so owners and writ
 
 test("a failed upload is named by what the writer can do about it", () => {
   assert.equal(m.faultOf({ code: "network", status: 0 }), "offline");
+  assert.equal(m.faultOf({ code: "outdated", status: 0 }), "outdated", "a deploy renamed the picture code: reload, not retry");
   assert.equal(m.faultOf({ code: "api.body_too_large", status: 413 }), "too_big");
   assert.equal(m.faultOf({ code: "auth.forbidden", status: 403 }), "forbidden");
   assert.equal(m.faultOf({ code: "input.invalid", status: 0 }), "unreadable", "the client could not read it");

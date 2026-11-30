@@ -6,9 +6,11 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
-- **Admin shell 893 B lighter (#254).** The picture calls (upload, sizes, originals) moved from
-  the shell into a chunk loaded on first use; the `Retry-After` seconds are read by the retry
-  chunk and the Settings message, not the shell.
+- **Admin shell 798 B lighter (#254).** The picture calls (upload, sizes, originals) moved from
+  the shell into a chunk loaded on first use (22,733 to 21,935 B gzip). If that chunk does not
+  load: offline it is a dropped connection and Retry works once back; online a deploy renamed it,
+  so the upload row, editor card, cover field and Make sizes say the admin was updated and offer
+  a reload. One `waitSecs` in the shell reads `Retry-After` for both the retry and Settings.
 - **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
   cover image and excerpt without the CLI. They are saved with the text: local draft first, then
   autosave (draft) or Update (live post). Review fixes: a tag is picked by its name, never by its
