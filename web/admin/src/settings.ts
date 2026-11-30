@@ -182,15 +182,12 @@ async function loadUsage(api: Api): Promise<UploadUsage | null> {
 function general(content: HTMLElement, api: Api, offline: () => boolean): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
-    // Both start together, but the form does not wait for the usage line: it is painted when it
-    // arrives, so the slower read never holds the page's first paint back.
-    const usage = loadUsage(api);
     void api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings").then((r) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
       }
-      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, usage));
+      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline));
     });
   };
   load();
@@ -212,7 +209,7 @@ function explain(e: ApiError): string {
   }
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean, usage: Promise<UploadUsage | null>): HTMLElement {
+function generalForm(api: Api, initial: Values, offline: () => boolean): HTMLElement {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
   let saving = false;
@@ -297,7 +294,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, usage: P
     const n = ++usageSeq;
     void read.then((u) => n === usageSeq && paintUsage(u));
   };
-  showUsage(usage);
+  // Read once the form has painted: a request that ends before the page's largest paint counts
+  // toward it in Lighthouse's estimate, and the line keeps its room while it waits.
+  requestAnimationFrame(() => setTimeout(() => showUsage(loadUsage(api))));
   const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint"), cap);
   // Between the help line and the error, so an error stays last, under everything.
   fields.upload_daily_bytes.err.before(usageLine);

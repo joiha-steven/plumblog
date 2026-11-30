@@ -8,7 +8,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
+for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -79,6 +79,10 @@ async function mount({ settings = STORED, offline: off = false, loadFails = fals
   const box = document.createElement("div");
   document.body.append(box);
   m.mountSettings(box, api, { role: "owner", offline: () => offline });
+  await tick();
+  await tick();
+  // Today's use is read after the form's first frame.
+  await new Promise((r) => win.requestAnimationFrame(r));
   await tick();
   await tick();
   const $ = (s) => box.querySelector(s);
