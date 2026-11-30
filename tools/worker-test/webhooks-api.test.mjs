@@ -16,13 +16,14 @@ const sha = (s) => createHash("sha256").update(s).digest("hex");
 const plb = () => `plb_${randomBytes(32).toString("base64url")}`;
 const TOK = { owner: plb(), ownerWriter: plb(), writer: plb(), read: plb() };
 const WRITER_SESSION = randomBytes(32).toString("base64url");
+const OWNER_SESSION = randomBytes(32).toString("base64url");
 const seedSql = [
   "INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES " +
     `(1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
   "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES " +
     `(1, 'owner', '${sha(TOK.owner)}', 'owner', ${T}, NULL, NULL), (1, 'owner-writer', '${sha(TOK.ownerWriter)}', 'writer', ${T}, NULL, NULL), ` +
     `(2, 'writer', '${sha(TOK.writer)}', 'writer', ${T}, NULL, NULL), (1, 'reader', '${sha(TOK.read)}', 'read', ${T}, NULL, NULL);`,
-  `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(WRITER_SESSION)}', 2, ${T}, ${T + 86_400_000});`,
+  `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(WRITER_SESSION)}', 2, ${T}, ${T + 86_400_000}), ('${sha(OWNER_SESSION)}', 1, ${T}, ${T + 86_400_000});`,
 ].join("\n");
 
 let w, noKey;
@@ -34,9 +35,13 @@ after(async () => {
 });
 
 const sql = (command, on = w) => d1Sql(on.state, command);
-async function api(method, path, { token = TOK.owner, session, body, on = w } = {}) {
+async function api(method, path, { token = TOK.owner, session, origin, body, on = w } = {}) {
   const headers = {};
-  if (session) Object.assign(headers, { cookie: `__Host-plumblog_session=${session}`, origin: on.url });
+  if (session) {
+    headers.cookie = `__Host-plumblog_session=${session}`;
+    // `origin: null` sends none; a string sends that one (CSRF tests); absent, the site's own.
+    if (origin !== null) headers.origin = origin ?? on.url;
+  }
   else if (token) headers.authorization = `Bearer ${token}`;
   else headers.origin = on.url; // anonymous, as a browser sends it
   if (body !== undefined) headers["content-type"] = "application/json";
@@ -219,6 +224,22 @@ test("rotate: unknown id 404 and nothing logged; writer session and writer/read 
   const anon = await api("POST", `/webhooks/${id}/secret`, { token: null });
   assert.deepEqual([anon.status, anon.json.error], [401, "auth.unauthenticated"]);
   assert.equal(sealed(), before, "nothing changed");
+});
+
+test("rotate CSRF: an owner session with no Origin or a foreign one is refused and nothing changes", async () => {
+  const id = (await api("POST", "/webhooks", { body: { url: "https://hooks.example.com/csrf", events: ["post.published"] } })).json.id;
+  const sealed = () => sql(`SELECT secret FROM webhooks WHERE id = ${id}`)[0].secret;
+  const before = sealed();
+  for (const origin of [null, "http://evil.example", "null", w.url.replace("127.0.0.1", "localhost")]) {
+    const r = await api("POST", `/webhooks/${id}/secret`, { session: OWNER_SESSION, origin });
+    assert.deepEqual([r.status, r.json.error], [403, "auth.forbidden"], `origin ${origin}`);
+    assert.ok(!r.text.includes("whsec_"), `origin ${origin}`);
+  }
+  assert.equal(sealed(), before, "nothing changed");
+  // The same session from the site's own origin works, so the refusals above were the Origin check.
+  const ok = await api("POST", `/webhooks/${id}/secret`, { session: OWNER_SESSION });
+  assert.equal(ok.status, 200);
+  assert.match(ok.json.secret, /^whsec_/);
 });
 
 test("rotate with a bad WEBHOOK_KEY: 503 webhook.key_invalid, logged, the secret unchanged", async () => {
