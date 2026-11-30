@@ -456,3 +456,29 @@ test("Stop between two stores leaves part of the sizes; a rerun stores only the 
     await context.close();
   }
 });
+
+test("the daily limit stops the run with its own line: when it opens again, or that uploads are off", async () => {
+  for (const [limit, key] of [[2 * 2 ** 30, "admin.media.bf_halt_quota"], [0, "admin.media.bf_halt_off"]]) {
+    await w.exec("DELETE FROM media");
+    const { context, page, requests } = await open({
+      setup: (c) =>
+        c.route("**/api/v1/media/*/variants**", (r) =>
+          r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: "media.daily_quota", limit_bytes: limit, left_bytes: 0, resets_at: Date.UTC(2030, 0, 2) }) }),
+        ),
+    });
+    try {
+      for (const [i, n] of ["q-one.jpg", "q-two.jpg"].entries()) await seed(page, OWNER, n, { n: i + 80 });
+      await page.reload();
+      await count(page, 2);
+      await click(page, "admin.media.bf_button");
+      await finished(page);
+      // en-US in UTC: the reset reads "12:00 AM"; uploads off names no time at all.
+      const want = tx(key, { time: "12:00 AM" });
+      assert.equal(await page.locator(".bf .bf-line", { hasText: want.slice(0, 30) }).innerText(), want);
+      assert.equal(originals(requests).length, 1, "nothing more is fetched after the refusal");
+      assert.equal(pendingCount(), 2);
+    } finally {
+      await context.close();
+    }
+  }
+});

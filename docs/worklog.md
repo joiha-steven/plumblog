@@ -6,6 +6,16 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
+  cover image and excerpt without the CLI. They are saved with the text: local draft first, then
+  autosave (draft) or Update (live post). Review fixes: a tag is picked by its name, never by its
+  slug (C++ no longer attaches C, a Russian name no longer a Japanese one); a held address offers `-2`; the editor's
+  post read decides an unknown excerpt flag and stores it; the excerpt stops at 1,000 characters;
+  a save refused for a deleted series, cover or tag names the field.
+- **Daily upload limit in the admin.** `GET /api/v1/media/usage` (owner and writer), a "Daily
+  upload limit" field with today's use in Settings > General, plain messages when an upload or
+  the "make sizes" run hits the cap, and one retry of a write after `Retry-After` when the
+  per-minute limit refuses it.
 - **Installed themes and plugins in Settings (option B, part 1).** Appearance lists the themes and Plugins lists every bundled plugin with version, translated description and author; the API and MCP lists carry the same (`?lang=`). Three sample plugins (`reading-progress`, `back-to-top`, `external-links`) and a plugin-writing guide (`guides/plugin-writing.md`). Part 2 (choosing the active theme in the admin, with the deploy smoke check following the choice) is next.
 - **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
   the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.

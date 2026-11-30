@@ -207,6 +207,7 @@ export interface PostSummary {
   author_id: number;
   title: string;
   excerpt: string;
+  excerpt_auto: boolean;
   word_count: number;
   reading_minutes: number;
   pinned: boolean;
@@ -220,6 +221,7 @@ export interface PostSummary {
   tags: number[];
 }
 export interface Post extends PostSummary {
+  tag_names: string[];
   markdown: string;
   html: string;
   media_ids: number[];
@@ -227,6 +229,7 @@ export interface Post extends PostSummary {
   notices: Notice[];
 }
 export interface PostSaved extends PostSummary {
+  tag_names: string[];
   markdown: string;
   html: string;
   media_ids: number[];
@@ -295,6 +298,12 @@ export interface CommentCounts {
   spam: number;
   trashed: number;
   cap: number;
+}
+export interface UploadUsage {
+  used_bytes: number;
+  limit_bytes: number;
+  left_bytes: number;
+  resets_at: number;
 }
 export interface Webhook {
   id: number;
@@ -504,6 +513,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "author_id": "integer",
     "title": "string",
     "excerpt": "string",
+    "excerpt_auto": "boolean",
     "word_count": "integer",
     "reading_minutes": "integer",
     "pinned": "boolean",
@@ -528,6 +538,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "author_id": "integer",
     "title": "string",
     "excerpt": "string",
+    "excerpt_auto": "boolean",
     "word_count": "integer",
     "reading_minutes": "integer",
     "pinned": "boolean",
@@ -539,6 +550,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "updated_at": "integer",
     "version": "integer",
     "tags": "integer[]",
+    "tag_names": "string[]",
     "markdown": "string",
     "html": "string",
     "media_ids": "integer[]",
@@ -557,6 +569,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "author_id": "integer",
     "title": "string",
     "excerpt": "string",
+    "excerpt_auto": "boolean",
     "word_count": "integer",
     "reading_minutes": "integer",
     "pinned": "boolean",
@@ -568,6 +581,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "updated_at": "integer",
     "version": "integer",
     "tags": "integer[]",
+    "tag_names": "string[]",
     "markdown": "string",
     "html": "string",
     "media_ids": "integer[]",
@@ -636,6 +650,12 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "spam": "integer",
     "trashed": "integer",
     "cap": "integer",
+  },
+  "upload_usage": {
+    "used_bytes": "integer",
+    "limit_bytes": "integer",
+    "left_bytes": "integer",
+    "resets_at": "integer",
   },
   "webhook": {
     "id": "integer",

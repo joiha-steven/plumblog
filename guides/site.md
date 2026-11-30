@@ -29,7 +29,8 @@ with the defaults. A malformed value falls back to its default.
 PNG home screen icons (iOS `apple-touch-icon`, 192 and 512 for install prompts) are drawn by the admin: a site set up only with the CLI gets them after the owner opens Settings in the admin once, and again after a title or theme color change. Until then the site serves its SVG icons only. After a restore, open Settings once too: backups do not carry these PNGs.
 
 `upload_daily_bytes` is the upload protection that works on Cloudflare's Free plan: the per-minute
-write limit does not take effect there (issue #197). Lower it if a token might leak.
+write limit does not take effect there (issue #197). Lower it if a token might leak. The owner sets
+it in the admin (Settings > General, "Daily upload limit", in GB, counted in 1024s like every size the admin shows); `GET /api/v1/media/usage` shows today's use.
 
 `site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.

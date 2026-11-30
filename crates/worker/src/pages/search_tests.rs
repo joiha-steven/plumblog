@@ -59,6 +59,7 @@ fn publish_in(db: &MemoryStore, lang: &str, slug: &str, text: &str) {
         html: format!("<p>{text}</p>"),
         toc_json: "[]".to_owned(),
         excerpt: String::new(),
+        excerpt_auto: Some(true),
         word_count: 1,
         reading_minutes: 1,
         pinned: false,

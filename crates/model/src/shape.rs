@@ -221,6 +221,7 @@ const SUMMARY: &[Prop] = &[
     p("author_id", Ty::Int),
     p("title", Ty::Str),
     p("excerpt", Ty::Str),
+    p("excerpt_auto", Ty::Bool),
     p("word_count", Ty::Int),
     p("reading_minutes", Ty::Int),
     p("pinned", Ty::Bool),
@@ -235,6 +236,8 @@ const SUMMARY: &[Prop] = &[
 ];
 
 const FULL: &[Prop] = &[
+    // The names of `tags`, same order: the editor draws its tag chips from the post it opens.
+    list("tag_names", Ty::Str),
     p("markdown", Ty::Str),
     p("html", Ty::Str),
     list("media_ids", Ty::Int),
@@ -319,6 +322,14 @@ const COMMENT_COUNTS: &[Prop] = &[
     p("spam", Ty::Int),
     p("trashed", Ty::Int),
     p("cap", Ty::Int),
+];
+
+/// Today's upload cap and use (UTC day); `resets_at` is the next 00:00 UTC in ms.
+const UPLOAD_USAGE: &[Prop] = &[
+    p("used_bytes", Ty::Int),
+    p("limit_bytes", Ty::Int),
+    p("left_bytes", Ty::Int),
+    p("resets_at", Ty::Int),
 ];
 
 /// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.
@@ -558,6 +569,11 @@ pub const SHAPES: &[Shape] = &[
         name: "comment_counts",
         extends: None,
         props: COMMENT_COUNTS,
+    },
+    Shape {
+        name: "upload_usage",
+        extends: None,
+        props: UPLOAD_USAGE,
     },
     Shape {
         name: "webhook",
