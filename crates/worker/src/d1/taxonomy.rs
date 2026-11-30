@@ -1,11 +1,15 @@
 use plumblog_model::sort_key::tag_sort_key;
-use plumblog_model::{Result, SeriesId, TagId};
+use plumblog_model::{Error, ErrorCode, Result, SeriesId, TagId};
 use plumblog_store::{
     MAX_PAGE, NewSeries, Series, TAG_COUNT_CAP, TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
 };
 use worker::wasm_bindgen::JsValue;
 
-use super::{D1Store, Row, bound, bump_if, not_found, reader_sql, storage, text};
+use super::redirects::{SLUG_TRIES, Taxon, taxon_redirect_stmts};
+use super::{
+    D1Store, Failure, Row, Stmt, bound, bump_if, guard, invalid, not_found, reader_sql, storage,
+    text,
+};
 
 const TAG_COLS: &str = "id, slug, name";
 const SERIES_COLS: &str = "id, slug, title, description";
@@ -16,6 +20,145 @@ const TAG_IS_PUBLISHED: &str = "EXISTS (SELECT 1 FROM post_tags pt JOIN posts p 
 /// True when a published post is in the series `?`.
 const SERIES_IS_PUBLISHED: &str =
     "EXISTS (SELECT 1 FROM posts WHERE series_id = ? AND status = 'published')";
+
+/// A rename or merge kept losing races with other writes to the same rows.
+fn slug_race(taxon: Taxon) -> Error {
+    Error::new(
+        ErrorCode::Conflict,
+        format!("{} changed concurrently; retry", taxon.section()),
+    )
+}
+
+/// `into` named by a merge: it must be another existing row.
+fn bad_into(why: &str) -> Error {
+    invalid(format!("into: {why}")).at("into")
+}
+
+impl D1Store {
+    /// `update_tag` / `update_series` (the `UPDATE` is `up`, then `bump`), returning the
+    /// attempts it took. The redirects are built from the old slug, read before the batch
+    /// (`read_old` stands in for that read on the first attempt, in tests); the batch's guard
+    /// aborts if another rename got in between, and then the slug is read again.
+    async fn rename_taxon(
+        &self,
+        taxon: Taxon,
+        id: i64,
+        new_slug: &str,
+        now: i64,
+        read_old: Option<&str>,
+        write: impl Fn() -> Result<[Stmt; 2]>,
+    ) -> Result<u32> {
+        let mut stale = read_old.map(str::to_owned);
+        for attempts in 1..=u32::try_from(SLUG_TRIES).unwrap_or(3) {
+            let old = match stale.take() {
+                Some(o) => o,
+                None => match taxon.slug(self, id).await? {
+                    Some(o) => o,
+                    None => return Err(not_found(taxon.section(), id)),
+                },
+            };
+            let mut stmts = vec![guard(
+                self,
+                "taxon_slug_guard",
+                &taxon.guard_sql(),
+                &[bound(id), text(&old)],
+            )?];
+            stmts.extend(taxon_redirect_stmts(self, taxon, id, &old, new_slug, now).await?);
+            let at = stmts.len();
+            stmts.extend(write()?);
+            match self.batch_guarded("rename_taxon", stmts).await {
+                Ok(results) => {
+                    if Self::changes("rename_taxon", &results[at])? == 0 {
+                        return Err(not_found(taxon.section(), id));
+                    }
+                    return Ok(attempts);
+                }
+                Err(Failure::Guard) => {}
+                Err(Failure::Error(e)) => return Err(e),
+            }
+        }
+        Err(slug_race(taxon))
+    }
+
+    /// `merge_tags` / `merge_series`: reads both slugs and `from`'s languages, then one batch
+    /// guarded on both slugs: `moves` (the post changes and the delete of `from`, after the
+    /// bump of `published`), plus the redirects. Retried on fresh reads when the guard fires.
+    async fn merge_taxon(
+        &self,
+        taxon: Taxon,
+        from: i64,
+        into: i64,
+        now: i64,
+        published: &str,
+        moves: impl Fn() -> Result<Vec<Stmt>>,
+    ) -> Result<()> {
+        for _ in 0..SLUG_TRIES {
+            let src = taxon
+                .slug(self, from)
+                .await?
+                .ok_or_else(|| not_found(taxon.section(), from))?;
+            if from == into {
+                return Err(bad_into("the row itself"));
+            }
+            let dst = taxon
+                .slug(self, into)
+                .await?
+                .ok_or_else(|| bad_into("no such row"))?;
+            let sql = taxon.guard_sql();
+            let mut stmts = vec![
+                guard(
+                    self,
+                    "merge_guard",
+                    &format!("{sql} AND {sql}"),
+                    &[bound(from), text(&src), bound(into), text(&dst)],
+                )?,
+                // While `from`'s links still exist.
+                bump_if(self, published, &[bound(from)])?,
+            ];
+            stmts.extend(taxon_redirect_stmts(self, taxon, from, &src, &dst, now).await?);
+            stmts.extend(moves()?);
+            match self.batch_guarded("merge_taxon", stmts).await {
+                Ok(_) => return Ok(()),
+                Err(Failure::Guard) => {}
+                Err(Failure::Error(e)) => return Err(e),
+            }
+        }
+        Err(slug_race(taxon))
+    }
+
+    fn tag_write(&self, tag: &Tag) -> Result<[Stmt; 2]> {
+        Ok([
+            self.stmt(
+                "update_tag",
+                "UPDATE tags SET slug = ?, name = ?, sort_key = ? WHERE id = ?",
+                &[
+                    text(&tag.slug),
+                    text(&tag.name),
+                    text(&tag_sort_key(&tag.name)),
+                    bound(tag.id.0),
+                ],
+            )?,
+            // A missing tag has no post links, so this bump is a no-op then.
+            bump_if(self, TAG_IS_PUBLISHED, &[bound(tag.id.0)])?,
+        ])
+    }
+
+    fn series_write(&self, series: &Series) -> Result<[Stmt; 2]> {
+        Ok([
+            self.stmt(
+                "update_series",
+                "UPDATE series SET slug = ?, title = ?, description = ? WHERE id = ?",
+                &[
+                    text(&series.slug),
+                    text(&series.title),
+                    text(&series.description),
+                    bound(series.id.0),
+                ],
+            )?,
+            bump_if(self, SERIES_IS_PUBLISHED, &[bound(series.id.0)])?,
+        ])
+    }
+}
 
 fn read_tag(r: &mut Row) -> Result<Tag> {
     Ok(Tag {
@@ -51,24 +194,59 @@ impl TaxonomyStore for D1Store {
             .map(TagId)
     }
 
-    async fn update_tag(&self, tag: &Tag) -> Result<()> {
-        let up = self.stmt(
-            "update_tag",
-            "UPDATE tags SET slug = ?, name = ?, sort_key = ? WHERE id = ?",
-            &[
-                text(&tag.slug),
-                text(&tag.name),
-                text(&tag_sort_key(&tag.name)),
-                bound(tag.id.0),
-            ],
+    async fn update_tag(&self, tag: &Tag, now: i64) -> Result<()> {
+        self.rename_taxon(Taxon::Tag, tag.id.0, &tag.slug, now, None, || {
+            self.tag_write(tag)
+        })
+        .await
+        .map(drop)
+    }
+
+    #[cfg(any(test, feature = "contract-tests"))]
+    async fn update_tag_stale(&self, tag: &Tag, now: i64, read_old: &str) -> Result<u32> {
+        self.rename_taxon(Taxon::Tag, tag.id.0, &tag.slug, now, Some(read_old), || {
+            self.tag_write(tag)
+        })
+        .await
+    }
+
+    // 1 query, on `post_tags_tag`; each link reads its post by primary key.
+    async fn tag_usage(&self, id: TagId) -> Result<i64> {
+        let s = self.stmt(
+            "tag_usage",
+            "SELECT (SELECT COUNT(*) FROM post_tags pt CROSS JOIN posts p ON p.id = pt.post_id \
+             WHERE pt.tag_id = ?1 AND p.kind = 'post' AND p.status <> 'trashed') \
+             FROM tags WHERE id = ?1",
+            &[bound(id.0)],
         )?;
-        // A missing tag has no post links, so this bump is a no-op then.
-        let bump = bump_if(self, TAG_IS_PUBLISHED, &[bound(tag.id.0)])?;
-        let results = self.batch("update_tag", vec![up, bump]).await?;
-        if Self::changes("update_tag", &results[0])? == 0 {
-            return Err(not_found("tag", tag.id.0));
+        match self.row(s).await? {
+            Some(mut r) => r.int(),
+            None => Err(not_found("tag", id.0)),
         }
-        Ok(())
+    }
+
+    async fn merge_tags(&self, from: TagId, into: TagId, now: i64) -> Result<()> {
+        self.merge_taxon(Taxon::Tag, from.0, into.0, now, TAG_IS_PUBLISHED, || {
+            let (f, i) = (bound(from.0), bound(into.0));
+            Ok(vec![
+                self.stmt(
+                    "merge_tags_versions",
+                    "UPDATE posts SET version = version + 1 \
+                     WHERE id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)",
+                    std::slice::from_ref(&f),
+                )?,
+                // A post that has both keeps its one link to `into`.
+                self.stmt(
+                    "merge_tags_links",
+                    "INSERT OR IGNORE INTO post_tags (post_id, tag_id) \
+                     SELECT post_id, ?2 FROM post_tags WHERE tag_id = ?1",
+                    &[f.clone(), i],
+                )?,
+                // The FK cascade removes `from`'s links.
+                self.stmt("merge_tags_delete", "DELETE FROM tags WHERE id = ?", &[f])?,
+            ])
+        })
+        .await
     }
 
     // 1 query.
@@ -217,23 +395,75 @@ impl TaxonomyStore for D1Store {
         Self::last_row_id("create_series", &r).map(SeriesId)
     }
 
-    async fn update_series(&self, series: &Series) -> Result<()> {
-        let up = self.stmt(
-            "update_series",
-            "UPDATE series SET slug = ?, title = ?, description = ? WHERE id = ?",
-            &[
-                text(&series.slug),
-                text(&series.title),
-                text(&series.description),
-                bound(series.id.0),
-            ],
+    async fn update_series(&self, series: &Series, now: i64) -> Result<()> {
+        self.rename_taxon(Taxon::Series, series.id.0, &series.slug, now, None, || {
+            self.series_write(series)
+        })
+        .await
+        .map(drop)
+    }
+
+    #[cfg(any(test, feature = "contract-tests"))]
+    async fn update_series_stale(&self, series: &Series, now: i64, read_old: &str) -> Result<u32> {
+        self.rename_taxon(
+            Taxon::Series,
+            series.id.0,
+            &series.slug,
+            now,
+            Some(read_old),
+            || self.series_write(series),
+        )
+        .await
+    }
+
+    // 1 query, on `posts_series`.
+    async fn series_usage(&self, id: SeriesId) -> Result<i64> {
+        let s = self.stmt(
+            "series_usage",
+            "SELECT (SELECT COUNT(*) FROM posts INDEXED BY posts_series \
+             WHERE series_id = ?1 AND kind = 'post' AND status <> 'trashed') \
+             FROM series WHERE id = ?1",
+            &[bound(id.0)],
         )?;
-        let bump = bump_if(self, SERIES_IS_PUBLISHED, &[bound(series.id.0)])?;
-        let results = self.batch("update_series", vec![up, bump]).await?;
-        if Self::changes("update_series", &results[0])? == 0 {
-            return Err(not_found("series", series.id.0));
+        match self.row(s).await? {
+            Some(mut r) => r.int(),
+            None => Err(not_found("series", id.0)),
         }
-        Ok(())
+    }
+
+    async fn merge_series(&self, from: SeriesId, into: SeriesId, now: i64) -> Result<()> {
+        self.merge_taxon(
+            Taxon::Series,
+            from.0,
+            into.0,
+            now,
+            SERIES_IS_PUBLISHED,
+            || {
+                let (f, i) = (bound(from.0), bound(into.0));
+                Ok(vec![
+                    // Reading order of `from` (as the reader sorts it, empty values first), after
+                    // `into`'s last position. Both derived tables are computed before any row moves.
+                    self.stmt(
+                        "merge_series_posts",
+                        "UPDATE posts SET series_id = ?2, series_position = t.m + r.n, \
+                     version = version + 1 \
+                     FROM (SELECT id, ROW_NUMBER() OVER \
+                             (ORDER BY series_position, published_at, id) AS n \
+                           FROM posts WHERE series_id = ?1) r, \
+                          (SELECT COALESCE(MAX(series_position), 0) AS m \
+                           FROM posts WHERE series_id = ?2) t \
+                     WHERE posts.id = r.id",
+                        &[f.clone(), i],
+                    )?,
+                    self.stmt(
+                        "merge_series_delete",
+                        "DELETE FROM series WHERE id = ?",
+                        &[f],
+                    )?,
+                ])
+            },
+        )
+        .await
     }
 
     // 1 query.

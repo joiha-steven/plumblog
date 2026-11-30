@@ -81,8 +81,8 @@ fn bad_cursor() -> Error {
     )
 }
 
-/// `limit`, and `cursor` as its decoded text.
-fn page_args(input: &Input) -> Result<(u32, Option<String>)> {
+/// `limit`, and `cursor` as its decoded text. Shared with the redirect list.
+pub(super) fn page_args(input: &Input) -> Result<(u32, Option<String>)> {
     let limit = input.int("limit").unwrap_or(i64::from(DEFAULT_LIMIT));
     let limit = u32::try_from(limit)
         .ok()
@@ -213,9 +213,49 @@ pub async fn tag_update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
         text("name", n, MAX_NAME, false)?;
         t.name = n.to_owned();
     }
-    ctx.store.update_tag(&t).await.map_err(slug_conflict)?;
+    ctx.store
+        .update_tag(&t, ctx.now)
+        .await
+        .map_err(slug_conflict)?;
     log(ctx, p, "tag.update", &t.name, t.id.0).await;
     Ok(Reply::json(200, tag_json(&t)))
+}
+
+fn usage_json(posts: i64) -> String {
+    object(&[("posts", Out::Int(posts))])
+}
+
+/// `into` of a merge; the store refuses itself or an unknown id on `into`.
+fn into(input: &Input) -> i64 {
+    input.int("into").unwrap_or_default()
+}
+
+/// `GET /api/v1/tags/{id}/usage`: exact, unlike `tags/top`.
+pub async fn tag_usage(ctx: &Ctx, input: &Input) -> Result<Reply> {
+    let n = ctx.store.tag_usage(TagId(input.id())).await?;
+    Ok(Reply::json(200, usage_json(n)))
+}
+
+/// `POST /api/v1/tags/{id}/merge`: answers the tag merged into.
+pub async fn tag_merge(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    p.require(Permission::WritePost)?;
+    let src = tag(ctx, input.id()).await?;
+    let to = into(input);
+    ctx.store.merge_tags(src.id, TagId(to), ctx.now).await?;
+    let t = tag(ctx, to).await?;
+    log_merge(ctx, p, "tag.merge", &src.name, src.id.0, to).await;
+    Ok(Reply::json(200, tag_json(&t)))
+}
+
+async fn log_merge(ctx: &Ctx, p: &Principal, action: &str, subject: &str, id: i64, into: i64) {
+    ctx.syslog(
+        p.event(ctx, EventKind::ContentChanged)
+            .subject(subject)
+            .field("action", action)
+            .field("id", &id.to_string())
+            .field("into", &into.to_string()),
+    )
+    .await;
 }
 
 /// Removes the tag from every post (their versions go up).
@@ -280,9 +320,31 @@ pub async fn series_update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
         text("description", v, MAX_DESCRIPTION, true)?;
         s.description = v.to_owned();
     }
-    ctx.store.update_series(&s).await.map_err(slug_conflict)?;
+    ctx.store
+        .update_series(&s, ctx.now)
+        .await
+        .map_err(slug_conflict)?;
     log(ctx, p, "series.update", &s.title, s.id.0).await;
     Ok(Reply::json(200, series_json(&s)))
+}
+
+/// `GET /api/v1/series/{id}/usage`.
+pub async fn series_usage(ctx: &Ctx, input: &Input) -> Result<Reply> {
+    let n = ctx.store.series_usage(SeriesId(input.id())).await?;
+    Ok(Reply::json(200, usage_json(n)))
+}
+
+/// `POST /api/v1/series/{id}/merge`: answers the series merged into.
+pub async fn series_merge(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    p.require(Permission::WritePost)?;
+    let src = series(ctx, input.id()).await?;
+    let to = into(input);
+    ctx.store
+        .merge_series(src.id, SeriesId(to), ctx.now)
+        .await?;
+    let made = series(ctx, to).await?;
+    log_merge(ctx, p, "series.merge", &src.title, src.id.0, to).await;
+    Ok(Reply::json(200, series_json(&made)))
 }
 
 /// Its posts leave the series (their versions go up).
