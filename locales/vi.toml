@@ -215,6 +215,7 @@ bf_halt_offline = "Không kết nối được với blog nên việc dừng l�
 bf_halt_outdated = "Trang quản trị vừa được cập nhật nên việc dừng lại. Hãy tải lại trang rồi chạy lại."
 bf_halt_off = "Tải lên đang tắt cho trang này nên việc dừng lại. Chủ trang có thể bật lại trong Cài đặt > Chung."
 bf_halt_quota = "Giới hạn tải lên hôm nay không còn chỗ cho thêm cỡ ảnh nên việc dừng lại. Hãy chạy lại sau {time}, khi giới hạn được đặt lại."
+bf_halt_db = "Blog đã dùng hết hạn mức cơ sở dữ liệu miễn phí hôm nay nên việc dừng lại. Hãy chạy lại sau {time}."
 tray_label = "Hoạt động"
 tray_sum = "Xong {done}/{total}"
 tray_sum_failed = "Xong {done}/{total}, lỗi {failed}"

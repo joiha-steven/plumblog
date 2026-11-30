@@ -310,7 +310,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     if (!r.ok) {
       console.error(`admin media: loading usage of ${m.id} failed: ${r.error.code} (${r.error.status})`);
       const retry = h("button", { type: "button", class: "linkbtn", onclick: () => ((into.textContent = t("admin.state.loading")), void loadUsage(m, into)) }, t("admin.state.retry"));
-      into.replaceChildren(t("admin.media.err_usage"), " ", retry);
+      into.replaceChildren(limitText(r.error) ?? t("admin.media.err_usage"), " ", retry);
       return;
     }
     const posts = r.value.usage ?? [];

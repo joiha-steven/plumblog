@@ -42,6 +42,7 @@ test("a failed upload is named by what the writer can do about it", () => {
   assert.equal(m.faultOf({ code: "input.invalid", status: 0 }), "unreadable", "the client could not read it");
   assert.equal(m.faultOf({ code: "input.invalid", status: 400 }), "refused", "the server refused it");
   assert.equal(m.faultOf({ code: "internal", status: 500 }), "failed");
+  assert.equal(m.faultOf({ code: "store.daily_limit", status: 503 }), "db_limit", "D1's daily limit says so, not a plain failure");
 });
 
 test("the queue runs at most N jobs at once, in order, and goes on after a failing job", async () => {

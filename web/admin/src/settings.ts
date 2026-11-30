@@ -131,7 +131,7 @@ function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined)
     (m) =>
       m.syncIcons(api).then((why) => {
         if (!status.isConnected) return;
-        const msg = why === undefined ? undefined : "cross" in why ? t("admin.settings.icons_cross_origin") : t("admin.settings.icons_failed", { code: why.code });
+        const msg = why === undefined ? undefined : "cross" in why ? t("admin.settings.icons_cross_origin") : ((why.err && limitText(why.err)) ?? t("admin.settings.icons_failed", { code: why.code }));
         // The Save line can sit below the fold on a phone, and the icon field is the likely cause;
         // a later success clears what an earlier failure put there.
         beside?.(msg);

@@ -6,11 +6,11 @@
  * (the API's `sha256` dedupe) and the screen says so instead of adding a second tile.
  */
 
-import type { Api, MediaItem } from "../api/client";
+import type { Api, ApiError, MediaItem } from "../api/client";
 import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
-import { toast } from "../ui";
+import { limitText, toast } from "../ui";
 import type { Tray, TrayRow } from "../tray";
 import { Pool, UPLOAD_PARALLEL, UPLOAD_TYPES, faultOf, quotaMessage, refuseFile, sha256Of, sizesNote } from "./logic";
 
@@ -54,7 +54,7 @@ export function mountUpload(host: UploadHost): Uploader {
   const hint = h("p", { class: "drop-hint hint" }, icon("upload"), t("admin.media.up_drop"));
 
   /** The words for a refused or failed file. */
-  const faultText = (fault: ReturnType<typeof faultOf>, name: string, field?: string, err?: Parameters<typeof quotaMessage>[0]): string => {
+  const faultText = (fault: ReturnType<typeof faultOf>, name: string, field?: string, err?: ApiError): string => {
     // The field name is for the log; the writer gets what it means.
     const refused = (): string => {
       if (field === "sha256") return t("admin.media.up_bad_hash", { name });
@@ -79,6 +79,8 @@ export function mountUpload(host: UploadHost): Uploader {
         if (q.key === "up_daily_quota_off") return t("admin.media.up_daily_quota_off");
         return q.key === "up_daily_quota" ? t("admin.media.up_daily_quota", q.args) : t("admin.media.up_daily_quota_short", q.args);
       }
+      case "db_limit":
+        return (err && limitText(err)) ?? t("admin.media.up_failed", { name });
       case "rate_limited":
         return t("admin.media.up_rate_limited");
       case "refused":
@@ -131,7 +133,7 @@ export function mountUpload(host: UploadHost): Uploader {
         // Past the daily cap another try is refused until 00:00 UTC: no Retry button. After a
         // deploy only a reload loads the picture code again: Retry reloads (as `chunkFailed` does).
         if (fault === "outdated") return row.fail(text, () => location.reload());
-        return row.fail(text, fault === "daily_quota" ? undefined : () => send(file, row));
+        return row.fail(text, fault === "daily_quota" || fault === "db_limit" ? undefined : () => send(file, row));
       }
       const item = r.value.item;
       if (r.value.existing) {

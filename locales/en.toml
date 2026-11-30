@@ -230,6 +230,7 @@ bf_halt_offline = "Can't reach the blog, so the run stopped. Run it again when y
 bf_halt_outdated = "The admin was updated, so the run stopped. Reload the page and run it again."
 bf_halt_off = "Uploads are turned off for this site, so the run stopped. The owner can turn them on in Settings > General."
 bf_halt_quota = "Today's upload limit has no room for more sizes, so the run stopped. Run it again after {time}, when the limit starts over."
+bf_halt_db = "The blog has used today's free database quota, so the run stopped. Run it again after {time}."
 tray_label = "Activity"
 tray_sum = "{done} of {total} done"
 tray_sum_failed = "{done} of {total} done, {failed} failed"
