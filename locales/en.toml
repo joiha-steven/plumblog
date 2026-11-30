@@ -1446,6 +1446,8 @@ title_label = "Title"
 title_placeholder = "Title"
 body_label = "Post text"
 body_placeholder = "Start writing, or type / for headings, lists, code and more"
+# The toolbar while the editor loads (the text shows read-only until then).
+loading = "Loading the editor\u2026"
 toolbar = "Formatting"
 selection_bar = "Format selection"
 more_tools = "More tools"

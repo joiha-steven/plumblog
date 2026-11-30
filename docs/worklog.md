@@ -6,6 +6,9 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Editor frame (Plan B, build step).** On an edit route the post is asked for beside `me`, and a
+  2.5 KB chunk draws the editor read-only (same boxes as CodeMirror) until CodeMirror replaces it,
+  keeping scroll and the clicked caret. Lighthouse not yet measured.
 - **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
   cover image and excerpt without the CLI. They are saved with the text: local draft first, then
   autosave (draft) or Update (live post). Review fixes: a tag is picked by its name, never by its

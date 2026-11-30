@@ -1,0 +1,232 @@
+/**
+ * The editor drawn read-only while CodeMirror loads (docs/ARCHITECTURE.md, Admin and editor):
+ * the same top bar, toolbar, title and the first screen of the body, in CodeMirror's boxes, so
+ * the text paints right after the post arrives and the editor then replaces it in place.
+ * Its own small chunk: it imports nothing from the editor, which would put its code in a chunk
+ * shared with the editor and cost the frame a second round trip. So the toolbar and the word
+ * count below repeat index.ts and commands.ts; the box test (tools/worker-test/editor-frame)
+ * compares the two.
+ */
+
+import type { Post } from "../api/model.gen";
+import { type Child, h } from "../dom";
+import { type IconName, icon } from "../icons";
+import { num, t } from "../i18n";
+import { HREF } from "../router";
+
+/** Where the writer left the frame: index.ts `mountEditor` carries it over. */
+export interface FrameStart {
+  scroll: number;
+  /** The body offset the writer clicked, if they did. */
+  caret?: number;
+  /** The writer clicked the title. */
+  title?: boolean;
+}
+
+export interface Frame {
+  start(): FrameStart;
+  /** The editor did not load: the frame stays read-only and `el` (Try again) shows above the title. */
+  failed(el: HTMLElement): void;
+}
+
+/** About one tall screen of text: the rest arrives with CodeMirror. */
+const MAX_CHARS = 4000;
+const MAX_LINES = 120;
+
+// index.ts TOOLS: [icon, where it shows] per group; "" every width, "w" wide only, "m" from 760 px, "-" in "More" only.
+const TOOLS: [IconName, string][][] = [
+  [["heading", "h"]],
+  [["bold", ""], ["italic", ""], ["highlight", "m"], ["underline", "-"], ["strike", "-"], ["code", "m"]],
+  [["link", ""], ["quote", "m"], ["image", ""]],
+  [["ul", "w"], ["ol", "m"], ["task", "m"]],
+  [["table", "w"], ["math", "-"], ["footnote", "-"], ["hr", "-"]],
+  [["undo", "w"], ["redo", "w"]],
+];
+const SHOW: Record<string, string> = { "": "", w: " wide-only", m: " wide-only mid", "-": " menu-only" };
+
+/** commands.ts countWords (that module carries CodeMirror). */
+const countWords = (text: string): number =>
+  text
+    .replace(/!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|==\{[a-zA-Z]{1,16}\}|[#>*_`~|[\]^:$=+-]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean).length;
+
+/** cm.ts `decorate`, line by line: the classes that change a line's box (headings, quotes, code, math). */
+function lineClasses(lines: string[]): string[] {
+  const out: string[] = [];
+  let fence = false;
+  let math = false;
+  let quote = "";
+  lines.forEach((l, i) => {
+    const c: string[] = [];
+    const trimmed = l.trim();
+    if (fence || /^ {0,3}(```|~~~)/.test(l)) {
+      const closing = fence && /^ {0,3}(```|~~~)\s*$/.test(l);
+      c.push(fence ? (closing ? "cm-code cm-code-last" : "cm-code") : "cm-code cm-code-first");
+      fence = fence ? !closing : true;
+    } else {
+      const hd = /^ {0,3}(#{1,6})\s/.exec(l);
+      if (hd) c.push(`cm-h${Math.min(3, hd[1]?.length ?? 1)}`);
+      else if (/^ {0,3}>/.test(l)) {
+        if (!quote) quote = /^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(l) ? "cm-callout" : "cm-quote";
+        c.push(quote);
+      } else if (/^ {0,3}([-*_])( *\1){2,}\s*$/.test(l) && !lines[i - 1]?.trim()) c.push("cm-hr");
+      if (!/^ {0,3}>/.test(l)) quote = "";
+      if (trimmed === "$$" || math) c.push("cm-math");
+      if (trimmed === "$$") math = !math;
+      if (/^\[\^[^\]]+\]:/.test(l)) c.push("cm-fn");
+    }
+    out.push(c.join(" "));
+  });
+  return out;
+}
+
+/** cm.ts `Picture`: a picture alone on its line shows as the picture and its caption. */
+function picture(line: string, missingAlt: string): HTMLElement | undefined {
+  const m = /^!\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)$/.exec(line.trim());
+  if (!m) return undefined;
+  const [, alt = "", src = ""] = m;
+  const box = h("div", { class: "cm-img" });
+  if (src.startsWith("/")) box.append(h("img", { src, alt, loading: "lazy" }));
+  box.append(h("div", { class: alt ? "cm-cap" : "cm-cap miss" }, alt || missingAlt));
+  return box;
+}
+
+/** A button drawn as index.ts draws it, for its box only: no name, out of the tab order and the accessibility tree. */
+const still = (cls: string, ...kids: Child[]): HTMLElement => h("button", { type: "button", class: cls, tabindex: "-1", "aria-hidden": "true" }, ...kids);
+
+/** Draws the frame into `root` (replacing what is there) for `post` (undefined: a new post). */
+export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: string): Frame {
+  const lang = post?.lang ?? uiLang;
+  const title = post?.title ?? "";
+  const body = post?.markdown ?? "";
+  const width = document.documentElement.clientWidth;
+  const phone = width < 600;
+  const status = post?.status ?? "draft";
+  // i18n: admin.status.draft admin.status.scheduled admin.status.published admin.status.trashed
+  const statusName = t(`admin.status.${status}`);
+  const words = countWords(`${title} ${body}`);
+  const wcText = words ? t("admin.editor.words", { count: words, minutes: num(Math.max(1, Math.round(words / 220))) }) : t("admin.editor.words_none");
+  const pubText = status === "scheduled" ? t("admin.editor.pub.schedule") : status === "published" ? t("admin.editor.pub.update") : t("admin.editor.pub.publish");
+
+  const modes: [IconName, string][] = [["pen", t("admin.editor.mode.write")], ...(width >= 900 ? [["split", t("admin.editor.mode.split")] as [IconName, string]] : []), ["eye", t("admin.editor.mode.preview")]];
+  const pubBtn = h("button", { type: "button", class: "btn primary" }, pubText);
+  pubBtn.disabled = !title.trim() && !body;
+
+  const tools: Child[] = [];
+  TOOLS.forEach((g, i) => {
+    if (i) tools.push(h("span", { class: "sep", "aria-hidden": "true" }));
+    for (const [ic, show] of g) tools.push(show === "h" ? still("ib tx", icon("heading"), icon("chev")) : still(`ib${SHOW[show] ?? ""}`, icon(ic)));
+  });
+  tools.push(h("span", { class: "sep", "aria-hidden": "true" }), still("ib", icon("more")));
+  const toolbar = h("div", { class: "tools", "aria-busy": "true" }, ...tools, h("span", { class: "tools-load", role: "status" }, t("admin.editor.loading")));
+
+  const titleIn = h("textarea", { class: "title-in", rows: 1, readonly: "", placeholder: t("admin.editor.title_placeholder"), "aria-label": t("admin.editor.title_label"), lang });
+  titleIn.value = title;
+
+  // The body: CodeMirror's line boxes (.cm-line, styled by editor.css) in a box like .cm-content.
+  const content = h("div", { class: "fr-content", lang, "aria-label": t("admin.editor.body_label") });
+  const lineEls: HTMLElement[] = [];
+  const starts: number[] = [];
+  if (!body) {
+    content.append(h("div", { class: "cm-line" }, h("span", { class: "cm-placeholder", "aria-hidden": "true" }, t("admin.editor.body_placeholder")), h("br", {})));
+  } else {
+    const all = body.split("\n");
+    const classes = lineClasses(all);
+    let at = 0;
+    let chars = 0;
+    for (const [i, text] of all.entries()) {
+      if (chars >= MAX_CHARS || i >= MAX_LINES) break;
+      // A picture line other than the first (where CodeMirror puts the caret, so its source shows).
+      const pic = i > 0 && !classes[i] ? picture(text, t("admin.editor.picture_no_alt")) : undefined;
+      const el = pic ?? h("div", { class: classes[i] ? `cm-line ${classes[i]}` : "cm-line" }, text || h("br", {}));
+      lineEls.push(el);
+      starts.push(at);
+      content.append(el);
+      at += text.length + 1;
+      chars += text.length + 1;
+    }
+  }
+
+  const slot = h("div", {});
+  const trashed = status === "trashed";
+  const write = h(
+    "div",
+    { class: "pane ed-write" },
+    h("div", { class: "tools-wrap" }, toolbar),
+    trashed
+      ? h("div", { class: "banner choice", role: "status" }, icon("alert"), h("div", { class: "grow" }, t("admin.editor.pub.trashed_banner")), still("btn", t("admin.editor.pub.restore")))
+      : h("div", {}),
+    slot,
+    h(
+      "div",
+      { class: "col" },
+      titleIn,
+      h("div", {}),
+      h("div", { lang }, h("div", { class: "fr" }, content)),
+      h("div", { class: "phone-status" }, h("span", {}, statusName, " \u00b7 ", h("span", {})), h("span", { class: "num" }, wcText)),
+    ),
+  );
+  const ed = h(
+    "div",
+    { class: width >= 1200 ? "ed wide" : "ed", "data-mode": "write", "data-frame": "" },
+    h(
+      "header",
+      { class: "head ed-top" },
+      h("a", { class: "ib flush-start", href: HREF.posts, "aria-label": t("admin.editor.back"), title: t("admin.editor.back") }, icon("back")),
+      h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), h("span", { class: `st ${status}` }, statusName), h("span", { class: "wc" }, wcText)),
+      h(
+        "div",
+        { class: "ed-mid", inert: "" },
+        h("div", { class: "seg", role: "group", "aria-label": t("admin.editor.modes") }, ...modes.map(([ic, name], i) => h("button", { type: "button", "aria-pressed": String(i === 0) }, phone ? icon(ic) : null, h("span", { class: "lbl" }, name)))),
+      ),
+      h("div", { class: "ed-actions", inert: "" }, h("span", { class: "saved" }), h("button", { type: "button", class: "ib", "aria-pressed": "false", "aria-label": t("admin.editor.pub.settings") }, icon("panel")), pubBtn),
+    ),
+    h("div", { class: "ed-body" }, write, h("div", { class: "pane ed-preview" })),
+  );
+  root.replaceChildren(ed);
+  // index.ts `fit`: a long title takes its lines now, not when the editor arrives.
+  titleIn.style.height = "auto";
+  titleIn.style.height = `${titleIn.scrollHeight}px`;
+
+  // Keys do nothing here (the title is read-only, the body is not editable), so nothing typed
+  // before the editor is ready can be lost or saved. A click is remembered: the editor puts its
+  // caret there. A click, not a pointerdown: a finger scrolling the text is not a tap.
+  let caret: number | undefined;
+  let onTitle = false;
+  titleIn.addEventListener("click", () => {
+    onTitle = true;
+    caret = undefined;
+  });
+  content.addEventListener("click", (e) => {
+    onTitle = false;
+    caret = offsetAt(e.clientX, e.clientY, lineEls, starts) ?? caret;
+  });
+  return {
+    start: () => ({ scroll: write.scrollTop, ...(caret !== undefined ? { caret } : {}), ...(onTitle ? { title: true } : {}) }),
+    failed: (el) => {
+      toolbar.removeAttribute("aria-busy");
+      toolbar.querySelector(".tools-load")?.remove();
+      slot.replaceChildren(el);
+    },
+  };
+}
+
+/** The body offset under a point: the clicked line's start plus the offset within its text. */
+function offsetAt(x: number, y: number, lines: HTMLElement[], starts: number[]): number | undefined {
+  let node: Node | undefined;
+  let off = 0;
+  const pos = document.caretPositionFromPoint?.(x, y);
+  if (pos) [node, off] = [pos.offsetNode, pos.offset];
+  else {
+    const r = document.caretRangeFromPoint?.(x, y);
+    if (r) [node, off] = [r.startContainer, r.startOffset];
+  }
+  if (!node) return undefined;
+  const el = node instanceof Element ? node : node.parentElement;
+  const i = lines.findIndex((l) => l === el || l.contains(el));
+  if (i < 0) return undefined;
+  const line = lines[i];
+  // A text node is the line's own text; anything else (an empty line, a picture) is its start.
+  return (starts[i] ?? 0) + (node.nodeType === Node.TEXT_NODE && node.parentElement === line ? off : 0);
+}
