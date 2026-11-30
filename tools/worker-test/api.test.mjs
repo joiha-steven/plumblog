@@ -55,6 +55,7 @@ const ROUTES = [
   "POST /api/v1/webhooks",
   "PATCH /api/v1/webhooks/{id}",
   "DELETE /api/v1/webhooks/{id}",
+  "POST /api/v1/webhooks/{id}/secret",
   "GET /api/v1/users",
   "GET /api/v1/log",
   "PUT /api/v1/users/{id}/role",

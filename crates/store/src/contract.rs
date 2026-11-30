@@ -176,6 +176,7 @@ cases! {
     site::options_round_trip,
     site::plugins_round_trip,
     site::webhooks_round_trip,
+    site::webhook_secret_set,
     deliveries::deliveries_round_trip,
     deliveries::deliveries_claim_and_lease,
     deliveries::deliveries_finish,

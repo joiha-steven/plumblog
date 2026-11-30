@@ -1,6 +1,6 @@
-// Webhook create, list, enable/disable and delete over /api/v1 (issue #180) on the real
-// Worker and local D1: the secret is answered once and stored sealed, never listed or
-// logged; URLs outside the send policy are refused; only the owner may manage them.
+// Webhook create, list, enable/disable, delete and secret rotation over /api/v1 (issues #180,
+// #210) on the real Worker and local D1: the secret is answered once and stored sealed, never
+// listed or logged; URLs outside the send policy are refused; only the owner may manage them.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -15,12 +15,15 @@ const T = Date.now();
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const plb = () => `plb_${randomBytes(32).toString("base64url")}`;
 const TOK = { owner: plb(), ownerWriter: plb(), writer: plb(), read: plb() };
+const WRITER_SESSION = randomBytes(32).toString("base64url");
+const OWNER_SESSION = randomBytes(32).toString("base64url");
 const seedSql = [
   "INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES " +
     `(1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
   "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES " +
     `(1, 'owner', '${sha(TOK.owner)}', 'owner', ${T}, NULL, NULL), (1, 'owner-writer', '${sha(TOK.ownerWriter)}', 'writer', ${T}, NULL, NULL), ` +
     `(2, 'writer', '${sha(TOK.writer)}', 'writer', ${T}, NULL, NULL), (1, 'reader', '${sha(TOK.read)}', 'read', ${T}, NULL, NULL);`,
+  `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(WRITER_SESSION)}', 2, ${T}, ${T + 86_400_000}), ('${sha(OWNER_SESSION)}', 1, ${T}, ${T + 86_400_000});`,
 ].join("\n");
 
 let w, noKey;
@@ -32,8 +35,15 @@ after(async () => {
 });
 
 const sql = (command, on = w) => d1Sql(on.state, command);
-async function api(method, path, { token = TOK.owner, body, on = w } = {}) {
-  const headers = { authorization: `Bearer ${token}` };
+async function api(method, path, { token = TOK.owner, session, origin, body, on = w } = {}) {
+  const headers = {};
+  if (session) {
+    headers.cookie = `__Host-plumblog_session=${session}`;
+    // `origin: null` sends none; a string sends that one (CSRF tests); absent, the site's own.
+    if (origin !== null) headers.origin = origin ?? on.url;
+  }
+  else if (token) headers.authorization = `Bearer ${token}`;
+  else headers.origin = on.url; // anonymous, as a browser sends it
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(`${on.url}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
@@ -161,6 +171,87 @@ test("a bad WEBHOOK_KEY: 503 webhook.key_invalid, logged, nothing saved", async 
   assert.equal(log.length, 1);
   assert.equal(log[0].error_code, "webhook.key_invalid");
   assert.match(log[0].detail, /^webhook\.create\n/);
+});
+
+test("rotate: a new whsec_ secret once, stored sealed, only the secret changes, logged without it", async () => {
+  // SQLite reuses a deleted id: read only the entries written from here on.
+  const from = sql("SELECT coalesce(max(id), 0) AS n FROM system_log")[0].n;
+  const made = (await api("POST", "/webhooks", { body: { url: URL_WITH_TOKEN, events: ["post.published"] } })).json;
+  assert.equal((await api("PATCH", `/webhooks/${made.id}`, { body: { enabled: false } })).status, 200);
+  const [old] = sql(`SELECT url, events, secret, enabled, created_at FROM webhooks WHERE id = ${made.id}`);
+  const r = await api("POST", `/webhooks/${made.id}/secret`);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(checkShape(SHAPES, lists, "webhook_created", r.json), []);
+  assert.match(r.json.secret, /^whsec_[A-Za-z0-9+/]{43}=$/);
+  assert.notEqual(r.json.secret, made.secret);
+  assert.deepEqual(r.json, { ...made, enabled: false, secret: r.json.secret }, "the row as written, enabled kept");
+  const [now] = sql(`SELECT url, events, secret, enabled, created_at FROM webhooks WHERE id = ${made.id}`);
+  assert.match(now.secret, /^v1:/, "stored sealed");
+  assert.notEqual(now.secret, old.secret);
+  assert.ok(!now.secret.includes(r.json.secret.slice(6)));
+  assert.deepEqual({ ...now, secret: "" }, { ...old, secret: "" }, "only the secret changed");
+
+  const again = await api("POST", `/webhooks/${made.id}/secret`);
+  assert.notEqual(again.json.secret, r.json.secret, "each rotation is a new secret");
+  const list = await api("GET", "/webhooks");
+  assert.ok(!list.text.includes("whsec_") && !list.text.includes("v1:"), "never listed");
+
+  const actions = sql(`SELECT kind, detail FROM system_log WHERE id > ${from} AND ${subject(made.id)} ORDER BY id`);
+  console.log("rotate log:", JSON.stringify(actions.slice(-1)));
+  assert.deepEqual(
+    actions.map((a) => [a.kind, a.detail.match(/action\t(\S+)/)[1]]),
+    [["settings.changed", "webhook.create"], ["settings.changed", "webhook.disable"], ["settings.changed", "webhook.secret_rotated"], ["settings.changed", "webhook.secret_rotated"]],
+  );
+  const all = JSON.stringify(sql("SELECT * FROM system_log"));
+  for (const s of [made.secret, r.json.secret, again.json.secret]) assert.ok(!all.includes(s.slice(6)), "no secret in the log");
+  assert.ok(!all.includes("receiver-private-token"));
+});
+
+test("rotate: unknown id 404 and nothing logged; writer session and writer/read tokens 403; anonymous 401", async () => {
+  const id = (await api("POST", "/webhooks", { body: { url: "https://hooks.example.com/rot", events: ["post.published"] } })).json.id;
+  const sealed = () => sql(`SELECT secret FROM webhooks WHERE id = ${id}`)[0].secret;
+  const before = sealed();
+  const logs = () => sql("SELECT count(*) AS n FROM system_log")[0].n;
+  const n = logs();
+  const gone = await api("POST", "/webhooks/999999/secret");
+  assert.deepEqual([gone.status, gone.json.error], [404, "store.not_found"]);
+  assert.equal(logs(), n, "a 404 logs nothing");
+  for (const [who, opts] of [["writer session", { session: WRITER_SESSION }], ["writer token", { token: TOK.writer }], ["owner writer-scope token", { token: TOK.ownerWriter }], ["read token", { token: TOK.read }]]) {
+    const r = await api("POST", `/webhooks/${id}/secret`, opts);
+    assert.deepEqual([r.status, r.json.error], [403, "auth.forbidden"], who);
+    assert.ok(!r.text.includes("whsec_"), who);
+  }
+  const anon = await api("POST", `/webhooks/${id}/secret`, { token: null });
+  assert.deepEqual([anon.status, anon.json.error], [401, "auth.unauthenticated"]);
+  assert.equal(sealed(), before, "nothing changed");
+});
+
+test("rotate CSRF: an owner session with no Origin or a foreign one is refused and nothing changes", async () => {
+  const id = (await api("POST", "/webhooks", { body: { url: "https://hooks.example.com/csrf", events: ["post.published"] } })).json.id;
+  const sealed = () => sql(`SELECT secret FROM webhooks WHERE id = ${id}`)[0].secret;
+  const before = sealed();
+  for (const origin of [null, "http://evil.example", "null", w.url.replace("127.0.0.1", "localhost")]) {
+    const r = await api("POST", `/webhooks/${id}/secret`, { session: OWNER_SESSION, origin });
+    assert.deepEqual([r.status, r.json.error], [403, "auth.forbidden"], `origin ${origin}`);
+    assert.ok(!r.text.includes("whsec_"), `origin ${origin}`);
+  }
+  assert.equal(sealed(), before, "nothing changed");
+  // The same session from the site's own origin works, so the refusals above were the Origin check.
+  const ok = await api("POST", `/webhooks/${id}/secret`, { session: OWNER_SESSION });
+  assert.equal(ok.status, 200);
+  assert.match(ok.json.secret, /^whsec_/);
+});
+
+test("rotate with a bad WEBHOOK_KEY: 503 webhook.key_invalid, logged, the secret unchanged", async () => {
+  sql(`INSERT INTO webhooks (url, events, secret, enabled, created_at) VALUES ('https://hooks.example.com/nk', 'post.published', 'v1:kept', 1, ${T})`, noKey);
+  const [{ id }] = sql("SELECT id FROM webhooks WHERE url = 'https://hooks.example.com/nk'", noKey);
+  const r = await api("POST", `/webhooks/${id}/secret`, { on: noKey });
+  assert.deepEqual([r.status, r.json.error], [503, "webhook.key_invalid"]);
+  assert.equal(sql(`SELECT secret FROM webhooks WHERE id = ${id}`, noKey)[0].secret, "v1:kept");
+  const log = sql("SELECT error_code, detail FROM system_log WHERE kind = 'error' AND detail LIKE 'webhook.rotate_secret%'", noKey);
+  console.log("rotate key log:", JSON.stringify(log));
+  assert.equal(log.length, 1);
+  assert.equal(log[0].error_code, "webhook.key_invalid");
 });
 
 test("at most 15 webhooks: one more is 409 webhook.limit_reached, nothing saved; a delete makes room", async () => {

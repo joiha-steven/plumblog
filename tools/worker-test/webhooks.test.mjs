@@ -3,7 +3,7 @@
 // Webhooks are created and events emitted through the test-only /__webhooks/* routes
 // (crates/worker/src/webhooks/test_routes.rs); retries and publishing go through cron.
 import assert from "node:assert/strict";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { after, before, beforeEach, test } from "node:test";
 import { d1Sql, startWorker } from "./harness.mjs";
@@ -179,6 +179,35 @@ test("failure then retry: 500 schedules +10 min; cron resends the same id and bo
   assert.equal(second.attempts, 2);
   const delay2 = second.next_at_ms - Date.now();
   assert.ok(delay2 > 55 * MIN_MS && delay2 <= 60 * MIN_MS, `then +1 h, got ${delay2} ms`);
+});
+
+test("rotation (#210): a delivery queued before it and one after both verify with the new secret only", async () => {
+  // An owner-scope token for the API route (the seed's owner).
+  const token = `plb_${randomBytes(32).toString("base64url")}`;
+  const [{ id: owner }] = sql("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1");
+  const hash = createHash("sha256").update(token).digest("hex");
+  sql(`INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (${owner}, 'rotate', '${hash}', 'owner', ${Date.now()}, NULL, NULL)`);
+  const hook = await create("/ok");
+  // Queued, not yet sent (attempts 0), as a write route leaves it before its first send.
+  sql(
+    `INSERT INTO webhook_deliveries (webhook_id, msg_id, event, payload, attempts, next_at_ms, last_status, last_error, created_at_ms) ` +
+      `VALUES (${hook.id}, 'msg_queued0000000000000000000000000', 'post.published', '{"type":"post.published"}', 0, ${Date.now()}, NULL, NULL, ${Date.now()})`,
+  );
+  const res = await fetch(`${worker.url}/api/v1/webhooks/${hook.id}/secret`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+  const rotated = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(rotated));
+  assert.notEqual(rotated.secret, hook.secret);
+  assert.equal(recv.hits.length, 0, "rotating sends nothing");
+
+  await cron(worker);
+  const queued = await until("the queued delivery", () => recv.hits.find((h) => h.headers["webhook-id"] === "msg_queued0000000000000000000000000"));
+  console.log("queued before rotation: new secret", verify(queued, rotated.secret), "old secret", verify(queued, hook.secret));
+  assert.ok(verify(queued, rotated.secret), "signed with the new secret");
+  assert.ok(!verify(queued, hook.secret), "the old secret no longer verifies");
+
+  await post("/__webhooks/emit", { event: "post.published", post: postId });
+  const fresh = await until("a delivery after rotation", () => recv.hits.find((h) => h.headers["webhook-id"] !== "msg_queued0000000000000000000000000"));
+  assert.ok(verify(fresh, rotated.secret) && !verify(fresh, hook.secret));
 });
 
 test("redirect: a 302 is not followed and counts as a failure", async () => {

@@ -197,6 +197,7 @@ pub async fn dispatch(
         RouteId::WebhookCreate => webhooks::create(ctx, p, &input).await,
         RouteId::WebhookUpdate => webhooks::update(ctx, p, &input).await,
         RouteId::WebhookDelete => webhooks::delete(ctx, p, &input).await,
+        RouteId::WebhookRotateSecret => webhooks::rotate(ctx, p, &input).await,
         RouteId::UserList => export::users(ctx, &input).await,
         RouteId::LogList => log::list(ctx, &input).await,
         RouteId::UserRole => users::set_role(ctx, p, &input).await,

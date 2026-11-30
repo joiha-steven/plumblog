@@ -7,6 +7,19 @@ use worker::wasm_bindgen::JsValue;
 
 use super::{D1Store, Row, bound, flag, int, limit, not_found, opt_int, opt_text, text};
 
+const WEBHOOK_COLUMNS: &str = "id, url, events, secret, enabled, created_at";
+
+fn read_webhook(r: &mut Row) -> Result<Webhook> {
+    Ok(Webhook {
+        id: r.int()?,
+        url: r.text()?,
+        events: r.text()?,
+        secret: r.text()?,
+        enabled: r.flag()?,
+        created_at: r.int()?,
+    })
+}
+
 impl WebhookStore for D1Store {
     async fn create_webhook(&self, w: NewWebhook) -> Result<i64> {
         let s = self.stmt(
@@ -37,23 +50,10 @@ impl WebhookStore for D1Store {
     async fn list_webhooks(&self) -> Result<Vec<Webhook>> {
         let s = self.stmt(
             "list_webhooks",
-            "SELECT id, url, events, secret, enabled, created_at FROM webhooks ORDER BY id",
+            &format!("SELECT {WEBHOOK_COLUMNS} FROM webhooks ORDER BY id"),
             &[],
         )?;
-        self.rows(s)
-            .await?
-            .iter_mut()
-            .map(|r| {
-                Ok(Webhook {
-                    id: r.int()?,
-                    url: r.text()?,
-                    events: r.text()?,
-                    secret: r.text()?,
-                    enabled: r.flag()?,
-                    created_at: r.int()?,
-                })
-            })
-            .collect()
+        self.rows(s).await?.iter_mut().map(read_webhook).collect()
     }
 
     // 1 query. The correlated subquery walks `webhook_deliveries_webhook (webhook_id, id)` from
@@ -116,6 +116,19 @@ impl WebhookStore for D1Store {
             return Err(not_found("webhook", w.id));
         }
         Ok(())
+    }
+
+    // 1 query: the row comes back from the write (no row means no change, so not found).
+    async fn set_webhook_secret(&self, id: i64, secret: &str) -> Result<Webhook> {
+        let s = self.stmt(
+            "set_webhook_secret",
+            &format!("UPDATE webhooks SET secret = ? WHERE id = ? RETURNING {WEBHOOK_COLUMNS}"),
+            &[text(secret), bound(id)],
+        )?;
+        match self.row(s).await? {
+            Some(mut r) => read_webhook(&mut r),
+            None => Err(not_found("webhook", id)),
+        }
     }
 
     async fn delete_webhook(&self, id: i64) -> Result<()> {

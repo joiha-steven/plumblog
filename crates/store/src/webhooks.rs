@@ -44,6 +44,10 @@ pub trait WebhookStore {
     ) -> Result<Vec<(Webhook, Option<LastDelivery>)>>;
     /// Writes every field except `id` and `created_at`. `NotFound`.
     async fn update_webhook(&self, webhook: &Webhook) -> Result<()>;
+    /// Replaces only the (sealed) secret, in one write, and returns the row as written, so a
+    /// rotation needs no read after it and cannot undo a concurrent enable or disable.
+    /// `NotFound`.
+    async fn set_webhook_secret(&self, id: i64, secret: &str) -> Result<Webhook>;
     /// `NotFound`.
     async fn delete_webhook(&self, id: i64) -> Result<()>;
 }
