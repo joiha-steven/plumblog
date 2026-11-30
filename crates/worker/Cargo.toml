@@ -26,6 +26,9 @@ plumblog-i18n.workspace = true
 plumblog-store.workspace = true
 plumblog-syslog.workspace = true
 plumblog-webhook.workspace = true
+# Parses a post's tag-name list (json_group_array): any stored name round-trips. Already in the
+# wasm through plumblog-model and plumblog-render, so it adds no size.
+serde_json.workspace = true
 
 [build-dependencies]
 # Converts the embedded TOML to JSON at build time; the `toml` feature never reaches the wasm
@@ -37,7 +40,6 @@ plumblog-render = { workspace = true, features = ["toml"] }
 plumblog-store = { workspace = true, features = ["test-seed"] }
 roxmltree.workspace = true
 rusqlite.workspace = true
-serde_json.workspace = true
 
 # worker-build's wasm-opt step, as scripts/build-bundle and scripts/check run it. Explicit args
 # replace its default (`-O --debuginfo`; it appends the --enable-* feature flags itself), so

@@ -166,6 +166,7 @@ impl State {
             html: input.html,
             toc_json: input.toc_json,
             excerpt: input.excerpt,
+            excerpt_auto: input.excerpt_auto,
             word_count: input.word_count,
             reading_minutes: input.reading_minutes,
             pinned: input.pinned,

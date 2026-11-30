@@ -6,6 +6,12 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Post fields in the editor.** The settings panel sets tags (search, create, remove), series,
+  cover image and excerpt without the CLI. They are saved with the text: local draft first, then
+  autosave (draft) or Update (live post). Review fixes: a tag is picked by its name, never by its
+  slug (C++ no longer attaches C, a Russian name no longer a Japanese one); a held address offers `-2`; the editor's
+  post read decides an unknown excerpt flag and stores it; the excerpt stops at 1,000 characters;
+  a save refused for a deleted series, cover or tag names the field.
 - **Daily upload limit in the admin.** `GET /api/v1/media/usage` (owner and writer), a "Daily
   upload limit" field with today's use in Settings > General, plain messages when an upload or
   the "make sizes" run hits the cap, and one retry of a write after `Retry-After` when the
