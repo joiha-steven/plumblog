@@ -64,6 +64,10 @@ const isLangSearch = (p) => {
   const m = /^\/([a-z]{2,3}(?:-[a-z0-9]{2,8})*)\/search$/.exec(p);
   return m !== null && !OWNED.has(m[1]);
 };
+// A path spelled as Rust's slug::encode_path spells it (upper hex; URL parsing already encodes
+// raw non-ASCII). Another spelling goes to wasm, which redirects it before any read and keeps
+// nothing: a cache or R2 key per hex case would let random spellings cost a lookup each.
+const isCanonical = (p) => p.replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase()) === p;
 const isReaderPath = (p) =>
   !(p.startsWith("/api/") || p === "/mcp" || p.startsWith("/media/") || p === "/admin" || p.startsWith("/admin/") || p === "/healthz" || p === "/search" || isLangSearch(p));
 
@@ -187,7 +191,7 @@ export default class extends WorkerEntrypoint {
     const { env, ctx } = this;
     if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(secure(healthz(env), url), env);
     let q, miss;
-    if ((req.method === "GET" || req.method === "HEAD") && (isReaderPath(url.pathname) || (q = searchQ(req, url)) !== undefined)) {
+    if ((req.method === "GET" || req.method === "HEAD") && isCanonical(url.pathname) && (isReaderPath(url.pathname) || (q = searchQ(req, url)) !== undefined)) {
       try {
         const res = await cached(req, url, env, ctx, q);
         if (res instanceof Response) return withLoadedMark(secure(res, url), env);

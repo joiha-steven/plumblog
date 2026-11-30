@@ -1,11 +1,13 @@
 // Slugs of any script (issue #245) through the real Worker and local D1: a Cyrillic tag and a
-// CJK post are created over the API, served at their percent-encoded URLs (either hex case),
-// linked encoded in the sitemap and feed, and a rename redirects to the encoded URL. The D1
-// statements that build paths in SQL (publish, restore, delete) clear the encoded rows.
+// CJK post are created over the API, served at their percent-encoded URLs (another hex case
+// redirects there, keeping nothing in the Cache API or R2), linked encoded in the sitemap and
+// feed, and a rename redirects to the encoded URL. The D1 statements that build paths in SQL
+// (publish, restore, delete) clear the encoded rows.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { startWorker } from "./harness.mjs";
+import { cacheKeys, contentVersion, pageKeys, seed, versionId } from "./r2.mjs";
 
 const T = Date.now();
 const DAY = 86_400_000;
@@ -60,11 +62,10 @@ test("a Cyrillic tag and a CJK post are served at their encoded URLs, an ASCII p
   const ascii = await create({ lang: "en", slug: "plain-ascii", title: "Plain" });
   const url = `/ja/${enc("\u{65e5}\u{672c}\u{8a9e}")}`;
   assert.equal(url, "/ja/%E6%97%A5%E6%9C%AC%E8%AA%9E");
-  for (const path of [url, url.toLowerCase()]) {
-    const r = await answer(path);
-    assert.equal(r.status, 200, path);
-    assert.ok(r.body.includes(`<link rel="canonical" href="https://blog.test${url}"`), `${path}: canonical`);
-  }
+  const r = await answer(url);
+  assert.equal(r.status, 200, url);
+  assert.ok(r.body.includes(`<link rel="canonical" href="https://blog.test${url}"`), "canonical");
+  assert.deepEqual([(await answer(url.toLowerCase())).status, (await answer(url.toLowerCase())).to], [301, url], "lower hex");
   const t = await answer(`/ja/tag/${enc("\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}")}`);
   assert.equal(t.status, 200);
   assert.ok(t.body.includes(`href="${url}"`), "the tag page links the post encoded");
@@ -93,10 +94,12 @@ test("a renamed Unicode post redirects to its encoded URL", async () => {
   const p = await create({ lang: "ja", slug: "\u{53e4}\u{3044}", title: "Old" });
   const r = await api("PATCH", `/posts/${p.id}`, { expected_version: p.version, slug: "\u{65b0}\u{3057}\u{3044}" });
   assert.equal(r.status, 200, r.raw);
-  for (const path of [`/ja/${enc("\u{53e4}\u{3044}")}`, `/ja/${enc("\u{53e4}\u{3044}")}`.toLowerCase()]) {
-    const a = await answer(path);
-    assert.deepEqual([a.status, a.to], [301, `/ja/${enc("\u{65b0}\u{3057}\u{3044}")}`], path);
-  }
+  const old = `/ja/${enc("\u{53e4}\u{3044}")}`;
+  const a = await answer(old);
+  assert.deepEqual([a.status, a.to], [301, `/ja/${enc("\u{65b0}\u{3057}\u{3044}")}`]);
+  // Another spelling first goes to the encoded one, without a store read.
+  const lower = await answer(old.toLowerCase());
+  assert.deepEqual([lower.status, lower.to], [301, old]);
   assert.equal((await answer(`/ja/${enc("\u{65b0}\u{3057}\u{3044}")}`)).status, 200);
 });
 
@@ -128,6 +131,66 @@ test("an owner row cannot hide a live Unicode post, and SQL-built paths clear en
   const del = await api("DELETE", `/posts/${b.id}`);
   assert.ok(del.status < 300, del.raw);
   assert.ok(!(await fromRows()).includes("/to-the-cat"), "deleting drops rows to its encoded path");
+});
+
+/** Polls `f` until it holds, for writes that land after the response. */
+async function eventually(f, what) {
+  for (let i = 0; i < 50; i++) {
+    if (f()) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail(what);
+}
+/** A random hex case of `path`'s escapes, never the upper one. */
+const spell = (path) => {
+  for (;;) {
+    const s = path.replace(/%[0-9A-F]{2}/g, (m) => [...m].map((c) => (Math.random() < 0.5 ? c.toLowerCase() : c)).join(""));
+    if (s !== path) return s;
+  }
+};
+
+test("another hex case is one uncached 301 to the upper-hex URL; that URL is cached once", async () => {
+  await create({ lang: "ja", slug: "\u{9ce5}\u{304c}\u{98db}\u{3076}", title: "Bird" });
+  const url = `/ja/${enc("\u{9ce5}\u{304c}\u{98db}\u{3076}")}`;
+  const before = { r2: pageKeys(worker), cache: cacheKeys(worker) };
+  for (let i = 0; i < 8; i++) {
+    const path = spell(url);
+    const res = await fetch(`${worker.url}${path}?utm=x`, { redirect: "manual" });
+    await res.text();
+    assert.equal(res.status, 301, path);
+    assert.equal(new URL(res.headers.get("location")).pathname, url, path);
+    assert.equal(new URL(res.headers.get("location")).search, "?utm=x", "query kept");
+    const head = await fetch(`${worker.url}${path}`, { method: "HEAD", redirect: "manual" });
+    assert.equal(head.status, 301, `HEAD ${path}`);
+  }
+  // A canonical render that follows lands its writes; by then any write a spelling caused
+  // (they are queued the same way) has landed too.
+  const first = await fetch(`${worker.url}${url}`, { redirect: "manual" });
+  await first.text();
+  assert.equal(first.status, 200);
+  const mine = (keys) => keys.filter((k) => k.toLowerCase().includes(url.toLowerCase()));
+  await eventually(() => mine(pageKeys(worker)).length > 0 && mine(cacheKeys(worker)).length > 0, `${url} was never stored`);
+  assert.deepEqual(mine(before.r2), [], "nothing for this post in R2 before");
+  assert.deepEqual(mine(before.cache), [], "nothing for this post in the Cache API before");
+  const r2 = mine(pageKeys(worker));
+  const cache = mine(cacheKeys(worker));
+  assert.equal(r2.length, 1, `one R2 object: ${r2.join(", ")}`);
+  assert.ok(r2[0].endsWith(url), r2[0]);
+  assert.equal(cache.length, 1, `one Cache API entry: ${cache.join(", ")}`);
+  assert.ok(cache[0].endsWith(url), cache[0]);
+  const again = await fetch(`${worker.url}${url}`, { redirect: "manual" });
+  await again.text();
+  assert.equal(again.status, 200);
+  assert.equal(again.headers.get("x-plumblog-cache"), "hit", "the canonical URL is served from the cache");
+  // The entry's fast path never looks a spelling up: an R2 object under one is not served.
+  const lower = url.toLowerCase();
+  seed(worker, `pages/${await versionId(worker)}/v${contentVersion(worker)}${lower}`);
+  const planted = await fetch(`${worker.url}${lower}`, { redirect: "manual" });
+  await planted.text();
+  assert.equal(planted.status, 301, "a stored spelling is not served");
+  assert.equal(planted.headers.get("x-plumblog-entry"), null, "the entry did not answer it");
+  // An encoded ASCII byte stays no page, in either case, and is not redirected.
+  for (const path of ["/%41", "/%61bc", "/ja/%e6%97%a5%2f"]) assert.equal((await answer(path)).status, 404, path);
 });
 
 // Slugs stored before the rule (`a--b` was allowed) must keep working: an unchanged slug is

@@ -54,6 +54,9 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
         ("GET" | "HEAD", p) if p.starts_with(media::PREFIX) => media::serve(&req, &env).await,
         ("GET" | "HEAD", _) => {
+            if let Some(resp) = pages::respelled(&req)? {
+                return Ok(resp);
+            }
             theme_runtime::prepare(&env).await;
             pages::serve(&req, &env, &ctx).await
         }

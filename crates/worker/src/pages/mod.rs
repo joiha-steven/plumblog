@@ -233,6 +233,22 @@ fn etag(version: u64) -> String {
     )
 }
 
+/// The 301 for a reader path spelled other than our links spell it ([`routes::canonical`]),
+/// query kept; lib.rs asks before [`serve`] and the theme fetch. Answered before any read or
+/// render and never kept (not in the Cache API, not in R2): a key per spelling would let
+/// random hex cases fill both (see [`cache_policy`]).
+pub fn respelled(req: &Request) -> Result<Option<Response>> {
+    let url = req.url()?;
+    let Some(to) = routes::canonical(url.path()) else {
+        return Ok(None);
+    };
+    let origin = url.origin().ascii_serialization();
+    let mut resp = moved(&origin, &redirect_target(&to, url.query()), 301, true)?;
+    resp.headers_mut()
+        .set("x-plumblog-cache", cache::Lookup::Bypass.label())?;
+    Ok(Some(resp))
+}
+
 /// Serves a reader page, from cache when possible.
 pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> {
     let url = req.url()?;

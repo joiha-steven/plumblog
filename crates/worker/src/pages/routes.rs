@@ -163,6 +163,24 @@ pub fn parse(path: &str) -> Route {
     segments(&parts)
 }
 
+/// Where a reader request spelled other than the one way our links spell it (lower or mixed
+/// hex, raw non-ASCII bytes) is sent: the [`encode_path`] form, or `None` when `path` is that
+/// form already, or is no page however spelled. Decoding takes either hex case, so without
+/// this every spelling would be its own render, Cache API entry and R2 object, and random
+/// spellings would fill both; pure, so it runs before any store read. A spelling that is a
+/// trailing-slash redirect goes straight to the final path, one hop.
+pub fn canonical(path: &str) -> Option<String> {
+    let to = encode_path(path);
+    if to == path {
+        return None;
+    }
+    match parse(&to) {
+        Route::NotFound => None,
+        Route::Redirect(next) => Some(next),
+        _ => Some(to),
+    }
+}
+
 /// The route of a path's decoded segments.
 fn segments(parts: &[&str]) -> Route {
     match parts {

@@ -3,7 +3,7 @@
 //! the same over real HTTP and D1.
 
 use super::redirect_tests::{get, save, site};
-use super::routes::{Route, comment_form, parse};
+use super::routes::{Route, canonical, comment_form, parse};
 use super::tests_support::run;
 use plumblog_model::ErrorCode;
 use plumblog_store::{PostStore, RedirectStore};
@@ -41,6 +41,43 @@ fn an_encoded_slug_routes_decoded_in_either_hex_case() {
     assert_eq!(parse("/hello-world"), post(None, "hello-world"));
     assert_eq!(parse("/vi/a--b"), post(Some("vi"), "a--b"));
     assert_eq!(comment_form("/a/comments"), Some((None, "a".to_owned())));
+}
+
+#[test]
+fn another_spelling_of_an_encoded_path_redirects_to_the_upper_hex_one() {
+    let lower = JA.to_lowercase();
+    let mixed = "/ja/%e6%97%A5%E6%9c%ac%E8%AA%9e";
+    for spelling in [lower.as_str(), mixed, "/ja/\u{65e5}\u{672c}\u{8a9e}"] {
+        assert_eq!(canonical(spelling).as_deref(), Some(JA), "{spelling}");
+    }
+    for (spelling, to) in [
+        (
+            "/tag/%d0%bf%d1%80%d0%b8%d0%b2%d0%b5%d1%82",
+            "/tag/%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82",
+        ),
+        ("/series/%e6%97%a5", "/series/%E6%97%A5"),
+        ("/author/%e6%97%a5/page/2", "/author/%E6%97%A5/page/2"),
+        // One hop, not two: the trailing slash goes too.
+        ("/ja/%e6%97%a5/", "/ja/%E6%97%A5"),
+    ] {
+        assert_eq!(canonical(spelling).as_deref(), Some(to), "{spelling}");
+    }
+    // Already canonical: the upper-hex form, and every ASCII path.
+    for path in [JA, "/", "/hello-world", "/vi/a--b", "/tag/x/page/2", "/ja/"] {
+        assert_eq!(canonical(path), None, "{path}");
+    }
+    // No page however spelled stays a 404, never a redirect.
+    for bad in [
+        "/ja/%2f",
+        "/ja/a%2fb",
+        "/%2e%2e",
+        "/%41",
+        "/%74ag/a",
+        "/ja/%e6%97",
+        "/a//%e6",
+    ] {
+        assert_eq!(canonical(bad), None, "{bad}");
+    }
 }
 
 #[test]
