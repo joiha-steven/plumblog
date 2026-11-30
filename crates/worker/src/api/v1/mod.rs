@@ -3,6 +3,7 @@
 //! route, checks its access and input against the table, then calls the handler. Session
 //! cookie or API token alike, except routes marked `session_only` (user admin).
 
+mod comments;
 mod export;
 mod input;
 mod log;
@@ -12,6 +13,7 @@ mod posts;
 mod settings;
 mod taxonomy;
 mod users;
+mod webhooks;
 
 use plumblog_auth::json;
 use plumblog_model::api::{self, Access, Body, Field, Method as M, ROUTES, Route, RouteId};
@@ -252,6 +254,7 @@ pub async fn dispatch(
         RouteId::PostRestore => posts::trash(ctx, p, &input, false).await,
         RouteId::PostDelete => posts::delete(ctx, p, &input).await,
         RouteId::TagList => taxonomy::tag_list(ctx, &input).await,
+        RouteId::TagTop => taxonomy::tag_top(ctx).await,
         RouteId::TagGet => taxonomy::tag_get(ctx, &input).await,
         RouteId::TagCreate => taxonomy::tag_create(ctx, p, &input).await,
         RouteId::TagUpdate => taxonomy::tag_update(ctx, p, &input).await,
@@ -269,6 +272,15 @@ pub async fn dispatch(
         RouteId::MediaOriginal => media::original(ctx, &input).await,
         RouteId::MediaVariant => media::add_variant(ctx, p, &input, body).await,
         RouteId::CommentList => export::comments(ctx, &input).await,
+        RouteId::CommentQueue => comments::queue(ctx, &input).await,
+        RouteId::CommentCounts => comments::counts(ctx).await,
+        RouteId::CommentModerate => comments::set_status(ctx, p, &input).await,
+        RouteId::CommentDelete => comments::delete(ctx, p, &input).await,
+        RouteId::WebhookList => webhooks::list(ctx).await,
+        RouteId::WebhookCreate => webhooks::create(ctx, p, &input).await,
+        RouteId::WebhookUpdate => webhooks::update(ctx, p, &input).await,
+        RouteId::WebhookDelete => webhooks::delete(ctx, p, &input).await,
+        RouteId::WebhookRotateSecret => webhooks::rotate(ctx, p, &input).await,
         RouteId::UserList => export::users(ctx, &input).await,
         RouteId::LogList => log::list(ctx, &input).await,
         RouteId::UserRole => users::set_role(ctx, p, &input).await,

@@ -1,5 +1,7 @@
 use plumblog_model::{Result, SeriesId, TagId};
-use plumblog_store::{MAX_PAGE, NewSeries, Series, Tag, TaxonomyStore};
+use plumblog_store::{
+    MAX_PAGE, NewSeries, Series, TAG_COUNT_CAP, TOP_TAGS, Tag, TagUse, TaxonomyStore,
+};
 use worker::wasm_bindgen::JsValue;
 
 use super::{D1Store, Row, bound, bump_if, not_found, reader_sql, storage, text};
@@ -94,6 +96,41 @@ impl TaxonomyStore for D1Store {
             Some(mut r) => read_tag(&mut r),
             None => Err(not_found("tag", id.0)),
         }
+    }
+
+    // 1 query, bounded (see `reader_sql::top_tags`).
+    async fn top_tags(&self) -> Result<(Vec<TagUse>, bool)> {
+        let s = self.stmt("top_tags", &reader_sql::top_tags(), &[])?;
+        let mut total = 0;
+        let mut used = Vec::new();
+        for mut r in self.rows(s).await? {
+            total = r.int()?;
+            // No candidate: the LEFT JOIN's one row of NULLs.
+            let Some(id) = r.opt_int()? else { continue };
+            let tag = Tag {
+                id: TagId(id),
+                slug: r.text()?,
+                name: r.text()?,
+            };
+            let packed = r.int()?;
+            let (links, posts) = (packed / reader_sql::PACK, packed % reader_sql::PACK);
+            if posts > 0 {
+                used.push(TagUse {
+                    tag,
+                    posts: posts.min(TAG_COUNT_CAP),
+                    capped: links > TAG_COUNT_CAP,
+                });
+            }
+        }
+        used.sort_by(|a, b| {
+            b.posts
+                .cmp(&a.posts)
+                .then_with(|| a.tag.name.cmp(&b.tag.name))
+                .then(a.tag.id.cmp(&b.tag.id))
+        });
+        used.truncate(TOP_TAGS);
+        let more = usize::try_from(total).unwrap_or(usize::MAX) > used.len();
+        Ok((used, more))
     }
 
     // 1 query: one row past the page tells whether more follow.

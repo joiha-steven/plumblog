@@ -3,6 +3,8 @@
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
 import { PERMISSION_ROLES, type Post } from "./api/model.gen";
 import { loadText, readBoot } from "./boot";
+import { canModerate } from "./comments/logic";
+import { refreshPending } from "./comments/pending";
 import { h } from "./dom";
 import { startEarly } from "./early";
 import { initI18n, t } from "./i18n";
@@ -10,6 +12,7 @@ import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
 import { shell } from "./shell";
+import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
 import { closePop, failed, followNetwork, loadingRows, offlineBanner, toast } from "./ui";
 
@@ -20,7 +23,8 @@ applyTheme(storedTheme());
 const params = new URLSearchParams(location.search);
 // The mock and its fixtures load as their own chunk: imported statically they sat in the shell,
 // pushing the dev build over the shell budget the real build is held to.
-const api: Api = MOCK ? (await import("./api/mock")).mockApi(params) : httpApi();
+// Watched: writes to posts and tags refresh the sidebar counts (sidenav.ts).
+const api: Api = watch(MOCK ? (await import("./api/mock")).mockApi(params) : httpApi());
 const forceOffline = MOCK && params.get("mock") === "offline";
 const root = document.getElementById("app") ?? document.body.appendChild(h("div", { id: "app" }));
 
@@ -93,6 +97,7 @@ function render(): void {
   else {
     main.append(...screen(name, me.value, api, route.section).filter((c): c is HTMLElement => c instanceof HTMLElement));
     if (navigated) main.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+    if (canModerate(me.value.role) && name !== "comments") void refreshPending(api);
   }
 }
 

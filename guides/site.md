@@ -23,12 +23,13 @@ with the defaults. A malformed value falls back to its default.
 | `site_per_page` | integer 1-50 | 10 |
 | `site_icon` | `/media/...` path of an uploaded image, or an https URL: the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |
 | `site_image` | same forms: the social card of pages without a cover (needs `origin`) | none |
+| `site_comments` | `true` or `false` | `true` |
 | `upload_daily_bytes` | integer 0 to 2^40: bytes of uploads a UTC day; a signed-in owner only, never a token (403) | 2147483648 (2 GiB) |
 
 `upload_daily_bytes` is the upload protection that works on Cloudflare's Free plan: the per-minute
 write limit does not take effect there (issue #197). Lower it if a token might leak.
 
-Changing a setting changes the public site at once. Set `site_lang` before publishing:
+`site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.
 The first `blog setup` sets `site_lang` from the CLI language (`--lang`, `PLUMBLOG_LANG`, OS locale, else `en`); later runs never touch it.
 

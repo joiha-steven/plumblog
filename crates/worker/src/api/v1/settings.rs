@@ -5,6 +5,7 @@
 //! Values are JSON, stored as re-serialised from the strict parse.
 
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
+use plumblog_store::comment;
 use plumblog_store::{
     LAST_BACKUP_KEY, ORIGIN_KEY, OptionOwner, PluginState, RedirectStore, SITE_ID_KEY,
     SettingsStore, is_internal_setting, public_settings,
@@ -158,6 +159,10 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             let why = format!("an integer from {} to {}", decl.min, decl.max);
             return Err(invalid("value", &why));
         }
+    }
+    // Anything but a JSON bool would read as "on" (see `comment::site_enabled`), so refuse it.
+    if key == comment::SETTING_ENABLED && value != "true" && value != "false" {
+        return Err(invalid("value", "true or false"));
     }
     ctx.store.put_setting(key, &value, ctx.now).await?;
     changed(ctx, p, "setting.put", key).await;

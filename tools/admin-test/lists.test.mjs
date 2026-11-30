@@ -49,7 +49,8 @@ function mount(api, o = {}) {
   return el;
 }
 const titles = (el) => [...el.querySelectorAll(".rows .row .row-title")].map((x) => x.textContent);
-const button = (el, text) => [...el.querySelectorAll("button")].find((b) => b.textContent === text);
+// A filter key reads "<label> <count>": its label is the first text node.
+const button = (el, text) => [...el.querySelectorAll("button")].find((b) => b.textContent === text || b.firstChild?.textContent === text);
 
 test("All hides trashed rows and keeps asking until 20 are visible", async () => {
   // Each page of 20 holds 8 trashed rows: two pages give 24 visible, a third is not asked for.
@@ -313,3 +314,32 @@ test("other filters have no Restore", async () => {
   await wait();
   assert.equal(restoreButtons(el).length, 0);
 });
+
+test("filter keys show the first page's counts, capped ones as at least", async () => {
+  const counts = { draft: 2, scheduled: 0, published: 1000, trashed: 1, cap: 1000 };
+  const api = fakeApi(() => ({ ...page([post(1)]), counts }));
+  const el = mount(api);
+  await wait();
+  const n = (key) => button(el, key).querySelector(".n").textContent;
+  assert.equal(n("admin.status.draft"), "2");
+  assert.equal(n("admin.status.scheduled"), "0");
+  assert.equal(n("admin.status.published"), "admin.nav.at_least");
+  assert.equal(n("admin.list.all"), "admin.nav.at_least", "All excludes trash and is capped when a part is");
+});
+
+test("?tag= narrows the list, shows a chip at the end of the row, and its remove key clears only the tag", async () => {
+  const api = fakeApi(() => page([post(1)]));
+  const el = mount(api, { url: "/admin/?status=draft&tag=7" });
+  await wait();
+  assert.deepEqual(api.queries[0], { kind: "post", limit: 20, status: "draft", tag: 7 });
+  const row = el.querySelector(".filters");
+  assert.ok(row.lastElementChild.classList.contains("tag"), "the chip comes last: its late name moves nothing");
+  assert.ok(!row.classList.contains("rail-only"), "a tag filter shows the row on wide screens too");
+  row.querySelector(".tag button").click();
+  await wait();
+  assert.equal(location.search, "?status=draft");
+  assert.deepEqual(api.queries.at(-1), { kind: "post", limit: 20, status: "draft" });
+  assert.equal(el.querySelector(".filters .tag"), null);
+  assert.ok(el.querySelector(".filters").classList.contains("rail-only"));
+});
+

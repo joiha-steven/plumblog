@@ -44,4 +44,15 @@ contributor work: a fork, a build, and a deploy of that build. Plugin files are 
 site: never put tokens or keys in them.
 
 For anything that needs server code (newsletters, syncing, notifications), build a separate
-service that uses the API instead of a plugin (no route creates outgoing webhooks yet).
+service that uses the API instead of a plugin, with an outgoing webhook (`POST /api/v1/webhooks`,
+owner only, at most 15 per site; the owner can also add them in Settings → Webhooks) to hear about
+published, updated and deleted posts.
+
+To replace a webhook's secret (say it leaked), call `POST /api/v1/webhooks/{id}/secret` (owner
+only; Settings → Webhooks → New secret does the same). The answer holds the new `whsec_` secret,
+shown once. The old secret stops working at once, with no overlap: until the receiver has the new
+one it rejects every delivery, and those deliveries are retried (+10 min, +1 h, +6 h), so paste the
+new secret into the receiver soon after. Deliveries already queued are signed with the new secret
+when they are sent. One exception: a send batch that had already started when you rotated may sign
+its deliveries (at most 15) with the old secret; the receiver rejects them and they are retried
+signed with the new one.

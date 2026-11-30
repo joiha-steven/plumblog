@@ -56,6 +56,13 @@ mod tests {
         );
     }
 
+    /// The admin's generated event list (`shape::WEBHOOK_EVENTS`) is this enum.
+    #[test]
+    fn shape_list_matches_the_enum() {
+        let codes: Vec<_> = WebhookEvent::ALL.iter().map(|e| e.as_str()).collect();
+        assert_eq!(plumblog_model::shape::WEBHOOK_EVENTS, codes);
+    }
+
     #[test]
     fn events_column_is_canonical_and_wants_reads_it() {
         let col = events_column(&[

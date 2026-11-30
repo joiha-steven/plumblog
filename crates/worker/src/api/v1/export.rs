@@ -10,11 +10,11 @@ use super::Input;
 use crate::api::body::{Out, object};
 use crate::api::{Ctx, Reply};
 
-fn invalid(field: &str, why: &str) -> Error {
+pub(super) fn invalid(field: &str, why: &str) -> Error {
     Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
 }
 
-fn limit(input: &Input) -> Result<u32> {
+pub(super) fn limit(input: &Input) -> Result<u32> {
     let limit = input.int("limit").unwrap_or(i64::from(DEFAULT_LIMIT));
     u32::try_from(limit)
         .ok()

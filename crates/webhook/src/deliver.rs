@@ -26,6 +26,9 @@ pub const PRUNE_JOB: &str = "webhook_deliveries.retention";
 pub struct Created {
     pub id: i64,
     pub secret: String,
+    /// The row as saved (its secret still sealed), built from what was inserted, so the
+    /// caller never re-reads it: a failed read after the write would lose the secret.
+    pub webhook: Webhook,
 }
 
 /// Hides the secret: a `{:?}` in a log line or a failed assertion must not print it.
@@ -34,7 +37,7 @@ impl std::fmt::Debug for Created {
         f.debug_struct("Created")
             .field("id", &self.id)
             .field("secret", &"<hidden>")
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -78,23 +81,33 @@ pub async fn create_webhook<S: WebhookStore, C: WebhookCrypto>(
     let key = SealKey::parse(raw_key)?;
     let secret = Secret::generate(crypto)?;
     let sealed = seal(crypto, &key, &secret).await?;
-    let id = store
-        .create_webhook(NewWebhook {
-            url: url.to_owned(),
-            events: events_column(events),
-            secret: sealed,
-            enabled: true,
-            created_at: now_ms,
-        })
-        .await?;
+    let new = NewWebhook {
+        url: url.to_owned(),
+        events: events_column(events),
+        secret: sealed,
+        enabled: true,
+        created_at: now_ms,
+    };
+    let id = store.create_webhook(new.clone()).await?;
     Ok(Created {
         id,
         secret: secret.display(),
+        webhook: Webhook {
+            id,
+            url: new.url,
+            events: new.events,
+            secret: new.secret,
+            enabled: new.enabled,
+            created_at: new.created_at,
+        },
     })
 }
 
-/// Replaces webhook `id`'s secret and returns the new one in the `whsec_` form, once. The
-/// old secret stops working at once; deliveries already queued are signed with the new one.
+/// Replaces webhook `id`'s secret and returns it in the `whsec_` form, once, with the row as
+/// written. No overlap: the old secret stops working at once (a leaked one must), and every
+/// send after this, retries of deliveries already queued included, signs with the new one
+/// (the run reads the secret when it sends), except a batch that read the list before this,
+/// which signs its sends (at most 15) with the old one. One write, no read after it, like create.
 ///
 /// # Errors
 /// [`ErrorCode::WebhookKeyInvalid`], `NotFound`, or the crypto backend's or store's error.
@@ -103,18 +116,16 @@ pub async fn rotate_secret<S: WebhookStore, C: WebhookCrypto>(
     crypto: &C,
     raw_key: Option<&str>,
     id: i64,
-) -> Result<String> {
+) -> Result<Created> {
     let key = SealKey::parse(raw_key)?;
-    let mut webhook = store
-        .list_webhooks()
-        .await?
-        .into_iter()
-        .find(|w| w.id == id)
-        .ok_or_else(|| Error::new(ErrorCode::NotFound, format!("webhook {id} not found")))?;
     let secret = Secret::generate(crypto)?;
-    webhook.secret = seal(crypto, &key, &secret).await?;
-    store.update_webhook(&webhook).await?;
-    Ok(secret.display())
+    let sealed = seal(crypto, &key, &secret).await?;
+    let webhook = store.set_webhook_secret(id, &sealed).await?;
+    Ok(Created {
+        id: webhook.id,
+        secret: secret.display(),
+        webhook,
+    })
 }
 
 fn msg_id<C: WebhookCrypto>(crypto: &C) -> Result<String> {

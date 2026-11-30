@@ -1,0 +1,9 @@
+/* Settings > Webhooks. Rows are the shared .item with the .pk-main look; only the address needs its own: mono (it is already one ellipsized line). */
+.wh-url { font: var(--type-mono); }
+/* On a phone the address gets the full line and the switch and Delete wrap below it. */
+.wh-list .pk-main { flex: 1 1 var(--item-main-min); }
+.wh-act { display: flex; align-items: center; gap: var(--sp-8); flex: none; margin-inline-start: auto; }
+/* The facts line and the last-delivery sentence wrap as text (a long unknown error code breaks); a failure is also in the words. */
+.wh-list .pk-meta { display: block; overflow-wrap: anywhere; }
+.wh-last[data-state="failed"] { color: var(--st-err); }
+.wh-last[data-state="retrying"] { color: var(--st-sched); }

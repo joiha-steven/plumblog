@@ -589,6 +589,23 @@ describe("api v1 site", () => {
     assert.equal(settingRow("origin"), undefined);
   });
 
+  test("settings: the site Comments switch (site_comments) is owner only and takes only a boolean", async () => {
+    const path = "/api/v1/settings/site_comments";
+    assert.equal(settingRow("site_comments"), undefined, "unset reads as on");
+    for (const as of [AS.readToken, AS.writerToken, AS.writerSession]) {
+      assertError(await api(w, "PUT", path, { as, body: { value: false } }), 403, "auth.forbidden");
+    }
+    assert.equal(settingRow("site_comments"), undefined);
+    for (const value of ["off", 0, null, "false"]) {
+      assertError(await api(w, "PUT", path, { as: AS.ownerToken, body: { value } }), 400, "input.invalid", "value");
+    }
+    assert.equal((await api(w, "PUT", path, { as: AS.ownerSession, body: { value: false } })).status, 204);
+    assert.equal(settingRow("site_comments"), "false");
+    assert.equal((await api(w, "PUT", path, { as: AS.ownerSession, body: { value: true } })).status, 204);
+    assert.equal(settingRow("site_comments"), "true");
+    assert.equal((await api(w, "DELETE", path, { as: AS.ownerSession })).status, 204);
+  });
+
   test("settings: turnstile_site_key is session only; a leaked owner token cannot turn Turnstile off", async () => {
     const path = "/api/v1/settings/turnstile_site_key";
     for (const as of [AS.ownerToken, AS.writerToken, AS.readToken]) {

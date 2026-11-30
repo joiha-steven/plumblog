@@ -1147,3 +1147,88 @@ pub async fn upload_usage_reserve_and_release<S: Store>(db: &S) -> Check {
     )?;
     Ok(())
 }
+
+/// `top_tags`: nothing on an empty store; unused tags only set `more`; posts of kind post
+/// that are not trashed count, ordered by count then name; at most `TOP_TAGS` answered.
+pub async fn top_tags_counts<S: Store>(db: &S) -> Check {
+    let names = async || {
+        let (used, more) = ok("top_tags", db.top_tags().await)?;
+        let got: Vec<(String, i64, bool)> = used
+            .into_iter()
+            .map(|u| (u.tag.name, u.posts, u.capped))
+            .collect();
+        Ok::<_, String>((got, more))
+    };
+    eq!("empty store", names().await?, (vec![], false))?;
+    let alice = user(db, "alice").await?;
+    let tag = async |slug: &str| {
+        ok(
+            "ensure_tag",
+            db.ensure_tag(slug, &slug.to_uppercase()).await,
+        )
+    };
+    let (ta, tb, tc, td) = (
+        tag("a").await?,
+        tag("b").await?,
+        tag("c").await?,
+        tag("d").await?,
+    );
+    eq!("unused tags", names().await?, (vec![], true))?;
+
+    let mut seq = 0;
+    let mut tagged = async |tags: Vec<TagId>, kind: PostKind, status: PostStatus| {
+        seq += 1;
+        let mut new = post(alice, "en", &format!("p{seq}"), status);
+        new.kind = kind;
+        new.tag_ids = tags;
+        save(db, new).await
+    };
+    tagged(vec![ta, tb], PostKind::Post, PostStatus::Draft).await?;
+    tagged(vec![ta], PostKind::Post, PostStatus::Published).await?;
+    tagged(vec![ta, td], PostKind::Post, PostStatus::Scheduled).await?;
+    let gone = tagged(vec![tb], PostKind::Post, PostStatus::Published).await?;
+    tagged(vec![tc], PostKind::Page, PostStatus::Published).await?;
+    ok("trash_post", db.trash_post(gone, T0 + 1).await)?;
+    let row = |name: &str, n: i64| (name.to_owned(), n, false);
+    eq!(
+        "counted, ordered, pages and trash left out",
+        names().await?,
+        (vec![row("A", 3), row("B", 1), row("D", 1)], true)
+    )?;
+
+    let mut extra = Vec::new();
+    for i in 0..8 {
+        extra.push(tag(&format!("x{i}")).await?);
+    }
+    tagged(extra, PostKind::Post, PostStatus::Draft).await?;
+    let (got, more) = names().await?;
+    eq!(
+        "capped at TOP_TAGS",
+        (got.len(), more),
+        (crate::TOP_TAGS, true)
+    )?;
+    eq!("most used first", got[0].clone(), row("A", 3))
+}
+
+/// `top_tags` ties: equal hits pick the lower tag ids as candidates, equal counts sort by name
+/// (then id), in every store. Names run against ids so the two rules give different answers.
+pub async fn top_tags_ties<S: Store>(db: &S) -> Check {
+    let alice = user(db, "alice").await?;
+    let mut ids = Vec::new();
+    for i in 1..=14 {
+        let id = ok(
+            "ensure_tag",
+            db.ensure_tag(&format!("t{i:02}"), &format!("N{:02}", 15 - i))
+                .await,
+        )?;
+        ids.push(id);
+    }
+    let mut p = post(alice, "en", "all-tags", PostStatus::Draft);
+    p.tag_ids = ids;
+    save(db, p).await?;
+    let (used, more) = ok("top_tags", db.top_tags().await)?;
+    let names: Vec<String> = used.iter().map(|u| u.tag.name.clone()).collect();
+    // Candidates: the 12 lowest ids (names N14..N03); answered: the first 8 of those by name.
+    let want: Vec<String> = (3..=10).map(|n| format!("N{n:02}")).collect();
+    eq!("ties", (names, more), (want, true))
+}

@@ -15,15 +15,15 @@ command and the API.
 - Posts in several languages, linked to each other for search engines.
 - One theme, `spring`, with light and dark modes; you can copy it and make your own.
 - Search, RSS/Atom/JSON feeds, redirects for old links, a system log in the admin.
+- Reader comments (Turnstile check), moderated in the admin; one Settings switch turns them off.
+- Webhooks: the admin (Settings > Webhooks) creates them and shows each signing secret once.
 - An HTTP API and an MCP server, so an AI client can read and write the blog.
 - Backups of the database and the images to your computer, and restoring the database.
 
 ## What doesn't work yet
 
 - **No release is published.** You build plumblog from this repo (steps below).
-- Readers can send comments, but there is no screen to approve them yet, so none appear.
 - No language switcher on the public site.
-- Webhooks are sent by the system, but there is no way to create one yet.
 - No bundled plugins (the plugin system works; the `plugins/` folder is empty).
 - On the free plan, per-minute limits on searches and API writes do nothing (issue #197).
 

@@ -19,6 +19,28 @@ pub struct Series {
     pub description: String,
 }
 
+/// The sidebar's most used tags, bounded so a huge site never reads every link per page view.
+/// Candidates come from the [`TOP_TAG_WINDOW`] newest tag links (newest posts first); the
+/// [`TOP_TAG_CANDIDATES`] seen most there are counted, each over its first
+/// [`TAG_COUNT_CAP`] + 1 links; the [`TOP_TAGS`] with most posts are answered.
+pub const TOP_TAGS: usize = 8;
+/// Tags counted for [`TaxonomyStore::top_tags`].
+pub const TOP_TAG_CANDIDATES: usize = 12;
+/// Newest `post_tags` rows the candidates are picked from.
+pub const TOP_TAG_WINDOW: usize = 200;
+/// Links read per counted tag; a tag with more is `capped`.
+pub const TAG_COUNT_CAP: i64 = 100;
+
+/// A tag and how many posts (kind `post`, not trashed) carry it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TagUse {
+    pub tag: Tag,
+    /// Counted over the tag's first [`TAG_COUNT_CAP`] + 1 links, then at most [`TAG_COUNT_CAP`].
+    pub posts: i64,
+    /// The tag has more than [`TAG_COUNT_CAP`] links: `posts` is a lower bound.
+    pub capped: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewSeries {
     pub slug: String,
@@ -44,6 +66,9 @@ pub trait TaxonomyStore {
     /// at most `limit` (capped at [`crate::MAX_PAGE`]) and whether more follow. The store
     /// looks one row past the page itself, so the cap never hides the answer.
     async fn tags_page(&self, after: Option<&str>, limit: u32) -> Result<(Vec<Tag>, bool)>;
+    /// At most [`TOP_TAGS`] tags with posts, most posts first (then name, id), and whether
+    /// the site has tags beyond them. Bounded: see [`TOP_TAGS`]. 1 query.
+    async fn top_tags(&self) -> Result<(Vec<TagUse>, bool)>;
     /// `NotFound`. Removes the tag from every post and bumps their `version` (an editor
     /// holding the old version must reload); bumps the content version if any of those
     /// posts is published.
