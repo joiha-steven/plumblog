@@ -9,7 +9,9 @@ Done:
 - **Tag and series counters (#207).** `/tag` and `/series` (and `/<lang>/` forms) read at most 500
   counter rows per miss (was every tagged post of the language); footer Tags/Series links are exact.
   Counters kept by triggers (migration 0016) on every write path, healed by `blog` after migrations
-  (10,000 tags and series: 43 read requests, 0 writes in steady state; wiped counters: 17,602 rows written).
+  (10,000 tags and series: 43 read requests, 0 writes in steady state; wiped counters: 17,602
+  counter rows, about twice that billed with their index). Real-D1 drill: `blog`'s one-request
+  migration creates all 6 triggers; counts equal a recount after every write path.
 - **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
   the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
