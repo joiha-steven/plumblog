@@ -40,6 +40,8 @@ const LOADS = {
   "syslog/screen.ts": ["syslog", "settings"],
   "comments/screen.ts": ["comments"],
   "encode/index.ts": [],
+  "api/retry.ts": [], // the wait before a rate-limited write's one retry: no text
+  "settings-icons.ts": [], // returns failure codes; settings.ts words them
 };
 
 const out = await build({
