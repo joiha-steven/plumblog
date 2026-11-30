@@ -28,3 +28,21 @@
   .pk-meta { flex-direction: column; }
   .pk-meta > span + span::before { content: none; }
 }
+
+/* Appearance and Plugins: installed themes and plugins, one passkey-style row each. The name line is one control
+   tall and the trailing item (badge, switch) sits on it, so both share a centre line however long the text below is. */
+.ext { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; row-gap: var(--sp-2); }
+/* The text lines span the full row under the name, so every row wraps at the same measure whether or not it has
+   a badge or a switch; only the name line shares its width with the trailing item. */
+.ext > .pk-main { display: contents; }
+.ext .pk-main > * { grid-column: 1 / -1; }
+.ext .pk-main > .pk-name { grid-column: 1; grid-row: 1; line-height: var(--ctl); }
+.ext > .pk-end { grid-column: 2; grid-row: 1; }
+.ext-ver { margin-inline-start: var(--sp-8); font: var(--type-mono); color: var(--muted); }
+.ext-id { font: var(--type-mono); }
+/* The id and author are short: one line with the dot on phones too (the passkey rows stack theirs). */
+.ext .pk-meta { flex-direction: row; }
+.ext .pk-meta > span + span::before { content: "\00b7"; margin-inline-end: var(--sp-8); }
+.ext-desc { font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
+.pk-end { display: flex; align-items: center; flex: none; min-height: var(--ctl); }
+.pk-end .usr-tag { margin-inline-start: 0; }

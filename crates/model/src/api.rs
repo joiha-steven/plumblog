@@ -570,6 +570,8 @@ const fn user_admin(
     }
 }
 const OWNER: &[Field] = &[path_name("name")];
+/// `lang`: the language of descriptions (`vi`, `vi-VN`); English when absent or unknown.
+const LIST_LANG: &[Field] = &[query("lang", Type::Str)];
 /// `lang`: the language of labels and help (`vi`, `vi-VN`); English when absent or unknown.
 const DECLARATIONS: &[Field] = &[path_name("name"), query("lang", Type::Str)];
 const OWNER_VALUE: &[Field] = &[
@@ -1154,7 +1156,7 @@ pub const ROUTES: &[Route] = &[
         Method::Get,
         "/api/v1/themes",
         Access::Read,
-        &[],
+        LIST_LANG,
         200,
         "theme_list",
     ),
@@ -1206,7 +1208,7 @@ pub const ROUTES: &[Route] = &[
         Method::Get,
         "/api/v1/plugins",
         Access::Read,
-        &[],
+        LIST_LANG,
         200,
         "plugin_list",
     ),
