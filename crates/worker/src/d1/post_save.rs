@@ -63,6 +63,7 @@ fn post_values(p: &SavePost) -> Result<Vec<JsValue>> {
         text(&p.html),
         text(&p.toc_json),
         text(&p.excerpt),
+        p.excerpt_auto.map_or(JsValue::NULL, flag),
         int(p.word_count)?,
         int(p.reading_minutes)?,
         flag(p.pinned),
@@ -165,11 +166,11 @@ impl D1Store {
         stmts.push(self.stmt(
             "save_post_insert",
             "INSERT INTO posts (translation_group, kind, lang, slug, status, trashed_from, \
-             published_at, author_id, title, markdown, html, toc_json, excerpt, word_count, \
-             reading_minutes, pinned, comments_enabled, cover_media_id, series_id, \
+             published_at, author_id, title, markdown, html, toc_json, excerpt, excerpt_auto, \
+             word_count, reading_minutes, pinned, comments_enabled, cover_media_id, series_id, \
              series_position, created_at, updated_at, client_id) \
              VALUES (COALESCE(?, ?), ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \
-             ?, ?, ?) RETURNING id",
+             ?, ?, ?, ?) RETURNING id",
             &params,
         )?);
         if p.translation_group.is_none() {
@@ -248,7 +249,7 @@ impl D1Store {
             "save_post_update",
             "UPDATE posts SET kind = ?, lang = ?, slug = ?, status = ?, trashed_from = NULL, \
              published_at = ?, author_id = ?, title = ?, markdown = ?, html = ?, toc_json = ?, \
-             excerpt = ?, word_count = ?, reading_minutes = ?, pinned = ?, \
+             excerpt = ?, excerpt_auto = ?, word_count = ?, reading_minutes = ?, pinned = ?, \
              comments_enabled = ?, cover_media_id = ?, series_id = ?, series_position = ?, \
              updated_at = ?, version = version + 1 WHERE id = ? AND version = ?",
             &params,
