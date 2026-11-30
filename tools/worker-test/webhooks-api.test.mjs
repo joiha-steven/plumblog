@@ -73,6 +73,31 @@ test("create answers the whsec_ secret once; list never shows it; the row holds 
   assert.ok(!all.includes(made.json.secret.slice(6)) && !all.includes("receiver-private-token"), "no secret or URL token in the log");
 });
 
+test("the list carries each webhook's newest delivery, by state, and never its payload", async () => {
+  const made = (await api("POST", "/webhooks", { body: { url: "https://hooks.example.com/last", events: ["post.published"] } })).json;
+  const last = async () => {
+    const list = await api("GET", "/webhooks");
+    assert.deepEqual(checkShape(SHAPES, lists, "webhook_list", list.json), []);
+    assert.ok(!list.text.includes("payload") && !list.text.includes("SECRET-PAYLOAD"), list.text);
+    return list.json.webhooks.find((h) => h.id === made.id).last_delivery;
+  };
+  assert.equal(await last(), null, "a new webhook has none");
+  const add = (msg, at, attempts, next, status, error) =>
+    sql(
+      `INSERT INTO webhook_deliveries (webhook_id, msg_id, event, payload, attempts, next_at_ms, last_status, last_error, created_at_ms) VALUES (${made.id}, '${msg}', 'post.updated', '{"x":"SECRET-PAYLOAD"}', ${attempts}, ${next}, ${status}, ${error}, ${at})`,
+    );
+  add("old", 100, 1, "NULL", 204, "NULL");
+  const state = async (want) => assert.deepEqual(await last(), want);
+  await state({ event: "post.updated", created_at: 100, state: "delivered", attempts: 1, status: 204, error: null });
+  add("w", 200, 0, 200, "NULL", "NULL");
+  await state({ event: "post.updated", created_at: 200, state: "waiting", attempts: 0, status: null, error: null });
+  sql(`UPDATE webhook_deliveries SET attempts = 2, next_at_ms = 900, last_status = 503, last_error = 'status' WHERE msg_id = 'w'`);
+  await state({ event: "post.updated", created_at: 200, state: "retrying", attempts: 2, status: 503, error: "status" });
+  sql(`UPDATE webhook_deliveries SET attempts = 5, next_at_ms = NULL, last_status = NULL, last_error = 'timeout' WHERE msg_id = 'w'`);
+  await state({ event: "post.updated", created_at: 200, state: "failed", attempts: 5, status: null, error: "timeout" });
+  // Not deleted: SQLite reuses the id, and a later test reads the log by webhook id.
+});
+
 test("URLs outside the send policy and bad events are refused; nothing is saved", async () => {
   const before = sql("SELECT count(*) AS n FROM webhooks")[0].n;
   for (const url of ["http://hooks.example.com/in", "https://10.0.0.1/in", "https://192.168.1.10/in", "https://localhost/in", "https://[::1]/in", "https://u:p@hooks.example.com/", "https://intranet/in"]) {

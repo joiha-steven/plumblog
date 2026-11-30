@@ -1,7 +1,7 @@
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{
-    AttemptResult, Delivery, DeliveryStore, MAX_WEBHOOKS, NewDelivery, NewWebhook, Webhook,
-    WebhookStore,
+    AttemptResult, Delivery, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery, NewWebhook,
+    Webhook, WebhookStore,
 };
 use worker::wasm_bindgen::JsValue;
 
@@ -56,6 +56,49 @@ impl WebhookStore for D1Store {
             .collect()
     }
 
+    // 1 query. The correlated subquery walks `webhook_deliveries_webhook (webhook_id, id)` from
+    // the end: one index entry and one row per webhook, however many deliveries it has.
+    async fn list_webhooks_with_last_delivery(
+        &self,
+    ) -> Result<Vec<(Webhook, Option<LastDelivery>)>> {
+        let s = self.stmt(
+            "list_webhooks_with_last_delivery",
+            &last_delivery_sql(),
+            &[],
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                let w = Webhook {
+                    id: r.int()?,
+                    url: r.text()?,
+                    events: r.text()?,
+                    secret: r.text()?,
+                    enabled: r.flag()?,
+                    created_at: r.int()?,
+                };
+                // A LEFT JOIN with no delivery gives NULL in every `d.` column.
+                let event = r.opt_text()?;
+                let (created, attempts) = (r.opt_int()?, r.opt_int()?);
+                let (next_at_ms, last_status, last_error) =
+                    (r.opt_int()?, r.opt_int()?, r.opt_text()?);
+                let last = match (event, created, attempts) {
+                    (Some(event), Some(created_at_ms), Some(attempts)) => Some(LastDelivery {
+                        event,
+                        created_at_ms,
+                        attempts,
+                        next_at_ms,
+                        last_status,
+                        last_error,
+                    }),
+                    _ => None,
+                };
+                Ok((w, last))
+            })
+            .collect()
+    }
+
     async fn update_webhook(&self, w: &Webhook) -> Result<()> {
         let s = self.stmt(
             "update_webhook",
@@ -87,6 +130,16 @@ impl WebhookStore for D1Store {
         }
         Ok(())
     }
+}
+
+/// The list with each webhook's newest delivery; the selftest runs it to read `rows_read`.
+pub(super) fn last_delivery_sql() -> String {
+    "SELECT w.id, w.url, w.events, w.secret, w.enabled, w.created_at, \
+     d.event, d.created_at_ms, d.attempts, d.next_at_ms, d.last_status, d.last_error \
+     FROM webhooks w LEFT JOIN webhook_deliveries d ON d.id = \
+     (SELECT id FROM webhook_deliveries WHERE webhook_id = w.id ORDER BY id DESC LIMIT 1) \
+     ORDER BY w.id"
+        .to_owned()
 }
 
 const DELIVERY_COLUMNS: &str = "id, webhook_id, msg_id, event, payload, attempts, next_at_ms, \

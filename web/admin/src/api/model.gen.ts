@@ -117,6 +117,14 @@ export const WEBHOOK_EVENTS = [
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
+export const DELIVERY_STATES = [
+  "waiting",
+  "retrying",
+  "delivered",
+  "failed",
+] as const;
+export type DeliveryState = (typeof DELIVERY_STATES)[number];
+
 export const RENDER_WARNINGS = [
   "markdown.math_invalid",
 ] as const;
@@ -295,8 +303,19 @@ export interface Webhook {
 export interface WebhookCreated extends Webhook {
   secret: string;
 }
+export interface WebhookDelivery {
+  event: string;
+  created_at: number;
+  state: DeliveryState;
+  attempts: number;
+  status: number | null;
+  error: string | null;
+}
+export interface WebhookItem extends Webhook {
+  last_delivery: WebhookDelivery | null;
+}
 export interface WebhookList {
-  webhooks: Webhook[];
+  webhooks: WebhookItem[];
 }
 export interface User {
   id: number;
@@ -613,8 +632,24 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "created_at": "integer",
     "secret": "string",
   },
+  "webhook_delivery": {
+    "event": "string",
+    "created_at": "integer",
+    "state": "code:DELIVERY_STATES",
+    "attempts": "integer",
+    "status": "integer|null",
+    "error": "string|null",
+  },
+  "webhook_item": {
+    "id": "integer",
+    "url": "string",
+    "events": "code:WEBHOOK_EVENTS[]",
+    "enabled": "boolean",
+    "created_at": "integer",
+    "last_delivery": "shape:webhook_delivery|null",
+  },
   "webhook_list": {
-    "webhooks": "shape:webhook[]",
+    "webhooks": "shape:webhook_item[]",
   },
   "user": {
     "id": "integer",

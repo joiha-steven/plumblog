@@ -6,12 +6,12 @@
  */
 
 import type { Api, ApiError } from "../api/client";
-import type { Webhook, WebhookCreated, WebhookEvent, WebhookList } from "../api/model.gen";
+import type { Webhook, WebhookCreated, WebhookDelivery, WebhookEvent, WebhookItem, WebhookList } from "../api/model.gen";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { icon } from "../icons";
 import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
-import { EVENTS, type Fault, classify, cleanUrl, fieldOf, hostOf, newestFirst, pickEvents } from "./logic";
+import { EVENTS, type Fault, classify, cleanUrl, fieldOf, hostOf, lastKind, newestFirst, pickEvents } from "./logic";
 
 export interface WebhooksOptions {
   /** Read at each use: a page that goes offline keeps its list but cannot change anything. */
@@ -19,6 +19,61 @@ export interface WebhooksOptions {
 }
 
 const dateOf = (ms: number): string => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(ms);
+
+const whenOf = (ms: number): string => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" }).format(ms);
+
+/** The stored code of a delivery may be one this admin does not know yet: show it as it is. */
+const eventLabel = (code: string): string => ((EVENTS as readonly string[]).includes(code) ? eventName(code as WebhookEvent) : code);
+
+/** Why a delivery failed, in words; a code this admin has no words for is shown as it is. */
+function reason(code: string): string {
+  switch (code) {
+    case "redirect":
+      return t("admin.webhooks.fail_redirect");
+    case "status":
+      return t("admin.webhooks.fail_status");
+    case "timeout":
+      return t("admin.webhooks.fail_timeout");
+    case "network":
+      return t("admin.webhooks.fail_network");
+    case "url_blocked":
+      return t("admin.webhooks.fail_url_blocked");
+    case "key_invalid":
+      return t("admin.webhooks.fail_key_invalid");
+    case "secret_unreadable":
+      return t("admin.webhooks.fail_secret_unreadable");
+    case "disabled":
+      return t("admin.webhooks.fail_disabled");
+    case "abandoned":
+      return t("admin.webhooks.fail_abandoned");
+    case "crypto":
+      return t("admin.webhooks.fail_crypto");
+    default:
+      return code;
+  }
+}
+
+/** The last delivery as one plain sentence; only locale text, codes and numbers go in, never a payload. */
+function lastText(d: WebhookDelivery | null): string {
+  const kind = lastKind(d);
+  if (d === null || kind === "none") return t("admin.webhooks.last_none");
+  const args = { event: eventLabel(d.event), when: whenOf(d.created_at), status: String(d.status ?? ""), attempts: String(d.attempts) };
+  const why = [d.error === null ? "" : reason(d.error), d.status === null ? "" : t("admin.webhooks.http", { status: args.status })].filter(Boolean).join(", ");
+  switch (kind) {
+    case "waiting":
+      return t("admin.webhooks.last_waiting", args);
+    case "sending":
+      return t("admin.webhooks.last_sending", args);
+    case "delivered":
+      return t("admin.webhooks.last_delivered", args);
+    case "delivered_status":
+      return t("admin.webhooks.last_delivered_status", args);
+    case "retrying":
+      return t("admin.webhooks.last_retrying", { ...args, reason: why });
+    case "failed":
+      return t("admin.webhooks.last_failed", { ...args, reason: why });
+  }
+}
 
 function eventName(e: WebhookEvent): string {
   switch (e) {
@@ -61,7 +116,7 @@ function logFailure(what: string, e: ApiError): void {
 }
 
 export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): void {
-  let items: Webhook[] = [];
+  let items: WebhookItem[] = [];
   let busy = false;
 
   const note = h("p", { class: "hint", hidden: true }, t("admin.webhooks.offline"));
@@ -107,7 +162,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
     void load();
   }
 
-  function row(w: Webhook): HTMLElement {
+  function row(w: WebhookItem): HTMLElement {
     const urlId = `wh-url-${w.id}`;
     const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: w.enabled, "aria-label": t("admin.webhooks.enabled_label", { url: w.url }) });
     sw.checked = w.enabled;
@@ -121,19 +176,20 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
         "div",
         { class: "pk-main" },
         h("span", { class: "pk-name wh-url", id: urlId, title: w.url }, w.url),
+        // One muted line of facts that wraps as text: a no-break space each side of the dot, so a dot never starts or ends a line.
         h(
           "span",
           { class: "pk-meta" },
-          h("span", {}, w.events.map(eventName).join(", ")),
-          h("span", {}, w.enabled ? t("admin.webhooks.state_on") : t("admin.webhooks.state_off")),
-          h("span", {}, t("admin.webhooks.created", { date: dateOf(w.created_at) })),
+          h("span", {}, [w.events.map(eventName).join(", "), w.enabled ? t("admin.webhooks.state_on") : t("admin.webhooks.state_off"), t("admin.webhooks.created", { date: dateOf(w.created_at) })].join("\u00a0\u00b7\u00a0")),
         ),
+        // The last delivery is its own line, in its state's colour.
+        h("span", { class: "pk-meta wh-last", "data-state": w.last_delivery?.state ?? "none" }, lastText(w.last_delivery)),
       ),
       h("div", { class: "wh-act" }, h("label", { class: "sw-hit" }, sw), del),
     );
   }
 
-  async function toggle(w: Webhook, sw: HTMLInputElement): Promise<void> {
+  async function toggle(w: WebhookItem, sw: HTMLInputElement): Promise<void> {
     if (busy || o.offline()) {
       sw.checked = w.enabled;
       return;
@@ -153,15 +209,17 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
       alert.focus();
       return;
     }
-    items = items.map((x) => (x.id === w.id ? r.value : x));
+    // The switch answer is the bare webhook; its last delivery has not changed.
+    const now: WebhookItem = { ...r.value, last_delivery: w.last_delivery };
+    items = items.map((x) => (x.id === w.id ? now : x));
     toast(want ? t("admin.webhooks.on_toast") : t("admin.webhooks.off_toast"));
-    const fresh = row(r.value);
+    const fresh = row(now);
     list.querySelector(`.item[data-id="${w.id}"]`)?.replaceWith(fresh);
     sync();
     fresh.querySelector<HTMLElement>(".sw")?.focus();
   }
 
-  function confirmDelete(w: Webhook, anchor: HTMLElement): void {
+  function confirmDelete(w: WebhookItem, anchor: HTMLElement): void {
     const msg = h("div", { class: "auth-alert", role: "alert" });
     const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
     const go = h("button", { class: "btn danger", type: "button" }, t("admin.webhooks.delete_submit"));
@@ -308,7 +366,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
         return;
       }
       const { secret, ...hook } = r.value;
-      items = newestFirst([hook, ...items]);
+      items = newestFirst([{ ...hook, last_delivery: null }, ...items]);
       addBox.replaceChildren(addBtn);
       addBtn.setAttribute("aria-expanded", "false");
       draw();

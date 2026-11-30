@@ -75,8 +75,8 @@ pub use taxonomy::{
 };
 pub use users::{Admin, NewUser, ProfileUpdate, SiteStore, User, UserStore};
 pub use webhooks::{
-    AttemptResult, Delivery, DeliveryStore, MAX_WEBHOOKS, NewDelivery, NewWebhook, Webhook,
-    WebhookStore,
+    AttemptResult, Delivery, DeliveryState, DeliveryStore, LastDelivery, MAX_WEBHOOKS, NewDelivery,
+    NewWebhook, Webhook, WebhookStore,
 };
 
 /// Largest page any list query returns, so one request cannot read a whole table.
