@@ -6,7 +6,7 @@ use super::sample::SampleSource;
 use super::tests_support::run;
 use super::{Outcome, render};
 use plumblog_store::memory::MemoryStore;
-use plumblog_store::{OptionOwner, SettingsStore};
+use plumblog_store::{OptionOwner, PluginState, SettingsStore};
 
 fn page(db: &MemoryStore, path: &str) -> String {
     match run(render(SampleSource::get(), &Db(db), &Db(db), path, "")).unwrap() {
@@ -19,6 +19,41 @@ fn page(db: &MemoryStore, path: &str) -> String {
 
 fn put(db: &MemoryStore, key: &str, json: &str) {
     run(db.put_option(OptionOwner::Theme, "spring", key, json, 1)).unwrap();
+}
+
+fn enable(db: &MemoryStore, name: &str) {
+    let state = PluginState {
+        id: name.to_owned(),
+        enabled: true,
+        disabled_reason: None,
+        updated_at: 1,
+    };
+    run(db.put_plugin(state)).unwrap();
+}
+
+#[test]
+fn bundled_plugins_load_in_the_worker_and_cost_nothing_until_enabled() {
+    // The embedded theme loads every bundled folder (a README.md there would fail the load).
+    let post = "/first-post";
+    let off = page(&MemoryStore::default(), post);
+    for marker in ["data-btt", "class=\"rp ", "data-ext-links"] {
+        assert!(!off.contains(marker), "{marker}");
+    }
+    let db = MemoryStore::default();
+    for name in ["reading-progress", "back-to-top", "external-links"] {
+        enable(&db, name);
+    }
+    put_plugin_option(&db, "reading-progress", "thickness", "\"thick\"");
+    let on = page(&db, post);
+    assert!(on.contains("class=\"rp rp-thick\""), "reading-progress");
+    assert!(on.contains("data-btt"), "back-to-top");
+    assert!(on.contains("data-ext-links"), "external-links");
+    assert!(on.contains("/plugin/external-links/external-links.js"));
+    assert!(!page(&db, "/").contains("class=\"rp "), "posts only");
+}
+
+fn put_plugin_option(db: &MemoryStore, plugin: &str, key: &str, json: &str) {
+    run(db.put_option(OptionOwner::Plugin, plugin, key, json, 1)).unwrap();
 }
 
 #[test]

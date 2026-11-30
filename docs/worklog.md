@@ -10,6 +10,7 @@ Done:
   upload limit" field with today's use in Settings > General, plain messages when an upload or
   the "make sizes" run hits the cap, and one retry of a write after `Retry-After` when the
   per-minute limit refuses it.
+- **Installed themes and plugins in Settings (option B, part 1).** Appearance lists the themes and Plugins lists every bundled plugin with version, translated description and author; the API and MCP lists carry the same (`?lang=`). Three sample plugins (`reading-progress`, `back-to-top`, `external-links`) and a plugin-writing guide (`guides/plugin-writing.md`). Part 2 (choosing the active theme in the admin, with the deploy smoke check following the choice) is next.
 - **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
   the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
 - **PNG icons (#216).** The admin draws `/apple-touch-icon.png` (180, on the theme plate) and `/icon-192.png`, `/icon-512.png` on a canvas when Settings opens or a title or Appearance save changes the mark, and uploads them (`PUT /api/v1/site/icons/{size}`, owner). The reader links and serves each only while its stored inputs hash is current (about 5 us per render); stale is today's SVG-only output. CLI-only sites get them after the owner opens Settings once.

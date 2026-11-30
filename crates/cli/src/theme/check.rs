@@ -27,7 +27,7 @@ pub const THEME_LAYOUT: &[&str] = &[
     "assets",
     "locales",
 ];
-pub const PLUGIN_LAYOUT: &[&str] = &["plugin.toml", "partials", "assets", "locales"];
+pub const PLUGIN_LAYOUT: &[&str] = &["plugin.toml", "README.md", "partials", "assets", "locales"];
 
 /// Bytes gzip would send (deflate plus the 18-byte gzip frame).
 #[must_use]

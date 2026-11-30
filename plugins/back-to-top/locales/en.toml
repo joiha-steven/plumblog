@@ -1,0 +1,10 @@
+[meta]
+name = "Back to top"
+description = "A button that appears after one screen of scrolling and takes the reader back to the top."
+
+[back_to_top]
+label = "Back to top"
+
+[options]
+posts_only = "Posts only"
+posts_only_help = "Show the button on post pages only, not on the home page or lists."
