@@ -1165,6 +1165,110 @@ pub async fn reader_post_media_lists_body_media<S: Store>(db: &S) -> Check {
     eq!("no media", none.len(), 0)
 }
 
+/// The daily upload counter: the first reserve creates the day, later ones add up, a reserve
+/// that would pass the cap changes nothing (also on a new day, and exactly at the cap it
+/// fits), days are independent, and a release subtracts but never below 0. Two uploads at
+/// once are safe because each reserve is one statement; this case pins its arithmetic.
+pub async fn upload_usage_reserve_and_release<S: Store>(db: &S) -> Check {
+    const DAY: i64 = 20_000;
+    eq!(
+        "unused day",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        0
+    )?;
+    that(
+        "first reserve",
+        ok("reserve", db.reserve_upload_bytes(DAY, 600, 1000).await)?,
+    )?;
+    that(
+        "second reserve",
+        ok("reserve", db.reserve_upload_bytes(DAY, 300, 1000).await)?,
+    )?;
+    eq!(
+        "accumulated",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        900
+    )?;
+    that(
+        "over the cap is refused",
+        !ok("reserve", db.reserve_upload_bytes(DAY, 101, 1000).await)?,
+    )?;
+    eq!(
+        "refusal kept the row",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        900
+    )?;
+    that(
+        "exactly the cap fits",
+        ok("reserve", db.reserve_upload_bytes(DAY, 100, 1000).await)?,
+    )?;
+    eq!(
+        "at the cap",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        1000
+    )?;
+    eq!(
+        "next day starts at 0",
+        ok("upload_bytes", db.upload_bytes(DAY + 1).await)?,
+        0
+    )?;
+    that(
+        "a first reserve over the cap is refused",
+        !ok(
+            "reserve",
+            db.reserve_upload_bytes(DAY + 1, 1001, 1000).await,
+        )?,
+    )?;
+    eq!(
+        "refused first reserve wrote nothing",
+        ok("upload_bytes", db.upload_bytes(DAY + 1).await)?,
+        0
+    )?;
+    that(
+        "the next day has its own cap",
+        ok(
+            "reserve",
+            db.reserve_upload_bytes(DAY + 1, 1000, 1000).await,
+        )?,
+    )?;
+    fails(
+        "negative reserve",
+        db.reserve_upload_bytes(DAY, -1, 1000).await,
+        ErrorCode::InvalidInput,
+    )?;
+    ok("release", db.release_upload_bytes(DAY, 400).await)?;
+    eq!(
+        "released",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        600
+    )?;
+    that(
+        "released bytes can be used again",
+        ok("reserve", db.reserve_upload_bytes(DAY, 400, 1000).await)?,
+    )?;
+    ok("release", db.release_upload_bytes(DAY, 5000).await)?;
+    eq!(
+        "release stops at 0",
+        ok("upload_bytes", db.upload_bytes(DAY).await)?,
+        0
+    )?;
+    ok(
+        "release unknown day",
+        db.release_upload_bytes(DAY + 9, 10).await,
+    )?;
+    eq!(
+        "release made no row",
+        ok("upload_bytes", db.upload_bytes(DAY + 9).await)?,
+        0
+    )?;
+    eq!(
+        "other day untouched",
+        ok("upload_bytes", db.upload_bytes(DAY + 1).await)?,
+        1000
+    )?;
+    Ok(())
+}
+
 /// `top_tags`: nothing on an empty store; unused tags only set `more`; posts of kind post
 /// that are not trashed count, ordered by count then name; at most `TOP_TAGS` answered.
 pub async fn top_tags_counts<S: Store>(db: &S) -> Check {

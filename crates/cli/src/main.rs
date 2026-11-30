@@ -30,7 +30,7 @@ const GENERATED: &[Generated] = &[
 /// `blog guide api`: the Worker's `/api/v1` route table, the same data that routes requests
 /// and answers `GET /api/v1/reference`.
 fn api_reference() -> String {
-    use plumblog_model::api::{Access, MAX_LIMIT, ROUTES};
+    use plumblog_model::api::{Access, INT_SETTINGS, MAX_LIMIT, ROUTES, RouteId};
     let mut o = format!(
         "# HTTP API v1\n\n\
          JSON over HTTPS. Send `Authorization: Bearer plb_...` (an API token) or use the admin \
@@ -101,6 +101,15 @@ fn api_reference() -> String {
                 f.ty.as_str(),
                 f.at.as_str()
             );
+        }
+        if r.id == RouteId::SettingPut {
+            for s in INT_SETTINGS {
+                let _ = writeln!(
+                    o,
+                    "checked key `{}`: integer {}..={}, default {} while unset",
+                    s.key, s.min, s.max, s.default
+                );
+            }
         }
     }
     o
@@ -1226,11 +1235,16 @@ mod tests {
         ));
         assert_eq!(
             text.matches(
-                "session only (API tokens get 403) for keys: origin, turnstile_site_key\n"
+                "session only (API tokens get 403) for keys: origin, turnstile_site_key, \
+                 upload_daily_bytes\n"
             )
             .count(),
             2
         );
+        assert!(text.contains(
+            "checked key `upload_daily_bytes`: integer 0..=1099511627776, default 2147483648 \
+             while unset\n"
+        ));
         assert!(guide_list(&en()).contains("api"));
     }
 

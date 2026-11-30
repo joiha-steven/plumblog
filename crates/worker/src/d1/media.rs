@@ -28,6 +28,49 @@ pub(super) fn read_media(r: &mut Row) -> Result<Media> {
 }
 
 impl MediaStore for D1Store {
+    // 1 statement: the insert is skipped and the update's WHERE fails when the total would
+    // pass the cap, so concurrent uploads cannot both slip under it.
+    async fn reserve_upload_bytes(&self, day: i64, bytes: i64, cap: i64) -> Result<bool> {
+        if bytes < 0 {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("upload bytes {bytes} < 0"),
+            ));
+        }
+        let s = self.stmt(
+            "reserve_upload_bytes",
+            "INSERT INTO upload_usage (day, bytes) SELECT ?1, ?2 WHERE ?2 <= ?3 \
+             ON CONFLICT(day) DO UPDATE SET bytes = bytes + excluded.bytes \
+             WHERE upload_usage.bytes + excluded.bytes <= ?3",
+            &[int(day)?, int(bytes)?, bound(cap)],
+        )?;
+        let r = self.exec(s).await?;
+        Ok(Self::changes("reserve_upload_bytes", &r)? > 0)
+    }
+
+    // 1 statement.
+    async fn release_upload_bytes(&self, day: i64, bytes: i64) -> Result<()> {
+        let s = self.stmt(
+            "release_upload_bytes",
+            "UPDATE upload_usage SET bytes = MAX(0, bytes - ?2) WHERE day = ?1",
+            &[bound(day), bound(bytes)],
+        )?;
+        self.exec(s).await.map(drop)
+    }
+
+    // 1 query.
+    async fn upload_bytes(&self, day: i64) -> Result<i64> {
+        let s = self.stmt(
+            "upload_bytes",
+            "SELECT bytes FROM upload_usage WHERE day = ?",
+            &[bound(day)],
+        )?;
+        match self.row(s).await? {
+            Some(mut r) => r.int(),
+            None => Ok(0),
+        }
+    }
+
     async fn create_media(&self, media: NewMedia) -> Result<MediaId> {
         // The schema's CHECKs reject bad sizes (InvalidInput), its FK a missing uploader.
         let s = self.stmt(

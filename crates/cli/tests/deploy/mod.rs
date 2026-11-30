@@ -255,18 +255,21 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
     let meta = metadata(fake, V2);
     assert_eq!(meta["main_module"], "index.js");
     assert_eq!(meta["compatibility_date"], deploy::COMPATIBILITY_DATE);
-    assert_eq!(
-        meta["bindings"],
-        json!([
-            {"type": "d1", "name": "DB", "id": "db-1"},
-            {"type": "r2_bucket", "name": "MEDIA", "bucket_name": "plumblog-media"},
-            {"type": "assets", "name": "ASSETS"},
-            {"type": "version_metadata", "name": "CF_VERSION_METADATA"},
-            {"type": "plain_text", "name": "PLUMBLOG_SITE_ID", "text": marker},
-            {"type": "inherit", "name": "WEBHOOK_KEY"},
-            {"type": "inherit", "name": "TURNSTILE_SECRET"},
-        ])
-    );
+    let mut want = vec![
+        json!({"type": "d1", "name": "DB", "id": "db-1"}),
+        json!({"type": "r2_bucket", "name": "MEDIA", "bucket_name": "plumblog-media"}),
+        json!({"type": "assets", "name": "ASSETS"}),
+        json!({"type": "version_metadata", "name": "CF_VERSION_METADATA"}),
+        json!({"type": "plain_text", "name": "PLUMBLOG_SITE_ID", "text": marker}),
+    ];
+    for l in plumblog_model::api::RATE_LIMITS {
+        want.push(json!({"type": "ratelimit", "name": l.binding,
+            "namespace_id": deploy::ratelimit_namespace(marker, l.binding),
+            "simple": {"limit": l.limit, "period": l.period}}));
+    }
+    want.push(json!({"type": "inherit", "name": "WEBHOOK_KEY"}));
+    want.push(json!({"type": "inherit", "name": "TURNSTILE_SECRET"}));
+    assert_eq!(meta["bindings"], Value::Array(want));
     assert_eq!(meta["keep_bindings"], json!(["secret_text", "secret_key"]));
     assert!(
         meta["assets"]["jwt"]
@@ -374,8 +377,10 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
     assert_eq!(rec.smoke.as_deref(), Some("passed"));
     assert_eq!(rec.at, "2026-09-21T14:13:20Z");
     assert!(rec.bookmark.is_some() && rec.export.is_none() && rec.migrations.is_empty());
+    assert!(!rec.rate_limits_off);
     let log = log_rows(&fake, "system.deploy");
     assert_eq!(log.len(), 1);
+    assert!(!log[0].contains("rate_limits"), "{}", log[0]);
     assert!(
         log[0].starts_with(&format!("deploy {V2} deployed (previous {P})")),
         "{}",
@@ -858,6 +863,105 @@ fn a_missing_secret_fails_the_version_upload() {
         .find(|r| r.path.ends_with("/versions"))
         .unwrap();
     assert_eq!(v.query, "bindings_inherit=strict");
+}
+
+/// Every `POST .../versions` sent, as its metadata.
+fn uploads(fake: &Fake) -> Vec<Value> {
+    fake.requests()
+        .iter()
+        .filter(|r| r.method == "POST" && r.path.ends_with("/versions"))
+        .map(|r| {
+            let start = r.body.find("{\"").unwrap();
+            let end = r.body[start..].find("\r\n").unwrap();
+            serde_json::from_str(&r.body[start..start + end]).unwrap()
+        })
+        .collect()
+}
+
+fn has_ratelimit(meta: &Value) -> bool {
+    meta["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b["type"] == "ratelimit")
+}
+
+#[test]
+fn refused_ratelimit_bindings_ship_the_version_without_them_once() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.state().refuse_ratelimit = true;
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    let sent = uploads(&fake);
+    assert_eq!(sent.len(), 2, "{}", r.out);
+    assert!(has_ratelimit(&sent[0]));
+    assert!(!has_ratelimit(&sent[1]));
+    // Everything else is the same upload.
+    let mut first = sent[0].clone();
+    first["bindings"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|b| b["type"] != "ratelimit");
+    assert_eq!(first, sent[1]);
+    assert_eq!(active(&fake), V2);
+    assert!(
+        r.out.contains("search and API write limits are off"),
+        "{}",
+        r.out
+    );
+    let rec = load(&dir).deploys.last().unwrap().clone();
+    assert_eq!(rec.outcome, "deployed");
+    assert!(rec.rate_limits_off);
+    // Cloudflare's own words are kept everywhere, never a secret.
+    let said =
+        "HTTP 400: 10021 binding SEARCH_LIMIT of type ratelimit is not available for this account";
+    assert_eq!(rec.rate_limits_refusal.as_deref(), Some(said));
+    assert!(r.out.contains(said), "{}", r.out);
+    let log = log_rows(&fake, "system.deploy");
+    assert_eq!(log.len(), 1);
+    assert!(log[0].contains("rate_limits\toff"), "{}", log[0]);
+    assert!(log[0].contains("10021 binding SEARCH_LIMIT"), "{}", log[0]);
+    assert!(!r.out.contains(GOOD) && !log[0].contains(GOOD));
+}
+
+#[test]
+fn an_unrelated_upload_refusal_is_not_retried() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.fail_on(&format!("POST {WORKERS}/versions"), Failure::Status(400));
+    let r = deploy(&fake, &dir, &bundle);
+    assert_eq!(code(&r), Code::HttpFailed);
+    assert_eq!(uploads(&fake).len(), 1);
+    assert_eq!(active(&fake), P);
+    let rec = load(&dir).deploys.last().unwrap().clone();
+    assert_eq!(rec.outcome, "failed");
+    assert!(!rec.rate_limits_off);
+    assert_eq!(rec.rate_limits_refusal, None);
+}
+
+#[test]
+fn a_failed_retry_without_ratelimits_fails_the_deploy() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.state().refuse_ratelimit = true;
+    fake.state()
+        .scripts
+        .get_mut("plumblog")
+        .unwrap()
+        .secrets
+        .remove("WEBHOOK_KEY");
+    let r = deploy(&fake, &dir, &bundle);
+    assert_eq!(code(&r), Code::HttpFailed);
+    assert!(
+        r.result
+            .as_ref()
+            .unwrap_err()
+            .message
+            .contains("WEBHOOK_KEY")
+    );
+    let sent = uploads(&fake);
+    assert_eq!(sent.len(), 2);
+    assert!(!has_ratelimit(&sent[1]));
+    assert_eq!(active(&fake), P);
+    assert_eq!(load(&dir).deploys.last().unwrap().outcome, "failed");
 }
 
 #[test]

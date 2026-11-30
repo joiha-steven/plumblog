@@ -128,6 +128,9 @@ fn data(e: &Error) -> String {
     if let Some(f) = &e.field {
         out.push(("field", Out::Str(f.clone())));
     }
+    for (name, n) in &e.numbers {
+        out.push((name, Out::Int(*n)));
+    }
     object(&out)
 }
 

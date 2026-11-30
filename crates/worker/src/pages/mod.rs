@@ -11,6 +11,7 @@ pub(crate) mod routes;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod sample;
 mod search;
+mod search_limit;
 pub mod source;
 
 use crate::d1::D1Store;
@@ -254,6 +255,9 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
     // is not a search yet: a post stored with the slug `search` is served there (cached like
     // any post); when there is none, `route` answers the form and marks it uncached.
     if let Some(query) = live_search_query(&url, &path) {
+        if let Some(refusal) = search_limit::refused(req, env, &path).await? {
+            return Ok(refusal);
+        }
         return live(src, &db, &origin, &path, &query).await;
     }
     // From the store: option and plugin changes bump it too, so they reach cached pages.
