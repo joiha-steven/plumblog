@@ -32,10 +32,13 @@ const LOADS = {
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
   "media/index.ts": ["media"],
   "settings.ts": ["settings"],
+  "settings-image.ts": ["settings"],
+  "settings-picker.ts": ["settings", "editor"], // the editor's picture library, without Upload
   "users.ts": ["settings", "users"],
   "webhooks/index.ts": ["settings", "webhooks"],
   "options/index.ts": ["settings", "options"],
   "options/plugins.ts": ["settings", "options"],
+  "options/form.ts": ["settings", "options"],
   "options/extra.ts": ["settings", "options"],
   "syslog/screen.ts": ["syslog", "settings"],
   "comments/screen.ts": ["comments"],
