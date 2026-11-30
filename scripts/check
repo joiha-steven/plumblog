@@ -121,6 +121,7 @@ cli      md-5                   # MD5 of R2 objects: single-part ETags (`blog ba
 cli      rusqlite               # tests only: the fake D1 runs real SQLite
 markdown unicode-normalization  # NFC before heading ids (pure Rust, no I/O)
 model unicode-normalization  # NFD before the tag sort key, so composed and decomposed names sort alike (pure Rust, no I/O)
+model unicode-properties     # General_Category for the slug rule: letters and digits of any script (pure Rust, no I/O; +20 KB wasm gzip)
 render   minijinja              # theme templates (pure Rust, no I/O)
 render   toml                   # feature `toml` only: TOML -> JSON for blog and the Worker build script, never in the wasm
 render   serde                  # typed theme manifest and template data

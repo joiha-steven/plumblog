@@ -859,7 +859,8 @@ async fn route(
         site: site(&settings, &settings.lang),
         info: PageInfo {
             lang: settings.lang.clone(),
-            canonical: format!("{origin}{path}"),
+            // Upper hex, as every link spells it: `%e6` and `%E6` are one page.
+            canonical: format!("{origin}{}", plumblog_model::slug::encode_path(path)),
             origin: origin.to_owned(),
         },
         per: settings.per_page.max(1),
@@ -1113,7 +1114,7 @@ impl PostUrls {
     pub fn url(&self, lang: &str, slug: &str) -> String {
         match &self.0 {
             Some((origin, default)) => format!("{origin}{}", routes::post_in(lang, default, slug)),
-            None => format!("{UNSET_ORIGIN}/{lang}/{slug}"),
+            None => format!("{UNSET_ORIGIN}/{lang}{}", routes::post(slug)),
         }
     }
 }
@@ -1974,6 +1975,9 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// is never followed, the 404 stays. A target that is no site path, or is the request
     /// itself, is refused the same way.
     async fn redirect(&self, path: &str) -> std::result::Result<Option<String>, String> {
+        // Rows are stored encoded with upper hex (`plumblog_store::normalize_from`).
+        let encoded = plumblog_model::slug::encode_path(path);
+        let path = encoded.as_str();
         let default = &self.settings.lang;
         let Some(hit) = self.src.redirect(path, default).await.map_err(err)? else {
             return Ok(None);
@@ -2196,6 +2200,8 @@ mod redirect_tests;
 mod search_tests;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod seed;
+#[cfg(test)]
+mod slug_tests;
 #[cfg(test)]
 mod switcher_tests;
 #[cfg(test)]

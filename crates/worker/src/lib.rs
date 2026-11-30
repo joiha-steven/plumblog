@@ -45,7 +45,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
     if let ("POST", Some((lang, slug))) =
         (req.method().as_ref(), pages::routes::comment_form(&path))
     {
-        return comments::handle(&mut req, &env, lang, slug).await;
+        return comments::handle(&mut req, &env, lang.as_deref(), &slug).await;
     }
     match (req.method().as_ref(), path.as_str()) {
         ("GET", "/healthz") => healthz(&env),

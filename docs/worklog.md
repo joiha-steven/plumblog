@@ -3,6 +3,16 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-12-01
+
+Done:
+- **Slugs in any script (#245).** A Japanese, Russian or Arabic title or tag name keeps its letters
+  in the URL (percent-encoded) instead of becoming `untitled`; Latin and Vietnamese still give
+  plain a-z. Existing URLs are unchanged. The admin no longer gives up after five taken slugs: it
+  tries a random tail. Decision `2026-12-01-slugs-in-any-script`.
+- **Publishing radios grouped (#246).** The two radio rows sit 4 px apart (the panel's field rhythm)
+  instead of 12 px; touch rows stay 44 px.
+
 ## 2026-11-30
 
 Done:

@@ -588,7 +588,11 @@ pub async fn update_me(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         bio: pick("bio", &user.bio)?,
     };
     fields::login(&profile.login)?;
-    fields::slug(&profile.slug)?;
+    // An unchanged slug is not re-checked: one stored under the old rule (`a--b`) must not
+    // block a name or password change.
+    if profile.slug != user.slug {
+        fields::slug(&profile.slug)?;
+    }
     fields::display_name(&profile.display_name)?;
     fields::bio(&profile.bio)?;
     let has_passwords = f.opt("current_password")?.is_some() || f.opt("new_password")?.is_some();
