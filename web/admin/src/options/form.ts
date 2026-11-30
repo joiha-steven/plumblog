@@ -236,6 +236,10 @@ export function explain(e: ApiError): string {
       return t("admin.settings.err_forbidden");
     case "input.invalid":
       return t("admin.settings.err_invalid");
+    case "plugin.marker_failed":
+      return t("error.plugin.marker_failed");
+    case "plugin.cleanup_pending":
+      return t("error.plugin.cleanup_pending");
     default:
       return t("admin.settings.err_other", { code: e.code });
   }

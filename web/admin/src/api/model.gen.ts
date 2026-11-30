@@ -48,6 +48,8 @@ export const ERROR_CODES = [
   "pages.cleanup_failed",
   "api.rate_limited",
   "media.daily_quota",
+  "plugin.marker_failed",
+  "plugin.cleanup_pending",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -412,6 +414,7 @@ export interface PluginInfo {
   disabled_reason: string | null;
   updated_at: number | null;
   available: boolean;
+  missing: string[];
 }
 export interface OptionDeclarations {
   name: string;
@@ -782,6 +785,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "disabled_reason": "string|null",
     "updated_at": "integer|null",
     "available": "boolean",
+    "missing": "string[]",
   },
   "option_declarations": {
     "name": "string",

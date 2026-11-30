@@ -368,7 +368,7 @@ impl ReaderStore for D1Store {
         )
         .await
     }
-    // 1 query: the language's posts on posts_home, their tags by primary key, grouped.
+    // 1 query: the language's counter rows on tag_counts_lang, at most n, tags by primary key.
     async fn reader_tag_counts(&self, lang: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
         let s = self.stmt(
             "reader_tag_counts",
@@ -382,7 +382,7 @@ impl ReaderStore for D1Store {
             .collect()
     }
 
-    // 1 query: as reader_tag_counts, through the series primary key.
+    // 1 query: as reader_tag_counts, on series_counts_lang and the series primary key.
     async fn reader_series_counts(&self, lang: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
         let s = self.stmt(
             "reader_series_counts",
@@ -421,7 +421,7 @@ impl ReaderStore for D1Store {
             .collect()
     }
 
-    // 1 query (none for an empty list): three EXISTS per language.
+    // 1 query (none for an empty list): two counter-index probes and three EXISTS per language.
     async fn reader_index_presence(&self, langs: &[String]) -> Result<Vec<ReaderIndexPresence>> {
         if langs.is_empty() {
             return Ok(Vec::new());

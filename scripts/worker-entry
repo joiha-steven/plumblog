@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the JS entry (crates/worker/js/entry.mjs) next to worker-build's index.js and makes it
+# Puts the JS entry (crates/worker/js/entry.mjs, and stats.mjs it imports) next to worker-build's index.js and makes it
 # the main module: `blog deploy` reads `main` from package.json, wrangler dev is pointed at
 # entry.mjs directly. Why the entry exists: docs/ARCHITECTURE.md, Page cache.
 #   scripts/worker-entry <worker-build-out-dir>
@@ -17,7 +17,7 @@ dir=$1
 # scripts/check), while the source keeps its "why". Only lines that are nothing but a `//`
 # comment, and `/** ... */` blocks whose lines are all comment, go; a string or regex holding
 # `//` or `/*` is never on such a line. Anything else that looks like a block fails the build.
-awk '
+strip() { awk '
   blk { if ($0 !~ /^[[:space:]]*\*/) { print "unexpected line in a /** block: " $0 > "/dev/stderr"; exit 1 }
         if ($0 ~ /\*\/[[:space:]]*$/) blk = 0; next }
   /^[[:space:]]*\/\*\*.*\*\/[[:space:]]*$/ { next }
@@ -26,7 +26,12 @@ awk '
   /^[[:space:]]*\/\// { next }
   { print }
   END { if (blk) { print "unclosed /** block" > "/dev/stderr"; exit 1 } }
-' crates/worker/js/entry.mjs > "$dir/entry.mjs" || fail "stripping comments from crates/worker/js/entry.mjs"
+' "$1"; }
+# stats.mjs: the analytics module entry.mjs import()s only for hits and feeds. Every .mjs here is
+# uploaded as a module by `blog deploy` (crates/cli bundle.rs) and bundled by wrangler dev.
+for f in entry stats; do
+  strip "crates/worker/js/$f.mjs" > "$dir/$f.mjs" || fail "stripping comments from crates/worker/js/$f.mjs"
+done
 # Plain text edit: the file is worker-build's fixed shape and there is no jq/node requirement here.
 if ! grep -q '"main": "entry.mjs"' "$dir/package.json"; then
   grep -q '"main": "index.js"' "$dir/package.json" || fail "$dir/package.json has no \"main\": \"index.js\" to replace"
@@ -37,4 +42,8 @@ fi
 # request loaded wasm (crates/worker/js/entry.mjs). Never in a deployed bundle.
 if $mark && ! grep -q '__plumblogWasmLoaded' "$dir/index.js"; then
   printf '\nglobalThis.__plumblogWasmLoaded = true;\n' >> "$dir/index.js"
+fi
+# Same for the analytics module: tests prove cache hits and /healthz never load it.
+if $mark; then
+  printf '\nglobalThis.__plumblogStatsLoaded = true;\n' >> "$dir/stats.mjs"
 fi

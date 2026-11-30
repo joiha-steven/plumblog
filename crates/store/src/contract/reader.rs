@@ -922,37 +922,3 @@ pub async fn reader_author_pages_ignore_the_sitemap_window<S: Store>(db: &S) -> 
         0
     )
 }
-
-/// The footer flags look at a language's newest `READER_PRESENCE_WINDOW` posts only: a tag on
-/// an older post is not seen, one inside the window is, and another language never counts.
-pub async fn reader_presence_window<S: Store>(db: &S) -> Check {
-    let u = user(db, "alice").await?;
-    let tag = ok("tag", db.ensure_tag("t", "T").await)?;
-    let mut old = at(u, "vi", "old", 1);
-    old.tag_ids = vec![tag];
-    save(db, old).await?;
-    for i in 0..crate::READER_PRESENCE_WINDOW {
-        let when = 100 + i64::try_from(i).unwrap();
-        save(db, at(u, "vi", &format!("n{i}"), when)).await?;
-    }
-    let mut other = at(u, "en", "en-tagged", 5);
-    other.tag_ids = vec![tag];
-    save(db, other).await?;
-    let langs = ["vi".to_owned(), "en".to_owned()];
-    let tags = |v: Vec<crate::ReaderIndexPresence>| v.iter().map(|p| p.tags).collect::<Vec<_>>();
-    eq!(
-        "the tagged post is older than the window; the other language's tag is its own",
-        tags(ok("presence", db.reader_index_presence(&langs).await)?),
-        vec![false, true]
-    )?;
-    let mut fresh = at(u, "vi", "fresh", 9_000);
-    fresh.tag_ids = vec![tag];
-    save(db, fresh).await?;
-    eq!(
-        "a tagged post inside the window shows",
-        tags(ok("presence", db.reader_index_presence(&langs).await)?),
-        vec![true, true]
-    )?;
-    let (_, vi) = ok("settings", db.reader_settings(Some("vi")).await)?;
-    eq!("the settings read agrees", vi.tags, true)
-}
