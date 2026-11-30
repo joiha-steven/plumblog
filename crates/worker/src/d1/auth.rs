@@ -1,7 +1,7 @@
 use plumblog_model::{Error, ErrorCode, Result, Role, TokenScope, UserId};
 use plumblog_store::{
     Admin, ApiToken, Invite, InviteStore, NewInvite, NewPasskey, NewSession, NewToken, NewUser,
-    Passkey, PasskeyStore, Session, SessionStore, TokenStore,
+    Passkey, PasskeyStore, Session, SessionStore, TokenLookup, TokenStore,
 };
 
 use super::{D1Store, Failure, Row, Stmt, bound, guard, int, not_found, opt_int, opt_text, text};
@@ -306,20 +306,28 @@ impl TokenStore for D1Store {
         .await
     }
 
-    // 1 query (every API call).
-    async fn find_token(&self, token_hash: &str, now: i64) -> Result<Option<ApiToken>> {
+    // 1 query (every API call). Returns the row whatever its state, so a refusal says why
+    // (TokenLookup::of decides). The CASE reads the user only for a live token, as the old
+    // filter did: rows read stay 0 (no row), 1 (revoked, expired) or 2 (live).
+    async fn lookup_token(&self, token_hash: &str, now: i64) -> Result<TokenLookup> {
         let s = self.stmt(
             "find_token",
             &format!(
-                "SELECT {TOKEN_COLS} FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL \
-                 AND (expires_at IS NULL OR expires_at > ?) AND {USER_ACTIVE}"
+                "SELECT {TOKEN_COLS}, CASE WHEN revoked_at IS NULL AND (expires_at IS NULL OR \
+                 expires_at > ?) THEN {USER_ACTIVE} ELSE 1 END FROM api_tokens WHERE token_hash = ?"
             ),
-            &[text(token_hash), bound(now)],
+            &[bound(now), text(token_hash)],
         )?;
-        self.row(s)
-            .await?
-            .map(|mut r| read_token(&mut r))
-            .transpose()
+        // Test builds: one line per lookup, so tools/worker-test/token-cache.test.mjs can
+        // count the D1 reads a refused token costs.
+        #[cfg(feature = "contract-tests")]
+        worker::console_log!("d1.find_token");
+        let Some(mut r) = self.row(s).await? else {
+            return Ok(TokenLookup::Unknown);
+        };
+        let token = read_token(&mut r)?;
+        let active = r.int()? != 0;
+        Ok(TokenLookup::of(Some(token), active, now))
     }
 
     // 1 query.

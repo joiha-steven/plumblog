@@ -3,6 +3,14 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-12-01
+
+Done:
+- **A repeated bad API token costs no database read (#237).** Each Worker instance remembers a
+  token refused for good (unknown, revoked, expired) for a minute, by its hash. A valid token and a
+  disabled user's token are never remembered, so revoking and re-enabling take effect at once.
+  Many different made-up tokens still cost one read each.
+
 ## 2026-11-30
 
 Done:

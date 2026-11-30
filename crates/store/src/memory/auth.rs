@@ -5,7 +5,7 @@ use plumblog_model::{Error, ErrorCode, Result, UserId};
 use super::{MemoryStore, conflict, count, invalid, next_rowid, not_found};
 use crate::{
     ApiToken, Invite, InviteStore, NewInvite, NewPasskey, NewSession, NewToken, NewUser, Passkey,
-    PasskeyStore, Session, SessionStore, TokenStore,
+    PasskeyStore, Session, SessionStore, TokenLookup, TokenStore,
 };
 
 #[expect(
@@ -221,17 +221,11 @@ impl TokenStore for MemoryStore {
         })
     }
 
-    async fn find_token(&self, token_hash: &str, now: i64) -> Result<Option<ApiToken>> {
+    async fn lookup_token(&self, token_hash: &str, now: i64) -> Result<TokenLookup> {
         Ok(self.read(|s| {
-            s.tokens
-                .values()
-                .find(|x| {
-                    x.token_hash == token_hash
-                        && x.revoked_at.is_none()
-                        && x.expires_at.is_none_or(|e| e > now)
-                        && s.user_active(x.user_id)
-                })
-                .cloned()
+            let row = s.tokens.values().find(|x| x.token_hash == token_hash);
+            let active = row.is_some_and(|x| s.user_active(x.user_id));
+            TokenLookup::of(row.cloned(), active, now)
         }))
     }
 
