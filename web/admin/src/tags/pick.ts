@@ -211,7 +211,9 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
     active = -1;
     say("");
     o.onChange(tag);
-    render();
+    // A field that keeps the picked name would match it again and reopen over the caller's form.
+    if (o.clearOnPick === false) close();
+    else render();
   };
 
   /** A tag whose slug the server says is taken: it exists, so find it (past the cap if need be). */

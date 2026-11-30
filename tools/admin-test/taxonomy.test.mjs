@@ -227,6 +227,8 @@ test("merge: type without accents to find the target, the source is left out, co
   assert.deepEqual(options(), ["H\u00e0 N\u1ed9i"]);
   input.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter" }));
   await settle();
+  assert.equal(input.value, "H\u00e0 N\u1ed9i", "the field shows the pick");
+  assert.equal(document.querySelector(".combo-pop").hidden, true, "the suggestions close, so the confirm and its button show");
   assert.equal(go.disabled, false);
   assert.ok(pop().querySelector(".confirm-q > .hint").textContent.startsWith(T("admin.taxa.posts", { n: "9" })));
   go.click();
