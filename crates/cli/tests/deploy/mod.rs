@@ -1469,3 +1469,45 @@ fn versions_made_by_secret_changes_are_placeholders_too() {
     ok(&rollback(&fake, &dir, &RollbackOptions::default()));
     assert_eq!(active(&fake), V2);
 }
+
+/// Tags with no sort key (from before migration 0015, or written by an older Worker during a
+/// deploy) are filled in the migration step of the next deploy, reported, and a key already
+/// there is kept; the deploy after that has nothing to fill and says nothing about it.
+#[test]
+fn deploy_fills_missing_tag_sort_keys() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec(
+        "db-1",
+        "INSERT INTO tags (slug, name) VALUES ('a', '\u{110}\u{e0} L\u{1ea1}t'), ('b', 'Th\u{1ebb} 10'), ('c', 'Zebra'); \
+         INSERT INTO tags (slug, name, sort_key) VALUES ('d', 'Kept', 'kept');",
+    );
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(r.out.contains("Tag sort keys filled: 3"), "{}", r.out);
+    let rows = fake.sql("db-1", "SELECT name, sort_key FROM tags ORDER BY id");
+    let keys: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|r| (r["name"].as_str().unwrap(), r["sort_key"].as_str().unwrap()))
+        .collect();
+    let want = [
+        (
+            "\u{110}\u{e0} L\u{1ea1}t",
+            plumblog_model::sort_key::tag_sort_key("\u{110}\u{e0} L\u{1ea1}t"),
+        ),
+        (
+            "Th\u{1ebb} 10",
+            plumblog_model::sort_key::tag_sort_key("Th\u{1ebb} 10"),
+        ),
+        ("Zebra", plumblog_model::sort_key::tag_sort_key("Zebra")),
+        ("Kept", "kept".to_owned()),
+    ];
+    assert_eq!(
+        keys,
+        want.iter()
+            .map(|(n, k)| (*n, k.as_str()))
+            .collect::<Vec<_>>()
+    );
+    let again = deploy(&fake, &dir, &bundle);
+    ok(&again);
+    assert!(!again.out.contains("Tag sort keys"), "{}", again.out);
+}

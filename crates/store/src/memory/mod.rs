@@ -63,6 +63,8 @@ struct State {
     challenges: BTreeMap<String, (ChallengePurpose, Option<UserId>, i64)>,
     media: BTreeMap<MediaId, Media>,
     tags: BTreeMap<TagId, Tag>,
+    /// `tags.sort_key`.
+    tag_keys: BTreeMap<TagId, String>,
     series: BTreeMap<SeriesId, Series>,
     posts: BTreeMap<PostId, Post>,
     /// `post_media`: media used in post bodies.
@@ -100,6 +102,7 @@ impl Default for State {
             challenges: BTreeMap::new(),
             media: BTreeMap::new(),
             tags: BTreeMap::new(),
+            tag_keys: BTreeMap::new(),
             series: BTreeMap::new(),
             posts: BTreeMap::new(),
             post_media: BTreeSet::new(),

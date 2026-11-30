@@ -37,7 +37,9 @@ fn api_reference() -> String {
          session. Errors: `{{\"error\": \"<code>\", \"field\": \"<name>\"}}` (`field` only for input \
          errors). Lists page with an opaque `cursor` (`next_cursor` of the previous page) and \
          `limit` <= {MAX_LIMIT}; follow `next_cursor` until it is null, as a filtered page (such as \
-         `missing_sizes=true`) may be short or empty before the end. Integers only, no floats. `GET /api/v1/reference` serves this \
+         `missing_sizes=true`) may be short or empty before the end; a 400 `input.invalid` on \
+         `cursor` (one kept across an upgrade, or made up) means start again from the first page. \
+         Tags list in display-name order, series by slug. Integers only, no floats. `GET /api/v1/reference` serves this \
          table as JSON.\n"
     );
     for r in ROUTES {

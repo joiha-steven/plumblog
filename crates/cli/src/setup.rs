@@ -7,6 +7,7 @@ use crate::cloudflare::{ApiError, ApiToken, Call, Client, Endpoint, TokenError, 
 use crate::d1::{self, Database};
 use crate::migrations::{self, Migration};
 use crate::state::{self, D1State, FailedMigration, R2State, SiteState, StateError};
+use crate::tag_keys;
 use crate::text::{Code, Text};
 use plumblog_i18n::{Key, key};
 use plumblog_store::{ORIGIN_KEY, SITE_ID_KEY, SITE_LANG_KEY, TURNSTILE_SITE_KEY};
@@ -981,6 +982,22 @@ fn put_secret(run: &mut Run, script: &str, name: &str, value: &str) -> Result<()
     run.client.call(&call).map(drop).map_err(|e| run.api(&e))
 }
 
+/// Part of applying migrations: tag sort keys the SQL could not compute, on every run (one
+/// indexed read when none is missing), so the step ends with every key filled.
+fn fill_tag_keys(run: &mut Run, db: &Database, recorded: &[String]) -> Result<(), Failure> {
+    if !recorded.iter().any(|m| m == tag_keys::MIGRATION) {
+        return Ok(());
+    }
+    let filled = tag_keys::fill(db, |_| {}).map_err(|e| run.api(&e))?;
+    if filled > 0 {
+        run.line(
+            key!("cli.setup.tag_keys_filled"),
+            &[("count", filled.to_string())],
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_migrations(
     run: &mut Run,
     db: &Database,
@@ -1035,7 +1052,7 @@ pub(crate) fn apply_migrations_undoing_to(
                 let latest = report.recorded.last().cloned().unwrap_or_default();
                 run.line(key!("cli.setup.migrations_current"), &[("name", latest)]);
             }
-            Ok(())
+            fill_tag_keys(run, db, &report.recorded)
         }
         Err(e @ (migrations::Error::Before(_) | migrations::Error::Foreign(_))) => {
             Err(migration_error(run, e))

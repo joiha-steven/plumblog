@@ -170,6 +170,42 @@ test("All tags pages by cursor, and a failed page offers Try again that appends"
   assert.ok(pop.querySelectorAll(".menu-item")[2].getAttribute("href").endsWith("?tag=3"));
 });
 
+test("All tags: a stale cursor's 400 reloads from the first page, with no error left", async () => {
+  const m = await load();
+  const asked = [];
+  let deployed = false;
+  const fake = fakeApi({
+    posts: okCounts(1),
+    "GET /api/v1/tags/top": okTop([[1, "A", 2]], true),
+    "GET /api/v1/tags": async (path) => {
+      const cursor = new URL(path, "http://x").searchParams.get("cursor");
+      asked.push(cursor);
+      // After the deploy, the old cursor is refused and the first page is in a new order.
+      if (cursor === "old") return { ok: false, error: { code: "input.invalid", status: 400, field: "cursor" } };
+      if (!cursor && deployed) return { ok: true, value: { tags: [{ id: 2, slug: "b", name: "B" }, { id: 1, slug: "a", name: "A" }, { id: 3, slug: "c", name: "C" }], next_cursor: null } };
+      return { ok: true, value: { tags: [{ id: 1, slug: "a", name: "A" }, { id: 2, slug: "b", name: "B" }], next_cursor: "old" } };
+    },
+  });
+  m.watch(fake);
+  const { tags } = mountSide(m);
+  await sleep(10);
+  tags.querySelector(".side-tags button").click();
+  await sleep(10);
+  const pop = document.querySelector(".pop-tags");
+  assert.equal(pop.querySelectorAll(".menu-item").length, 2);
+  deployed = true;
+  pop.querySelector(".menu-pad button").click();
+  await sleep(10);
+  assert.deepEqual(asked, [null, "old", null], "the refused cursor is followed by the first page, once");
+  assert.equal(pop.querySelector("[role=alert]"), null, "no error left showing");
+  assert.deepEqual(
+    [...pop.querySelectorAll(".menu-item")].map((a) => a.getAttribute("href").split("?tag=")[1]),
+    ["2", "1", "3"],
+    "the list is the new first page, not the old rows plus it",
+  );
+  assert.equal(pop.querySelector(".menu-pad button"), null, "last page: no Load more");
+});
+
 test("a tag filter whose tag is gone shows no chip", async () => {
   const m = await load();
   const fake = fakeApi({ "GET /api/v1/tags/7": { ok: false, error: { code: "store.not_found", status: 404 } }, "GET /api/v1/tags/8": { ok: true, value: { id: 8, slug: "t", name: "Tea" } } });

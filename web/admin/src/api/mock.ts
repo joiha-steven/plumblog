@@ -473,13 +473,14 @@ export function mockApi(params: URLSearchParams): Api {
       const tg = tags.find((x) => x.id === Number(one[1]));
       return tg ? { ok: true, value: tg as T } : fail("store.not_found", 404);
     }
-    // By slug, a page at a time; the cursor is the last slug, as the server's.
-    const after = url.searchParams.get("cursor");
+    // By display name, a page at a time. The server orders by a stored Vietnamese collation
+    // key (crates/model/src/sort_key.rs); the browser's "vi" collation with numeric runs is
+    // close enough for a mock. The cursor here is just an offset.
+    const from = Number(atob(url.searchParams.get("cursor") ?? "MA"));
     const limit = Number(url.searchParams.get("limit") ?? 20);
-    const rest = [...tags].sort((a, b) => (a.slug < b.slug ? -1 : 1)).filter((x) => after === null || x.slug > atob(after));
-    const page = rest.slice(0, limit);
-    const last = page.at(-1);
-    return { ok: true, value: { tags: page, next_cursor: rest.length > limit && last ? btoa(last.slug) : null } as T };
+    const sorted = [...tags].sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }) || a.id - b.id);
+    const page = sorted.slice(from, from + limit);
+    return { ok: true, value: { tags: page, next_cursor: sorted.length > from + limit ? btoa(String(from + limit)) : null } as T };
   };
   let webhooks: Promise<Awaited<typeof import("./mock-webhooks")>["webhooksMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
   // Its own chunk: the mock is part of the dev shell, which has a size budget too.

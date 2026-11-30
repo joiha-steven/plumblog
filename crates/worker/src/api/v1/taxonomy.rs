@@ -1,10 +1,10 @@
-//! `/api/v1/tags` and `/api/v1/series`. Lists page by slug (a keyset cursor, like the post
-//! list); items are addressed by id.
+//! `/api/v1/tags` and `/api/v1/series`. Lists are keyset-paged like the post list: tags by
+//! display name (stored `sort_key`, then id), series by slug; items are addressed by id.
 
 use plumblog_auth::base64url;
 use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT};
 use plumblog_model::{Error, ErrorCode, Permission, Result, SeriesId, TagId};
-use plumblog_store::{NewSeries, Series, Tag, TaxonomyStore};
+use plumblog_store::{NewSeries, Series, Tag, TagCursor, TaxonomyStore};
 use plumblog_syslog::EventKind;
 
 use super::{Input, Principal};
@@ -73,7 +73,15 @@ fn series_json(s: &Series) -> String {
     ])
 }
 
-/// `limit` and `cursor` of a list: the cursor is the base64url of the last slug returned.
+/// A cursor this listing did not hand out (or one from before tags paged by name).
+fn bad_cursor() -> Error {
+    invalid(
+        "cursor",
+        "not a cursor of this listing; start again from the first page (no cursor)",
+    )
+}
+
+/// `limit`, and `cursor` as its decoded text.
 fn page_args(input: &Input) -> Result<(u32, Option<String>)> {
     let limit = input.int("limit").unwrap_or(i64::from(DEFAULT_LIMIT));
     let limit = u32::try_from(limit)
@@ -83,19 +91,48 @@ fn page_args(input: &Input) -> Result<(u32, Option<String>)> {
     let after = input
         .str("cursor")
         .map(|c| {
-            let bad = || invalid("cursor", "not a cursor of this listing");
-            let raw = base64url::decode(c).ok_or_else(bad)?;
-            let slug = String::from_utf8(raw).map_err(|_| bad())?;
-            // Only a slug a row can hold is a cursor.
-            fields::slug(&slug).map_err(|_| bad())?;
-            Ok(slug)
+            let raw = base64url::decode(c).ok_or_else(bad_cursor)?;
+            String::from_utf8(raw).map_err(|_| bad_cursor())
         })
         .transpose()?;
     Ok((limit, after))
 }
 
-fn list_json(key: &str, items: &[String], last_slug: Option<&str>) -> String {
-    let next = last_slug.map_or(Out::Null, |s| Out::Str(base64url::encode(s.as_bytes())));
+/// A series cursor: the base64url of the last slug returned.
+fn slug_cursor(c: String) -> Result<String> {
+    // Only a slug a row can hold is a cursor.
+    fields::slug(&c).map_err(|_| bad_cursor())?;
+    Ok(c)
+}
+
+/// A tag cursor is `<id>:<sort_key>` of the last row returned, base64url. A slug never holds
+/// `:`, so a cursor from when tags paged by slug never parses as one.
+fn tag_cursor(c: &str) -> Result<TagCursor> {
+    let (id, key) = c.split_once(':').ok_or_else(bad_cursor)?;
+    let canonical =
+        !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) && !id.starts_with('0');
+    let id = id
+        .parse::<i64>()
+        .ok()
+        .filter(|_| canonical)
+        .ok_or_else(bad_cursor)?;
+    // Keys are printable ASCII (plumblog_model::sort_key); anything else was not handed out.
+    if !key.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+        return Err(bad_cursor());
+    }
+    Ok(TagCursor {
+        sort_key: key.to_owned(),
+        id: TagId(id),
+    })
+}
+
+fn encode_tag_cursor(c: &TagCursor) -> String {
+    format!("{}:{}", c.id.0, c.sort_key)
+}
+
+/// `next`: the cursor text of the next page, before base64url.
+fn list_json(key: &str, items: &[String], next: Option<&str>) -> String {
+    let next = next.map_or(Out::Null, |s| Out::Str(base64url::encode(s.as_bytes())));
     object(&[
         (key, Out::Raw(format!("[{}]", items.join(",")))),
         ("next_cursor", next),
@@ -112,10 +149,11 @@ async fn series(ctx: &Ctx, id: i64) -> Result<Series> {
 
 pub async fn tag_list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let (limit, after) = page_args(input)?;
-    let (rows, more) = ctx.store.tags_page(after.as_deref(), limit).await?;
+    let after = after.as_deref().map(tag_cursor).transpose()?;
+    let (rows, next) = ctx.store.tags_page(after.as_ref(), limit).await?;
     let items: Vec<String> = rows.iter().map(tag_json).collect();
-    let last = rows.last().filter(|_| more).map(|t| t.slug.as_str());
-    Ok(Reply::json(200, list_json("tags", &items, last)))
+    let next = next.as_ref().map(encode_tag_cursor);
+    Ok(Reply::json(200, list_json("tags", &items, next.as_deref())))
 }
 
 /// `GET /api/v1/tags/top`: the admin sidebar's most used tags; bounded reads, see
@@ -191,6 +229,7 @@ pub async fn tag_delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
 
 pub async fn series_list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let (limit, after) = page_args(input)?;
+    let after = after.map(slug_cursor).transpose()?;
     let (rows, more) = ctx.store.series_page(after.as_deref(), limit).await?;
     let items: Vec<String> = rows.iter().map(series_json).collect();
     let last = rows.last().filter(|_| more).map(|s| s.slug.as_str());

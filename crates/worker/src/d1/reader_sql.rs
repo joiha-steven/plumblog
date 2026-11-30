@@ -462,11 +462,25 @@ pub(super) fn author_langs(n: usize) -> String {
     )
 }
 
-/// A page of tags or series by slug: `slug > ?` then `LIMIT ?` walk the slug's unique
+/// A page of series by slug: `slug > ?` then `LIMIT ?` walk the slug's unique
 /// autoindex in order, with no sort and no scan. The first page binds `''`, which sorts
 /// before every slug (a slug is never empty).
 pub(super) fn taxonomy_page(table: &str, cols: &str) -> String {
     format!("SELECT {cols} FROM {table} WHERE slug > ? ORDER BY slug LIMIT ?")
+}
+
+/// A page of tags in display-name order after a cursor `(sort_key, id)`, binds
+/// `key, id, key, limit`: the rest of the cursor's key by id, then the later keys, merged in
+/// `(sort_key, id)` order. Two index ranges of `tags_sort_key` (migration 0015), no sort. A row
+/// value `(sort_key, id) > (?, ?)` would seek on the key only and step through every row that
+/// ties with it (all not-yet-backfilled rows share `''`). `cols`, then `sort_key` last (the
+/// next cursor).
+pub(super) fn tags_by_name(cols: &str) -> String {
+    format!(
+        "SELECT {cols}, sort_key FROM tags WHERE sort_key = ? AND id > ? \
+         UNION ALL SELECT {cols}, sort_key FROM tags WHERE sort_key > ? \
+         ORDER BY sort_key, id LIMIT ?"
+    )
 }
 
 /// Every comment by id after a cursor id (0 = from the start), for export: a range of the
@@ -502,6 +516,7 @@ mod plans {
             include_str!("../../../../migrations/0008_post_client_id.sql"),
             include_str!("../../../../migrations/0009_theme_spring.sql"),
             include_str!("../../../../migrations/0012_posts_author_listing.sql"),
+            include_str!("../../../../migrations/0015_tag_sort_key.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }
@@ -956,23 +971,14 @@ mod plans {
         assert!(sitemap().contains("p.kind = 'page'"));
         check(&c, "sitemap", &sitemap(), &["posts_by_date"], false);
 
-        // API pages of tags and series: a SEARCH on the slug's unique autoindex, no sort.
-        for (table, cols, index) in [
-            ("tags", "id, slug, name", "sqlite_autoindex_tags_1"),
-            (
-                "series",
-                "id, slug, title, description",
-                "sqlite_autoindex_series_1",
-            ),
-        ] {
-            check(
-                &c,
-                &format!("{table} page"),
-                &taxonomy_page(table, cols),
-                &[&format!("SEARCH {table} USING INDEX {index} (slug>?)")],
-                false,
-            );
-        }
+        // API pages of series: a SEARCH on the slug's unique autoindex, no sort.
+        check(
+            &c,
+            "series page",
+            &taxonomy_page("series", "id, slug, title, description"),
+            &["SEARCH series USING INDEX sqlite_autoindex_series_1 (slug>?)"],
+            false,
+        );
     }
 
     /// Series pages and the per-language tag and series lists (issue #132).
@@ -1123,6 +1129,63 @@ mod plans {
         assert_eq!(run("series pages", &series_pages(3), None), 60);
         assert_eq!(run("tag langs", &tag_langs(3), Some(1)), 3);
         assert_eq!(run("series langs", &series_langs(3), Some(1)), 3);
+    }
+
+    /// Tags by display name: two index searches of `tags_sort_key` merged in order, no sort. The
+    /// plan names the index, not how far a page reads: a page deep inside 10,000 rows with the
+    /// same key (not yet backfilled) seeks to the cursor's id and reads its own rows plus one,
+    /// like the first page, instead of every tie before it.
+    #[test]
+    fn tags_page_uses_its_index_and_seeks_past_tied_keys() {
+        let c = db();
+        // On an empty schema, like a fresh D1.
+        check(
+            &c,
+            "tags page",
+            &tags_by_name("id, slug, name"),
+            &[
+                "SEARCH tags USING INDEX tags_sort_key (sort_key=? AND id>?)",
+                "SEARCH tags USING INDEX tags_sort_key (sort_key>?)",
+                "MERGE (UNION ALL)",
+            ],
+            false,
+        );
+        c.execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000) \
+             INSERT INTO tags (id, slug, name, sort_key) \
+             SELECT i, 't' || i, 'T', CASE WHEN i <= 9000 THEN '' ELSE 'k' || (i % 7) END FROM n;",
+        )
+        .unwrap();
+        let page = |key: &str, id: i64| {
+            let mut st = c.prepare(&tags_by_name("id, slug, name")).unwrap();
+            let args = [
+                Value::Text(key.to_owned()),
+                Value::Integer(id),
+                Value::Text(key.to_owned()),
+                Value::Integer(101),
+            ];
+            let ids: Vec<i64> = st
+                .query_map(params_from_iter(args), |r| r.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            (ids, st.get_status(rusqlite::StatementStatus::VmStep))
+        };
+        let (first, first_steps) = page("", 0);
+        assert_eq!(first, (1..=101).collect::<Vec<_>>());
+        let (deep, deep_steps) = page("", 5000);
+        assert_eq!(deep, (5001..=5101).collect::<Vec<_>>());
+        assert!(
+            deep_steps <= first_steps + 50,
+            "deep page {deep_steps} VM steps, first page {first_steps}"
+        );
+        // Crossing from the tied '' rows into keyed ones, and within a keyed run.
+        let (edge, _) = page("", 8950);
+        assert_eq!(edge.len(), 101);
+        assert_eq!(edge[..50], (8951..=9000).collect::<Vec<_>>()[..]);
+        let (k0, _) = page("k0", 9100);
+        assert!(k0.iter().take_while(|&&i| i % 7 == 0).all(|&i| i > 9100));
+        assert_eq!(k0[0], 9107);
     }
 
     /// The export listings: a primary-key range read in key order, nothing else.
