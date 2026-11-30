@@ -43,6 +43,9 @@ Images: from the export's uploads folder, or download the URLs the posts use.
    the owner to press "Make sizes" in the admin's media library), a `media.missing_sizes` notice
    on a post is a to-do, and every failure in the log is explained to the owner.
 
+Pace: a post save is ~40 of `write_daily_rows` (25 000 a day per user, all its tokens together; Free takes
+100 000 a site), so a big import spans days: on `api.daily_write_limit` stop, tell the owner, resume after `resets_at`.
+
 ## Converting
 
 - Raw HTML is dropped by the renderer, so convert it all: `<figure>` to an image with a

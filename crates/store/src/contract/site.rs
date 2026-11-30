@@ -8,9 +8,10 @@ use super::kit::{
 };
 use super::posts::comment;
 use crate::{
-    CommentStatus, LogQuery, NewComment, NewWebhook, OptionOwner, PluginState, PostStatus, Store,
-    Webhook,
+    CommentStatus, Counted, DayCap, LogQuery, NewComment, NewWebhook, OptionOwner, PluginState,
+    PostStatus, Store, Webhook, WriteSlot,
 };
+use plumblog_model::api::IntSetting;
 
 fn at(mut c: NewComment, created_at: i64) -> NewComment {
     c.created_at = created_at;
@@ -1020,6 +1021,260 @@ pub async fn log_claim_once_a_minute<S: Store>(db: &S) -> Check {
     that(
         "minute 100 was swept with the claim at 102",
         ok("claim", claim("write:token:1", 100).await)?,
+    )
+}
+
+/// One write counted in minute `m` (limit `limit`), day 5, not capped by the day.
+fn slot(key: &str, m: i64, limit: u32) -> WriteSlot<'_> {
+    WriteSlot {
+        key,
+        minute: m,
+        minute_limit: limit,
+        day: 5,
+        day_cap: DayCap::None,
+        reserve: 0,
+    }
+}
+
+/// A caller's writes are counted up to the limit in its minute, then refused; a refusal leaves
+/// the count as it was (seen through a higher limit); each key and each later minute counts on
+/// its own; an earlier minute (a clock behind) counts in the stored one; limit 0 refuses.
+pub async fn rate_count_per_minute<S: Store>(db: &S) -> Check {
+    let count = |k: &'static str, m: i64, limit: u32| async move {
+        ok("count_write", db.count_write(&slot(k, m, limit)).await)
+    };
+    let (yes, minute) = (Counted::Allowed, Counted::Minute);
+    for i in 1..=3 {
+        eq!(
+            &format!("write {i} of 3"),
+            count("write:token:1", 100, 3).await?,
+            yes
+        )?;
+    }
+    for i in 0..2 {
+        eq!(
+            &format!("refusal {i}"),
+            count("write:token:1", 100, 3).await?,
+            minute
+        )?;
+    }
+    eq!(
+        "refusals added nothing: a limit of 4 allows one more",
+        count("write:token:1", 100, 4).await?,
+        yes
+    )?;
+    eq!(
+        "then 4 is full",
+        count("write:token:1", 100, 4).await?,
+        minute
+    )?;
+    eq!("another key", count("write:user:2", 100, 3).await?, yes)?;
+    eq!(
+        "an earlier minute counts in the full one",
+        count("write:token:1", 99, 4).await?,
+        minute
+    )?;
+    for i in 1..=3 {
+        eq!(
+            &format!("next minute, write {i}"),
+            count("write:token:1", 101, 3).await?,
+            yes
+        )?;
+    }
+    eq!(
+        "next minute full",
+        count("write:token:1", 101, 3).await?,
+        minute
+    )?;
+    eq!(
+        "the other key still has room",
+        count("write:user:2", 100, 3).await?,
+        yes
+    )?;
+    eq!(
+        "limit 0 refuses",
+        count("write:user:3", 100, 0).await?,
+        minute
+    )?;
+    eq!(
+        "and counted nothing",
+        count("write:user:3", 100, 1).await?,
+        yes
+    )
+}
+
+/// The day cap setting of [`rate_count_daily_rows`]: default 10, range 0 to 100.
+const DAILY_ROWS: IntSetting = IntSetting {
+    key: "write_daily_rows",
+    min: 0,
+    max: 100,
+    default: 10,
+};
+
+/// The day's rows: refused when the write's reservation (1 row here) would pass the cap the
+/// setting names (its default while unset or out of range), the minute still checked first; a
+/// refusal adds nothing; `add_day_rows` adds only on the stored day; a later day restarts at
+/// 0, an earlier one counts in the stored day; an uncapped caller is never refused by the day.
+pub async fn rate_count_daily_rows<S: Store>(db: &S) -> Check {
+    const SETTING: IntSetting = DAILY_ROWS;
+    let at = |key: &'static str, day: i64, cap: DayCap| WriteSlot {
+        key,
+        minute: day * 1440,
+        minute_limit: 1000,
+        day,
+        day_cap: cap,
+        reserve: 1,
+    };
+    let capped = DayCap::Setting(SETTING);
+    let count = |s: WriteSlot<'static>| async move { ok("count_write", db.count_write(&s).await) };
+    let add = |k: &'static str, day: i64, rows: i64| async move {
+        ok("add_day_rows", db.add_day_rows(k, day, rows).await)
+    };
+    let (yes, day) = (Counted::Allowed, Counted::Day);
+    let k = "write:token:7";
+    eq!(
+        "first write reserves 1",
+        count(at(k, 5, capped)).await?,
+        yes
+    )?;
+    add(k, 5, 8).await?;
+    eq!(
+        "9 + 1 fits the default 10",
+        count(at(k, 5, capped)).await?,
+        yes
+    )?;
+    eq!("10 of 10: refused", count(at(k, 5, capped)).await?, day)?;
+    eq!("again refused", count(at(k, 5, capped)).await?, day)?;
+    eq!("uncapped passes", count(at(k, 5, DayCap::None)).await?, yes)?;
+    eq!(
+        "uncapped at a full minute: the minute, never the day",
+        ok(
+            "count_write",
+            db.count_write(&WriteSlot {
+                minute_limit: 1,
+                ..at(k, 5, DayCap::None)
+            })
+            .await
+        )?,
+        Counted::Minute
+    )?;
+    ok("put_setting", db.put_setting(SETTING.key, "11", T0).await)?;
+    eq!(
+        "a cap of 11 allows one: the refusals and the uncapped write added nothing",
+        count(at(k, 5, capped)).await?,
+        yes
+    )?;
+    eq!("11 of 11", count(at(k, 5, capped)).await?, day)?;
+    eq!(
+        "an earlier day counts in the full one",
+        count(at(k, 4, capped)).await?,
+        day
+    )?;
+    add(k, 4, 50).await?;
+    eq!(
+        "the next day starts at 0",
+        count(at(k, 6, capped)).await?,
+        yes
+    )?;
+    add(k, 5, 50).await?;
+    eq!(
+        "rows for the day before are not added",
+        count(at(k, 6, capped)).await?,
+        yes
+    )?;
+    ok("put_setting", db.put_setting(SETTING.key, "0", T0).await)?;
+    eq!("cap 0 refuses", count(at(k, 6, capped)).await?, day)?;
+    eq!(
+        "cap 0 refuses a new key too",
+        count(at("write:token:8", 6, capped)).await?,
+        day
+    )?;
+    ok("put_setting", db.put_setting(SETTING.key, "1000", T0).await)?;
+    eq!(
+        "out of range: the default 10, 0 rows so far",
+        count(at("write:token:8", 6, capped)).await?,
+        yes
+    )?;
+    add("write:token:8", 6, 9).await?;
+    eq!(
+        "and refused at it",
+        count(at("write:token:8", 6, capped)).await?,
+        day
+    )?;
+    ok(
+        "put_setting",
+        db.put_setting(SETTING.key, "\"5\"", T0).await,
+    )?;
+    eq!(
+        "not an integer: the default too",
+        count(at("write:token:8", 6, capped)).await?,
+        day
+    )
+}
+
+/// A capped write reserves its estimate up front: refused once fewer rows than that are left,
+/// so writes counted together cannot all pass just under the cap; a refusal and an uncapped
+/// write reserve nothing; `add_day_rows` trades the reservation for the real rows (a negative
+/// amount) and never takes the day below 0.
+pub async fn rate_count_reserve<S: Store>(db: &S) -> Check {
+    const SETTING: IntSetting = IntSetting {
+        key: "write_daily_rows",
+        min: 0,
+        max: 1000,
+        default: 100,
+    };
+    let at = |key: &'static str, cap: DayCap| WriteSlot {
+        key,
+        minute: 9 * 1440,
+        minute_limit: 1000,
+        day: 9,
+        day_cap: cap,
+        reserve: 40,
+    };
+    let capped = DayCap::Setting(SETTING);
+    let count = |s: WriteSlot<'static>| async move { ok("count_write", db.count_write(&s).await) };
+    let add = |k: &'static str, rows: i64| async move {
+        ok("add_day_rows", db.add_day_rows(k, 9, rows).await)
+    };
+    let (yes, day) = (Counted::Allowed, Counted::Day);
+    let k = "write:user:9";
+    eq!("0 + 40 fits 100", count(at(k, capped)).await?, yes)?;
+    eq!("40 + 40 fits 100", count(at(k, capped)).await?, yes)?;
+    eq!(
+        "80 + 40 would pass 100: refused while both are in flight",
+        count(at(k, capped)).await?,
+        day
+    )?;
+    eq!(
+        "uncapped: reserves nothing",
+        count(at(k, DayCap::None)).await?,
+        yes
+    )?;
+    // The first write wrote 10 rows: 30 of its 40 come back.
+    add(k, 10 - 40).await?;
+    eq!("50 + 40 fits 100", count(at(k, capped)).await?, yes)?;
+    eq!("90 + 40 does not", count(at(k, capped)).await?, day)?;
+    // A refund larger than the day holds (its row reset meanwhile) stops at 0.
+    add(k, -1000).await?;
+    eq!(
+        "floored at 0: 0 + 40 fits",
+        count(at(k, capped)).await?,
+        yes
+    )?;
+    add(k, 20).await?;
+    eq!("60 + 40 fits exactly", count(at(k, capped)).await?, yes)?;
+    eq!("100 + 40 does not", count(at(k, capped)).await?, day)?;
+    eq!(
+        "a cap under one reservation refuses a new key",
+        count(at(
+            "write:user:10",
+            DayCap::Setting(IntSetting {
+                default: 39,
+                ..SETTING
+            })
+        ))
+        .await?,
+        day
     )
 }
 

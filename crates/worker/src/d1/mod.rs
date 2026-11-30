@@ -48,6 +48,10 @@ pub struct D1Store {
     /// daily-limit text (set per request by `api`, behind the same locks as `/__contract`).
     #[cfg(feature = "contract-tests")]
     pub(crate) fake_daily_limit: Option<&'static str>,
+    /// Rows D1 reports written by every statement this store ran (its `meta.rows_written`),
+    /// for the daily write budget (`api::v1`, `LogStore::add_day_rows`). One store serves one
+    /// request, so this is the request's total.
+    written: std::cell::Cell<u64>,
 }
 
 impl D1Store {
@@ -57,6 +61,7 @@ impl D1Store {
             db,
             #[cfg(feature = "contract-tests")]
             fake_daily_limit: None,
+            written: std::cell::Cell::new(0),
         }
     }
 
@@ -79,12 +84,42 @@ impl D1Store {
     fn faked(&self, _name: &str, _write: bool) -> Result<()> {
         Ok(())
     }
+
+    /// Rows written so far by this store's statements, as D1 counts them.
+    #[must_use]
+    pub fn rows_written(&self) -> u64 {
+        self.written.get()
+    }
+
+    /// Adds a statement's `rows_written`. Test builds log each one, so a worker-test can hold
+    /// the total to D1's own numbers: `d1.rows <name> written=<n>`.
+    fn wrote(&self, name: &str, rows: u64) {
+        self.written.set(self.written.get().saturating_add(rows));
+        #[cfg(feature = "contract-tests")]
+        if rows > 0 {
+            worker::console_log!("d1.rows {name} written={rows}");
+        }
+        #[cfg(not(feature = "contract-tests"))]
+        let _ = name;
+    }
+
+    /// Records the `rows_written` of results; a result without meta counts as none.
+    fn wrote_results<'a>(&self, name: &str, results: impl IntoIterator<Item = &'a D1Result>) {
+        let rows = results
+            .into_iter()
+            .filter_map(|r| r.meta().ok().flatten())
+            .map(|m| m.rows_written.unwrap_or_default() as u64)
+            .sum();
+        self.wrote(name, rows);
+    }
 }
 
 /// A statement with the name used in error details, so a log line says which one failed.
 pub(crate) struct Stmt {
     name: &'static str,
     inner: D1PreparedStatement,
+    /// Not a plain read (`SELECT`/`WITH`): [`D1Store::rows`] then reads D1's meta too.
+    writes: bool,
 }
 
 /// Why a batch did not commit.
@@ -117,19 +152,68 @@ impl D1Store {
             .prepare(sql)
             .bind(params)
             .map_err(|e| storage(name, &message(&e)))?;
-        Ok(Stmt { name, inner })
+        let head = sql.trim_start().get(..6).unwrap_or("").to_ascii_uppercase();
+        let writes = !(head.starts_with("SELECT") || head.starts_with("WITH"));
+        Ok(Stmt {
+            name,
+            inner,
+            writes,
+        })
     }
 
     /// Runs a read and returns its rows.
     pub(crate) async fn rows(&self, s: Stmt) -> Result<Vec<Row>> {
         self.faked(s.name, false)?;
         crate::subrequests::count();
+        if s.writes {
+            return self.returning(s).await;
+        }
         let raw = s
             .inner
             .raw_js_value()
             .await
             .map_err(|e| map_error(s.name, &e))?;
         raw.into_iter().map(|r| Row::new(s.name, r)).collect()
+    }
+
+    /// A write that returns rows (`RETURNING`): through `all()`, whose result carries the meta
+    /// `raw()` drops. Its rows are objects; their values in key order are the columns in
+    /// order, as `raw()` gives them (no `RETURNING` here repeats a name or uses a number).
+    async fn returning(&self, s: Stmt) -> Result<Vec<Row>> {
+        use worker::js_sys::{Array, Object, Reflect};
+        use worker::wasm_bindgen::JsCast;
+        let promise = s
+            .inner
+            .inner()
+            .all()
+            .map_err(|e| storage(s.name, &format!("{e:?}")))?;
+        let out = worker::wasm_bindgen_futures::JsFuture::from(promise)
+            .await
+            .map_err(|e| classify(s.name, &js_message(&e)))?;
+        let rows = Reflect::get(&out, &JsValue::from_str("meta"))
+            .ok()
+            .and_then(|m| Reflect::get(&m, &JsValue::from_str("rows_written")).ok())
+            .and_then(|v| v.as_f64())
+            .unwrap_or_default();
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a row count D1 reports as a JS number"
+        )]
+        self.wrote(s.name, rows as u64);
+        let results = Reflect::get(&out, &JsValue::from_str("results"))
+            .ok()
+            .and_then(|r| r.dyn_into::<Array>().ok())
+            .ok_or_else(|| storage(s.name, "D1 all() returned no results array"))?;
+        results
+            .iter()
+            .map(|r| {
+                let obj = r
+                    .dyn_into::<Object>()
+                    .map_err(|v| storage(s.name, &format!("row is not an object: {v:?}")))?;
+                Row::new(s.name, Object::values(&obj).into())
+            })
+            .collect()
     }
 
     /// Runs a read expected to return at most one row.
@@ -141,7 +225,9 @@ impl D1Store {
     pub(crate) async fn exec(&self, s: Stmt) -> Result<D1Result> {
         self.faked(s.name, true)?;
         crate::subrequests::count();
-        s.inner.run().await.map_err(|e| map_error(s.name, &e))
+        let r = s.inner.run().await.map_err(|e| map_error(s.name, &e))?;
+        self.wrote_results(s.name, [&r]);
+        Ok(r)
     }
 
     /// Runs statements as one transaction: all of them or none.
@@ -182,6 +268,7 @@ impl D1Store {
                     ))
                 }
             })?;
+        self.wrote_results(what, &results);
         if results.len() != n {
             return Err(Failure::Error(storage(
                 what,
@@ -379,6 +466,23 @@ fn message(e: &worker::Error) -> String {
     }
 }
 
+/// [`message`] for an error thrown by a D1 call made straight on the JS object.
+fn js_message(e: &JsValue) -> String {
+    use worker::wasm_bindgen::JsCast;
+    let Some(err) = e.dyn_ref::<worker::js_sys::Error>() else {
+        return format!("{e:?}");
+    };
+    let cause = worker::js_sys::Reflect::get(err, &JsValue::from_str("cause"))
+        .ok()
+        .filter(|c| !c.is_undefined())
+        .map(|c| {
+            c.dyn_ref::<worker::js_sys::Error>()
+                .map_or_else(|| format!("{c:?}"), |c| String::from(c.message()))
+        })
+        .unwrap_or_default();
+    format!("{} ({cause})", String::from(err.message()))
+}
+
 fn map_error(name: &str, e: &worker::Error) -> Error {
     classify_now(name, &message(e))
 }
@@ -553,6 +657,7 @@ impl D1Store {
             "stats_daily",
             "upload_usage",
             "log_claims",
+            "rate_counts",
         ];
         let mut stmts = Vec::with_capacity(TABLES.len() + 1);
         for t in TABLES {

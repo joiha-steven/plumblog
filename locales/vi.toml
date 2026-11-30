@@ -25,6 +25,7 @@ published_in_future = "Bài đã đăng không thể có ngày ở tương lai. 
 
 [error.api]
 rate_limited = "Quá nhiều thao tác trong một lúc. Chờ một phút rồi thử lại nhé."
+daily_write_limit = "Token hay tài khoản này đã thay đổi tối đa số lần được phép trong hôm nay. Có thể ghi tiếp sau 00:00 UTC. Chủ trang có thể nâng giới hạn bằng cài đặt write_daily_rows, chỉ khi đã đăng nhập."
 
 [error.media]
 daily_quota = "Mỗi ngày trang này nhận tối đa {limit} dữ liệu tải lên, hôm nay còn {left}. Giới hạn đặt lại lúc 00:00 UTC. Chủ trang có thể nâng giới hạn bằng cài đặt upload_daily_bytes, chỉ khi đã đăng nhập, không đổi được bằng API token."
@@ -1133,8 +1134,9 @@ resetting = "Đang đặt lại..."
 reset_done = "Mọi thứ đã về mặc định."
 mode_light = "Sáng"
 mode_dark = "Tối"
-color_pick = "{mode}: chọn màu"
 color_hex = "{mode}: mã màu"
+color_custom = "Màu riêng: {value}"
+color_custom_none = "Màu riêng"
 list_add = "Thêm mục"
 list_item = "Mục {n}"
 list_remove = "Xóa mục {n}"
@@ -1526,6 +1528,7 @@ load_other = "Tải bản kia"
 [admin.editor.sync]
 failed = "Chưa lưu được lên trang. Bài vẫn được giữ trên máy này và sẽ được gửi lại khi bạn sửa tiếp hoặc có mạng trở lại."
 slug_taken = "Chưa lưu được lên trang: địa chỉ theo tiêu đề này đã có bài dùng. Hãy đổi tiêu đề một chút rồi viết tiếp."
+daily_limit = "Chưa lưu được lên trang: tài khoản của bạn đã chạm giới hạn ghi của hôm nay. Bài vẫn được giữ trên máy này và có thể gửi lại sau {time}."
 slow = "Vẫn đang lưu lên trang. Bài của bạn vẫn an toàn trên máy này."
 
 [admin.editor.pub]
@@ -1878,6 +1881,7 @@ pages_prerender_failed = "Chưa chuẩn bị sẵn được các trang; người
 pages_cleanup_failed = "Chưa xoá được các bản sao cũ của trang; lần chạy sau sẽ thử lại"
 api_rate_limited = "Một token hay phiên đăng nhập thao tác quá nhiều trong một phút"
 media_daily_quota = "Đã chạm giới hạn tải lên trong ngày"
+api_daily_write_limit = "Một token hay tài khoản đã chạm giới hạn ghi trong ngày"
 plugin_marker_failed = "Chưa đổi xong trạng thái tiện ích; hãy thử lại"
 plugin_cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng dấu bật của nó chưa được gỡ"
 
