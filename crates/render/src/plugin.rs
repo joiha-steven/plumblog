@@ -3,6 +3,7 @@
 //! sandbox as theme templates (autoescape on), and they only fill slots.
 //!
 //! ```text
+//! README.md            for people; allowed, ignored by the loader, not embedded
 //! plugin.toml          name, version, slots, css, js, requires, [groups.*], [options.*]
 //! partials/<slot>.html one per declared slot
 //! assets/              served at <assets_url>/<path in assets/>
@@ -15,18 +16,24 @@
 use crate::SLOTS;
 use crate::css;
 use crate::options::{Group, OptionDecl, Owner, Schema, safe_path};
-use crate::theme::{Catalogs, ThemeError, ThemeFiles, catalogs, locale_strings};
+use crate::theme::{Catalogs, Descriptions, ThemeError, ThemeFiles, catalogs, locale_strings};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// The manifest as the loader reads it (`plugin.toml` converted to JSON).
 pub(crate) const MANIFEST: &str = "plugin.toml.json";
 
+/// The one other root file a plugin folder may hold: docs for people, never loaded or shipped.
+pub(crate) const README: &str = "README.md";
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Manifest {
     name: String,
     version: String,
+    /// Who made the plugin; shown in the installed list.
+    #[serde(default)]
+    author: Option<String>,
     #[serde(default)]
     slots: Vec<String>,
     #[serde(default)]
@@ -47,6 +54,8 @@ pub(crate) struct Manifest {
 pub struct Plugin {
     pub(crate) name: String,
     pub(crate) version: String,
+    pub(crate) author: Option<String>,
+    pub(crate) descriptions: Descriptions,
     pub(crate) schema: Schema,
     /// `(slot, template source)`.
     pub(crate) partials: Vec<(String, String)>,
@@ -98,20 +107,17 @@ impl Plugin {
                 m.name
             )));
         }
-        for slot in &m.slots {
-            if !SLOTS.contains(&slot.as_str()) {
-                return Err(err(format!(
-                    "plugin.toml: unknown slot {slot:?}; known: {}",
-                    SLOTS.join(", ")
-                )));
-            }
-        }
-        check_requires(&m.requires).map_err(|e| err(format!("plugin.toml: {e}")))?;
+        check_slots(&m.slots)
+            .and_then(|()| check_requires(&m.requires))
+            .map_err(|e| err(format!("plugin.toml: {e}")))?;
         for path in files.paths() {
             let top = path.split('/').next().unwrap_or_default();
-            if !(path == MANIFEST || matches!(top, "partials" | "assets" | "locales")) {
+            if !(path == MANIFEST
+                || path == README
+                || matches!(top, "partials" | "assets" | "locales"))
+            {
                 return Err(err(format!(
-                    "{path}: not part of a plugin (plugin.toml, partials/, assets/, locales/)"
+                    "{path}: not part of a plugin (plugin.toml, README.md, partials/, assets/, locales/)"
                 )));
             }
             if top == "partials" && !m.slots.iter().any(|s| path == format!("partials/{s}.html")) {
@@ -173,6 +179,8 @@ impl Plugin {
         Ok(Self {
             name: m.name,
             version: m.version,
+            author: m.author,
+            descriptions: Descriptions::from_strings(&strings),
             schema,
             partials,
             css: css::minify(&css_src),
@@ -196,6 +204,23 @@ impl Plugin {
     #[must_use]
     pub fn requires(&self) -> &[String] {
         &self.requires
+    }
+
+    #[must_use]
+    pub fn author(&self) -> Option<&str> {
+        self.author.as_deref()
+    }
+
+    /// The plugin's `meta.description` in `lang`, English as fallback.
+    #[must_use]
+    pub fn description(&self, lang: &str) -> Option<String> {
+        self.descriptions.get(lang)
+    }
+
+    /// The plugin's `meta.name` (human name) in `lang`, English as fallback.
+    #[must_use]
+    pub fn title(&self, lang: &str) -> Option<String> {
+        self.descriptions.name(lang)
     }
 
     /// Bytes this plugin adds to the inlined stylesheet when enabled (size budget).
@@ -229,6 +254,17 @@ fn is_name(n: &str) -> bool {
         && n.len() <= 64
         && n.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// `slots`: each one a theme can offer.
+fn check_slots(slots: &[String]) -> Result<(), String> {
+    match slots.iter().find(|s| !SLOTS.contains(&s.as_str())) {
+        Some(slot) => Err(format!(
+            "unknown slot {slot:?}; known: {}",
+            SLOTS.join(", ")
+        )),
+        None => Ok(()),
+    }
 }
 
 /// `requires`: Worker binding names, each once.

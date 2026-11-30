@@ -1,5 +1,6 @@
 name = "stats"
 version = "0.1.0"
+author = "plumblog"
 slots = ["body_end"]
 # Without the Analytics Engine binding (`blog deploy` adds it) nothing could be counted, so the
 # beacon stays off the page (docs/ARCHITECTURE.md, Plugins).

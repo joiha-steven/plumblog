@@ -6,7 +6,7 @@ import { loadText, readBoot } from "./boot";
 import { canModerate } from "./comments/logic";
 import { refreshPending } from "./comments/pending";
 import { h } from "./dom";
-import { startEarly, startThemes } from "./early";
+import { listPath, startEarly, startThemes } from "./early";
 import { initI18n, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
@@ -168,7 +168,7 @@ if (isAuth(first)) {
   } else if (first === "settings" && (current().section === "appearance" || current().section === "plugins")) {
     // Appearance and Plugins, the same way: their first list and both chunks alongside `me`.
     if (current().section === "appearance") startThemes(api);
-    else startEarly(api, ["/api/v1/plugins"]);
+    else startEarly(api, [listPath("plugins")]);
     void import("./settings").catch(() => undefined);
     void import("./options/index").catch(() => undefined);
     if (current().section === "plugins") void import("./options/plugins").catch(() => undefined);

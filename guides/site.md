@@ -26,6 +26,8 @@ with the defaults. A malformed value falls back to its default.
 | `site_comments` | `true` or `false` | `true` |
 | `upload_daily_bytes` | integer 0 to 2^40: bytes of uploads a UTC day; a signed-in owner only, never a token (403) | 2147483648 (2 GiB) |
 
+PNG home screen icons (iOS `apple-touch-icon`, 192 and 512 for install prompts) are drawn by the admin: a site set up only with the CLI gets them after the owner opens Settings in the admin once, and again after a title or theme color change. Until then the site serves its SVG icons only. After a restore, open Settings once too: backups do not carry these PNGs.
+
 `upload_daily_bytes` is the upload protection that works on Cloudflare's Free plan: the per-minute
 write limit does not take effect there (issue #197). Lower it if a token might leak.
 

@@ -5,6 +5,7 @@
 //! Values are JSON, stored as re-serialised from the strict parse.
 
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
+use plumblog_render::PluginMeta;
 use plumblog_store::comment;
 use plumblog_store::{
     LAST_BACKUP_KEY, ORIGIN_KEY, OptionOwner, PluginState, RedirectStore, SITE_ID_KEY,
@@ -124,7 +125,12 @@ pub async fn list(ctx: &Ctx) -> Result<Reply> {
 /// and so is the last backup record, which only `blog backup` may write.
 fn writable_key(key: &str) -> Result<()> {
     name("key", key)?;
-    if is_internal_setting(key) || key == SITE_ID_KEY || key == LAST_BACKUP_KEY {
+    // The PNG icon hashes: only an upload may say which inputs a stored PNG was drawn from.
+    if is_internal_setting(key)
+        || key == SITE_ID_KEY
+        || key == LAST_BACKUP_KEY
+        || api::ICON_PNG_SETTINGS.contains(&key)
+    {
         return Err(invalid("key", "not writable"));
     }
     Ok(())
@@ -309,29 +315,34 @@ async fn check_option(
 /// `GET /api/v1/themes`: the embedded default and the theme `PLUMBLOG_THEME` binds, if any.
 /// Only these two can render, so only they are installed; a pushed theme that did not load
 /// is listed unavailable, with the default active.
-pub async fn themes(ctx: &Ctx) -> Result<Reply> {
+pub async fn themes(ctx: &Ctx, input: &Input) -> Result<Reply> {
     use crate::theme_runtime as rt;
     rt::prepare(&ctx.env).await;
-    let entry = |name: &str, version: Option<&str>, active: bool, source: &str, available: bool| {
+    let lang = input.str("lang").unwrap_or("en");
+    let entry = |t: Option<&plumblog_render::Theme>, name: &str, active: bool, source: &str| {
+        let opt = |v: Option<String>| v.map_or(Out::Null, Out::Str);
         object(&[
             ("name", Out::Str(name.to_owned())),
+            ("title", opt(t.and_then(|t| t.title(lang)))),
             (
                 "version",
-                version.map_or(Out::Null, |v| Out::Str(v.to_owned())),
+                opt(t.and_then(|t| t.version()).map(str::to_owned)),
             ),
+            ("description", opt(t.and_then(|t| t.description(lang)))),
+            ("author", opt(t.and_then(|t| t.author()).map(str::to_owned))),
             ("active", Out::Bool(active)),
             ("source", Out::Str(source.to_owned())),
-            ("available", Out::Bool(available)),
+            ("available", Out::Bool(t.is_some())),
         ])
     };
     let mut items = Vec::new();
     let pushed = rt::pushed();
     if let Some(t) = pushed {
-        items.push(entry(t.name(), t.version(), true, "pushed", true));
+        items.push(entry(Some(t), t.name(), true, "pushed"));
     } else {
         let bound = rt::bound(&ctx.env);
         if !bound.is_empty() {
-            items.push(entry(&bound, None, false, "pushed", false));
+            items.push(entry(None, &bound, false, "pushed"));
         }
     }
     let embedded = rt::embedded().map_err(|e| {
@@ -343,11 +354,10 @@ pub async fn themes(ctx: &Ctx) -> Result<Reply> {
     // A pushed theme may reuse the default's name; it is the one that renders.
     if pushed.is_none_or(|t| t.name() != embedded.name()) {
         items.push(entry(
+            Some(embedded),
             embedded.name(),
-            embedded.version(),
             pushed.is_none(),
             "embedded",
-            true,
         ));
     }
     Ok(Reply::json(
@@ -436,36 +446,99 @@ pub async fn options_delete(
     Ok(Reply::empty())
 }
 
-/// Plugins with a stored state; a bundled plugin without one is disabled. `missing`: the
-/// Worker bindings its plugin.toml `requires` that this deployment lacks; with any, the
-/// plugin is not active even when enabled (the admin says to redeploy).
-pub async fn plugins(ctx: &Ctx) -> Result<Reply> {
-    use crate::theme_runtime as rt;
-    rt::prepare(&ctx.env).await;
-    let theme = rt::current().ok();
-    let items: Vec<String> = ctx
-        .store
-        .list_plugins()
-        .await?
-        .iter()
-        .map(|s| {
-            let missing = theme
-                .map(|t| rt::missing(t.plugin_requires(&s.id)))
-                .unwrap_or_default();
-            // Binding names are A-Z, 0-9 and _ (checked at load): nothing to escape.
-            let missing: Vec<String> = missing.iter().map(|b| format!("\"{b}\"")).collect();
-            object(&[
-                ("name", Out::Str(s.id.clone())),
-                ("enabled", Out::Bool(s.enabled)),
-                (
-                    "disabled_reason",
-                    s.disabled_reason.clone().map_or(Out::Null, Out::Str),
-                ),
-                ("updated_at", Out::Int(s.updated_at)),
-                ("missing", Out::Raw(format!("[{}]", missing.join(",")))),
-            ])
+/// One row of `GET /api/v1/plugins`.
+#[derive(Debug, PartialEq, Eq)]
+struct PluginRow {
+    name: String,
+    meta: Option<PluginMeta>,
+    state: Option<PluginState>,
+    /// Worker bindings its plugin.toml `requires` that this deployment lacks; with any, the
+    /// plugin is not active even when enabled (the admin says to redeploy).
+    missing: Vec<String>,
+}
+
+/// Every bundled plugin with its stored state (none: disabled), then stored states of
+/// plugins that are no longer bundled. Each group is ordered by name.
+fn merge_plugins(bundled: Vec<PluginMeta>, mut stored: Vec<PluginState>) -> Vec<PluginRow> {
+    stored.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut rows: Vec<PluginRow> = bundled
+        .into_iter()
+        .map(|m| PluginRow {
+            name: m.name.clone(),
+            state: stored
+                .iter()
+                .position(|s| s.id == m.name)
+                .map(|i| stored.remove(i)),
+            meta: Some(m),
+            missing: Vec::new(),
         })
         .collect();
+    rows.extend(stored.into_iter().map(|s| PluginRow {
+        name: s.id.clone(),
+        meta: None,
+        state: Some(s),
+        missing: Vec::new(),
+    }));
+    rows
+}
+
+impl PluginRow {
+    fn json(&self) -> String {
+        let opt = |v: Option<&String>| v.cloned().map_or(Out::Null, Out::Str);
+        let meta = self.meta.as_ref();
+        let state = self.state.as_ref();
+        object(&[
+            ("name", Out::Str(self.name.clone())),
+            ("title", opt(meta.and_then(|m| m.title.as_ref()))),
+            ("version", opt(meta.map(|m| &m.version))),
+            (
+                "description",
+                opt(meta.and_then(|m| m.description.as_ref())),
+            ),
+            ("author", opt(meta.and_then(|m| m.author.as_ref()))),
+            ("enabled", Out::Bool(state.is_some_and(|s| s.enabled))),
+            (
+                "disabled_reason",
+                opt(state.and_then(|s| s.disabled_reason.as_ref())),
+            ),
+            (
+                "updated_at",
+                state.map_or(Out::Null, |s| Out::Int(s.updated_at)),
+            ),
+            ("available", Out::Bool(meta.is_some())),
+            // Binding names are A-Z, 0-9 and _ (checked at load): nothing to escape.
+            (
+                "missing",
+                Out::Raw(format!(
+                    "[{}]",
+                    self.missing
+                        .iter()
+                        .map(|b| format!("\"{b}\""))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )),
+            ),
+        ])
+    }
+}
+
+/// `GET /api/v1/plugins`: every bundled plugin, switched on or not, with its metadata in
+/// `?lang=`, then stored states whose plugin is gone (`available: false`).
+pub async fn plugins(ctx: &Ctx, input: &Input) -> Result<Reply> {
+    use crate::theme_runtime as rt;
+    rt::prepare(&ctx.env).await;
+    let theme = rt::current().map_err(|e| {
+        Error::new(
+            ErrorCode::Internal,
+            format!("the theme did not load: {}", e.detail),
+        )
+    })?;
+    let bundled = theme.plugin_meta(input.str("lang").unwrap_or("en"));
+    let mut rows = merge_plugins(bundled, ctx.store.list_plugins().await?);
+    for row in &mut rows {
+        row.missing = rt::missing(theme.plugin_requires(&row.name));
+    }
+    let items: Vec<String> = rows.iter().map(PluginRow::json).collect();
     Ok(Reply::json(
         200,
         object(&[("plugins", Out::Raw(format!("[{}]", items.join(","))))]),
@@ -473,10 +546,24 @@ pub async fn plugins(ctx: &Ctx) -> Result<Reply> {
 }
 
 /// `PUT /api/v1/plugins/<name>`: enable or disable; clears an automatic disable's reason.
+/// Only a bundled plugin can be enabled; a stored state of a removed one can still be
+/// switched off.
 pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    use crate::theme_runtime as rt;
     p.require(Permission::ManagePlugins)?;
     let n = owner_name(input)?;
     let enabled = input.bool("enabled").unwrap_or(false);
+    if enabled {
+        rt::prepare(&ctx.env).await;
+        let bundled = rt::current().is_ok_and(|t| t.plugin_names().contains(&n));
+        if !bundled {
+            return Err(Error::new(
+                ErrorCode::NotFound,
+                format!("no installed plugin named {n}"),
+            )
+            .at("name"));
+        }
+    }
     let state = PluginState {
         id: n.to_owned(),
         enabled,
@@ -536,7 +623,63 @@ fn marker_bucket(env: &worker::Env) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{name, site_path, writable_key};
+    use super::{PluginRow, merge_plugins, name, site_path, writable_key};
+    use plumblog_render::PluginMeta;
+    use plumblog_store::PluginState;
+
+    fn meta(name: &str) -> PluginMeta {
+        PluginMeta {
+            name: name.into(),
+            title: Some(format!("{name} title")),
+            version: "1.0.0".into(),
+            description: Some(format!("{name} text")),
+            author: None,
+        }
+    }
+
+    fn state(id: &str, enabled: bool) -> PluginState {
+        PluginState {
+            id: id.into(),
+            enabled,
+            disabled_reason: None,
+            updated_at: 7,
+        }
+    }
+
+    #[test]
+    fn plugin_list_merges_bundled_and_stored() {
+        // Bundled and never stored: listed, disabled, no update time.
+        let rows = merge_plugins(vec![meta("toc")], vec![]);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].state.is_none() && rows[0].meta.is_some());
+        let json = rows[0].json();
+        assert!(json.contains(r#""enabled":false"#), "{json}");
+        assert!(json.contains(r#""updated_at":null"#), "{json}");
+        assert!(json.contains(r#""available":true"#), "{json}");
+        assert!(json.contains(r#""description":"toc text""#), "{json}");
+        assert!(json.contains(r#""title":"toc title""#), "{json}");
+        assert!(json.contains(r#""author":null"#), "{json}");
+        assert!(json.contains(r#""missing":[]"#), "{json}");
+        let mut lacking = rows.into_iter().next().unwrap();
+        lacking.missing = vec!["STATS".into()];
+        assert!(lacking.json().contains(r#""missing":["STATS"]"#));
+        // Stored and bundled: one row with both; stored but gone: after, unavailable.
+        let rows = merge_plugins(
+            vec![meta("a"), meta("toc")],
+            vec![state("zzz", true), state("toc", true)],
+        );
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["a", "toc", "zzz"]);
+        assert!(rows[1].json().contains(r#""enabled":true"#));
+        assert!(rows[1].json().contains(r#""updated_at":7"#));
+        let gone: &PluginRow = &rows[2];
+        let json = gone.json();
+        assert!(json.contains(r#""available":false"#), "{json}");
+        assert!(json.contains(r#""version":null"#), "{json}");
+        assert!(json.contains(r#""description":null"#), "{json}");
+        assert!(json.contains(r#""title":null"#), "{json}");
+        assert!(json.contains(r#""enabled":true"#), "{json}");
+    }
 
     #[test]
     fn rules() {

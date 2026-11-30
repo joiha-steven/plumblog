@@ -6,6 +6,10 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Installed themes and plugins in Settings (option B, part 1).** Appearance lists the themes and Plugins lists every bundled plugin with version, translated description and author; the API and MCP lists carry the same (`?lang=`). Three sample plugins (`reading-progress`, `back-to-top`, `external-links`) and a plugin-writing guide (`guides/plugin-writing.md`). Part 2 (choosing the active theme in the admin, with the deploy smoke check following the choice) is next.
+- **Spring post list (audit 12, 21).** Dates stay on one line at every width (the column fits
+  the longest date); title and excerpt share both edges, phones included. Pinned by a browser test.
+- **PNG icons (#216).** The admin draws `/apple-touch-icon.png` (180, on the theme plate) and `/icon-192.png`, `/icon-512.png` on a canvas when Settings opens or a title or Appearance save changes the mark, and uploads them (`PUT /api/v1/site/icons/{size}`, owner). The reader links and serves each only while its stored inputs hash is current (about 5 us per render); stale is today's SVG-only output. CLI-only sites get them after the owner opens Settings once.
 - **Tags by display name.** `GET /api/v1/tags` and "All tags" order tags by name with
   Vietnamese collation and numbers by value (stored `tags.sort_key`, migration 0015); `blog` recomputes
   keys after migrations and writes only stale ones (10,000-tag dry run: 10,000 written, rerun 0).
@@ -26,7 +30,6 @@ Done:
   Core comment anchors `#comments` and `#c<N>` are reserved. Every other theme id contains `_`, which `blog theme check` enforces.
 - Open follow-ups:
   - #207: index counters, which also replace the windowed footer presence flags.
-  - #216: PNG and apple-touch-icon.
   - #217: admin fields for `site_icon` and `site_image`.
   - Design audit items 12 (date column width) and 21 (title balance) are not started.
 

@@ -64,7 +64,8 @@ test("on: D1 enabled and the marker put; off: marker deleted and D1 disabled; th
   assert.equal((await toggle(bound, true)).status, 204);
   assert.equal(enabledInD1(bound), 1);
   assert.deepEqual(markers(bound), ["plugins/on/stats"]);
-  assert.deepEqual(await listed(bound), { name: "stats", enabled: true, disabled_reason: null, updated_at: (await listed(bound)).updated_at, missing: [] });
+  const row = await listed(bound);
+  assert.deepEqual([row.enabled, row.disabled_reason, row.available, row.missing], [true, null, true, []]);
   assert.equal((await page(bound)).split(BEACON).length - 1, 1, "binding present: the beacon is on the page");
 
   assert.equal((await toggle(bound, false)).status, 204);

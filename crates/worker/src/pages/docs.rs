@@ -6,13 +6,17 @@ use super::source::{Filter, ReaderSource, Settings, SitemapPost, TaxonPage};
 use super::{Pages, core_text, err, warn};
 use crate::keys;
 use plumblog_render::feeds::{self, FeedMeta, SitemapUrl};
-use plumblog_render::{Alternate, Post};
+use plumblog_render::{Alternate, Post, Theme};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 pub const XML: &str = "application/xml; charset=utf-8";
 pub const TEXT: &str = "text/plain; charset=utf-8";
 pub const SVG: &str = "image/svg+xml";
 pub const MANIFEST: &str = "application/manifest+json";
+/// The admin's PNG icons. For this type an `Outcome::Page` body is the inputs hash the stored
+/// object must carry, not the bytes: rendering has no R2 binding, `serve` reads them.
+pub const PNG: &str = "image/png";
 
 /// Newest posts per feed; readers poll often, so feeds stay small.
 const FEED_LIMIT: usize = 20;
@@ -36,7 +40,15 @@ const SHORT_NAME_CHARS: usize = 12;
 
 /// The web app manifest of the reader site (scope `/`); the admin has its own, told apart by
 /// color. `icon` is the owner's icon URL, or the generated mark.
-pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: bool) -> String {
+/// `pngs`: the current PNG icons the manifest may list, as `(size, path)`.
+pub fn manifest_json(
+    title: &str,
+    lang: &str,
+    icon: &str,
+    bg: &str,
+    generated: bool,
+    pngs: &[(u16, &str)],
+) -> String {
     let short = crate::mark::take_clusters(title.trim(), SHORT_NAME_CHARS).trim_end();
     let q = plumblog_i18n::admin::json_string;
     let kind = if generated || icon.to_ascii_lowercase().ends_with(".svg") {
@@ -53,7 +65,7 @@ pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: b
             icon = q(icon)
         )
     };
-    let icons = if generated {
+    let mut icons = if generated {
         format!(
             "{},{}",
             entry(icon, "any"),
@@ -62,6 +74,15 @@ pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: b
     } else {
         entry(icon, "any")
     };
+    // After the SVG entries, which stay for every browser that reads them: some install
+    // prompts want a 192 and a 512 PNG. Transparent corners are allowed, so only "any".
+    for (size, path) in pngs {
+        let _ = write!(
+            icons,
+            ",{{\"src\":{src},\"sizes\":\"{size}x{size}\",\"type\":\"{PNG}\",\"purpose\":\"any\"}}",
+            src = q(path)
+        );
+    }
     // The manifest has no dark-mode colors: both are the theme's light background (the
     // `theme-color` metas cover open pages in either mode).
     format!(
@@ -80,43 +101,127 @@ pub fn manifest_json(title: &str, lang: &str, icon: &str, bg: &str, generated: b
     )
 }
 
-impl<S: ReaderSource> Pages<'_, S> {
-    /// The default site mark for tabs and `purpose: any`: the accent disc, no plate.
-    pub(super) fn icon_svg(&self) -> String {
-        crate::mark::svg_tab(
-            &self.settings.title,
-            self.light("accent"),
-            self.light("on-accent"),
-        )
-    }
+/// Bumped when the admin draws the PNG icons differently (web/admin/src/settings-icons.ts), so
+/// every stored PNG goes stale and is drawn again.
+const ICON_PNG_FORMAT: &str = "1";
 
-    /// The same mark on the theme's light plate, inside the maskable safe zone.
-    pub(super) fn icon_maskable_svg(&self) -> String {
-        crate::mark::svg(
-            &self.settings.title,
-            self.light("bg"),
-            self.light("accent"),
-            self.light("on-accent"),
-        )
-    }
-
-    /// A color token of the theme's light palette, or [`FALLBACK_COLOR`] (logged).
-    fn light(&self, token: &str) -> &str {
-        self.theme.color("light", token).unwrap_or_else(|| {
+/// A color token of the theme's light palette, or [`FALLBACK_COLOR`] (logged when `log`).
+fn light<'t>(theme: &'t Theme, token: &str, log: bool) -> &'t str {
+    theme.color("light", token).unwrap_or_else(|| {
+        if log {
             warn(&format!(
                 "theme.color_missing token={token}: using {FALLBACK_COLOR}"
             ));
-            FALLBACK_COLOR
-        })
+        }
+        FALLBACK_COLOR
+    })
+}
+
+/// The default site mark for tabs and `purpose: any`: the accent disc, no plate.
+fn tab_svg(theme: &Theme, s: &Settings, log: bool) -> String {
+    crate::mark::svg_tab(
+        &s.title,
+        light(theme, "accent", log),
+        light(theme, "on-accent", log),
+    )
+}
+
+/// The same mark on the theme's light plate, inside the maskable safe zone.
+fn maskable_svg(theme: &Theme, s: &Settings, log: bool) -> String {
+    crate::mark::svg(
+        &s.title,
+        light(theme, "bg", log),
+        light(theme, "accent", log),
+        light(theme, "on-accent", log),
+    )
+}
+
+/// What the admin draws the PNG icons from, and whether each stored size is current.
+pub struct IconPngs {
+    /// Hex SHA-256 of exactly what the PNGs depend on: both marks (they carry the letter and
+    /// the theme's colors), the owner's `site_icon`, the plate color and [`ICON_PNG_FORMAT`].
+    /// A PNG stored under another hash was drawn from other inputs and is never served.
+    pub hash: String,
+    /// The plate the 180 icon is drawn on (iOS fills transparency with black).
+    pub plate: String,
+    /// Per size, in `ICON_PNG_SIZES` order: its stored hash is `hash`.
+    pub fresh: [bool; 3],
+}
+
+/// [`IconPngs`] for this theme and these settings. Runs on every page render (the
+/// `apple-touch-icon` link), so it stays a few format calls and a hash of under 2 KB
+/// (scripts/perf). Silent about missing colors: the icon routes log them.
+pub fn icon_pngs(theme: &Theme, s: &Settings) -> IconPngs {
+    let plate = light(theme, "bg", false);
+    let mut input = Vec::with_capacity(2048);
+    // Each part with its length first, so no two input sets hash the same bytes.
+    for part in [
+        ICON_PNG_FORMAT,
+        &tab_svg(theme, s, false),
+        &maskable_svg(theme, s, false),
+        s.icon.as_deref().unwrap_or(""),
+        plate,
+    ] {
+        input.extend_from_slice(part.len().to_string().as_bytes());
+        input.push(b':');
+        input.extend_from_slice(part.as_bytes());
+    }
+    let hash =
+        plumblog_auth::sha256::sha256(&input)
+            .iter()
+            .fold(String::with_capacity(64), |mut h, b| {
+                let _ = write!(h, "{b:02x}");
+                h
+            });
+    let fresh = s
+        .icon_png
+        .each_ref()
+        .map(|h| h.as_deref() == Some(hash.as_str()));
+    IconPngs {
+        hash,
+        plate: plate.to_owned(),
+        fresh,
+    }
+}
+
+impl<S: ReaderSource> Pages<'_, S> {
+    pub(super) fn icon_svg(&self) -> String {
+        tab_svg(&self.theme, self.settings, true)
+    }
+
+    pub(super) fn icon_maskable_svg(&self) -> String {
+        maskable_svg(&self.theme, self.settings, true)
+    }
+
+    /// The `apple-touch-icon` link: only while the stored 180 PNG is current.
+    pub(super) fn touch_icon_url(&self) -> Option<String> {
+        icon_pngs(&self.theme, self.settings).fresh[0].then(|| routes::ICON_PNGS[0].1.to_owned())
+    }
+
+    /// `Some(hash)` when the PNG of `size` is current: `serve` sends the stored object only if
+    /// it carries that hash.
+    pub(super) fn icon_png(&self, size: u16) -> Option<String> {
+        let i = routes::ICON_PNGS.iter().position(|(s, _)| *s == size)?;
+        let pngs = icon_pngs(&self.theme, self.settings);
+        pngs.fresh[i].then_some(pngs.hash)
     }
 
     pub(super) fn manifest(&self) -> String {
+        let fresh = icon_pngs(&self.theme, self.settings).fresh;
+        // 180 is the apple-touch-icon only: iOS reads no manifest, other systems want 192/512.
+        let pngs: Vec<(u16, &str)> = routes::ICON_PNGS
+            .iter()
+            .zip(fresh)
+            .filter(|((size, _), f)| *f && *size != 180)
+            .map(|(p, _)| *p)
+            .collect();
         manifest_json(
             &self.settings.title,
             &self.settings.lang,
             &self.site.icon_url,
-            self.light("bg"),
+            light(&self.theme, "bg", true),
             self.settings.icon.is_none(),
+            &pngs,
         )
     }
 

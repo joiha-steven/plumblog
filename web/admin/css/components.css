@@ -360,8 +360,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); padding-bottom: var(--sp-32); margin-bottom: var(--sp-32); border-bottom: 1px solid var(--line); max-width: var(--measure); }
 .sec:last-child { border-bottom: 0; margin-bottom: 0; }
 .sec h2, .sec h3.grp, .panel-head h2, .pubpop h3 { font: var(--type-section); }
-.sec :is(h2, h3).grp { display: flex; align-items: center; gap: var(--sp-8); }
-.sec :is(h2, h3).grp svg { color: var(--muted); }
+.sec :is(h2, h3, h4).grp { display: flex; align-items: center; gap: var(--sp-8); }
+.sec :is(h2, h3, h4).grp svg { color: var(--muted); }
+/* A theme's option group: h4 has no reset, so its margins are set here. Above: grid gap + sp-24; below: pulled from the grid gap to sp-12, tighter than the sp-16 between fields, so it heads them. Label size, semibold, full text colour: not weaker than the labels under it. */
+.sec h4.grp { margin-top: var(--sp-24); margin-bottom: calc(var(--sp-12) - var(--sp-16)); font: var(--type-label); font-weight: var(--fw-semibold); color: var(--text); }
 .psec { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); padding: var(--sp-16) 0; border-bottom: 1px solid var(--line); }
 .psec:last-child { border-bottom: 0; }
 .prow { display: grid; grid-template-columns: var(--kv-key) minmax(0, 1fr); gap: var(--sp-12); align-items: center; font: var(--type-small); }
