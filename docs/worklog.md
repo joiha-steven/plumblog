@@ -6,6 +6,7 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-11-30
 
 Done:
+- **Webhooks show their last delivery (#209).** Settings > Webhooks says, per webhook, what the latest delivery was, when it was queued, and whether it was delivered, is waiting, will retry or was given up, with the reason in words. One D1 read, one delivery row per webhook; the payload and secret never leave the server.
 - **Reader gaps closed (#191, #193, #194, #203, #206).** Readers now get:
   - A language switcher, and a "not translated yet" page that shows the original.
   - An automatic table of contents.

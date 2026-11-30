@@ -178,6 +178,7 @@ cases! {
     deliveries::deliveries_claim_and_lease,
     deliveries::deliveries_finish,
     deliveries::deliveries_cascade_and_prune,
+    deliveries::webhooks_with_last_delivery,
     site::log_query_and_cursor,
     site::log_filters,
     site::log_filters_combined_and_paged,

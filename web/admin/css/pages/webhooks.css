@@ -7,3 +7,7 @@
 .wh-list .pk-meta { column-gap: var(--sp-16); }
 .wh-list .pk-meta > span { white-space: nowrap; }
 .wh-list .pk-meta > span + span::before { content: none; }
+/* The last delivery is a sentence, not a label: it wraps (a long unknown error code breaks), and a failure is also in the words. */
+.wh-list .pk-meta > .wh-last { white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+.wh-last[data-state="failed"] { color: var(--st-err); }
+.wh-last[data-state="retrying"] { color: var(--st-sched); }

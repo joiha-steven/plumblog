@@ -53,7 +53,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
   for (let i = 0; i < 6; i++) await tick();
 };
-const hook = (id, url, events = ["post.published"], enabled = true) => ({ id, url, events, enabled, created_at: Date.UTC(2026, 0, id) });
+const hook = (id, url, events = ["post.published"], enabled = true, last_delivery = null) => ({ id, url, events, enabled, created_at: Date.UTC(2026, 0, id), last_delivery });
+const last = (state, attempts, status, error, event = "post.published") => ({ event, created_at: Date.UTC(2026, 5, 3, 14, 5), state, attempts, status, error });
 const HOOKS = () => [hook(1, "https://a.example.com/x"), hook(2, "https://b.example.com/y", ["post.updated", "post.deleted"], false)];
 
 /** `refuse["METHOD /path"]` answers that call with an error. */
@@ -129,6 +130,47 @@ test("error mapping: field errors go under their field, an unknown code shows it
   assert.equal(f("something.new", 500), "other");
   assert.deepEqual([fieldOf("url"), fieldOf("events"), fieldOf("key")], ["url", "events", undefined]);
   assert.deepEqual(m.logic.pickEvents(new Set(["post.deleted", "post.published"])), ["post.published", "post.deleted"]);
+});
+
+test("each row says how its last delivery went, in words; no delivery yet says so", async () => {
+  const text = async (d) => $((await ready({ hooks: [hook(1, "https://a.example.com/x", ["post.published"], true, d)] })).box, ".wh-last").textContent;
+  const when = /Jun 3, 2026/;
+  assert.equal(await text(null), T("last_none"));
+  const waiting = await text(last("waiting", 0, null, null));
+  assert.match(waiting, when);
+  assert.match(waiting, /waiting to be sent/);
+  assert.match(await text(last("delivered", 1, 204, null)), /delivered \(HTTP 204\)/);
+  assert.match(await text(last("delivered", 1, null, null)), /delivered$/);
+  assert.match(await text(last("retrying", 2, 503, "status")), /will retry \(attempt 2: the receiver answered with an error, HTTP 503\)/);
+  assert.match(await text(last("retrying", 1, null, null)), /being sent now/);
+  assert.match(await text(last("failed", 5, null, "timeout", "post.deleted")), new RegExp(`${T("event_deleted")}.*gave up \\(no answer in time\\)`));
+  const s = await ready({ hooks: [hook(1, "https://a.example.com/x", ["post.published"], true, last("failed", 5, 410, "status"))] });
+  assert.match($(s.box, ".wh-last").textContent, /gave up \(the receiver answered with an error, HTTP 410\)/);
+  assert.equal($(s.box, ".wh-last").dataset.state, "failed");
+});
+
+test("a very long or unknown error code and event are shown as they are, in a span that may wrap", async () => {
+  const code = `new_code_${"x".repeat(300)}`;
+  const { box } = await ready({ hooks: [hook(1, "https://a.example.com/x", ["post.published"], true, last("failed", 5, null, code, "post.future"))] });
+  const el = $(box, ".wh-last");
+  assert.ok(el.textContent.includes(code) && el.textContent.includes("post.future"));
+  assert.ok(!$(box, ".wh-last").textContent.includes("undefined"));
+});
+
+test("switching a webhook keeps its last delivery on the row", async () => {
+  const s = await ready({ hooks: [hook(1, "https://a.example.com/x", ["post.published"], true, last("delivered", 1, 200, null))] });
+  $(s.box, ".sw").checked = false;
+  $(s.box, ".sw").dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.match($(s.box, ".wh-last").textContent, /delivered \(HTTP 200\)/);
+});
+
+test("the last-delivery sentence follows the delivery state", () => {
+  const k = (state, status, error) => m.logic.lastKind({ ...last(state, 1, status, error) });
+  assert.deepEqual(
+    [m.logic.lastKind(null), k("waiting", null, null), k("delivered", 200, null), k("delivered", null, null), k("retrying", 500, "status"), k("retrying", null, null), k("failed", null, "timeout")],
+    ["none", "waiting", "delivered_status", "delivered", "retrying", "sending", "failed"],
+  );
 });
 
 test("lists newest first with events, state and date; the long address is one line with the whole text in its title", async () => {

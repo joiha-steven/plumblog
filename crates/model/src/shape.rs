@@ -12,6 +12,8 @@ pub const POST_KINDS: &[&str] = &["post", "page"];
 pub const COMMENT_STATUSES: &[&str] = &["pending", "approved", "spam", "trashed"];
 /// `WebhookEvent` in `crates/webhook`.
 pub const WEBHOOK_EVENTS: &[&str] = &["post.published", "post.updated", "post.deleted"];
+/// `DeliveryState` in `crates/store`.
+pub const DELIVERY_STATES: &[&str] = &["waiting", "retrying", "delivered", "failed"];
 /// `plumblog_markdown::WARNING_CODES`.
 pub const RENDER_WARNINGS: &[&str] = &["markdown.math_invalid"];
 /// Codes of the `notices` a saved post carries: things that did not stop the save but need a
@@ -93,6 +95,11 @@ pub const CODE_LISTS: &[CodeList] = &[
         constant: "WEBHOOK_EVENTS",
         ty: "WebhookEvent",
         values: WEBHOOK_EVENTS,
+    },
+    CodeList {
+        constant: "DELIVERY_STATES",
+        ty: "DeliveryState",
+        values: DELIVERY_STATES,
     },
     CodeList {
         constant: "RENDER_WARNINGS",
@@ -312,7 +319,23 @@ const WEBHOOK: &[Prop] = &[
 /// only (it is stored sealed and never shown again).
 const WEBHOOK_CREATED: &[Prop] = &[p("secret", Ty::Str)];
 
-const WEBHOOK_LIST: &[Prop] = &[list("webhooks", Ty::Shape("webhook"))];
+/// A webhook's newest delivery, without its payload. `event` is the stored code (a row from a
+/// newer version may hold one this admin does not know). `error` is a failure code of the
+/// sender (`redirect`, `status`, `timeout`, `network`, ...), `status` the HTTP status if one
+/// came back. `created_at` is when it was queued.
+const WEBHOOK_DELIVERY: &[Prop] = &[
+    p("event", Ty::Str),
+    p("created_at", Ty::Int),
+    p("state", Ty::Code("DELIVERY_STATES")),
+    p("attempts", Ty::Int),
+    nullable("status", Ty::Int),
+    nullable("error", Ty::Str),
+];
+
+/// A webhook in the list: the webhook plus its newest delivery, `null` before the first.
+const WEBHOOK_ITEM: &[Prop] = &[nullable("last_delivery", Ty::Shape("webhook_delivery"))];
+
+const WEBHOOK_LIST: &[Prop] = &[list("webhooks", Ty::Shape("webhook_item"))];
 
 /// A user as `GET /api/v1/users` answers it: never the password hash, sessions, passkeys or
 /// tokens. `role` is a `Role` code (`ROLES` in the TS), which is emitted from the enum, not
@@ -497,6 +520,16 @@ pub const SHAPES: &[Shape] = &[
         name: "webhook_created",
         extends: Some("webhook"),
         props: WEBHOOK_CREATED,
+    },
+    Shape {
+        name: "webhook_delivery",
+        extends: None,
+        props: WEBHOOK_DELIVERY,
+    },
+    Shape {
+        name: "webhook_item",
+        extends: Some("webhook"),
+        props: WEBHOOK_ITEM,
     },
     Shape {
         name: "webhook_list",

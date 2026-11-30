@@ -1,7 +1,7 @@
 /** Pure parts of Settings > Webhooks: no DOM, tested by tools/admin-test/webhooks.test.mjs. */
 
 import type { ApiError } from "../api/client";
-import { WEBHOOK_EVENTS, type Webhook, type WebhookEvent } from "../api/model.gen";
+import { WEBHOOK_EVENTS, type Webhook, type WebhookDelivery, type WebhookEvent } from "../api/model.gen";
 
 export const EVENTS: readonly WebhookEvent[] = WEBHOOK_EVENTS;
 
@@ -30,7 +30,7 @@ export const cleanUrl = (raw: string): string => raw.trim();
 export const pickEvents = (chosen: ReadonlySet<WebhookEvent>): WebhookEvent[] => EVENTS.filter((e) => chosen.has(e));
 
 /** Newest first. */
-export const newestFirst = (all: readonly Webhook[]): Webhook[] => [...all].sort((a, b) => b.created_at - a.created_at || b.id - a.id);
+export const newestFirst = <T extends Webhook>(all: readonly T[]): T[] => [...all].sort((a, b) => b.created_at - a.created_at || b.id - a.id);
 
 /** The host of an address for sentences; the whole text when it does not parse. */
 export function hostOf(url: string): string {
@@ -38,5 +38,22 @@ export function hostOf(url: string): string {
     return new URL(url).host || url;
   } catch {
     return url;
+  }
+}
+
+/** Which sentence says how the last delivery stands. A retry with neither status nor error is the first attempt, still in flight. */
+export type Last = "none" | "waiting" | "sending" | "delivered" | "delivered_status" | "retrying" | "failed";
+
+export function lastKind(d: WebhookDelivery | null): Last {
+  if (d === null) return "none";
+  switch (d.state) {
+    case "waiting":
+      return "waiting";
+    case "delivered":
+      return d.status === null ? "delivered" : "delivered_status";
+    case "retrying":
+      return d.status === null && d.error === null ? "sending" : "retrying";
+    case "failed":
+      return "failed";
   }
 }

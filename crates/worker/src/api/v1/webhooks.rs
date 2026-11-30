@@ -4,7 +4,7 @@
 //! gets the webhook id, its host and events, never its full URL (a path may carry a token).
 
 use plumblog_model::{Error, ErrorCode, Result};
-use plumblog_store::{Webhook, WebhookStore};
+use plumblog_store::{LastDelivery, Webhook, WebhookStore};
 use plumblog_syslog::EventKind;
 use plumblog_webhook::{Policy, WebhookEvent, create_webhook, ssrf};
 
@@ -37,6 +37,27 @@ fn webhook_json(w: &Webhook, secret: Option<&str>) -> String {
         fields.push(("secret", Out::Str(s.to_owned())));
     }
     object(&fields)
+}
+
+/// Key for key as `shape::WEBHOOK_DELIVERY`. Named one by one: the payload is never read, so it
+/// cannot reach the answer.
+fn delivery_json(d: &LastDelivery) -> String {
+    object(&[
+        ("event", Out::Str(d.event.clone())),
+        ("created_at", Out::Int(d.created_at_ms)),
+        ("state", Out::Str(d.state().as_str().to_owned())),
+        ("attempts", Out::Int(d.attempts)),
+        ("status", d.last_status.map_or(Out::Null, Out::Int)),
+        ("error", d.last_error.clone().map_or(Out::Null, Out::Str)),
+    ])
+}
+
+/// A list item: [`webhook_json`] and `"last_delivery"` last (`shape::WEBHOOK_ITEM`).
+fn item_json(w: &Webhook, last: Option<&LastDelivery>) -> String {
+    let mut j = webhook_json(w, None);
+    j.pop(); // the closing brace
+    let d = last.map_or_else(|| "null".to_owned(), delivery_json);
+    format!("{j},\"last_delivery\":{d}}}")
 }
 
 /// The `events` field: a non-empty array of known codes.
@@ -83,14 +104,14 @@ async fn log(ctx: &Ctx, p: &Principal, w: &Webhook, action: &str) {
     ctx.syslog(event).await;
 }
 
-/// `GET /api/v1/webhooks`: every webhook by id, never a secret.
+/// `GET /api/v1/webhooks`: every webhook by id with its newest delivery, never a secret.
 pub async fn list(ctx: &Ctx) -> Result<Reply> {
     let items: Vec<String> = ctx
         .store
-        .list_webhooks()
+        .list_webhooks_with_last_delivery()
         .await?
         .iter()
-        .map(|w| webhook_json(w, None))
+        .map(|(w, last)| item_json(w, last.as_ref()))
         .collect();
     Ok(Reply::json(
         200,
@@ -177,8 +198,8 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 
 #[cfg(test)]
 mod tests {
-    use super::webhook_json;
-    use plumblog_store::Webhook;
+    use super::{item_json, webhook_json};
+    use plumblog_store::{LastDelivery, Webhook};
 
     fn row() -> Webhook {
         Webhook {
@@ -203,5 +224,26 @@ mod tests {
         let made = webhook_json(&row(), Some("whsec_x"));
         assert!(made.ends_with(r#","secret":"whsec_x"}"#), "{made}");
         assert!(!made.contains("sealed"), "{made}");
+    }
+
+    /// The list item carries the delivery's state and error, and nothing that could be a
+    /// payload or secret.
+    #[test]
+    fn item_shows_the_last_delivery_only() {
+        assert!(item_json(&row(), None).ends_with(r#","last_delivery":null}"#));
+        let last = LastDelivery {
+            event: "post.published".into(),
+            created_at_ms: 5,
+            attempts: 2,
+            next_at_ms: Some(9),
+            last_status: Some(500),
+            last_error: Some("status".into()),
+        };
+        let j = item_json(&row(), Some(&last));
+        assert!(
+            j.ends_with(r#","last_delivery":{"event":"post.published","created_at":5,"state":"retrying","attempts":2,"status":500,"error":"status"}}"#),
+            "{j}"
+        );
+        assert!(!j.contains("secret") && !j.contains("payload"), "{j}");
     }
 }

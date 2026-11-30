@@ -1,28 +1,34 @@
 /**
- * The mock's webhooks (`/api/v1/webhooks`, Settings): in memory, three samples (one with a very long
- * address); `?webhooks=0` starts with none, `error` fails the list, and `blocked|events|key|limit` make a
+ * The mock's webhooks (`/api/v1/webhooks`, Settings): in memory, five samples (one with a very long
+ * address; one last delivery in each state, and none); `?webhooks=long` gives the failed delivery an error code with no words and no breaks; `?webhooks=0` starts with none, `error` fails the list, and `blocked|events|key|limit` make a
  * create fail as the server does (`webhook.url_blocked` under the address, `input.invalid` on events, 503
  * `webhook.key_invalid`, `webhook.limit_reached`); `gone` makes a switch or delete answer 404;
  * `?role=writer`: 403. The secret is made up and shown once, as the real one.
  */
 
 import { type JsonBody, type Method, type Result, fail } from "./client";
-import type { Webhook, WebhookEvent } from "./model.gen";
+import type { Webhook, WebhookDelivery, WebhookEvent, WebhookItem } from "./model.gen";
 
 type Body = JsonBody | undefined;
 const DAY = 86_400_000;
+/** The create and switch answers are the bare webhook, as the server's: no last delivery. */
+const bare = (w: WebhookItem): Webhook => ({ id: w.id, url: w.url, events: [...w.events], enabled: w.enabled, created_at: w.created_at });
+const HOUR = 3_600_000;
+const last = (event: string, ago: number, state: WebhookDelivery["state"], attempts: number, status: number | null, error: string | null): WebhookDelivery => ({ event, created_at: Date.now() - ago, state, attempts, status, error });
 
 /** Each mock API starts from the same samples. */
 export function webhooksMock(params: URLSearchParams) {
   const flag = params.get("webhooks");
   let nextId = 10;
-  let hooks: Webhook[] =
+  let hooks: WebhookItem[] =
     flag === "0" || params.get("mock") === "empty"
       ? []
       : [
-          { id: 3, url: "https://hooks.example.com/blog", events: ["post.published", "post.updated", "post.deleted"], enabled: true, created_at: Date.now() - 3 * DAY },
-          { id: 2, url: "https://example.org/api/integrations/newsletter/plumblog/incoming-events/0a1b2c3d4e5f60718293a4b5c6d7e8f9/receive?source=plumblog&format=json&version=2", events: ["post.published"], enabled: false, created_at: Date.now() - 20 * DAY },
-          { id: 1, url: "https://203.0.113.7/build", events: ["post.updated", "post.deleted"], enabled: true, created_at: Date.now() - 90 * DAY },
+          { id: 5, url: "https://hooks.example.com/waiting", events: ["post.published"], enabled: true, created_at: Date.now() - DAY, last_delivery: last("post.published", 2 * 60_000, "waiting", 0, null, null) },
+          { id: 4, url: "https://chat.example.net/hooks/blog", events: ["post.updated"], enabled: true, created_at: Date.now() - 2 * DAY, last_delivery: last("post.updated", 5 * HOUR, "retrying", 2, 503, "status") },
+          { id: 3, url: "https://hooks.example.com/blog", events: ["post.published", "post.updated", "post.deleted"], enabled: true, created_at: Date.now() - 3 * DAY, last_delivery: last("post.published", 3 * HOUR, "delivered", 1, 204, null) },
+          { id: 2, url: "https://example.org/api/integrations/newsletter/plumblog/incoming-events/0a1b2c3d4e5f60718293a4b5c6d7e8f9/receive?source=plumblog&format=json&version=2", events: ["post.published"], enabled: false, created_at: Date.now() - 20 * DAY, last_delivery: last("post.deleted", 6 * DAY, "failed", 5, null, flag === "long" ? "a_very_long_error_code_from_a_newer_version_of_the_sender_that_has_no_words_yet_0123456789" : "timeout") },
+          { id: 1, url: "https://203.0.113.7/build", events: ["post.updated", "post.deleted"], enabled: true, created_at: Date.now() - 90 * DAY, last_delivery: null },
         ];
 
   return async <T>(method: Method, path: string, body: Body): Promise<Result<T> | undefined> => {
@@ -41,16 +47,16 @@ export function webhooksMock(params: URLSearchParams) {
       if (flag === "blocked" || !url.startsWith("https://")) return fail("webhook.url_blocked", 400, { field: "url" });
       if (flag === "key") return fail("webhook.key_invalid", 503);
       if (flag === "limit") return fail("webhook.limit_reached", 409);
-      const made: Webhook = { id: nextId++, url, events: events as WebhookEvent[], enabled: true, created_at: Date.now() };
+      const made: WebhookItem = { id: nextId++, url, events: events as WebhookEvent[], enabled: true, created_at: Date.now(), last_delivery: null };
       hooks = [made, ...hooks];
-      return { ok: true, value: { ...structuredClone(made), secret: "whsec_MfKQ9r8GtIpA2mC4yZ1vXw7NbHjUoE5dLs0TaRkP3cQ=" } as T };
+      return { ok: true, value: { ...bare(made), secret: "whsec_MfKQ9r8GtIpA2mC4yZ1vXw7NbHjUoE5dLs0TaRkP3cQ=" } as T };
     }
     const target = hooks.find((x) => x.id === Number(m[1]));
     if (flag === "gone" || !target) return fail("store.not_found", 404);
     if (method === "PATCH") {
       if (typeof body?.["enabled"] !== "boolean") return fail("input.invalid", 400, { field: "enabled" });
       target.enabled = body["enabled"];
-      return { ok: true, value: structuredClone(target) as T };
+      return { ok: true, value: bare(target) as T };
     }
     if (method === "DELETE") {
       hooks = hooks.filter((x) => x !== target);
