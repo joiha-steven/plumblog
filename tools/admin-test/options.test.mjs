@@ -17,16 +17,22 @@ for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeE
 }
 Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
 
-const en = {};
-{
+/** The flat `section.key` table of a core locale file. */
+function localeTable(lang) {
+  const out = {};
   let section = "";
-  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+  for (const line of readFileSync(new URL(`../../locales/${lang}.toml`, import.meta.url), "utf8").split("\n")) {
     const s = /^\[(.+)\]$/.exec(line);
     if (s) section = s[1];
     const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
-    if (kv) en[`${section}.${kv[1]}`] = kv[2];
+    if (kv) out[`${section}.${kv[1]}`] = kv[2];
   }
+  return out;
 }
+const en = localeTable("en");
+
+// The test passes all English text as core, so the area files (loadArea) have nothing to add.
+const allLoaded = async () => ({ messages: {}, fallback: {} });
 
 const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
@@ -71,6 +77,8 @@ assert.ok(extraFile, `split build has an extra chunk (got ${files.join(", ")})`)
 writeFileSync(join(dir, extraFile), `globalThis.__extraLoads = (globalThis.__extraLoads ?? 0) + 1;\n${readFileSync(join(dir, extraFile), "utf8")}`);
 const ms = await import(join(dir, "stdin.js"));
 
+/** `GET /api/v1/site/icons` when every PNG icon is current: nothing to draw. */
+const ICONS_FRESH = { hash: "0".repeat(64), sizes: [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null })) };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
   for (let i = 0; i < 8; i++) await tick();
@@ -115,11 +123,11 @@ const THEME = DECLS(
     { key: "reading", label: "Reading", label_key: "g.reading", icon: null },
   ],
 );
-const ACTIVE = { name: "spring", version: "0.2.0", active: true, source: "embedded", available: true };
+const ACTIVE = { name: "spring", version: "0.2.0", description: null, author: null, active: true, source: "embedded", available: true };
 
 /** `routes` maps "METHOD path" to a result; GETs of the lists default to the fixtures above. */
 async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, plugins = [], pluginDecls = {}, pluginStored = {}, offline: off = false, fail = {}, hold = false, mod = m } = {}) {
-  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, allLoaded);
   let offline = off;
   const calls = [];
   let release;
@@ -127,12 +135,15 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
   const ok = (value) => ({ ok: true, value });
   const api = {
     call: async (method, path, body) => {
+      // Appearance saves redraw stale PNG icons (settings-icons.ts, tested in the browser): all current here.
+      if (path === "/api/v1/site/icons") return ok(ICONS_FRESH);
       calls.push({ method, path, body });
       const key = `${method} ${path.split("?")[0]}`;
       if (fail[key]) return { ok: false, error: fail[key] };
       if (method === "GET") {
-        if (path === "/api/v1/themes") return ok({ themes });
-        if (path === "/api/v1/plugins") return ok({ plugins });
+        // Only the `?lang=` URLs answer: the screens must ask for the list in the UI language.
+        if (path === "/api/v1/themes?lang=en") return ok({ themes });
+        if (path === "/api/v1/plugins?lang=en") return ok({ plugins });
         let hit = /^\/api\/v1\/themes\/([^/]+)\/declarations/.exec(path);
         if (hit) return ok(decls);
         if (/^\/api\/v1\/themes\/[^/]+\/options$/.test(path)) return ok({ options: stored });
@@ -167,13 +178,14 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
     await settle();
   };
   const writes = () => calls.filter((c) => c.method !== "GET");
-  return { box, $, type, flip, click, save, submit, calls, writes, release, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); } };
+  return { box, $, type, flip, click, setFail: (k, v) => (v ? (fail[k] = v) : delete fail[k]), save, submit, calls, writes, release, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); } };
 }
 
 test("Appearance: each field type renders with its limits", async () => {
   const s = await mount("appearance");
   assert.match(s.$("header.sec").textContent, /Appearance/);
-  assert.match(s.$("header.sec").textContent, /Theme spring, version 0\.2\.0/);
+  // The theme list names the active theme and version; the header no longer repeats it.
+  assert.doesNotMatch(s.$("header.sec").textContent, /version/);
   const title = s.$("#app-title");
   assert.equal(title.getAttribute("maxlength"), "60");
   assert.equal(title.getAttribute("placeholder"), "Hello");
@@ -199,10 +211,10 @@ test("Appearance: each field type renders with its limits", async () => {
 
 test("Appearance: groups are sections with headings, in the declared order; help and default are described", async () => {
   const s = await mount("appearance");
-  const heads = [...s.box.querySelectorAll("form h3.grp")].map((x) => x.textContent);
+  const heads = [...s.box.querySelectorAll("form h4.grp")].map((x) => x.textContent);
   assert.deepEqual(heads, ["Look", "Reading"]);
   const secs = [...s.box.querySelectorAll("form section")];
-  assert.equal(secs[1].getAttribute("aria-labelledby"), s.$("form h3.grp").id);
+  assert.equal(secs[1].getAttribute("aria-labelledby"), s.$("form h4.grp").id);
   assert.equal(secs[0].getAttribute("aria-labelledby"), null);
   // Options without a group come first, in their own unlabelled section.
   assert.ok(s.$("form section:first-child").querySelector("#app-menu"));
@@ -343,13 +355,13 @@ test("Appearance: a theme with no options, a failed load and a retry", async () 
   assert.equal(none.$("form"), null);
 
   let fails = true;
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
   const calls = [];
   const api = {
     call: async (method, path) => {
       calls.push(path);
       if (fails) return { ok: false, error: { code: "network", status: 0 } };
-      if (path === "/api/v1/themes") return { ok: true, value: { themes: [ACTIVE] } };
+      if (path === "/api/v1/themes?lang=en") return { ok: true, value: { themes: [ACTIVE] } };
       if (path.includes("declarations")) return { ok: true, value: THEME };
       return { ok: true, value: { options: {} } };
     },
@@ -369,12 +381,47 @@ test("Appearance: a theme with no options, a failed load and a retry", async () 
 });
 
 test("Appearance: a bound theme that did not load is said plainly, with no form", async () => {
-  const bad = { name: "journal", version: null, active: false, source: "pushed", available: false };
+  const bad = { name: "journal", version: null, description: null, author: null, active: false, source: "pushed", available: false };
   // The server answers the alias 409 when the bound theme did not load; the list names it.
   const gone = { code: "theme.unavailable", status: 409 };
   const b = await mount("appearance", { themes: [ACTIVE, bad], fail: { "GET /api/v1/themes/_active/declarations": gone } });
   assert.match(b.$("[role=alert]").textContent, /The theme journal did not load/);
   assert.equal(b.$("form"), null);
+  const rows = [...b.box.querySelectorAll("section[aria-label=Themes] .pk")];
+  assert.equal(rows.length, 2, "the list stays");
+  assert.match(rows[1].textContent, /journal.*Did not load/);
+  assert.equal(rows[1].querySelector(".usr-tag"), null);
+});
+
+test("Appearance: a theme that did not load is a plain row; the active theme's form still shows", async () => {
+  const bad = { name: "journal", version: null, description: null, author: null, active: false, source: "pushed", available: false };
+  const a = await mount("appearance", { themes: [ACTIVE, bad] });
+  const rows = [...a.box.querySelectorAll("section[aria-label=Themes] .pk")];
+  assert.match(rows[1].textContent, /journal.*Did not load/);
+  assert.equal(rows[1].querySelector(".usr-tag"), null);
+  assert.ok(a.$("form"));
+});
+
+test("Appearance: every theme is a row with version, description, author and an Active badge on the active one, then one hint", async () => {
+  const pushed = { name: "journal", version: "1.2.0", description: "Serif.", author: "Lan", active: false, source: "pushed", available: true };
+  const s = await mount("appearance", { themes: [{ ...ACTIVE, description: "Calm.", author: "plumblog" }, pushed] });
+  const sec = s.$("section[aria-label=Themes]");
+  const rows = [...sec.querySelectorAll(".pk")];
+  assert.deepEqual(rows.map((r) => r.querySelector(".pk-name").textContent), ["spring0.2.0", "journal1.2.0"]);
+  assert.match(rows[0].textContent, /Calm\..*by plumblog.*Active/);
+  assert.match(rows[1].textContent, /Serif\..*by Lan/);
+  assert.doesNotMatch(rows[1].textContent, /Active/);
+  assert.equal(sec.querySelector("button"), null, "no switching yet");
+  assert.equal(sec.querySelector("p.hint code").textContent, "blog theme push <folder>");
+  assert.equal(sec.querySelector("p.hint").textContent, "Add a theme with blog theme push <folder>");
+  assert.ok(s.$("header.sec").compareDocumentPosition(sec) & 4, "the list is above the options form");
+  assert.ok(sec.compareDocumentPosition(s.$("form")) & 4);
+});
+
+test("Appearance: a writer's 403 on the theme list is a plain no-permission message", async () => {
+  const w = await mount("appearance", { fail: { "GET /api/v1/themes": { code: "auth.forbidden", status: 403 } } });
+  assert.match(w.box.textContent, /Only the owner can open Settings/);
+  assert.equal(w.$("form"), null);
 });
 
 test("Settings list shows Appearance and Plugins for the owner only", async () => {
@@ -387,9 +434,9 @@ test("Settings list shows Appearance and Plugins for the owner only", async () =
 });
 
 const PLUGINS = [
-  { name: "news", enabled: true, disabled_reason: null, updated_at: 1 },
-  { name: "bar", enabled: false, disabled_reason: "it failed", updated_at: 2 },
-  { name: "quiet", enabled: false, disabled_reason: null, updated_at: 3 },
+  { name: "news", version: "1.0.0", description: "News bar.", author: null, enabled: true, disabled_reason: null, updated_at: 1, available: true },
+  { name: "bar", version: "1.0.0", description: null, author: "plumblog", enabled: false, disabled_reason: "it failed", updated_at: 2, available: true },
+  { name: "quiet", version: "1.0.0", description: null, author: null, enabled: false, disabled_reason: null, updated_at: 3, available: true },
 ];
 const PDECLS = {
   news: DECLS("news", [opt("heading", "short_text", { default: "Join", max_len: 40 })]),
@@ -397,27 +444,121 @@ const PDECLS = {
   quiet: DECLS("quiet", []),
 };
 
-test("Plugins: each plugin has a switch; a disabled reason is told in plain words", async () => {
+test("Plugins: each plugin has a switch; only an exceptional state gets a line, and a stored reason is never shown", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
-  const rows = [...s.box.querySelectorAll("section.sec label.opt")];
+  const rows = [...s.box.querySelectorAll("section.sec .pk")];
   assert.equal(rows.length, 3);
   assert.deepEqual(rows.map((r) => r.querySelector("input").checked), [true, false, false]);
-  assert.match(rows[0].textContent, /news.*On/);
-  assert.match(rows[1].textContent, /Turned off automatically: it failed/);
-  assert.match(rows[2].textContent, /quiet.*Off/);
+  assert.match(rows[0].textContent, /news1\.0\.0.*News bar\./);
+  assert.match(rows[1].textContent, /bar1\.0\.0/);
+  assert.equal(rows[1].querySelector(".pk-meta").textContent, "by plumblog", "no title: the id is already the name, so not repeated");
+  assert.match(rows[1].textContent, /Switched off automatically after errors/);
+  assert.doesNotMatch(rows[1].textContent, /it failed/, "the free-text reason from storage is not shown");
+  for (const i of [0, 2]) assert.doesNotMatch(rows[i].textContent, /\b(On|Off)\b/, "no per-row on/off line");
+  assert.equal(rows[0].querySelector("input").hasAttribute("aria-describedby"), false, "no line, nothing to describe");
+  assert.equal(rows[1].querySelector("input").getAttribute("aria-describedby"), "pks-bar");
   assert.equal(rows[0].querySelector("input").getAttribute("role"), "switch");
+});
+
+test("Plugins: rows show the human title (id and author on the meta line); a plugin without one shows its id", async () => {
+  const titled = PLUGINS.map((p, i) => (i === 0 ? { ...p, title: "News bar", author: "plumblog" } : p));
+  const s = await mount("plugins", { plugins: titled, pluginDecls: PDECLS });
+  const rows = [...s.box.querySelectorAll("section.sec .pk")];
+  assert.equal(rows[0].querySelector(".pk-name").textContent, "News bar1.0.0");
+  assert.equal(rows[0].querySelector(".pk-meta").textContent, "newsby plumblog");
+  assert.equal(rows[2].querySelector(".pk-name").textContent, "quiet1.0.0");
+  const th = await mount("appearance", { themes: [{ ...ACTIVE, title: "Spring", author: "plumblog" }] });
+  const row = th.$("section[aria-label=Themes] .pk");
+  assert.equal(row.querySelector(".pk-name").textContent, "Spring0.2.0");
+  assert.equal(row.querySelector(".pk-meta").textContent, "springby plumblog");
+});
+
+test("Plugins and Appearance: every element id in the document is unique, even for plugins foo and state-foo", async () => {
+  const mk = (name) => ({ name, version: "1", description: null, author: null, enabled: false, disabled_reason: "x", updated_at: 1, available: true });
+  const dg = (n) => DECLS(n, [opt("heading", "short_text", { default: "a", max_len: 9, group: "g" })], [{ key: "g", label: "G", label_key: "g.g", icon: null }]);
+  const s = await mount("plugins", { plugins: [mk("foo"), mk("state-foo")], pluginDecls: { foo: dg("foo"), "state-foo": dg("state-foo") } });
+  const ids = (box) => [...box.querySelectorAll("[id]")].map((e) => e.id);
+  assert.ok(ids(s.box).includes("pks-foo") && ids(s.box).includes("pkn-state-foo") && ids(s.box).includes("plg-foo-g-g"));
+  assert.equal(new Set(ids(s.box)).size, ids(s.box).length, ids(s.box).join(" "));
+  const a = await mount("appearance", { themes: [ACTIVE, { ...ACTIVE, name: "app", active: false }] });
+  assert.equal(new Set(ids(a.box)).size, ids(a.box).length, ids(a.box).join(" "));
+});
+
+test("Plugins: with a Vietnamese UI and an English stored reason, no English reason text shows", async () => {
+  // The real Vietnamese text, so the check covers vi.toml itself.
+  const vi = localeTable("vi");
+  m.initI18n({ nonce: "", site: "S", lang: "vi", langs: ["vi"] }, { messages: vi, fallback: en }, allLoaded);
+  const box = document.createElement("div");
+  document.body.append(box);
+  const api = { call: async (_m, path) => (path.startsWith("/api/v1/plugins?") ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
+  m.mountSettings(box, api, { role: "owner", offline: () => false, section: "plugins" });
+  await settle();
+  assert.ok(box.textContent.includes(vi["admin.options.plugin_auto_off"]));
+  assert.doesNotMatch(box.textContent, /it failed/);
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, allLoaded);
+});
+
+test("Plugins: a principal without plugin.manage reads the list, every switch is off, one plain line, no options forms", async () => {
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
+  const box = document.createElement("div");
+  document.body.append(box);
+  const calls = [];
+  const api = { call: async (method, path) => (calls.push(`${method} ${path}`), path.startsWith("/api/v1/plugins?") ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "auth.forbidden", status: 403 } }) };
+  m.mountSettings(box, api, { role: "writer", offline: () => false, section: "plugins" });
+  await settle();
+  assert.equal(box.querySelectorAll("section.sec .pk").length, 3, "the list is readable");
+  assert.deepEqual([...box.querySelectorAll("input.sw")].map((i) => i.disabled), [true, true, true]);
+  assert.ok([...box.querySelectorAll("p.hint")].some((p) => p.textContent === "Only the owner can change plugins"));
+  assert.equal(box.querySelector("form"), null);
+  assert.equal(box.querySelector(".seg"), null);
+  assert.deepEqual(calls.filter((c) => !c.startsWith("GET /api/v1/plugins?")), [], "nothing else is asked for");
+});
+
+test("Appearance: the themes list and the options block have different headings", async () => {
+  const a = await mount("appearance");
+  const heads = [...a.box.querySelectorAll("h2, h3")].map((x) => x.textContent);
+  assert.deepEqual(heads.slice(0, 3), ["Appearance", "Themes", "Customize the active theme"]);
+  // The theme's own groups sit one level below that block, in the caption style; no group is an h3.
+  const groups = [...a.box.querySelectorAll(".grp[id^='app-g-']")];
+  assert.ok(groups.length > 0);
+  assert.ok(groups.every((g) => g.tagName === "H4" && g.classList.contains("cap")), groups.map((g) => g.outerHTML).join(" "));
+});
+
+test("Appearance: a theme group heading sits closer to its fields than to the block above, and is not weaker than a field label", async () => {
+  // happy-dom has no layout, so the two gaps are read from the shipped CSS: the grid gap of the
+  // container plus the heading's own margin (the h4 has no reset, so its margin must be explicit).
+  const style = win.document.createElement("style");
+  style.textContent = ["tokens.css", "components.css"].map((f) => readFileSync(new URL(`../../web/admin/css/${f}`, import.meta.url), "utf8")).join("\n");
+  win.document.head.append(style);
+  try {
+    const a = await mount("appearance");
+    const h4 = a.box.querySelector("h4.grp.cap");
+    const px = (v) => Number.parseFloat(v) || 0;
+    const cs = (el) => win.getComputedStyle(el);
+    const above = px(cs(a.box.querySelector("form.opts").parentElement).gap) + px(cs(h4).marginTop);
+    const below = px(cs(h4.closest("section")).gap) + px(cs(h4).marginBottom);
+    assert.ok(below > 0 && below < above, `gap below ${below}px must be smaller than gap above ${above}px`);
+    // Not weaker than the field labels under it: same size or larger, heavier, full text colour.
+    const label = a.box.querySelector(".field > label, .field > .label");
+    assert.ok(label);
+    assert.ok(px(cs(h4).fontSize) >= px(cs(label).fontSize), "not smaller than a label");
+    assert.ok(Number(cs(h4).fontWeight) > Number(cs(label).fontWeight), "heavier than a label");
+    assert.equal(cs(h4).color, cs(a.box.querySelector(".sec h3.grp")).color, "same colour as the h3 above, not faint");
+  } finally {
+    style.remove();
+  }
 });
 
 test("Plugins: switching sends PUT, clears the reason, and a refused switch goes back with a message", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/quiet": { code: "internal", status: 500 } } });
-  const sw = (i) => s.box.querySelectorAll("section.sec label.opt input")[i];
+  const sw = (i) => s.box.querySelectorAll("section.sec .pk input.sw")[i];
   sw(1).checked = true;
   sw(1).dispatchEvent(new win.Event("change", { bubbles: true }));
   await settle();
   assert.deepEqual(s.writes().map((c) => [c.method, c.path, c.body]), [["PUT", "/api/v1/plugins/bar", { enabled: true }]]);
-  const row = s.box.querySelectorAll("section.sec label.opt")[1];
+  const row = s.box.querySelectorAll("section.sec .pk")[1];
   assert.doesNotMatch(row.textContent, /failed/);
-  assert.match(row.textContent, /On/);
+  assert.doesNotMatch(row.textContent, /Switched off|failed/);
   sw(2).checked = true;
   sw(2).dispatchEvent(new win.Event("change", { bubbles: true }));
   await settle();
@@ -425,6 +566,52 @@ test("Plugins: switching sends PUT, clears the reason, and a refused switch goes
   assert.match(s.box.querySelectorAll("section.sec .err")[2].textContent, /quiet was not changed/);
   s.go(true);
   assert.equal(sw(0).disabled, true, "no switching offline");
+});
+
+test("Plugins: one hint under the list names the folder and the deploy command; the empty state has it too", async () => {
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+  const hint = s.$("section.sec p.hint");
+  assert.equal(hint.textContent, "Plugins come with the build: add a folder to plugins/ and run blog deploy.");
+  assert.deepEqual([...hint.querySelectorAll("code")].map((c) => c.textContent), ["plugins/", "blog deploy"]);
+  const e = await mount("plugins", { plugins: [] });
+  assert.match([...e.box.querySelectorAll("p.hint")].at(-1).textContent, /blog deploy/);
+});
+
+test("Plugins: a plugin removed from the build says so; it can be switched off if stored on, never on", async () => {
+  const gone = { name: "old", version: null, description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: false };
+  const gone2 = { ...gone, name: "older", enabled: false };
+  const s = await mount("plugins", { plugins: [PLUGINS[0], gone, gone2], pluginDecls: PDECLS });
+  const rows = [...s.box.querySelectorAll("section.sec .pk")];
+  assert.match(rows[1].textContent, /old.*Removed from this build/);
+  assert.equal(rows[1].querySelector("input").getAttribute("aria-describedby"), "pks-old");
+  const sw = (i) => rows[i].querySelector("input.sw");
+  assert.equal(sw(1).disabled, false, "still on: can be turned off");
+  assert.equal(sw(2).disabled, true, "off: cannot come back");
+  assert.equal(s.$(".seg"), null, "removed plugins are not in the options picker");
+  sw(1).checked = false;
+  sw(1).dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.deepEqual(s.writes().map((c) => [c.method, c.path, c.body]), [["PUT", "/api/v1/plugins/old", { enabled: false }]]);
+  assert.equal(sw(1).disabled, true, "now off, so locked");
+});
+
+test("Plugins: a refused switch (403) says why in plain words; a writer sees a no-permission message, not a broken screen", async () => {
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, fail: { "PUT /api/v1/plugins/quiet": { code: "auth.forbidden", status: 403 } } });
+  const sw = s.box.querySelectorAll("section.sec .pk input.sw")[2];
+  sw.checked = true;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  assert.match(s.box.querySelectorAll("section.sec .err")[2].textContent, /Only the owner can change settings/);
+  const w = await mount("plugins", { fail: { "GET /api/v1/plugins": { code: "auth.forbidden", status: 403 } } });
+  assert.match(w.box.textContent, /Only the owner can open Settings/);
+  assert.equal(w.$("input.sw"), null);
+});
+
+test("Plugins: offline disables every switch while the list stays readable", async () => {
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, offline: true });
+  assert.deepEqual([...s.box.querySelectorAll("section.sec .pk input.sw")].map((i) => i.disabled), [true, true, true]);
+  s.go(false);
+  assert.deepEqual([...s.box.querySelectorAll("section.sec .pk input.sw")].map((i) => i.disabled), [false, false, false]);
 });
 
 test("Plugins: one tab per plugin, each with its own form and paths", async () => {
@@ -466,29 +653,31 @@ test("Plugins: no plugins is an empty state, a failed list can be retried", asyn
   assert.ok(f.$("[role=alert]"));
 });
 
-test("Appearance: the active theme is asked for by the alias, with no theme list", async () => {
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+test("Appearance: the active theme is asked for by the alias, beside the list, all three out at once", async () => {
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
   const calls = [];
   const api = {
     call: async (method, path) => {
       calls.push(path);
-      if (path === "/api/v1/themes") return { ok: true, value: { themes: [ACTIVE] } };
+      if (path === "/api/v1/themes?lang=en") return { ok: true, value: { themes: [ACTIVE] } };
       if (path.includes("declarations")) return { ok: true, value: THEME };
       return { ok: true, value: { options: {} } };
     },
   };
   m.startThemes(api);
-  // Before any answer has been read: both are out, and the list is not read at all.
+  // Before any answer has been read: all three are out, none waits for another.
   assert.deepEqual(calls, [
     "/api/v1/themes/_active/declarations?lang=en",
     "/api/v1/themes/_active/options",
+    "/api/v1/themes?lang=en",
   ]);
   const box = document.createElement("div");
   document.body.append(box);
   m.mountSettings(box, api, { role: "owner", offline: () => false, section: "appearance" });
   await settle();
   assert.ok(box.querySelector("form"), "the form is drawn from the early answers");
-  assert.equal(calls.length, 2, "nothing was fetched again");
+  assert.equal(calls.length, 3, "nothing was fetched again");
+  assert.ok(box.querySelector("section[aria-label=Themes]"), "the list is drawn from its early answer");
 });
 
 test("Appearance (split build): extra.ts is fetched only for a theme that declares an image or a list", async () => {
@@ -592,7 +781,7 @@ test("Plugins (split build): the options chunk gone says so and retries; a refus
     assert.ok(log.some((l) => /plugin options failed to load/.test(l)));
     // A refused switch while the form code is gone: the line is the plain one, the switch is usable again.
     s.go(false);
-    const sw = s.box.querySelectorAll("section.sec label.opt input")[2];
+    const sw = s.box.querySelectorAll("section.sec .pk input.sw")[2];
     sw.checked = true;
     sw.dispatchEvent(new win.Event("change", { bubbles: true }));
     await settle();
@@ -610,8 +799,8 @@ test("Plugins (split build): the options chunk gone says so and retries; a refus
 test("Plugins: the heading drawn early stays through the load", async () => {
   const box = document.createElement("div");
   document.body.append(box);
-  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
-  const api = { call: async (_m, path) => (path === "/api/v1/plugins" ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, allLoaded);
+  const api = { call: async (_m, path) => (path === "/api/v1/plugins?lang=en" ? { ok: true, value: { plugins: PLUGINS } } : { ok: false, error: { code: "store.not_found", status: 404 } }) };
   m.mountSettings(box, api, { role: "owner", offline: () => false, section: "plugins" });
   const head = box.querySelector("header.sec");
   assert.ok(head, "settings draws the heading at once");
@@ -626,4 +815,26 @@ test("Appearance: a bound theme that did not load, with no name known, is said w
   const text = b.$("[role=alert]").textContent;
   assert.match(text, /The theme did not load/);
   assert.doesNotMatch(text, /The theme\s{2}/, "no empty name left in the sentence");
+});
+
+test("Appearance: options OK, list 500 or offline: the form shows and the list slot has a Retry that refetches only the list", async () => {
+  for (const error of [{ code: "internal", status: 500 }, { code: "network", status: 0 }]) {
+    const a = await mount("appearance", { fail: { "GET /api/v1/themes": error } });
+    assert.ok(a.$("form"), `form shows when the list is ${error.code}`);
+    const alert = a.$("[role=alert]");
+    assert.ok(alert, "an inline error stands where the list was");
+    assert.equal(a.$("section[aria-label=Themes]"), null);
+    const before = a.calls.length;
+    // The list works again; Retry asks for the list alone.
+    const retry = alert.querySelector("button");
+    assert.ok(retry);
+    a.calls.length = 0;
+    a.setFail("GET /api/v1/themes", null);
+    a.click(retry);
+    await settle();
+    assert.deepEqual(a.calls.map((c) => c.path), ["/api/v1/themes?lang=en"], "only the list is fetched again");
+    assert.ok(a.$("section[aria-label=Themes] .pk"), "the list is back");
+    assert.ok(a.$("form"), "the form stayed");
+    assert.ok(before > 0);
+  }
 });

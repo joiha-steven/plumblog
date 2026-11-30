@@ -1,4 +1,4 @@
-import type { Boot, Text } from "./boot";
+import { type Boot, type Text, loadAreaText } from "./boot";
 
 export type Args = Record<string, string | number>;
 
@@ -8,10 +8,41 @@ let rules = new Intl.PluralRules("en");
 const english = new Intl.PluralRules("en");
 const warned = new Set<string>();
 
-export function initI18n(b: Boot, tx: Text): void {
+/** Reads one area's text in a language; `loadAreaText` in the browser, a fake in tests. */
+export type AreaLoader = (lang: string, area: string) => Promise<Text>;
+let readArea: AreaLoader = loadAreaText;
+// Each area once per language: a started load is shared; a failed one is forgotten so a retry asks again.
+const areas = new Map<string, Promise<void>>();
+
+/** `tx` is the core text. Starting over (a new language) forgets the areas, which then load again in that language. */
+export function initI18n(b: Boot, tx: Text, loader: AreaLoader = loadAreaText): void {
   boot = b;
-  strings = tx;
+  strings = { messages: { ...tx.messages }, fallback: { ...tx.fallback } };
   rules = new Intl.PluralRules(b.lang);
+  readArea = loader;
+  areas.clear();
+}
+
+/**
+ * Adds the text of a lazy part (`editor`, `settings`...: the areas of crates/i18n `admin`) to the
+ * lookup. Call it beside the part's `import()` and wait for both: a screen drawn before this
+ * resolves would show keys. Rejects when the file cannot be fetched.
+ */
+export function loadArea(area: string): Promise<void> {
+  let p = areas.get(area);
+  if (p === undefined) {
+    const target = strings;
+    const started: Promise<void> = readArea(boot.lang, area).then((tx) => {
+      Object.assign(target.messages, tx.messages);
+      Object.assign(target.fallback, tx.fallback);
+    });
+    areas.set(area, started);
+    started.catch(() => {
+      if (areas.get(area) === started) areas.delete(area);
+    });
+    p = started;
+  }
+  return p;
 }
 
 export const lang = (): string => boot.lang;

@@ -1,3 +1,6 @@
+[meta]
+description = "Hello in vi."
+
 [hello]
 line = "{name} tu plugin"
 

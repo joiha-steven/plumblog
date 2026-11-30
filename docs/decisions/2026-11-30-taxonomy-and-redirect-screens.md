@@ -37,3 +37,5 @@ replaced row (`find_redirect_hit_except`), so reversing a row is allowed. Reject
 the admin (a second copy of the store's key rules, in the size-bound shell) and keeping two requests (no
 atomicity; a lost answer between them left two rows).
 Measured cost of a merge: 366 D1 rows written for a tag on 100 posts, 7,206 on 2,000 (about 3.6 a post, 7% of Free's 100,000 rows a day; up to ~9% if billed D1 counts cascade index entries local D1 does not); the batch is all-or-nothing, so a refusal at the cap leaves nothing half merged.
+
+UI text: `admin.taxa.*`, `admin.taxa_tags.*` and `admin.taxa_series.*` load as the `taxonomy` area, `admin.redirects.*` as `redirects` (its title and intro stay in `settings`, which draws them first), so the admin shell carries none of it.

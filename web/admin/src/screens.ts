@@ -7,12 +7,12 @@ import type { Api, Me } from "./api/client";
 import { PERMISSION_ROLES } from "./api/model.gen";
 import { type Child, h } from "./dom";
 import { icon } from "./icons";
-import { t } from "./i18n";
+import { loadArea, t } from "./i18n";
 import { commentsScreen } from "./comments/load";
 import { pagesList, postsList } from "./lists";
 import { HREF, type Screen, go } from "./router";
 import { syslogScreen } from "./syslog/load";
-import { empty, failed, head, loadingRows, rowMenu } from "./ui";
+import { chunkFailed, empty, head, loadingRows, rowMenu } from "./ui";
 
 /** In the header the label folds away on phones (`.new-label`); in an empty state it stays. */
 const newPost = (folding: boolean): HTMLElement =>
@@ -47,9 +47,7 @@ function lazyBox(cls: string, what: string, mount: (box: HTMLElement) => Promise
   const load = (): void => {
     box.replaceChildren(wait());
     mount(box).catch((e: unknown) => {
-      // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-      console.error(`admin: ${what} failed to load`, e);
-      box.replaceChildren(failed({ code: "network", status: 0 }, load));
+      box.replaceChildren(chunkFailed(what, e, load, () => !navigator.onLine));
     });
   };
   load();
@@ -57,11 +55,14 @@ function lazyBox(cls: string, what: string, mount: (box: HTMLElement) => Promise
 }
 
 const accountBox = (me: Me, api: Api): HTMLElement =>
-  lazyBox("acct", "account page", async (box) => (await import("./auth/account")).mountAccount(box, me, api));
+  lazyBox("acct", "account page", async (box) => {
+    const [m] = await Promise.all([import("./auth/account"), loadArea("account"), loadArea("auth")]);
+    await m.mountAccount(box, me, api);
+  });
 
 const mediaBox = (me: Me, api: Api): HTMLElement =>
   lazyBox("media", "media library", async (box) => {
-    const { mountMedia } = await import("./media/index");
+    const [{ mountMedia }] = await Promise.all([import("./media/index"), loadArea("media")]);
     box.replaceChildren();
     mountMedia(box, me, api);
   });
@@ -69,7 +70,7 @@ const mediaBox = (me: Me, api: Api): HTMLElement =>
 /** Tags and series share one chunk: the same list, rename, merge and delete. */
 const taxonomyBox = (kind: "tags" | "series", api: Api): HTMLElement =>
   lazyBox("taxa", kind, async (box) => {
-    const { mountTaxonomy } = await import("./taxonomy/index");
+    const [{ mountTaxonomy }] = await Promise.all([import("./taxonomy/index"), loadArea("taxonomy")]);
     box.replaceChildren();
     mountTaxonomy(box, kind, api);
   });
@@ -79,12 +80,10 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
   const box = h("div", { class: "settings-box" });
   const load = (): void => {
     box.replaceChildren(loadingRows(3));
-    import("./settings").then(
-      (m) => m.mountSettings(box, api, { role: me.role, userId: me.id, section, offline: () => !navigator.onLine }),
+    Promise.all([import("./settings"), loadArea("settings")]).then(
+      ([m]) => m.mountSettings(box, api, { role: me.role, userId: me.id, section, offline: () => !navigator.onLine }),
       (e: unknown) => {
-        // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
-        console.error("admin: settings failed to load", e);
-        box.replaceChildren(failed({ code: "network", status: 0 }, load));
+        box.replaceChildren(chunkFailed("settings", e, load, () => !navigator.onLine));
       },
     );
   };

@@ -1,3 +1,7 @@
+[meta]
+name = "Hello"
+description = "Says hello."
+
 [hello]
 line = "{name} from a plugin"
 

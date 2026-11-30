@@ -382,9 +382,26 @@ export interface ThemeList {
 }
 export interface ThemeInfo {
   name: string;
+  title: string | null;
   version: string | null;
+  description: string | null;
+  author: string | null;
   active: boolean;
   source: ThemeSource;
+  available: boolean;
+}
+export interface PluginList {
+  plugins: PluginInfo[];
+}
+export interface PluginInfo {
+  name: string;
+  title: string | null;
+  version: string | null;
+  description: string | null;
+  author: string | null;
+  enabled: boolean;
+  disabled_reason: string | null;
+  updated_at: number | null;
   available: boolean;
 }
 export interface OptionDeclarations {
@@ -724,9 +741,26 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "theme_info": {
     "name": "string",
+    "title": "string|null",
     "version": "string|null",
+    "description": "string|null",
+    "author": "string|null",
     "active": "boolean",
     "source": "code:THEME_SOURCES",
+    "available": "boolean",
+  },
+  "plugin_list": {
+    "plugins": "shape:plugin_info[]",
+  },
+  "plugin_info": {
+    "name": "string",
+    "title": "string|null",
+    "version": "string|null",
+    "description": "string|null",
+    "author": "string|null",
+    "enabled": "boolean",
+    "disabled_reason": "string|null",
+    "updated_at": "integer|null",
     "available": "boolean",
   },
   "option_declarations": {

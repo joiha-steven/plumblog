@@ -1,0 +1,10 @@
+[meta]
+name = "Về đầu trang"
+description = "Nút hiện ra sau khi cuộn hết một màn hình, đưa người đọc về đầu trang."
+
+[back_to_top]
+label = "Lên đầu trang"
+
+[options]
+posts_only = "Chỉ trong bài viết"
+posts_only_help = "Chỉ hiện nút ở trang bài viết, không hiện ở trang chủ hay các danh sách."

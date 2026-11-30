@@ -1,0 +1,5 @@
+{#- Post pages only. The script is inline (under 1 KB gzip) so there is no extra request; it runs at the end of the body, when the article exists. -#}
+{%- if page.kind == "post" -%}
+<div class="rp rp-{{ plugin.options.thickness }}" aria-hidden="true"><i></i></div>
+<script>(()=>{var a=document.querySelector("article"),b=document.querySelector(".rp i"),q=0;if(!a||!b)return;var f=()=>{q=0;var r=a.getBoundingClientRect(),h=r.height-innerHeight;b.style.transform="scaleX("+(h>0?Math.min(1,Math.max(0,-r.top/h)):0)+")"},g=()=>{q||(q=requestAnimationFrame(f))};addEventListener("scroll",g,{passive:true});addEventListener("resize",g);f()})()</script>
+{%- endif -%}

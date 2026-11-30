@@ -45,6 +45,22 @@ pub const DEFAULT_LIMIT: u32 = 20;
 pub const SESSION_ONLY_SETTINGS: &[&str] =
     &["origin", "turnstile_site_key", UPLOAD_DAILY_BYTES_SETTING];
 
+/// Sizes of the PNG renderings of the site icon the admin uploads (`PUT /api/v1/site/icons/{size}`):
+/// 180 is the iOS `apple-touch-icon`, 192 and 512 the manifest's PNG icons.
+pub const ICON_PNG_SIZES: [u16; 3] = [180, 192, 512];
+/// The setting that records which inputs each size was drawn from (the hash `GET
+/// /api/v1/site/icons` gives), in [`ICON_PNG_SIZES`] order. Only an upload writes them: the
+/// generic settings routes refuse these keys, so a hash can never point at bytes it did not draw.
+pub const ICON_PNG_SETTINGS: [&str; 3] = [
+    "site_icon_png_180",
+    "site_icon_png_192",
+    "site_icon_png_512",
+];
+/// Body cap for one icon PNG. A 512x512 RGBA canvas export of a letter on a disc is tens of
+/// KiB, and of a photo-like owner icon a few hundred at most; 512 KiB keeps that and stays far
+/// below what a Worker can hold, so a wrong upload fails as 413 instead of filling R2.
+pub const MAX_ICON_PNG_BODY: usize = 512 * 1024;
+
 /// Setting: most bytes the API stores in a UTC day, originals and sizes together.
 pub const UPLOAD_DAILY_BYTES_SETTING: &str = "upload_daily_bytes";
 /// R2's free tier holds 10 GB, so at 2 GiB a day a leaked token needs at least five days to
@@ -303,6 +319,8 @@ pub enum RouteId {
     SettingList,
     SettingPut,
     SettingDelete,
+    SiteIcons,
+    SiteIconPut,
     ThemeList,
     ThemeDeclarations,
     ThemeOptions,
@@ -418,6 +436,8 @@ pub struct Route {
 /// `{name}` may be `_active` on the two theme read routes: the theme that renders (never a real
 /// name: those start with a letter). The router serves it through `{name}`; writes refuse it.
 const ACTIVE_THEME_NOTE: &str = "`{name}` may be `_active`: the theme that renders now (read only; PUT and DELETE refuse it, 400 `input.invalid`)";
+
+const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Content-Type: image/png`) of exactly that many pixels square; `hash` is the `hash` of `GET /api/v1/site/icons` the PNG was drawn from. A re-upload replaces the size; the reader links it only while `hash` is current";
 
 const WRITE: Access = Access::Require(Permission::WritePost);
 const PUBLISH_OR_ANY: &[Permission] = &[Permission::PublishPost, Permission::EditAnyPost];
@@ -555,6 +575,8 @@ const fn user_admin(
     }
 }
 const OWNER: &[Field] = &[path_name("name")];
+/// `lang`: the language of descriptions (`vi`, `vi-VN`); English when absent or unknown.
+const LIST_LANG: &[Field] = &[query("lang", Type::Str)];
 /// `lang`: the language of labels and help (`vi`, `vi-VN`); English when absent or unknown.
 const DECLARATIONS: &[Field] = &[path_name("name"), query("lang", Type::Str)];
 const OWNER_VALUE: &[Field] = &[
@@ -1149,12 +1171,37 @@ pub const ROUTES: &[Route] = &[
             "none",
         )
     },
+    // The admin draws the PNG icons (the Worker has no font or rasterizer) and uploads them;
+    // the status says what to draw and which sizes are stale.
+    route(
+        RouteId::SiteIcons,
+        Method::Get,
+        "/api/v1/site/icons",
+        SETTINGS,
+        &[],
+        200,
+        "site_icons",
+    ),
+    Route {
+        max_body: MAX_ICON_PNG_BODY,
+        body: Body::Original,
+        note: ICON_PUT_NOTE,
+        ..route(
+            RouteId::SiteIconPut,
+            Method::Put,
+            "/api/v1/site/icons/{size}",
+            SETTINGS,
+            &[path("size"), query_req("hash", Type::Str)],
+            204,
+            "none",
+        )
+    },
     route(
         RouteId::ThemeList,
         Method::Get,
         "/api/v1/themes",
         Access::Read,
-        &[],
+        LIST_LANG,
         200,
         "theme_list",
     ),
@@ -1206,7 +1253,7 @@ pub const ROUTES: &[Route] = &[
         Method::Get,
         "/api/v1/plugins",
         Access::Read,
-        &[],
+        LIST_LANG,
         200,
         "plugin_list",
     ),
@@ -1269,12 +1316,13 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         // Reference: `tools/list` already is the schema. MediaUpload: the body is raw image
         // bytes, which a JSON-RPC message cannot carry.
         // MediaOriginal: the answer is raw image bytes, not JSON. MediaVariant: raw image
-        // bytes in the body, like MediaUpload.
+        // bytes in the body, like MediaUpload. SiteIconPut: a raw PNG body.
         // User admin is session only, and MCP is token only: no tool could ever be allowed.
         RouteId::Reference
         | RouteId::MediaUpload
         | RouteId::MediaOriginal
         | RouteId::MediaVariant
+        | RouteId::SiteIconPut
         | RouteId::UserRole
         | RouteId::UserDisabled
         | RouteId::UserDelete
@@ -1326,6 +1374,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::SettingList => Some("setting_list"),
         RouteId::SettingPut => Some("setting_put"),
         RouteId::SettingDelete => Some("setting_delete"),
+        RouteId::SiteIcons => Some("site_icons"),
         RouteId::ThemeList => Some("theme_list"),
         RouteId::ThemeDeclarations => Some("theme_declarations"),
         RouteId::ThemeOptions => Some("theme_options"),
@@ -1498,6 +1547,7 @@ mod tests {
                                 | RouteId::MediaUpload
                                 | RouteId::MediaOriginal
                                 | RouteId::MediaVariant
+                                | RouteId::SiteIconPut
                         ),
                     "{:?} is not a tool",
                     r.id
@@ -1523,7 +1573,7 @@ mod tests {
             names.push(name);
         }
         let session_only = ROUTES.iter().filter(|r| r.session_only).count();
-        assert_eq!(names.len(), ROUTES.len() - 4 - session_only);
+        assert_eq!(names.len(), ROUTES.len() - 5 - session_only);
         let mut dedup = names.clone();
         dedup.sort_unstable();
         dedup.dedup();
