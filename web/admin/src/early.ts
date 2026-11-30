@@ -34,3 +34,8 @@ export function activeThemePaths(): string[] {
 export function startThemes(api: Api): void {
   startEarly(api, [...activeThemePaths(), listPath("themes")]);
 }
+
+/** The redirect list's first page: boot starts it when the admin opens on Redirects (getOnce). */
+export const REDIRECTS_FIRST = "/api/v1/redirects?limit=50";
+/** A tag or series list's first page, started at boot the same way. */
+export const taxaFirst = (kind: "tags" | "series"): string => `/api/v1/${kind}?limit=50`;

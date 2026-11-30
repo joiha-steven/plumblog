@@ -10,13 +10,10 @@ import type { PostCounts, PostStatus, TagTop, TagUse } from "./api/model.gen";
 import { h } from "./dom";
 import { icon } from "./icons";
 import { lang, t } from "./i18n";
-import { HREF } from "./router";
-import { closePop, openPop } from "./ui";
+import { HREF, type Screen } from "./router";
 
 /** Where the sidebar shows labels, sub-items and tags; below it is the icon rail. */
 const WIDE = "(min-width: 1100px)";
-/** Tags per request in the "All tags" popover. */
-const ALL_PAGE = 50;
 
 export const SUB_STATUSES = ["draft", "scheduled", "published", "trashed"] as const satisfies readonly PostStatus[];
 
@@ -149,7 +146,7 @@ export function watch(a: Api): Api {
     createPost: (input) => after(a.createPost(input), true),
     updatePost: (id, input) => after(a.updatePost(id, input), touches(input)),
     call: <T>(method: Parameters<Api["call"]>[0], path: string, body?: Parameters<Api["call"]>[2]) =>
-      after(a.call<T>(method, path, body), method !== "GET" && (/^\/api\/v1\/tags(\/|$)/.test(path) || /^\/api\/v1\/posts\/\d+(\/(trash|restore))?$/.test(path)) && (method !== "PATCH" || touches(body))),
+      after(a.call<T>(method, path, body), method !== "GET" && (/^\/api\/v1\/tags(\/|$)/.test(path) || (/^\/api\/v1\/posts\/\d+(\/(trash|restore))?$/.test(path) && (method !== "PATCH" || touches(body))))),
   };
   if (typeof matchMedia === "function") matchMedia(WIDE).addEventListener("change", () => ensure());
   addEventListener("online", () => {
@@ -189,7 +186,8 @@ export function postsCount(): HTMLElement[] {
  * The sub-items under "Posts" and the tag list, redrawn in place as data arrives. `onPosts`:
  * the posts list is the screen, so its filter marks the current item.
  */
-export function sideNav(onPosts: boolean): { subs: HTMLElement; tags: HTMLElement } {
+export function sideNav(screen: Screen): { subs: HTMLElement; tags: HTMLElement } {
+  const onPosts = screen === "posts";
   const subs = h("div", { class: "nav-subs" });
   const tags = h("div", { class: "side-tags-box" });
   const draw = (): void => {
@@ -208,7 +206,7 @@ export function sideNav(onPosts: boolean): { subs: HTMLElement; tags: HTMLElemen
         ),
       ),
     );
-    tags.replaceChildren(...tagList(f.tag));
+    tags.replaceChildren(...tagList(f.tag, screen));
     // "Posts" itself (drawn by the shell just before the sub-items) is current only unfiltered.
     const posts = subs.previousElementSibling;
     if (onPosts && posts) {
@@ -222,21 +220,29 @@ export function sideNav(onPosts: boolean): { subs: HTMLElement; tags: HTMLElemen
   return { subs, tags };
 }
 
-function tagList(current: number | null): HTMLElement[] {
+/** The management screens, last in the block: one entry each, always there for a signed-in writer. */
+function manageLinks(screen: Screen): HTMLElement[] {
+  return (["tags", "series"] as const).map((to) =>
+    h("a", { href: HREF[to], "aria-current": screen === to ? "page" : null }, h("span", { class: "lbl" }, to === "tags" ? t("admin.nav.all_tags") : t("admin.nav.manage_series"))),
+  );
+}
+
+function tagList(current: number | null, screen: Screen): HTMLElement[] {
+  const group = (...items: HTMLElement[]) => h("div", { class: "nav side-tags", role: "group", "aria-labelledby": "side-tags-cap" }, ...items);
+  const cap = h("div", { class: "cap", id: "side-tags-cap" }, t("admin.nav.tags"));
   if (state.tagsErr) {
     return [
-      h("div", { class: "cap" }, t("admin.nav.tags")),
+      cap,
       h("div", { class: "side-note hint", role: "status" }, t("admin.nav.tags_failed"), h("br"), h("button", { class: "linkbtn flush-start", type: "button", onclick: refreshNav }, t("admin.state.retry"))),
+      group(...manageLinks(screen)),
     ];
   }
   const top = state.tags;
-  // Loading, or a site without tags: nothing, so the account entry does not move.
-  if (!top || (!top.tags.length && !top.more)) return [];
+  // Loading: nothing yet, so the block appears once, whole.
+  if (!top) return [];
   return [
-    h("div", { class: "cap", id: "side-tags-cap" }, t("admin.nav.tags")),
-    h(
-      "div",
-      { class: "nav side-tags", role: "group", "aria-labelledby": "side-tags-cap" },
+    cap,
+    group(
       ...top.tags.map((tg) =>
         h(
           "a",
@@ -246,61 +252,9 @@ function tagList(current: number | null): HTMLElement[] {
           h("span", { class: "count" }, countText(tg.posts, tg.capped)),
         ),
       ),
-      top.more
-        ? h(
-            "button",
-            { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (e: Event) => allTags(e.currentTarget as HTMLElement) },
-            h("span", { class: "lbl" }, t("admin.nav.all_tags")),
-          )
-        : null,
+      ...manageLinks(screen),
     ),
   ];
-}
-
-/** Every tag, by display name, a page at a time: no counts here, so no read grows with the site. */
-function allTags(anchor: HTMLElement): void {
-  if (!api || anchor.getAttribute("aria-busy") === "true") return;
-  const a = api;
-  const list = h("div", { class: "nav tag-all" });
-  const tail = h("div", { class: "menu-pad" });
-  let cursor: string | null = null;
-  const page = async (): Promise<boolean> => {
-    const qs = new URLSearchParams({ limit: String(ALL_PAGE) });
-    if (cursor) qs.set("cursor", cursor);
-    const r = await a.call<{ tags: Tag[]; next_cursor: string | null }>("GET", `/api/v1/tags?${qs}`);
-    // A cursor the server no longer accepts (one handed out before a deploy changed the tag
-    // order) never works on retry: start over from the first page.
-    if (!r.ok && cursor && r.error.status === 400 && r.error.code === "input.invalid" && r.error.field === "cursor") {
-      console.warn("admin sidebar: tag list cursor refused; reloading from the first page");
-      cursor = null;
-      list.replaceChildren();
-      return page();
-    }
-    if (!r.ok) {
-      console.error(`admin sidebar: tag list failed: ${r.error.code} (${r.error.status})`);
-      tail.replaceChildren(
-        h("span", { class: "err", role: "alert" }, r.error.code === "network" ? t("admin.state.network_title") : t("admin.nav.tags_failed")),
-        " ",
-        h("button", { class: "linkbtn", type: "button", onclick: () => void more() }, t("admin.state.retry")),
-      );
-      return false;
-    }
-    list.append(...r.value.tags.map((tg) => h("a", { class: "menu-item", href: listHref({ tag: String(tg.id) }), title: t("admin.nav.tag_name", { name: tg.name }), onclick: () => closePop(false) }, h("span", { class: "lbl" }, t("admin.nav.tag_name", { name: tg.name })))));
-    cursor = r.value.next_cursor;
-    tail.replaceChildren(...(cursor ? [h("button", { class: "btn quiet", type: "button", onclick: () => void more() }, t("admin.list.more"))] : []));
-    return true;
-  };
-  const more = async (): Promise<void> => {
-    const first = list.childElementCount;
-    tail.replaceChildren(h("span", { class: "hint", role: "status" }, t("admin.state.loading")));
-    if ((await page()) && list.children[first]) (list.children[first] as HTMLElement).focus();
-  };
-  // The first page loads before the popover opens, so it is placed at its real height.
-  anchor.setAttribute("aria-busy", "true");
-  void page().then(() => {
-    anchor.removeAttribute("aria-busy");
-    if (anchor.isConnected) openPop(anchor, h("div", {}, list, tail), t("admin.nav.all_tags"), { cls: "pop-tags" });
-  });
 }
 
 /** A removable chip naming the tag the list is filtered by. */

@@ -6,7 +6,7 @@ import { loadText, readBoot } from "./boot";
 import { canModerate } from "./comments/logic";
 import { refreshPending } from "./comments/pending";
 import { h } from "./dom";
-import { listPath, startEarly, startThemes } from "./early";
+import { listPath, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
 import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
@@ -73,7 +73,7 @@ async function editor(route: Route): Promise<void> {
     post = r.value;
   }
   try {
-    const [{ mountEditor }] = await Promise.all([import("./editor/index"), loadArea("editor")]);
+    const [{ mountEditor }] = await Promise.all([import("./editor/index"), loadArea("editor"), loadArea("tags")]);
     const user = me?.ok ? me.value.id : 0;
     await mountEditor({ root, api, post, user, upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role), lang: boot.lang, nonce: boot.nonce, offline: () => forceOffline || !navigator.onLine });
   } catch (e) {
@@ -157,18 +157,30 @@ if (isAuth(first)) {
     void import("./users").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
     void loadArea("users").catch(() => undefined);
-  } else if (first === "settings" && current().section === "webhooks") {
-    // Webhooks: both chunks alongside `me`, and the list as soon as `me` says this user may
-    // manage settings (a writer must never call the webhooks API), not after the chunks run.
+  } else if (first === "settings" && (current().section === "webhooks" || current().section === "redirects")) {
+    // Webhooks and Redirects: both chunks alongside `me`, and the list as soon as `me` says this
+    // user may manage settings (a writer must never call these APIs), not after the chunks run.
     // This callback is registered before load() awaits the same promise, so it runs first.
+    const hooks = current().section === "webhooks";
     meCall = api.me();
     void meCall.then((r) => {
-      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, ["/api/v1/webhooks"]);
+      if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, [hooks ? "/api/v1/webhooks" : REDIRECTS_FIRST]);
     });
     void import("./settings").catch(() => undefined);
-    void import("./webhooks/index").catch(() => undefined);
     void loadArea("settings").catch(() => undefined);
-    void loadArea("webhooks").catch(() => undefined);
+    if (hooks) {
+      void import("./webhooks/index").catch(() => undefined);
+      void loadArea("webhooks").catch(() => undefined);
+    } else {
+      void import("./redirects/index").catch(() => undefined);
+      void loadArea("redirects").catch(() => undefined);
+    }
+  } else if (first === "tags" || first === "series") {
+    // Tags and Series: the chunk and the first page alongside `me` (the first row is the page's largest paint).
+    startEarly(api, [taxaFirst(first)]);
+    void import("./taxonomy/index").catch(() => undefined);
+    void loadArea("taxonomy").catch(() => undefined);
+    void loadArea("tags").catch(() => undefined);
   } else if (first === "settings" && (current().section === "appearance" || current().section === "plugins")) {
     // Appearance and Plugins, the same way: their first list and both chunks alongside `me`.
     if (current().section === "appearance") startThemes(api);

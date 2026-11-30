@@ -192,10 +192,13 @@ pub async fn tags_by_name<S: Store>(db: &S) -> Check {
     let zebra = ok("get_tag", db.get_tag(ids[0]).await)?;
     ok(
         "update_tag rename",
-        db.update_tag(&Tag {
-            name: "\u{102}n chay".into(),
-            ..zebra
-        })
+        db.update_tag(
+            &Tag {
+                name: "\u{102}n chay".into(),
+                ..zebra
+            },
+            T0,
+        )
         .await,
     )?;
     let moved = [
@@ -227,7 +230,7 @@ pub async fn tags_by_name<S: Store>(db: &S) -> Check {
     )?;
     // Saving the tag again writes its key.
     let the10 = ok("get_tag", db.get_tag(ids[1]).await)?;
-    ok("update_tag same name", db.update_tag(&the10).await)?;
+    ok("update_tag same name", db.update_tag(&the10, T0).await)?;
     let mut after = vec!["o-mai"];
     after.extend(moved.iter().filter(|s| **s != "o-mai"));
     eq!(
@@ -744,11 +747,14 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
     eq!("list_tags by name, then id", order, want)?;
     ok(
         "update_tag",
-        db.update_tag(&Tag {
-            id: a,
-            slug: "rust-lang".into(),
-            name: "Rust lang".into(),
-        })
+        db.update_tag(
+            &Tag {
+                id: a,
+                slug: "rust-lang".into(),
+                name: "Rust lang".into(),
+            },
+            T0,
+        )
         .await,
     )?;
     eq!(
@@ -763,22 +769,28 @@ pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
     )?;
     fails(
         "update_tag to taken slug",
-        db.update_tag(&Tag {
-            id: a,
-            slug: "b".into(),
-            name: "x".into(),
-        })
+        db.update_tag(
+            &Tag {
+                id: a,
+                slug: "b".into(),
+                name: "x".into(),
+            },
+            T0,
+        )
         .await,
         ErrorCode::Conflict,
     )?;
     let missing = TagId(a.0.max(z.0) + 1000);
     fails(
         "update_tag missing",
-        db.update_tag(&Tag {
-            id: missing,
-            slug: "q".into(),
-            name: "q".into(),
-        })
+        db.update_tag(
+            &Tag {
+                id: missing,
+                slug: "q".into(),
+                name: "q".into(),
+            },
+            T0,
+        )
         .await,
         ErrorCode::NotFound,
     )?;
@@ -843,12 +855,12 @@ pub async fn tag_links_and_versions<S: Store>(db: &S) -> Check {
     };
     ok(
         "update_tag (draft only)",
-        db.update_tag(&rename(t_draft, "dd")).await,
+        db.update_tag(&rename(t_draft, "dd"), T0).await,
     )?;
     version_is(db, "update_tag on a draft-only tag", v).await?;
     ok(
         "update_tag (published)",
-        db.update_tag(&rename(t_live, "ll")).await,
+        db.update_tag(&rename(t_live, "ll"), T0).await,
     )?;
     version_is(db, "update_tag on a published post'db tag", v + 1).await?;
     ok("delete_tag (draft only)", db.delete_tag(t_draft).await)?;
@@ -941,7 +953,7 @@ pub async fn series_round_trip<S: Store>(db: &S) -> Check {
         title: "New".into(),
         description: "d".into(),
     };
-    ok("update_series", db.update_series(&changed).await)?;
+    ok("update_series", db.update_series(&changed, T0).await)?;
     eq!(
         "updated series",
         ok("find_series", db.find_series("a2").await)?,
@@ -949,24 +961,30 @@ pub async fn series_round_trip<S: Store>(db: &S) -> Check {
     )?;
     fails(
         "update_series to taken slug",
-        db.update_series(&Series {
-            id: a,
-            slug: "b".into(),
-            title: "t".into(),
-            description: String::new(),
-        })
+        db.update_series(
+            &Series {
+                id: a,
+                slug: "b".into(),
+                title: "t".into(),
+                description: String::new(),
+            },
+            T0,
+        )
         .await,
         ErrorCode::Conflict,
     )?;
     let missing = SeriesId(a.0.max(b.0).max(c.0) + 1000);
     fails(
         "update_series missing",
-        db.update_series(&Series {
-            id: missing,
-            slug: "zz".into(),
-            title: "t".into(),
-            description: String::new(),
-        })
+        db.update_series(
+            &Series {
+                id: missing,
+                slug: "zz".into(),
+                title: "t".into(),
+                description: String::new(),
+            },
+            T0,
+        )
         .await,
         ErrorCode::NotFound,
     )?;
@@ -1006,12 +1024,12 @@ pub async fn series_links_and_versions<S: Store>(db: &S) -> Check {
     };
     ok(
         "update_series (draft only)",
-        db.update_series(&edit(sd, "d2")).await,
+        db.update_series(&edit(sd, "d2"), T0).await,
     )?;
     version_is(db, "update_series with only drafts", v).await?;
     ok(
         "update_series (published)",
-        db.update_series(&edit(sl, "l2")).await,
+        db.update_series(&edit(sl, "l2"), T0).await,
     )?;
     version_is(db, "update_series with a published post", v + 1).await?;
     ok("delete_series (draft only)", db.delete_series(sd).await)?;

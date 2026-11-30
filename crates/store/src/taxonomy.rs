@@ -63,8 +63,33 @@ pub trait TaxonomyStore {
     /// keeps its name. Writes `sort_key` = [`plumblog_model::sort_key::tag_sort_key`] of the name.
     async fn ensure_tag(&self, slug: &str, name: &str) -> Result<TagId>;
     /// `NotFound`; `Conflict` if another tag has the slug. Bumps the content version if a
-    /// published post has the tag. Rewrites `sort_key` from the name.
-    async fn update_tag(&self, tag: &Tag) -> Result<()>;
+    /// published post has the tag. Rewrites `sort_key` from the name. A new slug keeps the old
+    /// tag pages working: one redirect per language with published posts (kind `post`) carrying
+    /// the tag, `/<lang>/tag/<old>` -> `/<lang>/tag/<new>` (`created_at = now`), written in the
+    /// same atomic step, chains and loops collapsed as `put_redirect` does. A rename that lands
+    /// between the store's read of the old slug and its write is detected and the write
+    /// retried (as an author rename); `Conflict` if that keeps happening.
+    async fn update_tag(&self, tag: &Tag, now: i64) -> Result<()>;
+    /// `update_tag` as if it had read `read_old` as the tag's slug before writing (a rename
+    /// that lost a race). Returns the attempts made (2 after one lost race). Test builds only.
+    #[cfg(any(test, feature = "test-seed"))]
+    async fn update_tag_stale(&self, tag: &Tag, now: i64, read_old: &str) -> Result<u32> {
+        let _ = (tag, now, read_old);
+        Err(plumblog_model::Error::new(
+            plumblog_model::ErrorCode::InvalidInput,
+            "update_tag_stale is not supported by this store",
+        ))
+    }
+    /// How many posts (kind `post`, not trashed) carry the tag: [`TagUse::posts`], exact.
+    /// `NotFound`. 1 query, on `post_tags_tag`.
+    async fn tag_usage(&self, id: TagId) -> Result<i64>;
+    /// Moves every post of tag `from` to tag `into` (a post that had both keeps one link) and
+    /// deletes `from`, in one atomic step: the moved posts' `version` + 1, the content version
+    /// bumped if one of them is published, and one redirect per language `from` had published
+    /// posts in, `/<lang>/tag/<from>` -> `/<lang>/tag/<into>`. `NotFound` for an unknown `from`;
+    /// `InvalidInput` on `into` when it is `from` or unknown. A rename or delete of either tag
+    /// that lands after the store's reads aborts the write and it is retried on fresh reads.
+    async fn merge_tags(&self, from: TagId, into: TagId, now: i64) -> Result<()>;
     async fn find_tag(&self, slug: &str) -> Result<Option<Tag>>;
     /// Ordered by name, then id.
     async fn list_tags(&self) -> Result<Vec<Tag>>;
@@ -101,8 +126,25 @@ pub trait TaxonomyStore {
     /// `Conflict` on a duplicate slug.
     async fn create_series(&self, series: NewSeries) -> Result<SeriesId>;
     /// `NotFound`; `Conflict` if another series has the slug. Bumps the content version if
-    /// a published post is in the series.
-    async fn update_series(&self, series: &Series) -> Result<()>;
+    /// a published post is in the series. A new slug writes redirects as
+    /// [`TaxonomyStore::update_tag`] does, `/<lang>/series/<old>` -> `/<lang>/series/<new>`.
+    async fn update_series(&self, series: &Series, now: i64) -> Result<()>;
+    /// As [`TaxonomyStore::update_tag_stale`], for series. Test builds only.
+    #[cfg(any(test, feature = "test-seed"))]
+    async fn update_series_stale(&self, series: &Series, now: i64, read_old: &str) -> Result<u32> {
+        let _ = (series, now, read_old);
+        Err(plumblog_model::Error::new(
+            plumblog_model::ErrorCode::InvalidInput,
+            "update_series_stale is not supported by this store",
+        ))
+    }
+    /// How many posts (kind `post`, not trashed) are in the series. `NotFound`. 1 query, on
+    /// `posts_series`.
+    async fn series_usage(&self, id: SeriesId) -> Result<i64>;
+    /// As [`TaxonomyStore::merge_tags`], for series: the posts of `from` join `into` after its
+    /// last position (`series_position` = the highest of `into`, or 0, + 1, 2, ...), in their
+    /// reading order in `from` (position, then publication date, then id; empty first).
+    async fn merge_series(&self, from: SeriesId, into: SeriesId, now: i64) -> Result<()>;
     async fn find_series(&self, slug: &str) -> Result<Option<Series>>;
     /// Ordered by title, then id.
     async fn list_series(&self) -> Result<Vec<Series>>;
