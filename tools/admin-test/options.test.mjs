@@ -204,10 +204,10 @@ test("Appearance: each field type renders with its limits", async () => {
 
 test("Appearance: groups are sections with headings, in the declared order; help and default are described", async () => {
   const s = await mount("appearance");
-  const heads = [...s.box.querySelectorAll("form h3.grp")].map((x) => x.textContent);
+  const heads = [...s.box.querySelectorAll("form h4.grp")].map((x) => x.textContent);
   assert.deepEqual(heads, ["Look", "Reading"]);
   const secs = [...s.box.querySelectorAll("form section")];
-  assert.equal(secs[1].getAttribute("aria-labelledby"), s.$("form h3.grp").id);
+  assert.equal(secs[1].getAttribute("aria-labelledby"), s.$("form h4.grp").id);
   assert.equal(secs[0].getAttribute("aria-labelledby"), null);
   // Options without a group come first, in their own unlabelled section.
   assert.ok(s.$("form section:first-child").querySelector("#app-menu"));
@@ -511,6 +511,10 @@ test("Appearance: the themes list and the options block have different headings"
   const a = await mount("appearance");
   const heads = [...a.box.querySelectorAll("h2, h3")].map((x) => x.textContent);
   assert.deepEqual(heads.slice(0, 3), ["Appearance", "Themes", "Customize the active theme"]);
+  // The theme's own groups sit one level below that block, in the caption style; no group is an h3.
+  const groups = [...a.box.querySelectorAll(".grp[id^='app-g-']")];
+  assert.ok(groups.length > 0);
+  assert.ok(groups.every((g) => g.tagName === "H4" && g.classList.contains("cap")), groups.map((g) => g.outerHTML).join(" "));
 });
 
 test("Plugins: switching sends PUT, clears the reason, and a refused switch goes back with a message", async () => {
