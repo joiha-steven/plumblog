@@ -36,6 +36,12 @@ rate_limited = "Too many changes in a short time. Wait a minute, then try again.
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
 daily_quota = "This site takes at most {limit} of uploads a day, and {left} is left today. The limit resets at 00:00 UTC. The site owner can raise it with the setting upload_daily_bytes, from a signed-in session only, not with an API token."
 
+[error.plugin]
+# The switch that code outside the database reads (an R2 marker) was not written or removed.
+marker_failed = "The plugin could not be switched everywhere. Try again in a moment."
+# Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
+cleanup_pending = "The plugin is off in settings, but it may keep working for a while: its switch outside the database could not be removed yet. Switch it off again later, or run blog deploy."
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[hidden]"
@@ -396,6 +402,7 @@ tag_doc_missing = "theme.json is not among the files this version uploads"
 tag_doc_changed = "theme.json changed after it was listed for upload"
 log_failed = "Note: the deploy could not be written to the site's system log: {error}"
 done = "Deployed version {version} to {origin}."
+markers_failed = "Could not update which plugins the site marks as on ({error}). Until this command runs again, a plugin may stay off, or one switched off may keep running."
 theme_default_help = "Switch to the default theme: do not carry the pushed theme to the new version"
 theme_dropped = "The pushed theme {name} is dropped (--theme-default): the new version uses the default theme."
 theme_local = "Keeping the pushed theme {name} ({hash}) from this folder's copy."
@@ -625,6 +632,8 @@ r2_list = "list R2 buckets"
 r2_create = "create the media bucket"
 r2_object_get = "read a media file, to back it up or to check it before restoring it"
 r2_object_put = "put a media file back from a backup"
+r2_object_list = "list which plugins the site marks as on"
+r2_object_delete = "remove the mark of a plugin that is off"
 script_upload = "upload the Worker the first time"
 version_upload = "upload a new Worker version"
 version_list = "list Worker versions"
@@ -1167,6 +1176,7 @@ plugin_pick = "Plugin options"
 plugin_options = "Options of {name}"
 plugin_no_options = "This plugin has no options."
 plugin_missing = "This plugin is not installed on the site, so there is nothing to show."
+plugin_inactive = "Not working yet: redeploy the site with the command blog deploy."
 plugin_removed = "Removed from this build"
 plugins_add = "Plugins come with the build: add a folder to {folder} and run {command}."
 themes = "Themes"
@@ -1886,4 +1896,6 @@ pages_prerender_failed = "Pages could not be prepared in advance; readers still 
 pages_cleanup_failed = "Old saved copies of pages could not be removed yet; the next run tries again"
 api_rate_limited = "Too many changes in a minute from one token or session"
 media_daily_quota = "The daily upload limit was reached"
+plugin_marker_failed = "A plugin switch was not fully applied; try again"
+plugin_cleanup_pending = "A plugin is off in settings, but its marker is still to be removed"
 
