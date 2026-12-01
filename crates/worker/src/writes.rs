@@ -210,7 +210,7 @@ fn describe(g: Guard) -> String {
              re-checked and counted like sign-in (Turnstile after {TURNSTILE_AFTER}, locked at \
              {LOCK_AFTER}), outside the site-wide cap"
         ),
-        Guard::ReauthCounted => "the write counter, before the body is read, then re-auth \
+        Guard::ReauthCounted => "the write counter, before the body is parsed, then re-auth \
                                  (as above) and a fresh challenge from `register/options` \
                                  (also counted)"
             .to_owned(),

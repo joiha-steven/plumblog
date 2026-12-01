@@ -92,7 +92,7 @@ describe("auth writes count like /api/v1 writes", () => {
       assert.deepEqual(opt.json, { error: "api.rate_limited" });
       assert.equal(opt.headers.get("retry-after"), "60");
       assert.equal(challengesOf(302), challengesBefore, "no challenge row");
-      // Counted before the body is read: a stolen session can't replay verify without bound.
+      // Counted before the body is parsed: a stolen session can't replay verify without bound.
       const ver = await api("POST", REG_VERIFY, S.writer, {});
       assert.equal(ver.status, 429, ver.text);
       assert.deepEqual(ver.json, { error: "api.rate_limited" });
@@ -135,6 +135,7 @@ describe("auth writes count like /api/v1 writes", () => {
       const tok = await newToken(S.other, "over-day");
       assert.equal(tok.status, 429, tok.text);
       assert.equal(tok.json.error, "api.daily_write_limit");
+      assert.equal(tok.json.resets_at, (today() + 1) * DAY, "the screen shows this in local time");
       // Revoking is how a user stops a runaway token that used up the day: never refused.
       const del = await api("DELETE", `${TOKENS}/${made.json.id}`, S.other);
       assert.equal(del.status, 204, del.text);

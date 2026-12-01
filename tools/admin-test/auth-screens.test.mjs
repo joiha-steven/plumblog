@@ -113,6 +113,21 @@ test("setup, invite and reset never move on setup_required", async () => {
 test("a write limit on token create or passkey add reads as words, not 'answered in a way'", () => {
   m.initI18n({ nonce: "", site: "S" }, { messages: en, fallback: en });
   assert.equal(m.message({ code: "api.rate_limited", status: 429 }, true), en["admin.auth.err_rate_limited"]);
-  assert.equal(m.message({ code: "api.daily_write_limit", status: 429 }, false), en["admin.auth.err_daily_write_limit"]);
   assert.ok(en["admin.auth.err_rate_limited"] && en["admin.auth.err_daily_write_limit"]);
+});
+
+test("the write day's reset reads in the reader's local time from the server's resets_at, not 00:00 UTC", () => {
+  m.initI18n({ nonce: "", site: "S" }, { messages: en, fallback: en });
+  const tz = process.env.TZ;
+  process.env.TZ = "Asia/Ho_Chi_Minh"; // UTC+7, the owner's zone
+  try {
+    const msg = m.message({ code: "api.daily_write_limit", status: 429, resets_at: Date.UTC(2026, 11, 2) }, false);
+    assert.equal(msg, en["admin.auth.err_daily_write_limit"].replace("{time}", "7:00 AM"));
+    assert.doesNotMatch(msg, /UTC|\{time\}/);
+  } finally {
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
+  }
+  // No reset time in the answer: the code, never a made-up time.
+  assert.equal(m.message({ code: "api.daily_write_limit", status: 429 }, false), en["admin.state.error_hint"].replace("{code}", "api.daily_write_limit"));
 });

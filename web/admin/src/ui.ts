@@ -33,11 +33,18 @@ export function errorHint(e: ApiError): string {
   return limitText(e) ?? t("admin.state.error_hint", { code: e.code });
 }
 
-/** The daily database quota message with its reset time (reader's time zone), or undefined for any other error; screens put it after their own field and network branches. */
-export function limitText(e: ApiError): string | undefined {
-  return e.code === "store.daily_limit" && e.resets_at !== undefined
-    ? t("admin.state.daily_limit", { time: new Date(e.resets_at).toLocaleTimeString(lang(), { hour: "numeric", minute: "2-digit" }) })
-    : undefined;
+/**
+ * A daily limit's message with its reset time (reader's time zone), or undefined for any other
+ * error; screens put it after their own field and network branches. D1's quota on every screen;
+ * the per-user write day (`api.daily_write_limit`) only where a screen passes its own wording
+ * (`writeDay`, so its key stays in that screen's area, not the shell's).
+ */
+export function limitText(e: ApiError, writeDay?: (time: string) => string): string | undefined {
+  if (e.resets_at === undefined) return undefined;
+  const time = new Date(e.resets_at).toLocaleTimeString(lang(), { hour: "numeric", minute: "2-digit" });
+  if (e.code === "store.daily_limit") return t("admin.state.daily_limit", { time });
+  if (writeDay && e.code === "api.daily_write_limit") return writeDay(time);
+  return undefined;
 }
 
 export function failed(err: ApiError, retry: () => void): HTMLElement {
