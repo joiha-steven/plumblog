@@ -54,3 +54,7 @@ version in that language if it exists, else the group's original, in its own lan
 to its own page and marked with a small language badge (for example `EN`). Feeds stay per
 language and list only that language's posts. Translate a post to give its group a native
 entry in that language.
+
+While `multilang` is off, the site is in one language: each group is at `/<slug>` of its `site_lang`
+post, else of its original (keeping its own `lang`); `/<lang>/<slug>` and a translation's URL
+redirect (301) there, with no switcher, badge or hreflang.

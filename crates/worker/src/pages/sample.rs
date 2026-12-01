@@ -243,12 +243,13 @@ impl ReaderSource for SampleSource {
                 .collect(),
             // The samples have no series.
             Filter::Series(..) | Filter::Author(..) => Vec::new(),
-            Filter::Year(y) => self
+            Filter::Year(y) | Filter::YearReps(y, _) => self
                 .by_date()
                 .into_iter()
                 .filter(|p| year_of(p.published_at) == y)
                 .collect(),
-            Filter::Lang(lang) => self
+            // The samples are listed by_lang: one row per language, so a language's own rows.
+            Filter::Lang(lang) | Filter::Reps(lang) => self
                 .by_date()
                 .into_iter()
                 .filter(|p| p.lang == lang)
@@ -269,6 +270,23 @@ impl ReaderSource for SampleSource {
 
     async fn feed(&self, lang: &str, limit: usize) -> Result<Vec<StoredPost>> {
         Ok(self.posts(Filter::Lang(lang), 0, limit).await?.posts)
+    }
+
+    // The sample is never off, so there is no representative to stand in for a group.
+    async fn feed_reps(&self, main: &str, limit: usize) -> Result<Vec<StoredPost>> {
+        self.feed(main, limit).await
+    }
+
+    async fn sitemap_reps(&self, _main: &str, limit: usize) -> Result<Vec<SitemapPost>> {
+        self.sitemap_posts(limit).await
+    }
+
+    async fn post_rep(&self, main: &str, slug: &str) -> Result<Option<Neighbours>> {
+        self.post(main, slug).await
+    }
+
+    async fn rep_slug(&self, _main: &str, lang: &str, slug: &str) -> Result<Option<String>> {
+        Ok(self.post(lang, slug).await?.map(|n| n.post.slug))
     }
 
     async fn sitemap_posts(&self, limit: usize) -> Result<Vec<SitemapPost>> {
@@ -378,7 +396,7 @@ impl ReaderSource for SampleSource {
         Ok(Vec::new())
     }
 
-    async fn years(&self) -> Result<Vec<i32>> {
+    async fn years(&self, _reps: Option<&str>) -> Result<Vec<i32>> {
         let mut years: Vec<i32> = self.posts.iter().map(|p| year_of(p.published_at)).collect();
         years.sort_unstable_by(|a, b| b.cmp(a));
         years.dedup();
@@ -414,9 +432,9 @@ impl ReaderSource for SampleSource {
         Ok(Vec::new())
     }
 
-    async fn year_counts(&self) -> Result<Vec<YearCount>> {
+    async fn year_counts(&self, _reps: Option<&str>) -> Result<Vec<YearCount>> {
         let mut out: Vec<YearCount> = Vec::new();
-        for y in self.years().await? {
+        for y in self.years(None).await? {
             let count = self
                 .posts
                 .iter()

@@ -100,6 +100,22 @@ impl ReaderSource for Fixture {
         self.reads.set(self.reads.get() + 1);
         self.posts.post(lang, slug).await
     }
+    async fn post_rep(&self, main: &str, slug: &str) -> Result<Option<Neighbours>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.post_rep(main, slug).await
+    }
+    async fn rep_slug(&self, main: &str, lang: &str, slug: &str) -> Result<Option<String>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.rep_slug(main, lang, slug).await
+    }
+    async fn feed_reps(&self, main: &str, limit: usize) -> Result<Vec<StoredPost>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.feed_reps(main, limit).await
+    }
+    async fn sitemap_reps(&self, main: &str, limit: usize) -> Result<Vec<SitemapPost>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.sitemap_reps(main, limit).await
+    }
     async fn feed(&self, lang: &str, limit: usize) -> Result<Vec<StoredPost>> {
         self.reads.set(self.reads.get() + 1);
         self.posts.feed(lang, limit).await
@@ -144,9 +160,9 @@ impl ReaderSource for Fixture {
         self.reads.set(self.reads.get() + 1);
         self.posts.series_langs(series, langs).await
     }
-    async fn years(&self) -> Result<Vec<i32>> {
+    async fn years(&self, reps: Option<&str>) -> Result<Vec<i32>> {
         self.reads.set(self.reads.get() + 1);
-        self.posts.years().await
+        self.posts.years(reps).await
     }
     async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
         self.posts.tag_index(lang, limit).await
@@ -154,8 +170,8 @@ impl ReaderSource for Fixture {
     async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
         self.posts.series_index(lang, limit).await
     }
-    async fn year_counts(&self) -> Result<Vec<YearCount>> {
-        self.posts.year_counts().await
+    async fn year_counts(&self, reps: Option<&str>) -> Result<Vec<YearCount>> {
+        self.posts.year_counts(reps).await
     }
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
         self.posts.index_presence(langs).await

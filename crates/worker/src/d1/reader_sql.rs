@@ -34,11 +34,37 @@ pub(super) fn listing_from(filter: ReaderFilter<'_>) -> Option<String> {
             year_bounds(y)?;
             format!("posts p WHERE {LISTED} AND p.published_at >= ? AND p.published_at < ?")
         }
+        // Binds the language twice (see `represents`).
+        ReaderFilter::Reps(_) => format!(
+            "posts p INDEXED BY posts_by_date WHERE {LISTED} AND {}",
+            represents("p", "'post'")
+        ),
+        // Binds the range, then the language twice.
+        ReaderFilter::YearReps(y, _) => {
+            year_bounds(y)?;
+            format!(
+                "posts p INDEXED BY posts_by_date WHERE {LISTED} AND p.published_at >= ? \
+                 AND p.published_at < ? AND {}",
+                represents("p", "'post'")
+            )
+        }
         ReaderFilter::Home(_)
         | ReaderFilter::Tag(..)
         | ReaderFilter::Series(..)
         | ReaderFilter::Author(..) => return None,
     })
+}
+
+/// `p` stands for its group for the bound main language, whatever its own language: it is
+/// written in it, or no published row of its `kind` is in it or has a smaller id (the rule on
+/// `ReaderFilter`). A group probe on `posts_group_lang`, only for the rows in other languages.
+/// Binds the language twice.
+pub(super) fn represents(p: &str, kind: &str) -> String {
+    format!(
+        "({p}.lang = ? OR NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+         WHERE o.translation_group = {p}.translation_group AND o.status = 'published' \
+         AND o.kind = {kind} AND (o.lang = ? OR o.id < {p}.id)))"
+    )
 }
 
 /// A listing that shows each translation group once (`ReaderFilter` states the rule), read
@@ -92,7 +118,10 @@ pub(super) fn grouped(filter: ReaderFilter<'_>) -> Option<Grouped> {
                 "k.series_position, k.published_at, k.post_id",
             ],
         ),
-        ReaderFilter::Lang(_) | ReaderFilter::Year(_) => return None,
+        ReaderFilter::Lang(_)
+        | ReaderFilter::Year(_)
+        | ReaderFilter::Reps(_)
+        | ReaderFilter::YearReps(..) => return None,
     };
     let [inner, outer] = order;
     Some(Grouped {
@@ -242,6 +271,38 @@ pub(super) fn years() -> String {
     )
 }
 
+/// [`years`] keeping the posts that represent their group for the main language. Binds the
+/// range, then the language twice.
+pub(super) fn years_reps() -> String {
+    format!(
+        "SELECT DISTINCT CAST(strftime('%Y', p.published_at / 1000.0, 'unixepoch') \
+         AS INTEGER) AS y FROM posts p INDEXED BY posts_by_date WHERE {LISTED} \
+         AND p.published_at >= ? AND p.published_at < ? AND {} ORDER BY y DESC",
+        represents("p", "'post'")
+    )
+}
+
+/// [`neighbours`] among the representatives for the main language, whatever their own
+/// language: two LIMIT 1 walks of `posts_by_date` that stop at the first representative. Binds,
+/// per side, the language twice and then the post.
+pub(super) fn neighbours_reps() -> String {
+    let side = |cmp: &str, order: &str, tag: &str| {
+        format!(
+            "SELECT * FROM (SELECT '{tag}', p.lang, p.slug, p.title \
+             FROM posts me JOIN posts p INDEXED BY posts_by_date ON {LISTED} AND {} \
+             AND (p.published_at, p.id) {cmp} (me.published_at, me.id) \
+             WHERE me.id = ? AND me.status = 'published' AND me.kind = 'post' \
+             ORDER BY p.published_at {order}, p.id {order} LIMIT 1)",
+            represents("p", "'post'")
+        )
+    };
+    format!(
+        "{} UNION ALL {}",
+        side("<", "DESC", "older"),
+        side(">", "ASC", "newer")
+    )
+}
+
 /// Feed: the newest posts of one language, bodies and tags included, on `posts_listing`.
 pub(super) fn feed() -> String {
     format!(
@@ -259,6 +320,62 @@ pub(super) fn sitemap() -> String {
              p.published_at, p.id, p.kind = 'page' \
              FROM posts p WHERE p.status = 'published' \
              AND p.kind = '{kind}' ORDER BY p.published_at DESC, p.id DESC LIMIT ?)"
+        )
+    };
+    format!("{} UNION ALL {}", arm("post"), arm("page"))
+}
+
+/// The languages that have a row, one `posts_lang_slug` seek each (a loose index scan: the
+/// next language after the last), so a lookup by slug alone never reads every post.
+const LANGS: &str = "WITH RECURSIVE langs(l) AS (SELECT MIN(lang) FROM posts UNION ALL \
+     SELECT (SELECT MIN(lang) FROM posts WHERE lang > langs.l) FROM langs WHERE l IS NOT NULL)";
+
+/// The post or page standing at `/<slug>` while `multilang` is off (`ReaderStore::reader_post_rep`),
+/// with the columns of [`post`]. One `posts_lang_slug` seek per language, each row kept when it
+/// represents its group ([`represents`]); the main language's row first. Binds the slug, then
+/// the main language three times.
+pub(super) fn post_rep() -> String {
+    format!(
+        "{LANGS} SELECT {POST_COLS}, {TAGS_COL}, {SERIES_COLS}, u.id, u.slug, u.display_name, \
+         m.id, m.r2_key, m.width, m.height, m.alt, m.variants_json, m.mime, m.bytes \
+         FROM langs CROSS JOIN posts p INDEXED BY posts_lang_slug \
+         ON p.lang = langs.l AND p.slug = ? \
+         JOIN users u ON u.id = p.author_id LEFT JOIN media m ON m.id = p.cover_media_id \
+         WHERE p.status = 'published' AND {} \
+         ORDER BY p.lang = ? DESC, p.id LIMIT 1",
+        represents("p", "p.kind")
+    )
+}
+
+/// The representative of the group of the post at `(lang, slug)`: the group's row in the main
+/// language, else its smallest id, of the same kind. Binds the language and slug, then the
+/// main language.
+pub(super) const REP_LINK: &str = "SELECT r.lang, r.slug, r.title FROM posts p \
+     CROSS JOIN posts r INDEXED BY posts_group_lang ON r.translation_group = p.translation_group \
+     WHERE p.lang = ? AND p.slug = ? AND p.status = 'published' AND r.status = 'published' \
+     AND r.kind = p.kind ORDER BY r.lang = ? DESC, r.id LIMIT 1";
+
+/// [`feed`] over the representatives for the main language: the newest groups once each, an
+/// ordered walk of `posts_by_date` that probes the group of every row in another language.
+/// Binds the language twice, then the limit.
+pub(super) fn feed_reps() -> String {
+    format!(
+        "SELECT {POST_COLS}, {TAGS_COL} FROM posts p INDEXED BY posts_by_date \
+         WHERE {LISTED} AND {} ORDER BY p.published_at DESC, p.id DESC LIMIT ?",
+        represents("p", "'post'")
+    )
+}
+
+/// [`sitemap`] keeping the representatives for the main language of each kind. Binds the
+/// language twice and the limit, once per arm.
+pub(super) fn sitemap_reps() -> String {
+    let arm = |kind: &str| {
+        format!(
+            "SELECT * FROM (SELECT p.lang, p.slug, p.updated_at, p.translation_group, \
+             p.published_at, p.id, p.kind = 'page' \
+             FROM posts p INDEXED BY posts_by_date WHERE p.status = 'published' \
+             AND p.kind = '{kind}' AND {} ORDER BY p.published_at DESC, p.id DESC LIMIT ?)",
+            represents("p", &format!("'{kind}'"))
         )
     };
     format!("{} UNION ALL {}", arm("post"), arm("page"))
@@ -390,6 +507,17 @@ pub(super) fn year_counts() -> String {
     )
 }
 
+/// [`year_counts`] counting the posts that represent their group for the main language.
+/// Binds the range, then the language twice.
+pub(super) fn year_counts_reps() -> String {
+    format!(
+        "SELECT CAST(strftime('%Y', p.published_at / 1000.0, 'unixepoch') AS INTEGER) AS y, \
+         COUNT(*) FROM posts p INDEXED BY posts_by_date WHERE {LISTED} \
+         AND p.published_at >= ? AND p.published_at < ? AND {} GROUP BY y ORDER BY y DESC",
+        represents("p", "'post'")
+    )
+}
+
 /// Per language of `n`: does it have a tagged post, a post in a series, and is there any
 /// published post at all. Each is an `EXISTS` that stops at its first row; the first two are
 /// one probe of the counter index each.
@@ -464,6 +592,16 @@ pub(super) fn settings_presence() -> String {
 /// and ranked by shared tags, then date. Binds the post id once per arm, once for the post
 /// itself, then the limit. A tag on 2,000 posts reads as many rows as one on 40.
 pub(super) fn related() -> String {
+    related_from("p.lang = me.lang")
+}
+
+/// [`related`] over the representatives for the main language, whatever their language. Binds
+/// the post id once per arm and for the post itself, then the language twice, then the limit.
+pub(super) fn related_reps() -> String {
+    related_from(&represents("p", "'post'"))
+}
+
+fn related_from(candidate: &str) -> String {
     let arm = |i: usize| {
         format!(
             "SELECT * FROM (SELECT pt.post_id FROM post_tags pt WHERE pt.tag_id = \
@@ -479,7 +617,7 @@ pub(super) fn related() -> String {
         "SELECT p.lang, p.slug, p.title, p.published_at FROM posts me \
          CROSS JOIN ({arms}) c CROSS JOIN posts p ON p.id = c.post_id \
          WHERE me.id = ? AND me.status = 'published' AND me.kind = 'post' AND {LISTED} \
-         AND p.lang = me.lang AND p.translation_group != me.translation_group \
+         AND {candidate} AND p.translation_group != me.translation_group \
          GROUP BY p.id ORDER BY COUNT(*) DESC, p.published_at DESC, p.id DESC LIMIT ?"
     )
 }
@@ -1052,6 +1190,14 @@ pub(super) mod plans {
         check_scans(&c, "related", &related(), &["post_tags_tag"], true, &["c"]);
         check_scans(
             &c,
+            "related reps",
+            &related_reps(),
+            &["post_tags_tag", "posts_group_lang"],
+            true,
+            &["c"],
+        );
+        check_scans(
+            &c,
             "settings and presence",
             &settings_presence(),
             &[
@@ -1062,6 +1208,174 @@ pub(super) mod plans {
             false,
             &["settings", "l", "CONSTANT ROW"],
         );
+    }
+
+    /// A site in one language reads its representatives with seeks and ordered walks only: the
+    /// slug lookup is one `posts_lang_slug` seek per language (a hop of the same index finds
+    /// the next language), a group is probed on `posts_group_lang`, and the feed, sitemap and
+    /// llms.txt walk `posts_by_date` in order, so no sort and no scan of `posts`.
+    #[test]
+    fn representatives_are_found_by_seeks_and_ordered_walks() {
+        let c = db();
+        let rep = post_rep();
+        let lines = plan(&c, &rep);
+        println!("post_rep:\n{}", lines.join("\n"));
+        check_scans(
+            &c,
+            "post_rep",
+            &rep,
+            &[
+                "SEARCH p USING INDEX posts_lang_slug (lang=? AND slug=?)",
+                "SEARCH o USING INDEX posts_group_lang (translation_group=?)",
+                "SEARCH posts USING COVERING INDEX posts_lang_slug (lang>?)",
+            ],
+            true,
+            &["langs"],
+        );
+        check(
+            &c,
+            "rep_link",
+            REP_LINK,
+            &[
+                "SEARCH p USING INDEX posts_lang_slug (lang=? AND slug=?)",
+                "SEARCH r USING INDEX posts_group_lang (translation_group=?)",
+            ],
+            true,
+        );
+        check(
+            &c,
+            "feed_reps",
+            &feed_reps(),
+            &["posts_by_date", "posts_group_lang"],
+            false,
+        );
+        check(
+            &c,
+            "sitemap_reps",
+            &sitemap_reps(),
+            &["posts_by_date", "posts_group_lang"],
+            false,
+        );
+        let reps = listing_from(ReaderFilter::Reps("en")).unwrap();
+        check(
+            &c,
+            "rows reps",
+            &rows(&reps),
+            &["posts_by_date", "posts_group_lang"],
+            false,
+        );
+        // The archive of a site in one language: a range of posts_by_date, a group probe per
+        // row in another language, and no scan of `posts`.
+        let year = listing_from(ReaderFilter::YearReps(2024, "en")).unwrap();
+        check(
+            &c,
+            "count year reps",
+            &count(&year),
+            &["posts_by_date", "posts_group_lang"],
+            false,
+        );
+        check(
+            &c,
+            "rows year reps",
+            &rows(&year),
+            &["posts_by_date", "posts_group_lang"],
+            false,
+        );
+        check(
+            &c,
+            "years reps",
+            &years_reps(),
+            &["posts_by_date", "posts_group_lang"],
+            true,
+        );
+        check(
+            &c,
+            "year counts reps",
+            &year_counts_reps(),
+            &["posts_by_date", "posts_group_lang"],
+            true,
+        );
+        // Neighbours: two LIMIT 1 walks that start at the post and stop at a representative.
+        check(
+            &c,
+            "neighbours reps",
+            &neighbours_reps(),
+            &["posts_by_date", "posts_group_lang"],
+            false,
+        );
+    }
+
+    /// The representative queries return what the rule says, on real SQLite: the fixture's groups
+    /// are an `en` and a `vi` row each (a vi row is a translation), so every group is listed
+    /// once, by its `en` row.
+    #[test]
+    fn representative_queries_keep_each_group_once() {
+        let c = db();
+        let count = |sql: &str, binds: &[Value]| -> usize {
+            let mut st = c.prepare(sql).unwrap();
+            st.query_map(params_from_iter(binds.iter().cloned()), |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+            .count()
+        };
+        let en = || Value::Text("en".into());
+        // 2,000 rows, a draft every 10th, a page every 50th: 1,800 published, 1,764 posts; the
+        // `en` rows (odd i) are 900 groups' worth, none a draft (drafts are even i).
+        let feed = count(&feed_reps(), &[en(), en(), Value::Integer(5000)]);
+        let en_posts = (1..=2000)
+            .filter(|i| i % 2 == 1 && i % 50 != 0 && i % 10 != 0)
+            .count();
+        assert_eq!(feed, en_posts, "one row per group, in en");
+        let map = count(
+            &sitemap_reps(),
+            &[
+                en(),
+                en(),
+                Value::Integer(5000),
+                en(),
+                en(),
+                Value::Integer(5000),
+            ],
+        );
+        let en_pages = (1..=2000).filter(|i| i % 2 == 1 && i % 50 == 0).count();
+        assert_eq!(map, en_posts + en_pages);
+        // The archive counts each group once too: the year counts add up to the same posts.
+        let (from, to) = (Value::Integer(i64::MIN), Value::Integer(i64::MAX));
+        let mut st = c.prepare(&year_counts_reps()).unwrap();
+        let total: i64 = st
+            .query_map(
+                params_from_iter([from.clone(), to.clone(), en(), en()]),
+                |r| r.get::<_, i64>(1),
+            )
+            .unwrap()
+            .map(Result::unwrap)
+            .sum();
+        assert_eq!(total, i64::try_from(en_posts).unwrap(), "one row per group");
+        // Every group has an en row here, so the neighbours of one are en rows.
+        let side = [en(), en(), Value::Integer(2)];
+        let both = [side.clone(), side].concat();
+        let mut st = c.prepare(&neighbours_reps()).unwrap();
+        let langs: Vec<String> = st
+            .query_map(params_from_iter(both), |r| r.get::<_, String>(1))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(
+            !langs.is_empty() && langs.iter().all(|l| l == "en"),
+            "{langs:?}"
+        );
+        let link = |slug: &str| -> Option<String> {
+            c.query_row(
+                REP_LINK,
+                [Value::Text("vi".into()), Value::Text(slug.into()), en()],
+                |r| r.get(1),
+            )
+            .ok()
+        };
+        // vi row 4 (group 2) stands behind en row 3.
+        assert_eq!(link("s4").as_deref(), Some("s3"));
+        assert_eq!(link("s1"), None, "an en row is not at (vi, slug)");
     }
 
     #[test]
@@ -1493,7 +1807,12 @@ pub(super) mod plans {
             ReaderFilter::Tag(TagId(k), l)
             | ReaderFilter::Series(SeriesId(k), l)
             | ReaderFilter::Author(plumblog_model::UserId(k), l) => (l, Some(k)),
-            ReaderFilter::Lang(_) | ReaderFilter::Year(_) => unreachable!("not a grouped listing"),
+            ReaderFilter::Lang(_)
+            | ReaderFilter::Year(_)
+            | ReaderFilter::Reps(_)
+            | ReaderFilter::YearReps(..) => {
+                unreachable!("not a grouped listing")
+            }
         };
         let g = grouped(f).unwrap();
         let mut st = c.prepare(GROUPED_COUNT).unwrap();

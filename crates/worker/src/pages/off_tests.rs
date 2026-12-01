@@ -1,0 +1,462 @@
+//! A site in one language (`multilang` off), over the in-memory store: every reader page lists
+//! each translation group once, by its main-language post else its original, at `/<slug>`;
+//! `/<lang>/...` redirects; and the translations are invisible, byte for byte.
+//! tools/worker-test/multilang-off-reader.test.mjs runs the same on D1.
+
+use super::db::Db;
+use super::tests_support::run;
+use super::{Outcome, comment_target, render};
+use plumblog_model::{PostId, UserId};
+use plumblog_store::memory::MemoryStore;
+use plumblog_store::{
+    CommentStatus, CommentStore, NewComment, NewSeries, NewUser, PostKind, PostStatus, PostStore,
+    SavePost, SettingsStore, TaxonomyStore, UserStore,
+};
+
+type Got = (u16, String);
+
+fn get(db: &MemoryStore, path: &str) -> Got {
+    get_q(db, path, "")
+}
+
+fn get_q(db: &MemoryStore, path: &str, query: &str) -> Got {
+    match run(render(&Db(db), &Db(db), &Db(db), path, query)).unwrap() {
+        Outcome::Page { status, body, .. } => (status, body),
+        Outcome::Redirect(to) | Outcome::Stored(to) => (301, to),
+        Outcome::TempRedirect(to) => (302, to),
+    }
+}
+
+struct Fixture {
+    db: MemoryStore,
+    author: UserId,
+    tag: plumblog_model::TagId,
+    series: plumblog_model::SeriesId,
+}
+
+impl Fixture {
+    fn post(
+        &self,
+        lang: &str,
+        slug: &str,
+        at: i64,
+        group: Option<PostId>,
+        kind: PostKind,
+    ) -> PostId {
+        let tagged = kind == PostKind::Post;
+        run(self.db.save_post(SavePost {
+            id: None,
+            expected_version: None,
+            translation_group: group,
+            kind,
+            lang: lang.to_owned(),
+            slug: slug.to_owned(),
+            status: PostStatus::Published,
+            published_at: Some(at * 1000),
+            author_id: self.author,
+            title: format!("Title {slug}"),
+            markdown: String::new(),
+            html: format!("<p>Body of {slug} with plum</p>"),
+            toc_json: "[]".to_owned(),
+            excerpt: format!("Excerpt of {slug}"),
+            excerpt_auto: Some(false),
+            word_count: 5,
+            reading_minutes: 1,
+            pinned: slug == "m3",
+            comments_enabled: matches!(slug, "m4" | "ban-goc"),
+            cover_media_id: None,
+            series_id: tagged.then_some(self.series),
+            series_position: tagged.then_some(at),
+            tag_ids: if tagged { vec![self.tag] } else { Vec::new() },
+            media_ids: Vec::new(),
+            search_text: format!("plum {slug}"),
+            revision: None,
+            client_id: None,
+            now: at * 1000,
+        }))
+        .unwrap()
+    }
+}
+
+/// Main language `en`, `multilang` off, 2 per page, `site_languages` kept (vi, fr). Main posts
+/// `m1`..`m5` (`m3` pinned), a page `about`, and a Vietnamese post `ban-goc` with no English
+/// version. With `translations`: `m1-vi`, `m2-fr`, `about-vi` and a French translation of
+/// `ban-goc`, all saved after the rest so the others keep their ids.
+fn site(translations: bool) -> Fixture {
+    let db = MemoryStore::default();
+    for (k, v) in [
+        ("site_title", "\"Plum\""),
+        ("site_lang", "\"en\""),
+        ("site_languages", "[\"vi\",\"fr\"]"),
+        ("multilang", "\"off\""),
+        ("site_per_page", "2"),
+        ("origin", "\"https://blog.test\""),
+        // With the origin, a comment form on every post that takes comments.
+        ("turnstile_site_key", "\"key\""),
+    ] {
+        run(db.put_setting(k, v, 1)).unwrap();
+    }
+    let author = run(db.create_user(NewUser {
+        login: "alice".into(),
+        slug: "alice".into(),
+        display_name: "Alice".into(),
+        bio: String::new(),
+        role: plumblog_model::Role::Owner,
+        password_hash: None,
+        created_at: 0,
+    }))
+    .unwrap();
+    let tag = run(db.ensure_tag("t", "T")).unwrap();
+    let series = run(db.create_series(NewSeries {
+        slug: "s".into(),
+        title: "S".into(),
+        description: String::new(),
+    }))
+    .unwrap();
+    let f = Fixture {
+        db,
+        author,
+        tag,
+        series,
+    };
+    let post = PostKind::Post;
+    let ids: Vec<PostId> = (1..=5)
+        .map(|i| f.post("en", &format!("m{i}"), 1000 + i * 100, None, post))
+        .collect();
+    let about = f.post("en", "about", 1050, None, PostKind::Page);
+    let origin = f.post("vi", "ban-goc", 1250, None, post);
+    for on in [ids[3], origin] {
+        run(f.db.add_comment(NewComment {
+            post_id: on,
+            parent_id: None,
+            author_name: "Reader".into(),
+            body: "Nice".into(),
+            body_html: Some("<p>Nice</p>\n".into()),
+            status: CommentStatus::Approved,
+            created_at: 1_500_000,
+        }))
+        .unwrap();
+    }
+    if translations {
+        f.post("vi", "m1-vi", 1110, Some(ids[0]), post);
+        f.post("fr", "m2-fr", 1210, Some(ids[1]), post);
+        f.post("vi", "about-vi", 1060, Some(about), PostKind::Page);
+        f.post("fr", "ban-goc-fr", 1260, Some(origin), post);
+    }
+    f
+}
+
+#[test]
+fn the_representative_is_served_at_the_plain_url() {
+    let db = site(true).db;
+    // An original with no main-language version: the chrome is the site's, the text keeps its
+    // own `lang`, and nothing says it is another language's.
+    let (status, html) = get(&db, "/ban-goc");
+    assert_eq!(status, 200);
+    assert!(html.contains("<html lang=\"en\""), "{html}");
+    assert!(html.contains("<article lang=\"vi\">"));
+    assert!(html.contains("<link rel=\"canonical\" href=\"https://blog.test/ban-goc\">"));
+    for gone in [
+        "noindex",
+        "class=\"untranslated\"",
+        "hreflang",
+        "class=\"langs\"",
+    ] {
+        assert!(!html.contains(gone), "{gone} on an original");
+    }
+    // A main-language post with translations is just a post.
+    let (status, html) = get(&db, "/m1");
+    assert_eq!(status, 200);
+    assert!(!html.contains("hreflang") && !html.contains("/vi/"));
+    // A translation, or a page's, is no page of its own while the site is in one language.
+    assert_eq!(get(&db, "/m1-vi").0, 404);
+    assert_eq!(get(&db, "/ban-goc-fr").0, 404);
+    assert_eq!(get(&db, "/about-vi").0, 404);
+    assert_eq!(get(&db, "/about").0, 200);
+}
+
+#[test]
+fn lists_link_the_plain_url_and_carry_no_language_mark() {
+    let db = site(true).db;
+    for path in ["/", "/page/2", "/tag/t", "/series/s", "/author/alice"] {
+        let (status, html) = get(&db, path);
+        assert_eq!(status, 200, "{path}");
+        for gone in [
+            "/vi/",
+            "/fr/",
+            "class=\"lang-badge\"",
+            "hreflang",
+            "class=\"langs\"",
+        ] {
+            assert!(!html.contains(gone), "{path}: {gone}");
+        }
+        assert!(!html.contains("m1-vi") && !html.contains("m2-fr"), "{path}");
+    }
+    // The original is listed once, at its plain URL, and is its own text's language.
+    let home = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
+    assert_eq!(home.matches("href=\"/ban-goc\"").count(), 1);
+    assert!(home.contains("<h3 class=\"entry-title\" lang=\"vi\">Title ban-goc</h3>"));
+    // The post page: related posts, series and neighbours link plain URLs too.
+    let page = get(&db, "/m4").1;
+    assert!(!page.contains("/vi/") && !page.contains("/fr/"));
+    assert!(page.contains("href=\"/m3\"") && page.contains("href=\"/m5\""));
+}
+
+#[test]
+fn language_prefixed_urls_redirect_without_the_prefix() {
+    let db = site(true).db;
+    let moved = |path: &str| get(&db, path);
+    for (from, to) in [
+        // A post goes to its group's representative, whatever slug it was asked by.
+        ("/vi/m1-vi", "/m1"),
+        ("/fr/m2-fr", "/m2"),
+        ("/vi/ban-goc", "/ban-goc"),
+        ("/fr/ban-goc-fr", "/ban-goc"),
+        ("/vi/about-vi", "/about"),
+        ("/en/m1", "/m1"),
+        // Everything else is the same path without the prefix.
+        ("/vi/", "/"),
+        ("/vi/page/1", "/"),
+        ("/vi/page/2", "/page/2"),
+        ("/vi/tag/t", "/tag/t"),
+        ("/vi/tag/t/page/2", "/tag/t/page/2"),
+        ("/vi/tag/t/page/1", "/tag/t"),
+        ("/fr/series/s", "/series/s"),
+        ("/vi/author/alice", "/author/alice"),
+        ("/vi/tag", "/tag"),
+        ("/vi/series", "/series"),
+        ("/vi/feed.xml", "/feed.xml"),
+        ("/vi/rss.xml", "/rss.xml"),
+        ("/vi/feed.json", "/feed.json"),
+        ("/vi/search", "/search"),
+    ] {
+        assert_eq!(moved(from), (301, to.to_owned()), "{from}");
+    }
+    assert_eq!(
+        get_q(&db, "/vi/search", "plum pie"),
+        (301, "/search?q=plum+pie".to_owned())
+    );
+    // No such post, in any language: a 404, not a guess.
+    assert_eq!(get(&db, "/vi/nope").0, 404);
+    assert_eq!(get(&db, "/xx/m1-vi").0, 404);
+    // `/abc/` stays a trailing-slash form of the post `abc`.
+    assert_eq!(get(&db, "/m1/"), (301, "/m1".to_owned()));
+}
+
+#[test]
+fn feeds_sitemap_and_llms_list_the_representatives() {
+    let db = site(true).db;
+    for path in ["/feed.xml", "/rss.xml", "/feed.json", "/llms.txt"] {
+        let (status, body) = get(&db, path);
+        assert_eq!(status, 200, "{path}");
+        assert!(body.contains("https://blog.test/ban-goc"), "{path}");
+        assert!(body.contains("https://blog.test/m5"), "{path}");
+        for gone in ["m1-vi", "m2-fr", "ban-goc-fr", "/vi/", "/fr/"] {
+            assert!(!body.contains(gone), "{path}: {gone}");
+        }
+    }
+    let (_, map) = get(&db, "/sitemap.xml");
+    assert!(map.contains("https://blog.test/ban-goc") && map.contains("https://blog.test/about"));
+    for gone in ["m1-vi", "m2-fr", "about-vi", "/vi/", "xhtml:link"] {
+        assert!(!map.contains(gone), "sitemap: {gone}");
+    }
+}
+
+#[test]
+fn search_lists_the_representatives_at_plain_urls() {
+    let db = site(true).db;
+    let (status, html) = get_q(&db, "/search", "plum");
+    assert_eq!(status, 200);
+    assert!(html.contains("href=\"/ban-goc\"") && html.contains("href=\"/m1\""));
+    assert!(
+        !html.contains("m1-vi") && !html.contains("/vi/") && !html.contains("class=\"lang-badge\"")
+    );
+}
+
+/// Translations never show: a site whose other-language posts are all translations of main
+/// posts is, on every reader page, the site that never had them.
+#[test]
+fn translations_leave_no_trace_on_any_reader_page() {
+    let with = site(true).db;
+    let without = site(false).db;
+    let pages = [
+        ("/", ""),
+        ("/page/2", ""),
+        ("/page/3", ""),
+        ("/tag/t", ""),
+        ("/tag/t/page/2", ""),
+        ("/series/s", ""),
+        ("/author/alice", ""),
+        ("/tag", ""),
+        ("/series", ""),
+        ("/archive", ""),
+        ("/archive/1970", ""),
+        ("/archive/1970/page/2", ""),
+        ("/archive/1970/page/3", ""),
+        ("/m1", ""),
+        ("/m4", ""),
+        ("/about", ""),
+        ("/ban-goc", ""),
+        ("/search", "plum"),
+        ("/feed.xml", ""),
+        ("/rss.xml", ""),
+        ("/feed.json", ""),
+        ("/sitemap.xml", ""),
+        ("/llms.txt", ""),
+        ("/robots.txt", ""),
+        ("/nope", ""),
+        ("/vi/nope", ""),
+        ("/page/9", ""),
+    ];
+    for (path, q) in pages {
+        let (a, b) = (get_q(&with, path, q), get_q(&without, path, q));
+        assert_eq!(a.0, b.0, "{path}: status");
+        assert!(
+            a.1 == b.1,
+            "{path}: body differs\n--- with\n{}\n--- without\n{}",
+            a.1,
+            b.1
+        );
+    }
+}
+
+/// While `by_lang`, the same site still marks, links and lists other languages as before.
+#[test]
+fn by_lang_keeps_prefixed_urls_and_marks() {
+    let f = site(true);
+    run(f.db.put_setting("multilang", "\"by_lang\"", 2)).unwrap();
+    let db = f.db;
+    assert_eq!(get(&db, "/ban-goc").0, 404);
+    let (status, html) = get(&db, "/vi/ban-goc");
+    assert_eq!(status, 200);
+    assert!(html.contains("<html lang=\"vi\""));
+    assert_eq!(get(&db, "/vi/m1-vi").0, 200);
+    let home = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
+    assert!(home.contains("href=\"/vi/ban-goc\""));
+    assert!(home.contains("class=\"lang-badge\""));
+    assert!(home.contains("hreflang=\"vi\""));
+}
+
+/// Same slug in different groups (the settings clash check refuses turning off then, so only a
+/// later write reaches it): the reader keeps the clash check's rule. The main language's row
+/// wins, whatever its kind; between originals in other languages the smaller id does.
+#[test]
+fn a_shared_slug_resolves_by_the_clash_rule() {
+    let f = site(false);
+    let page = |lang: &str, at: i64| f.post(lang, "dup", at, None, PostKind::Page);
+    let fr_page = page("fr", 1300);
+    let vi_page = page("vi", 1310);
+    let html = get(&f.db, "/dup").1;
+    assert!(html.contains("Title dup"));
+    let body = |id| run(f.db.get_post(id)).unwrap().lang;
+    // Two originals: the first written (the fr page) stands at `/dup`.
+    assert!(html.contains("<article lang=\"fr\">"), "{html}");
+    assert_eq!((body(fr_page), body(vi_page)), ("fr".into(), "vi".into()));
+    // A main-language post with the slug takes it over, as the clash check's listing does.
+    f.post("en", "dup", 1320, None, PostKind::Post);
+    assert!(!get(&f.db, "/dup").1.contains("<article lang=\"fr\">"));
+}
+
+/// The archive lists each group once, by its representative, at its plain URL, and counts and
+/// years follow: a year holding only translations is not one.
+#[test]
+fn the_archive_lists_the_representatives() {
+    let f = site(true);
+    // A translation published in 2005 (ms), the only post of that year.
+    let en = run(f.db.find_post("en", "m5")).unwrap().unwrap();
+    f.post(
+        "vi",
+        "m5-vi",
+        1_104_537_600 + 5,
+        Some(en.translation_group),
+        PostKind::Post,
+    );
+    let db = f.db;
+    let index = get(&db, "/archive").1;
+    assert!(index.contains("href=\"/archive/1970\""), "{index}");
+    assert!(!index.contains("/archive/2005"), "{index}");
+    // 5 main posts and the original: the translations are not counted.
+    assert!(index.contains('6'), "{index}");
+    let mut seen = String::new();
+    for path in [
+        "/archive/1970",
+        "/archive/1970/page/2",
+        "/archive/1970/page/3",
+    ] {
+        let (status, html) = get(&db, path);
+        assert_eq!(status, 200, "{path}");
+        assert!(!html.contains("/vi/") && !html.contains("/fr/"), "{path}");
+        for gone in ["m1-vi", "m5-vi", "m2-fr", "ban-goc-fr"] {
+            assert!(!html.contains(gone), "{path}: {gone}");
+        }
+        seen += &html;
+    }
+    assert_eq!(seen.matches("href=\"/ban-goc\"").count(), 1);
+    assert_eq!(get(&db, "/archive/1970/page/4").0, 404);
+    assert_eq!(get(&db, "/archive/2005").0, 404);
+}
+
+/// Neighbours and related posts are the representatives, whatever their language: an original
+/// in another language has them, and sits between main posts in theirs.
+#[test]
+fn neighbours_and_related_follow_the_representatives() {
+    let db = site(true).db;
+    // `ban-goc` (1250) lies between m2 (1200) and m3 (1300).
+    let page = get(&db, "/ban-goc").1;
+    assert!(page.contains("class=\"prev\" href=\"/m2\""), "{page}");
+    assert!(page.contains("class=\"next\" href=\"/m3\""), "{page}");
+    let related = page.split("class=\"related\"").nth(1).unwrap_or_default();
+    assert!(
+        related.contains("href=\"/m"),
+        "related of an original: {page}"
+    );
+    // The translations between them are not neighbours.
+    assert!(!page.contains("m1-vi") && !page.contains("m2-fr"));
+    // And the original is the older neighbour of the next main post.
+    let m3 = get(&db, "/m3").1;
+    assert!(m3.contains("class=\"prev\" href=\"/ban-goc\""), "{m3}");
+    let m2 = get(&db, "/m2").1;
+    assert!(m2.contains("class=\"next\" href=\"/ban-goc\""), "{m2}");
+}
+
+/// Comments go through `/<slug>/comments`, for any representative: the form posts there, and
+/// the comment route finds the post the page shows. Nothing else takes one.
+#[test]
+fn comments_resolve_through_the_representative() {
+    let db = site(true).db;
+    for (slug, lang) in [("ban-goc", "vi"), ("m4", "en")] {
+        let html = get(&db, &format!("/{slug}")).1;
+        assert!(
+            html.contains(&format!("action=\"/{slug}/comments\"")),
+            "{slug}: {html}"
+        );
+        assert!(html.contains("<p>Nice</p>"), "{slug}");
+        let target = run(comment_target(&db, None, slug)).unwrap();
+        let id = run(db.find_post(lang, slug)).unwrap().unwrap().id;
+        assert_eq!(target, Some((id, true)), "{slug}");
+    }
+    // A translation is no page of its own, so it takes no comment; neither does a prefixed form.
+    for (lang, slug) in [
+        (None, "m1-vi"),
+        (None, "ban-goc-fr"),
+        (Some("vi"), "ban-goc"),
+    ] {
+        assert_eq!(
+            run(comment_target(&db, lang, slug)).unwrap(),
+            None,
+            "{lang:?} {slug}"
+        );
+    }
+    // A representative whose own switch is off is found, but closed.
+    let (id, open) = run(comment_target(&db, None, "m1")).unwrap().unwrap();
+    assert!(!open);
+    assert_eq!(id, run(db.find_post("en", "m1")).unwrap().unwrap().id);
+    // By language the form is where it was: the prefixed address of an original.
+    run(db.put_setting("multilang", "\"by_lang\"", 2)).unwrap();
+    assert!(run(comment_target(&db, None, "ban-goc")).unwrap().is_none());
+    assert!(
+        run(comment_target(&db, Some("vi"), "ban-goc"))
+            .unwrap()
+            .is_some()
+    );
+}

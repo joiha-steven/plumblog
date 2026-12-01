@@ -59,5 +59,47 @@ refuses anything else (400 `settings.multilang_invalid`).
 - No third "one site, every language mixed" mode: with listings showing each group once it would
   list exactly what off lists, so it would only be a second name for off.
 
-Not yet (later work): reader routing and redirects while off, badges, feeds and sitemap, and the
-post rules (a new post's language and slug while off).
+## Off: reader
+
+- **Representative** of a group, for the main language: its published row of that kind in the main
+  language, else the published row with the smallest id (original), whatever its language. Posts
+  and pages each follow it among their own kind (the rule of the slug-clash check). A group is
+  listed, linked and served by it only.
+- `/<slug>`: the main-language row with that slug, else a representative in another language with
+  that slug; the main language wins when two groups share the slug. One statement
+  (`reader_post_rep`): a `posts_lang_slug` seek per language (a loose index scan finds the
+  languages, a few rows) and a `posts_group_lang` probe per candidate; no scan, no new index. Chrome
+  is the main language's, the article keeps its own `lang`; no notice, `noindex`, hreflang, badge
+  or switcher (`Site.mark_languages` false; by_lang sets it true, so its output is the same bytes).
+  A translation's slug is a 404.
+- `/<xx>/<slug>` (`xx` not the main language): 301 to `/<slug>` of the representative of that
+  post's group (`reader_rep_link`, one statement), 404 when there is no such post. Every other
+  `/<xx>/...` (home, `/page/N`, tag, series, author, `/tag`, `/series`, search with its query,
+  feeds) is a 301 to the same path without the prefix, built from the path (`unprefixed`), never a
+  `redirects` row, so nothing is written and turning by_lang back on needs no cleanup. `/abc/`
+  stays the trailing-slash form of a post `abc`.
+- Links: `Settings::post_url` is `/<slug>` while off, so lists, related, neighbours, feeds, sitemap,
+  JSON-LD, search and the canonical agree. A representative's tag, series and author links follow
+  the existing unlisted-language rule.
+- Feeds, sitemap and `llms.txt` list the representatives (`ReaderFilter::Reps`, `reader_feed_reps`,
+  `reader_sitemap_reps`: an ordered walk of `posts_by_date` with a group probe for rows in other
+  languages), not the strict main-language rows by_lang keeps. Search was already by group.
+- Frozen rows stay unread: the only listing rows read are the main language's, and the walks above
+  read `posts` only.
+- Archive: `/archive/<year>` lists and `/archive` counts the representatives only
+  (`ReaderFilter::YearReps`, `reader_years_reps`, `reader_year_counts_reps`; `Settings::reps()`
+  picks them), so a year with translations alone is not a year and every row links `/<slug>`.
+  Each is one ordered range of `posts_by_date` with a `posts_group_lang` probe per row in another
+  language (`represents`), no scan of `posts`; by_lang still lists every row.
+- Prev/next and related posts: among the representatives whatever their language
+  (`reader_neighbours_reps`, `reader_related_reps`), so an original in another language has both
+  and sits between the main posts around it. Neighbours are two LIMIT 1 walks of `posts_by_date`
+  that stop at the first representative; related keeps the tag-bounded candidates of by_lang and
+  filters them by `represents`.
+- Comments: the form posts to `/<slug>/comments` for any representative. `comment_target` finds
+  the post through `reader_post_rep`; a translation and every `/<lang>/<slug>/comments` is a 404.
+  Webhook and moderation links (`PostUrls::url`) keep `/<lang>/<slug>`: for a translation `/<slug>`
+  would name another post, and the redirect resolves the rest.
+
+Not yet (later work): the post rules (a new post's language and slug
+while off).

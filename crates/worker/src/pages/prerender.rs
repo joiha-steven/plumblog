@@ -250,11 +250,12 @@ async fn prerender(
     }
     let db = Db(store);
     let posts = match db.settings().await {
-        Ok(s) => match db.feed(&s.lang, PRERENDER_POSTS).await {
-            Ok(posts) => posts
-                .iter()
-                .map(|p| routes::post_in(&p.lang, &s.lang, &p.slug))
-                .collect(),
+        Ok(s) => match if s.one_language() {
+            db.feed_reps(&s.lang, PRERENDER_POSTS).await
+        } else {
+            db.feed(&s.lang, PRERENDER_POSTS).await
+        } {
+            Ok(posts) => posts.iter().map(|p| s.post_url(&p.lang, &p.slug)).collect(),
             Err(e) => {
                 report.fail("newest posts", &e);
                 Vec::new()

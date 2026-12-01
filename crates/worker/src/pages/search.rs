@@ -3,7 +3,8 @@
 //! sharing a key renders the same page (`tools/worker-test/search-cache.test.mjs`).
 //! The FTS query is built by `plumblog_store::search::to_fts_query`, which quotes every word.
 
-use super::{PageResult, Pages, routes};
+use super::source::Settings;
+use super::{PageResult, Pages};
 use plumblog_markdown::Rendered;
 use plumblog_render::{Body, Post};
 use plumblog_store::{PostSummary, search};
@@ -56,10 +57,7 @@ impl<S: super::source::ReaderSource> Pages<'_, S> {
         };
         let more = found.len() > RESULT_LIMIT;
         found.truncate(RESULT_LIMIT);
-        let posts: Vec<Post> = found
-            .iter()
-            .map(|s| to_render(s, &self.settings.lang))
-            .collect();
+        let posts: Vec<Post> = found.iter().map(|s| to_render(s, self.settings)).collect();
         let refs: Vec<&Post> = posts.iter().collect();
         self.render_in(
             lang,
@@ -75,9 +73,9 @@ impl<S: super::source::ReaderSource> Pages<'_, S> {
 }
 
 /// A search hit as a list entry. Tags are left out: their names would cost a second query.
-fn to_render(s: &PostSummary, default_lang: &str) -> Post {
+fn to_render(s: &PostSummary, settings: &Settings) -> Post {
     Post {
-        url: routes::post_in(&s.lang, default_lang, &s.slug),
+        url: settings.post_url(&s.lang, &s.slug),
         title: s.title.clone(),
         lang: s.lang.clone(),
         // The store keeps milliseconds; pages use seconds.

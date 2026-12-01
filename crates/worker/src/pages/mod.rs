@@ -24,7 +24,8 @@ use plumblog_render::{
     ThemeError, YearItem,
 };
 use plumblog_store::{
-    PostKind, PostStatus, PostStore, READER_MAX_OFFSET, SettingsStore, comment, other_spelling,
+    PostKind, PostStatus, PostStore, READER_MAX_OFFSET, ReaderStore, SettingsStore, comment,
+    other_spelling,
 };
 use routes::Route;
 use search::SearchSource;
@@ -893,6 +894,11 @@ async fn route(
         all_presence: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();
+    if settings.one_language()
+        && let Some(outcome) = p.unprefixed(&parsed, path, query).await?
+    {
+        return Ok(outcome);
+    }
     let mut form_only = false;
     let page = match parsed {
         Route::Redirect(to) => return Ok(Outcome::Redirect(to)),
@@ -942,12 +948,7 @@ async fn route(
             p.lang_search(search, ext, query, &l, &mut form_only)
                 .await?
         }
-        Route::Feed { lang, format } => {
-            return Ok(match p.feed(&settings, lang.as_deref(), format).await? {
-                Some(body) => doc(format.content_type(), body),
-                None => p.missing(path).await?,
-            });
-        }
+        Route::Feed { lang, format } => return p.feed_outcome(path, lang.as_deref(), format).await,
         Route::Sitemap => return Ok(doc(docs::XML, p.sitemap(&settings).await?)),
         Route::Robots => return Ok(doc(docs::TEXT, docs::robots(origin))),
         Route::Llms => return Ok(doc(docs::TEXT, p.llms(&settings).await?)),
@@ -1321,7 +1322,7 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// A stored post as the theme shows it: URLs follow the language rule (the default
     /// language at the root), and the hreflang alternates are its translations.
     fn to_render(&self, p: &StoredPost) -> Post {
-        to_render(p, &self.settings.lang)
+        to_render(p, self.settings)
     }
 
     /// Page `n` of the home of `lang`: the default language's at `/`, another site
@@ -1404,10 +1405,97 @@ impl<S: ReaderSource> Pages<'_, S> {
     }
 
     async fn post(&self, lang: &str, slug: &str, ext: &impl ExtSource) -> PageResult {
+        let s = self.settings;
+        // One language: the page is the group's representative, in the site's language chrome
+        // (an original written elsewhere keeps the `lang` of its own text).
+        if s.one_language() && lang == s.lang {
+            let Some(n) = self.src.post_rep(lang, slug).await.map_err(err)? else {
+                return Ok(None);
+            };
+            return self.post_page(n, lang, ext).await;
+        }
         let Some(n) = self.src.post(lang, slug).await.map_err(err)? else {
             return Ok(None);
         };
         self.post_page(n, lang, ext).await
+    }
+
+    /// A feed, or the 404 of a language that has none.
+    async fn feed_outcome(
+        &self,
+        path: &str,
+        lang: Option<&str>,
+        format: routes::FeedFormat,
+    ) -> std::result::Result<Outcome, String> {
+        match self.feed(self.settings, lang, format).await? {
+            Some(body) => Ok(doc(format.content_type(), body)),
+            None => self.missing(path).await,
+        }
+    }
+
+    /// While `multilang` is off, a request whose path names a language other than the site's:
+    /// the same page without the prefix, computed from the path (no `redirects` row). A post
+    /// goes to its group's representative, or is a 404 when there is none. `None` for a path
+    /// that is not such a request.
+    async fn unprefixed(
+        &self,
+        route: &Route,
+        path: &str,
+        query: &str,
+    ) -> std::result::Result<Option<Outcome>, String> {
+        let main = self.settings.lang.as_str();
+        let to = match route {
+            Route::LangHome { lang, page } if lang != main => {
+                // `/abc/` may be the main language's post `abc` with a trailing slash.
+                if *page == 1 && self.src.post_exists(main, lang).await.map_err(err)? {
+                    routes::post(lang)
+                } else {
+                    routes::home_page(*page)
+                }
+            }
+            Route::LangFirstPage { lang } if lang != main => routes::home_page(1),
+            Route::Tag {
+                lang: Some(l),
+                slug,
+                page,
+            } if l != main => routes::tag_in(main, main, slug, *page),
+            Route::Series {
+                lang: Some(l),
+                slug,
+                page,
+            } if l != main => routes::series_in(main, main, slug, *page),
+            Route::Author {
+                lang: Some(l),
+                slug,
+                page,
+            } if l != main => routes::author_in(main, main, slug, *page),
+            Route::TaxonFirstPage { kind, lang, slug } if lang != main => match kind {
+                routes::Taxon::Tag => routes::tag_in(main, main, slug, 1),
+                routes::Taxon::Series => routes::series_in(main, main, slug, 1),
+                routes::Taxon::Author => routes::author_in(main, main, slug, 1),
+            },
+            Route::TaxonIndex {
+                kind,
+                lang: Some(l),
+            } if l != main => routes::taxon_index_in(*kind, main, main),
+            Route::Search { lang: Some(l) } if l != main => search_redirect(query),
+            Route::Feed {
+                lang: Some(l),
+                format,
+            } if l != main => routes::feed(None, *format),
+            Route::Post {
+                lang: Some(l),
+                slug,
+            } if l != main => {
+                let found = self.src.rep_slug(main, l, slug).await.map_err(err)?;
+                return match found {
+                    Some(rep) => Ok(Some(Outcome::Redirect(routes::post(&rep)))),
+                    None => self.missing(path).await.map(Some),
+                };
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(Outcome::Redirect(to)))
     }
 
     /// The post at `/<lang>/<slug>`, else the not-translated page ([`Pages::untranslated`]).
@@ -1491,7 +1579,16 @@ impl<S: ReaderSource> Pages<'_, S> {
             None
         } else {
             match ext.comments(&n.post, &self.settings.lang).await {
-                Ok(c) => c,
+                // The form posts where the post is served: `/<slug>` while off.
+                Ok(c) => c.map(|mut c| {
+                    if self.settings.one_language() {
+                        c.action_url = format!(
+                            "{}/comments",
+                            self.settings.post_url(&n.post.lang, &n.post.slug)
+                        );
+                    }
+                    c
+                }),
                 Err(e) => {
                     warn(&format!("comments.read_failed slug={slug} detail={e}"));
                     self.complete.set(false);
@@ -1504,7 +1601,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             .iter()
             .map(|r| RelatedPost {
                 title: r.title.clone(),
-                url: routes::post_in(&r.lang, &self.settings.lang, &r.slug),
+                url: self.settings.post_url(&r.lang, &r.slug),
                 published_at: r.published_at,
             })
             .collect();
@@ -1801,9 +1898,14 @@ impl<S: ReaderSource> Pages<'_, S> {
             return Ok(None);
         };
         // Paged like home: storage work per request stays bounded however busy a year was.
+        let filter = if self.settings.one_language() {
+            Filter::YearReps(year, &self.settings.lang)
+        } else {
+            Filter::Year(year)
+        };
         let slice = self
             .src
-            .posts(Filter::Year(year), offset, self.per)
+            .posts(filter, offset, self.per)
             .await
             .map_err(err)?;
         if slice.posts.is_empty() {
@@ -1813,7 +1915,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         let refs: Vec<&Post> = posts.iter().collect();
         let years = self
             .src
-            .years()
+            .years(self.settings.reps())
             .await
             .map_err(err)?
             .into_iter()
@@ -1956,7 +2058,7 @@ impl<S: ReaderSource> Pages<'_, S> {
     async fn archive_index(&self) -> PageResult {
         let years: Vec<YearItem> = self
             .src
-            .year_counts()
+            .year_counts(self.settings.reps())
             .await
             .map_err(err)?
             .into_iter()
@@ -2056,11 +2158,13 @@ impl<S: ReaderSource> Pages<'_, S> {
 
 /// The stored post behind the reader page `/<slug>` (`lang` `None`) or `/<lang>/<slug>` and
 /// whether readers may comment on it now, for the comment route. Only what the page shows
-/// takes comments: a published post, the default language at the root only. 2 queries.
+/// takes comments: a published post, the default language at the root only. While `multilang`
+/// is off the root serves each group's representative, in whatever language, and there is no
+/// other form. 2 queries.
 ///
 /// # Errors
 /// A store read, as a detail for the log.
-pub(crate) async fn comment_target<S: PostStore + SettingsStore>(
+pub(crate) async fn comment_target<S: PostStore + SettingsStore + ReaderStore>(
     store: &S,
     lang: Option<&str>,
     slug: &str,
@@ -2069,8 +2173,22 @@ pub(crate) async fn comment_target<S: PostStore + SettingsStore>(
     if lang == Some(settings.lang.as_str()) {
         return Ok(None);
     }
-    let lang = lang.unwrap_or(&settings.lang);
-    let Some(post) = store.find_post(lang, slug).await.map_err(err)? else {
+    let found = if settings.one_language() {
+        match lang {
+            Some(_) => None,
+            None => store
+                .reader_post_rep(&settings.lang, slug)
+                .await
+                .map_err(err)?
+                .map(|r| r.post),
+        }
+    } else {
+        store
+            .find_post(lang.unwrap_or(&settings.lang), slug)
+            .await
+            .map_err(err)?
+    };
+    let Some(post) = found else {
         return Ok(None);
     };
     if post.status != PostStatus::Published || post.kind != PostKind::Post {
@@ -2162,12 +2280,14 @@ fn site(s: &Settings, lang: &str) -> Site {
                 })
                 .collect()
         },
+        mark_languages: !s.one_language(),
     }
 }
 
-fn to_render(p: &StoredPost, default_lang: &str) -> Post {
+fn to_render(p: &StoredPost, settings: &Settings) -> Post {
+    let default_lang = settings.lang.as_str();
     Post {
-        url: routes::post_in(&p.lang, default_lang, &p.slug),
+        url: settings.post_url(&p.lang, &p.slug),
         title: p.title.clone(),
         lang: p.lang.clone(),
         published_at: p.published_at,
@@ -2216,6 +2336,8 @@ mod author_tests;
 mod docs_tests;
 #[cfg(test)]
 mod index_tests;
+#[cfg(test)]
+mod off_tests;
 #[cfg(test)]
 mod options_tests;
 #[cfg(test)]

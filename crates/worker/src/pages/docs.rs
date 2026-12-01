@@ -267,11 +267,13 @@ impl<S: ReaderSource> Pages<'_, S> {
         if lang == Some(s.lang.as_str()) {
             return Ok(None);
         }
-        let stored = self
-            .src
-            .feed(lang.unwrap_or(&s.lang), FEED_LIMIT)
-            .await
-            .map_err(err)?;
+        // One language: the feed lists each group once, as the home does.
+        let stored = if s.one_language() {
+            self.src.feed_reps(&s.lang, FEED_LIMIT).await
+        } else {
+            self.src.feed(lang.unwrap_or(&s.lang), FEED_LIMIT).await
+        }
+        .map_err(err)?;
         if stored.is_empty() && lang.is_some() {
             return Ok(None);
         }
@@ -293,9 +295,14 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// Home, every post and page (with its language versions), tag, series, author and year pages.
     pub(super) async fn sitemap(&self, s: &Settings) -> std::result::Result<String, String> {
         // One read for every post (a dedicated query, not the listing's 100-row pages).
-        let posts = self.src.sitemap_posts(SITEMAP_LIMIT).await.map_err(err)?;
+        let posts = if s.one_language() {
+            self.src.sitemap_reps(&s.lang, SITEMAP_LIMIT).await
+        } else {
+            self.src.sitemap_posts(SITEMAP_LIMIT).await
+        }
+        .map_err(err)?;
         let more = posts.len() >= SITEMAP_LIMIT;
-        let url = |p: &SitemapPost| routes::post_in(&p.lang, &s.lang, &p.slug);
+        let url = |p: &SitemapPost| s.post_url(&p.lang, &p.slug);
         let homes = lang_homes(&posts, s);
         let names: Vec<String> = homes.iter().map(|(l, _)| l.clone()).collect();
         let home_alternates = |lang: &str| super::home_alternates(s, lang, &names);
@@ -329,7 +336,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         // The index pages, each only where it has something to list, read off the rows above
         // (no query): a language has the tag (series) index when it has a tag (series) page,
         // unless a post is stored at that address, which the page serves instead.
-        let years = self.src.years().await.map_err(err)?;
+        let years = self.src.years(s.reps()).await.map_err(err)?;
         let taken = |lang: &str, slug: &str| posts.iter().any(|p| p.lang == lang && p.slug == slug);
         for (kind, pages, slug) in [
             (routes::Taxon::Tag, &tags, "tag"),
@@ -372,11 +379,12 @@ impl<S: ReaderSource> Pages<'_, S> {
     }
 
     pub(super) async fn llms(&self, s: &Settings) -> std::result::Result<String, String> {
-        let slice = self
-            .src
-            .posts(Filter::Lang(&s.lang), 0, LLMS_LIMIT)
-            .await
-            .map_err(err)?;
+        let listed = if s.one_language() {
+            Filter::Reps(&s.lang)
+        } else {
+            Filter::Lang(&s.lang)
+        };
+        let slice = self.src.posts(listed, 0, LLMS_LIMIT).await.map_err(err)?;
         let posts = self.render_posts(&slice.posts);
         let refs: Vec<&Post> = posts.iter().collect();
         let paths =

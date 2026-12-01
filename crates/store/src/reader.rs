@@ -54,6 +54,15 @@ pub enum ReaderFilter<'a> {
     Year(i32),
     /// One language (feeds, llms.txt).
     Lang(&'a str),
+    /// Newest first, no pinning: each group once, by its representative for the language (the
+    /// rule above), whatever the representative's own language. What feeds and `llms.txt` list
+    /// while `multilang` is off, where the main language's listing is every group once. The
+    /// total is the home listing's.
+    Reps(&'a str),
+    /// [`ReaderFilter::Year`] keeping only the representatives for the language, as `Reps`
+    /// does for the whole site: the archive of a site in one language. The total is the count
+    /// of those.
+    YearReps(i32, &'a str),
 }
 
 /// The most tags of a post that [`ReaderStore::reader_related`] looks at (the post's first
@@ -273,6 +282,12 @@ pub trait ReaderStore {
     async fn reader_neighbours(&self, post: PostId) -> Result<ReaderNeighbours>;
     /// UTC years with a published post (kind `post`), newest first. 1 query.
     async fn reader_years(&self) -> Result<Vec<i32>>;
+    /// As [`ReaderStore::reader_years`], only years of a post that represents its group for
+    /// `main` (see [`ReaderStore::reader_post_rep`]). 1 query.
+    async fn reader_years_reps(&self, main: &str) -> Result<Vec<i32>>;
+    /// As [`ReaderStore::reader_neighbours`] among the representatives for `main`, whatever the
+    /// languages of `post` and of its neighbours: what a site in one language links. 1 query.
+    async fn reader_neighbours_reps(&self, post: PostId, main: &str) -> Result<ReaderNeighbours>;
     /// Every (tag, language) among `langs` with a published post (kind `post`): the tag pages
     /// that exist. Ordered by name, tag id, then the order of `langs`. 1 query; none for an
     /// empty list.
@@ -304,6 +319,27 @@ pub trait ReaderStore {
     /// Whether a published post or page exists at `/<lang>/<slug>`, nothing else read.
     /// 1 query.
     async fn reader_post_exists(&self, lang: &str, slug: &str) -> Result<bool>;
+    /// The post or page standing at `/<slug>` while `multilang` is off, `main` being the site
+    /// language: the published row in `main` with that slug, else a row in another language
+    /// with that slug that represents its group (the group has no published row of its kind
+    /// in `main` and this is the smallest id of them, as the listing rule says). Pages follow
+    /// the rule among pages, posts among posts. 1 query, by `posts_lang_slug` once per
+    /// language (never a scan).
+    async fn reader_post_rep(&self, main: &str, slug: &str) -> Result<Option<ReaderPost>>;
+    /// The link of the representative (as [`ReaderStore::reader_post_rep`]) of the group of the
+    /// published post or page at `/<lang>/<slug>`; `None` when there is none there. 1 query.
+    async fn reader_rep_link(
+        &self,
+        main: &str,
+        lang: &str,
+        slug: &str,
+    ) -> Result<Option<ReaderLink>>;
+    /// As [`ReaderStore::reader_feed`] for the representatives for `main` ([`ReaderFilter::Reps`]):
+    /// the newest groups once each, with bodies. 1 query.
+    async fn reader_feed_reps(&self, main: &str, limit: u32) -> Result<Vec<ReaderPost>>;
+    /// As [`ReaderStore::reader_sitemap`], keeping only the posts and pages that represent
+    /// their group for `main`. 1 query.
+    async fn reader_sitemap_reps(&self, main: &str, limit: u32) -> Result<Vec<ReaderSitemapRow>>;
     /// The `langs` that have at least one published post (kind `post`), in the order given:
     /// one `EXISTS` per language in a single statement, each stopping at its first row.
     /// 1 query; none for an empty list.
@@ -319,6 +355,9 @@ pub trait ReaderStore {
     /// UTC years with a published post (kind `post`, any language), newest first, with the
     /// post count. 1 query.
     async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>>;
+    /// As [`ReaderStore::reader_year_counts`], counting only the representatives for `main`.
+    /// 1 query.
+    async fn reader_year_counts_reps(&self, main: &str) -> Result<Vec<ReaderYearCount>>;
     /// For each of `langs` (in the order given): whether it has a published post with a tag,
     /// one in a series (exact, however old the post), and whether the site has any published
     /// post at all. 1 query; none for an empty list.
@@ -338,6 +377,14 @@ pub trait ReaderStore {
     /// its [`RELATED_PER_TAG`] last created posts (highest id) are candidates, so a tag on
     /// thousands of posts costs the same as one on forty. 1 query.
     async fn reader_related(&self, post: PostId, limit: u32) -> Result<Vec<ReaderRelated>>;
+    /// As [`ReaderStore::reader_related`] over the representatives for `main` (whatever their
+    /// language, never `post`'s own group): what a site in one language links. 1 query.
+    async fn reader_related_reps(
+        &self,
+        post: PostId,
+        main: &str,
+        limit: u32,
+    ) -> Result<Vec<ReaderRelated>>;
 }
 
 #[cfg(test)]

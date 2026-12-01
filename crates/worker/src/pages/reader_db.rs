@@ -18,8 +18,8 @@ use plumblog_model::{PostId, Result, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
     Media, ORIGIN_KEY, PostKind, PostSummary, ReaderFilter, ReaderLink, ReaderPost, ReaderRelated,
-    ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, RedirectHit, RedirectStore,
-    SettingsStore, TaxonomyStore,
+    ReaderSitemapRow, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, RedirectHit,
+    RedirectStore, SettingsStore, TaxonomyStore,
 };
 use std::collections::BTreeMap;
 
@@ -375,6 +375,68 @@ fn post_images(rows: Vec<Media>) -> BTreeMap<i64, PostImage> {
         .collect()
 }
 
+fn sitemap_posts(rows: Vec<ReaderSitemapRow>) -> Vec<SitemapPost> {
+    rows.into_iter()
+        .map(|r| SitemapPost {
+            lang: r.lang,
+            slug: r.slug,
+            updated_at: r.updated_at.div_euclid(1000),
+            group: r.translation_group.0,
+            is_page: r.is_page,
+        })
+        .collect()
+}
+
+impl<S: ReaderStore> Db<'_, S> {
+    /// What the post page reads beside `found`: its media, translations, neighbours and
+    /// related posts. `off` is the site language while `multilang` is off: translations are
+    /// not read (none is a version of anything), and neighbours and related posts are the
+    /// representatives for it, whatever their language (the rows the listings show).
+    async fn with_context(&self, found: ReaderPost, off: Option<&str>) -> Result<Neighbours> {
+        let group = found.post.translation_group;
+        let is_post = found.post.kind == PostKind::Post;
+        let mut post = from_full(found);
+        let media = post_images(self.0.reader_post_media(post.id).await?);
+        if off.is_none() {
+            post.translations = self
+                .0
+                .reader_translations(group)
+                .await?
+                .into_iter()
+                .filter(|l| !(l.lang == post.lang && l.slug == post.slug))
+                .map(|l| (l.lang, l.slug))
+                .collect();
+        }
+        // Pages have no tags to share; a post without tags has nothing in common with any.
+        let related = if is_post && !post.tags.is_empty() {
+            let n = u32::try_from(RELATED_POSTS).unwrap_or(u32::MAX);
+            let found = match off {
+                Some(main) => self.0.reader_related_reps(post.id, main, n).await?,
+                None => self.0.reader_related(post.id, n).await?,
+            };
+            found.into_iter().map(from_related).collect()
+        } else {
+            Vec::new()
+        };
+        let (older, newer) = if is_post {
+            let n = match off {
+                Some(main) => self.0.reader_neighbours_reps(post.id, main).await?,
+                None => self.0.reader_neighbours(post.id).await?,
+            };
+            (n.older.map(from_link), n.newer.map(from_link))
+        } else {
+            (None, None)
+        };
+        Ok(Neighbours {
+            post,
+            older,
+            newer,
+            media,
+            related,
+        })
+    }
+}
+
 fn clamp(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -425,6 +487,8 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             Filter::Author(a, l) => ReaderFilter::Author(a.id, l),
             Filter::Year(y) => ReaderFilter::Year(y),
             Filter::Lang(l) => ReaderFilter::Lang(l),
+            Filter::Reps(l) => ReaderFilter::Reps(l),
+            Filter::YearReps(y, l) => ReaderFilter::YearReps(y, l),
         };
         let page = self.0.reader_posts(f, clamp(offset), clamp(limit)).await?;
         Ok(Slice {
@@ -444,42 +508,43 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
         let Some(found) = self.0.reader_post(lang, slug).await? else {
             return Ok(None);
         };
-        let group = found.post.translation_group;
-        let is_post = found.post.kind == PostKind::Post;
-        let mut post = from_full(found);
-        let media = post_images(self.0.reader_post_media(post.id).await?);
-        post.translations = self
+        self.with_context(found, None).await.map(Some)
+    }
+
+    // 1 query when there is none; else the post's media, and its neighbours and related posts
+    // when it is a post (among the representatives for `main`).
+    async fn post_rep(&self, main: &str, slug: &str) -> Result<Option<Neighbours>> {
+        let Some(found) = self.0.reader_post_rep(main, slug).await? else {
+            return Ok(None);
+        };
+        self.with_context(found, Some(main)).await.map(Some)
+    }
+
+    // 1 query.
+    async fn rep_slug(&self, main: &str, lang: &str, slug: &str) -> Result<Option<String>> {
+        Ok(self
             .0
-            .reader_translations(group)
+            .reader_rep_link(main, lang, slug)
+            .await?
+            .map(|l| l.slug))
+    }
+
+    // 1 query.
+    async fn feed_reps(&self, main: &str, limit: usize) -> Result<Vec<StoredPost>> {
+        Ok(self
+            .0
+            .reader_feed_reps(main, clamp(limit))
             .await?
             .into_iter()
-            .filter(|l| !(l.lang == post.lang && l.slug == post.slug))
-            .map(|l| (l.lang, l.slug))
-            .collect();
-        // Pages have no tags to share; a post without tags has nothing in common with any.
-        let related = if is_post && !post.tags.is_empty() {
-            self.0
-                .reader_related(post.id, u32::try_from(RELATED_POSTS).unwrap_or(u32::MAX))
-                .await?
-                .into_iter()
-                .map(from_related)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let (older, newer) = if is_post {
-            let n = self.0.reader_neighbours(post.id).await?;
-            (n.older.map(from_link), n.newer.map(from_link))
-        } else {
-            (None, None)
-        };
-        Ok(Some(Neighbours {
-            post,
-            older,
-            newer,
-            media,
-            related,
-        }))
+            .map(from_full)
+            .collect())
+    }
+
+    // 1 query.
+    async fn sitemap_reps(&self, main: &str, limit: usize) -> Result<Vec<SitemapPost>> {
+        Ok(sitemap_posts(
+            self.0.reader_sitemap_reps(main, clamp(limit)).await?,
+        ))
     }
 
     // 1 query.
@@ -495,19 +560,7 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
 
     // 1 query.
     async fn sitemap_posts(&self, limit: usize) -> Result<Vec<SitemapPost>> {
-        Ok(self
-            .0
-            .reader_sitemap(clamp(limit))
-            .await?
-            .into_iter()
-            .map(|r| SitemapPost {
-                lang: r.lang,
-                slug: r.slug,
-                updated_at: r.updated_at.div_euclid(1000),
-                group: r.translation_group.0,
-                is_page: r.is_page,
-            })
-            .collect())
+        Ok(sitemap_posts(self.0.reader_sitemap(clamp(limit)).await?))
     }
 
     // 1 query.
@@ -569,8 +622,11 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
     }
 
     // 1 query.
-    async fn years(&self) -> Result<Vec<i32>> {
-        self.0.reader_years().await
+    async fn years(&self, reps: Option<&str>) -> Result<Vec<i32>> {
+        match reps {
+            Some(main) => self.0.reader_years_reps(main).await,
+            None => self.0.reader_years().await,
+        }
     }
 
     // 1 query.
@@ -586,11 +642,12 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
     }
 
     // 1 query.
-    async fn year_counts(&self) -> Result<Vec<YearCount>> {
-        Ok(self
-            .0
-            .reader_year_counts()
-            .await?
+    async fn year_counts(&self, reps: Option<&str>) -> Result<Vec<YearCount>> {
+        let counts = match reps {
+            Some(main) => self.0.reader_year_counts_reps(main).await?,
+            None => self.0.reader_year_counts().await?,
+        };
+        Ok(counts
             .into_iter()
             .map(|y| YearCount {
                 year: y.year,

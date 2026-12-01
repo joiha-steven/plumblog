@@ -13,7 +13,7 @@ use worker::wasm_bindgen::{JsCast, JsValue};
 
 use super::posts::{read_post, read_summary};
 use super::reader_sql as sql;
-use super::{D1Store, Row, bound, int, limit, storage, text};
+use super::{D1Store, Row, Stmt, bound, int, limit, storage, text};
 
 fn read_tags(name: &'static str, r: &mut Row) -> Result<Vec<ReaderTag>> {
     let json = r.text()?;
@@ -75,6 +75,11 @@ fn listing(filter: ReaderFilter<'_>) -> Result<Option<(String, Vec<JsValue>)>> {
             vec![int(from)?, int(to)?]
         }
         ReaderFilter::Lang(l) => vec![text(l)],
+        ReaderFilter::Reps(l) => vec![text(l), text(l)],
+        ReaderFilter::YearReps(y, l) => {
+            let (from, to) = year_bounds(y).ok_or_else(|| storage("reader_posts", "year"))?;
+            vec![int(from)?, int(to)?, text(l), text(l)]
+        }
         ReaderFilter::Home(_)
         | ReaderFilter::Tag(..)
         | ReaderFilter::Series(..)
@@ -90,7 +95,10 @@ fn grouped_key(filter: ReaderFilter<'_>) -> Option<(&str, i64)> {
         ReaderFilter::Tag(TagId(k), l)
         | ReaderFilter::Series(SeriesId(k), l)
         | ReaderFilter::Author(UserId(k), l) => Some((l, k)),
-        ReaderFilter::Lang(_) | ReaderFilter::Year(_) => None,
+        ReaderFilter::Lang(_)
+        | ReaderFilter::Year(_)
+        | ReaderFilter::Reps(_)
+        | ReaderFilter::YearReps(..) => None,
     }
 }
 
@@ -105,31 +113,41 @@ impl ReaderStore for D1Store {
         limit_n: u32,
     ) -> Result<ReaderPage> {
         // (count statement, page statement, page parameters before LIMIT and OFFSET).
-        let (count, rows_sql, mut params) =
-            if let (Some(g), Some((lang, key))) = (sql::grouped(filter), grouped_key(filter)) {
-                let count = self.stmt(
-                    "reader_count",
-                    sql::GROUPED_COUNT,
-                    &[text(g.kind), text(lang), bound(key)],
-                )?;
-                // A home's range is the language alone.
-                let params = if matches!(filter, ReaderFilter::Home(_)) {
-                    vec![text(lang)]
-                } else {
-                    vec![text(lang), bound(key)]
-                };
-                (count, g.rows, params)
+        let (count, rows_sql, mut params) = if let ReaderFilter::Reps(lang) = filter {
+            // The count is the home listing's (one counter row); the page an ordered walk
+            // of `posts_by_date` that keeps each group's representative.
+            let count = self.stmt(
+                "reader_count",
+                sql::GROUPED_COUNT,
+                &[text("home"), text(lang), bound(0)],
+            )?;
+            let from =
+                sql::listing_from(filter).ok_or_else(|| storage("reader_posts", "reps listing"))?;
+            (count, sql::rows(&from), vec![text(lang), text(lang)])
+        } else if let (Some(g), Some((lang, key))) = (sql::grouped(filter), grouped_key(filter)) {
+            let count = self.stmt(
+                "reader_count",
+                sql::GROUPED_COUNT,
+                &[text(g.kind), text(lang), bound(key)],
+            )?;
+            // A home's range is the language alone.
+            let params = if matches!(filter, ReaderFilter::Home(_)) {
+                vec![text(lang)]
             } else {
-                let Some((from, params)) = listing(filter)? else {
-                    return Ok(ReaderPage {
-                        total: 0,
-                        in_lang: 0,
-                        rows: Vec::new(),
-                    });
-                };
-                let count = self.stmt("reader_count", &sql::count(&from), &params)?;
-                (count, sql::rows(&from), params)
+                vec![text(lang), bound(key)]
             };
+            (count, g.rows, params)
+        } else {
+            let Some((from, params)) = listing(filter)? else {
+                return Ok(ReaderPage {
+                    total: 0,
+                    in_lang: 0,
+                    rows: Vec::new(),
+                });
+            };
+            let count = self.stmt("reader_count", &sql::count(&from), &params)?;
+            (count, sql::rows(&from), params)
+        };
         let grouped = grouped_key(filter).is_some();
         let (total, in_lang) = match self.row(count).await? {
             Some(mut r) => {
@@ -141,7 +159,7 @@ impl ReaderStore for D1Store {
             }
             // Only a counter row can be missing: nothing was ever listed there (or the
             // language is not the site's, which the reader never asks for).
-            None if grouped => (0, 0),
+            None if grouped || matches!(filter, ReaderFilter::Reps(_)) => (0, 0),
             None => return Err(storage("reader_count", "COUNT returned no row")),
         };
         if u64::from(offset) >= total || offset >= READER_MAX_OFFSET {
@@ -175,21 +193,33 @@ impl ReaderStore for D1Store {
     // media by primary key).
     async fn reader_post(&self, lang: &str, slug: &str) -> Result<Option<ReaderPost>> {
         let s = self.stmt("reader_post", &sql::post(), &[text(lang), text(slug)])?;
+        self.read_full("reader_post", s).await
+    }
+
+    // 1 query: one `posts_lang_slug` seek per language, then the same joins as the post page.
+    async fn reader_post_rep(&self, main: &str, slug: &str) -> Result<Option<ReaderPost>> {
+        let s = self.stmt(
+            "reader_post_rep",
+            &sql::post_rep(),
+            &[text(slug), text(main), text(main), text(main)],
+        )?;
+        self.read_full("reader_post_rep", s).await
+    }
+
+    // 1 query: the post by `posts_lang_slug`, its group by `posts_group_lang`.
+    async fn reader_rep_link(
+        &self,
+        main: &str,
+        lang: &str,
+        slug: &str,
+    ) -> Result<Option<ReaderLink>> {
+        let s = self.stmt(
+            "reader_rep_link",
+            sql::REP_LINK,
+            &[text(lang), text(slug), text(main)],
+        )?;
         match self.row(s).await? {
-            Some(mut r) => Ok(Some(ReaderPost {
-                post: read_post(&mut r)?,
-                tags: read_tags("reader_post", &mut r)?,
-                series: match (r.opt_text()?, r.opt_text()?) {
-                    (Some(slug), Some(title)) => Some(ReaderSeries { slug, title }),
-                    _ => None,
-                },
-                author: Some(ReaderAuthor {
-                    id: UserId(r.int()?),
-                    slug: r.text()?,
-                    display_name: r.text()?,
-                }),
-                cover: read_cover(&mut r)?,
-            })),
+            Some(mut r) => Ok(Some(read_link(&mut r)?)),
             None => Ok(None),
         }
     }
@@ -225,25 +255,15 @@ impl ReaderStore for D1Store {
             &sql::neighbours(),
             &[bound(post.0), bound(post.0)],
         )?;
-        let mut out = ReaderNeighbours {
-            older: None,
-            newer: None,
-        };
-        for r in &mut self.rows(s).await? {
-            let which = r.text()?;
-            let link = Some(read_link(r)?);
-            match which.as_str() {
-                "older" => out.older = link,
-                "newer" => out.newer = link,
-                other => {
-                    return Err(storage(
-                        "reader_neighbours",
-                        &format!("unknown side {other:?}"),
-                    ));
-                }
-            }
-        }
-        Ok(out)
+        self.read_neighbours(s).await
+    }
+
+    // 1 query: two LIMIT 1 walks of posts_by_date that probe each row's group.
+    async fn reader_neighbours_reps(&self, post: PostId, main: &str) -> Result<ReaderNeighbours> {
+        let side = [text(main), text(main), bound(post.0)];
+        let params: Vec<JsValue> = side.iter().chain(side.iter()).cloned().collect();
+        let s = self.stmt("reader_neighbours_reps", &sql::neighbours_reps(), &params)?;
+        self.read_neighbours(s).await
     }
 
     // 1 query: the unique (lang, slug) lookup.
@@ -298,6 +318,26 @@ impl ReaderStore for D1Store {
             .collect()
     }
 
+    // 1 query: an ordered walk of posts_by_date that probes the group of every row in another
+    // language (see reader_years).
+    async fn reader_years_reps(&self, main: &str) -> Result<Vec<i32>> {
+        let (from, _) = year_bounds(1).ok_or_else(|| storage("reader_years_reps", "year 1"))?;
+        let (_, to) = year_bounds(9999).ok_or_else(|| storage("reader_years_reps", "year 9999"))?;
+        let s = self.stmt(
+            "reader_years_reps",
+            &sql::years_reps(),
+            &[int(from)?, int(to)?, text(main), text(main)],
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                let y = r.int()?;
+                i32::try_from(y).map_err(|_| storage("reader_years_reps", &format!("year {y}")))
+            })
+            .collect()
+    }
+
     // 1 query: the newest posts of one language on posts_listing, bodies and tags included.
     async fn reader_feed(&self, lang: &str, limit_n: u32) -> Result<Vec<ReaderPost>> {
         let s = self.stmt("reader_feed", &sql::feed(), &[text(lang), limit(limit_n)])?;
@@ -316,6 +356,29 @@ impl ReaderStore for D1Store {
             .collect()
     }
 
+    // 1 query: the newest representatives by `posts_by_date`, the group of each row in another
+    // language probed on `posts_group_lang`.
+    async fn reader_feed_reps(&self, main: &str, limit_n: u32) -> Result<Vec<ReaderPost>> {
+        let s = self.stmt(
+            "reader_feed_reps",
+            &sql::feed_reps(),
+            &[text(main), text(main), limit(limit_n)],
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                Ok(ReaderPost {
+                    post: read_post(r)?,
+                    tags: read_tags("reader_feed_reps", r)?,
+                    series: None,
+                    author: None,
+                    cover: None,
+                })
+            })
+            .collect()
+    }
+
     // 1 query: the newest posts and the newest pages, each by posts_by_date (no sort), merged
     // here; at most 2 x limit rows, and pages are few.
     async fn reader_sitemap(&self, limit_n: u32) -> Result<Vec<ReaderSitemapRow>> {
@@ -325,23 +388,26 @@ impl ReaderStore for D1Store {
             &sql::sitemap(),
             &[JsValue::from(n), JsValue::from(n)],
         )?;
-        let mut rows = Vec::new();
-        for r in &mut self.rows(s).await? {
-            let mut row = ReaderSitemapRow {
-                lang: r.text()?,
-                slug: r.text()?,
-                updated_at: r.int()?,
-                translation_group: PostId(r.int()?),
-                is_page: false,
-            };
-            let (at, id) = (r.int()?, r.int()?);
-            row.is_page = r.int()? == 1;
-            rows.push((at, id, row));
-        }
-        // Newest first, like every reader list: published_at DESC, id DESC.
-        rows.sort_by_key(|(at, id, _)| std::cmp::Reverse((*at, *id)));
-        rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));
-        Ok(rows.into_iter().map(|(_, _, row)| row).collect())
+        self.sitemap_rows(s, n).await
+    }
+
+    // 1 query: as `reader_sitemap`, each arm keeping the representatives (a group probe for the
+    // rows in other languages).
+    async fn reader_sitemap_reps(&self, main: &str, limit_n: u32) -> Result<Vec<ReaderSitemapRow>> {
+        let n = limit_n.min(READER_SITEMAP_MAX);
+        let s = self.stmt(
+            "reader_sitemap_reps",
+            &sql::sitemap_reps(),
+            &[
+                text(main),
+                text(main),
+                JsValue::from(n),
+                text(main),
+                text(main),
+                JsValue::from(n),
+            ],
+        )?;
+        self.sitemap_rows(s, n).await
     }
 
     // 1 query (none for an empty list): an EXISTS on post_tags_tag per tag and language.
@@ -437,27 +503,18 @@ impl ReaderStore for D1Store {
 
     // 1 query: a covering scan of posts_by_date, grouped by year (see reader_years).
     async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>> {
-        let (from, _) = year_bounds(1).ok_or_else(|| storage("reader_year_counts", "year 1"))?;
-        let (_, to) =
-            year_bounds(9999).ok_or_else(|| storage("reader_year_counts", "year 9999"))?;
-        let s = self.stmt(
-            "reader_year_counts",
-            &sql::year_counts(),
-            &[int(from)?, int(to)?],
-        )?;
-        self.rows(s)
-            .await?
-            .iter_mut()
-            .map(|r| {
-                let y = r.int()?;
-                Ok(ReaderYearCount {
-                    year: i32::try_from(y)
-                        .map_err(|_| storage("reader_year_counts", &format!("year {y}")))?,
-                    count: u64::try_from(r.int()?)
-                        .map_err(|_| storage("reader_year_counts", "negative count"))?,
-                })
-            })
-            .collect()
+        self.year_counts("reader_year_counts", &sql::year_counts(), None)
+            .await
+    }
+
+    // 1 query: as reader_years_reps, grouped by year.
+    async fn reader_year_counts_reps(&self, main: &str) -> Result<Vec<ReaderYearCount>> {
+        self.year_counts(
+            "reader_year_counts_reps",
+            &sql::year_counts_reps(),
+            Some(main),
+        )
+        .await
     }
 
     // 1 query (none for an empty list): two counter-index probes and three EXISTS per language.
@@ -533,18 +590,20 @@ impl ReaderStore for D1Store {
         let mut params = vec![bound(post.0); RELATED_TAGS + 1];
         params.push(limit(limit_n));
         let s = self.stmt("reader_related", &sql::related(), &params)?;
-        self.rows(s)
-            .await?
-            .iter_mut()
-            .map(|r| {
-                Ok(ReaderRelated {
-                    lang: r.text()?,
-                    slug: r.text()?,
-                    title: r.text()?,
-                    published_at: r.int()?,
-                })
-            })
-            .collect()
+        self.read_related(s).await
+    }
+
+    // 1 query: as reader_related, the candidates kept when they represent their group.
+    async fn reader_related_reps(
+        &self,
+        post: PostId,
+        main: &str,
+        limit_n: u32,
+    ) -> Result<Vec<ReaderRelated>> {
+        let mut params = vec![bound(post.0); RELATED_TAGS + 1];
+        params.extend([text(main), text(main), limit(limit_n)]);
+        let s = self.stmt("reader_related_reps", &sql::related_reps(), &params)?;
+        self.read_related(s).await
     }
 }
 
@@ -563,6 +622,114 @@ fn count_row(r: &mut Row, with_description: bool) -> Result<ReaderTaxonCount> {
 }
 
 impl D1Store {
+    /// Reads the `older`/`newer` rows of [`sql::neighbours`] or [`sql::neighbours_reps`].
+    async fn read_neighbours(&self, s: Stmt) -> Result<ReaderNeighbours> {
+        let mut out = ReaderNeighbours {
+            older: None,
+            newer: None,
+        };
+        for r in &mut self.rows(s).await? {
+            let which = r.text()?;
+            let link = Some(read_link(r)?);
+            match which.as_str() {
+                "older" => out.older = link,
+                "newer" => out.newer = link,
+                other => {
+                    return Err(storage(
+                        "reader_neighbours",
+                        &format!("unknown side {other:?}"),
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Runs [`sql::year_counts`] or [`sql::year_counts_reps`] (`main` binds the latter's
+    /// language) over every year.
+    async fn year_counts(
+        &self,
+        name: &'static str,
+        query: &str,
+        main: Option<&str>,
+    ) -> Result<Vec<ReaderYearCount>> {
+        let (from, _) = year_bounds(1).ok_or_else(|| storage(name, "year 1"))?;
+        let (_, to) = year_bounds(9999).ok_or_else(|| storage(name, "year 9999"))?;
+        let mut params = vec![int(from)?, int(to)?];
+        if let Some(m) = main {
+            params.extend([text(m), text(m)]);
+        }
+        let s = self.stmt(name, query, &params)?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                let y = r.int()?;
+                Ok(ReaderYearCount {
+                    year: i32::try_from(y).map_err(|_| storage(name, &format!("year {y}")))?,
+                    count: u64::try_from(r.int()?).map_err(|_| storage(name, "negative count"))?,
+                })
+            })
+            .collect()
+    }
+
+    async fn read_related(&self, s: Stmt) -> Result<Vec<ReaderRelated>> {
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                Ok(ReaderRelated {
+                    lang: r.text()?,
+                    slug: r.text()?,
+                    title: r.text()?,
+                    published_at: r.int()?,
+                })
+            })
+            .collect()
+    }
+
+    /// The post page's row, as [`sql::post`] and [`sql::post_rep`] select it.
+    async fn read_full(&self, name: &'static str, s: Stmt) -> Result<Option<ReaderPost>> {
+        match self.row(s).await? {
+            Some(mut r) => Ok(Some(ReaderPost {
+                post: read_post(&mut r)?,
+                tags: read_tags(name, &mut r)?,
+                series: match (r.opt_text()?, r.opt_text()?) {
+                    (Some(slug), Some(title)) => Some(ReaderSeries { slug, title }),
+                    _ => None,
+                },
+                author: Some(ReaderAuthor {
+                    id: UserId(r.int()?),
+                    slug: r.text()?,
+                    display_name: r.text()?,
+                }),
+                cover: read_cover(&mut r)?,
+            })),
+            None => Ok(None),
+        }
+    }
+
+    /// The rows of a sitemap statement (a posts arm and a pages arm), newest first, cut to `n`.
+    async fn sitemap_rows(&self, s: Stmt, n: u32) -> Result<Vec<ReaderSitemapRow>> {
+        let mut rows = Vec::new();
+        for r in &mut self.rows(s).await? {
+            let mut row = ReaderSitemapRow {
+                lang: r.text()?,
+                slug: r.text()?,
+                updated_at: r.int()?,
+                translation_group: PostId(r.int()?),
+                is_page: false,
+            };
+            let (at, id) = (r.int()?, r.int()?);
+            row.is_page = r.int()? == 1;
+            rows.push((at, id, row));
+        }
+        // Newest first, like every reader list: published_at DESC, id DESC.
+        rows.sort_by_key(|(at, id, _)| std::cmp::Reverse((*at, *id)));
+        rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));
+        Ok(rows.into_iter().map(|(_, _, row)| row).collect())
+    }
+
     async fn taxon_pages(
         &self,
         name: &'static str,
