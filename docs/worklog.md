@@ -11,6 +11,11 @@ Done:
   0.0015 from the drop hint below the empty state) and keeps the grid's width. Worker tests also
   measure a duplicate upload of a picture used in posts (its "used in" chips). ARCHITECTURE's
   list of what a reader request may write now names the seen marker and the edge cache entry.
+- **Reader header and controls.** The spring header is one 64px row at every width, ruled off like
+  the footer: name, search, light/dark, menu. The menu holds the index pages and a language
+  submenu; it opens without JS. Every reader control now follows the admin design language
+  (round icon keys, 10px buttons and fields, lift/sink/latched states, 16px popovers). First of
+  the reader polish PRs.
 - **Text column width for the spring theme.** Appearance > Style has a number field: the
   column in px, 480 to 1280 (default 608, the old Standard). A theme number option can now
   carry `css` and `sizes` with `{value}`, so images are requested at the column's width; the
