@@ -45,12 +45,41 @@ pub(super) fn live_paths_sql(lang: &str, slug: &str) -> String {
     )
 }
 
-/// SQL: the live paths (both spellings) of the posts matching `cond`; `cond` is bound twice.
+/// SQL: the live paths (both spellings) of the posts matching `cond`, encoded as rows are
+/// keyed; `cond` is bound twice.
 pub(super) fn live_paths_of(cond: &str) -> String {
+    let slug = encoded_sql("slug");
     format!(
-        "(SELECT '/' || lang || '/' || slug FROM posts WHERE {cond} \
-         UNION ALL SELECT '/' || slug FROM posts WHERE ({cond}) AND lang = {})",
+        "(SELECT '/' || lang || '/' || {slug} FROM posts WHERE {cond} \
+         UNION ALL SELECT '/' || {slug} FROM posts WHERE ({cond}) AND lang = {})",
         site_lang_sql()
+    )
+}
+
+/// SQL for [`plumblog_model::slug::encode_path`] of the text column `x` (a slug: no `%`): each
+/// non-ASCII char as the `%XX` of its UTF-8 bytes, which `hex()` gives in upper case. An ASCII
+/// slug is returned as is, without the walk. `encoded_sql_matches_encode_path` keeps the two
+/// equal.
+fn encoded_sql(x: &str) -> String {
+    let h = format!("hex(substr({x}, e.i, 1))");
+    let byte = |n: usize| {
+        format!(
+            "CASE WHEN length({h}) > {at} THEN '%' || substr({h}, {from}, 2) ELSE '' END",
+            at = 2 * n,
+            from = 2 * n + 1
+        )
+    };
+    format!(
+        "(CASE WHEN {x} NOT GLOB '*[^ -~]*' THEN {x} ELSE \
+         (WITH RECURSIVE e(i, o) AS (SELECT 1, '' UNION ALL \
+            SELECT e.i + 1, e.o || CASE WHEN unicode(substr({x}, e.i, 1)) < 128 \
+              THEN substr({x}, e.i, 1) ELSE {b0} || {b1} || {b2} || {b3} END \
+            FROM e WHERE e.i <= length({x})) \
+          SELECT o FROM e ORDER BY i DESC LIMIT 1) END)",
+        b0 = byte(0),
+        b1 = byte(1),
+        b2 = byte(2),
+        b3 = byte(3),
     )
 }
 
@@ -541,7 +570,30 @@ mod tests {
     use plumblog_store::other_spelling;
     use rusqlite::Connection;
 
-    use super::other_sql;
+    use super::{encoded_sql, other_sql};
+
+    /// The paths SQL builds from stored slugs must be the ones Rust writes rows under.
+    #[test]
+    fn encoded_sql_matches_encode_path() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE p (slug TEXT)").unwrap();
+        let sql = format!("SELECT {} FROM p", encoded_sql("slug"));
+        for s in [
+            "hello-world",
+            "a--b",
+            "\u{65e5}\u{672c}\u{8a9e}",
+            "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}-\u{43c}\u{438}\u{440}",
+            "\u{645}\u{631}\u{62d}\u{628}\u{627}-\u{628}\u{627}\u{644}\u{639}\u{627}\u{644}\u{645}",
+            "\u{928}\u{92e}\u{938}\u{94d}\u{924}\u{947}",
+            "a-\u{e9}-1",
+            "\u{10348}-x",
+        ] {
+            c.execute("DELETE FROM p", []).unwrap();
+            c.execute("INSERT INTO p VALUES (?1)", [s]).unwrap();
+            let got: String = c.query_row(&sql, [], |r| r.get(0)).unwrap();
+            assert_eq!(got, plumblog_model::slug::encode_path(s), "{s}");
+        }
+    }
 
     /// The SQL the reader's walk uses and the Rust the memory store and the writes use must
     /// agree on every shape of path, or the stores would follow different rows.

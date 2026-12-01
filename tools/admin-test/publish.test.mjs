@@ -220,6 +220,20 @@ test("slugPlan follows the title for a draft named after it, keeps what the serv
   assert.deepEqual(m.slugPlan(custom, "Hello"), { slug: "custom", send: false }, "a slug that is not the title's stays");
 });
 
+test("slugs saved under the old rule never change when a draft or a live post is opened (issue #245)", () => {
+  // Made before other scripts kept their letters: the title's slug is now different, so it is not
+  // "named after the title" and stays; only the writer typing a slug changes it.
+  const old = m.newPub(post(1, { slug: "untitled", title: "\u65e5\u672c\u8a9e" }));
+  assert.deepEqual(m.slugPlan(old, "\u65e5\u672c\u8a9e"), { slug: "untitled", send: false });
+  assert.deepEqual(m.slugPlan({ ...old, slug: "untitled-3" }, "\u65e5\u672c\u8a9e"), { slug: "untitled-3", send: false });
+  const strasse = m.newPub(post(1, { slug: "stra-e", title: "Stra\u00dfe" }));
+  assert.deepEqual(m.slugPlan(strasse, "Stra\u00dfe"), { slug: "stra-e", send: false });
+  const live = m.newPub(post(1, { status: "published", slug: "untitled", title: "\u65e5\u672c\u8a9e" }));
+  assert.deepEqual(m.slugPlan(live, "\u65e5\u672c\u8a9e"), { slug: "untitled", send: false });
+  // A new draft takes the new rule.
+  assert.deepEqual(m.slugPlan(m.newPub(undefined), "\u65e5\u672c\u8a9e"), { slug: "\u65e5\u672c\u8a9e", send: false });
+});
+
 // Review item 1: autosave moves the server title, so the slug must not be compared with it.
 test("a draft retitled and autosaved still gets the new title's slug; the address shown is the slug sent", async () => {
   const api = fakeApi();

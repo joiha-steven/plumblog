@@ -6,6 +6,12 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
+- **Slugs in any script (#245).** A Japanese, Russian or Arabic title or tag name keeps its letters
+  in the URL (percent-encoded) instead of becoming `untitled`; Latin and Vietnamese still give
+  plain a-z. Existing URLs are unchanged. The admin no longer gives up after five taken slugs: it
+  tries a random tail. Decision `2026-12-01-slugs-in-any-script`.
+- **Publishing radios grouped (#246).** The two radio rows sit 4 px apart (the panel's field rhythm)
+  instead of 12 px; touch rows stay 44 px.
 - **D1 daily limit has its own error (#252).** A refusal because the Free plan's daily row read or
   write limit is used up is 503 `store.daily_limit` with `Retry-After` and `resets_at`, and the admin
   says when to try again (reader's time zone). Matched on Cloudflare's documented text; the real
