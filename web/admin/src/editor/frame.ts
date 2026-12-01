@@ -6,6 +6,12 @@
  * shared with the editor and cost the frame a second round trip. So the toolbar and the word
  * count below repeat index.ts and commands.ts; the box test (tools/worker-test/editor-frame)
  * compares the two.
+ *
+ * It draws what the editor will open: the unsynced local draft (IndexedDB) when there is one,
+ * else the server copy. When the draft cannot be read in time it does not know which, so it
+ * draws the title only: old text shown for a second and then swapped looks like lost work.
+ * For the same reason the editor takes the frame's scroll and click only when the text it
+ * opens equals the text the frame showed (index.ts `mountEditor`).
  */
 
 import type { Post } from "../api/model.gen";
@@ -36,6 +42,8 @@ export interface Ctx extends Omit<EditorOptions, "post" | "start"> {
  * post and on a new one alike).
  */
 export async function openEditor(c: Ctx): Promise<void> {
+  // Asked first and in parallel with the post and the font: it adds no time.
+  const local = readLocal(c.user, c.id);
   let post: Post | undefined;
   if (c.id !== undefined) {
     const r = await postOnce(c.api, c.id);
@@ -50,7 +58,7 @@ export async function openEditor(c: Ctx): Promise<void> {
   const face = getComputedStyle(document.documentElement).getPropertyValue("--read");
   await Promise.race([document.fonts?.load(`1em ${face}`).catch(() => undefined), new Promise((r) => setTimeout(r, 1000))]);
   if (!c.live()) return;
-  const frame = drawFrame(c.root, post, c.lang);
+  const frame = drawFrame(c.root, post, c.lang, await local);
   // The frame of the next animation frame: the one with the text has been painted by then. A
   // hidden tab runs no animation frames, so a timer starts it there.
   await new Promise((go) => {
@@ -70,8 +78,73 @@ export async function openEditor(c: Ctx): Promise<void> {
   }
 }
 
+/** The draft the editor opens instead of the server copy; "unknown": the read failed or was too slow. */
+export type Local = { title: string; body: string } | "unknown" | undefined;
+
+// drafts.ts DB, VERSION, STORE and draftKey, repeated: that module is the editor's (see above).
+const DRAFT_WAIT = 300;
+
+/**
+ * The local draft of the post being opened (`id`) or of the new post named by `?draft=`. Never
+ * creates or upgrades the database: one that would be upgraded holds no draft. No IndexedDB at
+ * all holds none either.
+ */
+function readLocal(user: number, id: number | undefined): Promise<Local> {
+  const newId = new URLSearchParams(location.search).get("draft") ?? "";
+  if (id === undefined && !/^[a-z0-9]{12,32}$/.test(newId)) return Promise.resolve(undefined);
+  if (typeof indexedDB === "undefined") return Promise.resolve(undefined);
+  const key = id === undefined ? `${user}:new-${newId}` : `${user}:post-${id}`;
+  return new Promise((resolve) => {
+    let done = false;
+    let db: IDBDatabase | undefined;
+    const end = (v: Local) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(v);
+    };
+    const bad = (e: unknown) => {
+      console.error(`admin editor frame: reading the local draft ${key} failed; drawing without body text`, e);
+      end("unknown");
+    };
+    const timer = setTimeout(() => bad(new Error(`no answer within ${DRAFT_WAIT} ms`)), DRAFT_WAIT);
+    try {
+      let created = false;
+      const req = indexedDB.open("plumblog-admin", 2);
+      req.onupgradeneeded = () => {
+        created = true;
+        req.transaction?.abort();
+      };
+      req.onerror = () => (created ? end(undefined) : bad(req.error));
+      req.onsuccess = () => {
+        db = req.result;
+        if (done) return db.close();
+        try {
+          const get = db.transaction("drafts").objectStore("drafts").get(key);
+          get.onerror = () => bad(get.error);
+          get.onsuccess = () => {
+            const v: unknown = get.result;
+            db?.close();
+            if (v === undefined) return end(undefined);
+            const d = v as { title?: unknown; body?: unknown };
+            if (typeof d.title === "string" && typeof d.body === "string") end({ title: d.title, body: d.body });
+            else bad(new Error("a stored draft without text"));
+          };
+        } catch (e) {
+          db.close();
+          bad(e);
+        }
+      };
+    } catch (e) {
+      bad(e);
+    }
+  });
+}
+
 /** Where the writer left the frame: index.ts `mountEditor` carries it over. */
 export interface FrameStart {
+  /** The title and body the frame showed; absent when it showed no body. The rest counts only for the same text. */
+  shown?: { title: string; body: string };
   scroll: number;
   /** The body offset the writer clicked, if they did. */
   caret?: number;
@@ -151,11 +224,12 @@ function picture(line: string, missingAlt: string): HTMLElement | undefined {
 /** A button drawn as index.ts draws it, for its box only: it sits in an `inert` box (no focus, no click, not in the accessibility tree). */
 const still = (cls: string, ...kids: Child[]): HTMLElement => h("button", { type: "button", class: cls }, ...kids);
 
-/** Draws the frame into `root` (replacing what is there) for `post` (undefined: a new post). */
-export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: string): Frame {
+/** Draws the frame into `root` (replacing what is there) for `post` (undefined: a new post) or its local draft. */
+export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: string, local?: Local): Frame {
   const lang = post?.lang ?? uiLang;
-  const title = post?.title ?? "";
-  const body = post?.markdown ?? "";
+  const unknown = local === "unknown";
+  const title = typeof local === "object" ? local.title : (post?.title ?? "");
+  const body = typeof local === "object" ? local.body : unknown ? "" : (post?.markdown ?? "");
   const width = document.documentElement.clientWidth;
   const phone = width < 600;
   const status = post?.status ?? "draft";
@@ -189,7 +263,7 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
   const lineEls: HTMLElement[] = [];
   const starts: number[] = [];
   if (!body) {
-    content.append(h("div", { class: "cm-line" }, h("span", { class: "cm-placeholder", "aria-hidden": "true" }, t("admin.editor.body_placeholder")), h("br", {})));
+    content.append(h("div", { class: "cm-line" }, unknown ? null : h("span", { class: "cm-placeholder", "aria-hidden": "true" }, t("admin.editor.body_placeholder")), h("br", {})));
   } else {
     const all = body.split("\n");
     const classes = lineClasses(all);
@@ -264,7 +338,7 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
     caret = offsetAt(e.clientX, e.clientY, lineEls, starts) ?? caret;
   });
   return {
-    start: () => ({ scroll: write.scrollTop, ...(caret !== undefined ? { caret } : {}), ...(onTitle ? { title: true } : {}) }),
+    start: () => ({ ...(unknown ? {} : { shown: { title, body } }), scroll: write.scrollTop, ...(caret !== undefined ? { caret } : {}), ...(onTitle ? { title: true } : {}) }),
     failed: (el) => {
       toolbar.removeAttribute("aria-busy");
       toolbar.querySelector(".tools-load")?.remove();

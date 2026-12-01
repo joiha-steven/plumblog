@@ -273,7 +273,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     edBody,
   );
   // The frame's last scroll and click, taken at the swap (the awaits above can take a while).
-  const from = o.start?.();
+  // Used only if the frame showed the text this editor opens with: otherwise its offsets point at other words.
+  const left = o.start?.();
+  const from = left?.shown && left.shown.title === opening[0] && left.shown.body === opening[1] ? left : undefined;
   o.root.replaceChildren(root);
 
   /* ---------- modes and preview ---------- */

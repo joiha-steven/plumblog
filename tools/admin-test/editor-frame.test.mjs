@@ -4,6 +4,8 @@
 // editor chunk is in, keeps keys from doing anything, hands its place over, and stays with Try
 // again when the editor chunk fails. The real entry runs in happy-dom (as chunk-retry.test.mjs);
 // boot.ts is replaced, and the editor chunk is a module this test holds back, fails or lets in.
+// happy-dom has no indexedDB: no draft can exist, so the frame draws the post (`shown` below). The
+// local draft cases need a real browser: tools/worker-test/editor-frame.test.mjs.
 // Box metrics, typing and the caret need a real browser: tools/worker-test/editor-frame.test.mjs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -247,7 +249,7 @@ test("scroll and a click while the editor is mounting (before the swap) are kept
     swap();
     await settle();
     assert.equal(ed.mounts.length, 1);
-    assert.deepEqual(ed.mounts[0].start, { scroll: 200, title: true });
+    assert.deepEqual(ed.mounts[0].start, { shown: { title: POST.title, body: POST.markdown }, scroll: 200, title: true });
   } finally {
     ed.mountGate = Promise.resolve();
   }
@@ -461,7 +463,7 @@ test("the frame paints before the editor, read-only, and hands over scroll and t
   ed.release();
   await settle();
   assert.equal(ed.mounts.length, 1);
-  assert.deepEqual(ed.mounts[0].start, { scroll: 120, title: true });
+  assert.deepEqual(ed.mounts[0].start, { shown: { title: POST.title, body: POST.markdown }, scroll: 120, title: true });
   assert.equal(document.querySelector("[data-frame]"), null, "replaced in place");
   assert.ok(document.querySelector(".ed-mounted"));
 });

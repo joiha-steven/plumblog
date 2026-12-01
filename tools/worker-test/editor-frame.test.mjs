@@ -425,3 +425,170 @@ test("the frame chunk fails: the editor opens the post alone, with the boot-time
     await context.close();
   }
 });
+
+// An unsynced local draft is what the editor opens with, so it is what the frame must show: the
+// server copy for 1.2 s, then a swap, would look like lost work and shift the page.
+const LOCAL_BODY = "Local first line, written offline.\n\nSecond local paragraph that the server never saw, long enough to click inside it.";
+const LOCAL_TITLE = "Local title not on the server";
+
+async function userId() {
+  const r = await api("GET", "/api/v1/me");
+  assert.equal(r.status, 200);
+  return r.json.user.id;
+}
+
+/** Writes `draft` under `key` in the page's IndexedDB, creating the store as drafts.ts does. */
+function seedDraft(page, key, draft) {
+  return page.evaluate(
+    ([k, d]) =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open("plumblog-admin", 2);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains("drafts")) db.createObjectStore("drafts");
+        };
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tr = db.transaction("drafts", "readwrite");
+          tr.objectStore("drafts").put(d, k);
+          tr.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tr.onerror = () => reject(tr.error);
+        };
+      }),
+    [key, draft],
+  );
+}
+
+const shiftObserver = () => {
+  window.__shifts = [];
+  new PerformanceObserver((l) => window.__shifts.push(...l.getEntries().map((e) => e.value))).observe({ type: "layout-shift", buffered: true });
+};
+
+/** The frame's lines as text, and its title. */
+const frameText = (page) =>
+  page.evaluate(() => ({
+    title: document.querySelector("[data-frame] .fr-title")?.textContent,
+    lines: [...document.querySelectorAll("[data-frame] .fr-content > .cm-line")].map((l) => l.textContent),
+  }));
+
+/** Clicks 10 characters into the frame's second text line (the draft's paragraph two). */
+async function clickLocalParagraph(page) {
+  const spot = await page.evaluate(() => {
+    const line = [...document.querySelectorAll("[data-frame] .fr-content > .cm-line")].find((l) => l.textContent.startsWith("Second local"));
+    const r = document.createRange();
+    r.setStart(line.firstChild, 10);
+    r.setEnd(line.firstChild, 11);
+    const b = r.getBoundingClientRect();
+    return { x: b.left + 1, y: b.top + b.height / 2 };
+  });
+  await page.mouse.click(spot.x, spot.y);
+}
+
+const editorSelection = (page) =>
+  page.evaluate(() => {
+    const s = getSelection();
+    return { line: s.anchorNode?.parentElement?.closest(".cm-line")?.textContent, offset: s.anchorOffset, focused: !!document.activeElement?.closest(".cm-content") };
+  });
+
+const editorText = (page) => page.evaluate(() => [...document.querySelectorAll(".cm-content > .cm-line")].map((l) => l.textContent));
+
+for (const kind of ["post", "new"]) {
+  test(`${kind}: the frame shows the unsynced local draft, nothing shifts at the handover, and the click lands in the draft`, async () => {
+    const user = await userId();
+    let path;
+    let key;
+    let base = null;
+    let version;
+    if (kind === "post") {
+      const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `local-draft-${T}`, title: "Server title", markdown: "Server body, which the draft replaces." });
+      assert.equal(r.status, 201, JSON.stringify(r.json));
+      path = `/admin/posts/${r.json.id}`;
+      key = `${user}:post-${r.json.id}`;
+      base = r.json.updated_at;
+      version = r.json.version;
+    } else {
+      const id = "framenewdraft0001";
+      path = `/admin/posts/new?draft=${id}`;
+      key = `${user}:new-${id}`;
+    }
+    const { context, page, release } = await heldPage(1440);
+    try {
+      await page.addInitScript(shiftObserver);
+      await page.goto(at("/admin/"));
+      await seedDraft(page, key, { title: LOCAL_TITLE, body: LOCAL_BODY, base, ...(version === undefined ? {} : { version }), rev: 1, savedAt: Date.now() });
+      await page.goto(at(path));
+      await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+      const shown = await frameText(page);
+      assert.equal(shown.title, LOCAL_TITLE, "the frame's title is the draft's");
+      assert.deepEqual(shown.lines, LOCAL_BODY.split("\n"), "the frame's body is the draft's");
+      assert.equal(await page.locator("[data-frame] .cm-placeholder").count(), 0, "no placeholder over a draft");
+      await clickLocalParagraph(page);
+      release();
+      await page.locator(".cm-content .cm-line").first().waitFor();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      assert.deepEqual(await editorText(page), LOCAL_BODY.split("\n"), "the editor opens the draft");
+      assert.equal(await page.locator(".title-in").first().inputValue(), LOCAL_TITLE);
+      const sel = await editorSelection(page);
+      assert.ok(sel.focused, "the editor has focus");
+      assert.ok(sel.line?.startsWith("Second local"), `caret line: ${sel.line}`);
+      assert.equal(sel.offset, 10, "the caret is where the frame was clicked, in the draft");
+      assert.deepEqual(await page.evaluate(() => window.__shifts), [], "layout shifts");
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("the frame's click is not carried when the editor opens other text than the frame showed", async () => {
+  const user = await userId();
+  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `local-stale-${T}`, title: "Server title", markdown: "Server body." });
+  const key = `${user}:post-${r.json.id}`;
+  const draft = { title: LOCAL_TITLE, body: LOCAL_BODY, base: r.json.updated_at, version: r.json.version, rev: 1, savedAt: Date.now() };
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at("/admin/"));
+    await seedDraft(page, key, draft);
+    await page.goto(at(`/admin/posts/${r.json.id}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    await clickLocalParagraph(page);
+    // Another tab saved on: the editor opens text the frame never showed.
+    const next = `Newer first line, so the old offsets point at other words.\n\n${LOCAL_BODY}`;
+    await seedDraft(page, key, { ...draft, body: next, rev: 2 });
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.deepEqual(await editorText(page), next.split("\n"));
+    const sel = await editorSelection(page);
+    assert.ok(sel.focused, "the editor takes focus as it does without a frame");
+    assert.ok(sel.line?.startsWith("Newer first line"), `caret line: ${sel.line}`);
+    assert.equal(sel.offset, 0, "the caret is at the start, not at the stale offset");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a draft that cannot be read in time: the frame draws the title with no body text and no placeholder", async () => {
+  const { context, page, release } = await heldPage(1440);
+  try {
+    // The read never answers: whether a draft exists is not known.
+    await page.addInitScript(() => {
+      const open = indexedDB.open.bind(indexedDB);
+      let first = true; // the frame's read; the editor's own opens work
+      indexedDB.open = (...a) => (first ? ((first = false), {}) : open(...a));
+    });
+    await page.goto(at(`/admin/posts/${ids.typing}`));
+    await page.locator("[data-frame] .title-in").waitFor();
+    assert.equal((await frameText(page)).title, "Typing");
+    assert.equal(await page.locator("[data-frame] .fr-content").textContent(), "", "no body text of the server copy");
+    assert.equal(await page.locator("[data-frame] .cm-placeholder").count(), 0, "no placeholder");
+    await page.locator("[data-frame] .fr-content").click();
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+  } finally {
+    await context.close();
+  }
+});
