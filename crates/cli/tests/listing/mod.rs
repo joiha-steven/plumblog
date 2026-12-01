@@ -6,7 +6,9 @@
 //! `cargo test -p plumblog-cli --test cloudflare listing::heal -- --nocapture`
 
 mod cost;
+mod plan;
 mod rule;
+mod scale;
 
 use super::{GOOD, TempDir, client};
 use crate::fake_cf::{Failure, Fake};

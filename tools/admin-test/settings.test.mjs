@@ -790,6 +790,11 @@ test("a language change refused for the day's database writes says nothing was s
   s.type("site_lang", "en");
   await s.submit();
   assert.match(s.$("#set-site_lang-err").textContent, /about 6,000 database writes, and this token or account has 500 of its 25,000 left today/);
+  // Too many reads in one save: no day helps.
+  s = await mount({ fail: { site_lang: { code: "settings.languages_over_reads", status: 429, estimated_reads: 1200000, limit_reads: 1000000 } } });
+  s.type("site_lang", "en");
+  await s.submit();
+  assert.match(s.$("#set-site_lang-err").textContent, /^Nothing was saved\. .* about 1,200,000 database rows, more than the 1,000,000 one save may read\./);
 });
 
 test("a small cap never reads as 0 (off), and a stored value the Worker ignores reads as the default", async () => {

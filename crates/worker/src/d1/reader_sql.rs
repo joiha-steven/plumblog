@@ -528,14 +528,14 @@ pub(super) fn users_by_id() -> String {
 }
 
 #[cfg(test)]
-mod plans {
+pub(super) mod plans {
     use super::*;
     use plumblog_model::{SeriesId, TagId};
     use rusqlite::{Connection, params_from_iter, types::Value};
 
     /// The migrations in order, in real SQLite, with no rows and no ANALYZE: the planner
     /// knows only the schema, like a fresh D1.
-    fn db() -> Connection {
+    pub(in crate::d1) fn db() -> Connection {
         let c = Connection::open_in_memory().unwrap();
         for sql in [
             include_str!("../../../../migrations/0001_init.sql"),
@@ -573,7 +573,7 @@ mod plans {
     }
 
     /// The `detail` lines of `EXPLAIN QUERY PLAN <sql>`.
-    fn plan(c: &Connection, sql: &str) -> Vec<String> {
+    pub(in crate::d1) fn plan(c: &Connection, sql: &str) -> Vec<String> {
         let n = sql.matches('?').count();
         let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
         let args = std::iter::repeat_n(Value::Integer(1), n);

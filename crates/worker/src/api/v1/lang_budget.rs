@@ -35,6 +35,29 @@ pub fn add_rows(c: &LangCounters) -> i64 {
     3 * c.listed + c.in_series + 2 * c.tag_rows + 1 + c.authors + 2 * c.series + 2 * c.tags
 }
 
+/// D1 rows that building one language's listing reads, from a built language's counters (the
+/// settings trigger's plan, asserted in crates/cli/tests/listing/plan.rs; every term linear):
+/// - the published posts once for the groups (`posts_by_date`), then per group the post in
+///   the language and the group's smallest id (`posts_group_lang`, an index entry and its row
+///   per post of the group): 3 per published post (`site_posts`) and 2 per group;
+/// - per new `listing` row its post's tags and the counter probes of its triggers, then the
+///   recount of the language (home twice, author, series): 4 per group, 1 per row in a series;
+/// - per new `tag_listing` row the link read, its upsert probe and the recount: 3;
+/// - the counter rows the statement's first deletes scan.
+///
+/// Measured against D1's `rows_read` in tools/worker-test/lang-budget.test.mjs.
+#[must_use]
+pub fn add_reads(c: &LangCounters) -> i64 {
+    3 * c.site_posts
+        + 6 * c.listed
+        + c.in_series
+        + 3 * c.tag_rows
+        + 1
+        + c.authors
+        + c.series
+        + c.tags
+}
+
 /// D1 rows that dropping a language writes, from its own counters (exact): D1 bills a deleted
 /// row once, its index entries included (measured, docs/ARCHITECTURE.md, Write budget), and
 /// the counter triggers skip a language no longer listed.
@@ -100,6 +123,21 @@ pub fn estimate(
     added + removed + SAVE_ROWS
 }
 
+/// Rows the change's one statement reads, adds only: a dropped language reads about the rows it
+/// deletes, which the write limits already bound. 0 when nothing is built.
+#[must_use]
+pub fn estimate_reads(
+    change: &Change,
+    reference: &LangCounters,
+    counters: &[(String, LangCounters)],
+) -> i64 {
+    let built = |l: &str| counters.iter().any(|(c, n)| c == l && n.built);
+    let added = change.added.iter().filter(|l| !built(l)).count();
+    i64::try_from(added)
+        .unwrap_or(i64::MAX)
+        .saturating_mul(add_reads(reference))
+}
+
 /// The limit a change passed, with its numbers.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Over {
@@ -150,8 +188,10 @@ fn cap_of(stored: &[(String, String)]) -> i64 {
 ///
 /// # Errors
 ///
-/// `LanguagesOverD1` or `LanguagesOverBudget` (with `estimated_rows`, `limit_rows`,
-/// `left_rows`, and `resets_at` when waiting helps); a storage error of the reads.
+/// `LanguagesOverReads` (with `estimated_reads`, `limit_reads`) when the rebuild would read more
+/// than `api::LANGUAGE_CHANGE_MAX_READS`; `LanguagesOverD1` or `LanguagesOverBudget` (with
+/// `estimated_rows`, `limit_rows`, `left_rows`, and `resets_at` when waiting helps); a storage
+/// error of the reads.
 pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> Result<()> {
     if key != SITE_LANG_KEY && key != SITE_LANGUAGES_KEY {
         return Ok(());
@@ -185,15 +225,24 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         .map(|(_, c)| *c)
         .unwrap_or_default();
     let rows = estimate(&ch, &reference, &counters);
+    let reads = estimate_reads(&ch, &reference, &counters);
     let caller = caller_key(p)?;
     let day = ctx.now.div_euclid(DAY_MS);
     let (usage, r) = ctx.store.day_usage(&caller, day).await?;
     read += r;
     let cap = (!day_exempt(p)).then(|| cap_of(&stored));
     let summary = format!(
-        "added={:?} removed={:?} estimated_rows={rows} spent_today={} caller_today={:?} cap={cap:?} rows_read={read}",
+        "added={:?} removed={:?} estimated_rows={rows} estimated_reads={reads} spent_today={} caller_today={:?} cap={cap:?} rows_read={read}",
         ch.added, ch.removed, usage.spent, usage.caller
     );
+    // Reads first: no day helps, and nothing is reserved yet.
+    if reads > api::LANGUAGE_CHANGE_MAX_READS {
+        worker::console_log!(
+            "[{rid}] lang_budget refused {} {summary}",
+            ErrorCode::LanguagesOverReads.as_str()
+        );
+        return Err(reads_refused(ctx, p, &caller, key, reads, &ch).await);
+    }
     let mut refused = over(rows, &usage, cap);
     if refused.is_none()
         && let (Some(cap), Some(_)) = (cap, usage.caller)
@@ -240,6 +289,32 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
     Err(e)
 }
 
+/// The refusal of a change whose rebuild reads more than one save may, logged like the others.
+async fn reads_refused(
+    ctx: &Ctx,
+    p: &Principal,
+    caller: &str,
+    key: &str,
+    reads: i64,
+    ch: &Change,
+) -> Error {
+    let o = Over {
+        code: ErrorCode::LanguagesOverReads,
+        limit: api::LANGUAGE_CHANGE_MAX_READS,
+        left: api::LANGUAGE_CHANGE_MAX_READS,
+    };
+    log(ctx, p, caller, &o, reads, ch).await;
+    Error::new(
+        o.code,
+        format!(
+            "{key}: the listing rebuild reads about {reads} D1 rows, more than the {} one save may",
+            o.limit
+        ),
+    )
+    .with_number("estimated_reads", reads)
+    .with_number("limit_reads", o.limit)
+}
+
 /// One `api.limit_refused` entry with the numbers, at most once a minute per caller (like
 /// `log_refusal`): an agent retrying the same save must not turn each refusal into a row.
 async fn log(ctx: &Ctx, p: &Principal, caller: &str, o: &Over, rows: i64, ch: &Change) {
@@ -257,18 +332,23 @@ async fn log(ctx: &Ctx, p: &Principal, caller: &str, o: &Over, rows: i64, ch: &C
     if !claimed {
         return;
     }
-    let limit = if o.code == ErrorCode::LanguagesOverD1 {
-        "d1_free_daily_rows"
-    } else {
-        api::WRITE_DAILY_ROWS_SETTING
+    // `rows`: reads for the read limit, writes for the others.
+    let (limit, unit) = match o.code {
+        ErrorCode::LanguagesOverD1 => ("d1_free_daily_rows", "rows"),
+        ErrorCode::LanguagesOverReads => ("language_change_max_reads", "reads"),
+        _ => (api::WRITE_DAILY_ROWS_SETTING, "rows"),
     };
+    let mut event = p
+        .event(ctx, EventKind::LimitRefused)
+        .error(o.code)
+        .field("limit", limit)
+        .field(&format!("estimated_{unit}"), &rows.to_string())
+        .field(&format!("limit_{unit}"), &o.limit.to_string());
+    if unit == "rows" {
+        event = event.field("left_rows", &o.left.to_string());
+    }
     ctx.syslog(
-        p.event(ctx, EventKind::LimitRefused)
-            .error(o.code)
-            .field("limit", limit)
-            .field("estimated_rows", &rows.to_string())
-            .field("limit_rows", &o.limit.to_string())
-            .field("left_rows", &o.left.to_string())
+        event
             .field("added", &ch.added.join(","))
             .field("removed", &ch.removed.join(",")),
     )
@@ -323,6 +403,7 @@ mod tests {
         authors: 1,
         series: 2,
         tags: 52,
+        site_posts: 1_700,
     };
 
     #[test]
@@ -346,6 +427,33 @@ mod tests {
         // A language the triggers skip costs nothing: built already, or never built.
         assert_eq!(estimate(&add, &FR, &counters), SAVE_ROWS);
         assert_eq!(estimate(&drop, &FR, &[]), SAVE_ROWS);
+    }
+
+    /// Reads grow with the site, one term per row kind the rebuild touches; only an added
+    /// language that is not built yet costs any. The bound refuses a site between 40 and 50
+    /// times the fixture.
+    #[test]
+    fn the_read_estimate_is_linear_and_bounded() {
+        assert_eq!(
+            add_reads(&FR),
+            3 * 1_700 + 6 * 1001 + 334 + 3 * 3_900 + 1 + 1 + 2 + 52
+        );
+        let add = Change {
+            added: langs(&["fr", "de"]),
+            removed: langs(&["vi"]),
+        };
+        assert_eq!(estimate_reads(&add, &FR, &[]), 2 * add_reads(&FR));
+        let built = vec![("fr".to_owned(), FR)];
+        assert_eq!(estimate_reads(&add, &FR, &built), add_reads(&FR));
+        let scaled = |k: i64| LangCounters {
+            listed: FR.listed * k,
+            in_series: FR.in_series * k,
+            tag_rows: FR.tag_rows * k,
+            site_posts: FR.site_posts * k,
+            ..FR
+        };
+        assert!(add_reads(&scaled(40)) <= api::LANGUAGE_CHANGE_MAX_READS);
+        assert!(add_reads(&scaled(50)) > api::LANGUAGE_CHANGE_MAX_READS);
     }
 
     #[test]

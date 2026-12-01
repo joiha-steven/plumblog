@@ -8,6 +8,21 @@ use serde_json::Value;
 
 use super::{D1Store, Stmt, bound, map_error, storage, text};
 
+/// The counters of the languages bound as a JSON array (?1), one row per language with any.
+const COUNTERS: &str = "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
+               SUM(CASE WHEN kind = 'home' THEN entries ELSE 0 END) AS c2, \
+               SUM(CASE WHEN kind = 'series' THEN entries ELSE 0 END) AS c3, \
+               SUM(CASE WHEN kind = 'tag' THEN entries ELSE 0 END) AS c4, \
+               SUM(kind = 'author') AS c5, SUM(kind = 'series') AS c6, SUM(kind = 'tag') AS c7, \
+               (SELECT COALESCE(SUM(native), 0) FROM listing_counts \
+                 WHERE kind = 'home' AND key_id = 0) \
+               + (SELECT COUNT(*) FROM posts INDEXED BY posts_home \
+                 WHERE status = 'published' AND kind = 'post' AND lang IN \
+                 (SELECT value FROM json_each(?1) WHERE value NOT IN \
+                   (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0))) AS c8 \
+             FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
+               AND lang IN (SELECT value FROM json_each(?1)) GROUP BY lang";
+
 /// Listing counters of one language (`listing_counts`, migration 0019).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LangCounters {
@@ -24,6 +39,12 @@ pub struct LangCounters {
     pub authors: i64,
     pub series: i64,
     pub tags: i64,
+    /// Site-wide, the same in every language's row: the published posts a language's build
+    /// reads once. Those of a built language from its home row's `native`; those of an asked
+    /// language not built yet (one being added, whose posts are already there) counted on
+    /// `posts_home`, a seek of that language only. Posts of other unlisted languages are not
+    /// in it (rare; counting them would read every post).
+    pub site_posts: i64,
 }
 
 /// Today's write counters (`rate_counts`, migration 0018).
@@ -66,17 +87,7 @@ impl D1Store {
         langs: &[String],
     ) -> Result<(Vec<(String, LangCounters)>, u64)> {
         let list = Value::from(langs.to_vec()).to_string();
-        let s = self.stmt(
-            "lang_budget_counters",
-            "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
-               SUM(CASE WHEN kind = 'home' THEN entries ELSE 0 END) AS c2, \
-               SUM(CASE WHEN kind = 'series' THEN entries ELSE 0 END) AS c3, \
-               SUM(CASE WHEN kind = 'tag' THEN entries ELSE 0 END) AS c4, \
-               SUM(kind = 'author') AS c5, SUM(kind = 'series') AS c6, SUM(kind = 'tag') AS c7 \
-             FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
-               AND lang IN (SELECT value FROM json_each(?1)) GROUP BY lang",
-            &[text(&list)],
-        )?;
+        let s = self.stmt("lang_budget_counters", COUNTERS, &[text(&list)])?;
         let (rows, read) = self.read_counted(s).await?;
         let mut out = Vec::with_capacity(rows.len());
         for r in &rows {
@@ -92,6 +103,7 @@ impl D1Store {
                     authors: n(5),
                     series: n(6),
                     tags: n(7),
+                    site_posts: n(8),
                 },
             ));
         }
@@ -179,4 +191,51 @@ fn int_at(r: &[Value], i: usize) -> i64 {
     at(r, i)
         .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::reader_sql::plans::{db, plan};
+
+    /// Small reads only: the counter rows of the asked languages, the home rows, and the posts
+    /// of an asked language not built yet by one seek of `posts_home`; never every post.
+    #[test]
+    fn counters_read_no_post_beyond_the_asked_languages() {
+        let c = db();
+        // `plan` binds one value per `?`; this statement reuses ?1.
+        let lines = plan(&c, &super::COUNTERS.replace("?1", r#"'["en","de"]'"#));
+        let all = lines.join("\n");
+        assert!(
+            all.contains(
+                "SEARCH posts USING COVERING INDEX posts_home (status=? AND kind=? AND lang=?)"
+            ),
+            "{all}"
+        );
+        assert!(!lines.iter().any(|l| l.starts_with("SCAN posts")), "{all}");
+    }
+
+    /// Posts already written in a language being added count, though no counter has them yet.
+    #[test]
+    fn site_posts_counts_a_language_not_built_yet() {
+        let c = db();
+        let n = |langs: &str| -> i64 {
+            c.query_row(
+                &super::COUNTERS.replace("?1", &format!("'{langs}'")),
+                [],
+                |r| r.get(8),
+            )
+            .unwrap()
+        };
+        // The fixture lists en only: its vi posts are in no counter.
+        c.execute_batch("DELETE FROM settings WHERE key = 'site_languages'; DELETE FROM listing_counts WHERE lang <> 'en'").unwrap();
+        let en: i64 = c
+            .query_row("SELECT COUNT(*) FROM posts WHERE status = 'published' AND kind = 'post' AND lang = 'en'", [], |r| r.get(0))
+            .unwrap();
+        let vi: i64 = c
+            .query_row("SELECT COUNT(*) FROM posts WHERE status = 'published' AND kind = 'post' AND lang = 'vi'", [], |r| r.get(0))
+            .unwrap();
+        assert!(vi > 0);
+        assert_eq!(n(r#"["en"]"#), en);
+        assert_eq!(n(r#"["en","vi"]"#), en + vi, "vi is being added");
+    }
 }

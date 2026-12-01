@@ -14,7 +14,24 @@ Done:
   `/tag` and `/series` counts equal what the page lists. Publishing writes more (62 -> 111 rows),
   saves fewer (autosave 33 -> 18); the tag-merge cost bound moved 10,900 -> 18,500 (requirement
   change). Adding or removing a site language is refused up front when its estimated writes exceed
-  what is left of the day. Decisions `2026-12-01-listing-tables`, `2026-12-01-language-change-budget`.
+  what is left of the day, or its reads exceed 1,000,000 rows. Group lookups name
+  `posts_group_lang` (no ANALYZE on D1): the migration at 15,000 posts went 19 s -> 0.5 s, adding
+  a language 10.9 s -> 0.14 s (`listing::scale`, plan tests `listing::plan`). Decisions
+  `2026-12-01-listing-tables`, `2026-12-01-language-change-budget`.
+- **Reader table of contents.** The spring TOC hangs from one 2px rule on the left; rows are
+  flat nav items like the menu's, and the hovered or focused row lights its piece of the rule in
+  the accent. Nested headings indent inside the rule. Second reader polish PR.
+- **Two tabs on one new-post URL make one post (#259).** The flaky editor-sync test was an app
+  race: a tab whose sync fired on text its local save had not stored yet (late sync start, slow
+  storage) created a second post after the other tab's create, and a create between the other
+  tab's answer and its draft move got a fresh `client_id`. Now no create is sent from a key that
+  already moved, and the `client_id` is kept until the draft has moved. Both windows are forced
+  in `sync.test.mjs` (failed before, pass after).
+- **Empty media library (#282).** From 1100 px the details column of an empty library now says
+  what it is for instead of standing blank; the first upload moves nothing (layout shift 0, was
+  0.0015 from the drop hint below the empty state) and keeps the grid's width. Worker tests also
+  measure a duplicate upload of a picture used in posts (its "used in" chips). ARCHITECTURE's
+  list of what a reader request may write now names the seen marker and the edge cache entry.
 - **Reader header and controls.** The spring header is one 64px row at every width, ruled off like
   the footer: name, search, light/dark, menu. The menu holds the index pages and a language
   submenu; it opens without JS. Every reader control now follows the admin design language

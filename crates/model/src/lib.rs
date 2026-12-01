@@ -157,6 +157,10 @@ stable_codes! {
         // (`api::D1_FREE_DAILY_ROWS` minus what the write counters saw today): nothing was
         // saved. Same numbers; `resets_at` only when the change fits in one day at all.
         LanguagesOverD1 => "settings.languages_over_d1",
+        // A site-language change would read more D1 rows in its one settings statement (the
+        // listing rebuild) than `api::LANGUAGE_CHANGE_MAX_READS`: nothing was saved, and waiting
+        // does not help. The error carries `estimated_reads` and `limit_reads`.
+        LanguagesOverReads => "settings.languages_over_reads",
     }
 }
 
@@ -488,6 +492,10 @@ mod tests {
                     "settings.languages_over_budget"
                 ),
                 (ErrorCode::LanguagesOverD1, "settings.languages_over_d1"),
+                (
+                    ErrorCode::LanguagesOverReads,
+                    "settings.languages_over_reads"
+                ),
             ]
         );
     }

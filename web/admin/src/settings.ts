@@ -249,6 +249,8 @@ function explain(e: ApiError, image = false): string {
     case "settings.languages_over_d1":
     case "settings.languages_over_budget":
       return languagesText(e);
+    case "settings.languages_over_reads":
+      return t("admin.settings.err_languages_over_reads", { rows: (e.estimated_reads ?? 0).toLocaleString(lang()), limit: (e.limit_reads ?? 1_000_000).toLocaleString(lang()) });
     default:
       return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }

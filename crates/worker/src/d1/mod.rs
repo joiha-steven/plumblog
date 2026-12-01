@@ -429,9 +429,9 @@ pub(crate) fn bump(store: &D1Store) -> Result<Stmt> {
     bump_if(store, "1", &[])
 }
 
-/// Test builds only: logs `d1.batch <what> statements=N rows_written=M parts=a:1,b:2`, M summed
-/// over the batch's `meta.rows_written` and `parts` the same per statement (in order), so a
-/// worker-test can hold a batch to its D1 write budget.
+/// Test builds only: logs `d1.batch <what> statements=N rows_written=M parts=a:1,b:2 rows_read=R`,
+/// M summed over the batch's `meta.rows_written`, `parts` the same per statement (in order) and
+/// R the summed `meta.rows_read`, so a worker-test can hold a batch to its D1 budgets.
 #[cfg(feature = "contract-tests")]
 fn log_rows_written(what: &str, names: &[&str], results: &[D1Result]) {
     let each: Vec<usize> = results
@@ -449,8 +449,12 @@ fn log_rows_written(what: &str, names: &[&str], results: &[D1Result]) {
         .zip(&each)
         .map(|(n, c)| format!("{n}:{c}"))
         .collect();
+    let read: usize = results
+        .iter()
+        .filter_map(|r| r.meta().ok().flatten().and_then(|m| m.rows_read))
+        .sum();
     worker::console_log!(
-        "d1.batch {what} statements={} rows_written={} parts={}",
+        "d1.batch {what} statements={} rows_written={} parts={} rows_read={read}",
         results.len(),
         each.iter().sum::<usize>(),
         parts.join(",")

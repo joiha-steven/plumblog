@@ -44,6 +44,9 @@ export interface ApiError {
   estimated_rows?: number;
   limit_rows?: number;
   left_rows?: number;
+  /** 429 `settings.languages_over_reads`: the database rows the change's one rebuild would read, and the most one save may. */
+  estimated_reads?: number;
+  limit_reads?: number;
   /** The raw `Retry-After` header (seconds); set on 429 `api.rate_limited`. Kept unparsed: only the retry and the settings message read it, and neither is in the shell. */
   retry_after?: string;
 }

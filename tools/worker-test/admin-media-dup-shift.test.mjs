@@ -1,6 +1,7 @@
 // Uploading a picture the library already has (real Worker, D1, R2, system Chrome): Media opens that
 // picture's details by itself, and nothing already on screen moves (layout shift 0). From 1100 px the
-// details column is always there, so opening it never narrows the grid (issue #258).
+// details column is always there, so opening it never narrows the grid (issue #258). A picture used
+// in posts fills its reserved "used in" row with post chips, also without moving anything (#282).
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
@@ -45,6 +46,7 @@ const seedFor = (url) => `
 let w, browser;
 const at = (path = "") => `${w.url.replace("127.0.0.1", "localhost")}${path}`;
 const HARBOUR = png(40, 30, [196, 86, 31]);
+const QUAY = png(36, 24, [31, 120, 196]);
 
 before(async () => {
   w = await startWorker({ seedSql: seedFor });
@@ -58,10 +60,18 @@ before(async () => {
   // The picture sent again later goes up through the admin, as the owner would have: what the
   // library compares is what the browser sends, not these bytes.
   const { context, page } = await open(1440);
-  await page.locator(".up-add input[type=file]").setInputFiles([{ name: "harbour.png", mimeType: "image/png", buffer: HARBOUR }]);
-  await page.locator(".tray").waitFor({ state: "attached", timeout: 30_000 });
-  await page.locator(".tray").waitFor({ state: "hidden", timeout: 90_000 });
+  for (const [name, buffer] of [["harbour.png", HARBOUR], ["quay.png", QUAY]]) {
+    await page.locator(".up-add input[type=file]").setInputFiles([{ name, mimeType: "image/png", buffer }]);
+    await page.locator(".tray").waitFor({ state: "attached", timeout: 30_000 });
+    await page.locator(".tray").waitFor({ state: "hidden", timeout: 90_000 });
+  }
   await context.close();
+  // quay.png is used in two posts, so its details show post chips.
+  const quay = w.query("SELECT id FROM media ORDER BY id DESC LIMIT 1")[0].id;
+  w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) VALUES
+      (901, 'post', 901, 'en', 'quay-one', 'published', ${T}, 1, 'Quay one', 'q', 'q', ${T}, ${T}),
+      (902, 'post', 902, 'en', 'quay-two', 'published', ${T}, 1, 'Quay two', 'q', 'q', ${T}, ${T});
+    INSERT INTO post_media (post_id, media_id) VALUES (901, ${quay}), (902, ${quay});`);
 });
 after(async () => {
   await browser?.close();
@@ -86,16 +96,22 @@ async function open(width) {
   return { context, page, problems };
 }
 
-for (const width of [375, 768, 1440]) {
-  test(`at ${width}px a picture already in the library opens its details, and nothing on screen moves`, async () => {
+const CASES = [
+  { what: "an unused picture", name: "harbour.png", buffer: HARBOUR, usage: /not used/i },
+  { what: "a picture used in posts", name: "quay.png", buffer: QUAY, usage: /Post #901[\s\S]*Post #902/ },
+];
+for (const c of CASES) for (const width of [375, 768, 1440]) {
+  test(`at ${width}px ${c.what} already in the library opens its details, and nothing on screen moves`, async () => {
     const { context, page, problems } = await open(width);
     try {
       // Only what the upload moves counts: the page's own loading is other tests' business.
       await page.evaluate(() => (window.__shifts = []));
-      await page.locator(".up-add input[type=file]").setInputFiles([{ name: "harbour-again.png", mimeType: "image/png", buffer: HARBOUR }]);
+      await page.locator(".up-add input[type=file]").setInputFiles([{ name: `again-${c.name}`, mimeType: "image/png", buffer: c.buffer }]);
       await page.locator(".up-row.is-dup").waitFor({ state: "attached", timeout: 90_000 });
       await page.locator(".insp-card .kv dd").first().waitFor({ timeout: 30_000 });
-      assert.equal(await page.locator(".insp-title b").innerText(), "harbour.png", "the existing picture is the one opened");
+      assert.equal(await page.locator(".insp-title b").innerText(), c.name, "the existing picture is the one opened");
+      // The usage row has its answer (chips or the unused note), so its shift is in the measure.
+      await page.locator(".insp-card .usage").filter({ hasText: c.usage }).waitFor({ timeout: 30_000 });
       await page.waitForTimeout(1500);
       const shifts = await page.evaluate(() => window.__shifts);
       const total = shifts.reduce((s, x) => s + x.value, 0);
@@ -116,6 +132,18 @@ test("at 1440px the grid keeps its width whether a picture is open or not, and t
     await page.locator(".media .tile").first().click();
     await page.locator(".insp-card").waitFor();
     assert.equal(await gridW(), closed, "opening the details leaves the grid as it was");
+    // A grid taller than the screen, scrolled to its end: the sticky column's rule still runs from
+    // under the header to the bottom of the screen.
+    await page.locator(".main").evaluate((e) => e.scrollTo(0, e.scrollHeight));
+    await page.waitForTimeout(300);
+    const rule = await page.evaluate(() => {
+      const i = document.querySelector(".inspector").getBoundingClientRect();
+      const sc = document.querySelector(".main");
+      return { top: Math.round(i.top), bottom: Math.round(i.bottom), vh: innerHeight, scrolled: sc.scrollTop };
+    });
+    assert.ok(rule.scrolled > 0, "the grid scrolls at 1440 x 900");
+    assert.ok(rule.top <= 60 && rule.bottom >= rule.vh, `scrolled: rule ${rule.top}-${rule.bottom} px of ${rule.vh}`);
+    await page.locator(".main").evaluate((e) => e.scrollTo(0, 0));
     await page.keyboard.press("Escape");
     await page.locator(".insp-card").waitFor({ state: "detached" });
     assert.equal(await gridW(), closed, "closing it too");

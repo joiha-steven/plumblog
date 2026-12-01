@@ -121,7 +121,10 @@ CREATE INDEX IF NOT EXISTS listing_counts_series
 
 -- Layer 1: posts -> listing. The body re-derives one group G (NEW or OLD.translation_group):
 -- rows of G with no listed post left (or in a language no longer listed) go, then each site
--- language's representative is upserted where it differs.
+-- language's representative is upserted where it differs. A group's posts are read through
+-- `INDEXED BY posts_group_lang`: without ANALYZE (D1 has none) the planner takes `posts_by_date
+-- (status, kind)` and reads every published post per group and language (19.5 s for this
+-- migration at 8,572 posts; plans asserted in crates/cli/tests/listing/plan.rs).
 CREATE TRIGGER IF NOT EXISTS listing_post_insert AFTER INSERT ON posts
   WHEN NEW.status = 'published' AND NEW.kind = 'post'
 BEGIN
@@ -131,9 +134,11 @@ BEGIN
            p.series_position, p.lang = l.v
     FROM listing_langs l CROSS JOIN posts p
     WHERE p.id = COALESCE(
-      (SELECT o.id FROM posts o WHERE o.translation_group = NEW.translation_group
+      (SELECT o.id FROM posts o INDEXED BY posts_group_lang
+         WHERE o.translation_group = NEW.translation_group
          AND o.lang = l.v AND o.status = 'published' AND o.kind = 'post'),
-      (SELECT MIN(o.id) FROM posts o WHERE o.translation_group = NEW.translation_group
+      (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang
+         WHERE o.translation_group = NEW.translation_group
          AND o.status = 'published' AND o.kind = 'post'))
     ON CONFLICT (grp, lang) DO UPDATE SET post_id = excluded.post_id, pinned = excluded.pinned,
       published_at = excluded.published_at, author_id = excluded.author_id,
@@ -151,7 +156,8 @@ CREATE TRIGGER IF NOT EXISTS listing_post_delete AFTER DELETE ON posts
   WHEN OLD.status = 'published' AND OLD.kind = 'post'
 BEGIN
   DELETE FROM listing WHERE grp = OLD.translation_group AND NOT EXISTS (
-    SELECT 1 FROM posts o WHERE o.translation_group = OLD.translation_group
+    SELECT 1 FROM posts o INDEXED BY posts_group_lang
+      WHERE o.translation_group = OLD.translation_group
       AND o.status = 'published' AND o.kind = 'post');
   INSERT INTO listing (grp, lang, post_id, pinned, published_at, author_id, series_id,
                        series_position, native)
@@ -159,9 +165,11 @@ BEGIN
            p.series_position, p.lang = l.v
     FROM listing_langs l CROSS JOIN posts p
     WHERE p.id = COALESCE(
-      (SELECT o.id FROM posts o WHERE o.translation_group = OLD.translation_group
+      (SELECT o.id FROM posts o INDEXED BY posts_group_lang
+         WHERE o.translation_group = OLD.translation_group
          AND o.lang = l.v AND o.status = 'published' AND o.kind = 'post'),
-      (SELECT MIN(o.id) FROM posts o WHERE o.translation_group = OLD.translation_group
+      (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang
+         WHERE o.translation_group = OLD.translation_group
          AND o.status = 'published' AND o.kind = 'post'))
     ON CONFLICT (grp, lang) DO UPDATE SET post_id = excluded.post_id, pinned = excluded.pinned,
       published_at = excluded.published_at, author_id = excluded.author_id,
@@ -185,7 +193,8 @@ CREATE TRIGGER IF NOT EXISTS listing_post_update AFTER UPDATE OF status, kind, l
       OR OLD.series_id IS NOT NEW.series_id OR OLD.series_position IS NOT NEW.series_position)
 BEGIN
   DELETE FROM listing WHERE grp IN (OLD.translation_group, NEW.translation_group)
-    AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.translation_group = listing.grp
+    AND NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang
+      WHERE o.translation_group = listing.grp
       AND o.status = 'published' AND o.kind = 'post');
   INSERT INTO listing (grp, lang, post_id, pinned, published_at, author_id, series_id,
                        series_position, native)
@@ -194,9 +203,9 @@ BEGIN
     FROM (SELECT NEW.translation_group AS g UNION SELECT OLD.translation_group) gs
     CROSS JOIN listing_langs l CROSS JOIN posts p
     WHERE p.id = COALESCE(
-      (SELECT o.id FROM posts o WHERE o.translation_group = gs.g
+      (SELECT o.id FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
          AND o.lang = l.v AND o.status = 'published' AND o.kind = 'post'),
-      (SELECT MIN(o.id) FROM posts o WHERE o.translation_group = gs.g
+      (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
          AND o.status = 'published' AND o.kind = 'post'))
     ON CONFLICT (grp, lang) DO UPDATE SET post_id = excluded.post_id, pinned = excluded.pinned,
       published_at = excluded.published_at, author_id = excluded.author_id,
@@ -365,7 +374,8 @@ BEGIN
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs));
   DELETE FROM listing WHERE lang IN (SELECT lang FROM listing_counts
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs));
-  DELETE FROM listing_counts WHERE lang IN (SELECT lang FROM listing_counts
+  DELETE FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag')
+    AND lang IN (SELECT lang FROM listing_counts
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs));
   INSERT INTO listing (grp, lang, post_id, pinned, published_at, author_id, series_id,
                        series_position, native)
@@ -377,9 +387,9 @@ BEGIN
     CROSS JOIN posts p
     WHERE l.v NOT IN (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0)
       AND p.id = COALESCE(
-      (SELECT o.id FROM posts o WHERE o.translation_group = gs.g
+      (SELECT o.id FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
          AND o.lang = l.v AND o.status = 'published' AND o.kind = 'post'),
-      (SELECT MIN(o.id) FROM posts o WHERE o.translation_group = gs.g
+      (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
          AND o.status = 'published' AND o.kind = 'post'))
     ON CONFLICT (grp, lang) DO NOTHING;
   INSERT INTO listing_counts (kind, lang, key_id, entries, native)
@@ -410,7 +420,8 @@ BEGIN
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs));
   DELETE FROM listing WHERE lang IN (SELECT lang FROM listing_counts
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs));
-  DELETE FROM listing_counts WHERE lang IN (SELECT lang FROM listing_counts
+  DELETE FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag')
+    AND lang IN (SELECT lang FROM listing_counts
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs));
   INSERT INTO listing (grp, lang, post_id, pinned, published_at, author_id, series_id,
                        series_position, native)
@@ -422,9 +433,9 @@ BEGIN
     CROSS JOIN posts p
     WHERE l.v NOT IN (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0)
       AND p.id = COALESCE(
-      (SELECT o.id FROM posts o WHERE o.translation_group = gs.g
+      (SELECT o.id FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
          AND o.lang = l.v AND o.status = 'published' AND o.kind = 'post'),
-      (SELECT MIN(o.id) FROM posts o WHERE o.translation_group = gs.g
+      (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
          AND o.status = 'published' AND o.kind = 'post'))
     ON CONFLICT (grp, lang) DO NOTHING;
   INSERT INTO listing_counts (kind, lang, key_id, entries, native)
@@ -454,7 +465,8 @@ BEGIN
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs));
   DELETE FROM listing WHERE lang IN (SELECT lang FROM listing_counts
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs));
-  DELETE FROM listing_counts WHERE lang IN (SELECT lang FROM listing_counts
+  DELETE FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag')
+    AND lang IN (SELECT lang FROM listing_counts
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs));
   INSERT INTO listing (grp, lang, post_id, pinned, published_at, author_id, series_id,
                        series_position, native)
@@ -466,9 +478,9 @@ BEGIN
     CROSS JOIN posts p
     WHERE l.v NOT IN (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0)
       AND p.id = COALESCE(
-      (SELECT o.id FROM posts o WHERE o.translation_group = gs.g
+      (SELECT o.id FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
          AND o.lang = l.v AND o.status = 'published' AND o.kind = 'post'),
-      (SELECT MIN(o.id) FROM posts o WHERE o.translation_group = gs.g
+      (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
          AND o.status = 'published' AND o.kind = 'post'))
     ON CONFLICT (grp, lang) DO NOTHING;
   INSERT INTO listing_counts (kind, lang, key_id, entries, native)
@@ -495,7 +507,7 @@ END;
 -- through the triggers above (tag rows and counters follow); the last statements set the tag
 -- rows and counters to absolute values in case they were already there and wrong.
 DELETE FROM listing WHERE lang NOT IN (SELECT v FROM listing_langs) OR NOT EXISTS (
-  SELECT 1 FROM posts o WHERE o.translation_group = listing.grp
+  SELECT 1 FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = listing.grp
     AND o.status = 'published' AND o.kind = 'post');
 INSERT INTO listing (grp, lang, post_id, pinned, published_at, author_id, series_id,
                      series_position, native)
@@ -506,9 +518,9 @@ INSERT INTO listing (grp, lang, post_id, pinned, published_at, author_id, series
               WHERE status = 'published' AND kind = 'post') gs
   CROSS JOIN posts p
   WHERE p.id = COALESCE(
-    (SELECT o.id FROM posts o WHERE o.translation_group = gs.g
+    (SELECT o.id FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
        AND o.lang = l.v AND o.status = 'published' AND o.kind = 'post'),
-    (SELECT MIN(o.id) FROM posts o WHERE o.translation_group = gs.g
+    (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g
        AND o.status = 'published' AND o.kind = 'post'))
   ON CONFLICT (grp, lang) DO UPDATE SET post_id = excluded.post_id, pinned = excluded.pinned,
     published_at = excluded.published_at, author_id = excluded.author_id,
@@ -528,7 +540,8 @@ INSERT INTO tag_listing (grp, lang, tag_id, published_at, post_id, native)
     post_id = excluded.post_id, native = excluded.native
   WHERE published_at IS NOT excluded.published_at OR post_id IS NOT excluded.post_id
     OR native IS NOT excluded.native;
-DELETE FROM listing_counts WHERE lang NOT IN (SELECT v FROM listing_langs);
+DELETE FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag')
+  AND lang NOT IN (SELECT v FROM listing_langs);
 INSERT INTO listing_counts (kind, lang, key_id, entries, native)
   SELECT 'home', lang, 0, COUNT(*), SUM(native) FROM listing GROUP BY lang
   UNION ALL SELECT 'author', lang, author_id, COUNT(*), SUM(native) FROM listing
@@ -542,10 +555,15 @@ INSERT INTO listing_counts (kind, lang, key_id, entries, native)
   WHERE entries IS NOT excluded.entries OR native IS NOT excluded.native;
 INSERT INTO listing_counts (kind, lang, key_id, entries, native)
   SELECT 'home', v, 0, 0, 0 FROM listing_langs WHERE true ON CONFLICT DO NOTHING;
+-- One probe per counter row, by kind (CASE evaluates only its branch): a single EXISTS with an
+-- OR of kinds read a whole language of `listing` for every tag row.
 UPDATE listing_counts SET entries = 0, native = 0 WHERE (entries <> 0 OR native <> 0)
-  AND NOT EXISTS (SELECT 1 FROM listing l WHERE l.lang = listing_counts.lang AND (
-    (listing_counts.kind = 'home')
-    OR (listing_counts.kind = 'author' AND l.author_id = listing_counts.key_id)
-    OR (listing_counts.kind = 'series' AND l.series_id = listing_counts.key_id)))
-  AND NOT (kind = 'tag' AND EXISTS (SELECT 1 FROM tag_listing t
-    WHERE t.lang = listing_counts.lang AND t.tag_id = listing_counts.key_id));
+  AND NOT CASE kind
+    WHEN 'home' THEN EXISTS (SELECT 1 FROM listing l INDEXED BY listing_home
+      WHERE l.lang = listing_counts.lang)
+    WHEN 'author' THEN EXISTS (SELECT 1 FROM listing l INDEXED BY listing_author
+      WHERE l.lang = listing_counts.lang AND l.author_id = listing_counts.key_id)
+    WHEN 'series' THEN EXISTS (SELECT 1 FROM listing l INDEXED BY listing_series
+      WHERE l.lang = listing_counts.lang AND l.series_id = listing_counts.key_id)
+    ELSE EXISTS (SELECT 1 FROM tag_listing t INDEXED BY tag_listing_page
+      WHERE t.lang = listing_counts.lang AND t.tag_id = listing_counts.key_id) END;

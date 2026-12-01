@@ -140,6 +140,7 @@ trashed = "trashed"
 
 [admin.media]
 pick_hint = "Pick a picture to see its details."
+details_hint = "A picture's details show here."
 empty = "No pictures yet"
 empty_hint = "Pictures you add to posts show up here."
 empty_alt = "Every picture has a description"
@@ -174,7 +175,7 @@ deleted = "Picture deleted"
 err_forbidden = "Only the uploader, or someone allowed to delete any picture, can delete this one."
 err_used = "This picture is used in these posts. Take it out of them first."
 err_delete = "Could not delete the picture. Try again."
-up_button = "Upload pictures"
+up_button = "Upload files"
 up_drop = "Drop pictures here, or paste them. AVIF, WebP, JPEG, PNG or GIF, up to 20 MB each."
 up_waiting = "Waiting"
 up_preparing = "Preparing"
@@ -1152,6 +1153,9 @@ err_languages_over_d1 = "Nothing was saved. Changing the site's languages rebuil
 err_languages_over_d1_never = "Nothing was saved. Changing the site's languages rebuilds its post lists, about {rows} database writes, more than the {limit} Cloudflare's free plan allows in a whole day. Move the site to the Workers Paid plan first."
 # The same against the daily write limit of a token or account (setting write_daily_rows).
 err_languages_over_budget = "Nothing was saved. Changing the site's languages rebuilds its post lists, about {rows} database writes, and this token or account has {left} of its {limit} left today. Try again after {time} (00:00 UTC), or make the change signed in as the owner."
+# The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
+# waiting does not help.
+err_languages_over_reads = "Nothing was saved. Changing the site's languages rebuilds its post lists in one step, which would read about {rows} database rows, more than the {limit} one save may read. Remove a language you no longer need first, or ask for help in the plumblog issues."
 err_upload_limit = "Enter a number from 0 to 1024 with at most one decimal, or leave it empty."
 err_per_page = "Enter a whole number from 1 to {max}, or leave it empty."
 err_network = "Can't reach the blog. Check your connection and save again."
@@ -1939,4 +1943,5 @@ plugin_marker_failed = "A plugin switch was not fully applied; try again"
 plugin_cleanup_pending = "A plugin is off in settings, but its marker is still to be removed"
 settings_languages_over_budget = "A change of site languages was refused: it would pass the daily write limit of a token or account"
 settings_languages_over_d1 = "A change of site languages was refused: it would pass the free plan's daily database writes"
+settings_languages_over_reads = "A change of site languages was refused: its rebuild would read too many database rows in one save"
 

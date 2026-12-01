@@ -68,12 +68,19 @@ async function logged(fn, until) {
   return { out, log: w.log().slice(start) };
 }
 
-/** The budget line of a request: `lang_budget <allowed|refused> ... estimated_rows=N ... rows_read=R`. */
+/** The budget line of a request: `lang_budget <allowed|refused> ... estimated_rows=N estimated_reads=E ... rows_read=R`. */
 function budgetLine(log) {
-  const m = log.match(/lang_budget (allowed|refused)[^\n]* estimated_rows=(\d+)[^\n]* rows_read=(\d+)/);
+  const m = log.match(/lang_budget (allowed|refused)[^\n]* estimated_rows=(\d+) estimated_reads=(\d+)[^\n]* rows_read=(\d+)/);
   assert.ok(m, `a lang_budget line in:\n${log}`);
-  console.log(`lang_budget ${m[1]}: estimated_rows=${m[2]} rows_read=${m[3]}`);
-  return { verdict: m[1], estimated: Number(m[2]), read: Number(m[3]) };
+  console.log(`lang_budget ${m[1]}: estimated_rows=${m[2]} estimated_reads=${m[3]} rows_read=${m[4]}`);
+  return { verdict: m[1], estimated: Number(m[2]), reads: Number(m[3]), read: Number(m[4]) };
+}
+
+/** Rows read by the settings save itself (the listing rebuild runs inside it). */
+function saveReads(log) {
+  const m = log.match(/d1\.batch put_setting statements=\d+ [^\n]* rows_read=(\d+)/);
+  assert.ok(m, `a put_setting batch in:\n${log}`);
+  return Number(m[1]);
 }
 
 /** Rows written by the settings save itself (the trigger work happens inside it). */
@@ -178,7 +185,12 @@ test("with D1's day free the owner's session adds the language: its listing is b
   assert.equal(fr(after.listing)?.n, 1_000, "one row per translation group");
   assert.equal(fr(after.tagListing)?.n, after.tagListing.find((r) => r.lang === "en").n);
   assert.ok(fr(after.counters), "its counters");
-  assertWithin(budgetLine(log).estimated, saveRows(log), "add a language, 2,000 posts");
+  const line = budgetLine(log);
+  assertWithin(line.estimated, saveRows(log), "add a language, 2,000 posts");
+  const read = saveReads(log);
+  const off = Math.abs(line.reads - read) / read;
+  console.log(`add a language, 2,000 posts: estimated ${line.reads} reads, D1 read ${read} (${(off * 100).toFixed(1)}% off)`);
+  assert.ok(off <= 0.15, `read estimate ${line.reads} vs ${read}`);
 });
 
 test("over MCP the token is refused the same way", async () => {

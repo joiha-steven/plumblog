@@ -37,6 +37,7 @@ guide import`). Anonymous searches are not limited per minute on the Free plan (
 Adding or removing a site language rebuilds its post lists in the same save (about 3 rows per group plus 2 per tag; 9,203 at 2,000 posts in pairs).
 If that would pass what is left today, the save is refused before writing: 429 `settings.languages_over_d1` (Free plan's 100 000)
 or `settings.languages_over_budget` (a token's budget). Retry after `resets_at`; without it (over ~18,000 posts in pairs) it needs Workers Paid.
+A rebuild that would read more than 1,000,000 database rows in its one save is refused too, 429 `settings.languages_over_reads` (`estimated_reads`, `limit_reads`); waiting does not help.
 The owner sets `upload_daily_bytes` in the admin (Settings > General, "Daily upload limit", in GB, counted in 1024s like every size the admin shows); `GET /api/v1/media/usage` shows today's use.
 
 `site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:

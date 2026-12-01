@@ -79,16 +79,17 @@ fn wanted(groups: &str) -> String {
          p.series_id, p.series_position, p.lang = l.v \
          FROM listing_langs l CROSS JOIN ({groups}) gs CROSS JOIN posts p \
          WHERE p.id = COALESCE( \
-           (SELECT o.id FROM posts o WHERE o.translation_group = gs.g AND o.lang = l.v \
-            AND {LISTED}), \
-           (SELECT MIN(o.id) FROM posts o WHERE o.translation_group = gs.g AND {LISTED}))"
+           (SELECT o.id FROM posts o INDEXED BY posts_group_lang \
+            WHERE o.translation_group = gs.g AND o.lang = l.v AND {LISTED}), \
+           (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang \
+            WHERE o.translation_group = gs.g AND {LISTED}))"
     )
 }
 
 /// The groups in `(after, hi]` with a listed post; `hi` is SQL.
 fn listed_groups(after: i64, hi: &str) -> String {
     format!(
-        "SELECT DISTINCT o.translation_group AS g FROM posts o \
+        "SELECT DISTINCT o.translation_group AS g FROM posts o INDEXED BY posts_group_lang \
          WHERE o.translation_group > {after} AND o.translation_group <= {hi} AND {LISTED}"
     )
 }
@@ -102,8 +103,8 @@ fn heal_sql(after: i64, hi: i64) -> String {
     let groups = listed_groups(after, &hi.to_string());
     format!(
         "DELETE FROM listing WHERE {} AND (lang NOT IN (SELECT v FROM listing_langs) \
-           OR NOT EXISTS (SELECT 1 FROM posts o WHERE o.translation_group = listing.grp \
-           AND {LISTED})); \
+           OR NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+           WHERE o.translation_group = listing.grp AND {LISTED})); \
          INSERT INTO listing (grp, lang, post_id, pinned, published_at, author_id, series_id, \
            series_position, native) {} \
          ON CONFLICT (grp, lang) DO UPDATE SET post_id = excluded.post_id, \
@@ -163,7 +164,8 @@ fn counters_read() -> String {
 /// nothing left are set to 0.
 fn counters_heal() -> String {
     format!(
-        "DELETE FROM listing_counts WHERE lang NOT IN (SELECT v FROM listing_langs); \
+        "DELETE FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
+           AND lang NOT IN (SELECT v FROM listing_langs); \
          INSERT INTO listing_counts (kind, lang, key_id, entries, native) {RECOUNT} \
          ON CONFLICT (kind, lang, key_id) DO UPDATE SET entries = excluded.entries, \
            native = excluded.native \
@@ -171,12 +173,15 @@ fn counters_heal() -> String {
          INSERT INTO listing_counts (kind, lang, key_id, entries, native) \
            SELECT 'home', v, 0, 0, 0 FROM listing_langs WHERE true ON CONFLICT DO NOTHING; \
          UPDATE listing_counts SET entries = 0, native = 0 WHERE (entries <> 0 OR native <> 0) \
-           AND NOT EXISTS (SELECT 1 FROM listing l WHERE l.lang = listing_counts.lang AND ( \
-             (listing_counts.kind = 'home') \
-             OR (listing_counts.kind = 'author' AND l.author_id = listing_counts.key_id) \
-             OR (listing_counts.kind = 'series' AND l.series_id = listing_counts.key_id))) \
-           AND NOT (kind = 'tag' AND EXISTS (SELECT 1 FROM tag_listing t \
-             WHERE t.lang = listing_counts.lang AND t.tag_id = listing_counts.key_id))"
+           AND NOT CASE kind \
+             WHEN 'home' THEN EXISTS (SELECT 1 FROM listing l INDEXED BY listing_home \
+               WHERE l.lang = listing_counts.lang) \
+             WHEN 'author' THEN EXISTS (SELECT 1 FROM listing l INDEXED BY listing_author \
+               WHERE l.lang = listing_counts.lang AND l.author_id = listing_counts.key_id) \
+             WHEN 'series' THEN EXISTS (SELECT 1 FROM listing l INDEXED BY listing_series \
+               WHERE l.lang = listing_counts.lang AND l.series_id = listing_counts.key_id) \
+             ELSE EXISTS (SELECT 1 FROM tag_listing t INDEXED BY tag_listing_page \
+               WHERE t.lang = listing_counts.lang AND t.tag_id = listing_counts.key_id) END"
     )
 }
 
@@ -299,4 +304,121 @@ pub fn sync(db: &Database, mut on_batch: impl FnMut(Counts)) -> Result<Counts, E
         total.written += written(&db.query(&counters_heal(), &[])?);
     }
     Ok(total)
+}
+
+#[cfg(test)]
+mod plans {
+    use super::{counters_heal, counters_read, heal_sql, read_sql};
+    use rusqlite::Connection;
+
+    fn db() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        for m in crate::migrations::bundled() {
+            c.execute_batch(&m.sql).unwrap();
+        }
+        c
+    }
+
+    /// `(detail, under a correlated subquery)` per line of `EXPLAIN QUERY PLAN sql`.
+    fn plan(c: &Connection, sql: &str) -> Vec<(String, bool)> {
+        let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows: Vec<(i64, i64, String)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(3)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let mut correlated = Vec::new();
+        rows.into_iter()
+            .map(|(id, parent, d)| {
+                let under = correlated.contains(&parent);
+                if under || d.starts_with("CORRELATED") {
+                    correlated.push(id);
+                }
+                (d, under)
+            })
+            .collect()
+    }
+
+    /// No scan under a correlated subquery (it runs per outer row); a `posts` lookup (alias
+    /// `o`) seeks `posts_group_lang`; a bare table scan only of the language list, the named
+    /// subqueries and `listing_counts`. `whole`: a full index scan is the point (a recount).
+    fn check(c: &Connection, sql: &str, whole: bool, want: &[&str]) {
+        let lines = plan(c, sql);
+        let all = lines
+            .iter()
+            .map(|l| l.0.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let head: String = sql.split_whitespace().take(6).collect::<Vec<_>>().join(" ");
+        for w in want {
+            assert!(lines.iter().any(|l| l.0 == *w), "{head}: no {w:?}:\n{all}");
+        }
+        for (d, under) in &lines {
+            if d.starts_with("SEARCH o ") {
+                assert!(d.contains("posts_group_lang"), "{head}: {d:?}:\n{all}");
+            }
+            let Some(what) = d.strip_prefix("SCAN ") else {
+                continue;
+            };
+            if what == "CONSTANT ROW" || what.starts_with("(subquery-") || what.contains("VIRTUAL")
+            {
+                continue;
+            }
+            assert!(!under, "{head}: scan per outer row {d:?}:\n{all}");
+            if what.contains(" USING ") {
+                assert!(whole, "{head}: full index scan {d:?}:\n{all}");
+            } else {
+                let view =
+                    what == "listing_langs" || (what == "l" && sql.contains("listing_langs l"));
+                let named =
+                    ["k", "b", "w", "s", "wt", "st", "gs", "listing_counts"].contains(&what);
+                assert!(view || named, "{head}: full table scan {d:?}:\n{all}");
+            }
+        }
+    }
+
+    const GROUPS: &str =
+        "SEARCH o USING INDEX posts_group_lang (translation_group>? AND translation_group<?)";
+    const FALLBACK: &str = "SEARCH o USING INDEX posts_group_lang (translation_group=?)";
+    const IN_LANG: &str = "SEARCH o USING INDEX posts_group_lang (translation_group=? AND lang=?)";
+
+    /// The heal of a batch (`wanted`, its groups and the deletes) reads the batch's range of
+    /// each table and seeks per group: no read of every published post per batch or per group.
+    #[test]
+    fn heal_reads_its_batch_by_index() {
+        let c = db();
+        let heal = heal_sql(0, 500);
+        let parts: Vec<&str> = heal.split(';').collect();
+        assert_eq!(parts.len(), 4);
+        check(&c, parts[0], false, &[FALLBACK]);
+        check(&c, parts[1], false, &[GROUPS, FALLBACK, IN_LANG]);
+        check(&c, parts[2], false, &[]);
+        check(&c, parts[3], false, &[]);
+        check(&c, &read_sql(0), false, &[GROUPS, FALLBACK, IN_LANG]);
+    }
+
+    /// The counters: a recount reads `listing` and `tag_listing` once in index order; a counter
+    /// with nothing left probes the one index of its kind.
+    #[test]
+    fn counters_heal_probes_by_kind() {
+        let c = db();
+        let heal = counters_heal();
+        let parts: Vec<&str> = heal.split(';').collect();
+        assert_eq!(parts.len(), 4);
+        for p in &parts[..3] {
+            check(&c, p, true, &[]);
+        }
+        check(
+            &c,
+            parts[3],
+            false,
+            &[
+                "SEARCH l USING COVERING INDEX listing_home (lang=?)",
+                "SEARCH l USING COVERING INDEX listing_author (lang=? AND author_id=?)",
+                "SEARCH l USING COVERING INDEX listing_series (lang=? AND series_id=?)",
+                "SEARCH t USING COVERING INDEX tag_listing_page (lang=? AND tag_id=?)",
+            ],
+        );
+        check(&c, &counters_read(), true, &[]);
+    }
 }
