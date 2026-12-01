@@ -85,7 +85,7 @@ async function look(path, width) {
         const lh = parseFloat(getComputedStyle(title).lineHeight);
         return {
           top: Math.round(r.top), h: Math.round(r.height), w: r.width,
-          date: Math.round(rect(a.querySelector(".meta")).bottom),
+          date: Math.round(rect(a.querySelector(".meta time")).top),
           thumb: thumb && [Math.round(rect(thumb).width), Math.round(rect(thumb).height)], empty: thumb?.classList.contains("is-empty"),
           letter: thumb?.classList.contains("is-empty") ? thumb.textContent : null, img: !!a.querySelector("img"),
           lines: Math.round(rect(title).height / lh), name: a.querySelector(".entry-title").textContent,
@@ -132,7 +132,7 @@ test("grids at 1, 2, 5 and 7 posts: columns by room, equal rows, dates in line, 
         if (m.rows[0].length !== Math.min(cols, posts)) problems.push(`${at}: ${m.rows[0].length} in the first row, not ${Math.min(cols, posts)}`);
         for (const row of m.rows) {
           if (new Set(row.map((c) => c.h)).size > 1) problems.push(`${at}: card heights ${row.map((c) => c.h)}`);
-          if (new Set(row.map((c) => c.date)).size > 1) problems.push(`${at}: dates end at ${row.map((c) => c.date)}`);
+          if (new Set(row.map((c) => c.date)).size > 1) problems.push(`${at}: dates start at ${row.map((c) => c.date)}`);
         }
         const thumbs = new Set(m.cards.map((c) => String(c.thumb)));
         if (thumbs.size > 1) problems.push(`${at}: picture blocks ${[...thumbs]}`);

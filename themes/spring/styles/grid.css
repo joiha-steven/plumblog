@@ -59,7 +59,13 @@ main:has(> .posts.cards) { container-type: inline-size; }
   display: flex; flex-flow: row wrap; align-items: center; margin: auto 0 0; padding-top: var(--s-1);
 }
 .posts.cards .entry > .meta > * + *::before { content: "/"; margin: 0 .55em; opacity: .55; }
-.posts.cards .entry > .meta > .lang-badge { align-self: center; margin: 0 0 0 .55em; }
+/* A post in another language says so on its picture's corner, not in the date line: there it
+   would wrap under the date on a narrow card and put the row's dates out of line. */
+.posts.cards .entry { position: relative; }
+.posts.cards .entry > .meta > .lang-badge {
+  position: absolute; top: var(--s-2); inset-inline-start: var(--s-2); margin: 0;
+  background: var(--c-bg); line-height: 1.5;
+}
 .posts.cards .entry > .meta > .lang-badge::before { content: none; }
 .posts.cards.grid-small .entry { gap: var(--s-2); }
 .posts.cards.grid-small .entry > .entry-title { font-size: var(--t-sm); line-height: 1.35; }
