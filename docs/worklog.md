@@ -3,6 +3,14 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-12-01
+
+Done:
+- **D1 daily limit has its own error (#252).** A refusal because the Free plan's daily row read or
+  write limit is used up is 503 `store.daily_limit` with `Retry-After` and `resets_at`, and the admin
+  says when to try again (reader's time zone). Matched on Cloudflare's documented text; the real
+  error is not seen yet (drill step added to `throwaway-site`). Admin shell +145 B gzip.
+
 ## 2026-11-30
 
 Done:

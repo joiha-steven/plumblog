@@ -10,7 +10,7 @@ import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF } from "./router";
 import { resetPhrase, unitText } from "./units";
-import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
+import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
 
 interface Entry {
   key: string;
@@ -131,7 +131,7 @@ function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined)
     (m) =>
       m.syncIcons(api).then((why) => {
         if (!status.isConnected) return;
-        const msg = why === undefined ? undefined : "cross" in why ? t("admin.settings.icons_cross_origin") : t("admin.settings.icons_failed", { code: why.code });
+        const msg = why === undefined ? undefined : "cross" in why ? t("admin.settings.icons_cross_origin") : ((why.err && limitText(why.err)) ?? t("admin.settings.icons_failed", { code: why.code }));
         // The Save line can sit below the fold on a phone, and the icon field is the likely cause;
         // a later success clears what an earlier failure put there.
         beside?.(msg);
@@ -247,7 +247,7 @@ function explain(e: ApiError, image = false): string {
     case "api.rate_limited":
       return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
     default:
-      return t("admin.settings.err_other", { code: e.code });
+      return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }
 }
 

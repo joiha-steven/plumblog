@@ -15,6 +15,7 @@
 import type { Api, ApiError, Result } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
+import { limitText } from "../ui";
 import { slugify } from "../editor/slug";
 import { SHOWN, SUFFIX_TRIES, TAG_PAGE, TAG_PAGES, type TagLite, capped, exactTag, sameName, suggest, takenBy, wantMore } from "./logic";
 
@@ -262,7 +263,7 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
       if (r.error.status !== 409 || r.error.field !== "slug") {
         if (r.error.code === "auth.unauthenticated") return;
         console.error(`admin tags: creating tag ${slug} failed: ${r.error.code} (${r.error.status})${r.error.field ? ` ${r.error.field}` : ""}`);
-        return say(r.error.code === "network" ? t("admin.state.network_hint") : t("admin.tags.pick.create_failed", { name }));
+        return say(r.error.code === "network" ? t("admin.state.network_hint") : (limitText(r.error) ?? t("admin.tags.pick.create_failed", { name })));
       }
       // The slug is held: by this name (made meanwhile, or past what was read) it is that tag,
       // never a second one; by another name it is a different tag, never picked for this one.
