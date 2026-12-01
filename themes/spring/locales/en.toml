@@ -10,6 +10,7 @@ description = "A calm, sans-serif theme in black and white with one accent color
 description_fallback = "Posts from {site}"
 
 [nav]
+menu = "Menu"
 search = "Search"
 skip_to_content = "Skip to content"
 site = "Site"

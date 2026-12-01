@@ -9,6 +9,7 @@ description = "Mẫu nhẹ nhàng, chữ không chân, đen trắng với một 
 description_fallback = "Bài viết từ {site}"
 
 [nav]
+menu = "Trình đơn"
 search = "Tìm kiếm"
 skip_to_content = "Bỏ qua, tới nội dung"
 site = "Trang"

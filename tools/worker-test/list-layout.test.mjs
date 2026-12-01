@@ -129,3 +129,95 @@ for (const value of ["narrow", "wide"]) {
     }
   });
 }
+
+// The header is one row at every width, phones included, with three languages and a long site
+// name: the name ends in an ellipsis instead of wrapping, nothing scrolls sideways, and every
+// button keeps a 44px target. The languages are a submenu in the menu, which opens without JS
+// (details/summary) and stays on screen (reader polish, header).
+test("header: one row from 320 to 1440 px; languages in the menu", async () => {
+  const name = "S\u1ed5 tay c\u1ee7a m\u1ed9t ng\u01b0\u1eddi xem tranh ch\u1eadm r\u00e3i \u1edf nh\u1eefng b\u1ea3o t\u00e0ng xa";
+  await api("PUT", "/settings/site_languages", { value: ["vi", "en", "fr"] });
+  await api("PUT", "/settings/site_title", { value: name });
+  try {
+    const problems = [];
+    for (const width of [320, 375, 768, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 700 }, javaScriptEnabled: false });
+      try {
+        await page.goto(`${worker.url}/`, { waitUntil: "networkidle" });
+        await page.evaluate(() => document.fonts.ready);
+        const row = await page.evaluate(() => {
+          const head = document.querySelector(".site-head");
+          const n = head.querySelector(".site-name");
+          const targets = [...head.querySelectorAll(".site-name, .icon-btn")].filter((e) => e.offsetParent);
+          return {
+            height: head.getBoundingClientRect().height,
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            clipped: n.scrollWidth > n.clientWidth,
+            rows: new Set(targets.map((e) => Math.round(e.getBoundingClientRect().top))).size,
+            buttons: targets.length - 1,
+            small: targets.filter((e) => e !== n).map((e) => e.getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).length,
+          };
+        });
+        const at = `${width}px`;
+        if (row.rows !== 1) problems.push(`${at}: the header items sit on ${row.rows} rows`);
+        if (Math.round(row.height) !== 64) problems.push(`${at}: the header is ${row.height}px tall`);
+        if (row.overflow > 0) problems.push(`${at}: the page scrolls sideways by ${row.overflow}px`);
+        if (!row.clipped) problems.push(`${at}: the long name is not cut with an ellipsis`);
+        if (row.buttons !== 2) problems.push(`${at}: ${row.buttons} header buttons without JS (search, menu)`);
+        if (row.small) problems.push(`${at}: ${row.small} header buttons under 44px`);
+        await page.click(".menu > summary");
+        await page.click(".menu-sub > summary");
+        const menu = await page.evaluate(() => {
+          const p = document.querySelector(".menu-panel").getBoundingClientRect();
+          const langs = [...document.querySelectorAll(".menu-sub .langs > *")].filter((e) => e.offsetParent);
+          return { left: p.left, right: innerWidth - p.right, langs: langs.length, current: langs.filter((e) => e.getAttribute("aria-current")).length };
+        });
+        if (menu.left < 16 || menu.right < 16) problems.push(`${at}: the menu panel is ${menu.left}px / ${menu.right}px from the edges`);
+        if (menu.langs !== 3 || menu.current !== 1) problems.push(`${at}: the language submenu shows ${menu.langs} languages, ${menu.current} current`);
+      } finally {
+        await page.close();
+      }
+    }
+    assert.deepEqual(problems, []);
+  } finally {
+    await api("PUT", "/settings/site_title", { value: "Plum" });
+    await api("PUT", "/settings/site_languages", { value: ["vi"] });
+  }
+});
+
+// With JS: the keyboard opens and closes the menu, Esc gives focus back to the button, an outside
+// click closes it, and the menu and the search panel are never open together.
+test("header menu: keyboard, Esc, outside click, one popover at a time", async () => {
+  await api("PUT", "/settings/site_languages", { value: ["vi", "en"] });
+  const page = await browser.newPage({ viewport: { width: 768, height: 700 } });
+  // 768: on phones the search panel covers the header, as designed.
+  try {
+    await page.goto(`${worker.url}/`, { waitUntil: "networkidle" });
+    const state = () => page.evaluate(() => ({
+      menu: document.querySelector(".menu").open,
+      search: !document.getElementById("search_panel").hidden,
+      focus: document.activeElement.matches(".menu > summary"),
+    }));
+    await page.focus(".menu > summary");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await state(), { menu: true, search: false, focus: true }, "Enter opens");
+    await page.keyboard.press("Tab");
+    const first = await page.evaluate(() => document.activeElement.closest(".menu-panel") !== null);
+    assert.ok(first, "Tab moves into the panel");
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await state(), { menu: false, search: false, focus: true }, "Esc closes, focus on the button");
+    await page.keyboard.press(" ");
+    assert.equal((await state()).menu, true, "Space opens");
+    await page.mouse.click(10, 600);
+    assert.equal((await state()).menu, false, "a click outside closes");
+    await page.click(".menu > summary");
+    await page.click(".search-open");
+    assert.deepEqual(await state(), { menu: false, search: true, focus: false }, "search closes the menu");
+    await page.click(".menu > summary");
+    const s = await state();
+    assert.equal(s.menu && !s.search, true, "the menu closes search");
+  } finally {
+    await page.close();
+    await api("PUT", "/settings/site_languages", { value: ["vi"] });
+  }
+});
