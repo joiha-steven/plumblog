@@ -260,6 +260,8 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if key == comment::SETTING_ENABLED && value != "true" && value != "false" {
         return Err(invalid("value", "true or false"));
     }
+    // Last check before the write: a language change that does not fit today writes nothing.
+    super::lang_budget::check(ctx, p, key, Some(&value)).await?;
     ctx.store.put_setting(key, &value, ctx.now).await?;
     changed(ctx, p, "setting.put", key).await;
     Ok(Reply::empty())
@@ -270,6 +272,7 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let key = input.str("key").unwrap_or_default();
     writable_key(key)?;
     session_only(p, key)?;
+    super::lang_budget::check(ctx, p, key, None).await?;
     ctx.store.delete_setting(key).await?;
     changed(ctx, p, "setting.delete", key).await;
     Ok(Reply::empty())

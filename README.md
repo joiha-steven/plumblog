@@ -12,7 +12,7 @@ command and the API.
 - Writing in the browser: posts and pages in Markdown, with a toolbar, drafts, scheduled
   posts, tags, series, and drag-and-drop images (resized for you).
 - Sign-in with a password or a passkey; inviting other people as writers or owners.
-- Posts in several languages, linked to each other for search engines.
+- Posts in several languages, linked to each other for search engines. A language's lists show a post that has no translation yet in its original language, marked with a small badge.
 - One theme, `spring`, with light and dark modes; you can copy it and make your own.
 - Search, RSS/Atom/JSON feeds, redirects for old links, a system log in the admin.
 - Reader comments (Turnstile check), moderated in the admin; one Settings switch turns them off.

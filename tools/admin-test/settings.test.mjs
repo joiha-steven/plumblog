@@ -774,6 +774,29 @@ test("a save refused for too many changes says so at once with the wait, and nev
   assert.deepEqual(s.onces, [true], "sent with once: the client returns the 429 instead of waiting");
 });
 
+test("a language change refused for the day's database writes says nothing was saved, the numbers and what to do", async () => {
+  const resets_at = Date.UTC(2026, 11, 2);
+  const time = new Date(resets_at).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  let s = await mount({ fail: { site_lang: { code: "settings.languages_over_d1", status: 429, estimated_rows: 11233, limit_rows: 100000, left_rows: 4000, resets_at } } });
+  s.type("site_lang", "en");
+  await s.submit();
+  assert.equal(s.$("#set-site_lang-err").textContent, `Nothing was saved. Changing the site's languages rebuilds its post lists, about 11,233 database writes, and Cloudflare's free plan allows 100,000 a day, of which about 4,000 are left today. Try again after ${time} (00:00 UTC), or move the site to the Workers Paid plan.`);
+  // More than a whole free day: no time to wait for.
+  s = await mount({ fail: { site_lang: { code: "settings.languages_over_d1", status: 429, estimated_rows: 120000, limit_rows: 100000, left_rows: 100000 } } });
+  s.type("site_lang", "en");
+  await s.submit();
+  assert.match(s.$("#set-site_lang-err").textContent, /^Nothing was saved\. .* about 120,000 database writes, more than the 100,000 .* Workers Paid plan first\.$/);
+  s = await mount({ fail: { site_lang: { code: "settings.languages_over_budget", status: 429, estimated_rows: 6000, limit_rows: 25000, left_rows: 500, resets_at } } });
+  s.type("site_lang", "en");
+  await s.submit();
+  assert.match(s.$("#set-site_lang-err").textContent, /about 6,000 database writes, and this token or account has 500 of its 25,000 left today/);
+  // Too many reads in one save: no day helps.
+  s = await mount({ fail: { site_lang: { code: "settings.languages_over_reads", status: 429, estimated_reads: 1200000, limit_reads: 1000000 } } });
+  s.type("site_lang", "en");
+  await s.submit();
+  assert.match(s.$("#set-site_lang-err").textContent, /^Nothing was saved\. .* about 1,200,000 database rows, more than the 1,000,000 one save may read\./);
+});
+
 test("a small cap never reads as 0 (off), and a stored value the Worker ignores reads as the default", async () => {
   let s = await mount({ settings: { ...STORED, upload_daily_bytes: 10 * 2 ** 20 }, usage: { ...USAGE, limit_bytes: 10 * 2 ** 20 } });
   assert.equal(s.$("#set-upload_daily_bytes").value, "0.0098");

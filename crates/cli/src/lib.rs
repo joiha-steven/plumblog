@@ -9,6 +9,7 @@ pub mod deploy;
 pub mod dump;
 pub mod excerpt_auto;
 pub mod help;
+pub mod listing;
 mod lock;
 mod markers;
 pub mod migrations;

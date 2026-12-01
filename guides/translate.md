@@ -46,3 +46,11 @@ A translation is public at `/<lang>/<slug>` (the default language at `/<slug>`, 
 header; it links to the translation when there is one. Both versions link each other for search
 engines (hreflang). If a post has no translation yet, the switcher opens `/<lang>/<slug>` with
 the original and a "not translated yet" notice (not indexed), so there is nothing to fill in.
+
+## Listings and untranslated posts
+
+A language's listings (home, tag, series, author, search) show each translation group once: the
+version in that language if it exists, else the group's original, in its own language, linking
+to its own page and marked with a small language badge (for example `EN`). Feeds stay per
+language and list only that language's posts. Translate a post to give its group a native
+entry in that language.

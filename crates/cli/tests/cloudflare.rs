@@ -8,6 +8,7 @@ mod dump;
 mod excerpt_auto;
 mod fake_cf;
 mod fake_release;
+mod listing;
 mod restore;
 mod restore_media;
 mod setup;

@@ -7,6 +7,7 @@ mod comments;
 mod export;
 mod icons;
 mod input;
+mod lang_budget;
 mod log;
 mod media;
 pub(crate) mod post_body;
