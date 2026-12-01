@@ -33,7 +33,8 @@ pub const MAX_CLASHES: usize = 50;
 
 /// Pairs that would share `/<slug>` with the site in language ?1 only: posts listed in ?1 (its
 /// `listing` rows: one per translation group, the group's post in ?1, else its original) and
-/// published pages chosen by the same rule, smaller id first. The language's rows once by
+/// published pages chosen by the same rule, and scheduled posts and pages that will hold their
+/// group's slug once published ([`POST_SLUG_CLASH`]'s holders), smaller id first. The language's rows once by
 /// index (covering), each post by id, the published pages once with a seek of their group
 /// each, then each slug looked up in an automatic index of that set: linear in the groups and
 /// pages, never every post.
@@ -44,7 +45,13 @@ const SLUG_CLASHES: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id, p.slug AS
                WHERE p.status = 'published' AND p.kind = 'page' AND (p.lang = ?1 OR NOT EXISTS \
                  (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
                   WHERE o.translation_group = p.translation_group AND o.status = 'published' \
-                  AND o.kind = 'page' AND (o.lang = ?1 OR o.id < p.id)))) \
+                  AND o.kind = 'page' AND (o.lang = ?1 OR o.id < p.id))) \
+               UNION ALL SELECT p.id, p.slug FROM posts p INDEXED BY posts_listing \
+               WHERE p.status = 'scheduled' AND p.kind IN ('post', 'page') AND (p.lang = ?1 OR \
+                 NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+                  WHERE o.translation_group = p.translation_group \
+                  AND o.status IN ('published', 'scheduled') \
+                  AND o.kind = p.kind AND (o.lang = ?1 OR o.id < p.id)))) \
              SELECT a.id AS c0, b.id AS c1 FROM r a CROSS JOIN r b \
                ON b.slug = a.slug AND b.id > a.id ORDER BY a.id, b.id LIMIT ?2";
 
@@ -52,21 +59,28 @@ const SLUG_CLASHES: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id, p.slug AS
 /// language changed while off (`site_lang`), so the new one is frozen (rows as they were) or
 /// not built. Its posts and pages chosen from `posts` by the triggers' rule (the group's
 /// published post of its kind in ?1, else the smallest id): every published post once by
-/// index and a seek of its group, linear in the posts (about 2 reads a post).
+/// index and a seek of its group, linear in the posts (about 2 reads a post); scheduled ones
+/// too, as [`POST_SLUG_CLASH`]'s holders.
 const SLUG_CLASHES_FROM_POSTS: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id, p.slug AS slug \
                FROM posts p INDEXED BY posts_listing \
-               WHERE p.status = 'published' AND p.kind IN ('post', 'page') AND (p.lang = ?1 OR \
-                 NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
-                  WHERE o.translation_group = p.translation_group AND o.status = 'published' \
+               WHERE p.status IN ('published', 'scheduled') AND p.kind IN ('post', 'page') \
+               AND (p.lang = ?1 OR NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+                  WHERE o.translation_group = p.translation_group \
+                  AND (o.status = 'published' OR (o.status = 'scheduled' AND p.status = 'scheduled')) \
                   AND o.kind = p.kind AND (o.lang = ?1 OR o.id < p.id)))) \
              SELECT a.id AS c0, b.id AS c1 FROM r a CROSS JOIN r b \
                ON b.slug = a.slug AND b.id > a.id ORDER BY a.id, b.id LIMIT ?2";
 
-/// The post or page another post would share `/?1` with while multilang is off: a published
-/// post or page with slug ?1 that its group lists in main language ?5 (the group's post of its
-/// kind in ?5, else its smallest id: [`SLUG_CLASHES_FROM_POSTS`]'s rule), outside the saved
-/// post's own group and kind (?3, ?4), and only when the saved post is its group's (id ?2, 0
-/// for a new one; language ?6). `posts` has no index on `slug` alone, so the languages are
+/// The post or page another post would share `/?1` with while multilang is off: a live
+/// (published or scheduled) post or page with slug ?1 that holds its group's `/<slug>` (the
+/// group's post of its kind in main language ?5, else its smallest id), outside the saved post's
+/// own group and kind (?3, ?4), and only when the saved post (id ?2, 0 for a new one; language
+/// ?6, status ?7) holds its own group's. Scheduled posts count as live so that the check when
+/// one is scheduled is enough (the cron publishes it with no check): a published post holds
+/// its group's slug when no published post of its group and kind is before it (the reader
+/// serves it now), a scheduled one when no live one is (the reader will serve it once
+/// published); a published post and its scheduled sibling can both hold, so neither slug is
+/// given away. [`SLUG_CLASHES`] and [`SLUG_CLASHES_FROM_POSTS`] use the same holders. `posts` has no index on `slug` alone, so the languages are
 /// walked on `posts_lang_slug` (one seek each, a skip scan) and each seeked at (lang, ?1):
 /// about two rows per language in the site plus a group seek per post found, whatever the
 /// number of posts.
@@ -76,13 +90,15 @@ const POST_SLUG_CLASH: &str = "WITH RECURSIVE langs(l) AS ( \
                  WHERE lang > langs.l) FROM langs WHERE langs.l IS NOT NULL) \
              SELECT o.id AS c0 FROM langs CROSS JOIN posts o INDEXED BY posts_lang_slug \
                ON o.lang = langs.l AND o.slug = ?1 \
-             WHERE o.id <> ?2 AND o.status = 'published' AND o.kind IN ('post', 'page') \
-               AND NOT (o.translation_group = ?3 AND o.kind = ?4) \
+             WHERE o.id <> ?2 AND o.status IN ('published', 'scheduled') \
+               AND o.kind IN ('post', 'page') AND NOT (o.translation_group = ?3 AND o.kind = ?4) \
                AND (o.lang = ?5 OR NOT EXISTS (SELECT 1 FROM posts x INDEXED BY posts_group_lang \
-                 WHERE x.translation_group = o.translation_group AND x.status = 'published' \
+                 WHERE x.translation_group = o.translation_group \
+                 AND (x.status = 'published' OR (x.status = 'scheduled' AND o.status = 'scheduled')) \
                  AND x.kind = o.kind AND (x.lang = ?5 OR x.id < o.id))) \
                AND (?6 = ?5 OR NOT EXISTS (SELECT 1 FROM posts y INDEXED BY posts_group_lang \
-                 WHERE y.translation_group = ?3 AND y.id <> ?2 AND y.status = 'published' \
+                 WHERE y.translation_group = ?3 AND y.id <> ?2 \
+                 AND (y.status = 'published' OR (y.status = 'scheduled' AND ?7 = 'scheduled')) \
                  AND y.kind = ?4 AND (y.lang = ?5 OR ?2 = 0 OR y.id < ?2))) \
              ORDER BY o.id LIMIT 1";
 
@@ -98,6 +114,8 @@ pub struct SlugProbe<'a> {
     pub slug: &'a str,
     /// The site's main language (`site_lang`).
     pub main: &'a str,
+    /// `published` or `scheduled`: the status it is saved with.
+    pub status: &'a str,
 }
 
 /// Listing counters of one language (`listing_counts`, migration 0019).
@@ -254,6 +272,7 @@ impl D1Store {
                 text(p.kind),
                 text(p.main),
                 text(p.lang),
+                text(p.status),
             ],
         )?;
         let (rows, read) = self.read_counted(s).await?;
@@ -439,13 +458,18 @@ mod tests {
                (10, 'page', 10, 'en', 'd', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
                (11, 'page', 10, 'fr', 'd', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
                (12, 'page', 12, 'vi', 'e', 'draft', NULL, 1, 't', 'm', 'h', 1, 1), \
-               (13, 'post', 13, 'de', 'e', 'published', 1, 1, 't', 'm', 'h', 1, 1);",
+               (13, 'post', 13, 'de', 'e', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (15, 'post', 15, 'fr', 'c', 'scheduled', 9, 1, 't', 'm', 'h', 1, 1);",
         )
         .unwrap();
         let got = clashes(&c, super::SLUG_CLASHES, "en");
         // Page 9 (de, alone) is served at `/c` like post 8; page 11 is a translation of page
-        // 10 (en), so not served at `/d`; the draft page 12 never.
-        assert_eq!(got, [(1, 5), (3, 4), (3, 6), (4, 6), (8, 9)]);
+        // 10 (en), so not served at `/d`; the draft page 12 never. The scheduled post 15 will
+        // be served at `/c` once published.
+        assert_eq!(
+            got,
+            [(1, 5), (3, 4), (3, 6), (4, 6), (8, 9), (8, 15), (9, 15)]
+        );
         // Chosen from `posts`, the same pairs as from the listing rows.
         assert_eq!(clashes(&c, super::SLUG_CLASHES_FROM_POSTS, "en"), got);
     }
@@ -497,15 +521,69 @@ mod tests {
         assert!(!all.contains("SCAN b"), "{all}");
     }
 
-    /// `(slug, id, group, kind, lang)` probed with main language `en`.
+    /// `(slug, id, group, kind, lang)` saved as published, probed with main language `en`.
     fn post_clash(c: &rusqlite::Connection, p: (&str, i64, i64, &str, &str)) -> Option<i64> {
+        post_clash_as(c, p, "published")
+    }
+
+    fn post_clash_as(
+        c: &rusqlite::Connection,
+        p: (&str, i64, i64, &str, &str),
+        status: &str,
+    ) -> Option<i64> {
         let mut st = c.prepare(super::POST_SLUG_CLASH).unwrap();
-        st.query_map(rusqlite::params![p.0, p.1, p.2, p.3, "en", p.4], |r| {
-            r.get(0)
-        })
+        st.query_map(
+            rusqlite::params![p.0, p.1, p.2, p.3, "en", p.4, status],
+            |r| r.get(0),
+        )
         .unwrap()
         .map(Result::unwrap)
         .next()
+    }
+
+    /// Scheduled posts hold a slug as if live, so the check when one is scheduled is enough
+    /// (the cron publishes with none): 10 is a scheduled en `s`, 11, 12 a group with a
+    /// published vi `v` (served now) and a scheduled en `w` (served once published): both hold.
+    #[test]
+    fn post_slug_clash_counts_scheduled_posts() {
+        let c = db();
+        c.execute_batch(
+            "DELETE FROM posts; \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at) VALUES \
+               (10, 'post', 10, 'en', 's', 'scheduled', 9, 1, 't', 'm', 'h', 1, 1), \
+               (11, 'post', 11, 'vi', 'v', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (12, 'post', 11, 'en', 'w', 'scheduled', 9, 1, 't', 'm', 'h', 1, 1);",
+        )
+        .unwrap();
+        // Published today, or scheduled too, at a scheduled post's slug.
+        assert_eq!(post_clash(&c, ("s", 0, 0, "post", "vi")), Some(10));
+        assert_eq!(
+            post_clash_as(&c, ("s", 0, 0, "post", "vi"), "scheduled"),
+            Some(10)
+        );
+        // A published vi post keeps its slug while its en version waits; the en one holds its.
+        assert_eq!(post_clash(&c, ("v", 0, 0, "page", "fr")), Some(11));
+        assert_eq!(post_clash(&c, ("w", 0, 0, "page", "fr")), Some(12));
+        // A scheduled fr translation of group 11 holds nothing: its en version will.
+        assert_eq!(
+            post_clash_as(&c, ("s", 0, 11, "post", "fr"), "scheduled"),
+            None
+        );
+        // While vi 11 is published, a published fr translation of it holds nothing either.
+        assert_eq!(post_clash(&c, ("s", 0, 11, "post", "fr")), None);
+        // Off lists the same pairs when turned off or when the main language changes.
+        c.execute_batch(
+            "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at) VALUES \
+               (13, 'page', 13, 'de', 's', 'scheduled', 9, 1, 't', 'm', 'h', 1, 1), \
+               (14, 'post', 14, 'fr', 'v', 'published', 1, 1, 't', 'm', 'h', 1, 1);",
+        )
+        .unwrap();
+        assert_eq!(
+            clashes(&c, super::SLUG_CLASHES_FROM_POSTS, "en"),
+            [(10, 13), (11, 14)]
+        );
     }
 
     /// Who off serves at `/<slug>`: group 1 has en `a` (listed) and vi `x` (not listed), group
@@ -556,7 +634,8 @@ mod tests {
                 .replace("?3", "0")
                 .replace("?4", "'post'")
                 .replace("?5", "'en'")
-                .replace("?6", "'en'"),
+                .replace("?6", "'en'")
+                .replace("?7", "'published'"),
         );
         let all = lines.join("\n");
         assert!(

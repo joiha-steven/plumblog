@@ -53,19 +53,28 @@ fn slug(v: &str) -> Result<()> {
     }
 }
 
+/// Refuses any slug the router owns (`pages::routes::RESERVED`).
+fn not_router_owned(post_slug: &str) -> Result<()> {
+    if RESERVED.contains(&post_slug) {
+        return Err(invalid(
+            "slug",
+            "reserved: the site uses this address for something else",
+        ));
+    }
+    Ok(())
+}
+
 /// Refuses a slug the router owns (`pages::routes::RESERVED`) in the site's default language,
 /// where posts live at `/<slug>`; another language's posts are at `/<lang>/<slug>`. `search`
 /// is refused in every language: `/<lang>/search` is that language's search page. Reads the
-/// default language only for such a slug.
+/// default language only for such a slug. While multilang is off every listed post is at
+/// `/<slug>` whatever its language: see [`update_lang`].
 async fn not_reserved(ctx: &Ctx, post_lang: &str, post_slug: &str) -> Result<()> {
     if !RESERVED.contains(&post_slug) {
         return Ok(());
     }
     if post_slug == "search" {
-        return Err(invalid(
-            "slug",
-            "reserved: the site uses this address for something else",
-        ));
+        return not_router_owned(post_slug);
     }
     let default = ctx
         .store
@@ -731,14 +740,15 @@ async fn create_lang(
             lang: &lang,
             slug,
             main: &rule.main,
+            status: status.as_str(),
         };
         refuse_slug_clash(ctx, probe).await?;
     }
     Ok(lang)
 }
 
-/// An updated post's language ([`LangRule::for_update`]), and while off the check that it does
-/// not go live at another listed post's `/<slug>`. Reads the settings only when the update can
+/// An updated post's language ([`LangRule::for_update`]), and while off the checks that it does
+/// not go live at a router-owned slug or at another listed post's `/<slug>`. Reads the settings only when the update can
 /// change either: a new language, going live, or a live post's slug or kind; a body edit reads
 /// nothing more.
 async fn update_lang(
@@ -758,6 +768,10 @@ async fn update_lang(
     let rule = lang_rule(ctx).await?;
     let lang = rule.for_update(input.str("lang"), &old.lang)?;
     if rule.off && moves {
+        // Off serves a stored post of any language at `/<slug>` (a new one is in the main
+        // language, where `not_reserved` already refuses these). Every live one, not only its
+        // group's listed one: a sibling taken down later makes it the listed one.
+        not_router_owned(slug)?;
         let probe = SlugProbe {
             id: old.id.0,
             group: old.translation_group.0,
@@ -765,6 +779,7 @@ async fn update_lang(
             lang: &lang,
             slug,
             main: &rule.main,
+            status: status.as_str(),
         };
         refuse_slug_clash(ctx, probe).await?;
     }
@@ -1169,8 +1184,8 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 #[cfg(test)]
 mod tests {
     use super::{
-        LangRule, body_for_update, decode_cursor, encode_cursor, goes_live, lang, post_json_with,
-        published_at, render, slug, unsized_shown,
+        LangRule, body_for_update, decode_cursor, encode_cursor, goes_live, lang, not_router_owned,
+        post_json_with, published_at, render, slug, unsized_shown,
     };
     use plumblog_model::ErrorCode;
     use plumblog_model::PostId;
@@ -1240,6 +1255,20 @@ mod tests {
         let on = rule(false);
         assert_eq!(on.for_update(Some("fr"), "vi").unwrap(), "fr");
         assert_eq!(on.for_update(None, "vi").unwrap(), "vi");
+    }
+
+    /// While off a live post of any language is at `/<slug>`: every router-owned word is
+    /// refused, not only `search`.
+    #[test]
+    fn router_owned_slugs_are_refused() {
+        for s in ["tag", "series", "page", "search", "admin", "api"] {
+            let e = not_router_owned(s).unwrap_err();
+            assert_eq!(
+                (e.code, e.field.as_deref()),
+                (ErrorCode::InvalidInput, Some("slug"))
+            );
+        }
+        assert!(not_router_owned("tags").is_ok());
     }
 
     #[test]

@@ -29,10 +29,15 @@ before(async () => {
   // Off lists one post per group at `/<slug>`: its en post, else its original (smallest id).
   // 1: en `hello`. 2: vi `cafe`, alone, listed. 3, 4: vi `pho` (listed), fr `banh` (not).
   // 5: en `banh`. 6, 7: vi `g6` (listed), fr `shared` (not). 8: vi `shared`, alone, listed.
+  // Drafts saved while by_lang: 20 vi `sch`, 21 vi `sch2`, 22 vi `tag` (a router-owned word,
+  // allowed outside the main language then).
   const row = (id, grp, lang, slug, t) =>
     `(${id}, 'post', ${grp}, '${lang}', '${slug}', 'published', ${T - t}, 1, 'Title ${id}', 'Words.', '<p>Words.</p>', ${T}, ${T})`;
   w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) VALUES
       ${[row(1, 1, "en", "hello", 8), row(2, 2, "vi", "cafe", 7), row(3, 3, "vi", "pho", 6), row(4, 3, "fr", "banh", 5), row(5, 5, "en", "banh", 4), row(6, 6, "vi", "g6", 3), row(7, 6, "fr", "shared", 2), row(8, 8, "vi", "shared", 1)].join(",\n")};`);
+  const draft = (id, slug) => `(${id}, 'post', ${id}, 'vi', '${slug}', 'draft', NULL, 1, 'Draft ${id}', 'Words.', '<p>Words.</p>', ${T}, ${T})`;
+  w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) VALUES
+      ${[draft(20, "sch"), draft(21, "sch2"), draft(22, "tag")].join(",\n")};`);
 });
 after(async () => {
   await w?.stop();
@@ -129,6 +134,29 @@ describe("multilang off", () => {
     const r = await update(6, { lang: "en" });
     assert.equal(r.status, 200, r.raw);
     assert.equal(r.json.lang, "en");
+  });
+
+  test("a scheduled post holds its slug: publishing or scheduling another there is refused", async () => {
+    const tomorrow = Date.now() + 86_400_000;
+    const a = await create({ slug: "sch", status: "scheduled", published_at: tomorrow });
+    assert.equal(a.status, 201, a.raw);
+    // vi draft 20 at `sch` would be served there too once the cron publishes post a.
+    refusedSlug(await update(20, { status: "published" }), a.json.id);
+    const b = await create({ slug: "sch2", status: "scheduled", published_at: tomorrow });
+    assert.equal(b.status, 201, b.raw);
+    refusedSlug(await update(21, { status: "scheduled", published_at: tomorrow + 1000 }), b.json.id);
+  });
+
+  test("a stored post of another language going live at a router-owned slug is refused", async () => {
+    // Off serves vi `tag` at `/tag`, the tag index's address.
+    const r = await update(22, { status: "published" });
+    assert.equal(r.status, 400, r.raw);
+    assert.deepEqual(r.json, { error: "input.invalid", field: "slug" });
+    // Still editable as a draft, and live under another slug.
+    let ok = await update(22, { title: "Still a draft" });
+    assert.equal(ok.status, 200, ok.raw);
+    ok = await update(22, { status: "published", slug: "the-tag" });
+    assert.equal(ok.status, 200, ok.raw);
   });
 
   test("a listed post's slug change onto another listed post's slug is refused", async () => {

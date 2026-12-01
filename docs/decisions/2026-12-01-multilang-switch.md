@@ -57,7 +57,8 @@ refuses anything else (400 `settings.multilang_invalid`).
 - by_lang -> off is refused (409 `settings.multilang_slug_clash`, `clashes`: pairs of post ids,
   at most 50) while two posts listed in the main language, or such a post and a published page
   chosen by the same rule, share a slug: off serves them all at `/<slug>`, so one would be
-  unreachable. One read, linear in the groups and pages.
+  unreachable. One read, linear in the groups and pages. Since 2026-12-02 scheduled posts and
+  pages that will hold their group's slug count too ("Off: writing posts").
 - 2026-12-02 A `site_lang` change while off is refused the same way, for the new main language:
   it changes which post of each group off serves (group G with en `a` and fr `x`, group H with
   only en `x`: fine in en, two posts at `/x` in fr). That language's `listing` rows are frozen
@@ -78,14 +79,25 @@ same rules for the admin, API tokens and MCP (one dispatch); by_lang keeps its r
 - Off, update: a post keeps its stored language (absent, or the same value), so an article in
   another language stays right; moving it to `site_lang` is allowed, to any other language
   refused the same way.
-- Off, a save that makes the post its group's listed one (live: published or scheduled; the
-  group's post in `site_lang`, else its original) at a slug another group's listed post or
-  page has: 409 `store.conflict` at `slug` with that post's `post_id` (the code the admin
-  already shows as "address taken"). Checked when the post goes live, or a live post's slug,
-  language or kind changes; a body edit reads nothing more. One read
+- Off, a save that makes the post hold its group's `/<slug>` at a slug another group's
+  holder (post or page) has: 409 `store.conflict` at `slug` with that post's `post_id` (the
+  code the admin already shows as "address taken"). Holders: a published post when no
+  published post of its group and kind comes first (in `site_lang`, else a smaller id), as the
+  reader serves it now; a scheduled post when no published or scheduled one comes first, as
+  the reader will serve it once published. Scheduled posts count so that the check when one
+  is scheduled is enough: the cron's `publish_due` publishes with no check, and needs none
+  (a later save at that slug, published or scheduled, is refused). Checked when the post goes
+  live (published or scheduled), or a live post's slug, language or kind changes; a body edit
+  or scheduled -> published reads nothing more. The same holders for the off and `site_lang`
+  checks above (`SLUG_CLASHES` adds the scheduled ones to the listing rows). One read
   (`d1::lang_budget::POST_SLUG_CLASH`): `posts` has no index on slug alone, so it walks the
   site's languages on `posts_lang_slug` and seeks each at the slug (about two rows per
   language, plus a group seek per post found).
+- Off, a stored post of another language going live, or a live one changing slug, language or
+  kind, at a router-owned slug (`pages::routes::RESERVED`: `tag`, `series`...): 400
+  `input.invalid` at `slug`, since off serves it at `/<slug>` (by_lang refuses those in the main
+  language only, and a new post while off is in the main language). Any live post, not only its
+  group's holder: a sibling taken down later would make it the holder.
 - Not refused: unpublishing, trashing or restoring, which can make another post of the group
   the listed one (taking content down must always work); two saves racing to the same slug
   (no index can hold a derived rule). Both surface as a clash when `multilang` is turned off
