@@ -1059,6 +1059,7 @@ impl Theme {
             reading_minutes: minutes,
             cover: post.cover.as_ref(),
             thumb: post.thumb.as_ref(),
+            initial: crate::data::initial(&post.title),
         }
     }
 }

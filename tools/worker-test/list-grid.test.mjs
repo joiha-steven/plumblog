@@ -103,7 +103,13 @@ async function look(path, width) {
   }
 }
 
-test("the list layout is the list it always was: no card markup, no grid sheet", async () => {
+// Byte identity with the build before the grid was a one-off diff (PR body); this pins that
+// choosing the list explicitly is the default page and carries no grid markup or CSS.
+test("the list layout is the default page: no card markup, no grid sheet", async () => {
+  // No posts yet: a grid home prints no empty list.
+  await option("list_layout", "grid-large");
+  assert.ok(!(await (await fetch(`${worker.url}/`)).text()).includes('<ol class="posts'), "an empty grid home has no list");
+  await option("list_layout", "list");
   await add();
   const before = await (await fetch(`${worker.url}/`)).text();
   await option("list_layout", "list");
@@ -163,8 +169,10 @@ test("a grid frames every page at 75rem; a post keeps its text column, a page 2 
       for (const [path, kind] of [["/", "list"], ["/page/2", "list"], ["/p0", "post"], ["/search?q=nothingmatches", "search"]]) {
         const m = await look(path, 1440);
         const at = `width ${width} ${path}`;
-        // 75rem + 2 x 2rem gutters at 1440, padding included.
-        if (Math.round(m.head) !== 1264 || Math.round(m.foot) !== 1264) problems.push(`${at}: header ${m.head}, footer ${m.foot}`);
+        // List pages: 75rem + 2 x 2rem gutters at 1440. Elsewhere the wider of 75rem and the
+        // text column, so a 1280 post never outgrows its header.
+        const frame = kind === "list" ? 1264 : Math.max(1200, width) + 64;
+        if (Math.round(m.head) !== frame || Math.round(m.foot) !== frame) problems.push(`${at}: header ${m.head}, footer ${m.foot}, not ${frame}`);
         if (kind === "list" && m.cards.length === 0) problems.push(`${at}: no cards`);
         if (kind === "post" && Math.round(m.prose) !== width) problems.push(`${at}: post column ${m.prose}, not ${width}`);
         if (kind === "search" && m.cards.length !== 0) problems.push(`${at}: search shows cards`);
@@ -177,4 +185,18 @@ test("a grid frames every page at 75rem; a post keeps its text column, a page 2 
     await api("PUT", "/settings/site_per_page", { value: 10 });
   }
   assert.deepEqual(problems, []);
+});
+
+test("a card without a cover shows the title's first letter, past quotes, emoji and flags", async () => {
+  await option("list_layout", "grid-large");
+  const titles = { q: "\u201cWhy we wait\u201d", flag: "\u{1f1fb}\u{1f1f3} Trip notes", emoji: "\u{1f389}\u{1f389}", vi: "\u1edf \u0111\u00e2y" };
+  for (const [i, [slug, title]] of Object.entries(titles).entries()) {
+    await api("POST", "/posts", { lang: "en", slug: `l-${slug}`, status: "published", published_at: Date.UTC(2026, 0, 1 + i, 12), title, markdown: "Words." });
+  }
+  const html = await (await fetch(`${worker.url}/`)).text();
+  const letter = (slug) => html.match(new RegExp(`href="/l-${slug}"[\\s\\S]*?<span class="thumb is-empty" aria-hidden="true">([^<]*)</span>`))?.[1];
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(titles).map((k) => [k, letter(k)])),
+    { q: "W", flag: "T", emoji: "", vi: "\u1ede" },
+  );
 });

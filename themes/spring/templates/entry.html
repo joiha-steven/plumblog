@@ -40,7 +40,7 @@
     {%- endif %}
     <span class="thumb">{% if img.sources %}<picture>{% for s in img.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ sizes }}">{% endfor %}{% endif %}<img src="{{ img.src }}"{% if img.srcset %} srcset="{{ img.srcset }}" sizes="{{ sizes }}"{% endif %} width="{{ img.width }}" height="{{ img.height }}" alt="" loading="{{ 'eager' if eager else 'lazy' }}"{% if grid and n == 1 %} fetchpriority="high"{% endif %} decoding="async">{% if img.sources %}</picture>{% endif %}</span>
     {%- elif grid %}
-    <span class="thumb is-empty" aria-hidden="true">{{ post.title | trim | first | upper }}</span>
+    <span class="thumb is-empty" aria-hidden="true">{{ post.initial }}</span>
     {%- endif %}
   </a>
 </li>

@@ -332,6 +332,9 @@ pub(crate) struct EntryData<'a> {
     pub reading_minutes: u32,
     pub cover: Option<&'a Image>,
     pub thumb: Option<&'a Image>,
+    /// The title's first letter or digit, upper-cased (quotes, punctuation, emoji and flags
+    /// skipped); empty when it has none. A card without a cover shows it.
+    pub initial: String,
 }
 
 #[derive(Serialize)]
@@ -448,9 +451,33 @@ pub(crate) fn cut_words(text: &str, max: usize) -> String {
     text.trim().to_owned()
 }
 
+/// The first letter or digit of `title`, upper-cased: a leading quote, bracket, emoji or flag
+/// is skipped (a regional indicator is not alphanumeric, so a flag never shows half), and a
+/// title with none gives `""`. Titles are stored NFC, so one char is the whole letter.
+pub(crate) fn initial(title: &str) -> String {
+    title
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .and_then(|c| c.to_uppercase().next())
+        .map(String::from)
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{civil, cut_words, toc_tree};
+    use super::{civil, cut_words, initial, toc_tree};
+
+    #[test]
+    fn initial_is_the_first_letter_past_quotes_emoji_and_flags() {
+        assert_eq!(initial("Plums"), "P");
+        assert_eq!(initial("\u{201c}Why not\u{201d}"), "W");
+        assert_eq!(initial("(draft) notes"), "D");
+        assert_eq!(initial("\u{1f1fb}\u{1f1f3} Trip"), "T");
+        assert_eq!(initial("\u{1f389} 2026 recap"), "2");
+        assert_eq!(initial("\u{1edf} \u{0111}\u{00e2}y"), "\u{1ede}");
+        assert_eq!(initial("\u{1f389}\u{1f389}"), "");
+        assert_eq!(initial(""), "");
+    }
     use plumblog_markdown::TocEntry;
 
     #[test]

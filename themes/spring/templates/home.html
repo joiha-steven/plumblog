@@ -8,10 +8,12 @@
 {%- set layout = theme.options.list_layout %}
 {%- if layout != "list" %}
 {#- A grid is one run of cards, pinned first: year groups would leave half-empty rows. #}
+{%- if posts %}
 <ol class="posts cards {{ layout }}">
   {%- for post in pinned %}{{ entry(post, loop.index, true, 2, layout) }}{% endfor %}
   {%- for post in posts | rejectattr("pinned") %}{{ entry(post, loop.index + pinned | length, true, 2, layout) }}{% endfor %}
 </ol>
+{%- endif %}
 {%- else %}
 {%- if pinned %}
 <ol class="posts pinned">
