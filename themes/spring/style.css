@@ -24,10 +24,10 @@
   /* Shapes, sizes and depth: the admin design language (docs/ARCHITECTURE.md, Design language). */
   --r-sm: 4px;   /* inline code, kbd */
   --r-md: 6px;   /* checkboxes, small marks */
-  --r-item: 10px; /* fields, menu and nav items, notices, code blocks, images */
+  --r-item: 10px; /* buttons, fields, menu and nav items, notices, code blocks, images: a button beside a field shares its corners */
   --r-row: 12px; /* list rows, cards */
   --r-lg: 16px;  /* popovers */
-  --r-pill: 999px; /* buttons, chips, tags */
+  --r-pill: 999px; /* badges */
   --r-round: 50%;  /* icon buttons */
   --tap: 44px;   /* smallest finger target */
   --ctl: 44px;   /* buttons, menu items, icon buttons: 44 for fingers, 36 with a mouse (below) */
@@ -194,8 +194,8 @@ pre code { font-size: inherit; }
 .tok-property, .tok-attr { color: var(--c-syn-property); }
 .tok-punct, .tok-operator { color: var(--c-syn-punct); }
 .tok-comment { color: var(--c-syn-comment); }
-/* A pill key in the code block's label row, 8px from its top and right edges. */
-.copy { position: absolute; top: var(--s-2); right: var(--s-2); height: var(--ctl); padding: 0 var(--s-3); border: 1px solid var(--c-border); border-radius: var(--r-pill); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+/* A key in the code block's label row, 8px from its top and right edges. */
+.copy { position: absolute; top: var(--s-2); right: var(--s-2); height: var(--ctl); padding: 0 var(--s-3); border: 1px solid var(--c-border); border-radius: var(--r-item); background: var(--key); box-shadow: var(--raised); font: 500 var(--t-xs) var(--font); color: var(--c-text); cursor: pointer; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
 .copy::after { content: ""; position: absolute; inset: calc((var(--ctl) - var(--tap)) / 2) 0; } /* 44px finger target */
 .copy:hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
 .copy:active { background: var(--c-field); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
@@ -274,7 +274,7 @@ td[align="right"], th[align="right"] { text-align: right; }
 .field:hover { border-color: color-mix(in srgb, var(--c-text) 30%, var(--c-border)); }
 .field:focus-visible { outline-offset: 2px; border-radius: var(--r-item); }
 textarea.field { resize: vertical; line-height: 1.55; }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--s-5); border: 1px solid var(--c-text); border-radius: var(--r-pill); background: var(--c-text); box-shadow: var(--raised); font: 500 var(--t-sm) var(--font); color: var(--c-bg); cursor: pointer; white-space: nowrap; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 var(--s-5); border: 1px solid var(--c-text); border-radius: var(--r-item); background: var(--c-text); box-shadow: var(--raised); font: 500 var(--t-sm) var(--font); color: var(--c-bg); cursor: pointer; white-space: nowrap; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
 .btn:hover { box-shadow: var(--lifted); transform: translateY(var(--lift)); }
 .btn:active { background: color-mix(in srgb, var(--c-text) 82%, var(--c-bg)); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .btn:disabled { opacity: .4; cursor: default; box-shadow: none; transform: none; }
