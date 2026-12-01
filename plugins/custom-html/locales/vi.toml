@@ -1,0 +1,18 @@
+[meta]
+name = "HTML tuỳ chỉnh"
+description = "HTML và script của riêng bạn trong phần head và body của mọi trang đọc."
+
+[custom_html]
+preview_hidden = "HTML tuỳ chỉnh đang bật nhưng không hiện trong bản xem trước."
+
+[groups]
+code = "Mã"
+code_help = "Mã ở đây chạy với mọi người xem, kể cả bạn khi đang đăng nhập. Chỉ dán mã từ nguồn bạn tin."
+
+[options]
+head = "Trong <head>"
+head_help = "Được thêm nguyên văn vào <head> của mọi trang đọc, không bao giờ vào trang quản trị: thẻ meta, kiểu, script thống kê hay script khác. Script chạy với mọi người đọc."
+start = "Đầu <body>"
+start_help = "Được thêm nguyên văn ngay sau khi <body> mở, trước phần đầu trang. HTML hỏng ở đây có thể làm vỡ bố cục; xoá trống ô này hoặc tắt plugin để trả lại như cũ."
+tail = "Cuối <body>"
+tail_help = "Được thêm nguyên văn ngay trước khi </body> đóng, sau chân trang: chỗ hợp để đặt script. Script chạy với mọi người đọc."

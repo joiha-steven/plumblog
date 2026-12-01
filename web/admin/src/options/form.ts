@@ -348,7 +348,11 @@ interface Entry {
 /** Awaits the lazy controls first, so no field ever renders half. */
 export async function optionsForm(o: FormOptions): Promise<HTMLFormElement> {
   const more = o.decls.options.some((d) => LAZY.has(d.type)) ? (await import("./extra")).MORE : {};
-  return buildForm(o, { ...MAKE, ...more });
+  // Code fields (a `format`) bring a highlighter, so only a form that has one fetches it.
+  const isCode = (d: OptionDeclaration): boolean => d.format === "css" || d.format === "html";
+  const code = o.decls.options.some(isCode) ? (await import("./code")).codeArea : null;
+  const long: Make = code ? (d, ...rest) => (isCode(d) ? code(d, ...rest) : area(d, ...rest)) : area;
+  return buildForm(o, { ...MAKE, long_text: long, ...more });
 }
 
 function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement {
@@ -409,16 +413,18 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
   const sections: HTMLElement[] = [];
   const built = o.decls.options.map(build);
   entries.push(...built.map((b) => b.entry));
-  const place = (key: string | null, heading: HTMLElement | null): void => {
+  const place = (key: string | null, heading: HTMLElement | null, help: string | null = null): void => {
     const mine = built.filter((b) => (b.entry.d.group ?? null) === key);
     if (mine.length === 0) return;
-    sections.push(h("section", { class: "sec", "aria-labelledby": heading?.id ?? null }, heading, ...mine.map((b) => b.node)));
+    // A group's help is read before its fields (a warning, say), so it sits under the heading.
+    const note = help ? h("p", { class: "grp-help" }, help) : null;
+    sections.push(h("section", { class: "sec", "aria-labelledby": heading?.id ?? null }, heading, note, ...mine.map((b) => b.node)));
   };
   place(null, null);
   const known = new Set(o.decls.groups.map((g) => g.key));
   for (const g of o.decls.groups) {
     const heading = h(o.nested ? "h4" : "h3", { class: o.nested ? "grp cap" : "grp", id: `${o.prefix}-g-${g.key}` }, g.icon && hasIcon(g.icon) ? icon(g.icon) : null, g.label);
-    place(g.key, heading);
+    place(g.key, heading, g.help);
   }
   // An option naming a group the theme did not declare still shows.
   for (const key of new Set(entries.map((e) => e.d.group).filter((k): k is string => k !== null && !known.has(k)))) place(key, null);

@@ -1,0 +1,7 @@
+[meta]
+name = "Custom CSS"
+description = "Your own CSS on every reader page, after the theme's."
+
+[options]
+css = "CSS"
+css_help = "Added to every reader page after the theme's styles, never to the admin. A mistake can change how the whole site looks; clear the box or switch the plugin off to undo it."

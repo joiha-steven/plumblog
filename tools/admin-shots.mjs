@@ -238,6 +238,23 @@ const TRAY_FILES = ["harbour-at-dawn", "quiet-street", "lamp", "market-stall", "
 const pick = (page, ...files) => page.locator(".up-add input[type=file]").setInputFiles(files);
 // A comment row, loaded.
 const CM = ".cmt";
+// Sample code for the plugin code fields (options/code.ts): every token kind, and a long line.
+const CODE_CSS = `/* Brand colors */
+:root { --brand: #e11d48; }
+.site-name::after { content: " \\2014 notes"; color: var(--brand) !important; }
+@media (max-width: 600px) {
+  main > p:first-child { font-size: 1.125rem; margin-block: 0 1.5em; padding-inline: calc(4px + 1vw); }
+}
+`;
+const CODE_HTML = `<meta name="theme-color" content="#e11d48">
+<!-- Analytics -->
+<script async src="https://stats.example.org/a.js" data-site="notes"></script>
+<script>
+  window.dataLayer = window.dataLayer || []; // queue until loaded
+  dataLayer.push({ event: "view", path: location.pathname, at: Date.now() });
+</script>
+<style>.banner { background: #fde68a; padding: 8px 12px; }</style>
+`;
 const STATES = [
   ["posts", "/admin/", ROWS],
   ["posts-draft", "/admin/?status=draft", ROWS],
@@ -758,24 +775,49 @@ const STATES = [
       await page.waitForSelector(".banner");
     },
   ],
-  ["plugins", "/admin/settings/plugins", "#plg-newsletter-heading"],
+  ["plugins", "/admin/settings/plugins", ".pk-list"],
   ["plugins-empty", "/admin/settings/plugins?mock=empty", "main .empty"],
   [
     "plugin-tab",
     "/admin/settings/plugins",
-    "#plg-newsletter-heading",
+    ".pk-list",
     async (page) => {
-      await page.click(".seg button:nth-child(2)");
-      await page.waitForSelector("#plg-reading-progress-height");
+      await page.click(".seg button:has-text('reading-progress')");
+      await page.waitForSelector("#plg-reading-progress-thickness");
+    },
+  ],
+  [
+    // Code fields (format = html): monospace areas under the group's warning line.
+    "plugin-custom-html",
+    "/admin/settings/plugins",
+    ".pk-list",
+    async (page) => {
+      await page.click(".seg button:has-text('custom-html')");
+      await page.waitForSelector("#plg-custom-html-tail");
+      // Colored as it is typed: HTML with a <style> and a <script> body, one line longer than the field.
+      await page.fill("#plg-custom-html-head", CODE_HTML);
+      await page.waitForFunction(() => document.querySelector("#plg-custom-html-head").parentElement.querySelector(".tok-tag"));
+    },
+  ],
+  [
+    "plugin-custom-css",
+    "/admin/settings/plugins",
+    ".pk-list",
+    async (page) => {
+      await page.click(".seg button:has-text('custom-css')");
+      await page.waitForSelector("#plg-custom-css-css");
+      await page.fill("#plg-custom-css-css", CODE_CSS);
+      await page.waitForFunction(() => document.querySelector("#plg-custom-css-css").parentElement.querySelector(".tok-property"));
+      await page.locator("#plg-custom-css-css").scrollIntoViewIfNeeded();
     },
   ],
   [
     "plugin-switch-error",
     "/admin/settings/plugins?options=plugin-error",
-    "#plg-newsletter-heading",
+    ".pk-list",
     async (page) => {
-      await page.click("section.sec label.opt >> nth=1");
-      await page.waitForSelector("section.sec .err:not([hidden])");
+      await page.click(".pk-list label.sw-hit >> nth=1");
+      await page.waitForSelector(".pk-list .err:not([hidden])");
     },
   ],
   ["syslog", "/admin/settings/log", ".log-btn"],
@@ -1256,7 +1298,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "webhooks-long-error"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
