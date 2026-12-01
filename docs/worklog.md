@@ -9,6 +9,17 @@ Done:
 - **Site width for the spring theme.** Appearance > Style now has Narrow / Standard / Wide
   (`--measure` 28 / 32 / 36 x body size). Standard changes nothing. A choice can now carry
   `sizes` so images are requested at the column's width. Admin form and render tests added.
+- **Analytics, part 2: collection (#233, merged).** The bundled `stats` plugin puts a cookieless
+  beacon on each page; `POST /_pb/hit` and feed fetches write Analytics Engine points without
+  wasm or D1, only while the plugin is on (R2 marker), with a daily salt in R2 for visitors.
+- **Analytics, part 3: provisioning (#277).** While the `stats` plugin is on, `blog deploy` and
+  `blog theme push` bind `STATS` to the dataset `plumblog_<site id>` (the Worker's marker, so a
+  drill that restores the demo's backup still counts on its own); with it off a deploy is as
+  before, and an unreadable plugin list stops the deploy before any change. A stray command-line
+  argument is never echoed (it may be a secret). New `blog stats connect`: reads
+  `STATS_READ_TOKEN` from the environment or `.env`, checks it with one SQL API `SHOW TABLES`, then
+  stores it as a Worker secret; 401, 403 and no network each say what to do and store nothing,
+  the token never shows. `blog guide analytics` says how to make the read-only token.
 - **Slugs in any script (#245).** A Japanese, Russian or Arabic title or tag name keeps its letters
   in the URL (percent-encoded) instead of becoming `untitled`; Latin and Vietnamese still give
   plain a-z. Existing URLs are unchanged. The admin no longer gives up after five taken slugs: it
@@ -19,6 +30,9 @@ Done:
   write limit is used up is 503 `store.daily_limit` with `Retry-After` and `resets_at`, and the admin
   says when to try again (reader's time zone). Matched on Cloudflare's documented text; the real
   error is not seen yet (drill step added to `throwaway-site`). Admin shell +145 B gzip.
+- Open follow-ups:
+  - Part 4: the read API (`GET /api/v1/stats`), the nightly rollup and the admin screen.
+  - The drill in the `throwaway-site` skill: STATS on real Cloudflare, a real read-only token.
 
 ## 2026-11-30
 

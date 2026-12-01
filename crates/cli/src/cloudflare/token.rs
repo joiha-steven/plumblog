@@ -56,7 +56,7 @@ pub struct Credentials {
 /// `KEY=VALUE` lines of a `.env` file: `#` comments, blank lines, an optional `export `,
 /// and one pair of matching quotes around the value. Errors name the line, never its text,
 /// which may hold the token.
-fn parse_dotenv(text: &str) -> Result<Vec<(String, String)>, usize> {
+pub(crate) fn parse_dotenv(text: &str) -> Result<Vec<(String, String)>, usize> {
     let mut out = Vec::new();
     for (i, line) in text.lines().enumerate() {
         let line = line.trim();
