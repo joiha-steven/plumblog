@@ -65,7 +65,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   const body = h("div", { class: "media-body" });
   const tail = h("div", { class: "more" });
   // From 1100 px the details column is always there, so opening a picture (by a click, or by itself
-  // when an upload is already in the library) never narrows the grid; until then it says what it is for.
+  // when an upload is already in the library) never narrows the grid, nor does the first upload into
+  // an empty library (#282); until then it says what it is for.
   const none = h("p", { class: "hint insp-none", hidden: true }, t("admin.media.pick_hint"));
   const inspector = h("aside", { class: "inspector", "aria-label": t("admin.nav.media") }, none);
   const main = h("div", { class: "media-main" });
@@ -128,11 +129,14 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
 
   /** Draws what `items` and `cursor` hold; `err` is a failed "Load more". */
   function show(err?: ApiError, firstNew?: number): void {
-    none.hidden = !items.length;
+    none.hidden = false;
+    none.textContent = items.length ? t("admin.media.pick_hint") : t("admin.media.details_hint");
     if (!items.length) {
       tiles.clear();
       tail.replaceChildren();
-      body.replaceChildren(emptyState());
+      // The drop hint goes inside the empty state, so the first tile does not push it down (a layout
+      // shift): it comes back below the grid as a new node.
+      body.replaceChildren(emptyState(), ...(hint ? [hint] : []));
       return;
     }
     let grid = body.querySelector<HTMLElement>(".grid:not([aria-busy])");
@@ -140,6 +144,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       grid = h("div", { class: "grid" });
       body.replaceChildren(grid);
       tiles.clear();
+      if (hint && !hint.isConnected) tail.after(hint);
     }
     for (const m of items) {
       if (tiles.has(m.id)) continue;

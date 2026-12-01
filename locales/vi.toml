@@ -125,6 +125,7 @@ trashed = "đã xoá"
 
 [admin.media]
 pick_hint = "Chọn một ảnh để xem chi tiết."
+details_hint = "Chi tiết của ảnh sẽ hiện ở đây."
 empty = "Chưa có gì trong Media"
 empty_hint = "Ảnh bạn thêm vào bài sẽ hiện ở đây."
 empty_alt = "Ảnh nào cũng đã có mô tả"

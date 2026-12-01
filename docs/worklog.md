@@ -6,6 +6,11 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
+- **Empty media library (#282).** From 1100 px the details column of an empty library now says
+  what it is for instead of standing blank; the first upload moves nothing (layout shift 0, was
+  0.0015 from the drop hint below the empty state) and keeps the grid's width. Worker tests also
+  measure a duplicate upload of a picture used in posts (its "used in" chips). ARCHITECTURE's
+  list of what a reader request may write now names the seen marker and the edge cache entry.
 - **Site width for the spring theme.** Appearance > Style now has Narrow / Standard / Wide
   (`--measure` 28 / 32 / 36 x body size). Standard changes nothing. A choice can now carry
   `sizes` so images are requested at the column's width. Admin form and render tests added.
