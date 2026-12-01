@@ -403,6 +403,76 @@ test("post meta: the byline is its own line at any width; meta links keep 44px t
   assert.deepEqual(problems, []);
 });
 
+test("after the post: related and pager titles in the list's type, flat newer/older items, one section gap", async () => {
+  const tag = (await api("POST", "/tags", { slug: "foot", name: "Foot" })).id;
+  for (const [i, title] of ["Foot one, with a title long enough to wrap on a phone", "Foot two", "Foot three"].entries()) {
+    await api("POST", "/posts", {
+      lang: "vi", slug: `foot-${i}`, status: "published", published_at: Date.UTC(2025, 1, 10 + i, 12),
+      title, excerpt: "Foot.", markdown: "Words.", tags: [tag],
+    });
+  }
+  await api("PUT", "/settings/site_per_page", { value: 2 });
+  const problems = [];
+  try {
+    for (const [width, touch] of [[375, true], [1440, false]]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+      const page = await ctx.newPage();
+      try {
+        await page.goto(`${worker.url}/foot-1`, { waitUntil: "networkidle" });
+        await page.evaluate(() => document.fonts.ready);
+        const m = await page.evaluate(() => {
+          const cs = (sel) => { const e = document.querySelector(sel); return e && getComputedStyle(e); };
+          const font = (c) => [c.fontFamily, c.fontSize, c.fontWeight].join(" ");
+          const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+          return {
+            meta: cs(".post-head .meta").fontFamily,
+            rel: [...document.querySelectorAll(".related-list a")].map((a) => { const c = getComputedStyle(a); return { font: font(c), under: c.textDecorationLine, h: a.getBoundingClientRect().height }; }),
+            relTime: cs(".related-list time")?.fontFamily,
+            pager: [...document.querySelectorAll(".pager a")].map((a) => { const c = getComputedStyle(a); return { font: font(c), under: c.textDecorationLine, label: getComputedStyle(a.querySelector("span")).fontFamily }; }),
+            gaps: [".post-foot", ".related", ".pager"].map((sel) => parseFloat(cs(sel).marginTop) / rem),
+          };
+        });
+        if (m.rel.length < 2) problems.push(`${width}: ${m.rel.length} related posts`);
+        for (const [i, r] of m.rel.entries()) {
+          if (r.font !== m.rel[0].font) problems.push(`${width}: related ${i} type ${r.font}`);
+          if (r.under !== "none") problems.push(`${width}: related ${i} is underlined`);
+          if (r.h < 43.5) problems.push(`${width}: related ${i} is ${r.h} px high`);
+        }
+        if (m.relTime !== m.meta) problems.push(`${width}: related dates in ${m.relTime}, meta in ${m.meta}`);
+        if (!m.pager.length) problems.push(`${width}: no pager`);
+        for (const [i, p] of m.pager.entries()) {
+          if (p.font !== m.rel[0]?.font) problems.push(`${width}: pager ${i} type ${p.font}, related ${m.rel[0]?.font}`);
+          if (p.under !== "none") problems.push(`${width}: pager ${i} is underlined`);
+          if (p.label !== m.meta) problems.push(`${width}: pager ${i} label in ${p.label}`);
+        }
+        if (m.gaps.some((g) => g !== 3)) problems.push(`${width}: section gaps ${m.gaps} rem, not 3`);
+        // Page 2 has both a newer and an older link: flat nav items whose first one's content (its arrow) sits on the column edge.
+        await page.goto(`${worker.url}/page/2`, { waitUntil: "networkidle" });
+        const o = await page.evaluate(() => {
+          const col = document.querySelector("main .posts").getBoundingClientRect().left;
+          return [...document.querySelectorAll("nav.older a")].map((a) => {
+            const r = a.getBoundingClientRect(), c = getComputedStyle(a);
+            return { h: r.height, w: r.width, under: c.textDecorationLine, radius: parseFloat(c.borderTopLeftRadius), text: r.left + parseFloat(c.paddingLeft) - col, arrow: getComputedStyle(a, a.rel === "next" ? "::after" : "::before").content };
+          });
+        });
+        if (o.length !== 2) problems.push(`${width}: ${o.length} newer/older links`);
+        for (const [i, a] of o.entries()) {
+          if (a.h < 43.5 || a.w < 43.5) problems.push(`${width}: page link ${i} is ${a.w}x${a.h}`);
+          if (a.under !== "none") problems.push(`${width}: page link ${i} is underlined`);
+          if (a.radius < 9.5) problems.push(`${width}: page link ${i} radius ${a.radius}`);
+          if (!/\u2190|\u2192/.test(a.arrow)) problems.push(`${width}: page link ${i} has no arrow (${a.arrow})`);
+        }
+        if (o[0] && Math.abs(o[0].text) > 1) problems.push(`${width}: the newer link's content starts ${o[0].text} px off the column`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    await api("PUT", "/settings/site_per_page", { value: 10 });
+  }
+  assert.deepEqual(problems, []);
+});
+
 // Sidenotes float into the right margin from 76rem, sized by the room beside the column. A wide
 // column leaves too little, so they must fall back to the inline toggles instead of overlapping
 // the text. Last: its post joins the home list the tests above count.

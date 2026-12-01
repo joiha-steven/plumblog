@@ -32,6 +32,7 @@
   --tap: 44px;   /* smallest finger target */
   --ctl: 44px;   /* buttons, menu items, icon buttons: 44 for fingers, 36 with a mouse (below) */
   --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.25rem; --s-6: 1.5rem; --s-7: 2rem;
+  --gap-sec: 3rem; --gap-sub: 1.5rem; /* after the post: between sections, and inside one */
   --ease: cubic-bezier(.2, .7, .2, 1);
   --dur: 200ms;       /* page and panel motion */
   --dur-state: 120ms; /* hover, press, focus (same as the admin) */
@@ -243,11 +244,11 @@ td[align="right"], th[align="right"] { text-align: right; }
 /* Cover runs wider than the text on large screens. */
 .cover { margin: 2.25em 0 0; }
 @media (min-width: 60rem) { .cover { margin-inline: -4rem; } }
-.post-foot { margin-top: 4em; font-size: var(--t-sm); }
+.post-foot { margin-top: var(--gap-sec); font-size: var(--t-sm); }
 /* Tags are small pills (the admin's tag shape). Each link is a 44px-high box and the pill is
    drawn inside it (::before, 2rem high, 1rem radius, so a name that wraps makes a rounded block):
    rows touch box to box, so the pills sit --tap - 2rem apart and every target is full size. */
-.tags { --pill-inset: calc((var(--tap) - 2rem) / 2); display: flex; flex-wrap: wrap; gap: 0 var(--s-2); padding: 0; margin: 0 0 1.8em; list-style: none; font-size: var(--t-xs); line-height: 1.3; }
+.tags { --pill-inset: calc((var(--tap) - 2rem) / 2); display: flex; flex-wrap: wrap; gap: 0 var(--s-2); padding: 0; margin: 0; list-style: none; font-size: var(--t-xs); line-height: 1.3; }
 .tags a, .tags span { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); padding: calc(var(--pill-inset) + var(--s-1)) var(--s-3); color: var(--c-text-2); text-decoration: none; overflow-wrap: anywhere; transition: color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
 .tags a::before, .tags span::before { content: ""; position: absolute; z-index: -1; inset: var(--pill-inset) 0; border-radius: 1rem; background-color: var(--c-surface); transition: background-image var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out; }
 .tags a:hover { color: var(--c-text); }
@@ -256,9 +257,14 @@ td[align="right"], th[align="right"] { text-align: right; }
 .tags a:active::before { background-image: linear-gradient(var(--tint-press), var(--tint-press)); box-shadow: var(--pressed); }
 .tags a:focus-visible { outline: none; }
 .tags a:focus-visible::before { outline: 2px solid var(--c-accent); outline-offset: 2px; }
-.pager { margin-top: 3em; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5em; padding-top: 1.5em; border-top: 1px solid var(--c-rule); }
-.pager a { display: block; text-decoration: none; font: var(--w-head) var(--fs)/1.4 var(--display); }
-.pager span { display: block; margin-bottom: .25em; font: var(--t-sm) var(--font); color: var(--c-text-2); }
+/* Previous / next: titles set like the home list's, the label in the meta type with an arrow
+   (decoration only: empty alt text, so screen readers hear the label alone). */
+.pager { margin-top: var(--gap-sec); display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap-sub); padding-top: var(--gap-sub); border-top: 1px solid var(--c-rule); }
+.pager a { display: block; color: inherit; text-decoration: none; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; transition: color var(--dur-state) ease-out; }
+.pager a:hover { color: var(--c-accent); }
+.pager span { display: block; margin-bottom: var(--s-1); font-size: var(--t-xs); font-weight: 400; letter-spacing: 0; color: var(--c-text-2); }
+.pager .prev span::before { content: "\2190\00a0" / ""; }
+.pager .next span::after { content: "\00a0\2192" / ""; }
 .pager .next { grid-column: 2; text-align: right; }
 @media (max-width: 36rem) { .pager { grid-template-columns: 1fr; } .pager .next { grid-column: 1; } }
 
@@ -335,17 +341,18 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .list-title { margin: 0 0 1em; }
 .list-desc { margin: -.4em 0 1.6em; font-size: var(--t-md); line-height: 1.55; color: var(--c-text-2); }
 .list-sub { margin: 2.5em 0 1.2em; font-size: var(--t-md); }
-.older.years { justify-content: flex-start; flex-wrap: wrap; gap: 0 1.25em; }
-.older.years a[aria-current="page"] { color: var(--c-text-2); text-decoration: none; }
+/* Archive years: the same flat items; the year you are on is the menu's current item. */
+.older.years { justify-content: flex-start; flex-wrap: wrap; }
+.older.years a[aria-current="page"] { color: var(--c-text); background: var(--key); box-shadow: var(--selected); }
 .search-row { display: flex; gap: .5em; }
 .search-row .field { flex: 1; min-width: 0; }
 .search-count { margin: 1.4em 0 2.5em; color: var(--c-text-2); }
 
 /* Comments: a quiet thread under the post, the form at the end. */
-.comments { margin-top: 3.5em; padding-top: 1.5em; border-top: 1px solid var(--c-rule); }
-.comments h2 { font-size: var(--t-md); margin: 0 0 1.2em; }
+.comments { margin-top: var(--gap-sec); padding-top: var(--gap-sub); border-top: 1px solid var(--c-rule); }
+.comments h2 { font-size: var(--t-md); margin: 0 0 var(--gap-sub); }
 .comments .count { font: var(--t-sm) var(--mono); color: var(--c-text-2); margin-left: .3em; }
-.comment-list { list-style: none; padding: 0; margin: 0 0 2.5em; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.8em; }
+.comment-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-sub); }
 .comment .meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2em .7em; margin: 0 0 .35em; }
 .comment .meta > * + *::before { content: none; }
 .comment .meta b { font: var(--w-strong) var(--t-sm) var(--font); color: var(--c-text); }
@@ -353,14 +360,15 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .comment-body > :first-child { margin-top: 0; }
 .comment-body > :last-child { margin-bottom: 0; }
 .comments-empty { color: var(--c-text-2); }
-.comment-form { display: grid; gap: 1em; margin-top: 1.5em; }
+.comment-form { display: grid; gap: 1em; margin-top: var(--gap-sec); }
 /* Turnstile fills this once the reader starts writing; its box (65px, flexible width) is
    reserved up front so nothing below it moves. Without JS or a site key it takes no space. */
 .turnstile { display: none; }
-.js .comment-form:not([data-turnstile=""]) .turnstile { display: block; min-height: 65px; }
+.js .comment-form:not([data-turnstile=""]) .turnstile { display: block; min-height: 65px; border-radius: var(--r-item); background: var(--c-surface); } /* a visible slot, so the space reads as the widget's place */
 .js .nojs { display: none; }
 .form-row { display: grid; gap: .35em; margin: 0; }
 .form-row label { font-size: var(--t-sm); font-weight: 500; }
+.comment-form > .hint { margin: 0; }
 .form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .6em 1em; margin: 0; }
 .hint { font-size: var(--t-sm); color: var(--c-text-2); }
 .notice { padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); border-left: 2px solid var(--c-text-2); }
@@ -368,9 +376,11 @@ textarea.field { resize: vertical; line-height: 1.55; }
 
 .posts { list-style: none; padding: 0; margin: 0; }
 .excerpt { margin: .35em 0 0; color: var(--c-text-2); line-height: 1.6; }
-.older { display: flex; justify-content: space-between; gap: 1em; margin-top: 2em; font-size: var(--t-sm); }
-.older a { display: inline-flex; align-items: center; min-height: var(--tap); }
+/* Newer / older pages: flat nav items like the footer's (below), with an arrow (decoration). */
+.older { display: flex; justify-content: space-between; gap: 2px; margin: var(--gap-sec) calc(-1 * var(--s-3)) 0; font-size: var(--t-sm); }
 .older a[rel="next"] { margin-left: auto; }
+.older a[rel="prev"]::before { content: "\2190" / ""; margin-right: var(--s-2); }
+.older a[rel="next"]::after { content: "\2192" / ""; margin-left: var(--s-2); }
 
 /* Footer */
 .site-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5em 1.5em; padding-block: 1.5rem 3rem; font-size: var(--t-sm); color: var(--c-text-2); }
@@ -436,19 +446,21 @@ textarea.field { resize: vertical; line-height: 1.55; }
 /* Footer links are flat nav items (the menu's rows): padded keys, a tint on hover, sunk when
    pressed; the first one's text, not its key, lines up with the column. */
 .foot-links { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 2px; margin-inline: calc(-1 * var(--s-3)); }
-.foot-links a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--s-3); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
-.foot-links a:hover { color: var(--c-text); background: var(--tint-hover); }
-.foot-links a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
+.foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--s-3); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.foot-links a:hover, .older a:hover { color: var(--c-text); background: var(--tint-hover); }
+.foot-links a:active, .older a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .foot-note { order: 3; flex: 1 0 100%; }
 @media (min-width: 640px) {
   .foot-links { flex: 0 1 auto; justify-content: flex-end; }
 }
-.related { margin-top: calc(var(--s-7) * 1.5); }
+/* Related posts look like the home list's rows: the title, then its date in the meta type. The
+   title's padding makes one line exactly --tap high, so every row has the same rhythm. */
+.related { margin-top: var(--gap-sec); }
 .related h2 { margin: 0 0 var(--s-2); font-size: var(--t-md); }
-.related-list { margin: 0; padding: 0; list-style: none; }
-.related-list li { padding-block: var(--s-2); }
-.related-list a { display: block; min-height: var(--tap); padding-block: var(--s-2); overflow-wrap: anywhere; }
-.related-list time { display: block; font-size: var(--t-sm); color: var(--c-text-2); }
+.related-list { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.related-list a { display: block; padding-block: calc((var(--tap) - 1.35em) / 2); color: inherit; text-decoration: none; font: var(--w-head) var(--t-md)/1.35 var(--display); letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: anywhere; transition: color var(--dur-state) ease-out; }
+.related-list a:hover { color: var(--c-accent); }
+.related-list time { display: block; font-size: var(--t-xs); color: var(--c-text-2); }
 
 /* --- reader: author --- */
 /* The byline is its own meta line at every width, --s-2 under the date: a byline that wrapped

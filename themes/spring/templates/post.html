@@ -136,11 +136,12 @@
       <textarea class="field" id="c_body" name="body" required rows="5" maxlength="{{ comments.max_length }}"></textarea>
     </p>
     {#- Height reserved by CSS when a key is set, so the widget does not move the page. #}
+    {#- The hint sits above the reserved box, so the box reads as the form's own space. #}
+    <p class="hint">{{ t("comments.moderated") }}</p>
     <div class="turnstile"></div>
     <p class="hint nojs">{{ t("comments.needs_js") }}</p>
     <p class="form-foot">
       <button class="btn" type="submit">{{ t("comments.submit") }}</button>
-      <span class="hint">{{ t("comments.moderated") }}</span>
     </p>
   </form>
   {%- else %}
