@@ -155,3 +155,63 @@ test("backfill: D1's daily limit on a size ends the run, and the result line say
   // The run has no reset time from the API (a size's answer), so it says the next 00:00 UTC, as the daily upload cap does.
   assert.equal(line, en["admin.media.bf_halt_db"].replace("{time}", m.resetTimes(m.nextResetAt(Date.now()), "en").time));
 });
+
+// The drop hint below the grid (issue #282 review): one order, "Load more", the sizes panel, the
+// drop hint, in every path; in an empty view with no panel it sits under the empty state.
+const okPage = (media) => ({ ok: true, value: { media, next_cursor: null } });
+/** Media mounted for the owner at `search`; `list` answers the screen's pages, `scan` the sizes count's walk (limit 100). */
+async function mountAt(search, { list, scan, ...more }) {
+  init();
+  document.body.replaceChildren();
+  history.replaceState(null, "", `/admin/media${search}`);
+  const box = document.createElement("div");
+  document.body.append(box);
+  m.mountMedia(box, me, { media: async (q) => (q.limit === 100 ? scan(q) : list(q)), ...more });
+  for (let i = 0; i < 4; i++) await settle();
+  return box;
+}
+/** Class names of what follows the body inside the grid column, hidden ones marked. */
+const below = (box) => {
+  const body = box.querySelector(".media-body");
+  const out = [];
+  for (let n = body.nextElementSibling; n; n = n.nextElementSibling) out.push(`${n.className}${n.hidden ? " [hidden]" : ""}`);
+  return out;
+};
+
+test("an empty filtered view, then a failed load of All: the drop hint is back below, not lost", async () => {
+  const box = await mountAt("?show=unused", { list: async (q) => (q.unused ? okPage([]) : { ok: false, error: { code: "network", status: 0 } }), scan: async () => okPage([]) });
+  const hint = box.querySelector(".drop-hint");
+  assert.equal(hint?.parentElement, box.querySelector(".media-body"), "under the empty state first");
+  [...box.querySelectorAll(".seg button")].find((b) => b.textContent === "All").click();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.ok(box.querySelector(".media-body [role=alert]"), "the failure is shown");
+  assert.equal(hint.isConnected, true, "the drop hint is still on the screen");
+  assert.deepEqual(below(box), ["more", "bf [hidden]", "drop-hint hint"]);
+});
+
+test("with the sizes panel showing, the drop hint stays below it: grid, and an empty filtered view", async () => {
+  const lacking = [pic(1), pic(2)];
+  let box = await mountAt("", { list: async () => okPage(lacking), scan: async () => okPage(lacking) });
+  assert.deepEqual(below(box), ["more", "bf", "drop-hint hint"], "grid");
+  box = await mountAt("?show=unused", { list: async (q) => okPage(q.unused ? [] : lacking), scan: async () => okPage(lacking) });
+  assert.ok(box.querySelector(".media-body .empty"), "the filtered view is empty");
+  assert.deepEqual(below(box), ["more", "bf", "drop-hint hint"], "empty view with the panel");
+});
+
+test("deleting the last picture puts focus on the current filter, not on the page", async () => {
+  let gone = false;
+  const box = await mountAt("", {
+    list: async () => okPage(gone ? [] : [pic(1)]),
+    scan: async () => okPage([]),
+    mediaItem: async () => ({ ok: true, value: { ...pic(1), usage: [] } }),
+    deleteMedia: async () => ((gone = true), { ok: true, value: undefined }),
+  });
+  box.querySelector(".tile").click();
+  await settle();
+  box.querySelector(".insp-card button.danger").click();
+  document.querySelector(".pop .confirm button.danger").click();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(box.querySelectorAll(".tile").length, 0);
+  assert.equal(document.activeElement?.getAttribute("aria-pressed"), "true", `focus on ${document.activeElement?.outerHTML.slice(0, 80)}`);
+  assert.equal(document.activeElement?.textContent, "All");
+});
