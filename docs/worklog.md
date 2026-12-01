@@ -6,10 +6,11 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
-- **Reader header, one row with a menu.** The spring header is one 64px row at every width,
-  ruled off like the footer: name, search, light/dark, menu. The menu holds the index pages and a
-  language submenu; it opens without JS. A long site name ends in an ellipsis. First of four
-  reader polish PRs.
+- **Reader header and controls.** The spring header is one 64px row at every width, ruled off like
+  the footer: name, search, light/dark, menu. The menu holds the index pages and a language
+  submenu; it opens without JS. Every reader control now follows the admin design language
+  (round icon keys, pill buttons, lift/sink/latched states, 10px fields, 16px popovers). First of
+  the reader polish PRs.
 - **Site width for the spring theme.** Appearance > Style now has Narrow / Standard / Wide
   (`--measure` 28 / 32 / 36 x body size). Standard changes nothing. A choice can now carry
   `sizes` so images are requested at the column's width. Admin form and render tests added.
