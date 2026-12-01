@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Sourced by scripts/check: which steps a run needs. Full mode (no flag, and always in CI) runs
+# everything; `--fast` is for the pre-commit hook, because CI runs the full suite on every PR
+# (docs/decisions/2026-12-02-fast-local-check.md).
+
+# Reads changed paths (one per line) on stdin; prints "docs" when every path is text no test or
+# build reads: a top-level *.md, docs/ except ARCHITECTURE.md (crates/cli deploy.rs and
+# crates/worker writes.rs tests read it), and .claude/skills/. guides/ and locales/ are embedded
+# by build scripts and tested by crates, so they count as code; so do fixtures like
+# crates/**/*.md. No paths: "code".
+check_mode_of() {
+  local p n=0 mode=docs
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    n=$((n + 1))
+    case "$p" in
+      docs/ARCHITECTURE.md) mode=code ;;
+      docs/* | .claude/skills/*) ;;
+      */*) mode=code ;;
+      *.md) ;;
+      *) mode=code ;;
+    esac
+  done
+  if [ "$n" -eq 0 ]; then mode=code; fi
+  echo "$mode"
+}
+
+# Reads changed paths on stdin; prints the Worker test files (names in tools/worker-test) fast
+# mode runs: a changed test file itself, and tests named after a changed file in the Worker
+# crate or the test tools (comments.rs -> comments.test.mjs, comments-*.test.mjs). A change
+# that touches a shared area with no same-named test selects nothing: the full suite in CI
+# covers it, and a risky Worker change should run scripts/check without --fast.
+check_worker_tests_for() {
+  local p base stem t
+  while IFS= read -r p; do
+    case "$p" in
+      tools/worker-test/*.test.mjs) [ -f "$p" ] && basename "$p" ;;
+      crates/worker/* | tools/worker-test/*)
+        base=$(basename "$p")
+        stem=${base%%.*}
+        for t in tools/worker-test/"$stem".test.mjs tools/worker-test/"$stem"-*.test.mjs; do
+          [ -f "$t" ] && basename "$t"
+        done
+        ;;
+    esac
+  done | sort -u
+  return 0
+}
+
+# Paths changed against the merge base with origin/main (committed, staged, unstaged) plus
+# untracked ones; falls back to HEAD when origin/main is unknown.
+check_changed_paths() {
+  local base
+  # PLUMBLOG_CHECK_BASE overrides the base (to time a docs-only run on a branch that has code).
+  base=$(git merge-base "${PLUMBLOG_CHECK_BASE:-origin/main}" HEAD 2> /dev/null || git rev-parse HEAD)
+  {
+    # --no-renames: a code file moved into docs/ lists both its old and new path.
+    git -c core.quotePath=false diff --no-renames --name-only "$base"
+    git -c core.quotePath=false diff --no-renames --cached --name-only "$base"
+    git -c core.quotePath=false ls-files --others --exclude-standard
+  } | sort -u
+}
