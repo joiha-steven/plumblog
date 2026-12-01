@@ -62,6 +62,44 @@ const SLUG_CLASHES_FROM_POSTS: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id
              SELECT a.id AS c0, b.id AS c1 FROM r a CROSS JOIN r b \
                ON b.slug = a.slug AND b.id > a.id ORDER BY a.id, b.id LIMIT ?2";
 
+/// The post or page another post would share `/?1` with while multilang is off: a published
+/// post or page with slug ?1 that its group lists in main language ?5 (the group's post of its
+/// kind in ?5, else its smallest id: [`SLUG_CLASHES_FROM_POSTS`]'s rule), outside the saved
+/// post's own group and kind (?3, ?4), and only when the saved post is its group's (id ?2, 0
+/// for a new one; language ?6). `posts` has no index on `slug` alone, so the languages are
+/// walked on `posts_lang_slug` (one seek each, a skip scan) and each seeked at (lang, ?1):
+/// about two rows per language in the site plus a group seek per post found, whatever the
+/// number of posts.
+const POST_SLUG_CLASH: &str = "WITH RECURSIVE langs(l) AS ( \
+               SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug) \
+               UNION ALL SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug \
+                 WHERE lang > langs.l) FROM langs WHERE langs.l IS NOT NULL) \
+             SELECT o.id AS c0 FROM langs CROSS JOIN posts o INDEXED BY posts_lang_slug \
+               ON o.lang = langs.l AND o.slug = ?1 \
+             WHERE o.id <> ?2 AND o.status = 'published' AND o.kind IN ('post', 'page') \
+               AND NOT (o.translation_group = ?3 AND o.kind = ?4) \
+               AND (o.lang = ?5 OR NOT EXISTS (SELECT 1 FROM posts x INDEXED BY posts_group_lang \
+                 WHERE x.translation_group = o.translation_group AND x.status = 'published' \
+                 AND x.kind = o.kind AND (x.lang = ?5 OR x.id < o.id))) \
+               AND (?6 = ?5 OR NOT EXISTS (SELECT 1 FROM posts y INDEXED BY posts_group_lang \
+                 WHERE y.translation_group = ?3 AND y.id <> ?2 AND y.status = 'published' \
+                 AND y.kind = ?4 AND (y.lang = ?5 OR ?2 = 0 OR y.id < ?2))) \
+             ORDER BY o.id LIMIT 1";
+
+/// A post as it will be saved, for [`D1Store::post_slug_clash`].
+#[derive(Clone, Copy, Debug)]
+pub struct SlugProbe<'a> {
+    /// 0 for a post not created yet (it gets the largest id).
+    pub id: i64,
+    /// Its translation group; 0 for a new post of its own group.
+    pub group: i64,
+    pub kind: &'a str,
+    pub lang: &'a str,
+    pub slug: &'a str,
+    /// The site's main language (`site_lang`).
+    pub main: &'a str,
+}
+
 /// Listing counters of one language (`listing_counts`, migration 0019).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LangCounters {
@@ -201,6 +239,25 @@ impl D1Store {
             rows.iter().map(|r| [int_at(r, 0), int_at(r, 1)]).collect(),
             read,
         ))
+    }
+
+    /// 1 query ([`POST_SLUG_CLASH`]): the id of a listed post or page `probe` would share
+    /// `/<slug>` with while multilang is off, with the rows it read.
+    pub(crate) async fn post_slug_clash(&self, p: SlugProbe<'_>) -> Result<(Option<i64>, u64)> {
+        let s = self.stmt(
+            "post_slug_clash",
+            POST_SLUG_CLASH,
+            &[
+                text(p.slug),
+                bound(p.id),
+                bound(p.group),
+                text(p.kind),
+                text(p.main),
+                text(p.lang),
+            ],
+        )?;
+        let (rows, read) = self.read_counted(s).await?;
+        Ok((rows.first().map(|r| int_at(r, 0)), read))
     }
 
     /// 1 query: what the write counters hold for UTC day `day` (every caller, and `key`'s).
@@ -438,6 +495,89 @@ mod tests {
         );
         assert!(!lines.iter().any(|l| l.starts_with("SCAN p")), "{all}");
         assert!(!all.contains("SCAN b"), "{all}");
+    }
+
+    /// `(slug, id, group, kind, lang)` probed with main language `en`.
+    fn post_clash(c: &rusqlite::Connection, p: (&str, i64, i64, &str, &str)) -> Option<i64> {
+        let mut st = c.prepare(super::POST_SLUG_CLASH).unwrap();
+        st.query_map(rusqlite::params![p.0, p.1, p.2, p.3, "en", p.4], |r| {
+            r.get(0)
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .next()
+    }
+
+    /// Who off serves at `/<slug>`: group 1 has en `a` (listed) and vi `x` (not listed), group
+    /// 3 only vi `b` (listed, its original), group 5 a page `p`, 7 a draft `d`.
+    #[test]
+    fn post_slug_clash_finds_the_listed_post_only() {
+        let c = db();
+        c.execute_batch(
+            "DELETE FROM posts; \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at) VALUES \
+               (1, 'post', 1, 'en', 'a', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (2, 'post', 1, 'vi', 'x', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (3, 'post', 3, 'vi', 'b', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (5, 'page', 5, 'fr', 'p', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (7, 'post', 7, 'en', 'd', 'draft', NULL, 1, 't', 'm', 'h', 1, 1);",
+        )
+        .unwrap();
+        // A new en post at a listed slug of any language, post or page.
+        assert_eq!(post_clash(&c, ("a", 0, 0, "post", "en")), Some(1));
+        assert_eq!(post_clash(&c, ("b", 0, 0, "post", "en")), Some(3));
+        assert_eq!(post_clash(&c, ("p", 0, 0, "post", "en")), Some(5));
+        // `x` is a translation off does not list, `d` a draft.
+        assert_eq!(post_clash(&c, ("x", 0, 0, "post", "en")), None);
+        assert_eq!(post_clash(&c, ("d", 0, 0, "post", "en")), None);
+        // A post never clashes with itself, nor with its own group's post of its kind.
+        assert_eq!(post_clash(&c, ("a", 1, 1, "post", "en")), None);
+        // A new vi translation in group 1 is not listed (group 1 has en): no clash at `b`.
+        assert_eq!(post_clash(&c, ("b", 0, 1, "post", "vi")), None);
+        // Post 2 moved to en replaces post 1 as group 1's listed one: then `b` clashes.
+        assert_eq!(post_clash(&c, ("b", 2, 1, "post", "en")), Some(3));
+        // A new page `a` (its own group) clashes with post 1.
+        assert_eq!(post_clash(&c, ("a", 0, 0, "page", "en")), Some(1));
+        // An original in another language is listed when its group has no en post.
+        assert_eq!(post_clash(&c, ("a", 3, 3, "post", "vi")), Some(1));
+    }
+
+    /// One seek of `posts_lang_slug` per language of the site (a skip scan, `posts` has no
+    /// index on slug alone) and a group seek per post found: never a scan of `posts`.
+    #[test]
+    fn post_slug_clash_reads_by_index() {
+        let c = db();
+        let lines = plan(
+            &c,
+            &super::POST_SLUG_CLASH
+                .replace("?1", "'a'")
+                .replace("?2", "0")
+                .replace("?3", "0")
+                .replace("?4", "'post'")
+                .replace("?5", "'en'")
+                .replace("?6", "'en'"),
+        );
+        let all = lines.join("\n");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("SEARCH o USING INDEX posts_lang_slug (lang=? AND slug=?)")),
+            "{all}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("SEARCH x USING INDEX posts_group_lang")),
+            "{all}"
+        );
+        assert!(
+            !lines.iter().any(|l| l.contains("SCAN posts")
+                || l.starts_with("SCAN o")
+                || l.starts_with("SCAN x")
+                || l.starts_with("SCAN y")),
+            "{all}"
+        );
     }
 
     /// The frozen-diff read: the published posts once by index, each group by seeks of

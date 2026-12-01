@@ -19,6 +19,8 @@ export const EXCERPT_COUNT_FROM = 900;
  */
 export function fieldSaveError(e: ApiError): string | undefined {
   if (e.field === "tags") return t("admin.editor.fields.tags_gone");
+  // While multilang is off a post may only be in the site's main language.
+  if (e.code === "post.multilang_off") return t("error.post.multilang_off");
   if (e.code !== "input.invalid") return undefined;
   if (e.field === "series_id") return t("admin.editor.fields.save_series");
   if (e.field === "cover_media_id") return t("admin.editor.fields.save_cover");

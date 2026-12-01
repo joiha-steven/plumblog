@@ -294,3 +294,10 @@ test("meta: what an update and a create send", () => {
   assert.deepEqual(M.createFields(M.NO_FIELDS), {});
   assert.deepEqual(M.createFields({ ...M.NO_FIELDS, tags: [3], cover_media_id: 9 }), { tags: [3], cover_media_id: 9 });
 });
+
+test("a save refused while multilang is off says the post must be in the main language and where to turn it on", () => {
+  const said = L.fieldSaveError({ code: "post.multilang_off", status: 409, field: "lang" });
+  assert.equal(said, en["error.post.multilang_off"]);
+  assert.match(said, /Settings > General > Site language/);
+  assert.equal(L.fieldSaveError({ code: "store.conflict", status: 409, field: "lang" }), undefined);
+});

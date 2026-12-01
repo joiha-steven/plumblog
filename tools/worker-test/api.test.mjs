@@ -141,6 +141,9 @@ before(async () => {
       (1, 'o/1.jpg', 'image/jpeg', 10, 4, 3, ${T}),
       (2, 'o/2.jpg', 'image/jpeg', 10, 4, 3, ${T}),
       (3, 'o/3.jpg', 'image/jpeg', 10, 4, 3, ${T});`,
+    // Posts in vi below: a site without `multilang` is off, which takes the main language only.
+    `INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T})
+      ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
   ].join("\n");
   w = await startWorker({ seedSql: seed });
 });

@@ -523,6 +523,12 @@ pub struct Route {
 /// name: those start with a letter). The router serves it through `{name}`; writes refuse it.
 const ACTIVE_THEME_NOTE: &str = "`{name}` may be `_active`: the theme that renders now (read only; PUT and DELETE refuse it, 400 `input.invalid`)";
 
+/// The language rules of a post save (decision 2026-12-01-multilang-switch, "Off: writing
+/// posts"): what an AI client must know before it picks `lang`.
+const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). While `multilang` is off, any other `lang` (a translation included) is refused with 409 `post.multilang_off`, and publishing a post at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";
+
+const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. While `multilang` is off, `lang` may only stay as stored or become the main language (`site_lang`), else 409 `post.multilang_off`; publishing, or changing the slug, language or kind of a live post, so that it shares `/<slug>` with another listed post or page is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";
+
 const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Content-Type: image/png`) of exactly that many pixels square; `hash` is the `hash` of `GET /api/v1/site/icons` the PNG was drawn from. A re-upload replaces the size; the reader links it only while `hash` is current";
 
 const WRITE: Access = Access::Require(Permission::WritePost);
@@ -544,7 +550,7 @@ const POST_FILTERS: &[Field] = &[
 const PAGE_FILTERS: &[Field] = &[query("cursor", Type::Str), query("limit", Type::Int)];
 
 const POST_CREATE: &[Field] = &[
-    req("lang", Type::Str),
+    opt("lang", Type::Str),
     req("slug", Type::Str),
     req("title", Type::Str),
     req("markdown", Type::Str),
@@ -740,6 +746,7 @@ pub const ROUTES: &[Route] = &[
     Route {
         also: PUBLISH_OR_ANY,
         max_body: MAX_POST_BODY,
+        note: POST_CREATE_NOTE,
         ..route(
             RouteId::PostCreate,
             Method::Post,
@@ -753,6 +760,7 @@ pub const ROUTES: &[Route] = &[
     Route {
         also: PUBLISH_OR_ANY,
         max_body: MAX_POST_BODY,
+        note: POST_UPDATE_NOTE,
         ..route(
             RouteId::PostUpdate,
             Method::Patch,

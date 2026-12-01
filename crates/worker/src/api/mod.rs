@@ -160,7 +160,8 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::ThemeUnavailable
         | ErrorCode::LastOwner
         | ErrorCode::WebhookLimit
-        | ErrorCode::MultilangSlugClash => 409,
+        | ErrorCode::MultilangSlugClash
+        | ErrorCode::PostMultilangOff => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         // A size cap like the byte cap: the client must send less, not fix a field.

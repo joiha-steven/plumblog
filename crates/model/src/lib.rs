@@ -172,6 +172,10 @@ stable_codes! {
         // listed post at `/<slug>`. Nothing was
         // saved; the error carries `clashes`, pairs of post ids (rename one of each first).
         MultilangSlugClash => "settings.multilang_slug_clash",
+        // While `multilang` is off the site is in its main language (`site_lang`) only: a new
+        // post or translation in another language, or an update moving a post to one, was
+        // refused (field `lang`). Turned on in Settings > General > Language.
+        PostMultilangOff => "post.multilang_off",
     }
 }
 
@@ -524,6 +528,7 @@ mod tests {
                     ErrorCode::MultilangSlugClash,
                     "settings.multilang_slug_clash"
                 ),
+                (ErrorCode::PostMultilangOff, "post.multilang_off"),
             ]
         );
     }

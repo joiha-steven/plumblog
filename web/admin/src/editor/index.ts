@@ -1296,7 +1296,6 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
         sync = m.startSync({
           api: o.api,
           user: o.user,
-          lang,
           st,
           id: pub.id,
           draft: pub.status === "draft",

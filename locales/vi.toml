@@ -22,6 +22,8 @@ from_invalid = "Địa chỉ cũ chỉ được là đường dẫn, không có 
 
 [error.post]
 published_in_future = "Bài đã đăng không thể có ngày ở tương lai. Hãy hẹn giờ đăng, hoặc đăng ngay."
+# A post in another language than the site's while multilingual is off.
+multilang_off = "Đa ngôn ngữ đang tắt, nên mọi bài đều ở ngôn ngữ chính của trang. Hãy viết bài này bằng ngôn ngữ đó, hoặc bật đa ngôn ngữ ở Cài đặt > Chung > Ngôn ngữ của trang."
 
 [error.api]
 rate_limited = "Quá nhiều thao tác trong một lúc. Chờ một phút rồi thử lại nhé."
@@ -1917,4 +1919,5 @@ settings_languages_over_d1 = "Một thay đổi ngôn ngữ của trang bị t�
 settings_languages_over_save = "Một thay đổi ngôn ngữ của trang bị từ chối: việc dựng lại sẽ đọc hoặc ghi quá nhiều dòng cơ sở dữ liệu trong một lần lưu"
 settings_multilang_invalid = "Một cài đặt ngôn ngữ bị từ chối: giá trị không phải một trong hai lựa chọn"
 settings_multilang_slug_clash = "Một thay đổi ngôn ngữ bị từ chối: khi tắt đa ngôn ngữ, có bài liệt kê ở ngôn ngữ chính sẽ trùng địa chỉ"
+post_multilang_off = "Một bài ở ngôn ngữ khác bị từ chối: đa ngôn ngữ đang tắt"
 

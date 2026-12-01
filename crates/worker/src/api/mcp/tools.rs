@@ -18,8 +18,9 @@ fn list_json(items: &[String]) -> Out {
     Out::Raw(format!("[{}]", items.join(",")))
 }
 
-/// Generated from the table, no prose: `PATCH /api/v1/posts/{id}; needs post.write; may need
-/// post.publish, post.edit_any`.
+/// Generated from the table: `PATCH /api/v1/posts/{id}; needs post.write; may need
+/// post.publish, post.edit_any`, then the route's `note` (the reference's sentence for what the
+/// table cannot express, such as the language rules of a post save) when it has one.
 fn description(r: &Route) -> String {
     let mut d = format!(
         "{} {}; needs {}",
@@ -35,6 +36,10 @@ fn description(r: &Route) -> String {
     // An AI client must know the secret in this answer is the only copy it will ever see.
     if r.response == "webhook_created" {
         d.push_str("; returns the signing secret once: store it, it cannot be read again");
+    }
+    if !r.note.is_empty() {
+        d.push_str(". ");
+        d.push_str(r.note);
     }
     d
 }
@@ -282,6 +287,31 @@ mod tests {
         );
     }
 
+    /// While multilang is off an AI client must not guess a language: the post tools say
+    /// `lang` is optional (not required in the schema) and must be the main language.
+    #[test]
+    fn post_tools_say_how_lang_works_while_off() {
+        let all = list(|_| true);
+        let tool = |name: &str| {
+            all.split(&format!(r#"{{"name":"{name}","#))
+                .nth(1)
+                .and_then(|t| t.split(r#"{"name":"#).next())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        for name in ["post_create", "post_update"] {
+            let t = tool(name);
+            assert!(t.contains(r#""lang":{"type":"string"}"#), "{name}: {t}");
+            assert!(!t.contains(r#""required":["lang""#), "{name}: {t}");
+            for want in ["`multilang` is off", "`site_lang`", "`post.multilang_off`"] {
+                assert!(t.contains(want), "{name} says {want}: {t}");
+            }
+        }
+        assert!(tool("post_create").contains(r#""required":["slug","title","markdown"]"#));
+        // A post without `lang` passes the tool's own checks.
+        assert!(call("post_create", r#"{"slug":"s","title":"t","markdown":"m"}"#).is_ok());
+    }
+
     /// An AI client must learn from the tool list that the webhook secret is shown once.
     #[test]
     fn secret_tools_say_the_secret_is_shown_once() {
@@ -307,7 +337,10 @@ mod tests {
             ROUTES.iter().filter(|r| tool_name(r.id).is_some()).count()
         );
         assert!(all.contains(
-            r#"{"name":"post_update","description":"PATCH /api/v1/posts/{id}; needs post.write; may need post.publish, post.edit_any","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"expected_version":{"type":"integer"},"#
+            r#"{"name":"post_update","description":"PATCH /api/v1/posts/{id}; needs post.write; may need post.publish, post.edit_any. Without `lang` the post keeps its language."#
+        ));
+        assert!(all.contains(
+            r#"refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"expected_version":{"type":"integer"},"#
         ));
         assert!(all.contains(r#""cover_media_id":{"type":["integer","null"]}"#));
         assert!(all.contains(

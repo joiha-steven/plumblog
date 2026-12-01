@@ -16,6 +16,8 @@ from_invalid = "The old address must be a path only, without ? or #. Redirects m
 
 [error.post]
 published_in_future = "A published post cannot have a future date. Schedule it instead, or publish it now."
+# A post in another language than the site's while multilingual is off.
+multilang_off = "Multilingual is off, so every post is in the site's main language. Write this post in that language, or turn multilingual on in Settings > General > Site language."
 
 [error.theme]
 unavailable = "The site's pushed theme did not load, so its settings cannot be checked. Push the theme again, then change them."
@@ -1950,4 +1952,5 @@ settings_languages_over_d1 = "A change of site languages was refused: it would p
 settings_languages_over_save = "A change of site languages was refused: its rebuild would read or write too many database rows in one save"
 settings_multilang_invalid = "A languages setting was refused: its value was not one of the two choices"
 settings_multilang_slug_clash = "A change of languages was refused: with languages off, posts listed in the main language would share an address"
+post_multilang_off = "A post in another language was refused: multilingual is off"
 

@@ -66,5 +66,30 @@ refuses anything else (400 `settings.multilang_invalid`).
 - No third "one site, every language mixed" mode: with listings showing each group once it would
   list exactly what off lists, so it would only be a second name for off.
 
-Not yet (later work): reader routing and redirects while off, badges, feeds and sitemap, and the
-post rules (a new post's language and slug while off).
+## Off: writing posts
+
+Added 2026-12-02 (`crates/worker/src/api/v1/posts.rs`: `LangRule`, `refuse_slug_clash`). The
+same rules for the admin, API tokens and MCP (one dispatch); by_lang keeps its rules.
+
+- `lang` is optional on create, in both modes: without it a post is in `site_lang`, decided by
+  the Worker (the admin editor no longer sends its UI language).
+- Off, create (a translation through `translation_of` included) in any other language: 409
+  `post.multilang_off` at `lang`, nothing written. The message says where to turn it on.
+- Off, update: a post keeps its stored language (absent, or the same value), so an article in
+  another language stays right; moving it to `site_lang` is allowed, to any other language
+  refused the same way.
+- Off, a save that makes the post its group's listed one (live: published or scheduled; the
+  group's post in `site_lang`, else its original) at a slug another group's listed post or
+  page has: 409 `store.conflict` at `slug` with that post's `post_id` (the code the admin
+  already shows as "address taken"). Checked when the post goes live, or a live post's slug,
+  language or kind changes; a body edit reads nothing more. One read
+  (`d1::lang_budget::POST_SLUG_CLASH`): `posts` has no index on slug alone, so it walks the
+  site's languages on `posts_lang_slug` and seeks each at the slug (about two rows per
+  language, plus a group seek per post found).
+- Not refused: unpublishing, trashing or restoring, which can make another post of the group
+  the listed one (taking content down must always work); two saves racing to the same slug
+  (no index can hold a derived rule). Both surface as a clash when `multilang` is turned off
+  again or `site_lang` changes; until then one of them is unreachable at `/<slug>`.
+- `blog restore` writes D1 rows directly, not through the API: restored data is never refused.
+
+Not yet (later work): reader routing and redirects while off, badges, feeds and sitemap.

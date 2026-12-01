@@ -57,6 +57,7 @@ export const ERROR_CODES = [
   "settings.languages_over_save",
   "settings.multilang_invalid",
   "settings.multilang_slug_clash",
+  "post.multilang_off",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -462,7 +463,7 @@ export interface OptionChoice {
 
 /** Request shapes of the post routes. Optional means the client may omit it. */
 export interface PostCreateInput {
-  lang: string;
+  lang?: string;
   slug: string;
   title: string;
   markdown: string;

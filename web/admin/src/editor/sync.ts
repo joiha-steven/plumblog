@@ -44,7 +44,6 @@ export { slugify };
 export interface SyncHost {
   api: Api;
   user: number;
-  lang: string;
   st: EdState;
   /** The post's id; undefined until a new post is created. */
   id: number | undefined;
@@ -297,7 +296,9 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
       const tries: (number | string)[] = Array.from({ length: SLUG_TRIES }, (_, i) => i + 1);
       for (let i = 0; i < RANDOM_TRIES; i++) tries.push(randomTail());
       for (const n of tries) {
-        const input: PostCreateInput = { lang: o.lang, slug: slugify(title, n), title, markdown, client_id, ...createFields(fields) };
+        // No `lang`: the Worker saves a new post in the site's main language, the only one it
+        // takes while multilang is off (the UI's language may be another).
+        const input: PostCreateInput = { slug: slugify(title, n), title, markdown, client_id, ...createFields(fields) };
         const r = await createOnce(input);
         // Only a held slug moves on: a refused one (`input.invalid`) is not cured by a suffix.
         if (r.ok || r.error.code !== "store.conflict" || r.error.field !== "slug") return r;

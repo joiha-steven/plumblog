@@ -1,0 +1,187 @@
+// Writing posts while multilang is off (docs/decisions/2026-12-01-multilang-switch.md, "Off:
+// writing posts"; crates/worker/src/api/v1/posts.rs `LangRule`, `refuse_slug_clash`), over
+// HTTP and MCP against the real Worker. Off: a new post or translation is in the main language
+// (`site_lang`, en here), without `lang` it takes it, any other is 409 `post.multilang_off`; a
+// stored post keeps its language or moves to en only; a post going live at a `/<slug>` another
+// listed post or page has is 409 `store.conflict` at `slug` with that post's `post_id`.
+// by_lang: every one of those is allowed, as before.
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { after, before, describe, test } from "node:test";
+import { startWorker } from "./harness.mjs";
+
+const T = Date.now();
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+const OWNER = `plb_${randomBytes(32).toString("base64url")}`;
+const READ = `plb_${randomBytes(32).toString("base64url")}`;
+
+let w;
+before(async () => {
+  w = await startWorker({
+    seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
+        (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
+      INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
+        (1, 1, 'boss', '${sha(OWNER)}', 'owner', ${T}, NULL, NULL),
+        (2, 1, 'reader', '${sha(READ)}', 'read', ${T}, NULL, NULL);
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('site_lang', '"en"', ${T}), ('site_languages', '["en","vi","fr"]', ${T}),
+        ('multilang', '"off"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
+  });
+  // Off lists one post per group at `/<slug>`: its en post, else its original (smallest id).
+  // 1: en `hello`. 2: vi `cafe`, alone, listed. 3, 4: vi `pho` (listed), fr `banh` (not).
+  // 5: en `banh`. 6, 7: vi `g6` (listed), fr `shared` (not). 8: vi `shared`, alone, listed.
+  const row = (id, grp, lang, slug, t) =>
+    `(${id}, 'post', ${grp}, '${lang}', '${slug}', 'published', ${T - t}, 1, 'Title ${id}', 'Words.', '<p>Words.</p>', ${T}, ${T})`;
+  w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) VALUES
+      ${[row(1, 1, "en", "hello", 8), row(2, 2, "vi", "cafe", 7), row(3, 3, "vi", "pho", 6), row(4, 3, "fr", "banh", 5), row(5, 5, "en", "banh", 4), row(6, 6, "vi", "g6", 3), row(7, 6, "fr", "shared", 2), row(8, 8, "vi", "shared", 1)].join(",\n")};`);
+});
+after(async () => {
+  await w?.stop();
+});
+
+async function api(method, path, body, bearer = OWNER) {
+  const res = await fetch(`${w.url}/api/v1${path}`, {
+    method,
+    headers: { authorization: `Bearer ${bearer}`, origin: w.url, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const raw = await res.text();
+  return { status: res.status, json: raw ? JSON.parse(raw) : null, raw };
+}
+const create = (body, bearer) => api("POST", "/posts", { title: "T", markdown: "Words.", ...body }, bearer);
+const version = (id) => w.query(`SELECT version FROM posts WHERE id = ${id}`)[0].version;
+const update = (id, body) => api("PATCH", `/posts/${id}`, { expected_version: version(id), ...body });
+const posts = () => JSON.stringify(w.query("SELECT id, lang, slug, status, kind, translation_group, version FROM posts ORDER BY id"));
+const setMode = (m) => w.exec(`UPDATE settings SET value_json = '"${m}"' WHERE key = 'multilang'`);
+
+function refusedLang(r) {
+  assert.equal(r.status, 409, r.raw);
+  assert.deepEqual(r.json, { error: "post.multilang_off", field: "lang" });
+}
+function refusedSlug(r, other) {
+  assert.equal(r.status, 409, r.raw);
+  assert.deepEqual(r.json, { error: "store.conflict", field: "slug", post_id: other });
+}
+
+describe("multilang off", () => {
+  test("a create without lang is in the main language", async () => {
+    const r = await create({ slug: "no-lang" });
+    assert.equal(r.status, 201, r.raw);
+    assert.equal(r.json.lang, "en");
+  });
+
+  test("a create or a translation in another language is refused, writing nothing", async () => {
+    const before = posts();
+    refusedLang(await create({ slug: "xin-chao", lang: "vi" }));
+    refusedLang(await create({ slug: "bonjour", lang: "fr", translation_of: 1 }));
+    assert.equal(posts(), before);
+    const r = await create({ slug: "in-en", lang: "en" });
+    assert.equal(r.status, 201, r.raw);
+  });
+
+  test("a read token is refused before any language rule", async () => {
+    const r = await create({ slug: "nope" }, READ);
+    assert.equal(r.status, 403, r.raw);
+    assert.equal(r.json.error, "auth.forbidden");
+  });
+
+  test("a stored post keeps its language; it moves to the main language only", async () => {
+    let r = await update(2, { title: "Ca phe sua" });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.json.lang, "vi");
+    r = await update(2, { lang: "vi", title: "Ca phe da" });
+    assert.equal(r.status, 200, r.raw);
+    const before = posts();
+    refusedLang(await update(2, { lang: "fr" }));
+    assert.equal(posts(), before);
+  });
+
+  test("publishing at a slug a listed post of another language holds is refused, naming it", async () => {
+    // Post 2 (vi `cafe`) is off's post at `/cafe`.
+    refusedSlug(await create({ slug: "cafe", status: "published" }), 2);
+    refusedSlug(await create({ slug: "cafe", kind: "page", status: "published" }), 2);
+    // A draft is not listed: saved; going live is refused, under a new slug it is not.
+    const d = await create({ slug: "cafe" });
+    assert.equal(d.status, 201, d.raw);
+    refusedSlug(await update(d.json.id, { status: "published" }), 2);
+    refusedSlug(await update(d.json.id, { status: "scheduled", published_at: Date.now() + 86_400_000 }), 2);
+    let r = await update(d.json.id, { status: "published", slug: "cafe-en" });
+    assert.equal(r.status, 200, r.raw);
+    // A live post moved onto the slug.
+    refusedSlug(await update(d.json.id, { slug: "cafe" }), 2);
+    // A body edit of a live post passes.
+    r = await update(d.json.id, { markdown: "More words." });
+    assert.equal(r.status, 200, r.raw);
+  });
+
+  test("a translation in the main language becomes its group's listed post: its slug is checked", async () => {
+    // Group 3 is listed by vi `pho`; an en version would replace it at `/<slug>`.
+    refusedSlug(await create({ slug: "cafe", lang: "en", translation_of: 3, status: "published" }), 2);
+    const r = await create({ slug: "pho-en", lang: "en", translation_of: 3, status: "published" });
+    assert.equal(r.status, 201, r.raw);
+    assert.equal(r.json.translation_group, 3);
+  });
+
+  test("a move to the main language that makes the post listed is checked", async () => {
+    // fr `shared` (7) in en would list group 6 at `/shared`, where vi `shared` (8) is.
+    const before = posts();
+    refusedSlug(await update(7, { lang: "en" }), 8);
+    assert.equal(posts(), before);
+    const r = await update(6, { lang: "en" });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.json.lang, "en");
+  });
+
+  test("a listed post's slug change onto another listed post's slug is refused", async () => {
+    refusedSlug(await update(5, { slug: "cafe" }), 2);
+    const r = await update(5, { slug: "banh-mi" });
+    assert.equal(r.status, 200, r.raw);
+  });
+});
+
+describe("mcp while off", () => {
+  async function rpc(method, params) {
+    const res = await fetch(`${w.url}/mcp`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${OWNER}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, ...(params ? { params } : {}) }),
+    });
+    const body = await res.json();
+    assert.equal(res.status, 200, JSON.stringify(body));
+    return body.result;
+  }
+  const tool = (name, args) => rpc("tools/call", { name, arguments: args });
+
+  test("post_create without lang makes an en post; with vi it is refused", async () => {
+    const ok = await tool("post_create", { slug: "by-mcp", title: "By MCP", markdown: "Words." });
+    assert.equal(ok.isError, false, JSON.stringify(ok));
+    assert.equal(ok.structuredContent.lang, "en");
+    const bad = await tool("post_create", { lang: "vi", slug: "boi-mcp", title: "MCP", markdown: "Words." });
+    assert.equal(bad.isError, true);
+    assert.deepEqual(bad.structuredContent, { error: "post.multilang_off", field: "lang" });
+  });
+
+  test("the tool list says lang is optional and the main language while off", async () => {
+    const { tools } = await rpc("tools/list");
+    const create = tools.find((t) => t.name === "post_create");
+    assert.ok(!create.inputSchema.required.includes("lang"));
+    assert.match(create.description, /`multilang` is off/);
+    assert.match(tools.find((t) => t.name === "post_update").description, /`post\.multilang_off`/);
+  });
+});
+
+describe("by_lang keeps today's rules", () => {
+  before(() => setMode("by_lang"));
+
+  test("any language, translations and a slug another language holds are allowed", async () => {
+    let r = await create({ slug: "xin-chao", lang: "vi", status: "published" });
+    assert.equal(r.status, 201, r.raw);
+    r = await create({ slug: "bonjour", lang: "fr", translation_of: 1, status: "published" });
+    assert.equal(r.status, 201, r.raw);
+    // vi `cafe` lives at /vi/cafe: an en `cafe` is at /cafe.
+    r = await create({ slug: "cafe", lang: "en", status: "published" });
+    assert.equal(r.status, 201, r.raw);
+    r = await update(2, { lang: "fr" });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.json.lang, "fr");
+  });
+});

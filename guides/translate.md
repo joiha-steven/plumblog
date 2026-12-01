@@ -3,7 +3,7 @@
 Translate a post into another language and link the two, so readers can switch between them.
 
 You do the translating; plumblog stores one post per language, linked by a translation group.
-Token and request conventions are in `blog guide write`.
+Token and request conventions are in `blog guide write`. Translations need `multilang` on.
 
 ```sh
 blog guide write
@@ -27,6 +27,10 @@ blog guide write
 
 Errors: `translation_of` "no such post" means a wrong id; a 409 on `lang` means the group
 already has that language: `PATCH` that post instead of creating another.
+
+While `multilang` is `"off"` the site is in `site_lang` only: another `lang` is 409
+`post.multilang_off` (the owner turns it on in Settings > General). Off serves each group at
+`/<slug>`: going live at another listed post's slug is 409 `store.conflict` on `slug`, `post_id`.
 
 ## Updating a translation
 

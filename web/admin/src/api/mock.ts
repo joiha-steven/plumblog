@@ -625,7 +625,9 @@ export function mockApi(params: URLSearchParams): Api {
       if (params.get("create") === "slow") await new Promise(() => undefined);
       const bad = down<Post>();
       if (bad) return bad;
-      if (store.some((p) => p.slug === input.slug && p.lang === input.lang)) return fail("store.conflict", 409, { field: "slug" });
+      // As the server: without `lang` the post is in the site's main language (en here).
+      const lang = input.lang ?? "en";
+      if (store.some((p) => p.slug === input.slug && p.lang === lang)) return fail("store.conflict", 409, { field: "slug" });
       const now = Date.now();
       const id = Math.max(0, ...store.map((p) => p.id)) + 1;
       const status = input.status ?? "draft";
@@ -634,7 +636,7 @@ export function mockApi(params: URLSearchParams): Api {
         id,
         kind: input.kind ?? "post",
         translation_group: input.translation_of ?? id,
-        lang: input.lang,
+        lang,
         slug: input.slug,
         status,
         trashed_from: null,

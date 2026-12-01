@@ -155,7 +155,7 @@ function editor(api, o = {}) {
   };
   e.sync = (o.startSync ?? startSync)(
     {
-      api, user: 1, lang: "vi", st: e.st, id: o.post?.id, draft: (o.post?.status ?? "draft") === "draft",
+      api, user: 1, st: e.st, id: o.post?.id, draft: (o.post?.status ?? "draft") === "draft",
       offline: () => !e.online, alive: () => e.alive, text: () => [e.title, e.body, e.fields ?? noFields()],
       say: (s) => e.said.push(s), choose: (p) => e.chosen.push(p), live: (p) => e.lived.push(p), made: (p) => e.made.push(p), saved: () => undefined, note: e.note,
     },
@@ -213,7 +213,8 @@ test("a new post is created once, even with edits during a slow create; then upd
     ["create", "update"],
   );
   const { client_id, ...sent } = api.calls[0][1];
-  assert.deepEqual(sent, { lang: "vi", slug: "hello", title: "Hello", markdown: "first" });
+  // No `lang`: the Worker picks the site's main language (the UI may be in another).
+  assert.deepEqual(sent, { slug: "hello", title: "Hello", markdown: "first" });
   assert.match(client_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "a UUID");
   assert.deepEqual(api.calls[1].slice(1), [7, { expected_version: 1, title: "Hello", markdown: "fourth" }]);
   assert.equal(e.st.version, 2);
