@@ -136,7 +136,10 @@ img { max-width: 100%; height: auto; }
 .menu-now { margin-left: auto; color: var(--c-text-2); }
 .menu-sub > summary::after { content: ""; flex: none; width: .45em; height: .45em; margin: 0 .15em 0 0; border: solid var(--c-text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--dur-state) ease-out; }
 .menu-sub[open] > summary::after { transform: rotate(45deg); }
-.menu-sub .langs { padding-left: var(--s-3); }
+/* Children keep the parent rows' box edges; only their text steps in, as admin nav children do. */
+.menu-sub .langs > a, .menu-sub .langs > span { padding-left: calc(var(--s-3) + var(--s-4)); }
+/* Inside the panel the ring is drawn inside the row, so it never meets the panel's edge. */
+.menu-panel a:focus-visible, .menu-sub > summary:focus-visible { outline-offset: -2px; }
 .menu-sub .langs > * { color: var(--c-text-2); }
 .menu-sub .langs > [aria-current] { color: var(--c-text); }
 
