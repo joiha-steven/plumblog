@@ -14,12 +14,12 @@ permissions:
   contents: read
 
 jobs:
-  # Three jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
+  # Four jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
   # all of scripts/check (its Worker test step finds no file for shard 1 and skips the build),
-  # then scripts/perf; shards 2 and 3 each build and run half of the Worker test files, so all
-  # three end together. Every step runs in exactly one job.
+  # then scripts/perf; shards 2 to 4 each build and run a third of the Worker test files, balanced
+  # on measured time (shards.json, rebalance.mjs, #288). Every step runs in exactly one job.
   shard:
-    name: check shard ${{ matrix.shard }}/3
+    name: check shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
     # A normal run takes ~7 min; a hung Worker test must fail fast, not hold the PR for hours.
     # worker-test alone may take up to 10 min per shard (tools/worker-test/run.mjs); the rest of
@@ -28,9 +28,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
-      WORKER_TEST_SHARD: ${{ matrix.shard }}/3
+      WORKER_TEST_SHARD: ${{ matrix.shard }}/4
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain (reads rust-toolchain.toml)
@@ -57,7 +57,7 @@ jobs:
       - name: scripts/check (all steps, shard 1's Worker tests)
         if: matrix.shard == 1
         run: scripts/check
-      - name: Worker tests (shards 2 and 3)
+      - name: Worker tests (shards 2 to 4)
         if: matrix.shard != 1
         run: scripts/worker-test
       # The real CPU budgets, for the log. Over-budget never fails (wall time on a shared runner
