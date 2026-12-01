@@ -236,15 +236,26 @@ td[align="right"], th[align="right"] { text-align: right; }
 /* Post */
 .post-head { margin-bottom: 2.75em; }
 .post-head .meta { margin-bottom: 1em; }
-.series { margin: 0 0 .5em; font-size: var(--t-sm); color: var(--c-text-2); }
-.series a { display: inline-block; min-width: var(--tap); padding-block: .7em; } /* finger-sized */
+/* The series line is a second meta line: same type, --s-2 under the first, no separators. */
+.post-head .meta:has(+ .series) { margin-bottom: var(--s-2); }
+.meta.series > * + *::before { content: none; }
 .standfirst { margin: .7em 0 0; font-size: var(--t-md); line-height: 1.55; color: var(--c-text-2); }
 /* Cover runs wider than the text on large screens. */
 .cover { margin: 2.25em 0 0; }
 @media (min-width: 60rem) { .cover { margin-inline: -4rem; } }
 .post-foot { margin-top: 4em; font-size: var(--t-sm); }
-.tags { display: flex; flex-wrap: wrap; gap: 0 1.1em; padding: 0; margin: -.7em 0 1.8em; list-style: none; }
-.tags a { display: inline-block; min-width: var(--tap); padding-block: .7em; color: var(--c-text-2); } /* finger-sized rows */
+/* Tags are small pills (the admin's tag shape). Each link is a 44px-high box and the pill is
+   drawn inside it (::before, 2rem high, 1rem radius, so a name that wraps makes a rounded block):
+   rows touch box to box, so the pills sit --tap - 2rem apart and every target is full size. */
+.tags { --pill-inset: calc((var(--tap) - 2rem) / 2); display: flex; flex-wrap: wrap; gap: 0 var(--s-2); padding: 0; margin: 0 0 1.8em; list-style: none; font-size: var(--t-xs); line-height: 1.3; }
+.tags a, .tags span { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); padding: calc(var(--pill-inset) + var(--s-1)) var(--s-3); color: var(--c-text-2); text-decoration: none; overflow-wrap: anywhere; transition: color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.tags a::before, .tags span::before { content: ""; position: absolute; z-index: -1; inset: var(--pill-inset) 0; border-radius: 1rem; background-color: var(--c-surface); transition: background-image var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out; }
+.tags a:hover { color: var(--c-text); }
+.tags a:hover::before { background-image: linear-gradient(var(--tint-press), var(--tint-press)); }
+.tags a:active { transform: translateY(var(--sink)); }
+.tags a:active::before { background-image: linear-gradient(var(--tint-press), var(--tint-press)); box-shadow: var(--pressed); }
+.tags a:focus-visible { outline: none; }
+.tags a:focus-visible::before { outline: 2px solid var(--c-accent); outline-offset: 2px; }
 .pager { margin-top: 3em; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5em; padding-top: 1.5em; border-top: 1px solid var(--c-rule); }
 .pager a { display: block; text-decoration: none; font: var(--w-head) var(--fs)/1.4 var(--display); }
 .pager span { display: block; margin-bottom: .25em; font: var(--t-sm) var(--font); color: var(--c-text-2); }
@@ -440,6 +451,14 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .related-list time { display: block; font-size: var(--t-sm); color: var(--c-text-2); }
 
 /* --- reader: author --- */
-.byline { overflow-wrap: anywhere; }
-.byline a { position: relative; }
-.byline a::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap); min-width: var(--tap); transform: translateY(-50%); } /* finger-sized hit area; the meta row keeps its height */
+/* The byline is its own meta line at every width, --s-2 under the date: a byline that wrapped
+   after the date would start its line with the separator. A name too long for the line breaks. */
+.post-head .byline { display: block; margin-top: var(--s-2); overflow-wrap: anywhere; }
+.post-head .byline::before { content: none; }
+/* 44px targets on lines --s-2 apart. Each link's target is its whole line (the ::after is
+   placed against the line, so a wrapped name keeps flowing after the label): the byline's reaches
+   up from the gap under it, the series' down from its own top, so they meet and never overlap. */
+.post-head .byline, .post-head .series { position: relative; }
+.byline a::after, .series a::after { content: ""; position: absolute; left: 0; right: 0; min-height: var(--tap); }
+.byline a::after { bottom: calc(-1 * var(--s-2)); height: calc(100% + var(--s-2)); }
+.series a::after { top: 0; height: 100%; }
