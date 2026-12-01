@@ -17,8 +17,8 @@
  * create settles (`settled`, `adopt`).
  *
  * Every create of one new post carries the same `client_id` (`createId`, kept in localStorage
- * under the draft key until a create answers), so the server returns the post an earlier
- * attempt made instead of making a second one (#86). A create with no answer (a network error,
+ * under the draft key until a create answers and the draft moved), so the server returns the
+ * post an earlier attempt made instead of making a second one (#86). A create with no answer (a network error,
  * or none within `createMs`; the API client sets creates no bound) is sent again with it, a few
  * times with growing waits, and so is the next one after a reload. A reload while the create
  * is out still asks first (beforeunload). Only without localStorage (the id then lives in this
@@ -34,7 +34,7 @@ import { h } from "../dom";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
 import { limitText, toast } from "../ui";
-import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft } from "./drafts";
+import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft, wasMoved } from "./drafts";
 import { fieldSaveError } from "./fields-logic";
 import { NO_FIELDS, type Text, createFields, fieldsInput, sameText as same, textOf } from "./meta";
 import { RANDOM_TRIES, randomTail, slugify } from "./slug";
@@ -426,6 +426,14 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     let r: Result<Post>;
     if (id === undefined) {
       const key = st.key;
+      // Another tab made the post from this key already: its note says so. This text may not be
+      // saved here yet (a local save still out, or this sync started late), so no local conflict
+      // has paused us; the next local save meets the note and opens that post (index.ts).
+      if (await wasMoved(key)) {
+        console.warn(`admin editor: ${key} became a post in another page; not creating it again`);
+        return;
+      }
+      if (!o.alive() || stopped || st.paused) return;
       let done: (p: Post | undefined) => void = () => undefined;
       creates.set(key, new Promise((ok) => (done = ok)));
       const late = setTimeout(() => {
@@ -439,13 +447,16 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
         clearTimeout(late);
         lagging = false;
       }
-      if (r.ok || refusesContent(r.error.status)) forgetCreateId(key);
+      if (!r.ok && refusesContent(r.error.status)) forgetCreateId(key);
       // An earlier attempt's post (same id) that was edited since (another device, while this
       // one had no answer): its text is not ours to overwrite, so the writer picks.
       const elsewhere = r.ok && r.value.version > 1 && !same(text, textOf(r.value));
       if (r.ok) {
         id = r.value.id;
         await adopt(r.value, elsewhere ? asCreated(r.value) : basedOn(r.value));
+        // Only once the draft has moved (its note written): until then another tab on this key
+        // creates with the same id and gets this post back, never a second one (#259).
+        forgetCreateId(key);
         // Its older text, not edited since: this text goes as an update.
         if (!elsewhere && !same(text, textOf(r.value))) again = true;
       } else creates.delete(key);

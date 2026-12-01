@@ -6,6 +6,12 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
+- **Two tabs on one new-post URL make one post (#259).** The flaky editor-sync test was an app
+  race: a tab whose sync fired on text its local save had not stored yet (late sync start, slow
+  storage) created a second post after the other tab's create, and a create between the other
+  tab's answer and its draft move got a fresh `client_id`. Now no create is sent from a key that
+  already moved, and the `client_id` is kept until the draft has moved. Both windows are forced
+  in `sync.test.mjs` (failed before, pass after).
 - **Text column width for the spring theme.** Appearance > Style has a number field: the
   column in px, 480 to 1280 (default 608, the old Standard). A theme number option can now
   carry `css` and `sizes` with `{value}`, so images are requested at the column's width; the

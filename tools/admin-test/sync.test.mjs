@@ -35,6 +35,10 @@ const client = await import(`data:text/javascript;base64,${Buffer.from(outClient
 
 // A Map behind the slice of IndexedDB drafts.ts uses (as in auth.test.mjs), plus single-key delete.
 const rows = new Map();
+/** Key -> promise: a put to that key lands only once it resolves (a slow storage write, #259). */
+const gates = new Map();
+/** Gated puts not landed yet: like IndexedDB, a transaction completes only after its writes. */
+const held = new Set();
 {
   const request = (fn) => {
     const r = {};
@@ -46,7 +50,20 @@ const rows = new Map();
   };
   const store = {
     get: (k) => request(() => rows.get(k)),
-    put: (v, k) => request(() => (rows.set(k, structuredClone(v)), k)),
+    put: (v, k) => {
+      const gate = gates.get(k);
+      if (!gate) return request(() => (rows.set(k, structuredClone(v)), k));
+      const r = {};
+      const copy = structuredClone(v);
+      const landed = gate.then(() => {
+        rows.set(k, copy);
+        r.result = k;
+        r.onsuccess?.();
+      });
+      held.add(landed);
+      void landed.then(() => held.delete(landed));
+      return r;
+    },
     delete: (k) => request(() => void rows.delete(k)),
   };
   const db = {
@@ -54,7 +71,7 @@ const rows = new Map();
     close() {},
     transaction() {
       const tx = { objectStore: () => store };
-      setTimeout(() => tx.oncomplete?.(), 0);
+      setTimeout(() => void Promise.all([...held]).then(() => tx.oncomplete?.()), 0);
       return tx;
     },
   };
@@ -1132,4 +1149,62 @@ test("fields: startState treats a draft's field changes like text", () => {
   assert.equal(changed.serverMoved, false);
   const moved = startState("1:post-3", draft("T", "x", 1, { version: 3, meta: { series_id: 2 } }), p);
   assert.equal(moved.serverMoved, true, "the server moved on since: the writer picks");
+});
+
+// Two tabs on one new-post URL (#259): the post B created must be the only one, whatever the
+// timing of A's own sync. A second tab is a fresh copy of the module (its own memory) over the
+// same IndexedDB rows and localStorage.
+const secondTab = () => import(`data:text/javascript;base64,${Buffer.from(`${out.outputFiles[0].text}\n// tab ${Math.random()}`).toString("base64")}`);
+
+test("a tab whose sync fires on text it never saved locally creates nothing once another tab made the post", async () => {
+  reset();
+  const s = mockServer();
+  const b = editor(s.api);
+  const key = b.st.key;
+  await b.save("Made in B", "B's text.");
+  await settle(60);
+  assert.equal(s.posts.size, 1);
+  assert.equal(typeof rows.get(key)?.movedTo, "string", "B left the note on the new-post key");
+  // A: same URL; its sync runs on text not yet saved here (it started late, or its local save
+  // is still out), so no local conflict has paused it.
+  const tabA = await secondTab();
+  const a = await quiet(async () => editor(s.api, { key, startSync: tabA.startSync }));
+  a.title = "Made in B";
+  a.body = "A's text.";
+  await quiet(async () => {
+    a.sync.changed();
+    await settle(60);
+  });
+  assert.deepEqual(s.calls.filter((c) => c[0] === "create").length, 1, "A sent no create");
+  assert.equal(s.posts.size, 1, "one post");
+});
+
+test("a tab that creates while another tab's create has answered but its draft has not moved yet gets the same post", async () => {
+  reset();
+  const s = mockServer();
+  const b = editor(s.api);
+  const key = b.st.key;
+  // B's draft move is slow: the note on the new-post key lands only when released.
+  let release;
+  gates.set(key, new Promise((ok) => (release = ok)));
+  try {
+    await b.save("Made in B", "B's text.");
+    await settle(60);
+    assert.equal(s.posts.size, 1, "B's create answered");
+    const tabA = await secondTab();
+    const a = await quiet(async () => editor(s.api, { key, startSync: tabA.startSync }));
+    a.title = "Made in B";
+    a.body = "A's text.";
+    await quiet(async () => {
+      a.sync.changed();
+      await settle(60);
+    });
+    const creates = s.calls.filter((c) => c[0] === "create");
+    assert.equal(creates.at(-1)[1].client_id, creates[0][1].client_id, "A's create carries B's id until B's draft has moved");
+    assert.equal(s.posts.size, 1, "one post");
+  } finally {
+    gates.delete(key);
+    release();
+    await settle(60);
+  }
 });
