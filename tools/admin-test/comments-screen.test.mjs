@@ -119,6 +119,19 @@ test("a failed action says why, keeps the row and gives the keys back", async ()
   }
 });
 
+// The pending tab's three actions share one mapper; one test each names the one that broke.
+for (const kind of ["approved", "spam", "trashed"]) {
+  test(`${kind}: D1's daily limit says when it resets, not a failed action`, async () => {
+    const resets = Date.UTC(2026, 11, 2);
+    const s = await ready({ answer: () => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) });
+    act(s.box, "Mia", kind)?.click();
+    await settle();
+    const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+    assert.equal(toast(), en["admin.state.daily_limit"].replace("{time}", time));
+    assert.equal(s.box.querySelectorAll(".cmt").length, 2, "the row stays");
+  });
+}
+
 test("a comment that is already gone leaves the list with its own message", async () => {
   const s = await ready({ answer: () => ({ ok: false, error: { code: "store.not_found", status: 404 } }) });
   act(s.box, "Mia", "spam").click();

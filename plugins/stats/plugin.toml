@@ -1,0 +1,13 @@
+name = "stats"
+version = "0.1.0"
+author = "plumblog"
+slots = ["body_end"]
+# Without the Analytics Engine binding (`blog deploy` adds it) nothing could be counted, so the
+# beacon stays off the page (docs/ARCHITECTURE.md, Plugins).
+requires = ["STATS"]
+
+[options.respect_dnt]
+type = "toggle"
+label = "options.respect_dnt"
+help = "options.respect_dnt_help"
+default = true

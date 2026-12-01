@@ -20,7 +20,6 @@ use crate::api::{Ctx, Reply};
 use crate::pages::reader_db::SITE_LANG_KEY;
 use crate::pages::routes::RESERVED;
 
-const MAX_SLUG: usize = 100;
 const MAX_TITLE: usize = 300;
 const MAX_EXCERPT: usize = 1000;
 const MAX_LANG: usize = 16;
@@ -40,17 +39,15 @@ fn plain(field: &str, v: &str, max: usize, multiline: bool) -> Result<()> {
     Ok(())
 }
 
-/// `a-z 0-9 -`, 1-100, no hyphen at either end: it is the URL.
+/// [`plumblog_model::slug::is_valid`], up to 100 chars: it is the URL.
 fn slug(v: &str) -> Result<()> {
-    let ok = (1..=MAX_SLUG).contains(&v.len())
-        && v.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        && !v.starts_with('-')
-        && !v.ends_with('-');
-    if ok {
+    if plumblog_model::slug::is_valid(v, plumblog_model::slug::MAX_POST) {
         Ok(())
     } else {
-        Err(invalid("slug", "1-100 of a-z, 0-9 and inner hyphens"))
+        Err(invalid(
+            "slug",
+            "1-100 lowercase letters or digits of any script, joined by single hyphens",
+        ))
     }
 }
 
@@ -511,7 +508,11 @@ fn common(input: &Input) -> Result<Common> {
     if let Some(l) = input.str("lang") {
         lang(l)?;
     }
-    if let Some(s) = input.str("slug") {
+    // The shape a stored slug can have; a new or changed one is checked in full by the
+    // caller (`create`, `update`), so an unchanged old-rule slug can be sent back.
+    if let Some(s) = input.str("slug")
+        && !plumblog_model::slug::is_legacy_or_valid(s, plumblog_model::slug::MAX_POST)
+    {
         slug(s)?;
     }
     if let Some(t) = input.str("title") {
@@ -639,6 +640,9 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         }
     }
     let c = common(input)?;
+    if let Some(s) = input.str("slug") {
+        slug(s)?;
+    }
     let at = published_at(
         status,
         input.int_or_null("published_at").or(None),
@@ -863,6 +867,9 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if old.author_id != user.id {
         p.require(Permission::EditAnyPost)?;
     }
+    if let Some(s) = input.str("slug").filter(|s| *s != old.slug) {
+        slug(s)?;
+    }
     let new_status = status(input)?;
     let status = new_status.unwrap_or(old.status);
     if status != PostStatus::Draft
@@ -1052,6 +1059,17 @@ mod tests {
     fn field_rules() {
         assert!(slug("2026-11-hello").is_ok());
         assert!(slug("Hello").is_err());
+        for ok in [
+            "\u{65e5}\u{672c}\u{8a9e}",
+            "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}-\u{43c}\u{438}\u{440}",
+            "\u{928}\u{92e}\u{938}\u{94d}\u{924}\u{947}",
+            &"\u{8a9e}".repeat(100),
+        ] {
+            assert!(slug(ok).is_ok(), "{ok:?}");
+        }
+        for bad in ["a--b", "e\u{301}", "\u{1f389}", &"a".repeat(101)] {
+            assert!(slug(bad).is_err(), "{bad:?}");
+        }
         for ok in ["en", "vi", "pt-br", "zh-hant"] {
             assert!(lang(ok).is_ok(), "{ok}");
         }

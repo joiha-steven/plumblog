@@ -1309,6 +1309,7 @@ fn steps(
         return Err(f);
     }
     put_record(run, rec)?;
+    crate::markers::reconcile(run, site, db);
     release(run, site, b, rec, flow)
 }
 

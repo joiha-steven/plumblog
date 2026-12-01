@@ -38,6 +38,12 @@ binding = "CF_VERSION_METADATA"
 binding = "MEDIA"
 bucket_name = "plumblog-dev"
 
+# Analytics (crates/worker/js/stats.mjs). Locally writeDataPoint is a no-op that cannot be read
+# back; stats.test.mjs swaps in a recorder.
+[[analytics_engine_datasets]]
+binding = "STATS"
+dataset = "plumblog_dev"
+
 # The limits `blog deploy` binds (plumblog_model::api::RATE_LIMITS); wrangler dev enforces them
 # locally. Tests use their own addresses and tokens, so files never share a counter.
 [[ratelimits]]

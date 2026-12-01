@@ -46,15 +46,17 @@ const links = (html) => {
 };
 
 // G1 vi only, G2 en only, G3 en first and its vi translation; every post tagged `t`, in series
-// `s` (positions 1, 2, 3) and found by `kiwi`; `v` tags the vi-only post alone.
+// `s` (positions 1, 2, 3) and found by `kiwi`; `v` tags the vi-only post alone, `e` the
+// en-only post alone.
 async function seed() {
   const t = await api("POST", "/tags", { slug: "t", name: "T" });
   const v = await api("POST", "/tags", { slug: "v", name: "V" });
+  const e = await api("POST", "/tags", { slug: "e", name: "E" });
   const s = await api("POST", "/series", { slug: "s", title: "S", description: "" });
   const post = (p) =>
     api("POST", "/posts", { markdown: "Kiwi words here.", status: "published", tags: [t.id], series_id: s.id, ...p });
   await post({ lang: "vi", slug: "chi-viet", title: "Chi viet", tags: [t.id, v.id], series_position: 1, published_at: T - 5 * DAY });
-  await post({ lang: "en", slug: "only-en", title: "Only en", series_position: 2, published_at: T - 4 * DAY });
+  await post({ lang: "en", slug: "only-en", title: "Only en", tags: [t.id, e.id], series_position: 2, published_at: T - 4 * DAY });
   const both = await post({ lang: "en", slug: "both-en", title: "Both en", series_position: 3, published_at: T - 3 * DAY });
   await post({ lang: "vi", slug: "ca-hai", title: "Ca hai", series_position: 3, published_at: T - 2 * DAY, translation_of: both.id });
 }
@@ -111,4 +113,44 @@ test("feeds stay one language", async () => {
   assert.ok(!en.includes("chi-viet") && !en.includes("ca-hai"), "no vi post in the en feed");
   for (const slug of ["ca-hai", "chi-viet"]) assert.ok(vi.includes(`blog.test/vi/${slug}`), slug);
   assert.ok(!vi.includes("only-en") && !vi.includes("both-en"), "no en post in the vi feed");
+});
+
+/** `/tag` or `/series` index rows as `[href, count]`, the count read from its text. */
+const indexRows = (html) =>
+  [...html.matchAll(/<li><a href="([^"]+)" dir="auto">[^<]*<\/a><span class="count">([^<]*)<\/span>/g)].map((m) => [
+    m[1],
+    Number(m[2].match(/\d+/)?.[0]),
+  ]);
+
+test("the /tag and /series indexes count each page's own entries, fallbacks included", async () => {
+  for (const index of ["/tag", "/vi/tag", "/series", "/vi/series"]) {
+    const r = await get(index);
+    assert.equal(r.status, 200, index);
+    const rows = indexRows(r.body);
+    assert.ok(rows.length > 0, `${index}: no rows in ${r.body.slice(0, 300)}`);
+    for (const [href, count] of rows) {
+      const entries = (await pages(href)).flat();
+      assert.equal(count, entries.length, `${index}: ${href} shows ${count}, its page lists ${entries}`);
+    }
+  }
+  // t on every group: 3 entries in both languages (one fallback each); e and v each only in
+  // their own language's index.
+  assert.deepEqual(indexRows((await get("/tag")).body).sort(), [["/tag/e", 1], ["/tag/t", 3]]);
+  assert.deepEqual(indexRows((await get("/vi/tag")).body).sort(), [["/vi/tag/t", 3], ["/vi/tag/v", 1]]);
+});
+
+test("a tag only on another language's posts is neither in the index nor a page", async () => {
+  assert.ok(!(await get("/vi/tag")).body.includes("/vi/tag/e"), "/vi/tag lists e");
+  assert.equal((await get("/vi/tag/e")).status, 404);
+  assert.equal((await get("/tag/e")).status, 200);
+});
+
+test("a fallback entry links to its own language: its post URL and its tag pages", async () => {
+  const vi = (await pages("/vi/tag/t")).flat();
+  assert.ok(vi.includes("/only-en"), `the vi tag page lists the en-only post at its en URL: ${vi}`);
+  const post = await get("/only-en");
+  assert.equal(post.status, 200);
+  const tags = [...post.body.matchAll(/<a href="([^"]+)" rel="tag">/g)].map((m) => m[1]).sort();
+  assert.deepEqual(tags, ["/tag/e", "/tag/t"]);
+  for (const href of tags) assert.equal((await get(href)).status, 200, href);
 });

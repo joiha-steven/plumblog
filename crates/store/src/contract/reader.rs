@@ -43,6 +43,7 @@ fn slugs<'a>(links: impl IntoIterator<Item = &'a crate::ReaderLink>) -> Vec<Stri
 
 /// Statuses and kinds that are never listed, and the order of each filter.
 pub async fn reader_posts_published_only<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let u = user(db, "alice").await?;
     let pa = save(db, at(u, "vi", "a", 100)).await?;
     let pb = save(db, at(u, "vi", "b", 300)).await?;
@@ -117,6 +118,7 @@ pub async fn reader_posts_published_only<S: Store>(db: &S) -> Check {
 
 /// OFFSET and LIMIT, the true total on every page, and nothing past the end or the cap.
 pub async fn reader_posts_offset_and_count<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let u = user(db, "alice").await?;
     let mut all = Vec::new();
     for i in 0..5 {
@@ -169,6 +171,7 @@ fn tag(slug: &str, name: &str) -> ReaderTag {
 
 /// The tag filter and tag rows with awkward names in id order.
 pub async fn reader_tags_and_tag_filter<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let u = user(db, "alice").await?;
     let comma = ok("ensure_tag comma", db.ensure_tag("comma", "a, b").await)?;
     let quote = ok(
@@ -436,6 +439,7 @@ pub async fn reader_feed_and_sitemap<S: Store>(db: &S) -> Check {
 /// The tag filter is per language: another language's posts are not listed, and it has its
 /// own page.
 pub async fn reader_tag_filter_per_language<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let author = user(db, "alice").await?;
     let tag = ok("ensure_tag", db.ensure_tag("comma", "a, b").await)?;
     let tagged = |lang: &str, slug: &str, when: i64| {
@@ -467,6 +471,7 @@ pub async fn reader_tag_filter_per_language<S: Store>(db: &S) -> Check {
 /// Series filter: one language, reading order, published posts of kind `post` only; the
 /// per-language tag and series page lists the sitemap and hreflang use.
 pub async fn reader_series_filter_and_pages<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let author = user(db, "alice").await?;
     let mk = |slug: &str, title: &str| crate::NewSeries {
         slug: slug.into(),
@@ -581,6 +586,7 @@ async fn series_pages_and_langs<S: Store>(db: &S, s1: SeriesId, s2: SeriesId, ta
 
 /// Index pages (counts per language, years, presence) and related posts (shared tags).
 pub async fn reader_indexes_and_related<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let u = user(db, "alice").await?;
     let t1 = ok(
         "tag t1",
@@ -658,21 +664,22 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
         v
     };
     eq!(
-        "tag counts in vi: published posts only, unused tags absent",
+        "tag counts in vi: entries of the tag page (published posts, en-one as a fallback), \
+         unused tags absent",
         counts(ok("tag counts", db.reader_tag_counts("vi", 100).await)?),
         [
-            "t1:\u{110}\u{E0} L\u{1EA1}t::4",
+            "t1:\u{110}\u{E0} L\u{1EA1}t::5",
             "t2:\u{103}n u\u{1ED1}ng::3"
         ]
         .map(str::to_owned)
         .to_vec()
     )?;
     eq!(
-        "tag counts in en",
+        "tag counts in en: me-en and en-one, the vi-only groups as fallbacks",
         counts(ok("tag counts", db.reader_tag_counts("en", 100).await)?),
         [
-            "t1:\u{110}\u{E0} L\u{1EA1}t::2",
-            "t2:\u{103}n u\u{1ED1}ng::1"
+            "t1:\u{110}\u{E0} L\u{1EA1}t::5",
+            "t2:\u{103}n u\u{1ED1}ng::3"
         ]
         .map(str::to_owned)
         .to_vec()
@@ -686,7 +693,7 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
         vec!["s:S:About s:1".to_owned()]
     )?;
     eq!(
-        "series counts in a language without",
+        "series counts in a language without a post of its own (in-series is only a fallback)",
         ok("series counts", db.reader_series_counts("en", 100).await)?.len(),
         0
     )?;
@@ -809,6 +816,7 @@ pub async fn reader_related_is_bounded<S: Store>(db: &S) -> Check {
 /// The author filter is per language and per author; the author lookup returns the public
 /// fields only, and the post and sitemap rows name their author.
 pub async fn reader_author_filter_and_lookup<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let alice = user(db, "alice").await?;
     let bob = user(db, "bob").await?;
     let a1 = save(db, at(alice, "en", "a1", 100)).await?;
@@ -927,38 +935,4 @@ pub async fn reader_author_pages_ignore_the_sitemap_window<S: Store>(db: &S) -> 
         ok("author pages", db.reader_author_pages(&[]).await)?.len(),
         0
     )
-}
-
-/// The footer flags look at a language's newest `READER_PRESENCE_WINDOW` posts only: a tag on
-/// an older post is not seen, one inside the window is, and another language never counts.
-pub async fn reader_presence_window<S: Store>(db: &S) -> Check {
-    let u = user(db, "alice").await?;
-    let tag = ok("tag", db.ensure_tag("t", "T").await)?;
-    let mut old = at(u, "vi", "old", 1);
-    old.tag_ids = vec![tag];
-    save(db, old).await?;
-    for i in 0..crate::READER_PRESENCE_WINDOW {
-        let when = 100 + i64::try_from(i).unwrap();
-        save(db, at(u, "vi", &format!("n{i}"), when)).await?;
-    }
-    let mut other = at(u, "en", "en-tagged", 5);
-    other.tag_ids = vec![tag];
-    save(db, other).await?;
-    let langs = ["vi".to_owned(), "en".to_owned()];
-    let tags = |v: Vec<crate::ReaderIndexPresence>| v.iter().map(|p| p.tags).collect::<Vec<_>>();
-    eq!(
-        "the tagged post is older than the window; the other language's tag is its own",
-        tags(ok("presence", db.reader_index_presence(&langs).await)?),
-        vec![false, true]
-    )?;
-    let mut fresh = at(u, "vi", "fresh", 9_000);
-    fresh.tag_ids = vec![tag];
-    save(db, fresh).await?;
-    eq!(
-        "a tagged post inside the window shows",
-        tags(ok("presence", db.reader_index_presence(&langs).await)?),
-        vec![true, true]
-    )?;
-    let (_, vi) = ok("settings", db.reader_settings(Some("vi")).await)?;
-    eq!("the settings read agrees", vi.tags, true)
 }

@@ -9,7 +9,7 @@ import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
-import { closePop, empty, failed, openPop, toast } from "../ui";
+import { closePop, empty, failed, limitText, openPop, toast } from "../ui";
 import { FILTERS, type Filter, canDelete, canUpload, dimensions, filterOf, formatBytes, kindOf, mergePage, nameOf, queryFor, sizedSrc, FIRST_TILES, TILE_PX } from "./logic";
 import { mountBackfill } from "./backfill";
 import { guardFileDrops, mountUpload } from "./upload";
@@ -310,7 +310,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     if (!r.ok) {
       console.error(`admin media: loading usage of ${m.id} failed: ${r.error.code} (${r.error.status})`);
       const retry = h("button", { type: "button", class: "linkbtn", onclick: () => ((into.textContent = t("admin.state.loading")), void loadUsage(m, into)) }, t("admin.state.retry"));
-      into.replaceChildren(t("admin.media.err_usage"), " ", retry);
+      into.replaceChildren(limitText(r.error) ?? t("admin.media.err_usage"), " ", retry);
       return;
     }
     const posts = r.value.usage ?? [];
@@ -339,7 +339,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
         if (!r.ok) {
           if (r.error.code === "auth.unauthenticated") break;
           console.error(`admin media: saving the description of ${m.id} failed: ${r.error.code} (${r.error.status})`);
-          msg.textContent = r.error.code === "network" ? t("admin.state.network_title") : t("admin.media.err_save");
+          msg.textContent = r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_save"));
           msg.hidden = false;
           break;
         }
@@ -406,7 +406,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       if (r.error.code !== "auth.forbidden" && r.error.code !== "store.conflict") console.error(`admin media: deleting ${m.id} failed: ${r.error.code} (${r.error.status})`);
       const used = r.error.code === "store.conflict" && r.error.posts?.length ? r.error.posts : [];
       const text =
-        r.error.code === "auth.forbidden" ? t("admin.media.err_forbidden") : used.length ? t("admin.media.err_used") : r.error.code === "network" ? t("admin.state.network_title") : t("admin.media.err_delete");
+        r.error.code === "auth.forbidden" ? t("admin.media.err_forbidden") : used.length ? t("admin.media.err_used") : r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_delete"));
       // The card may have been closed (or another opened) while the request was out: then a toast says it.
       if (selected?.id !== m.id || !note.isConnected) {
         toast([text, ...used.map((id) => t("admin.media.post_n", { id }))].join(" "), 8000);

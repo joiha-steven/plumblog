@@ -177,6 +177,12 @@ async fn configured(
             (Vec::new(), Vec::new())
         }
     };
+    // A plugin whose Worker bindings are missing (plugin.toml `requires`) is not active, so
+    // none of its partials render; the admin's plugin list says why.
+    let plugins: Vec<_> = plugins
+        .into_iter()
+        .filter(|(id, _)| crate::theme_runtime::missing(base.plugin_requires(id)).is_empty())
+        .collect();
     let (theme, problems) = base.with_options(&stored, &plugins);
     for p in problems {
         warn(&p);
@@ -231,6 +237,22 @@ fn etag(version: u64) -> String {
         "\"{version}{}-{VERSION}\"",
         crate::theme_runtime::cache_tag()
     )
+}
+
+/// The 301 for a reader path spelled other than our links spell it ([`routes::canonical`]),
+/// query kept; lib.rs asks before [`serve`] and the theme fetch. Answered before any read or
+/// render and never kept (not in the Cache API, not in R2): a key per spelling would let
+/// random hex cases fill both (see [`cache_policy`]).
+pub fn respelled(req: &Request) -> Result<Option<Response>> {
+    let url = req.url()?;
+    let Some(to) = routes::canonical(url.path()) else {
+        return Ok(None);
+    };
+    let origin = url.origin().ascii_serialization();
+    let mut resp = moved(&origin, &redirect_target(&to, url.query()), 301, true)?;
+    resp.headers_mut()
+        .set("x-plumblog-cache", cache::Lookup::Bypass.label())?;
+    Ok(Some(resp))
 }
 
 /// Serves a reader page, from cache when possible.
@@ -859,7 +881,8 @@ async fn route(
         site: site(&settings, &settings.lang),
         info: PageInfo {
             lang: settings.lang.clone(),
-            canonical: format!("{origin}{path}"),
+            // Upper hex, as every link spells it: `%e6` and `%E6` are one page.
+            canonical: format!("{origin}{}", plumblog_model::slug::encode_path(path)),
             origin: origin.to_owned(),
         },
         per: settings.per_page.max(1),
@@ -1113,7 +1136,7 @@ impl PostUrls {
     pub fn url(&self, lang: &str, slug: &str) -> String {
         match &self.0 {
             Some((origin, default)) => format!("{origin}{}", routes::post_in(lang, default, slug)),
-            None => format!("{UNSET_ORIGIN}/{lang}/{slug}"),
+            None => format!("{UNSET_ORIGIN}/{lang}{}", routes::post(slug)),
         }
     }
 }
@@ -1977,6 +2000,9 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// is never followed, the 404 stays. A target that is no site path, or is the request
     /// itself, is refused the same way.
     async fn redirect(&self, path: &str) -> std::result::Result<Option<String>, String> {
+        // Rows are stored encoded with upper hex (`plumblog_store::normalize_from`).
+        let encoded = plumblog_model::slug::encode_path(path);
+        let path = encoded.as_str();
         let default = &self.settings.lang;
         let Some(hit) = self.src.redirect(path, default).await.map_err(err)? else {
             return Ok(None);
@@ -2199,6 +2225,8 @@ mod redirect_tests;
 mod search_tests;
 #[cfg(any(test, feature = "contract-tests"))]
 pub mod seed;
+#[cfg(test)]
+mod slug_tests;
 #[cfg(test)]
 mod switcher_tests;
 #[cfg(test)]

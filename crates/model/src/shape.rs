@@ -420,6 +420,8 @@ const PLUGIN_INFO: &[Prop] = &[
     nullable("disabled_reason", Ty::Str),
     nullable("updated_at", Ty::Int),
     p("available", Ty::Bool),
+    // Worker bindings its plugin.toml `requires` that the deployment lacks; any: not active.
+    list("missing", Ty::Str),
 ];
 
 /// A theme's or plugin's option declarations, serialised from `plumblog_render`'s own types

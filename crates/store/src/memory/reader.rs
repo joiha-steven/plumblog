@@ -7,11 +7,11 @@ use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 
 use super::{MemoryStore, State, count};
 use crate::{
-    Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_PRESENCE_WINDOW,
-    READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor, ReaderCover, ReaderFilter,
-    ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated,
-    ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag,
-    ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, Tag, page_len, year_bounds, year_of,
+    Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_SITEMAP_MAX,
+    RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor, ReaderCover, ReaderFilter, ReaderIndexPresence,
+    ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated, ReaderRow, ReaderSeries,
+    ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage,
+    ReaderYearCount, Tag, page_len, year_bounds, year_of,
 };
 
 /// The `limit` tags (or series) with most posts; ties keep the older one first.
@@ -19,6 +19,16 @@ fn most_used(mut found: Vec<ReaderTaxonCount>, limit: u32) -> Vec<ReaderTaxonCou
     found.sort_by_key(|c| Reverse(c.count));
     found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     found
+}
+
+/// `(entries, native)` of a tag or series in `lang`: how many of the language's
+/// representatives `shown` match (the listing's total), and how many of those are written in
+/// `lang` (none: the page is a 404 there, and the index leaves it out).
+fn tally(shown: &[&Post], lang: &str, matches: impl Fn(&Post) -> bool) -> (usize, usize) {
+    shown
+        .iter()
+        .filter(|p| matches(p))
+        .fold((0, 0), |(n, k), p| (n + 1, k + usize::from(p.lang == lang)))
 }
 
 fn count_of(n: usize) -> u64 {
@@ -446,20 +456,17 @@ impl ReaderStore for MemoryStore {
     }
     async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
         Ok(self.read(|s| {
+            let shown = representatives(s.posts.values().filter(|p| listed(p)), lang);
             let found = s
                 .tags
                 .values()
                 .filter_map(|t| {
-                    let count = s
-                        .posts
-                        .values()
-                        .filter(|p| listed(p) && p.lang == lang && p.tag_ids.contains(&t.id))
-                        .count();
-                    (count > 0).then(|| ReaderTaxonCount {
+                    let (entries, native) = tally(&shown, lang, |p| p.tag_ids.contains(&t.id));
+                    (native > 0).then(|| ReaderTaxonCount {
                         slug: t.slug.clone(),
                         name: t.name.clone(),
                         description: String::new(),
-                        count: count_of(count),
+                        count: count_of(entries),
                     })
                 })
                 .collect();
@@ -469,20 +476,17 @@ impl ReaderStore for MemoryStore {
 
     async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
         Ok(self.read(|s| {
+            let shown = representatives(s.posts.values().filter(|p| listed(p)), lang);
             let found = s
                 .series
                 .values()
                 .filter_map(|x| {
-                    let count = s
-                        .posts
-                        .values()
-                        .filter(|p| listed(p) && p.lang == lang && p.series_id == Some(x.id))
-                        .count();
-                    (count > 0).then(|| ReaderTaxonCount {
+                    let (entries, native) = tally(&shown, lang, |p| p.series_id == Some(x.id));
+                    (native > 0).then(|| ReaderTaxonCount {
                         slug: x.slug.clone(),
                         name: x.title.clone(),
                         description: x.description.clone(),
-                        count: count_of(count),
+                        count: count_of(entries),
                     })
                 })
                 .collect();
@@ -516,16 +520,10 @@ impl ReaderStore for MemoryStore {
             langs
                 .iter()
                 .map(|l| {
-                    // As the SQL: the language's newest posts only (`READER_PRESENCE_WINDOW`).
-                    let mut mine: Vec<_> = s
-                        .posts
-                        .values()
-                        .filter(|p| listed(p) && p.lang == *l)
-                        .collect();
-                    mine.sort_by_key(|p| std::cmp::Reverse((p.pinned, p.published_at)));
-                    let window = &mine[..mine.len().min(READER_PRESENCE_WINDOW)];
-                    let tags = window.iter().any(|p| !p.tag_ids.is_empty());
-                    let series = window.iter().any(|p| p.series_id.is_some());
+                    // A recount, as the D1 counters (migration 0016) hold.
+                    let mut mine = s.posts.values().filter(|p| listed(p) && p.lang == *l);
+                    let tags = mine.clone().any(|p| !p.tag_ids.is_empty());
+                    let series = mine.any(|p| p.series_id.is_some());
                     ReaderIndexPresence {
                         lang: l.clone(),
                         tags,

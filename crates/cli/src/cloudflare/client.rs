@@ -164,6 +164,8 @@ pub struct ResultInfo {
     pub total_count: Option<u32>,
     pub total_pages: Option<u32>,
     pub cursor: Option<String>,
+    /// R2's object list: whether another page follows (the cursor alone does not say).
+    pub is_truncated: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -804,7 +806,8 @@ impl Client {
         }
     }
 
-    /// Every item of a paged GET list, following `cursor` or `page` until the last page.
+    /// Every item of a paged GET list, following `cursor` or `page` until the last page
+    /// (`is_truncated: false` where the endpoint sends it).
     /// `list_field`: where the items are when `result` is an object (R2: `buckets`).
     ///
     /// # Errors
@@ -841,6 +844,22 @@ impl Client {
             let got = list.len();
             items.extend(list);
             let info = info.unwrap_or_default();
+            // R2's object list may send a cursor on its last page too; only `is_truncated`
+            // says whether to go on: "If true, use the cursor to retrieve the next page"
+            // (https://developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/objects/methods/list/).
+            if let Some(truncated) = info.is_truncated {
+                if !truncated {
+                    return Ok(items);
+                }
+                let Some(c) = info.cursor.filter(|c| !c.is_empty()) else {
+                    return Err(Self::malformed(
+                        call,
+                        "a truncated list page without a cursor",
+                    ));
+                };
+                cursor = Some(c);
+                continue;
+            }
             if let Some(c) = info.cursor.filter(|c| !c.is_empty()) {
                 cursor = Some(c);
                 continue;

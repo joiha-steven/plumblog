@@ -40,13 +40,14 @@ export const sameName = (a: string, b: string): boolean => fold(a) !== "" && fol
 
 /**
  * The tag that typed text names: the same name only. Never the same slug: `slugify` maps every
- * non-Latin name to "untitled" and C, C++ and C# to "c", so a slug match would attach a wrong tag.
+ * emoji-only name to "untitled", "Pho" and "Ph\u{1edf}" to "pho", and C, C++ and C# to "c", so a slug
+ * match would attach a wrong tag.
  */
 export function exactTag(all: readonly TagLite[], typed: string): TagLite | undefined {
   return all.find((tg) => sameName(tg.name, typed));
 }
 
-/** Suffixes tried after a create the writer agreed to put at another address (-2 .. -6). */
+/** Numbered suffixes tried after a create the writer agreed to put at another address (-2 .. -6); random tails follow. */
 export const SUFFIX_TRIES = 5;
 
 /**

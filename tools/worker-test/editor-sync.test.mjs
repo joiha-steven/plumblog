@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
-import { quietRoutes, startWorker } from "./harness.mjs";
+import { quietRoutes, startWorker, waitForRoute } from "./harness.mjs";
 
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const T = Date.now();
@@ -107,7 +107,7 @@ test("a new post is saved to the server, then updated, and a concurrent change a
       await page.locator(".cm-content").click();
       await page.keyboard.type("First line.");
     });
-    await page.waitForURL(/\/admin\/posts\/\d+$/);
+    await waitForRoute(page, /\/admin\/posts\/\d+$/);
     const rows = w.query("SELECT id, slug, title, markdown, status, version FROM posts");
     assert.equal(rows.length, 1);
     const [p] = rows;
@@ -172,7 +172,7 @@ test("a new post is saved to the server, then updated, and a concurrent change a
     await context.setOffline(true);
     await context.setOffline(false);
     await reopened;
-    await page.waitForURL(/\/admin\/posts\/\d+$/);
+    await waitForRoute(page, /\/admin\/posts\/\d+$/);
     await status.filter({ hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
     const slow = w.query("SELECT id, markdown FROM posts WHERE title = 'Slow create'");
     assert.equal(slow.length, 1, "exactly one post");
@@ -540,7 +540,7 @@ test("a new post's key whose post was made by a page now gone opens that post, i
     });
     await page.close();
     const again = await editorPage(`/admin/posts/new?draft=${newId}`, context);
-    await again.page.waitForURL(new RegExp(`/admin/posts/${p.id}$`));
+    await waitForRoute(again.page, new RegExp(`/admin/posts/${p.id}$`));
     await tabBanner(again.page).getByRole("button", { name: tx("admin.editor.conflict.load_other") }).click();
     await again.page.locator(".cm-content", { hasText: "The gone page's last keys." }).waitFor();
     await new Promise((ok) => setTimeout(ok, 4000)); // past the autosave delay
@@ -588,11 +588,11 @@ test("a page on a new-post URL whose post another tab just created opens that po
     await b.page.getByLabel(tx("admin.editor.title_label")).fill("Made in B");
     await b.page.locator(".cm-content").click();
     await b.page.keyboard.type("B's text.");
-    await b.page.waitForURL(/\/admin\/posts\/\d+$/, { timeout: 15_000 });
+    await waitForRoute(b.page, /\/admin\/posts\/\d+$/, { timeout: 15_000 });
     const id = Number(new URL(b.page.url()).pathname.split("/").pop());
     await a.page.locator(".cm-content").click();
     await a.page.keyboard.type("A's text.");
-    await a.page.waitForURL(new RegExp(`/admin/posts/${id}$`), { timeout: 10_000 });
+    await waitForRoute(a.page, new RegExp(`/admin/posts/${id}$`), { timeout: 10_000 });
     await tabBanner(a.page).waitFor();
     const all = await stored(a.page);
     const key = `${uid()}:post-${id}`;

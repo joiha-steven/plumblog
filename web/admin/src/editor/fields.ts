@@ -14,7 +14,7 @@ import { h } from "../dom";
 import { icon } from "../icons";
 import { t } from "../i18n";
 import { nameOf, refuseFile, sizedSrc } from "../media/logic";
-import { closePop, openPop } from "../ui";
+import { closePop, errorHint, limitText, openPop } from "../ui";
 import { type TagCache, mountTagPicker, newTagCache } from "../tags/pick";
 import { EXCERPT_COUNT_FROM, EXCERPT_MAX, excerptLines, excerptPlaceholder } from "./fields-logic";
 import { libraryContent } from "./library";
@@ -37,7 +37,7 @@ export interface FieldsUi {
   nameState: Map<number, "asked" | "gone" | "failed">;
   series?: { list: { id: number; title: string }[]; state: "loading" | "done" | "failed"; wait: Promise<void> };
   /** A cover picture by id; "asked" while its request is out; a failure (its code) until Try again or the next draw. */
-  covers: Map<number, MediaItem | "asked" | { failed: string }>;
+  covers: Map<number, MediaItem | "asked" | { failed: string; text?: string | undefined }>;
   /** Stops the excerpt field's size observer of the last draw. */
   unobserve?: (() => void) | undefined;
 }
@@ -64,7 +64,7 @@ const say = (p: HTMLElement, text: string): void => {
   p.textContent = text;
   p.hidden = !text;
 };
-const failText = (e: ApiError): string => (e.code === "network" ? t("admin.state.network_hint") : t("admin.state.error_hint", { code: e.code }));
+const failText = (e: ApiError): string => (e.code === "network" ? t("admin.state.network_hint") : errorHint(e));
 
 /* ---------- tags ---------- */
 
@@ -285,7 +285,7 @@ function coverField(host: FieldsHost): HTMLElement {
         console.error(`admin editor: uploading the cover ${f.name} failed: ${r.error.code} (${r.error.status})`);
         draw();
         if (r.error.code === "outdated") return say(err, t("admin.editor.upload.outdated", { name: f.name }));
-        return say(err, r.error.code === "network" ? t("admin.editor.upload.offline") : t("admin.editor.upload.failed", { name: f.name }));
+        return say(err, r.error.code === "network" ? t("admin.editor.upload.offline") : (limitText(r.error) ?? t("admin.editor.upload.failed", { name: f.name })));
       }
       set(r.value);
     });
@@ -306,14 +306,14 @@ function coverField(host: FieldsHost): HTMLElement {
         if (r.ok) ui.covers.set(id, r.value);
         else {
           console.error(`admin editor: cover picture ${id} did not load: ${r.error.code}`);
-          ui.covers.set(id, { failed: r.error.code });
+          ui.covers.set(id, { failed: r.error.code, text: limitText(r.error) });
         }
         if (host.fields().cover_media_id === id && slot.isConnected) draw();
       });
     }
     const item = typeof m === "object" && "id" in m ? m : undefined;
-    const failed = typeof m === "object" && "failed" in m ? m.failed : undefined;
-    say(err, failed ? t("admin.editor.fields.cover_failed", { code: failed }) : "");
+    const failed = typeof m === "object" && "failed" in m ? m : undefined;
+    say(err, failed ? (failed.text ?? t("admin.editor.fields.cover_failed", { code: failed.failed })) : "");
     const retry = failed
       ? h(
           "button",

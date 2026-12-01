@@ -564,11 +564,13 @@ impl PostStore for D1Store {
         let Some(fts) = search::to_fts_query(query) else {
             return Ok(Vec::new());
         };
-        let s = self.stmt(
-            "search",
-            &super::reader_sql::search(),
-            &[text(&fts), text(lang), text(lang), limit(limit_n)],
-        )?;
+        let mut params = vec![text(&fts)];
+        params.extend(std::iter::repeat_n(
+            text(lang),
+            super::reader_sql::SEARCH_LANG_BINDS,
+        ));
+        params.push(limit(limit_n));
+        let s = self.stmt("search", &super::reader_sql::search(), &params)?;
         self.rows(s).await?.iter_mut().map(read_summary).collect()
     }
 }

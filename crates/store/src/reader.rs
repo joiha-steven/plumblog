@@ -32,7 +32,10 @@ pub const READER_SITEMAP_MAX: u32 = 50_000;
 /// the first written. Not the row with `id = translation_group`: that first post may be
 /// unpublished or deleted. So every group with a candidate has exactly one representative
 /// in each language, and a fallback keeps its own `lang` (and so its own URL). The memory
-/// store and D1 (`reader_sql::represents`) state the same rule.
+/// store states the rule directly; for listings D1 keeps its answer per site language in
+/// migration 0019's tables (search probes each hit's group, `reader_sql::search`). A
+/// listing's `X` must be a site language (`site_lang` or one of `site_languages`): the reader
+/// asks for no other (those pages are 404s), and D1 lists nothing there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReaderFilter<'a> {
     /// The home page of a language: each group once, pinned first, then by date. Pinning is
@@ -58,14 +61,6 @@ pub enum ReaderFilter<'a> {
 /// created): a bound on the rows read, however many posts share a tag.
 pub const RELATED_TAGS: usize = 5;
 pub const RELATED_PER_TAG: usize = 40;
-
-/// How many of a language's newest posts (pinned first, then by date) the footer-link flags of
-/// [`ReaderStore::reader_index_presence`] look at: "has a tagged post, has a post in a series"
-/// is answered from them, so the read stays this size on every page miss however many posts
-/// another language has. A language whose newest `READER_PRESENCE_WINDOW` posts carry no tag
-/// (series) shows no Tags (Series) footer link and no hreflang for it until one does; the
-/// index page itself and the sitemap do not depend on it.
-pub const READER_PRESENCE_WINDOW: usize = 50;
 
 /// A tag as the reader shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -313,8 +308,11 @@ pub trait ReaderStore {
     /// one `EXISTS` per language in a single statement, each stopping at its first row.
     /// 1 query; none for an empty list.
     async fn reader_langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>>;
-    /// The `limit` most used tags with a published post (kind `post`) in `lang`, with that
-    /// count: most posts first, then the older tag. The page sorts them by name. 1 query.
+    /// The tags of `lang`'s `/tag` page: those with a published post (kind `post`) written in
+    /// `lang` (so their tag page is no 404), each with the number of entries its tag page
+    /// lists (the [`ReaderFilter::Tag`] total, fallbacks in other languages included). The
+    /// `limit` with most entries, then the older tag; the page sorts them by name. 1 query,
+    /// reading at most `limit` counter rows (D1: migration 0019's `listing_counts`).
     async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
     /// As [`ReaderStore::reader_tag_counts`] for series (`name` is the title).
     async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
@@ -322,8 +320,8 @@ pub trait ReaderStore {
     /// post count. 1 query.
     async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>>;
     /// For each of `langs` (in the order given): whether it has a published post with a tag,
-    /// one in a series, and whether the site has any published post at all. 1 query; none
-    /// for an empty list.
+    /// one in a series (exact, however old the post), and whether the site has any published
+    /// post at all. 1 query; none for an empty list.
     async fn reader_index_presence(&self, langs: &[String]) -> Result<Vec<ReaderIndexPresence>>;
     /// Every setting (as `SettingsStore::all_settings`) and the index presence of `lang`, in
     /// one statement: every reader page reads the settings, so its footer links cost no query.

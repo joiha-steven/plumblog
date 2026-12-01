@@ -7,6 +7,7 @@ pub mod image;
 pub mod shape;
 pub mod site_image;
 pub mod sizes;
+pub mod slug;
 pub mod sort_key;
 pub mod ts;
 
@@ -133,8 +134,37 @@ stable_codes! {
         // be passed: the error carries `limit_bytes`, `left_bytes` and `resets_at` (ms, the
         // next 00:00 UTC).
         UploadQuota => "media.daily_quota",
+        // One token or session user passed its share of the D1 rows written in a UTC day
+        // (setting `api::WRITE_DAILY_ROWS_SETTING`): the error carries `resets_at` (ms, the
+        // next 00:00 UTC); `Retry-After` counts the seconds to it.
+        DailyWriteLimit => "api.daily_write_limit",
+        // A plugin was turned on in D1 but its R2 marker (`PLUGIN_ON_PREFIX`) was not written,
+        // so code that reads the marker (the stats hit endpoint) still treats it as off: turn
+        // it on again.
+        PluginMarkerFailed => "plugin.marker_failed",
+        // A plugin was turned off in D1 but its R2 marker could not be removed, so code that
+        // reads the marker may still act for it until the next toggle or `blog deploy`.
+        PluginCleanupPending => "plugin.cleanup_pending",
+        // D1 refused because the Free plan's daily row read or write limit is used up: every
+        // query fails until 00:00 UTC. The error carries `resets_at` (ms, the next 00:00 UTC).
+        DailyLimit => "store.daily_limit",
+        // A site-language change would write more D1 rows (its listing rebuild, estimated
+        // before any write) than the caller's daily budget (setting
+        // `api::WRITE_DAILY_ROWS_SETTING`) has left: nothing was saved. The error carries
+        // `estimated_rows`, `limit_rows`, `left_rows` and `resets_at`.
+        LanguagesOverBudget => "settings.languages_over_budget",
+        // A site-language change would write more D1 rows than the Free plan's day has left
+        // (`api::D1_FREE_DAILY_ROWS` minus what the write counters saw today): nothing was
+        // saved. Same numbers; `resets_at` only when the change fits in one day at all.
+        LanguagesOverD1 => "settings.languages_over_d1",
     }
 }
+
+/// R2 key prefix of the markers that mirror each plugin's enabled state (`plugins/on/<id>`,
+/// docs/ARCHITECTURE.md, Plugins): code that must not read D1, such as the analytics hit
+/// endpoint, checks the marker instead. The plugin route writes it, `blog deploy` and
+/// `blog restore` reconcile it from D1.
+pub const PLUGIN_ON_PREFIX: &str = "plugins/on/";
 
 /// One error type across crates. `detail` is for logs and agents, never shown to readers:
 /// user-facing text comes from the locale key derived from `code`.
@@ -431,6 +461,15 @@ mod tests {
                 (ErrorCode::PageCleanupFailed, "pages.cleanup_failed"),
                 (ErrorCode::RateLimited, "api.rate_limited"),
                 (ErrorCode::UploadQuota, "media.daily_quota"),
+                (ErrorCode::DailyWriteLimit, "api.daily_write_limit"),
+                (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
+                (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
+                (ErrorCode::DailyLimit, "store.daily_limit"),
+                (
+                    ErrorCode::LanguagesOverBudget,
+                    "settings.languages_over_budget"
+                ),
+                (ErrorCode::LanguagesOverD1, "settings.languages_over_d1"),
             ]
         );
     }

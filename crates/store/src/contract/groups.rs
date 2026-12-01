@@ -40,6 +40,7 @@ async fn found<S: Store>(db: &S, lang: &str, q: &str) -> Got<Vec<PostId>> {
 ///   the next-earliest published, `e4`, stands for it in vi.
 /// - A standalone en page `pg` (search only; listings never show pages).
 pub async fn reader_lists_each_translation_group_once<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let alice = user(db, "alice").await?;
     let bob = user(db, "bob").await?;
     let tag = ok("ensure_tag", db.ensure_tag("t", "T").await)?;

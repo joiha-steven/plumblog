@@ -360,3 +360,50 @@ fn an_invalid_stored_plugin_option_logs_and_keeps_the_default() {
     );
     assert!(problems[0].ends_with("using the default"), "{problems:?}");
 }
+
+/// The same three states as pages: the beacon is on the page only when `stats` is enabled,
+/// and its stored option reaches the script.
+#[test]
+fn the_beacon_follows_the_enabled_state_and_its_option() {
+    let beacon = "<script>(function(R){";
+    let db = MemoryStore::default();
+    assert!(!page(&db, "/").contains(beacon), "bundled, never switched");
+    let plugin = |enabled| plumblog_store::PluginState {
+        id: "stats".into(),
+        enabled,
+        disabled_reason: None,
+        updated_at: 1,
+    };
+    run(db.put_plugin(plugin(false))).unwrap();
+    assert!(!page(&db, "/").contains(beacon), "disabled");
+    run(db.put_plugin(plugin(true))).unwrap();
+    let on = page(&db, "/");
+    assert_eq!(on.matches(beacon).count(), 1);
+    assert!(on.contains("})(1)</script>"), "respect_dnt defaults to on");
+    run(db.put_option(OptionOwner::Plugin, "stats", "respect_dnt", "false", 2)).unwrap();
+    assert!(page(&db, "/").contains("})(0)</script>"), "option applied");
+}
+
+/// plugin.toml `requires = ["STATS"]`: without that Worker binding the enabled plugin is not
+/// active, so no beacon; with it, the beacon is back.
+#[test]
+fn a_plugin_missing_a_required_binding_renders_nothing() {
+    let beacon = "<script>(function(R){";
+    let db = MemoryStore::default();
+    run(db.put_plugin(plumblog_store::PluginState {
+        id: "stats".into(),
+        enabled: true,
+        disabled_reason: None,
+        updated_at: 1,
+    }))
+    .unwrap();
+    crate::theme_runtime::set_absent(&["STATS"]);
+    let without = page(&db, "/");
+    crate::theme_runtime::set_absent(&[]);
+    assert!(!without.contains(beacon), "no STATS binding: no beacon");
+    assert_eq!(
+        crate::theme_runtime::missing(&["STATS".into()]),
+        Vec::<String>::new()
+    );
+    assert_eq!(page(&db, "/").matches(beacon).count(), 1, "bound: beacon");
+}

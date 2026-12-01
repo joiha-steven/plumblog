@@ -426,94 +426,95 @@ async fn webhook_list_bounded(db: &D1Store) -> Result<(), String> {
     )
 }
 
+/// A rows-read case: label, (sql, params), bound.
+type RowsCase<'a> = (&'a str, (String, Vec<worker::wasm_bindgen::JsValue>), u64);
+
 /// Reader listings that show each translation group once, on 1,000 published posts (400 vi+en
 /// groups, 100 vi-only, 100 en-only; every post tagged, by one author, 30% in one series,
-/// all found by one search word): D1's own `rows_read` of each statement `reader_posts` and
-/// search run, against a bound about 1.5 times the measured value (ARCHITECTURE, rows read).
+/// all found by one search word; site languages en and vi): D1's own `rows_read` of each
+/// statement `reader_posts`, search and the `/tag` and `/series` indexes run, against a bound
+/// just above the measured value (ARCHITECTURE, rows read).
 async fn grouped_listings_bounded(db: &D1Store) -> Result<(), String> {
     use super::reader_sql as sql;
     use plumblog_store::ReaderFilter;
+    use worker::wasm_bindgen::JsValue;
     let e = |e: plumblog_model::Error| e.to_string();
     let author = owner(db, "a").await?;
     seed_bilingual(db, author).await?;
-    let (en, a, one) = (text("en"), bound(author.0), bound(1));
+    let (en, vi, a, one) = (text("en"), text("vi"), bound(author.0), bound(1));
     let page = |offset: i64| [bound(10), bound(offset)];
-    let home = sql::listing_from(ReaderFilter::Home("en")).ok_or("home")?;
-    let tag = sql::listing_from(ReaderFilter::Tag(plumblog_model::TagId(1), "en")).ok_or("tag")?;
-    let series = sql::listing_from(ReaderFilter::Series(plumblog_model::SeriesId(1), "en"))
-        .ok_or("series")?;
-    let by = sql::listing_from(ReaderFilter::Author(author, "en")).ok_or("author")?;
-    let with = |head: &[&worker::wasm_bindgen::JsValue], tail: &[worker::wasm_bindgen::JsValue]| {
+    let rows = |f| sql::grouped(f).map(|g| g.rows).ok_or("grouped");
+    let home = rows(ReaderFilter::Home("en"))?;
+    let tag = rows(ReaderFilter::Tag(plumblog_model::TagId(1), "en"))?;
+    let series = rows(ReaderFilter::Series(plumblog_model::SeriesId(1), "en"))?;
+    let by = rows(ReaderFilter::Author(author, "en"))?;
+    let count = |kind: &str, lang: &JsValue, key: &JsValue| {
+        (
+            sql::GROUPED_COUNT.to_owned(),
+            vec![text(kind), lang.clone(), key.clone()],
+        )
+    };
+    let with = |head: &[&JsValue], tail: &[JsValue]| {
         head.iter()
             .map(|v| (*v).clone())
             .chain(tail.iter().cloned())
             .collect::<Vec<_>>()
     };
-    let cases: Vec<(&str, String, Vec<worker::wasm_bindgen::JsValue>, u64)> = vec![
-        (
-            "home count",
-            sql::HOME_COUNT.to_owned(),
-            vec![],
-            BOUND_HOME_COUNT,
-        ),
+    let mut search = vec![text("\"common\"*")];
+    search.extend(std::iter::repeat_n(en.clone(), sql::SEARCH_LANG_BINDS));
+    search.push(bound(21));
+    let zero = bound(0);
+    let cases: Vec<RowsCase> = vec![
+        ("home count", count("home", &en, &zero), BOUND_COUNT),
         (
             "home p1 rows",
-            sql::rows(&home, true),
-            with(&[&en, &en], &page(0)),
-            BOUND_HOME_ROWS,
+            (home.clone(), with(&[&en], &page(0))),
+            BOUND_HOME_P1,
         ),
         (
             "home p5 rows",
-            sql::rows(&home, true),
-            with(&[&en, &en], &page(40)),
-            BOUND_HOME_ROWS,
+            (home.clone(), with(&[&en], &page(40))),
+            BOUND_HOME_P5,
         ),
+        ("vi home count", count("home", &vi, &zero), BOUND_COUNT),
         (
-            "tag count",
-            sql::count_grouped(&tag),
-            with(&[&en, &one, &en, &en], &[]),
-            BOUND_TAG,
+            "vi home p1 rows",
+            (home, with(&[&vi], &page(0))),
+            BOUND_HOME_P1,
         ),
+        ("tag count", count("tag", &en, &one), BOUND_COUNT),
         (
             "tag p1 rows",
-            sql::rows(&tag, false),
-            with(&[&one, &en, &en], &page(0)),
+            (tag, with(&[&en, &one], &page(0))),
             BOUND_TAG,
         ),
-        (
-            "series count",
-            sql::count_grouped(&series),
-            with(&[&en, &one, &en, &en], &[]),
-            BOUND_SERIES,
-        ),
+        ("series count", count("series", &en, &one), BOUND_COUNT),
         (
             "series p1 rows",
-            sql::rows_series(&series),
-            with(&[&one, &en, &en], &page(0)),
+            (series, with(&[&en, &one], &page(0))),
             BOUND_SERIES,
         ),
-        (
-            "author count",
-            sql::count_grouped(&by),
-            with(&[&en, &a, &en, &en], &[]),
-            BOUND_AUTHOR,
-        ),
+        ("author count", count("author", &en, &a), BOUND_COUNT),
         (
             "author p1 rows",
-            sql::rows(&by, false),
-            with(&[&a, &en, &en], &page(0)),
+            (by, with(&[&en, &a], &page(0))),
             BOUND_AUTHOR,
         ),
+        ("search", (sql::search(), search), BOUND_SEARCH),
         (
-            "search",
-            sql::search(),
-            with(&[&text("\"common\"*"), &en, &en], &[bound(21)]),
-            BOUND_SEARCH,
+            "tag index",
+            (sql::tag_counts(), vec![en.clone(), bound(500)]),
+            BOUND_INDEX,
+        ),
+        (
+            "series index",
+            (sql::series_counts(), vec![en.clone(), bound(500)]),
+            BOUND_INDEX,
         ),
     ];
     let mut report = Vec::new();
     let mut over = false;
-    for (name, q, params, most) in cases {
+    for (name, (q, params), most) in cases {
         let st = db.stmt("selftest_grouped", &q, &params).map_err(e)?;
         let r = db.exec(st).await.map_err(e)?;
         let read = r
@@ -528,20 +529,29 @@ async fn grouped_listings_bounded(db: &D1Store) -> Result<(), String> {
     check(&format!("rows read: {}", report.join(", ")), !over)
 }
 
-// Measured 2026-12-01 on local D1 (wrangler dev): home count 1,000, home rows 84 (page 1) and
-// 190 (page 5), tag count 2,600 and rows 3,260, series 480 and 101, author 1,600 and 86, search
-// 3,372. The one-language statements they replace read 501, 70, 110, 2,000, 2,560, 300, 91,
-// 501, 70 and 2,668.
-const BOUND_HOME_COUNT: u64 = 1_500;
-const BOUND_HOME_ROWS: u64 = 400;
-const BOUND_TAG: u64 = 5_000;
-const BOUND_SERIES: u64 = 1_000;
-const BOUND_AUTHOR: u64 = 2_500;
-const BOUND_SEARCH: u64 = 5_000;
+// Measured 2026-12-01 on local D1 (wrangler dev): each count 1; rows of home page 1 70, page
+// 5 110, `/vi/` 70, tag 70, series 70, author 70; search 3,372; `/tag` and `/series` index 3
+// each. Before (one language, ARCHITECTURE): home 571 and 611 for count + rows, tag 4,560,
+// series 391, author 571, search 2,668, indexes 3.
+const BOUND_COUNT: u64 = 2;
+const BOUND_HOME_P1: u64 = 80;
+const BOUND_HOME_P5: u64 = 120;
+const BOUND_TAG: u64 = 80;
+const BOUND_SERIES: u64 = 80;
+const BOUND_AUTHOR: u64 = 80;
+const BOUND_SEARCH: u64 = 3_500;
+const BOUND_INDEX: u64 = 4;
 
 /// The site of [`grouped_listings_bounded`].
 async fn seed_bilingual(db: &D1Store, author: UserId) -> Result<(), String> {
     for (name, seed, params) in [
+        // Listed languages: `site_lang` (unset: en) and vi (migration 0019 lists only these).
+        (
+            "languages",
+            "INSERT INTO settings (key, value_json, updated_at) \
+             VALUES ('site_languages', '[\"vi\"]', 0)",
+            vec![],
+        ),
         (
             "tag",
             "INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T')",

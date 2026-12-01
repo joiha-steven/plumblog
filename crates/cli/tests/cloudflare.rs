@@ -8,10 +8,12 @@ mod dump;
 mod excerpt_auto;
 mod fake_cf;
 mod fake_release;
+mod listing;
 mod restore;
 mod restore_media;
 mod setup;
 mod tag_keys;
+mod taxon_counts;
 mod update;
 
 use fake_cf::{Failure, Fake, Owner, State, Token};

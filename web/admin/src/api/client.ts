@@ -36,10 +36,14 @@ export interface ApiError {
   version?: number;
   /** The posts that use a picture, present on a refused delete (409 `store.conflict`). */
   posts?: number[];
-  /** A refused upload that would pass the daily cap (429 `media.daily_quota`): the cap, what is left today and when it resets (ms, next 00:00 UTC). */
+  /** A refused upload that would pass the daily cap (429 `media.daily_quota`): the cap, what is left today and when it resets (ms, next 00:00 UTC); `resets_at` also on 429 `api.daily_write_limit`. */
   limit_bytes?: number;
   left_bytes?: number;
   resets_at?: number;
+  /** A refused change of site languages (429 `settings.languages_over_d1`, `settings.languages_over_budget`): the database rows it would write, the day's limit and what is left; `resets_at` only when waiting helps. */
+  estimated_rows?: number;
+  limit_rows?: number;
+  left_rows?: number;
   /** The raw `Retry-After` header (seconds); set on 429 `api.rate_limited`. Kept unparsed: only the retry and the settings message read it, and neither is in the shell. */
   retry_after?: string;
 }
@@ -251,7 +255,7 @@ export function waitSecs(raw: string | undefined): number {
 }
 
 /**
- * A write answered 429 `api.rate_limited` (300 a minute per token or session) waits for
+ * A write answered 429 `api.rate_limited` (300 a minute per user, all its tokens and sessions) waits for
  * `Retry-After` and is sent once more (`./retry`, loaded only then); a second 429 is returned as it is, so the
  * screen says so. Only writes come here (GET is never limited), and `send` builds its body each
  * time, so a file or blob is sent whole again. A daily-cap refusal never retries: the cap holds

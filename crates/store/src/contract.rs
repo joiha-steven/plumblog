@@ -4,6 +4,7 @@
 //! times. A case returns `Err` instead of panicking: a panic in wasm aborts the Worker.
 
 mod accounts;
+mod counts;
 mod deliveries;
 mod export;
 mod find;
@@ -159,7 +160,11 @@ cases! {
     reader::reader_feed_and_sitemap,
     reader::reader_indexes_and_related,
     reader::reader_related_is_bounded,
-    reader::reader_presence_window,
+    counts::reader_counts_follow_post_status,
+    counts::reader_counts_follow_post_edits,
+    counts::reader_counts_follow_taxonomy_writes,
+    counts::reader_presence_is_exact,
+    counts::reader_counts_follow_random_writes,
     groups::reader_lists_each_translation_group_once,
     find::search_vietnamese,
     find::search_scope_and_order,
@@ -205,6 +210,9 @@ cases! {
     site::log_filters_combined_and_paged,
     site::log_prune,
     site::log_claim_once_a_minute,
+    site::rate_count_per_minute,
+    site::rate_count_daily_rows,
+    site::rate_count_reserve,
     site::log_detail_redacted,
     site::log_retention_job,
     site::log_retention_job_record_failure,

@@ -1,8 +1,8 @@
 use plumblog_model::{ErrorCode, RequestId, Result, UserId};
-use plumblog_store::{LogEntry, LogQuery, LogStore};
+use plumblog_store::{Counted, DayCap, LogEntry, LogQuery, LogStore, WriteSlot};
 use plumblog_syslog::{Event, EventKind, LogSink};
-use worker::console_log;
 use worker::wasm_bindgen::JsValue;
+use worker::{console_error, console_log};
 
 use super::log_sql::{Bind, select};
 use super::{D1Store, Row, bound, opt_int, opt_text, probe_limit, storage, text, ubound, uint};
@@ -107,10 +107,177 @@ impl LogStore for D1Store {
             .ok_or_else(|| storage("claim_log_minute", "batch returned no insert result"))?;
         Ok(Self::changes("claim_log_minute", inserted)? > 0)
     }
+
+    // 1 statement, atomic: two isolates counting at once cannot both take the last slot, nor
+    // both the day's last reservation. On a refusal the WHERE (or, for a new key over the cap,
+    // the SELECT's) leaves the table as it is, so it writes no row (the Free plan's daily write
+    // budget is what it protects); a second, read-only query then says which limit refused.
+    // The cap setting is read inside the statement, so it costs no query of its own. The
+    // reservation is a constant from code, written into the SQL, so the cap's parameters keep
+    // their numbers in `refused_by`.
+    async fn count_write(&self, slot: &WriteSlot<'_>) -> Result<Counted> {
+        if slot.minute_limit == 0 {
+            return Ok(Counted::Minute);
+        }
+        let (cap, reserve, mut params) = match slot.day_cap {
+            DayCap::None => ("NULL", 0, Vec::new()),
+            DayCap::Setting(d) => (
+                CAP_SQL,
+                slot.reserve,
+                vec![text(d.key), bound(d.min), bound(d.max), bound(d.default)],
+            ),
+        };
+        let mut all = vec![
+            text(slot.key),
+            bound(slot.minute),
+            JsValue::from(slot.minute_limit),
+            bound(slot.day),
+        ];
+        all.append(&mut params);
+        let s = self.stmt(
+            "count_write",
+            &format!(
+                "INSERT INTO rate_counts (key, minute, n, day, day_rows) \
+                 SELECT ?1, ?2, 1, ?4, {reserve} WHERE {cap} IS NULL OR {reserve} <= {cap} \
+                 ON CONFLICT (key) DO UPDATE SET \
+                 n = CASE WHEN excluded.minute > minute THEN 1 ELSE n + 1 END, \
+                 minute = max(minute, excluded.minute), \
+                 day_rows = (CASE WHEN excluded.day > day THEN 0 ELSE day_rows END) + {reserve}, \
+                 day = max(day, excluded.day) \
+                 WHERE (excluded.minute > minute OR n < ?3) AND ({cap} IS NULL OR \
+                 (CASE WHEN excluded.day > day THEN 0 ELSE day_rows END) <= {cap} - {reserve})"
+            ),
+            &all,
+        )?;
+        let r = self.exec(s).await?;
+        let counted = if Self::changes("count_write", &r)? > 0 {
+            Counted::Allowed
+        } else {
+            // D1 refused: a failed read of which limit must not turn that into an allowed write
+            // (the caller allows on an error). The minute's 60 s is the safe answer.
+            self.refused_by(slot, reserve, all)
+                .await
+                .unwrap_or_else(|e| {
+                    console_error!(
+                        "count_write: {} refused, which limit unknown ({e}); answering the minute",
+                        slot.key
+                    );
+                    Counted::Minute
+                })
+        };
+        // Test builds: what the statement cost, for tools/worker-test/rate-limits.test.mjs.
+        #[cfg(feature = "contract-tests")]
+        if let Ok(Some(meta)) = r.meta() {
+            console_log!(
+                "rate_count {} minute={} day={} counted={counted:?} rows_read={} rows_written={}",
+                slot.key,
+                slot.minute,
+                slot.day,
+                meta.rows_read.unwrap_or_default(),
+                meta.rows_written.unwrap_or_default()
+            );
+        }
+        Ok(counted)
+    }
+
+    // 1 statement; nothing to add when the row moved to another day. `max` keeps the CHECK
+    // (day_rows >= 0) when a write wrote less than it reserved on a row reset meanwhile.
+    async fn add_day_rows(&self, key: &str, day: i64, rows: i64) -> Result<()> {
+        let s = self.stmt(
+            "add_day_rows",
+            "UPDATE rate_counts SET day_rows = max(0, day_rows + ?3) WHERE key = ?1 AND day = ?2",
+            &[text(key), bound(day), bound(rows)],
+        )?;
+        self.exec(s).await.map(drop)
+    }
+}
+
+/// The day cap a `DayCap::Setting` names, as SQL over parameters ?5 (key), ?6 (min), ?7 (max)
+/// and ?8 (default): the stored value when it is digits only and in range, else the default.
+const CAP_SQL: &str = "(SELECT COALESCE((SELECT CAST(value_json AS INTEGER) FROM settings \
+     WHERE key = ?5 AND value_json <> '' AND value_json NOT GLOB '*[^0-9]*' \
+     AND CAST(value_json AS INTEGER) BETWEEN ?6 AND ?7), ?8))";
+
+impl D1Store {
+    /// Which limit refused `slot`, which reserved `reserve` rows. An uncapped caller can only be
+    /// refused by the minute (no query). Otherwise 1 read of its day and the cap, `params` being
+    /// `count_write`'s.
+    async fn refused_by(
+        &self,
+        slot: &WriteSlot<'_>,
+        reserve: i64,
+        params: Vec<JsValue>,
+    ) -> Result<Counted> {
+        if slot.day_cap == DayCap::None {
+            return Ok(Counted::Minute);
+        }
+        let s = self.stmt(
+            "count_write_refused",
+            &format!(
+                "SELECT (SELECT day FROM rate_counts WHERE key = ?1), \
+                 (SELECT day_rows FROM rate_counts WHERE key = ?1), {CAP_SQL}"
+            ),
+            &params,
+        )?;
+        let mut r = self
+            .row(s)
+            .await?
+            .ok_or_else(|| storage("count_write_refused", "no row"))?;
+        let day = r.opt_int()?;
+        let day_rows = r.opt_int()?;
+        let cap = r.int()?;
+        Ok(refusal(slot.day, cap, reserve, day.zip(day_rows)))
+    }
+}
+
+/// Which limit refused a capped write reserving `reserve` rows, from its stored
+/// `(day, day_rows)` (none: no row, as for a new key over the cap) and the cap. The day only
+/// when today's rows leave no room for the reservation; else the minute, also when another
+/// write moved the row on meanwhile: a 60 s retry is the safe answer, a wrong day refusal
+/// would hold the caller until midnight.
+fn refusal(day: i64, cap: i64, reserve: i64, stored: Option<(i64, i64)>) -> Counted {
+    let today = match stored {
+        Some((at, rows)) if at >= day => rows,
+        _ => 0,
+    };
+    if today.saturating_add(reserve) > cap {
+        Counted::Day
+    } else {
+        Counted::Minute
+    }
 }
 
 impl LogSink for D1Store {
     async fn store_event(&self, event: Event) -> Result<()> {
         self.append(event).await.map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refusal;
+    use plumblog_store::Counted;
+
+    #[test]
+    fn a_refusal_is_the_day_only_when_today_is_full() {
+        assert_eq!(refusal(10, 5, 1, Some((10, 5))), Counted::Day);
+        assert_eq!(
+            refusal(10, 5, 1, Some((11, 9))),
+            Counted::Day,
+            "a day stamped ahead"
+        );
+        assert_eq!(refusal(10, 0, 1, None), Counted::Day, "cap 0, no row yet");
+        // The minute refused, then another write moved the row to a new minute (n = 1).
+        assert_eq!(refusal(10, 5, 1, Some((10, 4))), Counted::Minute);
+        assert_eq!(
+            refusal(10, 5, 1, Some((9, 9))),
+            Counted::Minute,
+            "yesterday's rows"
+        );
+        assert_eq!(refusal(10, 5, 1, None), Counted::Minute);
+        // A reservation of 40: the day once fewer than 40 rows are left.
+        assert_eq!(refusal(10, 100, 40, Some((10, 61))), Counted::Day);
+        assert_eq!(refusal(10, 100, 40, Some((10, 60))), Counted::Minute);
+        assert_eq!(refusal(10, 39, 40, None), Counted::Day, "a cap under one");
     }
 }

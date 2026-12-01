@@ -68,10 +68,11 @@ test("matching ignores case and accents, d-stroke is d, and keeps the server's o
   assert.deepEqual(L.suggest(TAGS, [], "xyz"), []);
 });
 
-// slugify maps every non-Latin name to "untitled" and C, C++, C# to "c" (issue #245).
-const JAPAN = { id: 11, slug: "untitled", name: "\u65e5\u672c" };
-const TOKYO = { id: 12, slug: "untitled-2", name: "\u6771\u4eac" };
-const MOSCOW = "\u041c\u043e\u0441\u043a\u0432\u0430";
+// slugify maps every emoji-only name to "untitled" and C, C++, C# to "c"; other scripts keep
+// their letters (issue #245), so these share no slug by script alone.
+const PARTY = { id: 11, slug: "untitled", name: "\u{1f389}" };
+const CAKE = { id: 12, slug: "untitled-2", name: "\u{1f382}" };
+const BALLOON = "\u{1f388}";
 const C = { id: 13, slug: "c", name: "C" };
 
 test("typed text names an existing tag by its name only (case, accents), never by slug", () => {
@@ -79,16 +80,19 @@ test("typed text names an existing tag by its name only (case, accents), never b
   assert.equal(L.exactTag(TAGS, "Da Lat")?.id, 4);
   assert.equal(L.exactTag(TAGS, "\u0110\u00e0"), undefined);
   assert.equal(L.exactTag(TAGS, "   "), undefined);
-  assert.equal(L.exactTag([JAPAN, C], MOSCOW), undefined, "same slug \"untitled\", another name: not that tag");
-  assert.equal(L.exactTag([JAPAN, C], "C++"), undefined, "same slug \"c\", another name: not that tag");
-  assert.equal(L.exactTag([JAPAN, C], "c")?.id, 13);
-  assert.equal(L.takenBy(JAPAN, MOSCOW), "other");
+  assert.equal(L.exactTag([PARTY, C], BALLOON), undefined, "same slug \"untitled\", another name: not that tag");
+  assert.equal(L.exactTag([PARTY, C], "C++"), undefined, "same slug \"c\", another name: not that tag");
+  assert.equal(L.exactTag([PARTY, C], "c")?.id, 13);
+  assert.equal(L.takenBy(PARTY, BALLOON), "other");
   assert.equal(L.takenBy(C, "C#"), "other");
   assert.equal(L.takenBy(C, " c "), "use", "the same name holding the slug is that tag");
 });
 
-/** A server's tags behind a fake Api: GET pages them all, POST refuses a held slug with 409 as the Worker does. */
-function tagServer(tags) {
+/**
+ * A server's tags behind a fake Api: GET pages them all, POST refuses a held slug with 409 as the Worker does.
+ * `racer`: slugs another writer takes just before this create (a tag of another name holds it).
+ */
+function tagServer(tags, racer = () => false) {
   const all = tags.map((x) => ({ ...x }));
   const posts = [];
   return {
@@ -97,6 +101,7 @@ function tagServer(tags) {
     async call(method, path, body) {
       if (method === "GET") return { ok: true, value: { tags: [...all].sort((a, b) => a.name.localeCompare(b.name)), next_cursor: null } };
       posts.push(body.slug);
+      if (racer(body.slug)) all.push({ id: 900 + posts.length, slug: body.slug, name: `Racer ${posts.length}` });
       if (all.some((x) => x.slug === body.slug)) return { ok: false, error: { code: "store.conflict", status: 409, field: "slug" } };
       const made = { id: 100 + posts.length, slug: body.slug, name: body.name };
       all.push(made);
@@ -124,20 +129,29 @@ function picker(api) {
   return got;
 }
 
+test("picker: creating a tag on D1's daily limit says when it resets, not that the tag failed", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const g = picker({ call: async (method) => (method === "GET" ? { ok: true, value: { tags: [], next_cursor: null } } : { ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) });
+  await g.enter("Brand new");
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  assert.equal(g.said, tx("admin.state.daily_limit", { time }));
+  assert.deepEqual(g.picked, []);
+});
+
 test("picker: a name whose slug another tag holds never gets that tag; it offers the -2 address", async () => {
-  const api = tagServer([JAPAN, TOKYO, C]);
+  const api = tagServer([PARTY, CAKE, C]);
   const g = picker(api);
-  await g.enter(MOSCOW);
-  assert.deepEqual(g.picked, [], "\u65e5\u672c is never attached for " + MOSCOW);
-  assert.equal(g.said, tx("admin.tags.pick.slug_taken", { slug: "untitled", tag: JAPAN.name }));
+  await g.enter(BALLOON);
+  assert.deepEqual(g.picked, [], PARTY.name + " is never attached for " + BALLOON);
+  assert.equal(g.said, tx("admin.tags.pick.slug_taken", { slug: "untitled", tag: PARTY.name }));
   assert.deepEqual(g.options(), [tx("admin.tags.pick.create_at", { slug: "untitled-2" })]);
-  // Agreed: -2 is held by another name too (\u6771\u4eac), so -3, as the server suffixes a post's slug.
+  // Agreed: -2 is held by another name too (CAKE), so -3, as the server suffixes a post's slug.
   await g.enter();
   assert.deepEqual(api.posts, ["untitled", "untitled-2", "untitled-3"]);
-  assert.deepEqual(g.picked.map((x) => [x.slug, x.name]), [["untitled-3", MOSCOW]]);
+  assert.deepEqual(g.picked.map((x) => [x.slug, x.name]), [["untitled-3", BALLOON]]);
   assert.equal(g.said, "");
   // Typed again: now it names a tag, so it is picked with no create (no duplicate of the name).
-  await g.enter(MOSCOW.toLowerCase());
+  await g.enter(` ${BALLOON} `);
   assert.equal(api.posts.length, 3);
   assert.equal(g.picked.at(-1).slug, "untitled-3");
 });
@@ -164,13 +178,67 @@ test("picker: a 409 from the same name (made meanwhile) is that tag; every suffi
   api.all.push({ id: 50, slug: "go", name: "Go" });
   await g.enter("go");
   assert.deepEqual(g.picked.map((x) => x.id), [50], "never a second Go");
-  const full = tagServer([C, ...[2, 3, 4, 5, 6].map((n) => ({ id: 60 + n, slug: `c-${n}`, name: `Other ${n}` }))]);
+  const full = tagServer([C, ...[2, 3, 4, 5, 6].map((n) => ({ id: 60 + n, slug: `c-${n}`, name: `Other ${n}` }))], (slug) => /^c-[a-z0-9]{6}$/.test(slug));
   const h = picker(full);
   await h.enter("C++");
   await h.enter();
   assert.deepEqual(h.picked, []);
   assert.equal(h.said, tx("admin.tags.pick.slug_all_taken", { name: "C++" }));
-  assert.deepEqual(full.posts, ["c", "c-2", "c-3", "c-4", "c-5", "c-6"], "bounded: five suffixes");
+  assert.deepEqual(full.posts.slice(0, 6), ["c", "c-2", "c-3", "c-4", "c-5", "c-6"], "five numbered suffixes");
+  assert.equal(full.posts.length, 9, "bounded: then three random tails");
+  for (const s of full.posts.slice(6)) assert.match(s, /^c-[a-z0-9]{6}$/);
+});
+
+test("picker: a slug the server refuses (input.invalid) is one request and the plain create error", async () => {
+  const api = tagServer([]);
+  const call = api.call;
+  api.call = async (method, path, body) => {
+    if (method !== "POST") return call(method, path, body);
+    api.posts.push(body.slug);
+    return { ok: false, error: { code: "input.invalid", status: 400, field: "slug" } };
+  };
+  const g = picker(api);
+  await g.enter("\u65e5\u672c");
+  assert.equal(api.posts.length, 1);
+  assert.equal(g.said, tx("admin.tags.pick.create_failed", { name: "\u65e5\u672c" }));
+  assert.deepEqual(g.picked, []);
+  // Same when the server says 409 for another reason than a held slug: no suffix tries.
+  api.call = async (method, path, body) => {
+    if (method !== "POST") return call(method, path, body);
+    api.posts.push(body.slug);
+    return { ok: false, error: { code: "input.invalid", status: 409, field: "slug" } };
+  };
+  await g.enter("\u6771\u4eac");
+  assert.equal(api.posts.length, 2);
+  assert.equal(g.said, tx("admin.tags.pick.create_failed", { name: "\u6771\u4eac" }));
+});
+
+test("picker: non-Latin names keep their letters in the slug; one slug, one tag", async () => {
+  const api = tagServer([]);
+  const g = picker(api);
+  await g.enter("\u65e5\u672c");
+  await g.enter("\u041c\u043e\u0441\u043a\u0432\u0430");
+  assert.deepEqual(api.posts, ["\u65e5\u672c", "\u043c\u043e\u0441\u043a\u0432\u0430"]);
+  assert.equal(g.said, "");
+  // A long name is cut to the 64 chars a tag slug may have.
+  await g.enter("\u4e2d".repeat(90));
+  assert.equal([...api.posts.at(-1)].length, 64);
+});
+
+test("picker: seven emoji-only tags in a row are all created; the 7th gets a random tail (issue #245)", async () => {
+  const api = tagServer([]);
+  const g = picker(api);
+  const names = ["\u{1f389}", "\u{1f382}", "\u{1f388}", "\u{1f381}", "\u{1f384}", "\u{1f383}", "\u{1f380}", "\u{1f386}"];
+  for (const name of names) {
+    await g.enter(name);
+    // Every name after the first finds "untitled" held by another: the writer agrees to another address.
+    if (g.picked.at(-1)?.name !== name) await g.enter();
+    assert.equal(g.picked.at(-1)?.name, name, `${name} is created`);
+  }
+  const slugs = g.picked.map((x) => x.slug);
+  assert.deepEqual(slugs.slice(0, 6), ["untitled", "untitled-2", "untitled-3", "untitled-4", "untitled-5", "untitled-6"]);
+  for (const s of slugs.slice(6)) assert.match(s, /^untitled-[a-z0-9]{6}$/);
+  assert.equal(new Set(slugs).size, names.length);
 });
 
 test("the tag list stops at 10 pages of 100 and says so only when tags are left", () => {

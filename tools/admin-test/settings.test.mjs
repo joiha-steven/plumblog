@@ -65,7 +65,7 @@ const GIB = 2 ** 30;
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
-async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, areaFails = 0 } = {}) {
+async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, areaFails = 0, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
@@ -83,6 +83,7 @@ async function mount({ mod = m, settings = STORED, offline: off = false, loadFai
   const gate = new Promise((r) => (release = r));
   let loads = 0;
   const api = {
+    putBlob,
     media: async () => (mediaCalls++, { ok: true, value: { media: library, next_cursor: null } }),
     call: async (method, path, body, once) => {
       // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
@@ -577,6 +578,41 @@ test("an icon sync failure shows next to the icon field as well as under Save", 
   assert.match(s.$(".btn-row [role=status]").textContent, /home screen icons/);
 });
 
+test("an icon sync refused on D1's daily limit says when it resets, not a code", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  const s = await mount({ icons: { ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } } });
+  assert.equal(s.$("#set-site_icon-err").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+  assert.equal(s.$(".btn-row [role=status]").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+});
+
+test("an icon upload refused on D1's daily limit says when it resets, not a code", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  // happy-dom draws nothing: stand-ins for the picture and the canvas let the sync reach its upload.
+  Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() {
+      return Promise.resolve();
+    }
+  };
+  const create = document.createElement.bind(document);
+  document.createElement = (tag, ...rest) => {
+    const el = create(tag, ...rest);
+    if (tag === "canvas") Object.assign(el, { getContext: () => ({ fillRect() {}, drawImage() {} }), toBlob: (cb) => cb(new Blob(["png"])) });
+    return el;
+  };
+  try {
+    const stale = { hash: "0".repeat(64), sizes: [{ size: 180, fresh: false, src: "/icon.svg", plate: null }] };
+    const s = await mount({ icons: { ok: true, value: stale }, putBlob: async () => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) });
+    assert.equal(s.$("#set-site_icon-err").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+  } finally {
+    document.createElement = create;
+    delete globalThis.Image;
+    delete globalThis.location;
+  }
+});
+
 test("an icon sync failure beside the field goes away when a later sync succeeds", async () => {
   let fails = true;
   const s = await mount({ icons: () => (fails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: ICONS_FRESH }) });
@@ -626,7 +662,7 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
   assert.equal(s.$("#set-upload_daily_bytes").value, "");
   // No grey "2" that reads as a value: the help line names the default.
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder"), null);
-  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2 GB\.$/);
+  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2\u00a0GB\.$/);
 });
 
 test("a small use still shows, and a limit of 0 says uploads are off", async () => {
@@ -736,6 +772,24 @@ test("a save refused for too many changes says so at once with the wait, and nev
   await s.submit();
   assert.equal(s.$("#set-site_title-err").textContent, "Too many changes in a minute. Wait 42 seconds, then save again.");
   assert.deepEqual(s.onces, [true], "sent with once: the client returns the 429 instead of waiting");
+});
+
+test("a language change refused for the day's database writes says nothing was saved, the numbers and what to do", async () => {
+  const resets_at = Date.UTC(2026, 11, 2);
+  const time = new Date(resets_at).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  let s = await mount({ fail: { site_lang: { code: "settings.languages_over_d1", status: 429, estimated_rows: 11233, limit_rows: 100000, left_rows: 4000, resets_at } } });
+  s.type("site_lang", "en");
+  await s.submit();
+  assert.equal(s.$("#set-site_lang-err").textContent, `Nothing was saved. Changing the site's languages rebuilds its post lists, about 11,233 database writes, and Cloudflare's free plan allows 100,000 a day, of which about 4,000 are left today. Try again after ${time} (00:00 UTC), or move the site to the Workers Paid plan.`);
+  // More than a whole free day: no time to wait for.
+  s = await mount({ fail: { site_lang: { code: "settings.languages_over_d1", status: 429, estimated_rows: 120000, limit_rows: 100000, left_rows: 100000 } } });
+  s.type("site_lang", "en");
+  await s.submit();
+  assert.match(s.$("#set-site_lang-err").textContent, /^Nothing was saved\. .* about 120,000 database writes, more than the 100,000 .* Workers Paid plan first\.$/);
+  s = await mount({ fail: { site_lang: { code: "settings.languages_over_budget", status: 429, estimated_rows: 6000, limit_rows: 25000, left_rows: 500, resets_at } } });
+  s.type("site_lang", "en");
+  await s.submit();
+  assert.match(s.$("#set-site_lang-err").textContent, /about 6,000 database writes, and this token or account has 500 of its 25,000 left today/);
 });
 
 test("a small cap never reads as 0 (off), and a stored value the Worker ignores reads as the default", async () => {
