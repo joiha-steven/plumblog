@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { SHARD_COUNT } from "./shards.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const { NODE_TEST_CONTEXT, WORKER_TEST_SHARD, ...BASE_ENV } = process.env; // else node treats the child as a test worker
+const { NODE_TEST_CONTEXT, WORKER_TEST_SHARD, WORKER_TEST_ONLY,...BASE_ENV } = process.env; // else node treats the child as a test worker
 const runner = (fixture, env) =>
   spawnSync(process.execPath, [join(HERE, "run.mjs")], {
     encoding: "utf8",

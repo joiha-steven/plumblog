@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Tests scripts/check-mode, the --fast guard in scripts/check, and scripts/check-ci-guard. Run by scripts/check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "check-mode-test: FAIL: $1" >&2; exit 1; }
+
+# shellcheck source=scripts/check-mode
+source scripts/check-mode
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+mode() { printf '%s\n' "$@" | check_mode_of; }
+
+[ "$(mode README.md docs/a.md guides/x.md .claude/skills/s/SKILL.md)" = docs ] || fail "docs-only set is not docs"
+[ "$(mode locales/vi.toml docs/decisions/x.md)" = docs ] || fail "locales and docs are not docs"
+[ "$(mode docs/a.md crates/worker/src/lib.rs)" = code ] || fail "mixed set is not code"
+[ "$(mode scripts/check)" = code ] || fail "a script is not code"
+[ "$(mode .github/workflows/check.yml)" = code ] || fail "a workflow is not docs"
+[ "$(printf '' | check_mode_of)" = code ] || fail "an empty set is not code"
+
+sel=$(printf '%s\n' tools/worker-test/comments.test.mjs crates/worker/src/comments.rs docs/a.md | check_worker_tests_for)
+[ "$sel" = comments.test.mjs ] || fail "worker test selection gave: $sel"
+sel=$(printf '%s\n' crates/worker/src/admin/lib.rs | check_worker_tests_for)
+[ -z "$sel" ] || fail "an unrelated file selected tests: $sel"
+
+# --fast must fail loudly in CI, before it takes the lock or runs anything.
+rc=0
+CI=1 scripts/check --fast > "$tmp/out" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] || fail "--fast passed with CI set"
+grep -q -- '--fast is for local commits' "$tmp/out" || fail "--fast in CI gave no clear message"
+rc=0
+scripts/check --bogus > /dev/null 2>&1 || rc=$?
+[ "$rc" -ne 0 ] || fail "an unknown flag passed"
+
+# The CI guard: the real workflow passes; each weakening fails.
+scripts/check-ci-guard || fail "the real workflow was rejected"
+wf=.github/workflows/check.yml
+weaken() { sed "$1" "$wf" > "$tmp/wf.yml"; }
+for expr in \
+  's/run: scripts\/worker-test/run: echo skipped/' \
+  's/run: scripts\/check$/run: scripts\/check --fast/' \
+  's/run: scripts\/check$/run: cargo test/' \
+  's/shard: \[1, 2, 3, 4\]/shard: [1, 2]/' \
+  's/matrix.shard != 1/matrix.shard == 9/'; do
+  weaken "$expr"
+  cmp -s "$wf" "$tmp/wf.yml" && fail "weakening '$expr' changed nothing"
+  if scripts/check-ci-guard "$tmp/wf.yml" > /dev/null 2>&1; then fail "guard accepted '$expr'"; fi
+done
+echo "check-mode-test: ok"

@@ -3,6 +3,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# --fast (the pre-commit hook): a docs-only change skips the code steps, a code change runs only
+# the Worker tests it touches. No flag: the full suite, which CI and humans run.
+# shellcheck source=scripts/check-mode
+source scripts/check-mode
+fast=false
+for a in "$@"; do
+  case "$a" in
+    --fast) fast=true ;;
+    *) echo "check: FAIL: unknown argument $a" >&2; exit 1 ;;
+  esac
+done
+if $fast && [ -n "${CI:-}" ]; then
+  echo "check: FAIL: --fast is for local commits; CI must run the full scripts/check" >&2
+  exit 1
+fi
+
 # Queue behind other full runs on this machine (issue #119); released by the EXIT trap below.
 # shellcheck source=scripts/check-lock
 source scripts/check-lock
@@ -19,6 +35,22 @@ WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024))
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }
 
+mode=full
+worker_tests=""
+locales_touched=true
+if $fast; then
+  echo "check: fast mode (full suite runs in CI)"
+  changed=$(check_changed_paths) || fail "listing changed files"
+  mode=$(printf '%s\n' "$changed" | check_mode_of)
+  if [ "$mode" = docs ]; then
+    echo "check: skipped (docs-only change): cargo fmt, clippy and tests, wasm build, admin build, Worker and node tests; text and path rules still run"
+    printf '%s\n' "$changed" | grep -q '^locales/' || locales_touched=false
+  else
+    worker_tests=$(printf '%s\n' "$changed" | check_worker_tests_for) || fail "selecting Worker tests"
+    echo "check: code change: Worker tests limited to ${worker_tests:-none selected (the full set runs in CI)}"
+  fi
+fi
+
 # 1. Self-heal the hook so commits always run this script.
 if [ "$(git config core.hooksPath || true)" != "scripts/hooks" ]; then
   git config core.hooksPath scripts/hooks
@@ -28,12 +60,17 @@ fi
 step "check lock"
 scripts/check-lock-test || fail "check lock tests (above)"
 
+step "check mode and CI guard"
+scripts/check-mode-test || fail "check mode tests (above)"
+scripts/check-ci-guard || fail "CI no longer runs the full suite (above)"
+
 step "drill teardown"
 scripts/drill-teardown-test || fail "drill teardown tests (above)"
 
 step "admin CSS check tests"
 scripts/check-admin-css-test || fail "admin CSS check tests (above)"
 
+if [ "$mode" != docs ]; then
 step "fmt"
 cargo fmt --all --check || fail "rustfmt: run 'cargo fmt --all'"
 
@@ -49,13 +86,18 @@ cargo clippy -q -p plumblog-worker --target wasm32-unknown-unknown --all-targets
 
 step "test (all crates)"
 cargo test -q --workspace || fail "tests failed"
+fi
 
 # --- locale keys (issue #5) ---
+if $locales_touched; then
 step "locale keys"
 # Keys used by templates and code exist in en.toml; every language has the same messages.
 cargo test -q -p plumblog-i18n --test locale_keys \
   || fail "locale keys (missing, extra or wrong plural forms; list above)"
+fi
 # --- end locale keys ---
+
+if [ "$mode" != docs ]; then
 
 # --- markdown CPU budget (issue #4; gates on scaling, not wall time: issue #57) ---
 step "markdown render and strict JSON parse: linear scaling (release; budgets: scripts/perf)"
@@ -180,11 +222,18 @@ scripts/admin-build || fail "admin build (run scripts/admin-build for details)"
 
 # Own block: the real Worker over HTTP under local wrangler (about 5 s warm). Needs Node.
 step "worker integration (wrangler dev, local D1/R2)"
-scripts/worker-test --admin-prebuilt || fail "worker integration tests (run scripts/worker-test for details)"
+if ! $fast; then
+  scripts/worker-test --admin-prebuilt || fail "worker integration tests (run scripts/worker-test for details)"
+elif [ -n "$worker_tests" ]; then
+  scripts/worker-test --admin-prebuilt --only="$(printf '%s' "$worker_tests" | paste -sd, -)" || fail "worker integration tests (run scripts/worker-test for details)"
+else
+  echo "check: skipped: no Worker test file touched by this change"
+fi
 step "admin script tests (node)"
 node --test "tools/admin-test/*.test.mjs" || fail "admin script tests (run: node --test 'tools/admin-test/*.test.mjs')"
 step "theme script tests (node)"
 node --test "tools/theme-test/*.test.mjs" || fail "theme script tests (run: node --test 'tools/theme-test/*.test.mjs')"
+fi
 
 # Files git would track: tracked + untracked, minus ignored, minus deleted.
 # Written to a file first so a git failure fails the check instead of vanishing in a pipe.

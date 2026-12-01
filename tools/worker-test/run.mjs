@@ -22,14 +22,23 @@ import { parseShard, shardOf, timeOf } from "./shards.mjs";
 const shard = parseShard(process.env.WORKER_TEST_SHARD);
 const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? (shard === undefined ? 900_000 : 600_000));
 
+// WORKER_TEST_ONLY=a.test.mjs,b.test.mjs (scripts/worker-test --only, from scripts/check --fast) runs just those.
+const only = process.env.WORKER_TEST_ONLY ? process.env.WORKER_TEST_ONLY.split(",") : undefined;
+
 const dir = process.env.WORKER_TEST_DIR ?? dirname(fileURLToPath(import.meta.url));
 const files = readdirSync(dir)
   .filter((f) => f.endsWith(".test.mjs"))
   .filter((f) => shard === undefined || shardOf(f) === shard)
+  .filter((f) => only === undefined || only.includes(f))
   // Longest first (measured, shards.json), so no long file starts last and runs alone past the
   // others; ties and unmeasured files by name.
   .sort((a, b) => timeOf(b) - timeOf(a) || a.localeCompare(b))
   .map((f) => join(dir, f));
+
+if (only && files.length !== only.length) {
+  console.error(`worker-test: FAIL: --only names a file that does not exist or is not in this shard: ${only.join(", ")}`);
+  process.exit(1);
+}
 
 const concurrency = Math.max(1, availableParallelism() - 1);
 const startedAt = Date.now();
