@@ -228,9 +228,12 @@ fn check(name: &str, sql: &str, lines: &[Line]) {
     }
     // The heal's counters recount whole tables once, as the backfill does.
     let backfill = name.starts_with("backfill") || name.starts_with("heal counters");
-    // The heal read's own CTEs, each one batch of groups, materialised once.
+    // The heal read's own CTEs, each one batch of groups, materialised once; the frozen
+    // diff's, each one language, likewise.
     let ctes: &[&str] = if name.starts_with("heal read") {
         &["k", "b", "w", "s", "wt", "st"]
+    } else if name == "frozen diff" {
+        &["w", "wt", "r", "t", "g", "gt"]
     } else {
         &[]
     };
@@ -429,4 +432,25 @@ fn multilang_default_seeks_four_times() {
     assert_eq!(seeks, 4, "{detail}");
     assert!(!detail.contains("TEMP B-TREE FOR ORDER BY"), "{detail}");
     assert!(!detail.contains("SCAN posts"), "{detail}");
+}
+
+/// The budget guard's read of a frozen language's diff (`crates/worker/src/d1/frozen_diff.rs`,
+/// one per language turning on) under the same check: the published posts once, each group by
+/// seeks of `posts_group_lang`, each row by its key; no scan or range per outer row.
+#[test]
+fn frozen_diff_read_passes_the_same_check() {
+    let c = db();
+    let sql = super::frozen_diff::DIFF_SQL.replace("?1", "?");
+    let lines = plan(&c, &sql);
+    check("frozen diff", &sql, &lines);
+    for want in [
+        "SEARCH posts USING INDEX posts_by_date (status=? AND kind=?)",
+        GROUP,
+        GROUP_LANG,
+        "SEARCH s USING PRIMARY KEY (grp=? AND lang=?) LEFT-JOIN",
+        "SEARCH s USING PRIMARY KEY (grp=? AND lang=? AND tag_id=?) LEFT-JOIN",
+        "SEARCH wt USING AUTOMATIC COVERING INDEX (grp=? AND tag_id=?)",
+    ] {
+        assert!(has(&lines, want), "frozen diff: {want}");
+    }
 }

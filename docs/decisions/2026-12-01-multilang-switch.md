@@ -21,10 +21,24 @@ refuses anything else (400 `settings.multilang_invalid`).
   A language that is not in `site_languages` when by_lang comes back is dropped, as a removed
   language always was; while by_lang, removing a language still drops it. While off, editing
   `site_languages` writes no listing row and takes effect at the next flip on.
-- Budget (`lang_budget.rs`): by_lang -> off is estimated at the save's own rows. Off -> by_lang
-  is estimated, for now, like building each frozen language from nothing: an upper bound
-  (the exact diff count is follow-up work), so a large site may be refused although its diff
-  would fit.
+- Budget (`lang_budget.rs`, `d1/frozen_diff.rs`). by_lang -> off: the save (2 rows) plus one
+  `listing_frozen` mark per language; reads `listing + tag rows + counter rows` of each frozen
+  language (the trigger's drops are guarded by the mode, yet SQLite walks those rows) plus 200.
+  Off -> by_lang: per frozen language one counting read (`DIFF_SQL`, modelled on the heal's
+  `read_sql`) of what its rebuild changes: listing rows new, changed (of them, changing
+  nativeness), gone; tag rows new (of them native), changed (of them changing nativeness),
+  gone (of them native). Writes, in D1 rows: `5.5 new + 3.4 changed + 3.7 flipped + 3.5 gone`
+  per listing row, `3 new + 2 changed + 1 flipped + 2 gone + 1 per native new or gone` per tag
+  row (native rows also move the partial counter indexes), rounded up, plus 1 for the mark,
+  plus the save. Reads: `3 x published posts + 4.3 x (stored + resulting listing rows) + 2.9 x
+  (stored + resulting tag rows) + 4 per listing row and 6 per tag row changed`: every statement
+  of the rebuild reads the whole language whatever changed, so only writes shrink with the
+  diff. Factors fitted on D1's `rows_written`/`rows_read` over 36 flips (600 to 2,000 posts,
+  1 to 3 tags per post, each kind of edit alone): writes within 7%, reads within 3%;
+  `multilang-switch.test.mjs` holds them to 10% and 15% (as `lang-budget.test.mjs`).
+  The counting read costs about what the rebuild reads, so it runs only when the rebuild's
+  floor (its reads with nothing changed, from the counters) is under
+  `api::LANGUAGE_CHANGE_MAX_READS`; past it the change is refused before the read.
 - Defaults: migration 0021 stores `"by_lang"` for an existing site that uses more than one
   language (published posts or pages in two languages, or `site_languages` with a valid language
   besides the main one), `"off"` for any other existing site, and nothing for a new, empty

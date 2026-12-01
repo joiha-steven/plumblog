@@ -1,11 +1,13 @@
 //! The reads and the reservation behind the site-language budget check
 //! (`api::v1::lang_budget`): small reads (a few settings, the listing counters of the languages
 //! involved, the write counters of the day), never the posts or listing rows the change would
-//! rebuild. Each read reports D1's `rows_read`, so the caller can log what the check cost.
+//! rebuild, but `frozen_diff`, which reads a frozen language whole once. Each read reports
+//! D1's `rows_read`, so the caller can log what the check cost.
 
 use plumblog_model::Result;
 use serde_json::Value;
 
+use super::frozen_diff::{DIFF_SQL, FrozenDiff};
 use super::{D1Store, Stmt, bound, map_error, storage, text};
 
 /// The counters of the languages bound as a JSON array (?1), one row per language with any.
@@ -135,6 +137,22 @@ impl D1Store {
         Ok((out, read))
     }
 
+    /// 1 query: how the frozen language `lang`'s rows differ from what turning it on makes
+    /// ([`DIFF_SQL`]): linear in the published posts and the language's rows, so the caller
+    /// runs it only once the rebuild's own reads fit (`api::v1::lang_budget::check`).
+    pub(crate) async fn frozen_diff(&self, lang: &str) -> Result<(FrozenDiff, u64)> {
+        let s = self.stmt("lang_budget_frozen_diff", DIFF_SQL, &[text(lang)])?;
+        let (rows, read) = self.read_counted(s).await?;
+        let r = rows
+            .first()
+            .ok_or_else(|| storage("lang_budget_frozen_diff", "no row"))?;
+        let mut c = [0i64; 10];
+        for (i, v) in c.iter_mut().enumerate() {
+            *v = int_at(r, i);
+        }
+        Ok((FrozenDiff::from_columns(c), read))
+    }
+
     /// 1 query: up to [`MAX_CLASHES`] pairs of posts listed in `lang` that share a slug
     /// ([`SLUG_CLASHES`]), with the rows it read.
     pub(crate) async fn slug_clashes(&self, lang: &str) -> Result<(Vec<[i64; 2]>, u64)> {
@@ -236,6 +254,7 @@ fn int_at(r: &[Value], i: usize) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::frozen_diff::FrozenDiff;
     use super::super::reader_sql::plans::{db, plan};
 
     /// Small reads only: the counter rows of the asked languages, the home rows, and the posts
@@ -321,6 +340,195 @@ mod tests {
         // Page 9 (de, alone) is served at `/c` like post 8; page 11 is a translation of page
         // 10 (en), so not served at `/d`; the draft page 12 never.
         assert_eq!(got, [(1, 5), (3, 4), (3, 6), (4, 6), (8, 9)]);
+    }
+
+    /// The frozen-diff read: the published posts once by index, each group by seeks of
+    /// `posts_group_lang`, each wanted row by a primary key seek of the stored one, and each
+    /// stored row by one seek (a group's posts, an automatic index of the wanted tag rows):
+    /// never a scan of `posts`, `listing` or `tag_listing`, nor a range per row.
+    #[test]
+    fn frozen_diff_reads_by_index() {
+        let c = db();
+        let lines = plan(
+            &c,
+            &super::super::frozen_diff::DIFF_SQL.replace("?1", "'vi'"),
+        );
+        let all = lines.join("\n");
+        for want in [
+            "SEARCH posts USING INDEX posts_by_date (status=? AND kind=?)",
+            "SEARCH o USING INDEX posts_group_lang (translation_group=? AND lang=?)",
+            "SEARCH o USING INDEX posts_group_lang (translation_group=?)",
+            "SEARCH s USING PRIMARY KEY (grp=? AND lang=?)",
+            "SEARCH s USING PRIMARY KEY (grp=? AND lang=? AND tag_id=?)",
+            "SEARCH s USING COVERING INDEX listing_home (lang=?)",
+            "SEARCH s USING INDEX tag_listing_page (lang=?)",
+            "SEARCH pt USING PRIMARY KEY (post_id=?)",
+        ] {
+            // The stored rows' seeks end in ` LEFT-JOIN`.
+            assert!(lines.iter().any(|l| l.starts_with(want)), "{want}:\n{all}");
+        }
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("SEARCH wt USING AUTOMATIC")),
+            "{all}"
+        );
+        for l in &lines {
+            let table = l.strip_prefix("SCAN ").unwrap_or_default();
+            assert!(
+                !["posts", "listing", "tag_listing", "s", "p", "o"]
+                    .iter()
+                    .any(|t| table == *t || table.starts_with(&format!("{t} "))),
+                "{l}:\n{all}"
+            );
+        }
+    }
+
+    /// The language's listing and tag rows by key, with their values.
+    fn rows_of(c: &rusqlite::Connection, lang: &str) -> (Map, Map) {
+        let read = |sql: &str| -> Map {
+            let mut st = c.prepare(sql).unwrap();
+            st.query_map([lang], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        (
+            read(
+                "SELECT CAST(grp AS TEXT), post_id || ',' || pinned || ',' || published_at || ',' || author_id \
+                 || ',' || ifnull(series_id, '') || ',' || ifnull(series_position, '') || ',' \
+                 || native FROM listing WHERE lang = ?1",
+            ),
+            read(
+                "SELECT grp || ',' || tag_id, published_at || ',' || post_id || ',' || native \
+                 FROM tag_listing WHERE lang = ?1",
+            ),
+        )
+    }
+
+    type Map = std::collections::BTreeMap<String, String>;
+
+    /// From `before` to `after`: new, changed, changed in nativeness (the value's last field),
+    /// gone, new native, gone native.
+    fn moved(before: &Map, after: &Map) -> [i64; 6] {
+        let n = |it: usize| i64::try_from(it).unwrap();
+        let native = |v: &str| v.ends_with(",1");
+        let changed = || {
+            after
+                .iter()
+                .filter_map(|(k, v)| before.get(k).filter(|b| *b != v).map(|b| (b, v)))
+        };
+        let new = || after.iter().filter(|(k, _)| !before.contains_key(*k));
+        let gone = || before.iter().filter(|(k, _)| !after.contains_key(*k));
+        [
+            n(new().count()),
+            n(changed().count()),
+            n(changed().filter(|(b, v)| native(b) != native(v)).count()),
+            n(gone().count()),
+            n(new().filter(|(_, v)| native(v)).count()),
+            n(gone().filter(|(_, v)| native(v)).count()),
+        ]
+    }
+
+    fn diff_of(c: &rusqlite::Connection, lang: &str) -> FrozenDiff {
+        let mut st = c.prepare(super::super::frozen_diff::DIFF_SQL).unwrap();
+        let cols = st
+            .query_row([lang], |r| {
+                let mut a = [0i64; 10];
+                for (i, v) in a.iter_mut().enumerate() {
+                    *v = r.get(i)?;
+                }
+                Ok(a)
+            })
+            .unwrap();
+        FrozenDiff::from_columns(cols)
+    }
+
+    /// The `vi` listing frozen (multilang off), `edits` edits made while off (dates, tags,
+    /// trashed groups and translations, new posts), then its diff read, then turned on: the
+    /// counts are exactly the rows the rebuild inserted, changed and deleted.
+    fn frozen_after(edits: i64) -> (FrozenDiff, [i64; 10]) {
+        let c = db();
+        c.execute_batch(
+            "UPDATE posts SET series_id = NULL; \
+             INSERT INTO tags (id, slug, name) VALUES (1, 'a', 'A'), (2, 'b', 'B'), (3, 'c', 'C'); \
+             INSERT INTO post_tags SELECT id, id % 3 + 1 FROM posts; \
+             INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % 3 + 1 FROM posts WHERE id % 2 = 0; \
+             INSERT INTO settings (key, value_json, updated_at) VALUES \
+               ('site_languages', '[\"en\",\"vi\"]', 0), ('multilang', '\"by_lang\"', 0) \
+               ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; \
+             UPDATE settings SET value_json = '\"off\"' WHERE key = 'multilang';",
+        )
+        .unwrap();
+        // A quarter each: en dates (the fallback rows of vi-less groups move), vi tags
+        // swapped, groups trashed whole (their rows go) and new en posts (rows come); and as
+        // many vi drafts published (their groups' rows turn native).
+        c.execute_batch(&format!(
+            "UPDATE posts SET published_at = published_at + 1 WHERE id IN (SELECT id FROM posts \
+               WHERE lang = 'en' AND status = 'published' ORDER BY id LIMIT {q}); \
+             DELETE FROM post_tags WHERE post_id IN (SELECT id FROM posts WHERE lang = 'vi' \
+               AND status = 'published' ORDER BY id DESC LIMIT {q}); \
+             UPDATE posts SET status = 'trashed', trashed_from = 'published' \
+               WHERE translation_group IN (SELECT translation_group FROM posts \
+               WHERE status = 'published' ORDER BY translation_group LIMIT {q} OFFSET 300); \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {r}) \
+               INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at) \
+               SELECT 90000 + i, 'post', 90000 + i, 'en', 'n' || i, 'published', i, 1, 't', \
+               'm', 'h', i, i FROM n WHERE {r} > 0; \
+             INSERT INTO post_tags SELECT id, 1 FROM posts WHERE id > 90000; \
+             UPDATE posts SET status = 'published' WHERE id IN (SELECT id FROM posts \
+               WHERE lang = 'vi' AND status = 'draft' ORDER BY id LIMIT {q});",
+            q = edits / 4,
+            r = edits - 3 * (edits / 4),
+        ))
+        .unwrap();
+        let diff = diff_of(&c, "vi");
+        let (rows, tags) = rows_of(&c, "vi");
+        c.execute_batch("UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';")
+            .unwrap();
+        let (rows2, tags2) = rows_of(&c, "vi");
+        let lm = moved(&rows, &rows2);
+        let tm = moved(&tags, &tags2);
+        assert_eq!(
+            diff_of(&c, "vi"),
+            FrozenDiff::default(),
+            "right after: nothing left to change"
+        );
+        (
+            diff,
+            [
+                lm[0], lm[1], lm[2], lm[3], tm[0], tm[4], tm[1], tm[2], tm[3], tm[5],
+            ],
+        )
+    }
+
+    #[test]
+    fn frozen_diff_counts_the_rows_the_rebuild_rewrites() {
+        let mut last = 0;
+        for edits in [0, 10, 40, 200] {
+            let (d, moved) = frozen_after(edits);
+            assert_eq!(d.columns(), moved, "{edits} edits: {d:?}");
+            if edits == 200 {
+                // Every kind but a tag row changing nativeness in place (a group's post
+                // changes, so its tags move to other keys).
+                let some = [0, 1, 2, 3, 4, 5, 6, 8, 9];
+                assert!(
+                    some.iter().all(|i| moved[*i] > 0),
+                    "every kind of change: {moved:?}"
+                );
+            }
+            if edits == 0 {
+                assert_eq!(moved, [0; 10]);
+                assert_eq!(d.rows(), 1, "nothing to write but the mark");
+            }
+            assert!(
+                d.rows() > last || edits == 0,
+                "{edits} edits: {} after {last}",
+                d.rows()
+            );
+            last = d.rows();
+        }
     }
 
     /// Posts already written in a language being added count, though no counter has them yet.

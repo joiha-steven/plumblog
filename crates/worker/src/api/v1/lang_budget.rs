@@ -3,7 +3,8 @@
 //! migration 0019 build or delete that language's listing in the same statement: thousands of
 //! rows on a large site, more than a caller's daily budget or the Free plan's day can hold. So
 //! before the save, the rows it would write are estimated from the listing counters (small
-//! reads, never the posts), and a change that does not fit is refused with nothing written.
+//! reads, never the posts; a frozen language listed again also by one read of its diff,
+//! `d1::frozen_diff`), and a change that does not fit is refused with nothing written.
 //! Turning `multilang` off is also refused while two posts listed in the main language share
 //! a slug (off serves them all at `/<slug>`).
 
@@ -13,12 +14,9 @@ use plumblog_syslog::EventKind;
 
 use super::{DAY_MS, Principal, caller_key, daily_rows_setting, day_exempt};
 use crate::api::Ctx;
-use crate::d1::{DayUsage, LangCounters};
+use crate::d1::{DayUsage, FrozenDiff, LangCounters, SAVE_ROWS};
 use crate::pages::reader_db::{MULTILANG_KEY, SITE_LANG_KEY, SITE_LANGUAGES_KEY, parse_settings};
 use plumblog_model::api::Multilang;
-
-/// Rows the save writes besides the listing: the settings row and the version bump.
-const SAVE_ROWS: i64 = 2;
 
 /// D1 rows that building one language's listing writes, from the counters of a language
 /// already listed (the triggers' `INSERT ... SELECT`s, migration 0019). D1 bills an inserted
@@ -68,6 +66,18 @@ pub fn add_reads(c: &LangCounters) -> i64 {
 pub fn remove_rows(c: &LangCounters) -> i64 {
     c.listed + c.tag_rows + 1 + c.authors + c.series + c.tags
 }
+
+/// D1 rows that freezing a language reads (multilang off): the settings trigger's drops are
+/// guarded by the mode, yet SQLite still walks the language's rows and counters for them
+/// (measured, tools/worker-test/multilang-switch.test.mjs); nothing is written but its mark.
+#[must_use]
+pub fn freeze_reads(c: &LangCounters) -> i64 {
+    c.listed + c.tag_rows + 1 + c.authors + c.series + c.tags
+}
+
+/// What a save that freezes languages reads besides them (the settings, the language list and
+/// the other statements of the trigger, measured at 190 to 220 whatever the site's size).
+const FREEZE_SAVE_READS: i64 = 200;
 
 /// What a change does to the listed languages.
 #[derive(Debug, PartialEq, Eq)]
@@ -119,46 +129,85 @@ pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Ch
     }
 }
 
+/// The added languages that are frozen (built, kept while multilang was off): listed again,
+/// each is made right as a diff, so its cost is its [`FrozenDiff`].
+#[must_use]
+pub fn frozen_added(change: &Change, counters: &[(String, LangCounters)]) -> Vec<String> {
+    change
+        .added
+        .iter()
+        .filter(|l| counters.iter().any(|(c, n)| c == *l && n.built && n.frozen))
+        .cloned()
+        .collect()
+}
+
 /// Rows the change writes: each added language from `reference`'s counters, each dropped one
-/// from its own; a language the triggers would skip (already built, or never built) costs 0,
-/// and so does one frozen instead of dropped (multilang off). A frozen language listed again
-/// is made right as a diff; until that diff is counted it is estimated like a build (an upper
-/// bound when few posts changed while it was frozen).
+/// from its own; a language the triggers would skip (already built, or never built) costs 0.
+/// A language frozen instead of dropped (multilang off) costs its `listing_frozen` mark; a
+/// frozen language listed again costs its diff (`diffs`, [`FrozenDiff::rows`]), or a build
+/// from nothing (an upper bound) when its diff was not read.
 #[must_use]
 pub fn estimate(
     change: &Change,
     reference: &LangCounters,
     counters: &[(String, LangCounters)],
+    diffs: &[(String, FrozenDiff)],
 ) -> i64 {
     let of = |l: &str| counters.iter().find(|(c, _)| c == l).map(|(_, c)| *c);
+    let diff = |l: &str| diffs.iter().find(|(c, _)| c == l).map(|(_, d)| *d);
     let added: i64 = change
         .added
         .iter()
         .filter(|l| !of(l).is_some_and(|c| c.built && !c.frozen))
-        .map(|_| add_rows(reference))
+        .map(|l| match (of(l), diff(l)) {
+            (Some(c), Some(d)) if c.frozen => d.rows(),
+            _ => add_rows(reference),
+        })
         .sum();
     let removed: i64 = change
         .removed
         .iter()
-        .filter_map(|l| of(l).filter(|c| c.built && !change.freezes))
-        .map(|c| remove_rows(&c))
+        .filter_map(|l| of(l).filter(|c| c.built))
+        .map(|c| if change.freezes { 1 } else { remove_rows(&c) })
         .sum();
     added + removed + SAVE_ROWS
 }
 
-/// Rows the change's one statement reads, adds only: a dropped language reads about the rows it
-/// deletes, which the write limits already bound. 0 when nothing is built.
+/// Rows the change's one statement reads: a dropped language reads about the rows it deletes,
+/// which the write limits already bound, so it is not counted; a frozen one [`freeze_reads`]. A
+/// frozen language listed again reads its whole language plus its diff's triggers
+/// ([`FrozenDiff::reads`]; nothing changed when its diff was not read: the floor). 0 when
+/// nothing is built.
 #[must_use]
 pub fn estimate_reads(
     change: &Change,
     reference: &LangCounters,
     counters: &[(String, LangCounters)],
+    diffs: &[(String, FrozenDiff)],
 ) -> i64 {
-    let built = |l: &str| counters.iter().any(|(c, n)| c == l && n.built && !n.frozen);
-    let added = change.added.iter().filter(|l| !built(l)).count();
-    i64::try_from(added)
-        .unwrap_or(i64::MAX)
-        .saturating_mul(add_reads(reference))
+    let of = |l: &str| counters.iter().find(|(c, _)| c == l).map(|(_, c)| *c);
+    let diff = |l: &str| diffs.iter().find(|(c, _)| c == l).map(|(_, d)| *d);
+    let frozen: i64 = change
+        .removed
+        .iter()
+        .filter_map(|l| of(l).filter(|c| c.built && change.freezes))
+        .map(|c| freeze_reads(&c))
+        .reduce(|a, b| a + b)
+        .map_or(0, |n| n + FREEZE_SAVE_READS);
+    change
+        .added
+        .iter()
+        .filter(|l| !of(l).is_some_and(|c| c.built && !c.frozen))
+        .map(|l| match of(l) {
+            // No diff read yet: the rebuild's floor, its whole language read once.
+            Some(c) if c.built && c.frozen => {
+                diff(l)
+                    .unwrap_or_default()
+                    .reads(reference.site_posts, c.listed, c.tag_rows)
+            }
+            _ => add_reads(reference),
+        })
+        .fold(frozen, i64::saturating_add)
 }
 
 /// The limit a change passed, with its numbers.
@@ -205,7 +254,8 @@ fn cap_of(stored: &[(String, String)]) -> i64 {
 
 /// Before `key` becomes `value` (`None`: deleted): refuses a site-language change whose
 /// listing rebuild would not fit in what is left today, before any write. Costs 1 read for any
-/// `site_lang`/`site_languages` save and 2 more when the listed languages change; an allowed
+/// `site_lang`/`site_languages` save and 2 more when the listed languages change, plus one per
+/// frozen language listed again (its diff, about as large as its rebuild's reads); an allowed
 /// change by a day-capped caller also reserves its estimate in one atomic update, traded for
 /// its real rows after the request (`settle_writes`).
 ///
@@ -239,36 +289,41 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
     if ch.added.is_empty() && ch.removed.is_empty() {
         return Ok(());
     }
-    // The reference for an added language: the current default, always built.
-    let reference_lang = parse_settings(&langs).lang;
-    let mut wanted = ch.added.clone();
-    wanted.extend(ch.removed.iter().cloned());
-    wanted.push(reference_lang.clone());
-    let (counters, r) = ctx.store.lang_counters(&wanted).await?;
+    let (counters, reference, r) = read_counters(ctx, &ch, &parse_settings(&langs).lang).await?;
     read += r;
-    let reference = counters
-        .iter()
-        .find(|(l, _)| *l == reference_lang)
-        .map(|(_, c)| *c)
-        .unwrap_or_default();
-    let rows = estimate(&ch, &reference, &counters);
-    let reads = estimate_reads(&ch, &reference, &counters);
     let caller = caller_key(p)?;
+    // Reads first: no day helps, and nothing is reserved yet. A frozen language's rebuild
+    // reads its whole language whatever changed, so its diff (a read about as large) is read
+    // only when that floor fits: the estimate's own read stays under the limit too.
+    let floor = estimate_reads(&ch, &reference, &counters, &[]);
+    if floor > api::LANGUAGE_CHANGE_MAX_READS {
+        let summary = format!(
+            "added={:?} removed={:?} estimated_reads={floor} (before the diff) rows_read={read}",
+            ch.added, ch.removed
+        );
+        return Err(reads_refused(ctx, p, (&caller, key, &summary), floor, &ch).await);
+    }
+    let (diffs, r) = read_diffs(ctx, &ch, &counters).await?;
+    read += r;
+    let rows = estimate(&ch, &reference, &counters, &diffs);
+    let reads = estimate_reads(&ch, &reference, &counters, &diffs);
     let day = ctx.now.div_euclid(DAY_MS);
     let (usage, r) = ctx.store.day_usage(&caller, day).await?;
     read += r;
     let cap = (!day_exempt(p)).then(|| cap_of(&stored));
     let summary = format!(
-        "added={:?} removed={:?} estimated_rows={rows} estimated_reads={reads} spent_today={} caller_today={:?} cap={cap:?} rows_read={read}",
-        ch.added, ch.removed, usage.spent, usage.caller
+        "added={:?} removed={:?} frozen_diffs={:?} estimated_rows={rows} estimated_reads={reads} spent_today={} caller_today={:?} cap={cap:?} rows_read={read}",
+        ch.added,
+        ch.removed,
+        diffs
+            .iter()
+            .map(|(l, d)| (l, d.columns()))
+            .collect::<Vec<_>>(),
+        usage.spent,
+        usage.caller
     );
-    // Reads first: no day helps, and nothing is reserved yet.
     if reads > api::LANGUAGE_CHANGE_MAX_READS {
-        worker::console_log!(
-            "[{rid}] lang_budget refused {} {summary}",
-            ErrorCode::LanguagesOverReads.as_str()
-        );
-        return Err(reads_refused(ctx, p, &caller, key, reads, &ch).await);
+        return Err(reads_refused(ctx, p, (&caller, key, &summary), reads, &ch).await);
     }
     let mut refused = over(rows, &usage, cap);
     if refused.is_none()
@@ -316,6 +371,41 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
     Err(e)
 }
 
+/// The counters of the languages `ch` adds or drops and of `reference_lang` (the current
+/// default, always built: an added language's reference), that one's, and the rows read.
+async fn read_counters(
+    ctx: &Ctx,
+    ch: &Change,
+    reference_lang: &str,
+) -> Result<(Vec<(String, LangCounters)>, LangCounters, u64)> {
+    let mut wanted = ch.added.clone();
+    wanted.extend(ch.removed.iter().cloned());
+    wanted.push(reference_lang.to_owned());
+    let (counters, read) = ctx.store.lang_counters(&wanted).await?;
+    let reference = counters
+        .iter()
+        .find(|(l, _)| *l == reference_lang)
+        .map(|(_, c)| *c)
+        .unwrap_or_default();
+    Ok((counters, reference, read))
+}
+
+/// The diff of each frozen language `ch` lists again (one read each), and the rows read.
+async fn read_diffs(
+    ctx: &Ctx,
+    ch: &Change,
+    counters: &[(String, LangCounters)],
+) -> Result<(Vec<(String, FrozenDiff)>, u64)> {
+    let mut diffs = Vec::new();
+    let mut read = 0;
+    for l in frozen_added(ch, counters) {
+        let (d, r) = ctx.store.frozen_diff(&l).await?;
+        read += r;
+        diffs.push((l, d));
+    }
+    Ok((diffs, read))
+}
+
 /// Whether the save turns `multilang` from `by_lang` to off (a bad value or a delete is off).
 #[must_use]
 pub fn turns_off(stored: &[(String, String)], key: &str, value: Option<&str>) -> bool {
@@ -349,15 +439,20 @@ async fn refuse_slug_clashes(ctx: &Ctx, lang: &str) -> Result<u64> {
     .with_pairs("clashes", pairs))
 }
 
-/// The refusal of a change whose rebuild reads more than one save may, logged like the others.
+/// The refusal of a change whose rebuild reads more than one save may, logged like the others
+/// (`summary`: the numbers for the Worker log).
 async fn reads_refused(
     ctx: &Ctx,
     p: &Principal,
-    caller: &str,
-    key: &str,
+    (caller, key, summary): (&str, &str, &str),
     reads: i64,
     ch: &Change,
 ) -> Error {
+    worker::console_log!(
+        "[{}] lang_budget refused {} {summary}",
+        ctx.request_id.as_str(),
+        ErrorCode::LanguagesOverReads.as_str()
+    );
     let o = Over {
         code: ErrorCode::LanguagesOverReads,
         limit: api::LANGUAGE_CHANGE_MAX_READS,
@@ -489,32 +584,97 @@ mod tests {
         // The main language still moves while off.
         let c = change(&off, "site_lang", Some(r#""en""#));
         assert_eq!((c.added, c.removed), (langs(&["en"]), langs(&["vi"])));
-        // Off freezes those languages: nothing dropped, only the save.
+        // Off freezes those languages: nothing dropped, the save and a mark each.
         let drop = change(&on, "multilang", Some(r#""off""#));
         assert!(drop.freezes);
         let counters = vec![("en".to_owned(), FR), ("fr".to_owned(), FR)];
-        assert_eq!(estimate(&drop, &FR, &counters), SAVE_ROWS);
-        assert_eq!(estimate_reads(&drop, &FR, &counters), 0);
+        assert_eq!(estimate(&drop, &FR, &counters, &[]), SAVE_ROWS + 2);
+        assert_eq!(
+            estimate_reads(&drop, &FR, &counters, &[]),
+            2 * freeze_reads(&FR) + FREEZE_SAVE_READS
+        );
         // ...while removing a language stays a drop when by_lang.
         let removed = change(&on, "site_languages", Some(r#"["vi","en"]"#));
         assert!(!removed.freezes);
         assert_eq!(
-            estimate(&removed, &FR, &counters),
+            estimate(&removed, &FR, &counters, &[]),
             remove_rows(&FR) + SAVE_ROWS
         );
-        // Back on: frozen languages are estimated like a build (bound), never built ones too.
+        // Back on: a frozen language costs its diff (here nothing changed: its mark), else
+        // a build (the bound, before its diff is read); a never built one a build.
         let add = change(&off, "multilang", Some(r#""by_lang""#));
         let frozen = LangCounters { frozen: true, ..FR };
         let counters = vec![("en".to_owned(), frozen), ("fr".to_owned(), frozen)];
+        let same = FrozenDiff::default();
+        let diffs = vec![("en".to_owned(), same), ("fr".to_owned(), same)];
+        assert_eq!(estimate(&add, &FR, &counters, &diffs), 2 + SAVE_ROWS);
         assert_eq!(
-            estimate(&add, &FR, &counters),
+            estimate(&add, &FR, &counters, &[]),
             2 * add_rows(&FR) + SAVE_ROWS
         );
-        assert_eq!(estimate_reads(&add, &FR, &counters), 2 * add_reads(&FR));
-        assert_eq!(estimate(&add, &FR, &[]), 2 * add_rows(&FR) + SAVE_ROWS);
+        assert_eq!(
+            estimate_reads(&add, &FR, &counters, &diffs),
+            2 * same.reads(FR.site_posts, FR.listed, FR.tag_rows)
+        );
+        assert_eq!(
+            estimate_reads(&add, &FR, &counters, &[]),
+            estimate_reads(&add, &FR, &counters, &diffs),
+            "the floor before the diff is the unchanged diff's"
+        );
+        assert_eq!(frozen_added(&add, &counters), langs(&["en", "fr"]));
+        assert_eq!(estimate(&add, &FR, &[], &[]), 2 * add_rows(&FR) + SAVE_ROWS);
         let edit = change(&off, "site_languages", Some(r#"["vi","de"]"#));
-        assert_eq!(estimate(&edit, &FR, &[]), SAVE_ROWS, "0 listing rows");
-        assert_eq!(estimate_reads(&edit, &FR, &[]), 0);
+        assert_eq!(estimate(&edit, &FR, &[], &[]), SAVE_ROWS, "0 listing rows");
+        assert_eq!(estimate_reads(&edit, &FR, &[], &[]), 0);
+    }
+
+    /// Turning on costs each frozen language's diff: about nothing after no edit, more with
+    /// every edit made while off, and far under a build from nothing for a few.
+    #[test]
+    fn the_turn_on_estimate_grows_with_the_diff() {
+        let off = rows(&[
+            ("site_languages", r#"["en","vi","fr"]"#),
+            ("multilang", r#""off""#),
+        ]);
+        let add = change(&off, "multilang", Some(r#""by_lang""#));
+        let frozen = LangCounters { frozen: true, ..FR };
+        let counters = vec![("vi".to_owned(), frozen), ("fr".to_owned(), frozen)];
+        // `n` edits in vi, each a changed listing row with its 3 tag rows, and a new post.
+        let diff = |n: i64| FrozenDiff {
+            rows_changed: n,
+            tags_changed: 3 * n,
+            rows_new: n / 10,
+            tags_new: 3 * (n / 10),
+            ..FrozenDiff::default()
+        };
+        let at = |n: i64| {
+            let diffs = vec![
+                ("vi".to_owned(), diff(n)),
+                ("fr".to_owned(), FrozenDiff::default()),
+            ];
+            (
+                estimate(&add, &FR, &counters, &diffs),
+                estimate_reads(&add, &FR, &counters, &diffs),
+            )
+        };
+        assert_eq!(at(0).0, SAVE_ROWS + 2, "the save and two marks");
+        let mut last = at(0);
+        for n in [1, 10, 100, 1_000] {
+            let now = at(n);
+            assert!(
+                now.0 > last.0 && now.1 > last.1,
+                "{n}: {now:?} after {last:?}"
+            );
+            last = now;
+        }
+        assert!(at(10).0 * 50 < 2 * add_rows(&FR), "{:?}", at(10));
+        // Reads barely move: the rebuild reads its whole language whatever changed.
+        assert!(
+            at(10).1 < at(0).1 + at(0).1 / 50,
+            "{:?} {:?}",
+            at(10),
+            at(0)
+        );
     }
 
     /// Only `by_lang` -> off checks slugs: not a save that stays on or off, not other keys.
@@ -554,7 +714,7 @@ mod tests {
         };
         let counters = vec![("fr".to_owned(), FR)];
         assert_eq!(
-            estimate(&drop, &FR, &counters),
+            estimate(&drop, &FR, &counters, &[]),
             remove_rows(&FR) + SAVE_ROWS
         );
         let add = Change {
@@ -562,10 +722,10 @@ mod tests {
             removed: vec![],
             freezes: false,
         };
-        assert_eq!(estimate(&add, &FR, &[]), add_rows(&FR) + SAVE_ROWS);
+        assert_eq!(estimate(&add, &FR, &[], &[]), add_rows(&FR) + SAVE_ROWS);
         // A language the triggers skip costs nothing: built already, or never built.
-        assert_eq!(estimate(&add, &FR, &counters), SAVE_ROWS);
-        assert_eq!(estimate(&drop, &FR, &[]), SAVE_ROWS);
+        assert_eq!(estimate(&add, &FR, &counters, &[]), SAVE_ROWS);
+        assert_eq!(estimate(&drop, &FR, &[], &[]), SAVE_ROWS);
     }
 
     /// Reads grow with the site, one term per row kind the rebuild touches; only an added
@@ -582,9 +742,9 @@ mod tests {
             removed: langs(&["vi"]),
             freezes: false,
         };
-        assert_eq!(estimate_reads(&add, &FR, &[]), 2 * add_reads(&FR));
+        assert_eq!(estimate_reads(&add, &FR, &[], &[]), 2 * add_reads(&FR));
         let built = vec![("fr".to_owned(), FR)];
-        assert_eq!(estimate_reads(&add, &FR, &built), add_reads(&FR));
+        assert_eq!(estimate_reads(&add, &FR, &built, &[]), add_reads(&FR));
         let scaled = |k: i64| LangCounters {
             listed: FR.listed * k,
             in_series: FR.in_series * k,

@@ -1,14 +1,20 @@
 //! Migrations 0019 and 0021 at size: wall time, SQLite VM steps and rows written of applying
 //! 0019, of re-running it on a migrated database, of adding a site language, of one publish,
-//! then of applying 0021 and flipping multilang off and back on, on real SQLite without
-//! ANALYZE (like D1). Ignored: it takes minutes and its numbers are for reading, not gating
-//! (the plans that keep them low are asserted in `plan`). Run:
+//! then of applying 0021 and flipping multilang off and back on, then off and on again after
+//! N edits while off (N = 0, 10, 1% and 10% of the posts: titles, tags, new posts, deleted
+//! posts), on real SQLite without ANALYZE (like D1). Next to each flip, the Worker's budget
+//! estimate (`frozen_diff`, `crates/worker/src/api/v1/lang_budget.rs`) in D1 rows: D1 bills an
+//! index entry as a row, so it runs above SQLite's `written` (rows changed); `guard read` is
+//! the estimate's own read, one per frozen language. Ignored: it takes minutes and its numbers
+//! are for reading, not gating (the plans that keep them low are asserted in `plan`; the
+//! estimate is held to D1's own numbers in tools/worker-test/multilang-switch.test.mjs). Run:
 //!
 //! `cargo test --release -p plumblog-cli --test cloudflare listing::scale -- --ignored --nocapture`
 //!
 //! `LISTING_SCALE_N=1700,8500` picks the sizes; `LISTING_0019=<file>` times another version of
 //! the migration (e.g. `git show <rev>:migrations/0019_listing.sql`).
 
+use super::frozen_diff::{DIFF_SQL, FrozenDiff, SAVE_ROWS};
 use super::plan::statements;
 use super::rule::{db_until, migration_sql};
 use rusqlite::{Connection, StatementStatus};
@@ -87,6 +93,85 @@ const PUBLISH: &str = "\
       VALUES (900000, 'post', 900000, 'en', 'new', 'published', 1, 1, 't', 'm', 'h', 1, 1); \
     INSERT INTO post_tags (post_id, tag_id) VALUES (900000, 1), (900000, 2), (900000, 3);";
 
+/// `n` edits while off, a quarter each (posts from `from`, ids from `new` for new ones): titles
+/// (no listing row moves), tags swapped, new posts in new groups (every third in vi), posts
+/// deleted with their tags.
+fn edits(n: usize, from: usize, new: usize) -> String {
+    let q = n / 4;
+    let add = n - 3 * q;
+    format!(
+        "UPDATE posts SET title = title || '!' WHERE id IN \
+           (SELECT id FROM posts WHERE id >= {from} ORDER BY id LIMIT {q}); \
+         DELETE FROM post_tags WHERE post_id IN \
+           (SELECT id FROM posts WHERE id >= {from} ORDER BY id LIMIT {q} OFFSET {q}); \
+         INSERT OR IGNORE INTO post_tags SELECT id, (id * 3) % 50 + 1 FROM posts \
+           WHERE id IN (SELECT id FROM posts WHERE id >= {from} ORDER BY id LIMIT {q} OFFSET {q}); \
+         WITH RECURSIVE k(i) AS (SELECT {new} UNION ALL SELECT i + 1 FROM k WHERE i < {new} + {add} - 1) \
+           INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+           author_id, title, markdown, html, created_at, updated_at) \
+           SELECT i, 'post', i, CASE WHEN i % 3 = 0 THEN 'vi' ELSE 'en' END, 'n' || i, \
+           'published', i * 1000, 1, 't', 'm', 'h', i, i FROM k WHERE {add} > 0; \
+         INSERT OR IGNORE INTO post_tags SELECT id, id % 50 + 1 FROM posts \
+           WHERE id >= {new} AND id < {new} + {add}; \
+         DELETE FROM post_tags WHERE post_id IN \
+           (SELECT id FROM posts WHERE id >= {from} ORDER BY id LIMIT {q} OFFSET 2 * {q}); \
+         DELETE FROM posts WHERE id IN \
+           (SELECT id FROM posts WHERE id >= {from} ORDER BY id LIMIT {q} OFFSET 2 * {q});"
+    )
+}
+
+/// Languages frozen now: turning off writes the save and a mark for each.
+fn frozen(conn: &Connection) -> i64 {
+    conn.query_row("SELECT COUNT(*) FROM listing_frozen", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// The guard's read for each frozen language, timed like [`timed`]: ms, VM steps, and the
+/// estimate of the flip on (D1 rows written and read: the save, then each language's diff).
+fn guard(conn: &Connection) -> (u128, i64, i64, i64) {
+    let langs: Vec<String> = conn
+        .prepare("SELECT lang FROM listing_frozen ORDER BY lang")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let posts: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM posts WHERE status = 'published' AND kind = 'post'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let t = Instant::now();
+    let (mut steps, mut rows, mut reads) = (0, SAVE_ROWS, 0);
+    for lang in &langs {
+        let mut st = conn.prepare(DIFF_SQL).unwrap();
+        let d = st
+            .query_row([lang], |r| {
+                let mut c = [0i64; 10];
+                for (i, v) in c.iter_mut().enumerate() {
+                    *v = r.get(i)?;
+                }
+                Ok(FrozenDiff::from_columns(c))
+            })
+            .unwrap();
+        steps += i64::from(st.get_status(StatementStatus::VmStep));
+        let (stored, tags): (i64, i64) = conn
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM listing WHERE lang = ?1), \
+                 (SELECT COUNT(*) FROM tag_listing WHERE lang = ?1)",
+                [lang],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(d.columns().len(), 10);
+        rows += d.rows();
+        reads += d.reads(posts, stored, tags);
+    }
+    (t.elapsed().as_millis(), steps, rows, reads)
+}
+
 #[test]
 #[ignore = "minutes of SQLite; prints numbers, run by hand"]
 fn listing_migration_at_size() {
@@ -100,8 +185,8 @@ fn listing_migration_at_size() {
         .map(|s| s.trim().parse().unwrap())
         .collect();
     println!(
-        "{:>7} {:<16} {:>9} {:>13} {:>9}  slowest statement",
-        "posts", "step", "ms", "VM steps", "written"
+        "{:>7} {:<22} {:>9} {:>13} {:>9} {:>9} {:>9}  slowest statement",
+        "posts", "step", "ms", "VM steps", "written", "est rows", "est reads"
     );
     let later: String = ["0020_spring_width_px.sql", "0021_multilang.sql"]
         .map(migration_sql)
@@ -121,7 +206,38 @@ fn listing_migration_at_size() {
             ("multilang on", MULTILANG_ON),
         ] {
             let (ms, steps, written, worst, what) = timed(&conn, run);
-            println!("{n:>7} {step:<16} {ms:>9} {steps:>13} {written:>9}  {worst} ms: {what}");
+            // Turning off writes the save and a mark per language it freezes.
+            let est = if step == "multilang off" {
+                format!("{:>9} {:>9}", SAVE_ROWS + frozen(&conn), "")
+            } else {
+                format!("{:>9} {:>9}", "", "")
+            };
+            println!(
+                "{n:>7} {step:<22} {ms:>9} {steps:>13} {written:>9} {est}  {worst} ms: {what}"
+            );
+        }
+        let mut new = 1_000_000;
+        for (i, k) in [0, 10, n / 100, n / 10].into_iter().enumerate() {
+            let (ms, steps, written, ..) = timed(&conn, MULTILANG_OFF);
+            let est = SAVE_ROWS + frozen(&conn);
+            println!(
+                "{n:>7} {:<22} {ms:>9} {steps:>13} {written:>9} {est:>9}",
+                "multilang off"
+            );
+            conn.execute_batch(&edits(k, 10 + i * (n / 8), new))
+                .unwrap();
+            new += k;
+            let (ms, steps, rows, reads) = guard(&conn);
+            println!(
+                "{n:>7} {:<22} {ms:>9} {steps:>13} {:>9} {rows:>9} {reads:>9}",
+                format!("guard read, {k} edits"),
+                ""
+            );
+            let (ms, steps, written, worst, what) = timed(&conn, MULTILANG_ON);
+            println!(
+                "{n:>7} {:<22} {ms:>9} {steps:>13} {written:>9} {rows:>9} {reads:>9}  {worst} ms: {what}",
+                format!("on after {k} edits")
+            );
         }
     }
 }

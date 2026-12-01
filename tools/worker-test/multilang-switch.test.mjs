@@ -4,7 +4,8 @@
 // makes them right as a diff, equal to a fresh build, and the stored `site_languages` never
 // changes. Turning off is refused while two posts listed in
 // the main language share a slug (off serves them all at `/<slug>`), naming the pairs. A
-// writer may not change it. Fixture: 600 posts in en+vi groups, three site languages.
+// writer may not change it. The budget guard's estimate of each flip (crates/worker/src/d1/
+// frozen_diff.rs) is held to the rows D1 wrote and read, after no edit and after edits. Fixture: 600 posts in en+vi groups, three site languages.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -86,6 +87,24 @@ function saveCost(log) {
   return { written: Number(m[1]), read: Number(m[2]) };
 }
 
+/** The budget line of a flip: `lang_budget allowed ... estimated_rows=N estimated_reads=E ...`. */
+function budgetLine(log) {
+  const m = log.match(/lang_budget allowed[^\n]* estimated_rows=(\d+) estimated_reads=(\d+)/);
+  assert.ok(m, `a lang_budget line in:\n${log}`);
+  return { rows: Number(m[1]), reads: Number(m[2]) };
+}
+
+/** The guard's estimate against what D1 billed for the save, as tools/worker-test/lang-budget.test.mjs holds it: writes within 10%, reads within 15%. */
+function assertEstimate(log, what) {
+  const est = budgetLine(log);
+  const got = saveCost(log);
+  const off = (e, g) => Math.abs(e - g) / Math.max(g, 1);
+  console.log(`${what}: estimated ${est.rows} rows written, D1 ${got.written} (${(off(est.rows, got.written) * 100).toFixed(1)}% off); estimated ${est.reads} read, D1 ${got.read} (${(off(est.reads, got.read) * 100).toFixed(1)}% off)`);
+  assert.ok(off(est.rows, got.written) <= 0.1, `${what}: rows ${est.rows} vs ${got.written}`);
+  assert.ok(off(est.reads, got.read) <= 0.15, `${what}: reads ${est.reads} vs ${got.read}`);
+  return got;
+}
+
 let built;
 test("the setting reads back and only the two words are stored", async () => {
   built = tables();
@@ -132,7 +151,7 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
 
   const off = await logged(() => call("PUT", "multilang", "off"), /d1\.batch put_setting/);
   assert.equal(off.out.status, 204, off.out.raw);
-  const offCost = saveCost(off.log);
+  const offCost = assertEstimate(off.log, "multilang off, 600 posts");
   assert.deepEqual(tables(), built, "nothing dropped: vi and fr frozen");
   assert.ok(offCost.written <= 4, `the setting, the version and two frozen marks: ${off.log}`);
   assert.deepEqual(w.query("SELECT lang FROM listing_frozen ORDER BY lang"), [{ lang: "fr" }, { lang: "vi" }]);
@@ -159,7 +178,7 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
 
   const on = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
   assert.equal(on.out.status, 204, on.out.raw);
-  const onCost = saveCost(on.log);
+  const onCost = assertEstimate(on.log, "multilang on after 6 edits");
   // A fresh build of the edited site: the tables emptied, then the same list saved with other
   // spacing, so the settings trigger builds every language from nothing (none has a home row).
   const diffed = tables();
@@ -202,4 +221,37 @@ test("the reader follows: off serves the main language only", async () => {
   assert.equal(w.query("SELECT COUNT(*) AS n FROM listing_frozen")[0].n, 2, "no row reads as off: still frozen");
   assert.equal((await call("PUT", "multilang", "by_lang")).status, 204);
   assert.deepEqual(tables(), built, "the corrupted frozen rows are rebuilt right");
+});
+
+test("turning on again costs what changed while off: the estimate holds D1's rows written and read after 0 edits and after edits to 10% of the posts", async () => {
+  assert.equal((await call("PUT", "multilang", "by_lang")).status, 204);
+  built = tables();
+  const flip = async (value, what) => {
+    const r = await logged(() => call("PUT", "multilang", value), /d1\.batch put_setting/);
+    assert.equal(r.out.status, 204, r.out.raw);
+    return assertEstimate(r.log, what);
+  };
+  await flip("off", "multilang off again");
+  const none = await flip("by_lang", "multilang on after 0 edits");
+  assert.ok(none.written <= 4, `the setting, the version and two marks: ${none.written}`);
+  assert.deepEqual(tables(), built, "nothing to change");
+
+  // 60 edits (10% of 600 posts): 15 titles (no listing row), 15 posts' tags swapped, 15 new
+  // posts in new groups (5 in vi), 15 posts trashed (en or vi: a group keeps its other post).
+  await flip("off", "multilang off before 60 edits");
+  w.exec(`UPDATE posts SET title = title || ' (edited)' WHERE id BETWEEN 101 AND 115;
+    DELETE FROM post_tags WHERE post_id BETWEEN 201 AND 215;
+    INSERT OR IGNORE INTO post_tags SELECT id, (id * 3) % 20 + 1 FROM posts WHERE id BETWEEN 201 AND 215;
+    WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 15)
+      INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
+      SELECT 9100 + i, 'post', 9100 + i, CASE WHEN i % 3 = 0 THEN 'vi' ELSE 'en' END, 'n' || i, 'published', ${T} + i, 1, 'New', 'Words.', '<p>Words.</p>', ${T}, ${T} FROM s;
+    INSERT OR IGNORE INTO post_tags SELECT id, id % 20 + 1 FROM posts WHERE id BETWEEN 9101 AND 9115;
+    UPDATE posts SET status = 'trashed', trashed_from = 'published' WHERE id BETWEEN 301 AND 315;`);
+  await flip("by_lang", "multilang on after 60 edits");
+  const diffed = tables();
+  // The same edits on a fresh build: equal.
+  w.exec(`DELETE FROM tag_listing; DELETE FROM listing; DELETE FROM listing_counts;
+    UPDATE settings SET value_json = '["en", "vi", "fr"]' WHERE key = 'site_languages';
+    UPDATE settings SET value_json = '${LANGS}' WHERE key = 'site_languages';`);
+  assert.deepEqual(diffed, tables(), "the diff equals a fresh build");
 });
