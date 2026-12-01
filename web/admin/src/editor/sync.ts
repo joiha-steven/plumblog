@@ -17,10 +17,10 @@
  * create settles (`settled`, `adopt`).
  *
  * Every create of one new post carries the same `client_id` (`createId`, kept in localStorage
- * under the draft key until a create answers), so the server returns the post an earlier
- * attempt made instead of making a second one (#86). A create with no answer (a network error,
- * or none within `createMs`; the API client sets creates no bound) is sent again with it, a few
- * times with growing waits, and so is the next one after a reload. A reload while the create
+ * under the draft key until a create answered and the draft moved, `moveTo`), so the server
+ * returns the post an earlier attempt made instead of making a second one (#86). A create with
+ * no answer (a network error, or none within `createMs`; the API client sets creates no bound)
+ * is sent again with it, a few times with growing waits, and so is the next one after a reload. A reload while the create
  * is out still asks first (beforeunload). Only without localStorage (the id then lives in this
  * page) can a reload after a lost answer make a second server draft (slug `-2`). That post may
  * have been edited elsewhere meanwhile (version above 1): then the writer picks, never an
@@ -34,7 +34,7 @@ import { h } from "../dom";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
 import { limitText, toast } from "../ui";
-import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft } from "./drafts";
+import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft, wasMoved } from "./drafts";
 import { fieldSaveError } from "./fields-logic";
 import { NO_FIELDS, type Text, createFields, fieldsInput, sameText as same, textOf } from "./meta";
 import { RANDOM_TRIES, randomTail, slugify } from "./slug";
@@ -142,9 +142,18 @@ function forgetCreateId(key: string): void {
  */
 const creates = new Map<string, Promise<Post | undefined>>();
 
-/** Moves a new post's draft to the created post's key, based on its version. Resolves to its rev. */
-const moveTo = (key: string, user: number, p: Post, based: Based = basedOn(p)): Promise<number> =>
-  moveDraft(key, draftKey(user, p.id, ""), { base: based.base, version: based.version });
+/**
+ * Moves a new post's draft to the created post's key, based on its version. Resolves to its rev.
+ * The create's id is dropped only here, once the new-post key holds the note (this move wrote
+ * it, or another page's did): until then another tab on the key creates with the same id and
+ * gets this post back (#259). No stored draft or a storage failure writes no note: the id stays,
+ * and the next mount or reload that moves it drops it.
+ */
+const moveTo = async (key: string, user: number, p: Post, based: Based = basedOn(p)): Promise<number> => {
+  const rev = await moveDraft(key, draftKey(user, p.id, ""), { base: based.base, version: based.version });
+  if (rev > 0 || (await wasMoved(key))) forgetCreateId(key);
+  return rev;
+};
 
 /** The server copy a draft's text is based on (`Draft.base`, `Draft.version`). */
 interface Based {
@@ -426,6 +435,14 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     let r: Result<Post>;
     if (id === undefined) {
       const key = st.key;
+      // Another tab made the post from this key already: its note says so. This text may not be
+      // saved here yet (a local save still out, or this sync started late), so no local conflict
+      // has paused us; the next local save meets the note and opens that post (index.ts).
+      if (await wasMoved(key)) {
+        console.warn(`admin editor: ${key} became a post in another page; not creating it again`);
+        return;
+      }
+      if (!o.alive() || stopped || st.paused) return;
       let done: (p: Post | undefined) => void = () => undefined;
       creates.set(key, new Promise((ok) => (done = ok)));
       const late = setTimeout(() => {
@@ -439,12 +456,13 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
         clearTimeout(late);
         lagging = false;
       }
-      if (r.ok || refusesContent(r.error.status)) forgetCreateId(key);
+      if (!r.ok && refusesContent(r.error.status)) forgetCreateId(key);
       // An earlier attempt's post (same id) that was edited since (another device, while this
       // one had no answer): its text is not ours to overwrite, so the writer picks.
       const elsewhere = r.ok && r.value.version > 1 && !same(text, textOf(r.value));
       if (r.ok) {
         id = r.value.id;
+        // The create's id goes only once the draft has moved (moveTo).
         await adopt(r.value, elsewhere ? asCreated(r.value) : basedOn(r.value));
         // Its older text, not edited since: this text goes as an update.
         if (!elsewhere && !same(text, textOf(r.value))) again = true;

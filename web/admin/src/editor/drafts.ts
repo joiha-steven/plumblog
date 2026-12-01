@@ -306,6 +306,22 @@ const isNewKey = (key: string): boolean => /^\d+:new-[a-z0-9]+$/.test(key);
 const isMoved = (v: unknown): v is Moved => typeof (v as Moved | undefined)?.movedTo === "string";
 
 /**
+ * Whether a new post's key already became a post (moveDraft left its note): a create from it
+ * would make a second post (#259). A storage failure is logged and reads as no.
+ */
+export async function wasMoved(key: string): Promise<boolean> {
+  try {
+    return await run<boolean>("readonly", (s, done) => {
+      const req = s.get(key);
+      req.onsuccess = () => done(isMoved(req.result));
+    });
+  } catch (e) {
+    console.error(`admin drafts: reading ${key} failed`, e);
+    return false;
+  }
+}
+
+/**
  * The post a new post's key became (moveDraft), with every side copy left under that key moved
  * along to the post's key, or undefined. A storage failure is logged and reads as none.
  */
