@@ -11,7 +11,7 @@ import { h } from "../dom";
 import { getOnce } from "../early";
 import { t } from "../i18n";
 import { icon } from "../icons";
-import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
+import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from "../ui";
 import { EVENTS, type Fault, classify, cleanUrl, fieldOf, hostOf, lastKind, newestFirst, pickEvents } from "./logic";
 
 export interface WebhooksOptions {
@@ -107,7 +107,7 @@ function say(f: Fault, e: ApiError): string {
     case "input":
       return t("admin.webhooks.err_input");
     case "other":
-      return t("admin.webhooks.err_other", { code: e.code });
+      return limitText(e) ?? t("admin.webhooks.err_other", { code: e.code });
   }
 }
 

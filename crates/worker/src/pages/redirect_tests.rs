@@ -10,7 +10,7 @@ use plumblog_store::{
     PostKind, PostStatus, PostStore, RedirectStore, SavePost, SettingsStore, UserStore,
 };
 
-fn get(db: &MemoryStore, path: &str) -> (u16, String) {
+pub(super) fn get(db: &MemoryStore, path: &str) -> (u16, String) {
     match run(render(&Db(db), &Db(db), &Db(db), path, "")).unwrap() {
         Outcome::Page { status, body, .. } => (status, body),
         Outcome::Redirect(to) | Outcome::Stored(to) => (301, to),
@@ -22,7 +22,7 @@ fn lookups() -> usize {
     REDIRECT_LOOKUPS.with(std::cell::Cell::get)
 }
 
-fn save(
+pub(super) fn save(
     db: &MemoryStore,
     id: Option<plumblog_model::PostId>,
     lang: &str,
@@ -63,7 +63,7 @@ fn save(
     .unwrap()
 }
 
-fn site() -> MemoryStore {
+pub(super) fn site() -> MemoryStore {
     let db = MemoryStore::default();
     run(seed::sample_posts(&db)).unwrap();
     db

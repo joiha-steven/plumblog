@@ -219,7 +219,10 @@ pub async fn handle(
         None,
     );
     let origin = req.url()?.origin().ascii_serialization();
-    let page = lang.map_or_else(|| routes::post(slug), |l| format!("/{l}/{slug}"));
+    let page = lang.map_or_else(
+        || routes::post(slug),
+        |l| format!("/{l}{}", routes::post(slug)),
+    );
     let post_url = format!("{origin}{page}");
     let store = match env.d1("DB") {
         Ok(d) => D1Store::new(d),

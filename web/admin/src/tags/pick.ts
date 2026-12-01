@@ -15,7 +15,8 @@
 import type { Api, ApiError, Result } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
-import { slugify } from "../editor/slug";
+import { limitText } from "../ui";
+import { RANDOM_TRIES, TAXON_SLUG, randomTail, slugify } from "../editor/slug";
 import { SHOWN, SUFFIX_TRIES, TAG_PAGE, TAG_PAGES, type TagLite, capped, exactTag, sameName, suggest, takenBy, wantMore } from "./logic";
 
 export type { TagLite } from "./logic";
@@ -69,7 +70,7 @@ type Page = { tags: TagLite[]; next_cursor: string | null };
 type Opt = { tag: TagLite } | { create: string; n?: number };
 /** An option's text: the tag's name, the create line, or the create at another address. */
 const optText = (x: Opt): string =>
-  "tag" in x ? x.tag.name : x.n ? t("admin.tags.pick.create_at", { slug: slugify(x.create, x.n) }) : t("admin.tags.pick.create", { name: x.create });
+  "tag" in x ? x.tag.name : x.n ? t("admin.tags.pick.create_at", { slug: slugify(x.create, x.n, TAXON_SLUG) }) : t("admin.tags.pick.create", { name: x.create });
 
 /** One more page into `c`; false when there is none to read (end, cap or a failure). */
 async function readPage(api: Api, c: TagCache): Promise<boolean> {
@@ -246,23 +247,28 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
 
   /**
    * `from`: 1 for the plain slug; above, the writer agreed to another address: tries `-from`
-   * and on, at most `SUFFIX_TRIES`, as the editor does for a post's slug (sync.ts).
+   * and on, at most `SUFFIX_TRIES`, then `RANDOM_TRIES` random tails, as the editor does for a
+   * post's slug (sync.ts): many tags of one base (emoji-only names are all "untitled") never dead-end.
    */
   const createNow = async (name: string, from = 1): Promise<void> => {
     if (offline()) return render();
-    const last = from === 1 ? 1 : from + SUFFIX_TRIES - 1;
-    for (let n = from; n <= last; n++) {
-      const slug = slugify(name, n);
+    const tries: (number | string)[] = [from];
+    if (from > 1) {
+      for (let n = from + 1; n < from + SUFFIX_TRIES; n++) tries.push(n);
+      for (let i = 0; i < RANDOM_TRIES; i++) tries.push(randomTail());
+    }
+    for (const n of tries) {
+      const slug = slugify(name, n, TAXON_SLUG);
       const r = await o.api.call<TagLite>("POST", "/api/v1/tags", { slug, name });
       if (r.ok) {
         keep(r.value);
         taken = undefined;
         return chosen(r.value, name);
       }
-      if (r.error.status !== 409 || r.error.field !== "slug") {
+      if (r.error.code !== "store.conflict" || r.error.field !== "slug") {
         if (r.error.code === "auth.unauthenticated") return;
         console.error(`admin tags: creating tag ${slug} failed: ${r.error.code} (${r.error.status})${r.error.field ? ` ${r.error.field}` : ""}`);
-        return say(r.error.code === "network" ? t("admin.state.network_hint") : t("admin.tags.pick.create_failed", { name }));
+        return say(r.error.code === "network" ? t("admin.state.network_hint") : (limitText(r.error) ?? t("admin.tags.pick.create_failed", { name })));
       }
       // The slug is held: by this name (made meanwhile, or past what was read) it is that tag,
       // never a second one; by another name it is a different tag, never picked for this one.
@@ -282,7 +288,7 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
         return render();
       }
     }
-    console.error(`admin tags: slug ${slugify(name, from)} and the next ${SUFFIX_TRIES - 1} are held by other tags`);
+    console.error(`admin tags: slug ${slugify(name, from, TAXON_SLUG)}, the next ${SUFFIX_TRIES - 1} and ${RANDOM_TRIES} random tails are held by other tags`);
     say(t("admin.tags.pick.slug_all_taken", { name }));
     render();
   };

@@ -220,6 +220,20 @@ test("slugPlan follows the title for a draft named after it, keeps what the serv
   assert.deepEqual(m.slugPlan(custom, "Hello"), { slug: "custom", send: false }, "a slug that is not the title's stays");
 });
 
+test("slugs saved under the old rule never change when a draft or a live post is opened (issue #245)", () => {
+  // Made before other scripts kept their letters: the title's slug is now different, so it is not
+  // "named after the title" and stays; only the writer typing a slug changes it.
+  const old = m.newPub(post(1, { slug: "untitled", title: "\u65e5\u672c\u8a9e" }));
+  assert.deepEqual(m.slugPlan(old, "\u65e5\u672c\u8a9e"), { slug: "untitled", send: false });
+  assert.deepEqual(m.slugPlan({ ...old, slug: "untitled-3" }, "\u65e5\u672c\u8a9e"), { slug: "untitled-3", send: false });
+  const strasse = m.newPub(post(1, { slug: "stra-e", title: "Stra\u00dfe" }));
+  assert.deepEqual(m.slugPlan(strasse, "Stra\u00dfe"), { slug: "stra-e", send: false });
+  const live = m.newPub(post(1, { status: "published", slug: "untitled", title: "\u65e5\u672c\u8a9e" }));
+  assert.deepEqual(m.slugPlan(live, "\u65e5\u672c\u8a9e"), { slug: "untitled", send: false });
+  // A new draft takes the new rule.
+  assert.deepEqual(m.slugPlan(m.newPub(undefined), "\u65e5\u672c\u8a9e"), { slug: "\u65e5\u672c\u8a9e", send: false });
+});
+
 // Review item 1: autosave moves the server title, so the slug must not be compared with it.
 test("a draft retitled and autosaved still gets the new title's slug; the address shown is the slug sent", async () => {
   const api = fakeApi();
@@ -828,4 +842,33 @@ test("tag names the editor already holds (a post's tag_names) draw at once, with
     [...box.querySelectorAll(".tags .tag > span")].map((s) => s.textContent),
     ["Eight", "Nine"],
   );
+});
+
+/** The settings panel's cover field on a fake Api; `mediaItem` and `upload` answer as given. */
+async function coverPanel(api, cover = null) {
+  let fields = { ...noFields(), cover_media_id: cover };
+  const host = { api: { async call() { return { ok: true, value: { series: [], next_cursor: null } }; }, ...api }, fieldsUi: m.newFieldsUi(), fields: () => fields, setFields: (f) => (fields = { ...fields, ...f }), autoExcerpt: () => "", canUpload: true, offline: () => false };
+  const box = document.createElement("div");
+  document.body.replaceChildren(box);
+  box.append(...m.fieldSections(host));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 5));
+  return box;
+}
+const limitError = (resets) => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } });
+const limitLine = (resets) => tx("admin.state.daily_limit").replace("{time}", new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" }));
+
+test("cover upload: D1's daily limit says when it resets, not that the upload failed", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const box = await coverPanel({ upload: async () => limitError(resets) });
+  const input = box.querySelector("input[type=file]");
+  Object.defineProperty(input, "files", { value: [new File(["x"], "cover.png", { type: "image/png" })], configurable: true });
+  input.dispatchEvent(new window.Event("change"));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(box.querySelector("#pf-cover-err").textContent, limitLine(resets));
+});
+
+test("cover load: D1's daily limit says when it resets, not a cover code", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const box = await coverPanel({ mediaItem: async () => limitError(resets) }, 5);
+  assert.equal(box.querySelector("#pf-cover-err").textContent, limitLine(resets));
 });

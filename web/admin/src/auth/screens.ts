@@ -6,9 +6,11 @@
 
 import type { Api, ApiError, Result } from "../api/client";
 import { h } from "../dom";
+import { TAXON_SLUG, isSlug } from "../editor/slug";
 import { icon } from "../icons";
 import { langs, t } from "../i18n";
 import { langSwitch } from "../seg";
+import { limitText } from "../ui";
 import { type NewAccount, acceptInvite, params, redeemReset, setup, signIn, signInPasskey } from "./flows";
 import { safeNext } from "./next";
 
@@ -157,7 +159,7 @@ export function message(e: ApiError, passkey: boolean, kind?: Kind): string | un
     case "api.daily_write_limit":
       return t("admin.auth.err_daily_write_limit");
     default:
-      return t("admin.auth.err_bad_response");
+      return limitText(e) ?? t("admin.auth.err_bad_response");
   }
 }
 
@@ -289,7 +291,7 @@ export function mountAuth(o: AuthOptions): void {
     if (!code.input.value.trim()) return { text: t("admin.auth.err_code"), at: code.input };
     const n = chars(login.input.value.trim());
     if (n < 1 || n > 64) return { text: t("admin.auth.err_login"), at: login.input };
-    if (!reset && !/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(slug.input.value.trim())) return { text: t("admin.auth.err_slug"), at: slug.input };
+    if (!reset && !isSlug(slug.input.value.trim(), TAXON_SLUG)) return { text: t("admin.auth.err_slug"), at: slug.input };
     const m = chars(name.input.value.trim());
     if (!reset && (m < 1 || m > 100)) return { text: t("admin.auth.err_name"), at: name.input };
     if (chars(password.input.value) < MIN_PASSWORD) return { text: t("admin.auth.err_password_short"), at: password.input };

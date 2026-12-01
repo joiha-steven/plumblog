@@ -27,8 +27,8 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
   defaults to now; a past time is allowed). `kind`: `post` (default) or `page`. Add a new
   `client_id` (a UUID) per post to retry a create with no answer: it returns the same post.
   Never reuse a `client_id` for another post: a repeated one returns the existing post whatever the body.
-- Slug: `a-z`, `0-9` and inner `-`, 1-100 characters; a few words are reserved (`blog guide site`).
-  One `(lang, slug)` per site (409 on `slug`).
+- Slug: lowercase letters or digits of any script joined by single `-` (NFKC), 1-100 chars (tags, series, authors 64).
+  Latin folds to `a-z0-9`; others stay (`日本語`). Send it decoded; URLs carry it %-encoded. A few words are reserved (`blog guide site`); one `(lang, slug)` per site (409 on `slug`).
 - Edit: `GET /api/v1/posts/{id}` for the full post and its `version`, then
   `PATCH /api/v1/posts/{id}` with only the changed fields and `expected_version`. A 409
   `store.conflict` means someone else saved: read again, merge, never overwrite (a retried PATCH that already landed gets 200).

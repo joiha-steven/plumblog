@@ -10,7 +10,7 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { icon } from "../icons";
 import { REDIRECTS_FIRST, getOnce } from "../early";
-import { closePop, empty, failed, loadingRows, openPop, rowMenu, sectionTop, toast } from "../ui";
+import { closePop, empty, errorHint, failed, loadingRows, openPop, rowMenu, sectionTop, toast } from "../ui";
 
 export interface Redirect {
   from: string;
@@ -37,11 +37,11 @@ export function explain(e: ApiError): { field: "from" | "to" | null; text: strin
     case "redirect.from_invalid":
       return { field: "from", text: t("admin.redirects.err_query") };
     case "input.invalid":
-      return e.field === "from" || e.field === "to" ? { field: e.field, text: t("admin.redirects.err_path") } : { field: null, text: t("admin.state.error_hint", { code: e.code }) };
+      return e.field === "from" || e.field === "to" ? { field: e.field, text: t("admin.redirects.err_path") } : { field: null, text: errorHint(e) };
     case "network":
       return { field: null, text: t("admin.state.network_title") };
     default:
-      return { field: null, text: t("admin.state.error_hint", { code: e.code }) };
+      return { field: null, text: errorHint(e) };
   }
 }
 

@@ -184,7 +184,8 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::CommentsUnavailable
         // R2 refused the plugin's marker write: a storage fault, worth a retry.
         | ErrorCode::PluginMarkerFailed
-        | ErrorCode::PluginCleanupPending => 503,
+        | ErrorCode::PluginCleanupPending
+        | ErrorCode::DailyLimit => 503,
     }
 }
 
@@ -216,6 +217,11 @@ fn query_of(req: &Request) -> Result<Vec<(String, String)>> {
 fn retry_after(e: &Error) -> Option<i64> {
     match e.code {
         ErrorCode::RateLimited => Some(i64::from(plumblog_model::api::WRITE_LIMIT.period)),
+        // Until the next 00:00 UTC, when the Free plan's daily D1 limits start over.
+        ErrorCode::DailyLimit => {
+            let at = e.numbers.iter().find(|(n, _)| *n == "resets_at");
+            Some(wait_until(at.map_or(0, |(_, ms)| *ms), now_ms()))
+        }
         ErrorCode::DailyWriteLimit => {
             let resets_at = e.numbers.iter().find(|(k, _)| *k == "resets_at")?.1;
             let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX);
@@ -223,6 +229,15 @@ fn retry_after(e: &Error) -> Option<i64> {
         }
         _ => None,
     }
+}
+
+fn now_ms() -> i64 {
+    i64::try_from(worker::Date::now().as_millis()).unwrap_or(0)
+}
+
+/// Whole seconds from `now` to `at` (both ms), rounded up, within 1 s and one day.
+fn wait_until(at: i64, now: i64) -> i64 {
+    ((at - now + 999) / 1000).clamp(1, 86_400)
 }
 
 pub(crate) fn request_id(req: &Request, crypto: Option<&WebCrypto>) -> RequestId {
@@ -398,10 +413,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
             .origin()
             .ascii_serialization();
         let ctx = Ctx {
-            store: D1Store::new(
-                env.d1("DB")
-                    .map_err(|e| Error::new(ErrorCode::Internal, format!("D1 binding: {e}")))?,
-            ),
+            store: store_for(&req, env)?,
             crypto,
             env: env.clone(),
             now: i64::try_from(worker::Date::now().as_millis())
@@ -591,4 +603,55 @@ fn probe_enabled(env: &Env) -> bool {
 #[cfg(not(feature = "contract-tests"))]
 fn probe_enabled(_env: &Env) -> bool {
     false
+}
+
+fn store_for(req: &Request, env: &Env) -> Result<D1Store> {
+    #[allow(unused_mut)]
+    let mut store = D1Store::new(
+        env.d1("DB")
+            .map_err(|e| Error::new(ErrorCode::Internal, format!("D1 binding: {e}")))?,
+    );
+    // Test builds only, behind the two locks of `/__contract` (the cargo feature and the
+    // variable only tools/wrangler.dev.toml sets): `x-test-d1-daily-limit: read|write`
+    // fakes D1's daily-limit refusal for that request.
+    #[cfg(feature = "contract-tests")]
+    if env
+        .var("PLUMBLOG_CONTRACT_TESTS")
+        .is_ok_and(|v| v.to_string() == "wipe-db")
+    {
+        store.fake_daily_limit = match req
+            .headers()
+            .get("x-test-d1-daily-limit")
+            .ok()
+            .flatten()
+            .as_deref()
+        {
+            Some("read") => Some("read"),
+            Some("write") => Some("write"),
+            _ => None,
+        };
+    }
+    #[cfg(not(feature = "contract-tests"))]
+    let _ = req;
+    Ok(store)
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::wait_until;
+
+    #[test]
+    fn retry_after_counts_up_to_the_reset_and_stays_in_a_day() {
+        const DAY: i64 = 86_400_000;
+        assert_eq!(
+            wait_until(DAY, DAY - 1),
+            1,
+            "one ms before midnight waits one second"
+        );
+        assert_eq!(wait_until(DAY, DAY - 1_000), 1);
+        assert_eq!(wait_until(DAY, DAY - 1_001), 2);
+        assert_eq!(wait_until(DAY, 0), 86_400);
+        assert_eq!(wait_until(DAY, DAY), 1, "never zero");
+        assert_eq!(wait_until(2 * DAY, 0), 86_400, "never over a day");
+    }
 }

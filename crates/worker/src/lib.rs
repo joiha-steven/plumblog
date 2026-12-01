@@ -47,7 +47,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
     if let ("POST", Some((lang, slug))) =
         (req.method().as_ref(), pages::routes::comment_form(&path))
     {
-        return comments::handle(&mut req, &env, lang, slug).await;
+        return comments::handle(&mut req, &env, lang.as_deref(), &slug).await;
     }
     // A new non-GET route here (or a GET that writes) goes in writes::OTHER (docs table).
     match (req.method().as_ref(), path.as_str()) {
@@ -57,6 +57,9 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
         ("GET" | "HEAD", p) if p.starts_with(media::PREFIX) => media::serve(&req, &env).await,
         ("GET" | "HEAD", _) => {
+            if let Some(resp) = pages::respelled(&req)? {
+                return Ok(resp);
+            }
             theme_runtime::prepare(&env).await;
             pages::serve(&req, &env, &ctx).await
         }

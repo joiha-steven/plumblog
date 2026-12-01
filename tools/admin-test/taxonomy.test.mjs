@@ -164,6 +164,20 @@ test("rename to an address another tag has: the message sits under the address, 
   assert.equal(box.querySelector(".row-ex").textContent, "/tag/travel", "the row keeps its address");
 });
 
+test("rename of the name only never sends the slug, so an old address like a--b can still be renamed", async () => {
+  const old = [{ id: 1, slug: "a--b", name: "Old" }];
+  const api = fakeApi({ "GET /api/v1/tags": ok({ tags: old, next_cursor: null }), "PATCH /api/v1/tags/1": (_p, body) => ok({ id: 1, slug: "a--b", name: body.name }) });
+  const box = mount("tags", api);
+  await settle();
+  await menuItem(box, 0, 0);
+  document.querySelector("#tx-name").value = "New";
+  document.querySelector("form.confirm").requestSubmit();
+  await settle();
+  assert.deepEqual(api.calls.at(-1), { method: "PATCH", path: "/api/v1/tags/1", body: { name: "New" } });
+  assert.equal(box.querySelector(".row-ex").textContent, "/tag/a--b");
+  assert.equal(document.querySelector(".toast").textContent, T("admin.taxa.renamed"));
+});
+
 test("rename that moves the address says the old one redirects, and the row shows the new one", async () => {
   const api = fakeApi({ "GET /api/v1/tags": ok({ tags: TAGS, next_cursor: null }), "PATCH /api/v1/tags/1": (_p, body) => ok({ id: 1, slug: body.slug, name: "Du l\u1ecbch" }) });
   const box = mount("tags", api);
