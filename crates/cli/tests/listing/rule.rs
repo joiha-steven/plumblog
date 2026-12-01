@@ -105,7 +105,7 @@ const STORED_LISTING: &str = "SELECT grp, lang, post_id, pinned, published_at, a
 const STORED_TAGS: &str =
     "SELECT grp, lang, tag_id, published_at, post_id, native FROM tag_listing";
 const STORED_COUNTS: &str = "SELECT kind, lang, key_id, entries, native FROM listing_counts \
-     WHERE entries <> 0 OR native <> 0";
+     WHERE (entries <> 0 OR native <> 0)";
 
 fn rows(conn: &Connection, sql: &str, langs: &str) -> Vec<String> {
     let mut st = conn.prepare(sql).unwrap();
@@ -129,18 +129,54 @@ fn rows(conn: &Connection, sql: &str, langs: &str) -> Vec<String> {
     out
 }
 
+/// Rows of frozen languages (0021 `listing_frozen`; none before it) are left out of the
+/// comparison: nothing keeps them while frozen (checked by [`frozen_rows`]).
+fn not_frozen(conn: &Connection) -> &'static str {
+    let has: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'listing_frozen')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    if has {
+        "lang NOT IN (SELECT lang FROM listing_frozen)"
+    } else {
+        "true"
+    }
+}
+
+/// The frozen languages and every row they hold in the three tables.
+pub fn frozen_rows(conn: &Connection) -> (Vec<String>, Vec<String>) {
+    let langs = rows(conn, "SELECT lang FROM listing_frozen", "");
+    let f = "WHERE lang IN (SELECT lang FROM listing_frozen)";
+    let mut all = rows(conn, &format!("{STORED_LISTING} {f}"), "");
+    all.extend(rows(conn, &format!("{STORED_TAGS} {f}"), ""));
+    all.extend(rows(conn, &format!("SELECT * FROM listing_counts {f}"), ""));
+    (langs, all)
+}
+
 /// Every difference between the stored tables and the derivation, empty when they agree.
 pub fn drift(conn: &Connection, langs: &[String]) -> Vec<String> {
     let langs = serde_json::to_string(langs).unwrap();
+    let nf = not_frozen(conn);
     let mut out = Vec::new();
     for (name, stored, want) in [
         (
             "listing",
-            STORED_LISTING.to_owned(),
+            format!("{STORED_LISTING} WHERE {nf}"),
             want_listing().to_owned(),
         ),
-        ("tag_listing", STORED_TAGS.to_owned(), want_tags()),
-        ("listing_counts", STORED_COUNTS.to_owned(), want_counts()),
+        (
+            "tag_listing",
+            format!("{STORED_TAGS} WHERE {nf}"),
+            want_tags(),
+        ),
+        (
+            "listing_counts",
+            format!("{STORED_COUNTS} AND {nf}"),
+            want_counts(),
+        ),
     ] {
         let (s, w) = (rows(conn, &stored, &langs), rows(conn, &want, &langs));
         out.extend(
@@ -157,7 +193,7 @@ pub fn drift(conn: &Connection, langs: &[String]) -> Vec<String> {
     // Every listed language has its home row (0 entries included), and no other has any row.
     let homes = rows(
         conn,
-        "SELECT lang FROM listing_counts WHERE kind = 'home'",
+        &format!("SELECT lang FROM listing_counts WHERE kind = 'home' AND {nf}"),
         "",
     );
     let mut want: Vec<String> = serde_json::from_str::<Vec<String>>(&langs)
@@ -171,11 +207,24 @@ pub fn drift(conn: &Connection, langs: &[String]) -> Vec<String> {
     }
     let strays = rows(
         conn,
-        "SELECT DISTINCT lang FROM listing_counts WHERE lang NOT IN (SELECT value FROM json_each(?1))",
+        &format!(
+            "SELECT DISTINCT lang FROM listing_counts \
+             WHERE lang NOT IN (SELECT value FROM json_each(?1)) AND {nf}"
+        ),
         &langs,
     );
     if !strays.is_empty() {
         out.push(format!("counter rows of unlisted languages {strays:?}"));
+    }
+    if nf != "true" {
+        let both = rows(
+            conn,
+            "SELECT lang FROM listing_frozen WHERE lang IN (SELECT value FROM json_each(?1))",
+            &langs,
+        );
+        if !both.is_empty() {
+            out.push(format!("listed and frozen {both:?}"));
+        }
     }
     out
 }
@@ -331,7 +380,7 @@ const MERGE_TAGS: [(&str, u8); 5] = [
     ),
     (
         "UPDATE tag_listing SET tag_id = ?2 WHERE tag_id = ?1 AND lang IN \
-         (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0) \
+         (SELECT v FROM listing_langs) \
          AND NOT EXISTS (SELECT 1 FROM tag_listing t WHERE t.grp = tag_listing.grp \
          AND t.lang = tag_listing.lang AND t.tag_id = ?2)",
         2,
@@ -343,6 +392,7 @@ const MERGE_TAGS: [(&str, u8); 5] = [
          (SELECT COALESCE(SUM(t.native), 0) FROM tag_listing t \
           WHERE t.lang = c.lang AND t.tag_id = ?1) \
          FROM listing_counts c WHERE c.kind = 'home' AND c.key_id = 0 \
+         AND c.lang IN (SELECT v FROM listing_langs) \
          AND EXISTS (SELECT 1 FROM tag_listing t WHERE t.lang = c.lang \
          AND t.tag_id = ?1) \
          ON CONFLICT (kind, lang, key_id) DO UPDATE SET entries = excluded.entries, \
@@ -736,7 +786,7 @@ pub fn op(rng: &mut Rng, conn: &Connection, site: &mut Site) -> &'static str {
 
 /// Runs `n` random ops; the most listing and tag rows seen, and how many ops ran with
 /// multilang not `"by_lang"` (one language listed whatever `site_languages` says).
-fn run_ops(seed: u64, n: usize) -> (i64, i64, usize) {
+fn run_ops(seed: u64, n: usize) -> (i64, i64, usize, usize) {
     let conn = db_until(None);
     base(&conn);
     let mut rng = Rng::new(seed);
@@ -745,8 +795,26 @@ fn run_ops(seed: u64, n: usize) -> (i64, i64, usize) {
     site.set(&conn, "multilang", Some("\"by_lang\"".into()));
     let mut by_op = std::collections::BTreeMap::<&str, usize>::new();
     let (mut most, mut listed, mut off) = (0i64, 0i64, 0usize);
+    // Frozen rows must not move while their languages stay frozen; `thawed`: languages listed
+    // again after writes landed while they were frozen (then equal to a fresh build: drift).
+    let (mut frozen, mut writes_while_frozen, mut thawed) = (frozen_rows(&conn), 0usize, 0usize);
     for i in 0..n {
         let name = op(&mut rng, &conn, &mut site);
+        let now = frozen_rows(&conn);
+        if now.0 == frozen.0 {
+            assert!(
+                now.1 == frozen.1,
+                "seed={seed} op {i} ({name}) moved rows of frozen {:?}",
+                now.0
+            );
+            writes_while_frozen += usize::from(!now.0.is_empty() && name != "nothing");
+        } else {
+            if frozen.0.iter().any(|l| !now.0.contains(l)) && writes_while_frozen > 0 {
+                thawed += 1;
+            }
+            writes_while_frozen = 0;
+            frozen = now;
+        }
         most = most.max(
             conn.query_row("SELECT COUNT(*) FROM tag_listing", [], |r| r.get(0))
                 .unwrap(),
@@ -766,14 +834,15 @@ fn run_ops(seed: u64, n: usize) -> (i64, i64, usize) {
     }
     println!(
         "listing seed={seed}: {n} ops {by_op:?}, at most {listed} listing rows and {most} tag \
-         rows, {off} ops with multilang not by_lang"
+         rows, {off} ops with multilang not by_lang, {thawed} frozen languages listed again \
+         after writes"
     );
-    (listed, most, off)
+    (listed, most, off, thawed)
 }
 
 #[test]
 fn ops_keep_the_listing_equal_to_the_rule_fixed_seed() {
-    let (listed, most, off) = run_ops(0x5eed_0069, 1500);
+    let (listed, most, off, thawed) = run_ops(0x5eed_0069, 1500);
     assert!(
         listed > 100 && most > 200,
         "the sequence must build a real site"
@@ -781,6 +850,10 @@ fn ops_keep_the_listing_equal_to_the_rule_fixed_seed() {
     assert!(
         off > 100 && off < 1400,
         "both multilang states must be exercised"
+    );
+    assert!(
+        thawed >= 3,
+        "frozen languages listed again after writes: {thawed}"
     );
 }
 

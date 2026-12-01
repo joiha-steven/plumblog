@@ -74,6 +74,9 @@ pub fn remove_rows(c: &LangCounters) -> i64 {
 pub struct Change {
     pub added: Vec<String>,
     pub removed: Vec<String>,
+    /// multilang is off after the save: a removed language is frozen (kept, 0 rows), not
+    /// dropped (migration 0021).
+    pub freezes: bool,
 }
 
 /// The stored rows once `key` becomes `value` (`None`: deleted).
@@ -98,7 +101,9 @@ fn after_save(
 pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Change {
     let langs = |rows: &[(String, String)]| parse_settings(rows).languages;
     let before = langs(stored);
-    let after = langs(&after_save(stored, key, value));
+    let next = after_save(stored, key, value);
+    let after = langs(&next);
+    let freezes = parse_settings(&next).multilang == Multilang::Off;
     Change {
         added: after
             .iter()
@@ -110,11 +115,15 @@ pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Ch
             .filter(|l| !after.contains(l))
             .cloned()
             .collect(),
+        freezes,
     }
 }
 
 /// Rows the change writes: each added language from `reference`'s counters, each dropped one
-/// from its own; a language the triggers would skip (already built, or never built) costs 0.
+/// from its own; a language the triggers would skip (already built, or never built) costs 0,
+/// and so does one frozen instead of dropped (multilang off). A frozen language listed again
+/// is made right as a diff; until that diff is counted it is estimated like a build (an upper
+/// bound when few posts changed while it was frozen).
 #[must_use]
 pub fn estimate(
     change: &Change,
@@ -125,13 +134,13 @@ pub fn estimate(
     let added: i64 = change
         .added
         .iter()
-        .filter(|l| !of(l).is_some_and(|c| c.built))
+        .filter(|l| !of(l).is_some_and(|c| c.built && !c.frozen))
         .map(|_| add_rows(reference))
         .sum();
     let removed: i64 = change
         .removed
         .iter()
-        .filter_map(|l| of(l).filter(|c| c.built))
+        .filter_map(|l| of(l).filter(|c| c.built && !change.freezes))
         .map(|c| remove_rows(&c))
         .sum();
     added + removed + SAVE_ROWS
@@ -145,7 +154,7 @@ pub fn estimate_reads(
     reference: &LangCounters,
     counters: &[(String, LangCounters)],
 ) -> i64 {
-    let built = |l: &str| counters.iter().any(|(c, n)| c == l && n.built);
+    let built = |l: &str| counters.iter().any(|(c, n)| c == l && n.built && !n.frozen);
     let added = change.added.iter().filter(|l| !built(l)).count();
     i64::try_from(added)
         .unwrap_or(i64::MAX)
@@ -480,17 +489,29 @@ mod tests {
         // The main language still moves while off.
         let c = change(&off, "site_lang", Some(r#""en""#));
         assert_eq!((c.added, c.removed), (langs(&["en"]), langs(&["vi"])));
-        // Estimated like dropping those languages: rows from their own counters, no reads.
+        // Off freezes those languages: nothing dropped, only the save.
         let drop = change(&on, "multilang", Some(r#""off""#));
+        assert!(drop.freezes);
         let counters = vec![("en".to_owned(), FR), ("fr".to_owned(), FR)];
-        assert_eq!(
-            estimate(&drop, &FR, &counters),
-            2 * remove_rows(&FR) + SAVE_ROWS
-        );
+        assert_eq!(estimate(&drop, &FR, &counters), SAVE_ROWS);
         assert_eq!(estimate_reads(&drop, &FR, &counters), 0);
+        // ...while removing a language stays a drop when by_lang.
+        let removed = change(&on, "site_languages", Some(r#"["vi","en"]"#));
+        assert!(!removed.freezes);
+        assert_eq!(
+            estimate(&removed, &FR, &counters),
+            remove_rows(&FR) + SAVE_ROWS
+        );
+        // Back on: frozen languages are estimated like a build (bound), never built ones too.
         let add = change(&off, "multilang", Some(r#""by_lang""#));
+        let frozen = LangCounters { frozen: true, ..FR };
+        let counters = vec![("en".to_owned(), frozen), ("fr".to_owned(), frozen)];
+        assert_eq!(
+            estimate(&add, &FR, &counters),
+            2 * add_rows(&FR) + SAVE_ROWS
+        );
+        assert_eq!(estimate_reads(&add, &FR, &counters), 2 * add_reads(&FR));
         assert_eq!(estimate(&add, &FR, &[]), 2 * add_rows(&FR) + SAVE_ROWS);
-        assert_eq!(estimate_reads(&add, &FR, &[]), 2 * add_reads(&FR));
         let edit = change(&off, "site_languages", Some(r#"["vi","de"]"#));
         assert_eq!(estimate(&edit, &FR, &[]), SAVE_ROWS, "0 listing rows");
         assert_eq!(estimate_reads(&edit, &FR, &[]), 0);
@@ -519,6 +540,7 @@ mod tests {
         series: 2,
         tags: 52,
         site_posts: 1_700,
+        frozen: false,
     };
 
     #[test]
@@ -528,6 +550,7 @@ mod tests {
         let drop = Change {
             added: vec![],
             removed: langs(&["fr"]),
+            freezes: false,
         };
         let counters = vec![("fr".to_owned(), FR)];
         assert_eq!(
@@ -537,6 +560,7 @@ mod tests {
         let add = Change {
             added: langs(&["fr"]),
             removed: vec![],
+            freezes: false,
         };
         assert_eq!(estimate(&add, &FR, &[]), add_rows(&FR) + SAVE_ROWS);
         // A language the triggers skip costs nothing: built already, or never built.
@@ -556,6 +580,7 @@ mod tests {
         let add = Change {
             added: langs(&["fr", "de"]),
             removed: langs(&["vi"]),
+            freezes: false,
         };
         assert_eq!(estimate_reads(&add, &FR, &[]), 2 * add_reads(&FR));
         let built = vec![("fr".to_owned(), FR)];

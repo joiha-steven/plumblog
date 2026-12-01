@@ -3,7 +3,9 @@
 //! the group's post in that language, else its smallest id; that post's tags; the entries per
 //! key. The migration's triggers keep them right on every write; this heal, run by `blog`
 //! right after migrations on every deploy, setup and restore, fixes drift the triggers cannot
-//! see (a hand-edited dump, SQL run with the triggers dropped, REPLACE).
+//! see (a hand-edited dump, SQL run with the triggers dropped, REPLACE). Languages frozen by
+//! migration 0021 (`listing_frozen`, multilang off) are never read or written: their rows are
+//! made right when they are listed again.
 //!
 //! Batched by translation group id: per [`BATCH`] groups one read (the batch's bounds and how
 //! many of its rows differ from the derivation), and only when some differ one heal request;
@@ -19,6 +21,22 @@ use serde_json::Value;
 
 /// The migration that adds the listings; before it is recorded there is nothing to heal.
 pub const MIGRATION: &str = "0019_listing.sql";
+
+/// The migration that adds `listing_frozen`; before it is recorded no language is frozen and
+/// the table is not there.
+pub const FROZEN_MIGRATION: &str = "0021_multilang.sql";
+
+/// How the heal's statements leave frozen languages out; [`unfrozen`] drops it before 0021.
+const NOT_FROZEN: &str = "lang NOT IN (SELECT lang FROM listing_frozen)";
+
+/// `sql` for a database without `listing_frozen` (before 0021): nothing is frozen there.
+fn unfrozen(sql: &str, frozen: bool) -> String {
+    if frozen {
+        sql.to_owned()
+    } else {
+        sql.replace(NOT_FROZEN, "true")
+    }
+}
 
 /// Translation groups per request.
 pub const BATCH: usize = 500;
@@ -103,7 +121,8 @@ fn heal_sql(after: i64, hi: i64) -> String {
     let range = |c: &str| format!("{c} > {after} AND {c} <= {hi}");
     let groups = listed_groups(after, &hi.to_string());
     format!(
-        "DELETE FROM listing WHERE {} AND (lang NOT IN (SELECT v FROM listing_langs) \
+        "DELETE FROM listing WHERE {} AND lang NOT IN (SELECT lang FROM listing_frozen) \
+           AND (lang NOT IN (SELECT v FROM listing_langs) \
            OR NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
            WHERE o.translation_group = listing.grp AND {LISTED})); \
          INSERT INTO listing (grp, lang, post_id, pinned, published_at, author_id, series_id, \
@@ -116,12 +135,14 @@ fn heal_sql(after: i64, hi: i64) -> String {
            OR published_at IS NOT excluded.published_at OR author_id IS NOT excluded.author_id \
            OR series_id IS NOT excluded.series_id \
            OR series_position IS NOT excluded.series_position OR native IS NOT excluded.native; \
-         DELETE FROM tag_listing WHERE {} AND NOT EXISTS (SELECT 1 FROM listing l \
+         DELETE FROM tag_listing WHERE {} AND lang NOT IN (SELECT lang FROM listing_frozen) \
+           AND NOT EXISTS (SELECT 1 FROM listing l \
            CROSS JOIN post_tags pt ON pt.post_id = l.post_id WHERE l.grp = tag_listing.grp \
            AND l.lang = tag_listing.lang AND pt.tag_id = tag_listing.tag_id); \
          INSERT INTO tag_listing (grp, lang, tag_id, published_at, post_id, native) \
            SELECT l.grp, l.lang, pt.tag_id, l.published_at, l.post_id, l.native \
            FROM listing l CROSS JOIN post_tags pt ON pt.post_id = l.post_id WHERE {} \
+           AND l.lang IN (SELECT v FROM listing_langs) \
          ON CONFLICT (grp, lang, tag_id) DO UPDATE SET published_at = excluded.published_at, \
            post_id = excluded.post_id, native = excluded.native \
          WHERE published_at IS NOT excluded.published_at OR post_id IS NOT excluded.post_id \
@@ -135,23 +156,27 @@ fn heal_sql(after: i64, hi: i64) -> String {
 
 /// The counters as a recount of the listings: `(kind, lang, key_id, entries, native)`.
 const RECOUNT: &str = "\
-    SELECT 'home', lang, 0, COUNT(*), SUM(native) FROM listing GROUP BY lang \
+    SELECT 'home', lang, 0, COUNT(*), SUM(native) FROM listing \
+      WHERE lang NOT IN (SELECT lang FROM listing_frozen) GROUP BY lang \
     UNION ALL SELECT 'author', lang, author_id, COUNT(*), SUM(native) FROM listing \
-      GROUP BY lang, author_id \
+      WHERE lang NOT IN (SELECT lang FROM listing_frozen) GROUP BY lang, author_id \
     UNION ALL SELECT 'series', lang, series_id, COUNT(*), SUM(native) FROM listing \
-      WHERE series_id IS NOT NULL GROUP BY lang, series_id \
+      WHERE series_id IS NOT NULL AND lang NOT IN (SELECT lang FROM listing_frozen) \
+      GROUP BY lang, series_id \
     UNION ALL SELECT 'tag', lang, tag_id, COUNT(*), SUM(native) FROM tag_listing \
-      GROUP BY lang, tag_id";
+      WHERE lang NOT IN (SELECT lang FROM listing_frozen) GROUP BY lang, tag_id";
 
 /// Counter rows that differ from [`RECOUNT`] (stored rows at 0 count as absent), plus rows of
 /// a language no longer listed and listed languages without their home row. A read.
 fn counters_read() -> String {
     format!(
         "SELECT (SELECT COUNT(*) FROM ({RECOUNT} EXCEPT SELECT kind, lang, key_id, entries, \
-           native FROM listing_counts)) \
+           native FROM listing_counts WHERE lang NOT IN (SELECT lang FROM listing_frozen))) \
          + (SELECT COUNT(*) FROM (SELECT kind, lang, key_id, entries, native FROM listing_counts \
-           WHERE entries <> 0 OR native <> 0 EXCEPT SELECT * FROM ({RECOUNT}))) \
-         + (SELECT COUNT(*) FROM listing_counts WHERE lang NOT IN (SELECT v FROM listing_langs)) \
+           WHERE (entries <> 0 OR native <> 0) AND lang NOT IN (SELECT lang FROM listing_frozen) \
+           EXCEPT SELECT * FROM ({RECOUNT}))) \
+         + (SELECT COUNT(*) FROM listing_counts WHERE lang NOT IN (SELECT v FROM listing_langs) \
+           AND lang NOT IN (SELECT lang FROM listing_frozen)) \
          + (SELECT COUNT(*) FROM listing_langs WHERE v NOT IN (SELECT lang FROM listing_counts \
            WHERE kind = 'home' AND key_id = 0)) \
          AS stale"
@@ -166,7 +191,8 @@ fn counters_read() -> String {
 fn counters_heal() -> String {
     format!(
         "DELETE FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
-           AND lang NOT IN (SELECT v FROM listing_langs); \
+           AND lang NOT IN (SELECT v FROM listing_langs) \
+           AND lang NOT IN (SELECT lang FROM listing_frozen); \
          INSERT INTO listing_counts (kind, lang, key_id, entries, native) {RECOUNT} \
          ON CONFLICT (kind, lang, key_id) DO UPDATE SET entries = excluded.entries, \
            native = excluded.native \
@@ -174,7 +200,7 @@ fn counters_heal() -> String {
          INSERT INTO listing_counts (kind, lang, key_id, entries, native) \
            SELECT 'home', v, 0, 0, 0 FROM listing_langs WHERE true ON CONFLICT DO NOTHING; \
          UPDATE listing_counts SET entries = 0, native = 0 WHERE (entries <> 0 OR native <> 0) \
-           AND NOT CASE kind \
+           AND lang NOT IN (SELECT lang FROM listing_frozen) AND NOT CASE kind \
              WHEN 'home' THEN EXISTS (SELECT 1 FROM listing l INDEXED BY listing_home \
                WHERE l.lang = listing_counts.lang) \
              WHEN 'author' THEN EXISTS (SELECT 1 FROM listing l INDEXED BY listing_author \
@@ -202,11 +228,11 @@ fn read_sql(after: i64) -> String {
          b(hi) AS (SELECT MAX(g) FROM k), \
          w({cols}) AS MATERIALIZED ({}), \
          s AS MATERIALIZED (SELECT {cols} FROM listing \
-           WHERE grp > {after} AND grp <= {hi}), \
+           WHERE grp > {after} AND grp <= {hi} AND lang NOT IN (SELECT lang FROM listing_frozen)), \
          wt AS MATERIALIZED (SELECT w.grp, w.lang, pt.tag_id, w.published_at, w.post_id, \
            w.native FROM w CROSS JOIN post_tags pt ON pt.post_id = w.post_id), \
          st AS MATERIALIZED (SELECT {tcols} FROM tag_listing \
-           WHERE grp > {after} AND grp <= {hi}) \
+           WHERE grp > {after} AND grp <= {hi} AND lang NOT IN (SELECT lang FROM listing_frozen)) \
          SELECT (SELECT COUNT(*) FROM k) AS n, {hi} AS hi, \
            (SELECT COUNT(*) FROM (SELECT * FROM w EXCEPT SELECT * FROM s)) \
            + (SELECT COUNT(*) FROM (SELECT * FROM s EXCEPT SELECT * FROM w)) \
@@ -275,13 +301,19 @@ fn written(results: &[crate::d1::StatementResult]) -> u64 {
 /// # Errors
 /// Missing triggers (nothing written), or the first API error; batches before it stay
 /// written, and the next run carries on.
-pub fn sync(db: &Database, mut on_batch: impl FnMut(Counts)) -> Result<Counts, Error> {
+/// `frozen`: migration 0021 is recorded ([`FROZEN_MIGRATION`]), so `listing_frozen` exists and
+/// its languages are left alone.
+pub fn sync(
+    db: &Database,
+    frozen: bool,
+    mut on_batch: impl FnMut(Counts),
+) -> Result<Counts, Error> {
     check_triggers(db)?;
     let mut total = Counts::default();
     // Ids only grow within a run, so no batch is healed twice and the loop always ends.
     let mut after = 0i64;
     loop {
-        let rows = db.rows(&read_sql(after), &[])?;
+        let rows = db.rows(&unfrozen(&read_sql(after), frozen), &[])?;
         let row = rows.first();
         let field = |k: &str| row.and_then(|r| r.get(k)).and_then(Value::as_i64);
         let (Some(n), Some(stale)) = (field("n"), field("stale")) else {
@@ -298,7 +330,7 @@ pub fn sync(db: &Database, mut on_batch: impl FnMut(Counts)) -> Result<Counts, E
             written: if stale == 0 {
                 0
             } else {
-                written(&db.query(&heal_sql(after, hi), &[])?)
+                written(&db.query(&unfrozen(&heal_sql(after, hi), frozen), &[])?)
             },
         };
         on_batch(batch);
@@ -309,7 +341,7 @@ pub fn sync(db: &Database, mut on_batch: impl FnMut(Counts)) -> Result<Counts, E
             break;
         }
     }
-    let rows = db.rows(&counters_read(), &[])?;
+    let rows = db.rows(&unfrozen(&counters_read(), frozen), &[])?;
     let Some(stale) = rows
         .first()
         .and_then(|r| r.get("stale"))
@@ -318,7 +350,7 @@ pub fn sync(db: &Database, mut on_batch: impl FnMut(Counts)) -> Result<Counts, E
         return Err(crate::d1::malformed(format!("listing counters read: {rows:?}")).into());
     };
     if stale != 0 {
-        total.written += written(&db.query(&counters_heal(), &[])?);
+        total.written += written(&db.query(&unfrozen(&counters_heal(), frozen), &[])?);
     }
     Ok(total)
 }

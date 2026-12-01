@@ -103,7 +103,7 @@ fn sync(fake: &Fake, label: &str) -> (Result<Counts, String>, Vec<Counts>, usize
     let db = Database::new(&cl, DB);
     let before = fake.requests().len();
     let mut batches = Vec::new();
-    let r = listing::sync(&db, |n| batches.push(n));
+    let r = listing::sync(&db, true, |n| batches.push(n));
     let reqs = fake.requests().len() - before;
     let r = r.map_err(|e| format!("{e:?}"));
     println!("{label}: {reqs} requests, {} batches, {r:?}", batches.len());
@@ -240,4 +240,64 @@ fn no_posts_is_three_requests() {
     let (r, _, reqs) = sync(&fake, "empty");
     assert_eq!(r, Ok(c(0, 0)));
     assert_eq!(reqs, 3);
+}
+
+/// Multilang off (0021): the heal reads and writes the listed language only. Frozen rows,
+/// corrupted on purpose, are neither counted as drift nor touched; turning `by_lang` back on
+/// rebuilds them equal to a fresh build, corruption included.
+#[test]
+fn heal_leaves_frozen_languages_alone() {
+    let fake = set_up();
+    site_of(|s| fake.exec(DB, s), 400);
+    fake.exec(
+        DB,
+        "UPDATE settings SET value_json = '\"off\"' WHERE key = 'multilang';",
+    );
+    assert_eq!(
+        count(&fake, "SELECT COUNT(*) AS n FROM listing_frozen"),
+        2,
+        "vi and fr"
+    );
+    fake.exec(
+        DB,
+        "UPDATE listing SET published_at = 0 WHERE lang = 'vi' AND grp % 3 = 0; \
+         DELETE FROM tag_listing WHERE lang = 'fr' AND tag_id = 3; \
+         UPDATE listing_counts SET entries = 99 WHERE lang = 'vi' AND kind = 'author'; \
+         INSERT INTO listing VALUES (999999, 'fr', 1, 0, 1, 900, NULL, NULL, 1);",
+    );
+    let frozen = || {
+        let st = fake.state();
+        rule::frozen_rows(st.sqlite.get(DB).unwrap())
+    };
+    let before = frozen();
+    let (r, _, _) = sync(&fake, "off, frozen corrupted");
+    // 200 groups and the frozen stray's (the batch bounds read every group id); none written.
+    assert_eq!(r, Ok(c(201, 0)), "nothing to heal in en");
+    assert_eq!(frozen(), before, "frozen rows untouched");
+    // Drift in the listed language is healed; the frozen rows still stay as they are.
+    fake.exec(
+        DB,
+        "UPDATE listing SET published_at = 0 WHERE lang = 'en' AND grp % 7 = 0;",
+    );
+    let (r, _, _) = sync(&fake, "off, en drift");
+    assert!(r.as_ref().is_ok_and(|n| n.written > 0), "{r:?}");
+    assert_eq!(frozen(), before);
+    {
+        let st = fake.state();
+        let en = ["en".to_owned()];
+        assert_eq!(
+            rule::drift(st.sqlite.get(DB).unwrap(), &en),
+            Vec::<String>::new()
+        );
+    }
+    fake.exec(
+        DB,
+        "UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';",
+    );
+    assert_eq!(count(&fake, "SELECT COUNT(*) AS n FROM listing_frozen"), 0);
+    assert_eq!(
+        drift(&fake),
+        Vec::<String>::new(),
+        "rebuilt like a fresh build"
+    );
 }

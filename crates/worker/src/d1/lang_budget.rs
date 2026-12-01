@@ -19,20 +19,28 @@ const COUNTERS: &str = "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
                + (SELECT COUNT(*) FROM posts INDEXED BY posts_home \
                  WHERE status = 'published' AND kind = 'post' AND lang IN \
                  (SELECT value FROM json_each(?1) WHERE value NOT IN \
-                   (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0))) AS c8 \
+                   (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0))) AS c8, \
+               lang IN (SELECT lang FROM listing_frozen) AS c9 \
              FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
                AND lang IN (SELECT value FROM json_each(?1)) GROUP BY lang";
 
 /// Most clashing pairs one answer lists: enough to act on, small enough to send.
 pub const MAX_CLASHES: usize = 50;
 
-/// Pairs of posts listed in language ?1 (its `listing` rows: one per translation group, the
-/// group's post in ?1, else its original) that share a slug, smaller id first. The language's
-/// rows once by index (covering), each post by id, then each slug looked up in an automatic
-/// index of that set: linear in the groups, never every post.
+/// Pairs that would share `/<slug>` with the site in language ?1 only: posts listed in ?1 (its
+/// `listing` rows: one per translation group, the group's post in ?1, else its original) and
+/// published pages chosen by the same rule, smaller id first. The language's rows once by
+/// index (covering), each post by id, the published pages once with a seek of their group
+/// each, then each slug looked up in an automatic index of that set: linear in the groups and
+/// pages, never every post.
 const SLUG_CLASHES: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id, p.slug AS slug \
                FROM listing l INDEXED BY listing_home CROSS JOIN posts p ON p.id = l.post_id \
-               WHERE l.lang = ?1) \
+               WHERE l.lang = ?1 \
+               UNION ALL SELECT p.id, p.slug FROM posts p INDEXED BY posts_listing \
+               WHERE p.status = 'published' AND p.kind = 'page' AND (p.lang = ?1 OR NOT EXISTS \
+                 (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+                  WHERE o.translation_group = p.translation_group AND o.status = 'published' \
+                  AND o.kind = 'page' AND (o.lang = ?1 OR o.id < p.id)))) \
              SELECT a.id AS c0, b.id AS c1 FROM r a CROSS JOIN r b \
                ON b.slug = a.slug AND b.id > a.id ORDER BY a.id, b.id LIMIT ?2";
 
@@ -58,6 +66,9 @@ pub struct LangCounters {
     /// `posts_home`, a seek of that language only. Posts of other unlisted languages are not
     /// in it (rare; counting them would read every post).
     pub site_posts: i64,
+    /// Kept as it was while multilang is off (migration 0021 `listing_frozen`): listed again,
+    /// it is made right as a diff, not built from nothing.
+    pub frozen: bool,
 }
 
 /// Today's write counters (`rate_counts`, migration 0018).
@@ -117,6 +128,7 @@ impl D1Store {
                     series: n(6),
                     tags: n(7),
                     site_posts: n(8),
+                    frozen: n(9) > 0,
                 },
             ));
         }
@@ -248,7 +260,13 @@ mod tests {
     #[test]
     fn slug_clashes_read_the_language_once() {
         let c = db();
-        let lines = plan(&c, super::SLUG_CLASHES);
+        // `plan` binds one value per `?`; this statement reuses ?1.
+        let lines = plan(
+            &c,
+            &super::SLUG_CLASHES
+                .replace("?1", "'en'")
+                .replace("?2", "50"),
+        );
         let all = lines.join("\n");
         for want in [
             "SEARCH l USING COVERING INDEX listing_home (lang=?)",
@@ -266,9 +284,9 @@ mod tests {
         assert!(!lines.iter().any(|l| l.starts_with("SCAN p")), "{all}");
     }
 
-    /// The pairs: two `vi` posts listed in `en` (groups without an `en` post) with one slug,
-    /// a third with it too (three pairs), a translation that shares the slug of its own `en`
-    /// version (not listed in `en`, so no clash), and drafts never counted.
+    /// The pairs: posts listed in `en` (groups without an `en` post) sharing a slug, three with
+    /// one (three pairs), a translation sharing its own `en` version's slug (not listed in
+    /// `en`: no clash), a page served at a listed post's slug, and drafts never counted.
     #[test]
     fn slug_clashes_pair_the_listed_posts() {
         let c = db();
@@ -286,7 +304,12 @@ mod tests {
                (5, 'post', 5, 'fr', 'a', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
                (6, 'post', 6, 'de', 'b', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
                (7, 'post', 7, 'vi', 'c', 'draft', NULL, 1, 't', 'm', 'h', 1, 1), \
-               (8, 'post', 8, 'en', 'c', 'published', 1, 1, 't', 'm', 'h', 1, 1);",
+               (8, 'post', 8, 'en', 'c', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (9, 'page', 9, 'de', 'c', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (10, 'page', 10, 'en', 'd', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (11, 'page', 10, 'fr', 'd', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (12, 'page', 12, 'vi', 'e', 'draft', NULL, 1, 't', 'm', 'h', 1, 1), \
+               (13, 'post', 13, 'de', 'e', 'published', 1, 1, 't', 'm', 'h', 1, 1);",
         )
         .unwrap();
         let mut st = c.prepare(super::SLUG_CLASHES).unwrap();
@@ -295,7 +318,9 @@ mod tests {
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        assert_eq!(got, [(1, 5), (3, 4), (3, 6), (4, 6)]);
+        // Page 9 (de, alone) is served at `/c` like post 8; page 11 is a translation of page
+        // 10 (en), so not served at `/d`; the draft page 12 never.
+        assert_eq!(got, [(1, 5), (3, 4), (3, 6), (4, 6), (8, 9)]);
     }
 
     /// Posts already written in a language being added count, though no counter has them yet.

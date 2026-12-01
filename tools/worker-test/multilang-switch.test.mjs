@@ -1,7 +1,8 @@
 // The `multilang` setting through the real Worker and local D1 (migration 0021): only "off" or
-// "by_lang" is stored; by_lang -> off drops the other languages' listing rows and keeps the
-// main language's (each group once), off -> by_lang builds them again equal to before, and
-// the stored `site_languages` never changes. Turning off is refused while two posts listed in
+// "by_lang" is stored; by_lang -> off keeps every listing row and freezes the other languages
+// (nothing maintains or reads them; the main language lists each group once), off -> by_lang
+// makes them right as a diff, equal to a fresh build, and the stored `site_languages` never
+// changes. Turning off is refused while two posts listed in
 // the main language share a slug (off serves them all at `/<slug>`), naming the pairs. A
 // writer may not change it. Fixture: 600 posts in en+vi groups, three site languages.
 import assert from "node:assert/strict";
@@ -27,7 +28,8 @@ before(async () => {
       INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
   });
   // 600 published posts in groups of two (en, vi), 3 of 20 tags each, every 3rd in a series;
-  // post 9001 alone in vi with slug `c1`, the slug of en post 1: both are listed in en.
+  // post 9001 alone in vi with slug `c1`, the slug of en post 1: both are listed in en; page 9002
+// alone in fr with slug `c3`, en post 3's: off would serve both at `/c3`.
   d1Exec(
     w.state,
     `WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 20)
@@ -38,7 +40,8 @@ before(async () => {
      SELECT i, 'post', (i + 1) / 2, CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 'c' || i, 'published', ${T - DAY} + i, 1,
             'Post ' || i, 'Words.', '<p>Words.</p>', ${T}, ${T}, CASE WHEN i % 3 = 0 THEN 1 END, i FROM s;
      INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
-       VALUES (9001, 'post', 9001, 'vi', 'c1', 'published', ${T - DAY}, 1, 'Clash', 'Words.', '<p>Words.</p>', ${T}, ${T});
+       VALUES (9001, 'post', 9001, 'vi', 'c1', 'published', ${T - DAY}, 1, 'Clash', 'Words.', '<p>Words.</p>', ${T}, ${T}),
+       (9002, 'page', 9002, 'fr', 'c3', 'published', ${T - DAY}, 1, 'Page', 'Words.', '<p>Words.</p>', ${T}, ${T});
      INSERT OR IGNORE INTO post_tags SELECT id, id % 20 + 1 FROM posts;
      INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % 20 + 1 FROM posts;
      INSERT OR IGNORE INTO post_tags SELECT id, (id * 13) % 20 + 1 FROM posts;`,
@@ -113,16 +116,16 @@ test("turning off is refused while two posts listed in the main language share a
     const { out: r, log } = await logged(() => call(method, "multilang", value), /multilang off refused/);
     assert.equal(r.status, 409, r.raw);
     assert.equal(r.json.error, "settings.multilang_slug_clash");
-    assert.deepEqual(r.json.clashes, [[1, 9001]]);
-    assert.match(log, /multilang off refused settings\.multilang_slug_clash: 1 pairs listed in en/);
+    assert.deepEqual(r.json.clashes, [[1, 9001], [3, 9002]]);
+    assert.match(log, /multilang off refused settings\.multilang_slug_clash: 2 pairs listed in en/);
   }
   assert.equal(stored("multilang"), '"by_lang"');
   assert.equal(stored("site_languages"), LANGS);
   assert.deepEqual(tables(), built, "nothing written");
 });
 
-test("by_lang -> off -> by_lang: main-language rows kept, the others dropped then rebuilt equal, site_languages kept", async () => {
-  w.exec("UPDATE posts SET slug = 'c1-vi' WHERE id = 9001");
+test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebuilt equal after edits, site_languages kept", async () => {
+  w.exec("UPDATE posts SET slug = 'c1-vi' WHERE id = 9001; UPDATE posts SET slug = 'c3-fr' WHERE id = 9002");
   built = tables();
   const enRows = rows("SELECT * FROM listing WHERE lang = 'en' ORDER BY grp");
   const enTags = rows("SELECT * FROM tag_listing WHERE lang = 'en' ORDER BY grp, tag_id");
@@ -130,10 +133,11 @@ test("by_lang -> off -> by_lang: main-language rows kept, the others dropped the
   const off = await logged(() => call("PUT", "multilang", "off"), /d1\.batch put_setting/);
   assert.equal(off.out.status, 204, off.out.raw);
   const offCost = saveCost(off.log);
-  assert.deepEqual(perLang(), [{ lang: "en", n: 301 }], "every group once, in en");
+  assert.deepEqual(tables(), built, "nothing dropped: vi and fr frozen");
+  assert.ok(offCost.written <= 4, `the setting, the version and two frozen marks: ${off.log}`);
+  assert.deepEqual(w.query("SELECT lang FROM listing_frozen ORDER BY lang"), [{ lang: "fr" }, { lang: "vi" }]);
   assert.equal(rows("SELECT * FROM listing WHERE lang = 'en' ORDER BY grp"), enRows);
   assert.equal(rows("SELECT * FROM tag_listing WHERE lang = 'en' ORDER BY grp, tag_id"), enTags);
-  assert.equal(w.query("SELECT COUNT(*) AS n FROM listing_counts WHERE lang <> 'en'")[0].n, 0);
   assert.equal(stored("site_languages"), LANGS);
   assert.equal((await call("GET", "")).json.settings.multilang, "off");
 
@@ -145,10 +149,26 @@ test("by_lang -> off -> by_lang: main-language rows kept, the others dropped the
   assert.deepEqual(tables(), before);
   assert.equal((await call("PUT", "site_languages", JSON.parse(LANGS))).status, 204);
 
+  // Writes while off reach en only; the frozen rows stay as they were.
+  const frozenRows = () => rows("SELECT * FROM listing WHERE lang <> 'en' ORDER BY grp, lang") + rows("SELECT * FROM tag_listing WHERE lang <> 'en' ORDER BY grp, lang, tag_id") + rows("SELECT * FROM listing_counts WHERE lang <> 'en' ORDER BY kind, lang, key_id");
+  const frozen = frozenRows();
+  w.exec(`UPDATE posts SET published_at = ${T} WHERE id IN (11, 12); UPDATE posts SET status = 'trashed', trashed_from = 'published' WHERE id = 21;
+    DELETE FROM post_tags WHERE post_id = 31; INSERT OR IGNORE INTO post_tags VALUES (32, 5), (32, 6);`);
+  assert.equal(frozenRows(), frozen, "no trigger maintains frozen rows");
+  assert.notDeepEqual(tables(), built);
+
   const on = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
   assert.equal(on.out.status, 204, on.out.raw);
   const onCost = saveCost(on.log);
-  assert.deepEqual(tables(), built, "rebuilt equal to the build before the switch");
+  // A fresh build of the edited site: the tables emptied, then the same list saved with other
+  // spacing, so the settings trigger builds every language from nothing (none has a home row).
+  const diffed = tables();
+  w.exec(`DELETE FROM tag_listing; DELETE FROM listing; DELETE FROM listing_counts;
+    UPDATE settings SET value_json = '["en", "vi", "fr"]' WHERE key = 'site_languages';
+    UPDATE settings SET value_json = '${LANGS}' WHERE key = 'site_languages';`);
+  assert.equal(w.query("SELECT COUNT(*) AS n FROM listing_frozen")[0].n, 0);
+  built = tables();
+  assert.deepEqual(diffed, built, "the diff equals a fresh build");
   assert.equal(stored("site_languages"), LANGS);
   console.log(`multilang off: ${offCost.written} rows written, ${offCost.read} read; by_lang: ${onCost.written} written, ${onCost.read} read`);
   assert.ok(offCost.written > 0 && onCost.written > 0);
@@ -159,9 +179,27 @@ test("the reader follows: off serves the main language only", async () => {
   const vi = await fetch(`${w.url}/vi/`, { redirect: "manual" });
   assert.notEqual(vi.status, 200, "vi is not a home while off");
   assert.equal((await fetch(`${w.url}/`)).status, 200);
+  // Nothing reads frozen rows: corrupt them, and every reader output stays the same. Each
+  // settings save bumps the content version, so both rounds render afresh.
+  const PATHS = ["/", "/page/2", "/tag/g1", "/tag", "/series/sr", "/series", "/author/olga", "/search?q=post", "/feed.xml", "/rss.xml", "/feed.json", "/sitemap.xml", "/llms.txt"];
+  const outputs = async () => {
+    assert.equal((await call("PUT", "site_footer", `v${Math.random()}`)).status, 204);
+    const out = [];
+    for (const p of PATHS) {
+      const r = await fetch(`${w.url}${p}`, { redirect: "manual" });
+      out.push(`${p} ${r.status} ${(await r.text()).replace(/v0\.[0-9]+/g, "")}`);
+    }
+    return out;
+  };
+  const clean = await outputs();
+  w.exec(`UPDATE listing SET published_at = 0, post_id = 2 WHERE lang <> 'en';
+    UPDATE tag_listing SET published_at = 0 WHERE lang <> 'en';
+    UPDATE listing_counts SET entries = entries + 50, native = native + 50 WHERE lang <> 'en';`);
+  const dirty = await outputs();
+  for (let i = 0; i < PATHS.length; i++) assert.equal(dirty[i], clean[i], PATHS[i]);
   assert.equal((await call("DELETE", "multilang")).status, 204, "deleting while off is no change");
   assert.equal(stored("multilang"), undefined);
-  assert.deepEqual(perLang(), [{ lang: "en", n: 301 }], "no row reads as off");
+  assert.equal(w.query("SELECT COUNT(*) AS n FROM listing_frozen")[0].n, 2, "no row reads as off: still frozen");
   assert.equal((await call("PUT", "multilang", "by_lang")).status, 204);
-  assert.deepEqual(tables(), built);
+  assert.deepEqual(tables(), built, "the corrupted frozen rows are rebuilt right");
 });

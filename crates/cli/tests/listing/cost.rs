@@ -218,14 +218,17 @@ fn listing_write_costs() {
             listing + counters
         );
     }
-    // A flip costs what dropping or adding those languages costs (the same trigger bodies).
-    assert!(extra("multilang by_lang -> off") > 0);
-    // Rebuilding vi and fr writes what dropping them did, less counters left at 0 by earlier
-    // writes (dropped with their language, not built again).
-    let (on, off) = (
-        extra("multilang off -> by_lang"),
-        extra("multilang by_lang -> off"),
+    // A flip freezes (off) and thaws (on) vi and fr: their rows stay, so with no post changed
+    // in between it writes only the two frozen marks each way.
+    assert!(
+        extra("multilang by_lang -> off") <= 2,
+        "{}",
+        extra("multilang by_lang -> off")
     );
-    assert!(on <= off && on * 100 >= off * 99, "on {on}, off {off}");
+    assert!(
+        extra("multilang off -> by_lang") <= 2,
+        "{}",
+        extra("multilang off -> by_lang")
+    );
     // Times are printed, not asserted (machine-dependent; `scripts/perf` never gates either).
 }

@@ -114,8 +114,14 @@ fn migration_statements() -> Vec<(String, String)> {
             if upper.starts_with("CREATE TRIGGER") {
                 let name = s.split_whitespace().nth(5).unwrap().to_owned();
                 let body = &s[upper.find("BEGIN").unwrap() + 5..upper.rfind("END").unwrap()];
+                // 0021 recreates some under the same names: its own are `0021 <name> #n`.
+                let prefix = if file.starts_with("0021") {
+                    "0021 "
+                } else {
+                    ""
+                };
                 for (i, one) in statements(body).into_iter().enumerate() {
-                    out.push((format!("{name} #{}", i + 1), unbind(&one)));
+                    out.push((format!("{prefix}{name} #{}", i + 1), unbind(&one)));
                 }
             } else if !upper.starts_with("CREATE") && !upper.starts_with("DROP") {
                 n += 1;
@@ -143,10 +149,19 @@ const SETTINGS_5: &[&str] = &[
     "listing_langs_insert #5",
     "listing_langs_update #5",
     "listing_langs_delete #5",
+    "0021 listing_langs_insert #9",
+    "0021 listing_langs_update #9",
+    "0021 listing_langs_delete #9",
+];
+/// 0021's counter reset of a language listed again: the backfill's reset (`backfill #8`).
+const SETTINGS_10: &[&str] = &[
+    "0021 listing_langs_insert #10",
+    "0021 listing_langs_update #10",
+    "0021 listing_langs_delete #10",
 ];
 const HOME_COUNT: &str =
     "the new language's home count and native sum: once per language added, over its own rows";
-const EXEMPT: [(&[&str], &str, &str); 5] = [
+const EXEMPT: [(&[&str], &str, &str); 6] = [
     (
         SETTINGS_5,
         "SEARCH listing USING COVERING INDEX listing_author (lang=?)",
@@ -166,6 +181,11 @@ const EXEMPT: [(&[&str], &str, &str); 5] = [
         &["backfill #8", "heal counters #4"],
         "SCAN listing_counts",
         "the counter reset visits every counter once; its probes are EXISTS (one row each)",
+    ),
+    (
+        SETTINGS_10,
+        "SEARCH l USING COVERING INDEX listing_home (lang=?)",
+        "the reset's 'home' probe is an EXISTS: it stops at the language's first row",
     ),
     (
         &["heal counters read #1"],
@@ -197,7 +217,8 @@ fn check(name: &str, sql: &str, lines: &[Line]) {
         .map(|l| format!("{}{}", if l.correlated { "  " } else { "" }, l.detail))
         .collect::<Vec<_>>()
         .join("\n");
-    let mut views: Vec<String> = vec!["listing_langs".into()];
+    // The language list and 0021's frozen languages: a row per language at most.
+    let mut views: Vec<String> = vec!["listing_langs".into(), "listing_frozen".into()];
     let mut rest = sql;
     while let Some(i) = rest.find("listing_langs ") {
         rest = &rest[i + "listing_langs ".len()..];
@@ -287,8 +308,9 @@ fn triggers_seek_the_group_never_scan() {
             assert!(has(lines, GROUP), "{name}: listed post left");
         }
     }
-    // Three posts triggers, three settings triggers, the backfill; 0021's settings triggers.
-    assert_eq!(fallbacks, 10);
+    // 0019: three posts triggers, three settings triggers, the backfill; 0021: two posts
+    // triggers and three settings triggers.
+    assert_eq!(fallbacks, 12);
 }
 
 /// A language added or removed (the settings triggers): the groups are one read of the
@@ -297,10 +319,12 @@ fn triggers_seek_the_group_never_scan() {
 #[test]
 fn settings_rebuild_reads_each_group_once() {
     for (name, _, lines) in planned() {
-        if !name.starts_with("listing_langs_") {
+        let m21 = name.starts_with("0021 listing_langs_");
+        if !name.starts_with("listing_langs_") && !m21 {
             continue;
         }
-        if name.ends_with("#4") {
+        let (build, recount) = if m21 { ("#6", "#9") } else { ("#4", "#5") };
+        if name.ends_with(build) {
             for want in [
                 "SEARCH posts USING INDEX posts_by_date (status=? AND kind=?)",
                 "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)",
@@ -315,7 +339,7 @@ fn settings_rebuild_reads_each_group_once() {
             let want = "SEARCH listing_counts USING PRIMARY KEY (kind=? AND lang=?)";
             assert!(has(&lines, want), "{name}: {want}");
         }
-        if name.ends_with("#5") {
+        if name.ends_with(recount) {
             for want in [
                 "SEARCH listing USING INDEX listing_author (lang=?)",
                 "SEARCH listing USING INDEX listing_series (lang=? AND series_id>?)",
