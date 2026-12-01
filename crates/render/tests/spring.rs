@@ -487,6 +487,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("style.css", style),
         ("styles/writer.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
+        ("styles/grid.css", ""),
         ("assets/fonts/faces.css", ""),
         (
             "templates/404.html",
@@ -512,6 +513,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("style.css", style),
         ("styles/writer.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
+        ("styles/grid.css", ""),
         ("assets/fonts/faces.css", ""),
         ("templates/404.html", "{{ slot(\"sidebar\") }}"),
     ];
@@ -560,6 +562,7 @@ fn post_flags_reach_templates() {
         ("style.css", ""),
         ("styles/writer.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
+        ("styles/grid.css", ""),
         ("assets/fonts/faces.css", ""),
         (
             "templates/post.html",
