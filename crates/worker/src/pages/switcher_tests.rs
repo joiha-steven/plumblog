@@ -21,6 +21,7 @@ fn site(languages: &str) -> MemoryStore {
     let db = MemoryStore::default();
     run(seed::sample_posts(&db)).unwrap();
     run(db.put_setting("site_languages", languages, 1)).unwrap();
+    run(db.put_setting("multilang", "\"by_lang\"", 1)).unwrap();
     db
 }
 

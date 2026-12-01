@@ -38,7 +38,10 @@ fn set_up() -> Fake {
     fake.exec(
         DB,
         "INSERT INTO settings (key, value_json, updated_at) \
-         VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0);",
+         VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0) \
+         ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; \
+         INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '\"by_lang\"', 0) \
+         ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;",
     );
     fake
 }

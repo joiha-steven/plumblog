@@ -552,6 +552,13 @@ async fn seed_bilingual(db: &D1Store, author: UserId) -> Result<(), String> {
              VALUES ('site_languages', '[\"vi\"]', 0)",
             vec![],
         ),
+        // ...listed on their own only while multilang is by_lang (migration 0021).
+        (
+            "multilang",
+            "INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '\"by_lang\"', 0) \
+             ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json",
+            vec![],
+        ),
         (
             "tag",
             "INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T')",

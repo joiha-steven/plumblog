@@ -77,6 +77,7 @@ test("site settings go through the settings API and show on the pages", async ()
     ["site_description", "Notes."],
     ["site_lang", "en"],
     ["site_languages", ["en", "vi"]],
+    ["multilang", "by_lang"],
     ["site_per_page", 10],
   ]) {
     const r = await api("PUT", `/settings/${key}`, { value });

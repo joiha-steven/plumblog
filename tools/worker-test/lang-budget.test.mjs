@@ -29,7 +29,8 @@ before(async () => {
         (1, 1, 'agent', '${sha(TOKEN)}', 'owner', ${T}, NULL, NULL);
       INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY});
       INSERT INTO settings (key, value_json, updated_at) VALUES ('site_languages', '["en","vi","fr"]', ${T}),
-        ('write_daily_rows', '${CAP}', ${T});`,
+        ('write_daily_rows', '${CAP}', ${T});
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
   });
   // 2,000 published posts in groups of two (en, vi), 3 tags each of 50, every 3rd in a series.
   d1Exec(

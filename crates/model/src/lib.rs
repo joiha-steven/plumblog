@@ -161,6 +161,12 @@ stable_codes! {
         // listing rebuild) than `api::LANGUAGE_CHANGE_MAX_READS`: nothing was saved, and waiting
         // does not help. The error carries `estimated_reads` and `limit_reads`.
         LanguagesOverReads => "settings.languages_over_reads",
+        // A `multilang` value other than the JSON string "off" or "by_lang" (`api::Multilang`).
+        MultilangInvalid => "settings.multilang_invalid",
+        // Turning `multilang` off was refused: two posts that would both be listed in the main
+        // language share a slug, and off serves every listed post at `/<slug>`. Nothing was
+        // saved; the error carries `clashes`, pairs of post ids (rename one of each first).
+        MultilangSlugClash => "settings.multilang_slug_clash",
     }
 }
 
@@ -188,6 +194,9 @@ pub fn stats_dataset(site_marker: &str) -> String {
     format!("plumblog_{site_marker}")
 }
 
+/// A named list of id pairs carried by an [`Error`] (see [`Error::pairs`]).
+pub type IdPairs = (&'static str, Vec<[i64; 2]>);
+
 /// One error type across crates. `detail` is for logs and agents, never shown to readers:
 /// user-facing text comes from the locale key derived from `code`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -200,6 +209,10 @@ pub struct Error {
     /// Numbers a client needs to act on the error (a quota and what is left), sent as extra
     /// integer members of the error object next to `error`.
     pub numbers: Vec<(&'static str, i64)>,
+    /// Pairs of ids a client needs to act on the error (posts that clash), sent as one extra
+    /// member: an array of two-number arrays.
+    /// Boxed: most errors carry none, and `Result<_, Error>` stays small.
+    pub pairs: Option<Box<IdPairs>>,
 }
 
 impl Error {
@@ -209,7 +222,15 @@ impl Error {
             detail: detail.into(),
             field: None,
             numbers: Vec::new(),
+            pairs: None,
         }
+    }
+
+    /// The same error with pairs of ids for the client (see [`Error::pairs`]).
+    #[must_use]
+    pub fn with_pairs(mut self, name: &'static str, pairs: Vec<[i64; 2]>) -> Self {
+        self.pairs = Some(Box::new((name, pairs)));
+        self
     }
 
     /// The same error with one more number for the client (see [`Error::numbers`]).
@@ -495,6 +516,11 @@ mod tests {
                 (
                     ErrorCode::LanguagesOverReads,
                     "settings.languages_over_reads"
+                ),
+                (ErrorCode::MultilangInvalid, "settings.multilang_invalid"),
+                (
+                    ErrorCode::MultilangSlugClash,
+                    "settings.multilang_slug_clash"
                 ),
             ]
         );

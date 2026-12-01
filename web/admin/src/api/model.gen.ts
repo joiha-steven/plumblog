@@ -55,6 +55,8 @@ export const ERROR_CODES = [
   "settings.languages_over_budget",
   "settings.languages_over_d1",
   "settings.languages_over_reads",
+  "settings.multilang_invalid",
+  "settings.multilang_slug_clash",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

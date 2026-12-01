@@ -13,6 +13,7 @@ use crate::api::body::json_string;
 use crate::keys;
 use crate::media;
 use plumblog_markdown::{Rendered, TocEntry};
+use plumblog_model::api::Multilang;
 use plumblog_model::{PostId, Result, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
@@ -34,8 +35,10 @@ pub const SITE_DESCRIPTION_KEY: &str = "site_description";
 pub const SITE_FOOTER_KEY: &str = "site_footer";
 /// The default language: its posts live at `/<slug>`.
 pub const SITE_LANG_KEY: &str = "site_lang";
-/// JSON array of language codes the site offers.
+/// JSON array of language codes the site offers; counts only while `multilang` is `by_lang`.
 pub const SITE_LANGUAGES_KEY: &str = "site_languages";
+/// `"off"` or `"by_lang"` (`api::Multilang`).
+pub const MULTILANG_KEY: &str = plumblog_model::api::MULTILANG_SETTING;
 /// Posts per listing page, a JSON integer.
 pub const SITE_PER_PAGE_KEY: &str = "site_per_page";
 
@@ -75,8 +78,19 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         }
         None => DEFAULT_LANG.to_owned(),
     };
+    // The same rule as migration 0021's `listing_langs` view: anything but "by_lang" is off,
+    // and off keeps `site_languages` stored but lists the main language only.
+    let multilang = match text(MULTILANG_KEY) {
+        Some(m) => Multilang::parse(&m).unwrap_or_else(|| {
+            warn(&format!(
+                "settings.bad_value key={MULTILANG_KEY} value={m:?}"
+            ));
+            Multilang::Off
+        }),
+        None => Multilang::Off,
+    };
     let mut languages = vec![lang.clone()];
-    if let Some(v) = raw(SITE_LANGUAGES_KEY) {
+    if let Some(v) = raw(SITE_LANGUAGES_KEY).filter(|_| multilang == Multilang::ByLang) {
         for item in array_items(v) {
             match json_string(item).filter(|l| is_lang(l)) {
                 Some(l) if !languages.contains(&l) => languages.push(l),
@@ -107,6 +121,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         lang,
         lang_set,
         languages,
+        multilang,
         per_page,
         origin: text(ORIGIN_KEY).filter(|o| !o.is_empty()),
         icon: image_url(SITE_ICON_KEY, text(SITE_ICON_KEY)),
@@ -646,6 +661,35 @@ mod tests {
         assert!(s.origin.is_none());
     }
 
+    /// Off (no row, "off", or anything but `"by_lang"`) lists the main language only and keeps
+    /// the stored list; the same inputs as migration 0021's view (crates/cli/tests/listing).
+    #[test]
+    fn multilang_off_lists_the_main_language_only() {
+        let with = |m: Option<&str>| {
+            let mut r = vec![
+                (SITE_LANG_KEY, "\"vi\""),
+                (SITE_LANGUAGES_KEY, "[\"en\",\"vi\",\"fr\"]"),
+            ];
+            r.extend(m.map(|m| (MULTILANG_KEY, m)));
+            parse_settings(&rows(&r))
+        };
+        let on = with(Some("\"by_lang\""));
+        assert_eq!(on.languages, ["vi", "en", "fr"]);
+        assert_eq!(on.multilang, Multilang::ByLang);
+        for off in [
+            None,
+            Some("\"off\""),
+            Some("\"BY_LANG\""),
+            Some("by_lang"),
+            Some("[\"by_lang\"]"),
+        ] {
+            let s = with(off);
+            assert_eq!(s.languages, ["vi"], "{off:?}");
+            assert_eq!((s.lang.as_str(), s.multilang), ("vi", Multilang::Off));
+        }
+        assert_eq!(parse_settings(&[]).multilang, Multilang::Off);
+    }
+
     #[test]
     fn image_settings_accept_media_paths_and_https_only() {
         let one = |v: &str| parse_settings(&rows(&[(SITE_ICON_KEY, v)])).icon;
@@ -674,6 +718,7 @@ mod tests {
     fn stored_values_are_read_and_bad_ones_fall_back() {
         let s = parse_settings(&rows(&[
             (SITE_TITLE_KEY, "\"Plum\""),
+            (MULTILANG_KEY, "\"by_lang\""),
             (SITE_LANG_KEY, "\"vi\""),
             (SITE_LANGUAGES_KEY, "[\"en\", \"vi\", \"EN!\", \"en\"]"),
             (SITE_PER_PAGE_KEY, "500"),

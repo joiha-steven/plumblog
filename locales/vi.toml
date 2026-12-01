@@ -1126,6 +1126,8 @@ err_languages_over_d1 = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ d�
 err_languages_over_d1_never = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài, khoảng {rows} lần ghi cơ sở dữ liệu, nhiều hơn {limit} lần mà gói miễn phí của Cloudflare cho trong cả một ngày. Hãy chuyển trang sang gói Workers Paid trước."
 err_languages_over_budget = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài, khoảng {rows} lần ghi cơ sở dữ liệu, mà token hay tài khoản này hôm nay chỉ còn {left} trong {limit} lần. Thử lại sau {time} (00:00 UTC), hoặc đăng nhập bằng tài khoản chủ trang để đổi."
 err_languages_over_reads = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài trong một bước, phải đọc khoảng {rows} dòng cơ sở dữ liệu, nhiều hơn {limit} dòng mà một lần lưu được đọc. Hãy bỏ bớt một ngôn ngữ không còn cần trước, hoặc hỏi trợ giúp ở mục issues của plumblog."
+err_multilang_slug_clash = "Chưa lưu gì. Khi tắt đa ngôn ngữ, mọi bài được liệt kê đều ở địa chỉ /<slug>, và có {count} cặp bài liệt kê ở ngôn ngữ chính trùng địa chỉ. Hãy đổi địa chỉ của một bài trong mỗi cặp trước."
+err_multilang_invalid = "Hãy chọn một trong hai: tắt đa ngôn ngữ, hoặc liệt kê riêng từng ngôn ngữ."
 err_upload_limit = "Nhập một số từ 0 đến 1024, tối đa một chữ số thập phân, hoặc để trống."
 err_per_page = "Nhập một số nguyên từ 1 đến {max}, hoặc để trống."
 err_network = "Không kết nối được với blog. Kiểm tra mạng rồi lưu lại."
@@ -1913,4 +1915,6 @@ plugin_cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng dấu
 settings_languages_over_budget = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt giới hạn ghi trong ngày của một token hay tài khoản"
 settings_languages_over_d1 = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt số lần ghi cơ sở dữ liệu trong ngày của gói miễn phí"
 settings_languages_over_reads = "Một thay đổi ngôn ngữ của trang bị từ chối: việc dựng lại sẽ đọc quá nhiều dòng cơ sở dữ liệu trong một lần lưu"
+settings_multilang_invalid = "Một cài đặt ngôn ngữ bị từ chối: giá trị không phải một trong hai lựa chọn"
+settings_multilang_slug_clash = "Tắt đa ngôn ngữ bị từ chối: có bài liệt kê ở ngôn ngữ chính trùng địa chỉ"
 

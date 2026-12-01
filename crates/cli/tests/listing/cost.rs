@@ -15,7 +15,8 @@ fn site(with_0019: bool) -> Connection {
     base(&conn);
     conn.execute_batch(
         "INSERT INTO settings (key, value_json, updated_at) \
-         VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0); \
+         VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0), ('multilang', '\"by_lang\"', 0) \
+         ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; \
          DELETE FROM users WHERE id > 1; DELETE FROM tags; DELETE FROM series;",
     )
     .unwrap();
@@ -136,6 +137,22 @@ fn compare() -> Vec<Row> {
             "UPDATE settings SET value_json = '[\"en\",\"vi\",\"fr\"]' WHERE key = 'site_languages';"
                 .into(),
         ),
+        (
+            "multilang by_lang -> off",
+            "UPDATE settings SET value_json = '\"off\"' WHERE key = 'multilang';".into(),
+        ),
+        (
+            "site_languages edit while off",
+            "UPDATE settings SET value_json = '[\"en\",\"de\"]' WHERE key = 'site_languages';"
+                .into(),
+        ),
+        (
+            "multilang off -> by_lang",
+            "UPDATE settings SET value_json = '[\"en\",\"vi\",\"fr\"]' \
+             WHERE key = 'site_languages'; \
+             UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';"
+                .into(),
+        ),
         ("settings save, languages unchanged",
             "INSERT INTO settings (key, value_json, updated_at) VALUES ('site_languages', \
              '[\"en\",\"vi\",\"fr\"]', 9) ON CONFLICT (key) DO UPDATE SET \
@@ -182,6 +199,8 @@ fn listing_write_costs() {
     ] {
         assert_eq!(extra(w), 0, "{w}");
     }
+    // While off, the stored language list is only kept: editing it changes no listing row.
+    assert_eq!(extra("site_languages edit while off"), 0);
     // PM bound: a post's publish, unpublish or trash changes at most languages x (1 + tags)
     // listing rows, plus one counter row per listing row and key (home, author, series, tag).
     for (w, tags) in [
@@ -199,5 +218,14 @@ fn listing_write_costs() {
             listing + counters
         );
     }
+    // A flip costs what dropping or adding those languages costs (the same trigger bodies).
+    assert!(extra("multilang by_lang -> off") > 0);
+    // Rebuilding vi and fr writes what dropping them did, less counters left at 0 by earlier
+    // writes (dropped with their language, not built again).
+    let (on, off) = (
+        extra("multilang off -> by_lang"),
+        extra("multilang by_lang -> off"),
+    );
+    assert!(on <= off && on * 100 >= off * 99, "on {on}, off {off}");
     // Times are printed, not asserted (machine-dependent; `scripts/perf` never gates either).
 }

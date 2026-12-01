@@ -227,6 +227,7 @@ fn rows_keep_their_meaning_when_the_default_language_changes() {
     // The owner makes vi the default and keeps en: the en post is now under /en/.
     run(db.put_setting("site_lang", "\"vi\"", 5)).unwrap();
     run(db.put_setting("site_languages", "[\"vi\",\"en\"]", 5)).unwrap();
+    run(db.put_setting("multilang", "\"by_lang\"", 1)).unwrap();
     assert_eq!(get(&db, "/en/old"), (301, "/en/new".to_owned()));
     assert_eq!(get(&db, "/en/new").0, 200);
     assert_eq!(get(&db, "/old").0, 404, "/old is no longer an en URL");

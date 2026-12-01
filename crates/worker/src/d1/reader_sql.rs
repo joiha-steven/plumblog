@@ -552,6 +552,7 @@ pub(super) mod plans {
             include_str!("../../../../migrations/0016_taxon_counts.sql"),
             include_str!("../../../../migrations/0017_post_excerpt_auto.sql"),
             include_str!("../../../../migrations/0019_listing.sql"),
+            include_str!("../../../../migrations/0021_multilang.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }
@@ -1462,6 +1463,8 @@ pub(super) mod plans {
     const BILINGUAL_SEED: &str = "DELETE FROM posts; \
              INSERT INTO settings (key, value_json, updated_at) \
                VALUES ('site_languages', '[\"vi\"]', 0); \
+             INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '\"by_lang\"', 0) \
+               ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; \
              INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T'); \
              INSERT INTO series (id, slug, title) VALUES (1, 'r', 'R'); \
              WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) \

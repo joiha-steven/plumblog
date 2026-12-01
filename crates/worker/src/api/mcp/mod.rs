@@ -131,6 +131,10 @@ fn data(e: &Error) -> String {
     for (name, n) in &e.numbers {
         out.push((name, Out::Int(*n)));
     }
+    if let Some((name, pairs)) = e.pairs.as_deref() {
+        let list: Vec<String> = pairs.iter().map(|[a, b]| format!("[{a},{b}]")).collect();
+        out.push((name, Out::Raw(format!("[{}]", list.join(",")))));
+    }
     object(&out)
 }
 

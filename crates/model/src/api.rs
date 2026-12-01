@@ -94,6 +94,39 @@ pub const LANGUAGE_CHANGE_MAX_READS: i64 = 1_000_000;
 /// two at most.
 pub const WRITE_ROWS_ESTIMATE: i64 = 40;
 
+/// Setting: how the site uses its languages (decision 2026-12-01-multilang-switch), a JSON
+/// string. `by_lang`: every language of `site_languages` is listed on its own. `off`, or no
+/// row (a new site): the whole site is in `site_lang` and `site_languages` is only kept, so
+/// turning `by_lang` back on restores it. Migration 0021 reads it the same way.
+pub const MULTILANG_SETTING: &str = "multilang";
+
+/// The two values of [`MULTILANG_SETTING`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Multilang {
+    #[default]
+    Off,
+    ByLang,
+}
+
+impl Multilang {
+    pub const ALL: [Self; 2] = [Self::Off, Self::ByLang];
+
+    /// The stored word, never renamed once shipped (D1 rows and migration 0021 hold it).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::ByLang => "by_lang",
+        }
+    }
+
+    /// Exactly one of the stored words.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.as_str() == s)
+    }
+}
+
 /// A setting whose value the API checks: an integer in `min..=max`, `default` while unset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IntSetting {

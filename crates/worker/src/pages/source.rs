@@ -135,7 +135,10 @@ pub struct Settings {
     pub lang_set: bool,
     pub per_page: usize,
     /// Languages the site offers, the default first: `/<lang>/` is a home only for these.
+    /// Only `lang` while `multilang` is off.
     pub languages: Vec<String>,
+    /// The `multilang` setting (`api::MULTILANG_SETTING`); a missing or bad value is off.
+    pub multilang: plumblog_model::api::Multilang,
     /// Public origin (`https://example.com`) for canonical URLs, feeds and the sitemap.
     /// Production must set it: otherwise the request's Host header decides public URLs.
     pub origin: Option<String>,

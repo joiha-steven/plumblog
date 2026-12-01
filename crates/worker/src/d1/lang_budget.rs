@@ -23,6 +23,19 @@ const COUNTERS: &str = "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
              FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
                AND lang IN (SELECT value FROM json_each(?1)) GROUP BY lang";
 
+/// Most clashing pairs one answer lists: enough to act on, small enough to send.
+pub const MAX_CLASHES: usize = 50;
+
+/// Pairs of posts listed in language ?1 (its `listing` rows: one per translation group, the
+/// group's post in ?1, else its original) that share a slug, smaller id first. The language's
+/// rows once by index (covering), each post by id, then each slug looked up in an automatic
+/// index of that set: linear in the groups, never every post.
+const SLUG_CLASHES: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id, p.slug AS slug \
+               FROM listing l INDEXED BY listing_home CROSS JOIN posts p ON p.id = l.post_id \
+               WHERE l.lang = ?1) \
+             SELECT a.id AS c0, b.id AS c1 FROM r a CROSS JOIN r b \
+               ON b.slug = a.slug AND b.id > a.id ORDER BY a.id, b.id LIMIT ?2";
+
 /// Listing counters of one language (`listing_counts`, migration 0019).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LangCounters {
@@ -108,6 +121,22 @@ impl D1Store {
             ));
         }
         Ok((out, read))
+    }
+
+    /// 1 query: up to [`MAX_CLASHES`] pairs of posts listed in `lang` that share a slug
+    /// ([`SLUG_CLASHES`]), with the rows it read.
+    pub(crate) async fn slug_clashes(&self, lang: &str) -> Result<(Vec<[i64; 2]>, u64)> {
+        let max = i64::try_from(MAX_CLASHES).unwrap_or(i64::MAX);
+        let s = self.stmt(
+            "lang_budget_slug_clashes",
+            SLUG_CLASHES,
+            &[text(lang), bound(max)],
+        )?;
+        let (rows, read) = self.read_counted(s).await?;
+        Ok((
+            rows.iter().map(|r| [int_at(r, 0), int_at(r, 1)]).collect(),
+            read,
+        ))
     }
 
     /// 1 query: what the write counters hold for UTC day `day` (every caller, and `key`'s).
@@ -212,6 +241,61 @@ mod tests {
             "{all}"
         );
         assert!(!lines.iter().any(|l| l.starts_with("SCAN posts")), "{all}");
+    }
+
+    /// The clash check reads the language's listing rows once and each post by id; a slug is
+    /// found through an automatic index, not by reading the set again per row.
+    #[test]
+    fn slug_clashes_read_the_language_once() {
+        let c = db();
+        let lines = plan(&c, super::SLUG_CLASHES);
+        let all = lines.join("\n");
+        for want in [
+            "SEARCH l USING COVERING INDEX listing_home (lang=?)",
+            "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)",
+        ] {
+            assert!(lines.iter().any(|l| l == want), "{want}:\n{all}");
+        }
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("SEARCH b USING AUTOMATIC")),
+            "{all}"
+        );
+        assert!(!all.contains("SCAN b"), "{all}");
+        assert!(!lines.iter().any(|l| l.starts_with("SCAN p")), "{all}");
+    }
+
+    /// The pairs: two `vi` posts listed in `en` (groups without an `en` post) with one slug,
+    /// a third with it too (three pairs), a translation that shares the slug of its own `en`
+    /// version (not listed in `en`, so no clash), and drafts never counted.
+    #[test]
+    fn slug_clashes_pair_the_listed_posts() {
+        let c = db();
+        c.execute_batch(
+            "DELETE FROM posts; \
+             INSERT INTO settings (key, value_json, updated_at) VALUES \
+               ('site_languages', '[\"en\",\"vi\"]', 0), ('multilang', '\"by_lang\"', 0) \
+               ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at) VALUES \
+               (1, 'post', 1, 'en', 'a', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (2, 'post', 1, 'vi', 'a', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (3, 'post', 3, 'vi', 'b', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (4, 'post', 4, 'fr', 'b', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (5, 'post', 5, 'fr', 'a', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (6, 'post', 6, 'de', 'b', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (7, 'post', 7, 'vi', 'c', 'draft', NULL, 1, 't', 'm', 'h', 1, 1), \
+               (8, 'post', 8, 'en', 'c', 'published', 1, 1, 't', 'm', 'h', 1, 1);",
+        )
+        .unwrap();
+        let mut st = c.prepare(super::SLUG_CLASHES).unwrap();
+        let got: Vec<(i64, i64)> = st
+            .query_map(rusqlite::params!["en", 50], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(got, [(1, 5), (3, 4), (3, 6), (4, 6)]);
     }
 
     /// Posts already written in a language being added count, though no counter has them yet.

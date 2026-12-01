@@ -140,7 +140,8 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::CommentName
         | ErrorCode::CommentBody
         | ErrorCode::CommentLinks
-        | ErrorCode::CommentForm => 400,
+        | ErrorCode::CommentForm
+        | ErrorCode::MultilangInvalid => 400,
         ErrorCode::Unauthenticated | ErrorCode::InvalidCredentials => 401,
         // A signed-in user must prove it again (adding or removing a passkey): not a dead
         // session, so not 401.
@@ -158,7 +159,8 @@ fn status(code: ErrorCode) -> u16 {
         ErrorCode::Conflict
         | ErrorCode::ThemeUnavailable
         | ErrorCode::LastOwner
-        | ErrorCode::WebhookLimit => 409,
+        | ErrorCode::WebhookLimit
+        | ErrorCode::MultilangSlugClash => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
         // A size cap like the byte cap: the client must send less, not fix a field.
@@ -310,6 +312,10 @@ fn error_reply(e: &Error) -> Reply {
     }
     for (name, n) in &e.numbers {
         out.push((name, body::Out::Int(*n)));
+    }
+    if let Some((name, pairs)) = e.pairs.as_deref() {
+        let list: Vec<String> = pairs.iter().map(|[a, b]| format!("[{a},{b}]")).collect();
+        out.push((name, body::Out::Raw(format!("[{}]", list.join(",")))));
     }
     Reply::json(status(e.code), body::object(&out))
 }

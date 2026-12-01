@@ -32,14 +32,26 @@ pub fn migration_sql(name: &str) -> String {
         .sql
 }
 
-/// The reader's language list from the two settings, as `reader_db.rs` parses it.
-fn languages(site_lang: Option<&str>, site_languages: Option<&str>) -> Vec<String> {
+/// The reader's language list from the settings, as `reader_db.rs` parses it: `site_languages`
+/// counts only while `multilang` is the JSON string `"by_lang"` (`gated`: from 0021 on).
+fn languages(
+    site_lang: Option<&str>,
+    site_languages: Option<&str>,
+    multilang: Option<&str>,
+    gated: bool,
+) -> Vec<String> {
     let lang = site_lang
         .and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok())
         .and_then(|v| v.as_str().map(str::to_owned))
         .filter(|l| plumblog_model::is_lang(l))
         .unwrap_or_else(|| "en".into());
     let mut out = vec![lang];
+    let by_lang = multilang
+        .and_then(|v| serde_json::from_str::<serde_json::Value>(v).ok())
+        .is_some_and(|v| v == "by_lang");
+    if gated && !by_lang {
+        return out;
+    }
     if let Some(serde_json::Value::Array(items)) =
         site_languages.and_then(|v| serde_json::from_str(v).ok())
     {
@@ -248,13 +260,21 @@ pub struct Site {
     pub languages: Option<String>,
     group: i64,
     slug: i64,
+    pub multilang: Option<String>,
     /// The schema has no listing tables yet: edits are not snapshotted.
     pub before_0019: bool,
+    /// The view does not read `multilang` yet (before 0021): no flips, every language counts.
+    pub before_0021: bool,
 }
 
 impl Site {
     pub fn langs(&self) -> Vec<String> {
-        languages(self.lang.as_deref(), self.languages.as_deref())
+        languages(
+            self.lang.as_deref(),
+            self.languages.as_deref(),
+            self.multilang.as_deref(),
+            !self.before_0021,
+        )
     }
 
     /// Sets (`Some`) or deletes (`None`) a setting through the app's upsert.
@@ -272,10 +292,11 @@ impl Site {
                 .execute("DELETE FROM settings WHERE key = ?1", params![key])
                 .unwrap(),
         };
-        if key == "site_lang" {
-            self.lang = value;
-        } else {
-            self.languages = value;
+        match key {
+            "site_lang" => self.lang = value,
+            "site_languages" => self.languages = value,
+            "multilang" => self.multilang = value,
+            _ => panic!("not a language setting: {key}"),
         }
     }
 }
@@ -698,24 +719,43 @@ pub fn op(rng: &mut Rng, conn: &Connection, site: &mut Site) -> &'static str {
             }
             "tag merge"
         }
+        96..=97 if !site.before_0021 => {
+            // multilang flipped (by_lang most of the time, so the site grows), made bad or
+            // deleted: both mean off.
+            let v = if rng.chance(75) {
+                Some("\"by_lang\"")
+            } else {
+                *rng.pick(&[Some("\"off\""), Some("\"BY_LANG\""), Some("by_lang"), None])
+            };
+            site.set(conn, "multilang", v.map(str::to_owned));
+            "multilang"
+        }
         _ => "nothing",
     }
 }
 
-fn run_ops(seed: u64, n: usize) -> (i64, i64) {
+/// Runs `n` random ops; the most listing and tag rows seen, and how many ops ran with
+/// multilang not `"by_lang"` (one language listed whatever `site_languages` says).
+fn run_ops(seed: u64, n: usize) -> (i64, i64, usize) {
     let conn = db_until(None);
     base(&conn);
     let mut rng = Rng::new(seed);
     let mut site = Site::default();
     site.set(&conn, "site_languages", Some("[\"en\",\"vi\"]".into()));
+    site.set(&conn, "multilang", Some("\"by_lang\"".into()));
     let mut by_op = std::collections::BTreeMap::<&str, usize>::new();
-    let mut most = 0i64;
+    let (mut most, mut listed, mut off) = (0i64, 0i64, 0usize);
     for i in 0..n {
         let name = op(&mut rng, &conn, &mut site);
         most = most.max(
             conn.query_row("SELECT COUNT(*) FROM tag_listing", [], |r| r.get(0))
                 .unwrap(),
         );
+        listed = listed.max(
+            conn.query_row("SELECT COUNT(*) FROM listing", [], |r| r.get(0))
+                .unwrap(),
+        );
+        off += usize::from(site.multilang.as_deref() != Some("\"by_lang\""));
         *by_op.entry(name).or_default() += 1;
         let d = drift(&conn, &site.langs());
         assert!(
@@ -724,22 +764,23 @@ fn run_ops(seed: u64, n: usize) -> (i64, i64) {
             site.langs()
         );
     }
-    let listed: i64 = conn
-        .query_row("SELECT COUNT(*) FROM listing", [], |r| r.get(0))
-        .unwrap();
     println!(
-        "listing seed={seed}: {n} ops {by_op:?}, {listed} listing rows at the end, \
-         at most {most} tag rows"
+        "listing seed={seed}: {n} ops {by_op:?}, at most {listed} listing rows and {most} tag \
+         rows, {off} ops with multilang not by_lang"
     );
-    (listed, most)
+    (listed, most, off)
 }
 
 #[test]
 fn ops_keep_the_listing_equal_to_the_rule_fixed_seed() {
-    let (listed, most) = run_ops(0x5eed_0069, 1500);
+    let (listed, most, off) = run_ops(0x5eed_0069, 1500);
     assert!(
         listed > 100 && most > 200,
         "the sequence must build a real site"
+    );
+    assert!(
+        off > 100 && off < 1400,
+        "both multilang states must be exercised"
     );
 }
 
@@ -784,15 +825,30 @@ fn listing_langs_parses_settings_like_the_reader() {
         (Some("3"), Some("[\"sr-latn\"]")),
         (Some("\"de\""), Some("[]")),
     ];
-    for (lang, langs) in cases {
-        site.set(&conn, "site_lang", lang.map(str::to_owned));
-        site.set(&conn, "site_languages", langs.map(str::to_owned));
-        let mut got = ids_text(&conn, "SELECT v FROM listing_langs");
-        let mut want = site.langs();
-        got.sort();
-        want.sort();
-        assert_eq!(got, want, "{lang:?} {langs:?}");
+    let modes = [
+        None,
+        Some("\"by_lang\""),
+        Some("\"off\""),
+        Some("\"BY_LANG\""),
+        Some("by_lang"),
+        Some("[\"by_lang\"]"),
+    ];
+    let mut wide = 0;
+    for mode in modes {
+        site.set(&conn, "multilang", mode.map(str::to_owned));
+        for (lang, langs) in cases {
+            site.set(&conn, "site_lang", lang.map(str::to_owned));
+            site.set(&conn, "site_languages", langs.map(str::to_owned));
+            let mut got = ids_text(&conn, "SELECT v FROM listing_langs");
+            let mut want = site.langs();
+            got.sort();
+            want.sort();
+            assert_eq!(got, want, "{mode:?} {lang:?} {langs:?}");
+            wide += usize::from(got.len() > 1);
+            assert!(got.len() == 1 || mode == Some("\"by_lang\""), "{mode:?}");
+        }
     }
+    assert!(wide >= 4, "by_lang lists more than one language");
 }
 
 fn ids_text(conn: &Connection, sql: &str) -> Vec<String> {
@@ -812,6 +868,7 @@ fn backfill_derives_an_existing_site_and_a_rerun_writes_nothing() {
     let mut rng = Rng::new(20);
     let mut site = Site {
         before_0019: true,
+        before_0021: true,
         ..Site::default()
     };
     site.set(
@@ -912,4 +969,118 @@ fn reader_shapes_read_one_ordered_index_range() {
             );
         }
     }
+}
+
+/// 0021 on a site that existed before it: the default it stores (`by_lang` only when more than
+/// one language is in use), listings equal to the rule after, and a second run writes nothing.
+#[test]
+fn multilang_default_for_an_existing_site() {
+    let post = |id: i64, lang: &str, status: &str, kind: &str| {
+        format!(
+            "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+             author_id, title, markdown, html, created_at, updated_at) VALUES ({id}, '{kind}', \
+             {id}, '{lang}', 'p{id}', '{status}', 1, 1, 't', 'm', 'h', 1, 1);"
+        )
+    };
+    let cases: [(&str, &str, Option<&str>, &str); 7] = [
+        ("empty site: no row, which is off", "", None, ""),
+        (
+            "one language",
+            &post(1, "en", "published", "post"),
+            Some("[\"en\"]"),
+            "off",
+        ),
+        (
+            "site_languages lists two",
+            &post(1, "en", "published", "post"),
+            Some("[\"en\",\"vi\"]"),
+            "by_lang",
+        ),
+        ("bad items only", "", Some("[\"EN!\",7,\"en\"]"), "off"),
+        (
+            "posts in two languages",
+            &[
+                post(1, "en", "published", "post"),
+                post(2, "vi", "published", "post"),
+            ]
+            .concat(),
+            None,
+            "by_lang",
+        ),
+        (
+            "a page in another language",
+            &[
+                post(1, "en", "published", "post"),
+                post(2, "fr", "published", "page"),
+            ]
+            .concat(),
+            None,
+            "by_lang",
+        ),
+        (
+            "the other language only in a draft",
+            &[
+                post(1, "en", "published", "post"),
+                post(2, "vi", "draft", "post"),
+            ]
+            .concat(),
+            None,
+            "off",
+        ),
+    ];
+    let m21 = migration_sql("0021_multilang.sql");
+    for (what, posts, langs, want) in cases {
+        let conn = db_until(Some("0021_multilang.sql"));
+        base(&conn);
+        conn.execute_batch(posts).unwrap();
+        let mut site = Site {
+            before_0021: true,
+            ..Site::default()
+        };
+        site.set(&conn, "site_languages", langs.map(str::to_owned));
+        let before = conn.total_changes();
+        conn.execute_batch(&m21).unwrap();
+        let got: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = 'multilang'",
+                [],
+                |r| r.get(0),
+            )
+            .ok();
+        let rows = u64::from(!want.is_empty());
+        assert_eq!(conn.total_changes() - before, rows, "{what}: settings rows");
+        let want = (!want.is_empty()).then(|| format!("\"{want}\""));
+        assert_eq!(got, want, "{what}");
+        site.before_0021 = false;
+        site.multilang = got;
+        assert_eq!(drift(&conn, &site.langs()), Vec::<String>::new(), "{what}");
+        let before = conn.total_changes();
+        conn.execute_batch(&m21).unwrap();
+        assert_eq!(
+            conn.total_changes() - before,
+            0,
+            "{what}: a re-run writes nothing"
+        );
+    }
+}
+
+/// 0021 never overwrites a `multilang` row already there.
+#[test]
+fn multilang_row_already_there_is_kept() {
+    let m21 = migration_sql("0021_multilang.sql");
+    let conn = db_until(Some("0021_multilang.sql"));
+    conn.execute_batch(
+        "INSERT INTO settings VALUES ('site_languages', '[\"en\",\"vi\"]', 0), \
+         ('multilang', '\"off\"', 7);",
+    )
+    .unwrap();
+    conn.execute_batch(&m21).unwrap();
+    let kept: (String, i64) = conn
+        .query_row(
+            "SELECT value_json, updated_at FROM settings WHERE key = 'multilang'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(kept, ("\"off\"".to_owned(), 7));
 }

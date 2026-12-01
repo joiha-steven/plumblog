@@ -23,7 +23,8 @@ pub const MIGRATION: &str = "0019_listing.sql";
 /// Translation groups per request.
 pub const BATCH: usize = 500;
 
-/// The triggers of migration 0019. Without any of them the listings drift on the next write,
+/// The triggers of migration 0019 (0021 recreates the three `listing_langs_*` under the same
+/// names, also firing on `multilang`). Without any of them the listings drift on the next write,
 /// so `blog` stops rather than deploy over a database that lost them.
 pub const TRIGGERS: [&str; 16] = [
     "listing_post_insert",
@@ -213,6 +214,22 @@ fn read_sql(after: i64) -> String {
            + (SELECT COUNT(*) FROM (SELECT * FROM st EXCEPT SELECT * FROM wt)) AS stale",
         wanted(&listed_groups(after, hi))
     )
+}
+
+/// Every statement text the heal sends, named (one batch from group 0, the counters), so the
+/// plan check of the migration's statements (`tests/listing/plan.rs`) runs over them too.
+#[doc(hidden)]
+#[must_use]
+pub fn plan_statements() -> Vec<(&'static str, String)> {
+    vec![
+        ("heal read", read_sql(0)),
+        (
+            "heal batch",
+            heal_sql(0, i64::try_from(BATCH).unwrap_or(i64::MAX)),
+        ),
+        ("heal counters read", counters_read()),
+        ("heal counters", counters_heal()),
+    ]
 }
 
 /// Fails with [`Error::MissingTriggers`] unless every trigger of [`TRIGGERS`] exists. 1 read.

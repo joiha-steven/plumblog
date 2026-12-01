@@ -102,21 +102,30 @@ fn plan(c: &Connection, sql: &str) -> Vec<Line> {
         .collect()
 }
 
-/// The statements of 0019 to plan, named: each trigger body's statements, then the backfill.
+/// The statements of 0019 and 0021 to plan, named: each trigger body's statements (0021
+/// recreates the settings triggers under the same names), then 0019's backfill and 0021's
+/// default (`0021 #n`; its DROPs are not planned).
 fn migration_statements() -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let mut backfill = 0;
-    for s in statements(&migration_sql("0019_listing.sql")) {
-        let upper = s.to_ascii_uppercase();
-        if upper.starts_with("CREATE TRIGGER") {
-            let name = s.split_whitespace().nth(5).unwrap().to_owned();
-            let body = &s[upper.find("BEGIN").unwrap() + 5..upper.rfind("END").unwrap()];
-            for (i, one) in statements(body).into_iter().enumerate() {
-                out.push((format!("{name} #{}", i + 1), unbind(&one)));
+    for file in ["0019_listing.sql", "0021_multilang.sql"] {
+        let mut n = 0;
+        for s in statements(&migration_sql(file)) {
+            let upper = s.to_ascii_uppercase();
+            if upper.starts_with("CREATE TRIGGER") {
+                let name = s.split_whitespace().nth(5).unwrap().to_owned();
+                let body = &s[upper.find("BEGIN").unwrap() + 5..upper.rfind("END").unwrap()];
+                for (i, one) in statements(body).into_iter().enumerate() {
+                    out.push((format!("{name} #{}", i + 1), unbind(&one)));
+                }
+            } else if !upper.starts_with("CREATE") && !upper.starts_with("DROP") {
+                n += 1;
+                let name = if file.starts_with("0019") {
+                    format!("backfill #{n}")
+                } else {
+                    format!("0021 #{n}")
+                };
+                out.push((name, s));
             }
-        } else if !upper.starts_with("CREATE") {
-            backfill += 1;
-            out.push((format!("backfill #{backfill}"), s));
         }
     }
     out
@@ -137,7 +146,7 @@ const SETTINGS_5: &[&str] = &[
 ];
 const HOME_COUNT: &str =
     "the new language's home count and native sum: once per language added, over its own rows";
-const EXEMPT: [(&[&str], &str, &str); 4] = [
+const EXEMPT: [(&[&str], &str, &str); 5] = [
     (
         SETTINGS_5,
         "SEARCH listing USING COVERING INDEX listing_author (lang=?)",
@@ -149,14 +158,19 @@ const EXEMPT: [(&[&str], &str, &str); 4] = [
         HOME_COUNT,
     ),
     (
-        &["backfill #8"],
+        &["backfill #8", "heal counters #4"],
         "SEARCH l USING COVERING INDEX listing_home (lang=?)",
         "the reset's 'home' probe is an EXISTS: it stops at the language's first row",
     ),
     (
-        &["backfill #8"],
+        &["backfill #8", "heal counters #4"],
         "SCAN listing_counts",
         "the counter reset visits every counter once; its probes are EXISTS (one row each)",
+    ),
+    (
+        &["heal counters read #1"],
+        "SCAN listing_counts",
+        "the heal's counter check and reset visit every counter once, like the backfill",
     ),
 ];
 
@@ -191,7 +205,14 @@ fn check(name: &str, sql: &str, lines: &[Line]) {
             views.push(alias.to_owned());
         }
     }
-    let backfill = name.starts_with("backfill");
+    // The heal's counters recount whole tables once, as the backfill does.
+    let backfill = name.starts_with("backfill") || name.starts_with("heal counters");
+    // The heal read's own CTEs, each one batch of groups, materialised once.
+    let ctes: &[&str] = if name.starts_with("heal read") {
+        &["k", "b", "w", "s", "wt", "st"]
+    } else {
+        &[]
+    };
     for l in lines {
         let d = l.detail.as_str();
         if d.starts_with("SEARCH o ") || d.starts_with("SCAN o") {
@@ -213,7 +234,8 @@ fn check(name: &str, sql: &str, lines: &[Line]) {
         let harmless = what == "CONSTANT ROW"
             || what.starts_with("(subquery-")
             || what.contains("VIRTUAL TABLE")
-            || what == "gs";
+            || what == "gs"
+            || ctes.contains(&what);
         if harmless {
             continue;
         }
@@ -265,8 +287,8 @@ fn triggers_seek_the_group_never_scan() {
             assert!(has(lines, GROUP), "{name}: listed post left");
         }
     }
-    // Three posts triggers, three settings triggers, the backfill.
-    assert_eq!(fallbacks, 7);
+    // Three posts triggers, three settings triggers, the backfill; 0021's settings triggers.
+    assert_eq!(fallbacks, 10);
 }
 
 /// A language added or removed (the settings triggers): the groups are one read of the
@@ -332,4 +354,55 @@ fn backfill_seeks_per_row() {
         8,
         "a backfill statement was added or removed: plan it here"
     );
+}
+
+/// The heal's statements (`crates/cli/src/listing.rs`, run by `blog` on every deploy) under
+/// the same check: the same group seeks, no range or scan per outer row. Its counter
+/// statements recount whole tables once, like the backfill.
+#[test]
+fn heal_statements_pass_the_same_check() {
+    let c = db();
+    let mut n = 0;
+    for (what, sql) in plumblog_cli::listing::plan_statements() {
+        for (i, one) in statements(&format!("{sql};")).into_iter().enumerate() {
+            let name = format!("{what} #{}", i + 1);
+            let lines = plan(&c, &one);
+            check(&name, &one, &lines);
+            n += 1;
+        }
+    }
+    assert_eq!(n, 10, "a heal statement was added or removed: plan it here");
+}
+
+/// 0021's default for an existing site: the old language list and four seeks of
+/// `posts_listing` (smallest and largest language of published posts and pages), no scan of
+/// `posts` and no sort.
+#[test]
+fn multilang_default_seeks_four_times() {
+    let all = planned();
+    let defaults: Vec<_> = all
+        .iter()
+        .filter(|(n, ..)| n.starts_with("0021 #"))
+        .collect();
+    assert_eq!(
+        defaults.len(),
+        1,
+        "0021 has one statement besides its schema"
+    );
+    let (name, sql, lines) = defaults[0];
+    check(name, sql, lines);
+    let seeks = lines
+        .iter()
+        .filter(|l| {
+            l.detail == "SEARCH posts USING COVERING INDEX posts_listing (status=? AND kind=?)"
+        })
+        .count();
+    let detail = lines
+        .iter()
+        .map(|l| l.detail.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(seeks, 4, "{detail}");
+    assert!(!detail.contains("TEMP B-TREE FOR ORDER BY"), "{detail}");
+    assert!(!detail.contains("SCAN posts"), "{detail}");
 }

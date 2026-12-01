@@ -214,6 +214,12 @@ impl ReaderSource for SampleSource {
                 .iter()
                 .map(|l| (*l).to_owned())
                 .collect(),
+            // The sample lists its languages the way a by_lang site does.
+            multilang: if SAMPLE_SITE.languages.len() > 1 {
+                plumblog_model::api::Multilang::ByLang
+            } else {
+                plumblog_model::api::Multilang::Off
+            },
             per_page: SAMPLE_SITE.per_page,
             origin: (!SAMPLE_SITE.origin.is_empty()).then(|| SAMPLE_SITE.origin.to_owned()),
             icon: None,

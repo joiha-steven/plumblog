@@ -29,7 +29,7 @@ before(async () => {
     seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 1, 'boss', '${hash}', 'owner', ${T}, NULL, NULL);`,
   });
-  for (const [key, value] of [["site_title", "Plum"], ["site_lang", "vi"], ["site_languages", ["vi"]]]) {
+  for (const [key, value] of [["site_title", "Plum"], ["site_lang", "vi"], ["site_languages", ["vi"]], ["multilang", "by_lang"]]) {
     await api("PUT", `/settings/${key}`, { value });
   }
   // Two-digit day and month: the widest date. A short title beside a long excerpt shows any

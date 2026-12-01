@@ -1,9 +1,11 @@
-//! Site-language changes against the day's D1 write budget. A save of `site_lang` or
-//! `site_languages` that adds or drops a listed language makes the settings triggers of
+//! Site-language changes against the day's D1 write budget. A save of `site_lang`,
+//! `site_languages` or `multilang` that adds or drops a listed language makes the settings triggers of
 //! migration 0019 build or delete that language's listing in the same statement: thousands of
 //! rows on a large site, more than a caller's daily budget or the Free plan's day can hold. So
 //! before the save, the rows it would write are estimated from the listing counters (small
 //! reads, never the posts), and a change that does not fit is refused with nothing written.
+//! Turning `multilang` off is also refused while two posts listed in the main language share
+//! a slug (off serves them all at `/<slug>`).
 
 use plumblog_model::{Error, ErrorCode, Result, api};
 use plumblog_store::LogStore;
@@ -12,7 +14,8 @@ use plumblog_syslog::EventKind;
 use super::{DAY_MS, Principal, caller_key, daily_rows_setting, day_exempt};
 use crate::api::Ctx;
 use crate::d1::{DayUsage, LangCounters};
-use crate::pages::reader_db::{SITE_LANG_KEY, SITE_LANGUAGES_KEY, parse_settings};
+use crate::pages::reader_db::{MULTILANG_KEY, SITE_LANG_KEY, SITE_LANGUAGES_KEY, parse_settings};
+use plumblog_model::api::Multilang;
 
 /// Rows the save writes besides the listing: the settings row and the version bump.
 const SAVE_ROWS: i64 = 2;
@@ -73,18 +76,29 @@ pub struct Change {
     pub removed: Vec<String>,
 }
 
-/// Languages the reader lists before and after `key` becomes `value` (`None`: deleted), as the
-/// reader (and the `listing_langs` view) parses them.
-#[must_use]
-pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Change {
-    let langs = |rows: &[(String, String)]| parse_settings(rows).languages;
-    let before = langs(stored);
+/// The stored rows once `key` becomes `value` (`None`: deleted).
+fn after_save(
+    stored: &[(String, String)],
+    key: &str,
+    value: Option<&str>,
+) -> Vec<(String, String)> {
     let mut next: Vec<(String, String)> =
         stored.iter().filter(|(k, _)| k != key).cloned().collect();
     if let Some(v) = value {
         next.push((key.to_owned(), v.to_owned()));
     }
-    let after = langs(&next);
+    next
+}
+
+/// Languages the reader lists before and after `key` becomes `value` (`None`: deleted), as the
+/// reader (and the `listing_langs` view) parses them: `site_languages` counts only while
+/// `multilang` is `by_lang`, so a flip adds or drops those languages and an edit of the list
+/// while off changes nothing.
+#[must_use]
+pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Change {
+    let langs = |rows: &[(String, String)]| parse_settings(rows).languages;
+    let before = langs(stored);
+    let after = langs(&after_save(stored, key, value));
     Change {
         added: after
             .iter()
@@ -193,13 +207,14 @@ fn cap_of(stored: &[(String, String)]) -> i64 {
 /// `estimated_rows`, `limit_rows`, `left_rows`, and `resets_at` when waiting helps); a storage
 /// error of the reads.
 pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> Result<()> {
-    if key != SITE_LANG_KEY && key != SITE_LANGUAGES_KEY {
+    if key != SITE_LANG_KEY && key != SITE_LANGUAGES_KEY && key != MULTILANG_KEY {
         return Ok(());
     }
     let rid = ctx.request_id.as_str();
     let keys = [
         SITE_LANG_KEY,
         SITE_LANGUAGES_KEY,
+        MULTILANG_KEY,
         api::WRITE_DAILY_ROWS_SETTING,
     ];
     let (stored, mut read) = ctx.store.budget_settings(&keys).await?;
@@ -208,6 +223,9 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         .filter(|(k, _)| k != api::WRITE_DAILY_ROWS_SETTING)
         .cloned()
         .collect();
+    if turns_off(&langs, key, value) {
+        read += refuse_slug_clashes(ctx, &parse_settings(&langs).lang).await?;
+    }
     let ch = change(&langs, key, value);
     if ch.added.is_empty() && ch.removed.is_empty() {
         return Ok(());
@@ -287,6 +305,39 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         e = e.with_number("resets_at", (day + 1).saturating_mul(DAY_MS));
     }
     Err(e)
+}
+
+/// Whether the save turns `multilang` from `by_lang` to off (a bad value or a delete is off).
+#[must_use]
+pub fn turns_off(stored: &[(String, String)], key: &str, value: Option<&str>) -> bool {
+    key == MULTILANG_KEY
+        && parse_settings(stored).multilang == Multilang::ByLang
+        && parse_settings(&after_save(stored, key, value)).multilang == Multilang::Off
+}
+
+/// Off serves every listed post at `/<slug>`, and the posts listed then are the ones listed in
+/// the main language now (its `listing` rows): refuses the switch while two of them share a
+/// slug, naming the pairs. The rows read.
+async fn refuse_slug_clashes(ctx: &Ctx, lang: &str) -> Result<u64> {
+    let (pairs, read) = ctx.store.slug_clashes(lang).await?;
+    if pairs.is_empty() {
+        return Ok(read);
+    }
+    worker::console_log!(
+        "[{}] multilang off refused {}: {} pairs listed in {lang} share a slug {pairs:?} rows_read={read}",
+        ctx.request_id.as_str(),
+        ErrorCode::MultilangSlugClash.as_str(),
+        pairs.len()
+    );
+    Err(Error::new(
+        ErrorCode::MultilangSlugClash,
+        format!(
+            "multilang off: {} pairs of posts listed in {lang} share a slug (first {:?})",
+            pairs.len(),
+            pairs[0]
+        ),
+    )
+    .with_pairs("clashes", pairs))
 }
 
 /// The refusal of a change whose rebuild reads more than one save may, logged like the others.
@@ -372,7 +423,10 @@ mod tests {
 
     #[test]
     fn changes_follow_the_reader() {
-        let stored = rows(&[("site_languages", r#"["en","vi","fr"]"#)]);
+        let stored = rows(&[
+            ("site_languages", r#"["en","vi","fr"]"#),
+            ("multilang", r#""by_lang""#),
+        ]);
         let c = change(&stored, "site_languages", Some(r#"["en","vi"]"#));
         assert_eq!((c.added, c.removed), (vec![], langs(&["fr"])));
         let c = change(&stored, "site_languages", Some(r#"["en","vi","fr"]"#));
@@ -391,6 +445,67 @@ mod tests {
         assert_eq!(c.removed, langs(&["vi", "fr"]));
         let c = change(&rows(&[("site_lang", r#""vi""#)]), "site_lang", Some("42"));
         assert_eq!((c.added, c.removed), (langs(&["en"]), langs(&["vi"])));
+    }
+
+    /// multilang decides whether `site_languages` counts: a flip adds or drops the listed
+    /// languages but the main one, an edit of the list while off is no change, and anything
+    /// but `"by_lang"` (a delete, a bad value) is off.
+    #[test]
+    fn multilang_flips_change_the_listed_languages() {
+        let on = rows(&[
+            ("site_lang", r#""vi""#),
+            ("site_languages", r#"["en","vi","fr"]"#),
+            ("multilang", r#""by_lang""#),
+        ]);
+        let off = rows(&[
+            ("site_lang", r#""vi""#),
+            ("site_languages", r#"["en","vi","fr"]"#),
+            ("multilang", r#""off""#),
+        ]);
+        let c = change(&on, "multilang", Some(r#""off""#));
+        assert_eq!((c.added, c.removed), (vec![], langs(&["en", "fr"])));
+        let c = change(&on, "multilang", None);
+        assert_eq!(c.removed, langs(&["en", "fr"]), "deleted is off");
+        let c = change(&on, "multilang", Some(r#""by_lang""#));
+        assert!(c.added.is_empty() && c.removed.is_empty(), "same mode");
+        let c = change(&off, "multilang", Some(r#""by_lang""#));
+        assert_eq!((c.added, c.removed), (langs(&["en", "fr"]), vec![]));
+        let c = change(&off, "site_languages", Some(r#"["vi","de","ja"]"#));
+        assert!(
+            c.added.is_empty() && c.removed.is_empty(),
+            "kept, not listed"
+        );
+        let c = change(&off, "site_languages", None);
+        assert!(c.added.is_empty() && c.removed.is_empty());
+        // The main language still moves while off.
+        let c = change(&off, "site_lang", Some(r#""en""#));
+        assert_eq!((c.added, c.removed), (langs(&["en"]), langs(&["vi"])));
+        // Estimated like dropping those languages: rows from their own counters, no reads.
+        let drop = change(&on, "multilang", Some(r#""off""#));
+        let counters = vec![("en".to_owned(), FR), ("fr".to_owned(), FR)];
+        assert_eq!(
+            estimate(&drop, &FR, &counters),
+            2 * remove_rows(&FR) + SAVE_ROWS
+        );
+        assert_eq!(estimate_reads(&drop, &FR, &counters), 0);
+        let add = change(&off, "multilang", Some(r#""by_lang""#));
+        assert_eq!(estimate(&add, &FR, &[]), 2 * add_rows(&FR) + SAVE_ROWS);
+        assert_eq!(estimate_reads(&add, &FR, &[]), 2 * add_reads(&FR));
+        let edit = change(&off, "site_languages", Some(r#"["vi","de"]"#));
+        assert_eq!(estimate(&edit, &FR, &[]), SAVE_ROWS, "0 listing rows");
+        assert_eq!(estimate_reads(&edit, &FR, &[]), 0);
+    }
+
+    /// Only `by_lang` -> off checks slugs: not a save that stays on or off, not other keys.
+    #[test]
+    fn only_turning_off_checks_slugs() {
+        let on = rows(&[("multilang", r#""by_lang""#)]);
+        assert!(turns_off(&on, "multilang", Some(r#""off""#)));
+        assert!(turns_off(&on, "multilang", None));
+        assert!(!turns_off(&on, "multilang", Some(r#""by_lang""#)));
+        assert!(!turns_off(&on, "site_languages", None));
+        assert!(!turns_off(&[], "multilang", Some(r#""off""#)));
+        assert!(!turns_off(&[], "multilang", None));
     }
 
     /// The 2,000-post fixture of tools/worker-test/listing-cost.test.mjs (1,000 groups, every

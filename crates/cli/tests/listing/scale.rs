@@ -1,5 +1,6 @@
-//! Migration 0019 at size: wall time and SQLite VM steps of applying it, of re-running it on a
-//! migrated database, of adding a site language and of one publish, on real SQLite without
+//! Migrations 0019 and 0021 at size: wall time, SQLite VM steps and rows written of applying
+//! 0019, of re-running it on a migrated database, of adding a site language, of one publish,
+//! then of applying 0021 and flipping multilang off and back on, on real SQLite without
 //! ANALYZE (like D1). Ignored: it takes minutes and its numbers are for reading, not gating
 //! (the plans that keep them low are asserted in `plan`). Run:
 //!
@@ -39,9 +40,10 @@ fn seed(conn: &Connection, n: usize) {
     .unwrap();
 }
 
-/// Runs every statement of `sql` in one transaction: wall ms and VM steps (trigger programs
-/// included), and the slowest statement's ms and first words.
-fn timed(conn: &Connection, sql: &str) -> (u128, i64, u128, String) {
+/// Runs every statement of `sql` in one transaction: wall ms, VM steps (trigger programs
+/// included), rows written (`total_changes`), and the slowest statement's ms and first words.
+fn timed(conn: &Connection, sql: &str) -> (u128, i64, u64, u128, String) {
+    let changes = conn.total_changes();
     conn.execute_batch("BEGIN").unwrap();
     let t = Instant::now();
     let (mut steps, mut worst, mut worst_sql) = (0, 0, String::new());
@@ -66,12 +68,18 @@ fn timed(conn: &Connection, sql: &str) -> (u128, i64, u128, String) {
     (
         ms,
         steps,
+        conn.total_changes() - changes,
         worst,
         worst_sql.split_whitespace().collect::<Vec<_>>().join(" "),
     )
 }
 
 const ADD_LANGUAGE: &str = "UPDATE settings SET value_json = '[\"en\",\"vi\",\"fr\",\"de\"]' WHERE key = 'site_languages';";
+
+/// The multilang switch (0021) on that site: three languages listed, then the main one only.
+const MULTILANG_OFF: &str = "UPDATE settings SET value_json = '\"off\"' WHERE key = 'multilang';";
+const MULTILANG_ON: &str =
+    "UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';";
 
 const PUBLISH: &str = "\
     INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, \
@@ -92,9 +100,13 @@ fn listing_migration_at_size() {
         .map(|s| s.trim().parse().unwrap())
         .collect();
     println!(
-        "{:>7} {:<14} {:>9} {:>13}  slowest statement",
-        "posts", "step", "ms", "VM steps"
+        "{:>7} {:<16} {:>9} {:>13} {:>9}  slowest statement",
+        "posts", "step", "ms", "VM steps", "written"
     );
+    let later: String = ["0020_spring_width_px.sql", "0021_multilang.sql"]
+        .map(migration_sql)
+        .concat();
+    let m21 = migration_sql("0021_multilang.sql");
     for n in sizes {
         let conn = db_until(Some("0019_listing.sql"));
         seed(&conn, n);
@@ -103,9 +115,13 @@ fn listing_migration_at_size() {
             ("re-run", sql.as_str()),
             ("add language", ADD_LANGUAGE),
             ("publish", PUBLISH),
+            ("migrate 0021", later.as_str()),
+            ("re-run 0021", m21.as_str()),
+            ("multilang off", MULTILANG_OFF),
+            ("multilang on", MULTILANG_ON),
         ] {
-            let (ms, steps, worst, what) = timed(&conn, run);
-            println!("{n:>7} {step:<14} {ms:>9} {steps:>13}  {worst} ms: {what}");
+            let (ms, steps, written, worst, what) = timed(&conn, run);
+            println!("{n:>7} {step:<16} {ms:>9} {steps:>13} {written:>9}  {worst} ms: {what}");
         }
     }
 }
