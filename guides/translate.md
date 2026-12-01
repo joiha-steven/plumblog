@@ -29,8 +29,9 @@ Errors: `translation_of` "no such post" means a wrong id; a 409 on `lang` means 
 already has that language: `PATCH` that post instead of creating another.
 
 While `multilang` is `"off"` the site is in `site_lang` only: another `lang` is 409
-`post.multilang_off` (the owner turns it on in Settings > General). Off serves each group at
-`/<slug>`: going live at another listed post's slug is 409 `store.conflict` on `slug`, `post_id`.
+`post.multilang_off` (turned on in Settings > General). Each group is at `/<slug>` of its
+`site_lang` post, else its original (own `lang` kept); `/<lang>/<slug>` 301s there, no switcher,
+badge or hreflang. Going live at another listed post's slug: 409 `store.conflict`, `post_id`.
 
 ## Updating a translation
 
@@ -55,6 +56,5 @@ the original and a "not translated yet" notice (not indexed), so there is nothin
 
 A language's listings (home, tag, series, author, search) show each translation group once: the
 version in that language if it exists, else the group's original, in its own language, linking
-to its own page and marked with a small language badge (for example `EN`). Feeds stay per
-language and list only that language's posts. Translate a post to give its group a native
-entry in that language.
+to its own page with a small language badge (`EN`). Feeds list only that language's posts.
+Translate a post to give its group a native entry in that language.

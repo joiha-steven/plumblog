@@ -20,7 +20,7 @@ with the defaults. A malformed value falls back to its default.
 | `site_footer` | string | empty |
 | `site_lang` | language code (`en`, `pt-br`) | `en` |
 | `site_languages` | array of language codes | `[site_lang]` |
-| `multilang` | `"by_lang"`: each language of `site_languages` has its own lists; `"off"`: the whole site is in `site_lang` (the list is kept for later) | `"off"` (sites from before it: `"by_lang"` when they used two languages) |
+| `multilang` | `"by_lang"`: each language of `site_languages` has its own lists; `"off"`: the whole site is in `site_lang`: each group is listed once at `/<slug>` (its `site_lang` post, else its original, whatever its language) and `/<lang>/...` redirects (301) to the same path without the prefix; the list is kept for later | `"off"` (sites from before it: `"by_lang"` when they used two languages) |
 | `site_per_page` | integer 1-50 | 10 |
 | `site_icon` | `/media/...` path of an uploaded image, or an https URL (no spaces, quotes, `..` or `%` in a site path, at most 2048 bytes; `PUT` refuses anything else with `input.invalid`; also a field in Settings > General): the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |
 | `site_image` | same forms and rule (also a field in Settings > General): the social card of pages without a cover (needs `origin`) | none |

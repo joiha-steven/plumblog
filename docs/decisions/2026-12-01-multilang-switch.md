@@ -92,4 +92,58 @@ same rules for the admin, API tokens and MCP (one dispatch); by_lang keeps its r
   again or `site_lang` changes; until then one of them is unreachable at `/<slug>`.
 - `blog restore` writes D1 rows directly, not through the API: restored data is never refused.
 
-Not yet (later work): reader routing and redirects while off, badges, feeds and sitemap.
+
+## Off: reader
+
+- **Representative** of a group, for the main language: its published row of that kind in the main
+  language, else the published row with the smallest id (original), whatever its language. Posts
+  and pages each follow it among their own kind (the rule of the slug-clash check). A group is
+  listed, linked and served by it only.
+- `/<slug>`: the main-language row with that slug, else a representative in another language with
+  that slug; the main language wins when two groups share the slug. One statement
+  (`reader_post_rep`): a `posts_lang_slug` seek per language (a loose index scan finds the
+  languages, a few rows) and a `posts_group_lang` probe per candidate; no scan, no new index. Chrome
+  is the main language's, the article keeps its own `lang`; no notice, `noindex`, hreflang, badge
+  or switcher (`Site.mark_languages` false; by_lang sets it true, so its output is the same bytes).
+  A translation's slug is a 404.
+- `/<xx>/<slug>` (`xx` not the main language): 301 to `/<slug>` of the representative of that
+  post's group (`reader_rep_link`, one statement), 404 when there is no such post. Every other
+  `/<xx>/...` (home, `/page/N`, tag, series, author, `/tag`, `/series`, search with its query,
+  feeds) is a 301 to the same path without the prefix, built from the path (`unprefixed`), never a
+  `redirects` row, so nothing is written and turning by_lang back on needs no cleanup. `/abc/`
+  stays the trailing-slash form of a post `abc`.
+- Links: `Settings::post_url` is `/<slug>` while off, so lists, related, neighbours, feeds, sitemap,
+  JSON-LD, search and the canonical agree. A representative's tag, series and author links follow
+  the existing unlisted-language rule.
+- Feeds, sitemap and `llms.txt` list the representatives (`ReaderFilter::Reps`, `reader_feed_reps`,
+  `reader_sitemap_reps`: an ordered walk of `posts_by_date` with a group probe for rows in other
+  languages), not the strict main-language rows by_lang keeps. Search was already by group.
+- Frozen rows stay unread: the only listing rows read are the main language's, and the walks above
+  read `posts` only.
+- Archive: `/archive/<year>` lists and `/archive` counts the representatives only
+  (`ReaderFilter::YearReps`, `reader_years_reps`, `reader_year_counts_reps`; `Settings::reps()`
+  picks them), so a year with translations alone is not a year and every row links `/<slug>`.
+  Each is one ordered range of `posts_by_date` with a `posts_group_lang` probe per row in another
+  language (`represents`), no scan of `posts`; by_lang still lists every row.
+- Prev/next and related posts: among the representatives whatever their language
+  (`reader_neighbours_reps`, `reader_related_reps`), so an original in another language has both
+  and sits between the main posts around it. Neighbours are two LIMIT 1 walks of `posts_by_date`
+  that stop at the first representative; related keeps the tag-bounded candidates of by_lang and
+  filters them by `represents`.
+- Taxa: the tag, series and author pages exist when the main language's listing has an entry,
+  whatever the entry's language (`in_lang` is not a 404 test while off), so a tag used only by an
+  original written elsewhere has a page, an index entry, a count and a sitemap line
+  (`reader_{tag,series,author}_pages_reps`, `reader_{tag,series}_counts_reps`: one probe of the
+  listing per taxon; counts by primary key and sorted, a few rows per tag). A post page links the
+  site language's taxon pages, with no per-tag lookups. The footer's Tags/Series flags count the
+  same listing (one probe each).
+- `/<word>/` and `/<xx>/...`: `/<word>/` is a post with a trailing slash (the main language's or a
+  representative), else, for a language in the stored `site_languages`, the path without the
+  prefix; any other word is a 404 (a stored redirect may answer), never a redirect home.
+- Renames: a post renamed in another language left `/<lang>/<old>`; `/<old>` also looks under each
+  stored language, and a target `/<lang>/<slug>` is answered as its representative's root URL, so
+  the old address is one hop.
+- Comments: the form posts to `/<slug>/comments` for any representative. `comment_target` finds
+  the post through `reader_post_rep`; a translation and every `/<lang>/<slug>/comments` is a 404.
+  Webhook and moderation links (`PostUrls::url`) keep `/<lang>/<slug>`: for a translation `/<slug>`
+  would name another post, and the redirect resolves the rest.

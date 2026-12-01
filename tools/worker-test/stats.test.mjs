@@ -472,8 +472,21 @@ test("never the IP, the full user agent, the full referrer or the page URL", asy
 
 test("feed path answered 404 (a scanner) -> no feed point", async () => {
   await points();
+  // A language the site does not list has no feed, under by_lang and while off alike (404); the
+  // listed ones redirect (301) to the main feed while off, which the redirect does not count.
+  worker.exec(`INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', 1)
+    ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, updated_at = 1`);
+  try {
+    for (const path of ["/wp/feed.xml", "/xx/rss.xml"]) {
+      const r = await fetch(`${worker.url}${path}`, { headers: { "user-agent": "Feedly/1.0 (3 subscribers)" } });
+      assert.equal(r.status, 404, path);
+      await r.arrayBuffer();
+    }
+  } finally {
+    worker.exec("DELETE FROM settings WHERE key = 'multilang'");
+  }
   for (const path of ["/wp/feed.xml", "/xx/rss.xml"]) {
-    const r = await fetch(`${worker.url}${path}`, { headers: { "user-agent": "Feedly/1.0 (3 subscribers)" } });
+    const r = await fetch(`${worker.url}${path}`, { redirect: "manual", headers: { "user-agent": "Feedly/1.0 (3 subscribers)" } });
     assert.equal(r.status, 404, path);
     await r.arrayBuffer();
   }

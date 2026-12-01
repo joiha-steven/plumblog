@@ -214,6 +214,11 @@ impl ReaderSource for SampleSource {
                 .iter()
                 .map(|l| (*l).to_owned())
                 .collect(),
+            stored_languages: SAMPLE_SITE
+                .languages
+                .iter()
+                .map(|l| (*l).to_owned())
+                .collect(),
             // The sample lists its languages the way a by_lang site does.
             multilang: if SAMPLE_SITE.languages.len() > 1 {
                 plumblog_model::api::Multilang::ByLang
@@ -243,12 +248,13 @@ impl ReaderSource for SampleSource {
                 .collect(),
             // The samples have no series.
             Filter::Series(..) | Filter::Author(..) => Vec::new(),
-            Filter::Year(y) => self
+            Filter::Year(y) | Filter::YearReps(y, _) => self
                 .by_date()
                 .into_iter()
                 .filter(|p| year_of(p.published_at) == y)
                 .collect(),
-            Filter::Lang(lang) => self
+            // The samples are listed by_lang: one row per language, so a language's own rows.
+            Filter::Lang(lang) | Filter::Reps(lang) => self
                 .by_date()
                 .into_iter()
                 .filter(|p| p.lang == lang)
@@ -269,6 +275,23 @@ impl ReaderSource for SampleSource {
 
     async fn feed(&self, lang: &str, limit: usize) -> Result<Vec<StoredPost>> {
         Ok(self.posts(Filter::Lang(lang), 0, limit).await?.posts)
+    }
+
+    // The sample is never off, so there is no representative to stand in for a group.
+    async fn feed_reps(&self, main: &str, limit: usize) -> Result<Vec<StoredPost>> {
+        self.feed(main, limit).await
+    }
+
+    async fn sitemap_reps(&self, _main: &str, limit: usize) -> Result<Vec<SitemapPost>> {
+        self.sitemap_posts(limit).await
+    }
+
+    async fn post_rep(&self, main: &str, slug: &str) -> Result<Option<Neighbours>> {
+        self.post(main, slug).await
+    }
+
+    async fn rep_slug(&self, _main: &str, lang: &str, slug: &str) -> Result<Option<String>> {
+        Ok(self.post(lang, slug).await?.map(|n| n.post.slug))
     }
 
     async fn sitemap_posts(&self, limit: usize) -> Result<Vec<SitemapPost>> {
@@ -328,7 +351,7 @@ impl ReaderSource for SampleSource {
         Ok(None)
     }
 
-    async fn author_pages(&self, _langs: &[String]) -> Result<Vec<TaxonPage>> {
+    async fn author_pages(&self, _langs: &[String], _reps: Option<&str>) -> Result<Vec<TaxonPage>> {
         Ok(Vec::new())
     }
 
@@ -336,7 +359,7 @@ impl ReaderSource for SampleSource {
         Ok(Vec::new())
     }
 
-    async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+    async fn tag_pages(&self, langs: &[String], _reps: Option<&str>) -> Result<Vec<TaxonPage>> {
         let mut pages: Vec<TaxonPage> = Vec::new();
         for l in langs {
             for t in self
@@ -358,7 +381,7 @@ impl ReaderSource for SampleSource {
         Ok(pages)
     }
 
-    async fn series_pages(&self, _langs: &[String]) -> Result<Vec<TaxonPage>> {
+    async fn series_pages(&self, _langs: &[String], _reps: Option<&str>) -> Result<Vec<TaxonPage>> {
         Ok(Vec::new())
     }
 
@@ -378,14 +401,14 @@ impl ReaderSource for SampleSource {
         Ok(Vec::new())
     }
 
-    async fn years(&self) -> Result<Vec<i32>> {
+    async fn years(&self, _reps: Option<&str>) -> Result<Vec<i32>> {
         let mut years: Vec<i32> = self.posts.iter().map(|p| year_of(p.published_at)).collect();
         years.sort_unstable_by(|a, b| b.cmp(a));
         years.dedup();
         Ok(years)
     }
 
-    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+    async fn tag_index(&self, lang: &str, limit: usize, _reps: bool) -> Result<Vec<IndexEntry>> {
         let mut by_slug: std::collections::BTreeMap<&str, IndexEntry> =
             std::collections::BTreeMap::new();
         for t in self
@@ -410,13 +433,18 @@ impl ReaderSource for SampleSource {
         Ok(out)
     }
 
-    async fn series_index(&self, _lang: &str, _limit: usize) -> Result<Vec<IndexEntry>> {
+    async fn series_index(
+        &self,
+        _lang: &str,
+        _limit: usize,
+        _reps: bool,
+    ) -> Result<Vec<IndexEntry>> {
         Ok(Vec::new())
     }
 
-    async fn year_counts(&self) -> Result<Vec<YearCount>> {
+    async fn year_counts(&self, _reps: Option<&str>) -> Result<Vec<YearCount>> {
         let mut out: Vec<YearCount> = Vec::new();
-        for y in self.years().await? {
+        for y in self.years(None).await? {
             let count = self
                 .posts
                 .iter()

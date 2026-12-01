@@ -2,18 +2,19 @@
     Imported without context, so the caller passes `images` (theme option list_images) and the
     heading `level` that follows its page outline. #}
 {%- macro entry(post, eager, images, level=3) %}
-{#- A post in another language than the page (a listing's fallback for an untranslated group) says so: lang on its own text, hreflang on its link, a badge in the meta line. #}
+{#- A post in another language than the page (a listing's fallback for an untranslated group) says so: lang on its own text, and while the site marks languages (site.mark_languages) hreflang on its link and a badge in the meta line. #}
 {%- set other = post.lang != page.lang %}
+{%- set marked = other and site.mark_languages %}
 {%- set lang_attr = (' lang="' ~ post.lang ~ '"') if other else '' %}
 <li>
-  <a class="entry{% if post.pinned %} is-pinned{% endif %}" href="{{ post.url }}"{% if other %} hreflang="{{ post.lang }}"{% endif %}>
+  <a class="entry{% if post.pinned %} is-pinned{% endif %}" href="{{ post.url }}"{% if marked %} hreflang="{{ post.lang }}"{% endif %}>
     <h{{ level }} class="entry-title"{{ lang_attr | safe }}>{{ post.title }}</h{{ level }}>
     {%- if post.excerpt %}
     <p class="excerpt"{{ lang_attr | safe }}>{{ post.excerpt }}</p>
     {%- endif %}
     <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
       {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.ru #}
-      {%- if other %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif %}
+      {%- if marked %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif %}
       {%- if post.pinned %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
       <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
     {%- set img = (post.cover if post.pinned and post.cover else post.thumb) if images else none %}

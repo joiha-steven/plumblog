@@ -15,6 +15,7 @@ mod listing;
 mod moves;
 mod posts;
 mod reader;
+mod reps;
 mod reset;
 mod signin;
 mod site;
@@ -166,6 +167,10 @@ cases! {
     counts::reader_presence_is_exact,
     counts::reader_counts_follow_random_writes,
     groups::reader_lists_each_translation_group_once,
+    reps::reader_representatives_for_one_language,
+    reps::reader_lists_the_representatives,
+    reps::reader_archive_neighbours_related_reps,
+    reps::reader_taxa_of_representatives,
     find::search_vietnamese,
     find::search_scope_and_order,
     find::search_hostile_input,
