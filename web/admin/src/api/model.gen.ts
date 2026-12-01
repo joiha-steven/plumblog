@@ -154,6 +154,12 @@ export const OPTION_TYPES = [
 ] as const;
 export type OptionType = (typeof OPTION_TYPES)[number];
 
+export const OPTION_FORMATS = [
+  "css",
+  "html",
+] as const;
+export type OptionFormat = (typeof OPTION_FORMATS)[number];
+
 export const THEME_SOURCES = [
   "embedded",
   "pushed",
@@ -428,7 +434,9 @@ export interface OptionDeclarations {
 export interface OptionGroup {
   key: string;
   label: string;
+  help: string | null;
   label_key: string;
+  help_key: string | null;
   icon: string | null;
 }
 export interface OptionDeclaration {
@@ -444,6 +452,7 @@ export interface OptionDeclaration {
   min: number | null;
   max: number | null;
   step: number | null;
+  format: OptionFormat | null;
   default: unknown;
   choices: OptionChoice[];
   max_len: number | null;
@@ -799,7 +808,9 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "option_group": {
     "key": "string",
     "label": "string",
+    "help": "string|null",
     "label_key": "string",
+    "help_key": "string|null",
     "icon": "string|null",
   },
   "option_declaration": {
@@ -815,6 +826,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "min": "number|null",
     "max": "number|null",
     "step": "number|null",
+    "format": "code:OPTION_FORMATS|null",
     "default": "json",
     "choices": "shape:option_choice[]",
     "max_len": "integer|null",

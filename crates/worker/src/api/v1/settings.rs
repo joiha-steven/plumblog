@@ -388,6 +388,19 @@ async fn check_option(
         crate::theme_runtime::embedded(),
     ];
     let mut loaded = themes.iter().filter_map(|t| t.ok());
+    // The route admits a large body for code fields only; any other value keeps the usual cap.
+    if owner == OptionOwner::Plugin
+        && value.len() > crate::api::body::MAX_BODY
+        && !themes
+            .iter()
+            .filter_map(|t| t.as_ref().ok())
+            .any(|t| t.plugin_option_format(name, key).is_some())
+    {
+        return Err(Error::new(
+            ErrorCode::BodyTooLarge,
+            format!("plugin {name} option {key}: value of {} bytes", value.len()),
+        ));
+    }
     let verdict = match owner {
         OptionOwner::Theme => loaded
             .find(|t| t.name() == name)
@@ -1091,6 +1104,11 @@ mod tests {
             .map(|t| t.name())
             .collect();
         assert_eq!(types, plumblog_model::shape::OPTION_TYPES);
+        // Any code value the declaration accepts fits the route: six bytes a character in JSON.
+        assert!(
+            plumblog_model::api::MAX_CODE_OPTION_BODY
+                >= 6 * plumblog_render::options::CODE_MAX + "{\"value\":\"\"}".len()
+        );
         // The model's list spells the store's keys by hand; keep them bound together.
         for key in [
             plumblog_store::ORIGIN_KEY,

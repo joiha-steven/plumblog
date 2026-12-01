@@ -24,6 +24,58 @@ pub enum FieldType {
     List,
 }
 
+/// What a plugin's `long_text` holds when its value reaches the page unescaped: the only way
+/// a partial outputs raw markup, since `| safe` is refused. Only the owner writes plugin
+/// options, so the value is the owner's own code (docs/ARCHITECTURE.md, Plugins and options).
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    /// Output inside `<style>`; any `</style` in it is neutralised ([`style_text`]).
+    Css,
+    /// Output as-is, scripts included; left out of the admin's draft preview.
+    Html,
+}
+
+impl Format {
+    pub const ALL: [Self; 2] = [Self::Css, Self::Html];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Css => "css",
+            Self::Html => "html",
+        }
+    }
+}
+
+/// Cap and default `max_len` of a `long_text` with a `format`, in characters: room for a real
+/// stylesheet or snippet. The option route's body cap (`plumblog_model::api::MAX_CODE_OPTION_BODY`)
+/// is sized so any value this long fits, whatever its characters.
+pub const CODE_MAX: usize = 65_536;
+
+/// CSS made safe to place inside `<style>...</style>`: the element ends at the first `</style`
+/// in any case, so each one becomes `<\/style`, which CSS reads as the same characters.
+#[must_use]
+pub fn style_text(css: &str) -> String {
+    const END: &[u8] = b"</style";
+    let bytes = css.as_bytes();
+    let mut out = String::with_capacity(css.len());
+    let mut at = 0;
+    let mut i = 0;
+    while i + END.len() <= bytes.len() {
+        if bytes[i..i + END.len()].eq_ignore_ascii_case(END) {
+            out.push_str(&css[at..=i]);
+            out.push('\\');
+            at = i + 1;
+            i += END.len();
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&css[at..]);
+    out
+}
+
 /// Defaults for limits a declaration may leave out.
 const SHORT_TEXT_MAX: usize = 200;
 const LONG_TEXT_MAX: usize = 5000;
@@ -80,7 +132,8 @@ impl FieldType {
     #[must_use]
     pub const fn extra_keys(self) -> &'static [&'static str] {
         match self {
-            Self::ShortText | Self::LongText => &["max_len"],
+            Self::ShortText => &["max_len"],
+            Self::LongText => &["max_len", "format"],
             Self::Number => &["min", "max", "step"],
             Self::Toggle | Self::Image => &[],
             Self::Choice => &["choices"],
@@ -97,7 +150,7 @@ pub const COMMON_KEYS: &[(&str, &str)] = &[
     ("help", "locale key of a one-line explanation"),
     (
         "group",
-        "key of a `[groups.<key>]` table (`label`, `icon`) the field is shown in",
+        "key of a `[groups.<key>]` table (`label`, `icon`, `help`: a line shown above its fields) the field is shown in",
     ),
     ("icon", "name from the admin icon set"),
     (
@@ -133,6 +186,8 @@ pub(crate) struct OptionDecl {
     pub max_len: Option<usize>,
     #[serde(skip_serializing)]
     pub max_items: Option<usize>,
+    /// `long_text` in a plugin: its value is output unescaped as this ([`Format`]).
+    pub format: Option<Format>,
 }
 
 #[derive(Deserialize, Serialize, Debug)]
@@ -158,6 +213,9 @@ pub(crate) struct Choice {
 pub(crate) struct Group {
     #[serde(rename(serialize = "label_key"))]
     pub label: String,
+    /// Locale key of a line shown under the group's heading, above its fields.
+    #[serde(rename(serialize = "help_key"))]
+    pub help: Option<String>,
     pub icon: Option<String>,
 }
 
@@ -185,6 +243,7 @@ struct DeclarationsView<'a> {
 struct GroupView<'a> {
     key: &'a str,
     label: String,
+    help: Option<String>,
     #[serde(flatten)]
     group: &'a Group,
 }
@@ -256,6 +315,9 @@ impl Schema {
         };
         for (key, g) in &groups {
             key_exists(&format!("groups.{key}.label"), &g.label)?;
+            if let Some(h) = &g.help {
+                key_exists(&format!("groups.{key}.help"), h)?;
+            }
             icon_ok(&format!("groups.{key}.icon"), g.icon.as_ref())?;
         }
         let mut defaults = BTreeMap::new();
@@ -277,6 +339,10 @@ impl Schema {
                 return Err(format!("{file}: {at}.group {g:?} has no [groups.{g}]"));
             }
             check_keys(d).map_err(|e| format!("{file}: {at}: {e}"))?;
+            // A theme ships its own CSS and templates; raw owner code is a plugin's job.
+            if d.format.is_some() && !matches!(owner, Owner::Plugin) {
+                return Err(format!("{file}: {at}: only plugins can set format"));
+            }
             match d.kind {
                 FieldType::Choice => {
                     let mut seen = BTreeSet::new();
@@ -360,6 +426,7 @@ impl Schema {
                 .map(|(key, group)| GroupView {
                     key,
                     label: text(&group.label),
+                    help: group.help.as_deref().map(text),
                     group,
                 })
                 .collect(),
@@ -489,6 +556,7 @@ fn check_keys(d: &OptionDecl) -> Result<(), String> {
         ("step", d.step.is_some()),
         ("max_len", d.max_len.is_some()),
         ("max_items", d.max_items.is_some()),
+        ("format", d.format.is_some()),
     ];
     let allowed = d.kind.extra_keys();
     for (name, set) in present {
@@ -499,6 +567,11 @@ fn check_keys(d: &OptionDecl) -> Result<(), String> {
     if d.kind == FieldType::Choice && d.choices.is_empty() {
         return Err("a choice needs choices".to_owned());
     }
+    if d.format.is_some() && d.max_len.is_some_and(|n| n > CODE_MAX) {
+        return Err(format!(
+            "max_len of a field with a format is at most {CODE_MAX}"
+        ));
+    }
     Ok(())
 }
 
@@ -508,6 +581,7 @@ fn check_keys(d: &OptionDecl) -> Result<(), String> {
 fn max_len(d: &OptionDecl) -> Option<usize> {
     match d.kind {
         FieldType::ShortText | FieldType::List => Some(d.max_len.unwrap_or(SHORT_TEXT_MAX)),
+        FieldType::LongText if d.format.is_some() => Some(d.max_len.unwrap_or(CODE_MAX)),
         FieldType::LongText => Some(d.max_len.unwrap_or(LONG_TEXT_MAX)),
         _ => None,
     }
@@ -652,6 +726,14 @@ pub fn reference() -> String {
         if !t.extra_keys().is_empty() {
             let keys: Vec<String> = t.extra_keys().iter().map(|k| format!("`{k}`")).collect();
             let _ = writeln!(o, "Also: {}.", keys.join(", "));
+        }
+        if t == FieldType::LongText {
+            let _ = writeln!(
+                o,
+                "In a plugin, `format` (`css` or `html`) prints the value unescaped: `css` inside \
+                 `<style>`, every `</style` neutralised; `html` as-is, scripts included, left out \
+                 of the admin's draft preview. `max_len` then defaults to and is capped at {CODE_MAX}."
+            );
         }
         if t == FieldType::Choice {
             o.push_str(
@@ -822,7 +904,7 @@ max_items = 3
         );
         assert_eq!(
             v["groups"],
-            json!([{"key": "g", "label": "vi:g", "label_key": "g", "icon": "palette"}])
+            json!([{"key": "g", "label": "vi:g", "help": null, "label_key": "g", "help_key": null, "icon": "palette"}])
         );
         let opts = v["options"].as_array().unwrap();
         let types: Vec<_> = opts.iter().map(|o| o["type"].as_str().unwrap()).collect();
@@ -832,16 +914,16 @@ max_items = 3
         // holds the Worker to it, so pin it here too.
         assert!(
             out.starts_with(
-                r#"{"name":"t","version":"1.0","lang":"vi","groups":[{"key":"g","label":"vi:g","label_key":"g","icon":"palette"}],"options":[{"key":"a_short","label":"vi:l","help":"vi:h","type":"short_text","label_key":"l","help_key":"h","group":"g","icon":"pen","token":null,"min":null,"max":null,"step":null,"default":"hi","choices":[],"max_len":40,"max_items":null},"#
+                r#"{"name":"t","version":"1.0","lang":"vi","groups":[{"key":"g","label":"vi:g","help":null,"label_key":"g","help_key":null,"icon":"palette"}],"options":[{"key":"a_short","label":"vi:l","help":"vi:h","type":"short_text","label_key":"l","help_key":"h","group":"g","icon":"pen","token":null,"min":null,"max":null,"step":null,"format":null,"default":"hi","choices":[],"max_len":40,"max_items":null},"#
             ),
             "{out}"
         );
-        assert!(opts.iter().all(|o| o.as_object().unwrap().len() == 16));
+        assert!(opts.iter().all(|o| o.as_object().unwrap().len() == 17));
         assert_eq!(
             opts[0],
             json!({"key": "a_short", "label": "vi:l", "help": "vi:h", "type": "short_text",
                 "label_key": "l", "help_key": "h", "group": "g", "icon": "pen", "token": null,
-                "min": null, "max": null, "step": null, "default": "hi", "choices": [],
+                "min": null, "max": null, "step": null, "format": null, "default": "hi", "choices": [],
                 "max_len": 40, "max_items": null})
         );
         assert_eq!(opts[1]["max_len"], 5000, "long text: the checker's own cap");

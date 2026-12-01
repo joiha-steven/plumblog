@@ -11,7 +11,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings/appearance" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame"]) {
+for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame", "ResizeObserver"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -101,6 +101,7 @@ const opt = (key, type, extra = {}) => ({
   choices: [],
   max_len: null,
   max_items: null,
+  format: null,
   ...extra,
 });
 const choices = (...v) => v.map((value) => ({ label: `C ${value}`, value, label_key: `options.${value}` }));
@@ -631,6 +632,45 @@ test("Plugins: each plugin has a switch; only an exceptional state gets a line, 
   assert.equal(rows[0].querySelector("input").hasAttribute("aria-describedby"), false, "no line, nothing to describe");
   assert.equal(rows[1].querySelector("input").getAttribute("aria-describedby"), "pks-bar");
   assert.equal(rows[0].querySelector("input").getAttribute("role"), "switch");
+});
+
+test("Plugins: a code field (format) is a monospace area; a group's help is a line above its fields", async () => {
+  const snip = { name: "snip", version: "1.0.0", description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: true, missing: [] };
+  const warn = "Code here runs for every visitor.";
+  const decls = DECLS(
+    "snip",
+    [opt("head", "long_text", { default: "", max_len: 65536, format: "html", group: "code" }), opt("note", "long_text", { default: "", max_len: 300, group: "code" })],
+    [{ key: "code", label: "Code", help: warn, label_key: "g.code", help_key: "g.code_help", icon: null }],
+  );
+  const s = await mount("plugins", { plugins: [snip], pluginDecls: { snip: decls }, pluginStored: { snip: { head: "<script>x()</script>" } } });
+  const code = s.$("#plg-snip-head");
+  assert.equal(code.tagName, "TEXTAREA");
+  assert.deepEqual([code.className, code.getAttribute("spellcheck"), code.getAttribute("maxlength")], ["textarea code-in", "false", "65536"]);
+  assert.equal(code.value, "<script>x()</script>", "shown as text in its field");
+  assert.equal(s.box.querySelector("script"), null, "never as markup in the admin");
+  // The colored copy: hidden from screen readers, the same text, tokens in spans.
+  const out = code.parentElement.querySelector("pre.code-out");
+  assert.equal(out.getAttribute("aria-hidden"), "true");
+  await new Promise((r) => win.requestAnimationFrame(r));
+  assert.equal(out.textContent.trimEnd(), "<script>x()</script>");
+  assert.ok(out.querySelector(".tok-tag") && out.querySelector(".tok-function"), out.innerHTML);
+  assert.match(s.$("#plg-snip-head-keys").textContent, /Esc/);
+  assert.match(code.getAttribute("aria-describedby"), /plg-snip-head-keys/);
+  // Tab inserts two spaces; after Esc it leaves the field (the browser's own move, not cancelled).
+  const tab = () => {
+    const e = new win.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    code.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  assert.equal(tab(), true, "Tab is taken by the field");
+  code.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(tab(), false, "Esc, then Tab leaves");
+  assert.equal(tab(), true, "and the next Tab indents again");
+  assert.deepEqual([s.$("#plg-snip-note").className, s.$("#plg-snip-note").getAttribute("rows")], ["textarea", "3"], "plain long text unchanged");
+  const help = s.$(".grp-help");
+  assert.equal(help.textContent, warn);
+  assert.equal(help.previousElementSibling.textContent, "Code", "right under the group heading");
+  assert.ok(help.compareDocumentPosition(code) & win.Node.DOCUMENT_POSITION_FOLLOWING, "above the fields");
 });
 
 test("Plugins: a plugin whose required Worker binding is missing says to redeploy, in the row's state line", async () => {

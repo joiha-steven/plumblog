@@ -1,0 +1,13 @@
+name = "custom-css"
+version = "0.1.0"
+author = "plumblog"
+slots = ["head"]
+
+# `format = "css"`: the value is output inside <style> after the theme's CSS, any `</style`
+# neutralised (docs/ARCHITECTURE.md, Plugins and options).
+[options.css]
+type = "long_text"
+format = "css"
+label = "options.css"
+help = "options.css_help"
+default = ""

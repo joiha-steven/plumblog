@@ -21,6 +21,11 @@ pub const MAX_VARIANT_BODY: usize = 8 * 1024 * 1024;
 /// envelope around it (`jsonrpc`, `id`, `method`, `params.name`, `_meta`), about 150 bytes from
 /// real clients; 4 KiB leaves room for any sane id or progress token. The tool's own body is
 /// checked again against its route's cap once it is split out of the message.
+/// `PUT /api/v1/plugins/{name}/options/{key}`: a code option holds up to 65,536 characters
+/// (`plumblog_render::options::CODE_MAX`), and JSON may spend up to six bytes on one (`\u001f`),
+/// so any value its field accepts fits. Every other option is held to [`MAX_BODY`] by the
+/// handler once it knows the field.
+pub const MAX_CODE_OPTION_BODY: usize = 6 * 65_536 + 1024;
 pub const MCP_MAX_BODY: usize = MAX_POST_BODY + 4 * 1024;
 /// Image types a media upload accepts (the upload's `mime` field).
 pub const MEDIA_MIMES: &[&str] = &[
@@ -1326,15 +1331,18 @@ pub const ROUTES: &[Route] = &[
         200,
         "values",
     ),
-    route(
-        RouteId::PluginOptionPut,
-        Method::Put,
-        "/api/v1/plugins/{name}/options/{key}",
-        PLUGINS,
-        OWNER_VALUE,
-        204,
-        "none",
-    ),
+    Route {
+        max_body: MAX_CODE_OPTION_BODY,
+        ..route(
+            RouteId::PluginOptionPut,
+            Method::Put,
+            "/api/v1/plugins/{name}/options/{key}",
+            PLUGINS,
+            OWNER_VALUE,
+            204,
+            "none",
+        )
+    },
     route(
         RouteId::PluginOptionsDelete,
         Method::Delete,
@@ -1518,9 +1526,14 @@ mod tests {
                 // A raw body carries no JSON fields; its metadata is in the query.
                 assert!(r.fields.iter().all(|f| f.at != In::Body), "{}", r.path);
             }
-            // Only media bytes (upload, variants) take more than the post cap, and only raw.
+            // Only media bytes (upload, variants) take more than the post cap, and only raw; and
+            // the plugin option write, whose code fields hold 65,536 characters of any kind (its
+            // handler keeps every other field at `MAX_BODY`).
             assert!(
-                r.max_body <= MAX_POST_BODY || r.body == Body::Original,
+                r.max_body <= MAX_POST_BODY
+                    || r.body == Body::Original
+                    || (r.id == RouteId::PluginOptionPut
+                        && r.max_body == super::MAX_CODE_OPTION_BODY),
                 "{}",
                 r.path
             );

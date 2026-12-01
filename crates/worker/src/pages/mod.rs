@@ -788,6 +788,8 @@ pub async fn preview(
 ) -> std::result::Result<String, String> {
     let base = theme().map_err(|e| format!("theme: {e}"))?;
     let (theme, _) = configured(base, ext).await?;
+    // The admin frames the preview: plugin `html` options (owner code) stay out of it.
+    let theme = theme.for_preview();
     let settings = src.settings().await.map_err(err)?;
     let failed = Cell::new(false);
     let origin = public_origin(&settings);
