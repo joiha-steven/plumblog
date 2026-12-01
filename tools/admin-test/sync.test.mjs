@@ -16,9 +16,20 @@ for (const k of ["document", "location", "history", "Node", "HTMLElement", "addE
 }
 
 const root = new URL("../../", import.meta.url);
-const out = await build({ entryPoints: [new URL("web/admin/src/editor/sync.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
+const out = await build({
+  stdin: {
+    contents: `export * from ${JSON.stringify(new URL("web/admin/src/editor/sync.ts", root).pathname)};
+      export { initI18n } from ${JSON.stringify(new URL("web/admin/src/i18n.ts", root).pathname)};`,
+    resolveDir: new URL("web/admin/src/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+});
 const { startState } = await import(new URL("web/admin/src/editor/start.ts", root).href);
-const { settled, slugify, startSync } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+const { initI18n, settled, slugify, startSync } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 const outClient = await build({ entryPoints: [new URL("web/admin/src/api/client.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
 const client = await import(`data:text/javascript;base64,${Buffer.from(outClient.outputFiles[0].text).toString("base64")}`);
 
@@ -487,6 +498,26 @@ test("a taken slug retries with -2, -3; after 5 tries a plain message", async ()
   assert.equal(document.querySelector(".toast")?.textContent, "admin.editor.sync.slug_taken");
   assert.equal(f.said.at(-1), "admin.editor.not_saved");
   assert.equal(rows.get(newKey()).body, "b", "the local draft is kept");
+});
+
+test("a save refused on the daily database quota toasts the reset time, not the generic failure", async () => {
+  reset();
+  const text = "Quota used. Try again after {time}.";
+  initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: { "admin.state.daily_limit": text }, fallback: {} });
+  const resets = Date.UTC(2026, 11, 2);
+  const api = fakeApi({ create: () => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) });
+  const e = editor(api);
+  const err = console.error;
+  console.error = () => undefined;
+  try {
+    await e.save("T", "a");
+    await settle(80);
+    const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+    assert.equal(document.querySelector(".toast")?.textContent, text.replace("{time}", time));
+  } finally {
+    console.error = err;
+    initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: {}, fallback: {} });
+  }
 });
 
 test("a failed save keeps the local draft, says so once, and retries on the next change", async () => {

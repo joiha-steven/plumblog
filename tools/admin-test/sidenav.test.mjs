@@ -152,7 +152,7 @@ test("All tags and Series open their screens, are always there, and mark the one
       ["/admin/series", "admin.nav.manage_series", "page"],
     ],
   );
-  assert.deepEqual([...subs.querySelectorAll("a.sub")].map((a) => a.getAttribute("href")), ["/admin/?status=draft", "/admin/?status=scheduled", "/admin/?status=published"], "under Posts only post states (Trash only while it holds posts)");
+  assert.deepEqual([...subs.querySelectorAll("a.sub")].map((a) => a.getAttribute("href")), ["/admin/?status=draft", "/admin/?status=scheduled", "/admin/?status=published", "/admin/?status=trashed"], "under Posts every state, Trash too, even at 0");
   assert.equal(tags.querySelector("button[aria-haspopup]"), null, "no popover any more");
 });
 
@@ -223,4 +223,23 @@ test("a tag rename or slug change refreshes the sidebar; merge and delete do too
   await api.call("DELETE", "/api/v1/tags/1");
   await sleep(DEBOUNCE);
   assert.equal(fake.count("GET /api/v1/tags/top"), 5, "delete refetches");
+});
+
+test("the sub-items are there before the counts and the same elements stay after them, trashed 0 or not", async () => {
+  for (const trashed of [0, 4]) {
+    const m = await load();
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const fake = fakeApi({ posts: async () => (await gate, { ok: true, value: { posts: [], next_cursor: null, counts: { ...counts(2), trashed } } }), "GET /api/v1/tags/top": okTop([]) });
+    m.watch(fake);
+    const { subs } = mountSide(m);
+    const before = [...subs.querySelectorAll("a.sub")];
+    assert.equal(before.length, 4, "all four before the counts");
+    assert.deepEqual(before.map((a) => a.querySelector(".count").textContent), ["", "", "", ""]);
+    release();
+    await sleep(10);
+    const after = [...subs.querySelectorAll("a.sub")];
+    assert.deepEqual(after.map((a) => a.getAttribute("href")), before.map((a) => a.getAttribute("href")), "no sub-item added or removed");
+    assert.equal(after[3].querySelector(".count").textContent, String(trashed));
+  }
 });
