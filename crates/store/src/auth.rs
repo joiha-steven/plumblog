@@ -82,6 +82,44 @@ pub struct ApiToken {
     pub revoked_at: Option<i64>,
 }
 
+/// What [`TokenStore::lookup_token`] found. The refusals are told apart because only some of
+/// them are final: a caller may remember those, never the others.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TokenLookup {
+    Valid(ApiToken),
+    /// No row with that hash. Secrets are made server-side, so a hash nobody was given never
+    /// becomes a token (short of restoring the database).
+    Unknown,
+    /// Final: nothing clears `revoked_at`.
+    Revoked,
+    /// Final: `expires_at` is never moved.
+    Expired,
+    /// Not revoked or expired, but its user is disabled or gone. Reversible in principle
+    /// (re-enabling), so never final.
+    UserInactive,
+}
+
+impl TokenLookup {
+    /// From a row and whether its user is active, at `now`; the one place the order of the
+    /// reasons is decided, for every store.
+    #[must_use]
+    pub fn of(row: Option<ApiToken>, user_active: bool, now: i64) -> Self {
+        match row {
+            None => Self::Unknown,
+            Some(t) if t.revoked_at.is_some() => Self::Revoked,
+            Some(t) if t.expires_at.is_some_and(|e| e <= now) => Self::Expired,
+            Some(_) if !user_active => Self::UserInactive,
+            Some(t) => Self::Valid(t),
+        }
+    }
+
+    /// A refusal no write in the product can undo.
+    #[must_use]
+    pub fn is_final_refusal(&self) -> bool {
+        matches!(self, Self::Unknown | Self::Revoked | Self::Expired)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewToken {
     pub user_id: UserId,
@@ -164,9 +202,16 @@ pub trait TokenStore {
     /// `Unauthenticated` if `token.proof` no longer holds ([`Proof`]); `Conflict` on a
     /// duplicate hash; `InvalidInput` if the user does not exist.
     async fn create_token(&self, token: NewToken) -> Result<i64>;
+    /// The token for `token_hash`, or why it does not authenticate, in one indexed read.
+    /// Disabling a user also revokes their tokens ([`crate::UserStore::set_disabled`]).
+    async fn lookup_token(&self, token_hash: &str, now: i64) -> Result<TokenLookup>;
     /// `None` if absent, revoked, expired (`expires_at <= now`) or its user is disabled.
-    /// Disabling also revokes them ([`crate::UserStore::set_disabled`]).
-    async fn find_token(&self, token_hash: &str, now: i64) -> Result<Option<ApiToken>>;
+    async fn find_token(&self, token_hash: &str, now: i64) -> Result<Option<ApiToken>> {
+        Ok(match self.lookup_token(token_hash, now).await? {
+            TokenLookup::Valid(t) => Some(t),
+            _ => None,
+        })
+    }
     /// All of a user's tokens, revoked and expired included, ordered by id.
     async fn list_tokens(&self, user: UserId) -> Result<Vec<ApiToken>>;
     /// `NotFound`. Revoking twice keeps the first time.
