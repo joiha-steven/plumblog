@@ -393,7 +393,7 @@ fn a_post_links_its_series_and_tags_in_its_own_language() {
     let en = get(&db, "/e1").1;
     assert!(
         en.contains(
-            "<p class=\"series\">Series: <a href=\"/series/journey\">Rust Journey</a> (2)</p>"
+            "<p class=\"meta series\">Series: <a href=\"/series/journey\">Rust Journey</a> (2)</p>"
         ),
         "{en}"
     );
@@ -405,7 +405,7 @@ fn a_post_links_its_series_and_tags_in_its_own_language() {
     );
     assert!(vi.contains("href=\"/vi/tag/plum\" rel=\"tag\""));
     assert!(
-        !get(&db, "/vi/v0").1.contains("class=\"series\""),
+        !get(&db, "/vi/v0").1.contains("class=\"meta series\""),
         "no series, no line"
     );
 }
@@ -502,7 +502,7 @@ fn a_post_in_an_unlisted_language_links_the_default_languages_pages_or_none() {
     assert!(html.contains("<a href=\"/series/journey\">Rust Journey</a>"));
     let plain = get(&db, "/fr/f2").1;
     assert!(
-        plain.contains("<p class=\"series\">Series: Fr series (1)</p>"),
+        plain.contains("<p class=\"meta series\">Series: Fr series (1)</p>"),
         "{plain}"
     );
     assert!(!plain.contains("/fr/series/"));

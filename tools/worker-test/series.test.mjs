@@ -114,7 +114,7 @@ test("one URL per page", async () => {
 
 test("a post links its series and tags in its own language", async () => {
   const en = (await text("/e-one")).body;
-  assert.match(en, /<p class="series">Series: <a href="\/series\/orchard">The Orchard<\/a> \(1\)<\/p>/);
+  assert.match(en, /<p class="meta series">Series: <a href="\/series\/orchard">The Orchard<\/a> \(1\)<\/p>/);
   assert.match(en, /href="\/tag\/plums" rel="tag"/);
   const vi = (await text("/vi/v-three")).body;
   assert.match(vi, /<a href="\/vi\/series\/orchard">The Orchard<\/a> \(3\)<\/p>/);

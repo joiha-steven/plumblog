@@ -22,6 +22,7 @@ async function api(method, path, body) {
   });
   const raw = await res.text();
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${raw}`);
+  return raw ? JSON.parse(raw) : null;
 }
 
 before(async () => {
@@ -220,6 +221,76 @@ test("header menu: keyboard, Esc, outside click, one popover at a time", async (
     await page.close();
     await api("PUT", "/settings/site_languages", { value: ["vi"] });
   }
+});
+
+test("post meta and tags: series joins the meta block; tag pills sit close, each with a 44px target", async () => {
+  const names = ["Kinh nghiem", "Bao tang", "Cach xem tranh", "Ghi chu", "Hau an tuong", "Lich su nghe thuat the ky muoi chin", "Mau sac", "Phong canh", "Chan dung tu hoa", "Nghe thuat Nhat Ban", "In khac go", "Hoa si Ha Lan"];
+  const tags = [];
+  for (const [i, name] of names.entries()) tags.push((await api("POST", "/tags", { slug: `mt${i}`, name })).id);
+  const series = (await api("POST", "/series", { slug: "slow", title: "Looking slowly" })).id;
+  await api("POST", "/posts", {
+    lang: "vi", slug: "meta-tags", status: "published", published_at: Date.UTC(2025, 1, 3, 12),
+    title: "Meta and tags", excerpt: "Tags.", markdown: "Words.", tags, series_id: series, series_position: 2,
+  });
+  const problems = [];
+  for (const [width, touch] of [[320, true], [768, false], [1440, false]]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${worker.url}/meta-tags`, { waitUntil: "networkidle" });
+      await page.evaluate(() => document.fonts.ready);
+      const m = await page.evaluate(() => {
+        const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+        const meta = document.querySelector(".post-head .meta"), series = document.querySelector(".post-head .series");
+        const fm = getComputedStyle(meta), fs = getComputedStyle(series);
+        // The link box is the target; the pill is what shows. Old rows have no ::before pill:
+        // then the pill is the box itself, with its own fill.
+        const chips = [...document.querySelectorAll(".tags a")].map((a) => {
+          const r = box(a), c = getComputedStyle(a), pc = getComputedStyle(a, "::before");
+          const pillOn = pc.content !== "none" && pc.content !== "normal";
+          const off = (v) => (pillOn ? parseFloat(v) || 0 : 0);
+          const pill = { t: r.t + off(pc.top), b: r.b - off(pc.bottom), l: r.l + off(pc.left), r: r.r - off(pc.right) };
+          pill.h = pill.b - pill.t;
+          const x = r.l + r.w / 2;
+          return { ...r, pill, bg: (pillOn ? pc : c).backgroundColor, radius: parseFloat((pillOn ? pc : c).borderTopLeftRadius), under: c.textDecorationLine,
+            ends: [r.t + 1, r.b - 1].every((y) => document.elementFromPoint(x, y)?.closest(".tags a") === a) };
+        });
+        return {
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          metaFont: [fm.fontFamily, fm.fontSize], seriesFont: [fs.fontFamily, fs.fontSize],
+          gap: box(series).t - box(meta).b,
+          seriesLink: !!series.querySelector("a"), sep: getComputedStyle(series.querySelector("a"), "::before").content,
+          chips,
+        };
+      });
+      if (m.overflow > 0) problems.push(`${width}: page overflows by ${m.overflow}`);
+      if (m.metaFont.join() !== m.seriesFont.join()) problems.push(`${width}: series type ${m.seriesFont} differs from meta ${m.metaFont}`);
+      if (m.gap > 8.5) problems.push(`${width}: series sits ${m.gap} px under the meta line`);
+      if (m.sep !== "none" && m.sep !== "normal") problems.push(`${width}: series link has a separator ${m.sep}`);
+      if (m.chips.length !== names.length) problems.push(`${width}: ${m.chips.length} chips`);
+      for (const [i, c] of m.chips.entries()) {
+        if (/rgba\(.*, 0\)|transparent/.test(c.bg)) problems.push(`${width}: chip ${i} has no fill`);
+        if (c.radius < c.pill.h / 2 - 0.5 && c.pill.h <= 33) problems.push(`${width}: chip ${i} is not a pill (${c.radius} on ${c.pill.h})`);
+        if (c.under !== "none") problems.push(`${width}: chip ${i} is underlined`);
+        // The 44px target is the box; what shows of a one-line chip is a 2rem pill, not a 44px block.
+        if (names[i].length < 25 && c.pill.h > 33) problems.push(`${width}: chip ${i} shows ${c.pill.h} px high`);
+        if (c.w < 43.5 || c.h < 43.5) problems.push(`${width}: chip ${i} target ${c.w}x${c.h}`);
+        if (!c.ends) problems.push(`${width}: chip ${i}'s target edges hit something else`);
+        for (const d of m.chips.slice(i + 1)) {
+          const x = Math.min(c.r, d.r) - Math.max(c.l, d.l), y = Math.min(c.b, d.b) - Math.max(c.t, d.t);
+          if (x > 0.5 && y > 0.5) problems.push(`${width}: targets of chips ${i} and ${m.chips.indexOf(d)} overlap`);
+        }
+      }
+      const rows = [...new Set(m.chips.map((c) => Math.round(c.t)))].sort((a, b) => a - b)
+        .map((t) => { const row = m.chips.filter((c) => Math.round(c.t) === t); return { t: Math.min(...row.map((c) => c.pill.t)), b: Math.max(...row.map((c) => c.pill.b)) }; });
+      // Pills in neighbouring rows sit --tap - 2rem (12px) apart, not the old 44px-plus blocks.
+      for (let i = 1; i < rows.length; i++) if (rows[i].t - rows[i - 1].b > 12.5) problems.push(`${width}: ${rows[i].t - rows[i - 1].b} px between tag rows`);
+      if (rows.length < 2) problems.push(`${width}: tags fit one row; the test needs them to wrap`);
+    } finally {
+      await ctx.close();
+    }
+  }
+  assert.deepEqual(problems, []);
 });
 
 // Sidenotes float into the right margin from 76rem, sized by the room beside the column. A wide
