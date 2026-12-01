@@ -6,11 +6,6 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
-- **CI shards by measured time (#288).** Main was red: worker-test shard 3 hit the 600 s cap twice.
-  The shard table was from 11-29; new files were spread by name (8 even into shard 1). Now four
-  jobs (shard 1 the rest of scripts/check; shards 2 to 4 the Worker tests), balanced from CI
-  timings by `tools/worker-test/rebalance.mjs`, longest files first; `shards.test.mjs` fails on
-  a file missing from `shards.json` or shards more than 10% apart.
 - **Reader table of contents.** The spring TOC hangs from one 2px rule on the left; rows are
   flat nav items like the menu's, and the hovered or focused row lights its piece of the rule in
   the accent. Nested headings indent inside the rule. Second reader polish PR.
