@@ -6,13 +6,9 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
-- **Custom CSS and custom HTML plugins.** Two bundled plugins, off and empty by default, let
-  the owner add their own CSS (after the theme's) and HTML or scripts (in `<head>`, at the start
-  and end of `<body>`) to every reader page, up to 64K characters a field. Only the owner can
-  read or change them; the admin shows them only as text and the draft preview leaves the HTML
-  out. ARCHITECTURE says plainly that a pasted script can act as any signed-in visitor (same
-  origin). Code fields are coloured as you type (CSS, HTML, and CSS/JS inside it), in a 2 KB
-  chunk only Settings > Plugins loads. Decision `2026-12-01-custom-css-html`.
+- **Reader table of contents.** The spring TOC hangs from one 2px rule on the left; rows are
+  flat nav items like the menu's, and the hovered or focused row lights its piece of the rule in
+  the accent. Nested headings indent inside the rule. Second reader polish PR.
 - **Two tabs on one new-post URL make one post (#259).** The flaky editor-sync test was an app
   race: a tab whose sync fired on text its local save had not stored yet (late sync start, slow
   storage) created a second post after the other tab's create, and a create between the other
