@@ -64,7 +64,7 @@ impl FieldType {
             ),
             Self::LongText => format!("a string, at most `max_len` characters ({LONG_TEXT_MAX})"),
             Self::Number => {
-                "a number within `min`..`max`, on the `step` grid from `min`; whole unless `min`, `max` or `step` has a fraction".into()
+                "a number within `min`..`max`, on the `step` grid from `min`; whole unless `min`, `max` or `step` has a fraction. In a theme, `css` (a stylesheet path) and `sizes` (an image `sizes` string) both use `{value}` for the number: when it is not the default, the sheet is shipped after the chosen styles and `sizes` replaces `image_sizes`. Either needs whole `min`, `max` and `step`".into()
             }
             Self::Toggle => "`true` or `false`".into(),
             Self::Choice => "the `value` of one choice that is not a draft".into(),
@@ -81,7 +81,7 @@ impl FieldType {
     pub const fn extra_keys(self) -> &'static [&'static str] {
         match self {
             Self::ShortText | Self::LongText => &["max_len"],
-            Self::Number => &["min", "max", "step"],
+            Self::Number => &["min", "max", "step", "css", "sizes"],
             Self::Toggle | Self::Image => &[],
             Self::Choice => &["choices"],
             Self::Color => &["token"],
@@ -129,6 +129,13 @@ pub(crate) struct OptionDecl {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub step: Option<f64>,
+    /// Theme `number`: a stylesheet whose `{value}` is the number, shipped when it is not
+    /// the default.
+    #[serde(skip_serializing)]
+    pub css: Option<String>,
+    /// Theme `number`: the images' `sizes` with `{value}` filled in, replacing `image_sizes`.
+    #[serde(skip_serializing)]
+    pub sizes: Option<String>,
     #[serde(skip_serializing)]
     pub max_len: Option<usize>,
     #[serde(skip_serializing)]
@@ -144,9 +151,6 @@ pub(crate) struct Choice {
     /// Theme styles: one stylesheet shipped after `style.css` when this value is chosen.
     #[serde(skip_serializing)]
     pub css: Option<String>,
-    /// Theme styles: the `sizes` of images while this value is chosen, replacing `image_sizes`.
-    #[serde(skip_serializing)]
-    pub sizes: Option<String>,
     /// Not offered to owners; a stored draft value falls back to the default.
     #[serde(default, skip_serializing)]
     pub draft: bool,
@@ -220,13 +224,37 @@ pub(crate) enum Owner<'a> {
     Plugin,
 }
 
-/// A choice's `sizes`: theme-only and not blank.
-fn check_sizes(c: &Choice, plugin: bool) -> Result<(), String> {
-    match c.sizes.as_deref() {
-        Some(s) if s.trim().is_empty() => Err(format!("choice {:?} has an empty sizes", c.value)),
-        Some(_) if plugin => Err("plugin choices cannot set sizes".to_owned()),
-        _ => Ok(()),
+/// The text a number's `css` and `sizes` stand in for.
+pub(crate) const VALUE_PLACEHOLDER: &str = "{value}";
+
+/// A number's `css` and `sizes`: theme-only, and the value must be a whole number in a
+/// closed range, because it is written into CSS (nothing else can reach the stylesheet).
+fn check_number_text(d: &OptionDecl, plugin: bool) -> Result<(), String> {
+    if d.css.is_none() && d.sizes.is_none() {
+        return Ok(());
     }
+    if plugin {
+        return Err("plugin numbers cannot set css or sizes".to_owned());
+    }
+    if let Some(css) = &d.css {
+        safe_path(css)?;
+    }
+    if let Some(s) = &d.sizes {
+        if s.trim().is_empty() {
+            return Err("empty sizes".to_owned());
+        }
+        if !s.contains(VALUE_PLACEHOLDER) {
+            return Err(format!("sizes must contain {VALUE_PLACEHOLDER}"));
+        }
+    }
+    let whole = |v: Option<f64>| v.is_none_or(|v| v.fract() == 0.0);
+    if d.min.is_none() || d.max.is_none() {
+        return Err("css and sizes need both min and max".to_owned());
+    }
+    if !(whole(d.min) && whole(d.max) && whole(d.step)) {
+        return Err("css and sizes need whole min, max and step".to_owned());
+    }
+    Ok(())
 }
 
 impl Schema {
@@ -281,8 +309,6 @@ impl Schema {
                 FieldType::Choice => {
                     let mut seen = BTreeSet::new();
                     for c in &d.choices {
-                        check_sizes(c, matches!(owner, Owner::Plugin))
-                            .map_err(|e| format!("{file}: {at}: {e}"))?;
                         key_exists(&format!("{at}.choices {:?} label", c.value), &c.label)?;
                         if !seen.insert(c.value.as_str()) {
                             return Err(format!("{file}: {at}: choice {:?} twice", c.value));
@@ -301,6 +327,8 @@ impl Schema {
                     }
                 }
                 FieldType::Number => {
+                    check_number_text(d, matches!(owner, Owner::Plugin))
+                        .map_err(|e| format!("{file}: {at}: {e}"))?;
                     if let (Some(lo), Some(hi)) = (d.min, d.max)
                         && lo > hi
                     {
@@ -487,6 +515,8 @@ fn check_keys(d: &OptionDecl) -> Result<(), String> {
         ("min", d.min.is_some()),
         ("max", d.max.is_some()),
         ("step", d.step.is_some()),
+        ("css", d.css.is_some()),
+        ("sizes", d.sizes.is_some()),
         ("max_len", d.max_len.is_some()),
         ("max_items", d.max_items.is_some()),
     ];
@@ -656,9 +686,7 @@ pub fn reference() -> String {
         if t == FieldType::Choice {
             o.push_str(
                 "Each choice: `value`, `label` (locale key), `draft` (not offered), and in a \
-                 theme `css` (a stylesheet shipped after `style.css` when chosen) and `sizes` (the \
-                 images' `sizes` while chosen, replacing `image_sizes`; with two such options \
-                 the later key in alphabetical order wins).\n",
+                 theme `css` (a stylesheet shipped after `style.css` when chosen).\n",
             );
         }
     }

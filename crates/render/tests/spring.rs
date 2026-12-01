@@ -252,14 +252,19 @@ fn options_come_from_declarations_and_owner_values() {
     assert!(html.contains("<p class=\"excerpt\">Some words here and there\u{2026}</p>"));
 }
 
-fn load_width(value: &str) -> Theme {
+fn load_width(value: serde_json::Value) -> Theme {
     let mut chosen = BTreeMap::new();
-    chosen.insert("width".to_owned(), serde_json::json!(value));
+    chosen.insert("width".to_owned(), value);
     load(&theme_files(), &chosen)
 }
 
+/// The width sheet as it lands in the page for a column of `px`.
+fn width_sheet(px: u32) -> String {
+    format!(":root{{--measure:{px}px}}")
+}
+
 #[test]
-fn an_unknown_width_uses_standard_and_is_reported_once() {
+fn an_unknown_or_out_of_range_width_uses_the_default_and_is_reported_once() {
     let files = theme_files();
     let theme = Theme::load(
         &runtime(files.iter().map(|(a, b)| (a, b))),
@@ -268,40 +273,78 @@ fn an_unknown_width_uses_standard_and_is_reported_once() {
         "/theme/assets",
     )
     .unwrap();
-    let stored = [("width".to_owned(), "\"huge\"".to_owned())];
-    let (huge, problems) = theme.with_options(&stored, &[]);
-    let lines: Vec<_> = problems
-        .iter()
-        .filter(|p| p.starts_with("option.invalid") && p.contains("key=width"))
-        .collect();
-    assert_eq!(lines.len(), 1, "{problems:?}");
-    assert_eq!(huge.css(), load(&files, &BTreeMap::new()).css());
+    let default_css = load(&files, &BTreeMap::new()).css().to_owned();
+    // Old choice values (a backup from before the number), out of range, fractional, wrong type.
+    for stored in [
+        "\"huge\"", "\"wide\"", "\"900\"", "479", "1281", "600.5", "true",
+    ] {
+        let stored = [("width".to_owned(), stored.to_owned())];
+        let (theme, problems) = theme.with_options(&stored, &[]);
+        let lines: Vec<_> = problems
+            .iter()
+            .filter(|p| p.starts_with("option.invalid") && p.contains("key=width"))
+            .collect();
+        assert_eq!(lines.len(), 1, "{stored:?}: {problems:?}");
+        assert_eq!(theme.css(), default_css, "{stored:?}");
+    }
     let (_, none) = theme.with_options(&[], &[]);
     assert!(none.is_empty(), "{none:?}");
 }
 
 #[test]
-fn width_sheets_follow_the_style_and_standard_adds_none() {
-    let standard = load_width("standard");
-    assert_eq!(standard.css(), load(&theme_files(), &BTreeMap::new()).css());
-    assert!(!standard.css().contains("--measure:calc(28 * var(--fs))"));
-    assert!(!standard.css().contains("--measure:calc(36 * var(--fs))"));
-    for (value, measure) in [("narrow", "28"), ("wide", "36")] {
-        let css = load_width(value).css().to_owned();
-        let sheet = format!("--measure:calc({measure} * var(--fs))");
+fn width_sheet_follows_the_style_and_the_default_adds_none() {
+    let unset = load(&theme_files(), &BTreeMap::new());
+    assert!(!unset.css().contains("--measure:608px"));
+    for px in [480, 900, 1280] {
+        let css = load_width(serde_json::json!(px)).css().to_owned();
         let at = css
-            .rfind(&sheet)
-            .unwrap_or_else(|| panic!("{value}: no sheet in ...{}", &css[css.len() - 120..]));
+            .rfind(&width_sheet(px))
+            .unwrap_or_else(|| panic!("{px}: no sheet in ...{}", &css[css.len() - 400..]));
         // The style sheet comes first, so a style that sets its own --measure loses to width.
         let writer = css.find(".wrap").expect("style.css is in");
-        assert!(writer < at, "{value}: width sheet is not after style.css");
+        assert!(writer < at, "{px}: width sheet is not after style.css");
+        // The sidenote fallback is filled in too: no placeholder reaches a reader.
+        assert!(
+            !css.contains("{value}"),
+            "{px}: placeholder left in the css"
+        );
+        assert!(
+            css.contains(&format!("{px}px + ")),
+            "{px}: media queries use the width"
+        );
+    }
+}
+
+#[test]
+fn the_default_width_is_byte_identical_to_unset() {
+    let unset = load(&theme_files(), &BTreeMap::new());
+    let default = load_width(serde_json::json!(608));
+    assert_eq!(default.css(), unset.css());
+    let a = post("first", "First", 0, false);
+    for body in [
+        Body::Home {
+            posts: &[&a],
+            older_url: None,
+            newer_url: None,
+        },
+        Body::Post {
+            post: &a,
+            prev: None,
+            next: None,
+            comments: None,
+        },
+    ] {
+        assert_eq!(
+            default.render(&site(), &page("en"), &body).unwrap(),
+            unset.render(&site(), &page("en"), &body).unwrap()
+        );
     }
 }
 
 #[test]
 fn width_wins_over_a_style_that_sets_its_own_measure() {
     // magazine (a draft, so offered here only) sets --measure 31 x fs; the chosen width must
-    // come after it in the cascade, and Standard keeps the style's own measure.
+    // come after it in the cascade, and the default width keeps the style's own measure.
     let files: Vec<(String, String)> = theme_files()
         .into_iter()
         .map(|(path, text)| {
@@ -317,10 +360,7 @@ fn width_wins_over_a_style_that_sets_its_own_measure() {
         })
         .collect();
     let magazine = "--measure:calc(31 * var(--fs))";
-    for (width, own) in [
-        ("wide", Some("--measure:calc(36 * var(--fs))")),
-        ("standard", None),
-    ] {
+    for (width, own) in [(900, Some(width_sheet(900))), (608, None)] {
         let mut chosen = BTreeMap::new();
         chosen.insert("style".to_owned(), serde_json::json!("magazine"));
         chosen.insert("width".to_owned(), serde_json::json!(width));
@@ -328,20 +368,25 @@ fn width_wins_over_a_style_that_sets_its_own_measure() {
         let css = theme.css();
         let style_at = css.rfind(magazine).expect("magazine.css is in");
         if let Some(sheet) = own {
-            let width_at = css.rfind(sheet).expect("width sheet is in");
+            let width_at = css.rfind(&sheet).expect("width sheet is in");
             assert!(
                 style_at < width_at,
                 "{width}: magazine's --measure comes after the width sheet"
             );
         } else {
-            assert!(!css.contains("--measure:calc(28 * var(--fs))"));
-            assert!(!css.contains("--measure:calc(36 * var(--fs))"));
+            let mut magazine_only = BTreeMap::new();
+            magazine_only.insert("style".to_owned(), serde_json::json!("magazine"));
+            assert_eq!(
+                css,
+                load(&files, &magazine_only).css(),
+                "{width}: a width sheet shipped"
+            );
         }
     }
 }
 
 #[test]
-fn width_sets_the_images_sizes_and_standard_keeps_the_themes() {
+fn width_sets_the_images_sizes_and_the_default_keeps_the_themes() {
     let mut p = post("pics", "Pics", 1_790_942_400, false);
     p.body.html =
         "<p><img src=\"/media/3/cat.jpg\" alt=\"Cat\" loading=\"lazy\" decoding=\"async\"></p>"
@@ -370,12 +415,20 @@ fn width_sets_the_images_sizes_and_standard_keeps_the_themes() {
             srcset: "/media/9/480-a.avif 480w".into(),
         }],
     });
+    let theme_sizes = "(min-width: 42rem) 38rem, calc(100vw - 2rem)";
     for (value, sizes) in [
-        ("narrow", "(min-width: 38rem) 34rem, calc(100vw - 2rem)"),
-        ("standard", "(min-width: 42rem) 38rem, calc(100vw - 2rem)"),
-        ("wide", "(min-width: 47rem) 43rem, calc(100vw - 2rem)"),
+        (
+            Some(900),
+            "(min-width: calc(900px + 4rem)) 900px, calc(100vw - 2rem)",
+        ),
+        (Some(608), theme_sizes),
+        (None, theme_sizes),
     ] {
-        let html = load_width(value)
+        let theme = match value {
+            Some(px) => load_width(serde_json::json!(px)),
+            None => load(&theme_files(), &BTreeMap::new()),
+        };
+        let html = theme
             .render(
                 &site(),
                 &page("en"),
@@ -393,19 +446,19 @@ fn width_sets_the_images_sizes_and_standard_keeps_the_themes() {
             .split("<source")
             .skip(1)
             .find(|s| s.contains("srcset=\"/media/3/"))
-            .unwrap_or_else(|| panic!("{value}: no body image source"));
+            .unwrap_or_else(|| panic!("{value:?}: no body image source"));
         assert!(
             body.split('>').next().unwrap().contains(&want),
-            "{value}: body image: {body}"
+            "{value:?}: body image: {body}"
         );
         let cover = html
             .split("<source")
             .skip(1)
             .find(|s| s.contains("srcset=\"/media/9/"))
-            .unwrap_or_else(|| panic!("{value}: no cover source"));
+            .unwrap_or_else(|| panic!("{value:?}: no cover source"));
         assert!(
             cover.split('>').next().unwrap().contains(&want),
-            "{value}: cover: {cover}"
+            "{value:?}: cover: {cover}"
         );
     }
 }
@@ -433,8 +486,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("theme.toml.json", manifest),
         ("style.css", style),
         ("styles/writer.css", ""),
-        ("styles/width-narrow.css", ""),
-        ("styles/width-wide.css", ""),
+        ("styles/width.css", ":root{--measure:{value}px}"),
         ("assets/fonts/faces.css", ""),
         (
             "templates/404.html",
@@ -459,8 +511,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("theme.toml.json", manifest),
         ("style.css", style),
         ("styles/writer.css", ""),
-        ("styles/width-narrow.css", ""),
-        ("styles/width-wide.css", ""),
+        ("styles/width.css", ":root{--measure:{value}px}"),
         ("assets/fonts/faces.css", ""),
         ("templates/404.html", "{{ slot(\"sidebar\") }}"),
     ];
@@ -508,8 +559,7 @@ fn post_flags_reach_templates() {
         ("theme.toml.json", default.read("theme.toml.json").unwrap()),
         ("style.css", ""),
         ("styles/writer.css", ""),
-        ("styles/width-narrow.css", ""),
-        ("styles/width-wide.css", ""),
+        ("styles/width.css", ":root{--measure:{value}px}"),
         ("assets/fonts/faces.css", ""),
         (
             "templates/post.html",
