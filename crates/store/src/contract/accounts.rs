@@ -8,7 +8,7 @@ use super::kit::{
 };
 use crate::{
     LogQuery, NewInvite, NewPasskey, NewRevision, NewSession, NewToken, PostStatus, ProfileUpdate,
-    Store,
+    Store, TokenLookup,
 };
 
 pub async fn users_round_trip<S: Store>(db: &S) -> Check {
@@ -604,6 +604,22 @@ pub async fn tokens<S: Store>(db: &S) -> Check {
         "revoked token",
         ok("find_token", db.find_token("h1", T0).await)?,
         None,
+    )?;
+    // Why, for the Worker's refusal cache: these three are final.
+    eq!(
+        "lookup revoked",
+        ok("lookup_token", db.lookup_token("h1", T0).await)?,
+        TokenLookup::Revoked,
+    )?;
+    eq!(
+        "lookup expired",
+        ok("lookup_token", db.lookup_token("h2", 2000).await)?,
+        TokenLookup::Expired,
+    )?;
+    eq!(
+        "lookup unknown",
+        ok("lookup_token", db.lookup_token("h-none", T0).await)?,
+        TokenLookup::Unknown,
     )?;
     ok("revoke_token twice", db.revoke_token(t1, T0 + 9).await)?;
     let list = ok("list_tokens", db.list_tokens(a).await)?;

@@ -1,5 +1,5 @@
 // The sign-in screens (web/admin/src/auth/screens.ts) in happy-dom: the language switch on all
-// four kinds, and sign-in handing a site with no owner yet over to setup.
+// four kinds, sign-in handing a site with no owner yet over to setup, and the shared error text.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -35,7 +35,7 @@ const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
   stdin: {
-    contents: `export { mountAuth } from ${JSON.stringify(src("auth/screens.ts"))};
+    contents: `export { message, mountAuth } from ${JSON.stringify(src("auth/screens.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
@@ -108,4 +108,26 @@ test("setup, invite and reset never move on setup_required", async () => {
   for (const kind of ["setup", "invite", "reset"]) mount(kind, { lang: "en", langs: ["en", "vi"] }, { ...PARAMS, setup_required: true });
   await settle();
   assert.deepEqual(moved, []);
+});
+
+test("a write limit on token create or passkey add reads as words, not 'answered in a way'", () => {
+  m.initI18n({ nonce: "", site: "S" }, { messages: en, fallback: en });
+  assert.equal(m.message({ code: "api.rate_limited", status: 429 }, true), en["admin.auth.err_rate_limited"]);
+  assert.ok(en["admin.auth.err_rate_limited"] && en["admin.auth.err_daily_write_limit"]);
+});
+
+test("the write day's reset reads in the reader's local time from the server's resets_at, not 00:00 UTC", () => {
+  m.initI18n({ nonce: "", site: "S" }, { messages: en, fallback: en });
+  const tz = process.env.TZ;
+  process.env.TZ = "Asia/Ho_Chi_Minh"; // UTC+7, the owner's zone
+  try {
+    const msg = m.message({ code: "api.daily_write_limit", status: 429, resets_at: Date.UTC(2026, 11, 2) }, false);
+    assert.equal(msg, en["admin.auth.err_daily_write_limit"].replace("{time}", "7:00 AM"));
+    assert.doesNotMatch(msg, /UTC|\{time\}/);
+  } finally {
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
+  }
+  // No reset time in the answer: the code, never a made-up time.
+  assert.equal(m.message({ code: "api.daily_write_limit", status: 429 }, false), en["admin.state.error_hint"].replace("{code}", "api.daily_write_limit"));
 });

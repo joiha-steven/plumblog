@@ -459,7 +459,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
             })
             .await;
         }
-        route(&ctx, &principal, &method, &path, &body).await
+        v1::settled(&ctx, route(&ctx, &principal, &method, &path, &body)).await
     }
     .await;
     let retry_after = result.as_ref().err().and_then(retry_after);
@@ -507,6 +507,11 @@ async fn route(
         ));
     }
     // A new non-GET route here goes in writes::OTHER (the write table in docs/ARCHITECTURE.md).
+    // A signed-in session mints tokens and passkey challenges at no cost, so a stolen one could
+    // add them without bound (#235): counted like an /api/v1 write, before any input check.
+    if counted_auth_write(method, path) {
+        v1::write_limit(ctx, p).await?;
+    }
     match (method, path) {
         (Method::Get, "/api/auth/params") => auth::params(ctx).await,
         (Method::Get, "/api/auth/me") => auth::me(ctx, p).await,
@@ -561,6 +566,22 @@ async fn route(
             format!("no route {} {path}", method.as_ref()),
         )),
     }
+}
+
+/// The session-only writes under the /api/v1 write counter, both passkey steps included: verify
+/// needs a fresh challenge, but the same stolen session can make those. Not revoking a token (it
+/// must work when a runaway token used up its user's day, and writes once per token, which was
+/// counted).
+fn counted_auth_write(method: &Method, path: &str) -> bool {
+    matches!(
+        (method, path),
+        (
+            Method::Post,
+            tokens::COLLECTION
+                | "/api/auth/passkey/register/options"
+                | "/api/auth/passkey/register/verify"
+        )
+    )
 }
 
 /// Session-only routes: account, sign-in and token management.

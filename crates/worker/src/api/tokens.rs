@@ -136,8 +136,10 @@ pub async fn revoke(ctx: &Ctx, p: &Principal, id: &str) -> Result<Reply> {
         .into_iter()
         .find(|t| t.id == id)
         .ok_or_else(not_found)?;
-    ctx.store.revoke_token(id, ctx.now).await?;
+    // A revoked token is not written again: revoking is not counted (#235), so a repeat must
+    // cost nothing.
     if token.revoked_at.is_none() {
+        ctx.store.revoke_token(id, ctx.now).await?;
         ctx.syslog(
             p.event(ctx, EventKind::TokenRevoked)
                 .subject(&token.name)
