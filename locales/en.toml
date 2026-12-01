@@ -139,6 +139,7 @@ published = "published"
 trashed = "trashed"
 
 [admin.media]
+pick_hint = "Pick a picture to see its details."
 empty = "No pictures yet"
 empty_hint = "Pictures you add to posts show up here."
 empty_alt = "Every picture has a description"
@@ -1269,6 +1270,8 @@ err_invite_invalid = "That invite is not valid. It may have been used or have ex
 err_insecure = "This page needs a secure connection (https) to sign in."
 err_input = "The blog did not accept these details. Check each field and try again."
 err_network = "Can't reach the blog. Check your connection, then try again."
+err_rate_limited = "Too many changes in a minute. Wait a minute, then try again."
+err_daily_write_limit = "Your account has made as many changes as it may today. Try again after {time}."
 err_bad_response = "The blog answered in a way this page doesn't understand. Try again in a moment."
 err_code = "Enter the code."
 err_login = "The login must be 1 to 64 characters."

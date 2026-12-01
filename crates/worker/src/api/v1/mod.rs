@@ -147,14 +147,14 @@ fn is_write(route: &Route) -> bool {
 /// day of autosaves may pass it). A D1 error allows the write, as a missing binding does: a
 /// broken counter must not stop every write; a refusal D1 made stays one. A refusal is logged to the system log at most once a
 /// minute per caller ([`log_refusal`]), so a client hammering past a limit does not turn each
-/// refusal into a log row.
+/// refusal into a log row. Also counts the session-only auth writes (`api::counted_auth_write`).
 ///
 /// # Errors
 ///
 /// `RateLimited` over the minute's limit, `DailyWriteLimit` over the day's (with `resets_at`
 /// only: the cap is not read again for the body); `Unauthenticated` for an anonymous caller
 /// (never reached: access is checked first).
-async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
+pub(super) async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
     let key = caller_key(p)?;
     let rid = ctx.request_id.as_str();
     let by = if limits::allows(&ctx.env, api::WRITE_LIMIT, &key, rid).await {

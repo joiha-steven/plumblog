@@ -5,7 +5,7 @@
 use plumblog_auth::api_token::{self, ApiTokenSecret};
 use plumblog_auth::session::{self, SessionToken};
 use plumblog_model::{Error, ErrorCode, Permission, Result, TokenScope};
-use plumblog_store::{Proof, SessionStore, TokenStore, User, UserStore};
+use plumblog_store::{Proof, SessionStore, TokenLookup, TokenStore, User, UserStore};
 use plumblog_syslog::{Event, EventKind};
 use worker::Request;
 
@@ -184,19 +184,33 @@ async fn resolve_with(
     from_token(ctx, &token, renew).await
 }
 
-/// The token principal for an `Authorization` value: one indexed read for the token (which
-/// already excludes revoked, expired and disabled-user tokens) and one for the user's
-/// current role. No write: tokens record no last use.
+/// The token principal for an `Authorization` value: one indexed read for the token and one
+/// for the user's current role. No write: tokens record no last use. A hash this isolate saw
+/// refused for good in the last [`refused::TTL_MS`] is refused again with no read (#237).
 async fn from_api_token(ctx: &Ctx, value: &str) -> Result<Principal> {
     let unauthenticated = |why: &str| Error::new(ErrorCode::Unauthenticated, why.to_owned());
     // Never echo the header: it may be a real token with a typo.
     let secret = ApiTokenSecret::from_authorization(value)
         .ok_or_else(|| unauthenticated("Authorization: not `Bearer plb_<43 base64url>`"))?;
     let hash = api_token::hash_token(&ctx.crypto, &secret).await?;
-    let found =
-        ctx.store.find_token(&hash, ctx.now).await?.ok_or_else(|| {
-            unauthenticated("API token unknown, revoked, expired or user disabled")
-        })?;
+    if refused::contains(&hash, ctx.now) {
+        return Err(unauthenticated(
+            "API token unknown, revoked or expired (refused from this isolate's cache, no D1 read)",
+        ));
+    }
+    let lookup = ctx.store.lookup_token(&hash, ctx.now).await?;
+    // Only final refusals are remembered: a disabled user can be re-enabled, and no other
+    // isolate could be told to forget the hash.
+    if lookup.is_final_refusal() {
+        refused::insert(&hash, ctx.now);
+    }
+    let found = match lookup {
+        TokenLookup::Valid(t) => t,
+        TokenLookup::Unknown => return Err(unauthenticated("API token unknown")),
+        TokenLookup::Revoked => return Err(unauthenticated("API token revoked")),
+        TokenLookup::Expired => return Err(unauthenticated("API token expired")),
+        TokenLookup::UserInactive => return Err(unauthenticated("API token user disabled")),
+    };
     let user = match ctx.store.get_user(found.user_id).await {
         Ok(u) => u,
         Err(e) if e.code == ErrorCode::UserNotFound => {
@@ -262,4 +276,173 @@ async fn from_token(
         },
         cookie,
     ))
+}
+
+/// Hashes of API tokens refused for good (unknown, revoked, expired), per isolate, so a
+/// client repeating a bad token costs no D1 read. Only refusals are kept: a valid token is
+/// read every time, so a revocation counts from the next request. A Worker isolate runs one
+/// thread, so a thread-local is the whole isolate.
+mod refused {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    /// Long enough to absorb a client retrying in a loop; short enough that the one way an
+    /// unknown hash can turn valid (an operator restoring the database to a time the token
+    /// existed) is honoured within a minute, without a redeploy.
+    pub const TTL_MS: i64 = 60_000;
+    /// At most this many hashes (64 hex characters each, about 100 KB in all). When full,
+    /// expired entries go first, then everything: memory stays bounded, and a flood of
+    /// distinct tokens costs only the reads it would cost with no cache.
+    pub const MAX: usize = 1024;
+
+    #[derive(Default)]
+    pub struct Cache {
+        /// Hash -> time (ms) the entry stops counting.
+        until: HashMap<String, i64>,
+    }
+
+    impl Cache {
+        pub fn contains(&mut self, hash: &str, now: i64) -> bool {
+            match self.until.get(hash) {
+                Some(&until) if now < until => true,
+                Some(_) => {
+                    self.until.remove(hash);
+                    false
+                }
+                None => false,
+            }
+        }
+
+        pub fn insert(&mut self, hash: &str, now: i64) {
+            if self.until.len() >= MAX && !self.until.contains_key(hash) {
+                self.until.retain(|_, until| now < *until);
+                if self.until.len() >= MAX {
+                    self.until.clear();
+                }
+            }
+            self.until
+                .insert(hash.to_owned(), now.saturating_add(TTL_MS));
+        }
+
+        #[cfg(test)]
+        pub fn len(&self) -> usize {
+            self.until.len()
+        }
+    }
+
+    thread_local! {
+        static CACHE: RefCell<Cache> = RefCell::default();
+    }
+
+    pub fn contains(hash: &str, now: i64) -> bool {
+        CACHE.with_borrow_mut(|c| c.contains(hash, now))
+    }
+
+    pub fn insert(hash: &str, now: i64) {
+        CACHE.with_borrow_mut(|c| c.insert(hash, now));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refused::{Cache, MAX, TTL_MS};
+    use plumblog_model::{TokenScope, UserId};
+    use plumblog_store::{ApiToken, TokenLookup};
+
+    const T0: i64 = 1_000_000;
+
+    /// `MAX` entries, entry `i` counting until `until(i)`.
+    fn full(until: impl Fn(usize) -> i64) -> Cache {
+        let mut c = Cache::default();
+        for i in 0..MAX {
+            c.insert(&format!("h{i}"), until(i) - TTL_MS);
+        }
+        c
+    }
+
+    #[test]
+    fn a_refusal_counts_for_the_ttl_then_expires() {
+        let mut c = Cache::default();
+        assert!(!c.contains("h", T0));
+        c.insert("h", T0);
+        assert!(c.contains("h", T0));
+        assert!(c.contains("h", T0 + TTL_MS - 1));
+        assert!(!c.contains("h", T0 + TTL_MS));
+        // An expired entry is dropped when looked at.
+        assert_eq!(c.len(), 0);
+    }
+
+    #[test]
+    fn never_more_than_max_entries() {
+        // Full of live entries: the next one clears them all.
+        let mut c = full(|_| T0 + TTL_MS);
+        assert_eq!(c.len(), MAX);
+        c.insert("new", T0);
+        assert_eq!(c.len(), 1);
+        assert!(c.contains("new", T0));
+        assert!(!c.contains("h0", T0));
+        // Full, half expired: only those go.
+        let mut c = full(|i| if i % 2 == 0 { T0 } else { T0 + TTL_MS });
+        c.insert("new", T0);
+        assert_eq!(c.len(), MAX / 2 + 1);
+        assert!(c.contains("h1", T0));
+        assert!(!c.contains("h0", T0));
+        // Refreshing a hash already there evicts nothing.
+        let mut c = full(|_| T0 + TTL_MS);
+        c.insert("h3", T0);
+        assert_eq!(c.len(), MAX);
+    }
+
+    #[test]
+    fn only_final_refusals_are_cached() {
+        let t = |revoked_at, expires_at| {
+            Some(ApiToken {
+                id: 1,
+                user_id: UserId(1),
+                name: "t".into(),
+                token_hash: "h".into(),
+                scope: TokenScope::Writer,
+                created_at: 0,
+                expires_at,
+                revoked_at,
+            })
+        };
+        let cases = [
+            (TokenLookup::of(None, false, T0), "Unknown", true),
+            (TokenLookup::of(t(Some(1), None), true, T0), "Revoked", true),
+            (
+                TokenLookup::of(t(None, Some(T0)), true, T0),
+                "Expired",
+                true,
+            ),
+            // Revoked or expired wins over a disabled user: final either way.
+            (
+                TokenLookup::of(t(Some(1), None), false, T0),
+                "Revoked",
+                true,
+            ),
+            (
+                TokenLookup::of(t(None, Some(1)), false, T0),
+                "Expired",
+                true,
+            ),
+            (
+                TokenLookup::of(t(None, None), false, T0),
+                "UserInactive",
+                false,
+            ),
+            (
+                TokenLookup::of(t(None, Some(T0 + 1)), true, T0),
+                "Valid",
+                false,
+            ),
+        ];
+        for (lookup, kind, cached) in cases {
+            assert!(
+                format!("{lookup:?}").starts_with(kind),
+                "{lookup:?} is not {kind}"
+            );
+            assert_eq!(lookup.is_final_refusal(), cached, "{lookup:?}");
+        }
+    }
 }

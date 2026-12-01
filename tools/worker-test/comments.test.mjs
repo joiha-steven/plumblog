@@ -321,6 +321,33 @@ test("a token is not asked about when there is none", async () => {
   assert.equal(verifyCalls.length, 0, "no siteverify call for an empty token");
 });
 
+/** D1 calls of the latest comment post, from its `comments.subrequests` line (test builds). */
+const callLines = () => [...worker.log().matchAll(/comments\.subrequests counted=(\d+)/g)].map((m) => Number(m[1]));
+async function d1CallsOfNext(post) {
+  const seen = callLines().length;
+  const r = await post();
+  // The line is written before the answer, but reaches us through wrangler's stdout.
+  for (let i = 0; i < 50 && callLines().length <= seen; i++) await new Promise((ok) => setTimeout(ok, 100));
+  const lines = callLines();
+  assert.equal(lines.length, seen + 1, "one comments.subrequests line per post");
+  return lines.at(-1);
+}
+
+test("a malformed token costs no D1 call and no siteverify call (#236)", async () => {
+  const bad = { "3000 characters": "a".repeat(3000), "2049 characters": "a".repeat(2049), "a space": "pass pass", "a newline": "pass\npass", "non-ASCII": "p\u00e4sst", "a control character": "pa\u0001ss" };
+  for (const [what, token] of Object.entries(bad)) {
+    verifyCalls.length = 0;
+    const calls = await d1CallsOfNext(() => refusedWith("comments.check_failed", { name: "A", body: "hi", "cf-turnstile-response": token }, { client: `shape-${what}` }));
+    console.log(`malformed token (${what}): D1 calls ${calls}, siteverify calls ${verifyCalls.length}`);
+    assert.equal(verifyCalls.length, 0, `${what}: no siteverify call`);
+    assert.equal(calls, 0, `${what}: no D1 call`);
+  }
+  // A well-shaped token at the documented limit is still asked about.
+  verifyCalls.length = 0;
+  await refusedWith("comments.check_failed", { name: "A", body: "hi", "cf-turnstile-response": "a".repeat(2048) }, { client: "shape-2048" });
+  assert.equal(verifyCalls.length, 1, "2048 characters reach siteverify");
+});
+
 test("5 valid attempts pass, the 6th is rate_limited, with no extra rows and no siteverify call", async () => {
   const before = count();
   for (let i = 0; i < LIMIT; i++) {
