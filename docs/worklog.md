@@ -6,6 +6,11 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
+- **CI shards by measured time (#288).** Main was red: worker-test shard 3 hit the 600 s cap twice.
+  The shard table was from 11-29; new files were spread by name (8 even into shard 1). Now four
+  jobs (shard 1 the rest of scripts/check; shards 2 to 4 the Worker tests), balanced from CI
+  timings by `tools/worker-test/rebalance.mjs`, longest files first; `shards.test.mjs` fails on
+  a file missing from `shards.json` or shards more than 10% apart.
 - **Empty media library (#282).** From 1100 px the details column of an empty library now says
   what it is for instead of standing blank; the first upload moves nothing (layout shift 0, was
   0.0015 from the drop hint below the empty state) and keeps the grid's width. Worker tests also
