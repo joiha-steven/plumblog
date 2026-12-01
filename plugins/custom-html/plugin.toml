@@ -1,0 +1,36 @@
+name = "custom-html"
+version = "0.1.0"
+author = "plumblog"
+slots = ["head", "body_start", "body_end"]
+
+# `format = "html"`: each value is output as-is, scripts included, on reader pages only; the
+# admin's draft preview leaves it out (docs/ARCHITECTURE.md, Plugins and options). The admin
+# lists options by key, so head, start, tail read in page order.
+[groups.code]
+label = "groups.code"
+help = "groups.code_help"
+icon = "code"
+
+[options.head]
+type = "long_text"
+format = "html"
+group = "code"
+label = "options.head"
+help = "options.head_help"
+default = ""
+
+[options.start]
+type = "long_text"
+format = "html"
+group = "code"
+label = "options.start"
+help = "options.start_help"
+default = ""
+
+[options.tail]
+type = "long_text"
+format = "html"
+group = "code"
+label = "options.tail"
+help = "options.tail_help"
+default = ""

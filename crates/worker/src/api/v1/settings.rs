@@ -260,6 +260,8 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if key == comment::SETTING_ENABLED && value != "true" && value != "false" {
         return Err(invalid("value", "true or false"));
     }
+    // Last check before the write: a language change that does not fit today writes nothing.
+    super::lang_budget::check(ctx, p, key, Some(&value)).await?;
     ctx.store.put_setting(key, &value, ctx.now).await?;
     changed(ctx, p, "setting.put", key).await;
     Ok(Reply::empty())
@@ -270,6 +272,7 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let key = input.str("key").unwrap_or_default();
     writable_key(key)?;
     session_only(p, key)?;
+    super::lang_budget::check(ctx, p, key, None).await?;
     ctx.store.delete_setting(key).await?;
     changed(ctx, p, "setting.delete", key).await;
     Ok(Reply::empty())
@@ -388,6 +391,19 @@ async fn check_option(
         crate::theme_runtime::embedded(),
     ];
     let mut loaded = themes.iter().filter_map(|t| t.ok());
+    // The route admits a large body for code fields only; any other value keeps the usual cap.
+    if owner == OptionOwner::Plugin
+        && value.len() > crate::api::body::MAX_BODY
+        && !themes
+            .iter()
+            .filter_map(|t| t.as_ref().ok())
+            .any(|t| t.plugin_option_format(name, key).is_some())
+    {
+        return Err(Error::new(
+            ErrorCode::BodyTooLarge,
+            format!("plugin {name} option {key}: value of {} bytes", value.len()),
+        ));
+    }
     let verdict = match owner {
         OptionOwner::Theme => loaded
             .find(|t| t.name() == name)
@@ -1091,6 +1107,11 @@ mod tests {
             .map(|t| t.name())
             .collect();
         assert_eq!(types, plumblog_model::shape::OPTION_TYPES);
+        // Any code value the declaration accepts fits the route: six bytes a character in JSON.
+        assert!(
+            plumblog_model::api::MAX_CODE_OPTION_BODY
+                >= 6 * plumblog_render::options::CODE_MAX + "{\"value\":\"\"}".len()
+        );
         // The model's list spells the store's keys by hand; keep them bound together.
         for key in [
             plumblog_store::ORIGIN_KEY,

@@ -113,12 +113,21 @@ fn links(html: &str) -> Vec<String> {
         .collect()
 }
 
+/// Each translation group once: mai's vi posts have no en version, so they stand for their
+/// groups on the en page, at their own URLs.
 #[test]
-fn an_author_page_lists_one_language_newest_first() {
+fn an_author_page_lists_each_group_once_newest_first() {
     let db = fixture();
     let (status, en) = get(&db, "/author/mai");
     assert_eq!(status, 200, "{en}");
-    assert_eq!(links(&en), ["/e2", "/e1"], "default language only");
+    assert_eq!(
+        links(&en),
+        ["/vi/v6", "/vi/v5", "/vi/v4", "/vi/v3", "/vi/v2"],
+        "newest first, fallbacks at their own URL"
+    );
+    let (status, p2) = get(&db, "/author/mai/page/2");
+    assert_eq!(status, 200);
+    assert_eq!(links(&p2), ["/vi/v1", "/e2", "/vi/v0", "/e1"]);
     assert!(en.contains("<html lang=\"en\""));
     assert!(en.contains("<link rel=\"canonical\" href=\"https://blog.test/author/mai\">"));
     assert!(
@@ -136,7 +145,7 @@ fn an_author_page_lists_one_language_newest_first() {
 }
 
 #[test]
-fn another_language_lists_its_own_posts_with_paging() {
+fn another_language_lists_each_group_once_with_paging() {
     let db = fixture();
     let (status, vi) = get(&db, "/vi/author/mai");
     assert_eq!(status, 200, "{vi}");
@@ -151,7 +160,7 @@ fn another_language_lists_its_own_posts_with_paging() {
     assert!(vi.contains("hreflang=\"en\" href=\"https://blog.test/author/mai\""));
     let (status, p2) = get(&db, "/vi/author/mai/page/2");
     assert_eq!(status, 200);
-    assert_eq!(links(&p2), ["/vi/v1", "/vi/v0"]);
+    assert_eq!(links(&p2), ["/vi/v1", "/e2", "/vi/v0", "/e1"]);
     assert!(p2.contains("href=\"/vi/author/mai\" rel=\"prev\""));
     assert!(
         !p2.contains("rel=\"alternate\" hreflang"),
@@ -176,7 +185,7 @@ fn the_urls_have_one_form() {
     // Unlisted language, a page past the end, and malformed paging are 404s.
     for gone in [
         "/fr/author/mai",
-        "/author/mai/page/2",
+        "/author/mai/page/3",
         "/vi/author/mai/page/3",
         "/author/mai/page/0",
         "/author/mai/page/02",

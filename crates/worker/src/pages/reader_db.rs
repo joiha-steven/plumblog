@@ -414,6 +414,7 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
         let page = self.0.reader_posts(f, clamp(offset), clamp(limit)).await?;
         Ok(Slice {
             total: usize::try_from(page.total).unwrap_or(usize::MAX),
+            in_lang: usize::try_from(page.in_lang).unwrap_or(usize::MAX),
             posts: page
                 .rows
                 .into_iter()

@@ -8,11 +8,11 @@ import { dirname, join } from "node:path";
 import { run } from "node:test";
 import { spec, tap } from "node:test/reporters";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseShard, shardOf } from "./shards.mjs";
+import { parseShard, shardOf, timeOf } from "./shards.mjs";
 
-// Measured on CI (4 cores, concurrency 3): 486 s for the whole suite, sum of files 1403 s; the
-// run is CPU-bound, so CI splits it in three jobs with WORKER_TEST_SHARD=k/3 (shards.mjs): shard 1
-// none (it runs the rest of scripts/check), shards 2 and 3 about 260 s each. 16 idle cores: about 95 s.
+// Measured on CI (4 cores, concurrency 3), 2026-12-01: the files sum to about 3090 s; the run is
+// CPU-bound, so CI splits it in four jobs with WORKER_TEST_SHARD=k/4 (shards.mjs): shard 1 none
+// (it runs the rest of scripts/check), shards 2 to 4 about 1030 s of files each (#288).
 // A hang guard, not a speed gate: a hang is normally caught much sooner by the per-test timer,
 // so this only backstops what that cannot see. 15 min while one job ran the whole suite (564 s);
 // back to 10 min per CI shard since the third shard (issue #168), over twice the slowest one.
@@ -26,7 +26,9 @@ const dir = process.env.WORKER_TEST_DIR ?? dirname(fileURLToPath(import.meta.url
 const files = readdirSync(dir)
   .filter((f) => f.endsWith(".test.mjs"))
   .filter((f) => shard === undefined || shardOf(f) === shard)
-  .sort()
+  // Longest first (measured, shards.json), so no long file starts last and runs alone past the
+  // others; ties and unmeasured files by name.
+  .sort((a, b) => timeOf(b) - timeOf(a) || a.localeCompare(b))
   .map((f) => join(dir, f));
 
 const concurrency = Math.max(1, availableParallelism() - 1);

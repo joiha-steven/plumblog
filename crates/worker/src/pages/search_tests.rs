@@ -233,8 +233,10 @@ fn a_store_failure_is_an_error_not_an_empty_page() {
 // "B\u{1ED9}t m\u{00E0}u" is the Vietnamese "bot mau" (pigment).
 const BOT_MAU: &str = "B\u{1ED9}t m\u{00E0}u r\u{1EA5}t \u{0111}\u{1EB9}p";
 
+/// Each translation group once: a post without a version in the page's language stands for
+/// its group at its own URL; a group with one is searched in that version only.
 #[test]
-fn each_language_searches_only_its_own_posts() {
+fn each_language_searches_each_group_once() {
     let db = store();
     publish_vi(&db, "bot-mau", BOT_MAU);
     for q in [
@@ -243,19 +245,23 @@ fn each_language_searches_only_its_own_posts() {
         "\u{0111}\u{1EB9}p",
         "dep",
     ] {
-        assert_eq!(
-            results(&search_at(&db, "/vi/search", q)),
-            ["/vi/bot-mau"],
-            "{q:?}"
-        );
-        assert!(
-            results(&search_at(&db, "/search", q)).is_empty(),
-            "{q:?} at /search"
-        );
+        for at in ["/vi/search", "/search"] {
+            assert_eq!(
+                results(&search_at(&db, at, q)),
+                ["/vi/bot-mau"],
+                "{q:?} at {at}"
+            );
+        }
     }
-    // An English query finds English at /search and nothing at /vi/search.
+    // An en-only post is found from /vi/search too, at its en URL.
     assert_eq!(results(&search(&db, "tools"))[0], "/why-small-tools");
-    assert!(results(&search_at(&db, "/vi/search", "tools")).is_empty());
+    assert_eq!(
+        results(&search_at(&db, "/vi/search", "tools"))[0],
+        "/why-small-tools"
+    );
+    // "occasional" is in first-post only; its group is bai-viet-dau-tien in vi.
+    assert_eq!(results(&search(&db, "occasional")), ["/first-post"]);
+    assert!(results(&search_at(&db, "/vi/search", "occasional")).is_empty());
 }
 
 #[test]

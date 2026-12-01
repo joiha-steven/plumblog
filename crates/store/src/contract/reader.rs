@@ -43,6 +43,7 @@ fn slugs<'a>(links: impl IntoIterator<Item = &'a crate::ReaderLink>) -> Vec<Stri
 
 /// Statuses and kinds that are never listed, and the order of each filter.
 pub async fn reader_posts_published_only<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let u = user(db, "alice").await?;
     let pa = save(db, at(u, "vi", "a", 100)).await?;
     let pb = save(db, at(u, "vi", "b", 300)).await?;
@@ -62,14 +63,15 @@ pub async fn reader_posts_published_only<S: Store>(db: &S) -> Check {
     ok("trash_post", db.trash_post(gone, 700).await)?;
 
     eq!(
-        "Home vi: pinned first, then newest, id DESC on a tie",
+        "Home vi: pinned first, then newest, id DESC on a tie; the en-only post stands for \
+         its group",
         ids(db, ReaderFilter::Home("vi"), 0, 10).await?,
-        (4, vec![pd, pc, pb, pa])
+        (5, vec![pd, pc, pb, px, pa])
     )?;
     eq!(
-        "Home en: its own language only",
+        "Home en: each group once, the vi-only ones by their vi post",
         ids(db, ReaderFilter::Home("en"), 0, 10).await?,
-        (1, vec![px])
+        (5, vec![pd, pc, pb, px, pa])
     )?;
     eq!(
         "Lang vi: by date only, pinned not first",
@@ -116,6 +118,7 @@ pub async fn reader_posts_published_only<S: Store>(db: &S) -> Check {
 
 /// OFFSET and LIMIT, the true total on every page, and nothing past the end or the cap.
 pub async fn reader_posts_offset_and_count<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let u = user(db, "alice").await?;
     let mut all = Vec::new();
     for i in 0..5 {
@@ -168,6 +171,7 @@ fn tag(slug: &str, name: &str) -> ReaderTag {
 
 /// The tag filter and tag rows with awkward names in id order.
 pub async fn reader_tags_and_tag_filter<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let u = user(db, "alice").await?;
     let comma = ok("ensure_tag comma", db.ensure_tag("comma", "a, b").await)?;
     let quote = ok(
@@ -435,6 +439,7 @@ pub async fn reader_feed_and_sitemap<S: Store>(db: &S) -> Check {
 /// The tag filter is per language: another language's posts are not listed, and it has its
 /// own page.
 pub async fn reader_tag_filter_per_language<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let author = user(db, "alice").await?;
     let tag = ok("ensure_tag", db.ensure_tag("comma", "a, b").await)?;
     let tagged = |lang: &str, slug: &str, when: i64| {
@@ -445,25 +450,28 @@ pub async fn reader_tag_filter_per_language<S: Store>(db: &S) -> Check {
     let vi = save(db, tagged("vi", "v1", 100)).await?;
     let en = save(db, tagged("en", "e1", 250)).await?;
     eq!(
-        "tag in vi",
+        "tag in vi: the en-only post stands for its group",
         ids(db, ReaderFilter::Tag(tag, "vi"), 0, 10).await?,
-        (1, vec![vi])
+        (2, vec![en, vi])
     )?;
     eq!(
-        "tag in en: only the en post",
+        "tag in en: the vi-only post stands for its group",
         ids(db, ReaderFilter::Tag(tag, "en"), 0, 10).await?,
-        (1, vec![en])
+        (2, vec![en, vi])
     )?;
+    // The page itself is a 404 there (`reader_tag_langs`); the listing is still each group's
+    // original.
     eq!(
         "tag in a language without posts",
         ids(db, ReaderFilter::Tag(tag, "fr"), 0, 10).await?,
-        (0, vec![])
+        (2, vec![en, vi])
     )
 }
 
 /// Series filter: one language, reading order, published posts of kind `post` only; the
 /// per-language tag and series page lists the sitemap and hreflang use.
 pub async fn reader_series_filter_and_pages<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let author = user(db, "alice").await?;
     let mk = |slug: &str, title: &str| crate::NewSeries {
         slug: slug.into(),
@@ -503,19 +511,20 @@ pub async fn reader_series_filter_and_pages<S: Store>(db: &S) -> Check {
     save(db, pg).await?;
 
     eq!(
-        "Series s1 in vi: position, then date; no draft, no page, no en",
+        "Series s1 in vi: position, then date, then id; no draft, no page; the en-only post \
+         stands for its group",
         ids(db, ReaderFilter::Series(s1, "vi"), 0, 10).await?,
-        (4, vec![pd, pb, pc, pa])
+        (5, vec![pd, pb, pe, pc, pa])
     )?;
     eq!(
         "Series s1 offset 1 limit 2",
         ids(db, ReaderFilter::Series(s1, "vi"), 1, 2).await?,
-        (4, vec![pb, pc])
+        (5, vec![pb, pe])
     )?;
     eq!(
-        "Series s1 in en",
+        "Series s1 in en: the vi-only posts stand for their groups",
         ids(db, ReaderFilter::Series(s1, "en"), 0, 10).await?,
-        (1, vec![pe])
+        (5, vec![pd, pb, pe, pc, pa])
     )?;
     eq!(
         "Series s3 has no posts",
@@ -577,6 +586,7 @@ async fn series_pages_and_langs<S: Store>(db: &S, s1: SeriesId, s2: SeriesId, ta
 
 /// Index pages (counts per language, years, presence) and related posts (shared tags).
 pub async fn reader_indexes_and_related<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let u = user(db, "alice").await?;
     let t1 = ok(
         "tag t1",
@@ -654,21 +664,22 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
         v
     };
     eq!(
-        "tag counts in vi: published posts only, unused tags absent",
+        "tag counts in vi: entries of the tag page (published posts, en-one as a fallback), \
+         unused tags absent",
         counts(ok("tag counts", db.reader_tag_counts("vi", 100).await)?),
         [
-            "t1:\u{110}\u{E0} L\u{1EA1}t::4",
+            "t1:\u{110}\u{E0} L\u{1EA1}t::5",
             "t2:\u{103}n u\u{1ED1}ng::3"
         ]
         .map(str::to_owned)
         .to_vec()
     )?;
     eq!(
-        "tag counts in en",
+        "tag counts in en: me-en and en-one, the vi-only groups as fallbacks",
         counts(ok("tag counts", db.reader_tag_counts("en", 100).await)?),
         [
-            "t1:\u{110}\u{E0} L\u{1EA1}t::2",
-            "t2:\u{103}n u\u{1ED1}ng::1"
+            "t1:\u{110}\u{E0} L\u{1EA1}t::5",
+            "t2:\u{103}n u\u{1ED1}ng::3"
         ]
         .map(str::to_owned)
         .to_vec()
@@ -682,7 +693,7 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
         vec!["s:S:About s:1".to_owned()]
     )?;
     eq!(
-        "series counts in a language without",
+        "series counts in a language without a post of its own (in-series is only a fallback)",
         ok("series counts", db.reader_series_counts("en", 100).await)?.len(),
         0
     )?;
@@ -805,12 +816,13 @@ pub async fn reader_related_is_bounded<S: Store>(db: &S) -> Check {
 /// The author filter is per language and per author; the author lookup returns the public
 /// fields only, and the post and sitemap rows name their author.
 pub async fn reader_author_filter_and_lookup<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
     let alice = user(db, "alice").await?;
     let bob = user(db, "bob").await?;
     let a1 = save(db, at(alice, "en", "a1", 100)).await?;
     let a2 = save(db, at(alice, "en", "a2", 300)).await?;
     let a3 = save(db, at(alice, "vi", "a3", 200)).await?;
-    save(db, at(bob, "en", "b1", 250)).await?;
+    let b1 = save(db, at(bob, "en", "b1", 250)).await?;
     save(db, post(alice, "en", "draft", PostStatus::Draft)).await?;
     let mut pg = at(alice, "en", "about", 400);
     pg.kind = PostKind::Page;
@@ -819,29 +831,31 @@ pub async fn reader_author_filter_and_lookup<S: Store>(db: &S) -> Check {
     ok("trash_post", db.trash_post(gone, 600).await)?;
 
     eq!(
-        "alice in en: her published posts only, newest first",
+        "alice in en: her published posts only, newest first; the vi-only one stands for \
+         its group",
         ids(db, ReaderFilter::Author(alice, "en"), 0, 10).await?,
-        (2, vec![a2, a1])
+        (3, vec![a2, a3, a1])
     )?;
     eq!(
         "alice in vi",
         ids(db, ReaderFilter::Author(alice, "vi"), 0, 10).await?,
-        (1, vec![a3])
+        (3, vec![a2, a3, a1])
     )?;
     eq!(
         "paging",
         ids(db, ReaderFilter::Author(alice, "en"), 1, 1).await?,
-        (2, vec![a1])
+        (3, vec![a3])
     )?;
     eq!(
         "past the end: the count only",
-        ids(db, ReaderFilter::Author(alice, "en"), 2, 10).await?,
-        (2, vec![])
+        ids(db, ReaderFilter::Author(alice, "en"), 3, 10).await?,
+        (3, vec![])
     )?;
+    // The page itself is a 404 there (`reader_author_langs`).
     eq!(
-        "no posts in the language",
+        "bob in vi: his en post stands for its group",
         ids(db, ReaderFilter::Author(bob, "vi"), 0, 10).await?,
-        (0, vec![])
+        (1, vec![b1])
     )?;
 
     let found = ok("reader_author", db.reader_author("alice").await)?;

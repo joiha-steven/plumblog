@@ -254,10 +254,13 @@ impl D1Store {
              updated_at = ?, version = version + 1 WHERE id = ? AND version = ?",
             &params,
         )?);
+        // Only the tags the save drops: a link deleted and inserted again would be counted
+        // down and up by the triggers of migrations 0016 and 0019, rows written for nothing.
         stmts.push(self.stmt(
             "save_post_untag",
-            "DELETE FROM post_tags WHERE post_id = ?",
-            &[bound(id.0)],
+            "DELETE FROM post_tags WHERE post_id = ? \
+             AND tag_id NOT IN (SELECT value FROM json_each(?))",
+            &[bound(id.0), text(&tag_list(p))],
         )?);
         stmts.push(self.stmt(
             "save_post_unmedia",
@@ -297,14 +300,15 @@ impl D1Store {
         if !p.tag_ids.is_empty() {
             // One JSON array parameter, so a post with many tags stays under D1's
             // parameter limit; the ids are numbers we format, never user text.
-            let list: Vec<String> = p.tag_ids.iter().map(|t| t.0.to_string()).collect();
             let mut params = id_params.to_vec();
-            params.push(text(&format!("[{}]", list.join(","))));
+            params.push(text(&tag_list(p)));
+            // A tag the post keeps is already linked (the untag above spared it).
             stmts.push(self.stmt(
                 "save_post_tags",
                 &format!(
                     "INSERT INTO post_tags (post_id, tag_id) \
-                     SELECT DISTINCT {id_sql}, value FROM json_each(?)"
+                     SELECT DISTINCT {id_sql}, value FROM json_each(?) WHERE true \
+                     ON CONFLICT (post_id, tag_id) DO NOTHING"
                 ),
                 &params,
             )?);
@@ -365,4 +369,11 @@ impl D1Store {
         }
         Ok(())
     }
+}
+
+/// The post's tag ids as a JSON array (numbers we format, never user text): one parameter, so a
+/// post with many tags stays under D1's parameter limit.
+fn tag_list(p: &SavePost) -> String {
+    let list: Vec<String> = p.tag_ids.iter().map(|t| t.0.to_string()).collect();
+    format!("[{}]", list.join(","))
 }

@@ -17,11 +17,17 @@ pub const MAX_MEDIA_BODY: usize = 20 * 1024 * 1024;
 /// Request body cap for one size of an item (`POST /api/v1/media/{id}/variants`): an AVIF or
 /// WebP of at most 2400 px wide, or the original's width, stays far under it.
 pub const MAX_VARIANT_BODY: usize = 8 * 1024 * 1024;
-/// Request body cap for `POST /mcp`: the largest JSON route body (a post) plus the JSON-RPC
-/// envelope around it (`jsonrpc`, `id`, `method`, `params.name`, `_meta`), about 150 bytes from
-/// real clients; 4 KiB leaves room for any sane id or progress token. The tool's own body is
-/// checked again against its route's cap once it is split out of the message.
-pub const MCP_MAX_BODY: usize = MAX_POST_BODY + 4 * 1024;
+/// `PUT /api/v1/plugins/{name}/options/{key}`: a code option holds up to 65,536 characters
+/// (`plumblog_render::options::CODE_MAX`), and JSON may spend up to six bytes on one (`\u001f`),
+/// so any value its field accepts fits. Every other option is held to [`MAX_BODY`] by the
+/// handler once it knows the field.
+pub const MAX_CODE_OPTION_BODY: usize = 6 * 65_536 + 1024;
+/// Request body cap for `POST /mcp`: the largest JSON route body (a code plugin option,
+/// [`MAX_CODE_OPTION_BODY`]) plus the JSON-RPC envelope around it (`jsonrpc`, `id`, `method`,
+/// `params.name`, `_meta`), about 150 bytes from real clients; 4 KiB leaves room for any sane id
+/// or progress token. The tool's own body is checked again against its route's cap once it is
+/// split out of the message, so every other tool keeps its own limit.
+pub const MCP_MAX_BODY: usize = MAX_CODE_OPTION_BODY + 4 * 1024;
 /// Image types a media upload accepts (the upload's `mime` field).
 pub const MEDIA_MIMES: &[&str] = &[
     "image/avif",
@@ -79,6 +85,15 @@ pub const DEFAULT_UPLOAD_DAILY_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 /// readers' comments room, while thousands of agent saves still fit.
 pub const WRITE_DAILY_ROWS_SETTING: &str = "write_daily_rows";
 pub const DEFAULT_WRITE_DAILY_ROWS: i64 = 25_000;
+/// D1 rows the Free plan lets an account write in a UTC day (Cloudflare D1 pricing, checked
+/// 2026-11-30). The Worker cannot read the account's real usage, so a site-language change is
+/// held to this minus what the write counters saw today (`crates/worker/src/api/v1/lang_budget.rs`).
+pub const D1_FREE_DAILY_ROWS: i64 = 100_000;
+/// D1 rows a site-language change may read in its one settings statement (the listing rebuild,
+/// `crates/worker/src/api/v1/lang_budget.rs`): a fifth of the Free plan's 5 million reads a day,
+/// and about 0.6 s of SQLite at the rate measured in decision 2026-12-01-language-change-budget,
+/// far below D1's 30 s per statement.
+pub const LANGUAGE_CHANGE_MAX_READS: i64 = 1_000_000;
 /// D1 rows a write under `write_daily_rows` reserves in its day before it runs, replaced by
 /// its real count after. About one draft save (26 to 42 rows measured, 2026-11-30): writes in
 /// flight together cannot all pass just under the cap, and a typical one passes it by a row or
@@ -1326,15 +1341,18 @@ pub const ROUTES: &[Route] = &[
         200,
         "values",
     ),
-    route(
-        RouteId::PluginOptionPut,
-        Method::Put,
-        "/api/v1/plugins/{name}/options/{key}",
-        PLUGINS,
-        OWNER_VALUE,
-        204,
-        "none",
-    ),
+    Route {
+        max_body: MAX_CODE_OPTION_BODY,
+        ..route(
+            RouteId::PluginOptionPut,
+            Method::Put,
+            "/api/v1/plugins/{name}/options/{key}",
+            PLUGINS,
+            OWNER_VALUE,
+            204,
+            "none",
+        )
+    },
     route(
         RouteId::PluginOptionsDelete,
         Method::Delete,
@@ -1518,9 +1536,14 @@ mod tests {
                 // A raw body carries no JSON fields; its metadata is in the query.
                 assert!(r.fields.iter().all(|f| f.at != In::Body), "{}", r.path);
             }
-            // Only media bytes (upload, variants) take more than the post cap, and only raw.
+            // Only media bytes (upload, variants) take more than the post cap, and only raw; and
+            // the plugin option write, whose code fields hold 65,536 characters of any kind (its
+            // handler keeps every other field at `MAX_BODY`).
             assert!(
-                r.max_body <= MAX_POST_BODY || r.body == Body::Original,
+                r.max_body <= MAX_POST_BODY
+                    || r.body == Body::Original
+                    || (r.id == RouteId::PluginOptionPut
+                        && r.max_body == super::MAX_CODE_OPTION_BODY),
                 "{}",
                 r.path
             );

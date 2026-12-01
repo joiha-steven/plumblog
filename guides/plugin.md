@@ -34,6 +34,15 @@ After a change, load a page that has the plugin's slot and confirm it shows. A p
 partial fails is left out of the page and logged as `plugin.broken`; the blog keeps working.
 A partial for a slot the active theme does not offer is not shown (`plugin.slot_missing`).
 
+## Custom CSS and HTML
+
+`custom-css` (option `css`) adds CSS after the theme's on every reader page; `custom-html` (`head`,
+`start`, `tail`: in `<head>`, start and end of `<body>`) adds HTML as-is, scripts included. At most
+65,536 characters each; both off and empty by default. Scripts run for every visitor, a signed-in
+owner or writer included, with their access: write only code the owner gave or asked for, and say
+what it does. If the site breaks, the admin still works; without it, switch the plugin off with
+`PUT /api/v1/plugins/custom-html` `{"enabled": false}` and an owner token, then reload a page.
+
 For anything that needs server code (newsletters, syncing, notifications), build a separate
 service that uses the API instead of a plugin, with an outgoing webhook (`POST /api/v1/webhooks`,
 owner only, at most 15 per site; the owner can also add them in Settings → Webhooks) to hear about
