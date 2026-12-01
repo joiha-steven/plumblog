@@ -100,8 +100,11 @@ function panel(view: EditorView): Panel {
   const dom = h(
     "div",
     { class: "findbar", role: "search" },
-    h("div", { class: "find-row" }, find, status, ib("chevup", t("admin.editor.find.previous"), () => findPrevious(view)), ib("chev", t("admin.editor.find.next"), () => findNext(view)), ib("close", t("admin.editor.find.close"), () => closeSearchPanel(view))),
-    h("div", { class: "find-row" }, repl, btn(t("admin.editor.find.replace_one"), () => replaceNext(view)), btn(t("admin.editor.find.replace_all"), () => replaceAll(view))),
+    // Two grid rows whose fields share one column, so both fields have the same width.
+    find,
+    h("div", { class: "find-acts" }, status, ib("chevup", t("admin.editor.find.previous"), () => findPrevious(view)), ib("chev", t("admin.editor.find.next"), () => findNext(view)), ib("close", t("admin.editor.find.close"), () => closeSearchPanel(view))),
+    repl,
+    h("div", { class: "find-acts" }, btn(t("admin.editor.find.replace_one"), () => replaceNext(view)), btn(t("admin.editor.find.replace_all"), () => replaceAll(view))),
     h("div", { class: "find-opts" }, csL, wordL, reL),
   );
   // The find keys (keys.ts: Mod-g, F3, Escape...) and the post keys (Mod-s, Mod-Enter...) work
