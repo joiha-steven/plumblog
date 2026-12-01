@@ -49,12 +49,12 @@ test("names and types read plainly", () => {
 });
 
 test("sizes use 1024 steps and the page language", () => {
-  assert.equal(m.formatBytes(0, "en"), "0 byte");
-  assert.equal(m.formatBytes(512, "en"), "512 byte");
-  assert.equal(m.formatBytes(1536, "en"), "1.5 kB");
-  assert.equal(m.formatBytes(24_100, "en"), "23.5 kB");
-  assert.equal(m.formatBytes(5 * 1024 * 1024, "en"), "5 MB");
-  assert.equal(m.formatBytes(1536, "vi"), "1,5 kB");
+  assert.equal(m.formatBytes(0, "en"), "0\u00a0byte");
+  assert.equal(m.formatBytes(512, "en"), "512\u00a0byte");
+  assert.equal(m.formatBytes(1536, "en"), "1.5\u00a0kB");
+  assert.equal(m.formatBytes(24_100, "en"), "23.5\u00a0kB");
+  assert.equal(m.formatBytes(5 * 1024 * 1024, "en"), "5\u00a0MB");
+  assert.equal(m.formatBytes(1536, "vi"), "1,5\u00a0kB");
 });
 
 test("small screens take a stored WebP size, the original when there is none", () => {

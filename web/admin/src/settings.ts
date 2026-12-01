@@ -4,12 +4,13 @@
  * Adding a section: one line in `ENTRIES` (and a renderer in `SECTIONS` when this file draws it).
  */
 
-import type { Api, ApiError } from "./api/client";
+import { type Api, type ApiError, waitSecs } from "./api/client";
 import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "./api/model.gen";
 import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF } from "./router";
-import { chunkFailed, failed, loadingRows, secHeader } from "./ui";
+import { resetPhrase, unitText } from "./units";
+import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
 
 interface Entry {
   key: string;
@@ -130,7 +131,7 @@ function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined)
     (m) =>
       m.syncIcons(api).then((why) => {
         if (!status.isConnected) return;
-        const msg = why === undefined ? undefined : "cross" in why ? t("admin.settings.icons_cross_origin") : t("admin.settings.icons_failed", { code: why.code });
+        const msg = why === undefined ? undefined : "cross" in why ? t("admin.settings.icons_cross_origin") : ((why.err && limitText(why.err)) ?? t("admin.settings.icons_failed", { code: why.code }));
         // The Save line can sit below the fold on a phone, and the icon field is the likely cause;
         // a later success clears what an earlier failure put there.
         beside?.(msg);
@@ -244,9 +245,9 @@ function explain(e: ApiError, image = false): string {
     case "input.invalid":
       return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
-      return t("admin.settings.err_rate_limited", { secs: String(e.retry_after ?? 60) });
+      return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
     default:
-      return t("admin.settings.err_other", { code: e.code });
+      return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }
 }
 
@@ -336,14 +337,14 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   // It keeps room for its longest text while loading, so the Save button below never moves.
   const usageLine = h("span", { class: "hint hold", id: "set-upload-usage" }, t("admin.settings.upload_usage_loading"));
   // One decimal from 0.1 GB; below that two significant digits, so a small use or cap still shows.
-  const gib = (bytes: number): string => {
-    const v = bytes / GIB;
-    return new Intl.NumberFormat(lang(), v > 0 && v < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 }).format(v);
-  };
+  const digits = (v: number): Intl.NumberFormatOptions => (v > 0 && v < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 });
+  const gib = (bytes: number): string => new Intl.NumberFormat(lang(), digits(bytes / GIB)).format(bytes / GIB);
+  // The limit with its unit ("2 GB"), number and unit on one line.
+  const gibUnit = (bytes: number): string => unitText(bytes / GIB, "gigabyte", lang(), digits(bytes / GIB));
   let usageSeq = 0;
   let usageFailed = false;
-  // When the limit starts over, in the reader's time; the message adds "(00:00 UTC)", as the media screen says it.
-  const reset = (at: number): { time: string } => ({ time: new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit" }).format(at) });
+  // When the limit starts over: the reader's time, then UTC, as the media screen says it.
+  const reset = (at: number): { time: string } => ({ time: resetPhrase(at, lang()) });
   const paintUsage = (u: UploadUsage | null): void => {
     usageFailed = !u;
     usageLine.classList.toggle("act", !u);
@@ -355,7 +356,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       );
     else if (u.limit_bytes === 0) usageLine.textContent = t("admin.settings.upload_usage_off");
     // A small use still shows: 0.04 and not 0.
-    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gib(u.limit_bytes), ...reset(u.resets_at) });
+    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gibUnit(u.limit_bytes), ...reset(u.resets_at) });
   };
   // Reads can overlap (the first one, one after a save, one when the connection returns): the latest wins.
   const showUsage = (read: Promise<UploadUsage | null>): void => {

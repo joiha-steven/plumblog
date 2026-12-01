@@ -237,6 +237,19 @@ test("create: the button is disabled while busy, and a refusal is said in plain 
   assert.equal($(el, "input[readonly]"), null);
 });
 
+test("create: D1's daily limit says the quota is used up and when it resets, not a bad response", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const { el } = setup({
+    routes: { "POST /api/auth/tokens": async () => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) },
+  });
+  const form = await openForm(el);
+  type($(form, "input[type=text]"), "Agent");
+  submit(form);
+  await settle();
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  assert.equal($(form, "[role=alert]").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+});
+
 test("revoke asks first, names the token, then sends DELETE and removes the row", async () => {
   const { el, calls } = setup();
   await settle();

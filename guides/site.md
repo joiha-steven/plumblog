@@ -25,12 +25,16 @@ with the defaults. A malformed value falls back to its default.
 | `site_image` | same forms and rule (also a field in Settings > General): the social card of pages without a cover (needs `origin`) | none |
 | `site_comments` | `true` or `false` | `true` |
 | `upload_daily_bytes` | integer 0 to 2^40: bytes of uploads a UTC day; a signed-in owner only, never a token (403) | 2147483648 (2 GiB) |
+| `write_daily_rows` | integer 0 to 1000000: database rows one user's API tokens and non-owner sessions together may write a UTC day (each write reserves 40 first); a signed-in owner only, never a token (403) | 25000 |
 
 PNG home screen icons (iOS `apple-touch-icon`, 192 and 512 for install prompts) are drawn by the admin: a site set up only with the CLI gets them after the owner opens Settings in the admin once, and again after a title or theme color change. Until then the site serves its SVG icons only. After a restore, open Settings once too: backups do not carry these PNGs.
 
-`upload_daily_bytes` is the upload protection that works on Cloudflare's Free plan: the per-minute
-write limit does not take effect there (issue #197). Lower it if a token might leak. The owner sets
-it in the admin (Settings > General, "Daily upload limit", in GB, counted in 1024s like every size the admin shows); `GET /api/v1/media/usage` shows today's use.
+Both caps work on Cloudflare's Free plan. `write_daily_rows` keeps one user, whatever its number
+of tokens, to about a quarter of the Free plan's 100 000 rows written a day; the owner's own signed-in
+session has no daily cap (300 a minute still applies), and four or more users together still can
+use it all. Lower them if a token might leak; raise `write_daily_rows` for a big import (`blog
+guide import`). Anonymous searches are not limited per minute on the Free plan (issue #197).
+The owner sets `upload_daily_bytes` in the admin (Settings > General, "Daily upload limit", in GB, counted in 1024s like every size the admin shows); `GET /api/v1/media/usage` shows today's use.
 
 `site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:
 changing it moves that language's posts to `/<slug>` and breaks old links.

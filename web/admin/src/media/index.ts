@@ -9,10 +9,11 @@ import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
-import { closePop, empty, failed, openPop, toast } from "../ui";
+import { closePop, empty, failed, limitText, openPop, toast } from "../ui";
 import { FILTERS, type Filter, canDelete, canUpload, dimensions, filterOf, formatBytes, kindOf, mergePage, nameOf, queryFor, sizedSrc, FIRST_TILES, TILE_PX } from "./logic";
 import { mountBackfill } from "./backfill";
 import { guardFileDrops, mountUpload } from "./upload";
+import { mountTray } from "../tray";
 
 const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(ms);
 const metaOf = (m: MediaItem): string => `${formatBytes(m.bytes, lang())} \u00b7 ${dimensions(m)}`;
@@ -91,10 +92,10 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   // ---- upload (only for those the API lets add pictures) ---------------------------------
   guardFileDrops(box, main);
   if (canUpload(me)) {
-    const up = mountUpload({ api, box, main, added: addNew, existing: showExisting, show: (m) => select(m) });
+    const tray = mountTray(box, { label: t("admin.media.tray_label"), focusFallback: () => box.querySelector<HTMLElement>(".up-add .btn"), summary: (s) => (s.failed ? t("admin.media.tray_sum_failed", { done: String(s.done), total: String(s.total), failed: String(s.failed) }) : t("admin.media.tray_sum", { done: String(s.done), total: String(s.total) })) });
+    const up = mountUpload({ api, box, main, tray, added: addNew, existing: showExisting, show: (m) => select(m) });
     bar.append(up.button);
-    bar.after(up.list);
-    startBackfill = mountBackfill({ api, me, box, place: (el, where) => (where === "top" ? bar.after(el) : tail.after(el)) });
+    startBackfill = mountBackfill({ api, me, box, tray, place: (el) => tail.after(el) });
     hint = up.hint;
   }
 
@@ -309,7 +310,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     if (!r.ok) {
       console.error(`admin media: loading usage of ${m.id} failed: ${r.error.code} (${r.error.status})`);
       const retry = h("button", { type: "button", class: "linkbtn", onclick: () => ((into.textContent = t("admin.state.loading")), void loadUsage(m, into)) }, t("admin.state.retry"));
-      into.replaceChildren(t("admin.media.err_usage"), " ", retry);
+      into.replaceChildren(limitText(r.error) ?? t("admin.media.err_usage"), " ", retry);
       return;
     }
     const posts = r.value.usage ?? [];
@@ -338,7 +339,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
         if (!r.ok) {
           if (r.error.code === "auth.unauthenticated") break;
           console.error(`admin media: saving the description of ${m.id} failed: ${r.error.code} (${r.error.status})`);
-          msg.textContent = r.error.code === "network" ? t("admin.state.network_title") : t("admin.media.err_save");
+          msg.textContent = r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_save"));
           msg.hidden = false;
           break;
         }
@@ -405,7 +406,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       if (r.error.code !== "auth.forbidden" && r.error.code !== "store.conflict") console.error(`admin media: deleting ${m.id} failed: ${r.error.code} (${r.error.status})`);
       const used = r.error.code === "store.conflict" && r.error.posts?.length ? r.error.posts : [];
       const text =
-        r.error.code === "auth.forbidden" ? t("admin.media.err_forbidden") : used.length ? t("admin.media.err_used") : r.error.code === "network" ? t("admin.state.network_title") : t("admin.media.err_delete");
+        r.error.code === "auth.forbidden" ? t("admin.media.err_forbidden") : used.length ? t("admin.media.err_used") : r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_delete"));
       // The card may have been closed (or another opened) while the request was out: then a toast says it.
       if (selected?.id !== m.id || !note.isConnected) {
         toast([text, ...used.map((id) => t("admin.media.post_n", { id }))].join(" "), 8000);

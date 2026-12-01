@@ -16,9 +16,20 @@ for (const k of ["document", "location", "history", "Node", "HTMLElement", "addE
 }
 
 const root = new URL("../../", import.meta.url);
-const out = await build({ entryPoints: [new URL("web/admin/src/editor/sync.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
+const out = await build({
+  stdin: {
+    contents: `export * from ${JSON.stringify(new URL("web/admin/src/editor/sync.ts", root).pathname)};
+      export { initI18n } from ${JSON.stringify(new URL("web/admin/src/i18n.ts", root).pathname)};`,
+    resolveDir: new URL("web/admin/src/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+});
 const { startState } = await import(new URL("web/admin/src/editor/start.ts", root).href);
-const { settled, slugify, startSync } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+const { initI18n, settled, slugify, startSync } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 const outClient = await build({ entryPoints: [new URL("web/admin/src/api/client.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
 const client = await import(`data:text/javascript;base64,${Buffer.from(outClient.outputFiles[0].text).toString("base64")}`);
 
@@ -148,7 +159,7 @@ const reset = (url = `/admin/posts/new?draft=abcdefghijk${(++drafts).toString(36
   document.body.replaceChildren();
 };
 
-test("slugify folds Vietnamese and other marks, keeps a-z 0-9 and inner hyphens, caps the length", () => {
+test("slugify folds Vietnamese and other marks, keeps a-z 0-9, other scripts' letters and inner hyphens, caps the length", () => {
   assert.equal(slugify("M\u1ed9t tu\u1ea7n \u1edf \u0110\u00e0 L\u1ea1t"), "mot-tuan-o-da-lat");
   assert.equal(slugify("\u0110\u1eb6NG \u0111\u01b0\u1eddng ph\u1ed1"), "dang-duong-pho");
   assert.equal(slugify("Cr\u00e8me br\u00fbl\u00e9e, \u00d1and\u00fa!"), "creme-brulee-nandu");
@@ -156,7 +167,8 @@ test("slugify folds Vietnamese and other marks, keeps a-z 0-9 and inner hyphens,
   assert.equal(slugify("---a---b---"), "a-b");
   assert.equal(slugify(""), "untitled");
   assert.equal(slugify("!!! ???"), "untitled");
-  assert.equal(slugify("\u65e5\u672c\u8a9e"), "untitled");
+  assert.equal(slugify("\u65e5\u672c\u8a9e"), "\u65e5\u672c\u8a9e", "other scripts keep their letters (issue #245)");
+  assert.equal(slugify("\u{1f389}\u{1f389}"), "untitled");
   const long = slugify(`${"word ".repeat(19)}abcdefghij`);
   assert.ok(long.length <= 100 && !long.endsWith("-"), long);
   assert.equal(slugify("a".repeat(150)).length, 100);
@@ -465,7 +477,7 @@ test("an empty new post stays on this device", async () => {
   assert.equal(api.calls.length, 0);
 });
 
-test("a taken slug retries with -2, -3; after 5 tries a plain message", async () => {
+test("a taken slug retries with -2, -3; after 5 numbered and 3 random tries a plain message", async () => {
   reset();
   const taken = new Set(["hello", "hello-2"]);
   const api = fakeApi({ create: (input) => (taken.has(input.slug) ? conflict("slug") : { ok: true, value: post(8, input.title, input.markdown) }) });
@@ -483,10 +495,65 @@ test("a taken slug retries with -2, -3; after 5 tries a plain message", async ()
   const f = editor(all);
   await f.save("Hello", "b");
   await settle();
-  assert.equal(all.calls.length, 5);
+  assert.equal(all.calls.length, 8, "five numbered, then three random tails");
+  assert.match(all.calls.at(-1)[1].slug, /^hello-[a-z0-9]{6}$/);
   assert.equal(document.querySelector(".toast")?.textContent, "admin.editor.sync.slug_taken");
   assert.equal(f.said.at(-1), "admin.editor.not_saved");
   assert.equal(rows.get(newKey()).body, "b", "the local draft is kept");
+});
+
+test("a slug the server refuses (input.invalid) is sent once and says the plain error, never \"taken\"", async () => {
+  reset();
+  const api = fakeApi({ create: () => ({ ok: false, error: { code: "input.invalid", status: 400, field: "slug" } }) });
+  const e = editor(api);
+  await e.save("\u65e5\u672c\u8a9e", "b");
+  await settle();
+  assert.equal(api.calls.length, 1);
+  assert.notEqual(document.querySelector(".toast")?.textContent, "admin.editor.sync.slug_taken");
+  assert.equal(rows.get(newKey()).body, "b", "the local draft is kept");
+});
+
+test("emoji-only titles never dead-end: the 6th post and later get a random tail (issue #245)", async () => {
+  const held = new Set();
+  const made = [];
+  for (let i = 0; i < 7; i++) {
+    reset();
+    const api = fakeApi({
+      create: (input) => {
+        if (held.has(input.slug)) return conflict("slug");
+        held.add(input.slug);
+        made.push(input.slug);
+        return { ok: true, value: post(20 + i, input.title, input.markdown) };
+      },
+    });
+    const e = editor(api);
+    await e.save("\u{1f389}\u{1f389}", "b");
+    await settle();
+    assert.equal(location.pathname, `/admin/posts/${20 + i}`, `post ${i + 1} is created`);
+  }
+  assert.deepEqual(made.slice(0, 5), ["untitled", "untitled-2", "untitled-3", "untitled-4", "untitled-5"]);
+  for (const s of made.slice(5)) assert.match(s, /^untitled-[a-z0-9]{6}$/);
+  assert.equal(new Set(made).size, 7);
+});
+
+test("a save refused on the daily database quota toasts the reset time, not the generic failure", async () => {
+  reset();
+  const text = "Quota used. Try again after {time}.";
+  initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: { "admin.state.daily_limit": text }, fallback: {} });
+  const resets = Date.UTC(2026, 11, 2);
+  const api = fakeApi({ create: () => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) });
+  const e = editor(api);
+  const err = console.error;
+  console.error = () => undefined;
+  try {
+    await e.save("T", "a");
+    await settle(80);
+    const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+    assert.equal(document.querySelector(".toast")?.textContent, text.replace("{time}", time));
+  } finally {
+    console.error = err;
+    initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: {}, fallback: {} });
+  }
 });
 
 test("a failed save keeps the local draft, says so once, and retries on the next change", async () => {

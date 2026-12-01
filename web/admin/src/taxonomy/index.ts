@@ -12,7 +12,7 @@ import { HREF } from "../router";
 import { type Item, picker } from "./pick";
 import { mountTagPicker } from "../tags/pick";
 import { getOnce, taxaFirst } from "../early";
-import { closePop, empty, failed, loadingRows, openPop, rowMenu, toast } from "../ui";
+import { closePop, empty, errorHint, failed, loadingRows, openPop, rowMenu, toast } from "../ui";
 
 export type Kind = "tags" | "series";
 
@@ -53,7 +53,7 @@ function say(e: ApiError, k: Kind): string {
   if (e.code === "store.conflict" && e.field === "slug") return per(k, "slug_taken");
   if (e.code === "input.invalid" && e.field === "slug") return t("admin.taxa.slug_invalid");
   if (e.code === "input.invalid") return t("admin.taxa.name_invalid");
-  return t("admin.state.error_hint", { code: e.code });
+  return errorHint(e);
 }
 
 export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {

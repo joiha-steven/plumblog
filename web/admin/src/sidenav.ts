@@ -59,7 +59,16 @@ export function takeCounts(c: PostCounts | null | undefined): void {
   redraw();
 }
 
+/** The list's own page failed, so no counts came with it: whoever waits on them stops waiting. */
+export function missCounts(e: ApiError): void {
+  if (state.counts) return;
+  state = { ...state, countsErr: e };
+  redraw();
+}
+
 export const currentCounts = (): PostCounts | undefined => state.counts;
+/** The counts have arrived or failed: nothing more will change their width. */
+export const countsSettled = (): boolean => !!state.counts || !!state.countsErr;
 
 /** Redraws `fn` on new data until `alive` says its element left the page. */
 export function onNavData(fn: () => void, alive: () => boolean, showsCounts = false): void {
@@ -194,7 +203,8 @@ export function sideNav(screen: Screen): { subs: HTMLElement; tags: HTMLElement 
     const f = onPosts ? navFilter() : { status: null, tag: null };
     const c = state.counts;
     subs.replaceChildren(
-      ...SUB_STATUSES.filter((s) => s !== "trashed" || !c || c.trashed > 0 || f.status === "trashed").map((s) =>
+      // Every status, Trash too, before and after the counts: the list never grows or shrinks, so nothing below moves.
+      ...SUB_STATUSES.map((s) =>
         h(
           "a",
           { class: "sub", href: listHref({ status: s }), "aria-current": f.status === s && f.tag === null ? "page" : null },

@@ -6,7 +6,7 @@
  * Lazy: only the settings chunks import it, never the shell.
  */
 
-import type { Api } from "./api/client";
+import type { Api, ApiError } from "./api/client";
 
 interface IconSize {
   size: number;
@@ -42,7 +42,7 @@ class DrawError extends Error {
 let queue: Promise<unknown> = Promise.resolve();
 
 /** Why a sync failed, for the settings status line: the browser refused to read the theme's colors, or an error code. */
-export type IconsFailure = { cross: true } | { code: string };
+export type IconsFailure = { cross: true } | { code: string; err?: ApiError };
 
 /**
  * Draws and uploads every stale size; nothing when all are current. Resolves to why it failed
@@ -63,7 +63,7 @@ async function sync(api: Api): Promise<IconsFailure | undefined> {
   const st = await api.call<IconStatus>("GET", "/api/v1/site/icons");
   if (!st.ok) {
     console.error(`icons: GET /api/v1/site/icons failed: ${st.error.code} (${st.error.status})`);
-    return { code: st.error.code };
+    return { code: st.error.code, err: st.error };
   }
   const { hash, sizes } = st.value ?? {};
   // An answer of another shape (an older Worker, a proxy) is a failure, not a throw.
@@ -88,7 +88,7 @@ async function sync(api: Api): Promise<IconsFailure | undefined> {
     const r = await api.putBlob(`/api/v1/site/icons/${s.size}?hash=${hash}`, png);
     if (!r.ok) {
       console.error(`icons: upload size=${s.size} src=${s.src} failed: ${r.error.code} (${r.error.status}) field=${r.error.field ?? ""}`);
-      return { code: r.error.code };
+      return { code: r.error.code, err: r.error };
     }
   }
   return undefined;

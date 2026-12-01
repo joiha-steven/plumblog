@@ -65,7 +65,7 @@ const GIB = 2 ** 30;
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error. */
-async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, areaFails = 0 } = {}) {
+async function mount({ mod = m, settings = STORED, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, areaFails = 0, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
@@ -83,6 +83,7 @@ async function mount({ mod = m, settings = STORED, offline: off = false, loadFai
   const gate = new Promise((r) => (release = r));
   let loads = 0;
   const api = {
+    putBlob,
     media: async () => (mediaCalls++, { ok: true, value: { media: library, next_cursor: null } }),
     call: async (method, path, body, once) => {
       // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
@@ -577,6 +578,41 @@ test("an icon sync failure shows next to the icon field as well as under Save", 
   assert.match(s.$(".btn-row [role=status]").textContent, /home screen icons/);
 });
 
+test("an icon sync refused on D1's daily limit says when it resets, not a code", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  const s = await mount({ icons: { ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } } });
+  assert.equal(s.$("#set-site_icon-err").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+  assert.equal(s.$(".btn-row [role=status]").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+});
+
+test("an icon upload refused on D1's daily limit says when it resets, not a code", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  // happy-dom draws nothing: stand-ins for the picture and the canvas let the sync reach its upload.
+  Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() {
+      return Promise.resolve();
+    }
+  };
+  const create = document.createElement.bind(document);
+  document.createElement = (tag, ...rest) => {
+    const el = create(tag, ...rest);
+    if (tag === "canvas") Object.assign(el, { getContext: () => ({ fillRect() {}, drawImage() {} }), toBlob: (cb) => cb(new Blob(["png"])) });
+    return el;
+  };
+  try {
+    const stale = { hash: "0".repeat(64), sizes: [{ size: 180, fresh: false, src: "/icon.svg", plate: null }] };
+    const s = await mount({ icons: { ok: true, value: stale }, putBlob: async () => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) });
+    assert.equal(s.$("#set-site_icon-err").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+  } finally {
+    document.createElement = create;
+    delete globalThis.Image;
+    delete globalThis.location;
+  }
+});
+
 test("an icon sync failure beside the field goes away when a later sync succeeds", async () => {
   let fails = true;
   const s = await mount({ icons: () => (fails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: ICONS_FRESH }) });
@@ -614,8 +650,9 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
   assert.equal(s.$("label[for=set-upload_daily_bytes]").textContent, "Daily upload limit");
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("step"), "0.1");
   // The reset reads like the media screen's: the reader's time, then 00:00 UTC.
-  const local = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(USAGE.resets_at);
-  assert.equal(s.$("#set-upload-usage").textContent, `Used 0.4 of 2 GB today. It starts over at ${local} (00:00 UTC).`);
+  const local = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(USAGE.resets_at).replace(/ /g, "\u00a0");
+  // Both no-break spaces are right before AM ("\u202f" is the narrow one some ICU builds use); what matters is that none can break.
+  assert.equal(s.$("#set-upload-usage").textContent.replace(/\u202f/g, "\u00a0"), `Used 0.4 of 2\u00a0GB today. It starts over at ${local}\u00a0(00:00\u00a0UTC).`);
   // The unit sits right after the number.
   assert.equal(s.$("#set-upload_daily_bytes").nextElementSibling.textContent, "GB");
   assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /0 turns uploads off/);
@@ -625,12 +662,12 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
   assert.equal(s.$("#set-upload_daily_bytes").value, "");
   // No grey "2" that reads as a value: the help line names the default.
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder"), null);
-  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2 GB\.$/);
+  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2\u00a0GB\.$/);
 });
 
 test("a small use still shows, and a limit of 0 says uploads are off", async () => {
   let s = await mount({ usage: { ...USAGE, used_bytes: Math.round(0.04 * GIB) } });
-  assert.match(s.$("#set-upload-usage").textContent, /Used 0\.04 of 2 GB/);
+  assert.match(s.$("#set-upload-usage").textContent, /Used 0\.04 of 2\u00a0GB/);
   s = await mount({ usage: { used_bytes: 0, limit_bytes: 0, left_bytes: 0, resets_at: USAGE.resets_at } });
   assert.match(s.$("#set-upload-usage").textContent, /^Uploads are off/);
 });
@@ -673,7 +710,7 @@ test("a limit out of range or with two decimals is refused under the field befor
 test("the usage line is quiet when it cannot be read, and the field still saves", async () => {
   const s = await mount({ usage: null });
   // The text, then Try again beside it.
-  assert.match(s.$("#set-upload-usage > span").textContent, /^Today's use could not be loaded\. The limit starts over at \d\d:\d\d( [AP]M)? \(00:00 UTC\)\.$/);
+  assert.match(s.$("#set-upload-usage > span").textContent, /^Today's use could not be loaded\. The limit starts over at \d\d:\d\d([\u00a0\u202f][AP]M)?\u00a0\(00:00\u00a0UTC\)\.$/);
   s.type("upload_daily_bytes", "3");
   await s.submit();
   assert.equal(s.writes()[0].body.value, 3 * GIB);
@@ -700,7 +737,7 @@ test("the usage line says it is loading, in room kept for its text, until today'
   assert.ok(line.classList.contains("hold"), "keeps room, so Save does not move");
   answer({ ok: true, value: USAGE });
   await tick();
-  assert.match(line.textContent, /^Used 0\.4 of 2 GB today/);
+  assert.match(line.textContent, /^Used 0\.4 of 2\u00a0GB today/);
 });
 
 test("two usage reads answered out of order: the latest one wins", async () => {
@@ -712,11 +749,11 @@ test("two usage reads answered out of order: the latest one wins", async () => {
   s.type("upload_daily_bytes", "3");
   await s.submit();
   await tick();
-  assert.match(s.$("#set-upload-usage").textContent, /of 3 GB/);
+  assert.match(s.$("#set-upload-usage").textContent, /of 3\u00a0GB/);
   // The first read answers last, with the old limit: it is dropped.
   first({ ok: true, value: USAGE });
   await tick();
-  assert.match(s.$("#set-upload-usage").textContent, /of 3 GB/);
+  assert.match(s.$("#set-upload-usage").textContent, /of 3\u00a0GB/);
 });
 
 test("a usage line that failed offline is read again when the connection returns", async () => {
@@ -725,12 +762,12 @@ test("a usage line that failed offline is read again when the connection returns
   s.go(true);
   s.go(false);
   await tick();
-  assert.match(s.$("#set-upload-usage").textContent, /^Used 0\.4 of 2 GB today/);
+  assert.match(s.$("#set-upload-usage").textContent, /^Used 0\.4 of 2\u00a0GB today/);
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/media/usage").length, 2);
 });
 
 test("a save refused for too many changes says so at once with the wait, and never waits to retry", async () => {
-  const s = await mount({ fail: { site_title: { code: "api.rate_limited", status: 429, retry_after: 42 } } });
+  const s = await mount({ fail: { site_title: { code: "api.rate_limited", status: 429, retry_after: "42" } } });
   s.type("site_title", "New title");
   await s.submit();
   assert.equal(s.$("#set-site_title-err").textContent, "Too many changes in a minute. Wait 42 seconds, then save again.");
@@ -740,7 +777,7 @@ test("a save refused for too many changes says so at once with the wait, and nev
 test("a small cap never reads as 0 (off), and a stored value the Worker ignores reads as the default", async () => {
   let s = await mount({ settings: { ...STORED, upload_daily_bytes: 10 * 2 ** 20 }, usage: { ...USAGE, limit_bytes: 10 * 2 ** 20 } });
   assert.equal(s.$("#set-upload_daily_bytes").value, "0.0098");
-  assert.match(s.$("#set-upload-usage").textContent, /of 0\.0098 GB/);
+  assert.match(s.$("#set-upload-usage").textContent, /of 0\.0098\u00a0GB/);
   for (const bad of [-5, 1.5, 2 ** 41, "2"]) {
     s = await mount({ settings: { ...STORED, upload_daily_bytes: bad } });
     assert.equal(s.$("#set-upload_daily_bytes").value, "", String(bad));
@@ -759,7 +796,7 @@ test("online, a usage read that failed (500) offers Try again on its line, which
   retry.click();
   assert.equal(line.textContent, "Loading today's use\u2026", "says it is loading again");
   await tick();
-  assert.match(line.textContent, /^Used 0\.4 of 2 GB today/);
+  assert.match(line.textContent, /^Used 0\.4 of 2\u00a0GB today/);
   assert.equal(line.querySelector("button"), null, "no Try again once it loaded");
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/media/usage").length, 2);
 });

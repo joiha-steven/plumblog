@@ -42,6 +42,10 @@ pub struct Ctx {
     /// This request's own origin (from the Host header): the CSRF check's reference while the
     /// site has no configured origin. Never used for passkeys or Turnstile (see `site`).
     pub request_origin: String,
+    /// The caller key, UTC day and rows reserved of a write the daily budget counts, set when
+    /// it was allowed (`v1::write_limit`); `v1::settle_writes` trades the reservation for the
+    /// request's rows.
+    pub write_day: std::cell::RefCell<Option<(String, i64, i64)>>,
 }
 
 impl Ctx {
@@ -162,7 +166,8 @@ fn status(code: ErrorCode) -> u16 {
         ErrorCode::Locked
         | ErrorCode::CommentRateLimited
         | ErrorCode::RateLimited
-        | ErrorCode::UploadQuota => 429,
+        | ErrorCode::UploadQuota
+        | ErrorCode::DailyWriteLimit => 429,
         // The pages.* codes are only ever logged; 500 if an API answer ever carries one.
         ErrorCode::Storage
         | ErrorCode::Internal
@@ -179,14 +184,60 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::CommentsUnavailable
         // R2 refused the plugin's marker write: a storage fault, worth a retry.
         | ErrorCode::PluginMarkerFailed
-        | ErrorCode::PluginCleanupPending => 503,
+        | ErrorCode::PluginCleanupPending
+        | ErrorCode::DailyLimit => 503,
     }
 }
 
-/// The write limit counts per minute: a client told when to retry does not hammer.
-fn set_retry_after(res: &mut Response) -> worker::Result<()> {
-    let period = plumblog_model::api::WRITE_LIMIT.period.to_string();
-    res.headers_mut().set("retry-after", &period)
+/// A raw `/api/v1` body, read only after [`v1::check_before_body`] passes, so a refused
+/// upload is never read.
+async fn raw_v1_body(
+    ctx: &Ctx,
+    principal: &Principal,
+    method: &Method,
+    path: &str,
+    req: &mut Request,
+    max: usize,
+) -> Result<Vec<u8>> {
+    let content_type = req.headers().get("content-type").ok().flatten();
+    v1::check_before_body(ctx, principal, method, path, content_type.as_deref()).await?;
+    read_body(req, max).await
+}
+
+/// The request's query pairs.
+fn query_of(req: &Request) -> Result<Vec<(String, String)>> {
+    let url = req
+        .url()
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("request url: {e}")))?;
+    Ok(url.query_pairs().into_owned().collect())
+}
+
+/// `Retry-After` seconds for a write limit, so a client told when to retry does not hammer:
+/// the minute's period, or the seconds to the day's reset (`resets_at`, rounded up).
+fn retry_after(e: &Error) -> Option<i64> {
+    match e.code {
+        ErrorCode::RateLimited => Some(i64::from(plumblog_model::api::WRITE_LIMIT.period)),
+        // Until the next 00:00 UTC, when the Free plan's daily D1 limits start over.
+        ErrorCode::DailyLimit => {
+            let at = e.numbers.iter().find(|(n, _)| *n == "resets_at");
+            Some(wait_until(at.map_or(0, |(_, ms)| *ms), now_ms()))
+        }
+        ErrorCode::DailyWriteLimit => {
+            let resets_at = e.numbers.iter().find(|(k, _)| *k == "resets_at")?.1;
+            let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX);
+            Some(((resets_at - now).max(0) + 999) / 1000).map(|s| s.max(1))
+        }
+        _ => None,
+    }
+}
+
+fn now_ms() -> i64 {
+    i64::try_from(worker::Date::now().as_millis()).unwrap_or(0)
+}
+
+/// Whole seconds from `now` to `at` (both ms), rounded up, within 1 s and one day.
+fn wait_until(at: i64, now: i64) -> i64 {
+    ((at - now + 999) / 1000).clamp(1, 86_400)
 }
 
 pub(crate) fn request_id(req: &Request, crypto: Option<&WebCrypto>) -> RequestId {
@@ -362,10 +413,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
             .origin()
             .ascii_serialization();
         let ctx = Ctx {
-            store: D1Store::new(
-                env.d1("DB")
-                    .map_err(|e| Error::new(ErrorCode::Internal, format!("D1 binding: {e}")))?,
-            ),
+            store: store_for(&req, env)?,
             crypto,
             env: env.clone(),
             now: i64::try_from(worker::Date::now().as_millis())
@@ -373,9 +421,11 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
             request_id: rid.clone(),
             ip: req.headers().get("cf-connecting-ip").ok().flatten(),
             request_origin,
+            write_day: std::cell::RefCell::default(),
         };
+        // A write's rows go to its caller's day after the answer, error or not.
         if is_mcp {
-            return mcp::handle(&ctx, &mut req).await;
+            return v1::settled(&ctx, mcp::handle(&ctx, &mut req)).await;
         }
         // A token request carries its credential explicitly, and with no CORS a cross-site
         // page cannot send an `Authorization` header; it also never uses the cookie.
@@ -398,24 +448,21 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
         let (principal, cookie) = principal::resolve(&ctx, &req).await?;
         gate_cookie = cookie;
         if path.starts_with(v1::PREFIX) {
-            let body = if raw {
-                let content_type = req.headers().get("content-type").ok().flatten();
-                v1::check_before_body(&ctx, &principal, &method, &path, content_type.as_deref())
-                    .await?;
-                read_body(&mut req, max).await?
-            } else {
-                body
-            };
-            let url = req
-                .url()
-                .map_err(|e| Error::new(ErrorCode::Internal, format!("request url: {e}")))?;
-            let query: Vec<(String, String)> = url.query_pairs().into_owned().collect();
-            return v1::dispatch(&ctx, &principal, &method, &path, &query, body).await;
+            return v1::settled(&ctx, async {
+                let body = if raw {
+                    raw_v1_body(&ctx, &principal, &method, &path, &mut req, max).await?
+                } else {
+                    body
+                };
+                let query = query_of(&req)?;
+                v1::dispatch(&ctx, &principal, &method, &path, &query, body).await
+            })
+            .await;
         }
         route(&ctx, &principal, &method, &path, &body).await
     }
     .await;
-    let retry_after = matches!(&result, Err(e) if e.code == ErrorCode::RateLimited);
+    let retry_after = result.as_ref().err().and_then(retry_after);
     let mut reply = match result {
         Ok(r) => r,
         Err(e) => {
@@ -438,8 +485,8 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
     if is_mcp && unauthenticated {
         res.headers_mut().set("www-authenticate", "Bearer")?;
     }
-    if retry_after {
-        set_retry_after(&mut res)?;
+    if let Some(secs) = retry_after {
+        res.headers_mut().set("retry-after", &secs.to_string())?;
     }
     Ok(res)
 }
@@ -459,6 +506,7 @@ async fn route(
             format!("API token {name:?} on {path}: /api/auth/ is session only"),
         ));
     }
+    // A new non-GET route here goes in writes::OTHER (the write table in docs/ARCHITECTURE.md).
     match (method, path) {
         (Method::Get, "/api/auth/params") => auth::params(ctx).await,
         (Method::Get, "/api/auth/me") => auth::me(ctx, p).await,
@@ -537,4 +585,55 @@ fn probe_enabled(env: &Env) -> bool {
 #[cfg(not(feature = "contract-tests"))]
 fn probe_enabled(_env: &Env) -> bool {
     false
+}
+
+fn store_for(req: &Request, env: &Env) -> Result<D1Store> {
+    #[allow(unused_mut)]
+    let mut store = D1Store::new(
+        env.d1("DB")
+            .map_err(|e| Error::new(ErrorCode::Internal, format!("D1 binding: {e}")))?,
+    );
+    // Test builds only, behind the two locks of `/__contract` (the cargo feature and the
+    // variable only tools/wrangler.dev.toml sets): `x-test-d1-daily-limit: read|write`
+    // fakes D1's daily-limit refusal for that request.
+    #[cfg(feature = "contract-tests")]
+    if env
+        .var("PLUMBLOG_CONTRACT_TESTS")
+        .is_ok_and(|v| v.to_string() == "wipe-db")
+    {
+        store.fake_daily_limit = match req
+            .headers()
+            .get("x-test-d1-daily-limit")
+            .ok()
+            .flatten()
+            .as_deref()
+        {
+            Some("read") => Some("read"),
+            Some("write") => Some("write"),
+            _ => None,
+        };
+    }
+    #[cfg(not(feature = "contract-tests"))]
+    let _ = req;
+    Ok(store)
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::wait_until;
+
+    #[test]
+    fn retry_after_counts_up_to_the_reset_and_stays_in_a_day() {
+        const DAY: i64 = 86_400_000;
+        assert_eq!(
+            wait_until(DAY, DAY - 1),
+            1,
+            "one ms before midnight waits one second"
+        );
+        assert_eq!(wait_until(DAY, DAY - 1_000), 1);
+        assert_eq!(wait_until(DAY, DAY - 1_001), 2);
+        assert_eq!(wait_until(DAY, 0), 86_400);
+        assert_eq!(wait_until(DAY, DAY), 1, "never zero");
+        assert_eq!(wait_until(2 * DAY, 0), 86_400, "never over a day");
+    }
 }

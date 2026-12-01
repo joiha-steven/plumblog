@@ -122,7 +122,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .select.fit { width: auto; }
 .opt { display: flex; align-items: center; gap: var(--sp-12); min-height: var(--ctl); font: var(--type-body); cursor: pointer; }
 .opt.between { justify-content: space-between; }
-.opt-wrap { display: grid; gap: var(--sp-2); }
+.opt-wrap { display: grid; gap: var(--sp-4); } /* same rhythm as a panel field's label/control/help */
 /* A switch standing alone (not in a labelled row) gets a full-size tap area. */
 .sw-hit { display: inline-grid; place-items: center; min-width: var(--ctl); min-height: var(--ctl); cursor: pointer; flex: none; }
 /* A field with a fixed prefix (slug). */
@@ -168,6 +168,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== Choices ===== */
 /* Segmented: a recessed pill track; the chosen option is a raised key inside it. */
 .seg { display: inline-flex; padding: var(--sp-2); gap: var(--sp-2); border-radius: var(--r-pill); background: var(--well); border: 1px solid var(--line); box-shadow: var(--sh-well); max-width: 100%; }
+.seg.wait { visibility: hidden; }
 .seg button { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-6); height: var(--ctl-in); min-width: var(--ctl-in); padding: 0 var(--sp-12); border: 1px solid transparent; border-radius: var(--r-pill); background-color: transparent; color: var(--muted); font: var(--type-ctl); white-space: nowrap; }
 .seg button:hover, .seg button.is-hover { color: var(--text); }
 .seg button[aria-pressed="true"], .seg button.is-sel { background-color: var(--key); border-color: var(--line-ctl); color: var(--text); --ov: transparent; --raise: var(--sh-rest); transform: none; }
@@ -351,7 +352,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Under the rows: "Load more", or the error with its retry. */
 .more { display: flex; flex-direction: column; align-items: center; gap: var(--sp-12); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-32) max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .more:empty { display: none; }
-/* Drafts kept only in this browser, above the list. */
+/* Drafts kept only in this browser, above the list. A section of its own: the page's block gap, a
+   hairline on the content edges, the gap again; nothing at all when there are none. */
+.device:empty { display: none; }
+.device { margin-bottom: var(--stack); }
+.device > .rows { padding-bottom: var(--stack); }
+.device::after { content: ""; display: block; height: 1px; margin: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) 0 max(var(--gutter), env(safe-area-inset-left, 0px)); background: var(--line); }
 .device .row { grid-template-areas: "main"; }
 .dev-label { padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-6) max(var(--gutter), env(safe-area-inset-left, 0px)); color: var(--muted); }
 @media (min-width: 900px) { .row-meta { display: contents; } }
@@ -527,3 +533,46 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 
 /* ===== Motion off when asked ===== */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: var(--dur-off) !important; transition-duration: var(--dur-off) !important; } }
+
+/* ===== Upload tray: fixed, so progress never moves the page ===== */
+/* Above the phone bar (its height and gaps, as .main's padding counts them) with an 8px inset; from 600px bottom right.
+   Its layout box sits at the screen's bottom edge and `translate` lifts it by its own height plus --tray-b: growing or
+   shrinking then never moves its layout position, so a row changing height is not a layout shift. */
+.tray { --tray-b: calc(var(--bar-h) + var(--bar-gap) * 2 + var(--sp-8) + env(safe-area-inset-bottom, 0px)); position: fixed; z-index: var(--z-bar); left: max(var(--sp-8), env(safe-area-inset-left, 0px)); right: max(var(--sp-8), env(safe-area-inset-right, 0px)); top: 100%; translate: 0 calc(-100% - var(--tray-b)); display: grid; grid-template-columns: minmax(0, 1fr); padding: var(--sp-8); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--float); box-shadow: var(--sh-float); font: var(--type-small); color: var(--muted); animation: rise var(--dur-2) var(--ease); }
+.tray[hidden] { display: none; }
+.tray-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); padding-inline-start: calc(var(--sp-12) + var(--sp-1)); }
+.tray-sum { min-width: 0; color: var(--text); font: var(--type-item-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tray-toggle svg { transition: rotate var(--dur-1) var(--ease); }
+.tray-toggle[aria-expanded="false"] svg { rotate: 180deg; }
+/* The cap; tray.ts trims it to the last whole row, and scrolling rests on row edges, so no row shows cut. */
+.tray-list { display: grid; gap: var(--sp-4); max-height: calc(var(--sp-56) * 4); margin-top: var(--sp-4); overflow: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; }
+.tray-list[hidden] { display: none; }
+/* Plain lines on the tray's own surface: the tray is the one card, its rows are not cards again. */
+.tray-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-8); padding: var(--sp-8) 0 var(--sp-8) calc(var(--sp-12) + var(--sp-1)); scroll-snap-align: start; }
+.tray-line { grid-column: 1; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-12); min-width: 0; }
+.tray-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: var(--type-item-strong); }
+/* Fixed slots: a status or a button changing never moves what is beside or under it. */
+.tray-state { flex: none; width: calc(var(--sp-56) * 2 + var(--sp-32)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; }
+.tray-bar { grid-column: 1; height: var(--sp-4); border-radius: var(--r-4); background: var(--line); overflow: hidden; }
+.tray-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transition: transform var(--dur-2) linear; }
+.tray-acts { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; justify-content: flex-end; }
+/* Cancel (or the check) sits on the name's line, centred on it; the bar runs under the name alone. */
+.tray-row:not(.is-err, .is-dup, .is-note) { row-gap: 0; }
+.tray-row:not(.is-err, .is-dup, .is-note) .tray-acts { width: var(--ctl); min-height: var(--ctl); justify-content: center; }
+.tray-row.is-done .tray-acts { color: var(--st-pub); }
+/* A message row has no bar: the text, then its buttons under it. */
+.tray-row:is(.is-err, .is-dup, .is-note) { grid-template-columns: minmax(0, 1fr); }
+.tray-row:is(.is-err, .is-dup, .is-note) .tray-acts { grid-column: 1; grid-row: auto; }
+.tray-msg { grid-column: 1; display: flex; align-items: flex-start; gap: var(--sp-8); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.tray-msg svg { flex: none; }
+.tray-row.is-err { color: var(--st-err); }
+.tray-row:is(.is-dup, .is-note) { color: var(--text); }
+/* A toast rises above a showing tray instead of covering its last row. */
+:root:has(.tray:not([hidden])) .toast { bottom: calc(var(--toast-y) + var(--tray-h, 0px) + var(--sp-8) + var(--sp-8) + env(safe-area-inset-bottom, 0px)); }
+/* Room after the page's last line, so nothing under the tray stays out of reach. Only the end grows. */
+.tray-gap { display: none; height: calc(var(--tray-h, 0px) + var(--sp-8)); }
+.tray-gap.is-on { display: block; }
+@media (min-width: 600px) {
+  .tray { --tray-b: calc(var(--sp-16) + env(safe-area-inset-bottom, 0px)); left: auto; right: max(var(--sp-16), env(safe-area-inset-right, 0px)); width: min(var(--pop-w-lg), calc(100vw - var(--sp-32))); }
+  .tray-gap { height: calc(var(--tray-h, 0px) + var(--sp-16)); }
+}

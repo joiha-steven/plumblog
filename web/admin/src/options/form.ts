@@ -11,6 +11,7 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { hasIcon, icon } from "../icons";
 import { seg } from "../seg";
+import { limitText } from "../ui";
 
 export type Val = unknown;
 
@@ -20,6 +21,8 @@ export interface Control {
   targets: HTMLElement[];
   /** The control is a group of inputs, so the label names the group instead of one input. */
   group: boolean;
+  /** Nothing to choose (one offered choice): shown as text, with no reset. */
+  fixed?: boolean;
   get(): Val;
   set(v: Val): void;
   /** Lazy controls (extra.ts) bring their own extras, so form.ts carries none of their code. */
@@ -108,7 +111,7 @@ const area: Make = (d, id, def, changed) => {
 };
 
 const num: Make = (d, id, def, changed) => {
-  const el = h("input", { class: "input", type: "number", id, inputmode: "decimal", min: d.min, max: d.max, step: d.step ?? "any", placeholder: String(def) });
+  const el = h("input", { class: "input num-f", type: "number", id, inputmode: "decimal", min: d.min, max: d.max, step: d.step ?? "any", placeholder: String(def) });
   el.addEventListener("input", changed);
   return {
     node: el,
@@ -122,6 +125,12 @@ const num: Make = (d, id, def, changed) => {
 const choice: Make = (d, id, def, changed) => {
   const values = d.choices.map((c) => c.value);
   const label = (v: string): string => d.choices.find((c) => c.value === v)?.label ?? v;
+  // The server sends only the choices the theme offers; with one there is nothing to pick.
+  if (values.length === 1) {
+    const only = values[0] ?? "";
+    const node = h("p", { class: "one-choice", id }, label(only));
+    return { node, targets: [], group: false, fixed: true, get: () => only, set: () => undefined };
+  }
   if (values.length <= SEG_MAX) {
     let cur = String(def);
     const node = seg(d.label, values, cur, label, (v) => {
@@ -153,41 +162,119 @@ function forPicker(hex: string): string | undefined {
   return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`.toLowerCase() : undefined;
 }
 
-const color: Make = (d, id, def, changed) => {
+/**
+ * Black or white for the "+" on a custom color, whichever is further from it: one of the two always
+ * reaches 4.5:1 (they tie at a relative luminance of 0.179, where both give 4.58:1).
+ */
+export function inkOn(hex: string): string {
+  const n = Number.parseInt(hex.slice(1, 7), 16);
+  const lin = (c: number): number => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const l = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return l > 0.179 ? "#000000" : "#ffffff";
+}
+
+const ARROWS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+
+/**
+ * Per mode, a radio group of swatches as in the prototype: the theme's own color, then "+" for any
+ * other, which opens the native picker. The code beside them stays an input for typing or pasting;
+ * an empty code means the theme's color. Roving focus: Tab enters the group once, arrows move and select.
+ */
+const color: Make = (_d, id, def, changed) => {
   const hexes: HTMLInputElement[] = [];
-  const pickers: HTMLInputElement[] = [];
-  const fields = MODES.map((mode) => {
+  const themes: string[] = [];
+  const paints: (() => void)[] = [];
+  const rows = MODES.map((mode) => {
     const name = mode === "light" ? t("admin.options.mode_light") : t("admin.options.mode_dark");
-    const hex = h("input", { class: "input mono", type: "text", id: `${id}-${mode}`, autocomplete: "off", spellcheck: "false", maxlength: 9, placeholder: (def as Record<string, string>)[mode] ?? null });
-    const pick = h("input", { class: "input swatch", type: "color", "aria-label": t("admin.options.color_pick", { mode: name }) });
-    pick.addEventListener("input", () => {
-      hex.value = pick.value;
+    const theme = (def as Record<string, string>)[mode] ?? "";
+    const own = t("admin.options.default_label", { value: theme });
+    const hex = h("input", { class: "input mono hex-f", type: "text", id: `${id}-${mode}`, autocomplete: "off", spellcheck: "false", maxlength: 9, placeholder: theme || null, "aria-label": t("admin.options.color_hex", { mode: name }) });
+    const std = h("button", { class: "pot", type: "button", role: "radio", "aria-label": own, title: own });
+    // Custom properties set through CSSOM: the admin's CSP refuses style attributes.
+    std.style.setProperty("--pot-color", theme);
+    const custom = h("button", { class: "pot custom", type: "button", role: "radio" }, icon("plus"));
+    // The native picker lies under the "+" so it opens there; the swatch is the control, so the
+    // input takes no focus and is hidden from assistive tech.
+    const pick = h("input", { class: "pot-pick", type: "color", tabindex: -1, "aria-hidden": "true" });
+    /** The last custom color, so the arrow keys can go back to it. */
+    let last = "";
+    const paint = (): void => {
+      const v = hex.value.trim() || theme;
+      const mine = v.toLowerCase() !== theme.toLowerCase();
+      if (mine && HEX.test(v)) last = v;
+      std.setAttribute("aria-checked", String(!mine));
+      custom.setAttribute("aria-checked", String(mine));
+      std.tabIndex = mine ? -1 : 0;
+      custom.tabIndex = mine ? 0 : -1;
+      const p = forPicker(v);
+      if (p) pick.value = p;
+      const plus = custom.querySelector("svg");
+      if (mine && p) {
+        custom.style.setProperty("--pot-color", p);
+        plus?.style.setProperty("color", inkOn(p));
+      } else {
+        custom.style.removeProperty("--pot-color");
+        plus?.style.removeProperty("color");
+      }
+      const said = mine ? t("admin.options.color_custom", { value: v }) : t("admin.options.color_custom_none");
+      custom.setAttribute("aria-label", said);
+      custom.title = said;
+    };
+    const choose = (v: string): void => {
+      hex.value = v;
+      paint();
+      changed();
+    };
+    const open = (): void => {
+      try {
+        pick.showPicker();
+      } catch {
+        pick.click();
+      }
+    };
+    std.addEventListener("click", () => choose(theme));
+    // Enter and Space reach a button as a click.
+    custom.addEventListener("click", open);
+    pick.addEventListener("input", () => choose(pick.value));
+    hex.addEventListener("input", () => {
+      paint();
       changed();
     });
-    hex.addEventListener("input", () => {
-      const p = forPicker(hex.value.trim());
-      if (p) pick.value = p;
-      changed();
+    const pots = h("div", { class: "pots", role: "radiogroup", "aria-labelledby": `${id}-${mode}-mode` }, std, h("span", { class: "pot-slot" }, custom, pick));
+    // Two swatches: every arrow goes to the other one and selects it. "+" with no custom color yet
+    // only takes focus; Enter or Space then opens the picker.
+    pots.addEventListener("keydown", (e) => {
+      if (!ARROWS.includes(e.key)) return;
+      e.preventDefault();
+      if (document.activeElement === std) {
+        custom.focus();
+        if (last) choose(last);
+      } else {
+        std.focus();
+        choose(theme);
+      }
     });
     hexes.push(hex);
-    pickers.push(pick);
-    return h("div", { class: "field" }, h("label", { for: hex.id }, name), h("div", { class: "list-row" }, pick, hex));
+    themes.push(theme);
+    paints.push(paint);
+    return h("div", { class: "pot-row" }, h("span", { class: "pot-mode", id: `${id}-${mode}-mode` }, name), pots, hex);
   });
-  const node = h("div", { class: "two", id, role: "group" }, ...fields);
+  const node = h("div", { class: "pot-rows", id, role: "group" }, ...rows);
+  const value = (i: number): string => hexes[i]?.value.trim() || (themes[i] ?? "");
   return {
     node,
     targets: [node],
     group: true,
-    get: () => ({ light: hexes[0]?.value.trim() ?? "", dark: hexes[1]?.value.trim() ?? "" }),
+    get: () => ({ light: value(0), dark: value(1) }),
     set: (v) => {
       const o = (v ?? {}) as Record<string, string>;
       MODES.forEach((m, i) => {
-        const val = o[m] ?? "";
         const hex = hexes[i];
-        const pick = pickers[i];
-        if (hex) hex.value = val;
-        const p = forPicker(val);
-        if (pick && p) pick.value = p;
+        if (hex) hex.value = o[m] ?? "";
+        paints[i]?.();
       });
     },
   };
@@ -241,7 +328,7 @@ export function explain(e: ApiError): string {
     case "plugin.cleanup_pending":
       return t("error.plugin.cleanup_pending");
     default:
-      return t("admin.settings.err_other", { code: e.code });
+      return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }
 }
 
@@ -253,6 +340,8 @@ interface Entry {
   err: HTMLElement;
   hintId: string;
   reset: HTMLButtonElement;
+  /** The "Default: x" line with its Reset, hidden while the value is the default. */
+  back: HTMLElement;
   def: Val;
 }
 
@@ -291,13 +380,17 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     reset.addEventListener("click", () => void resetOne(entry));
     entry.reset = reset;
 
-    const label = d.type === "toggle" ? (ctl as { row?: HTMLElement }).row : ctl.group ? h("span", { class: "label", id: `${id}-label` }, d.label) : h("label", { for: id }, d.label);
+    const label = d.type === "toggle" ? (ctl as { row?: HTMLElement }).row : ctl.group || ctl.fixed ? h("span", { class: "label", id: `${id}-label` }, d.label) : h("label", { for: id }, d.label);
+    if (ctl.fixed) ctl.node.setAttribute("aria-labelledby", `${id}-label`);
     const note = [
       d.help ? h("span", { class: "hint", id: hintId }, d.help) : null,
       ...(ctl.extras?.notes ?? []),
     ];
     const defHint = h("span", { class: "hint", id: `${id}-def` }, t("admin.options.default_label", { value: ctl.extras?.show(def) ?? defaultText(d, def) }));
-    const node = h("div", { class: "field" }, label, d.type === "toggle" ? null : ctl.node, ...note, err, h("div", { class: "btn-row" }, defHint, reset));
+    // Before a value is changed, "Default" only repeats what the field shows and Reset could not act:
+    // the line appears once there is something to put back.
+    entry.back = h("div", { class: "btn-row" }, defHint, reset);
+    const node = h("div", { class: "field" }, label, d.type === "toggle" ? null : ctl.node, ...note, err, ctl.fixed ? null : entry.back);
     return { entry, node };
   };
 
@@ -349,7 +442,11 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     save.disabled = off || dirty().length === 0;
     resetAll.disabled = off;
     sure.disabled = off;
-    for (const e of entries) e.reset.disabled = off || (same(e.ctl.get(), e.def) && same(base[e.d.key], e.def));
+    for (const e of entries) {
+      const home = same(e.ctl.get(), e.def) && same(base[e.d.key], e.def);
+      e.reset.disabled = off || home;
+      e.back.hidden = home;
+    }
   };
 
   const put = (e: Entry, v: Val): Promise<Result<undefined>> => o.api.call<undefined>("PUT", `${o.path}/options/${e.d.key}`, { value: v as Json });

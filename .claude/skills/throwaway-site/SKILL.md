@@ -79,13 +79,16 @@ Analytics salt (#233; local R2 is miniflare, so these are proved only here):
    the hit was written (`blog stats` or the Analytics Engine SQL API). This proves the deployed
    `stats.mjs` module part loads by `import()` on real Cloudflare.
 4. Deploy binds STATS on real Cloudflare (dataset `plumblog_<site_id>` = Worker's `PLUMBLOG_SITE_ID`, after the first hit); `blog stats connect` with a read-only token (Account Analytics Read only) answers 200.
-5. `blog stats connect` with a token that has Workers Scripts Edit but no Account Analytics Read shows the permission message (401 vs 403 on the real SQL API).
-6. `blog deploy` on an account that has never used Analytics Engine accepts the `analytics_engine` binding.
+5. A token with Workers Scripts Edit but no Account Analytics Read: `blog stats connect` shows the permission message (note 401 vs 403 on the real SQL API); and on an account that has never used Analytics Engine, `blog deploy` accepts the `analytics_engine` binding.
 
 Plugin markers (#233; the fake only follows the docs):
 1. List markers with more than one page on real R2: put 1,001 objects `plugins/on/drill-<n>`
    (`wrangler r2 object put ... --remote`), run `$B deploy`, then check that every one is gone
    and only enabled plugins keep a marker. Note whether the last page carried a `cursor`.
+
+D1 daily limit (#252, not done yet): once, capture D1's real "daily row read/write limit" error
+text and HTTP status (e.g. fill the Free quota on the drill site), and update the matcher
+`d1::daily_limit` and its test if the text differs from the documented one.
 
 Keep logs worth keeping where the owner keeps measurements, never in the repo, and never name that place in the repo, a PR or an issue.
 

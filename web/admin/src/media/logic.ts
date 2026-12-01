@@ -4,6 +4,7 @@ import type { MediaItem, MediaListQuery, MediaPage } from "../api/client";
 import type { Role } from "../api/model.gen";
 import { PERMISSION_ROLES } from "../api/model.gen";
 import { pickWidths } from "../encode/plan";
+import { clock, resetPhrase, unitText } from "../units";
 
 export const FILTERS = ["all", "missing_alt", "unused"] as const;
 export type Filter = (typeof FILTERS)[number];
@@ -70,7 +71,7 @@ export function nameOf(src: string): string {
 /** `image/avif` as `AVIF`. */
 export const kindOf = (mime: string): string => mime.replace(/^image\//, "").replace(/\+.*$/, "").toUpperCase();
 
-/** 1536 as "1.5 kB" in the page language (1024-based, as file managers show it). */
+/** 1536 as "1.5 kB" in the page language (1024-based, as file managers show it); number and unit stay on one line. */
 export function formatBytes(bytes: number, locale: string): string {
   const units = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
   let n = bytes;
@@ -79,7 +80,7 @@ export function formatBytes(bytes: number, locale: string): string {
     n /= 1024;
     i++;
   }
-  return new Intl.NumberFormat(locale, { style: "unit", unit: units[i], unitDisplay: "short", maximumFractionDigits: i === 0 ? 0 : 1 }).format(n);
+  return unitText(n, units[i] ?? "byte", locale, { maximumFractionDigits: i === 0 ? 0 : 1 });
 }
 
 /** `1200x800` with the multiplication sign (\u00d7). */
@@ -112,10 +113,12 @@ export async function sha256Of(file: Blob): Promise<string | undefined> {
 }
 
 /** How a failed upload reads to the writer; the screen turns each into its own words. */
-export type UploadFault = "unreadable" | "too_big" | "offline" | "forbidden" | "refused" | "daily_quota" | "rate_limited" | "failed";
+export type UploadFault = "unreadable" | "too_big" | "offline" | "outdated" | "forbidden" | "refused" | "daily_quota" | "db_limit" | "rate_limited" | "failed";
 export function faultOf(e: { code: string; status: number }): UploadFault {
   if (e.code === "network") return "offline";
+  if (e.code === "outdated") return "outdated";
   if (e.code === "media.daily_quota") return "daily_quota";
+  if (e.code === "store.daily_limit") return "db_limit";
   if (e.code === "api.rate_limited") return "rate_limited";
   if (e.code === "api.body_too_large") return "too_big";
   if (e.code === "auth.forbidden") return "forbidden";
@@ -127,19 +130,22 @@ export function faultOf(e: { code: string; status: number }): UploadFault {
 const GIB = 2 ** 30;
 const MIB = 2 ** 20;
 
-/** A size in the admin's language: whole MB below 1 GB, else GB with one decimal ("2 GB", "0.1 GB"). */
+/** A size in the admin's language: whole MB below 1 GB, else GB with one decimal ("2 GB", "0.1 GB"); number and unit on one line. */
 export function sizeText(bytes: number, lang: string): string {
-  if (bytes < GIB) return new Intl.NumberFormat(lang, { style: "unit", unit: "megabyte", unitDisplay: "short", maximumFractionDigits: 0 }).format(bytes / MIB);
-  return new Intl.NumberFormat(lang, { style: "unit", unit: "gigabyte", unitDisplay: "short", maximumFractionDigits: 1 }).format(bytes / GIB);
+  if (bytes < GIB) return unitText(bytes / MIB, "megabyte", lang, { maximumFractionDigits: 0 });
+  return unitText(bytes / GIB, "gigabyte", lang, { maximumFractionDigits: 1 });
 }
 
 /** The next 00:00 UTC after `now` (ms), when the daily cap starts over. */
 export const nextResetAt = (now: number): number => (Math.floor(now / 86_400_000) + 1) * 86_400_000;
 
-/** The reset in local time and in UTC ("07:00", "00:00"); `timeZone` is for tests, the reader's own by default. */
+/**
+ * The reset as one unbreakable phrase, local time then UTC ("07:00 (00:00 UTC)"), plus the UTC time
+ * alone. The messages take `{time}` whole, so no translation can let the line break before "(".
+ * `timeZone` is for tests, the reader's own by default.
+ */
 export function resetTimes(resetsAt: number, lang: string, timeZone?: string): { time: string; utc: string } {
-  const at = (zone: string | undefined): string => new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit", ...(zone ? { timeZone: zone } : {}) }).format(resetsAt);
-  return { time: at(timeZone), utc: at("UTC") };
+  return { time: resetPhrase(resetsAt, lang, timeZone), utc: clock(resetsAt, lang, "UTC") };
 }
 
 /**
@@ -259,12 +265,15 @@ export function planBackfill<T extends Pick<MediaItem, "uploaded_by" | "variants
 }
 
 /** What ends a whole run at once: the session is gone, or the blog cannot be reached. */
-export type BackfillHalt = "session" | "offline" | "daily_quota" | "uploads_off";
+export type BackfillHalt = "session" | "offline" | "outdated" | "daily_quota" | "uploads_off" | "db_limit";
 
 /** The run-ending reason for an API error, or null when only that picture is affected. */
 export function haltOf(e: { code: string; limit_bytes?: number }): BackfillHalt | null {
   if (e.code === "auth.unauthenticated") return "session";
   if (e.code === "network") return "offline";
+  if (e.code === "outdated") return "outdated";
+  // D1 refuses every query until 00:00 UTC, so every further picture would fail the same way.
+  if (e.code === "store.daily_limit") return "db_limit";
   // Every further size would be refused too, until 00:00 UTC.
   if (e.code !== "media.daily_quota") return null;
   return e.limit_bytes === 0 ? "uploads_off" : "daily_quota";
@@ -272,7 +281,7 @@ export function haltOf(e: { code: string; limit_bytes?: number }): BackfillHalt 
 
 /** A backfill step that ends the whole run. */
 export type HaltStep = `halt_${BackfillHalt}`;
-const HALT_STEPS: Record<HaltStep, BackfillHalt> = { halt_session: "session", halt_offline: "offline", halt_daily_quota: "daily_quota", halt_uploads_off: "uploads_off" };
+const HALT_STEPS: Record<HaltStep, BackfillHalt> = { halt_session: "session", halt_offline: "offline", halt_outdated: "outdated", halt_daily_quota: "daily_quota", halt_uploads_off: "uploads_off", halt_db_limit: "db_limit" };
 export const isHaltStep = (s: string): s is HaltStep => Object.hasOwn(HALT_STEPS, s);
 export const haltOfStep = (s: HaltStep): BackfillHalt => HALT_STEPS[s];
 

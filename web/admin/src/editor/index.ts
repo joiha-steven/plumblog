@@ -14,7 +14,7 @@ import { type Child, h } from "../dom";
 import { type IconName, icon } from "../icons";
 import { num, t } from "../i18n";
 import { HREF, editHref, go } from "../router";
-import { closePop, openPop, openPopEl, toast } from "../ui";
+import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
 import { createEditor, inCode, removeCard, showCard } from "./cm";
 import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePrefix, wrap } from "./commands";
@@ -738,13 +738,16 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     // Failed: the card says so and offers another try; the text is untouched.
     card.className = "up fail";
     card.setAttribute("role", "alert");
-    label.textContent = r.error.code === "network" ? t("admin.editor.upload.offline") : t("admin.editor.upload.failed", { name: file.name });
+    const outdated = r.error.code === "outdated";
+    label.textContent = r.error.code === "network" ? t("admin.editor.upload.offline") : outdated ? t("admin.editor.upload.outdated", { name: file.name }) : (limitText(r.error) ?? t("admin.editor.upload.failed", { name: file.name }));
     const retry = h("button", { type: "button", class: "btn quiet" }, t("admin.editor.upload.retry"));
     const remove = h("button", { type: "button", class: "btn quiet" }, t("admin.editor.upload.remove"));
     card.querySelector(".bar")?.remove();
     acts.replaceChildren(retry, remove);
     remove.onclick = () => (removeCard(view, id), view.focus());
-    retry.onclick = () => {
+    // After a deploy only a reload loads the picture code again; unsaved text still asks first (sync.ts).
+    if (outdated) retry.textContent = t("admin.editor.upload.reload");
+    retry.onclick = outdated ? () => location.reload() : () => {
       const at = removeCard(view, id);
       void uploadOne(file, at ?? pos);
     };

@@ -13,6 +13,7 @@ mod restore_media;
 mod setup;
 mod stats;
 mod tag_keys;
+mod taxon_counts;
 mod update;
 
 use fake_cf::{Failure, Fake, Owner, State, Token};

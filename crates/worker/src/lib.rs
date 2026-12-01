@@ -16,6 +16,8 @@ mod subrequests;
 mod theme_runtime;
 mod webcrypto;
 pub mod webhooks;
+#[cfg(test)]
+mod writes;
 
 use worker::{Context, Env, Request, Response, Result, ScheduleContext, ScheduledEvent, event};
 
@@ -45,8 +47,9 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
     if let ("POST", Some((lang, slug))) =
         (req.method().as_ref(), pages::routes::comment_form(&path))
     {
-        return comments::handle(&mut req, &env, lang, slug).await;
+        return comments::handle(&mut req, &env, lang.as_deref(), &slug).await;
     }
+    // A new non-GET route here (or a GET that writes) goes in writes::OTHER (docs table).
     match (req.method().as_ref(), path.as_str()) {
         ("GET", "/healthz") => healthz(&env),
         ("GET" | "HEAD", p) if p == admin::PREFIX || p.starts_with("/admin/") => {
@@ -54,6 +57,9 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
         ("GET" | "HEAD", p) if p.starts_with(media::PREFIX) => media::serve(&req, &env).await,
         ("GET" | "HEAD", _) => {
+            if let Some(resp) = pages::respelled(&req)? {
+                return Ok(resp);
+            }
             theme_runtime::prepare(&env).await;
             pages::serve(&req, &env, &ctx).await
         }

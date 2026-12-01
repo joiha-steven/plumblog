@@ -18,8 +18,8 @@ mod webhooks;
 
 use plumblog_auth::json;
 use plumblog_model::api::{self, Access, Body, Field, Method as M, ROUTES, Route, RouteId};
-use plumblog_model::{Error, ErrorCode, Result, TokenScope};
-use plumblog_store::{LogStore, OptionOwner};
+use plumblog_model::{Error, ErrorCode, Result, Role, TokenScope};
+use plumblog_store::{Counted, DayCap, LogStore, OptionOwner, WriteSlot};
 use plumblog_syslog::EventKind;
 use worker::Method;
 
@@ -135,40 +135,167 @@ fn is_write(route: &Route) -> bool {
     route.method != M::Get
 }
 
-/// The per-minute write limit of this token or session user (`api::WRITE_LIMIT`). A refusal
-/// is logged to the system log at most once a minute per caller ([`log_refusal`]), so a
-/// client hammering past the limit does not turn each refusal into a log row.
+/// The write limits of this caller's user, shared by all its tokens and, for a non-owner, its
+/// sessions (tokens cost nothing to mint, #235); the owner's browser session counts its minute on its own
+/// row (`write:user:<id>:session`) with no day cap, so a token can't block the owner's saves. Per minute (`api::WRITE_LIMIT`): the binding first (free, and it
+/// refuses on a paid plan and locally), then a D1 count per UTC minute
+/// (`LogStore::count_write`), since the binding never refuses on the Free plan (issue #197).
+/// Per day: the D1 rows its writes wrote today stay under the setting `write_daily_rows`; a
+/// write reserves `api::WRITE_ROWS_ESTIMATE` rows in the same statement, traded for its real
+/// rows after it ([`settle_writes`]); the owner's own session is not capped by the day (a long
+/// day of autosaves may pass it). A D1 error allows the write, as a missing binding does: a
+/// broken counter must not stop every write; a refusal D1 made stays one. A refusal is logged to the system log at most once a
+/// minute per caller ([`log_refusal`]), so a client hammering past a limit does not turn each
+/// refusal into a log row.
 ///
 /// # Errors
 ///
-/// `RateLimited` over the limit; `Unauthenticated` for an anonymous caller (never reached:
-/// access is checked first).
+/// `RateLimited` over the minute's limit, `DailyWriteLimit` over the day's (with `resets_at`
+/// only: the cap is not read again for the body); `Unauthenticated` for an anonymous caller
+/// (never reached: access is checked first).
 async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
     let key = caller_key(p)?;
     let rid = ctx.request_id.as_str();
-    if limits::allows(&ctx.env, api::WRITE_LIMIT, &key, rid).await {
-        return Ok(());
+    let by = if limits::allows(&ctx.env, api::WRITE_LIMIT, &key, rid).await {
+        counted(ctx, p, &key, rid).await
+    } else {
+        Counted::Minute
+    };
+    match by {
+        Counted::Allowed => Ok(()),
+        Counted::Minute => {
+            worker::console_log!("[{rid}] api.rate_limited {key}");
+            log_refusal(ctx, p, ErrorCode::RateLimited, api::WRITE_LIMIT.binding).await;
+            Err(Error::new(
+                ErrorCode::RateLimited,
+                format!(
+                    "{key}: over {} writes in {} s",
+                    api::WRITE_LIMIT.limit,
+                    api::WRITE_LIMIT.period
+                ),
+            ))
+        }
+        Counted::Day => {
+            let day = ctx.now.div_euclid(DAY_MS);
+            worker::console_log!("[{rid}] api.daily_write_limit {key}");
+            log_refusal(
+                ctx,
+                p,
+                ErrorCode::DailyWriteLimit,
+                api::WRITE_DAILY_ROWS_SETTING,
+            )
+            .await;
+            let limit = daily_rows_setting();
+            Err(Error::new(
+                ErrorCode::DailyWriteLimit,
+                format!(
+                    "{key}: its writes reached today's D1 row budget (setting {})",
+                    limit.key
+                ),
+            )
+            .with_number("resets_at", (day + 1).saturating_mul(DAY_MS)))
+        }
     }
-    worker::console_log!("[{rid}] api.rate_limited {key}");
-    log_refusal(ctx, p, ErrorCode::RateLimited, api::WRITE_LIMIT.binding).await;
-    Err(Error::new(
-        ErrorCode::RateLimited,
-        format!(
-            "{key}: over {} writes in {} s",
-            api::WRITE_LIMIT.limit,
-            api::WRITE_LIMIT.period
-        ),
-    ))
 }
 
-/// The limit key of a token or a session user.
-fn caller_key(p: &Principal) -> Result<String> {
-    let user = p.user()?;
-    let token = match p {
-        Principal::Token { token_id, .. } => Some(*token_id),
-        _ => None,
+/// One UTC day, the period of the daily write budget.
+const DAY_MS: i64 = 86_400_000;
+
+/// The `write_daily_rows` declaration.
+fn daily_rows_setting() -> api::IntSetting {
+    api::INT_SETTINGS
+        .iter()
+        .find(|s| s.key == api::WRITE_DAILY_ROWS_SETTING)
+        .copied()
+        .unwrap_or(api::IntSetting {
+            key: api::WRITE_DAILY_ROWS_SETTING,
+            min: 0,
+            max: i64::MAX,
+            default: api::DEFAULT_WRITE_DAILY_ROWS,
+        })
+}
+
+/// Whether the owner's own signed-in session writes: not capped by the day.
+fn day_exempt(p: &Principal) -> bool {
+    matches!(p, Principal::Session { user, .. } if user.role == Role::Owner)
+}
+
+/// What the D1 counter says of this write (see [`write_limit`]); `Allowed` on a D1 error. An
+/// allowed write under the day cap reserved its estimate and is noted in `ctx`, so
+/// [`settle_writes`] trades that for its rows.
+async fn counted(ctx: &Ctx, p: &Principal, key: &str, rid: &str) -> Counted {
+    let day = ctx.now.div_euclid(DAY_MS);
+    let exempt = day_exempt(p);
+    let slot = WriteSlot {
+        key,
+        minute: ctx
+            .now
+            .div_euclid(i64::from(api::WRITE_LIMIT.period) * 1000),
+        minute_limit: api::WRITE_LIMIT.limit,
+        day,
+        day_cap: if exempt {
+            DayCap::None
+        } else {
+            DayCap::Setting(daily_rows_setting())
+        },
+        reserve: api::WRITE_ROWS_ESTIMATE,
     };
-    Ok(limits::write_key(token, user.id.0))
+    // A failed count reserved nothing, so settle adds all of the write's rows.
+    let (by, reserved) = match ctx.store.count_write(&slot).await {
+        Ok(by) => (by, slot.reserve),
+        Err(e) => {
+            worker::console_error!("[{rid}] write count for {key} failed, allowing: {e}");
+            (Counted::Allowed, 0)
+        }
+    };
+    if by == Counted::Allowed && !exempt {
+        ctx.write_day.replace(Some((key.to_owned(), day, reserved)));
+    }
+    by
+}
+
+/// Runs `answer`, then [`settle_writes`].
+pub async fn settled<T>(ctx: &Ctx, answer: impl Future<Output = T>) -> T {
+    let out = answer.await;
+    settle_writes(ctx).await;
+    out
+}
+
+/// After a capped write: trades its reservation (`api::WRITE_ROWS_ESTIMATE`, or 0 when the
+/// count failed) for every D1 row
+/// this request wrote (D1's own `rows_written` of each statement, the counter's included), plus
+/// the one this adds, in the caller's day. Runs once per request, whatever it answered: a write
+/// that failed half-way still spent its rows. A D1 error is logged; the reservation then stays
+/// in place of the rows.
+async fn settle_writes(ctx: &Ctx) {
+    let Some((key, day, reserved)) = ctx.write_day.take() else {
+        return;
+    };
+    let rows = i64::try_from(ctx.store.rows_written())
+        .unwrap_or(i64::MAX)
+        .saturating_add(1);
+    #[cfg(feature = "contract-tests")]
+    worker::console_log!("write_rows {key} day={day} rows={rows}");
+    let more = rows.saturating_sub(reserved);
+    if let Err(e) = ctx.store.add_day_rows(&key, day, more).await {
+        worker::console_error!(
+            "[{}] adding {rows} written rows to {key}'s day failed, not counted (its {reserved}-row \
+             reservation stays): {e}",
+            ctx.request_id.as_str()
+        );
+    }
+}
+
+/// The limit key of a caller: its user's, whatever token or session it writes with, except
+/// the owner's own signed-in session, which counts its minute on a row of its own (never
+/// day-capped), so the owner's tokens at the limit (an agent, an import) never block the editor.
+fn caller_key(p: &Principal) -> Result<String> {
+    let key = limits::write_key(p.user()?.id.0);
+    Ok(if day_exempt(p) {
+        format!("{key}:session")
+    } else {
+        key
+    })
 }
 
 /// One `api.limit_refused` system log entry for a refusal with `code`, at most once a minute

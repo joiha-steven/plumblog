@@ -60,11 +60,15 @@ test("a writer's work is their own uploads; the rest is counted as not theirs; t
 test("an API error ends the whole run only when the session is gone or the blog is unreachable", () => {
   assert.equal(m.haltOf({ code: "auth.unauthenticated" }), "session");
   assert.equal(m.haltOf({ code: "network" }), "offline");
+  assert.equal(m.haltOf({ code: "outdated" }), "outdated", "a deploy renamed the picture code: every further picture would fail too");
+  assert.equal(m.haltOfStep("halt_outdated"), "outdated");
   for (const code of ["auth.forbidden", "store.not_found", "internal", "bad_response"]) assert.equal(m.haltOf({ code }), null, code);
 });
 
 test("the daily upload cap ends the run with its own reason: every further size would be refused", () => {
   assert.equal(m.haltOf({ code: "media.daily_quota" }), "daily_quota");
+  assert.equal(m.haltOf({ code: "store.daily_limit" }), "db_limit", "D1 refuses every query until 00:00 UTC: stop the run");
+  assert.equal(m.haltOfStep("halt_db_limit"), "db_limit");
   assert.equal(m.haltOf({ code: "api.rate_limited" }), null, "a minute's limit is retried by the client, then only that picture fails");
   assert.equal(m.isHaltStep("halt_daily_quota"), true);
   assert.equal(m.haltOfStep("halt_daily_quota"), "daily_quota");

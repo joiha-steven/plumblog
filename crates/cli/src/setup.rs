@@ -8,7 +8,7 @@ use crate::d1::{self, Database};
 use crate::migrations::{self, Migration};
 use crate::state::{self, D1State, FailedMigration, R2State, SiteState, StateError};
 use crate::text::{Code, Text};
-use crate::{excerpt_auto, tag_keys};
+use crate::{excerpt_auto, tag_keys, taxon_counts};
 use plumblog_i18n::{Key, key};
 use plumblog_store::{ORIGIN_KEY, SITE_ID_KEY, SITE_LANG_KEY, TURNSTILE_SITE_KEY};
 use serde::Deserialize;
@@ -1004,6 +1004,32 @@ fn sync_tag_keys(run: &mut Run, db: &Database, recorded: &[String]) -> Result<()
     Ok(())
 }
 
+/// Part of applying migrations: the per-language tag and series counters (migration 0016)
+/// made equal to a recount, on every run (one request per 500 tags or series, no row written
+/// when all match). Their triggers missing stops the run before any code is uploaded: the
+/// counters would drift on the next write.
+fn sync_taxon_counts(run: &mut Run, db: &Database, recorded: &[String]) -> Result<(), Failure> {
+    if !recorded.iter().any(|m| m == taxon_counts::MIGRATION) {
+        return Ok(());
+    }
+    let done = taxon_counts::sync(db, |_, _| {}).map_err(|e| match e {
+        taxon_counts::Error::Api(e) => run.api(&e),
+        taxon_counts::Error::MissingTriggers(names) => Failure::new(
+            Code::CountTriggersMissing,
+            run.cx.text,
+            key!("cli.error.count_triggers_missing"),
+            &[("names", names.join(", "))],
+        ),
+    })?;
+    if done.written > 0 {
+        run.line(
+            key!("cli.setup.taxon_counts_written"),
+            &[("count", done.written.to_string())],
+        );
+    }
+    Ok(())
+}
+
 /// Part of applying migrations: every post whose excerpt is not yet known to be written or
 /// automatic gets decided from its stored Markdown (`crates/cli/src/excerpt_auto.rs`). Reads only
 /// undecided rows, so a run with nothing to do is one read of no row and prints nothing.
@@ -1076,6 +1102,7 @@ pub(crate) fn apply_migrations_undoing_to(
                 run.line(key!("cli.setup.migrations_current"), &[("name", latest)]);
             }
             sync_tag_keys(run, db, &report.recorded)?;
+            sync_taxon_counts(run, db, &report.recorded)?;
             sync_excerpt_auto(run, db, &report.recorded)
         }
         Err(e @ (migrations::Error::Before(_) | migrations::Error::Foreign(_))) => {
