@@ -106,6 +106,15 @@ const r2Count = () => {
     db.close();
   }
 };
+/**
+ * Waits (up to 10 s) until the Worker log since `mark` has `n` matches of `re`, and returns how
+ * many it has. Worker log lines can reach us after the reply they belong to (#265).
+ */
+async function logCount(mark, re, n) {
+  const count = () => (w.log().slice(mark).match(re) ?? []).length;
+  for (let i = 0; i < 200 && count() < n; i++) await sleep(50);
+  return count();
+}
 const refusals = (code) => w.query(`SELECT COUNT(*) AS n FROM system_log WHERE kind = 'api.limit_refused' AND error_code = '${code}'`)[0].n;
 
 describe("search", () => {
@@ -717,6 +726,7 @@ describe("daily upload cap", () => {
     const before = refusals("media.daily_quota");
     const claims = w.query("SELECT COUNT(*) AS n FROM log_claims WHERE key = 'write:user:112'")[0].n;
     const q = new URLSearchParams({ name: "late.jpg", mime: "image/jpeg", width: 10, height: 10 });
+    const mark = w.log().length;
     for (let i = 0; i < 50; i++) {
       const r = await api("POST", `/api/v1/media?${q}`, { bearer: TOK.backfill, raw: jpeg(10, 10) });
       assert.equal(r.status, 429, `refusal ${i + 1}: ${r.text}`);
@@ -728,7 +738,7 @@ describe("daily upload cap", () => {
     assert.match(row.detail, /encoder #27/);
     assert.match(row.detail, /upload_daily_bytes/);
     // Every refusal is still in the Worker log.
-    assert.ok((w.log().match(/media\.daily_quota \d+ bytes/g) ?? []).length >= 50);
+    assert.equal(await logCount(mark, /media\.daily_quota \d+ bytes/g, 50), 50, "one Worker log line per refusal, within 10 s");
     assert.equal(w.query("SELECT COUNT(*) AS n FROM log_claims WHERE key = 'write:user:112'")[0].n, claims + 1, "one claim row");
   });
 

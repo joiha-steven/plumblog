@@ -37,6 +37,13 @@ impl Default for FakeClock {
     }
 }
 
+impl FakeClock {
+    /// The virtual waits alone: unlike `elapsed`, it does not grow with how busy the machine is.
+    pub(crate) fn waited(&self) -> Duration {
+        self.1.get()
+    }
+}
+
 impl Clock for FakeClock {
     fn elapsed(&self) -> Duration {
         self.0.elapsed() + self.1.get()
@@ -65,6 +72,7 @@ struct Ran {
     result: Result<(), RunFailure>,
     out: String,
     clock: Duration,
+    waited: Duration,
 }
 
 fn en() -> Text {
@@ -160,6 +168,7 @@ fn deploy_budget(
         result,
         out: String::from_utf8(buf).unwrap(),
         clock: clock.elapsed(),
+        waited: clock.waited(),
     }
 }
 
@@ -193,6 +202,7 @@ fn rollback(fake: &Fake, dir: &TempDir, opts: &RollbackOptions) -> Ran {
         result,
         out: String::from_utf8(buf).unwrap(),
         clock: clock.elapsed(),
+        waited: clock.waited(),
     }
 }
 
@@ -646,9 +656,9 @@ fn a_slow_site_within_the_budget_passes() {
     fake.state().site.ready_after = 4;
     let r = deploy(&fake, &dir, &bundle);
     ok(&r);
-    // Waited 1 + 2 + 4 + 8 s of virtual time, plus 1 s before the JS-hit probe (and the real
-    // milliseconds of the calls).
-    assert!(r.clock >= Duration::from_secs(16) && r.clock < Duration::from_secs(17));
+    // Waited 1 + 2 + 4 + 8 s, plus 1 s before the JS-hit probe. Only the virtual waits are
+    // compared: the real milliseconds of the calls depend on the machine's load (#271).
+    assert_eq!(r.waited, Duration::from_secs(16));
     assert_eq!(
         fake.requests()
             .iter()
