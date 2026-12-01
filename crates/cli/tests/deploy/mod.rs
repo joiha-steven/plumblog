@@ -37,6 +37,13 @@ impl Default for FakeClock {
     }
 }
 
+impl FakeClock {
+    /// The virtual waits alone: unlike `elapsed`, it does not grow with how busy the machine is.
+    pub(crate) fn waited(&self) -> Duration {
+        self.1.get()
+    }
+}
+
 impl Clock for FakeClock {
     fn elapsed(&self) -> Duration {
         self.0.elapsed() + self.1.get()
@@ -65,6 +72,7 @@ struct Ran {
     result: Result<(), RunFailure>,
     out: String,
     clock: Duration,
+    waited: Duration,
 }
 
 fn en() -> Text {
@@ -160,6 +168,7 @@ fn deploy_budget(
         result,
         out: String::from_utf8(buf).unwrap(),
         clock: clock.elapsed(),
+        waited: clock.waited(),
     }
 }
 
@@ -193,6 +202,7 @@ fn rollback(fake: &Fake, dir: &TempDir, opts: &RollbackOptions) -> Ran {
         result,
         out: String::from_utf8(buf).unwrap(),
         clock: clock.elapsed(),
+        waited: clock.waited(),
     }
 }
 
@@ -640,15 +650,145 @@ fn secrets_survive_the_new_version() {
     }
 }
 
+/// The `STATS` bindings of a version's metadata.
+pub(super) fn stats_bindings(meta: &Value) -> Vec<Value> {
+    meta["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["name"] == "STATS")
+        .cloned()
+        .collect()
+}
+
+/// Turns the stats plugin on in the site's D1, as the admin's plugin page does.
+pub(super) fn stats_on(fake: &Fake) {
+    fake.exec(
+        "db-1",
+        "INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1)",
+    );
+}
+
+/// A site with the stats plugin off deploys as before Analytics Engine existed: no
+/// `analytics_engine` binding, so an account that never used it is never asked for it.
+#[test]
+fn a_site_with_stats_off_gets_no_stats_binding() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    ok(&deploy(&fake, &dir, &bundle));
+    // Off after having been on is off too.
+    fake.exec(
+        "db-1",
+        "INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 0, 1)",
+    );
+    ok(&deploy(&fake, &dir, &bundle));
+    for id in [V2, "00000000-0000-4000-8000-000000000003"] {
+        let meta = metadata(&fake, id);
+        assert_eq!(stats_bindings(&meta), Vec::<Value>::new(), "{id}");
+        assert!(
+            !meta["bindings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["type"] == "analytics_engine"),
+            "{id}: {meta}"
+        );
+    }
+}
+
+/// With the stats plugin on (its manifest requires `STATS`), every deploy binds it to the
+/// site's own dataset, the same each time.
+#[test]
+fn a_site_with_stats_on_binds_stats_to_its_own_dataset() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    stats_on(&fake);
+    let stats_token = "tok_STATS_read_only_0123456789";
+    fake.state()
+        .scripts
+        .get_mut("plumblog")
+        .unwrap()
+        .secrets
+        .insert("STATS_READ_TOKEN".into(), stats_token.into());
+    ok(&deploy(&fake, &dir, &bundle));
+    ok(&deploy(&fake, &dir, &bundle));
+    let marker = load(&dir).script_marker.unwrap();
+    let want = vec![json!({"type": "analytics_engine", "name": "STATS",
+        "dataset": format!("plumblog_{marker}")})];
+    // Once per version, the same each time: a redeploy changes nothing.
+    assert_eq!(stats_bindings(&metadata(&fake, V2)), want);
+    assert_eq!(
+        stats_bindings(&metadata(&fake, "00000000-0000-4000-8000-000000000003")),
+        want
+    );
+    // The read token set by `blog stats connect` is kept by keep_bindings, never re-sent.
+    assert_eq!(
+        secret(&fake, "STATS_READ_TOKEN").as_deref(),
+        Some(stats_token)
+    );
+    assert!(
+        !fake
+            .requests()
+            .iter()
+            .any(|r| r.path.ends_with("/versions") && r.body.contains(stats_token))
+    );
+
+    // Another site (another folder, so another marker) gets another dataset.
+    let (fake2, dir2, bundle2) = set_up(&migrations::bundled());
+    stats_on(&fake2);
+    ok(&deploy(&fake2, &dir2, &bundle2));
+    let other = load(&dir2).script_marker.unwrap();
+    assert_ne!(other, marker);
+    assert_eq!(
+        stats_bindings(&metadata(&fake2, V2))[0]["dataset"],
+        format!("plumblog_{other}")
+    );
+}
+
+/// When the enabled plugins cannot be read, deploy cannot tell whether `STATS` must stay
+/// bound. Shipping without it would silently stop a live site's counting, so it stops before
+/// anything changes: no migration, no upload, no version, no switch, no deploy record.
+#[test]
+fn an_unreadable_plugin_list_stops_the_deploy_before_any_change() {
+    let (fake, dir, bundle) = set_up(&all_but_last());
+    stats_on(&fake);
+    let deploys = load(&dir).deploys.len();
+    let applied = load(&dir).migrations.applied.clone();
+    let skip = fake.requests().len();
+    fake.fail_body("FROM plugins WHERE enabled = 1", Failure::Status(400));
+    let r = deploy(&fake, &dir, &bundle);
+    assert_eq!(code(&r), Code::PluginsUnreadable, "{}", r.out);
+    let msg = &r.result.as_ref().unwrap_err().message;
+    assert!(msg.starts_with("Nothing was changed"), "{msg}");
+    for q in &fake.requests()[skip..] {
+        assert!(
+            !(q.path.contains("assets")
+                || q.path.ends_with("/versions")
+                || q.path.contains("/objects/")
+                || q.method == "POST" && q.path.ends_with("/deployments")),
+            "{} {}",
+            q.method,
+            q.path
+        );
+    }
+    let st = load(&dir);
+    assert_eq!(st.deploys.len(), deploys);
+    assert_eq!(
+        st.migrations.applied, applied,
+        "the pending migration waits"
+    );
+    // Once D1 answers again, the same deploy goes through and binds STATS.
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(stats_bindings(&metadata(&fake, V2)).len(), 1);
+}
+
 #[test]
 fn a_slow_site_within_the_budget_passes() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
     fake.state().site.ready_after = 4;
     let r = deploy(&fake, &dir, &bundle);
     ok(&r);
-    // Waited 1 + 2 + 4 + 8 s of virtual time, plus 1 s before the JS-hit probe (and the real
-    // milliseconds of the calls).
-    assert!(r.clock >= Duration::from_secs(16) && r.clock < Duration::from_secs(17));
+    // Waited 1 + 2 + 4 + 8 s, plus 1 s before the JS-hit probe. Only the virtual waits are
+    // compared: the real milliseconds of the calls depend on the machine's load (#271).
+    assert_eq!(r.waited, Duration::from_secs(16));
     assert_eq!(
         fake.requests()
             .iter()

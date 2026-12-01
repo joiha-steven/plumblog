@@ -69,6 +69,7 @@ pub struct Call {
     query: Vec<(&'static str, String)>,
     body: Body,
     upload_jwt: Option<ApiToken>,
+    stats_token: Option<ApiToken>,
     secrets: Vec<ApiToken>,
 }
 
@@ -81,6 +82,7 @@ impl fmt::Debug for Call {
             .field("query_names", &query)
             .field("body", &self.body)
             .field("upload_jwt", &self.upload_jwt)
+            .field("stats_token", &self.stats_token)
             .field("secrets", &self.secrets.len())
             .finish()
     }
@@ -95,6 +97,7 @@ impl Call {
             query: Vec::new(),
             body: Body::None,
             upload_jwt: None,
+            stats_token: None,
             secrets: Vec::new(),
         }
     }
@@ -131,6 +134,13 @@ impl Call {
     #[must_use]
     pub fn upload_jwt(mut self, jwt: ApiToken) -> Self {
         self.upload_jwt = Some(jwt);
+        self
+    }
+
+    /// Required by, and only accepted for, [`Auth::StatsRead`] endpoints. Hidden in errors.
+    #[must_use]
+    pub fn stats_token(mut self, token: ApiToken) -> Self {
+        self.stats_token = Some(token);
         self
     }
 
@@ -500,6 +510,12 @@ impl Client {
         self.retry_delay = delay;
     }
 
+    /// Whether `other` is this client's own API token (a token meant to be narrower must
+    /// not be the broad one).
+    pub(crate) fn is_own_token(&self, other: &ApiToken) -> bool {
+        self.token.expose() == other.expose()
+    }
+
     /// Replaces the token and `extra` secrets wherever they might be echoed back.
     pub(crate) fn scrub(&self, text: &str, extra: &[&ApiToken]) -> String {
         let mut s = text.to_string();
@@ -776,6 +792,47 @@ impl Client {
         }
     }
 
+    /// A raw-body POST with the read token whose reply matters only as a status (the
+    /// Analytics Engine SQL API answers rows, not the envelope). Sent once: a check, never
+    /// retried in a loop.
+    ///
+    /// # Errors
+    /// As [`Client::call_page`]: 401 `InvalidToken`, 403 `MissingPermission(None)`;
+    /// `Usage` for any other kind of call.
+    pub fn status_only(&self, call: &Call) -> Result<(), ApiError> {
+        let endpoint = call.endpoint;
+        let spec = endpoint.spec();
+        let bearer = match (&call.stats_token, &call.upload_jwt) {
+            (Some(t), None) if spec.auth == Auth::StatsRead => t.expose(),
+            _ => {
+                return Err(ApiError::usage(
+                    Some(endpoint),
+                    format!("wrong credentials for {}", spec.path),
+                ));
+            }
+        };
+        if spec.method != Method::Post || !matches!(call.body, Body::Raw { .. }) {
+            return Err(ApiError::usage(
+                Some(endpoint),
+                format!("{} is not a raw POST", spec.path),
+            ));
+        }
+        let url = self.url(call, &[])?;
+        match self.attempt(call, &url, bearer) {
+            Attempt::Reply(status, _) if (200..300).contains(&status) => Ok(()),
+            // Never a success outside 2xx, so this is always the classified error.
+            Attempt::Reply(status, text) => self.envelope(call, status, &text, 1).map(|_| ()),
+            Attempt::Failed(detail) => Err(ApiError {
+                kind: ApiErrorKind::Network,
+                endpoint: Some(endpoint),
+                status: None,
+                errors: Vec::new(),
+                detail: self.scrub(&detail, &call.secret_refs()),
+                tries: 1,
+            }),
+        }
+    }
+
     fn attempt_object(&self, url: &str, max_bytes: usize) -> ObjectAttempt {
         let sent = self
             .agent
@@ -908,9 +965,10 @@ impl Client {
     ) -> Result<(Value, Option<ResultInfo>), ApiError> {
         let endpoint = call.endpoint;
         let spec = endpoint.spec();
-        let bearer = match (spec.auth, &call.upload_jwt) {
-            (Auth::ApiToken, None) => self.token.expose(),
-            (Auth::UploadJwt, Some(jwt)) => jwt.expose(),
+        // Analytics SQL replies are rows, not the envelope: `Client::status_only` sends them.
+        let bearer = match (spec.auth, &call.upload_jwt, &call.stats_token) {
+            (Auth::ApiToken, None, None) => self.token.expose(),
+            (Auth::UploadJwt, Some(jwt), None) => jwt.expose(),
             _ => {
                 return Err(ApiError::usage(
                     Some(endpoint),
@@ -1031,7 +1089,11 @@ impl Client {
 
 impl Call {
     fn secret_refs(&self) -> Vec<&ApiToken> {
-        self.upload_jwt.iter().chain(self.secrets.iter()).collect()
+        self.upload_jwt
+            .iter()
+            .chain(self.stats_token.iter())
+            .chain(self.secrets.iter())
+            .collect()
     }
 }
 
