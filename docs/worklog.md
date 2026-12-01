@@ -30,6 +30,10 @@ Done:
   write limit is used up is 503 `store.daily_limit` with `Retry-After` and `resets_at`, and the admin
   says when to try again (reader's time zone). Matched on Cloudflare's documented text; the real
   error is not seen yet (drill step added to `throwaway-site`). Admin shell +145 B gzip.
+- **Garbage Turnstile tokens cost nothing (#236).** A comment post whose token no browser could
+  send (empty, over 2,048 characters, or not visible ASCII) is refused before the post lookup: 0 D1
+  calls and no siteverify fetch (was 7 D1 calls and 1 fetch). A well-shaped random token still
+  costs one siteverify call.
 - **A repeated bad API token costs no database read (#237).** Each Worker instance remembers a
   token refused for good (unknown, revoked, expired) for a minute, by its hash. A valid token and a
   disabled user's token are never remembered, so revoking and re-enabling take effect at once.
