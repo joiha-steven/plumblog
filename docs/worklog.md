@@ -11,6 +11,9 @@ Done:
   jobs (shard 1 the rest of scripts/check; shards 2 to 4 the Worker tests), balanced from CI
   timings by `tools/worker-test/rebalance.mjs`, longest files first; `shards.test.mjs` fails on
   a file missing from `shards.json` or shards more than 10% apart.
+- **Reader table of contents.** The spring TOC hangs from one 2px rule on the left; rows are
+  flat nav items like the menu's, and the hovered or focused row lights its piece of the rule in
+  the accent. Nested headings indent inside the rule. Second reader polish PR.
 - **Two tabs on one new-post URL make one post (#259).** The flaky editor-sync test was an app
   race: a tab whose sync fired on text its local save had not stored yet (late sync start, slow
   storage) created a second post after the other tab's create, and a create between the other
