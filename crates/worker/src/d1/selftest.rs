@@ -430,7 +430,7 @@ async fn webhook_list_bounded(db: &D1Store) -> Result<(), String> {
 type RowsCase<'a> = (&'a str, (String, Vec<worker::wasm_bindgen::JsValue>), u64);
 
 /// Reader listings that show each translation group once, on 1,000 published posts (400 vi+en
-/// groups, 100 vi-only, 100 en-only; every post tagged, by one author, 30% in one series,
+/// groups, 100 vi-only, 100 en-only; every post tagged, by one author, 30% in one series, half with a cover,
 /// all found by one search word; site languages en and vi): D1's own `rows_read` of each
 /// statement `reader_posts`, search and the `/tag` and `/series` indexes run, against a bound
 /// just above the measured value (ARCHITECTURE, rows read).
@@ -562,17 +562,26 @@ async fn seed_bilingual(db: &D1Store, author: UserId) -> Result<(), String> {
             "INSERT INTO series (id, slug, title) VALUES (1, 'r', 'R')",
             vec![],
         ),
+        // Every odd post has a cover: listings read it by the `media` primary key.
+        (
+            "covers",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500) \
+             INSERT INTO media (id, r2_key, mime, bytes, width, height, created_at) \
+             SELECT i, 'media/' || i || '/c.jpg', 'image/jpeg', 1, 1200, 800, 0 FROM n",
+            vec![],
+        ),
         (
             "posts",
             "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) \
              INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
                author_id, title, markdown, html, created_at, updated_at, pinned, series_id, \
-               series_position) \
+               series_position, cover_media_id) \
              SELECT i, 'post', CASE WHEN i <= 800 THEN (i + 1) / 2 * 2 - 1 ELSE i END, \
                CASE WHEN i > 900 THEN 'en' WHEN i > 800 THEN 'vi' \
                  WHEN (i % 2 = 1) = (((i + 1) / 2) % 2 = 0) THEN 'en' ELSE 'vi' END, \
                's' || i, 'published', (i * 37 % 1000) * 1000 + i, ?, 't', 'm', 'h', i, i, \
-               i % 97 = 0, CASE WHEN i % 10 < 3 THEN 1 END, i FROM n",
+               i % 97 = 0, CASE WHEN i % 10 < 3 THEN 1 END, i, \
+               CASE WHEN i % 2 = 1 THEN (i + 1) / 2 END FROM n",
             vec![bound(author.0)],
         ),
         (

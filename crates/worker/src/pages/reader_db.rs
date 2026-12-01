@@ -16,9 +16,9 @@ use plumblog_markdown::{Rendered, TocEntry};
 use plumblog_model::{PostId, Result, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
-    Media, ORIGIN_KEY, PostKind, PostSummary, ReaderFilter, ReaderLink, ReaderPost, ReaderRelated,
-    ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, RedirectHit, RedirectStore,
-    SettingsStore, TaxonomyStore,
+    Media, ORIGIN_KEY, PostKind, PostSummary, ReaderCover, ReaderFilter, ReaderLink, ReaderPost,
+    ReaderRelated, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, RedirectHit,
+    RedirectStore, SettingsStore, TaxonomyStore,
 };
 use std::collections::BTreeMap;
 
@@ -158,8 +158,13 @@ fn tags(tags: Vec<ReaderTag>) -> Vec<Tag> {
         .collect()
 }
 
-/// A listing row; its body holds only what lists show (no HTML).
-fn from_summary(s: PostSummary, row_tags: Vec<ReaderTag>) -> StoredPost {
+/// A listing row; its body holds only what lists show (no HTML). The cover is built like the
+/// post page's, so a list image has the same sizes and formats.
+fn from_summary(
+    s: PostSummary,
+    row_tags: Vec<ReaderTag>,
+    cover: Option<&ReaderCover>,
+) -> StoredPost {
     StoredPost {
         id: s.id,
         slug: s.slug,
@@ -173,7 +178,7 @@ fn from_summary(s: PostSummary, row_tags: Vec<ReaderTag>) -> StoredPost {
         // The store keeps one excerpt, written or automatic, so it is always the "stored"
         // one the theme cuts to `excerpt_words`.
         excerpt: None,
-        cover: None,
+        cover: cover.map(super::cover::build),
         body: Rendered {
             excerpt: s.excerpt,
             reading_minutes: u32::try_from(s.reading_minutes).unwrap_or(0),
@@ -418,7 +423,7 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             posts: page
                 .rows
                 .into_iter()
-                .map(|r| from_summary(r.post, r.tags))
+                .map(|r| from_summary(r.post, r.tags, r.cover.as_ref()))
                 .collect(),
         })
     }

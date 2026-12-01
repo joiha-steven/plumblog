@@ -21,6 +21,11 @@ const TAGS_COL: &str = "(SELECT json_group_array(json_array(t.id, t.slug, t.name
 const SERIES_COLS: &str = "(SELECT s.slug FROM series s WHERE s.id = p.series_id), \
      (SELECT s.title FROM series s WHERE s.id = p.series_id)";
 
+/// The cover columns, read by `read_cover`: a `LEFT JOIN media m ON m.id = p.cover_media_id`
+/// (the `media` primary key, once per row; no cover is all NULL).
+const COVER_COLS: &str =
+    "m.id, m.r2_key, m.width, m.height, m.alt, m.variants_json, m.mime, m.bytes";
+
 /// Every reader listing: published posts, never pages.
 pub(super) const LISTED: &str = "p.status = 'published' AND p.kind = 'post'";
 
@@ -51,8 +56,8 @@ pub(super) struct Grouped {
 
 /// The [`Grouped`] listing of `filter`, `None` for `Lang` and `Year`. Each page is one ordered
 /// range of a covering index (named: the planner must not take another `lang` index and sort)
-/// and then the page's own posts by primary key. Binds the language, the key (none for a
-/// home), the limit and the offset.
+/// and then the page's own posts and their covers by primary key. Binds the language, the key
+/// (none for a home), the limit and the offset.
 pub(super) fn grouped(filter: ReaderFilter<'_>) -> Option<Grouped> {
     let (kind, keys, from, order) = match filter {
         ReaderFilter::Home(_) => (
@@ -98,9 +103,10 @@ pub(super) fn grouped(filter: ReaderFilter<'_>) -> Option<Grouped> {
     Some(Grouped {
         kind,
         rows: format!(
-            "SELECT {SUMMARY_COLS}, {TAGS_COL} FROM \
+            "SELECT {SUMMARY_COLS}, {TAGS_COL}, {COVER_COLS} FROM \
              (SELECT {keys} FROM {from} ORDER BY {inner} LIMIT ? OFFSET ?) k \
-             CROSS JOIN posts p ON p.id = k.post_id ORDER BY {outer}"
+             CROSS JOIN posts p ON p.id = k.post_id \
+             LEFT JOIN media m ON m.id = p.cover_media_id ORDER BY {outer}"
         ),
     })
 }
@@ -182,13 +188,14 @@ pub(super) const PACK: i64 = 1024;
 
 /// One page of a listing of rows ([`listing_from`]), newest first. The inner query pages over
 /// the index alone (ids and sort keys); only the page's rows are then read in full, with their
-/// tags.
+/// tags and covers.
 pub(super) fn rows(from: &str) -> String {
     format!(
-        "SELECT {SUMMARY_COLS}, {TAGS_COL} FROM \
+        "SELECT {SUMMARY_COLS}, {TAGS_COL}, {COVER_COLS} FROM \
          (SELECT p.id, p.published_at FROM {from} \
           ORDER BY p.published_at DESC, p.id DESC LIMIT ? OFFSET ?) k \
-         CROSS JOIN posts p ON p.id = k.id ORDER BY k.published_at DESC, k.id DESC"
+         CROSS JOIN posts p ON p.id = k.id \
+         LEFT JOIN media m ON m.id = p.cover_media_id ORDER BY k.published_at DESC, k.id DESC"
     )
 }
 
@@ -199,7 +206,7 @@ pub(super) fn rows(from: &str) -> String {
 pub(super) fn post() -> String {
     format!(
         "SELECT {POST_COLS}, {TAGS_COL}, {SERIES_COLS}, u.id, u.slug, u.display_name, \
-         m.id, m.r2_key, m.width, m.height, m.alt, m.variants_json, m.mime, m.bytes \
+         {COVER_COLS} \
          FROM posts p JOIN users u ON u.id = p.author_id \
          LEFT JOIN media m ON m.id = p.cover_media_id \
          WHERE p.lang = ? AND p.slug = ? AND p.status = 'published'"
@@ -746,7 +753,12 @@ pub(super) mod plans {
                 &c,
                 name,
                 &sql,
-                &[index, "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)"],
+                &[
+                    index,
+                    "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)",
+                    // Each row's cover: one `media` primary-key read, never a scan.
+                    "SEARCH m USING INTEGER PRIMARY KEY (rowid=?)",
+                ],
                 false,
             );
         }
@@ -760,7 +772,16 @@ pub(super) mod plans {
         );
         // Feeds (one language) keep `posts_listing` and its covering count.
         let lang = listing_from(ReaderFilter::Lang("en")).unwrap();
-        check(&c, "rows lang", &rows(&lang), &["posts_listing"], false);
+        check(
+            &c,
+            "rows lang",
+            &rows(&lang),
+            &[
+                "posts_listing",
+                "SEARCH m USING INTEGER PRIMARY KEY (rowid=?)",
+            ],
+            false,
+        );
         check(
             &c,
             "count lang",
@@ -1086,9 +1107,22 @@ pub(super) mod plans {
             false,
         );
 
-        // Pages walk the index in order: no sort.
-        check(&c, "rows year", &rows(&year), &["posts_by_date"], false);
-        check(&c, "rows lang", &rows(&lang), &["posts_listing"], false);
+        // Pages walk the index in order: no sort; each row's cover by the `media` primary key.
+        let cover = "SEARCH m USING INTEGER PRIMARY KEY (rowid=?)";
+        check(
+            &c,
+            "rows year",
+            &rows(&year),
+            &["posts_by_date", cover],
+            false,
+        );
+        check(
+            &c,
+            "rows lang",
+            &rows(&lang),
+            &["posts_listing", cover],
+            false,
+        );
 
         // The cover and the series are primary-key lookups, not scans of `media` or `series`.
         check(
@@ -1464,15 +1498,19 @@ pub(super) mod plans {
                VALUES ('site_languages', '[\"vi\"]', 0); \
              INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T'); \
              INSERT INTO series (id, slug, title) VALUES (1, 'r', 'R'); \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500) \
+             INSERT INTO media (id, r2_key, mime, bytes, width, height, created_at) \
+             SELECT i, 'media/' || i || '/c.jpg', 'image/jpeg', 1, 1200, 800, 0 FROM n; \
              WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) \
              INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
                author_id, title, markdown, html, created_at, updated_at, pinned, series_id, \
-               series_position) \
+               series_position, cover_media_id) \
              SELECT i, 'post', CASE WHEN i <= 800 THEN (i + 1) / 2 * 2 - 1 ELSE i END, \
                CASE WHEN i > 900 THEN 'en' WHEN i > 800 THEN 'vi' \
                  WHEN (i % 2 = 1) = (((i + 1) / 2) % 2 = 0) THEN 'en' ELSE 'vi' END, \
                's' || i, 'published', (i * 37 % 1000) * 1000 + i, 1, 't', 'm', 'h', i, i, \
-               i % 97 = 0, CASE WHEN i % 10 < 3 THEN 1 END, i FROM n; \
+               i % 97 = 0, CASE WHEN i % 10 < 3 THEN 1 END, i, \
+               CASE WHEN i % 2 = 1 THEN (i + 1) / 2 END FROM n; \
              INSERT INTO post_tags SELECT id, 1 FROM posts; \
              INSERT INTO posts_fts (rowid, title, body) SELECT id, 'walrus', 'common' FROM posts;";
 
@@ -1516,7 +1554,8 @@ pub(super) mod plans {
 
     /// Listings that show each translation group once, on `bilingual_site` (600 groups):
     /// the steps of each page (count + rows), printed (`--nocapture`), against a bound just
-    /// above the measured value: home 763 (p1) and 883 (p5), tag 755, series 765, author 755,
+    /// above the measured value: home 909 (p1) and 1,029 (p5), tag 901, series 917, author 901
+    /// (half the posts with a cover, read with the row: 763, 883, 755, 765 and 755 without),
     /// search 23,032, `/tag` and `/series` index 21 and 22. The same pages listing one
     /// language only (before) cost: home 2,265 and 2,385, tag 24,346, series 3,974, author
     /// 2,259, search 13,753. D1's own rows read: selftest
@@ -1525,21 +1564,21 @@ pub(super) mod plans {
     fn grouped_listings_read_a_bounded_number_of_rows() {
         let c = bilingual_site();
         let cases = [
-            ("home en p1", ReaderFilter::Home("en"), 0, 800),
-            ("home en p5", ReaderFilter::Home("en"), 40, 950),
-            ("home vi p1", ReaderFilter::Home("vi"), 0, 800),
-            ("tag en p1", ReaderFilter::Tag(TagId(1), "en"), 0, 800),
+            ("home en p1", ReaderFilter::Home("en"), 0, 950),
+            ("home en p5", ReaderFilter::Home("en"), 40, 1_070),
+            ("home vi p1", ReaderFilter::Home("vi"), 0, 950),
+            ("tag en p1", ReaderFilter::Tag(TagId(1), "en"), 0, 950),
             (
                 "series en p1",
                 ReaderFilter::Series(SeriesId(1), "en"),
                 0,
-                800,
+                950,
             ),
             (
                 "author en p1",
                 ReaderFilter::Author(plumblog_model::UserId(1), "en"),
                 0,
-                800,
+                950,
             ),
         ];
         for (name, f, offset, most) in cases {
@@ -1568,6 +1607,113 @@ pub(super) mod plans {
             println!("{name} en: {steps} steps ({n} rows)");
             assert_eq!(n, 1, "{name}");
             assert!(steps < 40, "{name}: {steps} steps");
+        }
+    }
+
+    /// List covers at scale (`--nocapture` prints it): the steps of one page's rows
+    /// at 1.7k, 8.5k and 15k published posts (`BILINGUAL_SEED`'s shape, every odd post with a
+    /// cover), without the cover join (before) and with it. The join is one `media` primary-key
+    /// read per row with a cover, so the difference is per page, not per site: it must not grow
+    /// with the posts. ARCHITECTURE's rows-read table quotes this output.
+    #[test]
+    fn list_covers_cost_per_page_not_per_site() {
+        let before = |sql: &str| {
+            sql.replace(&format!(", {COVER_COLS}"), "")
+                .replace("LEFT JOIN media m ON m.id = p.cover_media_id ", "")
+        };
+        let text = |s: &str| Value::Text(s.into());
+        let int = Value::Integer;
+        let mut added = Vec::new();
+        for n in [1_700_i64, 8_500, 15_000] {
+            let c = db();
+            let (both, vi) = (n * 8 / 10, n * 9 / 10);
+            c.execute_batch(&format!(
+                "DELETE FROM posts; \
+                 INSERT INTO settings (key, value_json, updated_at) \
+                   VALUES ('site_languages', '[\"vi\"]', 0); \
+                 INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T'); \
+                 INSERT INTO series (id, slug, title) VALUES (1, 'r', 'R'); \
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {half}) \
+                 INSERT INTO media (id, r2_key, mime, bytes, width, height, created_at) \
+                 SELECT i, 'media/' || i || '/c.jpg', 'image/jpeg', 1, 1200, 800, 0 FROM n; \
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {n}) \
+                 INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+                   author_id, title, markdown, html, created_at, updated_at, pinned, series_id, \
+                   series_position, cover_media_id) \
+                 SELECT i, 'post', CASE WHEN i <= {both} THEN (i + 1) / 2 * 2 - 1 ELSE i END, \
+                   CASE WHEN i > {vi} THEN 'en' WHEN i > {both} THEN 'vi' \
+                     WHEN (i % 2 = 1) = (((i + 1) / 2) % 2 = 0) THEN 'en' ELSE 'vi' END, \
+                   's' || i, 'published', (i * 37 % {n}) * 1000 + i, 1, 't', 'm', 'h', i, i, \
+                   i % 97 = 0, CASE WHEN i % 10 < 3 THEN 1 END, i, \
+                   CASE WHEN i % 2 = 1 THEN (i + 1) / 2 END FROM n; \
+                 INSERT INTO post_tags SELECT id, 1 FROM posts;",
+                half = n / 2
+            ))
+            .unwrap();
+            let grouped_args = |key: Option<i64>, offset: i64| {
+                let mut a = vec![text("en")];
+                a.extend(key.map(int));
+                a.extend([int(10), int(offset)]);
+                a
+            };
+            let year = listing_from(ReaderFilter::Year(1970)).unwrap();
+            let (from, to) = year_bounds(1970).unwrap();
+            let cases = [
+                (
+                    "home p1",
+                    grouped(ReaderFilter::Home("en")).unwrap().rows,
+                    grouped_args(None, 0),
+                ),
+                (
+                    "home p5",
+                    grouped(ReaderFilter::Home("en")).unwrap().rows,
+                    grouped_args(None, 40),
+                ),
+                (
+                    "tag p1",
+                    grouped(ReaderFilter::Tag(TagId(1), "en")).unwrap().rows,
+                    grouped_args(Some(1), 0),
+                ),
+                (
+                    "series p1",
+                    grouped(ReaderFilter::Series(SeriesId(1), "en"))
+                        .unwrap()
+                        .rows,
+                    grouped_args(Some(1), 0),
+                ),
+                (
+                    "author p1",
+                    grouped(ReaderFilter::Author(plumblog_model::UserId(1), "en"))
+                        .unwrap()
+                        .rows,
+                    grouped_args(Some(1), 0),
+                ),
+                (
+                    "year p1",
+                    rows(&year),
+                    vec![int(from), int(to), int(10), int(0)],
+                ),
+            ];
+            for (name, sql, args) in cases {
+                // A reformatted query would make `before` a no-op and the test pass on nothing.
+                assert_ne!(before(&sql), sql, "{name}: the cover join was not stripped");
+                let (rows_before, was) = work(&c, &before(&sql), &args);
+                let (rows_after, now) = work(&c, &sql, &args);
+                assert_eq!((rows_before, rows_after), (10, 10), "{n} {name}");
+                println!("{n} posts, {name}: {was} -> {now} steps (+{})", now - was);
+                added.push((name, n, now - was));
+            }
+        }
+        for (name, n, extra) in &added {
+            let at_small = added
+                .iter()
+                .find(|(m, k, _)| m == name && *k == 1_700)
+                .unwrap()
+                .2;
+            assert!(
+                *extra <= 200 && *extra <= at_small + 20,
+                "{name} at {n}: +{extra} steps"
+            );
         }
     }
 }
