@@ -30,6 +30,11 @@ Done:
   write limit is used up is 503 `store.daily_limit` with `Retry-After` and `resets_at`, and the admin
   says when to try again (reader's time zone). Matched on Cloudflare's documented text; the real
   error is not seen yet (drill step added to `throwaway-site`). Admin shell +145 B gzip.
+- **Token create and passkey add are counted (#235).** `POST /api/auth/tokens` and both steps of
+  adding a passkey (`register/options`, `register/verify`) now go through the same per-user write counter as `/api/v1`
+  writes (300 a minute, the daily row budget; the owner's own session on its own minute row, no day
+  cap): 429 `api.rate_limited` / `api.daily_write_limit`, shown in words on the account screen.
+  Revoking a token is not counted and no longer rewrites an already revoked one.
 - **Garbage Turnstile tokens cost nothing (#236).** A comment post whose token no browser could
   send (empty, over 2,048 characters, or not visible ASCII) is refused before the post lookup: 0 D1
   calls and no siteverify fetch (was 7 D1 calls and 1 fetch). A well-shaped random token still
