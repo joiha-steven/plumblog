@@ -1,6 +1,6 @@
 {#- One markup for every post row (home, search, archives); each style lays it out its own way.
-    Imported without context, so the caller passes `images` (theme option list_images) and the
-    heading `level` that follows its page outline. #}
+    Imported without context, so the caller passes `eager` (true for the page's first row only),
+    `images` (theme option list_images) and the heading `level` that follows its page outline. #}
 {%- macro entry(post, eager, images, level=3) %}
 {#- A post in another language than the page (a listing's fallback for an untranslated group) says so: lang on its own text, hreflang on its link, a badge in the meta line. #}
 {%- set other = post.lang != page.lang %}
@@ -16,9 +16,14 @@
       {%- if other %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif %}
       {%- if post.pinned %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
       <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
-    {%- set img = (post.cover if post.pinned and post.cover else post.thumb) if images else none %}
+    {#- The post's cover, in the same sizes and formats as on the post page. `sizes` is the
+        writer thumb (6rem, 4.5rem on phones). alt is empty: the link is named by the title
+        beside it, and the picture adds nothing to that name. Only the page's first row loads
+        eagerly. #}
+    {%- set img = post.cover if images else none %}
     {%- if img %}
-    <span class="thumb"><img src="{{ img.src }}" width="{{ img.width }}" height="{{ img.height }}" alt="" loading="{{ 'eager' if eager else 'lazy' }}" decoding="async"></span>
+    {%- set sizes = "(max-width: 34rem) 4.5rem, 6rem" %}
+    <span class="thumb">{% if img.sources %}<picture>{% for s in img.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ sizes }}">{% endfor %}{% endif %}<img src="{{ img.src }}"{% if img.srcset %} srcset="{{ img.srcset }}" sizes="{{ sizes }}"{% endif %} width="{{ img.width }}" height="{{ img.height }}" alt="" loading="{{ 'eager' if eager else 'lazy' }}" decoding="async">{% if img.sources %}</picture>{% endif %}</span>
     {%- endif %}
   </a>
 </li>

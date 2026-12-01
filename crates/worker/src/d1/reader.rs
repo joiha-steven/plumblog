@@ -34,7 +34,7 @@ fn read_tags(name: &'static str, r: &mut Row) -> Result<Vec<ReaderTag>> {
     Ok(tags.into_iter().map(|(_, t)| t).collect())
 }
 
-/// The cover columns of [`sql::post`]; all NULL (so `None`) without a cover.
+/// The cover columns (`sql::post`, listings); all NULL (so `None`) without a cover.
 fn read_cover(r: &mut Row) -> Result<Option<ReaderCover>> {
     let Some(id) = r.opt_int()? else {
         // Still consume the other seven columns of the join.
@@ -161,6 +161,7 @@ impl ReaderStore for D1Store {
                 Ok(ReaderRow {
                     post: read_summary(r)?,
                     tags: read_tags("reader_posts", r)?,
+                    cover: read_cover(r)?,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
