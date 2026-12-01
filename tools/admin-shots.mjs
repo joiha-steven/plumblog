@@ -775,15 +775,15 @@ const STATES = [
       await page.waitForSelector(".banner");
     },
   ],
-  ["plugins", "/admin/settings/plugins", "#plg-newsletter-heading"],
+  ["plugins", "/admin/settings/plugins", ".pk-list"],
   ["plugins-empty", "/admin/settings/plugins?mock=empty", "main .empty"],
   [
     "plugin-tab",
     "/admin/settings/plugins",
-    "#plg-newsletter-heading",
+    ".pk-list",
     async (page) => {
-      await page.click(".seg button:nth-child(2)");
-      await page.waitForSelector("#plg-reading-progress-height");
+      await page.click(".seg button:has-text('reading-progress')");
+      await page.waitForSelector("#plg-reading-progress-thickness");
     },
   ],
   [
@@ -814,10 +814,10 @@ const STATES = [
   [
     "plugin-switch-error",
     "/admin/settings/plugins?options=plugin-error",
-    "#plg-newsletter-heading",
+    ".pk-list",
     async (page) => {
-      await page.click("section.sec label.opt >> nth=1");
-      await page.waitForSelector("section.sec .err:not([hidden])");
+      await page.click(".pk-list label.sw-hit >> nth=1");
+      await page.waitForSelector(".pk-list .err:not([hidden])");
     },
   ],
   ["syslog", "/admin/settings/log", ".log-btn"],
