@@ -1,6 +1,7 @@
 // Author pages and the byline, through the real Worker and local D1: `/author/<slug>` lists
-// the default language, `/<lang>/author/<slug>` another listed one; an author with no post in
-// the language is a 404 and not in the sitemap; a disabled author's page still works; posts
+// the author's translation groups in the default language, `/<lang>/author/<slug>` in another
+// listed one (each group by its post in that language, else by its original); an author with
+// no post in the language is a 404 and not in the sitemap; a disabled author's page still works; posts
 // name their author (and JSON-LD does); a post stored with the slug `author` stays reachable.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -62,10 +63,13 @@ const hits = (html) => {
 };
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-test("an author page lists one language, newest first, headed by the display name", async () => {
+// Every post of mai is its own group, so both languages list all 8, each at its own URL.
+const MAI_P1 = ["/m-new", "/vi/m-vi-1", "/m-old", "/vi/m-vi-2", "/vi/m-vi-3"];
+
+test("an author page lists each group once, newest first, headed by the display name", async () => {
   const en = await text("/author/mai");
   assert.equal(en.status, 200, en.body);
-  assert.deepEqual(hits(en.body), ["/m-new", "/m-old"]);
+  assert.deepEqual(hits(en.body), MAI_P1);
   assert.match(en.body, new RegExp(`<h1 class="list-title" dir="auto">${esc(MAI)}</h1>`));
   assert.match(en.body, /<link rel="canonical" href="https:\/\/blog\.test\/author\/mai">/);
   assert.match(en.body, /hreflang="vi" href="https:\/\/blog\.test\/vi\/author\/mai"/);
@@ -73,7 +77,7 @@ test("an author page lists one language, newest first, headed by the display nam
   const vi = await text("/vi/author/mai");
   assert.equal(vi.status, 200, vi.body);
   assert.match(vi.body, /<html lang="vi"/);
-  assert.deepEqual(hits(vi.body), ["/vi/m-vi-1", "/vi/m-vi-2", "/vi/m-vi-3", "/vi/m-vi-4", "/vi/m-vi-5"]);
+  assert.deepEqual(hits(vi.body), MAI_P1);
   assert.match(vi.body, /hreflang="en" href="https:\/\/blog\.test\/author\/mai"/);
 });
 
@@ -89,7 +93,7 @@ test("only the display name and slug are public", async () => {
 test("paging: page 2, page 1 redirects, past the end is a 404", async () => {
   const p2 = await text("/vi/author/mai/page/2");
   assert.equal(p2.status, 200, p2.body);
-  assert.deepEqual(hits(p2.body), ["/vi/m-vi-6"]);
+  assert.deepEqual(hits(p2.body), ["/vi/m-vi-4", "/vi/m-vi-5", "/vi/m-vi-6"]);
   assert.match(p2.body, /href="\/vi\/author\/mai" rel="prev"/);
   assert.doesNotMatch(p2.body, /rel="alternate" hreflang/);
   assert.match((await text("/vi/author/mai")).body, /href="\/vi\/author\/mai\/page\/2" rel="next"/);
@@ -105,7 +109,8 @@ test("paging: page 2, page 1 redirects, past the end is a 404", async () => {
     assert.equal(r.status, 301, path);
     assert.equal(new URL(r.location, worker.url).pathname, to, path);
   }
-  for (const path of ["/author/mai/page/2", "/vi/author/mai/page/3", "/author/mai/page/0", "/author/mai/page/x"]) {
+  assert.deepEqual(hits((await text("/author/mai/page/2")).body), ["/vi/m-vi-4", "/vi/m-vi-5", "/vi/m-vi-6"]);
+  for (const path of ["/author/mai/page/3", "/vi/author/mai/page/3", "/author/mai/page/0", "/author/mai/page/x"]) {
     assert.equal((await text(path)).status, 404, path);
   }
 });

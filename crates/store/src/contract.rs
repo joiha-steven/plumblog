@@ -8,6 +8,7 @@ mod counts;
 mod deliveries;
 mod export;
 mod find;
+mod groups;
 mod kit;
 mod library;
 mod listing;
@@ -163,6 +164,8 @@ cases! {
     counts::reader_counts_follow_post_edits,
     counts::reader_counts_follow_taxonomy_writes,
     counts::reader_presence_is_exact,
+    counts::reader_counts_follow_random_writes,
+    groups::reader_lists_each_translation_group_once,
     find::search_vietnamese,
     find::search_scope_and_order,
     find::search_hostile_input,

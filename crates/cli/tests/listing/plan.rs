@@ -1,0 +1,335 @@
+//! Migration 0019's statements under `EXPLAIN QUERY PLAN`, on real SQLite with every migration
+//! applied and no ANALYZE (D1 has none): every group lookup of `posts` seeks
+//! `posts_group_lang`, and no correlated subquery scans. Without the index named, the planner
+//! takes `posts_by_date (status, kind)` for a group's posts and reads every published post once
+//! per group and language: 19.5 s for the migration at 8,572 posts (D1 stops at 30 s).
+//! Trigger bodies are planned as plain statements, `NEW.x` and `OLD.x` bound as parameters.
+//! The heal's own SQL (`crates/cli/src/listing.rs`) has the same checks in its unit tests.
+
+use super::rule::{db_until, migration_sql};
+use rusqlite::{Connection, params_from_iter, types::Value};
+
+/// The statements of `sql`, comments dropped, each with its `;`; a `CREATE TRIGGER` is one
+/// statement up to its `END;`. Enough for the migrations (no `;` inside a string there).
+pub fn statements(sql: &str) -> Vec<String> {
+    let (mut out, mut cur, mut in_str) = (Vec::new(), String::new(), false);
+    let mut chars = sql.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_str {
+            in_str = c != '\'';
+            cur.push(c);
+        } else if c == '-' && chars.peek() == Some(&'-') {
+            for c in chars.by_ref() {
+                if c == '\n' {
+                    cur.push(c);
+                    break;
+                }
+            }
+        } else if c == ';' {
+            cur.push(c);
+            let trimmed = cur.trim();
+            let trigger = trimmed.to_ascii_uppercase().starts_with("CREATE TRIGGER");
+            let body_end = trimmed.trim_end_matches(';').trim_end();
+            if !trigger || body_end.rsplit(char::is_whitespace).next() == Some("END") {
+                out.push(trimmed.to_owned());
+                cur.clear();
+            }
+        } else {
+            in_str = c == '\'';
+            cur.push(c);
+        }
+    }
+    assert!(cur.trim().is_empty(), "unterminated: {cur}");
+    out
+}
+
+/// `NEW.x` and `OLD.x` as `?`, so a trigger's statement plans on its own.
+fn unbind(sql: &str) -> String {
+    let mut out = String::new();
+    let mut rest = sql;
+    while let Some(i) = rest.find(['N', 'O']) {
+        let (head, tail) = rest.split_at(i);
+        out.push_str(head);
+        let word = ["NEW.", "OLD."].into_iter().find(|w| tail.starts_with(w));
+        let boundary = !head.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        if let (Some(w), true) = (word, boundary) {
+            let col = tail[w.len()..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .map_or(tail.len(), |e| w.len() + e);
+            out.push('?');
+            rest = &tail[col..];
+        } else {
+            out.push_str(&tail[..1]);
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// One plan line: its `detail`, and whether it sits under a correlated subquery (run once per
+/// outer row, so a scan there is a scan per row).
+struct Line {
+    detail: String,
+    correlated: bool,
+}
+
+fn plan(c: &Connection, sql: &str) -> Vec<Line> {
+    let n = sql.matches('?').count();
+    let mut st = c
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap_or_else(|e| panic!("{e}: {sql}"));
+    let rows: Vec<(i64, i64, String)> = st
+        .query_map(
+            params_from_iter(std::iter::repeat_n(Value::Integer(1), n)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(3)?)),
+        )
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let mut correlated: Vec<i64> = Vec::new();
+    rows.into_iter()
+        .map(|(id, parent, detail)| {
+            let under = correlated.contains(&parent);
+            if under || detail.starts_with("CORRELATED") {
+                correlated.push(id);
+            }
+            Line {
+                correlated: under,
+                detail,
+            }
+        })
+        .collect()
+}
+
+/// The statements of 0019 to plan, named: each trigger body's statements, then the backfill.
+fn migration_statements() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut backfill = 0;
+    for s in statements(&migration_sql("0019_listing.sql")) {
+        let upper = s.to_ascii_uppercase();
+        if upper.starts_with("CREATE TRIGGER") {
+            let name = s.split_whitespace().nth(5).unwrap().to_owned();
+            let body = &s[upper.find("BEGIN").unwrap() + 5..upper.rfind("END").unwrap()];
+            for (i, one) in statements(body).into_iter().enumerate() {
+                out.push((format!("{name} #{}", i + 1), unbind(&one)));
+            }
+        } else if !upper.starts_with("CREATE") {
+            backfill += 1;
+            out.push((format!("backfill #{backfill}"), s));
+        }
+    }
+    out
+}
+
+fn db() -> Connection {
+    let c = db_until(None);
+    super::rule::base(&c);
+    c
+}
+
+/// Reads that `check` would refuse, allowed by name, with why. Each is one per new language or
+/// one row per probe, never a range per row of a table.
+const SETTINGS_5: &[&str] = &[
+    "listing_langs_insert #5",
+    "listing_langs_update #5",
+    "listing_langs_delete #5",
+];
+const HOME_COUNT: &str =
+    "the new language's home count and native sum: once per language added, over its own rows";
+const EXEMPT: [(&[&str], &str, &str); 4] = [
+    (
+        SETTINGS_5,
+        "SEARCH listing USING COVERING INDEX listing_author (lang=?)",
+        HOME_COUNT,
+    ),
+    (
+        SETTINGS_5,
+        "SEARCH listing USING INDEX listing_author (lang=?)",
+        HOME_COUNT,
+    ),
+    (
+        &["backfill #8"],
+        "SEARCH l USING COVERING INDEX listing_home (lang=?)",
+        "the reset's 'home' probe is an EXISTS: it stops at the language's first row",
+    ),
+    (
+        &["backfill #8"],
+        "SCAN listing_counts",
+        "the counter reset visits every counter once; its probes are EXISTS (one row each)",
+    ),
+];
+
+/// A correlated read that seeks one low-selectivity key (a language, a kind) and so reads a
+/// whole range per outer row. A group (`translation_group`) holds a post per language at
+/// most, so it does not count.
+fn one_key_range(d: &str) -> bool {
+    let Some(i) = d.find(" (") else { return false };
+    let keys = &d[i + 2..d.len() - 1];
+    d.starts_with("SEARCH")
+        && !d.contains("INTEGER PRIMARY KEY")
+        && !keys.contains(" AND ")
+        && keys != "translation_group=?"
+}
+
+/// The scans a plan may hold. Bare `SCAN x` (a whole table) only of the site's language list,
+/// subqueries, `json_each` and, at the top level, `listing_counts` (the counters, a few rows per
+/// taxon and language). A full index scan only in the backfill (it sets every row once), and
+/// under a correlated subquery no scan at all: that runs once per outer row. A `posts` group
+/// lookup (alias `o`) always seeks `posts_group_lang`.
+fn check(name: &str, sql: &str, lines: &[Line]) {
+    let all = lines
+        .iter()
+        .map(|l| format!("{}{}", if l.correlated { "  " } else { "" }, l.detail))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut views: Vec<String> = vec!["listing_langs".into()];
+    let mut rest = sql;
+    while let Some(i) = rest.find("listing_langs ") {
+        rest = &rest[i + "listing_langs ".len()..];
+        if let Some(alias) = rest.split_whitespace().next() {
+            views.push(alias.to_owned());
+        }
+    }
+    let backfill = name.starts_with("backfill");
+    for l in lines {
+        let d = l.detail.as_str();
+        if d.starts_with("SEARCH o ") || d.starts_with("SCAN o") {
+            assert!(
+                d.contains("posts_group_lang"),
+                "{name}: group lookup {d:?}:\n{all}"
+            );
+        }
+        let exempt = EXEMPT.iter().any(|(n, e, _)| n.contains(&name) && *e == d);
+        if l.correlated && !exempt {
+            assert!(
+                !one_key_range(d),
+                "{name}: a range per outer row {d:?}:\n{all}"
+            );
+        }
+        let Some(what) = d.strip_prefix("SCAN ") else {
+            continue;
+        };
+        let harmless = what == "CONSTANT ROW"
+            || what.starts_with("(subquery-")
+            || what.contains("VIRTUAL TABLE")
+            || what == "gs";
+        if harmless {
+            continue;
+        }
+        assert!(!l.correlated, "{name}: scan per outer row {d:?}:\n{all}");
+        if what.contains(" USING ") {
+            assert!(backfill, "{name}: full index scan {d:?}:\n{all}");
+        } else {
+            assert!(
+                views.iter().any(|v| v == what) || exempt,
+                "{name}: full table scan {d:?}:\n{all}"
+            );
+        }
+    }
+}
+
+fn planned() -> Vec<(String, String, Vec<Line>)> {
+    let c = db();
+    migration_statements()
+        .into_iter()
+        .map(|(name, sql)| {
+            let lines = plan(&c, &sql);
+            (name, sql, lines)
+        })
+        .collect()
+}
+
+fn has(lines: &[Line], want: &str) -> bool {
+    lines.iter().any(|l| l.detail == want)
+}
+
+const GROUP: &str = "SEARCH o USING INDEX posts_group_lang (translation_group=?)";
+const GROUP_LANG: &str = "SEARCH o USING INDEX posts_group_lang (translation_group=? AND lang=?)";
+
+/// Every trigger statement: no scan of `posts`, `listing` or `tag_listing`; a representative
+/// is chosen with two seeks of `posts_group_lang` (the group's post in the language, else its
+/// smallest listed id), and "has the group a listed post" is one more.
+#[test]
+fn triggers_seek_the_group_never_scan() {
+    let all = planned();
+    let mut fallbacks = 0;
+    for (name, sql, lines) in &all {
+        check(name, sql, lines);
+        if sql.contains("MIN(o.id)") {
+            fallbacks += 1;
+            assert!(has(lines, GROUP), "{name}: fallback");
+            assert!(has(lines, GROUP_LANG), "{name}: post in the language");
+        }
+        if sql.contains("SELECT 1 FROM posts o") {
+            assert!(has(lines, GROUP), "{name}: listed post left");
+        }
+    }
+    // Three posts triggers, three settings triggers, the backfill.
+    assert_eq!(fallbacks, 7);
+}
+
+/// A language added or removed (the settings triggers): the groups are one read of the
+/// published posts, each group's representative two seeks; the recount reads only the new
+/// language's rows.
+#[test]
+fn settings_rebuild_reads_each_group_once() {
+    for (name, _, lines) in planned() {
+        if !name.starts_with("listing_langs_") {
+            continue;
+        }
+        if name.ends_with("#4") {
+            for want in [
+                "SEARCH posts USING INDEX posts_by_date (status=? AND kind=?)",
+                "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)",
+                GROUP,
+                GROUP_LANG,
+            ] {
+                assert!(has(&lines, want), "{name}: {want}");
+            }
+        }
+        if name.ends_with("#3") {
+            // The dropped language's counters: a seek of the primary key per kind.
+            let want = "SEARCH listing_counts USING PRIMARY KEY (kind=? AND lang=?)";
+            assert!(has(&lines, want), "{name}: {want}");
+        }
+        if name.ends_with("#5") {
+            for want in [
+                "SEARCH listing USING INDEX listing_author (lang=?)",
+                "SEARCH listing USING INDEX listing_series (lang=? AND series_id>?)",
+                "SEARCH tag_listing USING INDEX tag_listing_page (lang=?)",
+            ] {
+                assert!(has(&lines, want), "{name}: {want}");
+            }
+        }
+    }
+}
+
+/// The backfill reads each row once: whole tables in index order, a seek per row, and the
+/// counters left over probe the one index of their kind (the OR of kinds read a language of
+/// `listing` per tag counter: 5.9 s at 15,000 posts).
+#[test]
+fn backfill_seeks_per_row() {
+    let all = planned();
+    let get = |n: &str| &all.iter().find(|(name, ..)| name == n).unwrap().2;
+    assert!(has(
+        get("backfill #1"),
+        "SCAN listing USING INDEX listing_author"
+    ));
+    assert!(has(get("backfill #2"), GROUP));
+    for want in [
+        "SEARCH l USING COVERING INDEX listing_home (lang=?)",
+        "SEARCH l USING COVERING INDEX listing_author (lang=? AND author_id=?)",
+        "SEARCH l USING COVERING INDEX listing_series (lang=? AND series_id=?)",
+        "SEARCH t USING COVERING INDEX tag_listing_page (lang=? AND tag_id=?)",
+    ] {
+        assert!(has(get("backfill #8"), want), "backfill #8: {want}");
+    }
+    assert_eq!(
+        all.iter()
+            .filter(|(n, ..)| n.starts_with("backfill"))
+            .count(),
+        8,
+        "a backfill statement was added or removed: plan it here"
+    );
+}

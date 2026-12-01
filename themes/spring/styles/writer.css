@@ -33,6 +33,7 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 .entry > .excerpt { grid-column: 2; font-size: var(--t-sm); }
 .entry > .meta { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; margin-top: .3em; }
 .entry > .meta > * + *::before { content: none; }
+.entry > .meta > .lang-badge { align-self: flex-start; margin: .3em 0 0; }
 .entry > .meta > * { white-space: nowrap; }
 .entry .pin { color: var(--c-text); }
 .entry .read { display: none; }
@@ -53,6 +54,8 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
   .entry > .excerpt { grid-column: 1 / -1; }
   .entry > .meta { grid-column: 1; grid-row: auto; flex-direction: row; margin-top: .5em; }
   .entry > .meta > * + *::before { content: "/"; }
+  .entry > .meta > .lang-badge { align-self: center; margin: 0 0 0 .55em; }
+  .entry > .meta > .lang-badge::before { content: none; }
   .thumb { grid-column: 2; grid-row: 1; width: 4.5rem; margin-left: 1rem; }
 }
 .older a { font: var(--t-xs) var(--mono); }

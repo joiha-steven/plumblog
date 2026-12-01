@@ -160,8 +160,10 @@ describe("auth writes count like /api/v1 writes", () => {
     const mark = w.log().length;
     const r = await newToken(S.cost, "cost");
     assert.equal(r.status, 201, r.text);
-    // The Worker log can reach us a moment after the reply.
-    for (let i = 0; i < 40 && !/write_rows write:user:304 /.test(w.log().slice(mark)); i++) await new Promise((res) => setTimeout(res, 50));
+    // The Worker log can reach us a moment after the reply, and the day-rows statement's own
+    // d1.rows line can land after the write_rows line: wait for both, or the sum misses it.
+    const settled = (l) => /write_rows write:user:304 /.test(l) && /d1\.rows add_day_rows /.test(l);
+    for (let i = 0; i < 40 && !settled(w.log().slice(mark)); i++) await new Promise((res) => setTimeout(res, 50));
     const log = w.log().slice(mark);
     const stmts = [...log.matchAll(/d1\.rows (\S+) written=(\d+)/g)].map((m) => [m[1], Number(m[2])]);
     const total = stmts.reduce((t, [, n]) => t + n, 0);

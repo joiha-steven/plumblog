@@ -408,9 +408,12 @@ pub trait PostStore {
     async fn list_revisions(&self, post: PostId) -> Result<Vec<Revision>>;
     /// `NotFound`.
     async fn get_revision(&self, id: RevisionId) -> Result<Revision>;
-    /// Published posts of `lang` matching every word of `query` (word prefixes, accents and
-    /// case ignored), newest first (`published_at` DESC, id DESC). A query without words
-    /// returns nothing; user text is never passed to FTS raw (see `search::to_fts_query`).
+    /// Reader search in `lang`: published posts and pages matching every word of `query`
+    /// (word prefixes, accents and case ignored), one per translation group: the group's
+    /// representative for `lang` (the rule of `ReaderFilter`, candidates of either kind),
+    /// listed only when that row matches. Newest first (`published_at` DESC, id DESC). A query
+    /// without words returns nothing; user text is never passed to FTS raw (see
+    /// `search::to_fts_query`).
     async fn search(&self, lang: &str, query: &str, limit: u32) -> Result<Vec<PostSummary>>;
 }
 

@@ -40,6 +40,13 @@ export interface ApiError {
   limit_bytes?: number;
   left_bytes?: number;
   resets_at?: number;
+  /** A refused change of site languages (429 `settings.languages_over_d1`, `settings.languages_over_budget`): the database rows it would write, the day's limit and what is left; `resets_at` only when waiting helps. */
+  estimated_rows?: number;
+  limit_rows?: number;
+  left_rows?: number;
+  /** 429 `settings.languages_over_reads`: the database rows the change's one rebuild would read, and the most one save may. */
+  estimated_reads?: number;
+  limit_reads?: number;
   /** The raw `Retry-After` header (seconds); set on 429 `api.rate_limited`. Kept unparsed: only the retry and the settings message read it, and neither is in the shell. */
   retry_after?: string;
 }

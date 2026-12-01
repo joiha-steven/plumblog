@@ -79,6 +79,15 @@ pub const DEFAULT_UPLOAD_DAILY_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 /// readers' comments room, while thousands of agent saves still fit.
 pub const WRITE_DAILY_ROWS_SETTING: &str = "write_daily_rows";
 pub const DEFAULT_WRITE_DAILY_ROWS: i64 = 25_000;
+/// D1 rows the Free plan lets an account write in a UTC day (Cloudflare D1 pricing, checked
+/// 2026-11-30). The Worker cannot read the account's real usage, so a site-language change is
+/// held to this minus what the write counters saw today (`crates/worker/src/api/v1/lang_budget.rs`).
+pub const D1_FREE_DAILY_ROWS: i64 = 100_000;
+/// D1 rows a site-language change may read in its one settings statement (the listing rebuild,
+/// `crates/worker/src/api/v1/lang_budget.rs`): a fifth of the Free plan's 5 million reads a day,
+/// and about 0.6 s of SQLite at the rate measured in decision 2026-12-01-language-change-budget,
+/// far below D1's 30 s per statement.
+pub const LANGUAGE_CHANGE_MAX_READS: i64 = 1_000_000;
 /// D1 rows a write under `write_daily_rows` reserves in its day before it runs, replaced by
 /// its real count after. About one draft save (26 to 42 rows measured, 2026-11-30): writes in
 /// flight together cannot all pass just under the cap, and a typical one passes it by a row or

@@ -1,11 +1,13 @@
 //! The per-language tag and series counts of `/tag` and `/series`, and the footer flags, after
 //! every kind of write (issue #207). D1 keeps them in counter tables updated by triggers; the
-//! memory store recounts. Either way each answer must equal a recount: the total of the tag's
-//! (series') own listing in that language, which never reads a counter.
+//! memory store recounts. Either way each answer must equal a recount from the tag's (series')
+//! own listing in that language, which never reads a counter: listed when a post written in
+//! the language has it (its page is no 404: `in_lang > 0`), with the listing's total, which
+//! counts the other languages' fallbacks too.
 
 use plumblog_model::{PostId, SeriesId, TagId, UserId};
 
-use super::kit::{Check, Got, T0, eq, ok, post, save, update, user};
+use super::kit::{Check, Got, T0, eq, ok, post, save, that, update, user};
 use crate::{NewSeries, PostKind, PostStatus, ReaderFilter, SavePost, Store};
 
 const LANGS: [&str; 2] = ["vi", "en"];
@@ -26,22 +28,23 @@ async fn shown<S: Store>(db: &S) -> Got<Vec<String>> {
     Ok(out)
 }
 
-/// The same, recounted from each tag's and series' listing total.
+/// The same, recounted from each tag's and series' listing: shown when the listing has an
+/// entry written in the language, with its total.
 async fn recount<S: Store>(db: &S) -> Got<Vec<String>> {
     let mut out = Vec::new();
     for lang in LANGS {
         for t in ok("list tags", db.list_tags().await)? {
             let f = ReaderFilter::Tag(t.id, lang);
-            let n = ok("tag listing", db.reader_posts(f, 0, 1).await)?.total;
-            if n > 0 {
-                out.push(format!("{lang} t {} {} {n}", t.slug, t.name));
+            let page = ok("tag listing", db.reader_posts(f, 0, 1).await)?;
+            if page.in_lang > 0 {
+                out.push(format!("{lang} t {} {} {}", t.slug, t.name, page.total));
             }
         }
         for s in ok("list series", db.list_series().await)? {
             let f = ReaderFilter::Series(s.id, lang);
-            let n = ok("series listing", db.reader_posts(f, 0, 1).await)?.total;
-            if n > 0 {
-                out.push(format!("{lang} s {} {} {n}", s.slug, s.title));
+            let page = ok("series listing", db.reader_posts(f, 0, 1).await)?;
+            if page.in_lang > 0 {
+                out.push(format!("{lang} s {} {} {}", s.slug, s.title, page.total));
             }
         }
     }
@@ -92,6 +95,7 @@ struct Site {
 }
 
 async fn site<S: Store>(db: &S) -> Got<Site> {
+    super::kit::site_languages(db).await?;
     let author = user(db, "alice").await?;
     let tag = |slug: &'static str, name: &'static str| async move {
         ok(&format!("tag {slug}"), db.ensure_tag(slug, name).await)
@@ -263,13 +267,15 @@ pub async fn reader_counts_follow_taxonomy_writes<S: Store>(db: &S) -> Check {
         save(db, p).await?;
     }
     let start = [
-        "en s s S 1",
-        "en t a A 1",
-        "en t b B 1",
-        "vi s s S 2",
-        "vi t a A 2",
-        "vi t b B 2",
+        "en s s S 3",
+        "en t a A 3",
+        "en t b B 3",
+        "vi s s S 3",
+        "vi t a A 3",
+        "vi t b B 3",
     ];
+    // Each post is its own group, so each language's tag and series pages list all three
+    // (one or two as fallbacks): the index shows 3 in both.
     agree(db, "start", &start).await?;
     let mut a = ok("get tag", db.get_tag(x.tag_a).await)?;
     a.name = "Alpha".into();
@@ -279,12 +285,12 @@ pub async fn reader_counts_follow_taxonomy_writes<S: Store>(db: &S) -> Check {
     s.title = "Sigma".into();
     ok("rename series", db.update_series(&s, T0).await)?;
     let renamed = [
-        "en s s Sigma 1",
-        "en t alpha Alpha 1",
-        "en t b B 1",
-        "vi s s Sigma 2",
-        "vi t alpha Alpha 2",
-        "vi t b B 2",
+        "en s s Sigma 3",
+        "en t alpha Alpha 3",
+        "en t b B 3",
+        "vi s s Sigma 3",
+        "vi t alpha Alpha 3",
+        "vi t b B 3",
     ];
     agree(db, "rename", &renamed).await?;
     ok("delete tag", db.delete_tag(x.tag_a).await)?;
@@ -292,18 +298,18 @@ pub async fn reader_counts_follow_taxonomy_writes<S: Store>(db: &S) -> Check {
         db,
         "delete tag",
         &[
-            "en s s Sigma 1",
-            "en t b B 1",
-            "vi s s Sigma 2",
-            "vi t b B 2",
+            "en s s Sigma 3",
+            "en t b B 3",
+            "vi s s Sigma 3",
+            "vi t b B 3",
         ],
     )
     .await?;
     ok("delete series", db.delete_series(x.series_s).await)?;
-    agree(db, "delete series", &["en t b B 1", "vi t b B 2"]).await?;
+    agree(db, "delete series", &["en t b B 3", "vi t b B 3"]).await?;
     // A new tag of the same slug starts from nothing.
     ok("tag a again", db.ensure_tag("a", "A").await)?;
-    agree(db, "recreated tag", &["en t b B 1", "vi t b B 2"]).await
+    agree(db, "recreated tag", &["en t b B 3", "vi t b B 3"]).await
 }
 
 /// The footer flags are exact: a tag or series on one old post behind many newer posts
@@ -343,4 +349,129 @@ pub async fn reader_presence_is_exact<S: Store>(db: &S) -> Check {
         (true, true)
     )?;
     agree(db, "presence", &["vi s s S 1", "vi t a A 1"]).await
+}
+
+/// A fixed linear congruential generator: the same sequence on every store and every run.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self, n: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(self.0 >> 33).unwrap_or(0) % n
+    }
+}
+
+/// The index pages equal the recount after `step`; whether a vi tag page of `tags` lists
+/// fallbacks beside posts of its own.
+async fn agrees_with_listings<S: Store>(db: &S, step: &str, tags: [TagId; 3]) -> Got<bool> {
+    let got = shown(db).await?;
+    eq!(
+        &format!("{step}: counts equal the listings"),
+        got,
+        recount(db).await?
+    )?;
+    let mut mixed = false;
+    for t in tags {
+        let page = ok(
+            "tag listing",
+            db.reader_posts(ReaderFilter::Tag(t, "vi"), 0, 1).await,
+        )?;
+        mixed |= page.in_lang > 0 && page.total > page.in_lang;
+    }
+    Ok(mixed)
+}
+
+/// After each write of a fixed-seed random sequence (posts in three site languages, some in
+/// one translation group, published, unpublished, trashed, deleted, retagged, moved between
+/// series and languages): for every tag, series and language, the index lists exactly the
+/// taxa with a post written in that language, each with its listing's own total.
+pub async fn reader_counts_follow_random_writes<S: Store>(db: &S) -> Check {
+    let x = site(db).await?;
+    let tags = [x.tag_a, x.tag_b, x.tag_c];
+    let series = [None, Some(x.series_s), Some(x.series_r)];
+    let langs = ["vi", "en", "fr"];
+    let mut rng = Lcg(0x5eed);
+    let mut next = |n: usize| rng.next(n);
+    // (id, last saved input, group, live: not trashed or deleted).
+    let mut posts: Vec<(PostId, SavePost, PostId, bool)> = Vec::new();
+    let mut mixed = false;
+    for step in 0..40 {
+        let what = if posts.is_empty() { 0 } else { next(6) };
+        let pick = if posts.is_empty() {
+            0
+        } else {
+            next(posts.len())
+        };
+        let label = match what {
+            // A new post, half of them a translation of an existing group.
+            0 | 1 => {
+                let lang = langs[next(langs.len())];
+                let group = (what == 1 && !posts.is_empty())
+                    .then(|| posts[pick].2)
+                    .filter(|g| {
+                        !posts
+                            .iter()
+                            .any(|(_, p, pg, live)| *live && pg == g && p.lang == lang)
+                    });
+                let mut p = draft(&x, lang, &format!("r{step}"), Vec::new(), series[next(3)]);
+                p.tag_ids = tags.iter().copied().filter(|_| next(2) == 0).collect();
+                p.translation_group = group;
+                if next(3) > 0 {
+                    p.status = PostStatus::Published;
+                    p.published_at = Some(T0 + i64::from(step));
+                }
+                let id = save(db, p.clone()).await?;
+                posts.push((id, p, group.unwrap_or(id), true));
+                format!("create {lang} in group {group:?}")
+            }
+            _ if !posts[pick].3 => "skip a gone post".to_owned(),
+            2 => {
+                let (id, p, ..) = posts[pick].clone();
+                let keep: Vec<TagId> = tags.iter().copied().filter(|_| next(2) == 0).collect();
+                posts[pick].1 = edit(db, id, p, |p| p.tag_ids = keep).await?;
+                "retag".to_owned()
+            }
+            3 => {
+                let (id, p, ..) = posts[pick].clone();
+                let (status, at) = if p.status == PostStatus::Published {
+                    (PostStatus::Draft, None)
+                } else {
+                    (PostStatus::Published, Some(T0 + i64::from(step)))
+                };
+                posts[pick].1 = resave(db, id, p, status, at).await?;
+                format!("to {status:?}")
+            }
+            4 => {
+                let (id, p, group, _) = posts[pick].clone();
+                let lang = langs[next(langs.len())];
+                let taken = posts
+                    .iter()
+                    .any(|(o, q, g, live)| *live && *o != id && *g == group && q.lang == lang);
+                let series_id = series[next(3)];
+                posts[pick].1 = edit(db, id, p, |p| {
+                    if !taken {
+                        lang.clone_into(&mut p.lang);
+                    }
+                    p.series_id = series_id;
+                })
+                .await?;
+                "language or series".to_owned()
+            }
+            _ => {
+                let id = posts[pick].0;
+                ok("trash", db.trash_post(id, T0 + i64::from(step)).await)?;
+                if next(2) == 0 {
+                    ok("delete", db.delete_post(id).await)?;
+                }
+                posts[pick].3 = false;
+                "trash or delete".to_owned()
+            }
+        };
+        mixed |= agrees_with_listings(db, &format!("step {step} ({label})"), tags).await?;
+    }
+    // The sequence must reach the case the counts are about: a shown tag with fallbacks.
+    that("a tag page listed fallbacks beside its own posts", mixed)
 }

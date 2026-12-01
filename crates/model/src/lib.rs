@@ -148,6 +148,19 @@ stable_codes! {
         // D1 refused because the Free plan's daily row read or write limit is used up: every
         // query fails until 00:00 UTC. The error carries `resets_at` (ms, the next 00:00 UTC).
         DailyLimit => "store.daily_limit",
+        // A site-language change would write more D1 rows (its listing rebuild, estimated
+        // before any write) than the caller's daily budget (setting
+        // `api::WRITE_DAILY_ROWS_SETTING`) has left: nothing was saved. The error carries
+        // `estimated_rows`, `limit_rows`, `left_rows` and `resets_at`.
+        LanguagesOverBudget => "settings.languages_over_budget",
+        // A site-language change would write more D1 rows than the Free plan's day has left
+        // (`api::D1_FREE_DAILY_ROWS` minus what the write counters saw today): nothing was
+        // saved. Same numbers; `resets_at` only when the change fits in one day at all.
+        LanguagesOverD1 => "settings.languages_over_d1",
+        // A site-language change would read more D1 rows in its one settings statement (the
+        // listing rebuild) than `api::LANGUAGE_CHANGE_MAX_READS`: nothing was saved, and waiting
+        // does not help. The error carries `estimated_reads` and `limit_reads`.
+        LanguagesOverReads => "settings.languages_over_reads",
     }
 }
 
@@ -474,6 +487,15 @@ mod tests {
                 (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
                 (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
                 (ErrorCode::DailyLimit, "store.daily_limit"),
+                (
+                    ErrorCode::LanguagesOverBudget,
+                    "settings.languages_over_budget"
+                ),
+                (ErrorCode::LanguagesOverD1, "settings.languages_over_d1"),
+                (
+                    ErrorCode::LanguagesOverReads,
+                    "settings.languages_over_reads"
+                ),
             ]
         );
     }

@@ -52,6 +52,9 @@ export const ERROR_CODES = [
   "plugin.marker_failed",
   "plugin.cleanup_pending",
   "store.daily_limit",
+  "settings.languages_over_budget",
+  "settings.languages_over_d1",
+  "settings.languages_over_reads",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

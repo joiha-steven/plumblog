@@ -96,9 +96,9 @@ test("the tag index is alphabetical per language, accents folded, with counts", 
     rows(en.body),
     [
       ["/tag/an", "an", "1 post"],
-      ["/tag/zebra", "Zebra", "2 posts"],
+      ["/tag/zebra", "Zebra", "3 posts"],
     ],
-    "a draft and a page do not count",
+    "a draft and a page do not count; zebra's page lists e1, e2 and v1 (its own group's fallback)",
   );
   const vi = await text("/vi/tag");
   assert.equal(vi.status, 200, vi.body);
@@ -107,7 +107,7 @@ test("the tag index is alphabetical per language, accents folded, with counts", 
   assert.deepEqual(rows(vi.body), [
     ["/vi/tag/an-uong", "\u0103n u\u1ED1ng", "1 b\u00E0i"],
     ["/vi/tag/da-lat", "\u0110\u00E0 L\u1EA1t", "2 b\u00E0i"],
-    ["/vi/tag/zebra", "Zebra", "1 b\u00E0i"],
+    ["/vi/tag/zebra", "Zebra", "3 b\u00E0i"],
   ]);
   for (const html of [en.body, vi.body]) {
     assert.match(html, /hreflang="en" href="https:\/\/blog\.test\/tag"/);
