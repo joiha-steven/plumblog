@@ -48,6 +48,20 @@ const SLUG_CLASHES: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id, p.slug AS
              SELECT a.id AS c0, b.id AS c1 FROM r a CROSS JOIN r b \
                ON b.slug = a.slug AND b.id > a.id ORDER BY a.id, b.id LIMIT ?2";
 
+/// [`SLUG_CLASHES`] for a language whose `listing` rows are not what off will serve: the main
+/// language changed while off (`site_lang`), so the new one is frozen (rows as they were) or
+/// not built. Its posts and pages chosen from `posts` by the triggers' rule (the group's
+/// published post of its kind in ?1, else the smallest id): every published post once by
+/// index and a seek of its group, linear in the posts (about 2 reads a post).
+const SLUG_CLASHES_FROM_POSTS: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id, p.slug AS slug \
+               FROM posts p INDEXED BY posts_listing \
+               WHERE p.status = 'published' AND p.kind IN ('post', 'page') AND (p.lang = ?1 OR \
+                 NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+                  WHERE o.translation_group = p.translation_group AND o.status = 'published' \
+                  AND o.kind = p.kind AND (o.lang = ?1 OR o.id < p.id)))) \
+             SELECT a.id AS c0, b.id AS c1 FROM r a CROSS JOIN r b \
+               ON b.slug = a.slug AND b.id > a.id ORDER BY a.id, b.id LIMIT ?2";
+
 /// Listing counters of one language (`listing_counts`, migration 0019).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LangCounters {
@@ -168,14 +182,20 @@ impl D1Store {
     }
 
     /// 1 query: up to [`MAX_CLASHES`] pairs of posts listed in `lang` that share a slug
-    /// ([`SLUG_CLASHES`]), with the rows it read.
-    pub(crate) async fn slug_clashes(&self, lang: &str) -> Result<(Vec<[i64; 2]>, u64)> {
+    /// ([`SLUG_CLASHES`]; [`SLUG_CLASHES_FROM_POSTS`] when `from_posts`, `lang`'s listing not
+    /// being what off will serve), with the rows it read.
+    pub(crate) async fn slug_clashes(
+        &self,
+        lang: &str,
+        from_posts: bool,
+    ) -> Result<(Vec<[i64; 2]>, u64)> {
         let max = i64::try_from(MAX_CLASHES).unwrap_or(i64::MAX);
-        let s = self.stmt(
-            "lang_budget_slug_clashes",
-            SLUG_CLASHES,
-            &[text(lang), bound(max)],
-        )?;
+        let (what, sql) = if from_posts {
+            ("lang_budget_slug_clashes_posts", SLUG_CLASHES_FROM_POSTS)
+        } else {
+            ("lang_budget_slug_clashes", SLUG_CLASHES)
+        };
+        let s = self.stmt(what, sql, &[text(lang), bound(max)])?;
         let (rows, read) = self.read_counted(s).await?;
         Ok((
             rows.iter().map(|r| [int_at(r, 0), int_at(r, 1)]).collect(),
@@ -365,15 +385,59 @@ mod tests {
                (13, 'post', 13, 'de', 'e', 'published', 1, 1, 't', 'm', 'h', 1, 1);",
         )
         .unwrap();
-        let mut st = c.prepare(super::SLUG_CLASHES).unwrap();
-        let got: Vec<(i64, i64)> = st
-            .query_map(rusqlite::params!["en", 50], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
+        let got = clashes(&c, super::SLUG_CLASHES, "en");
         // Page 9 (de, alone) is served at `/c` like post 8; page 11 is a translation of page
         // 10 (en), so not served at `/d`; the draft page 12 never.
         assert_eq!(got, [(1, 5), (3, 4), (3, 6), (4, 6), (8, 9)]);
+        // Chosen from `posts`, the same pairs as from the listing rows.
+        assert_eq!(clashes(&c, super::SLUG_CLASHES_FROM_POSTS, "en"), got);
+    }
+
+    fn clashes(c: &rusqlite::Connection, sql: &str, lang: &str) -> Vec<(i64, i64)> {
+        let mut st = c.prepare(sql).unwrap();
+        st.query_map(rusqlite::params![lang, 50], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    /// A new main language while off changes which post of each group is served: group 1 has
+    /// en `a` and fr `x`, group 3 only en `x`. With en no clash; with fr, group 1 serves fr `x`
+    /// and group 3 falls back to en `x`. fr was never built, so only `posts` shows it.
+    #[test]
+    fn slug_clashes_from_posts_follow_a_new_main_language() {
+        let c = db();
+        c.execute_batch(
+            "DELETE FROM posts; \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at) VALUES \
+               (1, 'post', 1, 'en', 'a', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (2, 'post', 1, 'fr', 'x', 'published', 1, 1, 't', 'm', 'h', 1, 1), \
+               (3, 'post', 3, 'en', 'x', 'published', 1, 1, 't', 'm', 'h', 1, 1);",
+        )
+        .unwrap();
+        assert_eq!(clashes(&c, super::SLUG_CLASHES_FROM_POSTS, "en"), []);
+        assert_eq!(clashes(&c, super::SLUG_CLASHES_FROM_POSTS, "fr"), [(2, 3)]);
+        assert_eq!(
+            clashes(&c, super::SLUG_CLASHES, "fr"),
+            [],
+            "no fr listing rows"
+        );
+        let lines = plan(
+            &c,
+            &super::SLUG_CLASHES_FROM_POSTS
+                .replace("?1", "'fr'")
+                .replace("?2", "50"),
+        );
+        let all = lines.join("\n");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("SEARCH p USING INDEX posts_listing (status=? AND kind=?)")),
+            "{all}"
+        );
+        assert!(!lines.iter().any(|l| l.starts_with("SCAN p")), "{all}");
+        assert!(!all.contains("SCAN b"), "{all}");
     }
 
     /// The frozen-diff read: the published posts once by index, each group by seeks of

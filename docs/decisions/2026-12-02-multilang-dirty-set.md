@@ -42,11 +42,15 @@ cap refused, so a large site could not turn by_lang back on.
   changed or gone + 5.4 x tag rows new or changed + 17.1 x tag rows gone`, fitted on local D1
   (2,000 posts, three frozen languages, 0, 50 and 200 edits of each kind alone: within 2.1%).
   Untracked languages keep 0021's floor, bound and diff.
-- One save may use at most 40% of the Free plan's day (`api::LANGUAGE_CHANGE_DAY_SHARE_PCT`):
-  2,000,000 reads (`LANGUAGE_CHANGE_MAX_READS`, was 1,000,000) and, new, 40,000 writes
-  (`LANGUAGE_CHANGE_MAX_ROWS`), for the whole save, not per language, so the rest of the day
-  stays for the site. Refused with 429 `settings.languages_over_save` (renamed from
+- A `multilang` flip may use at most 40% of the Free plan's day
+  (`api::MULTILANG_FLIP_DAY_SHARE_PCT`): 2,000,000 reads (`MULTILANG_FLIP_MAX_READS`) and 40,000 writes (`MULTILANG_FLIP_MAX_ROWS`),
+  for the whole save, not per language: turning on lists every frozen language again in one
+  statement, and the rest of the day must stay for the site. A save that flips and also changes
+  the list is held to the flip caps. A `site_lang`/`site_languages` change keeps its limits
+  (`LANGUAGE_CHANGE_MAX_READS`, 1,000,000 reads; writes only by the day and the caller's cap),
+  so adding a language still works up to about 18,000 posts in pairs (a first version of this
+  decision put the 40% caps on every change, which stopped it at about 8,700). Either kind
+  over its limits is refused with 429 `settings.languages_over_save` (renamed from
   `settings.languages_over_reads`, which covered reads only; `estimated_reads`, `limit_reads`,
-  `estimated_rows`, `limit_rows`); the message says to add the languages back one at a time.
-  The day and per-token checks are unchanged. The write cap also bounds adding a language:
-  about 8,700 posts in pairs (was about 18,000, the Free day).
+  `estimated_rows`, `limit_rows`, the Free day for a list change); the message says to add the
+  languages back one at a time. The day and per-token checks are unchanged.

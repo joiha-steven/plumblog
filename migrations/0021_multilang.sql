@@ -28,7 +28,9 @@
 -- settings rows), and the smallest and largest language of published posts and of published
 -- pages (four seeks of posts_listing, never a scan of posts).
 -- Re-running by hand: the row exists, so nothing is written; the view and triggers are dropped
--- and made again the same.
+-- and made again the same. After 0022, rerun 0022 too: this puts back 0021's bodies of the
+-- three listing_langs_* triggers, which miss edits made while off (`blog` refuses to deploy
+-- until then, crates/cli/src/listing.rs check_triggers).
 -- Rollback: turn multilang to by_lang first (frozen languages are rebuilt), deploy a Worker
 -- from before this migration, then DROP the nine triggers and the view, run 0019's CREATE VIEW
 -- and its triggers again, DROP TABLE listing_frozen and DELETE FROM settings WHERE key =

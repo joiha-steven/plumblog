@@ -241,6 +241,36 @@ fn missing_triggers_stop_the_heal_with_their_names() {
     assert_eq!(count(&fake, "SELECT COUNT(*) AS n FROM listing_counts"), 0);
 }
 
+/// Running 0021 again by hand after 0022 puts back 0021's settings triggers under their
+/// names: present, but they miss edits made while off, so the check names them.
+#[test]
+fn settings_triggers_from_0021_after_0022_stop_the_heal() {
+    let fake = set_up();
+    site_of(|s| fake.exec(DB, s), 50);
+    fake.exec(
+        DB,
+        include_str!("../../../../migrations/0021_multilang.sql"),
+    );
+    let (r, batches, reqs) = sync(&fake, "0021 again");
+    let Err(e) = r else { panic!("{r:?}") };
+    assert!(
+        e.contains(
+            "MissingTriggers([\"listing_langs_insert\", \"listing_langs_update\", \
+             \"listing_langs_delete\"])"
+        ),
+        "{e}"
+    );
+    assert!(batches.is_empty());
+    assert_eq!(reqs, 1, "the check alone, nothing written");
+    // Running 0022 again too puts its bodies back.
+    fake.exec(
+        DB,
+        include_str!("../../../../migrations/0022_multilang_dirty.sql"),
+    );
+    let (r, _, _) = sync(&fake, "0022 again");
+    assert!(r.is_ok(), "{r:?}");
+}
+
 #[test]
 fn no_posts_is_three_requests() {
     let fake = set_up();

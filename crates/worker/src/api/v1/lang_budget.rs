@@ -91,6 +91,46 @@ pub struct Change {
     /// multilang is off after the save: a removed language is frozen (kept, 0 rows), not
     /// dropped (migration 0021).
     pub freezes: bool,
+    /// The save changes `multilang` (on or off): held to [`SaveLimits::FLIP`], whatever else
+    /// it changes.
+    pub flips: bool,
+}
+
+/// The most one save's listing rebuild may read and write (`rows`; `None`: no per-save cap,
+/// only the day's and the caller's, [`over`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveLimits {
+    pub reads: i64,
+    pub rows: Option<i64>,
+}
+
+impl SaveLimits {
+    /// A `site_lang`/`site_languages` change: the read bound of decision
+    /// 2026-12-01-language-change-budget, and writes held only to the day, so adding a
+    /// language works up to about 18,000 posts in pairs (`api::LANGUAGE_CHANGE_MAX_READS`).
+    pub const LIST: Self = Self {
+        reads: api::LANGUAGE_CHANGE_MAX_READS,
+        rows: None,
+    };
+    /// A `multilang` flip lists or freezes every other language in one statement: 40% of the
+    /// Free day (`api::MULTILANG_FLIP_MAX_READS`, `api::MULTILANG_FLIP_MAX_ROWS`).
+    pub const FLIP: Self = Self {
+        reads: api::MULTILANG_FLIP_MAX_READS,
+        rows: Some(api::MULTILANG_FLIP_MAX_ROWS),
+    };
+
+    /// The limits `ch` is held to.
+    #[must_use]
+    pub fn of(ch: &Change) -> Self {
+        if ch.flips { Self::FLIP } else { Self::LIST }
+    }
+
+    /// The write limit the refusal reports: a list change has none per save, so the most any
+    /// save may write, the Free day.
+    #[must_use]
+    pub fn reported_rows(self) -> i64 {
+        self.rows.unwrap_or(api::D1_FREE_DAILY_ROWS)
+    }
 }
 
 /// The stored rows once `key` becomes `value` (`None`: deleted).
@@ -118,6 +158,7 @@ pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Ch
     let next = after_save(stored, key, value);
     let after = langs(&next);
     let freezes = parse_settings(&next).multilang == Multilang::Off;
+    let flips = parse_settings(stored).multilang != parse_settings(&next).multilang;
     Change {
         added: after
             .iter()
@@ -130,6 +171,7 @@ pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Ch
             .cloned()
             .collect(),
         freezes,
+        flips,
     }
 }
 
@@ -257,15 +299,21 @@ pub fn floor_reads(
 /// is reserved and settled to the real rows after the request, so the diff (a read about as
 /// large as the rebuild's) would buy nothing.
 #[must_use]
-pub fn needs_diff(rows: i64, reads: i64, usage: &DayUsage, cap: Option<i64>) -> bool {
-    over_save(rows, reads) || over(rows, usage, cap).is_some()
+pub fn needs_diff(
+    rows: i64,
+    reads: i64,
+    limits: SaveLimits,
+    usage: &DayUsage,
+    cap: Option<i64>,
+) -> bool {
+    over_save(rows, reads, limits) || over(rows, usage, cap).is_some()
 }
 
-/// Whether one save would use more than its share of the Free plan's day
-/// (`api::LANGUAGE_CHANGE_MAX_READS`, `api::LANGUAGE_CHANGE_MAX_ROWS`), whatever is left today.
+/// Whether one save would read or write more than `limits` ([`SaveLimits::of`]), whatever is
+/// left today.
 #[must_use]
-pub fn over_save(rows: i64, reads: i64) -> bool {
-    reads > api::LANGUAGE_CHANGE_MAX_READS || rows > api::LANGUAGE_CHANGE_MAX_ROWS
+pub fn over_save(rows: i64, reads: i64, limits: SaveLimits) -> bool {
+    reads > limits.reads || limits.rows.is_some_and(|max| rows > max)
 }
 
 /// The limit a change passed, with its numbers.
@@ -311,7 +359,7 @@ fn cap_of(stored: &[(String, String)]) -> i64 {
 }
 
 /// Before `key` becomes `value` (`None`: deleted): refuses a site-language change whose
-/// listing rebuild would not fit in one save's share of the day or in what is left today,
+/// listing rebuild would not fit in what one save may ([`SaveLimits`]) or in what is left today,
 /// before any write. Costs 1 read for any `site_lang`/`site_languages` save and 2 more when the
 /// listed languages change, plus one per frozen language listed again (its diff: of its dirty
 /// groups when tracked, else about as large as its rebuild's reads); an allowed change by a
@@ -321,8 +369,8 @@ fn cap_of(stored: &[(String, String)]) -> i64 {
 /// # Errors
 ///
 /// `LanguagesOverSave` (with `estimated_reads`, `limit_reads`, `estimated_rows`, `limit_rows`)
-/// when the rebuild would read more than `api::LANGUAGE_CHANGE_MAX_READS` or write more than
-/// `api::LANGUAGE_CHANGE_MAX_ROWS`; `LanguagesOverD1` or `LanguagesOverBudget` (with
+/// when the rebuild would read or write more than [`SaveLimits::of`] the change;
+/// `LanguagesOverD1` or `LanguagesOverBudget` (with
 /// `estimated_rows`, `limit_rows`, `left_rows`, and `resets_at` when waiting helps); a storage
 /// error of the reads.
 pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> Result<()> {
@@ -342,8 +390,8 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         .filter(|(k, _)| k != api::WRITE_DAILY_ROWS_SETTING)
         .cloned()
         .collect();
-    if turns_off(&langs, key, value) {
-        read += refuse_slug_clashes(ctx, &parse_settings(&langs).lang).await?;
+    if let Some((main, from_posts)) = slug_check(&langs, key, value) {
+        read += refuse_slug_clashes(ctx, &main, from_posts).await?;
     }
     let ch = change(&langs, key, value);
     if ch.added.is_empty() && ch.removed.is_empty() {
@@ -352,16 +400,17 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
     let (counters, reference, r) = read_counters(ctx, &ch, &parse_settings(&langs).lang).await?;
     read += r;
     let caller = caller_key(p)?;
+    let limits = SaveLimits::of(&ch);
     // Reads first: no day helps, and nothing is reserved yet. An untracked frozen language's
     // rebuild reads its whole language whatever changed, so its diff (a read about as large)
     // is read only when that floor fits: the estimate's own read stays under the limit too.
     let floor = floor_reads(&ch, &reference, &counters);
-    if floor > api::LANGUAGE_CHANGE_MAX_READS {
+    if floor > limits.reads {
         let summary = format!(
             "added={:?} removed={:?} estimated_reads={floor} (before the diff) rows_read={read}",
             ch.added, ch.removed
         );
-        return Err(save_refused(ctx, p, (&caller, key, &summary), (0, floor), &ch).await);
+        return Err(save_refused(ctx, p, (&caller, key, &summary), (0, floor), limits, &ch).await);
     }
     let day = ctx.now.div_euclid(DAY_MS);
     let (usage, r) = ctx.store.day_usage(&caller, day).await?;
@@ -381,8 +430,10 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         usage.spent,
         usage.caller
     );
-    if over_save(rows, reads) {
-        return Err(save_refused(ctx, p, (&caller, key, &summary), (rows, reads), &ch).await);
+    if over_save(rows, reads, limits) {
+        return Err(
+            save_refused(ctx, p, (&caller, key, &summary), (rows, reads), limits, &ch).await,
+        );
     }
     let mut refused = over(rows, &usage, cap);
     if refused.is_none()
@@ -460,10 +511,11 @@ async fn estimates(
     usage: &DayUsage,
     cap: Option<i64>,
 ) -> Result<(i64, i64, Vec<(String, FrozenDiff)>, u64)> {
+    let limits = SaveLimits::of(ch);
     let (mut diffs, mut read) = read_diffs(ctx, ch, counters, true).await?;
     let rows = estimate(ch, reference, counters, &diffs);
     let reads = estimate_reads(ch, reference, counters, &diffs);
-    if untracked_added(ch, counters).is_empty() || !needs_diff(rows, reads, usage, cap) {
+    if untracked_added(ch, counters).is_empty() || !needs_diff(rows, reads, limits, usage, cap) {
         return Ok((rows, reads, diffs, read));
     }
     let (full, r) = read_diffs(ctx, ch, counters, false).await?;
@@ -541,16 +593,42 @@ pub fn turns_off(stored: &[(String, String)], key: &str, value: Option<&str>) ->
         && parse_settings(&after_save(stored, key, value)).multilang == Multilang::Off
 }
 
-/// Off serves every listed post at `/<slug>`, and the posts listed then are the ones listed in
-/// the main language now (its `listing` rows): refuses the switch while two of them share a
-/// slug, naming the pairs. The rows read.
-async fn refuse_slug_clashes(ctx: &Ctx, lang: &str) -> Result<u64> {
-    let (pairs, read) = ctx.store.slug_clashes(lang).await?;
+/// The main language whose posts off will serve at `/<slug>`, when the save changes them:
+/// turning off (the main language's `listing` rows, `false`), or a new main language while
+/// off (`site_lang` set or deleted; its rows are frozen or missing, so chosen from `posts`,
+/// `true`). `None` when the slugs off serves stay the same.
+#[must_use]
+pub fn slug_check(
+    stored: &[(String, String)],
+    key: &str,
+    value: Option<&str>,
+) -> Option<(String, bool)> {
+    let before = parse_settings(stored);
+    if turns_off(stored, key, value) {
+        return Some((before.lang, false));
+    }
+    let after = parse_settings(&after_save(stored, key, value));
+    (before.multilang == Multilang::Off
+        && after.multilang == Multilang::Off
+        && after.lang != before.lang)
+        .then_some((after.lang, true))
+}
+
+/// Off serves every listed post at `/<slug>`, one per group, the one in the main language
+/// (`lang`) else its original: refuses the save while two of them share a slug, naming the
+/// pairs. The rows read.
+async fn refuse_slug_clashes(ctx: &Ctx, lang: &str, from_posts: bool) -> Result<u64> {
+    let (pairs, read) = ctx.store.slug_clashes(lang, from_posts).await?;
     if pairs.is_empty() {
         return Ok(read);
     }
+    let what = if from_posts {
+        "site_lang while off"
+    } else {
+        "multilang off"
+    };
     worker::console_log!(
-        "[{}] multilang off refused {}: {} pairs listed in {lang} share a slug {pairs:?} rows_read={read}",
+        "[{}] {what} refused {}: {} pairs listed in {lang} share a slug {pairs:?} rows_read={read}",
         ctx.request_id.as_str(),
         ErrorCode::MultilangSlugClash.as_str(),
         pairs.len()
@@ -558,7 +636,7 @@ async fn refuse_slug_clashes(ctx: &Ctx, lang: &str) -> Result<u64> {
     Err(Error::new(
         ErrorCode::MultilangSlugClash,
         format!(
-            "multilang off: {} pairs of posts listed in {lang} share a slug (first {:?})",
+            "{what}: {} pairs of posts listed in {lang} share a slug (first {:?})",
             pairs.len(),
             pairs[0]
         ),
@@ -566,7 +644,7 @@ async fn refuse_slug_clashes(ctx: &Ctx, lang: &str) -> Result<u64> {
     .with_pairs("clashes", pairs))
 }
 
-/// The refusal of a change whose rebuild reads or writes more than one save may (`rows`,
+/// The refusal of a change whose rebuild reads or writes more than `limits` (`rows`,
 /// `reads`: the estimate; `rows` 0 when refused on the reads' floor, before the diff), logged
 /// like the others (`summary`: the numbers for the Worker log).
 async fn save_refused(
@@ -574,6 +652,7 @@ async fn save_refused(
     p: &Principal,
     (caller, key, summary): (&str, &str, &str),
     (rows, reads): (i64, i64),
+    limits: SaveLimits,
     ch: &Change,
 ) -> Error {
     worker::console_log!(
@@ -583,23 +662,28 @@ async fn save_refused(
     );
     let o = Over {
         code: ErrorCode::LanguagesOverSave,
-        limit: api::LANGUAGE_CHANGE_MAX_READS,
-        left: api::LANGUAGE_CHANGE_MAX_READS,
+        limit: limits.reads,
+        left: limits.reads,
     };
     log(ctx, p, caller, &o, reads, ch).await;
+    over_save_error(key, (rows, reads), limits)
+}
+
+/// The `LanguagesOverSave` error of a change estimated at `rows` written and `reads` read.
+fn over_save_error(key: &str, (rows, reads): (i64, i64), limits: SaveLimits) -> Error {
     Error::new(
-        o.code,
+        ErrorCode::LanguagesOverSave,
         format!(
             "{key}: the listing rebuild reads about {reads} and writes about {rows} D1 rows, more \
              than one save may ({} reads, {} rows)",
-            api::LANGUAGE_CHANGE_MAX_READS,
-            api::LANGUAGE_CHANGE_MAX_ROWS
+            limits.reads,
+            limits.reported_rows()
         ),
     )
     .with_number("estimated_reads", reads)
-    .with_number("limit_reads", api::LANGUAGE_CHANGE_MAX_READS)
+    .with_number("limit_reads", limits.reads)
     .with_number("estimated_rows", rows)
-    .with_number("limit_rows", api::LANGUAGE_CHANGE_MAX_ROWS)
+    .with_number("limit_rows", limits.reported_rows())
 }
 
 /// One `api.limit_refused` entry with the numbers, at most once a minute per caller (like
@@ -622,6 +706,7 @@ async fn log(ctx: &Ctx, p: &Principal, caller: &str, o: &Over, rows: i64, ch: &C
     // `rows`: reads for the read limit, writes for the others.
     let (limit, unit) = match o.code {
         ErrorCode::LanguagesOverD1 => ("d1_free_daily_rows", "rows"),
+        ErrorCode::LanguagesOverSave if ch.flips => ("multilang_flip_max_reads", "reads"),
         ErrorCode::LanguagesOverSave => ("language_change_max_reads", "reads"),
         _ => (api::WRITE_DAILY_ROWS_SETTING, "rows"),
     };
@@ -834,34 +919,39 @@ mod tests {
         let counters = vec![("fr".to_owned(), frozen)];
         let rows = estimate(&add, &FR, &counters, &[]);
         let reads = estimate_reads(&add, &FR, &counters, &[]);
-        assert!(!over_save(rows, reads), "{rows} {reads}");
+        let flip = SaveLimits::of(&add);
+        assert_eq!(flip, SaveLimits::FLIP);
+        assert!(!over_save(rows, reads, flip), "{rows} {reads}");
         assert!(
-            !needs_diff(rows, reads, &usage(0, None), None),
+            !needs_diff(rows, reads, flip, &usage(0, None), None),
             "fits: skipped"
         );
         assert!(!needs_diff(
             rows,
             reads,
+            flip,
             &usage(0, Some(0)),
             Some(1_000_000)
         ));
         assert!(
-            needs_diff(rows, reads, &usage(0, Some(20_000)), Some(25_000)),
+            needs_diff(rows, reads, flip, &usage(0, Some(20_000)), Some(25_000)),
             "a token"
         );
         assert!(
-            needs_diff(rows, reads, &usage(100_000 - rows + 1, None), None),
+            needs_diff(rows, reads, flip, &usage(100_000 - rows + 1, None), None),
             "D1's day"
         );
         assert!(needs_diff(
             1,
-            api::LANGUAGE_CHANGE_MAX_READS + 1,
+            api::MULTILANG_FLIP_MAX_READS + 1,
+            flip,
             &usage(0, None),
             None
         ));
         assert!(needs_diff(
-            api::LANGUAGE_CHANGE_MAX_ROWS + 1,
+            api::MULTILANG_FLIP_MAX_ROWS + 1,
             1,
+            flip,
             &usage(0, None),
             None
         ));
@@ -924,7 +1014,7 @@ mod tests {
         assert!(floor_reads(&add, &FR, &counters) > 10 * at(1, 0).1);
     }
 
-    /// Only `by_lang` -> off checks slugs: not a save that stays on or off, not other keys.
+    /// While on, only `by_lang` -> off checks slugs: not a save that stays on, not other keys.
     #[test]
     fn only_turning_off_checks_slugs() {
         let on = rows(&[("multilang", r#""by_lang""#)]);
@@ -934,6 +1024,36 @@ mod tests {
         assert!(!turns_off(&on, "site_languages", None));
         assert!(!turns_off(&[], "multilang", Some(r#""off""#)));
         assert!(!turns_off(&[], "multilang", None));
+        assert_eq!(
+            slug_check(&on, "multilang", Some(r#""off""#)),
+            Some(("en".to_owned(), false))
+        );
+        assert_eq!(slug_check(&on, "site_lang", Some(r#""fr""#)), None, "on");
+    }
+
+    /// While off, a new main language changes which post of each group is served: checked,
+    /// from `posts`; the same language, other keys, or a change while on are not.
+    #[test]
+    fn a_new_main_language_while_off_checks_slugs() {
+        let off = rows(&[
+            ("site_lang", r#""en""#),
+            ("site_languages", r#"["en","fr"]"#),
+            ("multilang", r#""off""#),
+        ]);
+        assert_eq!(
+            slug_check(&off, "site_lang", Some(r#""fr""#)),
+            Some(("fr".to_owned(), true))
+        );
+        assert_eq!(slug_check(&off, "site_lang", Some(r#""en""#)), None);
+        assert_eq!(slug_check(&off, "site_languages", None), None);
+        assert_eq!(slug_check(&off, "multilang", Some(r#""off""#)), None);
+        assert_eq!(slug_check(&off, "multilang", Some(r#""by_lang""#)), None);
+        // Deleting `site_lang` makes en the main language again.
+        let off_fr = after_save(&off, "site_lang", Some(r#""fr""#));
+        assert_eq!(
+            slug_check(&off_fr, "site_lang", None),
+            Some(("en".to_owned(), true))
+        );
     }
 
     /// The 2,000-post fixture of tools/worker-test/listing-cost.test.mjs (1,000 groups, every
@@ -960,6 +1080,7 @@ mod tests {
             added: vec![],
             removed: langs(&["fr"]),
             freezes: false,
+            flips: false,
         };
         let counters = vec![("fr".to_owned(), FR)];
         assert_eq!(
@@ -970,6 +1091,7 @@ mod tests {
             added: langs(&["fr"]),
             removed: vec![],
             freezes: false,
+            flips: false,
         };
         assert_eq!(estimate(&add, &FR, &[], &[]), add_rows(&FR) + SAVE_ROWS);
         // A language the triggers skip costs nothing: built already, or never built.
@@ -978,8 +1100,8 @@ mod tests {
     }
 
     /// Reads grow with the site, one term per row kind the rebuild touches; only an added
-    /// language that is not built yet costs any. The bound refuses a site between 40 and 50
-    /// times the fixture.
+    /// language that is not built yet costs any. A list change's bound refuses a site between
+    /// 40 and 50 times the fixture.
     #[test]
     fn the_read_estimate_is_linear_and_bounded() {
         assert_eq!(
@@ -990,6 +1112,7 @@ mod tests {
             added: langs(&["fr", "de"]),
             removed: langs(&["vi"]),
             freezes: false,
+            flips: false,
         };
         assert_eq!(estimate_reads(&add, &FR, &[], &[]), 2 * add_reads(&FR));
         let built = vec![("fr".to_owned(), FR)];
@@ -1001,8 +1124,143 @@ mod tests {
             site_posts: FR.site_posts * k,
             ..FR
         };
-        assert!(add_reads(&scaled(80)) <= api::LANGUAGE_CHANGE_MAX_READS);
-        assert!(add_reads(&scaled(101)) > api::LANGUAGE_CHANGE_MAX_READS);
+        let list = SaveLimits::LIST;
+        assert!(!over_save(1, add_reads(&scaled(40)), list));
+        assert!(over_save(1, add_reads(&scaled(50)), list));
+    }
+
+    /// 10,000 posts in pairs (5,000 groups), 3 tags a post.
+    const PAIRS_10K: LangCounters = LangCounters {
+        built: true,
+        listed: 5_000,
+        in_series: 1_000,
+        tag_rows: 15_000,
+        authors: 1,
+        series: 2,
+        tags: 50,
+        site_posts: 10_000,
+        frozen: false,
+        tracked: false,
+        dirty_groups: 0,
+    };
+
+    /// Adding a language keeps the limits it had before the flip caps (decision
+    /// 2026-12-02-multilang-dirty-set): at 10,000 posts in pairs it writes more than a flip
+    /// may, and is still allowed on a fresh day; only the day and the caller's cap hold it.
+    #[test]
+    fn adding_a_language_is_not_held_to_the_flip_caps() {
+        let on = rows(&[
+            ("site_lang", r#""en""#),
+            ("site_languages", r#"["en","vi"]"#),
+            ("multilang", r#""by_lang""#),
+        ]);
+        let built = vec![("en".to_owned(), PAIRS_10K), ("vi".to_owned(), PAIRS_10K)];
+        for (key, value) in [
+            ("site_languages", r#"["en","vi","fr"]"#),
+            ("site_lang", r#""fr""#),
+        ] {
+            let add = change(&on, key, Some(value));
+            assert_eq!((&add.added, add.flips), (&langs(&["fr"]), false), "{key}");
+            let limits = SaveLimits::of(&add);
+            assert_eq!(limits, SaveLimits::LIST);
+            let rows = estimate(&add, &PAIRS_10K, &built, &[]);
+            let reads = estimate_reads(&add, &PAIRS_10K, &built, &[]);
+            assert!(
+                rows > api::MULTILANG_FLIP_MAX_ROWS,
+                "{rows}: proves the split"
+            );
+            assert!(over_save(rows, reads, SaveLimits::FLIP));
+            assert!(!over_save(rows, reads, limits), "{rows} {reads}");
+            let fresh = DayUsage {
+                spent: 0,
+                caller: None,
+            };
+            assert_eq!(over(rows, &fresh, None), None, "the owner on a fresh day");
+            assert!(!needs_diff(rows, reads, limits, &fresh, None));
+            // The day still holds it.
+            let late = DayUsage {
+                spent: api::D1_FREE_DAILY_ROWS - rows + 1,
+                caller: None,
+            };
+            assert_eq!(
+                over(rows, &late, None).map(|o| o.code),
+                Some(ErrorCode::LanguagesOverD1)
+            );
+        }
+        // The old read bound still refuses, with the Free day as the write limit reported.
+        assert!(over_save(
+            1,
+            api::LANGUAGE_CHANGE_MAX_READS + 1,
+            SaveLimits::LIST
+        ));
+        assert!(
+            !over_save(i64::MAX, 1, SaveLimits::LIST),
+            "no per-save write cap"
+        );
+        let e = over_save_error("site_languages", (1, 1_000_001), SaveLimits::LIST);
+        assert_eq!(
+            e.numbers,
+            vec![
+                ("estimated_reads", 1_000_001),
+                ("limit_reads", 1_000_000),
+                ("estimated_rows", 1),
+                ("limit_rows", 100_000)
+            ]
+        );
+    }
+
+    /// A flip that would write more than 40% of the Free day is refused with
+    /// `settings.languages_over_save`, even when the day has room.
+    #[test]
+    fn a_flip_over_its_caps_is_refused() {
+        let off = rows(&[
+            ("site_lang", r#""en""#),
+            ("site_languages", r#"["en","fr"]"#),
+            ("multilang", r#""off""#),
+        ]);
+        // On, off and a delete flip; the same mode does not.
+        let by_lang = rows(&[
+            ("site_languages", r#"["en","fr"]"#),
+            ("multilang", r#""by_lang""#),
+        ]);
+        assert!(change(&by_lang, "multilang", Some(r#""off""#)).flips);
+        assert!(change(&by_lang, "multilang", None).flips);
+        assert!(!change(&by_lang, "multilang", Some(r#""by_lang""#)).flips);
+        let on = change(&off, "multilang", Some(r#""by_lang""#));
+        assert!(on.flips);
+        let limits = SaveLimits::of(&on);
+        assert_eq!(limits, SaveLimits::FLIP);
+        assert_eq!(
+            (limits.reads, limits.rows),
+            (2_000_000, Some(40_000)),
+            "40% of the Free day"
+        );
+        // fr was never built: its build from the reference.
+        let built = vec![("en".to_owned(), PAIRS_10K)];
+        let rows = estimate(&on, &PAIRS_10K, &built, &[]);
+        let reads = estimate_reads(&on, &PAIRS_10K, &built, &[]);
+        assert!(rows > 40_000 && reads < 2_000_000, "{rows} {reads}");
+        assert!(over_save(rows, reads, limits));
+        let fresh = DayUsage {
+            spent: 0,
+            caller: None,
+        };
+        assert_eq!(
+            over(rows, &fresh, None),
+            None,
+            "the day alone would allow it"
+        );
+        let e = over_save_error("multilang", (rows, reads), limits);
+        assert_eq!(e.code.as_str(), "settings.languages_over_save");
+        assert_eq!(
+            e.numbers,
+            vec![
+                ("estimated_reads", reads),
+                ("limit_reads", 2_000_000),
+                ("estimated_rows", rows),
+                ("limit_rows", 40_000)
+            ]
+        );
     }
 
     #[test]

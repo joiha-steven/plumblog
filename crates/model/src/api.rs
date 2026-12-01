@@ -85,19 +85,25 @@ pub const DEFAULT_WRITE_DAILY_ROWS: i64 = 25_000;
 pub const D1_FREE_DAILY_ROWS: i64 = 100_000;
 /// D1 rows the Free plan lets an account read in a UTC day (Cloudflare D1 pricing).
 pub const D1_FREE_DAILY_READS: i64 = 5_000_000;
-/// The share of the Free plan's day, in percent, that one site-language change may use in its
-/// one settings statement (the listing rebuild, `crates/worker/src/api/v1/lang_budget.rs`):
-/// one save must leave most of the day to the site's other writes and readers, and a rebuild
-/// that big is better split (languages added back one at a time). Per save, not per language:
-/// a turn-on that lists three frozen languages is one statement.
-pub const LANGUAGE_CHANGE_DAY_SHARE_PCT: i64 = 40;
-/// D1 rows one site-language change may read: 40% of the Free day, 2,000,000; about 1.2 s of
-/// SQLite at the rate measured in decision 2026-12-01-language-change-budget, far below D1's
-/// 30 s per statement.
-pub const LANGUAGE_CHANGE_MAX_READS: i64 =
-    D1_FREE_DAILY_READS * LANGUAGE_CHANGE_DAY_SHARE_PCT / 100;
-/// D1 rows one site-language change may write: 40% of the Free day, 40,000.
-pub const LANGUAGE_CHANGE_MAX_ROWS: i64 = D1_FREE_DAILY_ROWS * LANGUAGE_CHANGE_DAY_SHARE_PCT / 100;
+/// D1 rows a `site_lang`/`site_languages` change (not a `multilang` flip) may read in its one
+/// settings statement (the listing rebuild, `crates/worker/src/api/v1/lang_budget.rs`): a fifth
+/// of the Free plan's 5 million reads a day, and about 0.6 s of SQLite at the rate measured in
+/// decision 2026-12-01-language-change-budget, far below D1's 30 s per statement. Its writes
+/// have no per-save cap, only the day's (`D1_FREE_DAILY_ROWS`) and the caller's: adding a
+/// language must keep working up to about 18,000 posts in pairs.
+pub const LANGUAGE_CHANGE_MAX_READS: i64 = 1_000_000;
+/// The share of the Free plan's day, in percent, that one `multilang` flip may use in its one
+/// settings statement (`crates/worker/src/api/v1/lang_budget.rs`): turning multilang on lists
+/// every frozen language again in one statement, so a site with several frozen languages could
+/// spend most of the day in one save; it must leave most of the day to the site's other writes
+/// and readers. Per save, not per language. A save that flips `multilang` is held to these
+/// caps whatever else it changes.
+pub const MULTILANG_FLIP_DAY_SHARE_PCT: i64 = 40;
+/// D1 rows one `multilang` flip may read: 40% of the Free day, 2,000,000; about 1.2 s of
+/// SQLite at the rate measured in decision 2026-12-01-language-change-budget.
+pub const MULTILANG_FLIP_MAX_READS: i64 = D1_FREE_DAILY_READS * MULTILANG_FLIP_DAY_SHARE_PCT / 100;
+/// D1 rows one `multilang` flip may write: 40% of the Free day, 40,000.
+pub const MULTILANG_FLIP_MAX_ROWS: i64 = D1_FREE_DAILY_ROWS * MULTILANG_FLIP_DAY_SHARE_PCT / 100;
 /// D1 rows a write under `write_daily_rows` reserves in its day before it runs, replaced by
 /// its real count after. About one draft save (26 to 42 rows measured, 2026-11-30): writes in
 /// flight together cannot all pass just under the cap, and a typical one passes it by a row or

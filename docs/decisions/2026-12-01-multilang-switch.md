@@ -40,7 +40,7 @@ refuses anything else (400 `settings.multilang_invalid`).
   `multilang-switch.test.mjs` holds them to 10% and 15% (as `lang-budget.test.mjs`).
   The counting read costs about what the rebuild reads, so it runs only when needed: first the
   rebuild's floor (its reads with nothing changed, from the counters) must be under
-  `api::LANGUAGE_CHANGE_MAX_READS` (else refused before any diff read); then each frozen
+  the flip's read limit (`api::MULTILANG_FLIP_MAX_READS` since 2026-12-02) (else refused before any diff read); then each frozen
   language's bound is tried (`bound_rows`: every wanted key new and every stored key gone at
   the native factors, wanted sizes from the main language; a changed row costs less than both);
   when the bound fits the day and the read limit it is reserved and settled to the real rows
@@ -58,6 +58,11 @@ refuses anything else (400 `settings.multilang_invalid`).
   at most 50) while two posts listed in the main language, or such a post and a published page
   chosen by the same rule, share a slug: off serves them all at `/<slug>`, so one would be
   unreachable. One read, linear in the groups and pages.
+- 2026-12-02 A `site_lang` change while off is refused the same way, for the new main language:
+  it changes which post of each group off serves (group G with en `a` and fr `x`, group H with
+  only en `x`: fine in en, two posts at `/x` in fr). That language's `listing` rows are frozen
+  or missing, so the pairs are chosen from `posts` by the triggers' rule (one read, about 2
+  rows per published post). `tools/worker-test/multilang-main-lang.test.mjs`.
 - No third "one site, every language mixed" mode: with listings showing each group once it would
   list exactly what off lists, so it would only be a second name for off.
 

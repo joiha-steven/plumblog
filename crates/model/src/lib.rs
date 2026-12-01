@@ -158,15 +158,18 @@ stable_codes! {
         // saved. Same numbers; `resets_at` only when the change fits in one day at all.
         LanguagesOverD1 => "settings.languages_over_d1",
         // A site-language change would read or write more D1 rows in its one settings
-        // statement (the listing rebuild) than one save may (`api::LANGUAGE_CHANGE_MAX_READS`,
-        // `api::LANGUAGE_CHANGE_MAX_ROWS`): nothing was saved, and waiting does not help; adding
+        // statement (the listing rebuild) than one save may (`api::LANGUAGE_CHANGE_MAX_READS`
+        // for a language list change; `api::MULTILANG_FLIP_MAX_READS`, `api::MULTILANG_FLIP_MAX_ROWS`
+        // for a `multilang` flip): nothing was saved, and waiting does not help; adding
         // the languages back one at a time does. The error carries `estimated_reads`,
-        // `limit_reads`, `estimated_rows` and `limit_rows`.
+        // `limit_reads`, `estimated_rows` and `limit_rows` (for a list change, which has no
+        // per-save write cap, the Free day: `api::D1_FREE_DAILY_ROWS`).
         LanguagesOverSave => "settings.languages_over_save",
         // A `multilang` value other than the JSON string "off" or "by_lang" (`api::Multilang`).
         MultilangInvalid => "settings.multilang_invalid",
-        // Turning `multilang` off was refused: two posts that would both be listed in the main
-        // language share a slug, and off serves every listed post at `/<slug>`. Nothing was
+        // Turning `multilang` off, or changing `site_lang` while off, was refused: two posts
+        // that would both be listed in the main language share a slug, and off serves every
+        // listed post at `/<slug>`. Nothing was
         // saved; the error carries `clashes`, pairs of post ids (rename one of each first).
         MultilangSlugClash => "settings.multilang_slug_clash",
     }

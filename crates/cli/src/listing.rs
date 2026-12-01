@@ -75,6 +75,15 @@ pub const DIRTY_TRIGGERS: [&str; 6] = [
     "listing_dirty_tag_update",
 ];
 
+/// The settings triggers 0022 creates again with bodies that keep `listing_dirty`: running
+/// 0021 again by hand after 0022 puts back 0021's bodies under the same names, which miss
+/// edits made while off, so [`check_triggers`] counts them missing then.
+const DIRTY_BODIES: [&str; 3] = [
+    "listing_langs_insert",
+    "listing_langs_update",
+    "listing_langs_delete",
+];
+
 /// The tables the triggers are on (the check reads them by table, see [`check_triggers`]).
 const TRIGGER_TABLES: &str = "'posts', 'post_tags', 'listing', 'tag_listing', 'tags', 'settings'";
 
@@ -271,7 +280,8 @@ pub fn plan_statements() -> Vec<(&'static str, String)> {
 }
 
 /// Fails with [`Error::MissingTriggers`] unless every trigger of [`TRIGGERS`] exists, and of
-/// [`DIRTY_TRIGGERS`] when `listing_dirty` does (0022 applied). 1 read.
+/// [`DIRTY_TRIGGERS`] when `listing_dirty` does (0022 applied), with [`DIRTY_BODIES`] then
+/// naming `listing_dirty` in their SQL (not 0021's bodies). 1 read.
 ///
 /// # Errors
 /// An API error, or the missing trigger names.
@@ -280,7 +290,7 @@ pub fn check_triggers(db: &Database) -> Result<(), Error> {
     // them looks like a write to anything that sorts requests by those words (the setup tests).
     let rows = db.rows(
         &format!(
-            "SELECT name FROM sqlite_master WHERE (type = 'trigger' \
+            "SELECT name, sql FROM sqlite_master WHERE (type = 'trigger' \
              AND tbl_name IN ({TRIGGER_TABLES})) OR (type = 'table' AND name = 'listing_dirty')"
         ),
         &[],
@@ -294,10 +304,20 @@ pub fn check_triggers(db: &Database) -> Result<(), Error> {
     } else {
         &[]
     };
+    let stale = |t: &str| {
+        !dirty.is_empty()
+            && DIRTY_BODIES.contains(&t)
+            && !rows.iter().any(|r| {
+                r.get("name").and_then(Value::as_str) == Some(t)
+                    && r.get("sql")
+                        .and_then(Value::as_str)
+                        .is_some_and(|q| q.contains("listing_dirty"))
+            })
+    };
     let missing: Vec<String> = TRIGGERS
         .iter()
         .chain(dirty)
-        .filter(|t| !found.contains(t))
+        .filter(|t| !found.contains(t) || stale(t))
         .map(|t| (*t).to_owned())
         .collect();
     if missing.is_empty() {
