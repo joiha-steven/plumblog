@@ -216,8 +216,9 @@ fn describe(g: Guard) -> String {
             .to_owned(),
         Guard::Comment => format!(
             "Turnstile, then a D1 count of {COMMENTS_PER_WINDOW} per address per {} minutes \
-             (only attempts with a valid token count), size caps; a garbage token still costs \
-             a siteverify fetch (#236)",
+             (only attempts with a valid token count), size caps; a malformed token is refused before any \
+             D1 read or fetch, but a well-shaped garbage token still costs one siteverify fetch \
+             (#236)",
             COMMENTS_WINDOW_MS / 60_000
         ),
         Guard::SessionOnly => "a signed-in session writes its own rows; no count (a login or \

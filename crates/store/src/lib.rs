@@ -30,7 +30,7 @@ mod webhooks;
 
 pub use auth::{
     ApiToken, Invite, InviteStore, NewInvite, NewPasskey, NewSession, NewToken, Passkey,
-    PasskeyStore, Proof, Session, SessionStore, TokenStore,
+    PasskeyStore, Proof, Session, SessionStore, TokenLookup, TokenStore,
 };
 pub use comments::{
     Actor, COUNT_CAP, Checked, Comment, CommentCounts, CommentStatus, CommentStore, Moderation,

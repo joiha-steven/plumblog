@@ -213,6 +213,19 @@ auth_size=0
 for f in $auth_files; do auth_size=$((auth_size + $(gz "$f"))); done
 echo "admin-build: auth ($(echo $auth_files | wc -w | tr -d ' ') files) gzip = $auth_size bytes (budget $AUTH_JS_BUDGET)"
 [ "$auth_size" -le "$AUTH_JS_BUDGET" ] || over+="auth $auth_size > $AUTH_JS_BUDGET; "
+# The editor frame (web/admin/src/editor/frame.ts) paints the post before the editor chunk: it must
+# fit the first round trip (one TCP window less headers) and import nothing outside the shell, or a
+# second round trip comes back (docs/decisions/2026-11-30-editor-frame.md).
+FRAME_JS_BUDGET=4130
+frame_file=$(node -e '
+  const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n"));
+  const f = Object.keys(m).filter((k) => /web\/admin\/src\/editor\/frame\.ts$/.test(m[k].entryPoint ?? ""));
+  if (f.length !== 1) throw new Error(`frame entry chunks: ${f.length}, expected 1`);
+  const extra = m[f[0]].imports.filter((i) => i.kind === "import-statement" && !shell.has(i.path)).map((i) => i.path);
+  if (extra.length) throw new Error(`the frame imports chunks outside the shell: ${extra.join(", ")}`);
+  console.log(f[0]);
+' "$PWD/$meta" "$shell_files") || fail "reading $meta for the editor frame (above)"
+check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 check_size "$out/app.css" "$CSS_BUDGET" "css"
 encoder_size=$(($(gz "$enc/$worker_name") + $(gz "$enc/$wasm_name")))
 echo "admin-build: encoder ($worker_name + $wasm_name) gzip = $encoder_size bytes (budget $ENCODER_BUDGET)"

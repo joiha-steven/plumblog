@@ -138,7 +138,8 @@ fn create_prints_a_token_that_authenticates_and_is_kept_nowhere() {
     assert_eq!(row["created_at"], NOW);
     assert_eq!(row["expires_at"], Value::Null);
     assert_eq!(row["revoked_at"], Value::Null);
-    // The lookup the Worker makes for a Bearer token (crates/worker d1/auth.rs find_token).
+    // A "token is live" check: the conditions the Worker's Bearer lookup requires
+    // (crates/worker d1/auth.rs `lookup_token`, which reads them in one CASE query).
     let found = fake.sql(
         DB,
         &format!(

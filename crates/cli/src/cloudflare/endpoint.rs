@@ -86,6 +86,9 @@ pub enum Auth {
     ApiToken,
     /// The short-lived JWT from an assets upload session; the API token must not be sent.
     UploadJwt,
+    /// The site's read-only analytics token (`blog stats connect` checks it before storing
+    /// it); the API token must not be sent, or a broad token would pass the check.
+    StatsRead,
 }
 
 /// One row of the table.
@@ -249,6 +252,11 @@ endpoints! {
     DomainAttach => Put "/accounts/{account_id}/workers/domains", Some(WorkersScriptsEdit),
         ApiToken, key!("cli.call.domain_attach"),
         "https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/";
+    // The body is the SQL text and the reply its rows, not the envelope; authorized by the
+    // read token (Account Analytics Read), so it adds nothing to the API token's permissions.
+    AnalyticsSql => Post "/accounts/{account_id}/analytics_engine/sql", None, StatsRead,
+        key!("cli.call.analytics_sql"),
+        "https://developers.cloudflare.com/analytics/analytics-engine/sql-api/";
     ZonesList => Get "/zones", Some(ZoneRead), ApiToken, key!("cli.call.zones_list"),
         "https://developers.cloudflare.com/api/resources/zones/methods/list/";
 

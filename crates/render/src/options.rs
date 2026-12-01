@@ -144,6 +144,9 @@ pub(crate) struct Choice {
     /// Theme styles: one stylesheet shipped after `style.css` when this value is chosen.
     #[serde(skip_serializing)]
     pub css: Option<String>,
+    /// Theme styles: the `sizes` of images while this value is chosen, replacing `image_sizes`.
+    #[serde(skip_serializing)]
+    pub sizes: Option<String>,
     /// Not offered to owners; a stored draft value falls back to the default.
     #[serde(default, skip_serializing)]
     pub draft: bool,
@@ -217,6 +220,15 @@ pub(crate) enum Owner<'a> {
     Plugin,
 }
 
+/// A choice's `sizes`: theme-only and not blank.
+fn check_sizes(c: &Choice, plugin: bool) -> Result<(), String> {
+    match c.sizes.as_deref() {
+        Some(s) if s.trim().is_empty() => Err(format!("choice {:?} has an empty sizes", c.value)),
+        Some(_) if plugin => Err("plugin choices cannot set sizes".to_owned()),
+        _ => Ok(()),
+    }
+}
+
 impl Schema {
     /// Checks every declaration: `file` names the manifest in errors, `strings` is the
     /// owner's English locale (labels and help must exist there).
@@ -269,6 +281,8 @@ impl Schema {
                 FieldType::Choice => {
                     let mut seen = BTreeSet::new();
                     for c in &d.choices {
+                        check_sizes(c, matches!(owner, Owner::Plugin))
+                            .map_err(|e| format!("{file}: {at}: {e}"))?;
                         key_exists(&format!("{at}.choices {:?} label", c.value), &c.label)?;
                         if !seen.insert(c.value.as_str()) {
                             return Err(format!("{file}: {at}: choice {:?} twice", c.value));
@@ -642,7 +656,9 @@ pub fn reference() -> String {
         if t == FieldType::Choice {
             o.push_str(
                 "Each choice: `value`, `label` (locale key), `draft` (not offered), and in a \
-                 theme `css` (a stylesheet shipped after `style.css` when chosen).\n",
+                 theme `css` (a stylesheet shipped after `style.css` when chosen) and `sizes` (the \
+                 images' `sizes` while chosen, replacing `image_sizes`; with two such options \
+                 the later key in alphabetical order wins).\n",
             );
         }
     }
