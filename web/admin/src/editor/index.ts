@@ -275,7 +275,6 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   // The frame's last scroll and click, taken at the swap (the awaits above can take a while).
   // Used only if the frame showed the text this editor opens with: otherwise its offsets point at other words.
   const left = o.start?.();
-  const from = left?.shown && left.shown.title === opening[0] && left.shown.body === opening[1] ? left : undefined;
   o.root.replaceChildren(root);
 
   /* ---------- modes and preview ---------- */
@@ -1406,7 +1405,10 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   pubBtn.addEventListener("click", () => loadPublish((m) => m.publishClick(host, pubBtn)));
   gear.addEventListener("click", () => loadPublish((m) => m.togglePanel(host)));
   pubState();
-  // Taken over from the frame: its scroll, and the caret where the writer clicked in it.
+  // Taken over from the frame: its scroll, and the caret where the writer clicked in it; only if
+  // the frame showed the text the editor now holds (CodeMirror's own doc: it turns \r\n into \n),
+  // otherwise its offsets point at other words.
+  const from = left?.shown && left.shown.title === titleIn.value && left.shown.body === view.state.doc.toString() ? left : undefined;
   if (from?.scroll) write.scrollTop = from.scroll;
   if (from?.title) titleIn.focus({ preventScroll: true });
   else if (from?.caret !== undefined) {

@@ -83,13 +83,29 @@ export async function openEditor(c: Ctx): Promise<void> {
 /** The draft the editor opens instead of the server copy; "unknown": the read failed or was too slow. */
 export type Local = { title: string; body: string } | "unknown" | undefined;
 
-// drafts.ts DB, VERSION, STORE and draftKey, repeated: that module is the editor's (see above).
+// drafts.ts DB, VERSION, STORE, draftKey and isDraft, repeated: that module is the editor's (see
+// above). tools/admin-test/editor-frame.test.mjs runs both isDrafts on the same cases.
 const DRAFT_WAIT = 300;
+
+/** drafts.ts `isDraft`: a record the editor would not read as a draft is not drawn as one. */
+export function isDraft(v: unknown): v is { title: string; body: string } {
+  const d = v as { title?: unknown; body?: unknown; base?: unknown; version?: unknown; rev?: unknown; savedAt?: unknown; meta?: unknown } | null;
+  return (
+    typeof d?.title === "string" &&
+    typeof d.body === "string" &&
+    (d.base === null || typeof d.base === "number") &&
+    (d.version === undefined || typeof d.version === "number") &&
+    typeof d.rev === "number" &&
+    typeof d.savedAt === "number" &&
+    (d.meta === undefined || (typeof d.meta === "object" && d.meta !== null))
+  );
+}
 
 /**
  * The local draft of the post being opened (`id`) or of the new post named by `?draft=`. Never
  * creates or upgrades the database: one that would be upgraded holds no draft. No IndexedDB at
- * all holds none either.
+ * all holds none either, nor one the browser refuses to open (private mode): the editor's
+ * `loadDraft` reads none then too. A failure after the open, or no answer in time, is unknown.
  */
 function readLocal(user: number, id: number | undefined): Promise<Local> {
   const newId = new URLSearchParams(location.search).get("draft") ?? "";
@@ -109,6 +125,10 @@ function readLocal(user: number, id: number | undefined): Promise<Local> {
       console.error(`admin editor frame: reading the local draft ${key} failed; drawing without body text`, e);
       end("unknown");
     };
+    const refused = (e: unknown) => {
+      console.error(`admin editor frame: opening the local drafts failed; drawing the server copy as the editor will`, e);
+      end(undefined);
+    };
     const timer = setTimeout(() => bad(new Error(`no answer within ${DRAFT_WAIT} ms`)), DRAFT_WAIT);
     try {
       let created = false;
@@ -117,7 +137,7 @@ function readLocal(user: number, id: number | undefined): Promise<Local> {
         created = true;
         req.transaction?.abort();
       };
-      req.onerror = () => (created ? end(undefined) : bad(req.error));
+      req.onerror = () => (created ? end(undefined) : refused(req.error));
       req.onsuccess = () => {
         db = req.result;
         if (done) return db.close();
@@ -128,9 +148,8 @@ function readLocal(user: number, id: number | undefined): Promise<Local> {
             const v: unknown = get.result;
             db?.close();
             if (v === undefined) return end(undefined);
-            const d = v as { title?: unknown; body?: unknown };
-            if (typeof d.title === "string" && typeof d.body === "string") end({ title: d.title, body: d.body });
-            else bad(new Error("a stored draft without text"));
+            // Not a draft to the editor, so none (drafts.ts loadDraft).
+            end(isDraft(v) ? { title: v.title, body: v.body } : undefined);
           };
         } catch (e) {
           db.close();
@@ -138,7 +157,7 @@ function readLocal(user: number, id: number | undefined): Promise<Local> {
         }
       };
     } catch (e) {
-      bad(e);
+      refused(e);
     }
   });
 }
@@ -230,8 +249,9 @@ const still = (cls: string, ...kids: Child[]): HTMLElement => h("button", { type
 export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: string, local?: Local): Frame {
   const lang = post?.lang ?? uiLang;
   const unknown = local === "unknown";
-  const title = typeof local === "object" ? local.title : (post?.title ?? "");
-  const body = typeof local === "object" ? local.body : unknown ? "" : (post?.markdown ?? "");
+  const title = typeof local === "object" ? local.title : unknown ? "" : (post?.title ?? "");
+  // CodeMirror's line breaks (\r\n and \r become \n): offsets here are offsets in its document.
+  const body = (typeof local === "object" ? local.body : unknown ? "" : (post?.markdown ?? "")).replace(/\r\n?/g, "\n");
   const width = document.documentElement.clientWidth;
   const phone = width < 600;
   const status = post?.status ?? "draft";
@@ -258,7 +278,7 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
 
   // Text, not a read-only textarea: that one still takes focus, a caret and a selection.
   // Named like the editor's title field, and read-only.
-  const titleIn = h("div", { class: "title-in fr-title", lang, role: "textbox", "aria-readonly": "true", "aria-label": t("admin.editor.title_label"), "data-placeholder": t("admin.editor.title_placeholder") }, title);
+  const titleIn = h("div", { class: "title-in fr-title", lang, role: "textbox", "aria-readonly": "true", "aria-label": t("admin.editor.title_label"), "data-placeholder": unknown ? "" : t("admin.editor.title_placeholder") }, title);
 
   // The body: CodeMirror's line boxes (.cm-line, styled by editor.css) in a box like .cm-content.
   const content = h("div", { class: "fr-content", lang });

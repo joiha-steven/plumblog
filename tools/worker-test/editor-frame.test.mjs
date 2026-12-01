@@ -73,6 +73,7 @@ before(async () => {
     ["typing", "Typing", "Before the editor."],
     ["long", "Long", LONG],
     ["chunk", "Chunk", "The chunk fails."],
+    ["plain", "Plain", "Before the editor."],
   ]) {
     const r = await api("POST", "/api/v1/posts", { lang: "en", slug, title, markdown });
     assert.equal(r.status, 201, JSON.stringify(r.json));
@@ -574,23 +575,95 @@ test("the frame's click is not carried when the editor opens other text than the
   }
 });
 
-test("a draft that cannot be read in time: the frame draws the title with no body text and no placeholder", async () => {
+test("a draft that cannot be read in time: the frame draws no title and no body text, and no placeholder", async () => {
+  const user = await userId();
+  const post = (await api("GET", `/api/v1/posts/${ids.plain}`)).json;
+  const draft = { title: "Draft title the server never saw", body: "Draft body.", base: post.updated_at, version: post.version, rev: 1, savedAt: Date.now() };
   const { context, page, release } = await heldPage(1440);
   try {
-    // The read never answers: whether a draft exists is not known.
+    // The frame's read never answers: whether a draft exists is not known.
     await page.addInitScript(() => {
       const open = indexedDB.open.bind(indexedDB);
-      let first = true; // the frame's read; the editor's own opens work
-      indexedDB.open = (...a) => (first ? ((first = false), {}) : open(...a));
+      let hang = location.pathname.includes("/posts/"); // the page that seeds opens normally
+      indexedDB.open = (...a) => (hang ? ((hang = false), {}) : open(...a));
     });
-    await page.goto(at(`/admin/posts/${ids.typing}`));
+    await page.goto(at("/admin/"));
+    await seedDraft(page, `${user}:post-${ids.plain}`, draft);
+    await page.goto(at(`/admin/posts/${ids.plain}`));
     await page.locator("[data-frame] .title-in").waitFor();
-    assert.equal((await frameText(page)).title, "Typing");
+    assert.equal((await frameText(page)).title, "", "no title that may be stale");
+    assert.equal(await page.locator("[data-frame] .title-in").getAttribute("data-placeholder"), "", "no title placeholder");
     assert.equal(await page.locator("[data-frame] .fr-content").textContent(), "", "no body text of the server copy");
     assert.equal(await page.locator("[data-frame] .cm-placeholder").count(), 0, "no placeholder");
-    await page.locator("[data-frame] .fr-content").click();
     release();
     await page.locator(".cm-content .cm-line").first().waitFor();
+    assert.equal(await page.locator(".title-in").first().inputValue(), draft.title);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a stored record the editor would not read as a draft is not drawn: the frame draws the server copy", async () => {
+  const user = await userId();
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at("/admin/"));
+    await seedDraft(page, `${user}:post-${ids.plain}`, { title: "Malformed", body: "No rev, no savedAt.", base: null });
+    await page.goto(at(`/admin/posts/${ids.plain}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    assert.equal((await frameText(page)).title, "Plain");
+    assert.deepEqual((await frameText(page)).lines, ["Before the editor."]);
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    assert.deepEqual(await editorText(page), ["Before the editor."]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("IndexedDB refused (private mode): the frame draws the server copy, as the editor reads no draft", async () => {
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.addInitScript(() => {
+      indexedDB.open = () => {
+        throw new DOMException("denied", "SecurityError");
+      };
+    });
+    await page.goto(at(`/admin/posts/${ids.plain}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    assert.equal((await frameText(page)).title, "Plain");
+    assert.deepEqual((await frameText(page)).lines, ["Before the editor."]);
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    assert.deepEqual(await editorText(page), ["Before the editor."]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a body with \\r\\n line ends: the click on line 3 lands at the same place in CodeMirror's document", async () => {
+  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `crlf-${T}`, title: "Crlf", markdown: "Line one here\r\nLine two here\r\nLine three has the click spot." });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at(`/admin/posts/${r.json.id}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    const spot = await page.evaluate(() => {
+      const line = [...document.querySelectorAll("[data-frame] .fr-content > .cm-line")].find((l) => l.textContent.startsWith("Line three"));
+      const rg = document.createRange();
+      rg.setStart(line.firstChild, 5);
+      rg.setEnd(line.firstChild, 6);
+      const b = rg.getBoundingClientRect();
+      return { x: b.left + 1, y: b.top + b.height / 2 };
+    });
+    await page.mouse.click(spot.x, spot.y);
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    await page.evaluate(() => new Promise((rf) => requestAnimationFrame(() => requestAnimationFrame(rf))));
+    const sel = await editorSelection(page);
+    assert.ok(sel.focused);
+    assert.ok(sel.line?.startsWith("Line three"), `caret line: ${sel.line}`);
+    assert.equal(sel.offset, 5, "the caret is 5 characters into line three");
   } finally {
     await context.close();
   }
