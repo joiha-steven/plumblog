@@ -118,8 +118,11 @@ img { max-width: 100%; height: auto; }
 .menu .i-close, .menu[open] .i-menu { display: none; }
 .menu:not([open]) .menu-panel { display: none; } /* Chrome keeps boxes for closed details content; nothing takes room or focus while closed */
 .menu[open] .i-close { display: block; }
-@keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
-.menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: 6px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--t-sm); animation: rise 180ms ease-out; }
+/* Popovers rise 4px over 180 ms but are opaque within 100 ms, so the page never shows through
+   them for more than a few frames. */
+@keyframes rise { from { transform: translateY(-4px); } }
+@keyframes appear { from { opacity: 0; } }
+.menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: 6px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--t-sm); animation: rise 180ms ease-out, appear 100ms linear; }
 .menu-panel > * + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--c-rule); }
 .menu-panel nav { gap: 2px; }
 .menu-panel nav { display: grid; }
@@ -282,7 +285,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 /* Search panel: a popover under the header, over the page so opening it moves nothing.
    Lined up with the text column; results come from the search page itself. */
 .site-head { position: relative; }
-.search-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); left: var(--gutter); right: var(--gutter); border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); overflow: hidden; animation: rise 180ms ease-out; }
+.search-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); left: var(--gutter); right: var(--gutter); border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); overflow: hidden; animation: rise 180ms ease-out, appear 100ms linear; }
 .search-panel[hidden] { display: none; }
 .search-bar { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-1) 0 var(--s-4); }
 .search-bar > svg { flex: none; width: 1.15em; height: 1.15em; color: var(--c-text-2); }

@@ -215,7 +215,7 @@ test("header menu: keyboard, Esc, outside click, one popover at a time", async (
     assert.deepEqual(await state(), { menu: false, search: true, focus: false }, "search closes the menu");
     await page.click(".menu > summary");
     const s = await state();
-    assert.equal(s.menu && !s.search, true, "the menu closes search");
+    assert.deepEqual(s, { menu: true, search: false, focus: true }, "the menu closes search; focus stays on the menu button");
   } finally {
     await page.close();
     await api("PUT", "/settings/site_languages", { value: ["vi"] });
