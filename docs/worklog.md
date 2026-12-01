@@ -30,6 +30,10 @@ Done:
   write limit is used up is 503 `store.daily_limit` with `Retry-After` and `resets_at`, and the admin
   says when to try again (reader's time zone). Matched on Cloudflare's documented text; the real
   error is not seen yet (drill step added to `throwaway-site`). Admin shell +145 B gzip.
+- **A repeated bad API token costs no database read (#237).** Each Worker instance remembers a
+  token refused for good (unknown, revoked, expired) for a minute, by its hash. A valid token and a
+  disabled user's token are never remembered, so revoking and re-enabling take effect at once.
+  Many different made-up tokens still cost one read each.
 - Open follow-ups:
   - Part 4: the read API (`GET /api/v1/stats`), the nightly rollup and the admin screen.
   - The drill in the `throwaway-site` skill: STATS on real Cloudflare, a real read-only token.
