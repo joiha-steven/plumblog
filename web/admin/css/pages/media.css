@@ -37,7 +37,11 @@
 .del-note[hidden] { display: none; }
 .lb-next svg { rotate: 180deg; }
 /* Wide: the details column is reserved even with nothing open, so the grid never changes width (#258). */
-@media (min-width: 1100px) { .media-layout { grid-template-columns: minmax(0, 1fr) var(--insp-w); } }
+/* Its rule runs the screen's height below the header whatever the column holds (it is sticky, so it stays in view as a long grid scrolls). */
+@media (min-width: 1100px) {
+  .media-layout { grid-template-columns: minmax(0, 1fr) var(--insp-w); }
+  .inspector { min-height: calc(100dvh - var(--head-h)); }
+}
 @media (max-width: 1099px) {
   .media-layout:not(.has-sel) .inspector { display: none; }
   .media-layout.has-sel .media-main { display: none; }

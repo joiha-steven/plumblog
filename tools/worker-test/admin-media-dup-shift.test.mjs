@@ -132,6 +132,18 @@ test("at 1440px the grid keeps its width whether a picture is open or not, and t
     await page.locator(".media .tile").first().click();
     await page.locator(".insp-card").waitFor();
     assert.equal(await gridW(), closed, "opening the details leaves the grid as it was");
+    // A grid taller than the screen, scrolled to its end: the sticky column's rule still runs from
+    // under the header to the bottom of the screen.
+    await page.locator(".main").evaluate((e) => e.scrollTo(0, e.scrollHeight));
+    await page.waitForTimeout(300);
+    const rule = await page.evaluate(() => {
+      const i = document.querySelector(".inspector").getBoundingClientRect();
+      const sc = document.querySelector(".main");
+      return { top: Math.round(i.top), bottom: Math.round(i.bottom), vh: innerHeight, scrolled: sc.scrollTop };
+    });
+    assert.ok(rule.scrolled > 0, "the grid scrolls at 1440 x 900");
+    assert.ok(rule.top <= 60 && rule.bottom >= rule.vh, `scrolled: rule ${rule.top}-${rule.bottom} px of ${rule.vh}`);
+    await page.locator(".main").evaluate((e) => e.scrollTo(0, 0));
     await page.keyboard.press("Escape");
     await page.locator(".insp-card").waitFor({ state: "detached" });
     assert.equal(await gridW(), closed, "closing it too");

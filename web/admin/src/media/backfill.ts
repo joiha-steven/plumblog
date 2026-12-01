@@ -22,6 +22,8 @@ export interface BackfillHost {
   place(panel: HTMLElement): void;
   /** A run and its result are rows here, so starting one shifts nothing. */
   tray: Tray;
+  /** Called after the panel shows or hides, so what goes below it can follow. */
+  changed?(): void;
 }
 
 interface Totals {
@@ -65,6 +67,7 @@ export function mountBackfill(host: BackfillHost): () => void {
   const show = (...rows: HTMLElement[]): void => {
     panel.replaceChildren(...rows);
     panel.hidden = rows.length === 0;
+    host.changed?.();
   };
 
   async function idle(): Promise<void> {

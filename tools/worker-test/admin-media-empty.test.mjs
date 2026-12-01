@@ -87,6 +87,18 @@ async function open(width, { scheme = "light", lang = "en" } = {}) {
   return { context, page, problems };
 }
 
+/** The details column's rule (its left border) reaches the bottom of the screen, and the page does not scroll for it. */
+async function assertFullRule(page, state) {
+  const m = await page.evaluate(() => {
+    const i = document.querySelector(".inspector").getBoundingClientRect();
+    const sc = document.querySelector(".main");
+    return { bottom: Math.round(i.bottom), vh: innerHeight, border: getComputedStyle(document.querySelector(".inspector")).borderInlineStartWidth, extra: sc.scrollHeight - sc.clientHeight };
+  });
+  assert.equal(m.border, "1px", `${state}: the column has its rule`);
+  assert.ok(m.bottom >= m.vh, `${state}: the rule stops at ${m.bottom} px of a ${m.vh} px screen`);
+  return m;
+}
+
 /** The element's text as a reader sees it: empty when it is hidden. */
 const seen = (page, sel) => page.locator(sel).evaluate((e) => (e.checkVisibility() ? e.innerText.trim() : ""));
 
@@ -117,6 +129,7 @@ for (const width of [1100, 1440]) {
       assert.equal(await seen(page, ".inspector"), "A picture's details show here.");
       const box = await page.locator(".inspector").boundingBox();
       assert.ok(box && box.width > 200, `the column is there (${box?.width} px wide)`);
+      await assertFullRule(page, "empty");
       // The drop hint lines up with the empty state's column, as it does below a grid.
       const drop = await page.locator(".drop-hint").boundingBox();
       const main = await page.locator(".media-main").boundingBox();
@@ -165,6 +178,12 @@ for (const width of [1100, 1440]) {
       assert.equal(total, 0, `layout shift ${total.toFixed(4)}: ${shifts.map((s) => `${s.value.toFixed(4)} ${s.moved}`).join("; ")}`);
       assert.equal(await mainW(), before, "the grid keeps its width");
       assert.equal(await seen(page, ".inspector"), "Pick a picture to see its details.");
+      await assertFullRule(page, "one picture");
+      // A short library does not make the page scroll for the column.
+      assert.equal(await page.locator(".main").evaluate((e) => e.scrollHeight - e.clientHeight), 0, "no scroll for one picture");
+      await page.locator(".media .tile").first().click();
+      await page.locator(".insp-card").waitFor();
+      await assertFullRule(page, "a picture open");
       assert.deepEqual(problems, []);
     } finally {
       await context.close();
