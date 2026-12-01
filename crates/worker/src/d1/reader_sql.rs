@@ -1695,6 +1695,8 @@ pub(super) mod plans {
                 ),
             ];
             for (name, sql, args) in cases {
+                // A reformatted query would make `before` a no-op and the test pass on nothing.
+                assert_ne!(before(&sql), sql, "{name}: the cover join was not stripped");
                 let (rows_before, was) = work(&c, &before(&sql), &args);
                 let (rows_after, now) = work(&c, &sql, &args);
                 assert_eq!((rows_before, rows_after), (10, 10), "{n} {name}");

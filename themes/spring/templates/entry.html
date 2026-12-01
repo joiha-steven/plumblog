@@ -17,7 +17,9 @@
       {%- if post.pinned %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
       <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
     {#- The post's cover, in the same sizes and formats as on the post page. `sizes` is the
-        writer thumb (6rem, 4.5rem on phones). alt is empty: the link is named by the title
+        writer thumb (6rem, 4.5rem on phones); one value is enough for the draft styles too
+        (book 8.5rem, magazine at most 10rem): the smallest stored size is 480w, which covers
+        10rem at 3x, so no style would pick a different file. alt is empty: the link is named by the title
         beside it, and the picture adds nothing to that name. Only the page's first row loads
         eagerly. #}
     {%- set img = post.cover if images else none %}

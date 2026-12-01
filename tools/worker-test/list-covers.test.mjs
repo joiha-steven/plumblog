@@ -99,10 +99,14 @@ after(async () => {
   await w?.stop();
 });
 
+/** The last `x-plumblog-cache` answer (hit or miss) per list page `rows` read. */
+const served = {};
+
 /** Each row of a list page: its slug and the markup of its picture ("" without one). */
 async function rows(path) {
   const res = await fetch(w.url + path);
   assert.equal(res.status, 200, path);
+  served[path] = res.headers.get("x-plumblog-cache");
   const html = await res.text();
   return [...html.matchAll(/<a class="entry[^"]*" href="\/([a-z]+)"[\s\S]*?<\/a>/g)].map((m) => ({
     slug: m[1],
@@ -144,10 +148,20 @@ test("a changed, resized or removed cover shows on every cached list page; one i
     }
     return Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, [...v].join(",")]));
   };
-  // Every page is cached after this read; each change below must still show everywhere.
   assert.deepEqual(await covers(), { a: String(bare), b: "none", c: String(sized) });
+  // Every page comes from the cache now (the write runs after the response, so poll), and
+  // after a cover change the next view of each is a miss showing the new cover: invalidation,
+  // not a first render.
+  for (const path of PAGES) {
+    for (let i = 0; i < 30 && served[path] !== "hit"; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      await rows(path);
+    }
+    assert.equal(served[path], "hit", `${path} never came from cache`);
+  }
   await setCover("a", sized);
   assert.deepEqual(await covers(), { a: String(sized), b: "none", c: String(sized) });
+  for (const path of PAGES) assert.equal(served[path], "miss", `${path}: the first view after a cover change`);
   await setCover("b", bare);
   assert.deepEqual(await covers(), { a: String(sized), b: String(bare), c: String(sized) });
   // New sizes for a cover in use bump the content version: b's image becomes a picture.
@@ -156,7 +170,11 @@ test("a changed, resized or removed cover shows on every cached list page; one i
     const b = (await rows(path)).find((r) => r.slug === "b");
     if (b) assert.match(b.thumb, /<picture><source type="image\/webp"/, path);
   }
-  assert.notEqual((await api("DELETE", `/api/v1/media/${bare}`)).status, 204, "a cover in use is not deleted");
+  const refused = await api("DELETE", `/api/v1/media/${bare}`);
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(refused.json.error, "store.conflict", refused.text);
+  // The in-use refusal names the posts that use it: here b alone.
+  assert.deepEqual(refused.json.posts, [posts.b.id], refused.text);
   await setCover("b", null);
   assert.deepEqual(await covers(), { a: String(sized), b: "none", c: String(sized) });
   assert.equal((await api("DELETE", `/api/v1/media/${bare}`)).status, 204);
