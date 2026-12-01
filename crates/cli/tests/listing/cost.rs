@@ -29,7 +29,10 @@ fn site(with_0019: bool) -> Connection {
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        assert_eq!(names.len(), plumblog_cli::listing::TRIGGERS.len());
+        assert_eq!(
+            names.len(),
+            plumblog_cli::listing::TRIGGERS.len() + plumblog_cli::listing::DIRTY_TRIGGERS.len()
+        );
         for n in names {
             conn.execute_batch(&format!("DROP TRIGGER {n}")).unwrap();
         }
@@ -219,14 +222,15 @@ fn listing_write_costs() {
         );
     }
     // A flip freezes (off) and thaws (on) vi and fr: their rows stay, so with no post changed
-    // in between it writes only the two frozen marks each way.
+    // in between it writes only the two frozen marks, their run rows (0022) and the dirty
+    // set's run row, each way.
     assert!(
-        extra("multilang by_lang -> off") <= 2,
+        extra("multilang by_lang -> off") <= 5,
         "{}",
         extra("multilang by_lang -> off")
     );
     assert!(
-        extra("multilang off -> by_lang") <= 2,
+        extra("multilang off -> by_lang") <= 5,
         "{}",
         extra("multilang off -> by_lang")
     );

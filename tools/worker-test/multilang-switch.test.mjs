@@ -1,7 +1,8 @@
 // The `multilang` setting through the real Worker and local D1 (migration 0021): only "off" or
 // "by_lang" is stored; by_lang -> off keeps every listing row and freezes the other languages
 // (nothing maintains or reads them; the main language lists each group once), off -> by_lang
-// makes them right as a diff, equal to a fresh build, and the stored `site_languages` never
+// makes them right as a diff of the groups changed while off (0022; whole when that set was
+// lost), equal to a fresh build, and the stored `site_languages` never
 // changes. Turning off is refused while two posts listed in
 // the main language share a slug (off serves them all at `/<slug>`), naming the pairs. A
 // writer may not change it. The budget guard's estimate of each flip (crates/worker/src/d1/
@@ -159,7 +160,8 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
   assert.equal(off.out.status, 204, off.out.raw);
   const offCost = assertEstimate(off.log, "multilang off, 600 posts");
   assert.deepEqual(tables(), built, "nothing dropped: vi and fr frozen");
-  assert.ok(offCost.written <= 4, `the setting, the version and two frozen marks: ${off.log}`);
+  assert.ok(offCost.written <= 7, `the setting, the version, two frozen marks, their runs and the run's start: ${off.log}`);
+  assert.deepEqual(w.query("SELECT grp FROM listing_dirty"), [{ grp: 0 }], "the dirty set starts empty, with its run");
   assert.deepEqual(w.query("SELECT lang FROM listing_frozen ORDER BY lang"), [{ lang: "fr" }, { lang: "vi" }]);
   assert.equal(rows("SELECT * FROM listing WHERE lang = 'en' ORDER BY grp"), enRows);
   assert.equal(rows("SELECT * FROM tag_listing WHERE lang = 'en' ORDER BY grp, tag_id"), enTags);
@@ -219,9 +221,12 @@ test("the reader follows: off serves the main language only", async () => {
     return out;
   };
   const clean = await outputs();
+  // Hand edits: the dirty set is emptied too (its run row with it), so turning on cannot
+  // trust it and rebuilds the frozen languages whole.
   w.exec(`UPDATE listing SET published_at = 0, post_id = 2 WHERE lang <> 'en';
     UPDATE tag_listing SET published_at = 0 WHERE lang <> 'en';
-    UPDATE listing_counts SET entries = entries + 50, native = native + 50 WHERE lang <> 'en';`);
+    UPDATE listing_counts SET entries = entries + 50, native = native + 50 WHERE lang <> 'en';
+    DELETE FROM listing_dirty;`);
   const dirty = await outputs();
   for (let i = 0; i < PATHS.length; i++) assert.equal(dirty[i], clean[i], PATHS[i]);
   assert.equal((await call("DELETE", "multilang")).status, 204, "deleting while off is no change");
@@ -242,7 +247,9 @@ test("turning on again costs what changed while off: the estimate holds D1's row
   };
   await flip("off", "multilang off again");
   const none = await flip("by_lang", "multilang on after 0 edits");
-  assert.ok(none.written <= 4, `the setting, the version and two marks: ${none.written}`);
+  assert.ok(none.written <= 7, `the setting, the version, two marks, their runs and the run's start: ${none.written}`);
+  // No edit, nothing read but the settings and the set: a full rebuild reads about 20,000.
+  assert.ok(none.read < 1_000, `turning on after no edit reads ${none.read} rows`);
   assert.deepEqual(tables(), built, "nothing to change");
 
   // 60 edits (10% of 600 posts): 15 titles (no listing row), 15 posts' tags swapped, 15 new
@@ -256,7 +263,9 @@ test("turning on again costs what changed while off: the estimate holds D1's row
       SELECT 9100 + i, 'post', 9100 + i, CASE WHEN i % 3 = 0 THEN 'vi' ELSE 'en' END, 'n' || i, 'published', ${T} + i, 1, 'New', 'Words.', '<p>Words.</p>', ${T}, ${T} FROM s;
     INSERT OR IGNORE INTO post_tags SELECT id, id % 20 + 1 FROM posts WHERE id BETWEEN 9101 AND 9115;
     UPDATE posts SET status = 'trashed', trashed_from = 'published' WHERE id BETWEEN 301 AND 315;`);
-  await flip("by_lang", "multilang on after 60 edits");
+  const sixty = await flip("by_lang", "multilang on after 60 edits");
+  assert.ok(sixty.read < 10_000, `60 edits read ${sixty.read} rows, not the whole languages`);
+  assert.equal(w.query("SELECT COUNT(*) AS n FROM listing_dirty")[0].n, 0, "the set is emptied");
   const diffed = tables();
   // The same edits on a fresh build: equal.
   w.exec(`DELETE FROM tag_listing; DELETE FROM listing; DELETE FROM listing_counts;
@@ -265,9 +274,9 @@ test("turning on again costs what changed while off: the estimate holds D1's row
   assert.deepEqual(diffed, tables(), "the diff equals a fresh build");
 });
 
-test("when the bound of turning on fits what is left, the diff is not read: the bound is reserved, then settled to the real rows", async () => {
+test("a lost dirty set: when the bound of turning on fits what is left, the diff is not read: the bound is reserved, then settled to the real rows", async () => {
   assert.equal((await call("PUT", "multilang", "off")).status, 204);
-  w.exec("UPDATE posts SET published_at = published_at + 3 WHERE id BETWEEN 401 AND 420");
+  w.exec("UPDATE posts SET published_at = published_at + 3 WHERE id BETWEEN 401 AND 420; DELETE FROM listing_dirty");
   leave(25_000);
   const { out, log } = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
   assert.equal(out.status, 204, out.raw);
@@ -285,6 +294,7 @@ test("when the bound of turning on fits what is left, the diff is not read: the 
   assert.ok(day < Number(est), `settled to the real rows: ${day} < ${est}`);
   // With 3,000 left the same bound does not fit, so the guard reads the diff.
   assert.equal((await call("PUT", "multilang", "off")).status, 204);
+  w.exec("DELETE FROM listing_dirty");
   leave(3_000);
   const again = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
   assert.equal(again.out.status, 204, again.out.raw);

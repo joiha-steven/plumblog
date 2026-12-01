@@ -5,7 +5,8 @@
 //! right after migrations on every deploy, setup and restore, fixes drift the triggers cannot
 //! see (a hand-edited dump, SQL run with the triggers dropped, REPLACE). Languages frozen by
 //! migration 0021 (`listing_frozen`, multilang off) are never read or written: their rows are
-//! made right when they are listed again.
+//! made right when they are listed again. Nor is 0022's set of groups changed while off
+//! (`listing_dirty`): the heal writes only the listing tables, which no capture trigger watches.
 //!
 //! Batched by translation group id: per [`BATCH`] groups one read (the batch's bounds and how
 //! many of its rows differ from the derivation), and only when some differ one heal request;
@@ -41,9 +42,9 @@ fn unfrozen(sql: &str, frozen: bool) -> String {
 /// Translation groups per request.
 pub const BATCH: usize = 500;
 
-/// The triggers of migration 0019 (0021 recreates the three `listing_langs_*` under the same
-/// names, also firing on `multilang`). Without any of them the listings drift on the next write,
-/// so `blog` stops rather than deploy over a database that lost them.
+/// The triggers of migration 0019 (0021 and 0022 recreate the three `listing_langs_*` under
+/// the same names, also firing on `multilang`). Without any of them the listings drift on the
+/// next write, so `blog` stops rather than deploy over a database that lost them.
 pub const TRIGGERS: [&str; 16] = [
     "listing_post_insert",
     "listing_post_delete",
@@ -61,6 +62,17 @@ pub const TRIGGERS: [&str; 16] = [
     "listing_langs_insert",
     "listing_langs_update",
     "listing_langs_delete",
+];
+
+/// Migration 0022's capture of the groups changed while multilang is off, required once its
+/// set (`listing_dirty`) exists: without them a frozen language listed again misses edits.
+pub const DIRTY_TRIGGERS: [&str; 6] = [
+    "listing_dirty_post_insert",
+    "listing_dirty_post_delete",
+    "listing_dirty_post_update",
+    "listing_dirty_tag_insert",
+    "listing_dirty_tag_delete",
+    "listing_dirty_tag_update",
 ];
 
 /// The tables the triggers are on (the check reads them by table, see [`check_triggers`]).
@@ -258,7 +270,8 @@ pub fn plan_statements() -> Vec<(&'static str, String)> {
     ]
 }
 
-/// Fails with [`Error::MissingTriggers`] unless every trigger of [`TRIGGERS`] exists. 1 read.
+/// Fails with [`Error::MissingTriggers`] unless every trigger of [`TRIGGERS`] exists, and of
+/// [`DIRTY_TRIGGERS`] when `listing_dirty` does (0022 applied). 1 read.
 ///
 /// # Errors
 /// An API error, or the missing trigger names.
@@ -267,8 +280,8 @@ pub fn check_triggers(db: &Database) -> Result<(), Error> {
     // them looks like a write to anything that sorts requests by those words (the setup tests).
     let rows = db.rows(
         &format!(
-            "SELECT name FROM sqlite_master WHERE type = 'trigger' \
-             AND tbl_name IN ({TRIGGER_TABLES})"
+            "SELECT name FROM sqlite_master WHERE (type = 'trigger' \
+             AND tbl_name IN ({TRIGGER_TABLES})) OR (type = 'table' AND name = 'listing_dirty')"
         ),
         &[],
     )?;
@@ -276,8 +289,14 @@ pub fn check_triggers(db: &Database) -> Result<(), Error> {
         .iter()
         .filter_map(|r| r.get("name").and_then(Value::as_str))
         .collect();
+    let dirty: &[&str] = if found.contains(&"listing_dirty") {
+        &DIRTY_TRIGGERS
+    } else {
+        &[]
+    };
     let missing: Vec<String> = TRIGGERS
         .iter()
+        .chain(dirty)
         .filter(|t| !found.contains(t))
         .map(|t| (*t).to_owned())
         .collect();

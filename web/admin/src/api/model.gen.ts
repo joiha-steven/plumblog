@@ -54,7 +54,7 @@ export const ERROR_CODES = [
   "store.daily_limit",
   "settings.languages_over_budget",
   "settings.languages_over_d1",
-  "settings.languages_over_reads",
+  "settings.languages_over_save",
   "settings.multilang_invalid",
   "settings.multilang_slug_clash",
 ] as const;

@@ -225,12 +225,15 @@ fn missing_triggers_stop_the_heal_with_their_names() {
     fake.exec(
         DB,
         "DROP TRIGGER listing_langs_update; DROP TRIGGER listing_tag_insert; \
-         DELETE FROM listing_counts;",
+         DROP TRIGGER listing_dirty_tag_delete; DELETE FROM listing_counts;",
     );
     let (r, batches, reqs) = sync(&fake, "no triggers");
     let Err(e) = r else { panic!("{r:?}") };
     assert!(
-        e.contains("MissingTriggers([\"listing_tag_insert\", \"listing_langs_update\"])"),
+        e.contains(
+            "MissingTriggers([\"listing_tag_insert\", \"listing_langs_update\", \
+             \"listing_dirty_tag_delete\"])"
+        ),
         "{e}"
     );
     assert!(batches.is_empty());
@@ -247,8 +250,9 @@ fn no_posts_is_three_requests() {
 }
 
 /// Multilang off (0021): the heal reads and writes the listed language only. Frozen rows,
-/// corrupted on purpose, are neither counted as drift nor touched; turning `by_lang` back on
-/// rebuilds them equal to a fresh build, corruption included.
+/// corrupted on purpose, are neither counted as drift nor touched, nor is 0022's dirty set;
+/// turning `by_lang` back on rebuilds the dirty groups, and the next heal (`blog` runs one on
+/// every deploy) the hand-made corruption, which no trigger saw.
 #[test]
 fn heal_leaves_frozen_languages_alone() {
     let fake = set_up();
@@ -273,6 +277,18 @@ fn heal_leaves_frozen_languages_alone() {
         let st = fake.state();
         rule::frozen_rows(st.sqlite.get(DB).unwrap())
     };
+    // A write while off: its group goes in the set.
+    fake.exec(DB, "UPDATE posts SET pinned = 1 WHERE id = 11;");
+    let set = || {
+        let st = fake.state();
+        rule::rows(
+            st.sqlite.get(DB).unwrap(),
+            "SELECT grp, since FROM listing_dirty ORDER BY grp",
+            "",
+        )
+    };
+    let dirty = set();
+    assert_eq!(dirty.len(), 2, "the run row and post 11's group: {dirty:?}");
     let before = frozen();
     let (r, _, _) = sync(&fake, "off, frozen corrupted");
     // 200 groups and the frozen stray's (the batch bounds read every group id); none written.
@@ -286,6 +302,7 @@ fn heal_leaves_frozen_languages_alone() {
     let (r, _, _) = sync(&fake, "off, en drift");
     assert!(r.as_ref().is_ok_and(|n| n.written > 0), "{r:?}");
     assert_eq!(frozen(), before);
+    assert_eq!(set(), dirty, "the heal leaves the dirty set alone");
     {
         let st = fake.state();
         let en = ["en".to_owned()];
@@ -298,10 +315,17 @@ fn heal_leaves_frozen_languages_alone() {
         DB,
         "UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';",
     );
+    assert_eq!(count(&fake, "SELECT COUNT(*) AS n FROM listing_dirty"), 0);
     assert_eq!(count(&fake, "SELECT COUNT(*) AS n FROM listing_frozen"), 0);
+    assert!(
+        !drift(&fake).is_empty(),
+        "hand corruption outside the dirty groups stays until the heal"
+    );
+    let (r, _, _) = sync(&fake, "on, corruption left");
+    assert!(r.as_ref().is_ok_and(|n| n.written > 0), "{r:?}");
     assert_eq!(
         drift(&fake),
         Vec::<String>::new(),
-        "rebuilt like a fresh build"
+        "healed like a fresh build"
     );
 }

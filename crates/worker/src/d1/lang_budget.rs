@@ -7,7 +7,7 @@
 use plumblog_model::Result;
 use serde_json::Value;
 
-use super::frozen_diff::{DIFF_SQL, FrozenDiff};
+use super::frozen_diff::{DIFF_SQL, DIRTY_DIFF_SQL, FrozenDiff};
 use super::{D1Store, Stmt, bound, map_error, storage, text};
 
 /// The counters of the languages bound as a JSON array (?1), one row per language with any.
@@ -22,7 +22,9 @@ const COUNTERS: &str = "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
                  WHERE status = 'published' AND kind = 'post' AND lang IN \
                  (SELECT value FROM json_each(?1) WHERE value NOT IN \
                    (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0))) AS c8, \
-               lang IN (SELECT lang FROM listing_frozen) AS c9 \
+               lang IN (SELECT lang FROM listing_frozen) AS c9, \
+               lang IN (SELECT lang FROM listing_frozen_tracked) AS c10, \
+               (SELECT COUNT(*) FROM listing_dirty WHERE grp > 0) AS c11 \
              FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
                AND lang IN (SELECT value FROM json_each(?1)) GROUP BY lang";
 
@@ -71,6 +73,11 @@ pub struct LangCounters {
     /// Kept as it was while multilang is off (migration 0021 `listing_frozen`): listed again,
     /// it is made right as a diff, not built from nothing.
     pub frozen: bool,
+    /// Frozen, and every change since is in `listing_dirty` (migration 0022): listed again, only
+    /// the set's groups are rebuilt.
+    pub tracked: bool,
+    /// Site-wide, the same in every row: the groups in `listing_dirty`.
+    pub dirty_groups: i64,
 }
 
 /// Today's write counters (`rate_counts`, migration 0018).
@@ -131,6 +138,8 @@ impl D1Store {
                     tags: n(7),
                     site_posts: n(8),
                     frozen: n(9) > 0,
+                    tracked: n(10) > 0,
+                    dirty_groups: n(11),
                 },
             ));
         }
@@ -140,12 +149,17 @@ impl D1Store {
     /// 1 query: how the frozen language `lang`'s rows differ from what turning it on makes
     /// ([`DIFF_SQL`]): linear in the published posts and the language's rows, so the caller
     /// runs it only once the rebuild's own reads fit (`api::v1::lang_budget::check`).
-    pub(crate) async fn frozen_diff(&self, lang: &str) -> Result<(FrozenDiff, u64)> {
-        let s = self.stmt("lang_budget_frozen_diff", DIFF_SQL, &[text(lang)])?;
+    /// With `dirty`, of the groups in `listing_dirty` only ([`DIRTY_DIFF_SQL`], linear in
+    /// them): for a language whose changes are all there.
+    pub(crate) async fn frozen_diff(&self, lang: &str, dirty: bool) -> Result<(FrozenDiff, u64)> {
+        let (what, sql) = if dirty {
+            ("lang_budget_dirty_diff", DIRTY_DIFF_SQL)
+        } else {
+            ("lang_budget_frozen_diff", DIFF_SQL)
+        };
+        let s = self.stmt(what, sql, &[text(lang)])?;
         let (rows, read) = self.read_counted(s).await?;
-        let r = rows
-            .first()
-            .ok_or_else(|| storage("lang_budget_frozen_diff", "no row"))?;
+        let r = rows.first().ok_or_else(|| storage(what, "no row"))?;
         let mut c = [0i64; 10];
         for (i, v) in c.iter_mut().enumerate() {
             *v = int_at(r, i);
@@ -209,8 +223,8 @@ impl D1Store {
     }
 
     /// A read through `all()`, whose meta carries `rows_read` (`raw()` drops it). Rows come back
-    /// as objects; every query here names its columns `c0`..`c9`, so their sorted keys (the
-    /// map is ordered by key) are the SELECT order.
+    /// as objects; every query here names its columns `c0`, `c1`, ... in SELECT order, put back
+    /// in that order by number (the map sorts its keys as text: `c10` before `c2`).
     async fn read_counted(&self, s: Stmt) -> Result<(Vec<Vec<Value>>, u64)> {
         self.faked(s.name, false)?;
         crate::subrequests::count();
@@ -224,13 +238,19 @@ impl D1Store {
         let rows = r
             .results::<serde_json::Map<String, Value>>()
             .map_err(|e| storage(s.name, &format!("{e:?}")))?;
-        Ok((
-            rows.into_iter()
-                .map(|o| o.into_iter().map(|(_, v)| v).collect())
-                .collect(),
-            read,
-        ))
+        Ok((rows.into_iter().map(in_select_order).collect(), read))
     }
+}
+
+/// A row's values by column number (`c0`, `c1`, ..., `c10`), whatever order the map keeps.
+fn in_select_order(row: serde_json::Map<String, Value>) -> Vec<Value> {
+    let mut cols: Vec<(String, Value)> = row.into_iter().collect();
+    cols.sort_by_key(|(k, _)| {
+        k.get(1..)
+            .and_then(|n| n.parse::<usize>().ok())
+            .unwrap_or(usize::MAX)
+    });
+    cols.into_iter().map(|(_, v)| v).collect()
 }
 
 fn at(r: &[Value], i: usize) -> Option<&Value> {
@@ -255,6 +275,20 @@ fn int_at(r: &[Value], i: usize) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::super::frozen_diff::FrozenDiff;
+
+    /// The counters read has twelve columns: `c10` and `c11` must come after `c9`, not after
+    /// `c1` as the map's text order has them.
+    #[test]
+    fn columns_come_back_in_select_order() {
+        let row: serde_json::Map<String, serde_json::Value> = (0..12)
+            .map(|i| (format!("c{i}"), serde_json::Value::from(i)))
+            .collect();
+        let got: Vec<i64> = super::in_select_order(row)
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        assert_eq!(got, (0..12).collect::<Vec<i64>>());
+    }
     use super::super::reader_sql::plans::{db, plan};
 
     /// Small reads only: the counter rows of the asked languages, the home rows, and the posts

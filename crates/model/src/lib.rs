@@ -157,10 +157,12 @@ stable_codes! {
         // (`api::D1_FREE_DAILY_ROWS` minus what the write counters saw today): nothing was
         // saved. Same numbers; `resets_at` only when the change fits in one day at all.
         LanguagesOverD1 => "settings.languages_over_d1",
-        // A site-language change would read more D1 rows in its one settings statement (the
-        // listing rebuild) than `api::LANGUAGE_CHANGE_MAX_READS`: nothing was saved, and waiting
-        // does not help. The error carries `estimated_reads` and `limit_reads`.
-        LanguagesOverReads => "settings.languages_over_reads",
+        // A site-language change would read or write more D1 rows in its one settings
+        // statement (the listing rebuild) than one save may (`api::LANGUAGE_CHANGE_MAX_READS`,
+        // `api::LANGUAGE_CHANGE_MAX_ROWS`): nothing was saved, and waiting does not help; adding
+        // the languages back one at a time does. The error carries `estimated_reads`,
+        // `limit_reads`, `estimated_rows` and `limit_rows`.
+        LanguagesOverSave => "settings.languages_over_save",
         // A `multilang` value other than the JSON string "off" or "by_lang" (`api::Multilang`).
         MultilangInvalid => "settings.multilang_invalid",
         // Turning `multilang` off was refused: two posts that would both be listed in the main
@@ -513,10 +515,7 @@ mod tests {
                     "settings.languages_over_budget"
                 ),
                 (ErrorCode::LanguagesOverD1, "settings.languages_over_d1"),
-                (
-                    ErrorCode::LanguagesOverReads,
-                    "settings.languages_over_reads"
-                ),
+                (ErrorCode::LanguagesOverSave, "settings.languages_over_save"),
                 (ErrorCode::MultilangInvalid, "settings.multilang_invalid"),
                 (
                     ErrorCode::MultilangSlugClash,

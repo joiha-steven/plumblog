@@ -1,8 +1,10 @@
 // The multilang flips' budget estimate (crates/worker/src/api/v1/lang_budget.rs,
 // crates/worker/src/d1/frozen_diff.rs) on a larger site with four languages, so turning off
 // freezes three: the rows D1 wrote and read for each flip, against the estimate, through the
-// real Worker and local D1. Fixture: 2,000 posts in 1,000 groups (each an en post and a vi, fr
-// or de one), 3 of 50 tags each, every 3rd in a series.
+// real Worker and local D1. Turning on rebuilds only the groups changed while off (migration
+// 0022): after no edit it reads a few hundred rows, not the languages. Fixture: 2,000 posts in
+// 1,000 groups (each an en post and a vi, fr or de one), 3 of 50 tags each, every 3rd in a
+// series.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -86,7 +88,11 @@ test("three frozen languages: turning off and on again after edits, each estimat
   assert.ok(off.read < 400, `turning off reads no listing row: ${off.read}`);
   assert.deepEqual(w.query("SELECT lang FROM listing_frozen ORDER BY lang").map((r) => r.lang), ["de", "fr", "vi"]);
   leave(3_000);
-  await flip("by_lang", "multilang on after 0 edits, 3 frozen");
+  const none = await flip("by_lang", "multilang on after 0 edits, 3 frozen");
+  assert.match(none.log, /diff=dirty /);
+  // No edit: the settings and the empty set, never the frozen languages' rows (a full
+  // rebuild reads about 94,000 here).
+  assert.ok(none.read < 1_000, `turning on after no edit reads ${none.read} rows`);
   await flip("off", "multilang off again");
   // 200 edits (10%): dates, tags swapped, posts trashed, new posts.
   w.exec(`UPDATE posts SET published_at = published_at + 5 WHERE id BETWEEN 101 AND 150;
@@ -99,5 +105,6 @@ test("three frozen languages: turning off and on again after edits, each estimat
     INSERT OR IGNORE INTO post_tags SELECT id, id % 50 + 1 FROM posts WHERE id > 9000;`);
   leave(5_000);
   const on = await flip("by_lang", "multilang on after 200 edits, 3 frozen");
-  assert.match(on.log, /diff=read /);
+  assert.match(on.log, /diff=dirty /);
+  assert.ok(on.read < 30_000, `200 edits read ${on.read} rows, not the whole languages`);
 });

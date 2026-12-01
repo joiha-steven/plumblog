@@ -172,7 +172,7 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::DailyWriteLimit
         | ErrorCode::LanguagesOverBudget
         | ErrorCode::LanguagesOverD1
-        | ErrorCode::LanguagesOverReads => 429,
+        | ErrorCode::LanguagesOverSave => 429,
         // The pages.* codes are only ever logged; 500 if an API answer ever carries one.
         ErrorCode::Storage
         | ErrorCode::Internal

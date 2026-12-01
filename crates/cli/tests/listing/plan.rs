@@ -107,7 +107,11 @@ fn plan(c: &Connection, sql: &str) -> Vec<Line> {
 /// default (`0021 #n`; its DROPs are not planned).
 fn migration_statements() -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for file in ["0019_listing.sql", "0021_multilang.sql"] {
+    for file in [
+        "0019_listing.sql",
+        "0021_multilang.sql",
+        "0022_multilang_dirty.sql",
+    ] {
         let mut n = 0;
         for s in statements(&migration_sql(file)) {
             let upper = s.to_ascii_uppercase();
@@ -115,10 +119,10 @@ fn migration_statements() -> Vec<(String, String)> {
                 let name = s.split_whitespace().nth(5).unwrap().to_owned();
                 let body = &s[upper.find("BEGIN").unwrap() + 5..upper.rfind("END").unwrap()];
                 // 0021 recreates some under the same names: its own are `0021 <name> #n`.
-                let prefix = if file.starts_with("0021") {
-                    "0021 "
+                let prefix = if file.starts_with("0019") {
+                    String::new()
                 } else {
-                    ""
+                    format!("{} ", &file[..4])
                 };
                 for (i, one) in statements(body).into_iter().enumerate() {
                     out.push((format!("{prefix}{name} #{}", i + 1), unbind(&one)));
@@ -152,12 +156,19 @@ const SETTINGS_5: &[&str] = &[
     "0021 listing_langs_insert #9",
     "0021 listing_langs_update #9",
     "0021 listing_langs_delete #9",
+    "0022 listing_langs_insert #15",
+    "0022 listing_langs_update #15",
+    "0022 listing_langs_delete #15",
 ];
-/// 0021's counter reset of a language listed again: the backfill's reset (`backfill #8`).
+/// 0021's counter reset of a language listed again (0022's for one rebuilt whole): the
+/// backfill's reset (`backfill #8`).
 const SETTINGS_10: &[&str] = &[
     "0021 listing_langs_insert #10",
     "0021 listing_langs_update #10",
     "0021 listing_langs_delete #10",
+    "0022 listing_langs_insert #16",
+    "0022 listing_langs_update #16",
+    "0022 listing_langs_delete #16",
 ];
 const HOME_COUNT: &str =
     "the new language's home count and native sum: once per language added, over its own rows";
@@ -217,8 +228,14 @@ fn check(name: &str, sql: &str, lines: &[Line]) {
         .map(|l| format!("{}{}", if l.correlated { "  " } else { "" }, l.detail))
         .collect::<Vec<_>>()
         .join("\n");
-    // The language list and 0021's frozen languages: a row per language at most.
-    let mut views: Vec<String> = vec!["listing_langs".into(), "listing_frozen".into()];
+    // The language list and 0021's frozen languages: a row per language at most; 0022's set of
+    // changed groups, read once by the statements that rebuild from it.
+    let mut views: Vec<String> = vec![
+        "listing_langs".into(),
+        "listing_frozen".into(),
+        "listing_frozen_since".into(),
+        "listing_dirty".into(),
+    ];
     let mut rest = sql;
     while let Some(i) = rest.find("listing_langs ") {
         rest = &rest[i + "listing_langs ".len()..];
@@ -234,6 +251,8 @@ fn check(name: &str, sql: &str, lines: &[Line]) {
         &["k", "b", "w", "s", "wt", "st"]
     } else if name == "frozen diff" {
         &["w", "wt", "r", "t", "g", "gt"]
+    } else if name == "dirty diff" {
+        &["d", "w", "wt", "r", "t", "g", "gt"]
     } else {
         &[]
     };
@@ -312,8 +331,9 @@ fn triggers_seek_the_group_never_scan() {
         }
     }
     // 0019: three posts triggers, three settings triggers, the backfill; 0021: two posts
-    // triggers and three settings triggers.
-    assert_eq!(fallbacks, 12);
+    // triggers and three settings triggers; 0022: three settings triggers, twice (whole, and
+    // from the dirty set).
+    assert_eq!(fallbacks, 18);
 }
 
 /// A language added or removed (the settings triggers): the groups are one read of the
@@ -323,10 +343,17 @@ fn triggers_seek_the_group_never_scan() {
 fn settings_rebuild_reads_each_group_once() {
     for (name, _, lines) in planned() {
         let m21 = name.starts_with("0021 listing_langs_");
-        if !name.starts_with("listing_langs_") && !m21 {
+        let m22 = name.starts_with("0022 listing_langs_");
+        if !name.starts_with("listing_langs_") && !m21 && !m22 {
             continue;
         }
-        let (build, recount) = if m21 { ("#6", "#9") } else { ("#4", "#5") };
+        let (build, recount) = if m22 {
+            ("#8", "#15")
+        } else if m21 {
+            ("#6", "#9")
+        } else {
+            ("#4", "#5")
+        };
         if name.ends_with(build) {
             for want in [
                 "SEARCH posts USING INDEX posts_by_date (status=? AND kind=?)",
@@ -452,5 +479,120 @@ fn frozen_diff_read_passes_the_same_check() {
         "SEARCH wt USING AUTOMATIC COVERING INDEX (grp=? AND tag_id=?)",
     ] {
         assert!(has(&lines, want), "frozen diff: {want}");
+    }
+}
+
+const DIRTY_GROUPS: &str = "SEARCH listing_dirty USING INTEGER PRIMARY KEY (rowid>?)";
+
+/// 0022's rebuild of a frozen language from the dirty set: each statement walks the set's
+/// groups and seeks each group's rows by primary key (group, language), never a language's
+/// range, so it reads in proportion to the groups changed while off.
+#[test]
+fn dirty_rebuild_reads_only_the_dirty_groups() {
+    let all = planned();
+    let mut n = 0;
+    for (name, sql, lines) in &all {
+        if !name.starts_with("0022 listing_langs_")
+            || !sql.contains("FROM listing_dirty WHERE grp > 0")
+        {
+            continue;
+        }
+        n += 1;
+        let detail = lines
+            .iter()
+            .map(|l| l.detail.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(has(lines, DIRTY_GROUPS), "{name}: the set\n{detail}");
+        for l in lines {
+            let d = l.detail.as_str();
+            for t in [
+                "listing ",
+                "l ",
+                "tag_listing ",
+                "s ",
+                "posts ",
+                "p ",
+                "pt ",
+            ] {
+                if let Some(rest) = d.strip_prefix("SEARCH ").and_then(|r| r.strip_prefix(t)) {
+                    assert!(
+                        rest.contains("PRIMARY KEY (grp=? AND lang=?")
+                            || rest.contains("PRIMARY KEY (post_id=?")
+                            || rest.contains("INTEGER PRIMARY KEY (rowid=?)")
+                            || (t == "s " && rest == "USING PRIMARY KEY (lang=?)"),
+                        "{name}: {d:?} is not a seek by group\n{detail}"
+                    );
+                }
+            }
+            assert!(
+                !d.starts_with("SCAN listing") || d == "SCAN listing_langs",
+                "{name}: {d:?}\n{detail}"
+            );
+        }
+    }
+    // Four statements in each of the three settings triggers.
+    assert_eq!(n, 12);
+}
+
+/// 0022's capture triggers: the frozen gate reads `listing_frozen` (empty on a `by_lang` site),
+/// then one insert into the set, after at most a seek of the post by id.
+#[test]
+fn dirty_capture_writes_one_row_after_a_seek() {
+    let all = planned();
+    let mut n = 0;
+    for (name, sql, lines) in &all {
+        if !name.starts_with("0022 listing_dirty_") {
+            continue;
+        }
+        n += 1;
+        check(name, sql, lines);
+        assert!(
+            sql.starts_with("INSERT INTO listing_dirty (grp)"),
+            "{name}: {sql}"
+        );
+        for l in lines {
+            assert!(
+                l.detail == "SCAN CONSTANT ROW"
+                    || l.detail == "SEARCH posts USING INTEGER PRIMARY KEY (rowid=?)",
+                "{name}: {}",
+                l.detail
+            );
+        }
+    }
+    assert_eq!(
+        n, 7,
+        "a capture statement was added or removed: plan it here"
+    );
+}
+
+/// The budget guard's read of a tracked frozen language's diff (`DIRTY_DIFF_SQL`, 0022): the
+/// dirty set once, then per group the same seeks as the rebuild: its posts by
+/// `posts_group_lang`, its stored row and tag rows by primary key (group, language). Never the
+/// published posts or a language's range.
+#[test]
+fn dirty_diff_read_seeks_only_the_dirty_groups() {
+    let c = db();
+    let sql = super::frozen_diff::DIRTY_DIFF_SQL.replace("?1", "?");
+    let lines = plan(&c, &sql);
+    check("dirty diff", &sql, &lines);
+    for want in [
+        DIRTY_GROUPS,
+        GROUP,
+        GROUP_LANG,
+        "SEARCH s USING PRIMARY KEY (grp=? AND lang=?) LEFT-JOIN",
+        "SEARCH s USING PRIMARY KEY (grp=? AND lang=? AND tag_id=?) LEFT-JOIN",
+        "SEARCH s USING PRIMARY KEY (grp=? AND lang=?)",
+    ] {
+        assert!(has(&lines, want), "dirty diff: {want}");
+    }
+    for l in &lines {
+        assert!(
+            !l.detail.contains("posts_by_date")
+                && !l.detail.contains("listing_home")
+                && !l.detail.contains("tag_listing_page"),
+            "dirty diff: {}",
+            l.detail
+        );
     }
 }

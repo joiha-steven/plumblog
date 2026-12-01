@@ -1155,7 +1155,7 @@ err_languages_over_d1_never = "Nothing was saved. Changing the site's languages 
 err_languages_over_budget = "Nothing was saved. Changing the site's languages rebuilds its post lists, about {rows} database writes, and this token or account has {left} of its {limit} left today. Try again after {time} (00:00 UTC), or make the change signed in as the owner."
 # The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
 # waiting does not help.
-err_languages_over_reads = "Nothing was saved. Changing the site's languages rebuilds its post lists in one step, which would read about {rows} database rows, more than the {limit} one save may read. Remove a language you no longer need first, or ask for help in the plumblog issues."
+err_languages_over_save = "Nothing was saved. Changing the site's languages rebuilds its post lists in one step: about {reads} database reads and {rows} writes, more than one save may use ({limit_reads} reads, {limit_rows} writes, 40% of what Cloudflare's free plan allows in a day). Add the languages back one at a time, so each save rebuilds less. If a single language is still refused, ask for help in the plumblog issues."
 # Turning "one language per list" off was refused: {count} pairs of posts listed in the main
 # language share an address (shown under it, each linking to its post).
 err_multilang_slug_clash = "Nothing was saved. With languages off, every listed post lives at /<slug>, and {count} pairs of posts listed in the main language share an address. Change the address of one post in each pair first."
@@ -1947,7 +1947,7 @@ plugin_marker_failed = "A plugin switch was not fully applied; try again"
 plugin_cleanup_pending = "A plugin is off in settings, but its marker is still to be removed"
 settings_languages_over_budget = "A change of site languages was refused: it would pass the daily write limit of a token or account"
 settings_languages_over_d1 = "A change of site languages was refused: it would pass the free plan's daily database writes"
-settings_languages_over_reads = "A change of site languages was refused: its rebuild would read too many database rows in one save"
+settings_languages_over_save = "A change of site languages was refused: its rebuild would read or write too many database rows in one save"
 settings_multilang_invalid = "A languages setting was refused: its value was not one of the two choices"
 settings_multilang_slug_clash = "Turning languages off was refused: posts listed in the main language share an address"
 

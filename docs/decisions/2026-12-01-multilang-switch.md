@@ -47,7 +47,9 @@ refuses anything else (400 `settings.multilang_invalid`).
   after the request, and the diff is not read. Three frozen languages at 2,000 posts: 94,608
   estimated vs 93,587 read by D1 after no edit, 100,509 vs 102,593 after 200 edits (the
   per-language post term holds). At 15,000 posts with three frozen languages (the scale
-  fixture) the floor is about 1,057,000, so turning on is refused by the read cap.
+  fixture) the floor is about 1,057,000, so turning on is refused by the read cap. Changed
+  2026-12-02 (`2026-12-02-multilang-dirty-set.md`): turning on rebuilds only the groups changed
+  while off, and the read cap became a per-save share of the Free day.
 - Defaults: migration 0021 stores `"by_lang"` for an existing site that uses more than one
   language (published posts or pages in two languages, or `site_languages` with a valid language
   besides the main one), `"off"` for any other existing site, and nothing for a new, empty

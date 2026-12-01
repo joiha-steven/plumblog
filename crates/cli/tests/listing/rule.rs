@@ -107,7 +107,7 @@ const STORED_TAGS: &str =
 const STORED_COUNTS: &str = "SELECT kind, lang, key_id, entries, native FROM listing_counts \
      WHERE (entries <> 0 OR native <> 0)";
 
-fn rows(conn: &Connection, sql: &str, langs: &str) -> Vec<String> {
+pub fn rows(conn: &Connection, sql: &str, langs: &str) -> Vec<String> {
     let mut st = conn.prepare(sql).unwrap();
     let n = st.column_count();
     let bind = sql.contains("?1");
@@ -784,9 +784,37 @@ pub fn op(rng: &mut Rng, conn: &Connection, site: &mut Site) -> &'static str {
     }
 }
 
-/// Runs `n` random ops; the most listing and tag rows seen, and how many ops ran with
-/// multilang not `"by_lang"` (one language listed whatever `site_languages` says).
-fn run_ops(seed: u64, n: usize) -> (i64, i64, usize, usize) {
+/// Frozen languages whose changes are all in `listing_dirty` (0022), so turning them on reads
+/// only those groups; none before 0022.
+fn tracked(conn: &Connection) -> Vec<String> {
+    let has: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'listing_frozen_tracked')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    if has {
+        rows(conn, "SELECT lang FROM listing_frozen_tracked", "")
+    } else {
+        Vec::new()
+    }
+}
+
+/// How a run ended: the most listing and tag rows seen, ops with multilang not `"by_lang"`,
+/// frozen languages listed again after writes, and of them those rebuilt from `listing_dirty`.
+struct Ran {
+    listed: i64,
+    most: i64,
+    off: usize,
+    thawed: usize,
+    thawed_dirty: usize,
+}
+
+/// Runs `n` random ops. `untrust`: after some writes while frozen, the dirty set is emptied
+/// or a freeze's run forgotten (as by hand), so turning on must take 0021's full rebuild.
+#[allow(clippy::too_many_lines)]
+fn run_ops(seed: u64, n: usize, untrust: bool) -> Ran {
     let conn = db_until(None);
     base(&conn);
     let mut rng = Rng::new(seed);
@@ -798,7 +826,19 @@ fn run_ops(seed: u64, n: usize) -> (i64, i64, usize, usize) {
     // Frozen rows must not move while their languages stay frozen; `thawed`: languages listed
     // again after writes landed while they were frozen (then equal to a fresh build: drift).
     let (mut frozen, mut writes_while_frozen, mut thawed) = (frozen_rows(&conn), 0usize, 0usize);
+    let mut thawed_dirty = 0usize;
     for i in 0..n {
+        if untrust && !frozen.0.is_empty() && rng.chance(10) {
+            run(
+                &conn,
+                if rng.chance(50) {
+                    "DELETE FROM listing_dirty"
+                } else {
+                    "DELETE FROM listing_frozen_since"
+                },
+            );
+        }
+        let was_tracked = tracked(&conn);
         let name = op(&mut rng, &conn, &mut site);
         let now = frozen_rows(&conn);
         if now.0 == frozen.0 {
@@ -811,6 +851,12 @@ fn run_ops(seed: u64, n: usize) -> (i64, i64, usize, usize) {
         } else {
             if frozen.0.iter().any(|l| !now.0.contains(l)) && writes_while_frozen > 0 {
                 thawed += 1;
+                thawed_dirty += usize::from(
+                    frozen
+                        .0
+                        .iter()
+                        .any(|l| !now.0.contains(l) && was_tracked.contains(l)),
+                );
             }
             writes_while_frozen = 0;
             frozen = now;
@@ -823,6 +869,20 @@ fn run_ops(seed: u64, n: usize) -> (i64, i64, usize, usize) {
             conn.query_row("SELECT COUNT(*) FROM listing", [], |r| r.get(0))
                 .unwrap(),
         );
+        if frozen.0.is_empty() && !site.before_0021 {
+            let left: i64 = conn
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM listing_dirty) \
+                     + (SELECT COUNT(*) FROM listing_frozen_since)",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                left, 0,
+                "seed={seed} op {i} ({name}): nothing frozen, set kept"
+            );
+        }
         off += usize::from(site.multilang.as_deref() != Some("\"by_lang\""));
         *by_op.entry(name).or_default() += 1;
         let d = drift(&conn, &site.langs());
@@ -835,25 +895,46 @@ fn run_ops(seed: u64, n: usize) -> (i64, i64, usize, usize) {
     println!(
         "listing seed={seed}: {n} ops {by_op:?}, at most {listed} listing rows and {most} tag \
          rows, {off} ops with multilang not by_lang, {thawed} frozen languages listed again \
-         after writes"
+         after writes ({thawed_dirty} from the dirty set)"
     );
-    (listed, most, off, thawed)
+    Ran {
+        listed,
+        most,
+        off,
+        thawed,
+        thawed_dirty,
+    }
 }
 
 #[test]
 fn ops_keep_the_listing_equal_to_the_rule_fixed_seed() {
-    let (listed, most, off, thawed) = run_ops(0x5eed_0069, 1500);
+    let r = run_ops(0x5eed_0069, 1500, false);
     assert!(
-        listed > 100 && most > 200,
+        r.listed > 100 && r.most > 200,
         "the sequence must build a real site"
     );
     assert!(
-        off > 100 && off < 1400,
+        r.off > 100 && r.off < 1400,
         "both multilang states must be exercised"
     );
     assert!(
-        thawed >= 3,
-        "frozen languages listed again after writes: {thawed}"
+        r.thawed >= 3 && r.thawed_dirty == r.thawed,
+        "frozen languages listed again after writes, all from the dirty set: {} of {}",
+        r.thawed_dirty,
+        r.thawed
+    );
+}
+
+/// The same with the dirty set made untrustworthy now and then: those languages take the full
+/// rebuild, which must give the same rows.
+#[test]
+fn ops_keep_the_listing_equal_to_the_rule_when_the_set_is_lost() {
+    let r = run_ops(0x5eed_0069, 1500, true);
+    assert!(
+        r.thawed >= 3 && r.thawed_dirty < r.thawed,
+        "frozen languages listed again after writes: {} of {} from the dirty set",
+        r.thawed_dirty,
+        r.thawed
     );
 }
 
@@ -872,7 +953,7 @@ fn ops_keep_the_listing_equal_to_the_rule_random_seed() {
         |s| s.parse().unwrap(),
     );
     eprintln!("listing seed={seed} (rerun: LISTING_SEED={seed})");
-    run_ops(seed, 1000);
+    run_ops(seed, 1000, false);
 }
 
 /// The view's language list is the reader's, on the inputs that differ.

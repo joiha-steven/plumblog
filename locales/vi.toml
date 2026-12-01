@@ -1125,7 +1125,7 @@ err_rate_limited = "Quá nhiều thay đổi trong một phút. Đợi {secs} gi
 err_languages_over_d1 = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài, khoảng {rows} lần ghi cơ sở dữ liệu, mà gói miễn phí của Cloudflare chỉ cho {limit} lần một ngày, hôm nay còn khoảng {left}. Thử lại sau {time} (00:00 UTC), hoặc chuyển trang sang gói Workers Paid."
 err_languages_over_d1_never = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài, khoảng {rows} lần ghi cơ sở dữ liệu, nhiều hơn {limit} lần mà gói miễn phí của Cloudflare cho trong cả một ngày. Hãy chuyển trang sang gói Workers Paid trước."
 err_languages_over_budget = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài, khoảng {rows} lần ghi cơ sở dữ liệu, mà token hay tài khoản này hôm nay chỉ còn {left} trong {limit} lần. Thử lại sau {time} (00:00 UTC), hoặc đăng nhập bằng tài khoản chủ trang để đổi."
-err_languages_over_reads = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài trong một bước, phải đọc khoảng {rows} dòng cơ sở dữ liệu, nhiều hơn {limit} dòng mà một lần lưu được đọc. Hãy bỏ bớt một ngôn ngữ không còn cần trước, hoặc hỏi trợ giúp ở mục issues của plumblog."
+err_languages_over_save = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài trong một bước: khoảng {reads} lần đọc và {rows} lần ghi cơ sở dữ liệu, nhiều hơn mức một lần lưu được dùng ({limit_reads} lần đọc, {limit_rows} lần ghi, tức 40% giới hạn một ngày của gói miễn phí Cloudflare). Hãy thêm lại từng ngôn ngữ một, để mỗi lần lưu dựng lại ít hơn. Nếu chỉ một ngôn ngữ mà vẫn bị từ chối, hãy hỏi trợ giúp ở mục issues của plumblog."
 err_multilang_slug_clash = "Chưa lưu gì. Khi tắt đa ngôn ngữ, mọi bài được liệt kê đều ở địa chỉ /<slug>, và có {count} cặp bài liệt kê ở ngôn ngữ chính trùng địa chỉ. Hãy đổi địa chỉ của một bài trong mỗi cặp trước."
 err_multilang_invalid = "Hãy chọn một trong hai: tắt đa ngôn ngữ, hoặc liệt kê riêng từng ngôn ngữ."
 err_upload_limit = "Nhập một số từ 0 đến 1024, tối đa một chữ số thập phân, hoặc để trống."
@@ -1914,7 +1914,7 @@ plugin_marker_failed = "Chưa đổi xong trạng thái tiện ích; hãy thử 
 plugin_cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng dấu bật của nó chưa được gỡ"
 settings_languages_over_budget = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt giới hạn ghi trong ngày của một token hay tài khoản"
 settings_languages_over_d1 = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt số lần ghi cơ sở dữ liệu trong ngày của gói miễn phí"
-settings_languages_over_reads = "Một thay đổi ngôn ngữ của trang bị từ chối: việc dựng lại sẽ đọc quá nhiều dòng cơ sở dữ liệu trong một lần lưu"
+settings_languages_over_save = "Một thay đổi ngôn ngữ của trang bị từ chối: việc dựng lại sẽ đọc hoặc ghi quá nhiều dòng cơ sở dữ liệu trong một lần lưu"
 settings_multilang_invalid = "Một cài đặt ngôn ngữ bị từ chối: giá trị không phải một trong hai lựa chọn"
 settings_multilang_slug_clash = "Tắt đa ngôn ngữ bị từ chối: có bài liệt kê ở ngôn ngữ chính trùng địa chỉ"
 

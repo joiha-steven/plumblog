@@ -553,6 +553,7 @@ pub(super) mod plans {
             include_str!("../../../../migrations/0017_post_excerpt_auto.sql"),
             include_str!("../../../../migrations/0019_listing.sql"),
             include_str!("../../../../migrations/0021_multilang.sql"),
+            include_str!("../../../../migrations/0022_multilang_dirty.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }

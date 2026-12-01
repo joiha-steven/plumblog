@@ -50,6 +50,49 @@ pub const DIFF_SQL: &str = "\
       COALESCE(t.flipped, 0) AS c7, COALESCE(gt.gone, 0) AS c8, \
       COALESCE(gt.gone_native, 0) AS c9 FROM r, t, g, gt";
 
+/// [`DIFF_SQL`] for a frozen language whose changes are all in `listing_dirty` (migration
+/// 0022, `listing_frozen_tracked`): only the set's groups can differ, so only they are read.
+/// Per group of the set one seek of `posts_group_lang` (two for the representative), one
+/// primary key seek of its stored row and a range of its stored tag rows (group, language):
+/// linear in the groups changed while off, never in the site.
+pub const DIRTY_DIFF_SQL: &str = "\
+    WITH d AS MATERIALIZED (SELECT grp AS g FROM listing_dirty WHERE grp > 0), \
+    w AS MATERIALIZED (SELECT p.translation_group AS grp, p.id AS post_id, p.pinned, \
+      p.published_at, p.author_id, p.series_id, p.series_position, p.lang = ?1 AS native \
+      FROM d gs CROSS JOIN posts p \
+      WHERE p.id = COALESCE( \
+        (SELECT o.id FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g \
+          AND o.lang = ?1 AND o.status = 'published' AND o.kind = 'post'), \
+        (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang \
+          WHERE o.translation_group = gs.g AND o.status = 'published' AND o.kind = 'post'))), \
+    wt AS MATERIALIZED (SELECT w.grp, pt.tag_id, w.published_at, w.post_id, w.native \
+      FROM w CROSS JOIN post_tags pt ON pt.post_id = w.post_id), \
+    r AS (SELECT SUM(s.grp IS NULL) AS new, \
+      SUM(s.grp IS NOT NULL AND (s.post_id IS NOT w.post_id OR s.pinned IS NOT w.pinned \
+        OR s.published_at IS NOT w.published_at OR s.author_id IS NOT w.author_id \
+        OR s.series_id IS NOT w.series_id OR s.series_position IS NOT w.series_position \
+        OR s.native IS NOT w.native)) AS changed, \
+      SUM(s.native IS NOT w.native AND s.grp IS NOT NULL) AS flipped \
+      FROM w LEFT JOIN listing s ON s.grp = w.grp AND s.lang = ?1), \
+    t AS (SELECT SUM(s.grp IS NULL) AS new, SUM(s.grp IS NULL AND wt.native) AS new_native, \
+      SUM(s.grp IS NOT NULL AND (s.published_at IS NOT wt.published_at \
+        OR s.post_id IS NOT wt.post_id OR s.native IS NOT wt.native)) AS changed, \
+      SUM(s.native IS NOT wt.native AND s.grp IS NOT NULL) AS flipped \
+      FROM wt LEFT JOIN tag_listing s ON s.grp = wt.grp AND s.lang = ?1 \
+        AND s.tag_id = wt.tag_id), \
+    g AS (SELECT SUM(NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+        WHERE o.translation_group = s.grp AND o.status = 'published' AND o.kind = 'post')) AS gone \
+      FROM d CROSS JOIN listing s ON s.grp = d.g AND s.lang = ?1), \
+    gt AS (SELECT SUM(x.gone) AS gone, SUM(x.gone AND x.native) AS gone_native \
+      FROM (SELECT NOT EXISTS (SELECT 1 FROM wt WHERE wt.grp = s.grp \
+        AND wt.tag_id = s.tag_id) AS gone, s.native AS native \
+        FROM d CROSS JOIN tag_listing s ON s.grp = d.g AND s.lang = ?1) x) \
+    SELECT COALESCE(r.new, 0) AS c0, COALESCE(r.changed, 0) AS c1, \
+      COALESCE(r.flipped, 0) AS c2, COALESCE(g.gone, 0) AS c3, COALESCE(t.new, 0) AS c4, \
+      COALESCE(t.new_native, 0) AS c5, COALESCE(t.changed, 0) AS c6, \
+      COALESCE(t.flipped, 0) AS c7, COALESCE(gt.gone, 0) AS c8, \
+      COALESCE(gt.gone_native, 0) AS c9 FROM r, t, g, gt";
+
 /// [`DIFF_SQL`]'s answer for one language. "Native": the row's post is written in the language
 /// (only native rows count in the partial counter indexes, so they cost a write more).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -138,6 +181,21 @@ impl FrozenDiff {
         (tenths + 9) / 10
     }
 
+    /// D1 rows the rebuild from the dirty set reads for this language (migration 0022): a
+    /// fixed part (the language's share of the list and the set's run), per group of the set
+    /// (`groups`: its representative's seeks and its stored rows, in each of the four
+    /// statements), then per changed row its triggers: a listing row new, changed or gone, a
+    /// tag row new or changed, a tag row gone (its counter's update reads the most).
+    #[must_use]
+    pub fn dirty_reads(&self, groups: i64) -> i64 {
+        let tenths = R_DIRTY
+            + R_DIRTY_GROUP * groups
+            + R_DIRTY_ROW * (self.rows_new + self.rows_changed + self.rows_gone)
+            + R_DIRTY_TAG * (self.tags_new + self.tags_changed)
+            + R_DIRTY_TAG_GONE * self.tags_gone;
+        (tenths + 9) / 10
+    }
+
     /// The most [`Self::rows`] can be, before the diff is read, for a language holding
     /// `stored` (listing rows, tag rows) and about to hold `wanted`. Each wanted key is new or
     /// changed, each stored key changed or gone, and a change costs less than a new row plus a
@@ -183,3 +241,11 @@ const R_ROW: i64 = 43;
 const R_TAG: i64 = 29;
 const R_ROW_CHANGED: i64 = 40;
 const R_TAG_CHANGED: i64 = 60;
+// The rebuild from the dirty set (0022), fitted the same way on 2,000 posts with three frozen
+// languages, after no edit and after 50 and 200 edits of each kind alone (dates, tags swapped,
+// posts trashed, new posts): every flip within 2.1% of D1's `rows_read`.
+const R_DIRTY: i64 = 1_280;
+const R_DIRTY_GROUP: i64 = 100;
+const R_DIRTY_ROW: i64 = 128;
+const R_DIRTY_TAG: i64 = 54;
+const R_DIRTY_TAG_GONE: i64 = 171;
