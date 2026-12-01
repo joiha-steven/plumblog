@@ -6,6 +6,9 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
+- **Site width for the spring theme.** Appearance > Style now has Narrow / Standard / Wide
+  (`--measure` 28 / 32 / 36 x body size). Standard changes nothing. A choice can now carry
+  `sizes` so images are requested at the column's width. Admin form and render tests added.
 - **Analytics, part 2: collection (#233, merged).** The bundled `stats` plugin puts a cookieless
   beacon on each page; `POST /_pb/hit` and feed fetches write Analytics Engine points without
   wasm or D1, only while the plugin is on (R2 marker), with a daily salt in R2 for visitors.

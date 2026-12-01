@@ -1,0 +1,2 @@
+/* About 74 characters per line: roomier lists and code, still readable. */
+:root { --measure: calc(36 * var(--fs)); }
