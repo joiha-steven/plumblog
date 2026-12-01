@@ -1674,6 +1674,7 @@ paragraph = "Đoạn văn"
 h1 = "Tiêu đề 1"
 h2 = "Tiêu đề 2"
 h3 = "Tiêu đề 3"
+h4 = "Tiêu đề 4"
 
 [admin.editor.block]
 h2 = "Tiêu đề"
@@ -1700,6 +1701,79 @@ underline = "Gạch chân"
 yellow = "Vàng"
 green = "Xanh lá"
 pink = "Hồng"
+
+# The shortcut sheet (Mod-/) and the names of its rows
+[admin.editor.keys]
+title = "Phím tắt"
+close = "Đóng"
+group_text = "Chữ"
+group_blocks = "Tiêu đề và khối"
+group_lines = "Dòng"
+group_post = "Bài viết"
+
+# Their names, one per shortcut (keys.ts)
+[admin.editor.key]
+bold = "In đậm"
+italic = "In nghiêng"
+underline = "Gạch chân"
+strike = "Gạch ngang"
+code = "Mã trong dòng"
+highlight = "Tô màu"
+link = "Liên kết"
+paragraph = "Đoạn văn"
+h1 = "Tiêu đề 1"
+h2 = "Tiêu đề 2"
+h3 = "Tiêu đề 3"
+h4 = "Tiêu đề 4"
+list = "Danh sách chấm"
+numbered = "Danh sách số"
+task = "Danh sách việc"
+quote = "Trích dẫn"
+codeblock = "Khối mã"
+undo = "Hoàn tác"
+redo = "Làm lại"
+move_up = "Chuyển dòng lên"
+move_down = "Chuyển dòng xuống"
+duplicate = "Nhân đôi dòng"
+indent = "Lùi mục danh sách vào"
+outdent = "Đưa mục danh sách ra"
+save = "Lưu ngay"
+publish = "Đăng hoặc cập nhật"
+preview = "Xem trước"
+find = "Tìm và thay thế"
+headings = "Nhảy tới tiêu đề"
+focus = "Chế độ tập trung"
+sheet = "Phím tắt"
+
+# Jump to heading (Mod-Shift-o)
+[admin.editor.jump]
+title = "Nhảy tới tiêu đề"
+filter = "Lọc tiêu đề"
+no_match = "Không có tiêu đề nào khớp."
+none = "Bài này chưa có tiêu đề nào."
+
+# Find and replace. "$" is filled in by the editor (a count or a line number).
+[admin.editor.find]
+failed = "Không tải được phần tìm và thay thế. Kiểm tra kết nối rồi thử lại."
+find = "Tìm"
+replace = "Thay bằng"
+next = "Tiếp"
+previous = "Trước"
+match_case = "Phân biệt hoa thường"
+regexp = "Biểu thức chính quy"
+by_word = "Nguyên từ"
+replace_one = "Thay"
+replace_all = "Thay hết"
+close = "Đóng"
+current = "Chỗ đang chọn"
+replaced_n = "Đã thay $ chỗ"
+replaced_line = "Đã thay chỗ ở dòng $"
+on_line = "ở dòng"
+none = "Không thấy"
+invalid = "Biểu thức chính quy không hợp lệ"
+at_of = "{at}/{total}"
+total = { other = "{count} chỗ" }
+over = "Hơn {max} chỗ"
 
 [admin.taxa]
 delete = "Xoá"

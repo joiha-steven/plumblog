@@ -121,3 +121,188 @@ test("typing *, _ or ` over a selection wraps it instead of deleting it; twice m
   }
 });
 
+/** Presses a shortcut: `Mod` is Cmd on a Mac and Ctrl elsewhere, as in the editor. */
+const press = (page, keys) => page.keyboard.press(keys.replaceAll("Mod", "ControlOrMeta"));
+
+test("shortcuts: headings, lists, quote, code, lines and list indent, each one undoable", async () => {
+  const { context, page, problems } = await open();
+  try {
+    await page.keyboard.type("S\u01b0\u01a1ng s\u1edbm");
+    const steps = [
+      ["Mod+Alt+2", "## S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Alt+2", "S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Alt+4", "#### S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Alt+1", "# S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Alt+0", "S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Shift+Digit8", "- S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Shift+Digit7", "1. S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Shift+Digit9", "- [ ] S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Shift+Period", "> S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Shift+Period", "S\u01b0\u01a1ng s\u1edbm"],
+    ];
+    for (const [keys, want] of steps) {
+      await press(page, keys);
+      assert.equal(await doc(page), want, keys);
+    }
+    await select(page, "S\u01b0\u01a1ng s\u1edbm");
+    for (const [keys, want] of [
+      ["Mod+b", "**S\u01b0\u01a1ng s\u1edbm**"],
+      ["Mod+b", "S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+i", "*S\u01b0\u01a1ng s\u1edbm*"],
+      ["Mod+i", "S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+u", "++S\u01b0\u01a1ng s\u1edbm++"],
+      ["Mod+u", "S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Shift+x", "~~S\u01b0\u01a1ng s\u1edbm~~"],
+      ["Mod+Shift+x", "S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+e", "`S\u01b0\u01a1ng s\u1edbm`"],
+      ["Mod+e", "S\u01b0\u01a1ng s\u1edbm"],
+      ["Mod+Shift+k", "```\nS\u01b0\u01a1ng s\u1edbm\n```"],
+      ["Mod+Shift+k", "S\u01b0\u01a1ng s\u1edbm"],
+    ]) {
+      await press(page, keys);
+      assert.equal(await doc(page), want, keys);
+    }
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("\u0110\u1ed3i th\u00f4ng");
+    await press(page, "Alt+ArrowUp");
+    assert.equal(await doc(page), "\u0110\u1ed3i th\u00f4ng\nS\u01b0\u01a1ng s\u1edbm");
+    await press(page, "Alt+ArrowDown");
+    assert.equal(await doc(page), "S\u01b0\u01a1ng s\u1edbm\n\u0110\u1ed3i th\u00f4ng");
+    await press(page, "Mod+Shift+d");
+    assert.equal(await doc(page), "S\u01b0\u01a1ng s\u1edbm\n\u0110\u1ed3i th\u00f4ng\n\u0110\u1ed3i th\u00f4ng");
+    await press(page, "Mod+z");
+    assert.equal(await doc(page), "S\u01b0\u01a1ng s\u1edbm\n\u0110\u1ed3i th\u00f4ng");
+    // Tab nests a list item under the one above and Shift-Tab brings it back; focus stays in the text.
+    // Emptied first: typing over a select-all of several lines leaves a stray empty line in Chrome
+    // (also on main; reported separately).
+    await press(page, "Mod+a");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("1. Tr\u00e0\n");
+    await page.keyboard.type("Ch\u1ee3");
+    await page.keyboard.press("Tab");
+    assert.equal(await doc(page), "1. Tr\u00e0\n   2. Ch\u1ee3");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await doc(page), "1. Tr\u00e0\n2. Ch\u1ee3");
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".cm-content")), true);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("IME composition (Telex, VNI, phone keyboards): no shortcut and no typed-mark wrap fires until the text is committed", async () => {
+  const { context, page, problems } = await open();
+  try {
+    const cdp = await context.newCDPSession(page);
+    await page.keyboard.type("S\u00e1ng ");
+    // Telex builds "\u01b0\u1edbt" (wet) from "uow" + "t" + "s"; the input method holds it as a composition.
+    await cdp.send("Input.imeSetComposition", { text: "u", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.imeSetComposition", { text: "\u01b0\u01a1", selectionStart: 2, selectionEnd: 2 });
+    // A shortcut pressed mid-composition is the input method's, not the editor's.
+    await press(page, "Mod+b");
+    await press(page, "Mod+Alt+2");
+    await cdp.send("Input.imeSetComposition", { text: "\u01b0\u1edbt", selectionStart: 3, selectionEnd: 3 });
+    await cdp.send("Input.insertText", { text: "\u01b0\u1edbt" });
+    assert.equal(await doc(page), "S\u00e1ng \u01b0\u1edbt");
+    // A selection replaced by composed text is replaced, not wrapped or lost.
+    await select(page, "\u01b0\u1edbt");
+    await cdp.send("Input.imeSetComposition", { text: "s", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.imeSetComposition", { text: "s\u01b0", selectionStart: 2, selectionEnd: 2 });
+    await cdp.send("Input.insertText", { text: "s\u01b0\u01a1ng" });
+    assert.equal(await doc(page), "S\u00e1ng s\u01b0\u01a1ng");
+    // After the commit, the keys work again.
+    await press(page, "Mod+Alt+2");
+    assert.equal(await doc(page), "## S\u00e1ng s\u01b0\u01a1ng");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the shortcut sheet: Mod-/ lists every group with this system's keys, Escape returns to the text; tooltips and menus show keys", async () => {
+  const { context, page, problems } = await open();
+  try {
+    await page.keyboard.type("S\u01b0\u01a1ng");
+    await press(page, "Mod+/");
+    const sheet = page.getByRole("dialog", { name: tx("admin.editor.keys.title") });
+    await sheet.waitFor();
+    for (const g of ["group_text", "group_blocks", "group_lines", "group_post"]) await sheet.getByRole("heading", { name: tx(`admin.editor.keys.${g}`) }).waitFor();
+    const mac = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
+    const mod = mac ? "\u2318" : "Ctrl+";
+    const keys = await sheet.locator("kbd").allTextContents();
+    assert.ok(keys.length >= 30, `${keys.length} keys`);
+    assert.ok(keys.includes(mac ? "\u2325\u23182" : "Ctrl+Alt+2"), keys.join(" "));
+    assert.ok(keys.includes(mac ? "\u2318/" : "Ctrl+/"));
+    const rows = await sheet.locator("dt").allTextContents();
+    assert.ok(rows.includes(tx("admin.editor.key.h2")) && rows.includes(tx("admin.editor.key.find")));
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".cm-content")), true);
+    // Tooltips name the key.
+    const bar = page.getByRole("toolbar", { name: tx("admin.editor.toolbar") });
+    assert.equal(await bar.locator('[data-tool="bold"]').getAttribute("title"), `${tx("admin.editor.tool.bold")} (${mod}B)`);
+    assert.equal(await bar.locator('[data-tool="code"]').getAttribute("title"), `${tx("admin.editor.tool.code")} (${mod}E)`);
+    // The heading menu offers H4 and shows each level's key.
+    await bar.locator('[data-tool="heading"]').click();
+    const menu = page.getByRole("dialog", { name: tx("admin.editor.tool.heading") });
+    await menu.getByRole("menuitem", { name: tx("admin.editor.heading.h4") }).waitFor();
+    assert.equal(await menu.locator(".k").count(), 5);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("post keys: Mod-s saves now, Mod-Enter opens the publish confirm, Mod-. focus mode, jump to heading, find over the whole post", async () => {
+  const { context, page, problems } = await open();
+  try {
+    await page.getByLabel(tx("admin.editor.title_label")).fill("Keys post");
+    await page.locator(".cm-content").click();
+    const body = ["# M\u1ed9t", "", ...Array.from({ length: 200 }, (_, i) => `D\u00f2ng ${i} c\u00f3 s\u01b0\u01a1ng.`), "", "## Hai", "", "Cu\u1ed1i c\u00f3 s\u01b0\u01a1ng."].join("\n");
+    await page.locator(".cm-content").evaluate((el, text) => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", text);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, body);
+    const status = page.locator(".ed-actions .saved");
+    await press(page, "Mod+s");
+    await status.filter({ hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+    // From the title too: the post keys are not only the text's.
+    await page.getByLabel(tx("admin.editor.title_label")).focus();
+    await press(page, "Mod+.");
+    assert.equal(await page.locator(".ed.focus").count(), 1);
+    await press(page, "Mod+.");
+    assert.equal(await page.locator(".ed.focus").count(), 0);
+    await press(page, "Mod+Enter");
+    await page.locator(".pubpop").waitFor();
+    await page.keyboard.press("Escape");
+    // Jump to heading: filter, Enter, the caret is on that heading.
+    await page.locator(".cm-content").click();
+    await press(page, "Mod+Shift+o");
+    const jump = page.getByRole("dialog", { name: tx("admin.editor.jump.title") });
+    await jump.getByRole("option").nth(1).waitFor();
+    await page.keyboard.type("hai");
+    assert.equal(await jump.getByRole("option").count(), 1);
+    await page.keyboard.press("Enter");
+    const caretLine = () => page.evaluate(() => getSelection().anchorNode?.parentElement?.closest(".cm-line")?.textContent);
+    assert.equal(await caretLine(), "## Hai");
+    // Find counts every match, also those far off screen that CodeMirror has not drawn.
+    await press(page, "Mod+f");
+    const field = page.getByRole("textbox", { name: tx("admin.editor.find.find") });
+    await field.waitFor();
+    await field.fill("s\u01b0\u01a1ng");
+    await page.keyboard.press("Enter");
+    await page.getByRole("textbox", { name: tx("admin.editor.find.replace") }).fill("m\u00e2y");
+    await page.getByRole("button", { name: tx("admin.editor.find.replace_all") }).click();
+    // The editor's whole text is not in the DOM: count in the saved post.
+    await press(page, "Mod+s");
+    await status.filter({ hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+    const md = w.query("SELECT markdown FROM posts ORDER BY id DESC LIMIT 1")[0]?.markdown ?? "";
+    assert.equal((md.match(/m\u00e2y/g) ?? []).length, 201);
+    assert.equal((md.match(/s\u01b0\u01a1ng/g) ?? []).length, 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});

@@ -6,6 +6,11 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
+- **Editor shortcuts (PR A of the editor work).** One key table drives the keymap, the sheet
+  (`Mod+/`), tooltips and menu hints: headings `Alt+Mod+1..4`, lists, quote, code, move and
+  duplicate lines, list indent, save, publish, preview, jump to heading, focus, and find and
+  replace in its own lazy chunk. Typing `*` over a selection now wraps it instead of deleting it.
+  Decision `2026-12-01-editor-shortcuts`.
 - **Reader header and controls.** The spring header is one 64px row at every width, ruled off like
   the footer: name, search, light/dark, menu. The menu holds the index pages and a language
   submenu; it opens without JS. Every reader control now follows the admin design language
