@@ -159,6 +159,9 @@ pub const PLUGIN_ON_PREFIX: &str = "plugins/on/";
 
 /// The Analytics Engine binding the `stats` plugin requires (docs/ARCHITECTURE.md, Analytics).
 pub const STATS_BINDING: &str = "STATS";
+/// The id of the plugin that requires [`STATS_BINDING`]: `blog deploy` binds it only while
+/// this plugin is enabled.
+pub const STATS_PLUGIN: &str = "stats";
 /// Worker secret holding a token with only Account Analytics Read, set by `blog stats
 /// connect`, for the Analytics Engine SQL API.
 pub const STATS_READ_TOKEN: &str = "STATS_READ_TOKEN";

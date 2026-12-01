@@ -9,9 +9,11 @@ Done:
 - **Analytics, part 2: collection (#233, merged).** The bundled `stats` plugin puts a cookieless
   beacon on each page; `POST /_pb/hit` and feed fetches write Analytics Engine points without
   wasm or D1, only while the plugin is on (R2 marker), with a daily salt in R2 for visitors.
-- **Analytics, part 3: provisioning.** `blog deploy` binds `STATS` to the dataset
-  `plumblog_<site id>` (the Worker's marker, so a drill that restores the demo's backup still
-  counts on its own), the same on every deploy; secrets stay. New `blog stats connect`: reads
+- **Analytics, part 3: provisioning (#277).** While the `stats` plugin is on, `blog deploy` and
+  `blog theme push` bind `STATS` to the dataset `plumblog_<site id>` (the Worker's marker, so a
+  drill that restores the demo's backup still counts on its own); with it off a deploy is as
+  before, and an unreadable plugin list stops the deploy before any change. A stray command-line
+  argument is never echoed (it may be a secret). New `blog stats connect`: reads
   `STATS_READ_TOKEN` from the environment or `.env`, checks it with one SQL API `SHOW TABLES`, then
   stores it as a Worker secret; 401, 403 and no network each say what to do and store nothing,
   the token never shows. `blog guide analytics` says how to make the read-only token.

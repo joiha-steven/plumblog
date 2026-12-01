@@ -603,7 +603,7 @@ help_help = "In phần trợ giúp này"
 version_help = "In số phiên bản"
 
 [cli.args]
-unknown = "Không có tuỳ chọn hay lệnh nào tên {arg}."
+unknown = "Không có tuỳ chọn hay lệnh này (không nhắc lại ở đây, phòng khi đó là khoá bí mật; khoá bí mật đặt trong biến môi trường hoặc `.env`, không gõ trên dòng lệnh)."
 missing_value = "Tuỳ chọn này cần một giá trị: {arg}."
 missing_required = "Còn thiếu một tuỳ chọn bắt buộc: {arg}."
 invalid_value = "Giá trị này không được phép: {arg}."
@@ -774,6 +774,7 @@ deploy_locked = "Một lần blog setup, deploy, rollback, backup hoặc restore
 deploy_locked_unknown = "Một lần blog setup, deploy, rollback, backup hoặc restore khác đang giữ thư mục này ({path}); blog không đọc được đó là lần chạy nào ({reason}). Hãy đợi nó xong rồi thử lại. Đừng xoá {path}: khoá tự được nhả khi lần chạy đó kết thúc, kể cả khi nó bị buộc dừng."
 deploy_lock_unwritable = "Không lấy được khoá thư mục {path}: {reason}. Hãy kiểm tra thư mục này ghi được và nằm trên ổ đĩa của máy, rồi thử lại."
 bundle_symlink = "Gói có một liên kết tượng trưng (symlink): {path}. Gói phải chứa file thật; hãy chép file vào. Chưa có gì thay đổi trên Cloudflare."
+plugins_unreadable = "Chưa thay đổi gì: không đọc được những plugin nào đang bật ({error}). Bản mới phải biết plugin thống kê có bật không, nếu không nó sẽ lên mà thiếu liên kết STATS và ngừng đếm lượt xem. Hãy kiểm tra mạng và token, rồi chạy lại lệnh."
 bundle_older = "Gói cũ hơn cơ sở dữ liệu: thiếu các bản cập nhật cơ sở dữ liệu đã chạy ({list}). Đưa gói này lên là chạy mã cũ trên cấu trúc dữ liệu mới. Hãy đưa lên gói mới hơn, hoặc thêm --allow-older nếu bạn cố ý (bản cập nhật chỉ đảm bảo chạy được với bản phát hành ngay trước)."
 cron_failed = "Phiên bản {version} đã được đưa lên và qua kiểm tra, nhưng đặt lịch chạy định kỳ bị lỗi: {error} Bài hẹn giờ và webhook sẽ chờ tới khi lịch được đặt. Hãy chạy lại blog deploy; lệnh sẽ đặt lại lịch."
 rollback_placeholder = "Phiên bản {version} là bản tạm blog setup tải lên (trả lời 503 cho mọi truy cập), nên blog không quay về nó. Hãy dùng --to với một mã phiên bản thật, hoặc đưa lên lại."

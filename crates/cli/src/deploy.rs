@@ -482,6 +482,7 @@ fn upload_version(
     b: &Bundle,
     assets_jwt: &ApiToken,
     theme: Option<&ThemeRecord>,
+    stats: bool,
 ) -> Result<(String, Option<String>), Failure> {
     // Every version carries the marker, so setup keeps recognising the script; a site set up
     // before markers gets one now.
@@ -506,15 +507,6 @@ fn upload_version(
             {"type": "assets", "name": "ASSETS"},
             {"type": "version_metadata", "name": VERSION_BINDING},
             {"type": "plain_text", "name": setup::MARKER_BINDING, "text": marker},
-            // As the upload metadata docs list it:
-            // https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/
-            // The dataset is made on the first write; one per site (from the marker, never
-            // from D1, which a restore copies), so a drill never writes into the demo's.
-            {
-                "type": "analytics_engine",
-                "name": plumblog_model::STATS_BINDING,
-                "dataset": plumblog_model::stats_dataset(&marker),
-            },
         ],
         "keep_bindings": KEEP_BINDINGS,
         "assets": assets,
@@ -526,6 +518,18 @@ fn upload_version(
         secrets.push(setup::TURNSTILE_SECRET);
     }
     if let Some(list) = metadata["bindings"].as_array_mut() {
+        // Only while the stats plugin is on: a site without it never asks the account for
+        // Analytics Engine. As the upload metadata docs list it:
+        // https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/
+        // The dataset is made on the first write; one per site (from the marker, never from
+        // D1, which a restore copies), so a drill never writes into the demo's.
+        if stats {
+            list.push(json!({
+                "type": "analytics_engine",
+                "name": plumblog_model::STATS_BINDING,
+                "dataset": plumblog_model::stats_dataset(&marker),
+            }));
+        }
         // The Worker renders this pushed theme (its files are among this version's assets).
         if let Some(t) = theme {
             list.push(json!({"type": "plain_text", "name": THEME_BINDING, "text": t.name}));
@@ -1088,10 +1092,11 @@ fn ship(
     site: &Site,
     b: &Bundle,
     rec: &mut DeployRecord,
+    stats: bool,
 ) -> Result<(String, String), Failure> {
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
-    let (version, refusal) = upload_version(run, site, b, &assets_jwt, theme.as_ref())?;
+    let (version, refusal) = upload_version(run, site, b, &assets_jwt, theme.as_ref(), stats)?;
     rec.version = Some(version.clone());
     rec.rate_limits_off = refusal.is_some();
     rec.rate_limits_refusal = refusal;
@@ -1318,7 +1323,7 @@ fn steps(
         return Err(f);
     }
     put_record(run, rec)?;
-    crate::markers::reconcile(run, site, db);
+    crate::markers::reconcile_with(run, site, &flow.plugins_on);
     release(run, site, b, rec, flow)
 }
 
@@ -1331,7 +1336,11 @@ pub(crate) fn release(
     rec: &mut DeployRecord,
     flow: &Flow,
 ) -> Result<(), Failure> {
-    let (version, previous) = ship(run, site, b, rec)?;
+    let stats = flow
+        .plugins_on
+        .iter()
+        .any(|p| p == plumblog_model::STATS_PLUGIN);
+    let (version, previous) = ship(run, site, b, rec, stats)?;
     switch(run, site, rec, &version)?;
     // The theme on record is the one this version must serve: a push's, the one a deploy
     // carries, or none (the default).
@@ -1356,6 +1365,8 @@ pub(crate) struct Flow<'a> {
     pub(crate) before: Vec<String>,
     pub(crate) pending: bool,
     pub(crate) export: bool,
+    /// Plugins enabled in D1, read once before anything changed ([`Ready::plugins_on`]).
+    pub(crate) plugins_on: Vec<String>,
 }
 
 /// What a new version is made from, read once the folder is locked.
@@ -1367,6 +1378,8 @@ pub(crate) struct Ready<'r> {
     pub(crate) before: Vec<String>,
     /// The bundle has migrations the database has not run.
     pub(crate) pending: bool,
+    /// Plugins enabled in D1: they decide the `STATS` binding and the R2 plugin markers.
+    pub(crate) plugins_on: Vec<String>,
 }
 
 /// The part `blog deploy` and `blog theme push` share before anything changes: lock, token,
@@ -1416,6 +1429,7 @@ pub(crate) fn prepared(
     let before = migrations::recorded(&db).map_err(|e| run.api(&e))?;
     check_not_older(&run, &b, &before, opts.allow_older)?;
     let pending = b.migrations.iter().any(|m| !before.contains(&m.name));
+    let plugins_on = plugins_on(&run, &db, &before)?;
     let b = b.clone();
     body(
         &mut run,
@@ -1425,8 +1439,27 @@ pub(crate) fn prepared(
             b,
             before,
             pending,
+            plugins_on,
         },
     )
+}
+
+/// The enabled plugins, read before anything changes. A new version binds `STATS` only while
+/// the stats plugin is on, so a failed read stops the run: shipping without the binding would
+/// silently stop a live site's counting. A database with no migration run has no plugins
+/// table, so nothing is on.
+fn plugins_on(run: &Run, db: &Database, before: &[String]) -> Result<Vec<String>, Failure> {
+    if before.is_empty() {
+        return Ok(Vec::new());
+    }
+    crate::markers::enabled(db).map_err(|e| {
+        Failure::new(
+            Code::PluginsUnreadable,
+            run.cx.text,
+            key!("cli.error.plugins_unreadable"),
+            &[("error", e.message(run.cx.text))],
+        )
+    })
 }
 
 /// The record's final outcome, saved, and the system log rows; `result` is the run's.
@@ -1465,6 +1498,7 @@ pub fn run(
             mut b,
             before,
             pending,
+            plugins_on,
         } = r;
         let targets = targets(run, &site, rt)?;
 
@@ -1487,6 +1521,7 @@ pub fn run(
             before,
             pending,
             export: opts.export,
+            plugins_on,
         };
         // Every version uploads all its static files: the pushed theme must come along,
         // found before the database or anything on Cloudflare changes.

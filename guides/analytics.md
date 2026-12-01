@@ -11,11 +11,12 @@ blog deploy
 blog stats connect
 ```
 
-1. `blog deploy` binds the Analytics Engine dataset `plumblog_<site id>` to the Worker as
+1. Turn the plugin on in the admin (Plugins), or with the API (`blog guide plugin`). Until a
+   deploy has bound `STATS`, the admin says "Not working yet: redeploy the site".
+2. `blog deploy` binds the Analytics Engine dataset `plumblog_<site id>` to the Worker as
    `STATS` (the site id is the Worker's `PLUMBLOG_SITE_ID`, so every site, a test copy too,
-   counts on its own). Cloudflare creates the dataset on the first view counted. Until a deploy
-   has done this, the plugin in the admin says "Not working yet: redeploy the site".
-2. Turn the plugin on in the admin (Plugins), or with the API (`blog guide plugin`).
+   counts on its own). It does so only while the plugin is on: a site with it off deploys
+   without Analytics Engine. Cloudflare creates the dataset on the first view counted.
 3. Create a token that can only read analytics, for the admin's numbers:
    - Open https://dash.cloudflare.com/profile/api-tokens, then Create Token, then Create
      Custom Token.
@@ -40,4 +41,5 @@ Nothing is stored on any failure.
 | `stats.token_invalid` | HTTP 401: wrong, deleted or expired | make a new one |
 | `stats.token_no_permission` | HTTP 403: no Account Analytics Read on this account | edit the token's permissions and account |
 | `stats.token_unchecked` | Cloudflare could not be reached | check the connection, run it again |
+| `deploy.plugins_unreadable` | `blog deploy` could not read which plugins are on; nothing changed | check the connection, run it again |
 | `admin.reset_foreign` | the Worker or database lacks this folder's marks | `blog setup`, then again; after `blog restore --allow-other-site`: `blog setup --change-origin` |

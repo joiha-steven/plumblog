@@ -75,10 +75,10 @@ Analytics salt (#233; local R2 is miniflare, so these are proved only here):
    `stats/salt/<today>` twice with `onlyIf: new Headers({"if-none-match": "*"})`: the first returns
    an object, the second must return null and leave the first's bytes in place.
 2. Put with `onlyIf: {etagMatches: <old etag>}` after the object changed: must return null.
-3. Enable the `stats` plugin, open a post, then check the tail: no `stats.import_failed`, and
+3. Enable the `stats` plugin, `blog deploy` (STATS is bound only while it is on), open a post, then check the tail: no `stats.import_failed`, and
    the hit was written (`blog stats` or the Analytics Engine SQL API). This proves the deployed
    `stats.mjs` module part loads by `import()` on real Cloudflare.
-4. Deploy binds STATS on real Cloudflare (dataset `plumblog_<site_id>` = Worker's `PLUMBLOG_SITE_ID`, after the first hit); `blog stats connect` with a read-only token (Account Analytics Read only) answers 200.
+4. Deploy with the plugin on binds STATS on real Cloudflare (dataset `plumblog_<site_id>` = Worker's `PLUMBLOG_SITE_ID`, after the first hit); `blog stats connect` with a read-only token (Account Analytics Read only) answers 200.
 5. A token with Workers Scripts Edit but no Account Analytics Read: `blog stats connect` shows the permission message (note 401 vs 403 on the real SQL API); and on an account that has never used Analytics Engine, `blog deploy` accepts the `analytics_engine` binding.
 
 Plugin markers (#233; the fake only follows the docs):

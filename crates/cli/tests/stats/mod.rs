@@ -376,4 +376,6 @@ fn the_token_comes_from_the_environment_or_env_file_never_argv() {
         stderr.contains("[cli.args_invalid]: Unknown option or command"),
         "{stderr}"
     );
+    // The refusal never echoes the stray value: it may be the secret itself.
+    assert!(!stderr.contains("tok_argv_value"), "{stderr}");
 }
