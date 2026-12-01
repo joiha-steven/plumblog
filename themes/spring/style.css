@@ -236,8 +236,8 @@ td[align="right"], th[align="right"] { text-align: right; }
 /* Post */
 .post-head { margin-bottom: 2.75em; }
 .post-head .meta { margin-bottom: 1em; }
-/* The series line is a second meta line: same type, on the next line with no extra gap, no separators. */
-.post-head .meta:has(+ .series) { margin-bottom: 0; }
+/* The series line is a second meta line: same type, --s-2 under the first, no separators. */
+.post-head .meta:has(+ .series) { margin-bottom: var(--s-2); }
 .meta.series > * + *::before { content: none; }
 .standfirst { margin: .7em 0 0; font-size: var(--t-md); line-height: 1.55; color: var(--c-text-2); }
 /* Cover runs wider than the text on large screens. */
@@ -451,10 +451,14 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .related-list time { display: block; font-size: var(--t-sm); color: var(--c-text-2); }
 
 /* --- reader: author --- */
-/* The byline wraps as one piece ("By" never ends a line alone); a name too long for the line still breaks. */
-.byline { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
-/* On a phone the byline takes its own line: a wrapped meta line would start with a separator. */
-@media (max-width: 36rem) { .post-head .byline { display: block; } .post-head .byline::before { content: none; } }
-.byline a, .series a { position: relative; }
-.series a::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--tap); min-width: var(--tap); } /* reaches down, never up over the byline's line */
-.byline a::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap); min-width: var(--tap); transform: translateY(-50%); } /* finger-sized hit area; the meta row keeps its height */
+/* The byline is its own meta line at every width, --s-2 under the date: a byline that wrapped
+   after the date would start its line with the separator. A name too long for the line breaks. */
+.post-head .byline { display: block; margin-top: var(--s-2); overflow-wrap: anywhere; }
+.post-head .byline::before { content: none; }
+/* 44px targets on lines --s-2 apart. Each link's target is its whole line (the ::after is
+   placed against the line, so a wrapped name keeps flowing after the label): the byline's reaches
+   up from the gap under it, the series' down from its own top, so they meet and never overlap. */
+.post-head .byline, .post-head .series { position: relative; }
+.byline a::after, .series a::after { content: ""; position: absolute; left: 0; right: 0; min-height: var(--tap); }
+.byline a::after { bottom: calc(-1 * var(--s-2)); height: calc(100% + var(--s-2)); }
+.series a::after { top: 0; height: 100%; }

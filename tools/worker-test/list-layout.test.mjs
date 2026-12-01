@@ -351,6 +351,58 @@ test("post meta and tags: series joins the meta block; tag pills sit close, each
   assert.deepEqual(problems, []);
 });
 
+test("post meta: the byline is its own line at any width; meta links keep 44px targets that do not overlap", async () => {
+  // A long author name: on a 480px column it would wrap after the date and start a line with "/".
+  const long = "Nguyen Thi Minh Khai Hoang Phuong Thao Lan";
+  worker.exec(`UPDATE users SET display_name = '${long}' WHERE id = 1`);
+  await api("POST", "/posts", {
+    lang: "vi", slug: "meta-long", status: "published", published_at: Date.UTC(2025, 1, 4, 12),
+    title: "Meta long", excerpt: "Meta.", markdown: "Words.",
+    series_id: (await api("POST", "/series", { slug: "long-author", title: "Long author" })).id, series_position: 1,
+  });
+  const problems = [];
+  try {
+    for (const [width, column, touch] of [[375, null, true], [768, null, false], [1440, null, false], [768, 480, false], [1440, 480, false]]) {
+      if (column) await api("PUT", "/themes/spring/options/width", { value: column });
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+      const page = await ctx.newPage();
+      const at = `${width}${column ? ` (column ${column})` : ""}`;
+      try {
+        await page.goto(`${worker.url}/meta-long`, { waitUntil: "networkidle" });
+        await page.evaluate(() => document.fonts.ready);
+        const m = await page.evaluate(() => {
+          const meta = document.querySelector(".post-head .meta"), by = meta.querySelector(".byline"), date = meta.querySelector("time");
+          const bl = by.querySelector("a"), sl = document.querySelector(".post-head .series a");
+          const b = bl.getBoundingClientRect(), s = sl.getBoundingClientRect();
+          const hit = (x, y) => { const e = document.elementFromPoint(x, y); return e?.closest(".byline a") ? "byline" : e?.closest(".series a") ? "series" : "none"; };
+          const bx = b.left + Math.min(20, b.width / 2), sx = s.left + Math.min(20, s.width / 2);
+          const meet = document.querySelector(".post-head .series").getBoundingClientRect().top;
+          return {
+            own: by.getBoundingClientRect().top >= date.getBoundingClientRect().bottom - 0.5,
+            sep: getComputedStyle(by, "::before").content,
+            // A long name flows on after the label; it never drops whole to the next line.
+            flow: bl.getClientRects()[0].top - by.getBoundingClientRect().top,
+            // The targets meet at the series line's top: the byline's 44px ends there, the series' starts there.
+            byTop: hit(bx, meet - 43), byBelow: hit(bx, b.bottom + 6), byEnd: hit(bx, meet - 1),
+            seTop: hit(sx, meet + 1), seEnd: hit(sx, meet + 43),
+          };
+        });
+        if (!m.own) problems.push(`${at}: the byline shares the date's line`);
+        if (m.sep !== "none" && m.sep !== "normal") problems.push(`${at}: the byline starts with ${m.sep}`);
+        if (m.flow > 1) problems.push(`${at}: the name drops ${m.flow} px below its label`);
+        for (const k of ["byTop", "byBelow", "byEnd"]) if (m[k] !== "byline") problems.push(`${at}: ${k} hits ${m[k]}`);
+        for (const k of ["seTop", "seEnd"]) if (m[k] !== "series") problems.push(`${at}: ${k} hits ${m[k]}`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    await api("PUT", "/themes/spring/options/width", { value: 608 });
+    worker.exec("UPDATE users SET display_name = 'Olga' WHERE id = 1");
+  }
+  assert.deepEqual(problems, []);
+});
+
 // Sidenotes float into the right margin from 76rem, sized by the room beside the column. A wide
 // column leaves too little, so they must fall back to the inline toggles instead of overlapping
 // the text. Last: its post joins the home list the tests above count.
