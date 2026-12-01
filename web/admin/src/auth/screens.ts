@@ -151,6 +151,11 @@ export function message(e: ApiError, passkey: boolean, kind?: Kind): string | un
       return passkey ? t("admin.auth.err_unsupported") : t("admin.auth.err_insecure");
     case "network":
       return t("admin.auth.err_network");
+    // Token create and passkey options count as writes (#235); a revoke never does.
+    case "api.rate_limited":
+      return t("admin.auth.err_rate_limited");
+    case "api.daily_write_limit":
+      return t("admin.auth.err_daily_write_limit");
     default:
       return t("admin.auth.err_bad_response");
   }

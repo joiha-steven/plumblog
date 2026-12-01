@@ -3,6 +3,15 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-12-01
+
+Done:
+- **Token create and passkey add are counted (#235).** `POST /api/auth/tokens` and `POST
+  /api/auth/passkey/register/options` now go through the same per-user write counter as `/api/v1`
+  writes (300 a minute, the daily row budget; the owner's own session on its own minute row, no day
+  cap): 429 `api.rate_limited` / `api.daily_write_limit`, shown in words on the account screen.
+  Revoking a token is not counted and no longer rewrites an already revoked one.
+
 ## 2026-11-30
 
 Done:

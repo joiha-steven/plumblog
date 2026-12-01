@@ -30,7 +30,7 @@ enum Guard {
     Reauth,
     Comment,
     SessionOnly,
-    NoneYet,
+    OncePerToken,
     SessionRenewal,
     PageStore,
     OncePerSite,
@@ -47,7 +47,7 @@ const ALL_GUARDS: &[Guard] = &[
     Guard::Reauth,
     Guard::Comment,
     Guard::SessionOnly,
-    Guard::NoneYet,
+    Guard::OncePerToken,
     Guard::SessionRenewal,
     Guard::PageStore,
     Guard::OncePerSite,
@@ -117,10 +117,15 @@ const OTHER: &[Write] = &[
         "POST",
         "/api/auth/passkey/register/options",
         "session",
-        Guard::NoneYet,
+        Guard::WriteCounter,
     ),
-    w("POST", "/api/auth/tokens", "session", Guard::NoneYet),
-    w("DELETE", "/api/auth/tokens/{id}", "session", Guard::NoneYet),
+    w("POST", "/api/auth/tokens", "session", Guard::WriteCounter),
+    w(
+        "DELETE",
+        "/api/auth/tokens/{id}",
+        "session",
+        Guard::OncePerToken,
+    ),
     w("POST", "/mcp", "token", Guard::Mcp),
     w(
         "POST",
@@ -155,7 +160,7 @@ fn label(g: Guard) -> &'static str {
         Guard::Reauth => "re-auth counters",
         Guard::Comment => "comment gate",
         Guard::SessionOnly => "session only",
-        Guard::NoneYet => "none yet (#235)",
+        Guard::OncePerToken => "once per token",
         Guard::SessionRenewal => "session renewal",
         Guard::PageStore => "page store",
         Guard::OncePerSite => "once per site",
@@ -212,7 +217,10 @@ fn describe(g: Guard) -> String {
                                password change in `PATCH /api/auth/me` is re-checked like \
                                re-auth)"
             .to_owned(),
-        Guard::NoneYet => "a signed-in session; no count yet".to_owned(),
+        Guard::OncePerToken => "a signed-in session revokes its own unrevoked token, so at most \
+                                one write per token it created (counted); not counted itself, so \
+                                a token that used up its user's day can still be revoked"
+            .to_owned(),
         Guard::SessionRenewal => "at most one D1 write per session per half lifetime \
                                   (`session::needs_renewal`); media and search read sessions \
                                   without renewing"
