@@ -3,6 +3,14 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
 
+## 2026-12-01
+
+Done:
+- **Garbage Turnstile tokens cost nothing (#236).** A comment post whose token no browser could
+  send (empty, over 2,048 characters, or not visible ASCII) is refused before the post lookup: 0 D1
+  calls and no siteverify fetch (was 7 D1 calls and 1 fetch). A well-shaped random token still
+  costs one siteverify call.
+
 ## 2026-11-30
 
 Done:

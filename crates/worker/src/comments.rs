@@ -1,7 +1,7 @@
 //! `POST /<slug>/comments` (and `/<lang>/<slug>/comments`): a reader's comment form (docs/ARCHITECTURE.md, Reader site).
 //!
 //! Order, cheapest refusal first, and nothing written before the gate has passed: method and
-//! form shape (64 KB cap) -> post exists, published, comments open -> name and body limits ->
+//! form shape (64 KB cap) -> token shape (no D1 read or fetch before it) -> post exists, published, comments open -> name and body limits ->
 //! [`CommentGate::precheck`] (read-only per-IP cap) -> [`CommentGate::verify`] (Turnstile) ->
 //! [`CommentGate::record`] (count the attempt) -> insert as
 //! pending -> one `comment.created` system log entry (ids only) -> 303 to
@@ -24,6 +24,18 @@ use worker::{Env, Request, Response, Result, console_error, console_log, js_sys}
 pub const MAX_FORM_BYTES: usize = 64 * 1024;
 /// The form field Turnstile adds inside the form.
 const TOKEN_FIELD: &str = "cf-turnstile-response";
+/// Longest Turnstile response token: Cloudflare's server-side validation docs give 2048
+/// characters as the maximum.
+const MAX_TOKEN_LEN: usize = 2048;
+
+/// Whether `token` could be a Turnstile response at all: non-empty, at most [`MAX_TOKEN_LEN`],
+/// visible ASCII only (0x21..=0x7E). Deliberately loose (no guessed alphabet), so a real token
+/// is never refused; it only stops garbage before any D1 read or siteverify fetch (#236).
+fn token_well_shaped(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= MAX_TOKEN_LEN
+        && token.bytes().all(|b| (0x21..=0x7E).contains(&b))
+}
 
 /// What stands between a form post and the database, in call order: `precheck` refuses an
 /// address already at its cap from one read; `verify` proves a person sent it (Turnstile);
@@ -228,7 +240,10 @@ pub async fn handle(
             return redirect(&post_url, Err(unavailable().code));
         }
     };
-    match accept(req, env, &store, &scope, lang, slug).await {
+    // Test builds log this request's D1 calls, so a worker-test can hold a refused post to 0.
+    #[cfg(feature = "contract-tests")]
+    let calls_before = crate::subrequests::total();
+    let res = match accept(req, env, &store, &scope, lang, slug).await {
         Accept::Stored => redirect(&post_url, Ok(())),
         Accept::NoPost => {
             // A form for something that is not a public post (stale page, a static page).
@@ -246,7 +261,14 @@ pub async fn handle(
             );
             redirect(&post_url, Err(e.code))
         }
-    }
+    };
+    #[cfg(feature = "contract-tests")]
+    console_log!(
+        "{} comments.subrequests counted={}",
+        scope.log_prefix(),
+        crate::subrequests::total().wrapping_sub(calls_before)
+    );
+    res
 }
 
 enum Accept {
@@ -267,6 +289,12 @@ async fn accept(
         Ok(f) => f,
         Err(e) => return Accept::Refused(e),
     };
+    // Before the post lookup: a token no browser could send costs no D1 read and no fetch.
+    // Refused as a failed check; the log line has the length only, never the token.
+    if !token_well_shaped(&form.token) {
+        let detail = format!("malformed token ({} bytes)", form.token.len());
+        return Accept::Refused(Error::new(ErrorCode::CommentCheckFailed, detail));
+    }
     let post = match comment_target(store, lang, slug).await {
         Ok(Some((id, true))) => id,
         Ok(Some((_, false))) => {
@@ -376,4 +404,37 @@ fn random_id() -> String {
     )]
     let n = (js_sys::Math::random() * 1e15) as u64;
     format!("req-{n:x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_TOKEN_LEN, token_well_shaped};
+
+    #[test]
+    fn token_shape_accepts_anything_a_real_token_could_be() {
+        // Cloudflare's documented dummy token (test site keys) and the full visible-ASCII set.
+        assert!(token_well_shaped("XXXX.DUMMY.TOKEN.XXXX"));
+        let visible: String = (0x21u8..=0x7E).map(char::from).collect();
+        assert!(token_well_shaped(&visible));
+        assert!(token_well_shaped(&"a".repeat(MAX_TOKEN_LEN)));
+    }
+
+    #[test]
+    fn token_shape_refuses_garbage() {
+        assert_eq!(MAX_TOKEN_LEN, 2048);
+        assert!(!token_well_shaped(""));
+        assert!(!token_well_shaped(&"a".repeat(MAX_TOKEN_LEN + 1)));
+        for bad in [
+            "a b",
+            "a\nb",
+            "a\tb",
+            "a\rb",
+            "a\u{0}b",
+            "a\u{7f}b",
+            "p\u{e4}sst",
+            "a\u{a0}b",
+        ] {
+            assert!(!token_well_shaped(bad), "{bad:?}");
+        }
+    }
 }
