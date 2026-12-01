@@ -1,0 +1,7 @@
+{%- if plugin.options.tail %}
+{{ plugin.options.tail }}
+{%- endif -%}
+{#- Only in the admin's draft preview, which leaves the HTML out. -#}
+{%- if plugin.preview_hidden %}
+<p style="margin:1rem;font-size:.875rem;opacity:.7">{{ t("custom_html.preview_hidden") }}</p>
+{%- endif -%}

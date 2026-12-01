@@ -30,6 +30,9 @@ pub const OPTION_TYPES: &[&str] = &[
     "image",
     "list",
 ];
+/// `plumblog_render::options::Format` names: a plugin `long_text` whose value reaches the page
+/// unescaped (docs/ARCHITECTURE.md, Plugins and options).
+pub const OPTION_FORMATS: &[&str] = &["css", "html"];
 /// Where an installed theme comes from: built into the Worker, or `blog theme push`.
 pub const THEME_SOURCES: &[&str] = &["embedded", "pushed"];
 /// `plumblog_syslog::EventKind::ALL`, in order.
@@ -116,6 +119,11 @@ pub const CODE_LISTS: &[CodeList] = &[
         constant: "OPTION_TYPES",
         ty: "OptionType",
         values: OPTION_TYPES,
+    },
+    CodeList {
+        constant: "OPTION_FORMATS",
+        ty: "OptionFormat",
+        values: OPTION_FORMATS,
     },
     CodeList {
         constant: "THEME_SOURCES",
@@ -437,7 +445,9 @@ const DECLARATIONS: &[Prop] = &[
 const OPTION_GROUP: &[Prop] = &[
     p("key", Ty::Str),
     p("label", Ty::Str),
+    nullable("help", Ty::Str),
     p("label_key", Ty::Str),
+    nullable("help_key", Ty::Str),
     nullable("icon", Ty::Str),
 ];
 
@@ -456,6 +466,7 @@ const OPTION_DECLARATION: &[Prop] = &[
     nullable("min", Ty::Num),
     nullable("max", Ty::Num),
     nullable("step", Ty::Num),
+    nullable("format", Ty::Code("OPTION_FORMATS")),
     p("default", Ty::Json),
     list("choices", Ty::Shape("option_choice")),
     nullable("max_len", Ty::Int),

@@ -1,0 +1,7 @@
+[meta]
+name = "CSS tuỳ chỉnh"
+description = "CSS của riêng bạn trên mọi trang đọc, sau CSS của giao diện."
+
+[options]
+css = "CSS"
+css_help = "Được thêm vào mọi trang đọc, sau kiểu của giao diện, không bao giờ vào trang quản trị. Viết sai có thể làm cả trang trông khác đi; xoá trống ô này hoặc tắt plugin để trả lại như cũ."
