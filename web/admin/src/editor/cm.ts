@@ -9,7 +9,7 @@ import { deleteMarkupBackward, insertNewlineContinueMarkup, markdownLanguage } f
 import { EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { HIGHLIGHTS, highlight, wrap } from "./commands";
+import { HIGHLIGHTS, highlight, typeWrap, wrap } from "./commands";
 
 // Only the Markdown language, not `markdown()`: that one also loads HTML, CSS and JS parsers
 // for embedded code, which the bundle budget cannot carry and posts cannot contain.
@@ -327,6 +327,14 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
         autocorrect: "on",
         autocapitalize: "sentences",
         lang: hooks.lang,
+      }),
+      // Never during IME composition: Telex and VNI build each letter there, and a mark typed
+      // mid-word must reach the input method untouched.
+      EditorView.inputHandler.of((v, from, to, text) => {
+        if (v.composing) return false;
+        const spec = typeWrap(v.state, from, to, text);
+        if (spec) v.dispatch(spec);
+        return !!spec;
       }),
       Prec.highest(keymap.of(hooks.keys)),
       keymap.of([

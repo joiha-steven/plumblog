@@ -1,6 +1,6 @@
 /** Markdown edits the toolbar, bubble, keys and "/" menu share. */
 
-import { EditorSelection } from "@codemirror/state";
+import { EditorSelection, type EditorState, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 /** Wraps each selection in `open`/`close`, or unwraps it when it already is. */
@@ -36,6 +36,29 @@ export function wrap(view: EditorView, open: string, close = open): void {
     }),
   );
   view.focus();
+}
+
+/** Marks that wrap the selection when typed over it, as in Typora, Bear and Obsidian. */
+const TYPE_WRAP = new Set(["*", "_", "`"]);
+
+/**
+ * Typing a mark over a selection wraps it (`*` twice makes bold) instead of replacing it: without
+ * this, a `*` meant as emphasis silently deleted the selected words. Null when the input is anything
+ * else, or when some range is empty, so ordinary typing is untouched.
+ */
+export function typeWrap(state: EditorState, from: number, to: number, text: string): TransactionSpec | null {
+  const main = state.selection.main;
+  if (!TYPE_WRAP.has(text) || from !== main.from || to !== main.to || state.selection.ranges.some((r) => r.empty)) return null;
+  return {
+    ...state.changeByRange((r) => ({
+      changes: [
+        { from: r.from, insert: text },
+        { from: r.to, insert: text },
+      ],
+      range: EditorSelection.range(r.from + 1, r.to + 1),
+    })),
+    userEvent: "input.type",
+  };
 }
 
 /** Marker colors, as the renderer names them (`HIGHLIGHT_COLORS`); the first needs no tag. */
