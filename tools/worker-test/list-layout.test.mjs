@@ -403,7 +403,7 @@ test("post meta: the byline is its own line at any width; meta links keep 44px t
   assert.deepEqual(problems, []);
 });
 
-test("after the post: related and pager titles in the list's type, flat newer/older items, one section gap", async () => {
+test("after the post: related and pager titles in the list's type, flat newer/older items, one section gap, one heading gap", async () => {
   const tag = (await api("POST", "/tags", { slug: "foot", name: "Foot" })).id;
   for (const [i, title] of ["Foot one, with a title long enough to wrap on a phone", "Foot two", "Foot three"].entries()) {
     await api("POST", "/posts", {
@@ -412,10 +412,17 @@ test("after the post: related and pager titles in the list's type, flat newer/ol
     });
   }
   await api("PUT", "/settings/site_per_page", { value: 2 });
+  // Comments on, with one approved comment, so the comments section and its form render.
+  worker.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), ('turnstile_site_key', '"1x00000000000000000000AA"', 0), ('origin', '"${worker.url}"', 0);
+    UPDATE posts SET comments_enabled = 1 WHERE slug = 'foot-1';
+    INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Lan', 'Nice.', '<p>Nice.</p>', 'approved', ${T} FROM posts WHERE slug = 'foot-1';
+    UPDATE site SET content_version = content_version + 1`);
   const problems = [];
   try {
     for (const [width, touch] of [[375, true], [1440, false]]) {
       const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+      // No Turnstile script: the slot must look the same before the widget mounts and when it never does.
+      await ctx.route("https://challenges.cloudflare.com/**", (r) => r.abort());
       const page = await ctx.newPage();
       try {
         await page.goto(`${worker.url}/foot-1`, { waitUntil: "networkidle" });
@@ -429,7 +436,20 @@ test("after the post: related and pager titles in the list's type, flat newer/ol
             rel: [...document.querySelectorAll(".related-list a")].map((a) => { const c = getComputedStyle(a); return { font: font(c), under: c.textDecorationLine, h: a.getBoundingClientRect().height }; }),
             relTime: cs(".related-list time")?.fontFamily,
             pager: [...document.querySelectorAll(".pager a")].map((a) => { const c = getComputedStyle(a); return { font: font(c), under: c.textDecorationLine, label: getComputedStyle(a.querySelector("span")).fontFamily }; }),
-            gaps: [".post-foot", ".related", ".pager"].map((sel) => parseFloat(cs(sel).marginTop) / rem),
+            gaps: [".post-foot", ".related", ".comments", ".pager"].map((sel) => parseFloat(cs(sel).marginTop) / rem),
+            heads: [".related h2", ".comments h2"].map((sel) => {
+              const h = document.querySelector(sel);
+              return h && (h.nextElementSibling.getBoundingClientRect().top - h.getBoundingClientRect().bottom) / rem;
+            }),
+            form: (() => {
+              const f = document.querySelector(".comment-form"), list = document.querySelector(".comment-list");
+              const slot = f?.querySelector(".turnstile"), c = slot && getComputedStyle(slot);
+              return f && {
+                gap: (f.getBoundingClientRect().top - list.getBoundingClientRect().bottom) / rem,
+                hintFirst: slot.previousElementSibling?.matches(".hint") && slot.previousElementSibling.getBoundingClientRect().bottom <= slot.getBoundingClientRect().top,
+                slot: { h: slot.getBoundingClientRect().height, paint: [c.backgroundColor, c.backgroundImage, c.borderTopWidth, c.boxShadow].join(" ") },
+              };
+            })(),
           };
         });
         if (m.rel.length < 2) problems.push(`${width}: ${m.rel.length} related posts`);
@@ -446,6 +466,14 @@ test("after the post: related and pager titles in the list's type, flat newer/ol
           if (p.label !== m.meta) problems.push(`${width}: pager ${i} label in ${p.label}`);
         }
         if (m.gaps.some((g) => g !== 3)) problems.push(`${width}: section gaps ${m.gaps} rem, not 3`);
+        for (const [i, g] of m.heads.entries()) if (g === null || Math.abs(g - 1.5) > 0.02) problems.push(`${width}: heading ${i} sits ${g} rem above its content, not 1.5`);
+        if (!m.form) problems.push(`${width}: no comment form`);
+        else {
+          if (Math.abs(m.form.gap - 1.5) > 0.02) problems.push(`${width}: the form sits ${m.form.gap} rem under the comments, not 1.5`);
+          if (!m.form.hintFirst) problems.push(`${width}: the moderation hint is not right above the Turnstile box`);
+          if (m.form.slot.h < 65) problems.push(`${width}: the Turnstile box reserves ${m.form.slot.h} px`);
+          if (m.form.slot.paint !== "rgba(0, 0, 0, 0) none 0px none") problems.push(`${width}: the empty Turnstile box is painted: ${m.form.slot.paint}`);
+        }
         // Page 2 has both a newer and an older link: flat nav items whose first one's content (its arrow) sits on the column edge.
         await page.goto(`${worker.url}/page/2`, { waitUntil: "networkidle" });
         const o = await page.evaluate(() => {
@@ -469,6 +497,7 @@ test("after the post: related and pager titles in the list's type, flat newer/ol
     }
   } finally {
     await api("PUT", "/settings/site_per_page", { value: 10 });
+    worker.exec("UPDATE settings SET value_json = 'false' WHERE key = 'site_comments'; UPDATE site SET content_version = content_version + 1");
   }
   assert.deepEqual(problems, []);
 });
