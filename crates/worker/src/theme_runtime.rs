@@ -10,6 +10,7 @@ use crate::pages::source;
 use crate::pages::{PLUGIN_ASSETS_URL, THEME_ASSETS_URL};
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_render::{Plugin, PushedTheme, Theme, ThemeError};
+use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU8;
 use worker::Env;
@@ -230,6 +231,7 @@ fn plain_name(n: &str) -> bool {
 /// per-file fetches). Call before [`current`] or [`cache_tag`] on any request that renders
 /// or checks theme options; after the first success it costs nothing.
 pub async fn prepare(env: &Env) {
+    ENV.with(|e| *e.borrow_mut() = Some(env.clone()));
     if PUSHED.get().is_some() {
         return;
     }
@@ -279,6 +281,44 @@ pub async fn prepare(env: &Env) {
             );
         }
     }
+}
+
+thread_local! {
+    /// This isolate's env, kept by [`prepare`] for [`missing`]. `None` outside a Worker
+    /// (native tests): every binding counts as present there unless a test says otherwise.
+    static ENV: RefCell<Option<Env>> = const { RefCell::new(None) };
+    #[cfg(test)]
+    static ABSENT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Of `required` (a plugin's `requires`, plugin.toml), the Worker bindings this isolate lacks.
+/// A plugin with any missing is not active: no partials on pages, and the admin says to
+/// redeploy (docs/ARCHITECTURE.md, Plugins). Bindings are fixed per Worker version.
+pub fn missing(required: &[String]) -> Vec<String> {
+    required
+        .iter()
+        .filter(|b| !has_binding(b))
+        .cloned()
+        .collect()
+}
+
+fn has_binding(name: &str) -> bool {
+    #[cfg(test)]
+    if ABSENT.with(|a| a.borrow().iter().any(|x| x == name)) {
+        return false;
+    }
+    ENV.with(|e| {
+        e.borrow().as_ref().is_none_or(|env| {
+            worker::js_sys::Reflect::get(env, &name.into())
+                .is_ok_and(|v| !v.is_undefined() && !v.is_null())
+        })
+    })
+}
+
+/// Tests: makes [`missing`] report these bindings as absent on this thread.
+#[cfg(test)]
+pub fn set_absent(names: &[&str]) {
+    ABSENT.with(|a| *a.borrow_mut() = names.iter().map(|s| (*s).to_owned()).collect());
 }
 
 async fn fetch(env: &Env, name: &str) -> Fetched {

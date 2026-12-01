@@ -171,6 +171,7 @@ fn context(env: &Env, req: &Request, request_id: RequestId) -> Option<Ctx> {
         request_id,
         ip: req.headers().get("cf-connecting-ip").ok().flatten(),
         request_origin: String::new(),
+        write_day: std::cell::RefCell::default(),
     })
 }
 

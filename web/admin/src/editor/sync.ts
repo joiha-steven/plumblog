@@ -31,7 +31,7 @@
 import type { Api, ApiError, Result } from "../api/client";
 import type { Post, PostCreateInput, RenderWarning } from "../api/model.gen";
 import { h } from "../dom";
-import { t } from "../i18n";
+import { lang, t } from "../i18n";
 import { editHref } from "../router";
 import { toast } from "../ui";
 import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft } from "./drafts";
@@ -317,6 +317,16 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
       history.replaceState(history.state, "", editHref(p.id));
     });
 
+  /** Why a save failed, in words the writer can act on. */
+  const failText = (e: ApiError): string => {
+    if (e.field === "slug_all") return t("admin.editor.sync.slug_taken");
+    if (e.code === "api.daily_write_limit" && e.resets_at !== undefined) {
+      const time = new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(e.resets_at);
+      return t("admin.editor.sync.daily_limit", { time });
+    }
+    return t("admin.editor.sync.failed");
+  };
+
   const failed = (e: ApiError) => {
     o.say(t("admin.editor.not_saved"));
     if (e.code === "auth.unauthenticated") return; // the client sends the writer to sign in
@@ -324,7 +334,7 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     // server refused: say which field to fix. The draft stays; the next change tries again.
     if (!failing) {
       if (e.field) console.error(`admin editor: save refused: ${e.code} (${e.status}) ${e.field}`);
-      toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : (fieldSaveError(e) ?? t("admin.editor.sync.failed")), 6000);
+      toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : (fieldSaveError(e) ?? failText(e)), 6000);
     }
     failing = true;
   };

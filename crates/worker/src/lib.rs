@@ -16,6 +16,8 @@ mod subrequests;
 mod theme_runtime;
 mod webcrypto;
 pub mod webhooks;
+#[cfg(test)]
+mod writes;
 
 use worker::{Context, Env, Request, Response, Result, ScheduleContext, ScheduledEvent, event};
 
@@ -47,6 +49,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
     {
         return comments::handle(&mut req, &env, lang, slug).await;
     }
+    // A new non-GET route here (or a GET that writes) goes in writes::OTHER (docs table).
     match (req.method().as_ref(), path.as_str()) {
         ("GET", "/healthz") => healthz(&env),
         ("GET" | "HEAD", p) if p == admin::PREFIX || p.starts_with("/admin/") => {

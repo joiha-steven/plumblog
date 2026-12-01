@@ -48,7 +48,14 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
     switches.push(me);
     const paint = (): void => {
       // disabled_reason is free text from storage: never shown, only its presence.
-      const line = !p.available ? t("admin.options.plugin_removed") : !p.enabled && p.disabled_reason ? t("admin.options.plugin_auto_off") : "";
+      // A missing Worker binding (plugin.toml `requires`) keeps it inactive even when on.
+      const line = !p.available
+        ? t("admin.options.plugin_removed")
+        : p.missing.length
+          ? t("admin.options.plugin_inactive")
+          : !p.enabled && p.disabled_reason
+            ? t("admin.options.plugin_auto_off")
+            : "";
       state.replaceChildren(...(line ? [h("span", {}, line)] : []));
       state.hidden = line === "";
       if (line) sw.setAttribute("aria-describedby", state.id);
@@ -67,10 +74,16 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
           p.enabled = want;
           p.disabled_reason = null;
         } else {
-          sw.checked = !want;
+          // The server may have kept part of it (a disable stays off while its marker is still to
+          // remove): show the row as it now reports, or the old state if that cannot be read.
+          const now = await api.call<PluginList>("GET", listPath("plugins"));
+          const row = now.ok ? now.value.plugins.find((x) => x.name === p.name) : undefined;
+          if (row) Object.assign(p, row);
+          sw.checked = row ? row.enabled : !want;
           // The reason lives in the form chunk; if that is gone too, the plain line still says it.
           const why = await core().then((c) => c.explain(r.error), (e: unknown) => (console.error("admin: plugin form code failed to load", e), ""));
-          err.textContent = `${t("admin.options.plugin_failed", { name: p.title ?? p.name })} ${why}`.trim();
+          const lead = r.error.code === "plugin.cleanup_pending" ? "" : t("admin.options.plugin_failed", { name: p.title ?? p.name });
+          err.textContent = `${lead} ${why}`.trim();
           err.hidden = false;
         }
         paint();

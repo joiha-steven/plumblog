@@ -1,5 +1,6 @@
 //! The owner's timeline (`system_log`).
 
+use plumblog_model::api::IntSetting;
 use plumblog_model::{ErrorCode, Result, UserId};
 use plumblog_syslog::{Event, EventKind, LogSink, Retention, Scope, Severity};
 
@@ -61,6 +62,67 @@ pub trait LogStore {
     /// older than the minute before are deleted in the same batch, so the table holds about
     /// one row per key that was refused in the last two minutes.
     async fn claim_log_minute(&self, key: &str, minute: i64) -> Result<bool>;
+    /// Counts one write in `rate_counts` (one row per key) unless a limit refuses it, in one
+    /// atomic upsert that writes nothing on a refusal:
+    /// - the minute: `n` counts writes in `slot.minute` (ms / 60 000) up to `minute_limit`;
+    /// - the day: refused when `day_rows` (rows written in `slot.day`, ms / 86 400 000) plus
+    ///   `slot.reserve` would pass the cap `day_cap` names; an allowed write adds
+    ///   `slot.reserve` to `day_rows` in the same step, so writes counted together cannot all
+    ///   pass just under the cap ([`Self::add_day_rows`] then trades it for the real rows).
+    ///   [`DayCap::None`] never refuses and reserves nothing.
+    ///
+    /// A later minute or day restarts its count; an earlier one (a clock behind another
+    /// isolate's) counts in the stored one, so it never resets a full count. A limit of 0
+    /// refuses every write. A refusal says which limit; when both are full, the minute.
+    async fn count_write(&self, slot: &WriteSlot<'_>) -> Result<Counted>;
+    /// Adds `rows` to `key`'s `day_rows` while its row is still on `day`; a row on another
+    /// day (or none) is left as it is. `rows` is negative when a write wrote less than it
+    /// reserved; `day_rows` never goes below 0. One statement.
+    async fn add_day_rows(&self, key: &str, day: i64, rows: i64) -> Result<()>;
+}
+
+/// One write to count ([`LogStore::count_write`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriteSlot<'a> {
+    pub key: &'a str,
+    pub minute: i64,
+    pub minute_limit: u32,
+    pub day: i64,
+    pub day_cap: DayCap,
+    /// Rows a write under a [`DayCap::Setting`] reserves in its day; ignored for
+    /// [`DayCap::None`].
+    pub reserve: i64,
+}
+
+/// The daily row cap of a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DayCap {
+    /// Not capped (the owner's own session).
+    None,
+    /// The integer setting's stored value when it is one in range, else its default; read in
+    /// the counting statement itself, so the cap costs no query of its own.
+    Setting(IntSetting),
+}
+
+/// What [`LogStore::count_write`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Counted {
+    Allowed,
+    /// Refused: the minute's count is at its limit.
+    Minute,
+    /// Refused: the day's rows are at the cap.
+    Day,
+}
+
+/// The cap a stored setting value gives: digits only and in range, else the default. The
+/// memory store's twin of the SQL in the Worker's `count_write`.
+#[must_use]
+pub fn day_cap_of(setting: &IntSetting, stored: Option<&str>) -> i64 {
+    stored
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|n| (setting.min..=setting.max).contains(n))
+        .unwrap_or(setting.default)
 }
 
 /// Subject of the retention job's own `job.run` event, so the timeline shows when it ran.

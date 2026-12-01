@@ -626,7 +626,7 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
   assert.equal(s.$("#set-upload_daily_bytes").value, "");
   // No grey "2" that reads as a value: the help line names the default.
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder"), null);
-  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2 GB\.$/);
+  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2\u00a0GB\.$/);
 });
 
 test("a small use still shows, and a limit of 0 says uploads are off", async () => {

@@ -307,6 +307,50 @@ test("upload_usage and log_claims after every migration: recorded, one row per d
   }
 });
 
+// 0018 (D1 write counters, issue #197): applied and recorded; one row per caller; the Worker's
+// upsert (crates/worker/src/d1/log.rs, count_write) counts to the minute's limit and the day's
+// row cap, then writes nothing (changes 0) and leaves the row; a later minute or day restarts
+// its count; a re-run keeps the rows.
+test("rate_counts after every migration: one row per caller, the upsert stops at either limit, a re-run keeps rows", () => {
+  const db = makeStateDir();
+  try {
+    wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", db.dir]);
+    const names = query(db.dir, "SELECT name FROM d1_migrations").map((r) => r.name);
+    assert.ok(names.includes("0018_rate_counts.sql"), JSON.stringify(names));
+    assert.deepEqual(
+      query(db.dir, "PRAGMA table_info(rate_counts)").map((c) => [c.name, c.type, c.notnull, c.pk]),
+      [["key", "TEXT", 1, 1], ["minute", "INTEGER", 1, 0], ["n", "INTEGER", 1, 0], ["day", "INTEGER", 1, 0], ["day_rows", "INTEGER", 1, 0]],
+    );
+    // count_write's statement with a minute limit of 2 and a day cap of 10.
+    const count = (key, minute, day) =>
+      d1Exec(db.dir, `INSERT INTO rate_counts (key, minute, n, day, day_rows) SELECT '${key}', ${minute}, 1, ${day}, 0 WHERE 10 IS NULL OR 10 > 0
+        ON CONFLICT (key) DO UPDATE SET n = CASE WHEN excluded.minute > minute THEN 1 ELSE n + 1 END,
+        minute = max(minute, excluded.minute), day_rows = CASE WHEN excluded.day > day THEN 0 ELSE day_rows END,
+        day = max(day, excluded.day)
+        WHERE (excluded.minute > minute OR n < 2) AND (10 IS NULL OR (CASE WHEN excluded.day > day THEN 0 ELSE day_rows END) < 10)`);
+    const rows = () => query(db.dir, "SELECT key, minute, n, day, day_rows FROM rate_counts ORDER BY key");
+    count("write:token:1", 7, 1);
+    count("write:token:1", 7, 1);
+    count("write:token:1", 7, 1);
+    count("write:user:2", 7, 1);
+    assert.deepEqual(rows(), [{ key: "write:token:1", minute: 7, n: 2, day: 1, day_rows: 0 }, { key: "write:user:2", minute: 7, n: 1, day: 1, day_rows: 0 }]);
+    count("write:token:1", 8, 1);
+    assert.deepEqual(rows()[0], { key: "write:token:1", minute: 8, n: 1, day: 1, day_rows: 0 });
+    d1Exec(db.dir, "UPDATE rate_counts SET day_rows = day_rows + 10 WHERE key = 'write:token:1' AND day = 1");
+    count("write:token:1", 9, 1);
+    assert.deepEqual(rows()[0], { key: "write:token:1", minute: 8, n: 1, day: 1, day_rows: 10 }, "at the day's cap: unchanged");
+    count("write:token:1", 9, 2);
+    assert.deepEqual(rows()[0], { key: "write:token:1", minute: 9, n: 1, day: 2, day_rows: 0 }, "a new day");
+    assert.throws(() => d1Exec(db.dir, "INSERT INTO rate_counts (key, minute, n, day, day_rows) VALUES ('write:user:2', 9, 1, 1, 0)"), /UNIQUE|PRIMARY/i);
+    assert.throws(() => d1Exec(db.dir, "INSERT INTO rate_counts (key, minute, n, day, day_rows) VALUES ('write:user:3', 9, 0, 1, 0)"), /CHECK/i);
+    assert.throws(() => d1Exec(db.dir, "INSERT INTO rate_counts (key, minute, n, day, day_rows) VALUES ('write:user:3', 9, 1, 1, -1)"), /CHECK/i);
+    executeFile(db.dir, join(MIGRATIONS, "0018_rate_counts.sql"));
+    assert.equal(rows().length, 2, "a re-run keeps the rows");
+  } finally {
+    db.remove();
+  }
+});
+
 // The default theme was renamed `minimal` -> `spring` after schema 8: a site that saved theme
 // options under `minimal` must find them under `spring` once the later migrations ran.
 test("theme options saved under minimal are under spring after the upgrade", () => {
