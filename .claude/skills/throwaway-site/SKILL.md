@@ -84,6 +84,10 @@ Plugin markers (#233; the fake only follows the docs):
    (`wrangler r2 object put ... --remote`), run `$B deploy`, then check that every one is gone
    and only enabled plugins keep a marker. Note whether the last page carried a `cursor`.
 
+D1 daily limit (#252, not done yet): once, capture D1's real "daily row read/write limit" error
+text and HTTP status (e.g. fill the Free quota on the drill site), and update the matcher
+`d1::daily_limit` and its test if the text differs from the documented one.
+
 Keep logs worth keeping where the owner keeps measurements, never in the repo, and never name that place in the repo, a PR or an issue.
 
 ## 4. Delete everything and verify

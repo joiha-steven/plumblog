@@ -10,7 +10,7 @@ import { type DraftEntry, listDrafts } from "./editor/drafts";
 import { lang, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
-import { empty, failed, loadingRows, toast } from "./ui";
+import { empty, failed, limitText, loadingRows, toast } from "./ui";
 
 export const FILTERS = ["all", "draft", "scheduled", "published", "trashed"] as const;
 export type Filter = (typeof FILTERS)[number];
@@ -129,7 +129,7 @@ function trashedRow(api: Api, p: PostSummary, gone: (el: HTMLElement) => void): 
           // The client sends the writer to sign in on a 401; nothing else to say then.
           if (r.error.code === "auth.unauthenticated") return;
           console.error(`admin list: restoring post ${p.id} failed: ${r.error.code} (${r.error.status})`);
-          toast(r.error.code === "network" ? t("admin.state.network_title") : t("admin.editor.pub.failed"), 6000);
+          toast(r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.editor.pub.failed")), 6000);
         });
       },
     },

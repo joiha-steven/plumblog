@@ -105,34 +105,10 @@ pub fn follow_redirects(
     }
 }
 
-/// Percent-encodes non-ASCII bytes the way requests arrive and uppercases the hex of existing
-/// escapes, so a stored path equals the path the reader sees.
+/// The one URL encoder ([`plumblog_model::slug::encode_path`]): a stored path equals the path
+/// the reader sees and the links it builds.
 fn encode(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let mut out = String::with_capacity(path.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'%'
-            && i + 2 < bytes.len()
-            && bytes[i + 1].is_ascii_hexdigit()
-            && bytes[i + 2].is_ascii_hexdigit()
-        {
-            out.push('%');
-            out.push(char::from(bytes[i + 1].to_ascii_uppercase()));
-            out.push(char::from(bytes[i + 2].to_ascii_uppercase()));
-            i += 3;
-        } else if b >= 0x80 {
-            out.push('%');
-            out.push(char::from(b"0123456789ABCDEF"[usize::from(b >> 4)]));
-            out.push(char::from(b"0123456789ABCDEF"[usize::from(b & 15)]));
-            i += 1;
-        } else {
-            out.push(char::from(b));
-            i += 1;
-        }
-    }
-    out
+    plumblog_model::slug::encode_path(path)
 }
 
 /// A row's `from_path` as the reader matches it: encoded as requests arrive, no trailing
@@ -183,16 +159,23 @@ pub fn other_spelling(default_lang: &str, path: &str) -> String {
 }
 
 /// The `(lang, slug)` of the post a path would be: `/<slug>` is the default language's,
-/// `/<lang>/<slug>` another's; `None` for any other shape (a deeper path, an author URL...).
+/// `/<lang>/<slug>` another's; `None` for any other shape (a deeper path, an author URL...)
+/// or a slug that does not decode. The slug is decoded, as posts store it.
 #[must_use]
 pub fn post_key(default_lang: &str, path: &str) -> Option<(String, String)> {
     let single = |s: &str| !s.is_empty() && !s.contains('/');
     let rest = path.strip_prefix('/')?;
-    if single(rest) {
-        return Some((default_lang.to_owned(), rest.to_owned()));
-    }
-    let (lang, slug) = rest.split_once('/')?;
-    (plumblog_model::is_lang(lang) && single(slug)).then(|| (lang.to_owned(), slug.to_owned()))
+    let (lang, slug) = if single(rest) {
+        (default_lang, rest)
+    } else {
+        let (lang, slug) = rest.split_once('/')?;
+        if !(plumblog_model::is_lang(lang) && single(slug)) {
+            return None;
+        }
+        (lang, slug)
+    };
+    let slug = plumblog_model::slug::decode_segment(slug)?;
+    Some((lang.to_owned(), slug))
 }
 
 /// The error of a redirect away from a published post's path.

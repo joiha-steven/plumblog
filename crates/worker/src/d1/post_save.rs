@@ -22,9 +22,9 @@ fn stale_version(id: PostId, current: i64, expected: i64) -> Error {
     )
 }
 
-/// Reader URL of a post; redirects are keyed by it.
+/// Reader URL of a post, encoded as redirects are keyed.
 fn post_path(lang: &str, slug: &str) -> String {
-    format!("/{lang}/{slug}")
+    format!("/{lang}/{}", plumblog_model::slug::encode_path(slug))
 }
 
 /// A new post's id for statements after its INSERT in the same batch, found by the unique
@@ -351,14 +351,16 @@ impl D1Store {
             )?);
         }
         if p.status == PostStatus::Published {
-            // A live path must not redirect away; a draft keeps the old URL working.
+            // A live path must not redirect away; a draft keeps the old URL working. Rows
+            // are keyed by the encoded path.
+            let slug = plumblog_model::slug::encode_path(&p.slug);
             stmts.push(self.stmt(
                 "save_post_take_path",
                 &format!(
                     "DELETE FROM redirects WHERE from_path IN {}",
                     live_paths_sql("?", "?")
                 ),
-                &[text(&p.lang), text(&p.slug), text(&p.lang), text(&p.slug)],
+                &[text(&p.lang), text(&slug), text(&p.lang), text(&slug)],
             )?);
         }
         Ok(())

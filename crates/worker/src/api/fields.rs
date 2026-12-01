@@ -4,7 +4,6 @@
 use plumblog_model::{Error, ErrorCode, Result};
 
 const MAX_LOGIN: usize = 64;
-const MAX_SLUG: usize = 64;
 const MAX_DISPLAY_NAME: usize = 100;
 const MAX_BIO: usize = 2000;
 const MAX_PASSKEY_NAME: usize = 64;
@@ -37,22 +36,20 @@ pub fn login(value: &str) -> Result<()> {
     plain_text("login", value, MAX_LOGIN, false)
 }
 
-/// A user slug for author URLs: 1-64 of `a-z 0-9 -`, not starting or ending with `-`.
+/// A user slug for author URLs: [`plumblog_model::slug::is_valid`], up to 64 chars. Tags and
+/// series share it.
 ///
 /// # Errors
 ///
 /// `InvalidInput` naming the field.
 pub fn slug(value: &str) -> Result<()> {
-    let ok = (1..=MAX_SLUG).contains(&value.len())
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        && !value.starts_with('-')
-        && !value.ends_with('-');
-    if ok {
+    if plumblog_model::slug::is_valid(value, plumblog_model::slug::MAX_TAXON) {
         Ok(())
     } else {
-        Err(invalid("slug", "use 1-64 of a-z, 0-9 and inner hyphens"))
+        Err(invalid(
+            "slug",
+            "use 1-64 lowercase letters or digits of any script, joined by single hyphens",
+        ))
     }
 }
 
@@ -110,6 +107,26 @@ mod tests {
             assert!(slug(bad).is_err(), "{bad:?}");
         }
         assert!(display_name("Alice").is_ok());
+    }
+
+    #[test]
+    fn slug_takes_any_script_by_chars() {
+        for ok in [
+            "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}",
+            "\u{65e5}\u{672c}\u{8a9e}",
+            &"\u{8a9e}".repeat(64),
+        ] {
+            assert!(slug(ok).is_ok(), "{ok:?}");
+        }
+        for bad in [
+            "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}",
+            "a--b",
+            "e\u{301}",
+            "\u{1f389}",
+            &"\u{8a9e}".repeat(65),
+        ] {
+            assert!(slug(bad).is_err(), "{bad:?}");
+        }
         assert!(display_name("  ").is_err());
         assert!(bio("line\nline").is_ok());
         assert!(bio("\u{7}").is_err());

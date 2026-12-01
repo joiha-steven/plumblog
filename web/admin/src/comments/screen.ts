@@ -8,7 +8,7 @@ import type { Api, ApiError } from "../api/client";
 import type { CommentCounts } from "../api/model.gen";
 import { h } from "../dom";
 import { lang, t } from "../i18n";
-import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
+import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from "../ui";
 import { lock } from "./load";
 import { type Action, type QueueItem, type QueuePage, type Tab, TABS, actionsFor, mergePage, moveCount, queuePath, tabOf } from "./logic";
 import { countLabel, refreshPending, setPending } from "./pending";
@@ -185,7 +185,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     // The client sends the writer to sign in on a 401; nothing else to say then.
     if (r.error.code === "auth.unauthenticated") return;
     console.error(`admin comments: ${a} on comment ${c.id} failed: ${r.error.code} (${r.error.status})`);
-    toast(r.error.code === "network" ? t("admin.state.network_title") : r.error.code === "auth.forbidden" ? t("admin.comments.err_forbidden") : t("admin.comments.err_action"), 6000);
+    toast(r.error.code === "network" ? t("admin.state.network_title") : r.error.code === "auth.forbidden" ? t("admin.comments.err_forbidden") : (limitText(r.error) ?? t("admin.comments.err_action")), 6000);
   }
 
   /** A row that left the tab: focus moves to the next row's first button, or to the tabs when none is left. */

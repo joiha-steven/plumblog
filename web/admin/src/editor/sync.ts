@@ -33,11 +33,11 @@ import type { Post, PostCreateInput, RenderWarning } from "../api/model.gen";
 import { h } from "../dom";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
-import { toast } from "../ui";
+import { limitText, toast } from "../ui";
 import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft } from "./drafts";
 import { fieldSaveError } from "./fields-logic";
 import { NO_FIELDS, type Text, createFields, fieldsInput, sameText as same, textOf } from "./meta";
-import { slugify } from "./slug";
+import { RANDOM_TRIES, randomTail, slugify } from "./slug";
 
 export { slugify };
 
@@ -284,12 +284,16 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     addEventListener("beforeunload", hold);
     try {
       const client_id = createId(st.key);
-      for (let n = 1; n <= SLUG_TRIES; n++) {
+      // Numbered first, then random tails: many posts of one base ("untitled") never dead-end.
+      const tries: (number | string)[] = Array.from({ length: SLUG_TRIES }, (_, i) => i + 1);
+      for (let i = 0; i < RANDOM_TRIES; i++) tries.push(randomTail());
+      for (const n of tries) {
         const input: PostCreateInput = { lang: o.lang, slug: slugify(title, n), title, markdown, client_id, ...createFields(fields) };
         const r = await createOnce(input);
-        if (r.ok || r.error.field !== "slug") return r;
+        // Only a held slug moves on: a refused one (`input.invalid`) is not cured by a suffix.
+        if (r.ok || r.error.code !== "store.conflict" || r.error.field !== "slug") return r;
       }
-      console.error(`admin editor: slug ${slugify(title)} and ${SLUG_TRIES - 1} variants are taken`);
+      console.error(`admin editor: slug ${slugify(title)}, ${SLUG_TRIES - 1} numbered and ${RANDOM_TRIES} random variants are taken`);
       return { ok: false, error: { code: "store.conflict", status: 409, field: "slug_all" } };
     } finally {
       removeEventListener("beforeunload", hold);
@@ -334,7 +338,7 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     // server refused: say which field to fix. The draft stays; the next change tries again.
     if (!failing) {
       if (e.field) console.error(`admin editor: save refused: ${e.code} (${e.status}) ${e.field}`);
-      toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : (fieldSaveError(e) ?? failText(e)), 6000);
+      toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : (fieldSaveError(e) ?? limitText(e) ?? failText(e)), 6000);
     }
     failing = true;
   };

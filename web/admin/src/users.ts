@@ -12,7 +12,7 @@ import { getOnce } from "./early";
 import { t } from "./i18n";
 import { icon } from "./icons";
 import { seg } from "./seg";
-import { closePop, empty, failed, loadingRows, openPop, toast } from "./ui";
+import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from "./ui";
 
 export interface UsersOptions {
   /** The signed-in user's id, for the "you" mark. */
@@ -46,7 +46,7 @@ function explain(e: ApiError, what: "user" | "invite" | "create"): string {
   if (e.code === "auth.forbidden") return t("admin.users.err_forbidden");
   if (e.status === 404) return what === "invite" ? t("admin.users.inv_err_gone") : t("admin.users.err_gone");
   if (e.code === "store.conflict" && what === "user") return t("admin.users.err_has_posts");
-  return t("admin.users.err_other", { code: e.code });
+  return limitText(e) ?? t("admin.users.err_other", { code: e.code });
 }
 
 export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {

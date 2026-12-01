@@ -159,7 +159,7 @@ err_forbidden = "Chỉ người tải ảnh lên hoặc người được phép 
 err_used = "Ảnh đang được dùng trong các bài này. Hãy gỡ ảnh khỏi bài trước."
 err_delete = "Không xoá được ảnh. Hãy thử lại."
 up_button = "Tải ảnh lên"
-up_drop = "Kéo ảnh vào đây, hoặc dán ảnh. AVIF, WebP, JPEG, PNG hoặc GIF, tối đa 20 MB mỗi ảnh."
+up_drop = "Kéo ảnh vào đây, hoặc dán ảnh. AVIF, WebP, JPEG, PNG hoặc GIF, tối đa 20 MB mỗi ảnh."
 up_waiting = "Đang chờ"
 up_preparing = "Đang chuẩn bị"
 up_sending = "Đang gửi {percent}%"
@@ -170,7 +170,7 @@ up_show = "Xem ảnh"
 up_added = "Đã thêm {name}"
 up_exists = "{name} đã có trong Media."
 up_type = "{name} không phải loại tệp Media nhận. Hãy dùng AVIF, WebP, JPEG, PNG hoặc GIF."
-up_size = "{name} lớn hơn 20 MB. Hãy làm nhỏ lại rồi thêm lại."
+up_size = "{name} lớn hơn 20 MB. Hãy làm nhỏ lại rồi thêm lại."
 up_unreadable = "Không đọc được {name} như một ảnh. Có thể tệp bị hỏng."
 up_offline = "Không kết nối được với blog nên chưa thêm {name}."
 up_outdated = "Trang quản trị vừa được cập nhật nên chưa thêm {name}. Hãy tải lại trang rồi thêm lại."
@@ -216,6 +216,7 @@ bf_halt_offline = "Không kết nối được với blog nên việc dừng l�
 bf_halt_outdated = "Trang quản trị vừa được cập nhật nên việc dừng lại. Hãy tải lại trang rồi chạy lại."
 bf_halt_off = "Tải lên đang tắt cho trang này nên việc dừng lại. Chủ trang có thể bật lại trong Cài đặt > Chung."
 bf_halt_quota = "Giới hạn tải lên hôm nay không còn chỗ cho thêm cỡ ảnh nên việc dừng lại. Hãy chạy lại sau {time}, khi giới hạn được đặt lại."
+bf_halt_db = "Blog đã dùng hết hạn mức cơ sở dữ liệu miễn phí hôm nay nên việc dừng lại. Hãy chạy lại sau {time}."
 tray_label = "Hoạt động"
 tray_sum = "Xong {done}/{total}"
 tray_sum_failed = "Xong {done}/{total}, lỗi {failed}"
@@ -275,6 +276,7 @@ loading = "Đang tải"
 retry = "Thử lại"
 error_title = "Có lỗi xảy ra"
 error_hint = "Blog trả lời không như mong đợi ({code}). Hãy thử lại sau ít phút."
+daily_limit = "Blog đã dùng hết hạn mức cơ sở dữ liệu miễn phí hôm nay. Chưa có gì bị thay đổi. Thử lại sau {time}."
 network_title = "Không kết nối được tới blog"
 network_hint = "Kiểm tra kết nối mạng rồi thử lại."
 offline_title = "Đang mất mạng."
@@ -951,7 +953,7 @@ what = "Độ tương phản thấp ở chế độ {mode}: `{fg}` trên `{bg}` 
 fix = "Đổi `{fg}` hoặc `{bg}` trong [colors.{mode}] (hoặc tuỳ chọn ghi đè nó) cho tới khi đạt ít nhất {need}:1."
 
 [cli.finding.theme_css_size]
-what = "Tệp CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
+what = "Tệp CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Bỏ các quy tắc không dùng, hoặc chuyển phần ít người cần sang tệp kiểu do một tuỳ chọn chọn."
 
 [cli.finding.theme_template_default]
@@ -959,7 +961,7 @@ what = "Giao diện chưa có {file}, nên trang đó dùng bản của giao di�
 fix = "Thêm templates/{file} để trang đó hợp với phần còn lại của giao diện; bản mặc định dùng sẵn phần đầu và chân trang của chính giao diện."
 
 [cli.finding.theme_js_size]
-what = "Mã JS của giao diện nặng {size} KB sau khi nén; giới hạn là {max} KB."
+what = "Mã JS của giao diện nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Cắt bớt mã, hoặc chỉ nạp phần ít dùng ở trang cần bằng asset()."
 
 [cli.finding.theme_hard_color]
@@ -1011,7 +1013,7 @@ what = "Các tệp mà lệnh đẩy giao diện gửi đi không nạp được
 fix = "Sửa điều thông báo nêu. Tệp cần để nạp giao diện phải là tệp mà lệnh đẩy gửi đi: tệp văn bản ngoài assets/, và tệp được nêu trong `fonts.faces`."
 
 [cli.finding.theme_too_large]
-what = "Các tệp văn bản của giao diện tạo ra theme.json nặng {size} KB; giới hạn là {max} KB, vượt quá thì trang sẽ hiện giao diện mặc định."
+what = "Các tệp văn bản của giao diện tạo ra theme.json nặng {size} KB; giới hạn là {max} KB, vượt quá thì trang sẽ hiện giao diện mặc định."
 fix = "Bớt chữ lớn trong mẫu, tệp kiểu và tệp ngôn ngữ (ảnh và phông chữ để trong assets/, không tính vào giới hạn), hoặc rút gọn chúng."
 
 [cli.finding.file_too_large]
@@ -1039,7 +1041,7 @@ what = "Plugin làm hỏng trang trên giao diện mặc định: {detail}"
 fix = "Sửa phần hoặc tuỳ chọn mà thông báo nêu. Plugin lỗi bị bỏ khỏi trang và bị tắt."
 
 [cli.finding.plugin_css_size]
-what = "Khi bật plugin này, CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
+what = "Khi bật plugin này, CSS nặng {size} KB sau khi nén; giới hạn là {max} KB."
 fix = "Cắt bớt CSS của plugin."
 
 [cli.guide_token]
@@ -1095,7 +1097,7 @@ saved = "Đã lưu."
 not_saved = "Một số thay đổi chưa được lưu."
 offline = "Bạn đang ngoại tuyến. Bạn vẫn xem được cài đặt, nhưng chưa lưu được cho đến khi có mạng lại."
 upload_limit = "Giới hạn tải lên mỗi ngày"
-upload_limit_hint = "Số GB ảnh được thêm trong một ngày, từ 0 đến 1024; có thể một chữ số thập phân, như 0.5 (dùng dấu chấm). Giới hạn này bảo vệ dung lượng lưu ảnh. Số 0 là tắt tải lên. Để trống là dùng mặc định 2 GB."
+upload_limit_hint = "Số GB ảnh được thêm trong một ngày, từ 0 đến 1024; có thể một chữ số thập phân, như 0.5 (dùng dấu chấm). Giới hạn này bảo vệ dung lượng lưu ảnh. Số 0 là tắt tải lên. Để trống là dùng mặc định 2 GB."
 upload_usage = "Hôm nay đã dùng {used} trên {limit}. Giới hạn được đặt lại lúc {time}."
 upload_usage_loading = "Đang tải mức đã dùng hôm nay…"
 upload_usage_off = "Tải lên đang tắt: đặt một số lớn hơn 0 để bật lại."
@@ -1198,7 +1200,7 @@ password_repeat = "Nhập lại mật khẩu"
 code_setup = "Mã thiết lập"
 code_invite = "Mã mời"
 slug = "Địa chỉ tác giả"
-slug_hint = "Chữ thường, chữ số và dấu gạch ngang. Nó nằm trong địa chỉ trang tác giả của bạn."
+slug_hint = "Chữ thường hoặc chữ số của bất kỳ ngôn ngữ nào, nối bằng một dấu gạch ngang. Nó nằm trong địa chỉ trang tác giả của bạn."
 display_name = "Tên hiển thị"
 signin = "Đăng nhập"
 signin_busy = "Đang đăng nhập..."
@@ -1222,7 +1224,7 @@ err_network = "Không kết nối được với blog. Hãy kiểm tra mạng r�
 err_bad_response = "Blog trả lời theo cách trang này không hiểu. Hãy thử lại sau ít phút."
 err_code = "Hãy nhập mã."
 err_login = "Tên đăng nhập dài 1 đến 64 ký tự."
-err_slug = "Địa chỉ tác giả dài 1 đến 64 ký tự: chữ thường, chữ số và dấu gạch ngang, không bắt đầu hay kết thúc bằng dấu gạch ngang."
+err_slug = "Địa chỉ tác giả dài 1 đến 64 ký tự: chữ thường hoặc chữ số của bất kỳ ngôn ngữ nào, nối bằng một dấu gạch ngang, như nguyen-van-a."
 err_name = "Tên hiển thị dài 1 đến 100 ký tự."
 err_password_short = "Mật khẩu phải có ít nhất 12 ký tự."
 err_password_mismatch = "Hai mật khẩu chưa giống nhau."
@@ -1497,7 +1499,7 @@ failed = "Chưa tải lên được {name}. Bài viết của bạn vẫn nguyê
 offline = "Cần có mạng để thêm ảnh. Bài viết vẫn được lưu trên máy này."
 outdated = "Trang quản trị vừa được cập nhật nên chưa tải lên được {name}. Hãy tải lại trang rồi thêm lại. Bài viết của bạn vẫn nguyên."
 not_picture = "{name} không phải là ảnh. Có thể thêm ảnh JPEG, PNG, WebP, GIF và AVIF."
-too_big = "{name} lớn hơn 20 MB. Hãy lưu một bản nhỏ hơn rồi thêm bản đó."
+too_big = "{name} lớn hơn 20 MB. Hãy lưu một bản nhỏ hơn rồi thêm bản đó."
 cancel = "Huỷ"
 retry = "Thử lại"
 reload = "Tải lại trang"
@@ -1691,7 +1693,7 @@ name = "Tên"
 slug = "Địa chỉ"
 # The current address, shown under the address field.
 slug_hint = "Đổi địa chỉ thì {from} vẫn mở được, nó chuyển sang địa chỉ mới."
-slug_invalid = "Chỉ dùng chữ thường không dấu, số và gạch nối, như ghi-chep."
+slug_invalid = "Dùng chữ thường hoặc chữ số của bất kỳ ngôn ngữ nào, nối bằng một dấu gạch ngang, như ghi-chep."
 name_invalid = "Tên không được để trống."
 rename_title = "Đổi tên {name}"
 renamed = "Đã đổi tên."
@@ -1838,6 +1840,7 @@ auth_forbidden = "Tài khoản này không được phép làm việc đó"
 auth_unauthenticated = "Chưa đăng nhập"
 input_invalid = "Có một giá trị trong yêu cầu không đúng"
 store_failed = "Cơ sở dữ liệu bị lỗi"
+store_daily_limit = "Đã dùng hết hạn mức cơ sở dữ liệu miễn phí trong ngày; đặt lại lúc 00:00 UTC"
 internal = "Trang gặp lỗi bên trong"
 store_not_found = "Không tìm thấy mục này"
 store_conflict = "Có người khác đã sửa trước"

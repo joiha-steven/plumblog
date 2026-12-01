@@ -9,6 +9,8 @@ publish.workspace = true
 # Tag sort keys (src/sort_key.rs) decompose names to NFD; already linked into the Worker by
 # markdown and store.
 unicode-normalization.workspace = true
+# Slugs (src/slug.rs) keep letters, numbers and marks of every script by General_Category.
+unicode-properties.workspace = true
 
 [lints]
 workspace = true
