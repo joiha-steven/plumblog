@@ -77,24 +77,6 @@
 {{ slot("body_start") }}
 <header class="wrap site-head">
   <a class="site-name" href="{{ site.home_url }}">{{ site.title }}</a>
-  <nav class="site-nav" aria-label="{{ t("nav.site") }}">
-    {%- for item in site.nav %}
-    <a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
-    {%- endfor %}
-  </nav>
-  {%- if page.languages %}
-  {#- Plain links, no script: the page's own version in each language, else the original with a notice, else that language's home. #}
-  <nav class="langs" aria-label="{{ t("switcher.label") }}">
-    {%- for l in page.languages %}
-    {%- if l.current %}
-    <span lang="{{ l.lang }}" aria-current="true">{{ l.name }}</span>
-    {%- else %}
-    {#- A not-translated page is the original, not a version in that language: no hreflang, not followed. #}
-    <a lang="{{ l.lang }}"{% if l.notice %} rel="nofollow"{% else %} hreflang="{{ l.lang }}"{% endif %} href="{{ l.url }}">{{ l.name }}</a>
-    {%- endif %}
-    {%- endfor %}
-  </nav>
-  {%- endif %}
   <div class="tools">
     {%- if site.search_url %}
     {#- Without JS this is a link to the search page; with JS it opens the panel below. #}
@@ -106,6 +88,48 @@
       <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
       <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
     </button>
+    {%- set ix = site.indexes %}
+    {%- if site.nav or ix.tags_url or ix.series_url or ix.archive_url or page.languages %}
+    {#- One menu at every width: details/summary, so it opens without JS; spring.js only closes it on an outside click or Esc. #}
+    <details class="menu">
+      <summary class="icon-btn" aria-label="{{ t("nav.menu") }}" title="{{ t("nav.menu") }}">
+        <svg class="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 7.5h15M4.5 12h15M4.5 16.5h15"/></svg>
+        <svg class="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
+      </summary>
+      <div class="menu-panel">
+        {%- if site.nav %}
+        <nav class="site-nav" aria-label="{{ t("nav.site") }}">
+          {%- for item in site.nav %}
+          <a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>
+          {%- endfor %}
+        </nav>
+        {%- endif %}
+        {%- if ix.tags_url or ix.series_url or ix.archive_url %}
+        <nav class="menu-browse" aria-label="{{ t("browse.label") }}">
+          {%- if ix.tags_url %}<a href="{{ ix.tags_url }}">{{ t("browse.tags") }}</a>{% endif %}
+          {%- if ix.series_url %}<a href="{{ ix.series_url }}">{{ t("browse.series") }}</a>{% endif %}
+          {%- if ix.archive_url %}<a href="{{ ix.archive_url }}">{{ t("browse.archive") }}</a>{% endif %}
+        </nav>
+        {%- endif %}
+        {%- if page.languages %}
+        <details class="menu-sub">
+          <summary><span>{{ t("switcher.label") }}</span><span class="menu-now">{{ page.language_name }}</span></summary>
+          {#- Plain links, no script: the page's own version in each language, else the original with a notice, else that language's home. #}
+          <nav class="langs" aria-label="{{ t("switcher.label") }}">
+            {%- for l in page.languages %}
+            {%- if l.current %}
+            <span lang="{{ l.lang }}" aria-current="true">{{ l.name }}</span>
+            {%- else %}
+            {#- A not-translated page is the original, not a version in that language: no hreflang, not followed. #}
+            <a lang="{{ l.lang }}"{% if l.notice %} rel="nofollow"{% else %} hreflang="{{ l.lang }}"{% endif %} href="{{ l.url }}">{{ l.name }}</a>
+            {%- endif %}
+            {%- endfor %}
+          </nav>
+        </details>
+        {%- endif %}
+      </div>
+    </details>
+    {%- endif %}
   </div>
   {%- if site.search_url %}
   <div class="search-panel" id="search_panel" hidden data-error="{{ t("search.error") }}" data-all="{{ t("search.see_all") }}">
