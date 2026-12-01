@@ -128,7 +128,7 @@ fn frozen(conn: &Connection) -> i64 {
 
 /// The guard's read for each frozen language, timed like [`timed`]: ms, VM steps, and the
 /// estimate of the flip on (D1 rows written and read: the save, then each language's diff).
-fn guard(conn: &Connection) -> (u128, i64, i64, i64) {
+fn guard(conn: &Connection) -> (u128, i64, [i64; 4]) {
     let langs: Vec<String> = conn
         .prepare("SELECT lang FROM listing_frozen ORDER BY lang")
         .unwrap()
@@ -143,8 +143,18 @@ fn guard(conn: &Connection) -> (u128, i64, i64, i64) {
             |r| r.get(0),
         )
         .unwrap();
+    // The main language's rows: what a frozen one will hold, about (the guard's reference).
+    let wanted: (i64, i64) = conn
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM listing WHERE lang = 'en'), \
+             (SELECT COUNT(*) FROM tag_listing WHERE lang = 'en')",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
     let t = Instant::now();
     let (mut steps, mut rows, mut reads) = (0, SAVE_ROWS, 0);
+    let (mut bound, mut bound_reads) = (SAVE_ROWS, 0);
     for lang in &langs {
         let mut st = conn.prepare(DIFF_SQL).unwrap();
         let d = st
@@ -168,8 +178,14 @@ fn guard(conn: &Connection) -> (u128, i64, i64, i64) {
         assert_eq!(d.columns().len(), 10);
         rows += d.rows();
         reads += d.reads(posts, stored, tags);
+        bound += FrozenDiff::bound_rows((stored, tags), wanted);
+        bound_reads += FrozenDiff::bound_reads(posts, (stored, tags), wanted);
     }
-    (t.elapsed().as_millis(), steps, rows, reads)
+    (
+        t.elapsed().as_millis(),
+        steps,
+        [bound, bound_reads, rows, reads],
+    )
 }
 
 #[test]
@@ -227,7 +243,17 @@ fn listing_migration_at_size() {
             conn.execute_batch(&edits(k, 10 + i * (n / 8), new))
                 .unwrap();
             new += k;
-            let (ms, steps, rows, reads) = guard(&conn);
+            // The guard's bound (what it reserves when that fits, skipping the read), then the
+            // diff read it makes when the bound does not fit, and the flip with the diff's
+            // estimate.
+            let (ms, steps, [bound, bound_reads, rows, reads]) = guard(&conn);
+            println!(
+                "{n:>7} {:<22} {:>9} {:>13} {:>9} {bound:>9} {bound_reads:>9}",
+                format!("bound, {k} edits"),
+                "",
+                "",
+                ""
+            );
             println!(
                 "{n:>7} {:<22} {ms:>9} {steps:>13} {:>9} {rows:>9} {reads:>9}",
                 format!("guard read, {k} edits"),

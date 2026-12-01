@@ -22,8 +22,10 @@ refuses anything else (400 `settings.multilang_invalid`).
   language always was; while by_lang, removing a language still drops it. While off, editing
   `site_languages` writes no listing row and takes effect at the next flip on.
 - Budget (`lang_budget.rs`, `d1/frozen_diff.rs`). by_lang -> off: the save (2 rows) plus one
-  `listing_frozen` mark per language; reads `listing + tag rows + counter rows` of each frozen
-  language (the trigger's drops are guarded by the mode, yet SQLite walks those rows) plus 200.
+  `listing_frozen` mark per language; reads 141 plus 15 per frozen language, whatever the
+  site's size (the settings triggers' drops test the mode inside their language list, so off
+  finds no language and visits no row: 2,443 -> 171 rows read at 600 posts, about 7,600 -> 186
+  at 2,000).
   Off -> by_lang: per frozen language one counting read (`DIFF_SQL`, modelled on the heal's
   `read_sql`) of what its rebuild changes: listing rows new, changed (of them, changing
   nativeness), gone; tag rows new (of them native), changed (of them changing nativeness),
@@ -36,9 +38,16 @@ refuses anything else (400 `settings.multilang_invalid`).
   diff. Factors fitted on D1's `rows_written`/`rows_read` over 36 flips (600 to 2,000 posts,
   1 to 3 tags per post, each kind of edit alone): writes within 7%, reads within 3%;
   `multilang-switch.test.mjs` holds them to 10% and 15% (as `lang-budget.test.mjs`).
-  The counting read costs about what the rebuild reads, so it runs only when the rebuild's
-  floor (its reads with nothing changed, from the counters) is under
-  `api::LANGUAGE_CHANGE_MAX_READS`; past it the change is refused before the read.
+  The counting read costs about what the rebuild reads, so it runs only when needed: first the
+  rebuild's floor (its reads with nothing changed, from the counters) must be under
+  `api::LANGUAGE_CHANGE_MAX_READS` (else refused before any diff read); then each frozen
+  language's bound is tried (`bound_rows`: every wanted key new and every stored key gone at
+  the native factors, wanted sizes from the main language; a changed row costs less than both);
+  when the bound fits the day and the read limit it is reserved and settled to the real rows
+  after the request, and the diff is not read. Three frozen languages at 2,000 posts: 94,608
+  estimated vs 93,587 read by D1 after no edit, 100,509 vs 102,593 after 200 edits (the
+  per-language post term holds). At 15,000 posts with three frozen languages (the scale
+  fixture) the floor is about 1,057,000, so turning on is refused by the read cap.
 - Defaults: migration 0021 stores `"by_lang"` for an existing site that uses more than one
   language (published posts or pages in two languages, or `site_languages` with a valid language
   besides the main one), `"off"` for any other existing site, and nothing for a new, empty

@@ -105,6 +105,12 @@ function assertEstimate(log, what) {
   return got;
 }
 
+const TODAY = Math.floor(T / DAY);
+/** Leaves the owner's token `left` rows of its day (cap 25,000): under the bound of turning on (about 17,000 here), so the guard reads the diff; 25,000 leaves room for the bound, so it skips the read. */
+const leave = (left) =>
+  w.exec(`INSERT INTO rate_counts (key, minute, n, day, day_rows) VALUES ('write:user:1', 0, 1, ${TODAY}, ${25_000 - left})
+    ON CONFLICT (key) DO UPDATE SET day = ${TODAY}, day_rows = ${25_000 - left}`);
+
 let built;
 test("the setting reads back and only the two words are stored", async () => {
   built = tables();
@@ -176,6 +182,7 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
   assert.equal(frozenRows(), frozen, "no trigger maintains frozen rows");
   assert.notDeepEqual(tables(), built);
 
+  leave(3_000);
   const on = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
   assert.equal(on.out.status, 204, on.out.raw);
   const onCost = assertEstimate(on.log, "multilang on after 6 edits");
@@ -194,6 +201,7 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
 });
 
 test("the reader follows: off serves the main language only", async () => {
+  leave(25_000);
   assert.equal((await call("PUT", "multilang", "off")).status, 204);
   const vi = await fetch(`${w.url}/vi/`, { redirect: "manual" });
   assert.notEqual(vi.status, 200, "vi is not a home while off");
@@ -227,6 +235,7 @@ test("turning on again costs what changed while off: the estimate holds D1's row
   assert.equal((await call("PUT", "multilang", "by_lang")).status, 204);
   built = tables();
   const flip = async (value, what) => {
+    if (value === "by_lang") leave(3_000);
     const r = await logged(() => call("PUT", "multilang", value), /d1\.batch put_setting/);
     assert.equal(r.out.status, 204, r.out.raw);
     return assertEstimate(r.log, what);
@@ -254,4 +263,30 @@ test("turning on again costs what changed while off: the estimate holds D1's row
     UPDATE settings SET value_json = '["en", "vi", "fr"]' WHERE key = 'site_languages';
     UPDATE settings SET value_json = '${LANGS}' WHERE key = 'site_languages';`);
   assert.deepEqual(diffed, tables(), "the diff equals a fresh build");
+});
+
+test("when the bound of turning on fits what is left, the diff is not read: the bound is reserved, then settled to the real rows", async () => {
+  assert.equal((await call("PUT", "multilang", "off")).status, 204);
+  w.exec("UPDATE posts SET published_at = published_at + 3 WHERE id BETWEEN 401 AND 420");
+  leave(25_000);
+  const { out, log } = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
+  assert.equal(out.status, 204, out.raw);
+  const line = log.match(/lang_budget allowed[^\n]* diff=(\w+) estimated_rows=(\d+)[^\n]* rows_read=(\d+)/);
+  assert.ok(line, log);
+  console.log(line[0]);
+  const [, diff, est, guardRead] = line;
+  const got = saveCost(log);
+  console.log(`diff ${diff}: reserved ${est} (the bound), D1 wrote ${got.written}; the guard read ${guardRead} rows`);
+  assert.equal(diff, "skipped");
+  assert.ok(Number(est) > got.written, "the bound is above the real rows");
+  assert.ok(Number(guardRead) < 1_000, `no diff read: ${guardRead}`);
+  await new Promise((r) => setTimeout(r, 300));
+  const day = w.query("SELECT day_rows FROM rate_counts WHERE key = 'write:user:1'")[0].day_rows;
+  assert.ok(day < Number(est), `settled to the real rows: ${day} < ${est}`);
+  // With 3,000 left the same bound does not fit, so the guard reads the diff.
+  assert.equal((await call("PUT", "multilang", "off")).status, 204);
+  leave(3_000);
+  const again = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
+  assert.equal(again.out.status, 204, again.out.raw);
+  assert.match(again.log, /lang_budget allowed[^\n]* diff=read /);
 });

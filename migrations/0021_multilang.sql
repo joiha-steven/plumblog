@@ -197,18 +197,18 @@ CREATE TRIGGER IF NOT EXISTS listing_langs_insert AFTER INSERT ON settings
   WHEN NEW.key IN ('site_lang', 'site_languages', 'multilang')
 BEGIN
   DELETE FROM tag_listing WHERE lang IN (SELECT lang FROM listing_counts
-    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs))
-        AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
-      FROM settings WHERE key = 'multilang') IS 'by_lang';
+    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
+      AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
+      FROM settings WHERE key = 'multilang') IS 'by_lang');
   DELETE FROM listing WHERE lang IN (SELECT lang FROM listing_counts
-    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs))
-        AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
-      FROM settings WHERE key = 'multilang') IS 'by_lang';
+    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
+      AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
+      FROM settings WHERE key = 'multilang') IS 'by_lang');
   DELETE FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag')
     AND lang IN (SELECT lang FROM listing_counts
-    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs))
-        AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
-      FROM settings WHERE key = 'multilang') IS 'by_lang';
+    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
+      AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
+      FROM settings WHERE key = 'multilang') IS 'by_lang');
   INSERT INTO listing_frozen (lang) SELECT lang FROM listing_counts
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
     AND NOT (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
@@ -300,18 +300,18 @@ CREATE TRIGGER IF NOT EXISTS listing_langs_update AFTER UPDATE OF key, value_jso
     AND (OLD.key IS NOT NEW.key OR OLD.value_json IS NOT NEW.value_json)
 BEGIN
   DELETE FROM tag_listing WHERE lang IN (SELECT lang FROM listing_counts
-    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs))
-        AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
-      FROM settings WHERE key = 'multilang') IS 'by_lang';
+    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
+      AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
+      FROM settings WHERE key = 'multilang') IS 'by_lang');
   DELETE FROM listing WHERE lang IN (SELECT lang FROM listing_counts
-    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs))
-        AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
-      FROM settings WHERE key = 'multilang') IS 'by_lang';
+    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
+      AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
+      FROM settings WHERE key = 'multilang') IS 'by_lang');
   DELETE FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag')
     AND lang IN (SELECT lang FROM listing_counts
-    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs))
-        AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
-      FROM settings WHERE key = 'multilang') IS 'by_lang';
+    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
+      AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
+      FROM settings WHERE key = 'multilang') IS 'by_lang');
   INSERT INTO listing_frozen (lang) SELECT lang FROM listing_counts
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
     AND NOT (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
@@ -401,18 +401,18 @@ CREATE TRIGGER IF NOT EXISTS listing_langs_delete AFTER DELETE ON settings
   WHEN OLD.key IN ('site_lang', 'site_languages', 'multilang')
 BEGIN
   DELETE FROM tag_listing WHERE lang IN (SELECT lang FROM listing_counts
-    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs))
-        AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
-      FROM settings WHERE key = 'multilang') IS 'by_lang';
+    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
+      AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
+      FROM settings WHERE key = 'multilang') IS 'by_lang');
   DELETE FROM listing WHERE lang IN (SELECT lang FROM listing_counts
-    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs))
-        AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
-      FROM settings WHERE key = 'multilang') IS 'by_lang';
+    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
+      AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
+      FROM settings WHERE key = 'multilang') IS 'by_lang');
   DELETE FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag')
     AND lang IN (SELECT lang FROM listing_counts
-    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs))
-        AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
-      FROM settings WHERE key = 'multilang') IS 'by_lang';
+    WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
+      AND (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END
+      FROM settings WHERE key = 'multilang') IS 'by_lang');
   INSERT INTO listing_frozen (lang) SELECT lang FROM listing_counts
     WHERE kind = 'home' AND key_id = 0 AND lang NOT IN (SELECT v FROM listing_langs)
     AND NOT (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END

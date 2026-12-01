@@ -488,6 +488,13 @@ mod tests {
         c.execute_batch("UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';")
             .unwrap();
         let (rows2, tags2) = rows_of(&c, "vi");
+        let n = |m: &Map| i64::try_from(m.len()).unwrap();
+        let bound = FrozenDiff::bound_rows((n(&rows), n(&tags)), (n(&rows2), n(&tags2)));
+        assert!(
+            diff.rows() <= bound,
+            "{} over its bound {bound}",
+            diff.rows()
+        );
         let lm = moved(&rows, &rows2);
         let tm = moved(&tags, &tags2);
         assert_eq!(

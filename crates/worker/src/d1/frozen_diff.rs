@@ -137,7 +137,35 @@ impl FrozenDiff {
             + R_TAG_CHANGED * (self.tags_new + self.tags_changed + self.tags_gone);
         (tenths + 9) / 10
     }
+
+    /// The most [`Self::rows`] can be, before the diff is read, for a language holding
+    /// `stored` (listing rows, tag rows) and about to hold `wanted`. Each wanted key is new or
+    /// changed, each stored key changed or gone, and a change costs less than a new row plus a
+    /// gone one, so the worst is every wanted key new and every stored key gone, each at its
+    /// costliest (native) factor.
+    #[must_use]
+    pub fn bound_rows(stored: (i64, i64), wanted: (i64, i64)) -> i64 {
+        let tenths = W_ROW_NEW * wanted.0
+            + W_ROW_GONE * stored.0
+            + (W_TAG_NEW + W_TAG_NATIVE) * wanted.1
+            + (W_TAG_GONE + W_TAG_NATIVE) * stored.1;
+        (tenths + 9) / 10 + 1
+    }
+
+    /// The most [`Self::reads`] can be, the same way.
+    #[must_use]
+    pub fn bound_reads(site_posts: i64, stored: (i64, i64), wanted: (i64, i64)) -> i64 {
+        let tenths = R_POST * site_posts
+            + (R_ROW + R_ROW_CHANGED) * (stored.0 + wanted.0)
+            + (R_TAG + R_TAG_CHANGED) * (stored.1 + wanted.1);
+        (tenths + 9) / 10
+    }
 }
+
+// A changed row or tag row costs less than a new one and a gone one together (see
+// `bound_rows`).
+const _: () = assert!(W_ROW_CHANGED + W_ROW_FLIPPED < W_ROW_NEW + W_ROW_GONE);
+const _: () = assert!(W_TAG_CHANGED + W_TAG_FLIPPED < W_TAG_NEW + W_TAG_GONE);
 
 // Per-row factors in tenths of a row, measured against D1's `rows_written` and `rows_read`
 // (tools/worker-test/multilang-switch.test.mjs; the formula: docs/decisions/2026-12-01-multilang-switch.md).

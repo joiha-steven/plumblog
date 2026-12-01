@@ -67,17 +67,15 @@ pub fn remove_rows(c: &LangCounters) -> i64 {
     c.listed + c.tag_rows + 1 + c.authors + c.series + c.tags
 }
 
-/// D1 rows that freezing a language reads (multilang off): the settings trigger's drops are
-/// guarded by the mode, yet SQLite still walks the language's rows and counters for them
-/// (measured, tools/worker-test/multilang-switch.test.mjs); nothing is written but its mark.
-#[must_use]
-pub fn freeze_reads(c: &LangCounters) -> i64 {
-    c.listed + c.tag_rows + 1 + c.authors + c.series + c.tags
-}
+/// D1 rows that freezing a language reads (multilang off): its home row and mark, never its
+/// listing rows (the trigger's drops find no language while off). Measured with the save's own
+/// reads ([`FREEZE_SAVE_READS`]): 171 for two languages at 600 posts, 186 for three at 2,000
+/// (tools/worker-test/multilang-switch*.test.mjs), whatever the site's size.
+const FREEZE_READS: i64 = 15;
 
-/// What a save that freezes languages reads besides them (the settings, the language list and
-/// the other statements of the trigger, measured at 190 to 220 whatever the site's size).
-const FREEZE_SAVE_READS: i64 = 200;
+/// What a save that freezes languages reads besides them: the settings, the language list and
+/// the trigger's other statements.
+const FREEZE_SAVE_READS: i64 = 141;
 
 /// What a change does to the listed languages.
 #[derive(Debug, PartialEq, Eq)]
@@ -144,8 +142,8 @@ pub fn frozen_added(change: &Change, counters: &[(String, LangCounters)]) -> Vec
 /// Rows the change writes: each added language from `reference`'s counters, each dropped one
 /// from its own; a language the triggers would skip (already built, or never built) costs 0.
 /// A language frozen instead of dropped (multilang off) costs its `listing_frozen` mark; a
-/// frozen language listed again costs its diff (`diffs`, [`FrozenDiff::rows`]), or a build
-/// from nothing (an upper bound) when its diff was not read.
+/// frozen language listed again costs its diff (`diffs`, [`FrozenDiff::rows`]), or its bound
+/// ([`FrozenDiff::bound_rows`], its rows and the reference's) when its diff was not read.
 #[must_use]
 pub fn estimate(
     change: &Change,
@@ -161,6 +159,10 @@ pub fn estimate(
         .filter(|l| !of(l).is_some_and(|c| c.built && !c.frozen))
         .map(|l| match (of(l), diff(l)) {
             (Some(c), Some(d)) if c.frozen => d.rows(),
+            (Some(c), None) if c.frozen => FrozenDiff::bound_rows(
+                (c.listed, c.tag_rows),
+                (reference.listed, reference.tag_rows),
+            ),
             _ => add_rows(reference),
         })
         .sum();
@@ -174,9 +176,9 @@ pub fn estimate(
 }
 
 /// Rows the change's one statement reads: a dropped language reads about the rows it deletes,
-/// which the write limits already bound, so it is not counted; a frozen one [`freeze_reads`]. A
+/// which the write limits already bound, so it is not counted; a frozen one [`FREEZE_READS`]. A
 /// frozen language listed again reads its whole language plus its diff's triggers
-/// ([`FrozenDiff::reads`]; nothing changed when its diff was not read: the floor). 0 when
+/// ([`FrozenDiff::reads`]; [`FrozenDiff::bound_reads`] when its diff was not read). 0 when
 /// nothing is built.
 #[must_use]
 pub fn estimate_reads(
@@ -191,7 +193,7 @@ pub fn estimate_reads(
         .removed
         .iter()
         .filter_map(|l| of(l).filter(|c| c.built && change.freezes))
-        .map(|c| freeze_reads(&c))
+        .map(|_| FREEZE_READS)
         .reduce(|a, b| a + b)
         .map_or(0, |n| n + FREEZE_SAVE_READS);
     change
@@ -199,15 +201,41 @@ pub fn estimate_reads(
         .iter()
         .filter(|l| !of(l).is_some_and(|c| c.built && !c.frozen))
         .map(|l| match of(l) {
-            // No diff read yet: the rebuild's floor, its whole language read once.
-            Some(c) if c.built && c.frozen => {
-                diff(l)
-                    .unwrap_or_default()
-                    .reads(reference.site_posts, c.listed, c.tag_rows)
-            }
+            Some(c) if c.built && c.frozen => match diff(l) {
+                Some(d) => d.reads(reference.site_posts, c.listed, c.tag_rows),
+                None => FrozenDiff::bound_reads(
+                    reference.site_posts,
+                    (c.listed, c.tag_rows),
+                    (reference.listed, reference.tag_rows),
+                ),
+            },
             _ => add_reads(reference),
         })
         .fold(frozen, i64::saturating_add)
+}
+
+/// The rebuild's floor: its reads with nothing changed in any frozen language (every statement
+/// reads its whole language), so no diff can make it read less.
+#[must_use]
+pub fn floor_reads(
+    change: &Change,
+    reference: &LangCounters,
+    counters: &[(String, LangCounters)],
+) -> i64 {
+    let none: Vec<(String, FrozenDiff)> = frozen_added(change, counters)
+        .into_iter()
+        .map(|l| (l, FrozenDiff::default()))
+        .collect();
+    estimate_reads(change, reference, counters, &none)
+}
+
+/// Whether the frozen languages' diffs must be read: only when their bounds (`rows`, `reads`,
+/// from [`estimate`] and [`estimate_reads`] without diffs) do not fit. When they fit, the bound
+/// is reserved and settled to the real rows after the request, so the diff (a read about as
+/// large as the rebuild's) would buy nothing.
+#[must_use]
+pub fn needs_diff(rows: i64, reads: i64, usage: &DayUsage, cap: Option<i64>) -> bool {
+    reads > api::LANGUAGE_CHANGE_MAX_READS || over(rows, usage, cap).is_some()
 }
 
 /// The limit a change passed, with its numbers.
@@ -295,7 +323,7 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
     // Reads first: no day helps, and nothing is reserved yet. A frozen language's rebuild
     // reads its whole language whatever changed, so its diff (a read about as large) is read
     // only when that floor fits: the estimate's own read stays under the limit too.
-    let floor = estimate_reads(&ch, &reference, &counters, &[]);
+    let floor = floor_reads(&ch, &reference, &counters);
     if floor > api::LANGUAGE_CHANGE_MAX_READS {
         let summary = format!(
             "added={:?} removed={:?} estimated_reads={floor} (before the diff) rows_read={read}",
@@ -303,22 +331,21 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         );
         return Err(reads_refused(ctx, p, (&caller, key, &summary), floor, &ch).await);
     }
-    let (diffs, r) = read_diffs(ctx, &ch, &counters).await?;
-    read += r;
-    let rows = estimate(&ch, &reference, &counters, &diffs);
-    let reads = estimate_reads(&ch, &reference, &counters, &diffs);
     let day = ctx.now.div_euclid(DAY_MS);
     let (usage, r) = ctx.store.day_usage(&caller, day).await?;
     read += r;
     let cap = (!day_exempt(p)).then(|| cap_of(&stored));
+    let (rows, reads, diffs, r) = estimates(ctx, &ch, (&reference, &counters), &usage, cap).await?;
+    read += r;
     let summary = format!(
-        "added={:?} removed={:?} frozen_diffs={:?} estimated_rows={rows} estimated_reads={reads} spent_today={} caller_today={:?} cap={cap:?} rows_read={read}",
+        "added={:?} removed={:?} frozen_diffs={:?} diff={} estimated_rows={rows} estimated_reads={reads} spent_today={} caller_today={:?} cap={cap:?} rows_read={read}",
         ch.added,
         ch.removed,
         diffs
             .iter()
             .map(|(l, d)| (l, d.columns()))
             .collect::<Vec<_>>(),
+        diff_label(&ch, &counters, &diffs),
         usage.spent,
         usage.caller
     );
@@ -388,6 +415,41 @@ async fn read_counters(
         .map(|(_, c)| *c)
         .unwrap_or_default();
     Ok((counters, reference, read))
+}
+
+/// The estimate of `ch`'s rows written and read: with the frozen languages' bounds, or, when
+/// those do not fit ([`needs_diff`]), with their diffs, read here. The diffs and rows read.
+async fn estimates(
+    ctx: &Ctx,
+    ch: &Change,
+    (reference, counters): (&LangCounters, &[(String, LangCounters)]),
+    usage: &DayUsage,
+    cap: Option<i64>,
+) -> Result<(i64, i64, Vec<(String, FrozenDiff)>, u64)> {
+    let rows = estimate(ch, reference, counters, &[]);
+    let reads = estimate_reads(ch, reference, counters, &[]);
+    if frozen_added(ch, counters).is_empty() || !needs_diff(rows, reads, usage, cap) {
+        return Ok((rows, reads, Vec::new(), 0));
+    }
+    let (diffs, read) = read_diffs(ctx, ch, counters).await?;
+    let rows = estimate(ch, reference, counters, &diffs);
+    let reads = estimate_reads(ch, reference, counters, &diffs);
+    Ok((rows, reads, diffs, read))
+}
+
+/// For the log: whether the frozen languages' diffs were read, skipped, or there were none.
+fn diff_label(
+    ch: &Change,
+    counters: &[(String, LangCounters)],
+    diffs: &[(String, FrozenDiff)],
+) -> &'static str {
+    if !diffs.is_empty() {
+        "read"
+    } else if frozen_added(ch, counters).is_empty() {
+        "none"
+    } else {
+        "skipped"
+    }
 }
 
 /// The diff of each frozen language `ch` lists again (one read each), and the rows read.
@@ -591,7 +653,7 @@ mod tests {
         assert_eq!(estimate(&drop, &FR, &counters, &[]), SAVE_ROWS + 2);
         assert_eq!(
             estimate_reads(&drop, &FR, &counters, &[]),
-            2 * freeze_reads(&FR) + FREEZE_SAVE_READS
+            2 * FREEZE_READS + FREEZE_SAVE_READS
         );
         // ...while removing a language stays a drop when by_lang.
         let removed = change(&on, "site_languages", Some(r#"["vi","en"]"#));
@@ -601,26 +663,27 @@ mod tests {
             remove_rows(&FR) + SAVE_ROWS
         );
         // Back on: a frozen language costs its diff (here nothing changed: its mark), else
-        // a build (the bound, before its diff is read); a never built one a build.
+        // its bound (before its diff is read); a never built one a build.
         let add = change(&off, "multilang", Some(r#""by_lang""#));
         let frozen = LangCounters { frozen: true, ..FR };
         let counters = vec![("en".to_owned(), frozen), ("fr".to_owned(), frozen)];
         let same = FrozenDiff::default();
         let diffs = vec![("en".to_owned(), same), ("fr".to_owned(), same)];
         assert_eq!(estimate(&add, &FR, &counters, &diffs), 2 + SAVE_ROWS);
-        assert_eq!(
-            estimate(&add, &FR, &counters, &[]),
-            2 * add_rows(&FR) + SAVE_ROWS
-        );
+        let sizes = (FR.listed, FR.tag_rows);
+        let bound = FrozenDiff::bound_rows(sizes, sizes);
+        assert_eq!(estimate(&add, &FR, &counters, &[]), 2 * bound + SAVE_ROWS);
+        assert!(bound > add_rows(&FR), "a diff can cost more than a build");
         assert_eq!(
             estimate_reads(&add, &FR, &counters, &diffs),
             2 * same.reads(FR.site_posts, FR.listed, FR.tag_rows)
         );
         assert_eq!(
-            estimate_reads(&add, &FR, &counters, &[]),
+            floor_reads(&add, &FR, &counters),
             estimate_reads(&add, &FR, &counters, &diffs),
-            "the floor before the diff is the unchanged diff's"
+            "the floor is the unchanged diff's"
         );
+        assert!(estimate_reads(&add, &FR, &counters, &[]) > floor_reads(&add, &FR, &counters));
         assert_eq!(frozen_added(&add, &counters), langs(&["en", "fr"]));
         assert_eq!(estimate(&add, &FR, &[], &[]), 2 * add_rows(&FR) + SAVE_ROWS);
         let edit = change(&off, "site_languages", Some(r#"["vi","de"]"#));
@@ -675,6 +738,51 @@ mod tests {
             at(10),
             at(0)
         );
+    }
+
+    /// The diff is read only when the bound does not fit: the owner's session on a fresh day
+    /// fits a small site's bound and skips it; a token with little left, or a bound over D1's
+    /// day or the read limit, reads it.
+    #[test]
+    fn the_diff_is_read_only_when_the_bound_does_not_fit() {
+        let usage = |spent, caller| DayUsage { spent, caller };
+        let off = rows(&[
+            ("site_languages", r#"["en","vi","fr"]"#),
+            ("multilang", r#""off""#),
+        ]);
+        let add = change(&off, "multilang", Some(r#""by_lang""#));
+        let frozen = LangCounters { frozen: true, ..FR };
+        let counters = vec![("vi".to_owned(), frozen), ("fr".to_owned(), frozen)];
+        let rows = estimate(&add, &FR, &counters, &[]);
+        let reads = estimate_reads(&add, &FR, &counters, &[]);
+        assert!(
+            rows < 100_000 && reads < api::LANGUAGE_CHANGE_MAX_READS,
+            "{rows} {reads}"
+        );
+        assert!(
+            !needs_diff(rows, reads, &usage(0, None), None),
+            "fits: skipped"
+        );
+        assert!(!needs_diff(
+            rows,
+            reads,
+            &usage(0, Some(0)),
+            Some(1_000_000)
+        ));
+        assert!(
+            needs_diff(rows, reads, &usage(0, Some(20_000)), Some(25_000)),
+            "a token"
+        );
+        assert!(
+            needs_diff(rows, reads, &usage(100_000 - rows + 1, None), None),
+            "D1's day"
+        );
+        assert!(needs_diff(
+            1,
+            api::LANGUAGE_CHANGE_MAX_READS + 1,
+            &usage(0, None),
+            None
+        ));
     }
 
     /// Only `by_lang` -> off checks slugs: not a save that stays on or off, not other keys.
