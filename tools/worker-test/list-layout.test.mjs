@@ -222,9 +222,6 @@ test("header menu: keyboard, Esc, outside click, one popover at a time", async (
   }
 });
 
-// Sidenotes float into the right margin from 76rem, sized by the room beside the column. A wide
-// column leaves too little, so they must fall back to the inline toggles instead of overlapping
-// the text. Last: its post joins the home list the tests above count.
 test("table of contents: one left rule, flush rows, nested text indented, hover marks the rule", async () => {
   const long = "A heading long enough to wrap onto a second line in the table of contents on a phone";
   await api("POST", "/posts", {
@@ -283,6 +280,9 @@ test("table of contents: one left rule, flush rows, nested text indented, hover 
   assert.deepEqual(problems, []);
 });
 
+// Sidenotes float into the right margin from 76rem, sized by the room beside the column. A wide
+// column leaves too little, so they must fall back to the inline toggles instead of overlapping
+// the text. Last: its post joins the home list the tests above count.
 test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1280 on 1440", async () => {
   await api("POST", "/posts", {
     lang: "vi", slug: "notes", status: "published", published_at: Date.UTC(2025, 1, 1, 12),
