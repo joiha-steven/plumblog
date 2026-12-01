@@ -180,9 +180,16 @@ fn offending(e: &clap::Error) -> String {
 }
 
 /// A parse error as `(code, message)`: our sentence plus the offending argument, no clap prose.
+/// An unknown argument is never repeated, for every command: it is whatever was typed, and a
+/// token pasted on the command line (`blog stats connect tok_...`) must not reach the terminal
+/// or a log. The other kinds name a known flag, not the typed value.
 #[must_use]
 pub fn args_error(e: &clap::Error, text: &Text) -> (Code, String) {
-    let arg = offending(e);
+    let unknown = matches!(
+        e.kind(),
+        ErrorKind::UnknownArgument | ErrorKind::InvalidSubcommand
+    );
+    let arg = if unknown { String::new() } else { offending(e) };
     let missing_value =
         matches!(e.get(ContextKind::InvalidValue), Some(ContextValue::String(v)) if v.is_empty());
     let key = match e.kind() {
