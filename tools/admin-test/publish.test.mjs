@@ -843,3 +843,32 @@ test("tag names the editor already holds (a post's tag_names) draw at once, with
     ["Eight", "Nine"],
   );
 });
+
+/** The settings panel's cover field on a fake Api; `mediaItem` and `upload` answer as given. */
+async function coverPanel(api, cover = null) {
+  let fields = { ...noFields(), cover_media_id: cover };
+  const host = { api: { async call() { return { ok: true, value: { series: [], next_cursor: null } }; }, ...api }, fieldsUi: m.newFieldsUi(), fields: () => fields, setFields: (f) => (fields = { ...fields, ...f }), autoExcerpt: () => "", canUpload: true, offline: () => false };
+  const box = document.createElement("div");
+  document.body.replaceChildren(box);
+  box.append(...m.fieldSections(host));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 5));
+  return box;
+}
+const limitError = (resets) => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } });
+const limitLine = (resets) => tx("admin.state.daily_limit").replace("{time}", new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" }));
+
+test("cover upload: D1's daily limit says when it resets, not that the upload failed", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const box = await coverPanel({ upload: async () => limitError(resets) });
+  const input = box.querySelector("input[type=file]");
+  Object.defineProperty(input, "files", { value: [new File(["x"], "cover.png", { type: "image/png" })], configurable: true });
+  input.dispatchEvent(new window.Event("change"));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(box.querySelector("#pf-cover-err").textContent, limitLine(resets));
+});
+
+test("cover load: D1's daily limit says when it resets, not a cover code", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const box = await coverPanel({ mediaItem: async () => limitError(resets) }, 5);
+  assert.equal(box.querySelector("#pf-cover-err").textContent, limitLine(resets));
+});

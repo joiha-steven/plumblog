@@ -21,6 +21,8 @@
 //! help). Its text comes from `key!` like the rest; test modules are not user text.
 //! The admin's per-language text modules (`plumblog_i18n::admin`, built by admin-build) are
 //! checked too: every English admin key exactly once, plurals in the language's own forms.
+//! Units: in every locale file a number or `{placeholder}` is joined to its unit (`20 MB`,
+//! `{size} KB`) by a no-break space (U+00A0), never a plain one, so a line never breaks between them.
 
 use plumblog_i18n::admin::admin_text;
 use plumblog_i18n::{categories, parse_toml as parse};
@@ -973,4 +975,85 @@ fn cli_scanner_rejects_hard_coded_text() {
     let mut found: Vec<usize> = cli_hardcoded(src).into_iter().map(|(_, l)| l).collect();
     found.sort_unstable();
     assert_eq!(found, [2, 4, 8, 12, 13], "{:?}", cli_hardcoded(src));
+}
+
+/// Units that must stay on the line of their number; longest first so `KiB` wins over `B`.
+const UNITS: [&str; 13] = [
+    "KiB", "MiB", "GiB", "TiB", "KB", "kB", "MB", "GB", "TB", "px", "ms", "B", "%",
+];
+
+/// Each `number unit` or `{placeholder} unit` joined by a plain space: (line, the pair as written).
+fn unit_gaps(src: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (n, line) in src.lines().enumerate() {
+        if line.trim_start().starts_with('#') {
+            continue;
+        }
+        let chars: Vec<char> = line.chars().collect();
+        for i in 1..chars.len() {
+            if chars[i] != ' ' || !(chars[i - 1].is_ascii_digit() || chars[i - 1] == '}') {
+                continue;
+            }
+            let rest: String = chars[i + 1..].iter().collect();
+            let unit = UNITS.iter().find(|u| {
+                rest.strip_prefix(**u)
+                    .is_some_and(|after| !after.chars().next().is_some_and(char::is_alphanumeric))
+            });
+            if let Some(u) = unit {
+                let start = chars[..i]
+                    .iter()
+                    .rposition(|c| *c == ' ' || *c == '"')
+                    .map_or(0, |p| p + 1);
+                let before: String = chars[start..i].iter().collect();
+                out.push((n + 1, format!("{before} {u}")));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn units_are_joined_to_their_numbers_by_a_no_break_space() {
+    let root = root();
+    let mut dirs = vec![root.join("locales")];
+    for parent in ["themes", "plugins"] {
+        for e in fs::read_dir(root.join(parent))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            dirs.push(e.path().join("locales"));
+        }
+    }
+    let mut problems = Vec::new();
+    for dir in dirs {
+        for path in files(&dir, "toml") {
+            let src = fs::read_to_string(&path).unwrap_or_default();
+            for (line, pair) in unit_gaps(&src) {
+                problems.push(format!(
+                    "{}:{line}: \"{pair}\" needs a no-break space (U+00A0) before the unit",
+                    rel(&path)
+                ));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "units split from their numbers:\n  {}",
+        problems.join("\n  ")
+    );
+}
+
+#[test]
+fn unit_check_catches_plain_spaces_only() {
+    let src = "a = \"up to 20 MB each\"\nb = \"{size} KB; {max}\u{a0}KB\"\n# 5 MB in a comment\nc = \"{error} B\u{e0}i h\u{1eb9}n\"\nd = \"3 Bs, 2 GiB, 50 %, 4 pxl\"\n";
+    assert_eq!(
+        unit_gaps(src),
+        vec![
+            (1, "20 MB".to_owned()),
+            (2, "{size} KB".to_owned()),
+            (5, "2 GiB".to_owned()),
+            (5, "50 %".to_owned())
+        ]
+    );
 }

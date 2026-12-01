@@ -11,6 +11,7 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { hasIcon, icon } from "../icons";
 import { seg } from "../seg";
+import { limitText } from "../ui";
 
 export type Val = unknown;
 
@@ -327,7 +328,7 @@ export function explain(e: ApiError): string {
     case "plugin.cleanup_pending":
       return t("error.plugin.cleanup_pending");
     default:
-      return t("admin.settings.err_other", { code: e.code });
+      return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }
 }
 

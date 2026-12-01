@@ -3,7 +3,7 @@
 import type { ApiError } from "./api/client";
 import { type Child, h } from "./dom";
 import { type IconName, icon } from "./icons";
-import { t } from "./i18n";
+import { lang, t } from "./i18n";
 
 /** Page header: title left, actions right (search, when a page has it, last). */
 export function head(title: string, ...actions: Child[]): HTMLElement {
@@ -28,6 +28,18 @@ export function empty(o: {
   );
 }
 
+/** The text under a failed call: the daily database quota says when it resets (reader's time zone), anything else the generic hint with its code. */
+export function errorHint(e: ApiError): string {
+  return limitText(e) ?? t("admin.state.error_hint", { code: e.code });
+}
+
+/** The daily database quota message with its reset time (reader's time zone), or undefined for any other error; screens put it after their own field and network branches. */
+export function limitText(e: ApiError): string | undefined {
+  return e.code === "store.daily_limit" && e.resets_at !== undefined
+    ? t("admin.state.daily_limit", { time: new Date(e.resets_at).toLocaleTimeString(lang(), { hour: "numeric", minute: "2-digit" }) })
+    : undefined;
+}
+
 export function failed(err: ApiError, retry: () => void): HTMLElement {
   const network = err.code === "network";
   return h(
@@ -36,7 +48,7 @@ export function failed(err: ApiError, retry: () => void): HTMLElement {
     empty({
       icon: network ? "offline" : "alert",
       title: network ? t("admin.state.network_title") : t("admin.state.error_title"),
-      hint: network ? t("admin.state.network_hint") : t("admin.state.error_hint", { code: err.code }),
+      hint: network ? t("admin.state.network_hint") : errorHint(err),
       action: h("button", { class: "btn", type: "button", onclick: retry }, t("admin.state.retry")),
       full: true,
     }),

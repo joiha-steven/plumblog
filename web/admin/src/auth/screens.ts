@@ -10,6 +10,7 @@ import { TAXON_SLUG, isSlug } from "../editor/slug";
 import { icon } from "../icons";
 import { langs, t } from "../i18n";
 import { langSwitch } from "../seg";
+import { limitText } from "../ui";
 import { type NewAccount, acceptInvite, params, redeemReset, setup, signIn, signInPasskey } from "./flows";
 import { safeNext } from "./next";
 
@@ -153,7 +154,7 @@ export function message(e: ApiError, passkey: boolean, kind?: Kind): string | un
     case "network":
       return t("admin.auth.err_network");
     default:
-      return t("admin.auth.err_bad_response");
+      return limitText(e) ?? t("admin.auth.err_bad_response");
   }
 }
 

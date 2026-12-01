@@ -145,6 +145,9 @@ stable_codes! {
         // A plugin was turned off in D1 but its R2 marker could not be removed, so code that
         // reads the marker may still act for it until the next toggle or `blog deploy`.
         PluginCleanupPending => "plugin.cleanup_pending",
+        // D1 refused because the Free plan's daily row read or write limit is used up: every
+        // query fails until 00:00 UTC. The error carries `resets_at` (ms, the next 00:00 UTC).
+        DailyLimit => "store.daily_limit",
     }
 }
 
@@ -452,6 +455,7 @@ mod tests {
                 (ErrorCode::DailyWriteLimit, "api.daily_write_limit"),
                 (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
                 (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
+                (ErrorCode::DailyLimit, "store.daily_limit"),
             ]
         );
     }

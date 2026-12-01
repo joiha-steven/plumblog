@@ -1,0 +1,98 @@
+// The editor's picture upload card (web/admin/src/editor/index.ts) through the real editor in
+// happy-dom with a fake Api and a Map behind IndexedDB: what the card says when the daily
+// database quota is used up.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { Window } from "happy-dom";
+
+const win = new Window({ url: "http://localhost/admin/posts/new?draft=abcdefghijkl" });
+for (const k of ["document", "location", "history", "Node", "HTMLElement", "addEventListener", "removeEventListener", "ResizeObserver", "getComputedStyle", "MutationObserver", "getSelection", "requestAnimationFrame", "cancelAnimationFrame", "DOMRect"]) {
+  const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
+  Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true, writable: true });
+console.error = () => undefined; // failures are logged on purpose; the tests check what the person sees
+
+const en = {};
+{
+  let section = "";
+  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+    const s = /^\[(.+)\]$/.exec(line);
+    if (s) section = s[1];
+    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
+    if (kv) en[`${section}.${kv[1]}`] = kv[2].replace(/\\"/g, '"');
+  }
+}
+
+const root = new URL("../../", import.meta.url);
+const out = await build({
+  stdin: {
+    contents: `export { mountEditor } from ${JSON.stringify(new URL("web/admin/src/editor/index.ts", root).pathname)};
+      export { initI18n } from ${JSON.stringify(new URL("web/admin/src/i18n.ts", root).pathname)};`,
+    resolveDir: new URL("tools/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+  nodePaths: [new URL("tools/node_modules", root).pathname],
+});
+const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en });
+
+// A Map behind the slice of IndexedDB drafts.ts uses (as in publish.test.mjs).
+{
+  const rows = new Map();
+  const request = (fn) => {
+    const r = {};
+    queueMicrotask(() => {
+      r.result = fn();
+      r.onsuccess?.();
+    });
+    return r;
+  };
+  const store = {
+    get: (k) => request(() => rows.get(k)),
+    put: (v, k) => request(() => (rows.set(k, structuredClone(v)), k)),
+    delete: (k) => request(() => void rows.delete(k)),
+    getAllKeys: () => request(() => [...rows.keys()]),
+  };
+  const db = {
+    objectStoreNames: { contains: () => true },
+    close() {},
+    transaction() {
+      const tx = { objectStore: () => store };
+      setTimeout(() => tx.oncomplete?.(), 0);
+      return tx;
+    },
+  };
+  globalThis.indexedDB = { open: () => request(() => db) };
+}
+
+test("a picture refused on D1's daily limit says when it resets on its card, not that it failed", async () => {
+  const resets = Date.UTC(2026, 11, 2);
+  const api = {
+    async call() {
+      return { ok: true, value: { series: [], next_cursor: null } };
+    },
+    async upload() {
+      return { ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } };
+    },
+  };
+  const box = document.createElement("div");
+  document.body.replaceChildren(box);
+  await m.mountEditor({ root: box, api, post: undefined, user: 1, lang: "en", nonce: "", upload: true, offline: () => false });
+  // A picture pasted with no text beside it goes to the upload (index.ts `onPaste`).
+  const paste = new win.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", { value: { files: [new File(["x"], "heron.png", { type: "image/png" })], getData: () => "" } });
+  const content = box.querySelector(".cm-content");
+  assert.ok(content, "the editor drew its text area");
+  content.dispatchEvent(paste);
+  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
+  const time = new Date(resets).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  assert.equal(box.querySelector(".cm-upload .up.fail > span").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+});

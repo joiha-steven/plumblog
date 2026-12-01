@@ -14,7 +14,7 @@ import { type Child, h } from "../dom";
 import { type IconName, icon } from "../icons";
 import { num, t } from "../i18n";
 import { HREF, editHref, go } from "../router";
-import { closePop, openPop, openPopEl, toast } from "../ui";
+import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
 import { createEditor, inCode, removeCard, showCard } from "./cm";
 import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePrefix, wrap } from "./commands";
@@ -739,7 +739,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     card.className = "up fail";
     card.setAttribute("role", "alert");
     const outdated = r.error.code === "outdated";
-    label.textContent = r.error.code === "network" ? t("admin.editor.upload.offline") : outdated ? t("admin.editor.upload.outdated", { name: file.name }) : t("admin.editor.upload.failed", { name: file.name });
+    label.textContent = r.error.code === "network" ? t("admin.editor.upload.offline") : outdated ? t("admin.editor.upload.outdated", { name: file.name }) : (limitText(r.error) ?? t("admin.editor.upload.failed", { name: file.name }));
     const retry = h("button", { type: "button", class: "btn quiet" }, t("admin.editor.upload.retry"));
     const remove = h("button", { type: "button", class: "btn quiet" }, t("admin.editor.upload.remove"));
     card.querySelector(".bar")?.remove();

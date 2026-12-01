@@ -12,6 +12,10 @@ Done:
   tries a random tail. Decision `2026-12-01-slugs-in-any-script`.
 - **Publishing radios grouped (#246).** The two radio rows sit 4 px apart (the panel's field rhythm)
   instead of 12 px; touch rows stay 44 px.
+- **D1 daily limit has its own error (#252).** A refusal because the Free plan's daily row read or
+  write limit is used up is 503 `store.daily_limit` with `Retry-After` and `resets_at`, and the admin
+  says when to try again (reader's time zone). Matched on Cloudflare's documented text; the real
+  error is not seen yet (drill step added to `throwaway-site`). Admin shell +145 B gzip.
 
 ## 2026-11-30
 
