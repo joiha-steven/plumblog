@@ -90,7 +90,8 @@
    "syslog.test.mjs",
    "theme.test.mjs",
    "tokens.test.mjs",
-   "webhooks.test.mjs"
+   "webhooks.test.mjs",
+   "admin-media-empty.test.mjs"
   ],
   "3": [
    "admin-lang.test.mjs",

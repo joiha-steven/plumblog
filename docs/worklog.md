@@ -6,6 +6,11 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
+- **Empty media library (#282).** From 1100 px the details column of an empty library now says
+  what it is for instead of standing blank; the first upload moves nothing (layout shift 0, was
+  0.0015 from the drop hint below the empty state) and keeps the grid's width. Worker tests also
+  measure a duplicate upload of a picture used in posts (its "used in" chips). ARCHITECTURE's
+  list of what a reader request may write now names the seen marker and the edge cache entry.
 - **Reader header and controls.** The spring header is one 64px row at every width, ruled off like
   the footer: name, search, light/dark, menu. The menu holds the index pages and a language
   submenu; it opens without JS. Every reader control now follows the admin design language
