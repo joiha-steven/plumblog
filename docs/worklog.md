@@ -13,6 +13,12 @@ Done:
   out. ARCHITECTURE says plainly that a pasted script can act as any signed-in visitor (same
   origin). Code fields are coloured as you type (CSS, HTML, and CSS/JS inside it), in a 2 KB
   chunk only Settings > Plugins loads. Decision `2026-12-01-custom-css-html`.
+- **Two tabs on one new-post URL make one post (#259).** The flaky editor-sync test was an app
+  race: a tab whose sync fired on text its local save had not stored yet (late sync start, slow
+  storage) created a second post after the other tab's create, and a create between the other
+  tab's answer and its draft move got a fresh `client_id`. Now no create is sent from a key that
+  already moved, and the `client_id` is kept until the draft has moved. Both windows are forced
+  in `sync.test.mjs` (failed before, pass after).
 - **Empty media library (#282).** From 1100 px the details column of an empty library now says
   what it is for instead of standing blank; the first upload moves nothing (layout shift 0, was
   0.0015 from the drop hint below the empty state) and keeps the grid's width. Worker tests also

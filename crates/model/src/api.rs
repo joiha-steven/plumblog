@@ -17,16 +17,17 @@ pub const MAX_MEDIA_BODY: usize = 20 * 1024 * 1024;
 /// Request body cap for one size of an item (`POST /api/v1/media/{id}/variants`): an AVIF or
 /// WebP of at most 2400 px wide, or the original's width, stays far under it.
 pub const MAX_VARIANT_BODY: usize = 8 * 1024 * 1024;
-/// Request body cap for `POST /mcp`: the largest JSON route body (a post) plus the JSON-RPC
-/// envelope around it (`jsonrpc`, `id`, `method`, `params.name`, `_meta`), about 150 bytes from
-/// real clients; 4 KiB leaves room for any sane id or progress token. The tool's own body is
-/// checked again against its route's cap once it is split out of the message.
 /// `PUT /api/v1/plugins/{name}/options/{key}`: a code option holds up to 65,536 characters
 /// (`plumblog_render::options::CODE_MAX`), and JSON may spend up to six bytes on one (`\u001f`),
 /// so any value its field accepts fits. Every other option is held to [`MAX_BODY`] by the
 /// handler once it knows the field.
 pub const MAX_CODE_OPTION_BODY: usize = 6 * 65_536 + 1024;
-pub const MCP_MAX_BODY: usize = MAX_POST_BODY + 4 * 1024;
+/// Request body cap for `POST /mcp`: the largest JSON route body (a code plugin option,
+/// [`MAX_CODE_OPTION_BODY`]) plus the JSON-RPC envelope around it (`jsonrpc`, `id`, `method`,
+/// `params.name`, `_meta`), about 150 bytes from real clients; 4 KiB leaves room for any sane id
+/// or progress token. The tool's own body is checked again against its route's cap once it is
+/// split out of the message, so every other tool keeps its own limit.
+pub const MCP_MAX_BODY: usize = MAX_CODE_OPTION_BODY + 4 * 1024;
 /// Image types a media upload accepts (the upload's `mime` field).
 pub const MEDIA_MIMES: &[&str] = &[
     "image/avif",
