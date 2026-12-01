@@ -167,6 +167,8 @@ pub enum Filter<'a> {
 pub struct Slice {
     pub posts: Vec<StoredPost>,
     pub total: usize,
+    /// As `plumblog_store::ReaderPage::in_lang`: 0 makes a tag, series or author page a 404.
+    pub in_lang: usize,
 }
 
 /// One sitemap URL: a published post or page.

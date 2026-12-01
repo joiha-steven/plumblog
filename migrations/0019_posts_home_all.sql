@@ -1,0 +1,15 @@
+-- plumblog schema v18: the home page across languages (a language's home lists each translation
+-- group once: its post in that language, else the group's first published post; reader_sql.rs
+-- `represents`). posts_home (status, kind, lang, pinned, published_at) orders one language only,
+-- so a home over every language would scan all published posts and sort them in a temp b-tree on
+-- each page miss (3,260 rows read instead of 1,084 on 1,000 posts, docs/ARCHITECTURE.md). This
+-- index is the home order without the language equality: `id` is named so the id tie-break is
+-- index order before the two columns the group test reads (`lang`, `translation_group`), which
+-- let the count and the page read no table row for a post in the page's language.
+--
+-- Only an index is added; no row changes. IF NOT EXISTS makes a re-run a no-op. Rollback:
+-- DROP INDEX posts_home_all; no Worker depends on it for correctness, only for cheaper reads.
+-- The previous Worker never names it, and its statements keep their indexes (plan tests).
+-- Cost: one more index entry per post write that sets status, kind, pinned, published_at, lang
+-- or translation_group.
+CREATE INDEX IF NOT EXISTS posts_home_all ON posts (status, kind, pinned, published_at, id, lang, translation_group);

@@ -24,6 +24,7 @@ pub const CASES: &[&str] = &[
     "d1_comment_counts_read_a_bounded_number_of_rows",
     "d1_webhook_list_reads_one_delivery_per_webhook",
     "d1_upload_usage_reads_one_row",
+    "d1_grouped_listings_read_a_bounded_number_of_rows",
 ];
 
 /// `None` if `name` is not a D1-only case.
@@ -38,6 +39,7 @@ pub async fn run(name: &str, db: &D1Store) -> Option<Result<(), String>> {
         "d1_comment_counts_read_a_bounded_number_of_rows" => comment_counts_bounded(db).await,
         "d1_webhook_list_reads_one_delivery_per_webhook" => webhook_list_bounded(db).await,
         "d1_upload_usage_reads_one_row" => upload_usage_one_row(db).await,
+        "d1_grouped_listings_read_a_bounded_number_of_rows" => grouped_listings_bounded(db).await,
         _ => return None,
     };
     Some(out.map_err(|e| format!("{name}: {e}")))
@@ -422,4 +424,162 @@ async fn webhook_list_bounded(db: &D1Store) -> Result<(), String> {
         &format!("the list read {read} rows; the bound is 5 * webhooks = {bound}"),
         read <= bound,
     )
+}
+
+/// Reader listings that show each translation group once, on 1,000 published posts (400 vi+en
+/// groups, 100 vi-only, 100 en-only; every post tagged, by one author, 30% in one series,
+/// all found by one search word): D1's own `rows_read` of each statement `reader_posts` and
+/// search run, against a bound about 1.5 times the measured value (ARCHITECTURE, rows read).
+async fn grouped_listings_bounded(db: &D1Store) -> Result<(), String> {
+    use super::reader_sql as sql;
+    use plumblog_store::ReaderFilter;
+    let e = |e: plumblog_model::Error| e.to_string();
+    let author = owner(db, "a").await?;
+    seed_bilingual(db, author).await?;
+    let (en, a, one) = (text("en"), bound(author.0), bound(1));
+    let page = |offset: i64| [bound(10), bound(offset)];
+    let home = sql::listing_from(ReaderFilter::Home("en")).ok_or("home")?;
+    let tag = sql::listing_from(ReaderFilter::Tag(plumblog_model::TagId(1), "en")).ok_or("tag")?;
+    let series = sql::listing_from(ReaderFilter::Series(plumblog_model::SeriesId(1), "en"))
+        .ok_or("series")?;
+    let by = sql::listing_from(ReaderFilter::Author(author, "en")).ok_or("author")?;
+    let with = |head: &[&worker::wasm_bindgen::JsValue], tail: &[worker::wasm_bindgen::JsValue]| {
+        head.iter()
+            .map(|v| (*v).clone())
+            .chain(tail.iter().cloned())
+            .collect::<Vec<_>>()
+    };
+    let cases: Vec<(&str, String, Vec<worker::wasm_bindgen::JsValue>, u64)> = vec![
+        (
+            "home count",
+            sql::HOME_COUNT.to_owned(),
+            vec![],
+            BOUND_HOME_COUNT,
+        ),
+        (
+            "home p1 rows",
+            sql::rows(&home, true),
+            with(&[&en, &en], &page(0)),
+            BOUND_HOME_ROWS,
+        ),
+        (
+            "home p5 rows",
+            sql::rows(&home, true),
+            with(&[&en, &en], &page(40)),
+            BOUND_HOME_ROWS,
+        ),
+        (
+            "tag count",
+            sql::count_grouped(&tag),
+            with(&[&en, &one, &en, &en], &[]),
+            BOUND_TAG,
+        ),
+        (
+            "tag p1 rows",
+            sql::rows(&tag, false),
+            with(&[&one, &en, &en], &page(0)),
+            BOUND_TAG,
+        ),
+        (
+            "series count",
+            sql::count_grouped(&series),
+            with(&[&en, &one, &en, &en], &[]),
+            BOUND_SERIES,
+        ),
+        (
+            "series p1 rows",
+            sql::rows_series(&series),
+            with(&[&one, &en, &en], &page(0)),
+            BOUND_SERIES,
+        ),
+        (
+            "author count",
+            sql::count_grouped(&by),
+            with(&[&en, &a, &en, &en], &[]),
+            BOUND_AUTHOR,
+        ),
+        (
+            "author p1 rows",
+            sql::rows(&by, false),
+            with(&[&a, &en, &en], &page(0)),
+            BOUND_AUTHOR,
+        ),
+        (
+            "search",
+            sql::search(),
+            with(&[&text("\"common\"*"), &en, &en], &[bound(21)]),
+            BOUND_SEARCH,
+        ),
+    ];
+    let mut report = Vec::new();
+    let mut over = false;
+    for (name, q, params, most) in cases {
+        let st = db.stmt("selftest_grouped", &q, &params).map_err(e)?;
+        let r = db.exec(st).await.map_err(e)?;
+        let read = r
+            .meta()
+            .map_err(|x| x.to_string())?
+            .and_then(|m| m.rows_read)
+            .ok_or("D1 reported no rows_read")?;
+        let read = u64::try_from(read).map_err(|x| x.to_string())?;
+        over |= read > most;
+        report.push(format!("{name} {read} (bound {most})"));
+    }
+    check(&format!("rows read: {}", report.join(", ")), !over)
+}
+
+// Measured 2026-12-01 on local D1 (wrangler dev): home count 1,000, home rows 84 (page 1) and
+// 190 (page 5), tag count 2,600 and rows 3,260, series 480 and 101, author 1,600 and 86, search
+// 3,372. The one-language statements they replace read 501, 70, 110, 2,000, 2,560, 300, 91,
+// 501, 70 and 2,668.
+const BOUND_HOME_COUNT: u64 = 1_500;
+const BOUND_HOME_ROWS: u64 = 400;
+const BOUND_TAG: u64 = 5_000;
+const BOUND_SERIES: u64 = 1_000;
+const BOUND_AUTHOR: u64 = 2_500;
+const BOUND_SEARCH: u64 = 5_000;
+
+/// The site of [`grouped_listings_bounded`].
+async fn seed_bilingual(db: &D1Store, author: UserId) -> Result<(), String> {
+    for (name, seed, params) in [
+        (
+            "tag",
+            "INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T')",
+            vec![],
+        ),
+        (
+            "series",
+            "INSERT INTO series (id, slug, title) VALUES (1, 'r', 'R')",
+            vec![],
+        ),
+        (
+            "posts",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at, pinned, series_id, \
+               series_position) \
+             SELECT i, 'post', CASE WHEN i <= 800 THEN (i + 1) / 2 * 2 - 1 ELSE i END, \
+               CASE WHEN i > 900 THEN 'en' WHEN i > 800 THEN 'vi' \
+                 WHEN (i % 2 = 1) = (((i + 1) / 2) % 2 = 0) THEN 'en' ELSE 'vi' END, \
+               's' || i, 'published', (i * 37 % 1000) * 1000 + i, ?, 't', 'm', 'h', i, i, \
+               i % 97 = 0, CASE WHEN i % 10 < 3 THEN 1 END, i FROM n",
+            vec![bound(author.0)],
+        ),
+        (
+            "post_tags",
+            "INSERT INTO post_tags SELECT id, 1 FROM posts",
+            vec![],
+        ),
+        (
+            "fts",
+            "INSERT INTO posts_fts (rowid, title, body) SELECT id, 'walrus', 'common' FROM posts",
+            vec![],
+        ),
+    ] {
+        let st = db
+            .stmt("selftest_seed", seed, &params)
+            .map_err(|x| format!("{name}: {x}"))?;
+        db.exec(st).await.map_err(|x| format!("{name}: {x}"))?;
+    }
+    Ok(())
 }

@@ -42,6 +42,37 @@ fn date_key(p: &Post) -> (i64, PostId) {
     (p.published_at.unwrap_or(i64::MIN), p.id)
 }
 
+/// The language of a listing that shows each translation group once (see `ReaderFilter`).
+fn grouped(filter: ReaderFilter<'_>) -> Option<&str> {
+    match filter {
+        ReaderFilter::Home(l)
+        | ReaderFilter::Tag(_, l)
+        | ReaderFilter::Series(_, l)
+        | ReaderFilter::Author(_, l) => Some(l),
+        ReaderFilter::Lang(_) | ReaderFilter::Year(_) => None,
+    }
+}
+
+/// Each translation group's representative for `lang` among `candidates` (the rule on
+/// `ReaderFilter`): the group's row in `lang`, else its smallest id. Unordered.
+pub(super) fn representatives<'p>(
+    candidates: impl IntoIterator<Item = &'p Post>,
+    lang: &str,
+) -> Vec<&'p Post> {
+    let rank = |p: &Post| (p.lang == lang, Reverse(p.id));
+    let mut best: BTreeMap<PostId, &Post> = BTreeMap::new();
+    for p in candidates {
+        best.entry(p.translation_group)
+            .and_modify(|b| {
+                if rank(p) > rank(b) {
+                    *b = p;
+                }
+            })
+            .or_insert(p);
+    }
+    best.into_values().collect()
+}
+
 impl State {
     fn slug_taken(&self, lang: &str, slug: &str) -> bool {
         self.posts
@@ -61,12 +92,15 @@ impl State {
             .collect()
     }
 
+    /// The filter on one row; for the filters that list translation groups the language is
+    /// not checked here: it chose the group's representative (see [`representatives`]).
     fn matches(filter: ReaderFilter<'_>, p: &Post) -> bool {
         match filter {
-            ReaderFilter::Home(l) | ReaderFilter::Lang(l) => p.lang == l,
-            ReaderFilter::Tag(t, l) => p.lang == l && p.tag_ids.contains(&t),
-            ReaderFilter::Series(id, l) => p.lang == l && p.series_id == Some(id),
-            ReaderFilter::Author(u, l) => p.lang == l && p.author_id == u,
+            ReaderFilter::Home(_) => true,
+            ReaderFilter::Lang(l) => p.lang == l,
+            ReaderFilter::Tag(t, _) => p.tag_ids.contains(&t),
+            ReaderFilter::Series(id, _) => p.series_id == Some(id),
+            ReaderFilter::Author(u, _) => p.author_id == u,
             ReaderFilter::Year(y) => year_bounds(y)
                 .is_some_and(|(a, b)| p.published_at.is_some_and(|at| (a..b).contains(&at))),
         }
@@ -85,15 +119,23 @@ impl ReaderStore for MemoryStore {
         limit: u32,
     ) -> Result<ReaderPage> {
         Ok(self.read(|s| {
-            let mut rows: Vec<&Post> = s
-                .posts
-                .values()
-                .filter(|p| listed(p) && State::matches(filter, p))
-                .collect();
+            let candidates = s.posts.values().filter(|p| listed(p));
+            let mut rows: Vec<&Post> = match grouped(filter) {
+                Some(lang) => representatives(candidates, lang),
+                None => candidates.collect(),
+            };
+            rows.retain(|p| State::matches(filter, p));
             let total = count(rows.len());
+            let in_lang = match filter {
+                ReaderFilter::Tag(_, l)
+                | ReaderFilter::Series(_, l)
+                | ReaderFilter::Author(_, l) => count(rows.iter().filter(|p| p.lang == l).count()),
+                _ => total,
+            };
             if u64::from(offset) >= total || offset >= READER_MAX_OFFSET {
                 return ReaderPage {
                     total,
+                    in_lang,
                     rows: Vec::new(),
                 };
             }
@@ -112,7 +154,11 @@ impl ReaderStore for MemoryStore {
                     tags: s.reader_tags_of(p),
                 })
                 .collect();
-            ReaderPage { total, rows }
+            ReaderPage {
+                total,
+                in_lang,
+                rows,
+            }
         }))
     }
 

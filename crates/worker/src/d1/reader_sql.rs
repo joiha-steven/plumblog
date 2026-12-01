@@ -24,31 +24,53 @@ const SERIES_COLS: &str = "(SELECT s.slug FROM series s WHERE s.id = p.series_id
 /// Every reader listing: published posts, never pages.
 pub(super) const LISTED: &str = "p.status = 'published' AND p.kind = 'post'";
 
-/// FROM and WHERE of a listing. A tag drives from `post_tags_tag` (CROSS JOIN fixes the join
-/// order), so a tag page reads its own posts, not every published post. `None` for a year
-/// outside 1..=9999.
+/// Whether `p` represents its translation group in a list of the bound language: the rule on
+/// `plumblog_store::ReaderFilter` (its row in that language, else the group's smallest
+/// published id). Binds the language twice. `posts` limits the candidates to kind `post`
+/// (listings); search takes pages too. A row in the language needs no probe (OR stops
+/// there); any other row is the representative when no other candidate of its group is in
+/// the language or older: one probe of its own group (a row per language) on
+/// `posts_group_lang`, named because the D1 planner took `posts_admin (status)` for a group
+/// lookup and read every published row.
+pub(super) fn represents(posts: bool) -> String {
+    let kind = if posts { " AND o.kind = 'post'" } else { "" };
+    format!(
+        "(p.lang = ? OR NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+         WHERE o.translation_group = p.translation_group AND (o.lang = ? OR o.id < p.id) \
+         AND o.status = 'published'{kind}))"
+    )
+}
+
+/// FROM and WHERE of a listing. Home, tag, series and author pages list each translation
+/// group once ([`represents`]), so they read every language's rows of their key; `Lang`
+/// (feeds, llms.txt) is one language. A tag drives from `post_tags_tag` (CROSS JOIN fixes the
+/// join order), so a tag page reads its own posts, not every published post. `None` for a
+/// year outside 1..=9999.
 pub(super) fn listing_from(filter: ReaderFilter<'_>) -> Option<String> {
+    let rep = represents(true);
     Some(match filter {
-        ReaderFilter::Home(_) | ReaderFilter::Lang(_) => {
-            format!("posts p WHERE {LISTED} AND p.lang = ?")
+        // Named: `posts_home_all` (status, kind, pinned, date, id, lang, group) is the home order
+        // across languages and holds what the probe needs, so the page walks it in order and
+        // the count reads no table row for a post in the page's language.
+        ReaderFilter::Home(_) => {
+            format!("posts p INDEXED BY posts_home_all WHERE {LISTED} AND {rep}")
         }
+        ReaderFilter::Lang(_) => format!("posts p WHERE {LISTED} AND p.lang = ?"),
         ReaderFilter::Tag(..) => format!(
             "post_tags pt CROSS JOIN posts p ON p.id = pt.post_id \
-             WHERE pt.tag_id = ? AND {LISTED} AND p.lang = ?"
+             WHERE pt.tag_id = ? AND {LISTED} AND {rep}"
         ),
-        // Named: with `status`, `kind` and `lang` all equal the planner may take
-        // `posts_listing` and read the whole language instead of the series.
-        ReaderFilter::Series(..) => format!(
-            "posts p INDEXED BY posts_series \
-             WHERE p.series_id = ? AND {LISTED} AND p.lang = ?"
-        ),
-        // Named: `posts_author_listing` (author, status, kind, lang, date) holds exactly this
-        // author's posts of this language in date order: the count is covering, the page
-        // needs no sort and reads no other language's rows.
-        ReaderFilter::Author(..) => format!(
-            "posts p INDEXED BY posts_author_listing \
-             WHERE p.author_id = ? AND {LISTED} AND p.lang = ?"
-        ),
+        // Named: the planner may take `posts_listing` and read every published post instead
+        // of the series.
+        ReaderFilter::Series(..) => {
+            format!("posts p INDEXED BY posts_series WHERE p.series_id = ? AND {LISTED} AND {rep}")
+        }
+        // Named: `posts_author` (author, status, date) holds the author's published rows of
+        // every language in date order, so the page needs no sort; `posts_author_listing`
+        // puts `lang` before the date and would need one.
+        ReaderFilter::Author(..) => {
+            format!("posts p INDEXED BY posts_author WHERE p.author_id = ? AND {LISTED} AND {rep}")
+        }
         ReaderFilter::Year(y) => {
             year_bounds(y)?;
             format!("posts p WHERE {LISTED} AND p.published_at >= ? AND p.published_at < ?")
@@ -59,6 +81,20 @@ pub(super) fn listing_from(filter: ReaderFilter<'_>) -> Option<String> {
 /// The count of a listing: a covering index (`posts_home`, `posts_by_date`, `post_tags_tag`).
 pub(super) fn count(from: &str) -> String {
     format!("SELECT COUNT(*) FROM {from}")
+}
+
+/// The count of a home page: every group with a candidate has exactly one representative in
+/// each language, so it is the number of groups among the published posts, whatever the
+/// language; no probe per row. A covering read of `posts_home_all`; the DISTINCT keeps the
+/// group ids in a TEMP B-TREE (one entry per group). Binds nothing.
+pub(super) const HOME_COUNT: &str = "SELECT COUNT(DISTINCT p.translation_group) \
+     FROM posts p INDEXED BY posts_home_all WHERE p.status = 'published' AND p.kind = 'post'";
+
+/// The count of a tag, series or author listing and how many of its rows are in the bound
+/// language (none: the page is a 404 there), in the one count statement. Binds the language,
+/// then the listing's parameters.
+pub(super) fn count_grouped(from: &str) -> String {
+    format!("SELECT COUNT(*), COALESCE(SUM(p.lang = ?), 0) FROM {from}")
 }
 
 /// Posts per status (admin sidebar and list pills), any status, each count stopping at
@@ -233,15 +269,16 @@ pub(super) fn sitemap() -> String {
 }
 
 /// Reader search: FTS5 `MATCH` first, then each hit's post by its integer primary key, with
-/// the status and language filter on that row. CROSS JOIN fixes the order: without it the
+/// the status filter and [`represents`] (posts and pages) on that row. CROSS JOIN fixes the order: without it the
 /// planner (no ANALYZE on D1) drives from `posts_admin` and runs one MATCH per published post.
 /// The only TEMP B-TREE is the sort of the hits
 /// (a wide query is cut to `LIMIT` after it); there is no index on `published_at` to avoid it.
 pub(super) fn search() -> String {
     format!(
         "SELECT {SUMMARY_COLS} FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid \
-         WHERE posts_fts MATCH ? AND p.status = 'published' AND p.lang = ? \
-         ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
+         WHERE posts_fts MATCH ? AND p.status = 'published' AND {} \
+         ORDER BY p.published_at DESC, p.id DESC LIMIT ?",
+        represents(false)
     )
 }
 
@@ -518,6 +555,7 @@ mod plans {
             include_str!("../../../../migrations/0012_posts_author_listing.sql"),
             include_str!("../../../../migrations/0015_tag_sort_key.sql"),
             include_str!("../../../../migrations/0017_post_excerpt_auto.sql"),
+            include_str!("../../../../migrations/0019_posts_home_all.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }
@@ -671,6 +709,8 @@ mod plans {
     }
 
     /// A language home (`/vi/`) is the same statements as `/` with another bound language.
+    /// The page walks `posts_home_all` in home order (no sort) and probes a group only for a
+    /// row in another language; the count is a covering read of the same index.
     #[test]
     fn a_language_home_uses_the_home_index() {
         let c = db();
@@ -681,14 +721,35 @@ mod plans {
             &c,
             "rows vi home",
             &rows(&vi_home, true),
-            &["posts_home"],
+            &[
+                "SEARCH p USING COVERING INDEX posts_home_all (status=? AND kind=?)",
+                "SEARCH o USING INDEX posts_group_lang (translation_group=?)",
+            ],
+            false,
+        );
+        // The DISTINCT holds one entry per group: the only TEMP B-TREE of a home page.
+        check(
+            &c,
+            "count home",
+            HOME_COUNT,
+            &["SEARCH p USING COVERING INDEX posts_home_all (status=? AND kind=?)"],
+            true,
+        );
+        // The previous Worker's home (one language, pinned first) keeps `posts_home` with the
+        // new index present: the migration is safe to roll back over.
+        let previous = listing_from(ReaderFilter::Lang("en")).unwrap();
+        check(
+            &c,
+            "previous rows home",
+            &rows(&previous, true),
+            &["posts_home (status=? AND kind=? AND lang=?)"],
             false,
         );
         check(
             &c,
-            "count vi home",
-            &count(&vi_home),
-            &["COVERING INDEX posts_"],
+            "previous count home",
+            &count(&previous),
+            &["COVERING INDEX posts_home (status=? AND kind=? AND lang=?)"],
             false,
         );
     }
@@ -707,6 +768,11 @@ mod plans {
         assert!(
             all.contains("SEARCH p USING INTEGER PRIMARY KEY (rowid=?)"),
             "posts by rowid:\n{all}"
+        );
+        // A hit in another language probes its own group, never a scan.
+        assert!(
+            all.contains("SEARCH o USING INDEX posts_group_lang (translation_group=?)"),
+            "group probe:\n{all}"
         );
         assert!(
             !lines.iter().any(|l| l == "SCAN p"),
@@ -941,15 +1007,15 @@ mod plans {
         let year = listing_from(ReaderFilter::Year(2024)).unwrap();
         let lang = listing_from(ReaderFilter::Lang("en")).unwrap();
 
-        // Counts read an index alone.
+        // Counts read an index alone (a tag's adds its posts by primary key and a probe of
+        // `posts_group_lang` per post in another language).
         check(
             &c,
-            "count home",
-            &count(&home),
-            &["COVERING INDEX posts_"],
+            "count tag",
+            &count_grouped(&tag),
+            &["post_tags_tag", "posts_group_lang (translation_group=?)"],
             false,
         );
-        check(&c, "count tag", &count(&tag), &["post_tags_tag"], false);
         check(
             &c,
             "count year",
@@ -961,13 +1027,25 @@ mod plans {
             &c,
             "count lang",
             &count(&lang),
-            &["COVERING INDEX posts_"],
+            &["COVERING INDEX posts_home (status=? AND kind=? AND lang=?)"],
             false,
         );
 
         // Pages walk the index in order: no sort.
-        check(&c, "rows home", &rows(&home, true), &["posts_home"], false);
-        check(&c, "rows tag", &rows(&tag, false), &["post_tags_tag"], true);
+        check(
+            &c,
+            "rows home",
+            &rows(&home, true),
+            &["posts_home_all"],
+            false,
+        );
+        check(
+            &c,
+            "rows tag",
+            &rows(&tag, false),
+            &["post_tags_tag", "posts_group_lang (translation_group=?)"],
+            true,
+        );
         check(
             &c,
             "rows year",
@@ -1037,8 +1115,11 @@ mod plans {
         check(
             &c,
             "count series",
-            &count(&series),
-            &["posts_series (series_id=?)"],
+            &count_grouped(&series),
+            &[
+                "posts_series (series_id=?)",
+                "posts_group_lang (translation_group=?)",
+            ],
             false,
         );
         // One series, read by posts_series: only the date and id tie-breaks sort it.
@@ -1046,7 +1127,10 @@ mod plans {
             &c,
             "rows series",
             &rows_series(&series),
-            &["posts_series (series_id=?)"],
+            &[
+                "posts_series (series_id=?)",
+                "posts_group_lang (translation_group=?)",
+            ],
             true,
         );
         // Per-language pages and hreflang sets: one EXISTS per (taxon, language), stopping at
@@ -1086,29 +1170,30 @@ mod plans {
         );
     }
 
-    /// Author pages: count and page read only the author's posts of the language, in date
-    /// order (no sort), on `posts_author_listing`; the lookup is the unique slug index and the
-    /// per-language list stops at the first post.
+    /// Author pages: count and page read the author's published posts, in date order (no
+    /// sort), on `posts_author`; the lookup is the unique slug index and the per-language list
+    /// stops at the first post on `posts_author_listing`.
     #[test]
     fn author_queries_use_their_indexes() {
         let c = db();
         let author = listing_from(ReaderFilter::Author(plumblog_model::UserId(1), "en")).unwrap();
-        check(
-            &c,
-            "count author",
-            &count(&author),
-            &[
-                "COVERING INDEX posts_author_listing (author_id=? AND status=? AND kind=? AND lang=?)",
-            ],
-            false,
-        );
-        check(
-            &c,
-            "rows author",
-            &rows(&author, false),
-            &["posts_author_listing (author_id=? AND status=? AND kind=? AND lang=?)"],
-            false,
-        );
+        // Every language's posts of the author, in date order on `posts_author` (no sort),
+        // with a group probe for a post in another language.
+        for (name, sql) in [
+            ("count author", count_grouped(&author)),
+            ("rows author", rows(&author, false)),
+        ] {
+            check(
+                &c,
+                name,
+                &sql,
+                &[
+                    "SEARCH p USING INDEX posts_author (author_id=? AND status=?)",
+                    "SEARCH o USING INDEX posts_group_lang (translation_group=?)",
+                ],
+                false,
+            );
+        }
         check(
             &c,
             "author lookup",
@@ -1380,5 +1465,132 @@ mod plans {
                 "{packed}"
             );
         }
+    }
+
+    /// 1,000 published posts: 400 vi+en groups (the first id alternates between the two),
+    /// 100 vi-only and 100 en-only; every post tagged 1, by author 1, 30% in series 1, a few
+    /// pinned, dates interleaved, and every post found by the search word `common`.
+    const BILINGUAL_SEED: &str = "DELETE FROM posts; \
+             INSERT INTO tags (id, slug, name) VALUES (1, 't', 'T'); \
+             INSERT INTO series (id, slug, title) VALUES (1, 'r', 'R'); \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at, pinned, series_id, \
+               series_position) \
+             SELECT i, 'post', CASE WHEN i <= 800 THEN (i + 1) / 2 * 2 - 1 ELSE i END, \
+               CASE WHEN i > 900 THEN 'en' WHEN i > 800 THEN 'vi' \
+                 WHEN (i % 2 = 1) = (((i + 1) / 2) % 2 = 0) THEN 'en' ELSE 'vi' END, \
+               's' || i, 'published', (i * 37 % 1000) * 1000 + i, 1, 't', 'm', 'h', i, i, \
+               i % 97 = 0, CASE WHEN i % 10 < 3 THEN 1 END, i FROM n; \
+             INSERT INTO post_tags SELECT id, 1 FROM posts; \
+             INSERT INTO posts_fts (rowid, title, body) SELECT id, 'walrus', 'common' FROM posts;";
+
+    fn bilingual_site() -> Connection {
+        let c = db();
+        c.execute_batch(BILINGUAL_SEED).unwrap();
+        c
+    }
+
+    /// One listing page (count, then rows) on `c`: (count, rows listed, count steps, rows steps).
+    fn listing_page(c: &Connection, f: ReaderFilter<'_>, offset: i64) -> (i64, Vec<i64>, i32, i32) {
+        let text = |s: &str| Value::Text(s.into());
+        let head = match f {
+            ReaderFilter::Home(l) => vec![text(l), text(l)],
+            ReaderFilter::Tag(TagId(t), l)
+            | ReaderFilter::Series(SeriesId(t), l)
+            | ReaderFilter::Author(plumblog_model::UserId(t), l) => {
+                vec![Value::Integer(t), text(l), text(l)]
+            }
+            ReaderFilter::Lang(l) => vec![text(l)],
+            ReaderFilter::Year(_) => unreachable!("not a grouped listing"),
+        };
+        let from = listing_from(f).unwrap();
+        let home = matches!(f, ReaderFilter::Home(_));
+        let lang = match f {
+            ReaderFilter::Home(l)
+            | ReaderFilter::Tag(_, l)
+            | ReaderFilter::Series(_, l)
+            | ReaderFilter::Author(_, l)
+            | ReaderFilter::Lang(l) => l,
+            ReaderFilter::Year(_) => unreachable!("not a grouped listing"),
+        };
+        let (count_sql, count_args) = if home {
+            (HOME_COUNT.to_owned(), Vec::new())
+        } else {
+            let mut with = vec![text(lang)];
+            with.extend(head.iter().cloned());
+            (count_grouped(&from), with)
+        };
+        let mut st = c.prepare(&count_sql).unwrap();
+        let total: i64 = st
+            .query_row(params_from_iter(count_args.iter()), |r| r.get(0))
+            .unwrap();
+        let count_steps = st.get_status(rusqlite::StatementStatus::VmStep);
+        let mut args = head;
+        args.extend([Value::Integer(10), Value::Integer(offset)]);
+        let sql = if matches!(f, ReaderFilter::Series(..)) {
+            rows_series(&from)
+        } else {
+            rows(&from, home)
+        };
+        let mut st = c.prepare(&sql).unwrap();
+        let ids: Vec<i64> = st
+            .query_map(params_from_iter(args.iter()), |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let rows_steps = st.get_status(rusqlite::StatementStatus::VmStep);
+        (total, ids, count_steps, rows_steps)
+    }
+
+    /// Listings that show each translation group once, on `bilingual_site` (600 groups):
+    /// the steps of each page, printed (`--nocapture`) for ARCHITECTURE's table. The same pages
+    /// listing one language only (before the change) cost: home 2,265 (p1) and 2,385 (p5), tag
+    /// 24,346, series 3,974, author 2,259, search 13,753.
+    #[test]
+    fn grouped_listings_read_a_bounded_number_of_rows() {
+        let c = bilingual_site();
+        let cases = [
+            ("home en p1", ReaderFilter::Home("en"), 0, 10_000),
+            ("home en p5", ReaderFilter::Home("en"), 40, 12_000),
+            ("home vi p1", ReaderFilter::Home("vi"), 0, 10_000),
+            ("tag en p1", ReaderFilter::Tag(TagId(1), "en"), 0, 60_000),
+            (
+                "series en p1",
+                ReaderFilter::Series(SeriesId(1), "en"),
+                0,
+                10_000,
+            ),
+            (
+                "author en p1",
+                ReaderFilter::Author(plumblog_model::UserId(1), "en"),
+                0,
+                25_000,
+            ),
+        ];
+        for (name, f, offset, most) in cases {
+            let (total, ids, cs, rs) = listing_page(&c, f, offset);
+            println!(
+                "{name}: count {cs} + rows {rs} = {} steps ({total} groups, {} rows)",
+                cs + rs,
+                ids.len()
+            );
+            assert_eq!(ids.len(), 10, "{name}");
+            assert!(cs + rs < most, "{name}: {} steps", cs + rs);
+        }
+        let text = |s: &str| Value::Text(s.into());
+        let (n, steps) = work(
+            &c,
+            &search(),
+            &[
+                text("\"common\"*"),
+                text("en"),
+                text("en"),
+                Value::Integer(21),
+            ],
+        );
+        println!("search en: {steps} steps ({n} rows)");
+        assert_eq!(n, 21);
+        assert!(steps < 30_000, "search: {steps} steps");
     }
 }

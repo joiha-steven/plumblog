@@ -69,10 +69,12 @@ impl State {
     }
 
     pub(super) fn search(&self, lang: &str, query: &str, limit: u32) -> Vec<PostSummary> {
-        let mut rows: Vec<&Post> = self
+        let published = self
             .posts
             .values()
-            .filter(|p| p.status == PostStatus::Published && p.lang == lang)
+            .filter(|p| p.status == PostStatus::Published);
+        let mut rows: Vec<&Post> = super::reader::representatives(published, lang)
+            .into_iter()
             .filter(|p| {
                 self.fts
                     .get(&p.id)

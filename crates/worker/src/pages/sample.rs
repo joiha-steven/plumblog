@@ -248,8 +248,10 @@ impl ReaderSource for SampleSource {
                 .filter(|p| p.lang == lang)
                 .collect(),
         };
+        // The samples list one language: every row is in it.
         Ok(Slice {
             total: matching.len(),
+            in_lang: matching.len(),
             posts: matching
                 .iter()
                 .skip(offset)

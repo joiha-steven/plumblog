@@ -18,17 +18,33 @@ pub const READER_MAX_OFFSET: u32 = 10_000;
 pub const READER_SITEMAP_MAX: u32 = 50_000;
 
 /// Which published posts (kind `post`) a reader listing covers, and in which order.
+///
+/// `Home`, `Tag`, `Series` and `Author` list translation groups, not rows: each group once,
+/// by its representative for the listing's language `X`. The filter (tag, series, author)
+/// and the order (pinned, date, series position) are the representative's, and so is the
+/// count. `Lang` (feeds, llms.txt) stays strictly one language, and `Year` lists every row.
+///
+/// Representative: the group's candidates are its published rows of kind `post` (for
+/// search, `PostStore::search`, published posts and pages), in any language: a post in a
+/// language the site does not list is still served at `/<lang>/<slug>`, so it can stand for
+/// its group. The representative is the candidate in `X` when there is one (a group has one
+/// row per language), else the group's ORIGINAL: the candidate with the smallest id, i.e.
+/// the first written. Not the row with `id = translation_group`: that first post may be
+/// unpublished or deleted. So every group with a candidate has exactly one representative
+/// in each language, and a fallback keeps its own `lang` (and so its own URL). The memory
+/// store and D1 (`reader_sql::represents`) state the same rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReaderFilter<'a> {
-    /// One language, pinned first, then by date: the home page. Pinning is a home page
-    /// feature.
+    /// The home page of a language: each group once, pinned first, then by date. Pinning is
+    /// a home page feature.
     Home(&'a str),
-    /// One language's posts with a tag, by date only, like every filter below.
+    /// A language's tag page: groups whose representative has the tag, by date only, like
+    /// every filter below.
     Tag(TagId, &'a str),
-    /// One language's posts of a series in reading order: `series_position` ASC, then
+    /// A language's series page, in reading order: `series_position` ASC, then
     /// `published_at` ASC, then id ASC (a post without a position first, as SQLite sorts NULL).
     Series(SeriesId, &'a str),
-    /// One language's posts by an author, by date only (disabled authors included).
+    /// A language's author page, by date only (disabled authors included).
     Author(UserId, &'a str),
     /// Calendar year in UTC: `published_at` from Jan 1 00:00:00.000 up to the next Jan 1.
     /// Years outside 1..=9999 match nothing.
@@ -88,6 +104,11 @@ pub struct ReaderRow {
 pub struct ReaderPage {
     /// Every published post the filter matches, not only this page.
     pub total: u64,
+    /// For `Tag`, `Series` and `Author`: of `total`, the rows in the listing's own language
+    /// (the others stand for a group with no post there); 0 means no post of that language
+    /// matches, so the page is a 404 there. Equal to `total` for the other filters: a home is
+    /// never a 404 for that, and `Lang` and `Year` have no fallback rows.
+    pub in_lang: u64,
     pub rows: Vec<ReaderRow>,
 }
 

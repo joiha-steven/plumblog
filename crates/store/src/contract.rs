@@ -7,6 +7,7 @@ mod accounts;
 mod deliveries;
 mod export;
 mod find;
+mod groups;
 mod kit;
 mod library;
 mod listing;
@@ -159,6 +160,7 @@ cases! {
     reader::reader_indexes_and_related,
     reader::reader_related_is_bounded,
     reader::reader_presence_window,
+    groups::reader_lists_each_translation_group_once,
     find::search_vietnamese,
     find::search_scope_and_order,
     find::search_hostile_input,

@@ -1011,3 +1011,61 @@ fn author_page_and_byline() {
         "{html}"
     );
 }
+
+fn render_home(lang: &str, posts: &[&Post]) -> String {
+    let files = theme_files();
+    let theme = load(&files, &BTreeMap::new());
+    theme
+        .render(
+            &site(),
+            &page(lang),
+            &Body::Home {
+                posts,
+                older_url: None,
+                newer_url: None,
+            },
+        )
+        .unwrap()
+}
+
+#[test]
+fn a_list_item_in_another_language_is_marked_and_a_same_language_one_is_not() {
+    let en = post("hello", "Hello", 1_790_942_400, false);
+    let mut vi = post("xin-chao", "Xin ch\u{e0}o", 1_790_942_400, false);
+    vi.lang = "vi".into();
+    vi.url = "/vi/xin-chao".into();
+    vi.tags = vec![Link {
+        name: "rust".into(),
+        url: "/vi/tag/rust".into(),
+    }];
+
+    // An English listing with a Vietnamese fallback item: it keeps its own URL and language.
+    let html = render_home("en", &[&en, &vi]);
+    assert!(html.contains("href=\"/vi/xin-chao\" hreflang=\"vi\""));
+    assert!(html.contains("<h3 class=\"entry-title\" lang=\"vi\">Xin ch\u{e0}o</h3>"));
+    assert!(html.contains("<span class=\"lang-badge\" lang=\"vi\">VI</span>"));
+    assert_eq!(
+        html.matches("lang-badge\"").count(),
+        1,
+        "only the other language"
+    );
+    assert!(
+        html.contains("<a class=\"entry\" href=\"/hello\">"),
+        "same language: no hreflang, no lang"
+    );
+    assert!(html.contains("<h3 class=\"entry-title\">Hello</h3>"));
+
+    // The Vietnamese listing treats the English post as the fallback; its link is its own.
+    let html = render_home("vi", &[&vi, &en]);
+    assert!(html.contains("href=\"/hello\" hreflang=\"en\""));
+    assert!(html.contains("<span class=\"lang-badge\" lang=\"en\">EN</span>"));
+    assert_eq!(html.matches("lang-badge\"").count(), 1);
+}
+
+#[test]
+fn a_language_without_a_short_label_falls_back_to_its_code() {
+    let mut p = post("x", "X", 1_790_942_400, false);
+    p.lang = "sv".into();
+    let html = render_home("en", &[&p]);
+    assert!(html.contains("<span class=\"lang-badge\" lang=\"sv\">SV</span>"));
+}

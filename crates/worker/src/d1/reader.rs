@@ -71,12 +71,15 @@ fn listing(filter: ReaderFilter<'_>) -> Result<Option<(String, Vec<JsValue>)>> {
     let params = match filter {
         ReaderFilter::Tag(TagId(t), l)
         | ReaderFilter::Series(SeriesId(t), l)
-        | ReaderFilter::Author(UserId(t), l) => vec![bound(t), text(l)],
+        | ReaderFilter::Author(UserId(t), l) => vec![bound(t), text(l), text(l)],
+        // `represents` binds the language twice.
         ReaderFilter::Year(y) => {
             let (from, to) = year_bounds(y).ok_or_else(|| storage("reader_posts", "year"))?;
             vec![int(from)?, int(to)?]
         }
-        ReaderFilter::Home(l) | ReaderFilter::Lang(l) => vec![text(l)],
+        // `represents` binds the language twice.
+        ReaderFilter::Home(l) => vec![text(l), text(l)],
+        ReaderFilter::Lang(l) => vec![text(l)],
     };
     Ok(Some((from, params)))
 }
@@ -93,17 +96,37 @@ impl ReaderStore for D1Store {
         let Some((from, params)) = listing(filter)? else {
             return Ok(ReaderPage {
                 total: 0,
+                in_lang: 0,
                 rows: Vec::new(),
             });
         };
-        let s = self.stmt("reader_count", &sql::count(&from), &params)?;
-        let total = match self.row(s).await? {
-            Some(mut r) => r.uint()?,
+        // The grouped counts bind the language first (the rows in it), then the filter's.
+        let s = match filter {
+            ReaderFilter::Home(_) => self.stmt("reader_count", sql::HOME_COUNT, &[])?,
+            ReaderFilter::Tag(_, l) | ReaderFilter::Series(_, l) | ReaderFilter::Author(_, l) => {
+                let mut with = vec![text(l)];
+                with.extend(params.iter().cloned());
+                self.stmt("reader_count", &sql::count_grouped(&from), &with)?
+            }
+            ReaderFilter::Lang(_) | ReaderFilter::Year(_) => {
+                self.stmt("reader_count", &sql::count(&from), &params)?
+            }
+        };
+        let (total, in_lang) = match self.row(s).await? {
+            Some(mut r) => {
+                let total = r.uint()?;
+                let taxon = matches!(
+                    filter,
+                    ReaderFilter::Tag(..) | ReaderFilter::Series(..) | ReaderFilter::Author(..)
+                );
+                (total, if taxon { r.uint()? } else { total })
+            }
             None => return Err(storage("reader_count", "COUNT returned no row")),
         };
         if u64::from(offset) >= total || offset >= READER_MAX_OFFSET {
             return Ok(ReaderPage {
                 total,
+                in_lang,
                 rows: Vec::new(),
             });
         }
@@ -129,7 +152,11 @@ impl ReaderStore for D1Store {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(ReaderPage { total, rows })
+        Ok(ReaderPage {
+            total,
+            in_lang,
+            rows,
+        })
     }
 
     // 1 query (post page): the post, its tags, its series and its cover (series by primary key,

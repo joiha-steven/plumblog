@@ -567,7 +567,7 @@ impl PostStore for D1Store {
         let s = self.stmt(
             "search",
             &super::reader_sql::search(),
-            &[text(&fts), text(lang), limit(limit_n)],
+            &[text(&fts), text(lang), text(lang), limit(limit_n)],
         )?;
         self.rows(s).await?.iter_mut().map(read_summary).collect()
     }
