@@ -3,9 +3,12 @@
 //! `/` and `/page/N` home, `/<lang>/` and `/<lang>/page/N` a language's home, `/<slug>` post in the default language, `/<lang>/<slug>` in another, `/tag/<slug>`, `/series/<slug>`, `/author/<slug>` (and
 //! `/<lang>/tag/<slug>`, `/<lang>/series/<slug>`, `/<lang>/author/<slug>` for another language) and `/archive/<year>` (each with
 //! `/page/N`). Redirect targets are always built here as `/`-rooted paths with no `//`, so a
-//! request path can never turn into an off-site `Location`.
+//! request path can never turn into an off-site `Location`. A slug is matched decoded and
+//! every link carries it percent-encoded ([`plumblog_model::slug::encode_path`]).
 //! `/tag`, `/series` and `/<lang>/tag`, `/<lang>/series` list every tag or series of a language,
 //! `/archive` every year. `/search?q=` and `/<lang>/search?q=`. The names in [`RESERVED`] cannot be post slugs.
+
+use plumblog_model::slug::{self, decode_segment, encode_path};
 
 /// Which listing a tag, series or author route is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,8 +149,41 @@ pub fn parse(path: &str) -> Route {
         // One trailing slash only (no `//` above), so the target is a non-empty `/x` path.
         return Route::Redirect(path[..path.len() - 1].to_owned());
     }
-    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    match parts.as_slice() {
+    // Slugs of any script arrive percent-encoded; every segment is matched decoded, and one
+    // that does not decode (malformed, not UTF-8, an encoded ASCII byte) is no page.
+    let Some(decoded) = path
+        .trim_start_matches('/')
+        .split('/')
+        .map(decode_segment)
+        .collect::<Option<Vec<String>>>()
+    else {
+        return Route::NotFound;
+    };
+    let parts: Vec<&str> = decoded.iter().map(String::as_str).collect();
+    segments(&parts)
+}
+
+/// Where a reader request spelled other than the one way our links spell it (lower or mixed
+/// hex, raw non-ASCII bytes) is sent: the [`encode_path`] form, or `None` when `path` is that
+/// form already, or is no page however spelled. Decoding takes either hex case, so without
+/// this every spelling would be its own render, Cache API entry and R2 object, and random
+/// spellings would fill both; pure, so it runs before any store read. A spelling that is a
+/// trailing-slash redirect goes straight to the final path, one hop.
+pub fn canonical(path: &str) -> Option<String> {
+    let to = encode_path(path);
+    if to == path {
+        return None;
+    }
+    match parse(&to) {
+        Route::NotFound => None,
+        Route::Redirect(next) => Some(next),
+        _ => Some(to),
+    }
+}
+
+/// The route of a path's decoded segments.
+fn segments(parts: &[&str]) -> Route {
+    match parts {
         [""] => Route::Home { page: 1 },
         ["page", n] => match page_number(n) {
             Some(1) => Route::Redirect(home_page(1)),
@@ -230,13 +266,18 @@ pub fn parse(path: &str) -> Route {
 /// The language (`None`: the default) and slug of `/<slug>/comments` or
 /// `/<lang>/<slug>/comments`, where a post's comment form posts (POST only; GET there is a
 /// 404 like any unknown path).
-pub fn comment_form(path: &str) -> Option<(Option<&str>, &str)> {
+pub fn comment_form(path: &str) -> Option<(Option<String>, String)> {
     let rest = path.strip_prefix('/')?.strip_suffix("/comments")?;
-    match rest.split_once('/') {
-        None => (is_slug(rest) && !is_owned(rest)).then_some((None, rest)),
-        Some((lang, slug)) => (is_lang(lang) && !RESERVED.contains(&lang) && is_slug(slug))
-            .then_some((Some(lang), slug)),
-    }
+    let (lang, raw) = match rest.split_once('/') {
+        None => (None, rest),
+        Some((lang, slug)) => (Some(lang), slug),
+    };
+    let slug = decode_segment(raw)?;
+    let ok = match lang {
+        None => is_slug(&slug) && !is_owned(&slug),
+        Some(l) => is_lang(l) && !RESERVED.contains(&l) && is_slug(&slug),
+    };
+    ok.then(|| (lang.map(str::to_owned), slug))
 }
 
 /// Where a post's comment form posts.
@@ -317,6 +358,7 @@ fn taxon(kind: &str, lang: Option<&str>, slug: &str, rest: &[&str]) -> Route {
 fn taxon_in(kind: Taxon, lang: Option<&str>, slug: &str, n: usize) -> String {
     let prefix = lang.map_or_else(String::new, |l| format!("/{l}"));
     let seg = kind.segment_name();
+    let slug = encode_path(slug);
     if n <= 1 {
         format!("{prefix}/{seg}/{slug}")
     } else {
@@ -398,14 +440,14 @@ pub fn search_in(lang: &str, default_lang: &str) -> String {
     }
 }
 
-/// Slugs are lowercase ASCII letters, digits and dashes; anything else is a 404 without a
-/// storage lookup.
+/// A decoded segment that may name a stored slug ([`slug::is_legacy_or_valid`], so slugs
+/// stored under the old rule keep their URLs); anything else is a 404 without a storage lookup.
 fn is_slug(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 200
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    slug::is_legacy_or_valid(s, READ_MAX)
 }
+
+/// The longest slug the reader looks up, in chars.
+const READ_MAX: usize = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedFormat {
@@ -488,7 +530,7 @@ pub fn home_in(lang: &str, default_lang: &str, n: usize) -> String {
 }
 
 pub fn post(slug: &str) -> String {
-    format!("/{slug}")
+    format!("/{}", encode_path(slug))
 }
 
 /// A post's URL: the default language at the root, any other under `/<lang>/`.
@@ -496,7 +538,7 @@ pub fn post_in(lang: &str, default_lang: &str, slug: &str) -> String {
     if lang == default_lang {
         post(slug)
     } else {
-        format!("/{lang}/{slug}")
+        format!("/{lang}/{}", encode_path(slug))
     }
 }
 

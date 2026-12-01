@@ -58,6 +58,7 @@ import tagFixtures from "../../fixtures/tags.json";
 import tokenFixtures from "../../fixtures/tokens.json";
 import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
+import { TAXON_SLUG, isSlug } from "../editor/slug";
 import { type Api, type Encoder, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
 import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type PluginInfo, type Post, type PostCreateInput, type PostPage, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type ThemeInfo, type User } from "./model.gen";
 
@@ -503,7 +504,7 @@ export function mockApi(params: URLSearchParams): Api {
       // Like the server: any writer may add a tag; a slug in use is 409 on `slug`.
       const slug = typeof body?.["slug"] === "string" ? body["slug"] : "";
       const name = typeof body?.["name"] === "string" ? body["name"].trim() : "";
-      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return fail("input.invalid", 400, { field: "slug" });
+      if (!isSlug(slug, TAXON_SLUG)) return fail("input.invalid", 400, { field: "slug" });
       if (!name) return fail("input.invalid", 400, { field: "name" });
       if (tags.some((x) => x.slug === slug)) return fail("store.conflict", 409, { field: "slug" });
       const tg = { id: Math.max(0, ...tags.map((x) => x.id)) + 1, slug, name };
