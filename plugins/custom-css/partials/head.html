@@ -1,0 +1,4 @@
+{#- `css` has format = "css": already safe inside <style>, never HTML-escaped. -#}
+{%- if plugin.options.css %}
+<style>{{ plugin.options.css }}</style>
+{%- endif -%}

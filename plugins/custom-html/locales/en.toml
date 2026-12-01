@@ -1,0 +1,18 @@
+[meta]
+name = "Custom HTML"
+description = "Your own HTML and scripts in the head and body of every reader page."
+
+[custom_html]
+preview_hidden = "Custom HTML is on but not shown in the preview."
+
+[groups]
+code = "Code"
+code_help = "Code here runs for every visitor, including you while signed in. Only paste code from sources you trust."
+
+[options]
+head = "Inside <head>"
+head_help = "Added as-is to the <head> of every reader page, never to the admin: meta tags, styles, analytics or other scripts. Scripts run for every reader."
+start = "Start of <body>"
+start_help = "Added as-is right after <body> opens, before the page header. Broken HTML here can break the layout; clear the box or switch the plugin off to undo it."
+tail = "End of <body>"
+tail_help = "Added as-is just before </body> closes, after the footer: a good place for scripts. Scripts run for every reader."

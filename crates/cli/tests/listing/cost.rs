@@ -1,0 +1,203 @@
+//! What migration 0019 adds to each write, as SQLite counts changed rows (`total_changes`, rows
+//! the triggers write included; index entries are not rows here, D1 bills them too:
+//! `tools/worker-test/listing-cost.test.mjs` has D1's own numbers). Each write runs on two copies
+//! of the same 2,000-post, 3-language site: with the 0019 triggers and with them dropped (the
+//! schema before 0019). Printed as a table:
+//! `cargo test -p plumblog-cli --test cloudflare listing::cost -- --nocapture`
+
+use super::rule::{base, db_until};
+use super::site_of;
+use rusqlite::Connection;
+use std::time::Instant;
+
+fn site(with_0019: bool) -> Connection {
+    let conn = db_until(None);
+    base(&conn);
+    conn.execute_batch(
+        "INSERT INTO settings (key, value_json, updated_at) \
+         VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0); \
+         DELETE FROM users WHERE id > 1; DELETE FROM tags; DELETE FROM series;",
+    )
+    .unwrap();
+    site_of(|s| conn.execute_batch(s).unwrap(), 2_000);
+    if !with_0019 {
+        let names: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'listing\\_%' ESCAPE '\\'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(names.len(), plumblog_cli::listing::TRIGGERS.len());
+        for n in names {
+            conn.execute_batch(&format!("DROP TRIGGER {n}")).unwrap();
+        }
+        // Empty, so the merge's two listing statements find nothing, as before 0019.
+        conn.execute_batch(
+            "DELETE FROM tag_listing; DELETE FROM listing; DELETE FROM listing_counts;",
+        )
+        .unwrap();
+    }
+    conn
+}
+
+/// Changed rows and wall time of `sql`.
+fn cost(conn: &Connection, sql: &str) -> (i64, u128) {
+    let before = conn.total_changes();
+    let t = Instant::now();
+    conn.execute_batch(sql).unwrap();
+    (
+        i64::try_from(conn.total_changes()).unwrap() - i64::try_from(before).unwrap(),
+        t.elapsed().as_millis(),
+    )
+}
+
+/// The app's save of post `id` (every column set) with `tags`, as `post_save.rs` sends it.
+fn save(id: i64, status: &str, title: &str, tags: &str, series: &str) -> String {
+    format!(
+        "UPDATE posts SET kind = 'post', lang = 'en', slug = 'w{id}', status = '{status}', \
+           trashed_from = NULL, published_at = 5000, author_id = 900, title = '{title}', \
+           markdown = 'm', html = 'h', pinned = 0, series_id = {series}, series_position = 1, \
+           updated_at = 1, version = version + 1 WHERE id = {id}; \
+         DELETE FROM post_tags WHERE post_id = {id} \
+           AND tag_id NOT IN (SELECT value FROM json_each('{tags}')); \
+         INSERT INTO post_tags (post_id, tag_id) SELECT DISTINCT {id}, value \
+           FROM json_each('{tags}') WHERE true ON CONFLICT (post_id, tag_id) DO NOTHING;"
+    )
+}
+
+/// A draft in a group of its own, so once published it represents all three languages.
+fn draft(id: i64, tags: &str) -> String {
+    format!(
+        "INSERT INTO posts (id, kind, translation_group, lang, slug, status, author_id, title, \
+           markdown, html, created_at, updated_at) VALUES ({id}, 'post', {id}, 'en', 'w{id}', \
+           'draft', 900, 't', 'm', 'h', 1, 1); \
+         INSERT INTO post_tags SELECT {id}, value FROM json_each('{tags}');"
+    )
+}
+
+const FIVE: &str = "[1,2,3,4,5]";
+const TEN: &str = "[1,2,3,4,5,6,7,8,9,10]";
+
+/// The tag merge of `merge_tags` (crates/worker/src/d1/taxonomy.rs, the same statements; on the
+/// schema without 0019 its two listing statements write nothing), tag 51 (on every post) into
+/// 52 (on every 5th), without its redirect rows.
+const MERGE: &str = "\
+    UPDATE posts SET version = version + 1 \
+      WHERE id IN (SELECT post_id FROM post_tags WHERE tag_id = 51); \
+    UPDATE tag_listing SET tag_id = 52 WHERE tag_id = 51 AND lang IN \
+      (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0) \
+      AND NOT EXISTS (SELECT 1 FROM tag_listing t WHERE t.grp = tag_listing.grp \
+      AND t.lang = tag_listing.lang AND t.tag_id = 52); \
+    INSERT INTO listing_counts (kind, lang, key_id, entries, native) \
+      SELECT 'tag', c.lang, 52, \
+      (SELECT COUNT(*) FROM tag_listing t WHERE t.lang = c.lang AND t.tag_id = 52), \
+      (SELECT COALESCE(SUM(t.native), 0) FROM tag_listing t WHERE t.lang = c.lang AND t.tag_id = 52) \
+      FROM listing_counts c WHERE c.kind = 'home' AND c.key_id = 0 \
+      AND EXISTS (SELECT 1 FROM tag_listing t WHERE t.lang = c.lang AND t.tag_id = 52) \
+      ON CONFLICT (kind, lang, key_id) DO UPDATE SET entries = excluded.entries, \
+      native = excluded.native \
+      WHERE entries IS NOT excluded.entries OR native IS NOT excluded.native; \
+    INSERT OR IGNORE INTO post_tags (post_id, tag_id) \
+      SELECT post_id, 52 FROM post_tags WHERE tag_id = 51; \
+    DELETE FROM tags WHERE id = 51;";
+const MERGE_SEED: &str = "\
+    INSERT INTO tags (id, slug, name) VALUES (51, 'm1', 'M1'), (52, 'm2', 'M2'); \
+    INSERT INTO post_tags SELECT id, 51 FROM posts WHERE id <= 2000; \
+    INSERT INTO post_tags SELECT id, 52 FROM posts WHERE id <= 2000 AND id % 5 = 0;";
+
+struct Row {
+    what: &'static str,
+    before: (i64, u128),
+    after: (i64, u128),
+}
+
+/// Runs the same steps on both copies.
+fn compare() -> Vec<Row> {
+    let steps: Vec<(&'static str, String)> = vec![
+        ("create a draft with 5 tags", draft(5001, FIVE)),
+        ("draft autosave (title, body)", save(5001, "draft", "autosaved", FIVE, "NULL")),
+        ("publish that draft, 5 tags + series", save(5001, "published", "t", FIVE, "2")),
+        ("re-save, nothing changed", save(5001, "published", "t", FIVE, "2")),
+        ("title and body edit", save(5001, "published", "new title", FIVE, "2")),
+        ("re-save with one tag swapped", save(5001, "published", "new title", "[1,2,3,4,6]", "2")),
+        ("trash", "UPDATE posts SET trashed_from = status, status = 'trashed' WHERE id = 5001;".into()),
+        ("draft with 10 tags", draft(5002, TEN)),
+        ("publish, 10 tags + series (worst case)", save(5002, "published", "t", TEN, "2")),
+        ("unpublish it", save(5002, "draft", "t", TEN, "2")),
+        ("tag merge setup", MERGE_SEED.into()),
+        ("tag merge, 2,000 posts", MERGE.into()),
+        (
+            "languages 3 -> 2",
+            "UPDATE settings SET value_json = '[\"en\",\"vi\"]' WHERE key = 'site_languages';".into(),
+        ),
+        (
+            "languages 2 -> 3",
+            "UPDATE settings SET value_json = '[\"en\",\"vi\",\"fr\"]' WHERE key = 'site_languages';"
+                .into(),
+        ),
+        ("settings save, languages unchanged",
+            "INSERT INTO settings (key, value_json, updated_at) VALUES ('site_languages', \
+             '[\"en\",\"vi\",\"fr\"]', 9) ON CONFLICT (key) DO UPDATE SET \
+             value_json = excluded.value_json, updated_at = excluded.updated_at;".into()),
+    ];
+    let (with, without) = (site(true), site(false));
+    let rows = steps
+        .iter()
+        .map(|(what, sql)| Row {
+            what,
+            before: cost(&without, sql),
+            after: cost(&with, sql),
+        })
+        .collect();
+    assert_eq!(
+        super::rule::drift(&with, &["en", "vi", "fr"].map(str::to_owned)),
+        Vec::<String>::new()
+    );
+    rows
+}
+
+#[test]
+fn listing_write_costs() {
+    let rows = compare();
+    println!(
+        "{:<40} {:>10} {:>10} {:>8}",
+        "write (2,000 posts, 3 languages)", "before", "0019", "ms"
+    );
+    for r in &rows {
+        println!(
+            "{:<40} {:>10} {:>10} {:>8}",
+            r.what, r.before.0, r.after.0, r.after.1
+        );
+    }
+    let get = |w: &str| rows.iter().find(|r| r.what == w).unwrap();
+    let extra = |w: &str| get(w).after.0 - get(w).before.0;
+    // Writes that change no listing add nothing.
+    for w in [
+        "draft autosave (title, body)",
+        "re-save, nothing changed",
+        "title and body edit",
+        "settings save, languages unchanged",
+        "create a draft with 5 tags",
+    ] {
+        assert_eq!(extra(w), 0, "{w}");
+    }
+    // PM bound: a post's publish, unpublish or trash changes at most languages x (1 + tags)
+    // listing rows, plus one counter row per listing row and key (home, author, series, tag).
+    for (w, tags) in [
+        ("publish, 10 tags + series (worst case)", 10),
+        ("unpublish it", 10),
+        ("publish that draft, 5 tags + series", 5),
+        ("trash", 5),
+    ] {
+        let listing = 3 * (1 + tags);
+        let counters = 3 * (3 + tags);
+        assert!(
+            extra(w) <= listing + counters,
+            "{w}: {} > {}",
+            extra(w),
+            listing + counters
+        );
+    }
+    // Times are printed, not asserted (machine-dependent; `scripts/perf` never gates either).
+}

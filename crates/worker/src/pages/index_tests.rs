@@ -115,6 +115,8 @@ fn the_tag_index_lists_a_languages_tags_alphabetically_with_counts() {
     add(&db, tagged("vi", "v1", T0, &[da_lat, an_uong, zebra]));
     add(&db, tagged("vi", "v2", T0 + 1, &[da_lat]));
 
+    // Each post is its own translation group: a count is the tag page's own total, so it
+    // includes the other language's posts the page lists as fallbacks (zebra: e1, e2 and v1).
     let (status, en) = get(&db, "/tag");
     assert_eq!(status, 200);
     assert!(en.starts_with("<!doctype html>\n<html lang=\"en\""));
@@ -123,7 +125,7 @@ fn the_tag_index_lists_a_languages_tags_alphabetically_with_counts() {
         rows(&en),
         [
             row("/tag/an", "an", "1 post"),
-            row("/tag/zebra", "Zebra", "2 posts")
+            row("/tag/zebra", "Zebra", "3 posts")
         ]
     );
     assert!(
@@ -141,7 +143,7 @@ fn the_tag_index_lists_a_languages_tags_alphabetically_with_counts() {
         [
             row("/vi/tag/an-uong", "\u{103}n u\u{1ED1}ng", "1 b\u{E0}i"),
             row("/vi/tag/da-lat", "\u{110}\u{E0} L\u{1EA1}t", "2 b\u{E0}i"),
-            row("/vi/tag/zebra", "Zebra", "1 b\u{E0}i"),
+            row("/vi/tag/zebra", "Zebra", "3 b\u{E0}i"),
         ]
     );
     assert!(!vi.contains(">an</a>"));
@@ -192,7 +194,8 @@ fn the_series_index_has_descriptions_counts_and_one_language_each() {
         rows(&en),
         [
             row("/series/wide", long, "1 post"),
-            row("/series/journey", "Rust Journey", "2 posts"),
+            // e1, e2, and v2 as a fallback.
+            row("/series/journey", "Rust Journey", "3 posts"),
             row("/series/zeta", "zeta &lt;b&gt;", "1 post"),
         ]
     );
@@ -214,7 +217,7 @@ fn the_series_index_has_descriptions_counts_and_one_language_each() {
                 "\u{110}\u{1B0}\u{1EDD}ng \u{111}i",
                 "1 b\u{E0}i"
             ),
-            row("/vi/series/journey", "Rust Journey", "1 b\u{E0}i"),
+            row("/vi/series/journey", "Rust Journey", "3 b\u{E0}i"),
         ]
     );
     assert!(vi.contains("M\u{1ED9}t \u{111}o\u{1EA1}n \u{111}\u{1B0}\u{1EDD}ng d\u{E0}i"));

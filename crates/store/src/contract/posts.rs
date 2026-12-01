@@ -473,9 +473,12 @@ pub async fn post_delete_cascades<S: Store>(db: &S) -> Check {
         .collect();
     eq!("sibling still searchable", hits, vec![sib])?;
     eq!(
-        "deleted post not searchable",
-        ok("search", db.search("en", "walrus", 10).await)?.len(),
-        0,
+        "deleted post not searchable: en finds its vi translation instead",
+        ok("search", db.search("en", "walrus", 10).await)?
+            .iter()
+            .map(|p| p.id)
+            .collect::<Vec<_>>(),
+        vec![sib],
     )?;
     let group: Vec<PostId> = ok("list_translations", db.list_translations(id).await)?
         .iter()

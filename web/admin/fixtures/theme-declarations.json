@@ -30,13 +30,17 @@
         {
           "key": "look",
           "label": "Look",
+          "help": null,
           "label_key": "options.group_look",
+          "help_key": null,
           "icon": "palette"
         },
         {
           "key": "reading",
           "label": "Reading",
+          "help": null,
           "label_key": "options.group_reading",
+          "help_key": null,
           "icon": "book-open"
         }
       ],
@@ -54,6 +58,7 @@
           "min": null,
           "max": null,
           "step": null,
+          "format": null,
           "default": "writer",
           "choices": [
             {
@@ -78,6 +83,7 @@
           "min": null,
           "max": null,
           "step": null,
+          "format": null,
           "default": {
             "light": "#8a2d6f",
             "dark": "#e2a3d2"
@@ -99,6 +105,7 @@
           "min": null,
           "max": null,
           "step": null,
+          "format": null,
           "default": false,
           "choices": [],
           "max_len": null,
@@ -117,6 +124,7 @@
           "min": 0,
           "max": 120,
           "step": 5,
+          "format": null,
           "default": 55,
           "choices": [],
           "max_len": null,
@@ -135,6 +143,7 @@
           "min": null,
           "max": null,
           "step": null,
+          "format": null,
           "default": true,
           "choices": [],
           "max_len": null,
@@ -150,13 +159,17 @@
         {
           "key": "look",
           "label": "Diện mạo",
+          "help": null,
           "label_key": "options.group_look",
+          "help_key": null,
           "icon": "palette"
         },
         {
           "key": "reading",
           "label": "Đọc",
+          "help": null,
           "label_key": "options.group_reading",
+          "help_key": null,
           "icon": "book-open"
         }
       ],
@@ -174,6 +187,7 @@
           "min": null,
           "max": null,
           "step": null,
+          "format": null,
           "default": "writer",
           "choices": [
             {
@@ -198,6 +212,7 @@
           "min": null,
           "max": null,
           "step": null,
+          "format": null,
           "default": {
             "light": "#8a2d6f",
             "dark": "#e2a3d2"
@@ -219,6 +234,7 @@
           "min": null,
           "max": null,
           "step": null,
+          "format": null,
           "default": false,
           "choices": [],
           "max_len": null,
@@ -237,6 +253,7 @@
           "min": 0,
           "max": 120,
           "step": 5,
+          "format": null,
           "default": 55,
           "choices": [],
           "max_len": null,
@@ -255,6 +272,7 @@
           "min": null,
           "max": null,
           "step": null,
+          "format": null,
           "default": true,
           "choices": [],
           "max_len": null,

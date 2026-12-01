@@ -12,19 +12,19 @@ command and the API.
 - Writing in the browser: posts and pages in Markdown, with a toolbar, drafts, scheduled
   posts, tags, series, and drag-and-drop images (resized for you).
 - Sign-in with a password or a passkey; inviting other people as writers or owners.
-- Posts in several languages, linked to each other for search engines.
+- Posts in several languages, linked to each other for search engines. A language's lists show a post that has no translation yet in its original language, marked with a small badge.
 - One theme, `spring`, with light and dark modes; you can copy it and make your own.
 - Search, RSS/Atom/JSON feeds, redirects for old links, a system log in the admin.
 - Reader comments (Turnstile check), moderated in the admin; one Settings switch turns them off.
 - Webhooks: the admin (Settings > Webhooks) creates them and shows each signing secret once.
 - An HTTP API and an MCP server, so an AI client can read and write the blog.
 - Backups of the database and the images to your computer, and restoring the database.
+- Plugins (Settings > Plugins): your own CSS, HTML or scripts (they run for every visitor, you included), cookieless view counts, a reading-progress bar, back-to-top, and a mark on outside links.
 
 ## What doesn't work yet
 
 - **No release is published.** You build plumblog from this repo (steps below).
 - No language switcher on the public site.
-- No bundled plugins (the plugin system works; the `plugins/` folder is empty).
 - Limits on Cloudflare's free plan (issue #197): its per-minute limiter does nothing there, so each user's writes, all of their API tokens together (and a writer's own sessions), are capped in the database at 300 a minute and 25 000 rows a day (a post save is about 40; a quarter of the free allowance; a big import takes days; a new token does not reset it); uploads stop at about 2 GB a day. Not capped: your own signed-in owner session per day (it has its own 300 a minute, apart from your tokens, so an agent at the limit never blocks your saves) and visitor searches (answered from cache when repeated). Four or more busy users together can still use up the day's writes, and the site then saves nothing until 00:00 UTC: revoke a token you think has leaked.
 
 ## Deploy your own

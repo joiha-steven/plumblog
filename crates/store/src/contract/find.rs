@@ -58,7 +58,11 @@ pub async fn search_vietnamese<S: Store>(db: &S) -> Check {
         hits(db, "vi", "uong").await?,
         Vec::new(),
     )?;
-    eq!("other lang", hits(db, "en", "duong").await?, Vec::new())
+    eq!(
+        "other lang: the vi-only post stands for its group",
+        hits(db, "en", "duong").await?,
+        one,
+    )
 }
 
 pub async fn search_scope_and_order<S: Store>(db: &S) -> Check {
@@ -82,8 +86,10 @@ pub async fn search_scope_and_order<S: Store>(db: &S) -> Check {
     trashed.search_text = "common words".into();
     let t = save(db, trashed).await?;
     ok("trash_post", db.trash_post(t, T0).await)?;
+    // A translation of `a`: vi lists `a` for that group, never the en row.
     let mut en = post(u, "en", "en", PostStatus::Published);
     en.search_text = "common words".into();
+    en.translation_group = Some(ids[0].1);
     save(db, en).await?;
 
     ids.sort_unstable_by(|a, b| b.cmp(a));

@@ -1140,7 +1140,13 @@ fn external_links_hands_its_text_and_setting_to_the_script() {
 
 #[test]
 fn bundled_plugins_have_a_readme_and_a_description_in_both_languages() {
-    for name in ["reading-progress", "back-to-top", "external-links"] {
+    for name in [
+        "reading-progress",
+        "back-to-top",
+        "external-links",
+        "custom-css",
+        "custom-html",
+    ] {
         let files = bundled(name);
         assert!(
             files.iter().any(|(p, _)| p == "README.md"),
@@ -1202,5 +1208,166 @@ fn author_and_description_come_from_manifest_and_locales() {
     assert_eq!(
         (p.author(), p.description("en"), p.title("en")),
         (None, None, None)
+    );
+}
+
+/// JSON string literal of `text`, as the store keeps an option value.
+fn json_str(text: &str) -> String {
+    serde_json::to_string(text).unwrap()
+}
+
+/// Enabled with every field empty, a code plugin renders the page byte for byte as without it.
+fn assert_zero_when_empty(name: &str) {
+    let (on, problems) = with_bundled(name, &[]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let bare = theme_with(&spring(), Vec::new()).unwrap();
+    assert_eq!(on.css(), bare.css());
+    assert_eq!(post_html(&on, "en"), post_html(&bare, "en"));
+    assert_eq!(home(&on).html, home(&bare).html);
+}
+
+#[test]
+fn custom_css_goes_after_the_theme_css_and_cannot_close_its_style() {
+    let css = "main > p { color: \"red\" } a::after { content: '</STYLE><script>x()</script>' }";
+    let (on, problems) = with_bundled("custom-css", &[("css", &json_str(css))]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let html = post_html(&on, "en");
+    // Raw: `>` and quotes reach CSS unescaped; the closing tag is broken, so the script is
+    // text inside the one style element.
+    let want = "<style>main > p { color: \"red\" } a::after { content: '<\\/STYLE><script>x()</script>' }</style>";
+    assert!(html.contains(want), "{html}");
+    assert_eq!(html.matches("</style>").count(), 2, "the theme's and ours");
+    let theme_css = html.find("<style>").unwrap();
+    assert!(
+        html.find(want).unwrap() > theme_css,
+        "after the theme's CSS"
+    );
+    assert!(html.find(want).unwrap() < html.find("</head>").unwrap());
+    assert!(home(&on).html.contains(want), "every reader page");
+    // Every case and repeat of the closing tag, and nothing else touched.
+    assert_eq!(
+        plumblog_render::options::style_text("a</style>b</Style c</sTyLe"),
+        "a<\\/style>b<\\/Style c<\\/sTyLe"
+    );
+    assert_eq!(
+        plumblog_render::options::style_text("a < /style"),
+        "a < /style"
+    );
+    assert_zero_when_empty("custom-css");
+    assert_zero_when_off("custom-css");
+}
+
+#[test]
+fn custom_html_fills_head_body_start_and_body_end_as_is() {
+    let head = "<meta name=\"x-test\" content=\"1\"><script>window.H=1</script>";
+    let start = "<div id=\"banner\">Hi & welcome</div>";
+    let end = "<script src=\"https://example.org/a.js\" async></script>";
+    let (on, problems) = with_bundled(
+        "custom-html",
+        &[
+            ("head", &json_str(head)),
+            ("start", &json_str(start)),
+            ("tail", &json_str(end)),
+        ],
+    );
+    assert!(problems.is_empty(), "{problems:?}");
+    for html in [post_html(&on, "en"), home(&on).html] {
+        let at = |needle: &str| {
+            html.find(needle)
+                .unwrap_or_else(|| panic!("{needle}: {html}"))
+        };
+        assert!(at(head) < at("</head>"));
+        assert!(at(head) > at("<style>"), "after the theme's CSS");
+        assert!(at("<body>") < at(start) && at(start) < at("<header"));
+        assert!(at("</footer>") < at(end) && at(end) < at("</body>"));
+        assert!(!html.contains("preview"), "no preview note on reader pages");
+    }
+    // Only one field set: the others add nothing.
+    let (one, _) = with_bundled("custom-html", &[("tail", &json_str(end))]);
+    let bare = theme_with(&spring(), Vec::new()).unwrap();
+    assert_eq!(
+        post_html(&one, "en").replace(&format!("\n{end}"), ""),
+        post_html(&bare, "en")
+    );
+    assert_zero_when_empty("custom-html");
+    assert_zero_when_off("custom-html");
+}
+
+#[test]
+fn the_preview_leaves_custom_html_out_and_keeps_custom_css() {
+    let theme = theme_with(
+        &spring(),
+        vec![load_bundled("custom-css"), load_bundled("custom-html")],
+    )
+    .unwrap();
+    let (on, problems) = theme.with_options(
+        &[],
+        &[
+            (
+                "custom-css".into(),
+                vec![s("css", &json_str("body{color:red}"))],
+            ),
+            (
+                "custom-html".into(),
+                vec![s("head", &json_str("<script>steal()</script>"))],
+            ),
+        ],
+    );
+    assert!(problems.is_empty(), "{problems:?}");
+    let preview = post_html(&on.for_preview(), "en");
+    assert!(!preview.contains("steal()"), "{preview}");
+    assert!(preview.contains("<style>body{color:red}</style>"));
+    assert!(preview.contains("Custom HTML is on but not shown in the preview."));
+    assert!(
+        post_html(&on.for_preview(), "vi")
+            .contains("HTML tu\u{1ef3} ch\u{1ec9}nh \u{111}ang b\u{1ead}t")
+    );
+    // The reader page itself is unchanged by making a preview copy.
+    assert!(post_html(&on, "en").contains("<script>steal()</script>"));
+    // Nothing set: no note either.
+    let (empty, _) = theme.with_options(&[], &[("custom-html".into(), vec![])]);
+    assert!(!post_html(&empty.for_preview(), "en").contains("preview"));
+}
+
+#[test]
+fn a_format_is_for_plugin_long_text_only_and_values_are_capped() {
+    let with = |toml: &str| {
+        let mut files = bundled("custom-css");
+        for (p, text) in &mut files {
+            if p == "plugin.toml" {
+                *text = text.replace("\nformat = \"css\"\n", &format!("\n{toml}\n"));
+            }
+        }
+        Plugin::load("custom-css", &refs(&files), "/plugin/custom-css").map_err(|e| e.detail)
+    };
+    assert!(with("format = \"css\"\nmax_len = 65536").is_ok());
+    assert!(
+        with("format = \"css\"\nmax_len = 65537")
+            .err()
+            .unwrap()
+            .contains("at most 65536")
+    );
+    assert!(with("format = \"js\"").is_err(), "unknown format");
+    // A theme cannot declare one.
+    let theme = edit(&spring(), "theme.toml", |t| {
+        format!(
+            "{t}\n[options.raw]\ntype = \"long_text\"\nformat = \"html\"\nlabel = \"options.width\"\ndefault = \"\"\n"
+        )
+    });
+    let err = theme_with(&theme, Vec::new()).err().unwrap();
+    assert!(err.contains("only plugins can set format"), "{err}");
+    // The cap holds on write: 64K characters pass, one more is refused.
+    let t = theme_with(&spring(), vec![load_bundled("custom-css")]).unwrap();
+    let ok = json_str(&"a".repeat(65_536));
+    let long = json_str(&"a".repeat(65_537));
+    assert_eq!(t.check_option(Some("custom-css"), "css", &ok), Some(Ok(())));
+    assert!(
+        t.check_option(Some("custom-css"), "css", &long)
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(
+        t.plugin_option_format("custom-css", "css"),
+        Some(plumblog_render::options::Format::Css)
     );
 }

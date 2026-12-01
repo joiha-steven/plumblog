@@ -8,7 +8,7 @@ use crate::d1::{self, Database};
 use crate::migrations::{self, Migration};
 use crate::state::{self, D1State, FailedMigration, R2State, SiteState, StateError};
 use crate::text::{Code, Text};
-use crate::{excerpt_auto, tag_keys, taxon_counts};
+use crate::{excerpt_auto, listing, tag_keys, taxon_counts};
 use plumblog_i18n::{Key, key};
 use plumblog_store::{ORIGIN_KEY, SITE_ID_KEY, SITE_LANG_KEY, TURNSTILE_SITE_KEY};
 use serde::Deserialize;
@@ -1030,6 +1030,32 @@ fn sync_taxon_counts(run: &mut Run, db: &Database, recorded: &[String]) -> Resul
     Ok(())
 }
 
+/// Part of applying migrations: the reader listings (migration 0019) made equal to their
+/// derivation, on every run (two requests per 500 translation groups and one for the counters,
+/// no row written when all match). Their triggers missing stops the run before any code is
+/// uploaded: the listings would drift on the next write.
+fn sync_listing(run: &mut Run, db: &Database, recorded: &[String]) -> Result<(), Failure> {
+    if !recorded.iter().any(|m| m == listing::MIGRATION) {
+        return Ok(());
+    }
+    let done = listing::sync(db, |_| {}).map_err(|e| match e {
+        listing::Error::Api(e) => run.api(&e),
+        listing::Error::MissingTriggers(names) => Failure::new(
+            Code::ListingTriggersMissing,
+            run.cx.text,
+            key!("cli.error.listing_triggers_missing"),
+            &[("names", names.join(", "))],
+        ),
+    })?;
+    if done.written > 0 {
+        run.line(
+            key!("cli.setup.listing_written"),
+            &[("count", done.written.to_string())],
+        );
+    }
+    Ok(())
+}
+
 /// Part of applying migrations: every post whose excerpt is not yet known to be written or
 /// automatic gets decided from its stored Markdown (`crates/cli/src/excerpt_auto.rs`). Reads only
 /// undecided rows, so a run with nothing to do is one read of no row and prints nothing.
@@ -1103,6 +1129,7 @@ pub(crate) fn apply_migrations_undoing_to(
             }
             sync_tag_keys(run, db, &report.recorded)?;
             sync_taxon_counts(run, db, &report.recorded)?;
+            sync_listing(run, db, &report.recorded)?;
             sync_excerpt_auto(run, db, &report.recorded)
         }
         Err(e @ (migrations::Error::Before(_) | migrations::Error::Foreign(_))) => {

@@ -91,6 +91,15 @@ pub fn new_user(login: &str) -> NewUser {
     }
 }
 
+/// Lists vi and fr besides the default en (`site_languages`): home, tag, series and author
+/// listings are answered for site languages only (D1 keeps them per site language).
+pub async fn site_languages<S: Store>(db: &S) -> Check {
+    ok(
+        "site_languages",
+        db.put_setting("site_languages", r#"["vi","fr"]"#, T0).await,
+    )
+}
+
 pub async fn user<S: Store>(db: &S, login: &str) -> Got<UserId> {
     ok(
         &format!("create_user {login}"),

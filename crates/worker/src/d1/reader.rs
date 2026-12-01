@@ -63,61 +63,96 @@ fn read_link(r: &mut Row) -> Result<ReaderLink> {
     })
 }
 
-/// FROM and WHERE of a listing and its parameters; `None` for a year outside 1..=9999.
+/// FROM and WHERE of a listing of rows (`Lang`, `Year`) and its parameters; `None` for a
+/// year outside 1..=9999.
 fn listing(filter: ReaderFilter<'_>) -> Result<Option<(String, Vec<JsValue>)>> {
     let Some(from) = sql::listing_from(filter) else {
         return Ok(None);
     };
     let params = match filter {
-        ReaderFilter::Tag(TagId(t), l)
-        | ReaderFilter::Series(SeriesId(t), l)
-        | ReaderFilter::Author(UserId(t), l) => vec![bound(t), text(l)],
         ReaderFilter::Year(y) => {
             let (from, to) = year_bounds(y).ok_or_else(|| storage("reader_posts", "year"))?;
             vec![int(from)?, int(to)?]
         }
-        ReaderFilter::Home(l) | ReaderFilter::Lang(l) => vec![text(l)],
+        ReaderFilter::Lang(l) => vec![text(l)],
+        ReaderFilter::Home(_)
+        | ReaderFilter::Tag(..)
+        | ReaderFilter::Series(..)
+        | ReaderFilter::Author(..) => return Err(storage("reader_posts", "grouped filter")),
     };
     Ok(Some((from, params)))
 }
 
+/// The language and key (0 for a home) of a listing that shows each group once.
+fn grouped_key(filter: ReaderFilter<'_>) -> Option<(&str, i64)> {
+    match filter {
+        ReaderFilter::Home(l) => Some((l, 0)),
+        ReaderFilter::Tag(TagId(k), l)
+        | ReaderFilter::Series(SeriesId(k), l)
+        | ReaderFilter::Author(UserId(k), l) => Some((l, k)),
+        ReaderFilter::Lang(_) | ReaderFilter::Year(_) => None,
+    }
+}
+
 impl ReaderStore for D1Store {
     // 2 queries (count, page), or 1 when the page is past the end or the cap; 0 for a year
-    // outside 1..=9999.
+    // outside 1..=9999. Home, tag, series and author: the count is one counter row and the
+    // page one ordered index range (`sql::grouped`).
     async fn reader_posts(
         &self,
         filter: ReaderFilter<'_>,
         offset: u32,
         limit_n: u32,
     ) -> Result<ReaderPage> {
-        let Some((from, params)) = listing(filter)? else {
-            return Ok(ReaderPage {
-                total: 0,
-                rows: Vec::new(),
-            });
-        };
-        let s = self.stmt("reader_count", &sql::count(&from), &params)?;
-        let total = match self.row(s).await? {
-            Some(mut r) => r.uint()?,
+        // (count statement, page statement, page parameters before LIMIT and OFFSET).
+        let (count, rows_sql, mut params) =
+            if let (Some(g), Some((lang, key))) = (sql::grouped(filter), grouped_key(filter)) {
+                let count = self.stmt(
+                    "reader_count",
+                    sql::GROUPED_COUNT,
+                    &[text(g.kind), text(lang), bound(key)],
+                )?;
+                // A home's range is the language alone.
+                let params = if matches!(filter, ReaderFilter::Home(_)) {
+                    vec![text(lang)]
+                } else {
+                    vec![text(lang), bound(key)]
+                };
+                (count, g.rows, params)
+            } else {
+                let Some((from, params)) = listing(filter)? else {
+                    return Ok(ReaderPage {
+                        total: 0,
+                        in_lang: 0,
+                        rows: Vec::new(),
+                    });
+                };
+                let count = self.stmt("reader_count", &sql::count(&from), &params)?;
+                (count, sql::rows(&from), params)
+            };
+        let grouped = grouped_key(filter).is_some();
+        let (total, in_lang) = match self.row(count).await? {
+            Some(mut r) => {
+                let total = r.uint()?;
+                let native = if grouped { r.uint()? } else { total };
+                // A home shows every entry whatever its language: never a 404.
+                let home = matches!(filter, ReaderFilter::Home(_));
+                (total, if home { total } else { native })
+            }
+            // Only a counter row can be missing: nothing was ever listed there (or the
+            // language is not the site's, which the reader never asks for).
+            None if grouped => (0, 0),
             None => return Err(storage("reader_count", "COUNT returned no row")),
         };
         if u64::from(offset) >= total || offset >= READER_MAX_OFFSET {
             return Ok(ReaderPage {
                 total,
+                in_lang,
                 rows: Vec::new(),
             });
         }
-        let mut params = params;
         params.extend([limit(limit_n), JsValue::from(offset)]);
-        let s = self.stmt(
-            "reader_posts",
-            &if matches!(filter, ReaderFilter::Series(..)) {
-                sql::rows_series(&from)
-            } else {
-                sql::rows(&from, matches!(filter, ReaderFilter::Home(_)))
-            },
-            &params,
-        )?;
+        let s = self.stmt("reader_posts", &rows_sql, &params)?;
         let rows = self
             .rows(s)
             .await?
@@ -129,7 +164,11 @@ impl ReaderStore for D1Store {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(ReaderPage { total, rows })
+        Ok(ReaderPage {
+            total,
+            in_lang,
+            rows,
+        })
     }
 
     // 1 query (post page): the post, its tags, its series and its cover (series by primary key,
@@ -368,7 +407,7 @@ impl ReaderStore for D1Store {
         )
         .await
     }
-    // 1 query: the language's counter rows on tag_counts_lang, at most n, tags by primary key.
+    // 1 query: the language's counter rows on listing_counts_tag, at most n, tags by primary key.
     async fn reader_tag_counts(&self, lang: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
         let s = self.stmt(
             "reader_tag_counts",
@@ -382,7 +421,7 @@ impl ReaderStore for D1Store {
             .collect()
     }
 
-    // 1 query: as reader_tag_counts, on series_counts_lang and the series primary key.
+    // 1 query: as reader_tag_counts, on listing_counts_series and the series primary key.
     async fn reader_series_counts(&self, lang: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
         let s = self.stmt(
             "reader_series_counts",

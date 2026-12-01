@@ -788,6 +788,8 @@ pub async fn preview(
 ) -> std::result::Result<String, String> {
     let base = theme().map_err(|e| format!("theme: {e}"))?;
     let (theme, _) = configured(base, ext).await?;
+    // The admin frames the preview: plugin `html` options (owner code) stay out of it.
+    let theme = theme.for_preview();
     let settings = src.settings().await.map_err(err)?;
     let failed = Cell::new(false);
     let origin = public_origin(&settings);
@@ -1613,8 +1615,8 @@ impl<S: ReaderSource> Pages<'_, S> {
         Ok(())
     }
 
-    /// Page `n` of the tag `slug` in `lang`: that language's posts only. A tag with none in
-    /// `lang` is a 404, not an empty page.
+    /// Page `n` of the tag `slug` in `lang`: each translation group once (its `lang` post,
+    /// else its original). A tag with no post in `lang` is a 404, not a page of fallbacks.
     async fn tag(&self, lang: &str, slug: &str, n: usize) -> PageResult {
         let Some(offset) = self.offset(n) else {
             return Ok(None);
@@ -1627,7 +1629,8 @@ impl<S: ReaderSource> Pages<'_, S> {
             .posts(Filter::Tag(&tag, lang), offset, self.per)
             .await
             .map_err(err)?;
-        if slice.posts.is_empty() {
+        // A page of fallback rows only (no post of `lang` matches) is a 404, as before.
+        if slice.posts.is_empty() || slice.in_lang == 0 {
             return Ok(None);
         }
         let posts = self.render_posts(&slice.posts);
@@ -1661,10 +1664,6 @@ impl<S: ReaderSource> Pages<'_, S> {
         .map(Some)
     }
 
-    /// Page `n` of the author page `slug` in `lang`: that language's published posts by the
-    /// author, newest first. An author with none in `lang` (or no such author) is a 404, not
-    /// an empty page. A disabled author's page works: their posts stay published. Only the
-    /// display name and slug are ever read.
     /// The archive pages: a year (paged) or the list of years.
     async fn archive_route(&self, r: Route) -> PageResult {
         match r {
@@ -1673,6 +1672,11 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
     }
 
+    /// Page `n` of the author page `slug` in `lang`: the author's published posts, each
+    /// translation group once (its `lang` post, else its original), newest first. An author
+    /// with none in `lang` (or no such author) is a 404, not a page of fallbacks. A disabled
+    /// author's page works: their posts stay published. Only the display name and slug are
+    /// ever read.
     async fn author(&self, lang: &str, slug: &str, n: usize) -> PageResult {
         let Some(offset) = self.offset(n) else {
             return Ok(None);
@@ -1685,7 +1689,8 @@ impl<S: ReaderSource> Pages<'_, S> {
             .posts(Filter::Author(&author, lang), offset, self.per)
             .await
             .map_err(err)?;
-        if slice.posts.is_empty() {
+        // A page of fallback rows only (no post of `lang` matches) is a 404, as before.
+        if slice.posts.is_empty() || slice.in_lang == 0 {
             return Ok(None);
         }
         let posts = self.render_posts(&slice.posts);
@@ -1735,7 +1740,8 @@ impl<S: ReaderSource> Pages<'_, S> {
             .posts(Filter::Series(&series, lang), offset, self.per)
             .await
             .map_err(err)?;
-        if slice.posts.is_empty() {
+        // A page of fallback rows only (no post of `lang` matches) is a 404, as before.
+        if slice.posts.is_empty() || slice.in_lang == 0 {
             return Ok(None);
         }
         let posts = self.render_posts(&slice.posts);

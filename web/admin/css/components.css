@@ -410,6 +410,25 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .sec h2, .sec h3.grp, .panel-head h2, .pubpop h3 { font: var(--type-section); }
 .sec :is(h2, h3, h4).grp { display: flex; align-items: center; gap: var(--sp-8); }
 .sec :is(h2, h3, h4).grp svg { color: var(--muted); }
+.sec .grp-help { font: var(--type-small); color: var(--muted); }
+/* Code field (options/code.ts): the textarea's text is transparent over a <pre> with the same box and
+   font, so the colored copy shows through and the caret, selection and undo stay the textarea's. */
+.code-f { position: relative; border-radius: var(--r-10); background-color: var(--well); }
+.code-f .code-in, .code-f .code-out { font: var(--type-field-mono); tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; letter-spacing: normal; }
+.code-f .code-in { position: relative; background-color: transparent; color: transparent; caret-color: var(--text); }
+.code-f .code-in:focus { background-color: transparent; }
+.code-f .code-in::selection { color: transparent; background-color: var(--sel); }
+.code-f .code-out { position: absolute; inset: 0 auto auto 0; width: 100%; margin: 0; padding: var(--sp-8) var(--sp-12); border: 1px solid transparent; overflow: hidden; color: var(--text); pointer-events: none; }
+.code-out > code { display: block; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; }
+.code-out .blk { display: block; }
+.code-out .tok-keyword, .code-out .tok-tag { color: var(--syn-keyword); }
+.code-out .tok-string { color: var(--syn-string); }
+.code-out .tok-number, .code-out .tok-constant { color: var(--syn-number); }
+.code-out .tok-function { color: var(--syn-function); }
+.code-out .tok-type, .code-out .tok-builtin { color: var(--syn-type); }
+.code-out .tok-property, .code-out .tok-attr { color: var(--syn-property); }
+.code-out .tok-punct, .code-out .tok-operator { color: var(--syn-punct); }
+.code-out .tok-comment { color: var(--syn-comment); }
 /* A theme's option group: h4 has no reset, so its margins are set here. Above: grid gap + sp-24; below: pulled from the grid gap to sp-12, tighter than the sp-16 between fields, so it heads them. Label size, semibold, full text colour: not weaker than the labels under it. */
 .sec h4.grp { margin-top: var(--sp-24); margin-bottom: calc(var(--sp-12) - var(--sp-16)); font: var(--type-label); font-weight: var(--fw-semibold); color: var(--text); }
 .psec { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); padding: var(--sp-16) 0; border-bottom: 1px solid var(--line); }
