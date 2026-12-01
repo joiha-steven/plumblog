@@ -17,10 +17,10 @@
  * create settles (`settled`, `adopt`).
  *
  * Every create of one new post carries the same `client_id` (`createId`, kept in localStorage
- * under the draft key until a create answers and the draft moved), so the server returns the
- * post an earlier attempt made instead of making a second one (#86). A create with no answer (a network error,
- * or none within `createMs`; the API client sets creates no bound) is sent again with it, a few
- * times with growing waits, and so is the next one after a reload. A reload while the create
+ * under the draft key until a create answered and the draft moved, `moveTo`), so the server
+ * returns the post an earlier attempt made instead of making a second one (#86). A create with
+ * no answer (a network error, or none within `createMs`; the API client sets creates no bound)
+ * is sent again with it, a few times with growing waits, and so is the next one after a reload. A reload while the create
  * is out still asks first (beforeunload). Only without localStorage (the id then lives in this
  * page) can a reload after a lost answer make a second server draft (slug `-2`). That post may
  * have been edited elsewhere meanwhile (version above 1): then the writer picks, never an
@@ -142,9 +142,18 @@ function forgetCreateId(key: string): void {
  */
 const creates = new Map<string, Promise<Post | undefined>>();
 
-/** Moves a new post's draft to the created post's key, based on its version. Resolves to its rev. */
-const moveTo = (key: string, user: number, p: Post, based: Based = basedOn(p)): Promise<number> =>
-  moveDraft(key, draftKey(user, p.id, ""), { base: based.base, version: based.version });
+/**
+ * Moves a new post's draft to the created post's key, based on its version. Resolves to its rev.
+ * The create's id is dropped only here, once the new-post key holds the note (this move wrote
+ * it, or another page's did): until then another tab on the key creates with the same id and
+ * gets this post back (#259). No stored draft or a storage failure writes no note: the id stays,
+ * and the next mount or reload that moves it drops it.
+ */
+const moveTo = async (key: string, user: number, p: Post, based: Based = basedOn(p)): Promise<number> => {
+  const rev = await moveDraft(key, draftKey(user, p.id, ""), { base: based.base, version: based.version });
+  if (rev > 0 || (await wasMoved(key))) forgetCreateId(key);
+  return rev;
+};
 
 /** The server copy a draft's text is based on (`Draft.base`, `Draft.version`). */
 interface Based {
@@ -453,10 +462,8 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
       const elsewhere = r.ok && r.value.version > 1 && !same(text, textOf(r.value));
       if (r.ok) {
         id = r.value.id;
+        // The create's id goes only once the draft has moved (moveTo).
         await adopt(r.value, elsewhere ? asCreated(r.value) : basedOn(r.value));
-        // Only once the draft has moved (its note written): until then another tab on this key
-        // creates with the same id and gets this post back, never a second one (#259).
-        forgetCreateId(key);
         // Its older text, not edited since: this text goes as an update.
         if (!elsewhere && !same(text, textOf(r.value))) again = true;
       } else creates.delete(key);

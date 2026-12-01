@@ -1208,3 +1208,65 @@ test("a tab that creates while another tab's create has answered but its draft h
     await settle(60);
   }
 });
+
+/** B's create, held until `release()`: the answer then lands when the test says. */
+function heldCreate(s) {
+  const real = s.api.createPost;
+  let release = () => undefined;
+  s.api.createPost = (input) => new Promise((ok) => (release = () => ok(real(input))));
+  return () => release();
+}
+/** A third tab on the same new-post URL types and its sync fires: the id it creates with. */
+async function thirdTabCreates(s, key) {
+  const tab = await secondTab();
+  const c = await quiet(async () => editor(s.api, { key, startSync: tab.startSync }));
+  c.title = "Made in B";
+  c.body = "C's text.";
+  await quiet(async () => {
+    c.sync.changed();
+    await settle(60);
+  });
+}
+
+test("a create answered after its editor left the page keeps the id: the draft never moved, so another tab gets the same post", async () => {
+  reset();
+  const s = mockServer();
+  const release = heldCreate(s);
+  const b = editor(s.api);
+  const key = b.st.key;
+  await b.save("Made in B", "B's text.");
+  await settle(20);
+  // Redrawn (online/offline) or closed while the create is out: no mount moves the draft.
+  b.alive = false;
+  release();
+  await settle(60);
+  assert.equal(s.posts.size, 1);
+  assert.notEqual(typeof rows.get(key)?.movedTo, "string", "no note: the draft did not move");
+  assert.ok(localStorage.getItem(`plumblog-create:${key}`), "the id stays until the draft moves");
+  await thirdTabCreates(s, key);
+  const creates = s.calls.filter((c) => c[0] === "create");
+  assert.equal(new Set(creates.map((c) => c[1].client_id)).size, 1, "every create carries B's id");
+  assert.equal(s.posts.size, 1, "one post");
+});
+
+test("a create whose draft could not be moved (no stored draft, no note) keeps the id: another tab gets the same post", async () => {
+  reset();
+  const s = mockServer();
+  const release = heldCreate(s);
+  const b = editor(s.api);
+  const key = b.st.key;
+  await b.save("Made in B", "B's text.");
+  await settle(20);
+  // The stored draft is gone when the answer lands (dropped, cleared, or storage failed): the
+  // move writes nothing, so no note tells another tab the post exists.
+  rows.delete(key);
+  release();
+  await quiet(() => settle(60));
+  assert.equal(s.posts.size, 1);
+  assert.notEqual(typeof rows.get(key)?.movedTo, "string", "no note");
+  assert.ok(localStorage.getItem(`plumblog-create:${key}`), "the id stays");
+  await thirdTabCreates(s, key);
+  const creates = s.calls.filter((c) => c[0] === "create");
+  assert.equal(new Set(creates.map((c) => c[1].client_id)).size, 1, "every create carries B's id");
+  assert.equal(s.posts.size, 1, "one post");
+});
