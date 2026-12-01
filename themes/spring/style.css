@@ -79,9 +79,10 @@ img { max-width: 100%; height: auto; }
 /* A long name ends in an ellipsis; it never wraps or pushes the tools out. */
 .site-head .site-name { display: block; flex: 1 1 0; min-width: 0; line-height: var(--tap); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tools { display: flex; align-items: center; flex: none; font-size: var(--t-sm); }
-.icon-btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); min-width: var(--tap); padding: 0; border: 0; border-radius: var(--r-md); background: none; font: inherit; color: var(--c-text-2); cursor: pointer; transition: background var(--dur-state) ease-out; }
-.icon-btn:hover, .icon-btn[aria-current="page"], .menu[open] > .icon-btn { color: var(--c-text); background: var(--tint-hover); }
-.icon-btn:active { background: var(--tint-press); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); min-width: var(--tap); padding: 0; border: 0; border-radius: var(--r-md); background: none; font: inherit; color: var(--c-text-2); cursor: pointer; transition: background var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out; }
+.icon-btn:hover, .icon-btn[aria-current="page"] { color: var(--c-text); background: var(--tint-hover); }
+/* Pressed sinks; the menu button stays latched down while its panel is open. */
+.icon-btn:active, .menu[open] > .icon-btn { color: var(--c-text); background: var(--tint-press); box-shadow: var(--inset); }
 .icon-btn:active svg { transform: translateY(1px); }
 .icon-btn svg { width: 1.25rem; height: 1.25rem; } /* one fixed size, whatever the text size around it */
 .toggle { display: none; } /* needs JS */
@@ -94,20 +95,23 @@ img { max-width: 100%; height: auto; }
 }
 
 /* Menu: a popover under the header, right-aligned with the column, over the page so opening it
-   moves nothing (the search panel's recipe). Rows are navigation: ink, a tint on hover, never
-   underlined; where you are gets weight 500 and an accent rule on its left. */
+   moves nothing (the search panel's recipe). Rows are flat items in the shared state system:
+   hover tints, pressed sinks, where you are is a raised key outlined on all four edges. */
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
 .menu .i-close, .menu[open] .i-menu { display: none; }
 .menu:not([open]) .menu-panel { display: none; } /* Chrome keeps boxes for closed details content; nothing takes room or focus while closed */
 .menu[open] .i-close { display: block; }
+.menu[open] .menu-panel { animation: menu-in 180ms ease-out; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px); } }
 .menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: var(--s-1); border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--fs); }
 .menu-panel > * + * { margin-top: var(--s-1); padding-top: var(--s-1); border-top: 1px solid var(--c-rule); }
 .menu-panel nav { display: grid; }
-.menu-panel a, .menu-panel .langs > span, .menu-sub > summary { display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); padding: 0 var(--s-3); border-radius: var(--r-md); color: var(--c-text); text-decoration: none; transition: background var(--dur-state) ease-out; }
+.menu-panel a, .menu-panel .langs > span, .menu-sub > summary { display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); padding: 0 var(--s-3); border-radius: var(--r-md); color: var(--c-text); text-decoration: none; transition: background var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out; }
 .menu-panel a:hover, .menu-sub > summary:hover { color: var(--c-text); background: var(--tint-hover); }
+.menu-panel a:active, .menu-sub > summary:active { background: var(--tint-press); box-shadow: var(--inset); padding-top: 1px; } /* sinks 1px */
 .menu-panel a:focus-visible, .menu-sub > summary:focus-visible { outline-offset: -2px; }
-.menu-panel [aria-current] { font-weight: 500; box-shadow: inset 2px 0 var(--c-accent); }
+.menu-panel [aria-current] { font-weight: 500; background: var(--c-bg); box-shadow: var(--raised), 0 0 0 1px var(--c-border); }
 /* Languages: a submenu row that shows the current language and opens in place. */
 .menu-sub > summary { list-style: none; cursor: pointer; }
 .menu-sub > summary::-webkit-details-marker { display: none; }
