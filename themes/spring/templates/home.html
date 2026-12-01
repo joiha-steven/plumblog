@@ -7,7 +7,7 @@
 {%- set pinned = posts | selectattr("pinned") | list %}
 {%- if pinned %}
 <ol class="posts pinned">
-  {%- for post in pinned %}{{ entry(post, true, theme.options.list_images) }}{% endfor %}
+  {%- for post in pinned %}{{ entry(post, loop.first, theme.options.list_images) }}{% endfor %}
 </ol>
 {%- endif %}
 {#- The rest are grouped by year; a style may show or hide the year heading. #}
@@ -21,7 +21,7 @@
 <h2 class="year-label" id="y_{{ post.year }}">{{ post.year }}</h2>
 <ol class="posts">
 {%- endif %}
-{{ entry(post, loop.index <= 4, theme.options.list_images) }}
+{{ entry(post, loop.first and not pinned, theme.options.list_images) }}
 {%- if loop.last %}
 </ol>
 </section>
