@@ -6,18 +6,6 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
-- **Untranslated posts are listed in every language.** Home, tag, series, author and search in a
-  language show each translation group once: that language's version, else the original (first
-  written published post) with a small language badge, linking to its own URL. Feeds stay per
-  language. Listings are materialised per site language by triggers (migration 0019), so a list page
-  reads about 71 rows instead of 571 (home) to 4,560 (tag) at 1,000 posts; search reads 26% more.
-  `/tag` and `/series` counts equal what the page lists. Publishing writes more (62 -> 111 rows),
-  saves fewer (autosave 33 -> 18); the tag-merge cost bound moved 10,900 -> 18,500 (requirement
-  change). Adding or removing a site language is refused up front when its estimated writes exceed
-  what is left of the day, or its reads exceed 1,000,000 rows. Group lookups name
-  `posts_group_lang` (no ANALYZE on D1): the migration at 15,000 posts went 19 s -> 0.5 s, adding
-  a language 10.9 s -> 0.14 s (`listing::scale`, plan tests `listing::plan`). Decisions
-  `2026-12-01-listing-tables`, `2026-12-01-language-change-budget`.
 - **Reader table of contents.** The spring TOC hangs from one 2px rule on the left; rows are
   flat nav items like the menu's, and the hovered or focused row lights its piece of the rule in
   the accent. Nested headings indent inside the rule. Second reader polish PR.
