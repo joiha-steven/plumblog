@@ -1662,10 +1662,6 @@ impl<S: ReaderSource> Pages<'_, S> {
         .map(Some)
     }
 
-    /// Page `n` of the author page `slug` in `lang`: the author's published posts, each
-    /// translation group once (its `lang` post, else its original), newest first. An author
-    /// with none in `lang` (or no such author) is a 404, not a page of fallbacks. A disabled author's page works: their posts stay published. Only the
-    /// display name and slug are ever read.
     /// The archive pages: a year (paged) or the list of years.
     async fn archive_route(&self, r: Route) -> PageResult {
         match r {
@@ -1674,6 +1670,11 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
     }
 
+    /// Page `n` of the author page `slug` in `lang`: the author's published posts, each
+    /// translation group once (its `lang` post, else its original), newest first. An author
+    /// with none in `lang` (or no such author) is a 404, not a page of fallbacks. A disabled
+    /// author's page works: their posts stay published. Only the display name and slug are
+    /// ever read.
     async fn author(&self, lang: &str, slug: &str, n: usize) -> PageResult {
         let Some(offset) = self.offset(n) else {
             return Ok(None);

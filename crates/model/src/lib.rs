@@ -166,6 +166,24 @@ stable_codes! {
 /// `blog restore` reconcile it from D1.
 pub const PLUGIN_ON_PREFIX: &str = "plugins/on/";
 
+/// The Analytics Engine binding the `stats` plugin requires (docs/ARCHITECTURE.md, Analytics).
+pub const STATS_BINDING: &str = "STATS";
+/// The id of the plugin that requires [`STATS_BINDING`]: `blog deploy` binds it only while
+/// this plugin is enabled.
+pub const STATS_PLUGIN: &str = "stats";
+/// Worker secret holding a token with only Account Analytics Read, set by `blog stats
+/// connect`, for the Analytics Engine SQL API.
+pub const STATS_READ_TOKEN: &str = "STATS_READ_TOKEN";
+
+/// The site's Analytics Engine dataset: `plumblog_` and the Worker's `PLUMBLOG_SITE_ID` (the
+/// script marker, 32 lowercase hex). Not the D1 `site_id` setting: `blog restore
+/// --allow-other-site` copies that from the backup, so a drill restoring the demo would write
+/// into the demo's dataset. Hex keeps it an ordinary SQL identifier (no quoting in queries).
+#[must_use]
+pub fn stats_dataset(site_marker: &str) -> String {
+    format!("plumblog_{site_marker}")
+}
+
 /// One error type across crates. `detail` is for logs and agents, never shown to readers:
 /// user-facing text comes from the locale key derived from `code`.
 #[derive(Clone, Debug, PartialEq, Eq)]

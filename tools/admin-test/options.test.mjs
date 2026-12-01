@@ -209,6 +209,34 @@ test("Appearance: each field type renders with its limits", async () => {
   assert.equal(s.save().disabled, true, "nothing changed yet");
 });
 
+/** The spring theme's own width option (values from theme.toml, labels from its en locale). */
+function springWidth() {
+  const toml = readFileSync(new URL("themes/spring/theme.toml", root), "utf8");
+  const block = /\[options\.width\][\s\S]*?\n\]\n/.exec(toml)[0];
+  const values = [...block.matchAll(/\{ value = "(\w+)"/g)].map((x) => x[1]);
+  const locale = readFileSync(new URL("themes/spring/locales/en.toml", root), "utf8");
+  const text = (k) => new RegExp(`^${k} = "(.*)"$`, "m").exec(locale)[1];
+  return opt("width", "choice", {
+    default: "standard",
+    group: "look",
+    label: text("width"),
+    choices: values.map((value) => ({ value, label: text(`width_${value}`), label_key: `options.width_${value}` })),
+  });
+}
+
+test("Appearance: spring's site width is a three-choice control, Standard selected, and Wide saves only width", async () => {
+  const decls = DECLS("spring", [springWidth()], [{ key: "look", label: "Look", label_key: "g.look", icon: null }]);
+  const s = await mount("appearance", { decls });
+  const keys = [...s.$("#app-width").querySelectorAll("button")];
+  assert.deepEqual(keys.map((b) => b.textContent), ["Narrow", "Standard", "Wide"]);
+  assert.deepEqual(keys.map((b) => b.getAttribute("aria-pressed")), ["false", "true", "false"]);
+  assert.match(s.$("#app-width").closest(".field").textContent, /Site width/);
+  s.click(keys[2]);
+  assert.equal(s.save().disabled, false);
+  await s.submit();
+  assert.deepEqual(s.writes().map((c) => [c.method, c.path, c.body]), [["PUT", "/api/v1/themes/spring/options/width", { value: "wide" }]]);
+});
+
 test("Appearance: groups are sections with headings, in the declared order; help and default are described", async () => {
   const s = await mount("appearance");
   const heads = [...s.box.querySelectorAll("form h4.grp")].map((x) => x.textContent);

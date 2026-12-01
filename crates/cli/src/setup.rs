@@ -962,7 +962,12 @@ fn secret_line(run: &mut Run, name: &str, set: bool) {
 
 /// `PUT .../secrets {name, text, type: "secret_text"}`; the value is hidden in every error
 /// and kept out of the state file.
-fn put_secret(run: &mut Run, script: &str, name: &str, value: &str) -> Result<(), Failure> {
+pub(crate) fn put_secret(
+    run: &mut Run,
+    script: &str,
+    name: &str,
+    value: &str,
+) -> Result<(), Failure> {
     let hidden = || {
         ApiToken::new(value).map_err(|_| {
             Failure::new(

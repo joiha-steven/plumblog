@@ -299,6 +299,59 @@ fn series_sql(rng: &mut Rng, conn: &Connection) -> String {
     }
 }
 
+/// The statements of `merge_tags` in crates/worker/src/d1/taxonomy.rs, verbatim and in order
+/// (the worker crate is wasm-only, so they are copied: change both together). Binds follow the
+/// worker's: listing and links take (from, into), the counter takes `into` as ?1.
+const MERGE_TAGS: [(&str, u8); 5] = [
+    (
+        "UPDATE posts SET version = version + 1 \
+         WHERE id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)",
+        1,
+    ),
+    (
+        "UPDATE tag_listing SET tag_id = ?2 WHERE tag_id = ?1 AND lang IN \
+         (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0) \
+         AND NOT EXISTS (SELECT 1 FROM tag_listing t WHERE t.grp = tag_listing.grp \
+         AND t.lang = tag_listing.lang AND t.tag_id = ?2)",
+        2,
+    ),
+    (
+        "INSERT INTO listing_counts (kind, lang, key_id, entries, native) \
+         SELECT 'tag', c.lang, ?1, \
+         (SELECT COUNT(*) FROM tag_listing t WHERE t.lang = c.lang AND t.tag_id = ?1), \
+         (SELECT COALESCE(SUM(t.native), 0) FROM tag_listing t \
+          WHERE t.lang = c.lang AND t.tag_id = ?1) \
+         FROM listing_counts c WHERE c.kind = 'home' AND c.key_id = 0 \
+         AND EXISTS (SELECT 1 FROM tag_listing t WHERE t.lang = c.lang \
+         AND t.tag_id = ?1) \
+         ON CONFLICT (kind, lang, key_id) DO UPDATE SET entries = excluded.entries, \
+         native = excluded.native \
+         WHERE entries IS NOT excluded.entries OR native IS NOT excluded.native",
+        1,
+    ),
+    (
+        "INSERT OR IGNORE INTO post_tags (post_id, tag_id) \
+         SELECT post_id, ?2 FROM post_tags WHERE tag_id = ?1",
+        2,
+    ),
+    ("DELETE FROM tags WHERE id = ?", 1),
+];
+
+/// Runs the worker's tag merge as one transaction (the worker batches it atomically).
+fn merge_tags(conn: &Connection, from: i64, into: i64) {
+    conn.execute_batch("BEGIN").unwrap();
+    for (i, (sql, n)) in MERGE_TAGS.iter().enumerate() {
+        // Statement 3 binds `into` alone; the others bind `from` first.
+        let r = match (i, n) {
+            (2, _) => conn.execute(sql, params![into]),
+            (_, 1) => conn.execute(sql, params![from]),
+            _ => conn.execute(sql, params![from, into]),
+        };
+        r.unwrap();
+    }
+    conn.execute_batch("COMMIT").unwrap();
+}
+
 /// One random write; returns its name. `checked` asserts writes that must change no listing
 /// row change none.
 #[allow(clippy::too_many_lines)]
@@ -625,6 +678,26 @@ pub fn op(rng: &mut Rng, conn: &Connection, site: &mut Site) -> &'static str {
             }
             "languages"
         }
+        94..=95 if !site.before_0019 => {
+            // The owner's tag merge: `from` may be on posts that also have `into`.
+            let tags = ids(conn, "SELECT id FROM tags ORDER BY id");
+            if tags.len() >= 2 {
+                let (from, into) = (*rng.pick(&tags), *rng.pick(&tags));
+                if from != into {
+                    merge_tags(conn, from, into);
+                    // The merge retires a tag; a new one keeps the pool from draining.
+                    site.slug += 1;
+                    run(
+                        conn,
+                        &format!(
+                            "INSERT INTO tags (slug, name) VALUES ('n{}', 'N');",
+                            site.slug
+                        ),
+                    );
+                }
+            }
+            "tag merge"
+        }
         _ => "nothing",
     }
 }
@@ -663,7 +736,7 @@ fn run_ops(seed: u64, n: usize) -> (i64, i64) {
 
 #[test]
 fn ops_keep_the_listing_equal_to_the_rule_fixed_seed() {
-    let (listed, most) = run_ops(0x5eed_0019, 1500);
+    let (listed, most) = run_ops(0x5eed_0069, 1500);
     assert!(
         listed > 100 && most > 200,
         "the sequence must build a real site"

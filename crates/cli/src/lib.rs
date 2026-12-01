@@ -17,6 +17,7 @@ pub mod release;
 pub mod restore;
 pub mod setup;
 pub mod state;
+pub mod stats;
 pub mod tag_keys;
 pub mod taxon_counts;
 pub mod text;

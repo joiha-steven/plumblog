@@ -334,7 +334,11 @@ for (const width of [375, 1440]) {
     try {
       await send(page, files(6, 40));
       await page.waitForFunction(() => document.querySelectorAll(".tray .up-row .tray-x").length === 6);
-      const m = await page.evaluate(() => {
+      const m = await page.evaluate(async () => {
+        // The tray fits the list to whole rows in a ResizeObserver, which runs after layout and
+        // before paint. The check above can pass before any frame is drawn (it often does on a busy
+        // machine, #268), so measure what is painted: one frame later, after its observers ran.
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
         const r = (e) => e.getBoundingClientRect();
         const mid = (e) => r(e).top + r(e).height / 2;
         const list = r(document.querySelector(".tray-list"));

@@ -68,7 +68,7 @@ async function measure(width) {
         const range = document.createRange();
         range.selectNodeContents(time);
         const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
-        return { date: time.textContent, lines, title: [t.left, t.right], excerpt: [e.left, e.right] };
+        return { date: time.textContent, dateLeft: time.getBoundingClientRect().left, lines, title: [t.left, t.right], excerpt: [e.left, e.right] };
       }),
     );
   } finally {
@@ -91,5 +91,41 @@ for (const style of ["writer"]) {
       }
     }
     assert.deepEqual(problems, []);
+  });
+}
+
+// Site width moves the whole frame: the date column hangs into the margin, so a wider column must
+// still leave it on screen (and the rows aligned) at desktop widths.
+// The frame's width at 1440px, to prove the PUT changed something.
+async function frameWidth() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${worker.url}/`, { waitUntil: "networkidle" });
+    return await page.$eval(".wrap", (el) => el.getBoundingClientRect().width);
+  } finally {
+    await page.close();
+  }
+}
+
+for (const value of ["narrow", "wide"]) {
+  test(`width ${value}: the date column stays on screen and rows stay aligned`, async () => {
+    const standard = await frameWidth();
+    await api("PUT", "/themes/spring/options/width", { value });
+    try {
+      const now = await frameWidth();
+      assert.ok(value === "narrow" ? now < standard : now > standard, `${value}: frame ${now}px vs standard ${standard}px`);
+      const problems = [];
+      for (const width of [1024, 1440]) {
+        for (const r of await measure(width)) {
+          const at = `${value} ${width}px "${r.date}"`;
+          if (r.dateLeft < 0) problems.push(`${at}: the date starts at ${r.dateLeft}px, off screen`);
+          if (r.lines !== 1) problems.push(`${at}: the date wraps onto ${r.lines} lines`);
+          if (Math.abs(r.title[0] - r.excerpt[0]) >= 0.5) problems.push(`${at}: title and excerpt left edges differ`);
+        }
+      }
+      assert.deepEqual(problems, []);
+    } finally {
+      await api("PUT", "/themes/spring/options/width", { value: "standard" });
+    }
   });
 }

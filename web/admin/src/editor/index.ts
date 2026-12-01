@@ -8,7 +8,7 @@
 
 import { redo, undo } from "@codemirror/commands";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
-import { type Api, type MediaItem, session } from "../api/client";
+import { type Api, type MediaItem, type Result, session } from "../api/client";
 import type { Post } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { type IconName, icon } from "../icons";
@@ -26,6 +26,9 @@ import { type Fields, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fi
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
+import type { Ctx, FrameStart } from "./frame";
+import { postOnce } from "../early";
+import { chunkFailed, failed } from "../ui";
 
 export interface EditorOptions {
   root: HTMLElement;
@@ -41,6 +44,8 @@ export interface EditorOptions {
   upload: boolean;
   /** Whether the network is gone (or the mock says so). */
   offline: () => boolean;
+  /** Where the writer left the read-only frame (frame.ts) this editor replaces, read at the swap. */
+  start?: () => FrameStart;
 }
 
 type Mode = "write" | "split" | "preview";
@@ -110,6 +115,22 @@ let flushed: Promise<unknown> = Promise.resolve();
 
 /** A name for this tab's side copy of a draft (drafts.ts sideKey). */
 const newTab = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+
+/** The editor without its frame (main.ts: the frame chunk failed or did not come): frame.ts `openEditor` less the frame. */
+export async function openDirect(c: Ctx): Promise<void> {
+  let post: Post | undefined;
+  if (c.id !== undefined) {
+    const r = await postOnce(c.api, c.id);
+    if (!c.live()) return;
+    if (!r.ok) return c.fail(failed(r.error, c.retry));
+    post = r.value;
+  }
+  try {
+    await mountEditor({ ...c, post });
+  } catch (e) {
+    if (c.live()) c.fail(chunkFailed("editor", e, c.retry, c.offline));
+  }
+}
 
 export async function mountEditor(o: EditorOptions): Promise<void> {
   const post = o.post;
@@ -251,6 +272,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     ),
     edBody,
   );
+  // The frame's last scroll and click, taken at the swap (the awaits above can take a while).
+  // Used only if the frame showed the text this editor opens with: otherwise its offsets point at other words.
+  const left = o.start?.();
   o.root.replaceChildren(root);
 
   /* ---------- modes and preview ---------- */
@@ -1381,7 +1405,16 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   pubBtn.addEventListener("click", () => loadPublish((m) => m.publishClick(host, pubBtn)));
   gear.addEventListener("click", () => loadPublish((m) => m.togglePanel(host)));
   pubState();
-  if (!body && !title) titleIn.focus();
+  // Taken over from the frame: its scroll, and the caret where the writer clicked in it; only if
+  // the frame showed the text the editor now holds (CodeMirror's own doc: it turns \r\n into \n),
+  // otherwise its offsets point at other words.
+  const from = left?.shown && left.shown.title === titleIn.value && left.shown.body === view.state.doc.toString() ? left : undefined;
+  if (from?.scroll) write.scrollTop = from.scroll;
+  if (from?.title) titleIn.focus({ preventScroll: true });
+  else if (from?.caret !== undefined) {
+    view.focus();
+    view.dispatch({ selection: { anchor: Math.min(from.caret, view.state.doc.length) } });
+  } else if (!body && !title) titleIn.focus();
   else if (!phone()) {
     view.focus();
     view.dispatch({ selection: { anchor: 0 } });
