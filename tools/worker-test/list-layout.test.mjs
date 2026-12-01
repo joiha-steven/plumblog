@@ -225,6 +225,64 @@ test("header menu: keyboard, Esc, outside click, one popover at a time", async (
 // Sidenotes float into the right margin from 76rem, sized by the room beside the column. A wide
 // column leaves too little, so they must fall back to the inline toggles instead of overlapping
 // the text. Last: its post joins the home list the tests above count.
+test("table of contents: one left rule, flush rows, nested text indented, hover marks the rule", async () => {
+  const long = "A heading long enough to wrap onto a second line in the table of contents on a phone";
+  await api("POST", "/posts", {
+    lang: "vi", slug: "toc", status: "published", published_at: Date.UTC(2025, 1, 2, 12),
+    title: "Toc", excerpt: "Toc.",
+    markdown: ["One", long, "Three"].map((h) => `## ${h}\n\nWords.\n\n### ${h} child\n\nWords.`).join("\n\n"),
+  });
+  const problems = [];
+  for (const [width, touch] of [[320, true], [768, false], [1440, false]]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${worker.url}/toc`, { waitUntil: "networkidle" });
+      const m = await page.evaluate(() => {
+        const ol = document.querySelector(".toc > ol"), o = ol.getBoundingClientRect(), cs = getComputedStyle(ol);
+        const inner = o.left + parseFloat(cs.borderLeftWidth);
+        return {
+          rule: [parseFloat(cs.borderLeftWidth), cs.borderLeftStyle, cs.borderLeftColor],
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          rows: [...ol.querySelectorAll("a")].map((a) => {
+            const r = a.getBoundingClientRect();
+            return { nested: !!a.closest("ol ol"), left: r.left - inner, right: o.right - r.right, h: r.height, pad: parseFloat(getComputedStyle(a).paddingLeft) };
+          }),
+        };
+      });
+      if (m.rule[0] !== 2 || m.rule[1] !== "solid" || /rgba\(.*, 0\)/.test(m.rule[2])) problems.push(`${width}: rule ${m.rule}`);
+      if (m.overflow > 0) problems.push(`${width}: page overflows by ${m.overflow}`);
+      const min = touch ? 44 : 36;
+      for (const [i, r] of m.rows.entries()) {
+        if (Math.abs(r.left) > 0.5) problems.push(`${width}: row ${i} starts ${r.left} px off the rule`);
+        if (r.right < -0.5) problems.push(`${width}: row ${i} runs ${-r.right} px past the list`);
+        if (r.h < min) problems.push(`${width}: row ${i} is ${r.h} px high, under ${min}`);
+      }
+      const top = m.rows.find((r) => !r.nested), sub = m.rows.find((r) => r.nested);
+      if (!(sub.pad > top.pad)) problems.push(`${width}: nested text is not indented (${sub.pad} vs ${top.pad})`);
+      if (!touch) {
+        // The hovered row lights its own piece of the rule in the accent colour.
+        await page.hover(".toc > ol > li:nth-child(2) > a");
+        await page.waitForTimeout(300);
+        const mark = await page.evaluate(() => {
+          const a = document.querySelector(".toc > ol > li:nth-child(2) > a"), b = getComputedStyle(a, "::before");
+          const probe = document.createElement("span");
+          probe.style.color = "var(--c-accent)";
+          document.body.append(probe);
+          const accent = getComputedStyle(probe).color;
+          probe.remove();
+          const o = document.querySelector(".toc > ol").getBoundingClientRect(), r = a.getBoundingClientRect();
+          return { bg: b.backgroundColor, accent, left: r.left + parseFloat(b.left) - o.left, w: parseFloat(b.width) };
+        });
+        if (mark.bg !== mark.accent || Math.abs(mark.left) > 0.5 || mark.w !== 2) problems.push(`${width}: hover marker ${JSON.stringify(mark)}`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
 test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1280 on 1440", async () => {
   await api("POST", "/posts", {
     lang: "vi", slug: "notes", status: "published", published_at: Date.UTC(2025, 1, 1, 12),

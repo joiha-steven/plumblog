@@ -6,6 +6,9 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
+- **Reader table of contents.** The spring TOC hangs from one 2px rule on the left; rows are
+  flat nav items like the menu's, and the hovered or focused row lights its piece of the rule in
+  the accent. Nested headings indent inside the rule. Second reader polish PR.
 - **Reader header and controls.** The spring header is one 64px row at every width, ruled off like
   the footer: name, search, light/dark, menu. The menu holds the index pages and a language
   submenu; it opens without JS. Every reader control now follows the admin design language
