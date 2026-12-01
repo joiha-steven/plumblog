@@ -6,6 +6,7 @@
 import type { Api, ApiError, MediaItem } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
+import { errorHint } from "../ui";
 import { nameOf, sizedSrc } from "../media/logic";
 
 export interface LibraryOptions {
@@ -46,7 +47,7 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
     return h(
       "div",
       { class: "lib-msg", role: "alert" },
-      h("p", {}, net ? t("admin.state.network_hint") : t("admin.state.error_hint", { code: err.code })),
+      h("p", {}, net ? t("admin.state.network_hint") : errorHint(err)),
       h("button", { type: "button", class: "btn quiet", onclick: retry }, t("admin.state.retry")),
     );
   };

@@ -7,6 +7,7 @@
  */
 
 import seriesFixtures from "../../fixtures/series.json";
+import { TAXON_SLUG, isSlug } from "../editor/slug";
 import { type JsonBody, type Method, type Result, fail } from "./client";
 
 type Body = JsonBody | undefined;
@@ -138,7 +139,8 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
     if (method === "GET") return { ok: true, value: one as T };
     if (method === "PATCH") {
       const slug = typeof b.slug === "string" ? b.slug : one.slug;
-      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return fail("input.invalid", 400, { field: "slug" });
+      // Like the server: only a slug sent is checked, so an old one (`a--b`) can still be renamed.
+      if (b.slug !== undefined && !isSlug(slug, TAXON_SLUG)) return fail("input.invalid", 400, { field: "slug" });
       if (list.some((x) => x.slug === slug && x.id !== id)) return fail("store.conflict", 409, { field: "slug" });
       const label = kind === "tags" ? b.name : b.title;
       if (label !== undefined && String(label).trim() === "") return fail("input.invalid", 400, { field: kind === "tags" ? "name" : "title" });

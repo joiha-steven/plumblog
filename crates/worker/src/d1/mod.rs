@@ -44,12 +44,73 @@ const MAX_PARAMS: usize = 100;
 /// Every store trait over one D1 binding.
 pub struct D1Store {
     db: D1Database,
+    /// Test builds only: `read` or `write` makes that kind of query fail with D1's documented
+    /// daily-limit text (set per request by `api`, behind the same locks as `/__contract`).
+    #[cfg(feature = "contract-tests")]
+    pub(crate) fake_daily_limit: Option<&'static str>,
+    /// Rows D1 reports written by every statement this store ran (its `meta.rows_written`),
+    /// for the daily write budget (`api::v1`, `LogStore::add_day_rows`). One store serves one
+    /// request, so this is the request's total.
+    written: std::cell::Cell<u64>,
 }
 
 impl D1Store {
     #[must_use]
     pub fn new(db: D1Database) -> Self {
-        Self { db }
+        Self {
+            db,
+            #[cfg(feature = "contract-tests")]
+            fake_daily_limit: None,
+            written: std::cell::Cell::new(0),
+        }
+    }
+
+    /// The error a test build fakes for a read (`write` false) or a write, else `None`.
+    #[cfg(feature = "contract-tests")]
+    fn faked(&self, name: &str, write: bool) -> Result<()> {
+        match self.fake_daily_limit {
+            Some(w) if (w == "write") == write => Err(classify_now(
+                name,
+                &format!(
+                    "D1_ERROR: Your account has exceeded D1's free tier daily row {w} limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue."
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    #[cfg(not(feature = "contract-tests"))]
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
+    fn faked(&self, _name: &str, _write: bool) -> Result<()> {
+        Ok(())
+    }
+
+    /// Rows written so far by this store's statements, as D1 counts them.
+    #[must_use]
+    pub fn rows_written(&self) -> u64 {
+        self.written.get()
+    }
+
+    /// Adds a statement's `rows_written`. Test builds log each one, so a worker-test can hold
+    /// the total to D1's own numbers: `d1.rows <name> written=<n>`.
+    fn wrote(&self, name: &str, rows: u64) {
+        self.written.set(self.written.get().saturating_add(rows));
+        #[cfg(feature = "contract-tests")]
+        if rows > 0 {
+            worker::console_log!("d1.rows {name} written={rows}");
+        }
+        #[cfg(not(feature = "contract-tests"))]
+        let _ = name;
+    }
+
+    /// Records the `rows_written` of results; a result without meta counts as none.
+    fn wrote_results<'a>(&self, name: &str, results: impl IntoIterator<Item = &'a D1Result>) {
+        let rows = results
+            .into_iter()
+            .filter_map(|r| r.meta().ok().flatten())
+            .map(|m| m.rows_written.unwrap_or_default() as u64)
+            .sum();
+        self.wrote(name, rows);
     }
 }
 
@@ -57,6 +118,8 @@ impl D1Store {
 pub(crate) struct Stmt {
     name: &'static str,
     inner: D1PreparedStatement,
+    /// Not a plain read (`SELECT`/`WITH`): [`D1Store::rows`] then reads D1's meta too.
+    writes: bool,
 }
 
 /// Why a batch did not commit.
@@ -89,18 +152,68 @@ impl D1Store {
             .prepare(sql)
             .bind(params)
             .map_err(|e| storage(name, &message(&e)))?;
-        Ok(Stmt { name, inner })
+        let head = sql.trim_start().get(..6).unwrap_or("").to_ascii_uppercase();
+        let writes = !(head.starts_with("SELECT") || head.starts_with("WITH"));
+        Ok(Stmt {
+            name,
+            inner,
+            writes,
+        })
     }
 
     /// Runs a read and returns its rows.
     pub(crate) async fn rows(&self, s: Stmt) -> Result<Vec<Row>> {
+        self.faked(s.name, false)?;
         crate::subrequests::count();
+        if s.writes {
+            return self.returning(s).await;
+        }
         let raw = s
             .inner
             .raw_js_value()
             .await
             .map_err(|e| map_error(s.name, &e))?;
         raw.into_iter().map(|r| Row::new(s.name, r)).collect()
+    }
+
+    /// A write that returns rows (`RETURNING`): through `all()`, whose result carries the meta
+    /// `raw()` drops. Its rows are objects; their values in key order are the columns in
+    /// order, as `raw()` gives them (no `RETURNING` here repeats a name or uses a number).
+    async fn returning(&self, s: Stmt) -> Result<Vec<Row>> {
+        use worker::js_sys::{Array, Object, Reflect};
+        use worker::wasm_bindgen::JsCast;
+        let promise = s
+            .inner
+            .inner()
+            .all()
+            .map_err(|e| storage(s.name, &format!("{e:?}")))?;
+        let out = worker::wasm_bindgen_futures::JsFuture::from(promise)
+            .await
+            .map_err(|e| classify(s.name, &js_message(&e)))?;
+        let rows = Reflect::get(&out, &JsValue::from_str("meta"))
+            .ok()
+            .and_then(|m| Reflect::get(&m, &JsValue::from_str("rows_written")).ok())
+            .and_then(|v| v.as_f64())
+            .unwrap_or_default();
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a row count D1 reports as a JS number"
+        )]
+        self.wrote(s.name, rows as u64);
+        let results = Reflect::get(&out, &JsValue::from_str("results"))
+            .ok()
+            .and_then(|r| r.dyn_into::<Array>().ok())
+            .ok_or_else(|| storage(s.name, "D1 all() returned no results array"))?;
+        results
+            .iter()
+            .map(|r| {
+                let obj = r
+                    .dyn_into::<Object>()
+                    .map_err(|v| storage(s.name, &format!("row is not an object: {v:?}")))?;
+                Row::new(s.name, Object::values(&obj).into())
+            })
+            .collect()
     }
 
     /// Runs a read expected to return at most one row.
@@ -110,8 +223,11 @@ impl D1Store {
 
     /// Runs one write statement.
     pub(crate) async fn exec(&self, s: Stmt) -> Result<D1Result> {
+        self.faked(s.name, true)?;
         crate::subrequests::count();
-        s.inner.run().await.map_err(|e| map_error(s.name, &e))
+        let r = s.inner.run().await.map_err(|e| map_error(s.name, &e))?;
+        self.wrote_results(s.name, [&r]);
+        Ok(r)
     }
 
     /// Runs statements as one transaction: all of them or none.
@@ -132,6 +248,7 @@ impl D1Store {
         what: &'static str,
         stmts: Vec<Stmt>,
     ) -> std::result::Result<Vec<D1Result>, Failure> {
+        self.faked(what, true)?;
         crate::subrequests::count();
         let names: Vec<&str> = stmts.iter().map(|s| s.name).collect();
         let n = stmts.len();
@@ -145,9 +262,13 @@ impl D1Store {
                     Failure::Guard
                 } else {
                     // D1 does not say which statement failed; name the batch and its parts.
-                    Failure::Error(classify(&format!("{what} [{}]", names.join(", ")), &msg))
+                    Failure::Error(classify_now(
+                        &format!("{what} [{}]", names.join(", ")),
+                        &msg,
+                    ))
                 }
             })?;
+        self.wrote_results(what, &results);
         if results.len() != n {
             return Err(Failure::Error(storage(
                 what,
@@ -345,12 +466,69 @@ fn message(e: &worker::Error) -> String {
     }
 }
 
+/// [`message`] for an error thrown by a D1 call made straight on the JS object.
+fn js_message(e: &JsValue) -> String {
+    use worker::wasm_bindgen::JsCast;
+    let Some(err) = e.dyn_ref::<worker::js_sys::Error>() else {
+        return format!("{e:?}");
+    };
+    let cause = worker::js_sys::Reflect::get(err, &JsValue::from_str("cause"))
+        .ok()
+        .filter(|c| !c.is_undefined())
+        .map(|c| {
+            c.dyn_ref::<worker::js_sys::Error>()
+                .map_or_else(|| format!("{c:?}"), |c| String::from(c.message()))
+        })
+        .unwrap_or_default();
+    format!("{} ({cause})", String::from(err.message()))
+}
+
 fn map_error(name: &str, e: &worker::Error) -> Error {
-    classify(name, &message(e))
+    classify_now(name, &message(e))
+}
+
+/// [`classify`] on the Worker's clock: a daily-limit error also says when the limit resets
+/// (`resets_at`, ms), so every caller, MCP tools included, answers with it.
+fn classify_now(name: &str, msg: &str) -> Error {
+    let e = classify(name, msg);
+    if e.code == ErrorCode::DailyLimit {
+        let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(0);
+        return e.with_number("resets_at", next_utc_midnight(now));
+    }
+    e
+}
+
+/// Which Free-plan daily row limit D1 says is used up (`read` or `write`), if it says so.
+/// Cloudflare documents the text only, no numeric code, and not the prefix a Worker sees:
+/// <https://developers.cloudflare.com/d1/observability/debug-d1/> (Error list, "List of
+/// D1 errors": "Your account has exceeded D1's free tier daily row read limit. Upgrade to a
+/// paid plan or wait until tomorrow (midnight UTC) ...", and the same for "write"); reset time:
+/// <https://developers.cloudflare.com/d1/platform/pricing/> (Billing metrics, "Free daily usage
+/// limits reset at 00:00 UTC"). So match the stable part (`free tier daily row read|write`, no apostrophe in it) anywhere, ignoring case. Never
+/// observed for real: the `throwaway-site` drill captures it once.
+fn daily_limit(msg: &str) -> Option<&'static str> {
+    const STEM: &str = "free tier daily row ";
+    let m = msg.to_lowercase();
+    let rest = &m[m.find(STEM)? + STEM.len()..];
+    ["read", "write"].into_iter().find(|w| rest.starts_with(w))
+}
+
+/// The next 00:00 UTC after `now` (ms): when the Free plan's daily limits start over.
+pub(crate) fn next_utc_midnight(now: i64) -> i64 {
+    const DAY_MS: i64 = 86_400_000;
+    (now.div_euclid(DAY_MS) + 1).saturating_mul(DAY_MS)
 }
 
 /// Constraint errors are the caller's fault; anything else is a storage failure.
 fn classify(name: &str, msg: &str) -> Error {
+    if let Some(which) = daily_limit(msg) {
+        // The system log is in D1 too, so it cannot record this while D1 refuses; the
+        // request's error line in the Worker log (`api::log_error`) is the trace.
+        return Error::new(
+            ErrorCode::DailyLimit,
+            format!("{name}: D1 daily row {which} limit used up: {msg}"),
+        );
+    }
     let code = if msg.contains("UNIQUE constraint failed") {
         ErrorCode::Conflict
     } else if msg.contains("FOREIGN KEY constraint failed")
@@ -479,6 +657,7 @@ impl D1Store {
             "stats_daily",
             "upload_usage",
             "log_claims",
+            "rate_counts",
         ];
         let mut stmts = Vec::with_capacity(TABLES.len() + 1);
         for t in TABLES {
@@ -490,5 +669,59 @@ impl D1Store {
             &[],
         )?);
         self.batch("wipe", stmts).await.map(drop)
+    }
+}
+
+#[cfg(test)]
+mod daily_limit_tests {
+    use super::*;
+
+    const READ: &str = "Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.";
+    const WRITE: &str = "Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.";
+
+    #[test]
+    fn both_documented_texts_match_with_or_without_a_prefix_and_in_any_case() {
+        for (text, which) in [(READ, "read"), (WRITE, "write")] {
+            for msg in [
+                text.to_owned(),
+                format!("D1_ERROR: {text}"),
+                format!("D1_ERROR: {text} (SQLITE_ERROR)"),
+                text.replace('\'', "\u{2019}"),
+                text.to_uppercase(),
+                text.to_lowercase(),
+            ] {
+                assert_eq!(daily_limit(&msg), Some(which), "{msg}");
+                let e = classify("posts.list", &msg);
+                assert_eq!(e.code, ErrorCode::DailyLimit, "{msg}");
+                assert!(e.detail.contains(which));
+            }
+        }
+    }
+
+    #[test]
+    fn other_storage_errors_stay_store_failed() {
+        for msg in [
+            "D1_ERROR: no such table: posts",
+            "D1 DB is overloaded",
+            "Your account has exceeded D1's free tier daily row delete limit.",
+            "exceeded D1's free tier daily row",
+            "the free tier daily row count is high",
+            "",
+        ] {
+            assert_eq!(classify("x", msg).code, ErrorCode::Storage, "{msg}");
+        }
+        assert_eq!(
+            classify("x", "UNIQUE constraint failed: tags.slug").code,
+            ErrorCode::Conflict
+        );
+    }
+
+    #[test]
+    fn next_midnight_is_the_next_00_00_utc() {
+        const DAY: i64 = 86_400_000;
+        assert_eq!(next_utc_midnight(0), DAY);
+        assert_eq!(next_utc_midnight(DAY - 1), DAY);
+        assert_eq!(next_utc_midnight(DAY), 2 * DAY);
+        assert_eq!(next_utc_midnight(5 * DAY + 12_345), 6 * DAY);
     }
 }

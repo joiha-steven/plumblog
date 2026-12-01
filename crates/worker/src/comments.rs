@@ -171,6 +171,7 @@ fn context(env: &Env, req: &Request, request_id: RequestId) -> Option<Ctx> {
         request_id,
         ip: req.headers().get("cf-connecting-ip").ok().flatten(),
         request_origin: String::new(),
+        write_day: std::cell::RefCell::default(),
     })
 }
 
@@ -218,7 +219,10 @@ pub async fn handle(
         None,
     );
     let origin = req.url()?.origin().ascii_serialization();
-    let page = lang.map_or_else(|| routes::post(slug), |l| format!("/{l}/{slug}"));
+    let page = lang.map_or_else(
+        || routes::post(slug),
+        |l| format!("/{l}{}", routes::post(slug)),
+    );
     let post_url = format!("{origin}{page}");
     let store = match env.d1("DB") {
         Ok(d) => D1Store::new(d),

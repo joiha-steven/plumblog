@@ -16,7 +16,8 @@ blog guide write
    headings, lists, footnote labels, link and image targets, code blocks, math and
    `> [!NOTE]` markers stay as they are; translate only the text, including figure captions
    (the image title), image `alt` and link text.
-3. Pick a slug in the target language's words (`a-z`, `0-9`, `-`; transliterate, drop marks).
+3. Pick a slug in the target language's words: Latin scripts as `a-z`, `0-9`, `-` (drop marks),
+   other scripts in their own lowercase letters (`привет-мир`, `日本語`).
 4. `POST /api/v1/posts` with the target `lang` (a tag like `vi`, `pt-br`), the new `slug`,
    `title`, `markdown`, the same `kind`, `tags`, `series_id` and `cover_media_id`, and
    `translation_of` = the source post's id (any post of the group works), plus the

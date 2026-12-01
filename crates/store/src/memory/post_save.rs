@@ -14,9 +14,9 @@ pub(super) fn stale_version(id: PostId, current: i64, expected: Option<i64>) -> 
     ))
 }
 
-/// Reader URL of a post; redirects are keyed by it.
+/// Reader URL of a post, encoded as redirects are keyed.
 pub(super) fn post_path(lang: &str, slug: &str) -> String {
-    format!("/{lang}/{slug}")
+    format!("/{lang}/{}", plumblog_model::slug::encode_path(slug))
 }
 
 /// Checks that need no stored row; D1 makes them before any query.

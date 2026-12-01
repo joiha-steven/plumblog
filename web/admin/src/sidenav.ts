@@ -203,7 +203,8 @@ export function sideNav(screen: Screen): { subs: HTMLElement; tags: HTMLElement 
     const f = onPosts ? navFilter() : { status: null, tag: null };
     const c = state.counts;
     subs.replaceChildren(
-      ...SUB_STATUSES.filter((s) => s !== "trashed" || !c || c.trashed > 0 || f.status === "trashed").map((s) =>
+      // Every status, Trash too, before and after the counts: the list never grows or shrinks, so nothing below moves.
+      ...SUB_STATUSES.map((s) =>
         h(
           "a",
           { class: "sub", href: listHref({ status: s }), "aria-current": f.status === s && f.tag === null ? "page" : null },

@@ -100,8 +100,10 @@ pub(super) fn page_args(input: &Input) -> Result<(u32, Option<String>)> {
 
 /// A series cursor: the base64url of the last slug returned.
 fn slug_cursor(c: String) -> Result<String> {
-    // Only a slug a row can hold is a cursor.
-    fields::slug(&c).map_err(|_| bad_cursor())?;
+    // Only a slug a row can hold is a cursor, one stored under the old rule included.
+    if !plumblog_model::slug::is_legacy_or_valid(&c, plumblog_model::slug::MAX_TAXON) {
+        return Err(bad_cursor());
+    }
     Ok(c)
 }
 
@@ -206,7 +208,10 @@ pub async fn tag_update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     p.require(Permission::WritePost)?;
     let mut t = tag(ctx, input.id()).await?;
     if let Some(s) = input.str("slug") {
-        slug(s)?;
+        // An unchanged slug is not re-checked: one stored under the old rule stays.
+        if s != t.slug {
+            slug(s)?;
+        }
         t.slug = s.to_owned();
     }
     if let Some(n) = input.str("name") {
@@ -309,7 +314,10 @@ pub async fn series_update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
     p.require(Permission::WritePost)?;
     let mut s = series(ctx, input.id()).await?;
     if let Some(v) = input.str("slug") {
-        slug(v)?;
+        // As in `tag_update`: an unchanged slug is not re-checked.
+        if v != s.slug {
+            slug(v)?;
+        }
         s.slug = v.to_owned();
     }
     if let Some(v) = input.str("title") {
