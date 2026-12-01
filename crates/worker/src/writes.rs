@@ -28,6 +28,7 @@ enum Guard {
     PasskeyOptions,
     PasskeySignIn,
     Reauth,
+    ReauthCounted,
     Comment,
     SessionOnly,
     OncePerToken,
@@ -45,6 +46,7 @@ const ALL_GUARDS: &[Guard] = &[
     Guard::PasskeyOptions,
     Guard::PasskeySignIn,
     Guard::Reauth,
+    Guard::ReauthCounted,
     Guard::Comment,
     Guard::SessionOnly,
     Guard::OncePerToken,
@@ -108,7 +110,7 @@ const OTHER: &[Write] = &[
         "POST",
         "/api/auth/passkey/register/verify",
         "session",
-        Guard::Reauth,
+        Guard::ReauthCounted,
     ),
     w("DELETE", "/api/auth/passkey/{id}", "session", Guard::Reauth),
     w("PATCH", "/api/auth/me", "session", Guard::SessionOnly),
@@ -158,6 +160,7 @@ fn label(g: Guard) -> &'static str {
         Guard::PasskeyOptions => "options counter",
         Guard::PasskeySignIn => "passkey counters",
         Guard::Reauth => "re-auth counters",
+        Guard::ReauthCounted => "write counter + re-auth",
         Guard::Comment => "comment gate",
         Guard::SessionOnly => "session only",
         Guard::OncePerToken => "once per token",
@@ -207,6 +210,10 @@ fn describe(g: Guard) -> String {
              re-checked and counted like sign-in (Turnstile after {TURNSTILE_AFTER}, locked at \
              {LOCK_AFTER}), outside the site-wide cap"
         ),
+        Guard::ReauthCounted => "the write counter, before the body is read, then re-auth \
+                                 (as above) and a fresh challenge from `register/options` \
+                                 (also counted)"
+            .to_owned(),
         Guard::Comment => format!(
             "Turnstile, then a D1 count of {COMMENTS_PER_WINDOW} per address per {} minutes \
              (only attempts with a valid token count), size caps; a garbage token still costs \

@@ -568,15 +568,18 @@ async fn route(
     }
 }
 
-/// The session-only writes under the /api/v1 write counter. Not revoking a token (it must work
-/// when a runaway token used up its user's day, and writes once per token, which was counted), nor
-/// `register/verify` (it needs a fresh challenge from `register/options` and re-auth).
+/// The session-only writes under the /api/v1 write counter, both passkey steps included: verify
+/// needs a fresh challenge, but the same stolen session can make those. Not revoking a token (it
+/// must work when a runaway token used up its user's day, and writes once per token, which was
+/// counted).
 fn counted_auth_write(method: &Method, path: &str) -> bool {
     matches!(
         (method, path),
         (
             Method::Post,
-            tokens::COLLECTION | "/api/auth/passkey/register/options"
+            tokens::COLLECTION
+                | "/api/auth/passkey/register/options"
+                | "/api/auth/passkey/register/verify"
         )
     )
 }

@@ -1,5 +1,5 @@
 // Session-only auth writes under the /api/v1 write counter (issue #235; docs/ARCHITECTURE.md,
-// Users and auth): creating a token and starting a passkey registration count like any write,
+// Users and auth): creating a token and both steps of adding a passkey count like any write,
 // on D1 alone (no rate limit binding, as on the Free plan). A full minute is set up by stamping
 // the caller's row one minute ahead, so no test sends 300 requests or depends on the clock.
 import assert from "node:assert/strict";
@@ -17,6 +17,7 @@ const newSession = () => Buffer.from(randomBytes(32)).toString("base64url");
 
 const TOKENS = "/api/auth/tokens";
 const REG_OPT = "/api/auth/passkey/register/options";
+const REG_VERIFY = "/api/auth/passkey/register/verify";
 const S = { owner: newSession(), writer: newSession(), other: newSession(), cost: newSession() };
 let w;
 let origin;
@@ -75,7 +76,7 @@ async function logged(pattern, mark = 0) {
 const newToken = (cookie, name) => api("POST", TOKENS, cookie, { name, scope: "read" });
 
 describe("auth writes count like /api/v1 writes", () => {
-  test("a writer's session past the minute limit: token create and passkey options are 429 api.rate_limited, nothing written; another user still writes", async () => {
+  test("a writer's session past the minute limit: token create and passkey options and verify are 429 api.rate_limited, nothing written; another user still writes", async () => {
     const key = "write:user:302";
     fullMinute(key);
     try {
@@ -91,6 +92,11 @@ describe("auth writes count like /api/v1 writes", () => {
       assert.deepEqual(opt.json, { error: "api.rate_limited" });
       assert.equal(opt.headers.get("retry-after"), "60");
       assert.equal(challengesOf(302), challengesBefore, "no challenge row");
+      // Counted before the body is read: a stolen session can't replay verify without bound.
+      const ver = await api("POST", REG_VERIFY, S.writer, {});
+      assert.equal(ver.status, 429, ver.text);
+      assert.deepEqual(ver.json, { error: "api.rate_limited" });
+      assert.equal(ver.headers.get("retry-after"), "60");
       assert.equal(rowOf(key).n, 300, "refusals left the count at the limit");
       // Another user's count is its own.
       assert.equal((await newToken(S.other, "other-user")).status, 201);
@@ -112,6 +118,8 @@ describe("auth writes count like /api/v1 writes", () => {
       assert.deepEqual(tok.json, { error: "api.rate_limited" });
       const opt = await api("POST", REG_OPT, S.owner);
       assert.equal(opt.status, 429, opt.text);
+      const ver = await api("POST", REG_VERIFY, S.owner, {});
+      assert.equal(ver.status, 429, ver.text);
     } finally {
       clear(user);
       clear(session);
