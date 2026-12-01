@@ -95,7 +95,7 @@ for (const style of ["writer"]) {
 }
 
 // Site width moves the whole frame: the date column hangs into the margin, so a wider column must
-// still leave it on screen (and the rows aligned) at desktop widths.
+// still leave it on screen (and the rows aligned) at desktop widths. The default is 608px.
 // The frame's width at 1440px, to prove the PUT changed something.
 async function frameWidth() {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -107,13 +107,13 @@ async function frameWidth() {
   }
 }
 
-for (const value of ["narrow", "wide"]) {
+for (const value of [480, 1280]) {
   test(`width ${value}: the date column stays on screen and rows stay aligned`, async () => {
     const standard = await frameWidth();
     await api("PUT", "/themes/spring/options/width", { value });
     try {
       const now = await frameWidth();
-      assert.ok(value === "narrow" ? now < standard : now > standard, `${value}: frame ${now}px vs standard ${standard}px`);
+      assert.ok(value < 608 ? now < standard : now > standard, `${value}: frame ${now}px vs default ${standard}px`);
       const problems = [];
       for (const width of [1024, 1440]) {
         for (const r of await measure(width)) {
@@ -125,7 +125,7 @@ for (const value of ["narrow", "wide"]) {
       }
       assert.deepEqual(problems, []);
     } finally {
-      await api("PUT", "/themes/spring/options/width", { value: "standard" });
+      await api("PUT", "/themes/spring/options/width", { value: 608 });
     }
   });
 }
@@ -219,5 +219,69 @@ test("header menu: keyboard, Esc, outside click, one popover at a time", async (
   } finally {
     await page.close();
     await api("PUT", "/settings/site_languages", { value: ["vi"] });
+  }
+});
+
+// Sidenotes float into the right margin from 76rem, sized by the room beside the column. A wide
+// column leaves too little, so they must fall back to the inline toggles instead of overlapping
+// the text. Last: its post joins the home list the tests above count.
+test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1280 on 1440", async () => {
+  await api("POST", "/posts", {
+    lang: "vi", slug: "notes", status: "published", published_at: Date.UTC(2025, 1, 1, 12),
+    title: "Notes", excerpt: "Notes.",
+    markdown: "First claim.[^1] Words around it to fill a line or two of the column.\n\nSecond claim.[^2] More words.\n\n[^1]: The first note, long enough to wrap onto a second line in the margin.\n[^2]: The second note.",
+  });
+  async function notes() {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await page.goto(`${worker.url}/notes`, { waitUntil: "networkidle" });
+      await page.waitForSelector(".has-sidenotes");
+      const read = () =>
+        page.evaluate(() => {
+          const col = document.querySelector(".prose").getBoundingClientRect();
+          return {
+            col: [col.left, col.right],
+            notes: [...document.querySelectorAll(".sidenote")].map((n) => {
+              const r = n.getBoundingClientRect();
+              return { float: getComputedStyle(n).float, shown: n.getClientRects().length > 0, left: r.left, right: r.right, width: r.width };
+            }),
+          };
+        });
+      const closed = await read();
+      // A real click where a reader would tap: the button box is 0 high (line-height 0), its
+      // hit area is the ::after around it, and margin notes turn its pointer events off.
+      const at = await page.$eval(".fnref button", (b) => {
+        const r = b.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        return { x, y, hit: document.elementFromPoint(x, y)?.closest(".fnref button") === b };
+      });
+      await page.mouse.click(at.x, at.y);
+      return { closed, hit: at.hit, opened: await read(), innerWidth: 1440 };
+    } finally {
+      await page.close();
+    }
+  }
+  try {
+    const margin = await notes();
+    assert.equal(margin.closed.notes.length, 2);
+    for (const n of margin.closed.notes) {
+      assert.ok(n.shown && n.float === "right", `608: a note is not in the margin: ${JSON.stringify(n)}`);
+      assert.ok(n.left >= margin.closed.col[1], `608: a note starts at ${n.left}px, inside the column ending at ${margin.closed.col[1]}px`);
+      assert.ok(n.right <= margin.innerWidth, `608: a note ends at ${n.right}px, off screen`);
+      assert.ok(n.width >= 160, `608: a note is ${n.width}px wide`);
+    }
+
+    await api("PUT", "/themes/spring/options/width", { value: 1280 });
+    const wide = await notes();
+    for (const n of wide.closed.notes) {
+      assert.ok(!n.shown, `1280: a closed note shows: ${JSON.stringify(n)}`);
+    }
+    assert.ok(wide.hit, "1280: the note button is not under the pointer");
+    const open = wide.opened.notes[0];
+    assert.ok(open.shown && open.float === "none", `1280: the opened note is not inline: ${JSON.stringify(open)}`);
+    const [l, r] = wide.opened.col;
+    assert.ok(open.left >= l - 0.5 && open.right <= r + 0.5, `1280: the opened note [${open.left}, ${open.right}] leaves the column [${l}, ${r}]`);
+  } finally {
+    await api("PUT", "/themes/spring/options/width", { value: 608 });
   }
 });

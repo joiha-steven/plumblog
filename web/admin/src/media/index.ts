@@ -64,7 +64,10 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   const tiles = new Map<number, HTMLElement>();
   const body = h("div", { class: "media-body" });
   const tail = h("div", { class: "more" });
-  const inspector = h("aside", { class: "inspector", "aria-label": t("admin.nav.media"), hidden: true });
+  // From 1100 px the details column is always there, so opening a picture (by a click, or by itself
+  // when an upload is already in the library) never narrows the grid; until then it says what it is for.
+  const none = h("p", { class: "hint insp-none", hidden: true }, t("admin.media.pick_hint"));
+  const inspector = h("aside", { class: "inspector", "aria-label": t("admin.nav.media") }, none);
   const main = h("div", { class: "media-main" });
   const layout = h("div", { class: "media-layout" }, main, inspector);
   const scroller = (): HTMLElement | null => box.closest<HTMLElement>(".main");
@@ -125,6 +128,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
 
   /** Draws what `items` and `cursor` hold; `err` is a failed "Load more". */
   function show(err?: ApiError, firstNew?: number): void {
+    none.hidden = !items.length;
     if (!items.length) {
       tiles.clear();
       tail.replaceChildren();
@@ -237,7 +241,6 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     selected = m;
     for (const [id, el] of tiles) el.querySelector(".tile")?.setAttribute("aria-pressed", String(id === m.id));
     layout.classList.add("has-sel");
-    inspector.hidden = false;
     inspector.replaceChildren(card(m));
     inspector.querySelector<HTMLElement>(".insp-title b")?.focus({ preventScroll: true });
     if (sc) sc.scrollTop = 0;
@@ -250,8 +253,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     closePop(false);
     selected = undefined;
     layout.classList.remove("has-sel");
-    inspector.hidden = true;
-    inspector.replaceChildren();
+    inspector.replaceChildren(none);
     for (const el of tiles.values()) el.querySelector(".tile")?.setAttribute("aria-pressed", "false");
     const sc = narrow() ? scroller() : null;
     if (sc) sc.scrollTop = scrolled;
@@ -270,13 +272,21 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   function card(m: MediaItem): HTMLElement {
     const name = nameOf(m.src);
     const close = h("button", { type: "button", class: "ib", "aria-label": t("admin.media.close"), title: t("admin.media.close"), onclick: () => deselect(true) }, icon("close"));
+    // Drawn at its natural size (never upscaled), so its box is empty until it loads: shown only then,
+    // at its final size, it appears instead of growing in place (a layout shift, #258).
+    const pic = h("img", { src: sizedSrc(m, DETAIL_PX), width: m.width, height: m.height, alt: "" });
+    const shown = (): void => pic.classList.add("ld");
+    pic.addEventListener("load", shown);
+    pic.addEventListener("error", shown);
+    if (pic.complete) shown();
     const stage = h(
       "button",
       { type: "button", class: "stage", "aria-label": t("admin.media.view", { name }), onclick: () => viewer(m, stage) },
-      h("img", { src: sizedSrc(m, DETAIL_PX), width: m.width, height: m.height, alt: "" }),
+      pic,
       h("span", { class: "stage-ico ib glass" }, icon("eye")),
     );
-    const usage = h("dd", {}, t("admin.state.loading"));
+    // One chip row is kept from the start, so the posts arriving below "Loading" do not push the delete key down.
+    const usage = h("dd", { class: "usage" }, t("admin.state.loading"));
     const facts = h(
       "dl",
       { class: "kv" },

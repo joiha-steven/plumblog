@@ -209,32 +209,44 @@ test("Appearance: each field type renders with its limits", async () => {
   assert.equal(s.save().disabled, true, "nothing changed yet");
 });
 
-/** The spring theme's own width option (values from theme.toml, labels from its en locale). */
+/** The spring theme's own width option (limits from theme.toml, label from its en locale). */
 function springWidth() {
   const toml = readFileSync(new URL("themes/spring/theme.toml", root), "utf8");
-  const block = /\[options\.width\][\s\S]*?\n\]\n/.exec(toml)[0];
-  const values = [...block.matchAll(/\{ value = "(\w+)"/g)].map((x) => x[1]);
+  const block = /\[options\.width\]([\s\S]*?)\n\[/.exec(toml)[1];
+  const key = (k) => /^"?(.*?)"?$/.exec(new RegExp(`^${k} = (.*?)(?: #.*)?$`, "m").exec(block)[1].trim())[1];
   const locale = readFileSync(new URL("themes/spring/locales/en.toml", root), "utf8");
   const text = (k) => new RegExp(`^${k} = "(.*)"$`, "m").exec(locale)[1];
-  return opt("width", "choice", {
-    default: "standard",
+  return opt("width", key("type"), {
+    default: Number(key("default")),
+    min: Number(key("min")),
+    max: Number(key("max")),
+    step: Number(key("step")),
     group: "look",
     label: text("width"),
-    choices: values.map((value) => ({ value, label: text(`width_${value}`), label_key: `options.width_${value}` })),
+    help: text("width_help"),
   });
 }
 
-test("Appearance: spring's site width is a three-choice control, Standard selected, and Wide saves only width", async () => {
+test("Appearance: spring's text column width is a number field; out of range or fractional is refused, 900 saves only width", async () => {
   const decls = DECLS("spring", [springWidth()], [{ key: "look", label: "Look", label_key: "g.look", icon: null }]);
   const s = await mount("appearance", { decls });
-  const keys = [...s.$("#app-width").querySelectorAll("button")];
-  assert.deepEqual(keys.map((b) => b.textContent), ["Narrow", "Standard", "Wide"]);
-  assert.deepEqual(keys.map((b) => b.getAttribute("aria-pressed")), ["false", "true", "false"]);
-  assert.match(s.$("#app-width").closest(".field").textContent, /Site width/);
-  s.click(keys[2]);
+  const w = s.$("#app-width");
+  assert.deepEqual([w.type, w.getAttribute("min"), w.getAttribute("max"), w.getAttribute("step"), w.value], ["number", "480", "1280", "1", "608"]);
+  assert.match(w.closest(".field").textContent, /Text column width/);
+  assert.match(w.closest(".field").textContent, /480\u20131280/);
+  s.type("#app-width", "1300");
+  await s.submit();
+  assert.equal(s.writes().length, 0, "1300 is not sent");
+  assert.equal(w.getAttribute("aria-invalid"), "true");
+  assert.match(s.$("#app-width-err").textContent, /from 480 to 1,280/);
+  s.type("#app-width", "600.5");
+  await s.submit();
+  assert.equal(s.writes().length, 0, "600.5 is not sent");
+  assert.match(s.$("#app-width-err").textContent, /steps of 1/);
+  s.type("#app-width", "900");
   assert.equal(s.save().disabled, false);
   await s.submit();
-  assert.deepEqual(s.writes().map((c) => [c.method, c.path, c.body]), [["PUT", "/api/v1/themes/spring/options/width", { value: "wide" }]]);
+  assert.deepEqual(s.writes().map((c) => [c.method, c.path, c.body]), [["PUT", "/api/v1/themes/spring/options/width", { value: 900 }]]);
 });
 
 test("Appearance: groups are sections with headings, in the declared order; help and default are described", async () => {

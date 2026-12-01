@@ -57,20 +57,20 @@ choices = [
 ]
 
 [options.width]
-type = "choice"
+type = "number"
 group = "look"
 label = "options.width"
 help = "options.width_help"
-default = "standard"
-# Sets --measure, which the header, lists, post column, cover, sidenotes and search panel follow.
-# `sizes` replaces image_sizes above: the column is 28 / 32 / 36 x body size (<= 33.25 / 38 /
-# 42.75rem), so its images are drawn that wide; the breakpoint is the column plus both gutters.
-# Standard sets neither, so the default page is unchanged.
-choices = [
-  { value = "narrow", label = "options.width_narrow", css = "styles/width-narrow.css", sizes = "(min-width: 38rem) 34rem, calc(100vw - 2rem)" },
-  { value = "standard", label = "options.width_standard" },
-  { value = "wide", label = "options.width_wide", css = "styles/width-wide.css", sizes = "(min-width: 47rem) 43rem, calc(100vw - 2rem)" },
-]
+# The text column in px. 608 is the column as style.css draws it at full body size (32 x 19px),
+# so the default ships nothing extra. Any other value ships styles/width.css (it sets --measure,
+# which the header, lists, post column, cover, sidenotes and search panel follow) and replaces
+# image_sizes: the column plus both gutters (2 x 2rem, .wrap) is the breakpoint.
+min = 480
+max = 1280
+step = 1
+default = 608
+css = "styles/width.css"
+sizes = "(min-width: calc({value}px + 4rem)) {value}px, calc(100vw - 2rem)"
 
 [options.accent]
 type = "color"

@@ -23,6 +23,13 @@ pub fn take() -> u32 {
     COUNT.swap(0, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The calls counted so far, without a fresh start: a request reads it before and after to get
+/// its own calls (`comments::handle`) without disturbing a job's [`lap`].
+#[cfg(feature = "contract-tests")]
+pub fn total() -> u32 {
+    COUNT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Ends job `name`'s count: logs the calls since the previous lap next to the `budgeted` the
 /// job reports, as `job.subrequests <name> counted=.. budgeted=..`. Every job `jobs::run`
 /// starts must call this (tools/worker-test/subreq-guard.test.mjs lists them and requires a

@@ -18,11 +18,13 @@
 .bf-list { margin: 0; padding-inline-start: var(--sp-20); display: grid; gap: var(--sp-4); overflow-wrap: anywhere; }
 @media (hover: none) { .drop-hint { display: none; } }
 .inspector { position: sticky; top: var(--head-h); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--gutter) var(--sp-16); border-inline-start: 1px solid var(--line); }
-.inspector[hidden] { display: none; }
+.insp-none { margin: 0; }
 .insp-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); }
 .insp-head { display: flex; align-items: flex-start; gap: var(--sp-8); }
 .stage { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; padding: var(--sp-12); border: 0; border-radius: var(--r-16); background-color: var(--well); --raise: var(--sh-well); cursor: zoom-in; }
 .stage img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: var(--r-6); box-shadow: var(--sh-img); }
+.stage img:not(.ld) { visibility: hidden; }
+.usage { min-height: var(--ctl-chip); }
 .stage-ico { position: absolute; right: var(--sp-12); bottom: var(--sp-12); opacity: 0; transition: opacity var(--dur-1) var(--ease); }
 .stage:hover .stage-ico, .stage:focus-visible .stage-ico, .stage.is-focus .stage-ico { opacity: 1; }
 @media (hover: none) { .stage-ico { opacity: 1; } }
@@ -32,8 +34,10 @@
 .del-note { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); scroll-margin-bottom: calc(var(--bar-h) + var(--bar-gap) * 2 + var(--sp-16)); }
 .del-note[hidden] { display: none; }
 .lb-next svg { rotate: 180deg; }
-@media (min-width: 1100px) { .media-layout.has-sel { grid-template-columns: minmax(0, 1fr) var(--insp-w); } }
+/* Wide: the details column is reserved even with nothing open, so the grid never changes width (#258). */
+@media (min-width: 1100px) { .media-layout { grid-template-columns: minmax(0, 1fr) var(--insp-w); } }
 @media (max-width: 1099px) {
+  .media-layout:not(.has-sel) .inspector { display: none; }
   .media-layout.has-sel .media-main { display: none; }
   .inspector { position: static; border-inline-start: 0; padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-32) max(var(--gutter), env(safe-area-inset-left, 0px)); }
   .insp-card { max-width: var(--measure); }
