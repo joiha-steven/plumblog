@@ -87,12 +87,31 @@ async function api(method, path, { bearer, cookie, body, raw, headers = {}, on =
     h["content-type"] = "application/json";
     payload = JSON.stringify(body);
   }
+  sent(on, path);
   const res = await fetch(on.url + path, { method, headers: h, body: payload });
   const text = await res.text();
   return { status: res.status, headers: res.headers, text, json: text && text.startsWith("{") ? JSON.parse(text) : null };
 }
 
+// A request's Worker log lines arrive together, ending with its `[wrangler:info]` line, once the
+// request is wholly done (its waitUntil work too). On a busy machine that can be after a later
+// request's lines, so the log read right after a reply can miss lines or hold another request's
+// (#275). Counting those closing lines says when every request sent is in.
+/** Counts a request sent to `worker`, by kind (`/api/` or `/search`), for `quiet`. */
+function sent(worker, path) {
+  const kind = /^\/(api|search)\b/.exec(path)?.[1];
+  if (kind) worker.sent = { ...worker.sent, [kind]: (worker.sent?.[kind] ?? 0) + 1 };
+}
+/** Waits (up to 10 s) until every request `sent` to `worker` has all its log lines in. */
+async function quiet(worker) {
+  const lines = (kind) => (worker.log().match(new RegExp(`\\[wrangler:info\\] [A-Z]+ /${kind}\\b`, "g")) ?? []).length;
+  const want = Object.entries(worker.sent ?? {});
+  for (let i = 0; i < 200 && want.some(([k, n]) => lines(k) < n); i++) await sleep(50);
+  for (const [k, n] of want) assert.equal(lines(k), n, `the Worker log of every /${k} request within 10 s`);
+}
+
 const search = async (q, ip, headers = {}) => {
+  sent(w, "/search");
   const res = await fetch(`${w.url}/search?q=${encodeURIComponent(q)}`, { headers: { "cf-connecting-ip": ip, ...headers } });
   return { status: res.status, headers: res.headers, text: await res.text() };
 };
@@ -153,9 +172,11 @@ describe("search", () => {
     // Another address is its own.
     assert.equal((await search("tea 31", "198.51.100.32")).status, 200);
     // Signed in: never limited.
+    sent(w, "/search");
     const res = await fetch(`${w.url}/search?q=tea+32`, { headers: { "cf-connecting-ip": ip, cookie: `${COOKIE}=${SESSION}` } });
     assert.equal(res.status, 200);
     // The Worker log names the request, never the address; the system log has nothing.
+    await quiet(w);
     assert.match(w.log(), /search\.rate_limited/);
     assert.doesNotMatch(w.log(), /198\.51\.100\.31/);
     assert.equal(w.query("SELECT COUNT(*) AS n FROM system_log")[0].n, logged, "no system log row");
@@ -302,11 +323,6 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
   });
   const post = (bearer, body = {}) => api("POST", "/api/v1/posts", { bearer, body, on: free });
   /** The counter statements the Worker logged for `key`, oldest first. */
-  // The Worker log can reach us a moment after the reply: wait (up to 2 s) for `pattern`.
-  const logSince = async (mark, pattern) => {
-    for (let i = 0; i < 40 && !pattern.test(free.log().slice(mark)); i++) await new Promise((r) => setTimeout(r, 50));
-    return free.log().slice(mark);
-  };
   const counted = (key, log = free.log()) =>
     [...log.matchAll(new RegExp(`rate_count ${key} minute=(\\d+) day=(\\d+) counted=(Allowed|Minute|Day) rows_read=(\\d+) rows_written=(\\d+)`, "g"))].map((m) => ({
       minute: Number(m[1]),
@@ -348,6 +364,7 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
     // The cost, from D1's own meta (local D1; wrangler dev): an allowed write's counter
     // statement writes one row, a refused one none; neither reports a row read (the upsert's
     // key lookup is not counted as a read here).
+    await quiet(free);
     const runs = counted("write:user:201");
     assert.equal(runs.length, 303, "one counter statement per write");
     const cost = (allowed) => [...new Set(runs.filter((r) => r.allowed === allowed).map((r) => `read ${r.read} written ${r.written}`))];
@@ -383,8 +400,10 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
       ["a writer session", "write:user:102", { cookie: FREE_WRITER_SESSION }],
     ]) {
       atCap(key);
+      await quiet(free);
       const mark = free.log().length;
       const r = await tag(as, `day-${key.replaceAll(":", "-")}`);
+      await quiet(free);
       assert.equal(r.status, 429, `${who}: ${r.text}`);
       assert.equal(r.json.error, "api.daily_write_limit", who);
       const reset = (today() + 1) * DAY;
@@ -394,7 +413,7 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
       assert.ok(retry >= 1 && Math.abs(retry - left) <= 5, `${who}: Retry-After ${retry}, ${left} s to 00:00 UTC`);
       assert.equal(free.query(`SELECT COUNT(*) AS n FROM tags WHERE slug = 'day-${key.replaceAll(":", "-")}'`)[0].n, 0, `${who}: nothing written`);
       assert.deepEqual(dayOf(key), { day: today(), day_rows: 25_000 }, `${who}: the refusal added nothing`);
-      assert.deepEqual(counted(key, await logSince(mark, new RegExp(`rate_count ${key} `))).map((c) => [c.by, c.written]), [["Day", 0]], `${who}: the refusal wrote no row`);
+      assert.deepEqual(counted(key, free.log().slice(mark)).map((c) => [c.by, c.written]), [["Day", 0]], `${who}: the refusal wrote no row`);
       assert.doesNotMatch(free.log().slice(mark), /write_rows /, `${who}: no rows added after a refusal`);
     }
     // One api.limit_refused row per caller and minute: a second refusal adds none.
@@ -453,8 +472,10 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
     /** Runs one request; returns D1's rows per statement in it and what the day gained. */
     const measure = async (method, path, body) => {
       const before = dayOf(key)?.day_rows ?? 0;
+      await quiet(free);
       const mark = free.log().length;
       const r = await api(method, path, { bearer: FREE.cost, body, on: free });
+      await quiet(free);
       const log = free.log().slice(mark);
       const stmts = [...log.matchAll(/d1\.rows (\S+) written=(\d+)/g)].map((m) => [m[1], Number(m[2])]);
       const total = stmts.reduce((t, [, n]) => t + n, 0);
@@ -538,11 +559,13 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
     const key = "write:user:209";
     // The old per-token key too, so this holds the reservation alone to account.
     for (const k of [key, "write:token:42"]) atCap(k, today(), 25_000 - EST);
+    await quiet(free);
     const mark = free.log().length;
     const all = await Promise.all(Array.from({ length: 8 }, (_, i) => api("POST", "/api/v1/tags", { bearer: FREE.burst, body: { slug: `burst-${i}`, name: `Burst ${i}` }, on: free })));
     const codes = all.map((r) => r.status).sort();
     assert.deepEqual(codes, [201, 429, 429, 429, 429, 429, 429, 429], all.map((r) => r.text).join("\n"));
     for (const r of all.filter((r) => r.status === 429)) assert.equal(r.json.error, "api.daily_write_limit");
+    await quiet(free);
     const runs = counted(key, free.log().slice(mark));
     assert.deepEqual(runs.filter((c) => !c.allowed).map((c) => c.written), [0, 0, 0, 0, 0, 0, 0], "refusals wrote no row");
     const d = dayOf(key);
@@ -559,8 +582,10 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
     const minute = Math.floor(Date.now() / 60_000) + 1;
     free.exec(`UPDATE rate_counts SET minute = ${minute}, n = 300, day_rows = 'x' WHERE key IN (${sq(key)}, 'write:token:43')`);
     try {
+      await quiet(free);
       const mark = free.log().length;
       const r = await tag("which-2");
+      await quiet(free);
       assert.equal(r.status, 429, r.text);
       assert.deepEqual(r.json, { error: "api.rate_limited" });
       assert.equal(free.query("SELECT COUNT(*) AS n FROM tags WHERE slug = 'which-2'")[0].n, 0, "nothing written");
@@ -576,6 +601,7 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
     free.exec("ALTER TABLE rate_counts RENAME TO rate_counts_away");
     try {
       const r = await post(FREE.broken, { lang: "en", slug: "free-broken", title: "Broken", markdown: "x" });
+      await quiet(free);
       assert.equal(r.status, 201, r.text);
       assert.match(free.log(), /write count for write:user:203 failed, allowing: /);
     } finally {
@@ -595,8 +621,10 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
       // Two writes: the first inserts the counter row, the second takes the upsert's update path.
       for (const n of [1, 2]) {
         const rid = `settle-${n}-${randomBytes(6).toString("hex")}`;
+        await quiet(free);
         const mark = free.log().length;
         const r = await api("POST", "/api/v1/tags", { bearer: FREE.settle, body: { slug: `settle-${n}`, name: `Settle ${n}` }, headers: { "cf-ray": rid }, on: free });
+        await quiet(free);
         assert.equal(r.status, 201, `write ${n}: ${r.text}`);
         const log = free.log().slice(mark);
         assert.match(log, new RegExp(`\\[${rid}\\] adding \\d+ written rows to ${key}'s day failed, not counted \\(its ${EST}-row reservation stays\\): .*settle test`), `write ${n}: ${log}`);
@@ -619,8 +647,10 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
     free.exec(`CREATE TRIGGER count_fails BEFORE INSERT ON rate_counts WHEN NEW.key = ${sq(key)}
       BEGIN SELECT RAISE(ABORT, 'count test'); END`);
     try {
+      await quiet(free);
       const mark = free.log().length;
       const r = await api("POST", "/api/v1/tags", { bearer: FREE.settle, body: { slug: "count-fails", name: "Count fails" }, on: free });
+      await quiet(free);
       assert.equal(r.status, 201, r.text);
       const log = free.log().slice(mark);
       assert.match(log, new RegExp(`write count for ${key} failed, allowing: .*count test`), log);
@@ -647,8 +677,10 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
     const title = "A long walk by the river";
     /** One request; D1's rows per statement in it, their sum, and what settle added to the day. */
     const measure = async (as, method, path, b) => {
+      await quiet(free);
       const mark = free.log().length;
       const r = await api(method, path, { ...site(as), body: b, on: free });
+      await quiet(free);
       const log = free.log().slice(mark);
       const stmts = [...log.matchAll(/d1\.rows (\S+) written=(\d+)/g)].map((m) => [m[1], Number(m[2])]);
       const added = [...log.matchAll(/write_rows \S+ day=\d+ rows=(\d+)/g)].map((m) => Number(m[1]));
