@@ -227,7 +227,7 @@ test("the shortcut sheet: Mod-/ lists every group with this system's keys, Escap
     await press(page, "Mod+/");
     const sheet = page.getByRole("dialog", { name: tx("admin.editor.keys.title") });
     await sheet.waitFor();
-    for (const g of ["group_text", "group_blocks", "group_lines", "group_post"]) await sheet.getByRole("heading", { name: tx(`admin.editor.keys.${g}`) }).waitFor();
+    for (const g of ["group_text", "group_blocks", "group_lines", "group_find", "group_post"]) await sheet.getByRole("heading", { name: tx(`admin.editor.keys.${g}`) }).waitFor();
     const mac = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
     const mod = mac ? "\u2318" : "Ctrl+";
     const keys = await sheet.locator("kbd").allTextContents();
@@ -301,6 +301,74 @@ test("post keys: Mod-s saves now, Mod-Enter opens the publish confirm, Mod-. foc
     const md = w.query("SELECT markdown FROM posts ORDER BY id DESC LIMIT 1")[0]?.markdown ?? "";
     assert.equal((md.match(/m\u00e2y/g) ?? []).length, 201);
     assert.equal((md.match(/s\u01b0\u01a1ng/g) ?? []).length, 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("find panel: its keys step through matches, the post keys work inside it, and no key it does not show", async () => {
+  const { context, page, problems } = await open();
+  try {
+    await page.getByLabel(tx("admin.editor.title_label")).fill("Find keys post");
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("S\u01b0\u01a1ng m\u1ed9t.\nS\u01b0\u01a1ng hai.\nS\u01b0\u01a1ng ba.");
+    const before = await page.locator(".cm-content").textContent();
+    // Mod-Alt-g was CodeMirror's "Go to line": not shown in the sheet, so it does nothing.
+    await press(page, "Mod+Alt+g");
+    assert.equal(await page.locator(".cm-panels input").count(), 0);
+    // Replace opens the panel with the replace field focused.
+    await press(page, "Mod+Alt+f");
+    const field = page.getByRole("textbox", { name: tx("admin.editor.find.find") });
+    const repl = page.getByRole("textbox", { name: tx("admin.editor.find.replace") });
+    await repl.waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("name") === "replace");
+    await field.fill("s\u01b0\u01a1ng");
+    await field.focus();
+    const count = page.locator(".find-count");
+    const nth = (at) => tx("admin.editor.find.at_of").replace("{at}", at).replace("{total}", "3");
+    await page.keyboard.press("Enter");
+    await count.filter({ hasText: nth(1) }).waitFor();
+    await press(page, "Mod+g");
+    await count.filter({ hasText: nth(2) }).waitFor();
+    await page.keyboard.press("F3");
+    await count.filter({ hasText: nth(3) }).waitFor();
+    await press(page, "Mod+Shift+g");
+    await count.filter({ hasText: nth(2) }).waitFor();
+    await page.keyboard.press("Shift+F3");
+    await count.filter({ hasText: nth(1) }).waitFor();
+    // The post keys from inside the panel: Mod-s saves and keeps the browser's "Save page" off.
+    await page.evaluate(() => {
+      window.__saveKey = null;
+      document.addEventListener("keydown", (e) => {
+        if (e.key.toLowerCase() === "s" && (e.metaKey || e.ctrlKey)) window.__saveKey = e.defaultPrevented;
+      });
+    });
+    await press(page, "Mod+s");
+    await page.locator(".ed-actions .saved").filter({ hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+    assert.equal(await page.evaluate(() => window.__saveKey), true);
+    await field.focus();
+    await press(page, "Mod+.");
+    assert.equal(await page.locator(".ed.focus").count(), 1);
+    await press(page, "Mod+.");
+    assert.equal(await page.locator(".ed.focus").count(), 0);
+    await field.focus();
+    await press(page, "Mod+/");
+    const sheet = page.getByRole("dialog", { name: tx("admin.editor.keys.title") });
+    await sheet.waitFor();
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    await field.focus();
+    await press(page, "Mod+Enter");
+    await page.locator(".pubpop").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(".pubpop").waitFor({ state: "detached" });
+    // Escape in the panel closes it and puts the caret back in the text.
+    await field.focus();
+    await page.keyboard.press("Escape");
+    await page.locator(".findbar").waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".cm-content")), true);
+    assert.equal(await page.locator(".cm-content").textContent(), before);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

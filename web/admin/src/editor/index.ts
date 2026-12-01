@@ -18,7 +18,7 @@ import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
 import { createEditor, inCode, removeCard, showCard } from "./cm";
 import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePrefixes, wrap } from "./commands";
-import { appKey, editorKeys, shortcutOf } from "./keys";
+import { appKey, editorKeys, shortcutOf, withKey } from "./keys";
 import { openSheet } from "./sheet";
 import { openHeadings } from "./jump";
 import { libraryContent } from "./library";
@@ -106,12 +106,6 @@ const toolName = (id: string): string =>
 const kbd = (id: string): HTMLElement | null => {
   const k = shortcutOf(id);
   return k ? h("span", { class: "k" }, k) : null;
-};
-
-/** A control's name with its shortcut, for its tooltip: "Bold (Cmd-B as its symbol)". */
-const withKey = (name: string, id: string): string => {
-  const k = shortcutOf(id);
-  return k ? `${name} (${k})` : name;
 };
 
 const modeName = (m: Mode): string =>
@@ -899,17 +893,18 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   };
 
   /* ---------- find and jump ---------- */
-  // Find is its own chunk (find.ts), loaded on the first Mod-f.
-  const findIn = (v: EditorView) => {
+  // Find is its own chunk (find.ts), loaded on the first find key.
+  const withFind = (v: EditorView, run: (m: typeof import("./find"), v: EditorView) => void) => {
     if (mode === "preview") setMode("write");
     void import("./find").then(
-      (m) => m.openFind(v),
+      (m) => run(m, v),
       (e: unknown) => {
         console.error("admin editor: loading find and replace failed", e);
         toast(t("admin.editor.find.failed"), 6000);
       },
     );
   };
+  const findIn = (v: EditorView) => withFind(v, (m) => m.openFind(v));
   const jumpTo = (v: EditorView) => {
     if (mode === "preview") setMode("write");
     const c = v.coordsAtPos(v.state.selection.main.head);
@@ -1000,6 +995,14 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       },
       preview: () => setMode(mode === "preview" ? "write" : "preview"),
       find: (v) => findIn(v),
+      replace: (v) => withFind(v, (m) => m.openReplace(v)),
+      findNext: (v, back) => withFind(v, (m) => m.step(v, back)),
+      // The panel exists only once find.ts has loaded, so no chunk is fetched for Escape.
+      closeFind: (v) => {
+        if (!v.dom.querySelector(".findbar")) return false;
+        withFind(v, (m) => m.close(v));
+        return true;
+      },
       headings: (v) => jumpTo(v),
       focus: () => toggleFocus(),
       sheet: () => openSheet(),

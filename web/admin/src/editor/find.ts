@@ -15,14 +15,14 @@ import {
   replaceAll,
   replaceNext,
   search,
-  searchKeymap,
   setSearchQuery,
 } from "@codemirror/search";
 import { EditorState, StateEffect } from "@codemirror/state";
-import { type EditorView, type Panel, type ViewUpdate, keymap, runScopeHandlers } from "@codemirror/view";
+import type { EditorView, Panel, ViewUpdate } from "@codemirror/view";
 import { h } from "../dom";
 import { icon } from "../icons";
 import { num, t } from "../i18n";
+import { findKey } from "./keys";
 
 /** Counting stops here: past it the count says "1,000+", and a huge post stays quick. */
 const COUNT_MAX = 1000;
@@ -104,11 +104,12 @@ function panel(view: EditorView): Panel {
     h("div", { class: "find-row" }, repl, btn(t("admin.editor.find.replace_one"), () => replaceNext(view)), btn(t("admin.editor.find.replace_all"), () => replaceAll(view))),
     h("div", { class: "find-opts" }, csL, wordL, reL),
   );
-  // Enter finds the next match (Shift: the previous), in the replace field it replaces; Escape
-  // closes; the search keys (Mod-g, F3) work here as in the text. Never during IME composition.
+  // The find keys (keys.ts: Mod-g, F3, Escape...) and the post keys (Mod-s, Mod-Enter...) work
+  // here as in the text. Enter finds the next match (Shift: the previous); in the replace field it
+  // replaces. Never during IME composition.
   dom.addEventListener("keydown", (e) => {
     if (e.isComposing || e.keyCode === 229) return;
-    if (runScopeHandlers(view, e, "search-panel")) return e.preventDefault();
+    if (findKey(view, e)) return e.preventDefault();
     if (e.key === "Enter" && e.target === find) {
       e.preventDefault();
       (e.shiftKey ? findPrevious : findNext)(view);
@@ -142,11 +143,36 @@ function panel(view: EditorView): Panel {
 
 const added = new WeakSet<EditorView>();
 
-/** Opens the find panel, adding search to this editor the first time. */
+/**
+ * Adds search to this editor the first time. Only the panel and its state: no keymap of
+ * CodeMirror's own (it would add "Go to line" and rebind Mod-d); the keys are keys.ts's.
+ */
+function ready(view: EditorView): void {
+  if (added.has(view)) return;
+  added.add(view);
+  view.dispatch({ effects: StateEffect.appendConfig.of([search({ top: true, createPanel: panel }), EditorState.phrases.of(phrases())]) });
+}
+
+/** Opens the find panel with the find field focused. */
 export function openFind(view: EditorView): void {
-  if (!added.has(view)) {
-    added.add(view);
-    view.dispatch({ effects: StateEffect.appendConfig.of([search({ top: true, createPanel: panel }), keymap.of(searchKeymap), EditorState.phrases.of(phrases())]) });
-  }
+  ready(view);
   openSearchPanel(view);
+}
+
+/** Opens the find panel with the replace field focused. */
+export function openReplace(view: EditorView): void {
+  openFind(view);
+  view.dom.querySelector<HTMLInputElement>('.findbar input[name="replace"]')?.focus();
+}
+
+/** The next match (`back`: the previous); with nothing to find yet, opens the panel. */
+export function step(view: EditorView, back: boolean): void {
+  ready(view);
+  (back ? findPrevious : findNext)(view);
+}
+
+/** Closes the panel; focus goes back to the text. */
+export function close(view: EditorView): void {
+  closeSearchPanel(view);
+  view.focus();
 }

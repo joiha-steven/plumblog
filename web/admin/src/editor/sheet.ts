@@ -4,7 +4,7 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { type Group, SHORTCUTS, keyLabel, shortcutName } from "./keys";
 
-const GROUPS: readonly Group[] = ["text", "blocks", "lines", "post"];
+const GROUPS: readonly Group[] = ["text", "blocks", "lines", "find", "post"];
 
 /** Opens the sheet as a modal dialog; Escape or the close button returns focus where it was. */
 export function openSheet(): void {
@@ -22,14 +22,14 @@ export function openSheet(): void {
         h(
           "section",
           {},
-          // i18n: admin.editor.keys.group_text admin.editor.keys.group_blocks admin.editor.keys.group_lines admin.editor.keys.group_post
+          // i18n: admin.editor.keys.group_text admin.editor.keys.group_blocks admin.editor.keys.group_lines admin.editor.keys.group_find admin.editor.keys.group_post
           h("h3", {}, t(`admin.editor.keys.group_${g}`)),
           h(
             "dl",
             {},
             ...SHORTCUTS.filter((s) => s.group === g).flatMap((s) => [
               h("dt", {}, shortcutName(s.id)),
-              h("dd", {}, h("kbd", {}, keyLabel(s.keys[0] ?? ""))),
+              h("dd", {}, ...s.keys.map((k) => h("kbd", {}, keyLabel(k)))),
             ]),
           ),
         ),

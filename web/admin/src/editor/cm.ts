@@ -3,7 +3,7 @@
  * the style it will have when published (headings, quotes, code, callouts, pictures).
  */
 
-import { history, historyKeymap, indentWithTab, standardKeymap } from "@codemirror/commands";
+import { history, indentWithTab, standardKeymap } from "@codemirror/commands";
 import { HighlightStyle, ensureSyntaxTree, syntaxHighlighting, syntaxTree, LanguageSupport } from "@codemirror/language";
 import { deleteMarkupBackward, insertNewlineContinueMarkup, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
@@ -345,9 +345,9 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
         { key: "Enter", run: insertNewlineContinueMarkup },
         { key: "Backspace", run: deleteMarkupBackward },
         // The standard keys, not defaultKeymap: its code-editor extras (toggle comments, bracket
-        // selection) cost bundle size and mean nothing in prose. Moving and copying lines are in keys.ts.
+        // selection) cost bundle size and mean nothing in prose. Moving and copying lines, undo and
+        // redo are in keys.ts (historyKeymap would add selection undo on Mod-u and Alt-u, unshown).
         ...standardKeymap,
-        ...historyKeymap,
         indentWithTab,
       ]),
       EditorView.scrollMargins.of(() => hooks.margins()),

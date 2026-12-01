@@ -113,16 +113,18 @@ export function highlight(view: EditorView, color: Highlight): void {
   view.focus();
 }
 
-/** The lines the selection touches, each once, in order. */
+/**
+ * The lines the selection touches, each once, in order. A selection that ends at the start of a
+ * line (a triple click, Shift+Down) does not take that line: nothing of it is selected.
+ */
 function selectedLines(state: EditorState): Line[] {
-  const out: Line[] = [];
+  const seen = new Set<number>();
   for (const r of state.selection.ranges) {
-    const last = state.doc.lineAt(r.to).number;
-    for (let n = state.doc.lineAt(r.from).number; n <= last; n++) {
-      if (out[out.length - 1]?.number !== n && !out.some((l) => l.number === n)) out.push(state.doc.line(n));
-    }
+    const end = r.to > r.from && state.doc.lineAt(r.to).from === r.to ? r.to - 1 : r.to;
+    const last = state.doc.lineAt(end).number;
+    for (let n = state.doc.lineAt(r.from).number; n <= last; n++) seen.add(n);
   }
-  return out.sort((a, b) => a.number - b.number);
+  return [...seen].sort((a, b) => a - b).map((n) => state.doc.line(n));
 }
 
 const apply = (view: EditorView, spec: TransactionSpec | null): boolean => {
@@ -133,19 +135,31 @@ const apply = (view: EditorView, spec: TransactionSpec | null): boolean => {
 };
 
 const HEADING = /^#{1,6} /;
+/** A quote's marks (`> `, `> > `): a heading goes after them, inside the quote. */
+const QUOTE_MARKS = /^\s*(?:>\s?)+/;
+/** A list or task mark: a heading replaces it, since a list item cannot also be a heading here. */
+const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])(?: \[[ xX]\])? /;
+
+/** Where a line's heading marks go, and what is there now (a list mark, a heading mark). */
+function headingSlot(l: Line): { from: number; to: number; level: number } {
+  const quote = l.text.match(QUOTE_MARKS)?.[0] ?? "";
+  const list = quote ? "" : (l.text.match(LIST_MARK)?.[0] ?? "");
+  const rest = l.text.slice(quote.length + list.length);
+  const mark = rest.match(HEADING)?.[0] ?? "";
+  const from = l.from + quote.length;
+  return { from, to: from + list.length + mark.length, level: mark ? mark.length - 1 : 0 };
+}
 
 /**
  * Every selected line becomes a heading of `level` (0: a paragraph). With `toggle`, lines that
- * already are that level become paragraphs, so the same key turns it off.
+ * already are that level become paragraphs, so the same key turns it off. A list item loses its
+ * mark (`- item` becomes `## item`, and a paragraph with 0); a quote keeps its `>` in front.
  */
 export function headingSpec(state: EditorState, level: number, toggle = false): TransactionSpec {
-  const lines = selectedLines(state);
-  const all = toggle && level > 0 && lines.every((l) => l.text.match(HEADING)?.[0] === `${"#".repeat(level)} `);
+  const slots = selectedLines(state).map(headingSlot);
+  const all = toggle && level > 0 && slots.every((x) => x.level === level);
   const insert = all || !level ? "" : `${"#".repeat(level)} `;
-  return {
-    changes: lines.map((l) => ({ from: l.from, to: l.from + (l.text.match(HEADING)?.[0].length ?? 0), insert })),
-    userEvent: "input.format",
-  };
+  return { changes: slots.map(({ from, to }) => ({ from, to, insert })), userEvent: "input.format" };
 }
 
 export const heading = (view: EditorView, level: number, toggle = false): boolean => apply(view, headingSpec(view.state, level, toggle));

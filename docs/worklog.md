@@ -6,11 +6,9 @@ file in `docs/decisions/`, the detail in the PR or issue. Update it when a work 
 ## 2026-12-01
 
 Done:
-- **Editor shortcuts (PR A of the editor work).** One key table drives the keymap, the sheet
-  (`Mod+/`), tooltips and menu hints: headings `Alt+Mod+1..4`, lists, quote, code, move and
-  duplicate lines, list indent, save, publish, preview, jump to heading, focus, and find and
-  replace in its own lazy chunk. Typing `*` over a selection now wraps it instead of deleting it.
-  Decision `2026-12-01-editor-shortcuts`.
+- **Reader table of contents.** The spring TOC hangs from one 2px rule on the left; rows are
+  flat nav items like the menu's, and the hovered or focused row lights its piece of the rule in
+  the accent. Nested headings indent inside the rule. Second reader polish PR.
 - **Two tabs on one new-post URL make one post (#259).** The flaky editor-sync test was an app
   race: a tab whose sync fired on text its local save had not stored yet (late sync start, slow
   storage) created a second post after the other tab's create, and a create between the other

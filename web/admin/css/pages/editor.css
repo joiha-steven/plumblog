@@ -123,7 +123,7 @@
 .keys h3 { margin: 0 0 var(--sp-4); font: var(--type-caption); color: var(--muted); }
 .keys dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; }
 .keys dt, .keys dd { display: flex; align-items: center; min-height: var(--ctl); margin: 0; font: var(--type-body); }
-.keys dd { justify-content: flex-end; }
+.keys dd { justify-content: flex-end; gap: var(--sp-4); }
 /* Each key combination reads as a small key cap. */
 .keys kbd { display: inline-flex; align-items: center; min-width: var(--mark-size); justify-content: center; padding: var(--sp-2) var(--sp-6); border-radius: var(--r-6); background: var(--key); box-shadow: var(--sh-rest); color: var(--text); font: var(--type-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 599px) { .keys { padding: var(--sp-12) var(--sp-16) var(--sp-16); } }

@@ -1,7 +1,8 @@
 /**
  * Every editor shortcut, in one table: the keymap, the shortcut sheet (Mod-/) and the tooltips
- * all read it, so a key shown is a key that works. Mod is Cmd on Apple systems, Ctrl elsewhere.
- * Browser keys that pages cannot or should not take (Mod-t, w, n, l, r, q, Tab) are never used.
+ * all read it, so every key shown works and every key that works (beyond moving the caret and
+ * deleting) is shown. Mod is Cmd on Apple systems, Ctrl elsewhere. Browser keys that pages
+ * cannot or should not take (Mod-t, w, n, l, r, q) are never used.
  */
 
 import { copyLineDown, moveLineDown, moveLineUp, redo, undo } from "@codemirror/commands";
@@ -13,7 +14,7 @@ export const MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
 /** Firefox keeps Mod-Shift-p for a private window: its preview key there is Mod-Alt-p. */
 export const FIREFOX = /Firefox\//.test(globalThis.navigator?.userAgent ?? "");
 
-export type Group = "text" | "blocks" | "lines" | "post";
+export type Group = "text" | "blocks" | "lines" | "find" | "post";
 
 /** What the screen around the text provides; the keymap only calls these. */
 export interface ScreenActions {
@@ -22,19 +23,28 @@ export interface ScreenActions {
   publish(): void;
   preview(): void;
   find(v: EditorView): void;
+  replace(v: EditorView): void;
+  findNext(v: EditorView, back: boolean): void;
+  /** Closes the find panel; false when it is not open, so Escape keeps its other uses. */
+  closeFind(v: EditorView): boolean;
   headings(v: EditorView): void;
   focus(): void;
   sheet(): void;
 }
 
+/**
+ * Where a key works besides the text: "app" also in the title, the preview and the find panel;
+ * "find" also in the find panel.
+ */
+type Where = "app" | "find";
+
 export interface Shortcut {
   /** Toolbar tool id or sheet row id; its label is `admin.editor.key.<id>`. */
   id: string;
   group: Group;
-  /** CodeMirror key names; the first one shown (the second is a fallback). */
+  /** CodeMirror key names, all shown in the sheet; the first one in tooltips. */
   keys: string[];
-  /** App-wide: works with focus in the title or the preview too, not only in the text. */
-  app?: boolean;
+  where?: Where;
   run(v: EditorView, a: ScreenActions): boolean;
 }
 
@@ -66,60 +76,78 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "move_down", group: "lines", keys: ["Alt-ArrowDown"], run: (v) => moveLineDown(v) },
   { id: "duplicate", group: "lines", keys: ["Mod-Shift-d"], run: (v) => copyLineDown(v) },
   // Only in lists: elsewhere Tab keeps CodeMirror's own handling (cm.ts).
-  { id: "indent", group: "lines", keys: ["Tab"], run: (v) => listIndent(v, 1) },
+  { id: "indent", group: "lines", keys: ["Tab"], run: (v) => listIndent(v, 1) }, // key name, not text
   { id: "outdent", group: "lines", keys: ["Shift-Tab"], run: (v) => listIndent(v, -1) },
 
-  { id: "save", group: "post", keys: ["Mod-s"], app: true, run: (_v, a) => did(a.save) },
-  { id: "publish", group: "post", keys: ["Mod-Enter"], app: true, run: (_v, a) => did(a.publish) },
-  { id: "preview", group: "post", keys: FIREFOX ? ["Mod-Alt-p"] : ["Mod-Shift-p", "Mod-Alt-p"], app: true, run: (_v, a) => did(a.preview) },
-  { id: "find", group: "post", keys: ["Mod-f"], run: (v, a) => did(() => a.find(v)) },
-  { id: "headings", group: "post", keys: ["Mod-Shift-o"], app: true, run: (v, a) => did(() => a.headings(v)) },
-  { id: "focus", group: "post", keys: ["Mod-."], app: true, run: (_v, a) => did(a.focus) },
-  { id: "sheet", group: "post", keys: ["Mod-/"], app: true, run: (_v, a) => did(a.sheet) },
+  // Mod-h hides the browser on a Mac, so replace is Mod-Alt-f everywhere.
+  { id: "find", group: "find", keys: ["Mod-f"], where: "find", run: (v, a) => did(() => a.find(v)) },
+  { id: "replace", group: "find", keys: ["Mod-Alt-f"], where: "find", run: (v, a) => did(() => a.replace(v)) },
+  { id: "find_next", group: "find", keys: ["Mod-g", "F3"], where: "find", run: (v, a) => did(() => a.findNext(v, false)) },
+  { id: "find_prev", group: "find", keys: ["Mod-Shift-g", "Shift-F3"], where: "find", run: (v, a) => did(() => a.findNext(v, true)) },
+  { id: "find_close", group: "find", keys: ["Escape"], where: "find", run: (v, a) => a.closeFind(v) }, // key name, not text
+
+  { id: "save", group: "post", keys: ["Mod-s"], where: "app", run: (_v, a) => did(a.save) },
+  { id: "publish", group: "post", keys: ["Mod-Enter"], where: "app", run: (_v, a) => did(a.publish) },
+  { id: "preview", group: "post", keys: FIREFOX ? ["Mod-Alt-p"] : ["Mod-Shift-p", "Mod-Alt-p"], where: "app", run: (_v, a) => did(a.preview) },
+  { id: "headings", group: "post", keys: ["Mod-Shift-o"], where: "app", run: (v, a) => did(() => a.headings(v)) },
+  { id: "focus", group: "post", keys: ["Mod-."], where: "app", run: (_v, a) => did(a.focus) },
+  { id: "sheet", group: "post", keys: ["Mod-/"], where: "app", run: (_v, a) => did(a.sheet) },
 ];
 
-/** The scope of app-wide keys, run from the screen's own keydown listener outside the text. */
-export const APP_SCOPE = "pb-editor-app";
+/** Keys run by the screen's own listener outside the text (title, preview, toolbar). */
+const APP_SCOPE = "pb-editor-app";
+/** Keys run by the find panel's own listener. */
+const FIND_SCOPE = "pb-editor-find";
 
 /**
  * The keymap. No key acts during IME composition (Telex, VNI, Android keyboards): the input
- * method owns those keys until it commits.
+ * method owns those keys until it commits. Post keys always keep the browser's own meaning off
+ * (Mod-s would open "Save page"); the others only when they acted.
  */
 export function editorKeys(a: ScreenActions): KeyBinding[] {
   return SHORTCUTS.flatMap((s) =>
     s.keys.map((key) => {
       const run: Command = (v) => !v.composing && s.run(v, a);
-      return { key, run, preventDefault: s.app === true, ...(s.app ? { scope: `editor ${APP_SCOPE}` } : {}) };
+      const scope = s.where === "app" ? `editor ${APP_SCOPE} ${FIND_SCOPE}` : s.where === "find" ? `editor ${FIND_SCOPE}` : "editor";
+      return { key, run, scope, preventDefault: s.where === "app" };
     }),
   );
 }
 
-/** Runs an app-wide key pressed outside the text (title, preview, toolbar). */
-export function appKey(view: EditorView, e: KeyboardEvent): boolean {
-  if (e.isComposing || e.keyCode === 229) return false;
-  return runScopeHandlers(view, e, APP_SCOPE);
-}
+const composing = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229;
 
-const MAC_MODS: Record<string, string> = { Mod: "\u2318", Ctrl: "\u2303", Alt: "\u2325", Shift: "\u21e7" };
-const NAMES: Record<string, [string, string]> = {
-  ArrowUp: ["\u2191", "\u2191"],
-  ArrowDown: ["\u2193", "\u2193"],
-  Enter: ["\u21a9", "Enter"],
-  Tab: ["\u21e5", "Tab"],
-};
+/** Runs a post key pressed outside the text (title, preview, toolbar). */
+export const appKey = (view: EditorView, e: KeyboardEvent): boolean => !composing(e) && runScopeHandlers(view, e, APP_SCOPE);
 
-/** "Mod-Alt-1" as this system writes it: Option-Cmd-1 (symbols) on a Mac, Ctrl+Alt+1 elsewhere. */
+/** Runs a find or post key pressed in the find panel. */
+export const findKey = (view: EditorView, e: KeyboardEvent): boolean => !composing(e) && runScopeHandlers(view, e, FIND_SCOPE);
+
+/** Apple's symbols, in Apple's order: Control, Option, Shift, Command. */
+const MAC_MODS: [string, string][] = [
+  ["ctrl", "\u2303"],
+  ["alt", "\u2325"],
+  ["shift", "\u21e7"],
+  ["mod", "\u2318"],
+];
+const SYMBOLS: Record<string, string> = { arrowup: "\u2191", arrowdown: "\u2193" };
+const MAC_SYMBOLS: Record<string, string> = { enter: "\u21a9", tab: "\u21e5" };
+
+/** A modifier or a named key in the UI language ("Ctrl", "Enter", "Esc"). */
+const keyName = (name: string): string =>
+  // i18n: admin.editor.keys.name_ctrl admin.editor.keys.name_alt admin.editor.keys.name_shift admin.editor.keys.name_enter admin.editor.keys.name_tab admin.editor.keys.name_escape
+  t(`admin.editor.keys.name_${name}`);
+const NAMED = new Set(["enter", "tab", "escape"]);
+
+/** "Mod-Alt-1" as this system writes it: Apple's symbols on a Mac, Ctrl+Alt+1 elsewhere. */
 export function keyLabel(key: string, mac = MAC): string {
   const parts = key.split("-");
   const last = parts.pop() ?? "";
-  const base = NAMES[last]?.[mac ? 0 : 1] ?? (last.length === 1 ? last.toUpperCase() : last);
-  if (mac) {
-    // Apple's order: Control, Option, Shift, Command.
-    const order = ["Ctrl", "Alt", "Shift", "Mod"];
-    return order.filter((m) => parts.includes(m)).map((m) => MAC_MODS[m]).join("") + base;
-  }
-  const order = ["Mod", "Alt", "Shift"];
-  return [...order.filter((m) => parts.includes(m)).map((m) => (m === "Mod" ? "Ctrl" : m)), base].join("+");
+  const mods = new Set(parts.map((p) => p.toLowerCase()));
+  const low = last.toLowerCase();
+  const base = SYMBOLS[low] ?? (mac ? MAC_SYMBOLS[low] : undefined) ?? (NAMED.has(low) ? keyName(low) : last.length === 1 ? last.toUpperCase() : last);
+  if (mac) return MAC_MODS.filter(([m]) => mods.has(m)).map(([, s]) => s).join("") + base;
+  const named = ["mod", "alt", "shift"].filter((m) => mods.has(m)).map((m) => keyName(m === "mod" ? "ctrl" : m));
+  return [...named, base].join(t("admin.editor.keys.join"));
 }
 
 /** The first key of a shortcut, written for this system, or undefined when it has none. */
@@ -128,7 +156,13 @@ export function shortcutOf(id: string): string | undefined {
   return k ? keyLabel(k) : undefined;
 }
 
+/** A control's name with its shortcut, for its tooltip: "Bold (Cmd-B)" in this system's writing. */
+export function withKey(name: string, id: string): string {
+  const key = shortcutOf(id);
+  return key ? t("admin.editor.keys.with_key", { name, key }) : name;
+}
+
 /** A shortcut's name in the UI language. */
 export const shortcutName = (id: string): string =>
-  // i18n: admin.editor.key.bold admin.editor.key.italic admin.editor.key.underline admin.editor.key.strike admin.editor.key.code admin.editor.key.highlight admin.editor.key.link admin.editor.key.paragraph admin.editor.key.h1 admin.editor.key.h2 admin.editor.key.h3 admin.editor.key.h4 admin.editor.key.list admin.editor.key.numbered admin.editor.key.task admin.editor.key.quote admin.editor.key.codeblock admin.editor.key.undo admin.editor.key.redo admin.editor.key.move_up admin.editor.key.move_down admin.editor.key.duplicate admin.editor.key.indent admin.editor.key.outdent admin.editor.key.save admin.editor.key.publish admin.editor.key.preview admin.editor.key.find admin.editor.key.headings admin.editor.key.focus admin.editor.key.sheet
+  // i18n: admin.editor.key.bold admin.editor.key.italic admin.editor.key.underline admin.editor.key.strike admin.editor.key.code admin.editor.key.highlight admin.editor.key.link admin.editor.key.paragraph admin.editor.key.h1 admin.editor.key.h2 admin.editor.key.h3 admin.editor.key.h4 admin.editor.key.list admin.editor.key.numbered admin.editor.key.task admin.editor.key.quote admin.editor.key.codeblock admin.editor.key.undo admin.editor.key.redo admin.editor.key.move_up admin.editor.key.move_down admin.editor.key.duplicate admin.editor.key.indent admin.editor.key.outdent admin.editor.key.find admin.editor.key.replace admin.editor.key.find_next admin.editor.key.find_prev admin.editor.key.find_close admin.editor.key.save admin.editor.key.publish admin.editor.key.preview admin.editor.key.headings admin.editor.key.focus admin.editor.key.sheet
   t(`admin.editor.key.${id}`);

@@ -655,6 +655,81 @@ fn ts_hardcoded(src: &str) -> Vec<(String, usize)> {
     out
 }
 
+/// Word-shaped string literals in admin TypeScript ("Ctrl", "Enter", "Load more"): a capitalized
+/// word or phrase is almost always text a person reads, so it belongs in a locale file even when
+/// it is built into a label rather than passed to `h()`. Not counted: comparisons (`=== "Enter"`,
+/// `case "Tab"`), object keys, editor key names (`key: "Enter"`), arrays tested with
+/// `.includes(`, and a line marked `// key name, not text`. Mock data (`mock*.ts`) is skipped by
+/// the caller.
+fn ts_word_literals(src: &str) -> Vec<(String, usize)> {
+    let (code, in_str) = ts_lex(src);
+    let raw: Vec<&str> = src.lines().collect();
+    let text = String::from_utf8_lossy(&code).into_owned();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < code.len() {
+        let q = code[i];
+        if !matches!(q, b'"' | b'\'') || in_str[i] || !in_str.get(i + 1).copied().unwrap_or(false) {
+            i += 1;
+            continue;
+        }
+        let Some(end) = (i + 1..code.len()).find(|&j| code[j] == q && !in_str[j]) else {
+            break;
+        };
+        let lit = &text[i + 1..end];
+        let word = {
+            let mut words = lit.split(' ');
+            let first = words.next().unwrap_or("");
+            let mut cs = first.chars();
+            cs.next().is_some_and(|c| c.is_ascii_uppercase())
+                && first.len() >= 2
+                && cs.all(|c| c.is_ascii_lowercase())
+                && words.all(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphabetic()))
+        };
+        if word {
+            let before = text[..i].trim_end();
+            let after = text[end + 1..].trim_start();
+            let line = text[..i].matches('\n').count() + 1;
+            let compared = ["===", "!==", "==", "!=", "case"]
+                .iter()
+                .any(|p| before.ends_with(p));
+            let object_key =
+                (before.ends_with('{') || before.ends_with(',')) && after.starts_with(':');
+            let key_option = ["key:", "mac:", "win:", "linux:"]
+                .iter()
+                .any(|p| before.ends_with(p));
+            let included = {
+                // The rest of an array literal, then `].includes(`.
+                let mut rest = after;
+                while let Some(r) = rest.strip_prefix(',') {
+                    let r = r.trim_start();
+                    let Some(qc) = r.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+                        break;
+                    };
+                    match r[1..].find(qc) {
+                        Some(k) => rest = r[k + 2..].trim_start(),
+                        None => break,
+                    }
+                }
+                rest.strip_prefix(']')
+                    .is_some_and(|r| r.trim_start().starts_with(".includes("))
+                    || before.ends_with(".includes(")
+            };
+            let marked = raw
+                .get(line - 1)
+                .is_some_and(|l| l.contains("// key name, not text"));
+            if !(compared || object_key || key_option || included || marked) {
+                out.push((
+                    format!("{lit:?} looks like text a person reads; use t(\"key\")"),
+                    line,
+                ));
+            }
+        }
+        i = end + 1;
+    }
+    out
+}
+
 /// Whether byte `i` sits inside a quoted string on its line.
 fn in_string(line: &[u8], i: usize) -> bool {
     let mut quote = None;
@@ -788,7 +863,13 @@ fn locale_keys_are_complete_and_consistent() {
         }
         let src = fs::read_to_string(&file).unwrap_or_default();
         let (uses, misuse) = ts_uses(&src);
-        for (p, line) in misuse.into_iter().chain(ts_hardcoded(&src)) {
+        // Mock data stands in for what people typed; it is not the admin's own text.
+        let words = if at.contains("/mock") {
+            Vec::new()
+        } else {
+            ts_word_literals(&src)
+        };
+        for (p, line) in misuse.into_iter().chain(ts_hardcoded(&src)).chain(words) {
             problems.push(format!("{at}:{line}: {p}"));
         }
         check_template(&uses, &at, core.get("en"), "locales/en.toml", &mut problems);
@@ -929,6 +1010,23 @@ fn ts_scanner_rejects_text_that_bypasses_t() {
         import { t } from \"./i18n\"; const at = { title: x };";
     let got: Vec<usize> = ts_hardcoded(src).iter().map(|(_, l)| *l).collect();
     assert_eq!(got, [1, 2, 3, 3, 4, 4, 7], "{:?}", ts_hardcoded(src));
+}
+
+#[test]
+fn ts_scanner_rejects_word_literals_that_are_text() {
+    let src = "const mods = [\"Ctrl\", \"Alt\"];\n\
+        const label = mac ? \"\\u2318\" : \"Load more\";\n\
+        if (e.key === \"Enter\" || e.key !== 'Tab') go();\n\
+        switch (k) { case \"Escape\": break; }\n\
+        const names = { Enter: \"x\", \"Tab\": 1 };\n\
+        const binding = { key: \"Enter\", run };\n\
+        if ([\"Shift\", \"Meta\"].includes(e.key)) skip();\n\
+        if (types.includes(\"Files\")) drop();\n\
+        const keys = [\"Tab\"]; // key name, not text\n\
+        const ok = [\"mod-b\", \"ArrowUp\", \"AbortError\", \"a b\"];\n\
+        h(\"p\", {}, \"Late\");";
+    let got: Vec<usize> = ts_word_literals(src).iter().map(|(_, l)| *l).collect();
+    assert_eq!(got, [1, 1, 2, 11], "{:?}", ts_word_literals(src));
 }
 
 #[test]
