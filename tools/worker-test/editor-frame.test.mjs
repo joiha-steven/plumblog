@@ -176,6 +176,9 @@ for (const width of [768, 1440]) {
         await route.continue();
       });
       await page.addInitScript(() => {
+        // Linux has no Arial, so the face behind Inter-fallback fails to load there and load() of
+        // the whole --read list rejects at once; make it fail here too.
+        document.fonts.add(new FontFace("Inter-fallback", 'local("No Such Font 0")'));
         window.__shifts = [];
         new PerformanceObserver((l) => window.__shifts.push(...l.getEntries().map((e) => e.value))).observe({ type: "layout-shift", buffered: true });
         new MutationObserver(() => {

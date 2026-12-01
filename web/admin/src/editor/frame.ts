@@ -55,7 +55,9 @@ export async function openEditor(c: Ctx): Promise<void> {
   // loading takes the fallback's width and jumps when it lands (font-display: optional swaps it in
   // within 100 ms of first use). A new post paints before the face on a slow line: wait for it,
   // a second at most. Already in (a post, usually): no wait.
-  const face = getComputedStyle(document.documentElement).getPropertyValue("--read");
+  // The first family only: load() of the whole list rejects at once when any face in it fails,
+  // and Inter-fallback (local Arial) fails wherever Arial is not installed (Linux).
+  const face = getComputedStyle(document.documentElement).getPropertyValue("--read").split(",")[0];
   await Promise.race([document.fonts?.load(`1em ${face}`).catch(() => undefined), new Promise((r) => setTimeout(r, 1000))]);
   if (!c.live()) return;
   const frame = drawFrame(c.root, post, c.lang, await local);
