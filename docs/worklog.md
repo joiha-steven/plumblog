@@ -9,6 +9,12 @@ Done:
 - **Reader table of contents.** The spring TOC hangs from one 2px rule on the left; rows are
   flat nav items like the menu's, and the hovered or focused row lights its piece of the rule in
   the accent. Nested headings indent inside the rule. Second reader polish PR.
+- **Two tabs on one new-post URL make one post (#259).** The flaky editor-sync test was an app
+  race: a tab whose sync fired on text its local save had not stored yet (late sync start, slow
+  storage) created a second post after the other tab's create, and a create between the other
+  tab's answer and its draft move got a fresh `client_id`. Now no create is sent from a key that
+  already moved, and the `client_id` is kept until the draft has moved. Both windows are forced
+  in `sync.test.mjs` (failed before, pass after).
 - **Empty media library (#282).** From 1100 px the details column of an empty library now says
   what it is for instead of standing blank; the first upload moves nothing (layout shift 0, was
   0.0015 from the drop hint below the empty state) and keeps the grid's width. Worker tests also
