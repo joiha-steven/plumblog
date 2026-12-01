@@ -11,6 +11,17 @@ Done:
   duplicate lines, list indent, save, publish, preview, jump to heading, focus, and find and
   replace in its own lazy chunk. Typing `*` over a selection now wraps it instead of deleting it.
   Decision `2026-12-01-editor-shortcuts`.
+- **Two tabs on one new-post URL make one post (#259).** The flaky editor-sync test was an app
+  race: a tab whose sync fired on text its local save had not stored yet (late sync start, slow
+  storage) created a second post after the other tab's create, and a create between the other
+  tab's answer and its draft move got a fresh `client_id`. Now no create is sent from a key that
+  already moved, and the `client_id` is kept until the draft has moved. Both windows are forced
+  in `sync.test.mjs` (failed before, pass after).
+- **Empty media library (#282).** From 1100 px the details column of an empty library now says
+  what it is for instead of standing blank; the first upload moves nothing (layout shift 0, was
+  0.0015 from the drop hint below the empty state) and keeps the grid's width. Worker tests also
+  measure a duplicate upload of a picture used in posts (its "used in" chips). ARCHITECTURE's
+  list of what a reader request may write now names the seen marker and the edge cache entry.
 - **Reader header and controls.** The spring header is one 64px row at every width, ruled off like
   the footer: name, search, light/dark, menu. The menu holds the index pages and a language
   submenu; it opens without JS. Every reader control now follows the admin design language
