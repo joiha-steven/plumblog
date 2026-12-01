@@ -62,6 +62,7 @@ codes! {
     OriginChangeUnconfirmed => "setup.origin_change_unconfirmed",
     MigrationRestorePending => "setup.migration_restore_pending",
     CountTriggersMissing => "setup.count_triggers_missing",
+    ListingTriggersMissing => "setup.listing_triggers_missing",
     DatabaseForeign => "setup.database_foreign",
     TurnstileAmbiguous => "setup.turnstile_ambiguous",
     NotSetUp => "deploy.not_set_up",

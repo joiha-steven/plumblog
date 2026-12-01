@@ -167,7 +167,10 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::CommentRateLimited
         | ErrorCode::RateLimited
         | ErrorCode::UploadQuota
-        | ErrorCode::DailyWriteLimit => 429,
+        | ErrorCode::DailyWriteLimit
+        | ErrorCode::LanguagesOverBudget
+        | ErrorCode::LanguagesOverD1
+        | ErrorCode::LanguagesOverReads => 429,
         // The pages.* codes are only ever logged; 500 if an API answer ever carries one.
         ErrorCode::Storage
         | ErrorCode::Internal
@@ -222,7 +225,10 @@ fn retry_after(e: &Error) -> Option<i64> {
             let at = e.numbers.iter().find(|(n, _)| *n == "resets_at");
             Some(wait_until(at.map_or(0, |(_, ms)| *ms), now_ms()))
         }
-        ErrorCode::DailyWriteLimit => {
+        // The language refusals carry `resets_at` only when waiting for the day helps.
+        ErrorCode::DailyWriteLimit
+        | ErrorCode::LanguagesOverBudget
+        | ErrorCode::LanguagesOverD1 => {
             let resets_at = e.numbers.iter().find(|(k, _)| *k == "resets_at")?.1;
             let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX);
             Some(((resets_at - now).max(0) + 999) / 1000).map(|s| s.max(1))

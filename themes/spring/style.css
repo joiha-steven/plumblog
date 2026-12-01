@@ -81,6 +81,12 @@ img { max-width: 100%; height: auto; }
 /* Metadata: quiet, normal case, tabular digits; items separated by a middle dot. */
 .meta { margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; }
 .meta > * + *::before { content: "\00b7"; margin: 0 .5em; }
+/* Inline and box-less in height (border and padding do not grow a line box), so a badge never moves the rows. */
+.lang-badge { padding: 0 var(--s-1); border: 1px solid currentColor; border-radius: var(--r-sm); font-size: var(--t-xs); }
+/* The meta separator is drawn inside each item; a bordered badge would box it, so the badge
+   takes a gap instead. */
+.meta > .lang-badge { margin-inline-start: .5em; }
+.meta > .lang-badge::before { content: none; }
 
 /* Site header: one 64px row at every width, ruled off from the page like the footer: the name,
    then search, light/dark and the menu. Menu items, the index pages and the languages live in the
@@ -407,16 +413,19 @@ textarea.field { resize: vertical; line-height: 1.55; }
 /* --- reader: table of contents --- */
 /* Block gap is 2.5em, the post header's own (running-text rhythm stays in em); control padding uses --s-*. */
 /* Quiet and inline between the post header and the body; never in the margin, so it cannot meet a sidenote. */
-.toc { margin: 0 0 2.5em; font: var(--t-xs)/1.6 var(--mono); letter-spacing: 0; color: var(--c-text-2); }
+/* One 2px rule on the left holds the list; rows are flat nav items (menu states) whose marker lights
+   the rule under them, and nested rows indent their text, not the rule, so the line stays unbroken. */
+.toc { margin: 0 0 2.5em; font: var(--t-xs)/1.5 var(--mono); letter-spacing: 0; color: var(--c-text-2); }
 .toc h2 { margin: 0 0 var(--s-2); font: inherit; color: var(--c-text); letter-spacing: 0; }
 .toc ol { margin: 0; padding: 0; list-style: none; }
-.toc ol ol { padding-left: var(--s-4); }
-/* Links keep the theme's own underline and hover (the global `a` rules); only size and hit area are set here. */
-.toc a { display: inline-block; padding-block: var(--s-1); overflow-wrap: anywhere; }
-@media (max-width: 36rem) {
-  /* The whole row is the hit area; the underline still hugs the text. */
-  .toc a { display: flex; align-items: center; min-height: var(--tap); padding-block: 0; }
-}
+.toc > ol { border-left: 2px solid var(--c-rule); }
+.toc a { position: relative; display: flex; align-items: center; min-height: var(--ctl); padding: var(--s-1) var(--s-3); border-radius: 0 var(--r-item) var(--r-item) 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; transition: color var(--dur-state) ease-out, background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.toc ol ol a { padding-left: calc(var(--s-3) + var(--s-4)); }
+.toc a::before { content: ""; position: absolute; left: -2px; top: var(--s-1); bottom: var(--s-1); width: 2px; border-radius: 1px; background: transparent; transition: background-color var(--dur-state) ease-out; }
+.toc a:hover { color: var(--c-text); background: var(--tint-hover); }
+.toc a:hover::before, .toc a:focus-visible::before { background: var(--c-accent); }
+.toc a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
+.toc a:focus-visible { outline-offset: -2px; }
 
 /* --- reader: index pages and related posts --- */
 .index-list { margin: 0 0 var(--space); padding: 0; list-style: none; }

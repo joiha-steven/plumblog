@@ -1888,6 +1888,24 @@ fn deploy_stops_when_count_triggers_are_missing() {
     );
 }
 
+/// Same for the reader listing triggers of migration 0019.
+#[test]
+fn deploy_stops_when_listing_triggers_are_missing() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec("db-1", "DROP TRIGGER listing_row_update;");
+    let skip = fake.requests().len();
+    let r = deploy(&fake, &dir, &bundle);
+    assert_eq!(code(&r), Code::ListingTriggersMissing);
+    let e = r.result.as_ref().unwrap_err();
+    assert!(e.message.contains("listing_row_update"), "{}", e.message);
+    assert!(
+        calls(&fake.requests(), skip)
+            .iter()
+            .all(|c| !c.ends_with("/versions")),
+        "no code uploaded"
+    );
+}
+
 /// Keys under `plugins/on/` in the site's bucket.
 pub(crate) fn plugin_markers(fake: &Fake) -> Vec<String> {
     let prefix = format!("{}/plugins/on/", crate::backup::BUCKET);

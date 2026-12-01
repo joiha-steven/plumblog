@@ -235,6 +235,34 @@ impl TaxonomyStore for D1Store {
                      WHERE id IN (SELECT post_id FROM post_tags WHERE tag_id = ?)",
                     std::slice::from_ref(&f),
                 )?,
+                // The reader listings (migration 0019) move as a set before the links do: each
+                // of `from`'s tag rows becomes `into`'s unless that one exists, then `into`'s
+                // counters are recounted once. The links below then find their rows in place,
+                // and the tag's delete drops what is left of `from` at once; per link, the
+                // triggers would write a row and a counter each way.
+                self.stmt(
+                    "merge_tags_listing",
+                    "UPDATE tag_listing SET tag_id = ?2 WHERE tag_id = ?1 AND lang IN \
+                     (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0) \
+                     AND NOT EXISTS (SELECT 1 FROM tag_listing t WHERE t.grp = tag_listing.grp \
+                     AND t.lang = tag_listing.lang AND t.tag_id = ?2)",
+                    &[f.clone(), i.clone()],
+                )?,
+                self.stmt(
+                    "merge_tags_listing_count",
+                    "INSERT INTO listing_counts (kind, lang, key_id, entries, native) \
+                     SELECT 'tag', c.lang, ?1, \
+                     (SELECT COUNT(*) FROM tag_listing t WHERE t.lang = c.lang AND t.tag_id = ?1), \
+                     (SELECT COALESCE(SUM(t.native), 0) FROM tag_listing t \
+                      WHERE t.lang = c.lang AND t.tag_id = ?1) \
+                     FROM listing_counts c WHERE c.kind = 'home' AND c.key_id = 0 \
+                     AND EXISTS (SELECT 1 FROM tag_listing t WHERE t.lang = c.lang \
+                     AND t.tag_id = ?1) \
+                     ON CONFLICT (kind, lang, key_id) DO UPDATE SET entries = excluded.entries, \
+                     native = excluded.native \
+                     WHERE entries IS NOT excluded.entries OR native IS NOT excluded.native",
+                    std::slice::from_ref(&i),
+                )?,
                 // A post that has both keeps its one link to `into`.
                 self.stmt(
                     "merge_tags_links",

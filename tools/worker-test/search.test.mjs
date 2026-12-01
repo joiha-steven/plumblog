@@ -87,7 +87,8 @@ test("results link to pages that exist, newest first", async () => {
 });
 
 // Search is per language, like the homes: the sample site lists en and vi, and its one vi
-// post ("Bai viet dau tien": "cong cu" = tools) is only found under /vi/search.
+// post ("Bai viet dau tien": "cong cu" = tools, a translation of first-post) is only found
+// under /vi/search; an en post with no vi version is found under /vi/search too.
 const searchAt = async (path, q) => {
   const res = await fetch(`${worker.url}${path}?q=${encodeURIComponent(q)}`, { redirect: "manual" });
   return { res, html: await res.text() };
@@ -100,8 +101,9 @@ test("a Vietnamese phrase is found at /vi/search and not at /search", async () =
     assert.deepEqual(hits(vi.html), ["/vi/bai-viet-dau-tien"], q);
     assert.deepEqual(hits((await search(q)).html), [], `${q} at /search`);
   }
-  // And the other way round: an English word does not appear in the Vietnamese results.
-  assert.deepEqual(hits((await searchAt("/vi/search", "tools")).html), []);
+  // The other way round: first-post ("tools") is bai-viet-dau-tien in vi, so it is not a vi
+  // result; why-small-tools has no vi version and stands for its group.
+  assert.deepEqual(hits((await searchAt("/vi/search", "tools")).html), ["/why-small-tools"]);
   assert.ok(hits((await search("tools")).html).includes("/why-small-tools"));
 });
 

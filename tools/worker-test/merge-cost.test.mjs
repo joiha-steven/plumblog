@@ -74,17 +74,22 @@ async function mergeCost(src, into) {
   return { statements: Number(lines[0][1]), rows: Number(lines[0][2]), parts: lines[0][3] };
 }
 
-// Measured on local D1 (miniflare, SQLite): 0 posts 1 row, 100 posts 528, 2,000 posts 10,408, about
-// 5.2 per post: 1 version bump, 4 per new link (row + `post_tags_tag` entry, and the counter
+// Measured on local D1 (miniflare, SQLite): 0 posts 1 row, 100 posts 894, 2,000 posts 17,614, about
+// 8.8 per post: 1 version bump, 4 per new link (row + `post_tags_tag` entry, and the counter
 // trigger of migration 0016 raising the target's `tag_counts` row + its `tag_counts_lang` entry;
 // posts that already carry the target add none), 1 per cascaded link delete (its counter
 // decrement matches nothing: the source's counter rows go by cascade first, 1 each), plus the tag
-// row and 4 redirect rows. Before the counters (#247) it was 366 and 7,206. Bounds are measured
-// + ~5%. Real D1 bills a deleted row once too, index entries aside (PR #247's drill).
+// row and 4 redirect rows; and migration 0019's reader listings: each post here is alone in its
+// group, so it lists in both site languages, and each of the source's tag rows moves to the target
+// (2 per language: the row and its `tag_listing_page` entry, `merge_tags_listing`), or is deleted
+// when the post has both (1 per language). Before 0019 it was 528 and 10,408 (per-row triggers
+// alone, without the merge's set move, 35,208); before the counters (#247) 366 and 7,206.
+// Bounds are measured + ~5%. Real D1 bills a deleted row once too, index entries aside (PR #247's
+// drill).
 const CASES = [
   { n: 0, max: 5 },
-  { n: 100, max: 555 },
-  { n: 2000, max: 10900 },
+  { n: 100, max: 940 },
+  { n: 2000, max: 18500 },
 ];
 
 for (const [k, { n, max }] of CASES.entries()) {

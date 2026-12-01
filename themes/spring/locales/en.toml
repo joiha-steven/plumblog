@@ -154,6 +154,20 @@ ko = "한국어"
 zh = "中文"
 ru = "Русский"
 
+# short label of a post in another language, in listings
+[lang_short]
+en = "EN"
+vi = "VI"
+fr = "FR"
+de = "DE"
+es = "ES"
+pt = "PT"
+it = "IT"
+ja = "JA"
+ko = "KO"
+zh = "ZH"
+ru = "RU"
+
 [switcher]
 label = "Languages"
 not_translated = "Not translated into {language} yet. Showing the original."

@@ -246,9 +246,23 @@ function explain(e: ApiError, image = false): string {
       return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
       return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
+    case "settings.languages_over_d1":
+    case "settings.languages_over_budget":
+      return languagesText(e);
+    case "settings.languages_over_reads":
+      return t("admin.settings.err_languages_over_reads", { rows: (e.estimated_reads ?? 0).toLocaleString(lang()), limit: (e.limit_reads ?? 1_000_000).toLocaleString(lang()) });
     default:
       return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }
+}
+
+/** A refused change of site languages, with its numbers; without `resets_at` the change needs more than a whole free day. */
+function languagesText(e: ApiError): string {
+  const n = (v: number | undefined): string => (v ?? 0).toLocaleString(lang());
+  const args = { rows: n(e.estimated_rows), limit: n(e.limit_rows), left: n(e.left_rows) };
+  if (e.resets_at === undefined) return t("admin.settings.err_languages_over_d1_never", args);
+  const time = new Date(e.resets_at).toLocaleTimeString(lang(), { hour: "numeric", minute: "2-digit" });
+  return e.code === "settings.languages_over_d1" ? t("admin.settings.err_languages_over_d1", { ...args, time }) : t("admin.settings.err_languages_over_budget", { ...args, time });
 }
 
 function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean): HTMLElement {
