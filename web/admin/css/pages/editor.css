@@ -134,10 +134,10 @@
 .jump .lv3 { padding-inline-start: var(--sp-24); }
 .jump .lv4, .jump .lv5, .jump .lv6 { padding-inline-start: var(--sp-32); }
 .jump-none { margin: 0; padding: var(--sp-8) var(--sp-12); color: var(--muted); font: var(--type-small); }
-/* Find and replace (editor/find.ts): the admin's own panel above the text, two rows and the options. */
+/* Find and replace (editor/find.ts): the admin's own panel above the text, two rows and the options. A bar like the toolbar: strong line and the lift shadow, so the text scrolls under an edge. Bottom padding: what the option labels (--ctl tall) leave below the boxes is topped up to the top gap. */
 .cm-panels { background: var(--paper) !important; color: var(--text) !important; }
-.cm-panels-top { border-bottom: 1px solid var(--line) !important; }
-.findbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-8); padding: var(--sp-12) 0; font-family: var(--ui); }
+.cm-panels-top { border-bottom: 1px solid var(--line-strong) !important; box-shadow: var(--sh-lift); }
+.findbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-8); padding: var(--sp-12) 0 max(0px, calc(var(--sp-12) - (var(--ctl) - var(--tick)) / 2)); font-family: var(--ui); }
 .find-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); }
 .find-field { min-width: 0; }
 .find-count { flex: none; font: var(--type-meta); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
