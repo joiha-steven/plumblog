@@ -1,2 +1,0 @@
-/* About 58 characters per line: for short posts and a tight look. */
-:root { --measure: calc(28 * var(--fs)); }

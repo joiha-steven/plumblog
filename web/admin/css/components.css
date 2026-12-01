@@ -177,10 +177,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Four labelled keys with counts ("999+") do not fit a phone: secondary counts (`.n.n-opt`) drop there, and `.seg.snug` trims the key padding on the narrowest screens so the rest stays inside its key. */
 @media (max-width: 479px) { .seg .n-opt { display: none; } }
 @media (max-width: 379px) { .seg.snug button { padding-inline: var(--sp-8); } }
-/* A picker with more keys than a phone has room for (one per plugin) wraps instead of squeezing them: each key keeps its whole label, and its rounded box follows the key height (26 px keys, 44 px on touch). */
-.seg.wrap { flex-wrap: wrap; border-radius: var(--r-16); }
+/* A picker with more keys than a phone has room for (one per plugin) wraps instead of squeezing them. A wrapped track looks cramped (keys touch its edge, rows sit 2 px apart), so the keys become separate chips and the well box goes. */
+.seg.wrap { flex-wrap: wrap; padding: 0; gap: var(--sp-8); background: none; border: 0; box-shadow: none; border-radius: 0; }
 .seg.wrap button { flex: none; }
-@media (pointer: coarse), (max-width: 599px) { .seg.wrap { border-radius: var(--r-22); } }
+.seg.wrap button:not([aria-pressed="true"], .is-sel) { border-color: var(--line); background-color: var(--well); }
 /* Switch: a recessed round slot with a round knob; when on, the slot lights up. */
 /* An off switch is identified by its outline alone (knob and track are near the surface), so the outline is --sw-edge, at least 3:1 on every surface (scripts/check-admin-contrast). */
 .sw { appearance: none; margin: 0; width: var(--sw-w); height: var(--sw-h); flex: none; border-radius: var(--r-pill); border: 1px solid var(--sw-edge); background-color: var(--well); --raise: var(--sh-well); cursor: pointer; }

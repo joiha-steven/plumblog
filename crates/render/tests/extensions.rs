@@ -5,7 +5,9 @@ mod common;
 
 use common::{Runtime, runtime};
 use plumblog_markdown::Rendered;
-use plumblog_render::{Body, PageInfo, Plugin, Post, Site, Theme};
+use plumblog_render::{
+    Body, Image, ImageSource, ImageVariant, PageInfo, Plugin, Post, PostImage, Site, Theme,
+};
 use std::path::Path;
 
 fn dir_files(root: &Path) -> Vec<(String, String)> {
@@ -478,28 +480,200 @@ fn bad_theme_option_declarations_fail_at_load() {
     }
 }
 
-#[test]
-fn a_plugin_choice_cannot_set_sizes() {
-    let files = edit(&hello(), "plugin.toml", |t| {
+const COL_SIZES: &str = "(min-width: calc({value}px + 4rem)) {value}px, calc(100vw - 2rem)";
+
+/// A number option `col` that writes `--measure` and the images' `sizes`; `decl` replaces
+/// the declaration's tail so a test can break one key.
+fn col_files(decl: &str) -> Vec<(String, String)> {
+    let mut files = edit(&spring(), "theme.toml", |t| {
         format!(
-            "{t}\n[options.pick]\ntype = \"choice\"\nlabel = \"options.greeting\"\ndefault = \"a\"\nchoices = [{{ value = \"a\", label = \"options.greeting\", sizes = \"100vw\" }}]\n"
+            "{t}\n[options.col]\ntype = \"number\"\nlabel = \"options.excerpt_words\"\n{decl}\n"
         )
     });
-    let err = plugin(&files).err().unwrap_or_default();
-    assert!(err.contains("plugin choices cannot set sizes"), "{err}");
+    files.push(("styles/col.css".into(), ":root{--measure:{value}px}".into()));
+    files
+}
+
+fn col_ok() -> String {
+    format!(
+        "min = 480\nmax = 1280\nstep = 1\ndefault = 608\ncss = \"styles/col.css\"\nsizes = \"{COL_SIZES}\""
+    )
+}
+
+fn col_theme() -> Theme {
+    theme_with(&col_files(&col_ok()), Vec::new()).unwrap()
+}
+
+/// The `sizes` of the body image and of the cover, from a post page with both.
+fn image_sizes_in(theme: &Theme) -> (String, String) {
+    let mut p = sample_post();
+    p.body.html =
+        "<p><img src=\"/media/3/cat.jpg\" alt=\"Cat\" loading=\"lazy\" decoding=\"async\"></p>"
+            .into();
+    p.media.insert(
+        3,
+        PostImage {
+            name: "cat.jpg".into(),
+            width: 1200,
+            height: 800,
+            variants: vec![ImageVariant {
+                name: "480-a.avif".into(),
+                mime: "image/avif".into(),
+                width: 480,
+            }],
+        },
+    );
+    p.cover = Some(Image {
+        src: "/media/9/cover.jpg".into(),
+        srcset: None,
+        width: 1600,
+        height: 900,
+        alt: "Cover".into(),
+        sources: vec![ImageSource {
+            mime: "image/avif".into(),
+            srcset: "/media/9/480-a.avif 480w".into(),
+        }],
+    });
+    let html = theme
+        .render(
+            &site(),
+            &PageInfo {
+                lang: "en".into(),
+                canonical: "https://example.com/hello".into(),
+                origin: "https://example.com".into(),
+            },
+            &Body::Post {
+                post: &p,
+                prev: None,
+                next: None,
+                comments: None,
+            },
+        )
+        .unwrap();
+    let sizes_of = |id: &str| {
+        let tag = html
+            .split("<source")
+            .skip(1)
+            .find(|s| s.contains(&format!("srcset=\"/media/{id}/")))
+            .unwrap_or_else(|| panic!("no source for media {id}"));
+        let tag = tag.split('>').next().unwrap();
+        let rest = tag.split(" sizes=\"").nth(1).unwrap();
+        rest.split('"').next().unwrap().to_owned()
+    };
+    (sizes_of("3"), sizes_of("9"))
 }
 
 #[test]
-fn a_blank_choice_sizes_does_not_load() {
-    let files = edit(&spring(), "theme.toml", |t| {
-        t.replacen(
-            "{ value = \"book\"",
-            "{ sizes = \"  \", value = \"book\"",
-            1,
-        )
-    });
+fn a_number_option_writes_its_css_after_the_style_and_fills_the_sizes() {
+    let theme = col_theme();
+    let (on, problems) = theme.with_options(&[s("col", "900")], &[]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let css = on.css();
+    let at = css.find("--measure:900px").expect("width css emitted");
+    assert!(!css.contains("{value}"), "every placeholder filled");
+    // Last of all (no plugin here) and after the chosen style's rules (writer.css), so the
+    // width wins over any `--measure` a style sets.
+    let writer = css.find("main{--row-gap:").expect("writer style present");
+    assert!(writer < at, "width css comes after the style");
+    assert!(css.ends_with(":root{--measure:900px}"), "{css}");
+    let want = "(min-width: calc(900px + 4rem)) 900px, calc(100vw - 2rem)";
+    assert_eq!(image_sizes_in(&on), (want.to_owned(), want.to_owned()));
+}
+
+#[test]
+fn a_number_at_its_default_or_unset_changes_nothing() {
+    let theme = col_theme();
+    let bare = theme_with(&spring(), Vec::new()).unwrap();
+    for stored in [vec![], vec![s("col", "608")], vec![s("col", "608.0")]] {
+        let (on, problems) = theme.with_options(&stored, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(on.css(), bare.css(), "{stored:?}");
+        assert_eq!(image_sizes_in(&on), image_sizes_in(&bare), "{stored:?}");
+        assert_eq!(post_html(&on, "en"), post_html(&bare, "en"), "{stored:?}");
+    }
+}
+
+#[test]
+fn a_number_that_does_not_fit_uses_the_default_and_is_reported() {
+    let theme = col_theme();
+    let bare = theme_with(&spring(), Vec::new()).unwrap();
+    for bad in ["479", "1281", "600.5", "\"wide\""] {
+        let (on, problems) = theme.with_options(&[s("col", bad)], &[]);
+        assert_eq!(problems.len(), 1, "{bad}: {problems:?}");
+        assert!(
+            problems[0].contains("option.invalid owner=theme:spring key=col"),
+            "{problems:?}"
+        );
+        assert_eq!(on.css(), bare.css(), "{bad}");
+        assert_eq!(image_sizes_in(&on), image_sizes_in(&bare), "{bad}");
+    }
+}
+
+#[test]
+fn a_number_with_a_stylesheet_or_sizes_must_be_a_checked_whole_range() {
+    let ok = col_ok();
+    let cases = [
+        (ok.replace("min = 480\n", ""), "min and max"),
+        (ok.replace("max = 1280\n", ""), "min and max"),
+        (ok.replace("min = 480", "min = 480.5"), "whole"),
+        (ok.replace("step = 1", "step = 0.5"), "whole"),
+        (ok.replace(COL_SIZES, "  "), "empty sizes"),
+        (
+            ok.replace(COL_SIZES, "calc(100vw - 2rem)"),
+            "sizes must contain {value}",
+        ),
+        (ok.replace("styles/col.css", "../col.css"), "col.css"),
+    ];
+    for (decl, want) in cases {
+        let err = theme_with(&col_files(&decl), Vec::new())
+            .err()
+            .unwrap_or_default();
+        assert!(err.contains(want), "{decl:?}: want {want:?} in {err:?}");
+    }
+    // sizes alone, without a stylesheet, is fine; so is css alone.
+    let sizes_only = ok.replace("css = \"styles/col.css\"\n", "");
+    assert!(theme_with(&col_files(&sizes_only), Vec::new()).is_ok());
+}
+
+#[test]
+fn a_number_stylesheet_without_the_placeholder_does_not_load() {
+    let mut files = col_files(&col_ok());
+    files.retain(|(p, _)| p != "styles/col.css");
+    files.push(("styles/col.css".into(), ":root{--measure:600px}".into()));
     let err = theme_with(&files, Vec::new()).err().unwrap_or_default();
-    assert!(err.contains("choice \"book\" has an empty sizes"), "{err}");
+    assert!(err.contains("{value}"), "{err}");
+}
+
+#[test]
+fn the_placeholder_survives_minifying_after_a_space() {
+    let mut files = col_files(&col_ok());
+    files.retain(|(p, _)| p != "styles/col.css");
+    files.push((
+        "styles/col.css".into(),
+        "/* c */ .a { margin: 0 {value}px; width: calc({value}px - 1rem) }".into(),
+    ));
+    let (on, _) = theme_with(&files, Vec::new())
+        .unwrap()
+        .with_options(&[s("col", "700")], &[]);
+    assert!(
+        on.css()
+            .contains(".a{margin:0 700px;width:calc(700px - 1rem)}"),
+        "{}",
+        on.css()
+    );
+}
+
+#[test]
+fn a_plugin_number_cannot_set_css_or_sizes() {
+    for key in ["css = \"assets/hello.css\"", "sizes = \"{value}px\""] {
+        let files = edit(&hello(), "plugin.toml", |t| {
+            format!(
+                "{t}\n[options.col]\ntype = \"number\"\nlabel = \"options.greeting\"\nmin = 1\nmax = 9\ndefault = 2\n{key}\n"
+            )
+        });
+        let err = plugin(&files).err().unwrap_or_default();
+        assert!(err.contains("plugin numbers cannot set"), "{key}: {err}");
+    }
 }
 
 #[test]

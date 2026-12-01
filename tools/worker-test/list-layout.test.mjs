@@ -95,7 +95,7 @@ for (const style of ["writer"]) {
 }
 
 // Site width moves the whole frame: the date column hangs into the margin, so a wider column must
-// still leave it on screen (and the rows aligned) at desktop widths.
+// still leave it on screen (and the rows aligned) at desktop widths. The default is 608px.
 // The frame's width at 1440px, to prove the PUT changed something.
 async function frameWidth() {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -107,13 +107,13 @@ async function frameWidth() {
   }
 }
 
-for (const value of ["narrow", "wide"]) {
+for (const value of [480, 1280]) {
   test(`width ${value}: the date column stays on screen and rows stay aligned`, async () => {
     const standard = await frameWidth();
     await api("PUT", "/themes/spring/options/width", { value });
     try {
       const now = await frameWidth();
-      assert.ok(value === "narrow" ? now < standard : now > standard, `${value}: frame ${now}px vs standard ${standard}px`);
+      assert.ok(value < 608 ? now < standard : now > standard, `${value}: frame ${now}px vs default ${standard}px`);
       const problems = [];
       for (const width of [1024, 1440]) {
         for (const r of await measure(width)) {
@@ -125,7 +125,163 @@ for (const value of ["narrow", "wide"]) {
       }
       assert.deepEqual(problems, []);
     } finally {
-      await api("PUT", "/themes/spring/options/width", { value: "standard" });
+      await api("PUT", "/themes/spring/options/width", { value: 608 });
     }
   });
 }
+
+// The header is one row at every width, phones included, with three languages and a long site
+// name: the name ends in an ellipsis instead of wrapping, nothing scrolls sideways, and every
+// button keeps a 36px key (44px on touch, and a 44px target always). The languages are a submenu in the menu, which opens without JS
+// (details/summary) and stays on screen (reader polish, header).
+test("header: one row from 320 to 1440 px; languages in the menu", async () => {
+  const name = "S\u1ed5 tay c\u1ee7a m\u1ed9t ng\u01b0\u1eddi xem tranh ch\u1eadm r\u00e3i \u1edf nh\u1eefng b\u1ea3o t\u00e0ng xa";
+  await api("PUT", "/settings/site_languages", { value: ["vi", "en", "fr"] });
+  await api("PUT", "/settings/site_title", { value: name });
+  try {
+    const problems = [];
+    for (const width of [320, 375, 768, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 700 }, javaScriptEnabled: false });
+      try {
+        await page.goto(`${worker.url}/`, { waitUntil: "networkidle" });
+        await page.evaluate(() => document.fonts.ready);
+        const row = await page.evaluate(() => {
+          const head = document.querySelector(".site-head");
+          const n = head.querySelector(".site-name");
+          const targets = [...head.querySelectorAll(".site-name, .icon-btn")].filter((e) => e.offsetParent);
+          return {
+            height: head.getBoundingClientRect().height,
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            clipped: n.scrollWidth > n.clientWidth,
+            rows: new Set(targets.map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })).size, // centres: keys are smaller than the name's line
+            buttons: targets.length - 1,
+            small: targets.filter((e) => e !== n).map((e) => e.getBoundingClientRect()).filter((r) => r.width < 36 || r.height < 36).length, // 36px keys with a mouse, 44px targets via ::after; 44px keys on touch
+          };
+        });
+        const at = `${width}px`;
+        if (row.rows !== 1) problems.push(`${at}: the header items sit on ${row.rows} rows`);
+        if (Math.round(row.height) !== 64) problems.push(`${at}: the header is ${row.height}px tall`);
+        if (row.overflow > 0) problems.push(`${at}: the page scrolls sideways by ${row.overflow}px`);
+        if (!row.clipped) problems.push(`${at}: the long name is not cut with an ellipsis`);
+        if (row.buttons !== 2) problems.push(`${at}: ${row.buttons} header buttons without JS (search, menu)`);
+        if (row.small) problems.push(`${at}: ${row.small} header buttons under 36px`);
+        await page.click(".menu > summary");
+        await page.click(".menu-sub > summary");
+        const menu = await page.evaluate(() => {
+          const p = document.querySelector(".menu-panel").getBoundingClientRect();
+          const langs = [...document.querySelectorAll(".menu-sub .langs > *")].filter((e) => e.offsetParent);
+          return { left: p.left, right: innerWidth - p.right, langs: langs.length, current: langs.filter((e) => e.getAttribute("aria-current")).length };
+        });
+        if (menu.left < 16 || menu.right < 16) problems.push(`${at}: the menu panel is ${menu.left}px / ${menu.right}px from the edges`);
+        if (menu.langs !== 3 || menu.current !== 1) problems.push(`${at}: the language submenu shows ${menu.langs} languages, ${menu.current} current`);
+      } finally {
+        await page.close();
+      }
+    }
+    assert.deepEqual(problems, []);
+  } finally {
+    await api("PUT", "/settings/site_title", { value: "Plum" });
+    await api("PUT", "/settings/site_languages", { value: ["vi"] });
+  }
+});
+
+// With JS: the keyboard opens and closes the menu, Esc gives focus back to the button, an outside
+// click closes it, and the menu and the search panel are never open together.
+test("header menu: keyboard, Esc, outside click, one popover at a time", async () => {
+  await api("PUT", "/settings/site_languages", { value: ["vi", "en"] });
+  const page = await browser.newPage({ viewport: { width: 768, height: 700 } });
+  // 768: on phones the search panel covers the header, as designed.
+  try {
+    await page.goto(`${worker.url}/`, { waitUntil: "networkidle" });
+    const state = () => page.evaluate(() => ({
+      menu: document.querySelector(".menu").open,
+      search: !document.getElementById("search_panel").hidden,
+      focus: document.activeElement.matches(".menu > summary"),
+    }));
+    await page.focus(".menu > summary");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await state(), { menu: true, search: false, focus: true }, "Enter opens");
+    await page.keyboard.press("Tab");
+    const first = await page.evaluate(() => document.activeElement.closest(".menu-panel") !== null);
+    assert.ok(first, "Tab moves into the panel");
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await state(), { menu: false, search: false, focus: true }, "Esc closes, focus on the button");
+    await page.keyboard.press(" ");
+    assert.equal((await state()).menu, true, "Space opens");
+    await page.mouse.click(10, 600);
+    assert.equal((await state()).menu, false, "a click outside closes");
+    await page.click(".menu > summary");
+    await page.click(".search-open");
+    assert.deepEqual(await state(), { menu: false, search: true, focus: false }, "search closes the menu");
+    await page.click(".menu > summary");
+    const s = await state();
+    assert.deepEqual(s, { menu: true, search: false, focus: true }, "the menu closes search; focus stays on the menu button");
+  } finally {
+    await page.close();
+    await api("PUT", "/settings/site_languages", { value: ["vi"] });
+  }
+});
+
+// Sidenotes float into the right margin from 76rem, sized by the room beside the column. A wide
+// column leaves too little, so they must fall back to the inline toggles instead of overlapping
+// the text. Last: its post joins the home list the tests above count.
+test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1280 on 1440", async () => {
+  await api("POST", "/posts", {
+    lang: "vi", slug: "notes", status: "published", published_at: Date.UTC(2025, 1, 1, 12),
+    title: "Notes", excerpt: "Notes.",
+    markdown: "First claim.[^1] Words around it to fill a line or two of the column.\n\nSecond claim.[^2] More words.\n\n[^1]: The first note, long enough to wrap onto a second line in the margin.\n[^2]: The second note.",
+  });
+  async function notes() {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await page.goto(`${worker.url}/notes`, { waitUntil: "networkidle" });
+      await page.waitForSelector(".has-sidenotes");
+      const read = () =>
+        page.evaluate(() => {
+          const col = document.querySelector(".prose").getBoundingClientRect();
+          return {
+            col: [col.left, col.right],
+            notes: [...document.querySelectorAll(".sidenote")].map((n) => {
+              const r = n.getBoundingClientRect();
+              return { float: getComputedStyle(n).float, shown: n.getClientRects().length > 0, left: r.left, right: r.right, width: r.width };
+            }),
+          };
+        });
+      const closed = await read();
+      // A real click where a reader would tap: the button box is 0 high (line-height 0), its
+      // hit area is the ::after around it, and margin notes turn its pointer events off.
+      const at = await page.$eval(".fnref button", (b) => {
+        const r = b.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        return { x, y, hit: document.elementFromPoint(x, y)?.closest(".fnref button") === b };
+      });
+      await page.mouse.click(at.x, at.y);
+      return { closed, hit: at.hit, opened: await read(), innerWidth: 1440 };
+    } finally {
+      await page.close();
+    }
+  }
+  try {
+    const margin = await notes();
+    assert.equal(margin.closed.notes.length, 2);
+    for (const n of margin.closed.notes) {
+      assert.ok(n.shown && n.float === "right", `608: a note is not in the margin: ${JSON.stringify(n)}`);
+      assert.ok(n.left >= margin.closed.col[1], `608: a note starts at ${n.left}px, inside the column ending at ${margin.closed.col[1]}px`);
+      assert.ok(n.right <= margin.innerWidth, `608: a note ends at ${n.right}px, off screen`);
+      assert.ok(n.width >= 160, `608: a note is ${n.width}px wide`);
+    }
+
+    await api("PUT", "/themes/spring/options/width", { value: 1280 });
+    const wide = await notes();
+    for (const n of wide.closed.notes) {
+      assert.ok(!n.shown, `1280: a closed note shows: ${JSON.stringify(n)}`);
+    }
+    assert.ok(wide.hit, "1280: the note button is not under the pointer");
+    const open = wide.opened.notes[0];
+    assert.ok(open.shown && open.float === "none", `1280: the opened note is not inline: ${JSON.stringify(open)}`);
+    const [l, r] = wide.opened.col;
+    assert.ok(open.left >= l - 0.5 && open.right <= r + 0.5, `1280: the opened note [${open.left}, ${open.right}] leaves the column [${l}, ${r}]`);
+  } finally {
+    await api("PUT", "/themes/spring/options/width", { value: 608 });
+  }
+});

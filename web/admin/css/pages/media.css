@@ -5,6 +5,8 @@
 .tile-ph { aspect-ratio: 4 / 3; margin-bottom: var(--sp-8); border-radius: var(--r-16); background: var(--field); }
 .drop.over { outline: 2px dashed var(--accent); outline-offset: calc(-1 * var(--sp-8)); }
 .drop-hint { display: flex; align-items: center; gap: var(--sp-8); margin: var(--sp-32) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-32) max(var(--gutter), env(safe-area-inset-left, 0px)); padding: var(--sp-12) var(--sp-16); border-radius: var(--r-16); border: 1px dashed var(--line-strong); }
+/* While the library is empty the drop hint sits in the body (#282), whose padding is already the gutter. */
+.media-body > .drop-hint { margin-inline: 0; }
 /* Filters and the Upload button share a row and wrap on phones. */
 .media-bar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 var(--sp-12); }
 .media-bar-f { flex: 0 1 auto; min-width: 0; max-width: 100%; }
@@ -35,7 +37,11 @@
 .del-note[hidden] { display: none; }
 .lb-next svg { rotate: 180deg; }
 /* Wide: the details column is reserved even with nothing open, so the grid never changes width (#258). */
-@media (min-width: 1100px) { .media-layout { grid-template-columns: minmax(0, 1fr) var(--insp-w); } }
+/* Its rule runs the screen's height below the header whatever the column holds (it is sticky, so it stays in view as a long grid scrolls). */
+@media (min-width: 1100px) {
+  .media-layout { grid-template-columns: minmax(0, 1fr) var(--insp-w); }
+  .inspector { min-height: calc(100dvh - var(--head-h)); }
+}
 @media (max-width: 1099px) {
   .media-layout:not(.has-sel) .inspector { display: none; }
   .media-layout.has-sel .media-main { display: none; }

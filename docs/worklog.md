@@ -13,9 +13,23 @@ Done:
   out. ARCHITECTURE says plainly that a pasted script can act as any signed-in visitor (same
   origin). Code fields are coloured as you type (CSS, HTML, and CSS/JS inside it), in a 2 KB
   chunk only Settings > Plugins loads. Decision `2026-12-01-custom-css-html`.
-- **Site width for the spring theme.** Appearance > Style now has Narrow / Standard / Wide
-  (`--measure` 28 / 32 / 36 x body size). Standard changes nothing. A choice can now carry
-  `sizes` so images are requested at the column's width. Admin form and render tests added.
+- **Empty media library (#282).** From 1100 px the details column of an empty library now says
+  what it is for instead of standing blank; the first upload moves nothing (layout shift 0, was
+  0.0015 from the drop hint below the empty state) and keeps the grid's width. Worker tests also
+  measure a duplicate upload of a picture used in posts (its "used in" chips). ARCHITECTURE's
+  list of what a reader request may write now names the seen marker and the edge cache entry.
+- **Reader header and controls.** The spring header is one 64px row at every width, ruled off like
+  the footer: name, search, light/dark, menu. The menu holds the index pages and a language
+  submenu; it opens without JS. Every reader control now follows the admin design language
+  (round icon keys, 10px buttons and fields, lift/sink/latched states, 16px popovers). First of
+  the reader polish PRs.
+- **Text column width for the spring theme.** Appearance > Style has a number field: the
+  column in px, 480 to 1280 (default 608, the old Standard). A theme number option can now
+  carry `css` and `sizes` with `{value}`, so images are requested at the column's width; the
+  default page is byte-identical. Migration 0020 maps stored Narrow / Wide to 532 / 684 and
+  drops Standard and invalid values. Where a wide column leaves no margin, the cover, list
+  dates and sidenotes stay in the column (sidenotes inline). Decision
+  `2026-12-01-number-drives-css-and-sizes`.
 - **Analytics, part 2: collection (#233, merged).** The bundled `stats` plugin puts a cookieless
   beacon on each page; `POST /_pb/hit` and feed fetches write Analytics Engine points without
   wasm or D1, only while the plugin is on (R2 marker), with a daily salt in R2 for visitors.

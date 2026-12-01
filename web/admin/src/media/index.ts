@@ -49,6 +49,10 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   let scrolled = 0;
   /** The "drop pictures here" line, for those who may upload. */
   let hint: HTMLElement | undefined;
+  /** The "Make sizes" panel, mounted right after `tail` (hidden while it has nothing to say). */
+  let sizes: HTMLElement | undefined;
+  /** The body shows an empty state (none at all, or none for this filter). */
+  let emptyView = false;
   /** Starts the "Make sizes" count after the first page is drawn; undefined without `media.upload` or once started. */
   let startBackfill: (() => void) | undefined;
   /**
@@ -65,7 +69,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   const body = h("div", { class: "media-body" });
   const tail = h("div", { class: "more" });
   // From 1100 px the details column is always there, so opening a picture (by a click, or by itself
-  // when an upload is already in the library) never narrows the grid; until then it says what it is for.
+  // when an upload is already in the library) never narrows the grid, nor does the first upload into
+  // an empty library (#282); until then it says what it is for.
   const none = h("p", { class: "hint insp-none", hidden: true }, t("admin.media.pick_hint"));
   const inspector = h("aside", { class: "inspector", "aria-label": t("admin.nav.media") }, none);
   const main = h("div", { class: "media-main" });
@@ -98,8 +103,23 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     const tray = mountTray(box, { label: t("admin.media.tray_label"), focusFallback: () => box.querySelector<HTMLElement>(".up-add .btn"), summary: (s) => (s.failed ? t("admin.media.tray_sum_failed", { done: String(s.done), total: String(s.total), failed: String(s.failed) }) : t("admin.media.tray_sum", { done: String(s.done), total: String(s.total) })) });
     const up = mountUpload({ api, box, main, tray, added: addNew, existing: showExisting, show: (m) => select(m) });
     bar.append(up.button);
-    startBackfill = mountBackfill({ api, me, box, tray, place: (el) => tail.after(el) });
+    startBackfill = mountBackfill({ api, me, box, tray, place: (el) => ((sizes = el), tail.after(el)), changed: () => placeHint() });
     hint = up.hint;
+  }
+
+  /**
+   * One order below the grid in every path: "Load more", the sizes panel, the drop hint. In an empty
+   * view with no panel showing, the hint sits under the empty state instead, so the first tile does
+   * not push it down (a layout shift); it comes back below as a new node. Moves it only when needed.
+   */
+  function placeHint(): void {
+    if (!hint) return;
+    if (emptyView && (!sizes || sizes.hidden)) {
+      if (hint.parentElement !== body) body.append(hint);
+      return;
+    }
+    const at = sizes?.isConnected ? sizes : tail;
+    if (at.nextElementSibling !== hint) at.after(hint);
   }
 
   // ---- grid -----------------------------------------------------------------------------
@@ -128,11 +148,14 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
 
   /** Draws what `items` and `cursor` hold; `err` is a failed "Load more". */
   function show(err?: ApiError, firstNew?: number): void {
-    none.hidden = !items.length;
+    none.hidden = false;
+    none.textContent = items.length ? t("admin.media.pick_hint") : t("admin.media.details_hint");
+    emptyView = !items.length;
     if (!items.length) {
       tiles.clear();
       tail.replaceChildren();
       body.replaceChildren(emptyState());
+      placeHint();
       return;
     }
     let grid = body.querySelector<HTMLElement>(".grid:not([aria-busy])");
@@ -141,6 +164,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       body.replaceChildren(grid);
       tiles.clear();
     }
+    placeHint();
     for (const m of items) {
       if (tiles.has(m.id)) continue;
       const el = tile(m, grid.childElementCount < FIRST_TILES);
@@ -193,6 +217,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       loadFailed = false;
       tail.replaceChildren();
       body.replaceChildren(loadingTiles());
+      // An empty view's hint was in the body: it waits, detached, until the page or its failure is drawn.
+      emptyView = false;
     }
     const q = queryFor(filter, cursor);
     const r = await api.media(q);
@@ -203,6 +229,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       if (!items.length) {
         loadFailed = true;
         body.replaceChildren(failed(r.error, () => void load(false)));
+        placeHint();
       }
       else show(r.error);
       return;
@@ -215,9 +242,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       pending = [];
     }
     cursor = r.value.next_cursor;
+    // show() adds the drop hint once the first page is drawn, below it, so it never moves anything on screen.
     show(undefined, append ? before : undefined);
-    // Added once the first page is drawn, below it, so it never moves anything on screen.
-    if (hint && !hint.isConnected) tail.after(hint);
     if (firstShown) return;
     const start = startBackfill;
     startBackfill = undefined;
@@ -430,7 +456,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     return h("div", { class: "field" }, h("div", { class: "btn-row" }, del), note);
   }
 
-  /** A deleted item leaves the grid; focus goes to its neighbour, or to the filters when none is left. */
+  /** A deleted item leaves the grid; focus goes to its neighbour, or to the current filter when none is left. */
   function gone(m: MediaItem): void {
     const i = items.findIndex((x) => x.id === m.id);
     if (i < 0) return;
@@ -441,7 +467,12 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     const open = selected?.id === m.id;
     if (open) deselect(false);
     toast(t("admin.media.deleted"));
-    if (!items.length && cursor === null) return show();
+    if (!items.length && cursor === null) {
+      show();
+      // The card and its tile are gone: keyboard users land on the filters, not on the page.
+      if (open) buttons.get(filter)?.focus();
+      return;
+    }
     if (!open) return;
     const next = items[Math.min(i, items.length - 1)];
     // The last item of a page that has more: "Load more" is still there to ask for them.

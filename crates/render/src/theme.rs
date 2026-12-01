@@ -1318,6 +1318,16 @@ fn add_templates(
     Ok(())
 }
 
+/// What a number option's `css` and `sizes` use for the number.
+const VALUE: &str = crate::options::VALUE_PLACEHOLDER;
+
+/// `css::minify` that keeps `{value}` whole: its braces would lose the space before them
+/// (`0 {value}px` -> `0{value}px`).
+fn minify_with_value(src: &str) -> String {
+    const MARK: &str = "\u{1}";
+    css::minify(&src.replace(VALUE, MARK)).replace(MARK, VALUE)
+}
+
 /// Minified `faces.css` (font URLs filled in), `style.css` and each offered style's sheet.
 fn load_css(
     theme: &dyn ThemeFiles,
@@ -1348,7 +1358,14 @@ fn load_css(
             .filter(|c| !c.draft)
             .filter_map(|c| c.css.as_deref())
         {
-            styles.insert(path.to_owned(), css::minify(read(path)?));
+            styles.insert(path.to_owned(), minify_with_value(read(path)?));
+        }
+        if let Some(path) = &decl.css {
+            let sheet = read(path)?;
+            if !sheet.contains(VALUE) {
+                return Err(ThemeError::new(format!("{path} has no {VALUE} to fill in")));
+            }
+            styles.insert(path.clone(), minify_with_value(sheet));
         }
     }
 
@@ -1603,6 +1620,22 @@ fn fill_slot(state: &State, partials: &Environment<'static>, slot: &str) -> Stri
     out
 }
 
+/// A plugin's options with a `format`, ready to output unescaped ([`ActivePlugin::raw`]).
+fn raw_values(schema: &Schema, values: &BTreeMap<String, Json>) -> BTreeMap<String, String> {
+    schema
+        .decls
+        .iter()
+        .filter_map(|(key, d)| {
+            let text = values.get(key)?.as_str()?;
+            let out = match d.format? {
+                Format::Css => options::style_text(text),
+                Format::Html => text.to_owned(),
+            };
+            Some((key.clone(), out))
+        })
+        .collect()
+}
+
 /// Applies stored values: options, color tokens, the chosen style, enabled plugins.
 fn look(
     shared: &Shared,
@@ -1614,6 +1647,7 @@ fn look(
 
     let mut colors = shared.colors.clone();
     let mut styles = Vec::new();
+    let mut sheets = Vec::new();
     let mut sizes = None;
     for (key, decl) in &shared.schema.decls {
         match decl.kind {
@@ -1631,9 +1665,21 @@ fn look(
                 if let Some(path) = chosen.and_then(|c| c.css.as_deref()) {
                     styles.push(path);
                 }
-                // Option keys run in alphabetical order, so the later key wins.
-                if let Some(s) = chosen.and_then(|c| c.sizes.as_deref()) {
-                    sizes = Some(s.to_owned());
+            }
+            FieldType::Number if decl.css.is_some() || decl.sizes.is_some() => {
+                // Only a changed value adds anything, so the default page is the theme as
+                // written. The value passed `check_value` and the load check required whole
+                // bounds, so it is an integer: no other text can reach the CSS.
+                let changed = values[key].as_f64() != decl.default.as_f64();
+                if let (true, Some(n)) = (changed, values[key].as_i64()) {
+                    let n = n.to_string();
+                    if let Some(path) = &decl.css {
+                        sheets.push(shared.styles[path.as_str()].replace(VALUE, &n));
+                    }
+                    // Option keys run in alphabetical order, so the later key wins.
+                    if let Some(s) = &decl.sizes {
+                        sizes = Some(s.replace(VALUE, &n));
+                    }
                 }
             }
             _ => {}
@@ -1660,19 +1706,7 @@ fn look(
         }
         let (values, more) = p.schema.resolve(&format!("plugin:{name}"), stored);
         problems.extend(more);
-        let raw = p
-            .schema
-            .decls
-            .iter()
-            .filter_map(|(key, d)| {
-                let text = values.get(key)?.as_str()?;
-                let out = match d.format? {
-                    Format::Css => options::style_text(text),
-                    Format::Html => text.to_owned(),
-                };
-                Some((key.clone(), out))
-            })
-            .collect();
+        let raw = raw_values(&p.schema, &values);
         active.push(ActivePlugin {
             name: name.clone(),
             options: options::template_values(&p.schema, &values),
@@ -1700,6 +1734,10 @@ fn look(
     css.push_str(&shared.style_css);
     for path in styles {
         css.push_str(&shared.styles[path]);
+    }
+    // After the styles: a width must beat the `--measure` a style sets.
+    for sheet in &sheets {
+        css.push_str(sheet);
     }
     css.push_str(&plugin_css);
 

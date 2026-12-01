@@ -69,6 +69,22 @@
     });
   }
 
+  // Menu: details/summary opens and closes it without JS; here it also closes on a click outside
+  // or Esc (focus back on the button), and opening it closes the search panel.
+  const menu = d.querySelector(".menu");
+  if (menu) {
+    menu.addEventListener("toggle", () => {
+      const sp = d.getElementById("search_panel");
+      if (!menu.open || !sp || sp.hidden) return;
+      sp.hidden = true; // focus stays in the menu, unlike the panel's own close
+      d.querySelector(".search-open").setAttribute("aria-expanded", "false");
+    });
+    d.addEventListener("click", (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+    d.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
+    });
+  }
+
   // Search panel. The magnifier is a link to the search page; with JS it opens a field under the
   // header instead, and results are read from that same page, so core needs no second endpoint.
   const opener = d.querySelector(".search-open"), panel = d.getElementById("search_panel");
@@ -76,6 +92,8 @@
     const form = panel.querySelector("form"), input = form.q, live = panel.querySelector(".search-live");
     let timer = 0, ctrl = null;
     const open = () => {
+      const m = d.querySelector(".menu[open]");
+      if (m) m.open = false; // one popover at a time
       panel.hidden = false;
       opener.setAttribute("aria-expanded", "true");
       input.focus();
