@@ -1,8 +1,11 @@
 //! `blog theme push | rollback | list` and the theme a later `blog deploy` carries, against
 //! the fake Cloudflare.
 
-use super::{FakeClock, NOW, P, V2, V3, active, en, load, metadata, set_up, set_up_domain};
-use crate::fake_cf::Fake;
+use super::{
+    FakeClock, NOW, P, V2, V3, active, en, load, metadata, set_up, set_up_domain, stats_bindings,
+    stats_on,
+};
+use crate::fake_cf::{Failure, Fake};
 use crate::{GOOD, TempDir, client};
 use plumblog_cli::deploy::{self, Options, Runtime};
 use plumblog_cli::migrations;
@@ -466,6 +469,28 @@ fn deploy_refuses_a_lost_theme_and_theme_default_drops_it() {
     assert_eq!(tag_binding(&fake, V3), None);
     assert_eq!(theme_assets(&fake, V3), Vec::<String>::new());
     assert_eq!(load(&dir).deploys.last().unwrap().theme, None);
+}
+
+/// A theme push ships a new version too: it keeps `STATS` while the stats plugin is on, and
+/// stops before any upload when it cannot read whether it is.
+#[test]
+fn push_keeps_the_stats_binding_and_stops_when_plugins_are_unreadable() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    stats_on(&fake);
+    let theme = paper(&dir);
+    let skip = fake.requests().len();
+    fake.fail_body("FROM plugins WHERE enabled = 1", Failure::Status(400));
+    let r = run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme)));
+    assert_eq!(code(&r), Code::PluginsUnreadable, "{}", r.out);
+    assert!(
+        !requests_since(&fake, skip)
+            .iter()
+            .any(|q| q.contains("assets") || q.ends_with("/versions")),
+        "{:?}",
+        requests_since(&fake, skip)
+    );
+    ok(&run(&fake, &dir, &bundle, 2, Cmd::Push(Some(&theme))));
+    assert_eq!(stats_bindings(&metadata(&fake, V2)).len(), 1);
 }
 
 #[test]

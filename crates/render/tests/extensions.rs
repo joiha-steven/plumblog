@@ -479,6 +479,30 @@ fn bad_theme_option_declarations_fail_at_load() {
 }
 
 #[test]
+fn a_plugin_choice_cannot_set_sizes() {
+    let files = edit(&hello(), "plugin.toml", |t| {
+        format!(
+            "{t}\n[options.pick]\ntype = \"choice\"\nlabel = \"options.greeting\"\ndefault = \"a\"\nchoices = [{{ value = \"a\", label = \"options.greeting\", sizes = \"100vw\" }}]\n"
+        )
+    });
+    let err = plugin(&files).err().unwrap_or_default();
+    assert!(err.contains("plugin choices cannot set sizes"), "{err}");
+}
+
+#[test]
+fn a_blank_choice_sizes_does_not_load() {
+    let files = edit(&spring(), "theme.toml", |t| {
+        t.replacen(
+            "{ value = \"book\"",
+            "{ sizes = \"  \", value = \"book\"",
+            1,
+        )
+    });
+    let err = theme_with(&files, Vec::new()).err().unwrap_or_default();
+    assert!(err.contains("choice \"book\" has an empty sizes"), "{err}");
+}
+
+#[test]
 fn stored_theme_values_that_do_not_fit_fall_back_and_are_reported() {
     let theme = theme_with(&spring(), Vec::new()).unwrap();
     let (on, problems) = theme.with_options(

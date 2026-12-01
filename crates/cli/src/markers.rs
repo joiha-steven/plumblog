@@ -17,18 +17,34 @@ use crate::setup::Run;
 /// deploy tries again. A missing marker only stops the plugin's D1-free code; a stray one is what this
 /// removes.
 pub(crate) fn reconcile(run: &mut Run, site: &Site, db: &Database) {
-    if let Err(e) = sync(run, site, db) {
+    let synced = enabled(db).and_then(|on| sync(run, site, &on));
+    report(run, synced);
+}
+
+/// [`reconcile`] from a list of enabled plugins already read (`blog deploy` reads it once,
+/// before anything changes, and also decides the `STATS` binding from it).
+pub(crate) fn reconcile_with(run: &mut Run, site: &Site, on: &[String]) {
+    let synced = sync(run, site, on);
+    report(run, synced);
+}
+
+fn report(run: &mut Run, synced: Result<(), ApiError>) {
+    if let Err(e) = synced {
         let error = e.message(run.cx.text);
         run.line(key!("cli.deploy.markers_failed"), &[("error", error)]);
     }
 }
 
-fn sync(run: &Run, site: &Site, db: &Database) -> Result<(), ApiError> {
-    let on: Vec<String> = db
+/// The ids of the plugins enabled in D1, sorted.
+pub(crate) fn enabled(db: &Database) -> Result<Vec<String>, ApiError> {
+    Ok(db
         .rows("SELECT id FROM plugins WHERE enabled = 1 ORDER BY id", &[])?
         .iter()
         .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_owned))
-        .collect();
+        .collect())
+}
+
+fn sync(run: &Run, site: &Site, on: &[String]) -> Result<(), ApiError> {
     let object = |e: Endpoint, key: &str| {
         Call::new(e)
             .param("bucket_name", site.bucket.clone())
@@ -63,7 +79,7 @@ fn sync(run: &Run, site: &Site, db: &Database) -> Result<(), ApiError> {
             first.get_or_insert(e);
         }
     }
-    for id in &on {
+    for id in on {
         let key = format!("{PLUGIN_ON_PREFIX}{id}");
         if let Err(e) = run.client.put_object(
             &object(Endpoint::R2ObjectPut, &key).raw("application/octet-stream", Vec::new()),

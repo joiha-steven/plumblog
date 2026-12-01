@@ -443,7 +443,7 @@ export async function clearDrafts(user: number): Promise<void> {
   }
 }
 
-function isDraft(v: unknown): v is Draft {
+export function isDraft(v: unknown): v is Draft {
   const d = v as Draft | null;
   return (
     typeof d?.title === "string" &&

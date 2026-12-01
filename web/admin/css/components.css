@@ -498,6 +498,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .tools .tx svg { width: var(--icon-sm); height: var(--icon-sm); }
 .tools .tx svg:first-child { width: var(--icon-xl); height: var(--icon-xl); }
 .tools .menu-only { display: none; }
+/* The editor still loading (editor/frame.ts): the bar keeps its size, its keys give way to a quiet line. */
+.tools[aria-busy="true"] { position: relative; }
+.tools[aria-busy="true"] > :not(.tools-load) { visibility: hidden; }
+.tools-load { position: absolute; inset: 0; display: grid; place-items: center; font: var(--type-meta); color: var(--muted); white-space: nowrap; }
 /* The toolbar steps back while you type and in focus mode. */
 .typing .tools { opacity: 0; pointer-events: none; }
 .focus .tools { opacity: 0; }

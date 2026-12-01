@@ -1,0 +1,670 @@
+// The editor's read-only frame (web/admin/src/editor/frame.ts) in the system Chrome against the real
+// Worker: drawn while the editor chunk is held back, it must sit exactly where CodeMirror then draws
+// the same text (line boxes within 0.5 px at 375, 768 and 1440 px), take no keys and send nothing,
+// hand over its scroll and the clicked caret, and stay read-only with Try again when the chunk fails.
+// The happy-dom side (one early GET, the failed answers) is tools/admin-test/editor-frame.test.mjs.
+// UI text is read from locales/en.toml, never hard-coded here.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright-core";
+import { quietRoutes, startWorker } from "./harness.mjs";
+
+const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
+const T = Date.now();
+const SETUP_CODE = "setup-code-frame-0123456789";
+const OWNER = { login: "Wren", slug: "wren", name: "Wren Owner", password: "correct horse battery" };
+let session;
+let cookies = [];
+
+const en = (() => {
+  const out = {};
+  let section = "";
+  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+    const s = /^\[(.+)\]$/.exec(line);
+    if (s) section = s[1];
+    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
+    if (kv) out[`${section}.${kv[1]}`] = kv[2].replaceAll('\\"', '"');
+  }
+  return out;
+})();
+const tx = (key) => {
+  assert.ok(en[key], `locale key ${key}`);
+  return en[key];
+};
+
+let w, browser;
+const at = (path = "") => `${w.url.replace("127.0.0.1", "localhost")}${path}`;
+
+// Plain prose wraps over several rows at every width; a heading and a blank line change the boxes.
+const PROSE = (i) =>
+  `Paragraph ${i} says the river ran low that autumn, so the ferry stopped early and the village walked the long way round the hill to the market, carrying apples, bread and news from the valley.`;
+const BODY = [PROSE(1), "", "## A heading in the middle", PROSE(2), "", PROSE(3), PROSE(4)].join("\n");
+const LONG = Array.from({ length: 30 }, (_, i) => PROSE(i + 1)).join("\n\n");
+const ids = {};
+
+before(async () => {
+  const hash = createHash("sha256").update(SETUP_CODE).digest("hex");
+  w = await startWorker({
+    seedSql: (url) => `INSERT INTO settings (key, value_json, updated_at) VALUES
+        ('site_id', ${sq(JSON.stringify("site-frame-1"))}, ${T}),
+        ('origin', ${sq(JSON.stringify(url.replace("127.0.0.1", "localhost")))}, ${T}),
+        ('setup_code_hash', ${sq(JSON.stringify(hash))}, ${T}),
+        ('setup_code_expires_at', '${T + 86_400_000}', ${T});`,
+  });
+  browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+  const page = await context.newPage();
+  await page.goto(at(`/admin/setup?code=${SETUP_CODE}`));
+  await page.getByLabel(tx("admin.auth.login")).fill(OWNER.login);
+  await page.getByLabel(tx("admin.auth.slug")).fill(OWNER.slug);
+  await page.getByLabel(tx("admin.auth.display_name")).fill(OWNER.name);
+  await page.getByLabel(tx("admin.auth.password"), { exact: true }).fill(OWNER.password);
+  await page.getByLabel(tx("admin.auth.password_repeat")).fill(OWNER.password);
+  await page.getByRole("button", { name: tx("admin.auth.create") }).click();
+  await page.waitForURL(/\/admin\/$/);
+  cookies = await context.cookies();
+  session = cookies.find((c) => c.name === "__Host-plumblog_session")?.value;
+  assert.ok(session, "signed in");
+  await context.close();
+  for (const [slug, title, markdown] of [
+    ["boxes", "A title long enough to wrap onto a second line on a phone screen", BODY],
+    ["typing", "Typing", "Before the editor."],
+    ["long", "Long", LONG],
+    ["chunk", "Chunk", "The chunk fails."],
+    ["plain", "Plain", "Before the editor."],
+  ]) {
+    const r = await api("POST", "/api/v1/posts", { lang: "en", slug, title, markdown });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    ids[slug] = r.json.id;
+  }
+});
+after(async () => {
+  await browser?.close();
+  await w?.stop();
+});
+
+async function api(method, path, body) {
+  const headers = { origin: at(), cookie: `__Host-plumblog_session=${session}`, "content-type": "application/json" };
+  const res = await fetch(w.url + path, { method, headers, body: JSON.stringify(body) });
+  return { status: res.status, json: await res.json() };
+}
+
+/** A signed-in page whose editor chunk waits for `release()` (or fails with `fail()`). No service worker: it would answer the chunk itself. */
+async function heldPage(width, height = 900) {
+  const context = await browser.newContext({ viewport: { width, height }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  const writes = [];
+  page.on("request", (r) => r.url().includes("/api/") && r.method() !== "GET" && writes.push(`${r.method()} ${r.url()}`));
+  let open;
+  const gate = new Promise((r) => (open = r));
+  const seen = { frameAtEditorRequest: undefined };
+  await page.route("**/admin/chunks/editor-*.js", async (route) => {
+    // On a post, the editor chunk is asked for only once the frame is on screen (frame.ts openEditor).
+    seen.frameAtEditorRequest ??= await page.evaluate(() => !!document.querySelector("[data-frame] .fr-content .cm-line")).catch(() => undefined);
+    const how = await gate;
+    if (how === "fail") await route.abort("failed");
+    else await route.continue();
+  });
+  return { context, page, writes, seen, release: () => open("go"), fail: () => open("fail") };
+}
+
+/** Boxes of the first lines under `lines`, of the title and the toolbar, relative to the viewport. */
+const measure = (page, lines) =>
+  page.evaluate((sel) => {
+    const box = (el) => {
+      const b = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      const rows = new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+      return { left: b.left, top: b.top, width: b.width, height: b.height, lh: parseFloat(cs.lineHeight), dbg: [rows, cs.font, cs.letterSpacing, cs.wordSpacing, cs.whiteSpace, cs.fontFeatureSettings, cs.fontKerning, cs.textRendering, cs.paddingLeft, cs.paddingRight].join(" | ") };
+    };
+    const one = (s) => {
+      const el = document.querySelector(s);
+      return el ? box(el) : null;
+    };
+    return { lines: [...document.querySelectorAll(sel)].slice(0, 12).map(box), title: one(".title-in"), col: one(".ed-write .col"), tools: one(".tools"), head: one(".ed-top"), placeholder: one(sel.replace(/> \.cm-line$/, ".cm-placeholder")) };
+  }, lines);
+
+function near(a, b, what) {
+  for (const k of ["left", "top", "width", "height", "lh"]) {
+    if (a[k] === undefined && b[k] === undefined) continue;
+    assert.ok(Math.abs(a[k] - b[k]) <= 0.5, `${what} ${k}: frame ${a[k]} vs editor ${b[k]}\n frame ${a.dbg}\n editr ${b.dbg}`);
+  }
+}
+
+for (const width of [375, 768, 1440]) {
+  test(`${width} px: the frame's boxes are CodeMirror's (lines, title, toolbar, placeholder)`, async () => {
+    for (const path of [`/admin/posts/${ids.boxes}`, "/admin/posts/new"]) {
+      const { context, page, release } = await heldPage(width);
+      try {
+        await page.goto(at(path));
+        await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+        const frame = await measure(page, "[data-frame] .fr-content > .cm-line");
+        release();
+        await page.locator(".cm-content .cm-line").first().waitFor();
+        // The editor's title fits its height in the next frame.
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const editor = await measure(page, ".cm-content > .cm-line");
+        assert.ok(frame.lines.length >= (path.endsWith("new") ? 1 : 7), `${path}: frame lines ${frame.lines.length}`);
+        assert.equal(editor.lines.length >= frame.lines.length, true);
+        frame.lines.forEach((l, i) => near(l, editor.lines[i], `${width} ${path} line ${i + 1}`));
+        near(frame.title, editor.title, `${width} ${path} title`);
+        near(frame.col, editor.col, `${width} ${path} column`);
+        near(frame.tools, editor.tools, `${width} ${path} toolbar`);
+        near(frame.head, editor.head, `${width} ${path} top bar`);
+        if (path.endsWith("new")) near(frame.placeholder, editor.placeholder, `${width} placeholder`);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+}
+
+// The column is 64ch of the writing face: a frame drawn while that face is loading takes the
+// fallback's width and jumps when it lands within font-display: optional's 100 ms (a layout shift
+// at the handover on a slow line, where a new post's frame paints before the font). The face is
+// held back 700 ms here: the frame must wait for it, and nothing may shift.
+for (const width of [768, 1440]) {
+  test(`${width} px: a new post's frame waits for the writing face, and nothing shifts at the handover`, async () => {
+    const { context, page, release } = await heldPage(width);
+    try {
+      await page.route("**/admin/fonts/inter-latin.woff2", async (route) => {
+        await new Promise((r) => setTimeout(r, 700));
+        await route.continue();
+      });
+      await page.addInitScript(() => {
+        // Linux has no Arial, so the face behind Inter-fallback fails to load there and load() of
+        // the whole --read list rejects at once; make it fail here too.
+        document.fonts.add(new FontFace("Inter-fallback", 'local("No Such Font 0")'));
+        window.__shifts = [];
+        new PerformanceObserver((l) => window.__shifts.push(...l.getEntries().map((e) => e.value))).observe({ type: "layout-shift", buffered: true });
+        new MutationObserver(() => {
+          if (window.__faceAtFrame === undefined && document.querySelector("[data-frame]")) window.__faceAtFrame = document.fonts.check("1em Inter");
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await page.goto(at("/admin/posts/new"));
+      await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+      assert.equal(await page.evaluate(() => window.__faceAtFrame), true, "the frame was drawn before the writing face was in");
+      const frame = await measure(page, "[data-frame] .fr-content > .cm-line");
+      await page.waitForTimeout(200); // past font-display: optional's swap window
+      release();
+      await page.locator(".cm-content .cm-line").first().waitFor();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const editor = await measure(page, ".cm-content > .cm-line");
+      near(frame.col, editor.col, `${width} column`);
+      near(frame.title, editor.title, `${width} title`);
+      near(frame.placeholder, editor.placeholder, `${width} placeholder`);
+      assert.deepEqual(await page.evaluate(() => window.__shifts), [], "layout shifts");
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("keys typed into the frame change nothing and send nothing; once the editor is in, typing saves", async () => {
+  const { context, page, writes, seen, release } = await heldPage(1440);
+  try {
+    await page.goto(at(`/admin/posts/${ids.typing}`));
+    const frame = page.locator("[data-frame]");
+    await frame.locator(".fr-content .cm-line").first().waitFor();
+    await expectLoading(page);
+    await frame.locator(".title-in").click();
+    await page.keyboard.type("XYZ");
+    await page.keyboard.press("Enter");
+    await frame.locator(".fr-content .cm-line").first().click();
+    await page.keyboard.type("abc");
+    await page.keyboard.press("Backspace");
+    await page.waitForTimeout(1500); // past the 700 ms save debounce: a save from the frame would have gone
+    assert.equal(await frame.locator(".title-in").textContent(), "Typing");
+    assert.equal(await frame.locator(".fr-content").textContent(), "Before the editor.");
+    assert.deepEqual(writes, [], "no save or sync request from the frame");
+    assert.deepEqual(w.query(`SELECT title, markdown, version FROM posts WHERE id = ${ids.typing}`)[0], { title: "Typing", markdown: "Before the editor.", version: 1 });
+
+    assert.equal(seen.frameAtEditorRequest, true, "the editor chunk was asked for after the frame painted");
+    release();
+    await page.locator(".cm-content").waitFor();
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Typed after.");
+    await page.locator(".ed-actions .saved").filter({ hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+    assert.equal(w.query(`SELECT markdown FROM posts WHERE id = ${ids.typing}`)[0].markdown, "Before the editor. Typed after.");
+  } finally {
+    await context.close();
+  }
+});
+
+const loadingText = () => tx("admin.editor.loading").replace(/\\u([0-9a-f]{4})/gi, (_, c) => String.fromCharCode(parseInt(c, 16)));
+
+/** The one live region says the editor is loading (its text comes just after the frame). */
+async function expectLoading(page) {
+  const status = page.locator("[data-frame] [role=status]");
+  await status.filter({ hasText: loadingText() }).waitFor({ timeout: 2000 });
+  assert.equal(await status.count(), 1);
+}
+
+test("the frame's scroll and the clicked caret carry over to the editor", async () => {
+  const { context, page, release } = await heldPage(768, 700);
+  try {
+    await page.goto(at(`/admin/posts/${ids.long}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    await page.evaluate(() => (document.querySelector(".ed-write").scrollTop = 400));
+    // A spot 30 characters into the paragraph showing in the middle of the screen.
+    const spot = await page.evaluate(() => {
+      const lines = [...document.querySelectorAll("[data-frame] .fr-content > .cm-line")].filter((l) => l.textContent);
+      const line = lines.find((l) => l.getBoundingClientRect().top > 300);
+      const text = line.firstChild;
+      const r = document.createRange();
+      r.setStart(text, 30);
+      r.setEnd(text, 31);
+      const b = r.getBoundingClientRect();
+      return { x: b.left + 1, y: b.top + b.height / 2, after: text.data.slice(30, 60) };
+    });
+    await page.mouse.click(spot.x, spot.y);
+    release();
+    await page.locator(".cm-content").waitFor();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const got = await page.evaluate(() => {
+      const s = getSelection();
+      return { scroll: document.querySelector(".ed-write").scrollTop, after: s.anchorNode?.textContent?.slice(s.anchorOffset, s.anchorOffset + 30), focused: !!document.activeElement?.closest(".cm-content") };
+    });
+    assert.ok(Math.abs(got.scroll - 400) <= 1, `scroll ${got.scroll}`);
+    assert.ok(got.focused, "the editor has focus");
+    assert.equal(got.after, spot.after, "the caret is where the frame was clicked");
+  } finally {
+    await context.close();
+  }
+});
+
+test("editor chunk gone online: the frame stays read-only and Try again reloads", async () => {
+  const { context, page, fail } = await heldPage(1440);
+  try {
+    fail();
+    await page.goto(at(`/admin/posts/${ids.chunk}`));
+    const retry = page.locator("[data-frame] [role=alert]").getByRole("button", { name: tx("admin.state.retry") });
+    await retry.waitFor();
+    assert.equal(await page.locator("[data-frame] textarea, [data-frame] input").count(), 0, "nothing to type into");
+    await page.evaluate(() => (window.__stay = 1));
+    await Promise.all([page.waitForEvent("load"), retry.click()]);
+    assert.equal(await page.evaluate(() => window.__stay), undefined, "reloaded");
+  } finally {
+    await context.close();
+  }
+});
+
+test("editor chunk fails offline: the frame stays and Try again asks again without a reload", async () => {
+  const { context, page, fail } = await heldPage(1440);
+  try {
+    await page.goto(at(`/admin/posts/${ids.chunk}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    // The browser says it is offline when the chunk fails. Not context.setOffline: its "offline"
+    // event redraws the whole editor screen (main.ts followNetwork), as it did before the frame.
+    await page.evaluate(() => Object.defineProperty(Navigator.prototype, "onLine", { get: () => false, configurable: true }));
+    fail();
+    const retry = page.locator("[data-frame] [role=alert]").getByRole("button", { name: tx("admin.state.retry") });
+    await retry.waitFor();
+    assert.equal(await page.locator("[data-frame] textarea, [data-frame] input").count(), 0, "nothing to type into");
+    await page.evaluate(() => (window.__stay = 1));
+    // Asked again: the post once more, then the frame, and Try again again (the chunk still fails).
+    const again = page.waitForRequest((r) => r.url().endsWith(`/api/v1/posts/${ids.chunk}`));
+    await retry.click();
+    await again;
+    await retry.waitFor();
+    assert.equal(await page.evaluate(() => window.__stay), 1, "no reload offline");
+  } finally {
+    await context.close();
+  }
+});
+
+/** What has focus, and whether it is in the frame. */
+const focusNow = (page) =>
+  page.evaluate(() => {
+    const a = document.activeElement;
+    return { tag: a?.tagName, cls: a?.getAttribute("class") ?? "", inFrame: !!a?.closest("[data-frame]") && a !== document.body };
+  });
+
+test("Tab and clicks on the frame's bar and toolbar give nothing focus, and Back does not navigate", async () => {
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at(`/admin/posts/${ids.typing}`));
+    const frame = page.locator("[data-frame]");
+    await frame.locator(".fr-content .cm-line").first().waitFor();
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      const f = await focusNow(page);
+      assert.equal(f.inFrame, false, `Tab ${i + 1} focused ${JSON.stringify(f)}`);
+    }
+    // By position, as a writer's mouse would: Playwright's own click refuses an inert target.
+    const targets = await page.evaluate(() =>
+      [...document.querySelectorAll("[data-frame] .tools > button, [data-frame] .ed-top a, [data-frame] .ed-top button")]
+        .map((el) => el.getBoundingClientRect())
+        .filter((b) => b.width > 0)
+        .map((b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 })),
+    );
+    assert.ok(targets.length >= 10, `look-alikes on screen: ${targets.length}`);
+    const url = page.url();
+    for (const { x, y } of targets) {
+      await page.mouse.click(x, y);
+      const f = await focusNow(page);
+      assert.equal(f.inFrame, false, `a click at ${x},${y} focused ${JSON.stringify(f)}`);
+    }
+    assert.equal(page.url(), url, "Back did nothing while the frame shows");
+    release();
+    await page.locator(".cm-content").waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test("the frame's toolbar and word count are the editor's (icons, classes, order, text)", async () => {
+  for (const path of [`/admin/posts/${ids.boxes}`, "/admin/posts/new"]) {
+    for (const width of [375, 1440]) {
+      const { context, page, release } = await heldPage(width);
+      try {
+        const bar = (sel) =>
+          page.evaluate(
+            (s) => [...document.querySelectorAll(s)].map((el) => (el.tagName === "BUTTON" ? `${el.className} ${[...el.querySelectorAll("svg")].map((v) => v.innerHTML).join("+")}` : el.className)),
+            sel,
+          );
+        await page.goto(at(path));
+        await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+        const frame = { tools: await bar("[data-frame] .tools > :not(.tools-load)"), wc: await page.locator("[data-frame] .wc").textContent() };
+        release();
+        await page.locator(".cm-content").waitFor();
+        await page.waitForFunction(() => !!document.querySelector(".ed .wc")?.textContent);
+        const editor = { tools: await bar(".tools > *"), wc: await page.locator(".ed .wc").textContent() };
+        assert.ok(frame.tools.length > 20, `${path} ${width}: ${frame.tools.length} toolbar items`);
+        assert.deepEqual(frame.tools, editor.tools, `${path} ${width}: toolbar`);
+        assert.equal(frame.wc, editor.wc, `${path} ${width}: word count`);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+});
+
+test("the frame takes no focus and shows no caret or selection: title and body clicked", async () => {
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at(`/admin/posts/${ids.typing}`));
+    const frame = page.locator("[data-frame]");
+    await frame.locator(".fr-content .cm-line").first().waitFor();
+    for (const target of [frame.locator(".title-in"), frame.locator(".fr-content .cm-line").first()]) {
+      await target.click();
+      await target.dblclick(); // a double click selects a word in plain text
+      const state = await page.evaluate(() => {
+        const a = document.activeElement;
+        const s = getSelection();
+        return { tag: a?.tagName, editable: !!a?.closest("input, textarea, [contenteditable]") || a?.isContentEditable === true, text: s?.toString() ?? "", type: s?.type };
+      });
+      assert.equal(state.editable, false, `focus went to an editable element: ${JSON.stringify(state)}`);
+      assert.equal(state.tag, "BODY", JSON.stringify(state));
+      assert.equal(state.text, "", `a selection shows: ${JSON.stringify(state)}`);
+      assert.notEqual(state.type, "Range", JSON.stringify(state));
+    }
+    release();
+    await page.locator(".cm-content").waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test("the frame chunk fails: the editor opens the post alone, with the boot-time answer", async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  try {
+    await page.route("**/admin/chunks/frame-*.js", (route) => route.abort("failed"));
+    let gets = 0;
+    page.on("request", (r) => r.url().endsWith(`/api/v1/posts/${ids.typing}`) && gets++);
+    await page.goto(at(`/admin/posts/${ids.typing}`));
+    await page.locator(".cm-content").waitFor();
+    assert.equal(await page.locator("[data-frame]").count(), 0);
+    assert.equal(await page.getByLabel(tx("admin.editor.title_label")).inputValue(), "Typing");
+    assert.equal(gets, 1, "one request for the post");
+  } finally {
+    await context.close();
+  }
+});
+
+// An unsynced local draft is what the editor opens with, so it is what the frame must show: the
+// server copy for 1.2 s, then a swap, would look like lost work and shift the page.
+const LOCAL_BODY = "Local first line, written offline.\n\nSecond local paragraph that the server never saw, long enough to click inside it.";
+const LOCAL_TITLE = "Local title not on the server";
+
+async function userId() {
+  const r = await api("GET", "/api/v1/me");
+  assert.equal(r.status, 200);
+  return r.json.user.id;
+}
+
+/** Writes `draft` under `key` in the page's IndexedDB, creating the store as drafts.ts does. */
+function seedDraft(page, key, draft) {
+  return page.evaluate(
+    ([k, d]) =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open("plumblog-admin", 2);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains("drafts")) db.createObjectStore("drafts");
+        };
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tr = db.transaction("drafts", "readwrite");
+          tr.objectStore("drafts").put(d, k);
+          tr.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tr.onerror = () => reject(tr.error);
+        };
+      }),
+    [key, draft],
+  );
+}
+
+const shiftObserver = () => {
+  window.__shifts = [];
+  new PerformanceObserver((l) => window.__shifts.push(...l.getEntries().map((e) => e.value))).observe({ type: "layout-shift", buffered: true });
+};
+
+/** The frame's lines as text, and its title. */
+const frameText = (page) =>
+  page.evaluate(() => ({
+    title: document.querySelector("[data-frame] .fr-title")?.textContent,
+    lines: [...document.querySelectorAll("[data-frame] .fr-content > .cm-line")].map((l) => l.textContent),
+  }));
+
+/** Clicks 10 characters into the frame's second text line (the draft's paragraph two). */
+async function clickLocalParagraph(page) {
+  const spot = await page.evaluate(() => {
+    const line = [...document.querySelectorAll("[data-frame] .fr-content > .cm-line")].find((l) => l.textContent.startsWith("Second local"));
+    const r = document.createRange();
+    r.setStart(line.firstChild, 10);
+    r.setEnd(line.firstChild, 11);
+    const b = r.getBoundingClientRect();
+    return { x: b.left + 1, y: b.top + b.height / 2 };
+  });
+  await page.mouse.click(spot.x, spot.y);
+}
+
+const editorSelection = (page) =>
+  page.evaluate(() => {
+    const s = getSelection();
+    return { line: s.anchorNode?.parentElement?.closest(".cm-line")?.textContent, offset: s.anchorOffset, focused: !!document.activeElement?.closest(".cm-content") };
+  });
+
+const editorText = (page) => page.evaluate(() => [...document.querySelectorAll(".cm-content > .cm-line")].map((l) => l.textContent));
+
+for (const kind of ["post", "new"]) {
+  test(`${kind}: the frame shows the unsynced local draft, nothing shifts at the handover, and the click lands in the draft`, async () => {
+    const user = await userId();
+    let path;
+    let key;
+    let base = null;
+    let version;
+    if (kind === "post") {
+      const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `local-draft-${T}`, title: "Server title", markdown: "Server body, which the draft replaces." });
+      assert.equal(r.status, 201, JSON.stringify(r.json));
+      path = `/admin/posts/${r.json.id}`;
+      key = `${user}:post-${r.json.id}`;
+      base = r.json.updated_at;
+      version = r.json.version;
+    } else {
+      const id = "framenewdraft0001";
+      path = `/admin/posts/new?draft=${id}`;
+      key = `${user}:new-${id}`;
+    }
+    const { context, page, release } = await heldPage(1440);
+    try {
+      await page.addInitScript(shiftObserver);
+      await page.goto(at("/admin/"));
+      await seedDraft(page, key, { title: LOCAL_TITLE, body: LOCAL_BODY, base, ...(version === undefined ? {} : { version }), rev: 1, savedAt: Date.now() });
+      await page.goto(at(path));
+      await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+      const shown = await frameText(page);
+      assert.equal(shown.title, LOCAL_TITLE, "the frame's title is the draft's");
+      assert.deepEqual(shown.lines, LOCAL_BODY.split("\n"), "the frame's body is the draft's");
+      assert.equal(await page.locator("[data-frame] .cm-placeholder").count(), 0, "no placeholder over a draft");
+      await clickLocalParagraph(page);
+      release();
+      await page.locator(".cm-content .cm-line").first().waitFor();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      assert.deepEqual(await editorText(page), LOCAL_BODY.split("\n"), "the editor opens the draft");
+      assert.equal(await page.locator(".title-in").first().inputValue(), LOCAL_TITLE);
+      const sel = await editorSelection(page);
+      assert.ok(sel.focused, "the editor has focus");
+      assert.ok(sel.line?.startsWith("Second local"), `caret line: ${sel.line}`);
+      assert.equal(sel.offset, 10, "the caret is where the frame was clicked, in the draft");
+      assert.deepEqual(await page.evaluate(() => window.__shifts), [], "layout shifts");
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test("the frame's click is not carried when the editor opens other text than the frame showed", async () => {
+  const user = await userId();
+  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `local-stale-${T}`, title: "Server title", markdown: "Server body." });
+  const key = `${user}:post-${r.json.id}`;
+  const draft = { title: LOCAL_TITLE, body: LOCAL_BODY, base: r.json.updated_at, version: r.json.version, rev: 1, savedAt: Date.now() };
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at("/admin/"));
+    await seedDraft(page, key, draft);
+    await page.goto(at(`/admin/posts/${r.json.id}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    await clickLocalParagraph(page);
+    // Another tab saved on: the editor opens text the frame never showed.
+    const next = `Newer first line, so the old offsets point at other words.\n\n${LOCAL_BODY}`;
+    await seedDraft(page, key, { ...draft, body: next, rev: 2 });
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.deepEqual(await editorText(page), next.split("\n"));
+    const sel = await editorSelection(page);
+    assert.ok(sel.focused, "the editor takes focus as it does without a frame");
+    assert.ok(sel.line?.startsWith("Newer first line"), `caret line: ${sel.line}`);
+    assert.equal(sel.offset, 0, "the caret is at the start, not at the stale offset");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a draft that cannot be read in time: the frame draws no title and no body text, and no placeholder", async () => {
+  const user = await userId();
+  const post = (await api("GET", `/api/v1/posts/${ids.plain}`)).json;
+  const draft = { title: "Draft title the server never saw", body: "Draft body.", base: post.updated_at, version: post.version, rev: 1, savedAt: Date.now() };
+  const { context, page, release } = await heldPage(1440);
+  try {
+    // The frame's read never answers: whether a draft exists is not known.
+    await page.addInitScript(() => {
+      const open = indexedDB.open.bind(indexedDB);
+      let hang = location.pathname.includes("/posts/"); // the page that seeds opens normally
+      indexedDB.open = (...a) => (hang ? ((hang = false), {}) : open(...a));
+    });
+    await page.goto(at("/admin/"));
+    await seedDraft(page, `${user}:post-${ids.plain}`, draft);
+    await page.goto(at(`/admin/posts/${ids.plain}`));
+    await page.locator("[data-frame] .title-in").waitFor();
+    assert.equal((await frameText(page)).title, "", "no title that may be stale");
+    assert.equal(await page.locator("[data-frame] .title-in").getAttribute("data-placeholder"), "", "no title placeholder");
+    assert.equal(await page.locator("[data-frame] .fr-content").textContent(), "", "no body text of the server copy");
+    assert.equal(await page.locator("[data-frame] .cm-placeholder").count(), 0, "no placeholder");
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    assert.equal(await page.locator(".title-in").first().inputValue(), draft.title);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a stored record the editor would not read as a draft is not drawn: the frame draws the server copy", async () => {
+  const user = await userId();
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at("/admin/"));
+    await seedDraft(page, `${user}:post-${ids.plain}`, { title: "Malformed", body: "No rev, no savedAt.", base: null });
+    await page.goto(at(`/admin/posts/${ids.plain}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    assert.equal((await frameText(page)).title, "Plain");
+    assert.deepEqual((await frameText(page)).lines, ["Before the editor."]);
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    assert.deepEqual(await editorText(page), ["Before the editor."]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("IndexedDB refused (private mode): the frame draws the server copy, as the editor reads no draft", async () => {
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.addInitScript(() => {
+      indexedDB.open = () => {
+        throw new DOMException("denied", "SecurityError");
+      };
+    });
+    await page.goto(at(`/admin/posts/${ids.plain}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    assert.equal((await frameText(page)).title, "Plain");
+    assert.deepEqual((await frameText(page)).lines, ["Before the editor."]);
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    assert.deepEqual(await editorText(page), ["Before the editor."]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a body with \\r\\n line ends: the click on line 3 lands at the same place in CodeMirror's document", async () => {
+  const r = await api("POST", "/api/v1/posts", { lang: "en", slug: `crlf-${T}`, title: "Crlf", markdown: "Line one here\r\nLine two here\r\nLine three has the click spot." });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const { context, page, release } = await heldPage(1440);
+  try {
+    await page.goto(at(`/admin/posts/${r.json.id}`));
+    await page.locator("[data-frame] .fr-content .cm-line").first().waitFor();
+    const spot = await page.evaluate(() => {
+      const line = [...document.querySelectorAll("[data-frame] .fr-content > .cm-line")].find((l) => l.textContent.startsWith("Line three"));
+      const rg = document.createRange();
+      rg.setStart(line.firstChild, 5);
+      rg.setEnd(line.firstChild, 6);
+      const b = rg.getBoundingClientRect();
+      return { x: b.left + 1, y: b.top + b.height / 2 };
+    });
+    await page.mouse.click(spot.x, spot.y);
+    release();
+    await page.locator(".cm-content .cm-line").first().waitFor();
+    await page.evaluate(() => new Promise((rf) => requestAnimationFrame(() => requestAnimationFrame(rf))));
+    const sel = await editorSelection(page);
+    assert.ok(sel.focused);
+    assert.ok(sel.line?.startsWith("Line three"), `caret line: ${sel.line}`);
+    assert.equal(sel.offset, 5, "the caret is 5 characters into line three");
+  } finally {
+    await context.close();
+  }
+});
