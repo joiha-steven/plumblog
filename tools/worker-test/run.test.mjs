@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { SHARD_COUNT } from "./shards.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const { NODE_TEST_CONTEXT, WORKER_TEST_SHARD, WORKER_TEST_ONLY,...BASE_ENV } = process.env; // else node treats the child as a test worker
+const { NODE_TEST_CONTEXT, WORKER_TEST_SHARD, WORKER_TEST_ONLY, ...BASE_ENV } = process.env; // else node treats the child as a test worker
 const runner = (fixture, env) =>
   spawnSync(process.execPath, [join(HERE, "run.mjs")], {
     encoding: "utf8",
@@ -54,4 +54,18 @@ test("a malformed WORKER_TEST_SHARD fails the run instead of running everything"
   const r = runner("run-fail", { WORKER_TEST_SHARD: `${SHARD_COUNT + 1}/${SHARD_COUNT}` });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /WORKER_TEST_SHARD/);
+});
+
+test("WORKER_TEST_ONLY runs just the named files", () => {
+  const r = runner("run-fail", { WORKER_TEST_REPORTER: "tap", WORKER_TEST_ONLY: "ok.test.mjs" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stderr, /1\/1 files/);
+  assert.doesNotMatch(r.stderr, /bad\.test\.mjs/);
+});
+
+test("WORKER_TEST_ONLY naming a missing file fails and names it", () => {
+  const r = runner("run-fail", { WORKER_TEST_REPORTER: "tap", WORKER_TEST_ONLY: "ok.test.mjs,nope.test.mjs" });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /does not exist.*: nope\.test\.mjs$/m);
+  assert.doesNotMatch(r.stderr, /: ok\.test\.mjs/);
 });

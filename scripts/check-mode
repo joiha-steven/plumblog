@@ -3,15 +3,21 @@
 # everything; `--fast` is for the pre-commit hook, because CI runs the full suite on every PR
 # (docs/decisions/2026-12-02-fast-local-check.md).
 
-# Reads changed paths (one per line) on stdin; prints "docs" when every path is documentation
-# or text (*.md, docs/, guides/, .claude/skills/, locales/), else "code". No paths: "code".
+# Reads changed paths (one per line) on stdin; prints "docs" when every path is text no test or
+# build reads: a top-level *.md, docs/ except ARCHITECTURE.md (crates/cli deploy.rs and
+# crates/worker writes.rs tests read it), and .claude/skills/. guides/ and locales/ are embedded
+# by build scripts and tested by crates, so they count as code; so do fixtures like
+# crates/**/*.md. No paths: "code".
 check_mode_of() {
   local p n=0 mode=docs
   while IFS= read -r p; do
     [ -n "$p" ] || continue
     n=$((n + 1))
     case "$p" in
-      *.md | docs/* | guides/* | .claude/skills/* | locales/*) ;;
+      docs/ARCHITECTURE.md) mode=code ;;
+      docs/* | .claude/skills/*) ;;
+      */*) mode=code ;;
+      *.md) ;;
       *) mode=code ;;
     esac
   done
@@ -48,7 +54,9 @@ check_changed_paths() {
   # PLUMBLOG_CHECK_BASE overrides the base (to time a docs-only run on a branch that has code).
   base=$(git merge-base "${PLUMBLOG_CHECK_BASE:-origin/main}" HEAD 2> /dev/null || git rev-parse HEAD)
   {
-    git -c core.quotePath=false diff --name-only "$base"
+    # --no-renames: a code file moved into docs/ lists both its old and new path.
+    git -c core.quotePath=false diff --no-renames --name-only "$base"
+    git -c core.quotePath=false diff --no-renames --cached --name-only "$base"
     git -c core.quotePath=false ls-files --others --exclude-standard
   } | sort -u
 }

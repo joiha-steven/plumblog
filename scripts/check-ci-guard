@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # CI must keep running the full suite: fails when the workflow no longer runs plain
-# scripts/check (shard 1) and scripts/worker-test (shards 2 to 4), or uses --fast.
+# scripts/check (shard 1) and scripts/worker-test (shards 2 to 4), uses --fast, can skip or
+# ignore a step (`if:` with false, continue-on-error), hardcodes the shard, or stops the
+# `check` job from reading the shards' result. A line-based guard against accidents, not
+# against someone who edits the workflow on purpose (review and branch protection cover that).
 # Usage: scripts/check-ci-guard [workflow file]; run by scripts/check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,3 +21,7 @@ grep -B2 -E '^[[:space:]]+run: scripts/check[[:space:]]*$' "$wf" | grep -q 'matr
   || bad "scripts/check is not tied to shard 1"
 grep -B2 -E '^[[:space:]]+run: scripts/worker-test[[:space:]]*$' "$wf" | grep -q 'matrix.shard != 1' \
   || bad "scripts/worker-test does not run on shards 2 to 4"
+if grep -Eq 'continue-on-error' "$wf"; then bad "uses continue-on-error"; fi
+if grep -Eq '^[[:space:]]*(-[[:space:]]+)?if:.*false' "$wf"; then bad "has an if: containing false"; fi
+grep -Fq 'WORKER_TEST_SHARD: ${{ matrix.shard }}/4' "$wf" || bad "WORKER_TEST_SHARD is not the matrix shard"
+grep -Fq 'test "${{ needs.shard.result }}" = success' "$wf" || bad "the check job no longer requires every shard to succeed"

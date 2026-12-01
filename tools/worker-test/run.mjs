@@ -35,8 +35,9 @@ const files = readdirSync(dir)
   .sort((a, b) => timeOf(b) - timeOf(a) || a.localeCompare(b))
   .map((f) => join(dir, f));
 
-if (only && files.length !== only.length) {
-  console.error(`worker-test: FAIL: --only names a file that does not exist or is not in this shard: ${only.join(", ")}`);
+const missing = only ? only.filter((f) => !files.some((p) => p.endsWith(`/${f}`))) : [];
+if (missing.length > 0) {
+  console.error(`worker-test: FAIL: --only names a file that does not exist or is not in this shard: ${missing.join(", ")}`);
   process.exit(1);
 }
 
