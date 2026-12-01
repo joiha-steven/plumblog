@@ -10,10 +10,25 @@ use plumblog_model::{PostId, UserId};
 use plumblog_store::memory::MemoryStore;
 use plumblog_store::{
     CommentStatus, CommentStore, NewComment, NewSeries, NewUser, PostKind, PostStatus, PostStore,
-    SavePost, SettingsStore, TaxonomyStore, UserStore,
+    RedirectStore, SavePost, SettingsStore, TaxonomyStore, UserStore,
 };
 
 type Got = (u16, String);
+
+fn f_user(
+    db: &MemoryStore,
+    login: &str,
+) -> impl std::future::Future<Output = plumblog_model::Result<UserId>> {
+    db.create_user(NewUser {
+        login: login.into(),
+        slug: login.into(),
+        display_name: login.to_uppercase(),
+        bio: String::new(),
+        role: plumblog_model::Role::Writer,
+        password_hash: None,
+        created_at: 0,
+    })
+}
 
 fn get(db: &MemoryStore, path: &str) -> Got {
     get_q(db, path, "")
@@ -32,6 +47,10 @@ struct Fixture {
     author: UserId,
     tag: plumblog_model::TagId,
     series: plumblog_model::SeriesId,
+    /// A tag, a series and an author used by `ban-goc` alone (written in another language).
+    solo: (plumblog_model::TagId, plumblog_model::SeriesId, UserId),
+    /// Only `ban-goc` has a tag and a series; the main language's posts have none.
+    bare: bool,
 }
 
 impl Fixture {
@@ -43,17 +62,36 @@ impl Fixture {
         group: Option<PostId>,
         kind: PostKind,
     ) -> PostId {
-        let tagged = kind == PostKind::Post;
+        self.save(lang, slug, at, group, kind, None)
+    }
+
+    /// Saves a post; `again` is the id of the post to rewrite (a rename).
+    fn save(
+        &self,
+        lang: &str,
+        slug: &str,
+        at: i64,
+        group: Option<PostId>,
+        kind: PostKind,
+        again: Option<PostId>,
+    ) -> PostId {
+        let alone = slug.starts_with("ban-goc") && !slug.ends_with("-fr");
+        let tagged = kind == PostKind::Post && (alone || !self.bare);
+        let (tag, series, author) = if alone {
+            self.solo
+        } else {
+            (self.tag, self.series, self.author)
+        };
         run(self.db.save_post(SavePost {
-            id: None,
-            expected_version: None,
+            id: again,
+            expected_version: again.map(|id| run(self.db.get_post(id)).unwrap().version),
             translation_group: group,
             kind,
             lang: lang.to_owned(),
             slug: slug.to_owned(),
             status: PostStatus::Published,
             published_at: Some(at * 1000),
-            author_id: self.author,
+            author_id: author,
             title: format!("Title {slug}"),
             markdown: String::new(),
             html: format!("<p>Body of {slug} with plum</p>"),
@@ -65,9 +103,13 @@ impl Fixture {
             pinned: slug == "m3",
             comments_enabled: matches!(slug, "m4" | "ban-goc"),
             cover_media_id: None,
-            series_id: tagged.then_some(self.series),
+            series_id: tagged.then_some(series),
             series_position: tagged.then_some(at),
-            tag_ids: if tagged { vec![self.tag] } else { Vec::new() },
+            tag_ids: match (tagged, alone) {
+                (false, _) => Vec::new(),
+                (true, false) => vec![tag],
+                (true, true) => vec![self.tag, tag],
+            },
             media_ids: Vec::new(),
             search_text: format!("plum {slug}"),
             revision: None,
@@ -83,6 +125,10 @@ impl Fixture {
 /// version. With `translations`: `m1-vi`, `m2-fr`, `about-vi` and a French translation of
 /// `ban-goc`, all saved after the rest so the others keep their ids.
 fn site(translations: bool) -> Fixture {
+    build(translations, false)
+}
+
+fn build(translations: bool, bare: bool) -> Fixture {
     let db = MemoryStore::default();
     for (k, v) in [
         ("site_title", "\"Plum\""),
@@ -113,11 +159,21 @@ fn site(translations: bool) -> Fixture {
         description: String::new(),
     }))
     .unwrap();
+    let bob = run(f_user(&db, "bob")).unwrap();
+    let solo_tag = run(db.ensure_tag("solo-tag", "Solo tag")).unwrap();
+    let solo_series = run(db.create_series(NewSeries {
+        slug: "solo-series".into(),
+        title: "Solo series".into(),
+        description: String::new(),
+    }))
+    .unwrap();
     let f = Fixture {
         db,
         author,
         tag,
         series,
+        solo: (solo_tag, solo_series, bob),
+        bare,
     };
     let post = PostKind::Post;
     let ids: Vec<PostId> = (1..=5)
@@ -196,6 +252,12 @@ fn lists_link_the_plain_url_and_carry_no_language_mark() {
     let home = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
     assert_eq!(home.matches("href=\"/ban-goc\"").count(), 1);
     assert!(home.contains("<h3 class=\"entry-title\" lang=\"vi\">Title ban-goc</h3>"));
+    // An original written elsewhere links plain URLs only: no `/vi/` anywhere on its page.
+    let original = get(&db, "/ban-goc").1;
+    assert!(
+        !original.contains("/vi/") && !original.contains("/fr/"),
+        "{original}"
+    );
     // The post page: related posts, series and neighbours link plain URLs too.
     let page = get(&db, "/m4").1;
     assert!(!page.contains("/vi/") && !page.contains("/fr/"));
@@ -289,6 +351,9 @@ fn translations_leave_no_trace_on_any_reader_page() {
         ("/author/alice", ""),
         ("/tag", ""),
         ("/series", ""),
+        ("/tag/solo-tag", ""),
+        ("/series/solo-series", ""),
+        ("/author/bob", ""),
         ("/archive", ""),
         ("/archive/1970", ""),
         ("/archive/1970/page/2", ""),
@@ -310,7 +375,13 @@ fn translations_leave_no_trace_on_any_reader_page() {
     ];
     for (path, q) in pages {
         let (a, b) = (get_q(&with, path, q), get_q(&without, path, q));
-        assert_eq!(a.0, b.0, "{path}: status");
+        // Both sides answer what the page is meant to: a page that 404s on both would pass.
+        let want = if ["/nope", "/vi/nope", "/page/9"].contains(&path) {
+            404
+        } else {
+            200
+        };
+        assert_eq!((a.0, b.0), (want, want), "{path}: status");
         assert!(
             a.1 == b.1,
             "{path}: body differs\n--- with\n{}\n--- without\n{}",
@@ -459,4 +530,95 @@ fn comments_resolve_through_the_representative() {
             .unwrap()
             .is_some()
     );
+}
+
+/// `/<word>/` is a post with a trailing slash, or (for a language the site lists) its home with
+/// the prefix gone; any other word is a 404, never a redirect home.
+#[test]
+fn language_shaped_words_redirect_only_when_they_are_posts_or_listed_languages() {
+    let db = site(true).db;
+    let to = |p: &str| get(&db, p);
+    // A representative written in another language, with a trailing slash.
+    assert_eq!(to("/ban-goc/"), (301, "/ban-goc".to_owned()));
+    assert_eq!(to("/m1/"), (301, "/m1".to_owned()));
+    assert_eq!(to("/vi/"), (301, "/".to_owned()));
+    assert_eq!(to("/vi/page/3"), (301, "/page/3".to_owned()));
+    for path in [
+        "/zz/",
+        "/zz/page/3",
+        "/zz/tag/t",
+        "/zz/feed.xml",
+        "/zz/search",
+    ] {
+        assert_eq!(
+            to(path).0,
+            404,
+            "{path}: {:?}",
+            to(path).1.chars().take(80).collect::<String>()
+        );
+    }
+    // A word that is no language is the plain trailing-slash form: its page, or a 404.
+    assert_eq!(to("/hello-world/"), (301, "/hello-world".to_owned()));
+    assert_eq!(to("/hello-world").0, 404);
+    // A stored redirect still answers where the prefix is no language.
+    run(db.put_redirect_raw("/zz", "/m1", 5)).unwrap();
+    assert_eq!(to("/zz/"), (301, "/m1".to_owned()));
+}
+
+/// A tag, a series and an author used only by an original written in another language: their
+/// pages, the indexes and the sitemap all have them, and the post links its plain URLs.
+#[test]
+fn taxa_of_an_original_in_another_language_exist() {
+    let db = site(true).db;
+    let page = get(&db, "/ban-goc").1;
+    for link in ["/tag/solo-tag", "/series/solo-series", "/author/bob"] {
+        assert!(page.contains(&format!("href=\"{link}\"")), "{link}: {page}");
+        let (status, html) = get(&db, link);
+        assert_eq!(status, 200, "{link}");
+        assert!(html.contains("href=\"/ban-goc\""), "{link}");
+        assert!(!html.contains("/vi/"), "{link}");
+    }
+    assert!(get(&db, "/tag").1.contains("href=\"/tag/solo-tag\""));
+    assert!(
+        get(&db, "/series")
+            .1
+            .contains("href=\"/series/solo-series\"")
+    );
+    let map = get(&db, "/sitemap.xml").1;
+    for loc in ["/tag/solo-tag", "/series/solo-series", "/author/bob"] {
+        assert!(
+            map.contains(&format!("https://blog.test{loc}</loc>")),
+            "{loc}"
+        );
+    }
+}
+
+/// Renaming an original written in another language: its old address answers one hop to the
+/// new one, whichever language the redirect was stored under.
+#[test]
+fn renaming_an_original_redirects_the_old_plain_url() {
+    let f = site(true);
+    let id = run(f.db.find_post("vi", "ban-goc")).unwrap().unwrap().id;
+    f.save("vi", "ban-goc-moi", 1250, None, PostKind::Post, Some(id));
+    assert_eq!(get(&f.db, "/ban-goc"), (301, "/ban-goc-moi".to_owned()));
+    assert_eq!(get(&f.db, "/ban-goc-moi").0, 200);
+    assert_eq!(get(&f.db, "/vi/ban-goc"), (301, "/ban-goc-moi".to_owned()));
+}
+
+/// The footer links Tags and Series when the main language's listing has such an entry, even
+/// when the only one belongs to an original written in another language.
+#[test]
+fn the_footer_counts_the_taxa_of_an_original_in_another_language() {
+    let tags = "href=\"/tag\"";
+    let series = "href=\"/series\"";
+    let bare = build(false, true).db;
+    for path in ["/", "/m1", "/ban-goc"] {
+        let html = get(&bare, path).1;
+        assert!(html.contains(tags) && html.contains(series), "{path}");
+    }
+    // Without that original there is nothing to link.
+    let id = run(bare.find_post("vi", "ban-goc")).unwrap().unwrap().id;
+    run(bare.trash_post(id, 9_999_000)).unwrap();
+    let html = get(&bare, "/").1;
+    assert!(!html.contains(tags) && !html.contains(series), "{html}");
 }

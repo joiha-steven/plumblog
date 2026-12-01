@@ -89,11 +89,11 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         }),
         None => Multilang::Off,
     };
-    let mut languages = vec![lang.clone()];
-    if let Some(v) = raw(SITE_LANGUAGES_KEY).filter(|_| multilang == Multilang::ByLang) {
+    let mut stored_languages = vec![lang.clone()];
+    if let Some(v) = raw(SITE_LANGUAGES_KEY) {
         for item in array_items(v) {
             match json_string(item).filter(|l| is_lang(l)) {
-                Some(l) if !languages.contains(&l) => languages.push(l),
+                Some(l) if !stored_languages.contains(&l) => stored_languages.push(l),
                 Some(_) => {}
                 None => warn(&format!(
                     "settings.bad_value key={SITE_LANGUAGES_KEY} item={item}"
@@ -101,6 +101,12 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
             }
         }
     }
+    // Off keeps `site_languages` stored but lists the main language only.
+    let languages = if multilang == Multilang::ByLang {
+        stored_languages.clone()
+    } else {
+        vec![lang.clone()]
+    };
     let per_page = raw(SITE_PER_PAGE_KEY).map_or(DEFAULT_PER_PAGE, |v| {
         v.trim().parse::<usize>().map_or_else(
             |_| {
@@ -121,6 +127,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         lang,
         lang_set,
         languages,
+        stored_languages,
         multilang,
         per_page,
         origin: text(ORIGIN_KEY).filter(|o| !o.is_empty()),
@@ -592,13 +599,19 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
     }
 
     // 1 query.
-    async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
-        Ok(pages(self.0.reader_tag_pages(langs).await?))
+    async fn tag_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>> {
+        Ok(pages(match reps {
+            Some(main) => self.0.reader_tag_pages_reps(main).await?,
+            None => self.0.reader_tag_pages(langs).await?,
+        }))
     }
 
     // 1 query.
-    async fn series_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
-        Ok(pages(self.0.reader_series_pages(langs).await?))
+    async fn series_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>> {
+        Ok(pages(match reps {
+            Some(main) => self.0.reader_series_pages_reps(main).await?,
+            None => self.0.reader_series_pages(langs).await?,
+        }))
     }
 
     // 1 query.
@@ -612,8 +625,11 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
     }
 
     // 1 query.
-    async fn author_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
-        Ok(pages(self.0.reader_author_pages(langs).await?))
+    async fn author_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>> {
+        Ok(pages(match reps {
+            Some(main) => self.0.reader_author_pages_reps(main).await?,
+            None => self.0.reader_author_pages(langs).await?,
+        }))
     }
 
     // 1 query.
@@ -630,15 +646,23 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
     }
 
     // 1 query.
-    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
-        Ok(entries(self.0.reader_tag_counts(lang, clamp(limit)).await?))
+    async fn tag_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>> {
+        let found = if reps {
+            self.0.reader_tag_counts_reps(lang, clamp(limit)).await?
+        } else {
+            self.0.reader_tag_counts(lang, clamp(limit)).await?
+        };
+        Ok(entries(found))
     }
 
     // 1 query.
-    async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
-        Ok(entries(
-            self.0.reader_series_counts(lang, clamp(limit)).await?,
-        ))
+    async fn series_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>> {
+        let found = if reps {
+            self.0.reader_series_counts_reps(lang, clamp(limit)).await?
+        } else {
+            self.0.reader_series_counts(lang, clamp(limit)).await?
+        };
+        Ok(entries(found))
     }
 
     // 1 query.

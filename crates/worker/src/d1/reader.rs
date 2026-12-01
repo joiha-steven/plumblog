@@ -428,6 +428,49 @@ impl ReaderStore for D1Store {
             .await
     }
 
+    // 1 query each: an EXISTS on the main language's listing per tag, series or user.
+    async fn reader_tag_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>> {
+        self.taxon_pages_reps("reader_tag_pages_reps", sql::tag_pages_reps(), main)
+            .await
+    }
+
+    async fn reader_series_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>> {
+        self.taxon_pages_reps("reader_series_pages_reps", sql::series_pages_reps(), main)
+            .await
+    }
+
+    async fn reader_author_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>> {
+        self.taxon_pages_reps("reader_author_pages_reps", sql::author_pages_reps(), main)
+            .await
+    }
+
+    // 1 query: the language's counter rows by primary key, at most n, sorted.
+    async fn reader_tag_counts_reps(&self, main: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
+        let s = self.stmt(
+            "reader_tag_counts_reps",
+            &sql::tag_counts_reps(),
+            &[text(main), limit(n)],
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| count_row(r, false))
+            .collect()
+    }
+
+    async fn reader_series_counts_reps(&self, main: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
+        let s = self.stmt(
+            "reader_series_counts_reps",
+            &sql::series_counts_reps(),
+            &[text(main), limit(n)],
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| count_row(r, true))
+            .collect()
+    }
+
     // 1 query: the unique slug index; only id, slug and display name are read.
     async fn reader_author(&self, slug: &str) -> Result<Option<ReaderAuthor>> {
         let s = self.stmt("reader_author", sql::AUTHOR, &[text(slug)])?;
@@ -728,6 +771,16 @@ impl D1Store {
         rows.sort_by_key(|(at, id, _)| std::cmp::Reverse((*at, *id)));
         rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));
         Ok(rows.into_iter().map(|(_, _, row)| row).collect())
+    }
+
+    async fn taxon_pages_reps(
+        &self,
+        name: &'static str,
+        sql: String,
+        main: &str,
+    ) -> Result<Vec<ReaderTaxonPage>> {
+        self.taxon_pages(name, sql, &[main.to_owned(), main.to_owned()])
+            .await
     }
 
     async fn taxon_pages(

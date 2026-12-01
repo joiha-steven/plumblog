@@ -202,6 +202,45 @@ impl State {
             .collect()
     }
 
+    /// The tags of `lang`'s `/tag` page with their entry counts; `any` lists every tag with an
+    /// entry (a site in one language), else only those with a post written in `lang`.
+    fn tag_counts(&self, lang: &str, limit: u32, any: bool) -> Vec<ReaderTaxonCount> {
+        let shown = representatives(self.posts.values().filter(|p| listed(p)), lang);
+        let found = self
+            .tags
+            .values()
+            .filter_map(|t| {
+                let (entries, native) = tally(&shown, lang, |p| p.tag_ids.contains(&t.id));
+                (if any { entries } else { native } > 0).then(|| ReaderTaxonCount {
+                    slug: t.slug.clone(),
+                    name: t.name.clone(),
+                    description: String::new(),
+                    count: count_of(entries),
+                })
+            })
+            .collect();
+        most_used(found, limit)
+    }
+
+    /// As [`State::tag_counts`] for series.
+    fn series_counts(&self, lang: &str, limit: u32, any: bool) -> Vec<ReaderTaxonCount> {
+        let shown = representatives(self.posts.values().filter(|p| listed(p)), lang);
+        let found = self
+            .series
+            .values()
+            .filter_map(|x| {
+                let (entries, native) = tally(&shown, lang, |p| p.series_id == Some(x.id));
+                (if any { entries } else { native } > 0).then(|| ReaderTaxonCount {
+                    slug: x.slug.clone(),
+                    name: x.title.clone(),
+                    description: x.description.clone(),
+                    count: count_of(entries),
+                })
+            })
+            .collect();
+        most_used(found, limit)
+    }
+
     /// Tags of `p` ascending by id, as D1 returns them.
     fn reader_tags_of(&self, p: &Post) -> Vec<ReaderTag> {
         p.tag_ids
@@ -653,44 +692,77 @@ impl ReaderStore for MemoryStore {
                 .collect()
         }))
     }
-    async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
+    async fn reader_tag_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>> {
         Ok(self.read(|s| {
-            let shown = representatives(s.posts.values().filter(|p| listed(p)), lang);
-            let found = s
-                .tags
-                .values()
-                .filter_map(|t| {
-                    let (entries, native) = tally(&shown, lang, |p| p.tag_ids.contains(&t.id));
-                    (native > 0).then(|| ReaderTaxonCount {
-                        slug: t.slug.clone(),
-                        name: t.name.clone(),
-                        description: String::new(),
-                        count: count_of(entries),
-                    })
+            let shown = representatives(s.posts.values().filter(|p| listed(p)), main);
+            let mut tags: Vec<&Tag> = s.tags.values().collect();
+            tags.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
+            tags.into_iter()
+                .filter(|t| shown.iter().any(|p| p.tag_ids.contains(&t.id)))
+                .map(|t| ReaderTaxonPage {
+                    slug: t.slug.clone(),
+                    name: t.name.clone(),
+                    lang: main.to_owned(),
                 })
-                .collect();
-            most_used(found, limit)
+                .collect()
         }))
     }
 
-    async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
+    async fn reader_series_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>> {
         Ok(self.read(|s| {
-            let shown = representatives(s.posts.values().filter(|p| listed(p)), lang);
-            let found = s
-                .series
-                .values()
-                .filter_map(|x| {
-                    let (entries, native) = tally(&shown, lang, |p| p.series_id == Some(x.id));
-                    (native > 0).then(|| ReaderTaxonCount {
-                        slug: x.slug.clone(),
-                        name: x.title.clone(),
-                        description: x.description.clone(),
-                        count: count_of(entries),
-                    })
+            let shown = representatives(s.posts.values().filter(|p| listed(p)), main);
+            let mut all: Vec<_> = s.series.values().collect();
+            all.sort_by(|a, b| (&a.title, a.id).cmp(&(&b.title, b.id)));
+            all.into_iter()
+                .filter(|x| shown.iter().any(|p| p.series_id == Some(x.id)))
+                .map(|x| ReaderTaxonPage {
+                    slug: x.slug.clone(),
+                    name: x.title.clone(),
+                    lang: main.to_owned(),
                 })
-                .collect();
-            most_used(found, limit)
+                .collect()
         }))
+    }
+
+    async fn reader_author_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>> {
+        Ok(self.read(|s| {
+            let shown = representatives(s.posts.values().filter(|p| listed(p)), main);
+            let mut users: Vec<_> = s.users.values().collect();
+            users.sort_by(|a, b| (&a.slug, a.id).cmp(&(&b.slug, b.id)));
+            users
+                .into_iter()
+                .filter(|u| shown.iter().any(|p| p.author_id == u.id))
+                .map(|u| ReaderTaxonPage {
+                    slug: u.slug.clone(),
+                    name: u.display_name.clone(),
+                    lang: main.to_owned(),
+                })
+                .collect()
+        }))
+    }
+
+    async fn reader_tag_counts_reps(
+        &self,
+        main: &str,
+        limit: u32,
+    ) -> Result<Vec<ReaderTaxonCount>> {
+        Ok(self.read(|s| s.tag_counts(main, limit, true)))
+    }
+
+    async fn reader_series_counts_reps(
+        &self,
+        main: &str,
+        limit: u32,
+    ) -> Result<Vec<ReaderTaxonCount>> {
+        Ok(self.read(|s| s.series_counts(main, limit, true)))
+    }
+
+    async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
+        Ok(self.read(|s| s.tag_counts(lang, limit, false)))
+    }
+
+    async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>> {
+        Ok(self.read(|s| s.series_counts(lang, limit, false)))
     }
 
     async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>> {
@@ -744,12 +816,24 @@ impl ReaderStore for MemoryStore {
         let found = self
             .reader_index_presence(std::slice::from_ref(&lang))
             .await?;
-        let presence = found.into_iter().next().ok_or_else(|| {
+        let mut presence = found.into_iter().next().ok_or_else(|| {
             plumblog_model::Error::new(
                 plumblog_model::ErrorCode::Storage,
                 "reader_settings: no presence row",
             )
         })?;
+        // A site in one language links Tags and Series when its listing has such an entry,
+        // whatever the entry's own language (the basis of `/tag` and `/series`).
+        let by_lang = rows
+            .iter()
+            .any(|(k, v)| k == "multilang" && v.trim() == "\"by_lang\"");
+        if !by_lang {
+            self.read(|s| {
+                let shown = representatives(s.posts.values().filter(|p| listed(p)), &lang);
+                presence.tags = shown.iter().any(|p| !p.tag_ids.is_empty());
+                presence.series = shown.iter().any(|p| p.series_id.is_some());
+            });
+        }
         Ok((rows, presence))
     }
 

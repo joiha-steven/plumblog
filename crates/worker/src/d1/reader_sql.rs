@@ -455,6 +455,29 @@ pub(super) fn series_pages(n: usize) -> String {
     )
 }
 
+/// The tag, series and author pages of a site in one language (`ReaderStore::reader_tag_pages_reps`):
+/// each taxon is kept when the main language's listing has an entry for it (one probe of the
+/// listing index it is read by), whatever the language of the entry. Binds the language twice.
+pub(super) fn tag_pages_reps() -> String {
+    "SELECT t.slug, t.name, ? FROM tags t WHERE EXISTS (SELECT 1 FROM tag_listing l \
+     INDEXED BY tag_listing_page WHERE l.lang = ? AND l.tag_id = t.id) ORDER BY t.name, t.id"
+        .to_owned()
+}
+
+/// As [`tag_pages_reps`] for series.
+pub(super) fn series_pages_reps() -> String {
+    "SELECT s.slug, s.title, ? FROM series s WHERE EXISTS (SELECT 1 FROM listing l \
+     INDEXED BY listing_series WHERE l.lang = ? AND l.series_id = s.id) ORDER BY s.title, s.id"
+        .to_owned()
+}
+
+/// As [`tag_pages_reps`] for authors.
+pub(super) fn author_pages_reps() -> String {
+    "SELECT u.slug, u.display_name, ? FROM users u WHERE EXISTS (SELECT 1 FROM listing l \
+     INDEXED BY listing_author WHERE l.lang = ? AND l.author_id = u.id) ORDER BY u.slug, u.id"
+        .to_owned()
+}
+
 /// Which of `n` languages (bound first) have a post with tag `?` (bound last): one `EXISTS`
 /// each on `post_tags_tag`.
 pub(super) fn tag_langs(n: usize) -> String {
@@ -484,6 +507,26 @@ pub(super) fn series_langs(n: usize) -> String {
 pub(super) fn tag_counts() -> String {
     "SELECT t.slug, t.name, c.entries FROM listing_counts c INDEXED BY listing_counts_tag \
      CROSS JOIN tags t ON t.id = c.key_id WHERE c.kind = 'tag' AND c.native > 0 AND c.lang = ? \
+     ORDER BY c.entries DESC, c.key_id LIMIT ?"
+        .to_owned()
+}
+
+/// [`tag_counts`] for a site in one language: every tag with an entry in the main language's
+/// listing, not only those with a post written in it. The partial index holds just the latter,
+/// so this reads the language's counter rows by primary key and sorts them: a few rows per tag,
+/// never per post.
+pub(super) fn tag_counts_reps() -> String {
+    "SELECT t.slug, t.name, c.entries FROM listing_counts c CROSS JOIN tags t ON t.id = c.key_id \
+     WHERE c.kind = 'tag' AND c.lang = ? AND c.entries > 0 \
+     ORDER BY c.entries DESC, c.key_id LIMIT ?"
+        .to_owned()
+}
+
+/// As [`tag_counts_reps`] for series.
+pub(super) fn series_counts_reps() -> String {
+    "SELECT s.slug, s.title, s.description, c.entries FROM listing_counts c \
+     CROSS JOIN series s ON s.id = c.key_id \
+     WHERE c.kind = 'series' AND c.lang = ? AND c.entries > 0 \
      ORDER BY c.entries DESC, c.key_id LIMIT ?"
         .to_owned()
 }
@@ -580,8 +623,32 @@ pub(super) fn settings_presence() -> String {
                       AND p.status = 'published') AS TEXT) || \
          CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
                       AND p.status = 'published') AS TEXT) FROM l",
-        has_tagged("l.v"),
-        has_series("l.v")
+        one_or_by_lang(&has_tagged_listed("l.v"), &has_tagged("l.v")),
+        one_or_by_lang(&has_series_listed("l.v"), &has_series("l.v"))
+    )
+}
+
+/// `one` while `multilang` is off (anything but `by_lang`), else `by_lang`.
+fn one_or_by_lang(one: &str, by_lang: &str) -> String {
+    format!(
+        "CASE WHEN (SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') \
+         END FROM settings WHERE key = 'multilang') IS 'by_lang' THEN {by_lang} ELSE {one} END"
+    )
+}
+
+/// A site in one language: does the language's listing have an entry with a tag, whatever the
+/// entry's own language (the basis of `/tag`): one seek of `tag_listing_page`.
+fn has_tagged_listed(lang: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM tag_listing t INDEXED BY tag_listing_page WHERE t.lang = {lang})"
+    )
+}
+
+/// As [`has_tagged_listed`] for a series: one seek of the partial `listing_series`.
+fn has_series_listed(lang: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM listing s INDEXED BY listing_series WHERE s.lang = {lang} \
+         AND s.series_id IS NOT NULL)"
     )
 }
 
@@ -1103,7 +1170,8 @@ pub(super) mod plans {
              SELECT i, 'post', i, CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 's' || i, \
                'published', i * 1000, 1, 't', 'm', 'h', i, i, \
                CASE WHEN i % 2 = 0 THEN 1 END FROM n; \
-             INSERT INTO post_tags SELECT id, 1 FROM posts WHERE lang = 'vi';",
+             INSERT INTO post_tags SELECT id, 1 FROM posts WHERE lang = 'vi'; \
+             INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '\"by_lang\"', 1);",
         )
         .unwrap();
         // The settings read returns the settings rows first; the presence row is `p`.
@@ -1137,6 +1205,19 @@ pub(super) mod plans {
         assert_eq!(&got[..2], "11");
         assert!(steps < 200, "{steps} steps");
         println!("{}", plan(&c, &settings_presence()).join("\n"));
+        // One language: the flags follow the main language's listing (every `vi` post here is
+        // an original, so it stands for itself): still one seek of a listing index each.
+        c.execute_batch("UPDATE settings SET value_json = '\"off\"' WHERE key = 'multilang'")
+            .unwrap();
+        let (got, steps) = presence(&c, "en");
+        println!("settings presence en, off: {got} in {steps} steps");
+        assert_eq!(&got[..2], "11");
+        assert!(steps < 200, "{steps} steps");
+        let all = plan(&c, &settings_presence()).join("\n");
+        assert!(
+            all.contains("tag_listing_page") && all.contains("listing_series"),
+            "{all}"
+        );
     }
 
     #[test]
@@ -1207,6 +1288,51 @@ pub(super) mod plans {
             ],
             false,
             &["settings", "l", "CONSTANT ROW"],
+        );
+    }
+
+    /// The taxon queries of a site in one language: one listing probe per tag, series and user
+    /// (the tags and users are read whole, as in the per-language form); counts by primary key.
+    #[test]
+    fn taxon_queries_of_one_language_use_the_listing() {
+        let c = db();
+        check_scans(
+            &c,
+            "tag pages reps",
+            &tag_pages_reps(),
+            &["tag_listing_page"],
+            true,
+            &["tags"],
+        );
+        check_scans(
+            &c,
+            "series pages reps",
+            &series_pages_reps(),
+            &["listing_series"],
+            true,
+            &["series"],
+        );
+        check_scans(
+            &c,
+            "author pages reps",
+            &author_pages_reps(),
+            &["listing_author"],
+            false,
+            &["users"],
+        );
+        check(
+            &c,
+            "tag counts reps",
+            &tag_counts_reps(),
+            &["SEARCH c USING PRIMARY KEY (kind=? AND lang=?)"],
+            true,
+        );
+        check(
+            &c,
+            "series counts reps",
+            &series_counts_reps(),
+            &["SEARCH c USING PRIMARY KEY (kind=? AND lang=?)"],
+            true,
         );
     }
 

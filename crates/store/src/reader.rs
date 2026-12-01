@@ -352,6 +352,26 @@ pub trait ReaderStore {
     async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
     /// As [`ReaderStore::reader_tag_counts`] for series (`name` is the title).
     async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
+    /// The tag, series and author pages of a site in one language (`multilang` off): every one
+    /// whose listing for `main` ([`ReaderFilter::Tag`] and the like) has an entry, however the
+    /// entry's own language reads, so a tag used only by an original written elsewhere has a
+    /// page. `lang` of each row is `main`. Ordered as the `langs` forms. 1 query each.
+    async fn reader_tag_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>>;
+    /// As [`ReaderStore::reader_tag_pages_reps`] for series.
+    async fn reader_series_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>>;
+    /// As [`ReaderStore::reader_tag_pages_reps`] for authors.
+    async fn reader_author_pages_reps(&self, main: &str) -> Result<Vec<ReaderTaxonPage>>;
+    /// As [`ReaderStore::reader_tag_counts`] for `main`, listing every tag whose page has an
+    /// entry (see [`ReaderStore::reader_tag_pages_reps`]). 1 query: the language's counter rows
+    /// by primary key, sorted (a few rows per tag, never per post).
+    async fn reader_tag_counts_reps(&self, main: &str, limit: u32)
+    -> Result<Vec<ReaderTaxonCount>>;
+    /// As [`ReaderStore::reader_tag_counts_reps`] for series.
+    async fn reader_series_counts_reps(
+        &self,
+        main: &str,
+        limit: u32,
+    ) -> Result<Vec<ReaderTaxonCount>>;
     /// UTC years with a published post (kind `post`, any language), newest first, with the
     /// post count. 1 query.
     async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>>;

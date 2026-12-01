@@ -327,11 +327,23 @@ impl<S: ReaderSource> Pages<'_, S> {
                 alternates,
             });
         }
-        let tags = self.src.tag_pages(&s.languages).await.map_err(err)?;
+        let tags = self
+            .src
+            .tag_pages(&s.languages, s.reps())
+            .await
+            .map_err(err)?;
         taxon_urls(&mut urls, s, &tags, routes::tag_in);
-        let series = self.src.series_pages(&s.languages).await.map_err(err)?;
+        let series = self
+            .src
+            .series_pages(&s.languages, s.reps())
+            .await
+            .map_err(err)?;
         taxon_urls(&mut urls, s, &series, routes::series_in);
-        let authors = self.src.author_pages(&s.languages).await.map_err(err)?;
+        let authors = self
+            .src
+            .author_pages(&s.languages, s.reps())
+            .await
+            .map_err(err)?;
         taxon_urls(&mut urls, s, &authors, routes::author_in);
         // The index pages, each only where it has something to list, read off the rows above
         // (no query): a language has the tag (series) index when it has a tag (series) page,

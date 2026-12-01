@@ -214,6 +214,11 @@ impl ReaderSource for SampleSource {
                 .iter()
                 .map(|l| (*l).to_owned())
                 .collect(),
+            stored_languages: SAMPLE_SITE
+                .languages
+                .iter()
+                .map(|l| (*l).to_owned())
+                .collect(),
             // The sample lists its languages the way a by_lang site does.
             multilang: if SAMPLE_SITE.languages.len() > 1 {
                 plumblog_model::api::Multilang::ByLang
@@ -346,7 +351,7 @@ impl ReaderSource for SampleSource {
         Ok(None)
     }
 
-    async fn author_pages(&self, _langs: &[String]) -> Result<Vec<TaxonPage>> {
+    async fn author_pages(&self, _langs: &[String], _reps: Option<&str>) -> Result<Vec<TaxonPage>> {
         Ok(Vec::new())
     }
 
@@ -354,7 +359,7 @@ impl ReaderSource for SampleSource {
         Ok(Vec::new())
     }
 
-    async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+    async fn tag_pages(&self, langs: &[String], _reps: Option<&str>) -> Result<Vec<TaxonPage>> {
         let mut pages: Vec<TaxonPage> = Vec::new();
         for l in langs {
             for t in self
@@ -376,7 +381,7 @@ impl ReaderSource for SampleSource {
         Ok(pages)
     }
 
-    async fn series_pages(&self, _langs: &[String]) -> Result<Vec<TaxonPage>> {
+    async fn series_pages(&self, _langs: &[String], _reps: Option<&str>) -> Result<Vec<TaxonPage>> {
         Ok(Vec::new())
     }
 
@@ -403,7 +408,7 @@ impl ReaderSource for SampleSource {
         Ok(years)
     }
 
-    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
+    async fn tag_index(&self, lang: &str, limit: usize, _reps: bool) -> Result<Vec<IndexEntry>> {
         let mut by_slug: std::collections::BTreeMap<&str, IndexEntry> =
             std::collections::BTreeMap::new();
         for t in self
@@ -428,7 +433,12 @@ impl ReaderSource for SampleSource {
         Ok(out)
     }
 
-    async fn series_index(&self, _lang: &str, _limit: usize) -> Result<Vec<IndexEntry>> {
+    async fn series_index(
+        &self,
+        _lang: &str,
+        _limit: usize,
+        _reps: bool,
+    ) -> Result<Vec<IndexEntry>> {
         Ok(Vec::new())
     }
 

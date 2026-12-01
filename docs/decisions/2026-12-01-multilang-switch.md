@@ -96,6 +96,19 @@ refuses anything else (400 `settings.multilang_invalid`).
   and sits between the main posts around it. Neighbours are two LIMIT 1 walks of `posts_by_date`
   that stop at the first representative; related keeps the tag-bounded candidates of by_lang and
   filters them by `represents`.
+- Taxa: the tag, series and author pages exist when the main language's listing has an entry,
+  whatever the entry's language (`in_lang` is not a 404 test while off), so a tag used only by an
+  original written elsewhere has a page, an index entry, a count and a sitemap line
+  (`reader_{tag,series,author}_pages_reps`, `reader_{tag,series}_counts_reps`: one probe of the
+  listing per taxon; counts by primary key and sorted, a few rows per tag). A post page links the
+  site language's taxon pages, with no per-tag lookups. The footer's Tags/Series flags count the
+  same listing (one probe each).
+- `/<word>/` and `/<xx>/...`: `/<word>/` is a post with a trailing slash (the main language's or a
+  representative), else, for a language in the stored `site_languages`, the path without the
+  prefix; any other word is a 404 (a stored redirect may answer), never a redirect home.
+- Renames: a post renamed in another language left `/<lang>/<old>`; `/<old>` also looks under each
+  stored language, and a target `/<lang>/<slug>` is answered as its representative's root URL, so
+  the old address is one hop.
 - Comments: the form posts to `/<slug>/comments` for any representative. `comment_target` finds
   the post through `reader_post_rep`; a translation and every `/<lang>/<slug>/comments` is a 404.
   Webhook and moderation links (`PostUrls::url`) keep `/<lang>/<slug>`: for a translation `/<slug>`

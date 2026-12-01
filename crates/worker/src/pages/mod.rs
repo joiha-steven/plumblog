@@ -25,7 +25,7 @@ use plumblog_render::{
 };
 use plumblog_store::{
     PostKind, PostStatus, PostStore, READER_MAX_OFFSET, ReaderStore, SettingsStore, comment,
-    other_spelling,
+    other_spelling, post_key,
 };
 use routes::Route;
 use search::SearchSource;
@@ -1444,15 +1444,49 @@ impl<S: ReaderSource> Pages<'_, S> {
         query: &str,
     ) -> std::result::Result<Option<Outcome>, String> {
         let main = self.settings.lang.as_str();
+        // A word shaped like a language that the site never listed is not a prefix: the same
+        // 404 as by_lang gives (a stored redirect may still answer), never a redirect home.
+        let named = match route {
+            Route::LangHome { lang, .. }
+            | Route::LangFirstPage { lang }
+            | Route::TaxonFirstPage { lang, .. }
+            | Route::Tag {
+                lang: Some(lang), ..
+            }
+            | Route::Series {
+                lang: Some(lang), ..
+            }
+            | Route::Author {
+                lang: Some(lang), ..
+            }
+            | Route::TaxonIndex {
+                lang: Some(lang), ..
+            }
+            | Route::Search { lang: Some(lang) }
+            | Route::Feed {
+                lang: Some(lang), ..
+            } => Some(lang.as_str()),
+            _ => None,
+        };
+        let unlisted = named
+            .is_some_and(|l| l != main && !self.settings.stored_languages.iter().any(|s| s == l));
         let to = match route {
             Route::LangHome { lang, page } if lang != main => {
-                // `/abc/` may be the main language's post `abc` with a trailing slash.
-                if *page == 1 && self.src.post_exists(main, lang).await.map_err(err)? {
+                // `/abc/` may be a post `abc` with a trailing slash: the main language's, or
+                // a representative written in another language.
+                if *page == 1
+                    && (self.src.post_exists(main, lang).await.map_err(err)?
+                        || self.src.post_rep(main, lang).await.map_err(err)?.is_some())
+                {
                     routes::post(lang)
+                } else if unlisted {
+                    // `/zz/` is `/zz` with a slash, as stored redirects spell it.
+                    return self.missing(path.trim_end_matches('/')).await.map(Some);
                 } else {
                     routes::home_page(*page)
                 }
             }
+            _ if unlisted => return self.missing(path).await.map(Some),
             Route::LangFirstPage { lang } if lang != main => routes::home_page(1),
             Route::Tag {
                 lang: Some(l),
@@ -1667,7 +1701,9 @@ impl<S: ReaderSource> Pages<'_, S> {
         stored: &StoredPost,
     ) -> std::result::Result<(), String> {
         let s = self.settings;
-        if s.languages.contains(&stored.lang) {
+        // One language: the post is a representative, so its taxon pages (the site
+        // language's, linked by `to_render`) list it; nothing to check.
+        if s.one_language() || s.languages.contains(&stored.lang) {
             return Ok(());
         }
         let root = std::slice::from_ref(&s.lang);
@@ -1725,7 +1761,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             .await
             .map_err(err)?;
         // A page of fallback rows only (no post of `lang` matches) is a 404, as before.
-        if slice.posts.is_empty() || slice.in_lang == 0 {
+        if slice.posts.is_empty() || (slice.in_lang == 0 && !self.settings.one_language()) {
             return Ok(None);
         }
         let posts = self.render_posts(&slice.posts);
@@ -1785,7 +1821,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             .await
             .map_err(err)?;
         // A page of fallback rows only (no post of `lang` matches) is a 404, as before.
-        if slice.posts.is_empty() || slice.in_lang == 0 {
+        if slice.posts.is_empty() || (slice.in_lang == 0 && !self.settings.one_language()) {
             return Ok(None);
         }
         let posts = self.render_posts(&slice.posts);
@@ -1836,7 +1872,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             .await
             .map_err(err)?;
         // A page of fallback rows only (no post of `lang` matches) is a 404, as before.
-        if slice.posts.is_empty() || slice.in_lang == 0 {
+        if slice.posts.is_empty() || (slice.in_lang == 0 && !self.settings.one_language()) {
             return Ok(None);
         }
         let posts = self.render_posts(&slice.posts);
@@ -1990,9 +2026,15 @@ impl<S: ReaderSource> Pages<'_, S> {
         let default = &self.settings.lang;
         // One more than the cap, to know it was reached.
         let mut found = match kind {
-            routes::Taxon::Tag => self.src.tag_index(lang, INDEX_MAX + 1).await,
+            routes::Taxon::Tag => {
+                self.src
+                    .tag_index(lang, INDEX_MAX + 1, self.settings.one_language())
+                    .await
+            }
             routes::Taxon::Series | routes::Taxon::Author => {
-                self.src.series_index(lang, INDEX_MAX + 1).await
+                self.src
+                    .series_index(lang, INDEX_MAX + 1, self.settings.one_language())
+                    .await
             }
         }
         .map_err(err)?;
@@ -2107,9 +2149,33 @@ impl<S: ReaderSource> Pages<'_, S> {
         let encoded = plumblog_model::slug::encode_path(path);
         let path = encoded.as_str();
         let default = &self.settings.lang;
-        let Some(hit) = self.src.redirect(path, default).await.map_err(err)? else {
+        let mut found = self.src.redirect(path, default).await.map_err(err)?;
+        let mut from = path.to_owned();
+        // One language: a post renamed in another language left `/<lang>/<old>`, and its
+        // address is now `/<old>`, so the root form looks under each stored language too.
+        if found.is_none()
+            && self.settings.one_language()
+            && let Some((_, slug)) = post_key(default, path).filter(|(l, _)| l == default)
+        {
+            let slug = plumblog_model::slug::encode_path(&slug);
+            for l in self
+                .settings
+                .stored_languages
+                .iter()
+                .filter(|l| *l != default)
+            {
+                let under = format!("/{l}/{slug}");
+                found = self.src.redirect(&under, default).await.map_err(err)?;
+                if found.is_some() {
+                    from = under;
+                    break;
+                }
+            }
+        }
+        let Some(hit) = found else {
             return Ok(None);
         };
+        let path = from.as_str();
         let to = hit.to;
         if hit.refused {
             warn(&format!("redirect.loop from={path:?} last={to:?}"));
@@ -2123,6 +2189,13 @@ impl<S: ReaderSource> Pages<'_, S> {
         if !site_path || to == path {
             warn(&format!("redirect.refused from={path:?} to={to:?}"));
             return Ok(None);
+        }
+        // One language: a target `/<lang>/<slug>` is that post's representative, at its root URL.
+        if self.settings.one_language()
+            && let Some((l, slug)) = post_key(default, &to).filter(|(l, _)| l != default)
+            && let Some(rep) = self.src.rep_slug(default, &l, &slug).await.map_err(err)?
+        {
+            return Ok(Some(routes::post(&rep)));
         }
         // The default language's `/<lang>/...` has one URL, the root: skip the second hop.
         let root = other_spelling(default, &to);
@@ -2286,6 +2359,12 @@ fn site(s: &Settings, lang: &str) -> Site {
 
 fn to_render(p: &StoredPost, settings: &Settings) -> Post {
     let default_lang = settings.lang.as_str();
+    // One language: every taxon page is the site language's, which lists this post.
+    let taxon_lang = if settings.one_language() {
+        default_lang
+    } else {
+        p.lang.as_str()
+    };
     Post {
         url: settings.post_url(&p.lang, &p.slug),
         title: p.title.clone(),
@@ -2299,7 +2378,7 @@ fn to_render(p: &StoredPost, settings: &Settings) -> Post {
             .iter()
             .map(|t| Link {
                 name: t.name.clone(),
-                url: routes::tag_in(&p.lang, default_lang, &t.slug, 1),
+                url: routes::tag_in(taxon_lang, default_lang, &t.slug, 1),
             })
             .collect(),
         cover: p.cover.clone(),
@@ -2318,14 +2397,14 @@ fn to_render(p: &StoredPost, settings: &Settings) -> Post {
         related: Vec::new(),
         series: p.series.as_ref().map(|s| plumblog_render::SeriesRef {
             name: s.title.clone(),
-            url: routes::series_in(&p.lang, default_lang, &s.slug, 1),
+            url: routes::series_in(taxon_lang, default_lang, &s.slug, 1),
             position: s.position,
         }),
         // The author page of the post's own language has this post, so it exists: except in an
         // unlisted language, which has no author pages (`relink_unlisted` clears the link).
         author: p.author.as_ref().map(|a| plumblog_render::AuthorRef {
             name: a.name.clone(),
-            url: routes::author_in(&p.lang, default_lang, &a.slug, 1),
+            url: routes::author_in(taxon_lang, default_lang, &a.slug, 1),
         }),
     }
 }

@@ -136,21 +136,21 @@ impl ReaderSource for Fixture {
         self.reads.set(self.reads.get() + 1);
         self.posts.author(slug).await
     }
-    async fn author_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+    async fn author_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>> {
         self.reads.set(self.reads.get() + 1);
-        self.posts.author_pages(langs).await
+        self.posts.author_pages(langs, reps).await
     }
     async fn author_langs(&self, author: &AuthorInfo, langs: &[String]) -> Result<Vec<String>> {
         self.reads.set(self.reads.get() + 1);
         self.posts.author_langs(author, langs).await
     }
-    async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+    async fn tag_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>> {
         self.reads.set(self.reads.get() + 1);
-        self.posts.tag_pages(langs).await
+        self.posts.tag_pages(langs, reps).await
     }
-    async fn series_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>> {
+    async fn series_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>> {
         self.reads.set(self.reads.get() + 1);
-        self.posts.series_pages(langs).await
+        self.posts.series_pages(langs, reps).await
     }
     async fn tag_langs(&self, tag: &Tag, langs: &[String]) -> Result<Vec<String>> {
         self.reads.set(self.reads.get() + 1);
@@ -164,11 +164,11 @@ impl ReaderSource for Fixture {
         self.reads.set(self.reads.get() + 1);
         self.posts.years(reps).await
     }
-    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
-        self.posts.tag_index(lang, limit).await
+    async fn tag_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>> {
+        self.posts.tag_index(lang, limit, reps).await
     }
-    async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>> {
-        self.posts.series_index(lang, limit).await
+    async fn series_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>> {
+        self.posts.series_index(lang, limit, reps).await
     }
     async fn year_counts(&self, reps: Option<&str>) -> Result<Vec<YearCount>> {
         self.posts.year_counts(reps).await

@@ -42,6 +42,12 @@ before(async () => {
        (901, 'post', 900, 'fr', 'ban-goc-fr', 'published', ${T - DAY} + 15600, 1, 'Billet du ban', 'Prune.', '<p>Prune.</p>', ${T}, ${T});
      INSERT INTO posts_fts (rowid, title, body) SELECT id, title, 'plum ' || slug || CASE WHEN slug LIKE 'ban-goc%' THEN ' man' ELSE '' END FROM posts;
      INSERT OR IGNORE INTO post_tags SELECT id, id % 2 + 1 FROM posts;
+     INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
+       (2, 'bob', 'bob', 'Bob', 'writer', NULL, NULL, ${T}, ${T});
+     INSERT INTO tags (id, slug, name) VALUES (3, 'solo-tag', 'Solo tag');
+     INSERT INTO series (id, slug, title) VALUES (2, 'solo-series', 'Solo series');
+     UPDATE posts SET author_id = 2, series_id = 2, series_position = 1 WHERE id = 900;
+     INSERT OR IGNORE INTO post_tags VALUES (900, 3);
      INSERT INTO comments (post_id, author_name, body, body_html, status, created_at)
        VALUES (4, 'Reader', 'Nice', '<p>Nice</p>', 'approved', ${T}), (900, 'Reader', 'Nice', '<p>Nice</p>', 'approved', ${T});`,
   );
@@ -65,7 +71,7 @@ const get = async (path) => {
 const where = (r) => (r.to ? new URL(r.to, w.url).pathname + new URL(r.to, w.url).search : null);
 
 const TRANSLATIONS = ["m3-vi", "m6-vi", "m5-fr", "m10-fr", "ban-goc-fr"];
-const PAGES = ["/", "/page/2", "/page/3", "/tag/g1", "/series/sr", "/author/olga", "/tag", "/series", "/archive", "/archive/YEAR", "/archive/YEAR/page/2", "/archive/YEAR/page/4", "/m3", "/m4", "/ban-goc", "/search?q=plum", "/feed.xml", "/rss.xml", "/feed.json", "/sitemap.xml", "/llms.txt", "/nope", "/vi/nope", "/page/9"];
+const PAGES = ["/", "/page/2", "/page/3", "/tag/g1", "/series/sr", "/author/olga", "/tag", "/series", "/tag/solo-tag", "/series/solo-series", "/author/bob", "/archive", "/archive/YEAR", "/archive/YEAR/page/2", "/archive/YEAR/page/4", "/m3", "/m4", "/ban-goc", "/search?q=plum", "/feed.xml", "/rss.xml", "/feed.json", "/sitemap.xml", "/llms.txt", "/nope", "/vi/nope", "/page/9"];
 
 /** The year of the fixture's posts, read off the archive index. */
 const yearOf = async () => /href="\/archive\/(\d{4})"/.exec((await get("/archive")).body)?.[1];
@@ -181,8 +187,35 @@ test("the comment form posts to /<slug>/comments, and the route finds the repres
   for (const path of ["/m3-vi/comments", "/ban-goc-fr/comments", "/vi/ban-goc/comments", "/nope/comments"]) assert.equal((await post(path)).status, 404, path);
 });
 
+test("a language-shaped word is a post or a listed language; the taxa of an original have pages; a rename redirects", async () => {
+  assert.equal(where(await get("/ban-goc/")), "/ban-goc");
+  assert.equal((await get("/ban-goc/")).status, 301);
+  assert.equal(where(await get("/vi/")), "/");
+  for (const p of ["/zz/", "/zz/page/3", "/zz/tag/g1"]) assert.equal((await get(p)).status, 404, p);
+  // Used by ban-goc alone: its page links them, and each page, index and the sitemap has them.
+  const page = (await get("/ban-goc")).body;
+  for (const l of ["/tag/solo-tag", "/series/solo-series", "/author/bob"]) {
+    assert.ok(page.includes(`href="${l}"`), l);
+    const r = await get(l);
+    assert.equal(r.status, 200, l);
+    assert.ok(r.body.includes('href="/ban-goc"') && !r.body.includes("/vi/"), l);
+  }
+  assert.ok((await get("/tag")).body.includes('href="/tag/solo-tag"'));
+  assert.ok((await get("/series")).body.includes('href="/series/solo-series"'));
+  const map = (await get("/sitemap.xml")).body;
+  for (const l of ["/tag/solo-tag", "/series/solo-series", "/author/bob"]) assert.ok(map.includes(`https://blog.test${l}</loc>`), l);
+  // A post renamed in another language left `/vi/<old>`: the plain old address is one hop.
+  w.exec(`INSERT INTO redirects (from_path, to_path, created_at) VALUES ('/vi/old-name', '/vi/ban-goc', ${T})`);
+  const old = await get("/old-name");
+  assert.equal(old.status, 301);
+  assert.equal(where(old), "/ban-goc");
+  w.exec("DELETE FROM redirects");
+});
+
 test("translations leave no trace: every reader page is the page of the site without them", async () => {
   const withThem = await snapshot();
+  // Each page answers what it is meant to: one that 404s on both sides would pass vacuously.
+  for (const p of PAGES) assert.ok(withThem[p].startsWith(["/nope", "/vi/nope", "/page/9"].includes(p) ? "404" : "200"), `${p}: ${withThem[p].slice(0, 12)}`);
   d1Exec(w.state, `DELETE FROM posts WHERE slug IN (${TRANSLATIONS.map((s) => `'${s}'`).join(",")}) OR slug LIKE 'm%-vi' OR slug LIKE 'm%-fr'`);
   const without = await snapshot();
   for (const p of PAGES) assert.ok(withThem[p] === without[p], `${p} differs once the translations are gone`);
@@ -197,4 +230,17 @@ test("nothing reads the frozen rows: corrupted, every output stays the same", as
   for (const p of PAGES) assert.ok(clean[p] === dirty[p], `${p} changed with the frozen rows`);
   assert.equal((await get("/vi/ban-goc")).status, 301);
   assert.equal((await get("/ban-goc")).status, 200);
+});
+
+test("the footer links Tags and Series from the main language's listing, even when only an original in another language has them", async () => {
+  await put("multilang", "off");
+  // Only ban-goc (vi, id 900) keeps a tag and a series.
+  w.exec("DELETE FROM post_tags WHERE post_id <> 900; UPDATE posts SET series_id = NULL WHERE id <> 900;");
+  await put("site_footer", "bare 1");
+  const home = (await get("/")).body;
+  assert.ok(home.includes('href="/tag"') && home.includes('href="/series"'), "footer links");
+  w.exec("DELETE FROM post_tags WHERE post_id = 900; UPDATE posts SET series_id = NULL WHERE id = 900;");
+  await put("site_footer", "bare 2");
+  const none = (await get("/")).body;
+  assert.ok(!none.includes('href="/tag"') && !none.includes('href="/series"'), "no footer links");
 });

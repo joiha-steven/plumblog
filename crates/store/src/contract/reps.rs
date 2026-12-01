@@ -322,3 +322,72 @@ pub async fn reader_archive_neighbours_related_reps<S: Store>(db: &S) -> Check {
         ["en/c", "en/a"].map(str::to_owned).to_vec()
     )
 }
+
+/// The tag, series and author pages of a site in one language: a taxon used only by an original
+/// written in another language has a page, an index entry and a count; the per-language forms
+/// keep leaving it out. Main language `en`: `a` (en) with a vi translation, and `b` (vi only).
+pub async fn reader_taxa_of_representatives<S: Store>(db: &S) -> Check {
+    let author = user(db, "alice").await?;
+    let other = user(db, "bob").await?;
+    let shared = ok("tag", db.ensure_tag("shared", "Shared").await)?;
+    let solo = ok("tag", db.ensure_tag("solo", "Solo").await)?;
+    let series = ok(
+        "series",
+        db.create_series(crate::NewSeries {
+            slug: "solo-series".into(),
+            title: "Solo series".into(),
+            description: "Only b".into(),
+        })
+        .await,
+    )?;
+    let mut a = at(author, "en", "a", 100, None);
+    a.tag_ids = vec![shared];
+    let a = save(db, a).await?;
+    let mut tr = at(other, "vi", "a-vi", 150, Some(a));
+    tr.tag_ids = vec![shared, solo];
+    save(db, tr).await?;
+    let mut b = at(other, "vi", "b", 300, None);
+    b.tag_ids = vec![solo];
+    b.series_id = Some(series);
+    save(db, b).await?;
+
+    let slugs = |v: Vec<crate::ReaderTaxonPage>| {
+        v.into_iter()
+            .map(|p| format!("{}:{}", p.lang, p.slug))
+            .collect::<Vec<_>>()
+    };
+    eq!(
+        "tag pages: every tag the listing has an entry for",
+        slugs(ok("tag pages", db.reader_tag_pages_reps("en").await)?),
+        ["en:shared", "en:solo"].map(str::to_owned).to_vec()
+    )?;
+    eq!(
+        "series pages",
+        slugs(ok("series pages", db.reader_series_pages_reps("en").await)?),
+        vec!["en:solo-series".to_owned()]
+    )?;
+    eq!(
+        "author pages: a translation's author alone has none",
+        slugs(ok("author pages", db.reader_author_pages_reps("en").await)?),
+        ["en:alice", "en:bob"].map(str::to_owned).to_vec()
+    )?;
+    let en = [String::from("en")];
+    eq!(
+        "the per-language form leaves the solo tag out",
+        slugs(ok("tag pages", db.reader_tag_pages(&en).await)?),
+        vec!["en:shared".to_owned()]
+    )?;
+    let counts = |v: Vec<crate::ReaderTaxonCount>| {
+        v.into_iter().map(|c| (c.slug, c.count)).collect::<Vec<_>>()
+    };
+    eq!(
+        "tag counts: the entries of the listing",
+        counts(ok("counts", db.reader_tag_counts_reps("en", 10).await)?),
+        vec![("shared".to_owned(), 1), ("solo".to_owned(), 1)]
+    )?;
+    eq!(
+        "series counts",
+        counts(ok("counts", db.reader_series_counts_reps("en", 10).await)?),
+        vec![("solo-series".to_owned(), 1)]
+    )
+}

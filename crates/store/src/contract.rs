@@ -170,6 +170,7 @@ cases! {
     reps::reader_representatives_for_one_language,
     reps::reader_lists_the_representatives,
     reps::reader_archive_neighbours_related_reps,
+    reps::reader_taxa_of_representatives,
     find::search_vietnamese,
     find::search_scope_and_order,
     find::search_hostile_input,
