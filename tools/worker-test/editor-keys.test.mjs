@@ -324,6 +324,36 @@ test("post keys: Mod-s saves now, Mod-Enter opens the publish confirm, Mod-. foc
   }
 });
 
+test("a save while the tab is in the background keeps the space just typed: the caret's line is never tidied", async () => {
+  const { context, page, problems } = await open();
+  try {
+    await page.getByLabel(tx("admin.editor.title_label")).fill("Away post");
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("S\u01b0\u01a1ng ");
+    // Switched away (another tab or app, common on phones): the document has no focus and is
+    // hidden. Headless Chrome keeps both as they were, so the page is told, as a real switch does.
+    await page.evaluate(() => {
+      window.__hasFocus = Document.prototype.hasFocus;
+      Document.prototype.hasFocus = () => false;
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.locator(".ed-actions .saved").filter({ hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(1000);
+    assert.equal(await doc(page), "S\u01b0\u01a1ng ");
+    // Back: the caret is where it was, after the space.
+    await page.evaluate(() => {
+      Document.prototype.hasFocus = window.__hasFocus;
+      delete document.visibilityState;
+    });
+    await page.keyboard.type("m\u00f9");
+    assert.equal(await doc(page), "S\u01b0\u01a1ng m\u00f9");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("saving tidies: an autosave takes trailing spaces, Mod-s also evens a list's bullets as one undo step; never the line being typed", async () => {
   const { context, page, problems } = await open();
   try {

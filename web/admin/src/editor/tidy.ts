@@ -8,7 +8,13 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import type { ChangeSpec, EditorState } from "@codemirror/state";
 
 /** Where every space is the writer's. */
-const LEAVE = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "CommentBlock"]);
+const LEAVE = new Set(["FencedCode", "CodeBlock", "HTMLBlock", "CommentBlock", "ProcessingInstructionBlock", "InlineCode"]);
+/** Inline code: only the lines it runs on past; a line that just ends after it is tidied. */
+const INLINE = new Set(["InlineCode"]);
+/** A divider (thematic break): a bullet swap must never make one. */
+const DIVIDER = /^ {0,3}([-*_])(?:[ \x09]*\1){2,}[ \x09]*$/;
+/** Ends in a backslash that is not itself escaped: a line break if the line ended there. */
+const LONE_BACKSLASH = /(?:^|[^\\])(?:\\\\)*\\$/;
 const TRAIL = /[ \x09]+$/; // a space or a tab
 /** Two or more spaces at the end of a line of text, before another line of text, break the line. */
 const HARD_BREAK = /\S {2,}$/;
@@ -31,7 +37,8 @@ export function tidyChanges(state: EditorState, keep: readonly number[], lists: 
   tree.iterate({
     enter: (n) => {
       if (LEAVE.has(n.name)) {
-        for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) leave.add(l);
+        const last = doc.lineAt(n.to).number - (INLINE.has(n.name) ? 1 : 0);
+        for (let l = doc.lineAt(n.from).number; l <= last; l++) leave.add(l);
         return false;
       }
       if (!lists || n.name !== "BulletList") return;
@@ -45,7 +52,10 @@ export function tidyChanges(state: EditorState, keep: readonly number[], lists: 
       const mark = glued ? prev.mark : first ? doc.sliceString(first.from, first.to) : "-";
       for (const it of items) {
         const lm = it.getChild("ListMark");
-        if (lm && doc.sliceString(lm.from, lm.to) !== mark && !kept.has(doc.lineAt(lm.from).number)) changes.push({ from: lm.from, to: lm.to, insert: mark });
+        if (!lm || doc.sliceString(lm.from, lm.to) === mark) continue;
+        const line = doc.lineAt(lm.from);
+        const swapped = line.text.slice(0, lm.from - line.from) + mark + line.text.slice(lm.to - line.from);
+        if (!kept.has(line.number) && !DIVIDER.test(swapped)) changes.push({ from: lm.from, to: lm.to, insert: mark });
       }
       prevList.set(parent, { to: n.to, mark });
     },
@@ -57,6 +67,8 @@ export function tidyChanges(state: EditorState, keep: readonly number[], lists: 
     if (!m) continue;
     const next = l < doc.lines ? doc.line(l + 1).text : "";
     if (HARD_BREAK.test(line.text) && next.trim()) continue;
+    // "a\ " trimmed to "a\" would turn the backslash into a line break.
+    if (LONE_BACKSLASH.test(line.text.slice(0, m.index))) continue;
     changes.push({ from: line.from + m.index, to: line.to });
   }
   return changes;

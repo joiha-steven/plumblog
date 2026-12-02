@@ -420,8 +420,11 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     const m = diffFields(fields, st.server?.[2] ?? NO_FIELDS);
     return Object.keys(m).length ? m : undefined;
   };
-  /** Where the writer is typing (tidy.ts leaves those lines): none when the text is not focused. */
-  const typingAt = (): number[] => (view.hasFocus ? view.state.selection.ranges.map((r) => r.head) : []);
+  /**
+   * Where the writer is typing (tidy.ts leaves those lines), focused or not: a switch of tab or
+   * app takes the focus between a space and the next word, and saves on the way out.
+   */
+  const typingAt = (): number[] => view.state.selection.ranges.map((r) => r.head);
   const snapshot = (): Omit<Draft, "rev"> => ({ title: titleIn.value, body: view.state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now(), meta: metaNow() });
   const saveNow = async (): Promise<SaveResult> => {
     // Trailing spaces go first (tidy.ts), so this save carries it: never on the line being typed,

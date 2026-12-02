@@ -70,3 +70,19 @@ test("a tidy text gives no change", () => {
   const state = EditorState.create({ doc: "# Ti\u00eau \u0111\u1ec1\n\n- a\n- b\n\nD\u00f2ng  \nhai", extensions: markdownLanguage });
   assert.deepEqual(m.tidyChanges(state, [], true), []);
 });
+
+test("a trailing space after a backslash stays: without it the backslash would make a line break", () => {
+  assert.equal(tidied("a\\ \nb"), "a\\ \nb");
+  // An escaped backslash before the space is text: the space goes as usual.
+  assert.equal(tidied("a\\\\ \nb"), "a\\\\\nb");
+});
+
+test("inline code over two lines and <? ?> blocks keep their spaces; a line that only ends after inline code is tidied", () => {
+  for (const doc of ["`x \ny`", "<?php \n?>"]) assert.equal(tidied(doc), doc);
+  assert.equal(tidied("`x` \nb"), "`x`\nb");
+});
+
+test("Mod-s never turns a list item into a divider: `* ---` keeps its bullet", () => {
+  assert.equal(tidied("- a\n* ---"), "- a\n* ---");
+  assert.equal(tidied("- a\n* b"), "- a\n- b");
+});
