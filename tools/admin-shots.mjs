@@ -923,6 +923,53 @@ const STATES = [
       await page.waitForTimeout(400);
     },
   ],
+  // Shortcuts (editor/keys.ts): the sheet, the heading menu with its keys, jump to heading, find.
+  [
+    "keys-sheet",
+    "/admin/posts/1",
+    EDITOR,
+    async (page) => {
+      await page.click(EDITOR);
+      await page.keyboard.press("ControlOrMeta+/");
+      await page.waitForSelector("dialog.keys");
+      await settle(page, "dialog.keys");
+    },
+  ],
+  [
+    "heading-menu",
+    "/admin/posts/1",
+    EDITOR,
+    async (page) => {
+      await page.click("[data-tool=heading]");
+      await page.waitForSelector(".pop [role=menuitem]");
+      await settle(page, ".pop");
+    },
+  ],
+  [
+    "jump",
+    "/admin/posts/1",
+    EDITOR,
+    async (page) => {
+      const l = await line(page, "T\u00f4i ghi l\u1ea1i s\u1ed1 ch\u1eef");
+      await l.click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press("ControlOrMeta+Shift+o");
+      await page.waitForSelector(".jump [role=option]");
+      await settle(page, ".pop");
+    },
+  ],
+  [
+    "find",
+    "/admin/posts/1",
+    EDITOR,
+    async (page) => {
+      await page.click(EDITOR);
+      await page.keyboard.press("ControlOrMeta+f");
+      await page.waitForSelector(".findbar input");
+      await page.keyboard.type("s\u01b0\u01a1ng");
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+    },
+  ],
   [
     "split",
     "/admin/posts/1",
@@ -1298,7 +1345,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

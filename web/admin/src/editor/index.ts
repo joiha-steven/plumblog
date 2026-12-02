@@ -17,7 +17,10 @@ import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
 import { createEditor, inCode, removeCard, showCard } from "./cm";
-import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePrefix, wrap } from "./commands";
+import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePrefixes, wrap } from "./commands";
+import { appKey, editorKeys, shortcutOf, withKey } from "./keys";
+import { openSheet } from "./sheet";
+import { openHeadings } from "./jump";
 import { libraryContent } from "./library";
 import { mdAlt, mdUrl } from "./md-text";
 import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey } from "./drafts";
@@ -59,24 +62,21 @@ interface Tool {
   id: string;
   icon: IconName;
   show: Show;
-  key?: string;
 }
-
-const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "\u2318" : "Ctrl+";
 const TOOLS: Tool[][] = [
   [{ id: "heading", icon: "heading", show: "all" }],
   [
-    { id: "bold", icon: "bold", show: "all", key: `${MOD}B` },
-    { id: "italic", icon: "italic", show: "all", key: `${MOD}I` },
-    { id: "highlight", icon: "highlight", show: "mid", key: `\u21e7${MOD}H` },
+    { id: "bold", icon: "bold", show: "all" },
+    { id: "italic", icon: "italic", show: "all" },
+    { id: "highlight", icon: "highlight", show: "mid" },
     // Highlight takes strikethrough's place so the bar keeps its width; strikethrough stays in
     // the selection bubble and, with underline, in "More".
-    { id: "underline", icon: "underline", show: "menu", key: `${MOD}U` },
+    { id: "underline", icon: "underline", show: "menu" },
     { id: "strike", icon: "strike", show: "menu" },
     { id: "code", icon: "code", show: "mid" },
   ],
   [
-    { id: "link", icon: "link", show: "all", key: `${MOD}K` },
+    { id: "link", icon: "link", show: "all" },
     { id: "quote", icon: "quote", show: "mid" },
     { id: "picture", icon: "image", show: "all" },
   ],
@@ -92,8 +92,8 @@ const TOOLS: Tool[][] = [
     { id: "divider", icon: "hr", show: "menu" },
   ],
   [
-    { id: "undo", icon: "undo", show: "wide", key: `${MOD}Z` },
-    { id: "redo", icon: "redo", show: "wide", key: `\u21e7${MOD}Z` },
+    { id: "undo", icon: "undo", show: "wide" },
+    { id: "redo", icon: "redo", show: "wide" },
   ],
 ];
 /** The largest picture taken as is: bigger ones are almost always a mistake (a raw camera
@@ -104,6 +104,12 @@ const SHOW_CLASS: Record<Show, string> = { all: "", wide: " wide-only", mid: " w
 const toolName = (id: string): string =>
   // i18n: admin.editor.tool.heading admin.editor.tool.bold admin.editor.tool.italic admin.editor.tool.strike admin.editor.tool.code admin.editor.tool.link admin.editor.tool.quote admin.editor.tool.picture admin.editor.tool.list admin.editor.tool.numbered admin.editor.tool.task admin.editor.tool.table admin.editor.tool.math admin.editor.tool.footnote admin.editor.tool.divider admin.editor.tool.undo admin.editor.tool.redo admin.editor.tool.highlight admin.editor.tool.underline
   t(`admin.editor.tool.${id}`);
+
+/** A menu row's shortcut, right-aligned and quiet, or nothing when it has none. */
+const kbd = (id: string): HTMLElement | null => {
+  const k = shortcutOf(id);
+  return k ? h("span", { class: "k" }, k) : null;
+};
 
 const modeName = (m: Mode): string =>
   // i18n: admin.editor.mode.write admin.editor.mode.split admin.editor.mode.preview
@@ -649,7 +655,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       bubble = h(
         "div",
         { class: "bubble", role: "toolbar", "aria-label": t("admin.editor.selection_bar") },
-        ...items.map(([id, ic]) => h("button", { class: "ib", type: "button", "aria-label": toolName(id), title: toolName(id), "data-tool": id }, icon(ic))),
+        ...items.map(([id, ic]) => h("button", { class: "ib", type: "button", "aria-label": toolName(id), title: withKey(toolName(id), id), "data-tool": id }, icon(ic))),
       );
       bubble.addEventListener("mousedown", (e) => e.preventDefault());
       bubble.addEventListener("click", (e) => {
@@ -894,6 +900,25 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     return true;
   };
 
+  /* ---------- find and jump ---------- */
+  // Find is its own chunk (find.ts), loaded on the first find key.
+  const withFind = (v: EditorView, run: (m: typeof import("./find"), v: EditorView) => void) => {
+    if (mode === "preview") setMode("write");
+    void import("./find").then(
+      (m) => run(m, v),
+      (e: unknown) => {
+        console.error("admin editor: loading find and replace failed", e);
+        toast(t("admin.editor.find.failed"), 6000);
+      },
+    );
+  };
+  const findIn = (v: EditorView) => withFind(v, (m) => m.openFind(v));
+  const jumpTo = (v: EditorView) => {
+    if (mode === "preview") setMode("write");
+    const c = v.coordsAtPos(v.state.selection.main.head);
+    openHeadings(v, cmHost, c ? new DOMRect(c.left, c.top, 0, c.bottom - c.top) : undefined);
+  };
+
   /* ---------- "/" block menu ---------- */
   let slash: { from: number; sel: number; items: Block[] } | undefined;
   const closeSlash = () => {
@@ -969,7 +994,27 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
         },
       },
     ],
-    link: (v) => linkPrompt(v),
+    // Called only after the screen is drawn, so the functions below are all defined by then.
+    shortcuts: editorKeys({
+      link: (v) => linkPrompt(v),
+      save: () => void flush(),
+      publish: () => {
+        if (!pubBtn.disabled) pubBtn.click();
+      },
+      preview: () => setMode(mode === "preview" ? "write" : "preview"),
+      find: (v) => findIn(v),
+      replace: (v) => withFind(v, (m) => m.openReplace(v)),
+      findNext: (v, back) => withFind(v, (m) => m.step(v, back)),
+      // The panel exists only once find.ts has loaded, so no chunk is fetched for Escape.
+      closeFind: (v) => {
+        if (!v.dom.querySelector(".findbar")) return false;
+        withFind(v, (m) => m.close(v));
+        return true;
+      },
+      headings: (v) => jumpTo(v),
+      focus: () => toggleFocus(),
+      sheet: () => openSheet(),
+    }),
     update(u: ViewUpdate) {
       if (u.docChanged) {
         dirty();
@@ -1002,6 +1047,12 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
         return false;
       },
     },
+  });
+  // Save, publish, preview, jump, focus and the sheet work with focus in the title or the
+  // preview too; the text's own keymap handles them inside the text.
+  root.addEventListener("keydown", (e) => {
+    if (view.contentDOM.contains(e.target as Node) || (e.target as Element).closest?.(".cm-panels")) return;
+    if (appKey(view, e)) e.preventDefault();
   });
   // Escape then Tab leaves the text (CodeMirror's tab-focus mode, 2 s). The text is the last stop in the
   // page, so the browser would drop focus on <body>: go to the next control after it, else the page's first.
@@ -1057,21 +1108,23 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     BLOCKS.find((b) => b.id === id)?.run(view, head, head);
   };
   const headingMenu = (btn: HTMLElement) => {
-    const levels: [number, string, string][] = [
-      [0, "\u00b6", t("admin.editor.heading.paragraph")],
-      [1, "H1", t("admin.editor.heading.h1")],
-      [2, "H2", t("admin.editor.heading.h2")],
-      [3, "H3", t("admin.editor.heading.h3")],
+    const levels: [number, string, string, string][] = [
+      [0, "\u00b6", t("admin.editor.heading.paragraph"), "paragraph"],
+      [1, "H1", t("admin.editor.heading.h1"), "h1"],
+      [2, "H2", t("admin.editor.heading.h2"), "h2"],
+      [3, "H3", t("admin.editor.heading.h3"), "h3"],
+      [4, "H4", t("admin.editor.heading.h4"), "h4"],
     ];
     const menu = h(
       "div",
       { role: "menu" },
-      ...levels.map(([n, mark, label]) =>
+      ...levels.map(([n, mark, label, id]) =>
         h(
           "button",
           { class: "menu-item", type: "button", role: "menuitem", onclick: () => (closePop(false), heading(view, n)) },
           h("span", { class: "ico" }, mark),
-          label,
+          h("span", {}, label),
+          kbd(id),
         ),
       ),
     );
@@ -1113,7 +1166,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
         { class: "menu-item", type: "button", role: "menuitemcheckbox", "aria-checked": String(on), "data-tool": id },
         icon(ic),
         h("span", {}, label),
-        on ? h("span", { class: "k" }, icon("check")) : null,
+        on ? h("span", { class: "k" }, icon("check")) : kbd(id),
       );
     const menu = h(
       "div",
@@ -1124,12 +1177,14 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
           { class: "menu-item", type: "button", role: "menuitem", "data-tool": x.id },
           icon(x.icon),
           h("span", {}, toolName(x.id)),
-          x.key ? h("span", { class: "k" }, x.key) : null,
+          kbd(x.id),
         ),
       ),
       hidden.length ? h("div", { class: "menu-sep" }) : null,
       toggle("focus", focusMode, "focus", t("admin.editor.focus")),
       toggle("typewriter", typewriter, "type", t("admin.editor.typewriter")),
+      h("div", { class: "menu-sep" }),
+      h("button", { class: "menu-item", type: "button", role: "menuitem", "data-tool": "sheet" }, icon("keyboard"), h("span", {}, t("admin.editor.keys.title")), kbd("sheet")),
     );
     menu.addEventListener("mousedown", (e) => e.preventDefault());
     menu.addEventListener("click", (e) => {
@@ -1151,10 +1206,10 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       code: () => wrap(view, "`"),
       link: () => linkPrompt(view, btn),
       picture: () => picker.open(view.state.selection.main.head),
-      quote: () => linePrefix(view, "> "),
-      list: () => linePrefix(view, "- "),
-      numbered: () => linePrefix(view, "1. "),
-      task: () => linePrefix(view, "- [ ] "),
+      quote: () => linePrefixes(view, "> "),
+      list: () => linePrefixes(view, "- "),
+      numbered: () => linePrefixes(view, "1. "),
+      task: () => linePrefixes(view, "- [ ] "),
       table: () => block("table"),
       math: () => block("math"),
       footnote: () => block("footnote"),
@@ -1163,6 +1218,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       redo: () => (redo(view), view.focus()),
       more: () => btn && moreMenu(btn),
       focus: toggleFocus,
+      sheet: openSheet,
       typewriter: () => {
         typewriter = !typewriter;
         toast(typewriter ? t("admin.editor.typewriter_on") : t("admin.editor.typewriter_off"), 2000);
@@ -1172,7 +1228,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     actions[id]?.();
   };
   const toolButton = (x: Tool): HTMLElement => {
-    const name = x.key ? `${toolName(x.id)} (${x.key})` : toolName(x.id);
+    const name = withKey(toolName(x.id), x.id);
     if (x.id === "highlight") {
       return h(
         "button",

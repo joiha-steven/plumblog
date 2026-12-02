@@ -111,3 +111,36 @@
 .lib-ph { width: var(--thumb-w); height: var(--thumb-h); border-radius: var(--r-10); background: var(--field); }
 .lib-msg { margin: 0; color: var(--muted); font: var(--type-small); }
 .lib-tail { display: grid; gap: var(--sp-8); justify-items: start; }
+
+/* Shortcut sheet (editor/sheet.ts, Mod-/): a modal dialog with the popover's look, groups in columns. */
+.keys { width: min(var(--measure-wide), calc(100vw - 2 * var(--gutter))); max-height: calc(100dvh - 2 * var(--gutter)); padding: var(--sp-16) var(--sp-24) var(--sp-24); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--surface); color: var(--text); box-shadow: var(--sh-pop); overflow: auto; animation: rise var(--dur-2) var(--ease); }
+.keys::backdrop { background: var(--scrim); }
+.keys-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); padding-bottom: var(--sp-8); }
+.keys-top h2 { margin: 0; font: var(--type-page); }
+/* Columns, not a grid: a short group does not leave a hole beside a long one. */
+.keys-groups { columns: 2 var(--pop-w-lg); column-gap: var(--sp-32); }
+.keys section { break-inside: avoid; padding-bottom: var(--sp-16); }
+.keys h3 { margin: 0 0 var(--sp-4); font: var(--type-caption); color: var(--muted); }
+.keys dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; }
+.keys dt, .keys dd { display: flex; align-items: center; min-height: var(--ctl); margin: 0; font: var(--type-body); }
+.keys dd { justify-content: flex-end; gap: var(--sp-4); }
+/* Each key combination reads as a small key cap. */
+.keys kbd { display: inline-flex; align-items: center; min-width: var(--mark-size); justify-content: center; padding: var(--sp-2) var(--sp-6); border-radius: var(--r-6); background: var(--key); box-shadow: var(--sh-rest); color: var(--text); font: var(--type-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 599px) { .keys { padding: var(--sp-12) var(--sp-16) var(--sp-16); } }
+/* Jump to heading (editor/jump.ts): the filter over the "/" menu's list; deeper headings step in. */
+.jump { display: grid; gap: var(--sp-6); }
+.jump-tx { overflow: hidden; text-overflow: ellipsis; }
+.jump-lv { width: var(--mark-size); flex: none; font: var(--type-meta); color: var(--faint); }
+.jump .lv3 { padding-inline-start: var(--sp-24); }
+.jump .lv4, .jump .lv5, .jump .lv6 { padding-inline-start: var(--sp-32); }
+.jump-none { margin: 0; padding: var(--sp-8) var(--sp-12); color: var(--muted); font: var(--type-small); }
+/* Find and replace (editor/find.ts): the admin's own panel above the text, two rows and the options. A bar across the whole pane, like the top bar: its surface and bottom line reach past the text column (border-image outset paints without adding scroll; the pane clips it) while the fields stay on the column, and the text scrolls under it. Bottom padding: what the option labels (--ctl tall) leave below the boxes is topped up to the top gap. */
+.cm-panels { background: var(--paper) !important; color: var(--text) !important; }
+.cm-panels-top { border-bottom: 1px solid transparent !important; border-image: linear-gradient(to top, var(--line-strong) 1px, var(--paper) 1px) fill 0 / 0 / 0 100vmax; }
+.findbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-8); padding: var(--sp-12) 0 max(0px, calc(var(--sp-12) - (var(--ctl) - var(--tick)) / 2)); font-family: var(--ui); }
+.find-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); }
+.find-field { min-width: 0; }
+.find-count { flex: none; font: var(--type-meta); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.find-opts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-16); font: var(--type-small); color: var(--muted); }
+.cm-searchMatch { background: var(--hl-yellow) !important; color: var(--ink-text); }
+.cm-searchMatch-selected { background: var(--sel) !important; outline: 1px solid var(--accent); }

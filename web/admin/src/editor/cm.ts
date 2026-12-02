@@ -3,13 +3,13 @@
  * the style it will have when published (headings, quotes, code, callouts, pictures).
  */
 
-import { history, historyKeymap, indentWithTab, standardKeymap } from "@codemirror/commands";
+import { history, indentWithTab, standardKeymap } from "@codemirror/commands";
 import { HighlightStyle, ensureSyntaxTree, syntaxHighlighting, syntaxTree, LanguageSupport } from "@codemirror/language";
 import { deleteMarkupBackward, insertNewlineContinueMarkup, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { HIGHLIGHTS, highlight, wrap } from "./commands";
+import { HIGHLIGHTS, typeWrap } from "./commands";
 
 // Only the Markdown language, not `markdown()`: that one also loads HTML, CSS and JS parsers
 // for embedded code, which the bundle budget cannot carry and posts cannot contain.
@@ -298,7 +298,8 @@ export interface Hooks {
   missingAlt: string;
   /** Checked first: the "/" menu's arrows, Enter and Escape. */
   keys: KeyBinding[];
-  link: (v: EditorView) => void;
+  /** The shortcuts (keys.ts editorKeys). */
+  shortcuts: KeyBinding[];
   update: (u: ViewUpdate) => void;
   events: Parameters<typeof EditorView.domEventHandlers>[0];
   /** Room the floating toolbar takes at the top or bottom, kept clear when scrolling to the caret. */
@@ -328,20 +329,25 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
         autocapitalize: "sentences",
         lang: hooks.lang,
       }),
+      // Never during IME composition: Telex and VNI build each letter there, and a mark typed
+      // mid-word must reach the input method untouched.
+      EditorView.inputHandler.of((v, from, to, text) => {
+        if (v.composing) return false;
+        const spec = typeWrap(v.state, from, to, text);
+        if (spec) v.dispatch(spec);
+        return !!spec;
+      }),
       Prec.highest(keymap.of(hooks.keys)),
       keymap.of([
-        { key: "Mod-b", run: (v) => (wrap(v, "**"), true) },
-        { key: "Mod-i", run: (v) => (wrap(v, "*"), true) },
-        { key: "Mod-k", run: (v) => (hooks.link(v), true) },
-        { key: "Mod-Shift-h", run: (v) => (highlight(v, HIGHLIGHTS[0]), true) },
-        { key: "Mod-u", run: (v) => (wrap(v, "++"), true) },
+        // Every shortcut (keys.ts), before the standard keys so Tab in a list nests the item.
+        ...hooks.shortcuts,
         // Enter continues a list or quote; Backspace at its start removes the mark.
         { key: "Enter", run: insertNewlineContinueMarkup },
         { key: "Backspace", run: deleteMarkupBackward },
-        // The standard keys, not defaultKeymap: its code-editor extras (move or copy lines,
-        // toggle comments, bracket selection) cost bundle size and mean nothing in prose.
+        // The standard keys, not defaultKeymap: its code-editor extras (toggle comments, bracket
+        // selection) cost bundle size and mean nothing in prose. Moving and copying lines, undo and
+        // redo are in keys.ts (historyKeymap would add selection undo on Mod-u and Alt-u, unshown).
         ...standardKeymap,
-        ...historyKeymap,
         indentWithTab,
       ]),
       EditorView.scrollMargins.of(() => hooks.margins()),
