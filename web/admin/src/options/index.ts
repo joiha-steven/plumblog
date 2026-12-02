@@ -10,6 +10,7 @@ import type { OptionDeclarations, ThemeInfo, ThemeList } from "../api/model.gen"
 import { h } from "../dom";
 import { activeThemePaths, getOnce, listPath } from "../early";
 import { lang, t } from "../i18n";
+import { tabs } from "./tabs";
 import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 const themeRow = (x: ThemeInfo): HTMLElement =>
@@ -59,10 +60,10 @@ export async function loadOptions(api: Api, path: string, [declarations, values]
 /** `afterSave`: settings.ts redraws the PNG icons, which carry the theme's colors (its chunk has that code, this one stays small). */
 export function mountAppearance(box: HTMLElement, api: Api, offline: () => boolean, afterSave?: (status: HTMLElement) => void): void {
   const unavailable = (name?: string): HTMLElement =>
-    h("div", { class: "sec", role: "alert" }, h("h2", {}, t("admin.settings.appearance")), h("p", {}, name ? t("admin.options.unavailable", { name }) : t("admin.options.unavailable_bare")));
+    h("div", { class: "sec", role: "alert" }, h("p", {}, name ? t("admin.options.unavailable", { name }) : t("admin.options.unavailable_bare")));
 
   const load = (): void => {
-    const { below } = sectionTop(box, t("admin.settings.appearance"), t("admin.options.appearance_hint"));
+    const { top, below } = sectionTop(box, t("admin.settings.appearance"), t("admin.options.appearance_hint"));
     void (async () => {
       // The alias answers for the active theme without the theme list, so the two reads run side by
       // side (both started at boot): the list only names themes, and any theme that did not load.
@@ -72,20 +73,27 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       form.catch(() => undefined); // awaited below only when a form is drawn
       const [r, list] = await Promise.all([loadOptions(api, "", activeThemePaths() as [string, string]), getOnce<ThemeList>(api, listPath("themes"))]);
       if (!list.ok && list.error.code === "auth.forbidden") return box.replaceChildren(forbidden());
-      // The list only names themes: when it fails the form still shows, with the error and a Retry in its place.
-      const themes = themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes")));
-      // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
-      if (!r.ok && r.error.code === "theme.unavailable") {
-        return box.replaceChildren(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined), themes);
-      }
-      if (!r.ok) return box.replaceChildren(failed(r.error, load));
-      const path = `/api/v1/themes/${enc(r.decls.name)}`;
-      if (r.decls.options.length === 0) {
-        return below(themes, empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
-      }
-      below(themes, loadingRows(3));
-      const { optionsForm } = await form;
-      below(themes, h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave })));
+      // The list only names themes: when it fails the options still show, with the error and a Retry in its place.
+      // Any other failed options read is the whole section's error, with one Retry for both reads.
+      if (!r.ok && r.error.code !== "theme.unavailable") return box.replaceChildren(failed(r.error, load));
+      const themes = (panel: HTMLElement): void => void panel.append(themeSlot(list, () => api.call<ThemeList>("GET", listPath("themes"))));
+      const settings = (panel: HTMLElement): void => {
+        // A bound theme that did not load: the default renders, but its options are not the owner's to edit.
+        if (!r.ok) return void panel.append(unavailable(list.ok ? list.value.themes.find((x) => !x.available)?.name : undefined));
+        if (r.decls.options.length === 0) return void panel.append(empty({ icon: "settings", title: t("admin.options.no_options"), hint: t("admin.options.no_options_hint") }));
+        const path = `/api/v1/themes/${enc(r.decls.name)}`;
+        panel.append(loadingRows(3));
+        // The form chunk, or one it loads (extra.ts), may be gone: the panel says so, the list stays.
+        void form
+          .then(async ({ optionsForm }) => panel.replaceChildren(h("div", { class: "sec" }, h("h3", { class: "grp" }, t("admin.options.customize")), await optionsForm({ api, path, decls: r.decls, stored: r.stored, offline, prefix: "app", nested: true, afterSave }))))
+          .catch((e: unknown) => panel.replaceChildren(chunkFailed("settings form", e, load, offline)));
+      };
+      below(
+        ...tabs(top, t("admin.settings.appearance"), "th", [
+          { key: "installed", label: t("admin.options.tab_installed"), fill: themes },
+          { key: "settings", label: t("admin.options.tab_settings"), fill: settings },
+        ]),
+      );
     })().catch((e: unknown) => box.replaceChildren(chunkFailed("settings form", e, load, offline)));
   };
   load();

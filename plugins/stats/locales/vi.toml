@@ -1,6 +1,6 @@
 [meta]
 name = "Thống kê"
-description = "Đếm lượt xem và người đọc đọc tới đâu, không dùng cookie."
+description = "Đếm lượt xem và người đọc đọc tới đâu, không dùng cookie. Bật lên là bắt đầu đếm, nhưng bản này chưa có màn hình xem số liệu: số liệu sẽ hiện ở bản cập nhật sau."
 
 [options]
 respect_dnt = "T\u00F4n tr\u1ECDng Do Not Track v\u00E0 GPC"
