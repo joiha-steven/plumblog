@@ -520,6 +520,26 @@ test("a taken slug retries with -2, -3; after 5 numbered and 3 random tries a pl
   assert.equal(rows.get(newKey()).body, "b", "the local draft is kept");
 });
 
+test("a live post's autosave refused over its address says it is taken and links to the post that has it", async () => {
+  reset("/admin/posts/9");
+  const api = fakeApi({ update: () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "slug", post_id: 42 } }) });
+  const e = editor(api, { post: post(9, "T", "a"), key: "1:post-9", title: "T", body: "a" });
+  const log = console.error;
+  console.error = () => undefined;
+  try {
+    await e.save("T", "ab");
+    await settle(80);
+  } finally {
+    console.error = log;
+  }
+  const toast = document.querySelector(".toast");
+  assert.equal(toast?.firstChild?.textContent, "admin.editor.pub.slug_conflict", "not the generic failure");
+  assert.equal(toast?.querySelector("a")?.getAttribute("href"), "/admin/posts/42");
+  assert.equal(e.said.at(-1), "admin.editor.not_saved");
+  assert.equal(rows.get("1:post-9").body, "ab", "the draft is kept");
+  e.sync.stop();
+});
+
 test("a slug the server refuses (input.invalid) is sent once and says the plain error, never \"taken\"", async () => {
   reset();
   const api = fakeApi({ create: () => ({ ok: false, error: { code: "input.invalid", status: 400, field: "slug" } }) });

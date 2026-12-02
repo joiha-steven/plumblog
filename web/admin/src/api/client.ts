@@ -47,6 +47,12 @@ export interface ApiError {
   /** 429 `settings.languages_over_save` (with `estimated_rows`, `limit_rows` too): the database rows the change's one rebuild would read, and the most one save may (a `multilang` flip has its own, lower write limit). */
   estimated_reads?: number;
   limit_reads?: number;
+  /** 409 `store.conflict` at `slug` while multiple languages is off: the post that has the address. */
+  post_id?: number;
+  /** 409 `settings.multilang_slug_clash`: pairs of post ids that would share an address. */
+  clashes?: [number, number][];
+  /** The posts named in `clashes`, with what a person needs to know them (hand-typed until model.gen.ts has it). */
+  clash_posts?: { id: number; title: string; slug: string; lang: string }[];
   /** The raw `Retry-After` header (seconds); set on 429 `api.rate_limited`. Kept unparsed: only the retry and the settings message read it, and neither is in the shell. */
   retry_after?: string;
 }
@@ -241,6 +247,12 @@ export function extraOf(err: unknown, retryAfter: string | null | undefined): Ex
   const extra: Extra = {};
   if (typeof e["field"] === "string") extra.field = e["field"];
   if (Array.isArray(e["posts"])) extra.posts = e["posts"].filter((p): p is number => typeof p === "number");
+  if (Array.isArray(e["clash_posts"]))
+    extra.clash_posts = e["clash_posts"].flatMap((p: unknown) => {
+      const o = (p ?? {}) as Record<string, unknown>;
+      return typeof o["id"] === "number" && typeof o["slug"] === "string" ? [{ id: o["id"], title: typeof o["title"] === "string" ? o["title"] : "", slug: o["slug"], lang: typeof o["lang"] === "string" ? o["lang"] : "" }] : [];
+    });
+  if (Array.isArray(e["clashes"])) extra.clashes = e["clashes"].filter((p): p is [number, number] => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number"));
   // Every number the answer carries: `version`, and the daily cap's `limit_bytes`, `left_bytes`, `resets_at`.
   for (const [k, v] of Object.entries(e)) if (typeof v === "number" && k !== "retry_after") (extra as Record<string, number>)[k] = v;
   if (retryAfter) extra.retry_after = retryAfter;

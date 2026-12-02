@@ -16,12 +16,12 @@ import type { Post, PostUpdateInput } from "../api/model.gen";
 import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, num, t } from "../i18n";
-import { HREF, go } from "../router";
+import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, toast } from "../ui";
 import { countWords } from "./commands";
 import type { EdState } from "./drafts";
 import { type FieldsUi, fieldSections, newFieldsUi } from "./fields";
-import { fieldSaveError } from "./fields-logic";
+import { fieldSaveError, slugTakenLink } from "./fields-logic";
 import { type Fields, NO_FIELDS, type Text, fieldsInput, sameText, textOf } from "./meta";
 import { type Pub, created, fromPost, label, localValue } from "./pub";
 import { type Sync, accept, slugify } from "./sync";
@@ -36,6 +36,8 @@ export interface PubUi {
   draw?: (() => void) | undefined;
   /** A problem the panel shows (a taken slug). */
   slugError?: string | undefined;
+  /** The post that has the taken address, when the server says (a link beside the message). */
+  slugPost?: number | undefined;
   /** A publish step is out: the panel's Unpublish and Trash wait for it. */
   busy?: boolean | undefined;
   /** The post fields' loaded lists and names (fields.ts), kept while the editor is open. */
@@ -51,6 +53,8 @@ export interface PubHost {
   pub: Pub;
   st: EdState;
   lang: string;
+  /** Whether each language has its own pages (`multilang` is `by_lang`); off, a post lives at `/<slug>`. */
+  multi(): boolean;
   ui: PubUi;
   /** The editor's text and post fields. */
   text(): Text;
@@ -170,6 +174,9 @@ async function commit(host: PubHost, action: string, build: () => PostUpdateInpu
   }
 }
 
+/** A post's address: `/<lang>/<slug>`, or `/<slug>` while multiple languages is off (a translation has none of its own there; the plain form is what the reader serves for its group). */
+const address = (host: PubHost, lang: string, slug: string): string => (host.multi() ? `/${lang}/${slug}` : `/${slug}`);
+
 async function send(host: PubHost, sync: Sync | undefined, action: string, build: () => PostUpdateInput): Promise<Post | undefined> {
   const { pub, st } = host;
   lock(host, true);
@@ -194,7 +201,8 @@ async function send(host: PubHost, sync: Sync | undefined, action: string, build
       }
       if (r.error.field === "slug") {
         host.ui.slugError = t("admin.editor.pub.slug_conflict");
-        toast(host.ui.slugError, 6000);
+        host.ui.slugPost = r.error.post_id;
+        toast(host.ui.slugError, 6000, slugTakenLink(r.error));
         host.ui.draw?.(); // already open: show the message
         openPanel(host);
         return undefined;
@@ -221,6 +229,7 @@ function adopt(host: PubHost, p: Post): void {
   host.saved(p);
   fromPost(host.pub, p).typed = undefined;
   host.ui.slugError = undefined;
+  host.ui.slugPost = undefined;
   host.applied();
   host.ui.draw?.();
 }
@@ -273,7 +282,7 @@ export function publishClick(host: PubHost, anchor: HTMLElement): void {
       h(
         "dl",
         { class: "kv" },
-        row(t("admin.editor.pub.address"), `/${host.lang}/${plan.slug}`),
+        row(t("admin.editor.pub.address"), address(host, host.lang, plan.slug)),
         row(t("admin.editor.pub.when"), pub.later ? when(atMs(pub.at)) : t("admin.editor.pub.now")),
         row(t("admin.editor.pub.length"), t("admin.editor.words", { count: words, minutes: num(Math.max(1, Math.round(words / 220))) })),
       ),
@@ -307,7 +316,7 @@ async function publish(host: PubHost, plan: SlugPlan): Promise<void> {
   if (!p) return;
   adopt(host, p);
   if (p.status === "scheduled") toast(t("admin.editor.pub.scheduled_toast", { when: when(p.published_at ?? 0) }), 5000);
-  else toast(t("admin.editor.pub.published_toast"), 6000, { text: t("admin.editor.pub.view_post"), href: `/${p.lang}/${p.slug}` });
+  else toast(t("admin.editor.pub.published_toast"), 6000, { text: t("admin.editor.pub.view_post"), href: address(host, p.lang, p.slug) });
 }
 
 async function unpublish(host: PubHost): Promise<void> {
@@ -465,6 +474,7 @@ function draw(host: PubHost): void {
     oninput: () => {
       pub.typed = slug.value;
       ui.slugError = undefined;
+      ui.slugPost = undefined;
       err.textContent = "";
       err.hidden = true;
     },
@@ -474,9 +484,9 @@ function draw(host: PubHost): void {
       slug.value = pub.typed ?? slugPlan(pub, host.text()[0]).slug;
     },
   });
-  const prefix = `/${host.lang}/`;
+  const prefix = address(host, host.lang, "");
   // Hidden while empty, so it adds no gap under the field.
-  const err = h("p", { class: "err", role: "alert" }, ui.slugError ?? "");
+  const err = h("p", { class: "err", role: "alert" }, ui.slugError ?? "", ui.slugError && ui.slugPost !== undefined ? [" ", h("a", { href: editHref(ui.slugPost), target: "_blank", rel: "noopener" }, t("admin.editor.pub.slug_conflict_open"))] : null);
   err.hidden = !ui.slugError;
   const at = h("input", {
     class: "input",

@@ -79,6 +79,7 @@ globalThis.fetch = async (path, init) => {
     return reply(api.post, { error: code });
   }
   if (p.startsWith("/api/v1/posts?")) return reply(200, { posts: [], next_cursor: null, counts: null });
+  if (p === "/api/v1/settings" && api.settings) return reply(200, { settings: api.settings });
   return reply(200, {});
 };
 
@@ -348,13 +349,36 @@ test("edit route: the post is asked for at boot beside `me`, and only once", asy
   assert.equal(postGets(), 1, "one request, never two");
 });
 
-test("new post: nothing is asked for beyond `me`", async () => {
+test("new post: only the site language is asked for beyond `me`, and the editor is written in it", async () => {
+  reset({ settings: { site_lang: "vi" } });
+  ed.gate = Promise.resolve();
+  await open("/admin/posts/new");
+  assert.deepEqual(api.calls.filter((c) => c.includes("/api/v1/")), ["GET /api/v1/settings"]);
+  assert.equal(ed.mounts.length, 1);
+  assert.equal(ed.mounts[0].post, undefined);
+  assert.equal(ed.mounts[0].lang, "vi", "the site's main language, not the admin's (en)");
+});
+
+test("new post: a site language that cannot be read falls back to the admin's, and the editor still opens", async () => {
   reset();
   ed.gate = Promise.resolve();
   await open("/admin/posts/new");
-  assert.deepEqual(api.calls.filter((c) => c.includes("/api/v1/")), []);
   assert.equal(ed.mounts.length, 1);
-  assert.equal(ed.mounts[0].post, undefined);
+  assert.equal(ed.mounts[0].lang, "en");
+});
+
+test("the frame of a new post carries the site language; an existing post keeps its own, and both learn if multiple languages is on", async () => {
+  reset({ settings: { site_lang: "vi" } });
+  hold();
+  await open("/admin/posts/new");
+  assert.equal(document.querySelector("[data-frame] .fr-content").getAttribute("lang"), "vi");
+  ed.release();
+  await settle();
+  reset({ settings: { site_lang: "vi" } });
+  await open("/admin/posts/7");
+  assert.equal(api.calls.filter((c) => c.includes("/api/v1/settings")).length, 1, "the same one read gives the address form");
+  assert.equal(ed.mounts[0].lang, "en", "an existing post keeps the lang it has");
+  assert.deepEqual(await ed.mounts[0].site, { lang: "vi", multilang: false });
 });
 
 test("the post answers 401: sign-in, as before", async () => {

@@ -823,3 +823,172 @@ test("online, a usage read that failed (500) offers Try again on its line, which
   assert.equal(line.querySelector("button"), null, "no Try again once it loaded");
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/media/usage").length, 2);
 });
+
+// --- Language: main language, Multiple languages, other languages ---
+
+const setChecked = (el, on) => {
+  el.checked = on;
+  el.dispatchEvent(new win.Event("change", { bubbles: true }));
+};
+const popup = () => document.querySelector(".pop");
+const BY_LANG = { ...STORED, site_lang: "vi", multilang: "by_lang", site_languages: ["vi", "en", "fr"] };
+
+test("Language section: main language and the switch always show; no stored value reads as off, with no list", async () => {
+  const s = await mount();
+  const sec = s.$("section[aria-labelledby=set-language]");
+  assert.equal(sec.querySelector("h3").textContent, "Language");
+  assert.equal(s.$("label[for=set-site_lang]").textContent, "Main language");
+  assert.equal(s.$("#set-site_lang-hint").textContent, "The language of the site's interface and of new posts.");
+  assert.equal(s.$("#set-site_lang").className, "select", "the admin's own select");
+  const sw = s.$("#set-multilang");
+  assert.equal(sw.checked, false);
+  assert.equal(sw.getAttribute("role"), "switch");
+  assert.equal(s.$("label[for=set-multilang]").textContent, "Multiple languages");
+  assert.equal(s.$("#set-multilang-hint").textContent, "Off: the whole site uses the main language. Each post is listed once, in its main-language version when there is one.");
+  assert.equal(s.$("#set-site_languages-label").closest(".field").hidden, true, "no list while off");
+  assert.equal(s.save().disabled, true);
+});
+
+test("Language section: on shows the other languages as checkbox rows, never the main one, and the on hint", async () => {
+  const s = await mount({ settings: BY_LANG });
+  assert.equal(s.$("#set-multilang").checked, true);
+  assert.equal(s.$("#set-multilang-hint").textContent, "On: each language has its own pages (/en/\u2026), and readers get a language menu.");
+  const field = s.$("#set-site_languages-label").closest(".field");
+  assert.equal(field.hidden, false);
+  assert.equal(field.querySelector(".label").textContent, "Other languages");
+  const rows = [...field.querySelectorAll("label.opt")];
+  const shown = rows.filter((r) => !r.hidden);
+  assert.deepEqual(shown.map((r) => r.textContent), ["English", "Fran\u00e7ais"], "each in its own name; Ti\u1ebfng Vi\u1ec7t is the main language");
+  assert.ok(shown.every((r) => r.querySelector("input.cb")), "the admin's own checkbox");
+  assert.deepEqual(shown.map((r) => r.querySelector("input").checked), [true, true]);
+  assert.equal(s.$("#set-site_languages-hint").textContent, "A post with no version in a language is listed there in its own language, with a small language tag.");
+  // The main language changes: its row hides and the old one shows.
+  s.type("site_lang", "en");
+  assert.deepEqual([...field.querySelectorAll("label.opt")].filter((r) => !r.hidden).map((r) => r.textContent), ["Ti\u1ebfng Vi\u1ec7t", "Fran\u00e7ais"]);
+  assert.equal(s.save().disabled, false);
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_lang", body: { value: "en" } }], "the stored set is not rewritten by a main language change");
+});
+
+test("turning the switch on writes the languages first, then the switch, with no confirmation", async () => {
+  const s = await mount();
+  setChecked(s.$("#set-multilang"), true);
+  assert.equal(s.$("#set-multilang-hint").textContent.slice(0, 3), "On:");
+  const field = s.$("#set-site_languages-label").closest(".field");
+  assert.equal(field.hidden, false);
+  setChecked([...field.querySelectorAll("input.cb")].find((c) => c.value === "en"), true);
+  await s.submit();
+  assert.equal(popup(), null);
+  assert.deepEqual(s.writes(), [
+    { method: "PUT", path: "/api/v1/settings/site_languages", body: { value: ["en"] } },
+    { method: "PUT", path: "/api/v1/settings/multilang", body: { value: "by_lang" } },
+  ]);
+  assert.equal(s.save().disabled, true);
+});
+
+test("turning the switch off asks first: Cancel writes nothing, Turn off writes the switch once", async () => {
+  const s = await mount({ settings: BY_LANG });
+  setChecked(s.$("#set-multilang"), false);
+  assert.equal(s.$("#set-multilang-hint").textContent.slice(0, 4), "Off:");
+  await s.submit();
+  assert.equal(s.writes().length, 0, "nothing before the answer");
+  const q = popup();
+  assert.equal(q.querySelector(".confirm-q strong").textContent, "Turn off multiple languages?");
+  assert.equal(q.querySelector(".confirm-q .hint").textContent, "Readers will see the whole site in Ti\u1ebfng Vi\u1ec7t. Addresses like /en/\u2026 will redirect to the matching page. Translations are kept, not deleted, and come back when you turn this on again.");
+  const [cancel, go] = q.querySelectorAll(".btn-row button");
+  assert.deepEqual([cancel.textContent, go.textContent], ["Cancel", "Turn off"]);
+  cancel.click();
+  await tick();
+  assert.equal(s.writes().length, 0, "Cancel writes nothing");
+  assert.equal(popup(), null);
+  assert.equal(s.save().disabled, false, "the change is still waiting");
+  await s.submit();
+  popup().querySelectorAll(".btn-row button")[1].click();
+  await tick();
+  await tick();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/multilang", body: { value: "off" } }]);
+  assert.match(s.$("[role=status]").textContent, /Saved/);
+});
+
+test("a refused turn-off lists each pair of posts as links to their edit pages", async () => {
+  const clashes = [[12, 37], [40, 41]];
+  const s = await mount({ settings: BY_LANG, fail: { multilang: { code: "settings.multilang_slug_clash", status: 409, clashes } } });
+  setChecked(s.$("#set-multilang"), false);
+  await s.submit();
+  popup().querySelectorAll(".btn-row button")[1].click();
+  await tick();
+  await tick();
+  const err = s.$("#set-multilang-err");
+  assert.equal(err.hidden, false);
+  assert.ok(err.textContent.startsWith("Can't turn off yet: these posts would share one address. Change one slug in each pair, then try again."));
+  assert.deepEqual([...err.querySelectorAll("a")].map((a) => a.getAttribute("href")), ["/admin/posts/12", "/admin/posts/37", "/admin/posts/40", "/admin/posts/41"]);
+  assert.equal(err.querySelector("a").textContent, "Post #12");
+  assert.equal(s.$("#set-multilang").getAttribute("aria-invalid"), "true");
+  assert.match(s.$("[role=status]").textContent, /not saved/i);
+  assert.equal(s.save().disabled, false, "the switch is still unsaved");
+  setChecked(s.$("#set-multilang"), true);
+  assert.equal(s.$("#set-multilang-err").hidden, true, "changing it clears the message");
+});
+
+test("a refused turn-off with the posts described says \"<title> and <title> share /<slug>\", the language only when the two differ", async () => {
+  const clash_posts = [
+    { id: 12, title: "A day in Da Lat", slug: "da-lat", lang: "en" },
+    { id: 37, title: "M\u1ed9t ng\u00e0y \u1edf \u0110\u00e0 L\u1ea1t", slug: "da-lat", lang: "vi" },
+    { id: 40, title: "Coffee", slug: "coffee", lang: "en" },
+    { id: 41, title: "More coffee", slug: "coffee", lang: "en" },
+  ];
+  const s = await mount({ settings: BY_LANG, fail: { multilang: { code: "settings.multilang_slug_clash", status: 409, clashes: [[12, 37], [40, 41]], clash_posts } } });
+  setChecked(s.$("#set-multilang"), false);
+  await s.submit();
+  popup().querySelectorAll(".btn-row button")[1].click();
+  await tick();
+  await tick();
+  const err = s.$("#set-multilang-err");
+  const lines = err.innerHTML.split("<br>").slice(1).map((l) => l.replace(/<a href="([^"]+)">([^<]+)<\/a>/g, "[$2]($1)"));
+  assert.deepEqual(lines, [
+    "[A day in Da Lat](/admin/posts/12) (English) and [M\u1ed9t ng\u00e0y \u1edf \u0110\u00e0 L\u1ea1t](/admin/posts/37) (Ti\u1ebfng Vi\u1ec7t) share /da-lat",
+    "[Coffee](/admin/posts/40) and [More coffee](/admin/posts/41) share /coffee",
+  ]);
+});
+
+test("a refused change of main language while off names the main language, not turning off", async () => {
+  const s = await mount({ settings: { ...STORED, site_lang: "vi" }, fail: { site_lang: { code: "settings.multilang_slug_clash", status: 409, clashes: [[1, 2]] } } });
+  s.type("site_lang", "en");
+  await s.submit();
+  assert.ok(s.$("#set-site_lang-err").textContent.startsWith("Can't change the main language yet: these posts would share one address."));
+  assert.equal(s.$("#set-site_lang-err").querySelectorAll("a").length, 2);
+});
+
+test("too big a rebuild says nothing was saved and to add the languages back one at a time", async () => {
+  const s = await mount({ fail: { multilang: { code: "settings.languages_over_save", status: 429, estimated_reads: 2400000, limit_reads: 2000000, estimated_rows: 30000, limit_rows: 40000 } } });
+  setChecked(s.$("#set-multilang"), true);
+  await s.submit();
+  assert.match(s.$("#set-multilang-err").textContent, /^Nothing was saved\. .*Add the languages back one at a time/);
+  const bad = await mount({ fail: { multilang: { code: "settings.multilang_invalid", status: 400, field: "value" } } });
+  setChecked(bad.$("#set-multilang"), true);
+  await bad.submit();
+  assert.match(bad.$("#set-multilang-err").textContent, /^Choose one of the two choices/);
+});
+
+test("offline or without permission the language controls are off, and the section reads the same", async () => {
+  let s = await mount({ settings: BY_LANG, offline: true });
+  assert.equal(s.$("#set-multilang").disabled, true);
+  assert.ok([...s.$("#set-site_languages-label").closest(".field").querySelectorAll("input.cb")].every((c) => c.disabled));
+  assert.equal(s.save().disabled, true);
+  assert.match(s.$("[role=status]").textContent, /offline/i);
+  s.go(false);
+  assert.equal(s.$("#set-multilang").disabled, false, "back online");
+  s = await mount({ settings: BY_LANG, role: "writer" });
+  assert.equal(s.$("#set-multilang").disabled, true);
+  assert.equal(s.$("#set-site_lang").disabled, true);
+});
+
+test("a stored language the admin has no text for is offered under its own name; unchecking all deletes the key", async () => {
+  const s = await mount({ settings: { ...BY_LANG, site_languages: ["fr"] } });
+  const rows = [...s.$("#set-site_languages-label").closest(".field").querySelectorAll("label.opt")].filter((r) => !r.hidden);
+  assert.deepEqual(rows.map((r) => r.textContent), ["English", "Fran\u00e7ais"]);
+  assert.equal(s.$("#set-site_lang").querySelectorAll("option").length, 3, "the main language list offers it too");
+  setChecked(rows[1].querySelector("input"), false);
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/settings/site_languages", body: undefined }]);
+});

@@ -6,6 +6,7 @@
 
 import type { ApiError } from "../api/client";
 import { t } from "../i18n";
+import { editHref } from "../router";
 
 /** The server's cap on a written excerpt (MAX_EXCERPT in crates/worker/src/api/v1/posts.rs). */
 export const EXCERPT_MAX = 1000;
@@ -19,6 +20,7 @@ export const EXCERPT_COUNT_FROM = 900;
  */
 export function fieldSaveError(e: ApiError): string | undefined {
   if (e.field === "tags") return t("admin.editor.fields.tags_gone");
+  if (isSlugTaken(e)) return t("admin.editor.pub.slug_conflict");
   // While multilang is off a post may only be in the site's main language.
   if (e.code === "post.multilang_off") return t("error.post.multilang_off");
   if (e.code !== "input.invalid") return undefined;
@@ -27,6 +29,13 @@ export function fieldSaveError(e: ApiError): string | undefined {
   if (e.field === "excerpt") return t("admin.editor.fields.save_excerpt");
   return undefined;
 }
+
+/** Another post already has this address (409 `store.conflict` at `slug`). */
+export const isSlugTaken = (e: ApiError): boolean => e.code === "store.conflict" && e.field === "slug";
+
+/** A link to the post that has the address, when the server says which (`post_id`); a toast shows it. */
+export const slugTakenLink = (e: ApiError): { text: string; href: string } | undefined =>
+  isSlugTaken(e) && typeof e.post_id === "number" ? { text: t("admin.editor.pub.slug_conflict_open"), href: editHref(e.post_id) } : undefined;
 
 /** The excerpt field's placeholder: the server's automatic excerpt, else a generic line (a new post, an empty body). */
 export const excerptPlaceholder = (auto: string, generic: string): string => (auto.trim() ? auto : generic);
