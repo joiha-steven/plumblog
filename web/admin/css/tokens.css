@@ -86,7 +86,7 @@
   --col-w: 64ch; --scroll-pad: 96px; --write-tail: 40vh; --preview-tail: 30vh;
   /* Writing column: the text styled as it will publish, in em so it follows the column size. */
   --w-h1: 1.4em; --w-h2: 1.2em; --w-h3: 1.05em; --w-ls-h1: -.014em; --w-ls-h2: -.01em;
-  --w-space-h1: .8em; --w-space-h2: 1em; --w-indent: 1em; --w-block-pad: .5em; --hang-step: .0625em;
+  --w-space-h1: .8em; --w-space-h2: 1em; --w-indent: 1em; --w-block-pad: .5em; --hang-step: .0625em; --outline-w: 200px;
   --w-code: .84em; --w-small: .88em; --w-source: .78em; --w-url: .9em; --w-caption: .8em;
   --w-chip: .1em .3em; --w-track: -.011em;
   --w-display: "Inter Display", var(--read); --w-mono: "JetBrains Mono", var(--mono); --w-pic-space: .5em 0 1em; --w-pic-ratio: 3 / 2; --lh-code: 1.6;

@@ -212,3 +212,15 @@ test("headings for the jump list: levels and text without marks, none from code 
     ],
   );
 });
+
+test("headings: setext ones (=== and --- under a line) count; a --- after a blank line is a rule", () => {
+  const s = at("M\u1ed9t\n===\n\nHai d\u00f2ng\nm\u1ed9t \u0111\u1ec1\n---\n\n\u0110o\u1ea1n.\n\n---\n\n## Ba\n|");
+  assert.deepEqual(
+    m.headingsOf(s).map((x) => [x.level, x.text, s.doc.lineAt(x.pos).number]),
+    [
+      [1, "M\u1ed9t", 1],
+      [2, "Hai d\u00f2ng m\u1ed9t \u0111\u1ec1", 4],
+      [2, "Ba", 12],
+    ],
+  );
+});
