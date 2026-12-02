@@ -174,7 +174,8 @@ test("a save that keeps the same languages is never held, even with D1's day nea
   const { out, log } = await logged(() => put("session", "vi", "site_lang"), /put_setting/);
   assert.equal(out.status, 204, out.raw);
   assert.doesNotMatch(log, /lang_budget/, "no estimate needed");
-  assert.equal((await put("session", "en", "site_lang")).status, 204);
+  // Waited for its log line too: a line arriving late would be read as the next test's save.
+  assert.equal((await logged(() => put("session", "en", "site_lang"), /put_setting/)).out.status, 204);
 });
 
 test("with D1's day free the owner's session adds the language: its listing is built, the estimate within 10%", async () => {
