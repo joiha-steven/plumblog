@@ -7,6 +7,7 @@
  */
 
 import { redo, undo } from "@codemirror/commands";
+import type { EditorSelection } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { type Api, type MediaItem, type Result, session } from "../api/client";
 import type { Post } from "../api/model.gen";
@@ -611,6 +612,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
 
   /* ---------- selection bubble ---------- */
   let bubble: HTMLElement | undefined;
+  /** The selection the last table Tab made, until the writer moves it. */
+  let tabbed: EditorSelection | undefined;
   const hideBubble = () => {
     bubble?.remove();
     bubble = undefined;
@@ -634,6 +637,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   };
   const showBubble = () => {
     const r = view.state.selection.main;
+    // A cell Tab selected (table.ts) is for typing over: no bubble covering the row above.
+    if (tabbed?.eq(view.state.selection)) return hideBubble();
     // On touch screens the system's own menu sits on a selection and the bottom bar already
     // acts on it: a floating bubble would only fight them.
     if (r.empty || !view.hasFocus || matchMedia("(pointer: coarse)").matches) return hideBubble();
@@ -1033,6 +1038,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
         }
       }
       if (u.selectionSet || u.focusChanged) {
+        if (u.transactions.some((tr) => tr.isUserEvent("input.table"))) tabbed = u.state.selection;
         requestAnimationFrame(showBubble);
         if (typewriter && u.selectionSet) typewriterScroll(u.view);
       }

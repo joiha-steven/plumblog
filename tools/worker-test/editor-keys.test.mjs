@@ -185,6 +185,9 @@ test("tables: the toolbar's table has its first heading selected, Tab aligns and
     await page.locator('[data-tool="table"]').click();
     await page.keyboard.type("S\u00e1ng");
     await page.keyboard.press("Tab");
+    // The cell Tab selected is for typing over: no format bubble over the row above.
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator(".bubble").count(), 0);
     await page.keyboard.type("Chi\u1ec1u");
     await page.keyboard.press("Tab");
     await page.keyboard.type("6");

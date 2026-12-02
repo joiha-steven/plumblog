@@ -17,6 +17,8 @@ selected. The text stays plain Markdown: padding is spaces in the source.
 - Aligning on Tab, not on every key, keeps typing in a cell free of jumps.
 - Tab stays one row of the key table: in a table it moves between cells, in a list it nests the
   item, so the sheet shows one key with both meanings.
+- A cell selected by Tab shows no format bubble: it would cover the header row while the writer
+  moves on. Selecting the same text by hand still shows it.
 
 **Not chosen.** Rendering the table as a grid while editing: that is live preview (PR C).
 Aligning tables on save: a table typed raw stays as typed until the writer presses Tab in it.
