@@ -1059,7 +1059,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
           else drawSlash();
         }
       }
-      if (u.docChanged || u.selectionSet) outline?.update(u.docChanged);
+      outline?.update(u);
       if (u.selectionSet || u.focusChanged) {
         if (u.transactions.some((tr) => tr.isUserEvent("input.table"))) tabbed = u.state.selection;
         requestAnimationFrame(showBubble);
@@ -1364,6 +1364,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       vv?.removeEventListener("scroll", keyboard);
       hideBubble();
       closeSlash();
+      outline?.destroy();
       obs.disconnect();
     }
   }).observe(o.root, { childList: true });
