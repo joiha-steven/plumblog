@@ -72,3 +72,34 @@ test("outside a table Tab is not a table key", () => {
   assert.equal(m.tableStep(at("- a|>"), 1), null);
   assert.equal(m.tableStep(at("a | b|>"), 1), null);
 });
+
+test("a table in a quote or a list item keeps its prefix on every line", () => {
+  let s = at("> | a | b |\n> | --- | --- |\n> | x |> | yy |");
+  s = step(s, 1);
+  assert.equal(show(s), "> | a   | b   |\n> | --- | --- |\n> | x   | [yy]  |");
+  s = at("- item\n\n  | a | b |\n  | --- | --- |\n  | x |> | yy |");
+  s = step(s, 1);
+  assert.equal(show(s), "- item\n\n  | a   | b   |\n  | --- | --- |\n  | x   | [yy]  |");
+  s = at("> > | a | b |\n> > |---|---|\n> > | x |> | y |");
+  s = step(step(s, 1), 1);
+  assert.equal(show(s), "> > | a   | b   |\n> > | --- | --- |\n> > | x   | y   |\n> > | |>    |     |");
+});
+
+test("the header sets the columns: extra cells in a row stay at its end, unpadded", () => {
+  assert.deepEqual(m.formatTable(["| a | b |", "|---|---|", "| x | y | hidden |"]), ["| a   | b   |", "| --- | --- |", "| x   | y   | hidden |"]);
+});
+
+test("emoji drawn as pictures count two columns, with or without U+FE0F", () => {
+  assert.deepEqual(m.formatTable(["| \u2705 | \u2600\ufe0f |", "|---|---|", "| ab | cd |"]), ["| \u2705  | \u2600\ufe0f  |", "| --- | --- |", "| ab  | cd  |"]);
+});
+
+test("without Intl.Segmenter the module still loads and aligns by code point", async () => {
+  const saved = Intl.Segmenter;
+  delete Intl.Segmenter;
+  try {
+    const n = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text + "\n// no segmenter").toString("base64")}`);
+    assert.deepEqual(n.formatTable(["| Ng\u00e0y |", "|---|", "| mu\u031b |"]), ["| Ng\u00e0y |", "| ---- |", "| mu\u031b   |"]);
+  } finally {
+    Intl.Segmenter = saved;
+  }
+});

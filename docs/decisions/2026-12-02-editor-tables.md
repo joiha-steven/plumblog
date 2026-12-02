@@ -13,7 +13,13 @@ selected. The text stays plain Markdown: padding is spaces in the source.
   between cells on Tab and pad the columns.
 - Padding only lines up in a monospace font; the proportional text font would still zigzag.
 - Width is counted per grapheme (`Intl.Segmenter`), so a decomposed Vietnamese letter is one
-  column, and CJK and emoji count two, as monospace fonts draw them.
+  column, and CJK and picture emoji count two, as monospace fonts draw them.
+  Without `Intl.Segmenter` (Safari before 17.4, Firefox before 125) code points stand in, marks
+  skipped: alignment degrades, the editor still opens.
+- A table in a quote or a list item keeps its prefix (`> `, the indent) on every line; when
+  lines start differently (a lazy quote line) Tab does what it did before, never moving text out.
+- The header sets the columns: cells past it are hidden by GFM, so they stay as typed at the
+  row end instead of growing a visible column.
 - Aligning on Tab, not on every key, keeps typing in a cell free of jumps.
 - Tab stays one row of the key table: in a table it moves between cells, in a list it nests the
   item, so the sheet shows one key with both meanings.
