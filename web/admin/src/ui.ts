@@ -96,8 +96,8 @@ export function loadingRows(n = 5): HTMLElement {
   const rows = Array.from({ length: n }, (_, i) => {
     const title = h("div", { class: "skel" });
     title.style.width = widths[i % widths.length] ?? "50%";
+    // The excerpt line runs the full row, so the placeholder fills the content width like the list it stands for.
     const line = h("div", { class: "skel sm" });
-    line.style.width = "72%";
     return h("div", { class: "row", "aria-hidden": "true" }, h("div", { class: "row-main" }, title, line));
   });
   return h(

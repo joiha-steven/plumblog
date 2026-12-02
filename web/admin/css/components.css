@@ -237,7 +237,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .shell { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100%; }
 .side { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); padding: var(--sp-12) var(--sp-16) max(var(--sp-12), env(safe-area-inset-bottom, 0px)); padding-left: max(var(--sp-16), env(safe-area-inset-left, 0px)); overflow: auto; }
 /* The mark is centred on the nav icons' column and the name starts where their labels do. */
-.site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12) 0 var(--sp-8); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
+.site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
 .mark { width: var(--mark-size); height: var(--mark-size); border-radius: var(--r-round); display: grid; place-items: center; background: var(--ink); color: var(--ink-fg); flex: none; }
 .mark svg { width: var(--icon-md); height: var(--icon-md); }
 .mark.lg { width: var(--mark-size-lg); height: var(--mark-size-lg); }
@@ -273,8 +273,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .subnav a, .subnav a.sub { flex: none; width: auto; height: var(--ctl); padding: 0 var(--sp-12); font: var(--type-item); }
   /* The strip sits flush under the header like the filter row on other pages. It fades out over its end padding:
      a tab cut at the edge reads as "more this way", and the last tab is clear once scrolled to. The 4 px above
-     and below (taken back by the margins) keep the selected key's edge from being clipped by the scroll box. */
-  .subnav { position: static; display: flex; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--gutter)); padding: var(--sp-4) var(--gutter); scroll-padding-inline: var(--gutter); margin-top: calc(-1 * (var(--stack) + var(--sp-4))); margin-bottom: calc(-1 * var(--sp-4)); -webkit-mask-image: var(--fade-end); mask-image: var(--fade-end); }
+     and below keep the selected key's ring from being clipped by the scroll box; the one above is not taken back,
+     or the ring would sit under the sticky header's edge. */
+  .subnav { position: static; display: flex; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--gutter)); padding: var(--sp-4) var(--gutter); scroll-padding-inline: var(--gutter); margin-top: calc(-1 * var(--stack)); margin-bottom: calc(-1 * var(--sp-4)); -webkit-mask-image: var(--fade-end); mask-image: var(--fade-end); }
 }
 .me { height: var(--ctl-tall); }
 .me > .i { color: var(--muted); }
@@ -297,10 +298,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: var(--sp-2); overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); box-shadow: var(--sh-glass); }
   .site, .side .spacer { display: none; }
   .nav { display: contents; }
-  .nav a, .me { flex: 1 1 auto; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: var(--ctl); height: var(--bar-item); padding: 0; border-radius: var(--r-pill); font: var(--type-bar); }
-  /* At 200% text zoom on a phone (about 190 px) six touch-size keys cannot fit: let them shrink and the labels cut. */
-  @media (max-width: 239px) { .nav a, .me { min-width: 0; } }
-  .nav a .lbl, .me .me-lbl { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  /* Equal columns (basis 0), so the icons sit evenly whatever the label lengths; each is still wider than a touch target down to 321 px. */
+  .nav a, .me { flex: 1 1 0; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: 0; height: var(--bar-item); padding: 0; border-radius: var(--r-pill); font: var(--type-bar); }
+  /* A label longer than its column (en "Comments", 58 px in 56 at 375) spills a pixel or two either side, centred under
+     its icon, rather than being cut: the neighbours' labels are short, so it never meets one (10 px apart at 375).
+     Not clipped at all: at line-height 1 a clipping box cut off the descenders (the g of Pages). */
+  .nav a .lbl, .me .me-lbl { display: block; overflow: visible; }
   /* The lamp is the icon; the label stays dark enough to read at 11 px. */
   .nav a[aria-current="page"], .me[aria-expanded="true"] { --ov: transparent; background-color: var(--glass-sel); --raise: var(--sh-none); color: var(--text); }
   .nav a[aria-current="page"] .i, .me[aria-expanded="true"] .i { color: var(--signal); }
@@ -317,7 +320,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .head .find { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); min-width: 0; }
 .head .find .input { max-width: var(--find-w); }
 /* Filters under the header: same place on every page that has them. */
-.filters { display: flex; align-items: center; gap: var(--sp-12); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-16) max(var(--gutter), env(safe-area-inset-left, 0px)); overflow-x: auto; scrollbar-width: none; }
+/* It fades out over its end padding, like the settings tabs: a key cut at the edge reads as "more this way". */
+.filters { display: flex; align-items: center; gap: var(--sp-12); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-16) max(var(--gutter), env(safe-area-inset-left, 0px)); overflow-x: auto; scrollbar-width: none; -webkit-mask-image: var(--fade-end); mask-image: var(--fade-end); }
 @media (min-width: 1100px) { .filters.rail-only, .ib.rail-only { display: none; } }
 /* The row scrolls; its keys keep their width instead of squeezing into it. */
 .filters > .seg { flex: none; max-width: none; }
@@ -328,8 +332,11 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* A tag deleted elsewhere, still on the post: its label says so; struck through so it reads as one to remove. */
 .tag.gone > span { color: var(--st-err); text-decoration: line-through; }
 /* Inside a column that already has the page gutter (Settings sections): no gutter of its own; on phones it bleeds to the screen edge so the row scrolls within the gutter. */
-.filters.inset { padding-inline: 0; }
-@media (max-width: 767px) { .filters.inset { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); } }
+.filters.inset { padding-inline: 0; -webkit-mask-image: none; mask-image: none; }
+@media (max-width: 767px) { .filters.inset { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); -webkit-mask-image: var(--fade-end); mask-image: var(--fade-end); } }
+/* A few filters that must all stay in view (System log): they wrap instead of scrolling. */
+.filters.wrap { flex-wrap: wrap; row-gap: var(--sp-8); overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.filters.wrap > .select { min-width: 0; max-width: 100%; }
 .body { padding: var(--stack) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-48) max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .body.flush-top { padding-top: 0; }
 
@@ -399,7 +406,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .empty > .btn { margin-top: var(--sp-8); }
 .empty.start { justify-items: start; text-align: left; padding: var(--sp-24) 0; }
 .empty.full { max-width: var(--msg-w); margin: 0 auto; padding-top: var(--sp-56); }
-.skel { height: var(--sp-12); border-radius: var(--r-4); background: var(--field); }
+.skel { height: var(--sp-12); border-radius: var(--r-4); background: var(--line-strong); }
+/* A placeholder row has no status, date or language yet: its text spans the whole row. */
+.rows[aria-busy="true"] .row-main { grid-column: 1 / -1; }
 .skel.sm { height: var(--sp-8); }
 .banner { display: flex; gap: var(--sp-12); align-items: center; padding: var(--sp-12) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-12) max(var(--gutter), env(safe-area-inset-left, 0px)); background: var(--st-sched-bg); color: var(--st-sched); font: var(--type-small); }
 /* A banner that asks: its buttons wrap under the text on narrow screens. */
@@ -483,9 +492,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* A row of color pots (the editor's highlight colors) is as wide as its pots. */
 .pop.pop-pots { min-width: 0; padding: var(--sp-4) var(--sp-12); }
 /* Every tag: a fixed width (long names end in an ellipsis) and its own scroll. */
-@keyframes rise { from { opacity: 0; transform: translateY(var(--sp-4)); } }
+/* Overlays move in but never fade: a half-transparent panel over text cannot be read. */
+@keyframes rise { from { transform: translateY(var(--sp-4)); } }
 @keyframes fade { from { opacity: 0; } }
-@keyframes slide { from { opacity: 0; transform: translateX(var(--sp-16)); } }
+@keyframes slide { from { transform: translateX(var(--sp-16)); } }
+/* The same question in the page (Settings > Language): a panel in place of the Save row, not over the form. */
+.confirm.inline { width: auto; max-width: var(--measure); padding: var(--sp-16); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--surface); }
 .menu-head { padding: var(--sp-8) var(--sp-12) var(--sp-4); }
 .menu-pad { padding: var(--sp-2) var(--sp-12) var(--sp-8); }
 .menu-sep { height: 1px; background: var(--line); margin: var(--sp-4) calc(-1 * var(--sp-6)); }

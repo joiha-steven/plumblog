@@ -830,7 +830,8 @@ const setChecked = (el, on) => {
   el.checked = on;
   el.dispatchEvent(new win.Event("change", { bubbles: true }));
 };
-const popup = () => document.querySelector(".pop");
+// The turn-off question sits in the page, in place of the Save row; any popover would count too.
+const popup = () => document.querySelector(".pop, .confirm.inline");
 const BY_LANG = { ...STORED, site_lang: "vi", multilang: "by_lang", site_languages: ["vi", "en", "fr"] };
 
 test("Language section: main language and the switch always show; no stored value reads as off, with no list", async () => {
@@ -895,12 +896,24 @@ test("turning the switch off asks first: Cancel writes nothing, Turn off writes 
   const q = popup();
   assert.equal(q.querySelector(".confirm-q strong").textContent, "Turn off multiple languages?");
   assert.equal(q.querySelector(".confirm-q .hint").textContent, "Readers will see the whole site in Ti\u1ebfng Vi\u1ec7t. Addresses like /en/\u2026 will redirect to the matching page. Translations are kept, not deleted, and come back when you turn this on again.");
+  assert.equal(document.querySelector(".pop"), null, "in the page, not over the switch");
+  assert.equal(s.save().closest(".btn-row").hidden, true, "it takes the Save row's place");
   const [cancel, go] = q.querySelectorAll(".btn-row button");
   assert.deepEqual([cancel.textContent, go.textContent], ["Cancel", "Turn off"]);
+  assert.equal(document.activeElement, cancel);
   cancel.click();
   await tick();
   assert.equal(s.writes().length, 0, "Cancel writes nothing");
   assert.equal(popup(), null);
+  assert.equal(s.save().closest(".btn-row").hidden, false);
+  assert.equal(document.activeElement, s.save(), "focus goes back to Save");
+  await s.submit();
+  popup().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(popup(), null, "Escape closes it too");
+  await s.submit();
+  setChecked(s.$("#set-multilang"), true);
+  assert.equal(popup(), null, "changing the form withdraws the question");
+  setChecked(s.$("#set-multilang"), false);
   assert.equal(s.save().disabled, false, "the change is still waiting");
   await s.submit();
   popup().querySelectorAll(".btn-row button")[1].click();
