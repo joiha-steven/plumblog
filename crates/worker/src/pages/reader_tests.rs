@@ -479,6 +479,7 @@ fn only_a_site_language_has_a_home() {
 fn a_configured_language_with_no_posts_lists_the_originals() {
     let db = seeded();
     run(db.put_setting("site_languages", "[\"en\",\"vi\",\"de\"]", 1)).unwrap();
+    run(db.put_setting("multilang", "\"by_lang\"", 1)).unwrap();
     let (status, html) = get(&db, "/de/");
     assert_eq!(status, 200);
     assert!(html.contains("<html lang=\"de\""));

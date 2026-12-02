@@ -22,7 +22,7 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
 
 ## Posts
 
-- Create: `POST /api/v1/posts` with `lang`, `slug`, `title`, `markdown`; `status` is `draft`
+- Create: `POST /api/v1/posts` with `slug`, `title`, `markdown` (`lang`: default and, while `multilang` is off, only the main language, see `blog guide translate`); `status` is `draft`
   (default), `scheduled` (needs a future `published_at`) or `published` (`published_at`
   defaults to now; a past time is allowed). `kind`: `post` (default) or `page`. Add a new
   `client_id` (a UUID) per post to retry a create with no answer: it returns the same post.

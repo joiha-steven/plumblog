@@ -4,8 +4,8 @@
 //! built (and d-stroke folded) for real.
 
 use super::reader_db::{
-    SITE_DESCRIPTION_KEY, SITE_FOOTER_KEY, SITE_LANG_KEY, SITE_LANGUAGES_KEY, SITE_PER_PAGE_KEY,
-    SITE_TITLE_KEY,
+    MULTILANG_KEY, SITE_DESCRIPTION_KEY, SITE_FOOTER_KEY, SITE_LANG_KEY, SITE_LANGUAGES_KEY,
+    SITE_PER_PAGE_KEY, SITE_TITLE_KEY,
 };
 use super::sample::{SAMPLE_SITE, SampleSource};
 use crate::api::body::quote;
@@ -25,6 +25,8 @@ pub(super) async fn sample_settings<S: SettingsStore>(db: &S) -> Result<(), Stri
         (SITE_FOOTER_KEY, quote(SAMPLE_SITE.footer)),
         (SITE_LANG_KEY, quote(SAMPLE_SITE.lang)),
         (SITE_LANGUAGES_KEY, format!("[{}]", languages.join(","))),
+        // The sample lists its languages on their own (`SampleSource::settings`).
+        (MULTILANG_KEY, quote("by_lang")),
         (SITE_PER_PAGE_KEY, SAMPLE_SITE.per_page.to_string()),
         (ORIGIN_KEY, quote(SAMPLE_SITE.origin)),
     ];

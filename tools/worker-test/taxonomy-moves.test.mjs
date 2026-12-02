@@ -24,7 +24,8 @@ before(async () => {
         (1, 1, 'boss', '${sha(OWNER)}', 'owner', ${T}, NULL, NULL),
         (2, 2, 'pen', '${sha(WRITER)}', 'writer', ${T}, NULL, NULL),
         (3, 1, 'eyes', '${sha(READ)}', 'read', ${T}, NULL, NULL);
-      INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', '"https://blog.test"', ${T}), ('site_languages', '["en","vi"]', ${T});`,
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', '"https://blog.test"', ${T}), ('site_languages', '["en","vi"]', ${T});
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
   });
 });
 after(async () => {

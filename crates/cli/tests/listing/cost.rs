@@ -15,7 +15,8 @@ fn site(with_0019: bool) -> Connection {
     base(&conn);
     conn.execute_batch(
         "INSERT INTO settings (key, value_json, updated_at) \
-         VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0); \
+         VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0), ('multilang', '\"by_lang\"', 0) \
+         ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; \
          DELETE FROM users WHERE id > 1; DELETE FROM tags; DELETE FROM series;",
     )
     .unwrap();
@@ -28,7 +29,10 @@ fn site(with_0019: bool) -> Connection {
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        assert_eq!(names.len(), plumblog_cli::listing::TRIGGERS.len());
+        assert_eq!(
+            names.len(),
+            plumblog_cli::listing::TRIGGERS.len() + plumblog_cli::listing::DIRTY_TRIGGERS.len()
+        );
         for n in names {
             conn.execute_batch(&format!("DROP TRIGGER {n}")).unwrap();
         }
@@ -136,6 +140,22 @@ fn compare() -> Vec<Row> {
             "UPDATE settings SET value_json = '[\"en\",\"vi\",\"fr\"]' WHERE key = 'site_languages';"
                 .into(),
         ),
+        (
+            "multilang by_lang -> off",
+            "UPDATE settings SET value_json = '\"off\"' WHERE key = 'multilang';".into(),
+        ),
+        (
+            "site_languages edit while off",
+            "UPDATE settings SET value_json = '[\"en\",\"de\"]' WHERE key = 'site_languages';"
+                .into(),
+        ),
+        (
+            "multilang off -> by_lang",
+            "UPDATE settings SET value_json = '[\"en\",\"vi\",\"fr\"]' \
+             WHERE key = 'site_languages'; \
+             UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';"
+                .into(),
+        ),
         ("settings save, languages unchanged",
             "INSERT INTO settings (key, value_json, updated_at) VALUES ('site_languages', \
              '[\"en\",\"vi\",\"fr\"]', 9) ON CONFLICT (key) DO UPDATE SET \
@@ -182,6 +202,8 @@ fn listing_write_costs() {
     ] {
         assert_eq!(extra(w), 0, "{w}");
     }
+    // While off, the stored language list is only kept: editing it changes no listing row.
+    assert_eq!(extra("site_languages edit while off"), 0);
     // PM bound: a post's publish, unpublish or trash changes at most languages x (1 + tags)
     // listing rows, plus one counter row per listing row and key (home, author, series, tag).
     for (w, tags) in [
@@ -199,5 +221,18 @@ fn listing_write_costs() {
             listing + counters
         );
     }
+    // A flip freezes (off) and thaws (on) vi and fr: their rows stay, so with no post changed
+    // in between it writes only the two frozen marks, their run rows (0022) and the dirty
+    // set's run row, each way.
+    assert!(
+        extra("multilang by_lang -> off") <= 5,
+        "{}",
+        extra("multilang by_lang -> off")
+    );
+    assert!(
+        extra("multilang off -> by_lang") <= 5,
+        "{}",
+        extra("multilang off -> by_lang")
+    );
     // Times are printed, not asserted (machine-dependent; `scripts/perf` never gates either).
 }

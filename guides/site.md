@@ -20,6 +20,7 @@ with the defaults. A malformed value falls back to its default.
 | `site_footer` | string | empty |
 | `site_lang` | language code (`en`, `pt-br`) | `en` |
 | `site_languages` | array of language codes | `[site_lang]` |
+| `multilang` | `"by_lang"`: each language of `site_languages` has its own lists; `"off"`: the whole site is in `site_lang`: each group is listed once at `/<slug>` (its `site_lang` post, else its original, whatever its language) and `/<lang>/...` redirects (301) to the same path without the prefix; the list is kept for later | `"off"` (sites from before it: `"by_lang"` when they used two languages) |
 | `site_per_page` | integer 1-50 | 10 |
 | `site_icon` | `/media/...` path of an uploaded image, or an https URL (no spaces, quotes, `..` or `%` in a site path, at most 2048 bytes; `PUT` refuses anything else with `input.invalid`; also a field in Settings > General): the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |
 | `site_image` | same forms and rule (also a field in Settings > General): the social card of pages without a cover (needs `origin`) | none |
@@ -34,10 +35,9 @@ of tokens, to about a quarter of the Free plan's 100 000 rows written a day; the
 session has no daily cap (300 a minute still applies), and four or more users together still can
 use it all. Lower them if a token might leak; raise `write_daily_rows` for a big import (`blog
 guide import`). Anonymous searches are not limited per minute on the Free plan (issue #197).
-Adding or removing a site language rebuilds its post lists in the same save (about 3 rows per group plus 2 per tag; 9,203 at 2,000 posts in pairs).
+Adding or removing a site language (or switching `multilang`) rebuilds its post lists in the same save (about 3 rows per group plus 2 per tag; 9,203 at 2,000 posts in pairs). Turning `multilang` off, or changing `site_lang` while it is off, is refused, 409 `settings.multilang_slug_clash`, while two posts listed in the (new) `site_lang` share a slug (`clashes`: pairs of post ids; rename one of each).
 If that would pass what is left today, the save is refused before writing: 429 `settings.languages_over_d1` (Free plan's 100 000)
-or `settings.languages_over_budget` (a token's budget). Retry after `resets_at`; without it (over ~18,000 posts in pairs) it needs Workers Paid.
-A rebuild that would read more than 1,000,000 database rows in its one save is refused too, 429 `settings.languages_over_reads` (`estimated_reads`, `limit_reads`); waiting does not help.
+or `settings.languages_over_budget` (a token's budget). Retry after `resets_at`. One save that adds or removes languages may also read at most 1,000,000 rows (adding a language works up to about 18,000 posts in pairs); one that switches `multilang` on or off may use at most 40% of the Free plan's day, 2,000,000 reads and 40,000 writes. A bigger rebuild is refused, 429 `settings.languages_over_save` (`estimated_reads`, `limit_reads`, `estimated_rows`, `limit_rows`), and waiting does not help: add the languages back one at a time. Turning `multilang` back on rebuilds only what changed while it was off.
 The owner sets `upload_daily_bytes` in the admin (Settings > General, "Daily upload limit", in GB, counted in 1024s like every size the admin shows); `GET /api/v1/media/usage` shows today's use.
 
 `site_comments: false` hides the comment form on every post and refuses new comments (approved ones stay visible; moderation still works). Changing a setting changes the public site at once. Set `site_lang` before publishing:

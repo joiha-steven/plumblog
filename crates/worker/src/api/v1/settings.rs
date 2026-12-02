@@ -256,6 +256,18 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             return Err(invalid("value", &why));
         }
     }
+    // Anything else would read as off (`parse_settings`), so a typo never switches a site.
+    if key == api::MULTILANG_SETTING
+        && json_string(&value)
+            .and_then(|m| api::Multilang::parse(&m))
+            .is_none()
+    {
+        return Err(Error::new(
+            ErrorCode::MultilangInvalid,
+            format!("multilang: {value:?} is not \"off\" or \"by_lang\""),
+        )
+        .at("value"));
+    }
     // Anything but a JSON bool would read as "on" (see `comment::site_enabled`), so refuse it.
     if key == comment::SETTING_ENABLED && value != "true" && value != "false" {
         return Err(invalid("value", "true or false"));

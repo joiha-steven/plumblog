@@ -91,12 +91,17 @@ pub fn new_user(login: &str) -> NewUser {
     }
 }
 
-/// Lists vi and fr besides the default en (`site_languages`): home, tag, series and author
-/// listings are answered for site languages only (D1 keeps them per site language).
+/// Lists vi and fr besides the default en (`site_languages`, with `multilang` `by_lang`): home,
+/// tag, series and author listings are answered for site languages only (D1 keeps them per
+/// site language).
 pub async fn site_languages<S: Store>(db: &S) -> Check {
     ok(
         "site_languages",
         db.put_setting("site_languages", r#"["vi","fr"]"#, T0).await,
+    )?;
+    ok(
+        "multilang",
+        db.put_setting("multilang", r#""by_lang""#, T0).await,
     )
 }
 

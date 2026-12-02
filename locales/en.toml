@@ -16,6 +16,8 @@ from_invalid = "The old address must be a path only, without ? or #. Redirects m
 
 [error.post]
 published_in_future = "A published post cannot have a future date. Schedule it instead, or publish it now."
+# A post in another language than the site's while multilingual is off.
+multilang_off = "Multiple languages is off, so every post is in the site's main language. Write this post in that language, or turn it on in Settings > General > Language > Multiple languages."
 
 [error.theme]
 unavailable = "The site's pushed theme did not load, so its settings cannot be checked. Push the theme again, then change them."
@@ -1128,8 +1130,22 @@ preview_generated = "Empty: the generated mark is used."
 preview_none = "No image"
 preview_failed = "This picture did not load. Check the address, or choose one from Media."
 preview_offsite = "Only pictures from Media are shown here. This address is on another website: the site uses it as given."
-lang = "Site language"
-lang_hint = "The language of the site's own pages. Changing it moves that language's posts to new addresses and breaks old links."
+section_lang = "Language"
+lang = "Main language"
+lang_hint = "The language of the site's interface and of new posts."
+multilang = "Multiple languages"
+multilang_off_hint = "Off: the whole site uses the main language. Each post is listed once, in its main-language version when there is one."
+multilang_on_hint = "On: each language has its own pages (/en/…), and readers get a language menu."
+other_langs = "Other languages"
+other_langs_hint = "A post with no version in a language is listed there in its own language, with a small language tag."
+other_langs_none = "No other languages are available."
+multilang_off_title = "Turn off multiple languages?"
+multilang_off_text = "Readers will see the whole site in {lang}. Addresses like /en/… will redirect to the matching page. Translations are kept, not deleted, and come back when you turn this on again."
+multilang_off_yes = "Turn off"
+clash_post = "Post #{id}"
+clash_pair = "{a} and {b} share /{slug}"
+clash_lang = "({lang})"
+clash_and = "and"
 per_page = "Posts per page"
 per_page_hint = "How many posts a list shows before the next page, from 1 to {max}. Leave empty for 10."
 comments = "Comments"
@@ -1155,7 +1171,15 @@ err_languages_over_d1_never = "Nothing was saved. Changing the site's languages 
 err_languages_over_budget = "Nothing was saved. Changing the site's languages rebuilds its post lists, about {rows} database writes, and this token or account has {left} of its {limit} left today. Try again after {time} (00:00 UTC), or make the change signed in as the owner."
 # The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
 # waiting does not help.
-err_languages_over_reads = "Nothing was saved. Changing the site's languages rebuilds its post lists in one step, which would read about {rows} database rows, more than the {limit} one save may read. Remove a language you no longer need first, or ask for help in the plumblog issues."
+err_languages_over_save = "Nothing was saved. Changing the site's languages rebuilds its post lists in one step: about {reads} database reads and {rows} writes, more than one save may use ({limit_reads} reads, {limit_rows} writes, a share of what Cloudflare's free plan allows in a day). Add the languages back one at a time, so each save rebuilds less. If a single language is still refused, ask for help in the plumblog issues."
+# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
+# numbers are in the system log.
+err_multilang_over_save = "Not turned on: the site has too many posts to switch on in one save. Nothing changed. If you need it on, ask for help in the plumblog issues."
+# Turning multiple languages off, or changing the main language while it is off, was refused:
+# pairs of posts would share one address (shown under it, each linking to its post).
+err_multilang_slug_clash = "Can't turn off yet: these posts would share one address. Change one slug in each pair, then try again."
+err_lang_slug_clash = "Can't change the main language yet: these posts would share one address. Change one slug in each pair, then try again."
+err_multilang_invalid = "Choose one of the two choices: languages off, or each language listed on its own."
 err_upload_limit = "Enter a number from 0 to 1024 with at most one decimal, or leave it empty."
 err_per_page = "Enter a whole number from 1 to {max}, or leave it empty."
 err_network = "Can't reach the blog. Check your connection and save again."
@@ -1631,6 +1655,7 @@ offline_title = "You're offline"
 offline_hint = "The post is saved on this device. When you're back online, press {button} again."
 unpublished_changes = "Saved on this device. Not live until you press Update."
 slug_conflict = "Another post already uses this link. Choose a different one."
+slug_conflict_open = "Open that post"
 time_missing = "Pick a publish time."
 time_past = "Pick a time in the future."
 failed = "That did not go through. Nothing is lost; try again in a moment."
@@ -1944,5 +1969,8 @@ plugin_marker_failed = "A plugin switch was not fully applied; try again"
 plugin_cleanup_pending = "A plugin is off in settings, but its marker is still to be removed"
 settings_languages_over_budget = "A change of site languages was refused: it would pass the daily write limit of a token or account"
 settings_languages_over_d1 = "A change of site languages was refused: it would pass the free plan's daily database writes"
-settings_languages_over_reads = "A change of site languages was refused: its rebuild would read too many database rows in one save"
+settings_languages_over_save = "A change of site languages was refused: its rebuild would read or write too many database rows in one save"
+settings_multilang_invalid = "A languages setting was refused: its value was not one of the two choices"
+settings_multilang_slug_clash = "A change of languages was refused: with languages off, posts listed in the main language would share an address"
+post_multilang_off = "A post in another language was refused: multilingual is off"
 

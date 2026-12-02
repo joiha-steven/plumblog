@@ -68,6 +68,7 @@ fn site(langs: &[&str]) -> Site {
                 })
                 .collect()
         },
+        mark_languages: true,
     }
 }
 

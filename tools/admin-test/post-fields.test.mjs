@@ -294,3 +294,18 @@ test("meta: what an update and a create send", () => {
   assert.deepEqual(M.createFields(M.NO_FIELDS), {});
   assert.deepEqual(M.createFields({ ...M.NO_FIELDS, tags: [3], cover_media_id: 9 }), { tags: [3], cover_media_id: 9 });
 });
+
+test("a save refused while multilang is off says the post must be in the main language and where to turn it on", () => {
+  const said = L.fieldSaveError({ code: "post.multilang_off", status: 409, field: "lang" });
+  assert.equal(said, en["error.post.multilang_off"]);
+  assert.match(said, /Settings > General > Language > Multiple languages/);
+  assert.equal(L.fieldSaveError({ code: "store.conflict", status: 409, field: "lang" }), undefined);
+});
+
+test("an address another post already has says so, and links to that post when the server names it", () => {
+  const e = { code: "store.conflict", status: 409, field: "slug", post_id: 42 };
+  assert.equal(L.fieldSaveError(e), en["admin.editor.pub.slug_conflict"]);
+  assert.deepEqual(L.slugTakenLink(e), { text: en["admin.editor.pub.slug_conflict_open"], href: "/admin/posts/42" });
+  assert.equal(L.slugTakenLink({ ...e, post_id: undefined }), undefined, "no post named: the message alone");
+  assert.equal(L.slugTakenLink({ code: "store.conflict", status: 409, field: "lang", post_id: 42 }), undefined, "only an address");
+});

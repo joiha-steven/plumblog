@@ -8,9 +8,9 @@ import { type Api, type ApiError, waitSecs } from "./api/client";
 import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "./api/model.gen";
 import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
-import { HREF } from "./router";
+import { HREF, editHref } from "./router";
 import { resetPhrase, unitText } from "./units";
-import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
+import { chunkFailed, closePop, failed, limitText, loadingRows, openPop, secHeader } from "./ui";
 
 interface Entry {
   key: string;
@@ -146,13 +146,15 @@ function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined)
 
 // --- General ---
 
-const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_per_page", "site_comments", "upload_daily_bytes"] as const;
+const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_comments", "upload_daily_bytes"] as const;
 type Key = (typeof KEYS)[number];
 type Values = Record<Key, string>;
 
 /** What the Worker reads when `site_lang` is absent. */
 const DEFAULT_LANG = "en";
 const MAX_PER_PAGE = 50;
+const OFF = "off";
+const BY_LANG = "by_lang";
 const GIB = 2 ** 30;
 /** The API takes 0 to 2^40 bytes: 1024 GiB. */
 const MAX_GIB = 1024;
@@ -168,6 +170,9 @@ function toText(stored: Record<string, unknown>): Values {
     site_icon: str("site_icon"),
     site_image: str("site_image"),
     site_lang: str("site_lang") || DEFAULT_LANG,
+    site_languages: [...new Set(Array.isArray(stored["site_languages"]) ? stored["site_languages"].filter((c): c is string => typeof c === "string") : [])].sort().join(","),
+    // No row reads as off, as the Worker does.
+    multilang: stored["multilang"] === "by_lang" ? BY_LANG : OFF,
     site_per_page: typeof per === "number" || typeof per === "string" ? String(per) : "",
     // On unless stored as `false`, as the Worker reads it.
     site_comments: stored["site_comments"] === false ? "false" : "true",
@@ -236,7 +241,7 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
 }
 
 /** The one plain message for a failed write. */
-function explain(e: ApiError, image = false): string {
+function explain(e: ApiError, image = false, key?: Key): string {
   switch (e.code) {
     case "network":
       return t("admin.settings.err_network");
@@ -246,14 +251,44 @@ function explain(e: ApiError, image = false): string {
       return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
       return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
+    case "settings.multilang_invalid":
+      return t("admin.settings.err_multilang_invalid");
+    case "settings.multilang_slug_clash":
+      return key === "site_lang" ? t("admin.settings.err_lang_slug_clash") : t("admin.settings.err_multilang_slug_clash");
     case "settings.languages_over_d1":
     case "settings.languages_over_budget":
       return languagesText(e);
-    case "settings.languages_over_reads":
-      return t("admin.settings.err_languages_over_reads", { rows: (e.estimated_reads ?? 0).toLocaleString(lang()), limit: (e.limit_reads ?? 1_000_000).toLocaleString(lang()) });
+    case "settings.languages_over_save":
+      // A flip has no smaller step to suggest; its numbers are in the system log.
+      if (key === "multilang") return t("admin.settings.err_multilang_over_save");
+      return t("admin.settings.err_languages_over_save", {
+        reads: (e.estimated_reads ?? 0).toLocaleString(lang()),
+        rows: (e.estimated_rows ?? 0).toLocaleString(lang()),
+        limit_reads: (e.limit_reads ?? 2_000_000).toLocaleString(lang()),
+        limit_rows: (e.limit_rows ?? 40_000).toLocaleString(lang()),
+      });
     default:
       return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }
+}
+
+/**
+ * One pair of posts that would share an address: "<title> and <title> share /<slug>", each title a link
+ * to its edit page, with its language after it when the two differ. Posts the server did not describe read "Post #id".
+ */
+function clashLine(a: number, b: number, known: NonNullable<ApiError["clash_posts"]>): (HTMLElement | string)[] {
+  const pa = known.find((p) => p.id === a);
+  const pb = known.find((p) => p.id === b);
+  const one = (id: number, p: typeof pa, tag: boolean): (HTMLElement | string)[] => [
+    h("a", { href: editHref(id) }, p?.title || t("admin.settings.clash_post", { id: String(id) })),
+    ...(tag && p?.lang ? [` ${t("admin.settings.clash_lang", { lang: langName(p.lang) })}`] : []),
+  ];
+  const tag = pa !== undefined && pb !== undefined && pa.lang !== pb.lang;
+  if (!pa || !pb) return [...one(a, pa, false), ` ${t("admin.settings.clash_and")} `, ...one(b, pb, false)];
+  // The template's own order of {a} and {b} and the words around them, per language.
+  return t("admin.settings.clash_pair", { a: "{a}", b: "{b}", slug: pa.slug })
+    .split(/(\{a\}|\{b\})/)
+    .flatMap((part) => (part === "{a}" ? one(a, pa, tag) : part === "{b}" ? one(b, pb, tag) : [part]));
 }
 
 /** A refused change of site languages, with its numbers; without `resets_at` the change needs more than a whole free day. */
@@ -270,7 +305,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const cur: Values = { ...initial };
   let saving = false;
 
-  const fields = {} as Record<Key, { input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; err: HTMLElement; hintId: string }>;
+  const fields = {} as Record<Key, { input: HTMLElement; err: HTMLElement; hintId: string }>;
 
   const field = (key: Key, label: string, hint: string, control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, extra: { beside?: HTMLElement; below?: HTMLElement } = {}): HTMLElement => {
     const id = `set-${key}`;
@@ -298,10 +333,11 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     );
   };
 
-  const setError = (key: Key, msg: string | undefined): void => {
+  /** `clashes`: pairs of post ids sharing an address, each post a link to its edit page; `known` says who they are, when the server did. */
+  const setError = (key: Key, msg: string | undefined, clashes: readonly (readonly number[])[] = [], known: NonNullable<ApiError["clash_posts"]> = []): void => {
     const f = fields[key];
     f.err.hidden = msg === undefined;
-    f.err.textContent = msg ?? "";
+    f.err.replaceChildren(msg ?? "", ...clashes.flatMap(([a, b]) => [h("br"), ...clashLine(a ?? 0, b ?? 0, known)]));
     if (msg === undefined) {
       f.input.removeAttribute("aria-invalid");
       f.input.setAttribute("aria-describedby", f.hintId);
@@ -329,8 +365,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     return el;
   };
 
-  // A language stored but not among the admin's own is still offered, so it is never silently changed.
-  const codes = [...new Set([...langs(), initial.site_lang])];
+  // The admin's own languages, and any stored one (the main language or in the list), so a stored language is never silently changed.
+  const kept = new Set(initial.site_languages.split(",").filter(Boolean));
+  const codes = [...new Set([...langs(), initial.site_lang, ...kept])];
   const select = h(
     "select",
     { class: "select" },
@@ -385,26 +422,68 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   cap.replaceWith(unitRow);
   unitRow.append(cap, h("span", { class: "unit" }, new Intl.NumberFormat(lang(), { style: "unit", unit: "gigabyte" }).formatToParts(1).find((p) => p.type === "unit")?.value ?? ""));
 
+  /** A switch row (label left, switch right, hint under it): its value is `on` or `off` in `cur`, like the other keys. */
+  const toggle = (key: Key, label: string, hint: string, on: string, off: string, after: () => void = () => undefined): { box: HTMLInputElement; hint: HTMLElement; field: HTMLElement } => {
+    const id = `set-${key}`;
+    const box = h("input", { class: "sw", type: "checkbox", role: "switch", id, name: key, checked: initial[key] === on });
+    box.checked = initial[key] === on;
+    box.setAttribute("aria-describedby", `${id}-hint`);
+    const err = h("span", { class: "err", id: `${id}-err` });
+    err.hidden = true;
+    fields[key] = { input: box, err, hintId: `${id}-hint` };
+    box.addEventListener("change", () => {
+      cur[key] = box.checked ? on : off;
+      if (!saving) idle();
+      setError(key, undefined);
+      after();
+      refresh();
+    });
+    const note = h("span", { class: "hint", id: `${id}-hint` }, hint);
+    return { box, hint: note, field: h("div", { class: "field" }, h("label", { class: "opt between", for: id }, h("span", {}, label), h("span", { class: "sw-hit" }, box)), note, err) };
+  };
   // The Comments switch holds "true"/"false" in the same map as the text fields.
-  const comments = h("input", { class: "sw", type: "checkbox", role: "switch", id: "set-site_comments", name: "site_comments", checked: initial.site_comments === "true" });
-  comments.checked = initial.site_comments === "true";
-  comments.setAttribute("aria-describedby", "set-site_comments-hint");
-  const commentsErr = h("span", { class: "err", id: "set-site_comments-err" });
-  commentsErr.hidden = true;
-  fields.site_comments = { input: comments, err: commentsErr, hintId: "set-site_comments-hint" };
-  comments.addEventListener("change", () => {
-    cur.site_comments = comments.checked ? "true" : "false";
-    if (!saving) idle();
-    setError("site_comments", undefined);
-    refresh();
+  const commentsSw = toggle("site_comments", t("admin.settings.comments"), t("admin.settings.comments_hint"), "true", "false");
+  const comments = commentsSw.box;
+  const commentsField = commentsSw.field;
+
+  // Multiple languages: off lists every post once in the main language; on, each language has its own pages.
+  const hintFor = (): string => cur.multilang === BY_LANG ? t("admin.settings.multilang_on_hint") : t("admin.settings.multilang_off_hint");
+  const multi = toggle("multilang", t("admin.settings.multilang"), hintFor(), BY_LANG, OFF, () => showOthers());
+  // One row per language but the main one: a stored set stays as stored (the main language too, hidden) until a box is changed.
+  const rows = codes.map((c) => {
+    const cb = h("input", { class: "cb", type: "checkbox", value: c, checked: kept.has(c) });
+    cb.checked = kept.has(c);
+    cb.addEventListener("change", () => {
+      if (cb.checked) kept.add(c);
+      else kept.delete(c);
+      cur.site_languages = [...kept].sort().join(",");
+      if (!saving) idle();
+      setError("site_languages", undefined);
+      refresh();
+    });
+    return { code: c, cb, row: h("label", { class: "opt" }, cb, h("span", {}, langName(c))) };
   });
-  const commentsField = h(
+  const othersErr = h("span", { class: "err", id: "set-site_languages-err" });
+  othersErr.hidden = true;
+  const othersNone = h("span", { class: "hint" }, t("admin.settings.other_langs_none"));
+  const othersList = h("div", { role: "group", "aria-labelledby": "set-site_languages-label", "aria-describedby": "set-site_languages-hint" }, ...rows.map((r) => r.row), othersNone);
+  const others = h(
     "div",
     { class: "field" },
-    h("label", { class: "opt between", for: "set-site_comments" }, h("span", {}, t("admin.settings.comments")), h("span", { class: "sw-hit" }, comments)),
-    h("span", { class: "hint", id: "set-site_comments-hint" }, t("admin.settings.comments_hint")),
-    commentsErr,
+    h("span", { class: "label", id: "set-site_languages-label" }, t("admin.settings.other_langs")),
+    othersList,
+    h("span", { class: "hint", id: "set-site_languages-hint" }, t("admin.settings.other_langs_hint")),
+    othersErr,
   );
+  fields.site_languages = { input: othersList, err: othersErr, hintId: "set-site_languages-hint" };
+  /** The list shows only while the switch is on, and never the main language. */
+  const showOthers = (): void => {
+    multi.hint.textContent = hintFor();
+    others.hidden = cur.multilang !== BY_LANG;
+    for (const r of rows) r.row.hidden = r.code === select.value;
+    othersNone.hidden = rows.some((r) => !r.row.hidden);
+  };
+  select.addEventListener("change", showOthers);
 
   const status = h("span", { class: "hint", role: "status" });
   const idle = (): void => {
@@ -417,24 +496,38 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const refresh = (): void => {
     save.disabled = saving || offline() || !canEdit || dirty().length === 0;
     comments.disabled = saving || offline() || !canEdit;
+    multi.box.disabled = comments.disabled;
+    for (const r of rows) r.cb.disabled = comments.disabled;
     for (const b of [icon.choose, social.choose]) if (b) b.disabled = saving || offline();
   };
 
   const form = h(
     "form",
-    { class: "sec", novalidate: true, "aria-labelledby": "set-general" },
-    h("h2", { id: "set-general" }, t("admin.settings.general")),
-    field("site_title", t("admin.settings.title"), t("admin.settings.title_hint"), text("site_title", t("admin.settings.title_default"))),
-    field("site_description", t("admin.settings.description"), t("admin.settings.description_hint"), area("site_description", "")),
-    field("site_footer", t("admin.settings.footer"), t("admin.settings.footer_hint"), area("site_footer", "")),
-    field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { ...(icon.choose && { beside: icon.choose }), below: icon.below }),
-    field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { ...(social.choose && { beside: social.choose }), below: social.below }),
-    field("site_lang", t("admin.settings.lang"), t("admin.settings.lang_hint"), select),
-    field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per),
-    commentsField,
-    capField,
-    h("div", { class: "btn-row" }, save, status),
+    { class: "opts", novalidate: true, "aria-labelledby": "set-general" },
+    h(
+      "section",
+      { class: "sec" },
+      h("h2", { id: "set-general" }, t("admin.settings.general")),
+      field("site_title", t("admin.settings.title"), t("admin.settings.title_hint"), text("site_title", t("admin.settings.title_default"))),
+      field("site_description", t("admin.settings.description"), t("admin.settings.description_hint"), area("site_description", "")),
+      field("site_footer", t("admin.settings.footer"), t("admin.settings.footer_hint"), area("site_footer", "")),
+      field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { ...(icon.choose && { beside: icon.choose }), below: icon.below }),
+      field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { ...(social.choose && { beside: social.choose }), below: social.below }),
+      field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per),
+      commentsField,
+      capField,
+    ),
+    h(
+      "section",
+      { class: "sec", "aria-labelledby": "set-language" },
+      h("h3", { class: "grp", id: "set-language" }, t("admin.settings.section_lang")),
+      field("site_lang", t("admin.settings.lang"), t("admin.settings.lang_hint"), select),
+      multi.field,
+      others,
+    ),
+    h("div", { class: "sec" }, h("div", { class: "btn-row" }, save, status)),
   );
+  showOthers();
   idle();
   // A value stored before the rule existed (an old dump) is named at once, so the owner sees why
   // the site ignores it; Save still works for every other field.
@@ -446,7 +539,26 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     void submit();
   });
 
-  const submit = async (): Promise<void> => {
+  /** Turning the switch off changes what every reader sees: ask first, once, next to Save. */
+  const confirmOff = (): void => {
+    const go = h("button", { class: "btn primary", type: "button" }, t("admin.settings.multilang_off_yes"));
+    go.addEventListener("click", () => {
+      closePop(false);
+      void submit(true);
+    });
+    openPop(
+      save,
+      h(
+        "div",
+        { class: "confirm" },
+        h("div", { class: "confirm-q" }, h("strong", {}, t("admin.settings.multilang_off_title")), h("p", { class: "hint" }, t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }))),
+        h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
+      ),
+      t("admin.settings.multilang_off_title"),
+    );
+  };
+
+  const submit = async (confirmed = false): Promise<void> => {
     const todo = dirty();
     if (todo.length === 0) return;
     if (!perPageOk(cur.site_per_page)) {
@@ -472,6 +584,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       fields.upload_daily_bytes.input.focus();
       return;
     }
+    if (todo.includes("multilang") && cur.multilang === OFF && !confirmed) return confirmOff();
     saving = true;
     status.className = "hint";
     status.textContent = t("admin.settings.saving");
@@ -484,23 +597,35 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       const r =
         key === "site_comments"
           ? await api.call<undefined>("PUT", path, { value: v === "true" }, true)
-          : key !== "site_lang" && v === ""
+          : key === "site_languages" && v !== ""
+            ? await api.call<undefined>("PUT", path, { value: v.split(",") }, true)
+            : key !== "site_lang" && v === ""
             ? await api.call<undefined>("DELETE", path, undefined, true)
             : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : key === "upload_daily_bytes" ? Math.round(Number(v) * GIB) : v }, true);
       if (r.ok) {
         base[key] = cur[key];
         drawn ||= key === "site_title" || key === "site_icon";
       } else {
-        setError(key, explain(r.error, key === "site_icon" || key === "site_image"));
+        setError(key, explain(r.error, key === "site_icon" || key === "site_image", key), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
         firstBad ??= key;
+        // Nothing changed on the server: the switch shows the saved mode again, not the refused one.
+        if (key === "multilang") {
+          cur.multilang = base.multilang;
+          multi.box.checked = base.multilang === BY_LANG;
+          showOthers();
+        }
       }
     }
     saving = false;
     // The limit changed: today's line follows it.
     if (todo.includes("upload_daily_bytes") && !fields.upload_daily_bytes.err.textContent) showUsage(loadUsage(api));
     if (firstBad) {
-      status.className = "err";
-      status.textContent = t("admin.settings.not_saved");
+      // A refused switch shows its saved mode again; with nothing else left unsaved the field's own
+      // message says it all, and "not saved" next to a disabled Save would read as a contradiction.
+      if (dirty().length > 0) {
+        status.className = "err";
+        status.textContent = t("admin.settings.not_saved");
+      } else status.textContent = "";
       fields[firstBad].input.focus();
     } else {
       status.textContent = t("admin.settings.saved");
@@ -565,7 +690,15 @@ function afterPaint(form: HTMLElement, fn: () => void): void {
   }
 }
 
+/** A language in its own name: the admin's text for its own, else the browser's (a stored language the admin has no text for), else the code. */
 function langName(code: string): string {
   // i18n: admin.lang.en admin.lang.vi
-  return (langs() as readonly string[]).includes(code) ? t(`admin.lang.${code}`) : code;
+  if ((langs() as readonly string[]).includes(code)) return t(`admin.lang.${code}`);
+  try {
+    const own = new Intl.DisplayNames([code], { type: "language" }).of(code);
+    return own ? own.charAt(0).toLocaleUpperCase(code) + own.slice(1) : code;
+  } catch {
+    // A tag the browser cannot name (not a language code): shown as stored.
+    return code;
+  }
 }

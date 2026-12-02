@@ -6,6 +6,10 @@
 //! `cargo test -p plumblog-cli --test cloudflare listing::heal -- --nocapture`
 
 mod cost;
+// The Worker's budget estimate of turning multilang on (pure SQL and arithmetic; the worker
+// crate is wasm-only, so its file is compiled here too): planned in `plan`, printed in `scale`.
+#[path = "../../../worker/src/d1/frozen_diff.rs"]
+mod frozen_diff;
 mod plan;
 mod rule;
 mod scale;
@@ -38,7 +42,10 @@ fn set_up() -> Fake {
     fake.exec(
         DB,
         "INSERT INTO settings (key, value_json, updated_at) \
-         VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0);",
+         VALUES ('site_languages', '[\"en\",\"vi\",\"fr\"]', 0) \
+         ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; \
+         INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '\"by_lang\"', 0) \
+         ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;",
     );
     fake
 }
@@ -100,7 +107,7 @@ fn sync(fake: &Fake, label: &str) -> (Result<Counts, String>, Vec<Counts>, usize
     let db = Database::new(&cl, DB);
     let before = fake.requests().len();
     let mut batches = Vec::new();
-    let r = listing::sync(&db, |n| batches.push(n));
+    let r = listing::sync(&db, true, |n| batches.push(n));
     let reqs = fake.requests().len() - before;
     let r = r.map_err(|e| format!("{e:?}"));
     println!("{label}: {reqs} requests, {} batches, {r:?}", batches.len());
@@ -218,17 +225,50 @@ fn missing_triggers_stop_the_heal_with_their_names() {
     fake.exec(
         DB,
         "DROP TRIGGER listing_langs_update; DROP TRIGGER listing_tag_insert; \
-         DELETE FROM listing_counts;",
+         DROP TRIGGER listing_dirty_tag_delete; DELETE FROM listing_counts;",
     );
     let (r, batches, reqs) = sync(&fake, "no triggers");
     let Err(e) = r else { panic!("{r:?}") };
     assert!(
-        e.contains("MissingTriggers([\"listing_tag_insert\", \"listing_langs_update\"])"),
+        e.contains(
+            "MissingTriggers([\"listing_tag_insert\", \"listing_langs_update\", \
+             \"listing_dirty_tag_delete\"])"
+        ),
         "{e}"
     );
     assert!(batches.is_empty());
     assert_eq!(reqs, 1, "the check alone, nothing written");
     assert_eq!(count(&fake, "SELECT COUNT(*) AS n FROM listing_counts"), 0);
+}
+
+/// Running 0021 again by hand after 0022 puts back 0021's settings triggers under their
+/// names: present, but they miss edits made while off, so the check names them.
+#[test]
+fn settings_triggers_from_0021_after_0022_stop_the_heal() {
+    let fake = set_up();
+    site_of(|s| fake.exec(DB, s), 50);
+    fake.exec(
+        DB,
+        include_str!("../../../../migrations/0021_multilang.sql"),
+    );
+    let (r, batches, reqs) = sync(&fake, "0021 again");
+    let Err(e) = r else { panic!("{r:?}") };
+    assert!(
+        e.contains(
+            "MissingTriggers([\"listing_langs_insert\", \"listing_langs_update\", \
+             \"listing_langs_delete\"])"
+        ),
+        "{e}"
+    );
+    assert!(batches.is_empty());
+    assert_eq!(reqs, 1, "the check alone, nothing written");
+    // Running 0022 again too puts its bodies back.
+    fake.exec(
+        DB,
+        include_str!("../../../../migrations/0022_multilang_dirty.sql"),
+    );
+    let (r, _, _) = sync(&fake, "0022 again");
+    assert!(r.is_ok(), "{r:?}");
 }
 
 #[test]
@@ -237,4 +277,85 @@ fn no_posts_is_three_requests() {
     let (r, _, reqs) = sync(&fake, "empty");
     assert_eq!(r, Ok(c(0, 0)));
     assert_eq!(reqs, 3);
+}
+
+/// Multilang off (0021): the heal reads and writes the listed language only. Frozen rows,
+/// corrupted on purpose, are neither counted as drift nor touched, nor is 0022's dirty set;
+/// turning `by_lang` back on rebuilds the dirty groups, and the next heal (`blog` runs one on
+/// every deploy) the hand-made corruption, which no trigger saw.
+#[test]
+fn heal_leaves_frozen_languages_alone() {
+    let fake = set_up();
+    site_of(|s| fake.exec(DB, s), 400);
+    fake.exec(
+        DB,
+        "UPDATE settings SET value_json = '\"off\"' WHERE key = 'multilang';",
+    );
+    assert_eq!(
+        count(&fake, "SELECT COUNT(*) AS n FROM listing_frozen"),
+        2,
+        "vi and fr"
+    );
+    fake.exec(
+        DB,
+        "UPDATE listing SET published_at = 0 WHERE lang = 'vi' AND grp % 3 = 0; \
+         DELETE FROM tag_listing WHERE lang = 'fr' AND tag_id = 3; \
+         UPDATE listing_counts SET entries = 99 WHERE lang = 'vi' AND kind = 'author'; \
+         INSERT INTO listing VALUES (999999, 'fr', 1, 0, 1, 900, NULL, NULL, 1);",
+    );
+    let frozen = || {
+        let st = fake.state();
+        rule::frozen_rows(st.sqlite.get(DB).unwrap())
+    };
+    // A write while off: its group goes in the set.
+    fake.exec(DB, "UPDATE posts SET pinned = 1 WHERE id = 11;");
+    let set = || {
+        let st = fake.state();
+        rule::rows(
+            st.sqlite.get(DB).unwrap(),
+            "SELECT grp, since FROM listing_dirty ORDER BY grp",
+            "",
+        )
+    };
+    let dirty = set();
+    assert_eq!(dirty.len(), 2, "the run row and post 11's group: {dirty:?}");
+    let before = frozen();
+    let (r, _, _) = sync(&fake, "off, frozen corrupted");
+    // 200 groups and the frozen stray's (the batch bounds read every group id); none written.
+    assert_eq!(r, Ok(c(201, 0)), "nothing to heal in en");
+    assert_eq!(frozen(), before, "frozen rows untouched");
+    // Drift in the listed language is healed; the frozen rows still stay as they are.
+    fake.exec(
+        DB,
+        "UPDATE listing SET published_at = 0 WHERE lang = 'en' AND grp % 7 = 0;",
+    );
+    let (r, _, _) = sync(&fake, "off, en drift");
+    assert!(r.as_ref().is_ok_and(|n| n.written > 0), "{r:?}");
+    assert_eq!(frozen(), before);
+    assert_eq!(set(), dirty, "the heal leaves the dirty set alone");
+    {
+        let st = fake.state();
+        let en = ["en".to_owned()];
+        assert_eq!(
+            rule::drift(st.sqlite.get(DB).unwrap(), &en),
+            Vec::<String>::new()
+        );
+    }
+    fake.exec(
+        DB,
+        "UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';",
+    );
+    assert_eq!(count(&fake, "SELECT COUNT(*) AS n FROM listing_dirty"), 0);
+    assert_eq!(count(&fake, "SELECT COUNT(*) AS n FROM listing_frozen"), 0);
+    assert!(
+        !drift(&fake).is_empty(),
+        "hand corruption outside the dirty groups stays until the heal"
+    );
+    let (r, _, _) = sync(&fake, "on, corruption left");
+    assert!(r.as_ref().is_ok_and(|n| n.written > 0), "{r:?}");
+    assert_eq!(
+        drift(&fake),
+        Vec::<String>::new(),
+        "healed like a fresh build"
+    );
 }

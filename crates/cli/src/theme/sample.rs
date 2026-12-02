@@ -131,6 +131,7 @@ impl Sample {
                 archive_url: Some("/archive".to_owned()),
             },
             languages: Vec::new(),
+            mark_languages: true,
         };
         Self {
             site,

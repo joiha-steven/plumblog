@@ -88,6 +88,11 @@ pub struct Site {
     pub indexes: SiteIndexes,
     /// Every language the site offers, the default first; fewer than two shows no switcher.
     pub languages: Vec<SiteLanguage>,
+    /// Whether a post in another language than the page's is marked as such: a badge and
+    /// `hreflang` in lists, the not-translated notice and `noindex` on its page. False while
+    /// the site is in one language (`multilang` off): a post written in another language is
+    /// then just a post, and keeps only the `lang` of its own text.
+    pub mark_languages: bool,
 }
 
 /// Links to the tag, series and archive index pages (`/tag`, `/series`, `/archive`).
