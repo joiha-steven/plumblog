@@ -397,8 +397,8 @@ pub trait PostStore {
     /// `PostNotFound`; `InvalidInput` if already trashed. Keeps the old status in
     /// `trashed_from`; `updated_at = now`; `version + 1`; bumps if it was published.
     /// Sets only the word goal, if the stored version is `expected_version`: `version + 1`,
-    /// `updated_at` kept (a goal is not an edit readers see), no bump. `PostNotFound`; `Conflict`
-    /// on another version.
+    /// `updated_at` kept (a goal is not an edit readers see), no bump. `PostNotFound`;
+    /// `InvalidInput` if trashed (as [`Self::save_post`]); `Conflict` on another version.
     async fn set_word_goal(
         &self,
         id: PostId,

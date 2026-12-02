@@ -417,12 +417,20 @@ impl PostStore for D1Store {
         // updated_at stay as they are.
         let up = self.stmt(
             "set_word_goal",
-            "UPDATE posts SET word_goal = ?, version = version + 1 WHERE id = ? AND version = ?",
+            "UPDATE posts SET word_goal = ?, version = version + 1 \
+             WHERE id = ? AND version = ? AND status <> 'trashed'",
             &[opt_int(goal)?, bound(id.0), bound(expected_version)],
         )?;
         let results = self.batch("set_word_goal", vec![up]).await?;
         if Self::changes("set_word_goal", &results[0])? == 0 {
             let current = self.get_post(id).await?;
+            // As save_post: a trashed post takes no edit.
+            if current.status == PostStatus::Trashed {
+                return Err(invalid(format!(
+                    "post {} is trashed; restore it first",
+                    id.0
+                )));
+            }
             return Err(super::post_save::stale_version(
                 id,
                 current.version,

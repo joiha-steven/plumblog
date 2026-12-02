@@ -11,8 +11,8 @@ use std::time::Instant;
 const MIGRATION: &str = "0023_post_word_goal.sql";
 
 /// The Worker's goal-only write (`crates/worker/src/d1/posts.rs`, `set_word_goal`).
-const SET_GOAL: &str =
-    "UPDATE posts SET word_goal = 500, version = version + 1 WHERE id = 20 AND version = 1";
+const SET_GOAL: &str = "UPDATE posts SET word_goal = 500, version = version + 1 \
+     WHERE id = 20 AND version = 1 AND status <> 'trashed'";
 /// The Worker's post read (`POST_COLS` by id), the shape every editor open takes.
 const READ_POST: &str = "SELECT p.id, p.series_position, p.word_goal, p.version, \
      (SELECT group_concat(tag_id) FROM post_tags WHERE post_id = p.id) FROM posts p WHERE p.id = 20";

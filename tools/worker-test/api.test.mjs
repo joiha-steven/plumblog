@@ -413,6 +413,17 @@ describe("api v1", () => {
     // Lists carry no goal: it is the editor's, not a listing column.
     const list = await api(w, "GET", "/api/v1/posts?limit=50", { as: AS.ownerSession });
     assert.equal("word_goal" in list.json.posts.find((p) => p.id === id), false);
+    // A trashed post takes no edit, a goal alone included: published or draft before the trash.
+    const draft = await api(w, "POST", "/api/v1/posts", { as: AS.ownerSession, body: newPost("goal-draft", { word_goal: 300 }) });
+    for (const post of [made.json, draft.json]) {
+      const trashed = await api(w, "POST", `/api/v1/posts/${post.id}/trash`, { as: AS.ownerSession });
+      assert.equal(trashed.status, 200, trashed.text);
+      const onTrash = await api(w, "PATCH", `/api/v1/posts/${post.id}`, { as: AS.ownerSession, body: { expected_version: trashed.json.version, word_goal: 50 } });
+      assert.equal(onTrash.status, 400, `${post.slug}: ${onTrash.text}`);
+      assert.equal(onTrash.json.error, "input.invalid");
+      const kept = await api(w, "GET", `/api/v1/posts/${post.id}`, { as: AS.ownerSession });
+      assert.deepEqual([kept.json.word_goal, kept.json.version], [300, trashed.json.version], post.slug);
+    }
   });
 
   test("body caps: 160 KiB on post routes (exactly at is fine, one byte more is 413), 8 KiB elsewhere", async () => {

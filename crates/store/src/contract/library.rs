@@ -1100,6 +1100,20 @@ pub async fn word_goal_round_trip<S: Store>(db: &S) -> Check {
         "set_word_goal on a missing post",
         db.set_word_goal(PostId(id.0 + 999), 1, Some(5)).await,
         ErrorCode::PostNotFound,
+    )?;
+    // A trashed post takes no edit, a goal included (as save_post).
+    ok("trash_post", db.trash_post(id, T0).await)?;
+    let trashed = ok("get_post", db.get_post(id).await)?;
+    fails(
+        "set_word_goal on a trashed post",
+        db.set_word_goal(id, trashed.version, Some(5)).await,
+        ErrorCode::InvalidInput,
+    )?;
+    let still = ok("get_post", db.get_post(id).await)?;
+    eq!(
+        "a trashed post's goal and version",
+        (still.word_goal, still.version),
+        (None, trashed.version),
     )
 }
 

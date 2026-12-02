@@ -618,11 +618,12 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     );
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      // Digits with or without grouping ("1,000", "1.000", "1 000"); empty clears the goal.
-      const raw = input.value.replace(/[\s.,\u00a0\u202f]/g, "");
-      const goal = Number(raw);
-      if (!raw) return set(null);
-      if (/^\d+$/.test(raw) && goal >= 1 && goal <= MAX_GOAL) return set(goal);
+      // Digits, or digits grouped by threes ("1,000", "1.000", "1 000"); never a decimal, so
+      // "1.5" is not 15. Empty clears the goal.
+      const v = input.value.trim();
+      if (!v) return set(null);
+      const goal = /^\d+$|^\d{1,3}(?:[.,\s\u00a0\u202f]\d{3})+$/.test(v) ? Number(v.replace(/\D/g, "")) : 0;
+      if (goal >= 1 && goal <= MAX_GOAL) return set(goal);
       err.textContent = t("admin.editor.goal.invalid", { max: num(MAX_GOAL) });
       err.hidden = false;
       input.setAttribute("aria-invalid", "true");

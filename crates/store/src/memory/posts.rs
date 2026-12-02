@@ -110,6 +110,12 @@ impl PostStore for MemoryStore {
     ) -> Result<()> {
         self.write(|s| {
             let p = s.posts.get_mut(&id).ok_or_else(|| post_not_found(id))?;
+            if p.status == PostStatus::Trashed {
+                return Err(invalid(format!(
+                    "post {} is trashed; restore it first",
+                    id.0
+                )));
+            }
             if p.version != expected_version {
                 return Err(stale_version(id, p.version, Some(expected_version)));
             }

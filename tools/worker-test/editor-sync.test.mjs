@@ -282,10 +282,14 @@ test("word goal: set from the word count and saved with the draft; a wrong value
   try {
     // 1. Not a number: the dialog stays, says what it takes, and nothing is sent.
     await key.click();
-    await field.fill("12abc");
-    await field.press("Enter");
-    await dialog.getByRole("alert").filter({ hasText: tx("admin.editor.goal.invalid").replace("{max}", "1,000,000") }).waitFor();
-    assert.equal(await field.getAttribute("aria-invalid"), "true");
+    // Not grouping either: "1.5" and "2,50" are not 15 and 250.
+    for (const bad of ["12abc", "1.5", "2,50", "1,0000", "0"]) {
+      await field.fill(bad);
+      await field.press("Enter");
+      await dialog.getByRole("alert").filter({ hasText: tx("admin.editor.goal.invalid").replace("{max}", "1,000,000") }).waitFor();
+      assert.equal(await field.getAttribute("aria-invalid"), "true", bad);
+      assert.equal(await dialog.isVisible(), true, `${bad}: the dialog stays`);
+    }
     assert.equal(await field.getAttribute("inputmode"), "numeric");
     await new Promise((ok) => setTimeout(ok, 4500));
     assert.deepEqual(sent.filter((r) => r.startsWith("PATCH")), [], "a wrong goal sends nothing");
