@@ -1131,7 +1131,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const toggleFocus = () => {
     focusMode = !focusMode;
     root.classList.toggle("focus", focusMode);
-    if (focusMode) say(t("admin.editor.focus_on"));
+    say(focusMode ? t("admin.editor.focus_on") : t("admin.editor.focus_off"));
     view.focus();
   };
   const block = (id: string) => {

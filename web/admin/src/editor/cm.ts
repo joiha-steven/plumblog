@@ -299,8 +299,6 @@ const inlineMarks = ViewPlugin.fromClass(
   { decorations: (p) => p.decorations },
 );
 
-/** A list or quote line's prefix: quote marks, indent, a list mark and a task box. */
-const PREFIX = /^(?:[ \x09]*>)*[ \x09]*(?:(?:[-*+]|\d{1,9}[.)])[ \x09]+(?:\[[ xX]\][ \x09]+)?)?/;
 const HANG_STEPS = 96; // 1/16 em each (under a pixel off at 23 px), up to 6 em; editor.css has one rule per step
 const hangCache = new Map<string, number>();
 let ruler: CanvasRenderingContext2D | null | undefined;
@@ -316,11 +314,14 @@ function hangSteps(prefix: string, font: string, px: number, spacing: number): n
     if (ruler === undefined) ruler = document.createElement("canvas").getContext("2d");
     if (!ruler) return 0;
     ruler.font = font;
-    n = Math.min(HANG_STEPS, Math.round(((ruler.measureText(prefix).width + spacing * prefix.length) / px) * 16));
+    n = Math.min(HANG_STEPS, Math.round(((ruler.measureText(prefix).width + spacing * [...prefix].length) / px) * 16));
     hangCache.set(key, n);
   }
   return n;
 }
+
+/** Nodes whose lines keep their own layout inside a list or quote. */
+const OWN_LAYOUT = /^(FencedCode|CodeBlock|Table|HTMLBlock)$/;
 
 /**
  * Wrapped list and quote lines hang under their text, not under the mark (most visible on a
@@ -332,13 +333,25 @@ const hanging = ViewPlugin.fromClass(
     font = "";
     px = 16;
     spacing = 0;
-    constructor(v: EditorView) {
-      this.measure(v);
-      this.decorations = this.build(v);
+    stale = false;
+    /** A web font that arrives after the first measure (Inter over its fallback): measure again. */
+    fonts = () => {
+      hangCache.clear();
+      this.stale = true;
+      this.view.dispatch({});
+    };
+    constructor(readonly view: EditorView) {
+      this.measure(view);
+      this.decorations = this.build(view);
+      document.fonts?.addEventListener("loadingdone", this.fonts);
+    }
+    destroy() {
+      document.fonts?.removeEventListener("loadingdone", this.fonts);
     }
     measure(v: EditorView): boolean {
       const cs = getComputedStyle(v.contentDOM);
-      const font = `400 ${cs.fontSize} ${cs.fontFamily}`;
+      // The weight too: the writing column's --read-weight differs by theme (380 in dark).
+      const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
       const spacing = parseFloat(cs.letterSpacing) || 0;
       if (font === this.font && spacing === this.spacing) return false;
       [this.font, this.px, this.spacing] = [font, parseFloat(cs.fontSize) || 16, spacing];
@@ -346,42 +359,43 @@ const hanging = ViewPlugin.fromClass(
     }
     update(u: ViewUpdate) {
       const fontChanged = u.geometryChanged && this.measure(u.view);
-      if (fontChanged || u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = this.build(u.view);
+      if (this.stale || fontChanged || u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) {
+        this.stale = false;
+        this.decorations = this.build(u.view);
+      }
     }
     build(v: EditorView): DecorationSet {
       const { state } = v;
-      const lines = new Set<number>();
+      // Where each line's marks end: a list mark, quote marks, a task box. Only the tree's marks
+      // count, so "1999." continuing a paragraph (it cannot start a list there) gets no hang.
+      const ends = new Map<number, number>();
+      const own = new Set<number>();
       for (const { from, to } of v.visibleRanges) {
         syntaxTree(state).iterate({
           from,
           to,
           enter: (node) => {
-            if (/^(FencedCode|CodeBlock|Table|HTMLBlock)$/.test(node.name)) return false;
-            if (node.name !== "ListItem" && node.name !== "Blockquote") return undefined;
-            const a = state.doc.lineAt(Math.max(node.from, from)).number;
-            const z = state.doc.lineAt(Math.min(node.to, to)).number;
-            for (let i = a; i <= z; i++) lines.add(i);
+            if (OWN_LAYOUT.test(node.name)) {
+              for (let i = state.doc.lineAt(node.from).number, z = state.doc.lineAt(node.to).number; i <= z; i++) own.add(i);
+              return false;
+            }
+            if (node.name === "ListMark" || node.name === "QuoteMark" || node.name === "TaskMarker") {
+              const n = state.doc.lineAt(node.from).number;
+              ends.set(n, Math.max(ends.get(n) ?? 0, node.to));
+            }
             return undefined;
           },
         });
       }
-      // Lines inside code, a table or HTML in a list or quote keep their own layout.
-      for (const { from, to } of v.visibleRanges) {
-        syntaxTree(state).iterate({
-          from,
-          to,
-          enter: (node) => {
-            if (!/^(FencedCode|CodeBlock|Table|HTMLBlock)$/.test(node.name)) return undefined;
-            for (let i = state.doc.lineAt(node.from).number, z = state.doc.lineAt(node.to).number; i <= z; i++) lines.delete(i);
-            return false;
-          },
-        });
-      }
       const b = new RangeSetBuilder<Decoration>();
-      for (const n of [...lines].sort((x, y) => x - y)) {
+      for (const n of [...ends.keys()].sort((x, y) => x - y)) {
+        if (own.has(n)) continue;
         const line = state.doc.line(n);
-        const prefix = PREFIX.exec(line.text)?.[0] ?? "";
-        const steps = prefix && prefix.length < line.text.length ? hangSteps(prefix, this.font, this.px, this.spacing) : 0;
+        const end = (ends.get(n) ?? line.from) - line.from;
+        const prefix = line.text.slice(0, end) + (/^[ \x09]*/.exec(line.text.slice(end))?.[0] ?? "");
+        // A tab in the prefix: Chrome sets tab stops from the content box, which the hang moves, so the
+        // text could only land within half a tab of the wrapped lines. Those lines wrap as before.
+        const steps = prefix.length < line.text.length && !prefix.includes("\x09") ? hangSteps(prefix, this.font, this.px, this.spacing) : 0;
         if (steps) b.add(line.from, line.from, Decoration.line({ class: `cm-hang cm-hang-${steps}` }));
       }
       return b.finish();

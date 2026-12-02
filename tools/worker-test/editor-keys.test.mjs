@@ -366,6 +366,7 @@ test("focus mode, from the More menu or Mod-.: the text stays where it was, the 
     await press(page, "Mod+.");
     await page.waitForTimeout(300);
     await near(y, "focus off");
+    await page.waitForFunction((want) => document.querySelector(".ed > [role=status]")?.textContent === want, tx("admin.editor.focus_off"));
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -377,8 +378,14 @@ test("phone: wrapped list and quote lines hang under their text, in any font siz
   try {
     const cdp = await context.newCDPSession(page);
     const long = "m\u1ed9t d\u00f2ng r\u1ea5t d\u00e0i \u0111\u1ec3 xu\u1ed1ng d\u00f2ng tr\u00ean \u0111i\u1ec7n tho\u1ea1i nh\u1ecf";
-    const rows = ["- ", "10. ", "  - ", "- [ ] ", "> - ", "> "];
-    await cdp.send("Input.insertText", { text: [...rows.map((r) => r + long), "", ...Array.from({ length: 30 }, (_, i) => `p ${i}`), "LAST"].join("\n") });
+    // "10." first: after a paragraph only a list starting at 1 may begin (CommonMark), so there it
+    // would be text.
+    const rows = ["10. ", "- ", "  - ", "- [ ] ", "> - ", "> "];
+    // A tab-indented item (pasted text): no hang, as tab stops would shift with it (decision file).
+    const tabbed = `- a\n\t- ${long}`;
+    // "1999." cannot start a list inside a paragraph (CommonMark): it is text, so no hang.
+    const lazy = `1999. ${long}`;
+    await cdp.send("Input.insertText", { text: [...rows.map((r) => r + long), "", tabbed, "", "- a", lazy, "", ...Array.from({ length: 30 }, (_, i) => `p ${i}`), "LAST"].join("\n") });
     /** For each row: where its text starts and where its second visual line starts. */
     const hang = () =>
       page.locator(".cm-line").evaluateAll((ls, n) =>
@@ -397,6 +404,8 @@ test("phone: wrapped list and quote lines hang under their text, in any font siz
         }),
       rows.length);
     for (const [row, text, second] of await hang()) assert.ok(Math.abs(text - second) <= 1.5, `${row}: text at ${text}, wrapped line at ${second}`);
+    assert.equal(await page.locator(".cm-line", { hasText: "1999." }).evaluate((l) => l.className.includes("cm-hang")), false);
+    assert.equal(await page.locator(".cm-line").nth(rows.length + 2).evaluate((l) => l.textContent.startsWith("\t-") && !l.className.includes("cm-hang")), true);
     // Another size (a theme's font or the writing size): measured again.
     await page.locator(".cm-content").evaluate((e) => e.style.setProperty("font-size", "23px"));
     await page.waitForTimeout(200);
