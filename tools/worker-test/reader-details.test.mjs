@@ -1,8 +1,8 @@
 // Spring reader details from the final UI review, against the real Worker and Chrome: alert
 // callouts carry a bar and a localized label, header icons sit centred with equal gaps (44px on
 // a touch screen at any width), the phone search panel covers the button under it, a list
-// thumbnail on a phone sits beside the title and excerpt, and "comments are closed" keeps the
-// gap between comments.
+// thumbnail on a phone floats beside the title and excerpt and the text wraps under it, and
+// "comments are closed" keeps the gap between comments.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -53,7 +53,8 @@ before(async () => {
   await api("POST", "/posts", { lang: "vi", slug: "alerts-vi", translation_of: en.id, status: "published", published_at: T - 1000, title: "Ghi ch\u00fa", excerpt: "x", markdown: `Ch\u1eef.\n\n${md}` });
   // A short title with an excerpt and a cover: on a phone the excerpt follows the title, beside the thumb.
   await api("POST", "/posts", { lang: "en", slug: "short", status: "published", published_at: T - 2000, title: "Short", excerpt: "An excerpt that runs a few words.", markdown: "Words.", cover_media_id: await cover("c.jpg") });
-  await api("POST", "/posts", { lang: "en", slug: "talk", status: "published", published_at: T - 3000, title: "Talk", excerpt: "x", markdown: "Words." });
+  await api("POST", "/posts", { lang: "en", slug: "long", status: "published", published_at: T - 2500, title: "Long", excerpt: "An excerpt long enough to run past the thumbnail on a phone, so its last lines wrap under the picture at the full width of the column, the same width as a row without a picture has.", markdown: "Words.", cover_media_id: await cover("d.jpg") });
+  await api("POST", "/posts", { lang: "en", slug: "talk", status: "published", published_at: T - 3000, title: "Talk", excerpt: "A row with no picture, whose excerpt is long enough to fill the whole width of the column on a phone.", markdown: "Words." });
   worker.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), ('turnstile_site_key', '"1x00000000000000000000AA"', 0);
     INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Ann', 'One.', '<p>One.</p>', 'approved', ${T - 9000} FROM posts WHERE slug = 'talk';
     INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Bob', 'Two.', '<p>Two.</p>', 'approved', ${T - 8000} FROM posts WHERE slug = 'talk';
@@ -129,16 +130,35 @@ test("phone search panel covers the current-page search button whole", async () 
   }
 });
 
-test("list with images on a phone: the excerpt follows a short title beside the thumb", async () => {
+test("list with images on a phone: the text runs beside the thumb, then under it at full width", async () => {
   for (const width of [320, 375]) {
-    const m = await at("/", width, () => {
-      const e = [...document.querySelectorAll(".entry")].find((a) => a.querySelector(".entry-title").textContent === "Short");
-      const t = e.querySelector(".entry-title").getBoundingClientRect(), x = e.querySelector(".excerpt").getBoundingClientRect(), th = e.querySelector(".thumb").getBoundingClientRect(), me = e.querySelector(".meta").getBoundingClientRect();
-      return { gap: x.top - t.bottom, xl: x.left, tl: t.left, ml: me.left, xr: x.right, thl: th.left };
-    });
-    assert.ok(m.gap < 12, `${width}: ${m.gap}px between title and excerpt`);
-    assert.ok(m.xl === m.tl && m.ml === m.tl, `${width}: title ${m.tl}, excerpt ${m.xl}, meta ${m.ml} not in line`);
-    assert.ok(m.xr <= m.thl, `${width}: the excerpt runs under the thumb`);
+    for (const dir of ["ltr", "rtl"]) {
+      const m = await at("/", width, () => {
+        const lines = (el) => { const r = document.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].map((x) => ({ top: x.top, bottom: x.bottom, left: x.left, right: x.right })); };
+        const row = (title) => {
+          const e = [...document.querySelectorAll(".entry")].find((a) => a.querySelector(".entry-title").textContent === title);
+          const box = (s) => e.querySelector(s).getBoundingClientRect();
+          const t = box(".entry-title"), x = box(".excerpt"), th = e.querySelector(".thumb")?.getBoundingClientRect() ?? t, me = box(".meta"), row = e.getBoundingClientRect();
+          return { gap: x.top - t.bottom, start: [t, x, me].map((b) => document.dir === "rtl" ? b.right : b.left), thumb: { top: th.top, bottom: th.bottom, left: th.left, right: th.right }, row: { top: row.top, bottom: row.bottom, left: row.left, right: row.right }, lines: lines(e.querySelector(".excerpt")) };
+        };
+        return { short: row("Short"), long: row("Long"), plain: row("Talk") };
+      }, { before: (p) => dir === "rtl" && p.evaluate(() => { document.dir = "rtl"; }) });
+      const at_ = `${width} ${dir}`;
+      const { short, long, plain } = m;
+      assert.ok(short.gap < 12, `${at_}: ${short.gap}px between title and excerpt`);
+      for (const r of [short, long]) {
+        assert.ok(new Set(r.start.map(Math.round)).size === 1, `${at_}: title, excerpt and meta start at ${r.start}`);
+        assert.ok(r.thumb.bottom <= r.row.bottom && r.thumb.top >= r.row.top, `${at_}: the thumb stays inside its row`);
+        const beside = r.lines.filter((l) => l.top < r.thumb.bottom - 1);
+        assert.ok(beside.every((l) => dir === "rtl" ? l.left >= r.thumb.right : l.right <= r.thumb.left), `${at_}: a line runs under the thumb`);
+      }
+      // Lines below the thumb take the full column, as wide as the excerpt of a row without one.
+      const under = long.lines.filter((l) => l.top >= long.thumb.bottom);
+      assert.ok(under.length > 0, `${at_}: the long excerpt never reaches below the thumb`);
+      const full = dir === "rtl" ? Math.min(...under.map((l) => l.left)) : Math.max(...under.map((l) => l.right));
+      const plainEdge = dir === "rtl" ? Math.min(...plain.lines.map((l) => l.left)) : Math.max(...plain.lines.map((l) => l.right));
+      assert.ok(Math.abs(full - plainEdge) < 24, `${at_}: under the thumb the text ends at ${full}, a row without one at ${plainEdge}`);
+    }
   }
 });
 

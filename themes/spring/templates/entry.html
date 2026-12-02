@@ -12,21 +12,13 @@
 {%- set lang_attr = (' lang="' ~ post.lang ~ '"') if other else '' %}
 <li>
   <a class="entry{% if post.pinned %} is-pinned{% endif %}" href="{{ post.url }}"{% if marked %} hreflang="{{ post.lang }}"{% endif %}>
-    <h{{ level }} class="entry-title"{{ lang_attr | safe }}>{{ post.title }}</h{{ level }}>
-    {%- if post.excerpt %}
-    <p class="excerpt"{{ lang_attr | safe }}>{{ post.excerpt }}</p>
-    {%- endif %}
-    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
-      {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.ru #}
-      {%- if marked %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif %}
-      {%- if post.pinned %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
-      <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
     {#- The post's cover, in the same sizes and formats as on the post page. `sizes` is the
         writer thumb (6rem, 4.5rem on phones); one value is enough for the draft styles too
         (book 8.5rem, magazine at most 10rem): the smallest stored size is 480w, which covers
         10rem at 3x, so no style would pick a different file. alt is empty: the link is named by the title
         beside it, and the picture adds nothing to that name. Only the page's first row loads
-        eagerly. #}
+        eagerly. It comes first in the row, so a style can float it and let the text wrap under it;
+        every style places it itself (grid cells, or order in the cards). #}
     {#- A grid card always has a picture (grid.css widths: the 75rem list, 3 or 4 columns of
         1.5rem gaps, a 2rem gutter from 50rem); a card without a cover shows the title's first
         letter, so the rows keep their rhythm. The first card's image is the page's largest. #}
@@ -43,6 +35,15 @@
     {%- elif grid %}
     <span class="thumb is-empty" aria-hidden="true">{{ post.initial }}</span>
     {%- endif %}
+    <h{{ level }} class="entry-title"{{ lang_attr | safe }}>{{ post.title }}</h{{ level }}>
+    {%- if post.excerpt %}
+    <p class="excerpt"{{ lang_attr | safe }}>{{ post.excerpt }}</p>
+    {%- endif %}
+    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
+      {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.ru #}
+      {%- if marked %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif %}
+      {%- if post.pinned %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
+      <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
   </a>
 </li>
 {%- endmacro %}

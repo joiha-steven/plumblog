@@ -38,24 +38,25 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 .entry .read { display: none; }
 .entry:hover > .entry-title { color: var(--c-accent); }
 /* Images are an owner option; when on, every row gets the same small 4:3 picture on the right. */
-.thumb { grid-column: 3; grid-row: 1 / span 2; width: 6rem; aspect-ratio: 4 / 3; margin-left: 1.25rem; border-radius: var(--r-item); overflow: hidden; background: var(--c-surface); }
+.thumb { grid-column: 3; grid-row: 1 / span 2; width: 6rem; aspect-ratio: 4 / 3; margin-inline-start: 1.25rem; border-radius: var(--r-item); overflow: hidden; background: var(--c-surface); }
 .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .entry:has(.thumb) { grid-template-columns: var(--date-w) 1fr auto; }
 /* Wide screens: the date column hangs in the margin so titles line up with post text. */
 @media (min-width: 64rem) {
   .entry { margin-left: calc(-1 * (var(--date-w) + 1.25rem)); }
 }
-/* Phones: one column, date under the excerpt; a picture gets its own column beside the title and
-   excerpt, so a short title leaves no gap under it. */
+/* Phones: one column, date under the excerpt. A picture floats at the inline end: the title and
+   excerpt run beside it and then under it at full width, so a short title leaves no gap and a long
+   excerpt keeps the width of the rows without one. */
 @media (max-width: 34rem) {
   .entry { grid-template-columns: 1fr; }
-  .entry:has(.thumb) { grid-template-columns: 1fr auto; }
+  .entry:has(.thumb) { display: flow-root; }
   .entry > .entry-title, .entry > .excerpt { grid-column: 1; }
   .entry > .meta { grid-column: 1; grid-row: auto; flex-direction: row; margin-top: .5em; }
   .entry > .meta > * + *::before { content: "/"; }
   .entry > .meta > .lang-badge { align-self: center; margin: 0 0 0 .55em; }
   .entry > .meta > .lang-badge::before { content: none; }
-  .thumb { grid-column: 2; grid-row: 1 / span 2; width: 4.5rem; margin-left: 1rem; }
+  .thumb { float: inline-end; width: 4.5rem; margin: .2em 0 .25rem; margin-inline-start: 1rem; }
 }
 
 /* Highlight and underline (renderer contract: mark[data-color], u). Writer draws them digital:

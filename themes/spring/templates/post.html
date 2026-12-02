@@ -10,8 +10,9 @@
 <script src="{{ asset("highlight.js") }}" defer></script>
 {%- endif %}
 {%- if 'class="callout"' in post.html %}
-{#- Callout labels come from the locale, so the stylesheet reads them as custom properties. #}
-<style>:root{--l-callout-note:"{{ t("callout.note") }}";--l-callout-tip:"{{ t("callout.tip") }}";--l-callout-important:"{{ t("callout.important") }}";--l-callout-warning:"{{ t("callout.warning") }}";--l-callout-caution:"{{ t("callout.caution") }}"}</style>
+{#- Callout labels come from the locale, so the stylesheet reads them as custom properties;
+    css_string quotes them for CSS (HTML escaping would show "&amp;" in a label). #}
+<style>:root{--l-callout-note:{{ t("callout.note") | css_string }};--l-callout-tip:{{ t("callout.tip") | css_string }};--l-callout-important:{{ t("callout.important") | css_string }};--l-callout-warning:{{ t("callout.warning") | css_string }};--l-callout-caution:{{ t("callout.caution") | css_string }}}</style>
 {%- endif %}
 {%- endblock %}
 {%- block preload %}
