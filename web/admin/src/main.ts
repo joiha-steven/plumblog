@@ -146,7 +146,9 @@ function render(): void {
     return;
   }
   draws++;
-  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, true);
+  // Only a route change keeps the page on screen: on the first load nothing is there to keep, and
+  // holding back the first page's title would only make its first paint (LCP) later.
+  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated);
   if (forceOffline || !navigator.onLine) main.append(offlineBanner());
   if (me === undefined) main.append(loadingRows());
   else if (!me.ok) main.append(failed(me.error, () => void load()));
