@@ -299,6 +299,97 @@ const inlineMarks = ViewPlugin.fromClass(
   { decorations: (p) => p.decorations },
 );
 
+/** A list or quote line's prefix: quote marks, indent, a list mark and a task box. */
+const PREFIX = /^(?:[ \x09]*>)*[ \x09]*(?:(?:[-*+]|\d{1,9}[.)])[ \x09]+(?:\[[ xX]\][ \x09]+)?)?/;
+const HANG_STEPS = 96; // 1/16 em each (under a pixel off at 23 px), up to 6 em; editor.css has one rule per step
+const hangCache = new Map<string, number>();
+let ruler: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * The prefix's width in sixteenths of an em, in `font` with `spacing` px between letters (canvas
+ * leaves letter-spacing out); cached by both and the prefix, so a font change measures again.
+ */
+function hangSteps(prefix: string, font: string, px: number, spacing: number): number {
+  const key = `${font}\n${spacing}\n${prefix}`;
+  let n = hangCache.get(key);
+  if (n === undefined) {
+    if (ruler === undefined) ruler = document.createElement("canvas").getContext("2d");
+    if (!ruler) return 0;
+    ruler.font = font;
+    n = Math.min(HANG_STEPS, Math.round(((ruler.measureText(prefix).width + spacing * prefix.length) / px) * 16));
+    hangCache.set(key, n);
+  }
+  return n;
+}
+
+/**
+ * Wrapped list and quote lines hang under their text, not under the mark (most visible on a
+ * phone). A class per width step, not an inline style, which the admin's CSP refuses.
+ */
+const hanging = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    font = "";
+    px = 16;
+    spacing = 0;
+    constructor(v: EditorView) {
+      this.measure(v);
+      this.decorations = this.build(v);
+    }
+    measure(v: EditorView): boolean {
+      const cs = getComputedStyle(v.contentDOM);
+      const font = `400 ${cs.fontSize} ${cs.fontFamily}`;
+      const spacing = parseFloat(cs.letterSpacing) || 0;
+      if (font === this.font && spacing === this.spacing) return false;
+      [this.font, this.px, this.spacing] = [font, parseFloat(cs.fontSize) || 16, spacing];
+      return true;
+    }
+    update(u: ViewUpdate) {
+      const fontChanged = u.geometryChanged && this.measure(u.view);
+      if (fontChanged || u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = this.build(u.view);
+    }
+    build(v: EditorView): DecorationSet {
+      const { state } = v;
+      const lines = new Set<number>();
+      for (const { from, to } of v.visibleRanges) {
+        syntaxTree(state).iterate({
+          from,
+          to,
+          enter: (node) => {
+            if (/^(FencedCode|CodeBlock|Table|HTMLBlock)$/.test(node.name)) return false;
+            if (node.name !== "ListItem" && node.name !== "Blockquote") return undefined;
+            const a = state.doc.lineAt(Math.max(node.from, from)).number;
+            const z = state.doc.lineAt(Math.min(node.to, to)).number;
+            for (let i = a; i <= z; i++) lines.add(i);
+            return undefined;
+          },
+        });
+      }
+      // Lines inside code, a table or HTML in a list or quote keep their own layout.
+      for (const { from, to } of v.visibleRanges) {
+        syntaxTree(state).iterate({
+          from,
+          to,
+          enter: (node) => {
+            if (!/^(FencedCode|CodeBlock|Table|HTMLBlock)$/.test(node.name)) return undefined;
+            for (let i = state.doc.lineAt(node.from).number, z = state.doc.lineAt(node.to).number; i <= z; i++) lines.delete(i);
+            return false;
+          },
+        });
+      }
+      const b = new RangeSetBuilder<Decoration>();
+      for (const n of [...lines].sort((x, y) => x - y)) {
+        const line = state.doc.line(n);
+        const prefix = PREFIX.exec(line.text)?.[0] ?? "";
+        const steps = prefix && prefix.length < line.text.length ? hangSteps(prefix, this.font, this.px, this.spacing) : 0;
+        if (steps) b.add(line.from, line.from, Decoration.line({ class: `cm-hang cm-hang-${steps}` }));
+      }
+      return b.finish();
+    }
+  },
+  { decorations: (p) => p.decorations },
+);
+
 export interface Hooks {
   lang: string;
   nonce: string;
@@ -329,6 +420,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
       cardField,
       footnoteRefs,
       inlineMarks,
+      hanging,
       EditorView.lineWrapping,
       placeholder(hooks.placeholder),
       EditorView.contentAttributes.of({

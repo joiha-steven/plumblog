@@ -337,6 +337,81 @@ test("faint marks never sit on a highlight, a find match or a selection: there t
   }
 });
 
+test("focus mode, from the More menu or Mod-.: the text stays where it was, the title is not dimmed, a status says it (no toast)", async () => {
+  const { context, page, problems } = await open();
+  try {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.insertText", { text: Array.from({ length: 60 }, (_, i) => `\u0110o\u1ea1n ${i} n\u00f3i v\u1ec1 m\u1ed9t bu\u1ed5i s\u00e1ng.`).join("\n\n") });
+    // From the end (the editor draws only the lines in view), a line a little above it.
+    await press(page, "Mod+End");
+    const line = page.locator(".cm-line", { hasText: "\u0110o\u1ea1n 55 " });
+    await line.click();
+    const top = () => line.evaluate((l) => l.getBoundingClientRect().top);
+    const near = async (want, what) => assert.ok(Math.abs((await top()) - want) <= 2, `${what}: ${await top()} vs ${want}`);
+    const y = await top();
+    // A real press: locator.click() scrolls its target into view first, and for a button in the
+    // sticky toolbar that scrolls the pane (the "jump" the editor audit measured).
+    const tap = async (sel) => {
+      const b = await page.locator(sel).boundingBox();
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    };
+    await tap('.tools [data-tool="more"]');
+    await near(y, "menu open");
+    await tap('[role="menu"] [data-tool="focus"]');
+    await page.waitForTimeout(300);
+    await near(y, "focus on");
+    assert.equal(await page.locator(".title-in").evaluate((e) => getComputedStyle(e).opacity), "1");
+    assert.equal(await page.locator(".toast").count(), 0);
+    await page.waitForFunction((want) => document.querySelector(".ed > [role=status]")?.textContent === want, tx("admin.editor.focus_on"));
+    await press(page, "Mod+.");
+    await page.waitForTimeout(300);
+    await near(y, "focus off");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("phone: wrapped list and quote lines hang under their text, in any font size; the last line clears the bottom bar", async () => {
+  const { context, page, problems } = await open({ width: 375, height: 812 });
+  try {
+    const cdp = await context.newCDPSession(page);
+    const long = "m\u1ed9t d\u00f2ng r\u1ea5t d\u00e0i \u0111\u1ec3 xu\u1ed1ng d\u00f2ng tr\u00ean \u0111i\u1ec7n tho\u1ea1i nh\u1ecf";
+    const rows = ["- ", "10. ", "  - ", "- [ ] ", "> - ", "> "];
+    await cdp.send("Input.insertText", { text: [...rows.map((r) => r + long), "", ...Array.from({ length: 30 }, (_, i) => `p ${i}`), "LAST"].join("\n") });
+    /** For each row: where its text starts and where its second visual line starts. */
+    const hang = () =>
+      page.locator(".cm-line").evaluateAll((ls, n) =>
+        ls.slice(0, n).map((l) => {
+          const walk = document.createTreeWalker(l, NodeFilter.SHOW_TEXT);
+          let t = walk.nextNode();
+          while (t && !t.textContent.includes("m\u1ed9t")) t = walk.nextNode();
+          const a = document.createRange();
+          a.setStart(t, t.textContent.indexOf("m\u1ed9t"));
+          a.setEnd(t, t.textContent.indexOf("m\u1ed9t") + 1);
+          const all = document.createRange();
+          all.selectNodeContents(l);
+          const rects = [...all.getClientRects()].filter((r) => r.width > 0);
+          const tops = [...new Set(rects.map((r) => Math.round(r.top)))].sort((x, y) => x - y);
+          return [l.textContent.slice(0, 6), a.getBoundingClientRect().left, Math.min(...rects.filter((r) => Math.round(r.top) === tops[1]).map((r) => r.left))];
+        }),
+      rows.length);
+    for (const [row, text, second] of await hang()) assert.ok(Math.abs(text - second) <= 1.5, `${row}: text at ${text}, wrapped line at ${second}`);
+    // Another size (a theme's font or the writing size): measured again.
+    await page.locator(".cm-content").evaluate((e) => e.style.setProperty("font-size", "23px"));
+    await page.waitForTimeout(200);
+    for (const [row, text, second] of await hang()) assert.ok(Math.abs(text - second) <= 1.5, `${row} at 23px: text at ${text}, wrapped line at ${second}`);
+    await press(page, "Mod+End");
+    await page.waitForTimeout(300);
+    const last = await page.locator(".cm-line", { hasText: "LAST" }).evaluate((l) => l.getBoundingClientRect().bottom);
+    const bar = await page.locator(".tools").evaluate((t) => t.getBoundingClientRect().top);
+    assert.ok(last <= bar, `last line ends at ${last}, the bar starts at ${bar}`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 for (const linux of [false, true]) {
   test(`shortcuts: headings, lists, quote, code, lines and list indent, each one undoable${linux ? " (Linux)" : ""}`, async () => {
     const { context, page, problems } = await open({ linux });

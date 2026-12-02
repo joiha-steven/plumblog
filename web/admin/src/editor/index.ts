@@ -1121,10 +1121,17 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   requestAnimationFrame(fit);
 
   /* ---------- toolbar ---------- */
+  /** Routine notices (a mode turned on or off) are for screen readers only; a toast is for errors. */
+  const status = h("span", { class: "sr", role: "status" });
+  root.append(status);
+  const say = (text: string) => {
+    status.textContent = "";
+    requestAnimationFrame(() => (status.textContent = text));
+  };
   const toggleFocus = () => {
     focusMode = !focusMode;
     root.classList.toggle("focus", focusMode);
-    if (focusMode) toast(t("admin.editor.focus_on"), 2200);
+    if (focusMode) say(t("admin.editor.focus_on"));
     view.focus();
   };
   const block = (id: string) => {
@@ -1245,7 +1252,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       sheet: openSheet,
       typewriter: () => {
         typewriter = !typewriter;
-        toast(typewriter ? t("admin.editor.typewriter_on") : t("admin.editor.typewriter_off"), 2000);
+        say(typewriter ? t("admin.editor.typewriter_on") : t("admin.editor.typewriter_off"));
         view.focus();
       },
     };
