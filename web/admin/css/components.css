@@ -538,7 +538,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
    body under the header, like every floating surface inset from the edges and clear of the pane's
    scrollbar (--bar), as tall as its content. Over the text: a sheet sliding in from the right,
    leaving the header's toggle on the scrim, which closes it. */
-.panel { display: none; position: absolute; z-index: var(--z-drawer); top: var(--sp-8); right: calc(max(var(--sp-8), env(safe-area-inset-right, 0px)) + var(--bar, 0px)); width: min(var(--drawer-w), calc(100% - var(--sp-16))); max-height: calc(100% - var(--sp-16) - env(safe-area-inset-bottom, 0px)); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); overflow: auto; overscroll-behavior: contain; animation: slide var(--dur-2) var(--ease); }
+.panel { display: none; position: absolute; z-index: var(--z-drawer); top: var(--sp-12); right: max(var(--gutter), calc(var(--bar, 0px) + var(--sp-8)), env(safe-area-inset-right, 0px)); width: min(var(--drawer-w), calc(100% - var(--gutter) * 2)); max-height: calc(100% - var(--sp-12) * 2 - env(safe-area-inset-bottom, 0px)); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); overflow: auto; overscroll-behavior: contain; animation: slide var(--dur-2) var(--ease); }
 .panel-open .panel { display: block; }
 /* In the empty margin right of the text, as wide as the margin allows up to --drawer-w (--beside-w): no scrim, part of the page. */
 .panel.beside { width: var(--beside-w, var(--drawer-w)); animation-name: fade; }

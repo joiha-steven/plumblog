@@ -470,10 +470,28 @@ test("the settings panel over the text is a modal: focus stays in, the text neve
     assert.equal(await textX(), wideX, "the text stays put beside the panel");
     const gap = await page.evaluate(() => document.querySelector(".panel").getBoundingClientRect().left - document.querySelector(".ed-write .col").getBoundingClientRect().right);
     assert.ok(gap >= 0, `the panel sits clear of the text column, gap ${gap}`);
-    // Narrowed while open, it turns into the drawer over the text, a modal dialog again.
+    // Text selected at the end of a long line: the format bubble stops short of the panel.
+    await page.locator(".ed-write .cm-content").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("A line long enough to wrap: it runs right up to the edge of the writing column and on past it, twice over, so that its first row is full.");
+    // Home goes to the start of the last row; one left is the end of the full row above it.
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowLeft");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowLeft");
+    await page.locator(".bubble").waitFor();
+    const overlap = await page.evaluate(() => document.querySelector(".bubble").getBoundingClientRect().right - document.querySelector(".panel").getBoundingClientRect().left);
+    assert.ok(overlap < 0, `the bubble stays clear of the panel, overlap ${overlap}`);
+    // Narrowed while open with the cursor in the text, it turns into the drawer over the text, a
+    // modal dialog again, and focus moves into it: keys no longer reach the hidden text.
+    await page.keyboard.press("End");
     await page.setViewportSize({ width: 1024, height: 900 });
     await dialog.waitFor();
     assert.equal(await dialog.getAttribute("aria-modal"), "true");
+    await page.waitForFunction(() => document.querySelector(".panel").contains(document.activeElement));
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await gear.click();
     // Text typed into the tag field but not yet a tag is still there after closing and reopening.
     await page.locator(".panel #pf-tags").fill("half typed");
     await close.click();

@@ -414,7 +414,9 @@ function room(host: PubHost): { bar: number; width: number | undefined } {
   const css = getComputedStyle(host.root);
   const px = (name: string) => parseFloat(css.getPropertyValue(name));
   const bar = pane.offsetWidth - pane.clientWidth;
-  const free = pane.getBoundingClientRect().right - bar - col.getBoundingClientRect().right - px("--sp-8");
+  // The panel's right edge lines up with the header's keys (the gutter), clear of the scrollbar.
+  const inset = Math.max(px("--gutter"), bar + px("--sp-8"));
+  const free = pane.getBoundingClientRect().right - inset - col.getBoundingClientRect().right;
   return { bar, width: free >= px("--drawer-min") ? Math.min(px("--drawer-w"), Math.floor(free)) : undefined };
 }
 
@@ -432,6 +434,7 @@ function place(host: PubHost): void {
   panel.style.setProperty("--bar", `${bar}px`);
   panel.style.setProperty("--beside-w", `${width ?? 0}px`);
   if (ui.beside === beside) return;
+  const was = ui.beside;
   ui.beside = beside;
   panel.classList.toggle("beside", beside);
   panel.setAttribute("role", beside ? "complementary" : "dialog");
@@ -444,6 +447,9 @@ function place(host: PubHost): void {
     ui.scrim = h("div", { class: "scrim", onclick: () => closePanel(host) });
     host.root.append(ui.scrim);
   }
+  // Beside turned modal (a narrower window, write to split): focus left in the text behind the
+  // scrim would type into hidden text and miss Esc and the trap.
+  if (was && !beside && !panel.contains(document.activeElement)) panel.querySelector<HTMLElement>("button")?.focus();
 }
 
 /** Opens the panel (it stays open if it is); `time` puts the cursor in the time field. */
@@ -457,12 +463,21 @@ export function openPanel(host: PubHost, time = false): void {
     host.root.querySelector("[data-panel-btn]")?.setAttribute("aria-pressed", "true");
     place(host);
     // The window resized or the view changed (write, split, preview): beside or over follows.
+    // The panes and columns too: a pane scrollbar appearing or a font loading moves the column
+    // without resizing the body.
     const sized = new ResizeObserver(() => place(host));
     sized.observe(host.body);
+    for (const e of host.body.querySelectorAll(".pane, .pane .col")) sized.observe(e);
     const moded = new MutationObserver(() => place(host));
     moded.observe(host.root, { attributes: true, attributeFilter: ["data-mode"] });
-    ui.unwatch = () => (sized.disconnect(), moded.disconnect());
     const panel = ui.panel;
+    // Over the text, the text gets no focus back: CodeMirror retakes it when its measure after a
+    // resize re-applies a cursor (End on a wrapped row), after place() moved focus into the panel.
+    const held = (e: FocusEvent) => {
+      if (!ui.beside && e.target instanceof Node && host.body.contains(e.target) && !panel.contains(e.target)) panel.querySelector<HTMLElement>("button")?.focus();
+    };
+    document.addEventListener("focusin", held);
+    ui.unwatch = () => (sized.disconnect(), moded.disconnect(), document.removeEventListener("focusin", held));
     panel.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
