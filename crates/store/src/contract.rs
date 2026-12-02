@@ -113,6 +113,7 @@ cases! {
     library::series_round_trip,
     library::series_links_and_versions,
     library::series_delete_stales_editors,
+    library::word_goal_round_trip,
     moves::taxon_usage_counts,
     moves::tag_usage_is_not_capped,
     moves::tag_merge_moves_links,

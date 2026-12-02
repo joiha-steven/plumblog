@@ -105,6 +105,7 @@ impl Fixture {
             cover_media_id: None,
             series_id: tagged.then_some(series),
             series_position: tagged.then_some(at),
+            word_goal: None,
             tag_ids: match (tagged, alone) {
                 (false, _) => Vec::new(),
                 (true, false) => vec![tag],

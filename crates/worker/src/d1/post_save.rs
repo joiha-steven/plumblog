@@ -12,7 +12,7 @@ use super::{
 };
 
 /// The `Conflict` of a save from a version that is no longer stored.
-fn stale_version(id: PostId, current: i64, expected: i64) -> Error {
+pub(super) fn stale_version(id: PostId, current: i64, expected: i64) -> Error {
     Error::new(
         ErrorCode::Conflict,
         format!(
@@ -71,6 +71,7 @@ fn post_values(p: &SavePost) -> Result<Vec<JsValue>> {
         opt_int(p.cover_media_id.map(|m| m.0))?,
         opt_int(p.series_id.map(|s| s.0))?,
         opt_int(p.series_position)?,
+        opt_int(p.word_goal)?,
     ])
 }
 
@@ -168,9 +169,9 @@ impl D1Store {
             "INSERT INTO posts (translation_group, kind, lang, slug, status, trashed_from, \
              published_at, author_id, title, markdown, html, toc_json, excerpt, excerpt_auto, \
              word_count, reading_minutes, pinned, comments_enabled, cover_media_id, series_id, \
-             series_position, created_at, updated_at, client_id) \
+             series_position, word_goal, created_at, updated_at, client_id) \
              VALUES (COALESCE(?, ?), ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \
-             ?, ?, ?, ?) RETURNING id",
+             ?, ?, ?, ?, ?) RETURNING id",
             &params,
         )?);
         if p.translation_group.is_none() {
@@ -251,7 +252,7 @@ impl D1Store {
              published_at = ?, author_id = ?, title = ?, markdown = ?, html = ?, toc_json = ?, \
              excerpt = ?, excerpt_auto = ?, word_count = ?, reading_minutes = ?, pinned = ?, \
              comments_enabled = ?, cover_media_id = ?, series_id = ?, series_position = ?, \
-             updated_at = ?, version = version + 1 WHERE id = ? AND version = ?",
+             word_goal = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?",
             &params,
         )?);
         // Only the tags the save drops: a link deleted and inserted again would be counted

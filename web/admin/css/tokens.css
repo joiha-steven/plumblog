@@ -67,7 +67,7 @@
   --mark-size: 24px; --mark-size-lg: 36px;
   --lamp: 6px;
   --head-h: 60px;                       /* page header; its middle is level with the logo */
-  --side-w: 224px; --rail-w: 60px; --insp-w: 340px; --subnav-w: 224px; --drawer-w: 340px; --grab-w: 36px; --grab-h: 4px;
+  --side-w: 224px; --rail-w: 60px; --insp-w: 340px; --subnav-w: 224px; --drawer-w: 340px; --goal-bar-w: 48px; --goal-pop-w: 280px; --grab-w: 36px; --grab-h: 4px;
   --fade-end: linear-gradient(to right, #000 calc(100% - var(--gutter)), transparent);
   --row-h: 60px;
   --sw-w: 36px; --sw-h: 20px; --knob: 16px; --tick: 18px;

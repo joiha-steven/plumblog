@@ -343,6 +343,7 @@ mod tests {
             r#"refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"expected_version":{"type":"integer"},"#
         ));
         assert!(all.contains(r#""cover_media_id":{"type":["integer","null"]}"#));
+        assert!(all.contains(r#""word_goal":{"type":["integer","null"]}"#));
         assert!(all.contains(
             r#""tags":{"type":"array","items":{"type":"integer"}}},"required":["id","expected_version"],"additionalProperties":false},"annotations":{"readOnlyHint":false}}"#
         ));

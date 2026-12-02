@@ -586,7 +586,7 @@ export function mockApi(params: URLSearchParams): Api {
       const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)));
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
-        const { tag_names: _t, markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
+        const { tag_names: _t, word_goal: _g, markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
         return summary;
       });
       const next = offset + limit < all.length ? btoa(String(offset + limit)) : null;
@@ -668,6 +668,7 @@ export function mockApi(params: URLSearchParams): Api {
         version: 1,
         tags: input.tags ?? [],
         tag_names: [],
+        word_goal: input.word_goal ?? null,
         markdown: input.markdown,
         html: "",
         media_ids: [],
@@ -700,6 +701,8 @@ export function mockApi(params: URLSearchParams): Api {
         return fail("store.conflict", 409, { field: "slug" });
       }
       for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (fields[k] === undefined) delete fields[k];
+      // Like the server: a save that changes only the goal keeps updated_at.
+      const goalOnly = fields.word_goal !== undefined && (Object.keys(fields) as (keyof typeof fields)[]).every((k) => k === "word_goal" || JSON.stringify(fields[k]) === JSON.stringify(p[k]));
       Object.assign(p, fields);
       // Like the server: "" asks for the automatic excerpt, a written one stays until replaced.
       if (fields.excerpt !== undefined) p.excerpt_auto = fields.excerpt === "";
@@ -711,7 +714,7 @@ export function mockApi(params: URLSearchParams): Api {
         p.warnings = warningsOf(p.markdown);
       }
       p.version += 1;
-      p.updated_at = Date.now();
+      if (!goalOnly) p.updated_at = Date.now();
       if (p.status === "published" && p.published_at === null) p.published_at = p.updated_at;
       return { ok: true, value: full(p) };
     },

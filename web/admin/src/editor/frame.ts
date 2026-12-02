@@ -322,7 +322,7 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
       titleIn,
       h("div", {}),
       h("div", { lang }, h("div", { class: "fr" }, content)),
-      h("div", { class: "phone-status" }, h("span", {}, statusName, " \u00b7 ", h("span", {})), h("span", { class: "num" }, wcText)),
+      h("div", { class: "phone-status" }, h("span", {}, statusName, " \u00b7 ", h("span", {})), h("span", { class: "goal" }, h("span", { class: "num" }, wcText))),
     ),
   );
   // Inert while the editor loads, as the rest of the bar; live again when it failed to load.
@@ -334,7 +334,7 @@ export function drawFrame(root: HTMLElement, post: Post | undefined, uiLang: str
       "header",
       { class: "head ed-top" },
       back,
-      h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), h("span", { class: `st ${status}` }, statusName), h("span", { class: "wc" }, wcText)),
+      h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), h("span", { class: `st ${status}` }, statusName), h("span", { class: "goal" }, h("span", { class: "wc" }, wcText))),
       h(
         "div",
         { class: "ed-mid", inert: "" },

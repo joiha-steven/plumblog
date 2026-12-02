@@ -246,6 +246,8 @@ const SUMMARY: &[Prop] = &[
 const FULL: &[Prop] = &[
     // The names of `tags`, same order: the editor draws its tag chips from the post it opens.
     list("tag_names", Ty::Str),
+    // The writer's word goal (1 to 1,000,000), or null; only for people who can edit the post.
+    nullable("word_goal", Ty::Int),
     p("markdown", Ty::Str),
     p("html", Ty::Str),
     list("media_ids", Ty::Int),

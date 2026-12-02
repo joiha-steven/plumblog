@@ -138,6 +138,7 @@ pub fn post(author: UserId, lang: &str, slug: &str, status: PostStatus) -> SaveP
         cover_media_id: None,
         series_id: None,
         series_position: None,
+        word_goal: None,
         tag_ids: Vec::new(),
         media_ids: Vec::new(),
         search_text: String::new(),

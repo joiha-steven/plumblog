@@ -1061,6 +1061,48 @@ pub async fn series_links_and_versions<S: Store>(db: &S) -> Check {
     Ok(())
 }
 
+/// A word goal round-trips through a save; setting only the goal moves the post's version but
+/// not its `updated_at` or the content version, and a stale version is `Conflict`.
+pub async fn word_goal_round_trip<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let mut p = post(u, "vi", "goal", PostStatus::Published);
+    p.word_goal = Some(1000);
+    let id = save(db, p).await?;
+    let before = ok("get_post", db.get_post(id).await)?;
+    eq!("goal saved with the post", before.word_goal, Some(1000))?;
+    let v = version(db).await?;
+    ok(
+        "set_word_goal",
+        db.set_word_goal(id, before.version, Some(250)).await,
+    )?;
+    let after = ok("get_post", db.get_post(id).await)?;
+    eq!(
+        "goal, version and updated_at after set_word_goal",
+        (after.word_goal, after.version, after.updated_at),
+        (Some(250), before.version + 1, before.updated_at),
+    )?;
+    version_is(db, "set_word_goal on a published post", v).await?;
+    fails(
+        "set_word_goal from a stale version",
+        db.set_word_goal(id, before.version, None).await,
+        ErrorCode::Conflict,
+    )?;
+    ok(
+        "set_word_goal to none",
+        db.set_word_goal(id, after.version, None).await,
+    )?;
+    eq!(
+        "goal cleared",
+        ok("get_post", db.get_post(id).await)?.word_goal,
+        None,
+    )?;
+    fails(
+        "set_word_goal on a missing post",
+        db.set_word_goal(PostId(id.0 + 999), 1, Some(5)).await,
+        ErrorCode::PostNotFound,
+    )
+}
+
 /// Deleting a series changes its posts' rows, so their version moves: an editor holding the
 /// old version gets `Conflict` instead of silently writing the deleted series back.
 pub async fn series_delete_stales_editors<S: Store>(db: &S) -> Check {

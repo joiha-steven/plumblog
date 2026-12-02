@@ -76,6 +76,7 @@ pub(super) fn add(db: &MemoryStore, a: Add) -> plumblog_model::PostId {
         cover_media_id: None,
         series_id: a.series.map(|s| s.0),
         series_position: a.series.and_then(|s| s.1),
+        word_goal: None,
         tag_ids: a.tags,
         media_ids: Vec::new(),
         search_text: String::new(),

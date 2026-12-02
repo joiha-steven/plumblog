@@ -19,7 +19,7 @@ export interface Draft {
   rev: number;
   /** Unix milliseconds, for display only: never compared with a server time. */
   savedAt: number;
-  /** The post fields (tags, series, cover, excerpt) the writer changed against the server copy (meta.ts); absent: none. */
+  /** The post fields (tags, series, cover, excerpt, word goal) the writer changed against the server copy (meta.ts); absent: none. */
   meta?: Meta | undefined;
 }
 

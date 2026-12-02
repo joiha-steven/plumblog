@@ -99,6 +99,7 @@ fn live_post(author: UserId, slug: &str) -> SavePost {
         cover_media_id: None,
         series_id: None,
         series_position: None,
+        word_goal: None,
         tag_ids: Vec::new(),
         media_ids: Vec::new(),
         search_text: String::new(),

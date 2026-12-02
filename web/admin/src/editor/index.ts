@@ -27,11 +27,12 @@ import { mdAlt, mdUrl } from "./md-text";
 import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey } from "./drafts";
 import { draftFields, draftText, startState } from "./start";
 import { tidyChanges } from "./tidy";
-import { type Fields, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fieldsOf, sameText, textOf } from "./meta";
+import { type Fields, MAX_GOAL, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fieldsOf, sameText, textOf } from "./meta";
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
 import type { Ctx, FrameStart } from "./frame";
+import { wordCount } from "./goal";
 import { postOnce } from "../early";
 import { chunkFailed, failed } from "../ui";
 
@@ -242,8 +243,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const chip = h("span", { class: `st ${pub.status}` }, statusName(pub.status));
   const gear = h("button", { type: "button", class: "ib", "data-panel-btn": "", "aria-pressed": "false", "aria-label": t("admin.editor.pub.settings"), title: t("admin.editor.pub.settings_tip") }, icon("panel"));
   const pubBtn = h("button", { type: "button", class: "btn primary" }, pubLabel(pub));
-  const wc = h("span", { class: "wc" });
-  const wc2 = h("span", { class: "num" });
+  const wc = wordCount("wc");
+  const wc2 = wordCount("num");
   const modes = h("div", { class: "seg", role: "group", "aria-label": t("admin.editor.modes") });
   const titleIn = h("textarea", {
     class: "title-in",
@@ -272,7 +273,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       titleIn,
       note,
       cmHost,
-      h("div", { class: "phone-status" }, h("span", {}, stLabel, " \u00b7 ", saved2), wc2),
+      h("div", { class: "phone-status" }, h("span", {}, stLabel, " \u00b7 ", saved2), wc2.el),
     ),
   );
   const previewPane = h("div", { class: "pane ed-preview" });
@@ -284,7 +285,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       "header",
       { class: "head ed-top" },
       h("a", { class: "ib flush-start", href: HREF.posts, "aria-label": t("admin.editor.back"), title: t("admin.editor.back") }, icon("back")),
-      h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), chip, wc),
+      h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), chip, wc.el),
       h("div", { class: "ed-mid" }, modes),
       h("div", { class: "ed-actions" }, saved, gear, pubBtn),
     ),
@@ -589,12 +590,48 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const text = (): Text => [titleIn.value, view.state.doc.toString(), fields];
   const count = () => {
     const words = countWords(`${titleIn.value} ${view.state.doc.toString()}`);
-    // A blank page has no reading time: "0 words, 1 min" would be wrong.
-    const text = words ? t("admin.editor.words", { count: words, minutes: num(Math.max(1, Math.round(words / 220))) }) : t("admin.editor.words_none");
-    wc.textContent = text;
-    wc2.textContent = text;
+    wc.show(words, fields.word_goal);
+    wc2.show(words, fields.word_goal);
     pubState();
   };
+  /** The word goal popover, from the word count: saved with the post like a field (meta.ts). */
+  const openGoal = (anchor: HTMLElement) => {
+    const input = h("input", { class: "input", id: "goal-in", type: "text", inputmode: "numeric", autocomplete: "off", "aria-describedby": "goal-err" }) as HTMLInputElement;
+    input.value = fields.word_goal === null ? "" : String(fields.word_goal);
+    const err = h("p", { class: "err", id: "goal-err", role: "alert", hidden: "" });
+    const set = (goal: number | null) => {
+      if (goal !== fields.word_goal) {
+        fields = { ...fields, word_goal: goal };
+        dirty();
+      }
+      count();
+      closePop();
+    };
+    const form = h(
+      "form",
+      { class: "goal-pop", novalidate: "" },
+      h("label", { class: "label", for: "goal-in" }, t("admin.editor.goal.title")),
+      input,
+      err,
+      h("p", { class: "hint" }, t("admin.editor.goal.hint")),
+      h("div", { class: "goal-acts" }, fields.word_goal === null ? null : h("button", { type: "button", class: "btn", onclick: () => set(null) }, t("admin.editor.goal.clear")), h("button", { type: "submit", class: "btn primary" }, t("admin.editor.goal.set"))),
+    );
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      // Digits with or without grouping ("1,000", "1.000", "1 000"); empty clears the goal.
+      const raw = input.value.replace(/[\s.,\u00a0\u202f]/g, "");
+      const goal = Number(raw);
+      if (!raw) return set(null);
+      if (/^\d+$/.test(raw) && goal >= 1 && goal <= MAX_GOAL) return set(goal);
+      err.textContent = t("admin.editor.goal.invalid", { max: num(MAX_GOAL) });
+      err.hidden = false;
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
+    });
+    if (openPop(anchor, form, t("admin.editor.goal.title"), { below: true })) input.focus();
+  };
+  wc.el.addEventListener("click", () => openGoal(wc.el));
+  wc2.el.addEventListener("click", () => openGoal(wc2.el));
   /* ---------- publishing (publish.ts, loaded on first use) ---------- */
   let working = false;
   /** Nothing to publish yet, or a choice between two texts is waiting. */

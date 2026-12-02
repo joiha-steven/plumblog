@@ -766,6 +766,7 @@ pub(super) mod plans {
             include_str!("../../../../migrations/0019_listing.sql"),
             include_str!("../../../../migrations/0021_multilang.sql"),
             include_str!("../../../../migrations/0022_multilang_dirty.sql"),
+            include_str!("../../../../migrations/0023_post_word_goal.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }

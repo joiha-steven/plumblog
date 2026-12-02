@@ -8,8 +8,9 @@ use plumblog_model::{
     Error, ErrorCode, MediaId, Permission, PostId, Result, SeriesId, TagId, UserId,
 };
 use plumblog_store::{
-    MediaStore, NewRevision, Post, PostCursor, PostKind, PostOrder, PostQuery, PostStatus,
-    PostStore, PostSummary, SavePost, Saved, SettingsStore, TaxonomyStore, valid_client_id,
+    MAX_WORD_GOAL, MediaStore, NewRevision, Post, PostCursor, PostKind, PostOrder, PostQuery,
+    PostStatus, PostStore, PostSummary, SavePost, Saved, SettingsStore, TaxonomyStore,
+    valid_client_id,
 };
 use plumblog_syslog::EventKind;
 
@@ -205,6 +206,18 @@ fn positive(field: &str, v: Option<i64>) -> Result<Option<i64>> {
     }
 }
 
+/// 1 to [`MAX_WORD_GOAL`] words, or null to clear the goal.
+fn word_goal(input: &Input) -> Result<Nullable> {
+    let v = input.int_or_null("word_goal");
+    match v {
+        Nullable::Value(n) if !(1..=MAX_WORD_GOAL).contains(&n) => Err(invalid(
+            "word_goal",
+            "a whole number of words from 1 to 1000000, or null for no goal",
+        )),
+        v => Ok(v),
+    }
+}
+
 fn kind(input: &Input) -> Result<Option<PostKind>> {
     input
         .str("kind")
@@ -322,6 +335,7 @@ fn post_json_with(
                 .join(",")
         )),
     ));
+    out.push(("word_goal", opt_int(p.word_goal)));
     out.push(("markdown", Out::Str(p.markdown.clone())));
     out.push(("html", Out::Str(p.html.clone())));
     out.push((
@@ -601,6 +615,7 @@ struct Common {
     cover: Nullable,
     series: Nullable,
     series_position: Nullable,
+    word_goal: Nullable,
 }
 
 fn common(input: &Input) -> Result<Common> {
@@ -642,6 +657,7 @@ fn common(input: &Input) -> Result<Common> {
         cover: id_or_null("cover_media_id")?,
         series: id_or_null("series_id")?,
         series_position: input.int_or_null("series_position"),
+        word_goal: word_goal(input)?,
     })
 }
 
@@ -864,6 +880,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             cover_media_id: c.cover.or(None).map(MediaId),
             series_id: c.series.or(None).map(SeriesId),
             series_position: c.series_position.or(None),
+            word_goal: c.word_goal.or(None),
             tag_ids: c.tags.unwrap_or_default(),
             media_ids: post_body::media_ids(&r.html)
                 .into_iter()
@@ -1089,7 +1106,8 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         cover_media_id: c.cover.or(old.cover_media_id.map(|m| m.0)).map(MediaId),
         series_id: c.series.or(old.series_id.map(|s| s.0)).map(SeriesId),
         series_position: c.series_position.or(old.series_position),
-        tag_ids: c.tags.unwrap_or(old.tag_ids),
+        word_goal: c.word_goal.or(old.word_goal),
+        tag_ids: c.tags.unwrap_or_else(|| old.tag_ids.clone()),
         revision: revised.then_some(NewRevision {
             author_id: Some(user.id),
             created_at: ctx.now,
@@ -1097,6 +1115,9 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         client_id: None,
         now: ctx.now,
     };
+    if goal_only(&save_post, &old) {
+        return set_goal(ctx, p, (id, expected), save_post.word_goal, &warnings).await;
+    }
     match save(ctx, save_post).await {
         // Stale but equal: this same update landed before and its answer was lost (or another
         // save of the same content won meanwhile); the store wrote nothing, so nothing to log.
@@ -1117,6 +1138,35 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
     log(ctx, p, "post.update", &post).await;
     answer(ctx, p, 200, (&post, &names), &warnings).await
+}
+
+/// True when an update changes only the word goal.
+fn goal_only(save_post: &SavePost, old: &Post) -> bool {
+    save_post.word_goal != old.word_goal
+        && SavePost {
+            word_goal: old.word_goal,
+            ..save_post.clone()
+        }
+        .matches(old)
+}
+
+/// Sets only the goal: one row by id, so the post keeps its `updated_at` (readers see no edit)
+/// and the listing, search index and media rows are not rewritten.
+async fn set_goal(
+    ctx: &Ctx,
+    p: &Principal,
+    (id, expected): (PostId, i64),
+    goal: Option<i64>,
+    warnings: &[&str],
+) -> Result<Reply> {
+    match ctx.store.set_word_goal(id, expected, goal).await {
+        Ok(()) => {}
+        Err(e) if e.code == ErrorCode::Conflict => return conflict(ctx, id, expected, e).await,
+        Err(e) => return Err(e),
+    }
+    let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
+    log(ctx, p, "post.update", &post).await;
+    answer(ctx, p, 200, (&post, &names), warnings).await
 }
 
 /// A refused update: a stale version (another save won, maybe at the same moment) is a 409
@@ -1346,6 +1396,7 @@ mod tests {
             cover_media_id: cover.map(plumblog_model::MediaId),
             series_id: None,
             series_position: None,
+            word_goal: None,
             created_at: 1,
             updated_at: 1,
             version: 1,

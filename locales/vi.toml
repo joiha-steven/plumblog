@@ -1793,6 +1793,17 @@ focus = "Chế độ tập trung"
 sheet = "Phím tắt"
 
 # Jump to heading (Mod-Shift-o)
+[admin.editor.goal]
+tip = "Đặt mục tiêu số chữ"
+title = "Mục tiêu số chữ cho bài này"
+hint = "Lưu cùng bài viết: ai sửa được bài đều thấy mục tiêu."
+set = "Đặt mục tiêu"
+clear = "Bỏ mục tiêu"
+progress = { other = "{count} / {goal} chữ" }
+reached = "Đã đạt mục tiêu"
+over = { other = "Vượt {count} chữ" }
+invalid = "Nhập một số chữ nguyên từ 1 đến {max}, hoặc để trống nếu không đặt mục tiêu."
+
 [admin.editor.jump]
 title = "Nhảy tới tiêu đề"
 filter = "Lọc tiêu đề"
