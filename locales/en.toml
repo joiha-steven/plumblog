@@ -1826,6 +1826,10 @@ focus = "Focus mode"
 sheet = "Keyboard shortcuts"
 
 # Jump to heading (Mod-Shift-o)
+[admin.editor.outline]
+title = "In this post"
+none = "No headings yet. Start a line with ## to add one."
+
 [admin.editor.jump]
 title = "Jump to heading"
 filter = "Filter headings"

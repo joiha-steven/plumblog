@@ -161,3 +161,16 @@
 }
 .cm-searchMatch { background: var(--hl-yellow) !important; color: var(--ink-text); }
 .cm-searchMatch-selected { background: var(--sel) !important; outline: 1px solid var(--accent); }
+/* The outline (editor/outline.ts): in the margin left of the text on wide screens, placed by its script. */
+.outline { display: none; }
+@media (min-width: 1200px) {
+  .outline { display: block; position: fixed; top: calc(var(--head-h) + var(--sp-40) * 2); width: var(--outline-w); max-height: calc(100vh - var(--head-h) - var(--sp-40) * 3); overflow: auto; }
+  .ed.focus .outline, .ed:not([data-mode="write"]) .outline, .outline.no-room { display: none; }
+}
+.outline-title { margin: 0 0 var(--sp-8); padding-left: var(--sp-8); border-left: 2px solid transparent; font: var(--type-meta); color: var(--faint); }
+.outline-item { display: block; width: 100%; padding: var(--sp-4) var(--sp-8); border: 0; border-left: 2px solid transparent; border-radius: 0 var(--r-6) var(--r-6) 0; background: none; color: var(--muted); font: var(--type-small); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.outline-item.lv2 { padding-left: var(--sp-16); }
+.outline-item.lv3 { padding-left: var(--sp-24); }
+.outline-item:hover { background: var(--field); color: var(--text); }
+.outline-item[aria-current="true"] { border-left-color: var(--accent); color: var(--text); }
+.outline-none { margin: 0; padding-left: var(--sp-8); border-left: 2px solid transparent; color: var(--faint); font: var(--type-small); }

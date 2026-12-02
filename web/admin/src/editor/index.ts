@@ -22,6 +22,7 @@ import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePref
 import { appKey, editorKeys, shortcutOf, withKey } from "./keys";
 import { openSheet } from "./sheet";
 import { openHeadings } from "./jump";
+import { type Outline, mountOutline } from "./outline";
 import { libraryContent } from "./library";
 import { mdAlt, mdUrl } from "./md-text";
 import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey } from "./drafts";
@@ -295,11 +296,14 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const left = o.start?.();
   o.root.replaceChildren(root);
 
+  /** The outline in the margin (outline.ts), made once the editor exists. */
+  let outline: Outline | undefined;
   /* ---------- modes and preview ---------- */
   const drawModes = () => {
     if (mode === "split" && !canSplit()) mode = "write";
     root.dataset["mode"] = mode;
     root.classList.toggle("wide", wide());
+    outline?.place();
     const opts: [Mode, IconName][] = [["write", "pen"], ...(canSplit() ? ([["split", "split"]] as [Mode, IconName][]) : []), ["preview", "eye"]];
     modes.replaceChildren(
       ...opts.map(([m, ic]) =>
@@ -1055,6 +1059,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
           else drawSlash();
         }
       }
+      if (u.docChanged || u.selectionSet) outline?.update(u.docChanged);
       if (u.selectionSet || u.focusChanged) {
         if (u.transactions.some((tr) => tr.isUserEvent("input.table"))) tabbed = u.state.selection;
         requestAnimationFrame(showBubble);
@@ -1097,6 +1102,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       }
     } else if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) escAt = 0;
   }
+  outline = mountOutline(view, write);
   count();
 
   /* ---------- title ---------- */

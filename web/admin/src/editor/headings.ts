@@ -2,6 +2,7 @@
 
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
+import type { Tree } from "@lezer/common";
 
 export interface Heading {
   level: number;
@@ -10,10 +11,10 @@ export interface Heading {
   pos: number;
 }
 
-/** The ATX headings (`# ...`) in order; code blocks are not searched. */
-export function headingsOf(state: EditorState): Heading[] {
+/** The ATX headings (`# ...`) in order; code blocks are not searched. `parsed`: a tree to read instead of parsing to the end. */
+export function headingsOf(state: EditorState, parsed?: Tree): Heading[] {
   const out: Heading[] = [];
-  const tree = ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
+  const tree = parsed ?? ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
   tree.iterate({
     enter(node) {
       const m = /^ATXHeading([1-6])$/.exec(node.name);

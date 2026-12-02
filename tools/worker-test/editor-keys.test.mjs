@@ -421,6 +421,66 @@ test("phone: wrapped list and quote lines hang under their text, in any font siz
   }
 });
 
+test("outline: from 1200 px the post's headings sit in the margin, the current one marked; a click jumps; hidden in focus, split and preview", async () => {
+  const { context, page, problems } = await open();
+  try {
+    const cdp = await context.newCDPSession(page);
+    const body = (n) => Array.from({ length: 8 }, (_, i) => `\u0110o\u1ea1n ${n}.${i} n\u00f3i v\u1ec1 m\u1ed9t bu\u1ed5i s\u00e1ng.`).join("\n\n");
+    await cdp.send("Input.insertText", { text: `## Ch\u1ee3 s\u1edbm\n\n${body(1)}\n\n### L\u1ecbch m\u1ed9t ng\u00e0y\n\n${body(2)}\n\n## Nh\u1eefng vi\u1ec7c c\u00f2n d\u1edf\n\n${body(3)}` });
+    const nav = page.getByRole("navigation", { name: tx("admin.editor.outline.title") });
+    // Headings are read when typing pauses.
+    await nav.locator("button").nth(2).waitFor();
+    assert.deepEqual(await nav.locator("button").allTextContents(), ["Ch\u1ee3 s\u1edbm", "L\u1ecbch m\u1ed9t ng\u00e0y", "Nh\u1eefng vi\u1ec7c c\u00f2n d\u1edf"]);
+    // The caret is at the end, in the last section.
+    await page.waitForFunction(() => document.querySelector('nav [aria-current="true"]')?.textContent?.startsWith("Nh"));
+    // Never over the text: the outline ends left of the column.
+    const [navRight, textLeft] = [await nav.evaluate((n) => n.getBoundingClientRect().right), await page.locator(".cm-content").evaluate((c) => c.getBoundingClientRect().left)];
+    assert.ok(navRight <= textLeft - 24, `outline ends at ${navRight}, text starts at ${textLeft}`);
+    await nav.getByRole("button", { name: "L\u1ecbch m\u1ed9t ng\u00e0y" }).click();
+    await page.waitForFunction(() => document.querySelector('nav [aria-current="true"]')?.textContent?.startsWith("L"));
+    const caretLine = await page.evaluate(() => getSelection().anchorNode?.parentElement?.closest(".cm-line")?.textContent);
+    assert.equal(caretLine, "### L\u1ecbch m\u1ed9t ng\u00e0y");
+    await press(page, "Mod+.");
+    assert.equal(await nav.isVisible(), false, "hidden in focus mode");
+    await press(page, "Mod+.");
+    assert.equal(await nav.isVisible(), true, "focus mode off");
+    await page.locator(".seg button").nth(1).click();
+    assert.equal(await nav.isVisible(), false, "hidden in split");
+    await page.locator(".seg button").nth(2).click();
+    assert.equal(await nav.isVisible(), false, "hidden in preview");
+    await page.locator(".seg button").nth(0).click();
+    // Placed again on the next frame, once the text column is back.
+    await nav.waitFor({ state: "visible", timeout: 2000 }).catch(() => {});
+    const why = await page.evaluate(() => {
+      const n = document.querySelector("nav.outline");
+      return `${n.className} ${getComputedStyle(n).display} left ${n.style.left} text ${document.querySelector(".cm-content").getBoundingClientRect().left} mode ${document.querySelector(".ed").dataset.mode} ${document.querySelector(".ed").className}`;
+    });
+    assert.equal(await nav.isVisible(), true, `back to write: ${why}`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("outline: shown from 1200 px wide, not at 1199; a post without headings says how to add one", async () => {
+  for (const [width, shown] of [[1199, false], [1200, true]]) {
+    const { context, page, problems } = await open({ width });
+    try {
+      const nav = page.getByRole("navigation", { name: tx("admin.editor.outline.title") });
+      await page.waitForTimeout(300);
+      const state = await page.evaluate(() => {
+        const n = document.querySelector("nav.outline");
+        return n && `${n.className} ${getComputedStyle(n).display} left ${n.style.left} text ${document.querySelector(".cm-content").getBoundingClientRect().left} mode ${document.querySelector(".ed").dataset.mode}`;
+      });
+      assert.equal(await nav.isVisible(), shown, `${width} px: ${state}`);
+      if (shown) assert.ok((await nav.textContent()).includes(tx("admin.editor.outline.none")), await nav.textContent());
+      assert.deepEqual(problems, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 for (const linux of [false, true]) {
   test(`shortcuts: headings, lists, quote, code, lines and list indent, each one undoable${linux ? " (Linux)" : ""}`, async () => {
     const { context, page, problems } = await open({ linux });
