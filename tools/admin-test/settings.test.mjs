@@ -924,7 +924,7 @@ test("a refused turn-off lists each pair of posts as links to their edit pages",
   assert.deepEqual([...err.querySelectorAll("a")].map((a) => a.getAttribute("href")), ["/admin/posts/12", "/admin/posts/37", "/admin/posts/40", "/admin/posts/41"]);
   assert.equal(err.querySelector("a").textContent, "Post #12");
   assert.equal(s.$("#set-multilang").getAttribute("aria-invalid"), "true");
-  assert.match(s.$("[role=status]").textContent, /not saved/i);
+  assert.equal(s.$("[role=status]").textContent, "", "the switch is back, nothing is unsaved");
   // Nothing changed on the server, so the switch shows the saved mode (on), not the refused one.
   assert.equal(s.$("#set-multilang").checked, true, "the switch shows what is saved");
   assert.equal(s.save().disabled, true, "nothing left unsaved");
@@ -972,8 +972,17 @@ test("turning on refused as too big says so plainly, and the switch shows the sa
   assert.equal(s.$("#set-site_languages-label").closest(".field").hidden, true, "and the section reads as off");
   assert.match(s.$("#set-multilang-hint").textContent, /^Off:/);
   assert.equal(s.save().disabled, true, "nothing left unsaved");
+  assert.equal(s.$("[role=status]").textContent, "", "no \"not saved\" beside a Save that has nothing to save");
   // The refusal stays shown until the switch is touched again.
   assert.equal(s.$("#set-multilang-err").hidden, false);
+  // Another field refused in the same save stays unsaved: the status says so and Save stays on.
+  const two = await mount({ fail: { multilang: { code: "settings.languages_over_save", status: 429 }, site_per_page: { code: "input.invalid", status: 400 } } });
+  setChecked(two.$("#set-multilang"), true);
+  two.type("site_per_page", "30");
+  await two.submit();
+  assert.equal(two.$("#set-multilang").checked, false);
+  assert.equal(two.$("[role=status]").textContent, "Some changes were not saved.");
+  assert.equal(two.save().disabled, false, "the per-page value is still unsaved");
   const bad = await mount({ fail: { multilang: { code: "settings.multilang_invalid", status: 400, field: "value" } } });
   setChecked(bad.$("#set-multilang"), true);
   await bad.submit();

@@ -620,8 +620,12 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     // The limit changed: today's line follows it.
     if (todo.includes("upload_daily_bytes") && !fields.upload_daily_bytes.err.textContent) showUsage(loadUsage(api));
     if (firstBad) {
-      status.className = "err";
-      status.textContent = t("admin.settings.not_saved");
+      // A refused switch shows its saved mode again; with nothing else left unsaved the field's own
+      // message says it all, and "not saved" next to a disabled Save would read as a contradiction.
+      if (dirty().length > 0) {
+        status.className = "err";
+        status.textContent = t("admin.settings.not_saved");
+      } else status.textContent = "";
       fields[firstBad].input.focus();
     } else {
       status.textContent = t("admin.settings.saved");
