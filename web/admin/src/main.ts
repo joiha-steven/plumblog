@@ -80,7 +80,7 @@ function askPost(id: number | undefined): void {
 /** The site's main language and whether it has a page per language, or undefined when settings cannot be read (the editor then uses the admin's own language and the by-language addresses). */
 async function siteLang(a: Api): Promise<{ lang: string; multilang: boolean } | undefined> {
   const r = await a.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings");
-  if (!r.ok) console.warn(`admin: the site language could not be read: ${r.error.code} (${r.error.status})`);
+  if (!r.ok) console.warn(`admin: settings unread: ${r.error.code} (${r.error.status})`);
   if (!r.ok) return undefined;
   const s = r.value.settings ?? {};
   const v = s["site_lang"];

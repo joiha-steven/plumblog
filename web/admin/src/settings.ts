@@ -259,6 +259,8 @@ function explain(e: ApiError, image = false, key?: Key): string {
     case "settings.languages_over_budget":
       return languagesText(e);
     case "settings.languages_over_save":
+      // A flip has no smaller step to suggest; its numbers are in the system log.
+      if (key === "multilang") return t("admin.settings.err_multilang_over_save");
       return t("admin.settings.err_languages_over_save", {
         reads: (e.estimated_reads ?? 0).toLocaleString(lang()),
         rows: (e.estimated_rows ?? 0).toLocaleString(lang()),
@@ -606,6 +608,12 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       } else {
         setError(key, explain(r.error, key === "site_icon" || key === "site_image", key), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
         firstBad ??= key;
+        // Nothing changed on the server: the switch shows the saved mode again, not the refused one.
+        if (key === "multilang") {
+          cur.multilang = base.multilang;
+          multi.box.checked = base.multilang === BY_LANG;
+          showOthers();
+        }
       }
     }
     saving = false;

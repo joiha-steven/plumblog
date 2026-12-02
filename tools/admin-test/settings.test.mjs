@@ -925,8 +925,10 @@ test("a refused turn-off lists each pair of posts as links to their edit pages",
   assert.equal(err.querySelector("a").textContent, "Post #12");
   assert.equal(s.$("#set-multilang").getAttribute("aria-invalid"), "true");
   assert.match(s.$("[role=status]").textContent, /not saved/i);
-  assert.equal(s.save().disabled, false, "the switch is still unsaved");
-  setChecked(s.$("#set-multilang"), true);
+  // Nothing changed on the server, so the switch shows the saved mode (on), not the refused one.
+  assert.equal(s.$("#set-multilang").checked, true, "the switch shows what is saved");
+  assert.equal(s.save().disabled, true, "nothing left unsaved");
+  setChecked(s.$("#set-multilang"), false);
   assert.equal(s.$("#set-multilang-err").hidden, true, "changing it clears the message");
 });
 
@@ -959,11 +961,19 @@ test("a refused change of main language while off names the main language, not t
   assert.equal(s.$("#set-site_lang-err").querySelectorAll("a").length, 2);
 });
 
-test("too big a rebuild says nothing was saved and to add the languages back one at a time", async () => {
+test("turning on refused as too big says so plainly, and the switch shows the saved mode (off) again", async () => {
   const s = await mount({ fail: { multilang: { code: "settings.languages_over_save", status: 429, estimated_reads: 2400000, limit_reads: 2000000, estimated_rows: 30000, limit_rows: 40000 } } });
   setChecked(s.$("#set-multilang"), true);
+  assert.equal(s.$("#set-site_languages-label").closest(".field").hidden, false, "on shows the other languages");
   await s.submit();
-  assert.match(s.$("#set-multilang-err").textContent, /^Nothing was saved\. .*Add the languages back one at a time/);
+  assert.equal(s.$("#set-multilang-err").textContent, "Not turned on: the site has too many posts to switch on in one save. Nothing changed. If you need it on, ask for help in the plumblog issues.");
+  assert.doesNotMatch(s.$("#set-multilang-err").textContent, /[0-9]/, "the numbers are in the system log, not here");
+  assert.equal(s.$("#set-multilang").checked, false, "the switch shows what is saved");
+  assert.equal(s.$("#set-site_languages-label").closest(".field").hidden, true, "and the section reads as off");
+  assert.match(s.$("#set-multilang-hint").textContent, /^Off:/);
+  assert.equal(s.save().disabled, true, "nothing left unsaved");
+  // The refusal stays shown until the switch is touched again.
+  assert.equal(s.$("#set-multilang-err").hidden, false);
   const bad = await mount({ fail: { multilang: { code: "settings.multilang_invalid", status: 400, field: "value" } } });
   setChecked(bad.$("#set-multilang"), true);
   await bad.submit();

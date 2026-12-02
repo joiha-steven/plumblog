@@ -1142,6 +1142,9 @@ err_languages_over_d1 = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ d�
 err_languages_over_d1_never = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài, khoảng {rows} lần ghi cơ sở dữ liệu, nhiều hơn {limit} lần mà gói miễn phí của Cloudflare cho trong cả một ngày. Hãy chuyển trang sang gói Workers Paid trước."
 err_languages_over_budget = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài, khoảng {rows} lần ghi cơ sở dữ liệu, mà token hay tài khoản này hôm nay chỉ còn {left} trong {limit} lần. Thử lại sau {time} (00:00 UTC), hoặc đăng nhập bằng tài khoản chủ trang để đổi."
 err_languages_over_save = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ dựng lại danh sách bài trong một bước: khoảng {reads} lần đọc và {rows} lần ghi cơ sở dữ liệu, nhiều hơn mức một lần lưu được dùng ({limit_reads} lần đọc, {limit_rows} lần ghi, tức một phần giới hạn một ngày của gói miễn phí Cloudflare). Hãy thêm lại từng ngôn ngữ một, để mỗi lần lưu dựng lại ít hơn. Nếu chỉ một ngôn ngữ mà vẫn bị từ chối, hãy hỏi trợ giúp ở mục issues của plumblog."
+# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
+# numbers are in the system log.
+err_multilang_over_save = "Chưa bật: site có quá nhiều bài để bật trong một lần lưu. Không có gì thay đổi. Nếu cần bật, hãy hỏi trợ giúp ở mục issues của plumblog."
 err_multilang_slug_clash = "Chưa tắt được: các bài này sẽ trùng địa chỉ. Hãy đổi đường dẫn của một bài trong mỗi cặp, rồi thử lại."
 err_lang_slug_clash = "Chưa đổi được ngôn ngữ chính: các bài này sẽ trùng địa chỉ. Hãy đổi đường dẫn của một bài trong mỗi cặp, rồi thử lại."
 err_multilang_invalid = "Hãy chọn một trong hai: tắt đa ngôn ngữ, hoặc liệt kê riêng từng ngôn ngữ."

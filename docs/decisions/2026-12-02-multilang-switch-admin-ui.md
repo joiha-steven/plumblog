@@ -11,7 +11,10 @@ Settings > General > Language (`web/admin/src/settings.ts`), in the same Save as
 - Turning off asks first (the admin's confirm popover); Cancel writes nothing. No count line: the
   settings screen has no post counts per language, and a read for one is not worth it.
 - 409 `settings.multilang_slug_clash`: each pair of post ids is shown as two links to the edit pages
-  (ids only: titles would cost a read per post). Also raised on a main-language change while off.
+  (titled from `clash_posts`, one read by primary key). Also raised on a main-language change while off.
+- A refused `multilang` save puts the switch back to the saved mode: the screen never shows a mode
+  that is not stored. 429 `settings.languages_over_save` on a flip says only that the site is too big
+  to switch in one save and where to ask; the numbers are in the system log.
 - Editor: a new post's language is `site_lang`, read by one `GET /api/v1/settings` beside `me`
   (the frame waits for it with the font, at most 1.5 s; else the admin's language). The admin has
   no per-post language or translation UI, so there is nothing to hide while off. A 409

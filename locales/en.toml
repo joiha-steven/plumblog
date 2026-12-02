@@ -1172,6 +1172,9 @@ err_languages_over_budget = "Nothing was saved. Changing the site's languages re
 # The same when the rebuild would read more database rows ({rows}) than one save may ({limit}):
 # waiting does not help.
 err_languages_over_save = "Nothing was saved. Changing the site's languages rebuilds its post lists in one step: about {reads} database reads and {rows} writes, more than one save may use ({limit_reads} reads, {limit_rows} writes, a share of what Cloudflare's free plan allows in a day). Add the languages back one at a time, so each save rebuilds less. If a single language is still refused, ask for help in the plumblog issues."
+# Turning multiple languages on was refused: the rebuild would pass one save's limits. The
+# numbers are in the system log.
+err_multilang_over_save = "Not turned on: the site has too many posts to switch on in one save. Nothing changed. If you need it on, ask for help in the plumblog issues."
 # Turning multiple languages off, or changing the main language while it is off, was refused:
 # pairs of posts would share one address (shown under it, each linking to its post).
 err_multilang_slug_clash = "Can't turn off yet: these posts would share one address. Change one slug in each pair, then try again."

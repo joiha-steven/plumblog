@@ -63,7 +63,7 @@ async function call(method, key, value, token = OWNER) {
   return { status: res.status, json: raw ? JSON.parse(raw) : null, raw };
 }
 
-/** Runs `fn`; returns its answer and the Worker log lines it produced (wrangler forwards them a moment late). */
+/** Runs `fn`; returns its answer and the Worker log lines it produced (wrangler forwards them a moment late). Every save before a measured one goes through it too, so a late line is never read as the next save's. */
 async function logged(fn, until) {
   const start = w.log().length;
   const out = await fn();
@@ -212,7 +212,7 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
 
 test("the reader follows: off serves the main language only", async () => {
   leave(25_000);
-  assert.equal((await call("PUT", "multilang", "off")).status, 204);
+  assert.equal((await logged(() => call("PUT", "multilang", "off"), /d1\.batch put_setting/)).out.status, 204);
   const vi = await fetch(`${w.url}/vi/`, { redirect: "manual" });
   assert.notEqual(vi.status, 200, "vi is not a home while off");
   assert.equal((await fetch(`${w.url}/`)).status, 200);
@@ -240,12 +240,12 @@ test("the reader follows: off serves the main language only", async () => {
   assert.equal((await call("DELETE", "multilang")).status, 204, "deleting while off is no change");
   assert.equal(stored("multilang"), undefined);
   assert.equal(w.query("SELECT COUNT(*) AS n FROM listing_frozen")[0].n, 2, "no row reads as off: still frozen");
-  assert.equal((await call("PUT", "multilang", "by_lang")).status, 204);
+  assert.equal((await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/)).out.status, 204);
   assert.deepEqual(tables(), built, "the corrupted frozen rows are rebuilt right");
 });
 
 test("turning on again costs what changed while off: the estimate holds D1's rows written and read after 0 edits and after edits to 10% of the posts", async () => {
-  assert.equal((await call("PUT", "multilang", "by_lang")).status, 204);
+  assert.equal((await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/)).out.status, 204);
   built = tables();
   const flip = async (value, what) => {
     if (value === "by_lang") leave(3_000);
@@ -283,7 +283,7 @@ test("turning on again costs what changed while off: the estimate holds D1's row
 });
 
 test("a lost dirty set: when the bound of turning on fits what is left, the diff is not read: the bound is reserved, then settled to the real rows", async () => {
-  assert.equal((await call("PUT", "multilang", "off")).status, 204);
+  assert.equal((await logged(() => call("PUT", "multilang", "off"), /d1\.batch put_setting/)).out.status, 204);
   w.exec("UPDATE posts SET published_at = published_at + 3 WHERE id BETWEEN 401 AND 420; DELETE FROM listing_dirty");
   leave(25_000);
   const { out, log } = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
@@ -301,7 +301,7 @@ test("a lost dirty set: when the bound of turning on fits what is left, the diff
   const day = w.query("SELECT day_rows FROM rate_counts WHERE key = 'write:user:1'")[0].day_rows;
   assert.ok(day < Number(est), `settled to the real rows: ${day} < ${est}`);
   // With 3,000 left the same bound does not fit, so the guard reads the diff.
-  assert.equal((await call("PUT", "multilang", "off")).status, 204);
+  assert.equal((await logged(() => call("PUT", "multilang", "off"), /d1\.batch put_setting/)).out.status, 204);
   w.exec("DELETE FROM listing_dirty");
   leave(3_000);
   const again = await logged(() => call("PUT", "multilang", "by_lang"), /d1\.batch put_setting/);
