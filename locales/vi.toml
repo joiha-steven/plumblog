@@ -1793,6 +1793,10 @@ focus = "Chế độ tập trung"
 sheet = "Phím tắt"
 
 # Jump to heading (Mod-Shift-o)
+[admin.editor.outline]
+title = "Trong bài"
+none = "Chưa có đề mục. Bắt đầu một dòng bằng ## để thêm."
+
 [admin.editor.goal]
 tip = "Đặt mục tiêu số chữ"
 title = "Mục tiêu số chữ cho bài này"

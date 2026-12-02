@@ -58,10 +58,11 @@ const LINUX = new WeakSet();
  * A new post's editor; `problems` collects page errors and console errors. `linux`: the page reports
  * a Linux platform, so a run on a Mac also covers the Ctrl path that CI takes.
  */
-async function open({ width = 1440, height = 900, linux = false } = {}) {
+async function open({ width = 1440, height = 900, linux = false, path = "/admin/posts/new", click = true, init } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, locale: "en-US", timezoneId: "UTC" });
   await context.addCookies([{ name: COOKIE, value: OWNER, domain: "localhost", path: "/", secure: true, httpOnly: true, sameSite: "Lax" }]);
   const page = await context.newPage();
+  if (init) await page.addInitScript(init);
   if (linux) {
     await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "Linux x86_64" }));
     LINUX.add(page);
@@ -69,9 +70,9 @@ async function open({ width = 1440, height = 900, linux = false } = {}) {
   const problems = [];
   page.on("pageerror", (e) => problems.push(`page error: ${e}`));
   page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
-  await page.goto(at("/admin/posts/new"));
+  await page.goto(at(path));
   await page.getByRole("toolbar", { name: tx("admin.editor.toolbar") }).waitFor();
-  await page.locator(".cm-content").click();
+  if (click) await page.locator(".cm-content").click();
   return { context, page, problems };
 }
 
@@ -415,6 +416,170 @@ test("phone: wrapped list and quote lines hang under their text, in any font siz
     const last = await page.locator(".cm-line", { hasText: "LAST" }).evaluate((l) => l.getBoundingClientRect().bottom);
     const bar = await page.locator(".tools").evaluate((t) => t.getBoundingClientRect().top);
     assert.ok(last <= bar, `last line ends at ${last}, the bar starts at ${bar}`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("outline: from 1200 px the post's headings sit in the margin, the current one marked; a click jumps; hidden in focus, split and preview", async () => {
+  const { context, page, problems } = await open();
+  try {
+    const cdp = await context.newCDPSession(page);
+    const body = (n) => Array.from({ length: 8 }, (_, i) => `\u0110o\u1ea1n ${n}.${i} n\u00f3i v\u1ec1 m\u1ed9t bu\u1ed5i s\u00e1ng.`).join("\n\n");
+    await cdp.send("Input.insertText", { text: `## Ch\u1ee3 s\u1edbm\n\n${body(1)}\n\n### L\u1ecbch m\u1ed9t ng\u00e0y\n\n${body(2)}\n\n## Nh\u1eefng vi\u1ec7c c\u00f2n d\u1edf\n\n${body(3)}` });
+    const nav = page.getByRole("navigation", { name: tx("admin.editor.outline.title") });
+    // Headings are read when typing pauses.
+    await nav.locator("button").nth(2).waitFor();
+    assert.deepEqual(await nav.locator("button").allTextContents(), ["Ch\u1ee3 s\u1edbm", "L\u1ecbch m\u1ed9t ng\u00e0y", "Nh\u1eefng vi\u1ec7c c\u00f2n d\u1edf"]);
+    // The caret is at the end, in the last section.
+    await page.waitForFunction(() => document.querySelector('nav [aria-current="true"]')?.textContent?.startsWith("Nh"));
+    // Never over the text: the outline ends left of the column.
+    const [navRight, textLeft] = [await nav.evaluate((n) => n.getBoundingClientRect().right), await page.locator(".cm-content").evaluate((c) => c.getBoundingClientRect().left)];
+    assert.ok(navRight <= textLeft - 24, `outline ends at ${navRight}, text starts at ${textLeft}`);
+    await nav.getByRole("button", { name: "L\u1ecbch m\u1ed9t ng\u00e0y" }).click();
+    await page.waitForFunction(() => document.querySelector('nav [aria-current="true"]')?.textContent?.startsWith("L"));
+    const caretLine = await page.evaluate(() => getSelection().anchorNode?.parentElement?.closest(".cm-line")?.textContent);
+    assert.equal(caretLine, "### L\u1ecbch m\u1ed9t ng\u00e0y");
+    await press(page, "Mod+.");
+    assert.equal(await nav.isVisible(), false, "hidden in focus mode");
+    await press(page, "Mod+.");
+    assert.equal(await nav.isVisible(), true, "focus mode off");
+    await page.locator(".seg button").nth(1).click();
+    assert.equal(await nav.isVisible(), false, "hidden in split");
+    await page.locator(".seg button").nth(2).click();
+    assert.equal(await nav.isVisible(), false, "hidden in preview");
+    await page.locator(".seg button").nth(0).click();
+    // Placed again on the next frame, once the text column is back.
+    await nav.waitFor({ state: "visible", timeout: 2000 }).catch(() => {});
+    const why = await page.evaluate(() => {
+      const n = document.querySelector("nav.outline");
+      return `${n.className} ${getComputedStyle(n).display} left ${n.style.left} text ${document.querySelector(".cm-content").getBoundingClientRect().left} mode ${document.querySelector(".ed").dataset.mode} ${document.querySelector(".ed").className}`;
+    });
+    assert.equal(await nav.isVisible(), true, `back to write: ${why}`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("outline: shown from 1200 px wide, not at 1199; a post without headings says how to add one", async () => {
+  for (const [width, shown] of [[1199, false], [1200, true]]) {
+    const { context, page, problems } = await open({ width });
+    try {
+      const nav = page.getByRole("navigation", { name: tx("admin.editor.outline.title") });
+      await page.waitForTimeout(300);
+      const state = await page.evaluate(() => {
+        const n = document.querySelector("nav.outline");
+        return n && `${n.className} ${getComputedStyle(n).display} left ${n.style.left} text ${document.querySelector(".cm-content").getBoundingClientRect().left} mode ${document.querySelector(".ed").dataset.mode}`;
+      });
+      assert.equal(await nav.isVisible(), shown, `${width} px: ${state}`);
+      if (shown) assert.ok((await nav.textContent()).includes(tx("admin.editor.outline.none")), await nav.textContent());
+      assert.deepEqual(problems, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("outline: a long post's headings are all there soon after it opens, with no typing or scrolling", async () => {
+  const para = "S\u00e1ng nay tr\u1eddi \u0110\u00e0 L\u1ea1t l\u1ea1nh, **s\u01b0\u01a1ng** d\u00e0y, t\u00f4i \u0111i b\u1ed9 ra ch\u1ee3 mua *atis\u00f4* v\u00e0 c\u1ea3i xo\u0103n c\u00f2n \u01b0\u1edbt s\u01b0\u01a1ng s\u1edbm. ";
+  // About 22k words and 140k characters: past what CodeMirror parses ahead of the viewport (100k).
+  const markdown = Array.from({ length: 1100 }, (_, i) => (i % 12 === 0 ? `## Ph\u1ea7n ${i}\n\n` : "") + para).join("\n\n");
+  const headings = markdown.split("\n").filter((l) => l.startsWith("## ")).length;
+  const made = await fetch(at("/api/v1/posts"), {
+    method: "POST",
+    headers: { origin: at(), cookie: `${COOKIE}=${OWNER}`, "content-type": "application/json" },
+    body: JSON.stringify({ lang: "en", slug: "long-outline", title: "Long outline", markdown }),
+  });
+  const body = await made.text();
+  assert.equal(made.status, 201, body);
+  const { context, page, problems } = await open({ path: `/admin/posts/${JSON.parse(body).id}`, click: false });
+  try {
+    const buttons = page.locator("nav.outline button");
+    await buttons.first().waitFor();
+    const counted = await page
+      .waitForFunction((n) => document.querySelectorAll("nav.outline button").length === n, headings, { timeout: 1500 })
+      .then(() => "all")
+      .catch(async () => `${await buttons.count()} of ${headings}`);
+    assert.equal(counted, "all");
+    assert.equal(await buttons.last().textContent(), `Ph\u1ea7n ${1092}`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("outline: a click right after an edit above lands on the heading clicked", async () => {
+  const { context, page, problems } = await open();
+  try {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.insertText", { text: "## A\n\nOne.\n\n## B\n\nTwo." });
+    const nav = page.getByRole("navigation", { name: tx("admin.editor.outline.title") });
+    await nav.locator("button").nth(1).waitFor();
+    const a = await nav.getByRole("button", { name: "A", exact: true }).boundingBox();
+    await press(page, "Mod+Home");
+    // A new heading above, then a click within the pause that rereads the headings.
+    await cdp.send("Input.insertText", { text: "## New\n\n" });
+    await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2);
+    await page.waitForTimeout(100);
+    const caretLine = await page.evaluate(() => getSelection().anchorNode?.parentElement?.closest(".cm-line")?.textContent);
+    assert.equal(caretLine, "## A");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("outline: keyboard focus on an item shows the shared ring, whole inside the outline", async () => {
+  const { context, page, problems } = await open({ width: 1200 });
+  try {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.insertText", { text: "## A\n\nOne.\n\n## B\n\nTwo." });
+    const nav = page.getByRole("navigation", { name: tx("admin.editor.outline.title") });
+    await nav.locator("button").nth(1).waitFor();
+    await page.keyboard.press("Shift");
+    const b = nav.getByRole("button", { name: "B", exact: true });
+    assert.equal(await b.evaluate((el) => (el.focus(), el.matches(":focus-visible"))), true);
+    // The ring fades in (the controls' transition).
+    await page.waitForTimeout(400);
+    const ring = await b.evaluate((b) => {
+      const n = b.closest("nav").getBoundingClientRect();
+      const r = b.getBoundingClientRect();
+      const shadow = getComputedStyle(b).boxShadow;
+      const spread = Math.max(0, ...[...shadow.matchAll(/(\d+(?:\.\d+)?)px(?=,|$)/g)].map((m) => Number(m[1])));
+      return { shadow, spread, room: Math.min(r.left - n.left, n.right - r.right, r.top - n.top, n.bottom - r.bottom) };
+    });
+    assert.ok(ring.spread >= 4, `focus ring: ${ring.shadow}`);
+    assert.ok(ring.room >= ring.spread, `the ring needs ${ring.spread}px inside the outline, has ${ring.room}px`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("outline: leaving the editor stops its resize watch", async () => {
+  // Counts the ResizeObservers still watching an element that holds an outline.
+  const init = () => {
+    const Base = window.ResizeObserver;
+    window.__watching = new Set();
+    window.ResizeObserver = class extends Base {
+      observe(el, o) {
+        window.__watching.add([this, el]);
+        super.observe(el, o);
+      }
+      disconnect() {
+        for (const x of window.__watching) if (x[0] === this) window.__watching.delete(x);
+        super.disconnect();
+      }
+    };
+  };
+  const { context, page, problems } = await open({ init });
+  try {
+    await page.locator("nav.outline").waitFor({ state: "attached" });
+    await page.getByRole("link", { name: tx("admin.nav.posts") }).first().click();
+    await page.locator(".cm-content").waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => [...window.__watching].filter(([, el]) => el.querySelector("nav.outline")).length), 0);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
