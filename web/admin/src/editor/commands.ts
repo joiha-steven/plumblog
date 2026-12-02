@@ -272,12 +272,13 @@ export const listIndent = (view: EditorView, dir: 1 | -1): boolean => {
  * Inserts a block at `from..to` (the typed "/word" when it comes from the menu), on a line of
  * its own, with the cursor `cursor` characters into it.
  */
-export function insertBlock(view: EditorView, text: string, cursor: number, from: number, to: number): void {
+/** Inserts a block at `from..to`, the caret `cursor` into it, selecting `select` characters from there. */
+export function insertBlock(view: EditorView, text: string, cursor: number, from: number, to: number, select = 0): void {
   const line = view.state.doc.lineAt(from);
   const sep = from > line.from && line.text.slice(0, from - line.from).trim() ? "\n\n" : "";
   view.dispatch({
     changes: { from, to, insert: sep + text },
-    selection: { anchor: from + sep.length + cursor },
+    selection: { anchor: from + sep.length + cursor, head: from + sep.length + cursor + select },
     scrollIntoView: true,
   });
   view.focus();

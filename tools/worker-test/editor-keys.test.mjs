@@ -139,6 +139,33 @@ test("typing *, _ or ` over a selection wraps it instead of deleting it; twice m
  */
 const press = (page, keys) => page.keyboard.press(keys.replaceAll("Mod", LINUX.has(page) ? "Control" : "ControlOrMeta"));
 
+test("tables: the toolbar's table has its first heading selected, Tab aligns and moves cell by cell, a new row at the end, the code font", async () => {
+  const { context, page, problems } = await open();
+  try {
+    await page.locator('[data-tool="table"]').click();
+    await page.keyboard.type("S\u00e1ng");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Chi\u1ec1u");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("6");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("7");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("8");
+    await press(page, "Shift+Tab");
+    await press(page, "Shift+Tab");
+    assert.deepEqual((await doc(page)).split("\n"), ["| S\u00e1ng | Chi\u1ec1u |", "| ---- | ----- |", "| 6    | 7     |", "| 8    |       |", ""]);
+    // Shift+Tab twice from the new row's first cell: "7" at the end of the row above, then "6".
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), "6");
+    const fonts = await page.locator(".cm-line.cm-table").evaluateAll((ls) => ls.map((l) => getComputedStyle(l).fontFamily));
+    assert.equal(fonts.length, 4);
+    assert.ok(fonts.every((f) => f === fonts[0] && /mono/i.test(f)), fonts.join(" / "));
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 for (const linux of [false, true]) {
   test(`shortcuts: headings, lists, quote, code, lines and list indent, each one undoable${linux ? " (Linux)" : ""}`, async () => {
     const { context, page, problems } = await open({ linux });
