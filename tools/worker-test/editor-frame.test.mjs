@@ -722,6 +722,51 @@ test("POST /api/preview takes a long Vietnamese post, whose form body is three t
   assert.ok((await res.text()).includes("\u01b0".repeat(1000)));
 });
 
+test("POST /api/preview holds the decoded text to the post cap: 400 KB of ASCII is 413", async () => {
+  const res = await previewPost({ title: "Big", body: "a".repeat(400_000) });
+  assert.equal(res.status, 413);
+  assert.equal((await res.json()).error, "api.body_too_large");
+});
+
+test("POST /api/preview: a read-only token is 403 (every role holds post.write; a token's scope can drop it)", async () => {
+  const made = await api("POST", "/api/auth/tokens", { name: "Preview read", scope: "read" });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const res = await fetch(w.url + "/api/preview", {
+    method: "POST",
+    headers: { authorization: `Bearer ${made.json.token}`, "content-type": "application/x-www-form-urlencoded" },
+    body: previewForm({ title: "x", body: "y" }),
+  });
+  assert.equal(res.status, 403);
+  assert.match(res.headers.get("content-type"), /application\/json/);
+  const writer = await api("POST", "/api/auth/tokens", { name: "Preview writer", scope: "writer" });
+  const ok = await fetch(w.url + "/api/preview", {
+    method: "POST",
+    headers: { authorization: `Bearer ${writer.json.token}`, "content-type": "application/x-www-form-urlencoded" },
+    body: previewForm({ title: "x", body: "y" }),
+  });
+  assert.equal(ok.status, 200);
+});
+
+test("POST /api/preview shows the post's settings as its published page will: excerpt, tags, series, cover, author, date", async () => {
+  const tag = await api("POST", "/api/v1/tags", { slug: "rivers", name: "Rivers" });
+  const series = await api("POST", "/api/v1/series", { slug: "autumn-walks", title: "Autumn walks" });
+  w.exec(`INSERT INTO media (id, r2_key, mime, bytes, width, height, alt, created_at) VALUES (901, 'media/901/cover.png', 'image/png', 10, 1200, 800, 'A ferry', ${T});`);
+  const auto = await previewPost({ title: "Settings", body: "First with $x^2$.\n\nSecond.\n", id: String(ids.preview), excerpt: "", tags: String(tag.json.id), series_id: String(series.json.id), cover_media_id: "901" });
+  assert.equal(auto.status, 200);
+  const html = await auto.text();
+  assert.match(html, /<meta name="plumblog-preview"/);
+  assert.match(html, /First with x\^2\. Second\./, "the automatic excerpt, math kept");
+  assert.match(html, /<a href="\/tag\/rivers" rel="tag">[^<]*Rivers</);
+  assert.match(html, /Autumn walks/);
+  assert.match(html, /\/media\/901\//, "the cover");
+  assert.match(html, /alt="A ferry"/);
+  assert.match(html, new RegExp(OWNER.name), "the byline");
+  const written = await (await previewPost({ title: "Settings", body: "Body.", id: String(ids.preview), excerpt: "Written by hand." })).text();
+  assert.match(written, /Written by hand\./);
+  const bad = await previewPost({ title: "x", body: "y", tags: "999999" });
+  assert.equal(bad.status, 404, "a tag that is gone is a JSON error, never a page without it");
+});
+
 /** A signed-in editor on `slug`, the editor chunk let in. */
 async function openEditor(slug, width = 1440) {
   const held = await heldPage(width);
@@ -782,10 +827,18 @@ test("Preview says so plainly when the render fails, and Try again brings it bac
     await alert.waitFor();
     assert.match(await alert.innerText(), new RegExp(tx("admin.editor.preview_error_title")));
     assert.ok(warned.some((t) => /preview failed: application\/json/.test(t)), warned.join("\n"));
-    await page.unroute("**/api/preview");
+    // Try again that fails again: focus stays on the new note's button, never the page.
+    await page.route("**/api/preview", (route) => route.fulfill({ status: 502, contentType: "text/html", body: "<!doctype html><title>502</title><h1>Bad gateway</h1>" }));
+    const again = page.waitForEvent("console", (m) => /preview failed: text\/html: Bad gateway/.test(m.text()));
     await alert.getByRole("button", { name: tx("admin.state.retry") }).click();
+    await again;
+    await page.locator(".ed-preview [role=alert]").waitFor();
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest(".ed-preview [role=alert]")), true, "focus on the new note's Try again");
+    await page.unroute("**/api/preview");
+    await page.locator(".ed-preview [role=alert]").getByRole("button", { name: tx("admin.state.retry") }).click();
     await previewText(page).getByText("Before the editor.").first().waitFor();
     assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0);
+    assert.equal(await page.evaluate(() => document.activeElement?.className), "pv-frame", "focus moves to the preview, not the page");
   } finally {
     await context.close();
   }

@@ -339,7 +339,17 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const fTitle = field("title");
   const fBody = field("body");
   const fLang = field("lang");
-  const form = h("form", { method: "post", class: "sr", "aria-hidden": "true" }, fTitle, fBody, fLang);
+  // The post's settings, so the preview shows its excerpt, tags, series, cover, author and date.
+  const fId = field("id");
+  const fExcerpt = field("excerpt");
+  const fTags = field("tags");
+  const fSeries = field("series_id");
+  const fCover = field("cover_media_id");
+  const form = h("form", { method: "post", class: "sr", "aria-hidden": "true" }, fTitle, fBody, fLang, fId, fExcerpt, fTags, fSeries, fCover);
+  /** Focus in the note about to go (its Try again): moved to `to`, never dropped to the page. */
+  const keepFocus = (to: HTMLElement) => {
+    if (previewPane.querySelector(":scope > .empty")?.contains(document.activeElement)) to.focus();
+  };
   const pvNote = (k: "offline" | "error") =>
     h(
       "div",
@@ -354,8 +364,13 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     pending = undefined;
     frame?.remove();
     frame = undefined;
+    const focused = previewPane.querySelector(":scope > .empty")?.contains(document.activeElement) ?? false;
+    const n = pvNote(k);
     // The form stays in the pane, so the next preview posts without rebuilding it.
-    previewPane.replaceChildren(form, pvNote(k));
+    previewPane.replaceChildren(form, n);
+    // Try again pressed and failed again: focus goes to the new note's button (the offline note
+    // has none: the pressed mode button), never to the page.
+    if (focused) (n.querySelector("button") ?? modes.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus();
   };
   const loadPreview = () => {
     pending?.remove();
@@ -377,8 +392,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       const y = frame?.contentWindow?.scrollY ?? 0;
       frame?.remove();
       frame = next;
-      for (const n of previewPane.querySelectorAll(":scope > .empty")) n.remove();
       next.hidden = false;
+      keepFocus(next);
+      for (const n of previewPane.querySelectorAll(":scope > .empty")) n.remove();
       next.contentWindow?.scrollTo(0, y);
     };
     next.addEventListener("load", loaded);
@@ -396,6 +412,11 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       fTitle.value = titleIn.value;
       fBody.value = view.state.doc.toString();
       fLang.value = lang;
+      fId.value = pub.id === undefined ? "" : String(pub.id);
+      fExcerpt.value = fields.excerpt;
+      fTags.value = fields.tags.join(",");
+      fSeries.value = fields.series_id === null ? "" : String(fields.series_id);
+      fCover.value = fields.cover_media_id === null ? "" : String(fields.cover_media_id);
       loadPreview();
     }, 350);
   };

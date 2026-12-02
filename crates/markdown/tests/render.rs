@@ -35,6 +35,16 @@ fn headings_never_take_the_pages_own_anchors() {
 }
 
 #[test]
+fn excerpt_keeps_inline_math_as_its_source() {
+    // It was dropped, so "The rule: $a^2 + b^2 = c^2$." read "The rule: ." on cards and feeds.
+    let r = render(
+        "The rule: $a^2 + b^2 = c^2$. And $$x$$ too.\n\n## H $y$\n",
+        Options::default(),
+    );
+    assert_eq!(r.excerpt, "The rule: a^2 + b^2 = c^2. And x too.");
+}
+
+#[test]
 fn excerpt_takes_paragraph_text_only() {
     let src = "## Heading words\n\nFirst *para* with `code`.\n\n```\nnot this\n```\n\n\
                Second para[^1] here.\n\n[^1]: Footnote text.\n";

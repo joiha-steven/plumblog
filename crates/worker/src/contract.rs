@@ -167,16 +167,20 @@ async fn preview(req: &Request, env: &Env) -> Result<Response> {
     let db = crate::pages::db_source(&store);
     let started = worker::Date::now().as_millis();
     let now = i64::try_from(started / 1000).unwrap_or(0);
-    match crate::pages::preview(
-        &db,
-        &db,
-        &field("title"),
-        &field("body"),
-        &field("lang"),
-        now,
-    )
-    .await
-    {
+    let draft = crate::pages::Draft {
+        title: field("title"),
+        markdown: field("body"),
+        lang: field("lang"),
+        excerpt: String::new(),
+        slug: String::new(),
+        is_page: false,
+        published_at: now,
+        tags: Vec::new(),
+        cover: None,
+        series: None,
+        author: None,
+    };
+    match crate::pages::preview(&db, &db, draft).await {
         Ok(html) => {
             let h = worker::Headers::new();
             h.set("content-type", "text/html; charset=utf-8")?;

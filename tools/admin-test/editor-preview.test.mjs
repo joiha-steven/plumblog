@@ -1,4 +1,4 @@
-// The editor's preview tells the rendered page from a failure by its frame's document
+// The editor's preview tells the rendered page (marked by the Worker) from a failure by its frame's document
 // (web/admin/src/editor/preview.ts). The frame itself, posting, cancelling and the notes run in a
 // real browser against the real Worker: tools/worker-test/editor-frame.test.mjs.
 import assert from "node:assert/strict";
@@ -9,10 +9,16 @@ const root = new URL("../../", import.meta.url).pathname;
 const out = await build({ entryPoints: [`${root}web/admin/src/editor/preview.ts`], bundle: true, write: false, format: "esm", platform: "neutral" });
 const { previewProblem } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
-const doc = (contentType, text = "") => ({ contentDocument: { contentType, body: { textContent: text } } });
+const doc = (contentType, text = "", marked = false) => ({
+  contentDocument: { contentType, body: { textContent: text }, querySelector: (sel) => (marked && sel === 'meta[name="plumblog-preview"]' ? {} : null) },
+});
 
-test("the rendered page is no problem", () => {
-  assert.equal(previewProblem(doc("text/html", "A post")), undefined);
+test("the rendered page, marked by the Worker, is no problem", () => {
+  assert.equal(previewProblem(doc("text/html", "A post", true)), undefined);
+});
+
+test("other HTML (a proxy's 502 page) is a problem", () => {
+  assert.match(previewProblem(doc("text/html", "502 Bad Gateway")), /^text\/html: 502 Bad Gateway/);
 });
 
 test("an API error (JSON) is a problem, with its code for the log", () => {

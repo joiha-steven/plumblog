@@ -1,0 +1,1 @@
+- 2026-12-03 The automatic excerpt keeps inline math as its TeX source (it dropped it, so cards, feeds and the post's standfirst read "The rule: ."). Stored excerpts change only when their post is next saved.
