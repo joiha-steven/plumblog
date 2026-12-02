@@ -5,11 +5,11 @@
 
 import { history, indentWithTab, standardKeymap } from "@codemirror/commands";
 import { HighlightStyle, ensureSyntaxTree, syntaxHighlighting, syntaxTree, LanguageSupport } from "@codemirror/language";
-import { deleteMarkupBackward, insertNewlineContinueMarkup, markdownLanguage } from "@codemirror/lang-markdown";
+import { insertNewlineContinueMarkup, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { HIGHLIGHTS, autoPair, deletePairBackward, typeInput } from "./commands";
+import { HIGHLIGHTS, autoPair, backspace, typeInput } from "./commands";
 
 // Only the Markdown language, not `markdown()`: that one also loads HTML, CSS and JS parsers
 // for embedded code, which the bundle budget cannot carry and posts cannot contain.
@@ -346,14 +346,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
         // Enter continues a list or quote; Backspace on an empty pair takes both halves, and at the
         // start of a list item or quote removes its mark.
         { key: "Enter", run: insertNewlineContinueMarkup },
-        {
-          key: "Backspace",
-          run: (v) => {
-            const spec = deletePairBackward(v.state);
-            if (spec) v.dispatch(spec);
-            return !!spec || deleteMarkupBackward(v);
-          },
-        },
+        { key: "Backspace", run: backspace },
         // The standard keys, not defaultKeymap: its code-editor extras (toggle comments, bracket
         // selection) cost bundle size and mean nothing in prose. Moving and copying lines, undo and
         // redo are in keys.ts (historyKeymap would add selection undo on Mod-u and Alt-u, unshown).

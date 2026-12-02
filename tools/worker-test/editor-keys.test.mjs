@@ -157,6 +157,14 @@ test("brackets and quotes: a selection is wrapped, an open closes itself, its cl
     await cdp.send("Input.imeSetComposition", { text: "(", selectionStart: 1, selectionEnd: 1 });
     await cdp.send("Input.insertText", { text: "(" });
     assert.equal(await doc(page), 'Tr\u1eddi "m\u01b0a" (nh\u1eb9) \u01b0 (');
+    // Backspace inside a composition is the input method's, even between an empty pair: the pair
+    // stays, and the composed text is what the input method commits.
+    await page.keyboard.type("(");
+    assert.equal(await doc(page), 'Tr\u1eddi "m\u01b0a" (nh\u1eb9) \u01b0 (()');
+    await cdp.send("Input.imeSetComposition", { text: "a", selectionStart: 1, selectionEnd: 1 });
+    await page.keyboard.press("Backspace");
+    await cdp.send("Input.insertText", { text: "\u0103" });
+    assert.equal(await doc(page), 'Tr\u1eddi "m\u01b0a" (nh\u1eb9) \u01b0 ((\u0103)');
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

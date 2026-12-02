@@ -122,3 +122,43 @@ test("with several selections, all wrap or all pair, or none", () => {
   // One cursor before a word, one at the end: no pair anywhere, so the typing stays as typed.
   assert.equal(m.typeInput(c, 0, 0, "("), null);
 });
+
+/** Types `text` at every cursor, as the browser would: our handler first, else a plain insert at each. */
+function typeAll(state, text) {
+  for (const ch of text) {
+    const r = state.selection.main;
+    const spec = m.typeInput(state, r.from, r.to, ch);
+    state = state.update(spec ?? { ...state.changeByRange((x) => ({ changes: { from: x.from, to: x.to, insert: ch }, range: EditorSelection.cursor(x.from + ch.length) })), userEvent: "input.type" }).state;
+  }
+  return state;
+}
+
+test("with cursors on several lines, each line keeps its own pair: the close steps over on every one", () => {
+  const s = EditorState.create({ doc: "a \nb ", selection: EditorSelection.create([EditorSelection.cursor(2), EditorSelection.cursor(5)]), extensions: [m.autoPair, EditorState.allowMultipleSelections.of(true)] });
+  assert.equal(typeAll(s, "(").doc.toString(), "a ()\nb ()");
+  assert.equal(typeAll(s, "()").doc.toString(), "a ()\nb ()");
+});
+
+test("deleting a close the editor added forgets it: the next ) typed is the writer's own", () => {
+  let s = type(at("(note|)"), "(");
+  assert.equal(show(s), "(note(|))");
+  const r = s.selection.main;
+  s = s.update({ changes: { from: r.head, to: r.head + 1 }, userEvent: "delete.forward" }).state;
+  assert.equal(show(s), "(note(|)");
+  assert.equal(show(type(s, ")")), "(note()|)");
+});
+
+test("a quote after a letter with a combining mark (NFD Vietnamese, as macOS pastes it) stays single", () => {
+  assert.equal(show(type(at("mu\u031b|"), '"')), 'mu\u031b"|');
+});
+
+test("Backspace does nothing of its own while an input method is composing", () => {
+  const state = type(at("|"), "(");
+  const sent = [];
+  const view = { composing: true, state, dispatch: (spec) => sent.push(spec) };
+  assert.equal(m.backspace(view), false);
+  assert.deepEqual(sent, []);
+  view.composing = false;
+  assert.equal(m.backspace(view), true);
+  assert.equal(sent.length, 1);
+});

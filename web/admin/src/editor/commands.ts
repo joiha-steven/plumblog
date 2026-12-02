@@ -1,6 +1,7 @@
 /** Markdown edits the toolbar, bubble, keys and "/" menu share. */
 
 import { EditorSelection, type EditorState, type Line, RangeSet, RangeValue, StateEffect, StateField, type TransactionSpec } from "@codemirror/state";
+import { deleteMarkupBackward } from "@codemirror/lang-markdown";
 import type { EditorView } from "@codemirror/view";
 
 /** Wraps each selection in `open`/`close`, or unwraps it when it already is. */
@@ -71,10 +72,18 @@ export function typeWrap(state: EditorState, from: number, to: number, text: str
 const PAIRS: Record<string, string> = { "(": ")", "{": "}", '"': '"', "`": "`" };
 /** After the caret, where a close can go without landing inside the next word. */
 const PAIR_BEFORE = /^(?:$|[\s)\]}.,;:!?])/;
-const WORD = /[\p{L}\p{N}]/u;
+/** A letter, digit or combining mark (Vietnamese pasted from macOS is decomposed: "u" + U+031B). */
+const WORD = /[\p{L}\p{N}\p{M}]/u;
 
 const addPair = StateEffect.define<number>({ map: (at, ch) => ch.mapPos(at) });
-const closeMark = new (class extends RangeValue {})();
+/**
+ * Covers the close character itself, so deleting it deletes the mark (instead of a point drifting
+ * onto the next character); text typed at either edge stays outside. As CodeMirror's closeBrackets.
+ */
+const closeMark = new (class extends RangeValue {
+  override startSide = 1;
+  override endSide = -1;
+})();
 
 /**
  * Closes this editor added itself, so typing one steps over it and Backspace on an empty pair takes
@@ -85,10 +94,11 @@ export const autoPair = StateField.define<RangeSet<RangeValue>>({
   create: () => RangeSet.empty,
   update(set, tr) {
     set = set.map(tr.changes);
-    for (const e of tr.effects) if (e.is(addPair)) set = set.update({ add: [closeMark.range(e.value)] });
+    for (const e of tr.effects) if (e.is(addPair)) set = set.update({ add: [closeMark.range(e.value, e.value + 1)] });
     if (tr.selection) {
-      const line = tr.state.doc.lineAt(tr.selection.main.head);
-      set = set.update({ filter: (from) => from >= line.from && from <= line.to });
+      // Every cursor's line, not only the main one: several cursors pair on several lines.
+      const lines = tr.selection.ranges.map((r) => tr.state.doc.lineAt(r.head));
+      set = set.update({ filter: (from) => lines.some((l) => from >= l.from && from <= l.to) });
     }
     return set;
   },
@@ -97,8 +107,8 @@ export const autoPair = StateField.define<RangeSet<RangeValue>>({
 /** Whether `at` holds a close this editor added. */
 function added(state: EditorState, at: number): boolean {
   let found = false;
-  state.field(autoPair, false)?.between(at, at, (from) => {
-    if (from === at) found = true;
+  state.field(autoPair, false)?.between(at, at + 1, (from, to) => {
+    if (from === at && to === at + 1) found = true;
   });
   return found;
 }
@@ -386,3 +396,14 @@ export function countWords(text: string): number {
     .split(/\s+/)
     .filter(Boolean).length;
 }
+
+/**
+ * The editor's Backspace: on an empty pair it added, both halves go; at the start of a list item
+ * or quote, the mark goes. Never during IME composition, like every key in keys.ts.
+ */
+export const backspace = (v: EditorView): boolean => {
+  if (v.composing) return false;
+  const spec = deletePairBackward(v.state);
+  if (spec) v.dispatch(spec);
+  return !!spec || deleteMarkupBackward(v);
+};
