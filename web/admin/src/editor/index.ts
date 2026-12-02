@@ -1522,7 +1522,6 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     canUpload: o.upload,
     sync: () => sync,
     offline: o.offline,
-    wide,
     busy: (on) => {
       working = on;
       pubState();

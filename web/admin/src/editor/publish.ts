@@ -42,6 +42,12 @@ export interface PubUi {
   busy?: boolean | undefined;
   /** The post fields' loaded lists and names (fields.ts), kept while the editor is open. */
   fields?: FieldsUi | undefined;
+  /** In the free margin beside the text (non-modal) rather than over it (modal); set while open. */
+  beside?: boolean | undefined;
+  /** Stops following the editor's size and mode; set while open. */
+  unwatch?: (() => void) | undefined;
+  /** Text typed into the tag field but not yet made a tag when the panel closed; back on reopen. */
+  tagDraft?: string | undefined;
 }
 
 export interface PubHost {
@@ -71,7 +77,6 @@ export interface PubHost {
   tagNames: Map<number, string>;
   sync(): Sync | undefined;
   offline(): boolean;
-  wide(): boolean;
   /** A publish step is out: the button is disabled. */
   busy(on: boolean): void;
   /** `pub` changed: redraw the chip, the button and start or stop draft saving. */
@@ -375,7 +380,10 @@ export function closePanel(host: PubHost): void {
   const opener = ui.opener;
   host.root.classList.remove("panel-open");
   host.root.querySelector("[data-panel-btn]")?.setAttribute("aria-pressed", "false");
-  document.documentElement.classList.remove("lock");
+  ui.unwatch?.();
+  ui.unwatch = undefined;
+  ui.beside = undefined;
+  ui.tagDraft = ui.panel?.querySelector<HTMLInputElement>("#pf-tags")?.value || undefined;
   ui.scrim?.remove();
   ui.scrim = undefined;
   ui.draw = undefined;
@@ -393,31 +401,73 @@ function focusables(panel: HTMLElement): HTMLElement[] {
   );
 }
 
+/**
+ * The rightmost column shown (the text, or the preview in split view): its pane's scrollbar width,
+ * which the panel keeps clear of, and the panel's width if it fits in the empty margin right of
+ * the column (the column's own gutter is the gap to the text), else undefined. Measured, not a
+ * breakpoint: the column's width follows the theme's reading size.
+ */
+function room(host: PubHost): { bar: number; width: number | undefined } {
+  const col = [...host.body.querySelectorAll<HTMLElement>(".pane .col")].filter((c) => c.getClientRects().length > 0).at(-1);
+  const pane = col?.closest<HTMLElement>(".pane");
+  if (!col || !pane) return { bar: 0, width: undefined };
+  const css = getComputedStyle(host.root);
+  const px = (name: string) => parseFloat(css.getPropertyValue(name));
+  const bar = pane.offsetWidth - pane.clientWidth;
+  const free = pane.getBoundingClientRect().right - bar - col.getBoundingClientRect().right - px("--sp-8");
+  return { bar, width: free >= px("--drawer-min") ? Math.min(px("--drawer-w"), Math.floor(free)) : undefined };
+}
+
+/**
+ * Puts the open panel beside the text when the margin has room, else over it (a drawer, a sheet
+ * on phones). Either way the text never moves. Over it, it is a modal dialog with a scrim that
+ * closes it; beside it, part of the page.
+ */
+function place(host: PubHost): void {
+  const { ui } = host;
+  const panel = ui.panel;
+  if (!panel) return;
+  const { bar, width } = room(host);
+  const beside = width !== undefined;
+  panel.style.setProperty("--bar", `${bar}px`);
+  panel.style.setProperty("--beside-w", `${width ?? 0}px`);
+  if (ui.beside === beside) return;
+  ui.beside = beside;
+  panel.classList.toggle("beside", beside);
+  panel.setAttribute("role", beside ? "complementary" : "dialog");
+  if (beside) panel.removeAttribute("aria-modal");
+  else panel.setAttribute("aria-modal", "true");
+  if (beside) {
+    ui.scrim?.remove();
+    ui.scrim = undefined;
+  } else if (!ui.scrim) {
+    ui.scrim = h("div", { class: "scrim", onclick: () => closePanel(host) });
+    host.root.append(ui.scrim);
+  }
+}
+
 /** Opens the panel (it stays open if it is); `time` puts the cursor in the time field. */
 export function openPanel(host: PubHost, time = false): void {
   const { pub, ui } = host;
   if (!ui.panel) {
-    // Beside the text it is part of the page; over it (with the scrim) it is a modal dialog:
-    // focus stays inside, the page behind does not scroll, and every way out returns focus.
-    const modal = !host.wide();
     ui.opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined;
-    ui.panel = modal
-      ? h("div", { class: "panel", role: "dialog", "aria-modal": "true", "aria-labelledby": "pub-panel-title" })
-      : h("aside", { class: "panel", "aria-labelledby": "pub-panel-title" });
+    ui.panel = h("div", { class: "panel", "aria-labelledby": "pub-panel-title" });
     host.body.append(ui.panel);
     host.root.classList.add("panel-open");
     host.root.querySelector("[data-panel-btn]")?.setAttribute("aria-pressed", "true");
-    if (modal) {
-      ui.scrim = h("div", { class: "scrim", onclick: () => closePanel(host) });
-      host.root.append(ui.scrim);
-      document.documentElement.classList.add("lock");
-    }
+    place(host);
+    // The window resized or the view changed (write, split, preview): beside or over follows.
+    const sized = new ResizeObserver(() => place(host));
+    sized.observe(host.body);
+    const moded = new MutationObserver(() => place(host));
+    moded.observe(host.root, { attributes: true, attributeFilter: ["data-mode"] });
+    ui.unwatch = () => (sized.disconnect(), moded.disconnect());
     const panel = ui.panel;
     panel.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
         closePanel(host);
-      } else if (e.key === "Tab" && modal) {
+      } else if (e.key === "Tab" && !ui.beside) {
         const keys = focusables(panel);
         const first = keys[0];
         const last = keys[keys.length - 1];
@@ -563,4 +613,7 @@ function draw(host: PubHost): void {
           ),
     ),
   );
+  const tags = panel.querySelector<HTMLInputElement>("#pf-tags");
+  if (tags && ui.tagDraft) tags.value = ui.tagDraft;
+  ui.tagDraft = undefined;
 }
