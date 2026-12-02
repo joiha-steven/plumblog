@@ -1,7 +1,39 @@
 # Work log
 
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
-file in `docs/decisions/`, the detail in the PR or issue. Update it when a work session ends.
+file in `docs/decisions/`, the detail in the PR or issue. The PM writes it once a day; feature PRs never touch it.
+
+## 2026-12-02
+
+Done:
+- **Multiple languages switch (#303).** Settings > Language: `multilang` off or `by_lang`. Off,
+  the site has one language and no switcher; turning it on or off asks first and says what the
+  reader will see. Concurrent saves with the switch off can clash on a slug: #304.
+- **Final UI review after the redesign.** Every reader page and admin screen at 320 to 1440 px,
+  light and dark, en and vi. 13 findings, all fixed:
+  - Reader (#305): callouts styled, the theme toggle centred, list pictures above the text on
+    phones, the gap where comments are closed, 44 px controls on touch.
+  - Admin (#306, #307): equal bottom nav with a label-sized highlight, opaque popovers while they
+    animate, skeletons visible in dark mode, sidebar on a 12 px inset, system log filters wrap,
+    the toast no longer shifts the page, the find panel fits a phone.
+  - Lessons went into the `ui-review` skill (#310).
+- **Editor, plan A to D.**
+  - Shortcuts in one table with a sheet (Mod-/), find and replace (#294).
+  - Brackets and quotes wrap a selection and close themselves, IME-safe (#308).
+  - Tidy on save: trailing spaces always, a list's bullets on Mod+S (#309).
+  - Tables: Tab between cells, columns aligned in the code font, wide characters counted (#311).
+  - Markdown marks fade off the caret's lines; an editor load budget of 175 KiB gzip (#312).
+  - Focus mode keeps the title lit; wrapped list and quote lines hang under their text (#313).
+  - The post's outline in the margin from 1200 px, no layout shift (#314).
+  - A word goal per post, stored with the post (migration 0023, #315).
+- **Demo.** Runs main 1583697a; migrations 0019 to 0023 applied; smoke check clean.
+
+Open:
+- #302 two tests that fail only on a busy machine; #304 slug clash on concurrent saves with
+  multilang off; #286 non-image uploads; #251 draft saves write too many rows; #229 admin speed
+  on phones; #274, #269.
+- `guides/theme.md` lacks a section on the spring options `list_layout`, `width`, `list_images`.
+- The `every_page_renders_list_images` timing guard flaked once on CI (#305); no issue yet.
 
 ## 2026-12-01
 
@@ -66,6 +98,17 @@ Done:
   token refused for good (unknown, revoked, expired) for a minute, by its hash. A valid token and a
   disabled user's token are never remembered, so revoking and re-enabling take effect at once.
   Many different made-up tokens still cost one read each.
+- Also merged that day:
+  - Spring tags as pills, the series line in the post meta (#295); related posts and pager like
+    the list, flat page links (#298).
+  - `list_images` finally shows covers in lists (#299); a Post list option with large and small
+    card grids (#300).
+  - Plugin picker chips when it wraps (#284).
+  - Bundled `custom-css` and `custom-html` plugins, off and empty by default (#292).
+  - CI: Worker tests in three shards balanced on measured time (#293); the comments D1-count test
+    reads its own post's log line (#296).
+  - The commit hook runs `scripts/check --fast`; the full suite runs in CI (#301).
+  - Skills `ui-review`, `migration-drill`, `pm-review`; the work log is written by the PM only (#297).
 - Open follow-ups:
   - Part 4: the read API (`GET /api/v1/stats`), the nightly rollup and the admin screen.
   - The drill in the `throwaway-site` skill: STATS on real Cloudflare, a real read-only token.
