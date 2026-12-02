@@ -763,6 +763,13 @@ test("POST /api/preview shows the post's settings as its published page will: ex
   assert.match(html, new RegExp(OWNER.name), "the byline");
   const written = await (await previewPost({ title: "Settings", body: "Body.", id: String(ids.preview), excerpt: "Written by hand." })).text();
   assert.match(written, /Written by hand\./);
+  // Repeats are one tag, read once; past one query's worth of ids it is refused before any read.
+  const repeated = await previewPost({ title: "x", body: "y", tags: Array(5000).fill(tag.json.id).join(",") });
+  assert.equal(repeated.status, 200);
+  assert.equal((await repeated.text()).match(/rel="tag"/g).length, 1);
+  const many = await previewPost({ title: "x", body: "y", tags: Array.from({ length: 91 }, (_, i) => i + 1).join(",") });
+  assert.equal(many.status, 400);
+  assert.equal((await many.json()).field, "tags");
   const bad = await previewPost({ title: "x", body: "y", tags: "999999" });
   assert.equal(bad.status, 404, "a tag that is gone is a JSON error, never a page without it");
 });

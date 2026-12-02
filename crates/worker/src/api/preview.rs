@@ -4,7 +4,9 @@
 
 use plumblog_model::api::MAX_POST_BODY;
 use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, SeriesId, TagId};
-use plumblog_store::{MediaStore, PostKind, PostStore, ReaderCover, TaxonomyStore, UserStore};
+use plumblog_store::{
+    MediaStore, PostKind, PostStore, ReaderCover, TAGS_BY_IDS_MAX, TaxonomyStore, UserStore,
+};
 use worker::url::form_urlencoded;
 
 use crate::pages::{Draft, source};
@@ -104,6 +106,42 @@ fn id_of(field: &'static str, v: &str) -> Result<Option<i64>> {
     })
 }
 
+/// The `tags` field: ids, duplicates dropped, read in one query and kept in the form's order.
+/// A post has no tag cap of its own, so the preview takes as many as one query reads
+/// ([`TAGS_BY_IDS_MAX`]): more is 400, a missing one 404.
+async fn tags(ctx: &Ctx, field: &str) -> Result<Vec<source::Tag>> {
+    let mut ids: Vec<TagId> = Vec::new();
+    for t in field.split(',').filter(|t| !t.trim().is_empty()) {
+        if let Some(id) = id_of("tags", t)?.map(TagId)
+            && !ids.contains(&id)
+        {
+            if ids.len() == TAGS_BY_IDS_MAX {
+                let mut e = Error::new(
+                    ErrorCode::InvalidInput,
+                    format!("tags: more than {TAGS_BY_IDS_MAX}"),
+                );
+                e.field = Some("tags".to_owned());
+                return Err(e);
+            }
+            ids.push(id);
+        }
+    }
+    let found = ctx.store.tags_by_ids(&ids).await?;
+    ids.iter()
+        .map(|id| {
+            found
+                .iter()
+                .find(|t| t.id == *id)
+                .map(|t| source::Tag {
+                    id: t.id,
+                    slug: t.slug.clone(),
+                    name: t.name.clone(),
+                })
+                .ok_or_else(|| Error::new(ErrorCode::NotFound, format!("tag {} not found", id.0)))
+        })
+        .collect()
+}
+
 /// The form's ids read from the store, as the post page will show them.
 async fn draft(ctx: &Ctx, me: &plumblog_store::User, f: Form) -> Result<Draft> {
     let store = &ctx.store;
@@ -124,18 +162,7 @@ async fn draft(ctx: &Ctx, me: &plumblog_store::User, f: Form) -> Result<Draft> {
         .and_then(|p| p.published_at)
         .unwrap_or(ctx.now)
         .div_euclid(1000);
-    let mut tags = Vec::new();
-    for t in f.tags.split(',').filter(|t| !t.trim().is_empty()) {
-        let Some(id) = id_of("tags", t)? else {
-            continue;
-        };
-        let tag = store.get_tag(TagId(id)).await?;
-        tags.push(source::Tag {
-            id: tag.id,
-            slug: tag.slug,
-            name: tag.name,
-        });
-    }
+    let tags = tags(ctx, &f.tags).await?;
     let series = match id_of("series_id", &f.series_id)? {
         Some(id) => {
             let s = store.get_series(SeriesId(id)).await?;

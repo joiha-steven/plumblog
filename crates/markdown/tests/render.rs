@@ -38,10 +38,24 @@ fn headings_never_take_the_pages_own_anchors() {
 fn excerpt_keeps_inline_math_as_its_source() {
     // It was dropped, so "The rule: $a^2 + b^2 = c^2$." read "The rule: ." on cards and feeds.
     let r = render(
-        "The rule: $a^2 + b^2 = c^2$. And $$x$$ too.\n\n## H $y$\n",
+        "The rule: $a^2 + b^2 = c^2$. And $\\text{e\u{301}}$ too.\n\n## H $y$\n",
         Options::default(),
     );
-    assert_eq!(r.excerpt, "The rule: a^2 + b^2 = c^2. And x too.");
+    // Decomposed input is composed, as for prose.
+    assert_eq!(
+        r.excerpt,
+        "The rule: a^2 + b^2 = c^2. And \\text{\u{e9}} too."
+    );
+}
+
+#[test]
+fn excerpt_leaves_display_math_out() {
+    // A post opening with an aligned block: no `\\` or `&` in descriptions and feeds.
+    let r = render(
+        "$$\n\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}\n$$\n\nThen $$x$$ prose.\n",
+        Options::default(),
+    );
+    assert_eq!(r.excerpt, "Then prose.");
 }
 
 #[test]
