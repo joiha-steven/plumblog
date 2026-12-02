@@ -82,6 +82,10 @@
 .cm-line.cm-imgsrc { font-size: var(--w-source); color: var(--mark); }
 .cm-imgsrc .cm-link, .cm-imgsrc .cm-url, .cm-imgsrc .cm-mk { color: var(--mark) !important; text-decoration: none; font-size: inherit; }
 .cm-mk { color: var(--mark) !important; font-weight: var(--fw-regular) !important; font-style: normal !important; }
+/* Off the caret's lines marks fade, by color only so nothing moves (table columns stay put). Never on
+   a highlight or a find match, where the faint color would drop under 3:1 (check-admin-contrast). */
+.cm-line:not(.cm-lit) .cm-mk, .cm-line:not(.cm-lit) .cm-url { color: var(--mark-faint) !important; }
+.cm-line:not(.cm-lit) :is(.cm-hl, .cm-searchMatch) :is(.cm-mk, .cm-url) { color: var(--ink-text) !important; }
 .cm-em { font-style: italic; }
 .cm-strong { font-weight: var(--fw-title); }
 .cm-strike { text-decoration: line-through; text-decoration-color: var(--mark); }
