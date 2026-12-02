@@ -7,6 +7,7 @@
  */
 
 import { redo, undo } from "@codemirror/commands";
+import { Annotation, Transaction } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { type Api, type MediaItem, type Result, session } from "../api/client";
 import type { Post } from "../api/model.gen";
@@ -25,6 +26,7 @@ import { libraryContent } from "./library";
 import { mdAlt, mdUrl } from "./md-text";
 import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey } from "./drafts";
 import { draftFields, draftText, startState } from "./start";
+import { tidyChanges } from "./tidy";
 import { type Fields, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fieldsOf, sameText, textOf } from "./meta";
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
@@ -99,6 +101,8 @@ const TOOLS: Tool[][] = [
 /** The largest picture taken as is: bigger ones are almost always a mistake (a raw camera
  * file, a scan) and would take minutes on a phone connection. */
 const MAX_PICTURE = 20 * 1024 * 1024;
+/** Marks the tidy a save makes (tidy.ts), so it does not count as an edit. */
+const tidied = Annotation.define<boolean>();
 const SHOW_CLASS: Record<Show, string> = { all: "", wide: " wide-only", mid: " wide-only mid", menu: " menu-only" };
 
 const toolName = (id: string): string =>
@@ -416,8 +420,17 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     const m = diffFields(fields, st.server?.[2] ?? NO_FIELDS);
     return Object.keys(m).length ? m : undefined;
   };
+  /**
+   * Where the writer is typing (tidy.ts leaves those lines), focused or not: a switch of tab or
+   * app takes the focus between a space and the next word, and saves on the way out.
+   */
+  const typingAt = (): number[] => view.state.selection.ranges.map((r) => r.head);
   const snapshot = (): Omit<Draft, "rev"> => ({ title: titleIn.value, body: view.state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now(), meta: metaNow() });
   const saveNow = async (): Promise<SaveResult> => {
+    // Trailing spaces go first (tidy.ts), so this save carries it: never on the line being typed,
+    // never during IME composition, and not an undo step of its own.
+    const tidy = view.composing ? [] : tidyChanges(view.state, typingAt(), false);
+    if (tidy.length) view.dispatch({ changes: tidy, annotations: [tidied.of(true), Transaction.addToHistory.of(false)] });
     const mark = edits;
     // `unsaved` stays true while this write waits behind a draft move (st.q): a page hidden
     // meanwhile still puts the keys in its own copy (leaving, putNow).
@@ -997,7 +1010,12 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     // Called only after the screen is drawn, so the functions below are all defined by then.
     shortcuts: editorKeys({
       link: (v) => linkPrompt(v),
-      save: () => void flush(),
+      save: () => {
+        // Mod-s also evens a list's bullets: an edit of its own, so one undo takes it back.
+        const tidy = view.composing ? [] : tidyChanges(view.state, typingAt(), true);
+        if (tidy.length) view.dispatch({ changes: tidy, userEvent: "input.tidy" });
+        void flush();
+      },
       publish: () => {
         if (!pubBtn.disabled) pubBtn.click();
       },
@@ -1016,7 +1034,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       sheet: () => openSheet(),
     }),
     update(u: ViewUpdate) {
-      if (u.docChanged) {
+      // A tidy is part of the save that made it, not an edit that needs another.
+      if (u.docChanged && !u.transactions.every((tr) => tr.annotation(tidied))) {
         dirty();
         count();
         const typed = u.transactions.some((tr) => tr.isUserEvent("input"));
