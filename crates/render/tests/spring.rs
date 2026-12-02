@@ -555,6 +555,56 @@ fn highlighter_loads_only_on_posts_with_code() {
 }
 
 #[test]
+fn callout_labels_are_css_strings_on_posts_with_alerts_only() {
+    // A label with every character HTML escaping would get wrong inside <style>.
+    let files: Vec<(String, String)> = theme_files()
+        .into_iter()
+        .map(|(k, v)| {
+            let v = if k == "locales/en.toml" {
+                v.replacen(
+                    "note = \"Note\"",
+                    r#"note = "Q&A \"x\" </style> \\ Don't""#,
+                    1,
+                )
+            } else {
+                v
+            };
+            (k, v)
+        })
+        .collect();
+    let theme = load(&files, &BTreeMap::new());
+    let mut p = post("x", "X", 0, false);
+    let render = |p: &Post| {
+        theme
+            .render(
+                &site(),
+                &page("en"),
+                &Body::Post {
+                    post: p,
+                    prev: None,
+                    next: None,
+                    comments: None,
+                },
+            )
+            .unwrap()
+    };
+    assert!(!render(&p).contains("--l-callout-note:"));
+    p.body.html = "<div class=\"callout\" data-kind=\"note\" role=\"note\"><p>x</p></div>".into();
+    let html = render(&p);
+    assert!(
+        html.contains(r#"--l-callout-note:"Q\26 A \"x\" \3c /style\3e  \\ Don't";"#),
+        "{}",
+        &html[html.find("--l-callout-note:").unwrap()..][..80]
+    );
+    assert!(html.contains(r#"--l-callout-tip:"Tip";"#));
+    assert_eq!(
+        html.matches("</style>").count(),
+        2,
+        "the label never closes the element"
+    );
+}
+
+#[test]
 fn post_flags_reach_templates() {
     let files = theme_files();
     let default = runtime(files.iter().map(|(a, b)| (a, b)));

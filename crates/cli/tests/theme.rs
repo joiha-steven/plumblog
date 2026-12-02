@@ -263,6 +263,29 @@ fn check_flags_low_contrast_in_either_mode() {
 }
 
 #[test]
+fn check_flags_a_callout_color_that_cannot_be_read_on_surface() {
+    let (_t, dir) = fresh_theme("t");
+    edit(&dir, "theme.toml", |s| {
+        let (head, dark) = s.split_once("[colors.dark]").unwrap();
+        format!(
+            "{head}[colors.dark]{}",
+            dark.replacen(
+                "callout-caution = \"#f4a39b\"",
+                "callout-caution = \"#5a2020\"",
+                1
+            )
+        )
+    });
+    let f = findings(&dir);
+    assert!(
+        f.iter().any(|x| x.kind == Kind::ThemeContrast
+            && x.args.contains(&("fg", "callout-caution".to_owned()))
+            && x.args.contains(&("bg", "surface".to_owned()))),
+        "{f:?}"
+    );
+}
+
+#[test]
 fn check_flags_a_highlighter_color_text_cannot_be_read_on() {
     let (_t, dir) = fresh_theme("t");
     edit(&dir, "theme.toml", |s| {

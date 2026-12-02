@@ -109,7 +109,7 @@ img { max-width: 100%; height: auto; }
 .icon-btn[aria-expanded="true"], .menu[open] > .icon-btn { color: var(--c-accent); background: var(--c-field); box-shadow: var(--pressed); }
 .icon-btn svg { width: 1.25rem; height: 1.25rem; } /* one fixed size, whatever the text size around it */
 .toggle { display: none; } /* needs JS */
-.js .toggle { display: inline-flex; }
+.js .toggle { display: inline-grid; } /* centred like every icon button */
 .toggle .moon, [data-theme="dark"] .toggle .sun { display: none; }
 [data-theme="dark"] .toggle .moon { display: block; }
 @media (prefers-color-scheme: dark) {
@@ -187,6 +187,16 @@ a:hover { color: var(--c-accent); text-decoration-color: var(--c-accent); }
 
 blockquote { padding-left: 1.2em; border-left: 2px solid var(--c-text); }
 blockquote > :last-child { margin-bottom: 0; }
+/* Alerts (renderer: div.callout[data-kind]): a bar and a label in the kind's color on the code
+   surface (callout-* tokens, checked >= 4.5:1 there); the label text comes from post.html. */
+.callout { --k: var(--c-callout-note); --label: var(--l-callout-note, none); margin: 0 0 var(--space); padding: var(--s-3) var(--s-4); border-inline-start: 3px solid var(--k); border-start-end-radius: var(--r-item); border-end-end-radius: var(--r-item); background: var(--c-surface); }
+.callout[data-kind="tip"] { --k: var(--c-callout-tip); --label: var(--l-callout-tip, none); }
+.callout[data-kind="important"] { --k: var(--c-callout-important); --label: var(--l-callout-important, none); }
+.callout[data-kind="warning"] { --k: var(--c-callout-warning); --label: var(--l-callout-warning, none); }
+.callout[data-kind="caution"] { --k: var(--c-callout-caution); --label: var(--l-callout-caution, none); }
+.callout::before { content: var(--label); display: block; margin-bottom: var(--s-1); font: var(--w-strong) var(--t-sm)/1.5 var(--font); color: var(--k); }
+.callout > :last-child { margin-bottom: 0; }
+.callout :not(pre) > code, .callout pre, .callout .code { background: var(--c-bg); } /* the surface is taken: code steps to the page color */
 
 /* Section break: a short centered rule. */
 hr { border: 0; height: 1px; margin: 2.6em auto; width: 4em; background: var(--c-text-2); }
@@ -333,7 +343,9 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .live-foot a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .live-note { margin: 0; padding: var(--s-4); font-size: var(--t-sm); color: var(--c-text-2); }
 @media (max-width: 36rem) {
-  .search-panel { top: var(--s-3); } /* phones: over the header itself, where the thumb already is */
+  /* Phones: over the header itself, where the thumb already is, centred on the 4rem row so it
+     covers the search button and its shadow whole (panel: field tap + s-2, 1px borders). */
+  .search-panel { top: calc((4rem - var(--tap) - var(--s-2)) / 2 - 1px); }
   .live-list a { flex-direction: column; gap: 0; }
 }
 
@@ -362,6 +374,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .comment-body > :first-child { margin-top: 0; }
 .comment-body > :last-child { margin-bottom: 0; }
 .comments-empty { color: var(--c-text-2); }
+.comment-list ~ .comments-empty { margin: var(--gap-sub) 0 0; } /* after the list: the gap between comments */
 .comment-form { display: grid; gap: 1em; margin-top: var(--gap-sub); }
 /* Turnstile fills this once the reader starts writing; its box (65px, flexible width) is
    reserved up front so nothing below it moves. Without JS or a site key it takes no space. */

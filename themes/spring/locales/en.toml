@@ -38,6 +38,14 @@ show_note = "Show note {n}"
 # reader: author
 by = "By"
 
+[callout]
+# The label over a GitHub alert (> [!NOTE] ...) in a post.
+note = "Note"
+tip = "Tip"
+important = "Important"
+warning = "Warning"
+caution = "Caution"
+
 [search]
 placeholder = "Search posts"
 close = "Close search"

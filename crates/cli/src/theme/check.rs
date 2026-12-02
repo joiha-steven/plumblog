@@ -238,7 +238,7 @@ fn pairs(palette: &BTreeMap<String, String>) -> Vec<(String, String)> {
     v.extend(
         palette
             .keys()
-            .filter(|k| k.starts_with("syn-"))
+            .filter(|k| k.starts_with("syn-") || k.starts_with("callout-"))
             .map(|k| (k.clone(), "surface".to_owned())),
     );
     // Highlighter colors are optional (browsers draw `mark` themselves); text sits on them,

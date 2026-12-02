@@ -121,6 +121,8 @@ default = true
 # Contrast on bg: text >= 7:1; text-2 and accent >= 4.5:1. Syntax colors >= 4.5:1 on surface.
 # mark-*: the three highlighter colors behind text (`text` and `accent` on each >= 4.5:1); each style
 # draws them.
+# callout-*: the bar and label of each alert kind (note, tip, important, warning, caution), drawn on
+# surface, so >= 4.5:1 on surface.
 # Neutrals lean slightly toward the plum accent so greys read as chosen, not default.
 [colors.light]
 bg = "#ffffff"
@@ -149,6 +151,11 @@ syn-punct = "#685f66"
 mark-yellow = "#fff0a3"
 mark-green = "#c9f2c7"
 mark-pink = "#ffd1e8"
+callout-note = "#2556a0"
+callout-tip = "#2c6e46"
+callout-important = "#6340a8"
+callout-warning = "#9a4a0a"
+callout-caution = "#b3261e"
 
 [colors.dark]
 bg = "#151215"
@@ -175,3 +182,8 @@ syn-punct = "#a59aa2"
 mark-yellow = "#5c3f0c"
 mark-green = "#1f4a2c"
 mark-pink = "#5a2448"
+callout-note = "#94b9f2"
+callout-tip = "#9fd4ad"
+callout-important = "#c7adf2"
+callout-warning = "#f0b878"
+callout-caution = "#f4a39b"

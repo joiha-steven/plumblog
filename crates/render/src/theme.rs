@@ -1490,6 +1490,34 @@ fn partial_env(
 }
 
 /// `t`, `asset` and `slot`, the functions every template may call.
+/// `s` as a quoted CSS string, safe inside `<style>` (filter `css_string`): text a template
+/// puts in CSS, such as a translated label for `content`. HTML escaping is wrong there (the
+/// entities show as written), so quotes and backslashes get CSS escapes, and `<`, `>` and `&`
+/// hex escapes, so no `</style>` can close the element early.
+pub(crate) fn css_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '<' | '>' | '&' => hex_escape(&mut out, c),
+            c if c.is_control() => hex_escape(&mut out, c),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A CSS hex escape, `\3c ` for `<`; the space ends it, so a following hex digit stays text.
+fn hex_escape(out: &mut String, c: char) {
+    use std::fmt::Write as _;
+    let _ = write!(out, "\\{:x} ", c as u32);
+}
+
 fn add_functions(
     env: &mut Environment<'static>,
     theme_catalogs: Arc<Catalogs>,
@@ -1503,6 +1531,9 @@ fn add_functions(
             translate(state, &theme_catalogs, key, &kwargs)
         },
     );
+    env.add_filter("css_string", |s: &str| {
+        Value::from_safe_string(css_string(s))
+    });
     // Templates link theme files that only some pages need (the code highlighter) by name.
     let assets_base = assets_url.to_owned();
     env.add_function(
