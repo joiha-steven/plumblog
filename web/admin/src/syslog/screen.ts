@@ -312,6 +312,6 @@ export function mountSyslog({ find, body, api, nav }: Mount): void {
   });
 
   sync();
-  body.replaceChildren(h("div", { class: "settings" }, nav, h("div", { class: "settings-main" }, h("div", { class: "filters inset" }, level, kind, range), results)));
+  body.replaceChildren(h("div", { class: "settings" }, nav, h("div", { class: "settings-main" }, h("div", { class: "filters inset wrap" }, level, kind, range), results)));
   results.replaceChildren(entryList(api, filters, clear));
 }

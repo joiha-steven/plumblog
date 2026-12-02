@@ -14,7 +14,7 @@
   --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --read: "Inter", Inter-fallback, -apple-system, "Segoe UI", system-ui, sans-serif;
-  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
+  --fs-10: 10px; --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-title: 650;
   /* Room a hint keeps before its text arrives, so nothing below moves: three lines on phones, two wider, never less than a control (Try again). */
   --hint-hold: max(2lh, var(--ctl)); --hint-hold-narrow: max(3lh, var(--ctl));
@@ -41,6 +41,7 @@
   --type-caption: var(--fw-semibold) var(--fs-12)/var(--lh-snug) var(--ui);
   --type-micro: var(--fw-semibold) var(--fs-11)/var(--lh-1) var(--ui);
   --type-bar: var(--fw-medium) var(--fs-11)/var(--lh-1) var(--ui);
+  --type-bar-sm: var(--fw-medium) var(--fs-10)/var(--lh-1) var(--ui);
   --type-mono: var(--fw-regular) var(--fs-12)/var(--lh-snug) var(--mono);
   --type-field: var(--fw-regular) var(--fs-14)/var(--lh-snug) var(--ui);
   /* A field value in mono (a link): the field's size, so every value in a form reads at one size. */
@@ -104,7 +105,7 @@
 
   /* Stacking, lowest to highest. */
   --z-sticky-in: 2; --z-sticky: 3; --z-tools: 5; --z-bar: 10; --z-editor: 20; --z-tools-phone: 25;
-  --z-bubble: 30; --z-scrim: 40; --z-drawer: 45; --z-safe: 50; --z-pop: 60; --z-viewer: 65; --z-toast: 70;
+  --z-under: -1; --z-bubble: 30; --z-scrim: 40; --z-drawer: 45; --z-safe: 50; --z-pop: 60; --z-viewer: 65; --z-toast: 70;
 
   /* Overlay strengths for hover / press tints. */
   --a-hover: .06; --a-press: .08; --a-faint: .14; --a-dim: .3; --a-off: .4; --a-quiet: .6;

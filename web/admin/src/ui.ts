@@ -96,8 +96,8 @@ export function loadingRows(n = 5): HTMLElement {
   const rows = Array.from({ length: n }, (_, i) => {
     const title = h("div", { class: "skel" });
     title.style.width = widths[i % widths.length] ?? "50%";
+    // The excerpt line runs the full row, so the placeholder fills the content width like the list it stands for.
     const line = h("div", { class: "skel sm" });
-    line.style.width = "72%";
     return h("div", { class: "row", "aria-hidden": "true" }, h("div", { class: "row-main" }, title, line));
   });
   return h(
@@ -212,6 +212,10 @@ export function toast(text: string, ms = 2600, link?: { text: string; href: stri
   document.querySelector(".toast")?.remove();
   clearTimeout(toastTimer);
   const el = h("div", { class: "toast", role: "status" }, text, link ? h("a", { href: link.href, target: "_blank", rel: "noopener" }, link.text) : null);
+  // A toast rises above a showing tray by --tray-h, which the tray's ResizeObserver sets only after layout: a tray that
+  // grew (or appeared) in this same task would place the toast one frame low, then jump it. Measured now, it lands once.
+  const tray = document.querySelector<HTMLElement>(".tray:not([hidden])");
+  if (tray) document.documentElement.style.setProperty("--tray-h", `${tray.offsetHeight}px`);
   document.body.append(el);
   toastTimer = setTimeout(() => el.remove(), ms);
 }

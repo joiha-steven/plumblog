@@ -131,6 +131,46 @@ test("typing *, _ or ` over a selection wraps it instead of deleting it; twice m
   }
 });
 
+test("brackets and quotes: a selection is wrapped, an open closes itself, its close is stepped over, Backspace takes an empty pair; never while composing", async () => {
+  const { context, page, problems } = await open();
+  try {
+    await page.keyboard.type("Tr\u1eddi m\u01b0a ");
+    await page.keyboard.type("(");
+    assert.equal(await doc(page), "Tr\u1eddi m\u01b0a ()");
+    await page.keyboard.type("nh\u1eb9)");
+    assert.equal(await doc(page), "Tr\u1eddi m\u01b0a (nh\u1eb9)");
+    await page.keyboard.type(' "');
+    await page.keyboard.press("Backspace");
+    assert.equal(await doc(page), "Tr\u1eddi m\u01b0a (nh\u1eb9) ");
+    await select(page, "m\u01b0a");
+    await page.keyboard.type('"');
+    assert.equal(await doc(page), 'Tr\u1eddi "m\u01b0a" (nh\u1eb9) ');
+    // Unikey and EVKey turn "[" into "\u01b0" by deleting it and typing the letter: no "]" is left.
+    await page.keyboard.press("End");
+    await page.keyboard.type("[");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("\u01b0");
+    assert.equal(await doc(page), 'Tr\u1eddi "m\u01b0a" (nh\u1eb9) \u01b0');
+    // Composed text is the input method's: an open typed inside a composition is not paired.
+    const cdp = await context.newCDPSession(page);
+    await page.keyboard.type(" ");
+    await cdp.send("Input.imeSetComposition", { text: "(", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.insertText", { text: "(" });
+    assert.equal(await doc(page), 'Tr\u1eddi "m\u01b0a" (nh\u1eb9) \u01b0 (');
+    // Backspace inside a composition is the input method's, even between an empty pair: the pair
+    // stays, and the composed text is what the input method commits.
+    await page.keyboard.type("(");
+    assert.equal(await doc(page), 'Tr\u1eddi "m\u01b0a" (nh\u1eb9) \u01b0 (()');
+    await cdp.send("Input.imeSetComposition", { text: "a", selectionStart: 1, selectionEnd: 1 });
+    await page.keyboard.press("Backspace");
+    await cdp.send("Input.insertText", { text: "\u0103" });
+    assert.equal(await doc(page), 'Tr\u1eddi "m\u01b0a" (nh\u1eb9) \u01b0 ((\u0103)');
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 /**
  * Presses a shortcut: `Mod` is Cmd on a Mac and Ctrl elsewhere, as in the editor. Shifted letters go
  * by key code ("Shift+KeyK"), so the event carries "K" as a real keyboard sends it. "Shift+k" sends
