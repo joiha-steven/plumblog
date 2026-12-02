@@ -37,6 +37,13 @@ show_note = "Xem chú thích {n}"
 # A no-break space keeps the label whole when the byline wraps.
 by = "Tác giả:"
 
+[callout]
+note = "Ghi chú"
+tip = "Mẹo"
+important = "Quan trọng"
+warning = "Cảnh báo"
+caution = "Thận trọng"
+
 [search]
 placeholder = "Tìm bài viết"
 close = "Đóng tìm kiếm"

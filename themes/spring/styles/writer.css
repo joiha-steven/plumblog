@@ -45,17 +45,17 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 @media (min-width: 64rem) {
   .entry { margin-left: calc(-1 * (var(--date-w) + 1.25rem)); }
 }
-/* Phones: one column, date under the excerpt; a picture gets its own column beside the title. */
+/* Phones: one column, date under the excerpt; a picture gets its own column beside the title and
+   excerpt, so a short title leaves no gap under it. */
 @media (max-width: 34rem) {
   .entry { grid-template-columns: 1fr; }
   .entry:has(.thumb) { grid-template-columns: 1fr auto; }
   .entry > .entry-title, .entry > .excerpt { grid-column: 1; }
-  .entry > .excerpt { grid-column: 1 / -1; }
   .entry > .meta { grid-column: 1; grid-row: auto; flex-direction: row; margin-top: .5em; }
   .entry > .meta > * + *::before { content: "/"; }
   .entry > .meta > .lang-badge { align-self: center; margin: 0 0 0 .55em; }
   .entry > .meta > .lang-badge::before { content: none; }
-  .thumb { grid-column: 2; grid-row: 1; width: 4.5rem; margin-left: 1rem; }
+  .thumb { grid-column: 2; grid-row: 1 / span 2; width: 4.5rem; margin-left: 1rem; }
 }
 
 /* Highlight and underline (renderer contract: mark[data-color], u). Writer draws them digital:

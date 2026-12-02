@@ -1,0 +1,154 @@
+// Spring reader details from the final UI review, against the real Worker and Chrome: alert
+// callouts carry a bar and a localized label, header icons sit centred with equal gaps (44px on
+// a touch screen at any width), the phone search panel covers the button under it, a list
+// thumbnail on a phone sits beside the title and excerpt, and "comments are closed" keeps the
+// gap between comments.
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright-core";
+
+import { quietRoutes, startWorker } from "./harness.mjs";
+
+const T = Date.now();
+const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
+const hash = createHash("sha256").update(TOKEN).digest("hex");
+const sha256hex = (b) => createHash("sha256").update(b).digest("hex");
+const WEBP = readFileSync(new URL("./fixtures/variant-480.webp", import.meta.url));
+const KINDS = ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"];
+
+let worker, browser;
+async function api(method, path, body, raw) {
+  const res = await fetch(`${worker.url}/api/v1${path}`, {
+    method,
+    headers: { authorization: `Bearer ${TOKEN}`, origin: worker.url, ...(raw ? {} : { "content-type": "application/json" }) },
+    body: raw ?? JSON.stringify(body),
+  });
+  const text = await res.text();
+  assert.ok(res.ok, `${method} ${path}: ${res.status} ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+/** JPEG headers only, with a real WebP size: the list shows the WebP. */
+async function cover(name) {
+  const sof = Buffer.from([0xff, 0xc0, 0, 11, 8, 360 >> 8, 360 & 255, 480 >> 8, 480 & 255, 1, 1, 0x11, 0]);
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]), sof, Buffer.from([0xff, 0xd9])]);
+  const m = await api("POST", `/media?${new URLSearchParams({ name, mime: "image/jpeg", width: 480, height: 360 })}`, null, jpeg);
+  await api("POST", `/media/${m.id}/variants?${new URLSearchParams({ mime: "image/webp", width: 480, height: 360, sha256: sha256hex(WEBP) })}`, null, WEBP);
+  return m.id;
+}
+
+before(async () => {
+  worker = await startWorker({
+    vars: { TURNSTILE_SECRET: "test-placeholder" }, // not a secret: comments only need one set
+    seedSql: `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
+      INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 1, 'boss', '${hash}', 'owner', ${T}, NULL, NULL);
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T});`,
+  });
+  for (const [k, v] of [["site_title", "Plum"], ["site_lang", "en"], ["site_languages", ["en", "vi"]]]) await api("PUT", `/settings/${k}`, { value: v });
+  await api("PUT", "/themes/spring/options/list_images", { value: true });
+  const md = KINDS.map((k) => `> [!${k}]\n> A note with \`code\`.`).join("\n\n");
+  const en = await api("POST", "/posts", { lang: "en", slug: "alerts", status: "published", published_at: T - 1000, title: "Alerts", excerpt: "x", markdown: `Text.\n\n${md}` });
+  await api("POST", "/posts", { lang: "vi", slug: "alerts-vi", translation_of: en.id, status: "published", published_at: T - 1000, title: "Ghi ch\u00fa", excerpt: "x", markdown: `Ch\u1eef.\n\n${md}` });
+  // A short title with an excerpt and a cover: on a phone the excerpt follows the title, beside the thumb.
+  await api("POST", "/posts", { lang: "en", slug: "short", status: "published", published_at: T - 2000, title: "Short", excerpt: "An excerpt that runs a few words.", markdown: "Words.", cover_media_id: await cover("c.jpg") });
+  await api("POST", "/posts", { lang: "en", slug: "talk", status: "published", published_at: T - 3000, title: "Talk", excerpt: "x", markdown: "Words." });
+  worker.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), ('turnstile_site_key', '"1x00000000000000000000AA"', 0);
+    INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Ann', 'One.', '<p>One.</p>', 'approved', ${T - 9000} FROM posts WHERE slug = 'talk';
+    INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Bob', 'Two.', '<p>Two.</p>', 'approved', ${T - 8000} FROM posts WHERE slug = 'talk';
+    UPDATE posts SET comments_enabled = 0 WHERE slug = 'talk';
+    UPDATE site SET content_version = content_version + 1`);
+  browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true }));
+});
+after(async () => {
+  await browser?.close();
+  await worker?.stop();
+});
+
+/** Runs `fn` in the page at `width`; touch below 1024 (phones and tablets), a mouse above. */
+async function at(path, width, fn, { touch = width < 1024, scheme = "light", before } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", colorScheme: scheme, ...(touch ? { isMobile: width < 768, hasTouch: true } : {}) });
+  const page = await ctx.newPage();
+  try {
+    await page.goto(worker.url + path, { waitUntil: "networkidle" });
+    await page.evaluate(() => document.fonts.ready);
+    if (before) await before(page);
+    return await page.evaluate(fn);
+  } finally {
+    await ctx.close();
+  }
+}
+
+test("alerts: every kind has its bar and color and a label from the page's language", async () => {
+  for (const [path, labels] of [["/alerts", ["Note", "Tip", "Important", "Warning", "Caution"]], ["/vi/alerts-vi", ["Ghi ch\u00fa", "M\u1eb9o", "Quan tr\u1ecdng", "C\u1ea3nh b\u00e1o", "Th\u1eadn tr\u1ecdng"]]]) {
+    for (const scheme of ["light", "dark"]) {
+      const got = await at(path, 375, () => [...document.querySelectorAll(".prose .callout")].map((c) => {
+        const s = getComputedStyle(c), l = getComputedStyle(c, "::before");
+        return { kind: c.dataset.kind, bar: s.borderInlineStartWidth, color: s.borderInlineStartColor, label: l.content, labelColor: l.color, bg: s.backgroundColor };
+      }), { scheme });
+      assert.deepEqual(got.map((c) => c.kind), ["note", "tip", "important", "warning", "caution"], `${path} ${scheme}`);
+      assert.deepEqual(got.map((c) => c.label), labels.map((l) => JSON.stringify(l)), `${path} ${scheme} labels`);
+      for (const c of got) {
+        assert.equal(c.bar, "3px", `${path} ${scheme} ${c.kind}: bar`);
+        assert.equal(c.labelColor, c.color, `${path} ${scheme} ${c.kind}: label in the bar's color`);
+        assert.notEqual(c.bg, "rgba(0, 0, 0, 0)", `${path} ${scheme} ${c.kind}: a filled box`);
+      }
+      assert.equal(new Set(got.map((c) => c.color)).size, 5, `${path} ${scheme}: five colors`);
+    }
+  }
+  // A post without alerts carries no label block.
+  assert.ok((await (await fetch(`${worker.url}/alerts`)).text()).includes(":root{--l-callout-note:"), "the labels are set on a post with alerts");
+  assert.ok(!(await (await fetch(`${worker.url}/talk`)).text()).includes(":root{--l-callout-note:"), "and only there");
+});
+
+test("header icons: centred in their buttons, equal gaps, 44px on touch at any width, 36px with a mouse", async () => {
+  for (const [width, touch, size] of [[320, true, 44], [375, true, 44], [768, true, 44], [1024, true, 44], [1440, false, 36]]) {
+    const m = await at("/", width, () => [...document.querySelectorAll(".site-head .icon-btn")].filter((b) => b.getBoundingClientRect().width).map((b) => {
+      const r = b.getBoundingClientRect(), g = [...b.querySelectorAll("svg")].find((s) => s.getBoundingClientRect().width).getBoundingClientRect();
+      return { w: r.width, h: r.height, off: (g.left + g.width / 2) - (r.left + r.width / 2), gl: g.left, gr: g.right };
+    }), { touch });
+    assert.equal(m.length, 3, `${width}: search, theme, menu`);
+    for (const b of m) {
+      assert.deepEqual([b.w, b.h], [size, size], `${width}: button size`);
+      assert.ok(Math.abs(b.off) < 0.5, `${width}: icon ${b.off}px off centre`);
+    }
+    const gaps = m.slice(1).map((b, i) => Math.round(b.gl - m[i].gr));
+    assert.equal(gaps[0], gaps[1], `${width}: icon gaps ${gaps}`);
+  }
+});
+
+test("phone search panel covers the current-page search button whole", async () => {
+  for (const width of [320, 375]) {
+    const m = await at("/search", width, () => {
+      const s = document.querySelector(".search-panel:not([hidden])").getBoundingClientRect(), b = document.querySelector(".site-head [aria-current='page']").getBoundingClientRect();
+      return { top: s.top, bottom: s.bottom, btnTop: b.top, btnBottom: b.bottom };
+    }, { before: (p) => p.click(".site-head [aria-current='page']") });
+    // The button's shadow reaches 1px above it (0 1px 2px): the panel starts at least 2px higher.
+    assert.ok(m.top <= m.btnTop - 2 && m.bottom >= m.btnBottom + 2, `${width}: panel ${m.top}-${m.bottom}, button ${m.btnTop}-${m.btnBottom}`);
+  }
+});
+
+test("list with images on a phone: the excerpt follows a short title beside the thumb", async () => {
+  for (const width of [320, 375]) {
+    const m = await at("/", width, () => {
+      const e = [...document.querySelectorAll(".entry")].find((a) => a.querySelector(".entry-title").textContent === "Short");
+      const t = e.querySelector(".entry-title").getBoundingClientRect(), x = e.querySelector(".excerpt").getBoundingClientRect(), th = e.querySelector(".thumb").getBoundingClientRect(), me = e.querySelector(".meta").getBoundingClientRect();
+      return { gap: x.top - t.bottom, xl: x.left, tl: t.left, ml: me.left, xr: x.right, thl: th.left };
+    });
+    assert.ok(m.gap < 12, `${width}: ${m.gap}px between title and excerpt`);
+    assert.ok(m.xl === m.tl && m.ml === m.tl, `${width}: title ${m.tl}, excerpt ${m.xl}, meta ${m.ml} not in line`);
+    assert.ok(m.xr <= m.thl, `${width}: the excerpt runs under the thumb`);
+  }
+});
+
+test("comments are closed: the notice keeps the gap between comments", async () => {
+  for (const width of [375, 1440]) {
+    const m = await at("/talk", width, () => {
+      const li = [...document.querySelectorAll(".comment-list > li")].map((e) => e.getBoundingClientRect());
+      const end = document.querySelector(".comment-list ~ .comments-empty").getBoundingClientRect();
+      return { between: li[1].top - li[0].bottom, toClosed: end.top - li[1].bottom };
+    });
+    assert.equal(Math.round(m.toClosed), Math.round(m.between), `${width}: ${m.toClosed}px to the notice, ${m.between}px between comments`);
+  }
+});

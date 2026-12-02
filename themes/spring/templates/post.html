@@ -9,6 +9,10 @@
 {#- Only posts with code pay for the highlighter; without it code is plain, readable text. #}
 <script src="{{ asset("highlight.js") }}" defer></script>
 {%- endif %}
+{%- if 'class="callout"' in post.html %}
+{#- Callout labels come from the locale, so the stylesheet reads them as custom properties. #}
+<style>:root{--l-callout-note:"{{ t("callout.note") }}";--l-callout-tip:"{{ t("callout.tip") }}";--l-callout-important:"{{ t("callout.important") }}";--l-callout-warning:"{{ t("callout.warning") }}";--l-callout-caution:"{{ t("callout.caution") }}"}</style>
+{%- endif %}
 {%- endblock %}
 {%- block preload %}
 {%- if post.cover %}
