@@ -236,7 +236,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== App shell: sidebar, rail on tablets, floating glass bar on phones ===== */
 .shell { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100%; }
 .side { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); padding: var(--sp-12) var(--sp-16) max(var(--sp-12), env(safe-area-inset-bottom, 0px)); padding-left: max(var(--sp-16), env(safe-area-inset-left, 0px)); overflow: auto; }
-/* The mark is centred on the nav icons' column and the name starts where their labels do. */
+/* The mark's left edge lines up with the nav icons and the captions (one 12 px inset); the name follows it. */
 .site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
 .mark { width: var(--mark-size); height: var(--mark-size); border-radius: var(--r-round); display: grid; place-items: center; background: var(--ink); color: var(--ink-fg); flex: none; }
 .mark svg { width: var(--icon-md); height: var(--icon-md); }
@@ -295,22 +295,23 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 }
 @media (max-width: 599px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
-  .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: var(--sp-2); overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); box-shadow: var(--sh-glass); }
+  .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: 0; overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); box-shadow: var(--sh-glass); }
   .site, .side .spacer { display: none; }
   .nav { display: contents; }
-  /* Equal columns (basis 0), so the icons sit evenly whatever the label lengths; each is still wider than a touch target down to 321 px. */
-  .nav a, .me { flex: 1 1 0; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: 0; height: var(--bar-item); padding: 0; border-radius: var(--r-pill); font: var(--type-bar); }
-  /* A label longer than its column (en "Comments", 58 px in 56 at 375) spills a pixel or two either side, centred under
-     its icon, rather than being cut: the neighbours' labels are short, so it never meets one (10 px apart at 375).
-     Not clipped at all: at line-height 1 a clipping box cut off the descenders (the g of Pages). */
+  /* Equal columns (basis 0, no gap), so the icons sit evenly whatever the label lengths, each wider than a touch target.
+     Keys are rounded squares, not pills: a pill's curve crossed the corners of a long label ("Comments"). */
+  .nav a, .me { flex: 1 1 0; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: 0; height: var(--bar-item); padding: 0; border-radius: var(--r-16); font: var(--type-bar); }
+  /* Below 430 px the longest label (en "Comments", 58 px at 11 px) no longer fits its key: a size down and a hair tighter,
+     every label stays inside its own key down to 350 px. Not clipped: at line-height 1 a clipping box cut the descenders. */
+  @media (max-width: 429px) { .nav a, .me { font: var(--type-bar-sm); letter-spacing: var(--ls-title); } }
   .nav a .lbl, .me .me-lbl { display: block; overflow: visible; }
-  /* The lamp is the icon; the label stays dark enough to read at 11 px. */
+  /* The lamp is the icon; the label stays dark enough to read at 10 px. */
   .nav a[aria-current="page"], .me[aria-expanded="true"] { --ov: transparent; background-color: var(--glass-sel); --raise: var(--sh-none); color: var(--text); }
   .nav a[aria-current="page"] .i, .me[aria-expanded="true"] .i { color: var(--signal); }
   .main { padding-bottom: calc(var(--bar-h) + var(--bar-gap) * 2 + env(safe-area-inset-bottom, 0px)); }
 }
-/* Below 340 px five labels cannot be read: the bar shows icons only. The label stays as the accessible name. */
-@media (max-width: 339px) {
+/* Below 350 px the labels no longer fit their keys: the bar shows icons only. The label stays as the accessible name. */
+@media (max-width: 349px) {
   .nav a .lbl, .me .me-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 

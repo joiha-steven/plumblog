@@ -907,6 +907,14 @@ test("turning the switch off asks first: Cancel writes nothing, Turn off writes 
   assert.equal(popup(), null);
   assert.equal(s.save().closest(".btn-row").hidden, false);
   assert.equal(document.activeElement, s.save(), "focus goes back to Save");
+  // Enter in a field submits again while the question is open: still one question, and its Cancel still works.
+  await s.submit();
+  await s.submit();
+  assert.equal(document.querySelectorAll(".confirm.inline").length, 1, "one question at a time");
+  popup().querySelector(".btn-row button").click();
+  assert.equal(popup(), null, "Cancel closes it after a second submit");
+  assert.equal(s.save().closest(".btn-row").hidden, false);
+  assert.equal(s.writes().length, 0);
   await s.submit();
   popup().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   assert.equal(popup(), null, "Escape closes it too");

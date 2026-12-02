@@ -553,6 +553,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     if (refocus) save.focus();
   };
   const confirmOff = (): void => {
+    // Enter in a field submits again while the question is open (no input event withdraws it): one question at a time.
+    if (asking) return;
     const go = h("button", { class: "btn primary", type: "button" }, t("admin.settings.multilang_off_yes"));
     go.addEventListener("click", () => {
       closeAsk(false);
