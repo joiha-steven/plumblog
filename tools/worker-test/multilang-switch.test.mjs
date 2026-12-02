@@ -181,7 +181,8 @@ test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebu
   assert.equal(edit.out.status, 204, edit.out.raw);
   assert.ok(saveCost(edit.log).written <= 3, `only the setting: ${edit.log}`);
   assert.deepEqual(tables(), before);
-  assert.equal((await call("PUT", "site_languages", JSON.parse(LANGS))).status, 204);
+  // Waited for its log line: a late one would be read as the flip's save below.
+  assert.equal((await logged(() => call("PUT", "site_languages", JSON.parse(LANGS)), /d1\.batch put_setting/)).out.status, 204);
 
   // Writes while off reach en only; the frozen rows stay as they were.
   const frozenRows = () => rows("SELECT * FROM listing WHERE lang <> 'en' ORDER BY grp, lang") + rows("SELECT * FROM tag_listing WHERE lang <> 'en' ORDER BY grp, lang, tag_id") + rows("SELECT * FROM listing_counts WHERE lang <> 'en' ORDER BY kind, lang, key_id");
