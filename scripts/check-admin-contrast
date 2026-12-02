@@ -15,6 +15,11 @@ const MIN = 4.5;
 // its outline alone; an on switch by its filled track.
 const NON_TEXT = ["--sw-edge", "--signal"];
 const MIN_NON_TEXT = 3;
+// Markdown marks off the caret's lines (editor.css): findable, so 3:1, on the surfaces they sit on.
+// Never on a highlight, a find match or the selection: there they keep ink or --mark (selected lines
+// are lit), so a light faint color stays possible.
+const FAINT = "--mark-faint";
+const FAINT_ON = ["--paper", "--bg", "--field", "--code-bg"];
 
 const css = readFileSync(join(__dirname, "../web/admin/css/tokens.css"), "utf8");
 /** The custom properties declared in the first block whose selector starts with `selector`. */
@@ -57,6 +62,15 @@ for (const [name, t] of Object.entries(themes)) {
   }
 }
 for (const [name, t] of Object.entries(themes)) {
+  for (const bg of FAINT_ON) {
+    const r = t[FAINT] && t[bg] ? ratio(t[FAINT], t[bg]) : 0;
+    if (r < MIN_NON_TEXT) {
+      console.log(`  ${name}: ${FAINT} ${t[FAINT]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1, below ${MIN_NON_TEXT}`);
+      bad++;
+    }
+  }
+}
+for (const [name, t] of Object.entries(themes)) {
   for (const fg of CODE) {
     const r = t[fg] && t["--well"] ? ratio(t[fg], t["--well"]) : 0;
     if (r < MIN) {
@@ -65,7 +79,7 @@ for (const [name, t] of Object.entries(themes)) {
     }
   }
 }
-for (const fg of [...TEXT, ...NON_TEXT, ...CODE]) {
+for (const fg of [...TEXT, ...NON_TEXT, ...CODE, FAINT]) {
   if (themes["dark (system)"][fg] !== themes["dark (chosen)"][fg]) {
     console.log(`  ${fg} differs between the two dark blocks`);
     bad++;

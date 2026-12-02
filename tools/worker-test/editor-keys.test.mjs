@@ -209,6 +209,134 @@ test("tables: the toolbar's table has its first heading selected, Tab aligns and
   }
 });
 
+/** The color of every Markdown mark on each line, keyed by the line's text. */
+const markColors = (page) =>
+  page.locator(".cm-line").evaluateAll((ls) =>
+    Object.fromEntries(ls.map((l) => [l.textContent, [...l.querySelectorAll(".cm-mk")].map((m) => getComputedStyle(m).color)])),
+  );
+/** A token's #rrggbb as the rgb() string getComputedStyle reports. */
+const rgb = async (page, token) => {
+  const hex = (await page.evaluate((t) => getComputedStyle(document.documentElement).getPropertyValue(t), token)).trim();
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return `rgb(${r}, ${g}, ${b})`;
+};
+
+test("marks fade off the caret's lines, by color only: lit where the caret or a selection is, kept on blur, untouched while composing", async () => {
+  const { context, page, problems } = await open();
+  try {
+    const cdp = await context.newCDPSession(page);
+    const heading = "# Ti\u00eau \u0111\u1ec1";
+    const bold = "**\u0110\u1eadm** v\u00e0 _nghi\u00eang_";
+    await cdp.send("Input.insertText", { text: `${heading}\n\n${bold}\n\n| a | b |\n| - | - |\n| x | y |\n\nEnd` });
+    const [lit, faint] = [await rgb(page, "--mark"), await rgb(page, "--mark-faint")];
+    assert.notEqual(lit, faint);
+    const every = (colors, c) => colors.length > 0 && colors.every((x) => x === c);
+    // The caret is on "End": every mark above is faint.
+    let c = await markColors(page);
+    assert.ok(every(c[heading], faint), `heading ${c[heading]}`);
+    assert.ok(every(c[bold], faint), `bold ${c[bold]}`);
+    assert.ok(every(c["| x | y |"], faint), `table ${c["| x | y |"]}`);
+    // Fading is color only: a pipe sits where it sat while lit.
+    const pipeX = () => page.locator(".cm-line.cm-table").nth(2).evaluate((l) => {
+      const n = document.createTreeWalker(l, NodeFilter.SHOW_TEXT).nextNode();
+      const r = document.createRange();
+      const i = n.textContent.lastIndexOf("|");
+      r.setStart(n, i);
+      r.setEnd(n, i + 1);
+      return r.getBoundingClientRect().left;
+    });
+    const fadedX = await pipeX();
+    // Arrows: up to the table's last row lights it, and only it.
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    c = await markColors(page);
+    assert.ok(every(c["| x | y |"], lit), `table row ${c["| x | y |"]}`);
+    assert.ok(every(c["| a | b |"], faint), `table head ${c["| a | b |"]}`);
+    assert.equal(await pipeX(), fadedX);
+    // A click on the heading lights it; the row goes back to faint.
+    await page.locator(".cm-line", { hasText: "Ti\u00eau" }).click();
+    c = await markColors(page);
+    assert.ok(every(c[heading], lit) && every(c["| x | y |"], faint));
+    // A selection over several lines lights each of them.
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.up("Shift");
+    c = await markColors(page);
+    assert.ok(every(c[heading], lit) && every(c[bold], lit), `${c[heading]} / ${c[bold]}`);
+    // Focus leaving the editor (the title, or another window) keeps the lines as they were: no flicker.
+    await page.locator(".title-in").focus();
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    assert.deepEqual(await markColors(page), c);
+    // Composing on a faint line lights it at once and leaves the composition alone.
+    await page.locator(".cm-line", { hasText: "End" }).click();
+    await page.keyboard.press("End");
+    await cdp.send("Input.imeSetComposition", { text: "\u01b0", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.insertText", { text: " \u01b0\u1edbt" });
+    assert.ok((await doc(page)).endsWith("End \u01b0\u1edbt"));
+    assert.ok(every((await markColors(page))[heading], faint));
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("faint marks never sit on a highlight, a find match or a selection: there they keep ink or the lit color", async () => {
+  const { context, page, problems } = await open();
+  try {
+    const cdp = await context.newCDPSession(page);
+    const lines = ["==s\u00e1ng [li\u00ean k\u1ebft](/x)==", "> tr\u00edch **d\u1eabn**", "> [!NOTE] **ghi** ch\u00fa", "**d\u1eabn** l\u1ea1i", "", "End"];
+    await cdp.send("Input.insertText", { text: lines.join("\n") });
+    const [lit, faint, ink] = [await rgb(page, "--mark"), await rgb(page, "--mark-faint"), await rgb(page, "--ink-text")];
+    /** Every mark and URL: its color, whether its line is lit, and what it sits inside. */
+    const marks = () =>
+      page.locator(".cm-content").evaluate((el) =>
+        [...el.querySelectorAll(".cm-mk, .cm-url")].map((m) => ({
+          text: m.textContent,
+          line: m.closest(".cm-line").textContent,
+          lit: m.closest(".cm-line").classList.contains("cm-lit"),
+          on: m.closest(".cm-hl") ? "hl" : m.closest(".cm-searchMatch") ? "match" : "",
+          color: getComputedStyle(m).color,
+        })),
+      );
+    const check = (ms) => {
+      for (const m of ms) {
+        const want = m.on ? (m.lit && m.on === "match" ? lit : ink) : m.lit ? lit : faint;
+        assert.equal(m.color, want, JSON.stringify(m));
+      }
+    };
+    let ms = await marks();
+    // The link's brackets and URL inside the highlight are on its tint: ink, not faint.
+    assert.ok(ms.some((m) => m.on === "hl" && m.text === "(/x)" || m.on === "hl" && m.text === "/x"), JSON.stringify(ms));
+    // Quote and callout marks off the caret line are faint like any other.
+    assert.ok(ms.some((m) => m.line.startsWith("> tr") && m.text === "**" && !m.lit));
+    assert.ok(ms.some((m) => m.line.startsWith("> [!NOTE]") && m.text === "**" && !m.lit));
+    check(ms);
+    // Find "d\u1eabn": the current match is selected (its line lit), the others are matches on faint lines.
+    await press(page, "Mod+f");
+    // The find bar is a lazy chunk: type once its field has focus.
+    await page.waitForFunction(() => document.activeElement?.closest(".findbar"));
+    await page.keyboard.type("**d\u1eabn**");
+    await page.locator(".find-count").filter({ hasText: /\d/ }).waitFor();
+    ms = await marks();
+    assert.ok(ms.some((m) => m.on === "match" && !m.lit), JSON.stringify(ms));
+    check(ms);
+    await page.keyboard.press("Escape");
+    // A selection from the quote to the end: every line in it lit.
+    await page.locator(".cm-line", { hasText: "tr\u00edch" }).click();
+    await page.keyboard.press("Home");
+    await page.keyboard.down("Shift");
+    await press(page, "Mod+End");
+    await page.keyboard.up("Shift");
+    ms = await marks();
+    assert.ok(ms.filter((m) => !m.line.startsWith("==")).every((m) => m.lit), JSON.stringify(ms));
+    check(ms);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 for (const linux of [false, true]) {
   test(`shortcuts: headings, lists, quote, code, lines and list indent, each one undoable${linux ? " (Linux)" : ""}`, async () => {
     const { context, page, problems } = await open({ linux });

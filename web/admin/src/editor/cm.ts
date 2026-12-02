@@ -1,5 +1,6 @@
 /**
- * CodeMirror set up for writing: Markdown marks stay visible but dimmed, and the text takes
+ * CodeMirror set up for writing: Markdown marks stay visible but dimmed (fainter off the caret's
+ * lines), and the text takes
  * the style it will have when published (headings, quotes, code, callouts, pictures).
  */
 
@@ -129,6 +130,11 @@ function decorate(state: EditorState, missingAlt: string): DecorationSet {
     if (fence) inMath = !inMath;
     if (/^\[\^[^\]]+\]:/.test(text)) add(i, "cm-fn");
     if (i >= curFrom && i <= curTo) add(i, "cm-cur");
+  }
+  // The lines the caret or a selection is on show their marks; elsewhere marks fade (color only,
+  // editor.css). From the selection, not focus: switching windows keeps the lines as they were.
+  for (const r of state.selection.ranges) {
+    for (let i = state.doc.lineAt(r.from).number, z = state.doc.lineAt(r.to).number; i <= z; i++) add(i, "cm-lit");
   }
   const all: [number, number, Decoration, number][] = [];
   for (const [n, c] of lines) {
