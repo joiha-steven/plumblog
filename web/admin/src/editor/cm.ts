@@ -9,7 +9,7 @@ import { deleteMarkupBackward, insertNewlineContinueMarkup, markdownLanguage } f
 import { EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { HIGHLIGHTS, typeWrap } from "./commands";
+import { HIGHLIGHTS, autoPair, deletePairBackward, typeInput } from "./commands";
 
 // Only the Markdown language, not `markdown()`: that one also loads HTML, CSS and JS parsers
 // for embedded code, which the bundle budget cannot carry and posts cannot contain.
@@ -330,10 +330,12 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
         lang: hooks.lang,
       }),
       // Never during IME composition: Telex and VNI build each letter there, and a mark typed
-      // mid-word must reach the input method untouched.
+      // mid-word must reach the input method untouched. Wraps a selection, closes a pair, or steps
+      // over a close it added (commands.ts typeInput).
+      autoPair,
       EditorView.inputHandler.of((v, from, to, text) => {
         if (v.composing) return false;
-        const spec = typeWrap(v.state, from, to, text);
+        const spec = typeInput(v.state, from, to, text);
         if (spec) v.dispatch(spec);
         return !!spec;
       }),
@@ -341,9 +343,17 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
       keymap.of([
         // Every shortcut (keys.ts), before the standard keys so Tab in a list nests the item.
         ...hooks.shortcuts,
-        // Enter continues a list or quote; Backspace at its start removes the mark.
+        // Enter continues a list or quote; Backspace on an empty pair takes both halves, and at the
+        // start of a list item or quote removes its mark.
         { key: "Enter", run: insertNewlineContinueMarkup },
-        { key: "Backspace", run: deleteMarkupBackward },
+        {
+          key: "Backspace",
+          run: (v) => {
+            const spec = deletePairBackward(v.state);
+            if (spec) v.dispatch(spec);
+            return !!spec || deleteMarkupBackward(v);
+          },
+        },
         // The standard keys, not defaultKeymap: its code-editor extras (toggle comments, bracket
         // selection) cost bundle size and mean nothing in prose. Moving and copying lines, undo and
         // redo are in keys.ts (historyKeymap would add selection undo on Mod-u and Alt-u, unshown).
