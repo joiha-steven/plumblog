@@ -143,6 +143,13 @@ test("turning off is refused while two posts listed in the main language share a
     assert.equal(r.status, 409, r.raw);
     assert.equal(r.json.error, "settings.multilang_slug_clash");
     assert.deepEqual(r.json.clashes, [[1, 9001], [3, 9002]]);
+    const ids = [1, 3, 9001, 9002];
+    assert.deepEqual(r.json.clash_posts.map((p) => p.id), ids);
+    for (const p of r.json.clash_posts) {
+      const [row] = w.query(`SELECT title, slug, lang FROM posts WHERE id = ${p.id}`);
+      assert.deepEqual({ title: p.title, slug: p.slug, lang: p.lang }, row);
+      assert.ok(p.title && p.slug && p.lang, JSON.stringify(p));
+    }
     assert.match(log, /multilang off refused settings\.multilang_slug_clash: 2 pairs listed in en/);
   }
   assert.equal(stored("multilang"), '"by_lang"');

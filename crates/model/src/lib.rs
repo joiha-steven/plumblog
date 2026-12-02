@@ -170,7 +170,8 @@ stable_codes! {
         // Turning `multilang` off, or changing `site_lang` while off, was refused: two posts
         // that would both be listed in the main language share a slug, and off serves every
         // listed post at `/<slug>`. Nothing was
-        // saved; the error carries `clashes`, pairs of post ids (rename one of each first).
+        // saved; the error carries `clashes`, pairs of post ids (rename one of each first), and `clash_posts`, id, title,
+        // slug and language of each post in them.
         MultilangSlugClash => "settings.multilang_slug_clash",
         // While `multilang` is off the site is in its main language (`site_lang`) only: a new
         // post or translation in another language, or an update moving a post to one, was
@@ -206,6 +207,15 @@ pub fn stats_dataset(site_marker: &str) -> String {
 /// A named list of id pairs carried by an [`Error`] (see [`Error::pairs`]).
 pub type IdPairs = (&'static str, Vec<[i64; 2]>);
 
+/// A post named by an [`Error`] (see [`Error::clash_posts`]): what an admin needs to show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClashPost {
+    pub id: i64,
+    pub title: String,
+    pub slug: String,
+    pub lang: String,
+}
+
 /// One error type across crates. `detail` is for logs and agents, never shown to readers:
 /// user-facing text comes from the locale key derived from `code`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,6 +232,8 @@ pub struct Error {
     /// member: an array of two-number arrays.
     /// Boxed: most errors carry none, and `Result<_, Error>` stays small.
     pub pairs: Option<Box<IdPairs>>,
+    /// The posts named in [`Error::pairs`], one entry each, sent as `clash_posts`.
+    pub clash_posts: Option<Box<[ClashPost]>>,
 }
 
 impl Error {
@@ -232,6 +244,7 @@ impl Error {
             field: None,
             numbers: Vec::new(),
             pairs: None,
+            clash_posts: None,
         }
     }
 
@@ -239,6 +252,13 @@ impl Error {
     #[must_use]
     pub fn with_pairs(mut self, name: &'static str, pairs: Vec<[i64; 2]>) -> Self {
         self.pairs = Some(Box::new((name, pairs)));
+        self
+    }
+
+    /// The same error with the posts its pairs name (see [`Error::clash_posts`]).
+    #[must_use]
+    pub fn with_clash_posts(mut self, posts: Vec<ClashPost>) -> Self {
+        self.clash_posts = Some(posts.into_boxed_slice());
         self
     }
 

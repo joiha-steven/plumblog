@@ -616,12 +616,15 @@ pub fn slug_check(
 
 /// Off serves every listed post at `/<slug>`, one per group, the one in the main language
 /// (`lang`) else its original: refuses the save while two of them share a slug, naming the
-/// pairs. The rows read.
+/// pairs and the posts in them. The rows read.
 async fn refuse_slug_clashes(ctx: &Ctx, lang: &str, from_posts: bool) -> Result<u64> {
     let (pairs, read) = ctx.store.slug_clashes(lang, from_posts).await?;
     if pairs.is_empty() {
         return Ok(read);
     }
+    // One more read, by primary key, of at most twice `MAX_CLASHES` posts.
+    let (posts, read2) = ctx.store.clash_posts(&pairs).await?;
+    let read = read + read2;
     let what = if from_posts {
         "site_lang while off"
     } else {
@@ -641,7 +644,8 @@ async fn refuse_slug_clashes(ctx: &Ctx, lang: &str, from_posts: bool) -> Result<
             pairs[0]
         ),
     )
-    .with_pairs("clashes", pairs))
+    .with_pairs("clashes", pairs)
+    .with_clash_posts(posts))
 }
 
 /// The refusal of a change whose rebuild reads or writes more than `limits` (`rows`,

@@ -64,6 +64,10 @@ test("site_lang -> fr while off is refused when it makes two posts share a slug,
   assert.equal(r.status, 409, r.raw);
   assert.equal(r.json.error, "settings.multilang_slug_clash");
   assert.deepEqual(r.json.clashes, [[2, 3]]);
+  assert.deepEqual(
+    r.json.clash_posts,
+    w.query("SELECT id, title, slug, lang FROM posts WHERE id IN (2, 3) ORDER BY id"),
+  );
   assert.deepEqual(tables(), before, "nothing written");
 });
 

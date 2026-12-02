@@ -55,7 +55,7 @@ refuses anything else (400 `settings.multilang_invalid`).
   besides the main one), `"off"` for any other existing site, and nothing for a new, empty
   database (no row is off). So no existing site changes what it lists.
 - by_lang -> off is refused (409 `settings.multilang_slug_clash`, `clashes`: pairs of post ids,
-  at most 50) while two posts listed in the main language, or such a post and a published page
+  at most 50, and `clash_posts`: id, title, slug and lang of each post in them, one read by primary key) while two posts listed in the main language, or such a post and a published page
   chosen by the same rule, share a slug: off serves them all at `/<slug>`, so one would be
   unreachable. One read, linear in the groups and pages. Since 2026-12-02 scheduled posts and
   pages that will hold their group's slug count too ("Off: writing posts").

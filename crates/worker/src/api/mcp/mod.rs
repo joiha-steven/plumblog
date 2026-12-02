@@ -135,6 +135,9 @@ fn data(e: &Error) -> String {
         let list: Vec<String> = pairs.iter().map(|[a, b]| format!("[{a},{b}]")).collect();
         out.push((name, Out::Raw(format!("[{}]", list.join(",")))));
     }
+    if let Some(posts) = e.clash_posts.as_deref() {
+        out.push(("clash_posts", Out::Raw(super::body::clash_posts(posts))));
+    }
     object(&out)
 }
 

@@ -4,7 +4,7 @@
 //! rebuild, but `frozen_diff`, which reads a frozen language whole once. Each read reports
 //! D1's `rows_read`, so the caller can log what the check cost.
 
-use plumblog_model::Result;
+use plumblog_model::{ClashPost, Result};
 use serde_json::Value;
 
 use super::frozen_diff::{DIFF_SQL, DIRTY_DIFF_SQL, FrozenDiff};
@@ -70,6 +70,10 @@ const SLUG_CLASHES_FROM_POSTS: &str = "WITH r AS MATERIALIZED (SELECT p.id AS id
                   AND o.kind = p.kind AND (o.lang = ?1 OR o.id < p.id)))) \
              SELECT a.id AS c0, b.id AS c1 FROM r a CROSS JOIN r b \
                ON b.slug = a.slug AND b.id > a.id ORDER BY a.id, b.id LIMIT ?2";
+
+/// The id, title, slug and language of posts by primary key (one `?` per id, [`clash_posts`]).
+const CLASH_POSTS: &str = "SELECT id AS c0, title AS c1, slug AS c2, lang AS c3 FROM posts \
+               WHERE id IN ({}) ORDER BY id";
 
 /// The post or page another post would share `/?1` with while multilang is off: a live
 /// (published or scheduled) post or page with slug ?1 that holds its group's `/<slug>` (the
@@ -259,6 +263,29 @@ impl D1Store {
         ))
     }
 
+    /// 1 query by primary key ([`CLASH_POSTS`]): the posts in `pairs` (at most [`MAX_CLASHES`]
+    /// pairs, so at most twice as many ids), each once, smaller id first, with the rows it read.
+    pub(crate) async fn clash_posts(&self, pairs: &[[i64; 2]]) -> Result<(Vec<ClashPost>, u64)> {
+        let ids = clash_ids(pairs);
+        if ids.is_empty() {
+            return Ok((Vec::new(), 0));
+        }
+        let sql = clash_posts_sql(ids.len());
+        let params: Vec<_> = ids.iter().map(|id| bound(*id)).collect();
+        let s = self.stmt("lang_budget_clash_posts", &sql, &params)?;
+        let (rows, read) = self.read_counted(s).await?;
+        let posts = rows
+            .iter()
+            .map(|r| ClashPost {
+                id: int_at(r, 0),
+                title: str_at(r, 1).unwrap_or_default(),
+                slug: str_at(r, 2).unwrap_or_default(),
+                lang: str_at(r, 3).unwrap_or_default(),
+            })
+            .collect();
+        Ok((posts, read))
+    }
+
     /// 1 query ([`POST_SLUG_CLASH`]): the id of a listed post or page `probe` would share
     /// `/<slug>` with while multilang is off, with the rows it read.
     pub(crate) async fn post_slug_clash(&self, p: SlugProbe<'_>) -> Result<(Option<i64>, u64)> {
@@ -347,6 +374,20 @@ fn in_select_order(row: serde_json::Map<String, Value>) -> Vec<Value> {
             .unwrap_or(usize::MAX)
     });
     cols.into_iter().map(|(_, v)| v).collect()
+}
+
+/// The distinct post ids in `pairs`, smallest first.
+fn clash_ids(pairs: &[[i64; 2]]) -> Vec<i64> {
+    let mut ids: Vec<i64> = pairs.iter().flatten().copied().collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// [`CLASH_POSTS`] with `n` placeholders.
+fn clash_posts_sql(n: usize) -> String {
+    let marks = vec!["?"; n].join(",");
+    CLASH_POSTS.replace("{}", &marks)
 }
 
 fn at(r: &[Value], i: usize) -> Option<&Value> {
@@ -472,6 +513,45 @@ mod tests {
         );
         // Chosen from `posts`, the same pairs as from the listing rows.
         assert_eq!(clashes(&c, super::SLUG_CLASHES_FROM_POSTS, "en"), got);
+    }
+
+    /// The posts of the pairs are read once each by primary key, never by scanning.
+    #[test]
+    fn clash_posts_are_read_by_primary_key() {
+        let c = db();
+        c.execute_batch(
+            "DELETE FROM posts; \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at) VALUES \
+               (1, 'post', 1, 'en', 'a', 'published', 1, 1, 'One', 'm', 'h', 1, 1), \
+               (2, 'post', 2, 'vi', 'a', 'published', 1, 1, 'Hai', 'm', 'h', 1, 1), \
+               (3, 'post', 3, 'fr', 'z', 'published', 1, 1, 'Trois', 'm', 'h', 1, 1);",
+        )
+        .unwrap();
+        let ids = super::clash_ids(&[[2, 3], [1, 2], [1, 3]]);
+        assert_eq!(ids, [1, 2, 3], "each id once, smallest first");
+        let sql = super::clash_posts_sql(ids.len());
+        let mut st = c.prepare(&sql).unwrap();
+        let got: Vec<(i64, String, String, String)> = st
+            .query_map(rusqlite::params_from_iter(&ids), |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let row = |i: i64, t: &str, s: &str, l: &str| (i, t.to_owned(), s.to_owned(), l.to_owned());
+        assert_eq!(
+            got,
+            [
+                row(1, "One", "a", "en"),
+                row(2, "Hai", "a", "vi"),
+                row(3, "Trois", "z", "fr")
+            ]
+        );
+        let lines = plan(&c, &sql.replace('?', "1"));
+        let all = lines.join("\n");
+        assert!(all.contains("USING INTEGER PRIMARY KEY"), "{all}");
+        assert!(!lines.iter().any(|l| l.starts_with("SCAN posts")), "{all}");
     }
 
     fn clashes(c: &rusqlite::Connection, sql: &str, lang: &str) -> Vec<(i64, i64)> {

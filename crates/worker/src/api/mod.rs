@@ -318,6 +318,9 @@ fn error_reply(e: &Error) -> Reply {
         let list: Vec<String> = pairs.iter().map(|[a, b]| format!("[{a},{b}]")).collect();
         out.push((name, body::Out::Raw(format!("[{}]", list.join(",")))));
     }
+    if let Some(posts) = e.clash_posts.as_deref() {
+        out.push(("clash_posts", body::Out::Raw(body::clash_posts(posts))));
+    }
     Reply::json(status(e.code), body::object(&out))
 }
 

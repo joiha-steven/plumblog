@@ -118,6 +118,24 @@ pub fn object(fields: &[(&str, Out)]) -> String {
     format!("{{{}}}", parts.join(","))
 }
 
+/// `[{"id":..,"title":..,"slug":..,"lang":..},...]`: the posts an error names
+/// ([`plumblog_model::Error::clash_posts`]).
+#[must_use]
+pub fn clash_posts(posts: &[plumblog_model::ClashPost]) -> String {
+    let list: Vec<String> = posts
+        .iter()
+        .map(|p| {
+            object(&[
+                ("id", Out::Int(p.id)),
+                ("title", Out::Str(p.title.clone())),
+                ("slug", Out::Str(p.slug.clone())),
+                ("lang", Out::Str(p.lang.clone())),
+            ])
+        })
+        .collect();
+    format!("[{}]", list.join(","))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Fields, Out, json_string, object, quote};
