@@ -299,20 +299,32 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .site, .side .spacer { display: none; }
   .nav { display: contents; }
   /* Equal columns (basis 0, no gap), so the icons sit evenly whatever the label lengths, each wider than a touch target.
-     Keys are rounded squares, not pills: a pill's curve crossed the corners of a long label ("Comments"). */
-  .nav a, .me { flex: 1 1 0; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: 0; height: var(--bar-item); padding: 0; border-radius: var(--r-16); font: var(--type-bar); }
+     Keys (their hover and press) are rounded squares, not pills: a key-wide pill's curve crossed a long label's corners. */
+  .nav a, .me { flex: 1 1 0; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: 0; height: var(--bar-item); padding: 0; border-radius: var(--r-16); font: var(--type-bar); --lbl-h: var(--fs-11); }
   /* Below 430 px the longest label (en "Comments", 58 px at 11 px) no longer fits its key: a size down and a hair tighter,
      every label stays inside its own key down to 350 px. Not clipped: at line-height 1 a clipping box cut the descenders. */
-  @media (max-width: 429px) { .nav a, .me { font: var(--type-bar-sm); letter-spacing: var(--ls-title); } }
+  @media (max-width: 429px) { .nav a, .me { font: var(--type-bar-sm); letter-spacing: var(--ls-title); --lbl-h: var(--fs-10); } }
   .nav a .lbl, .me .me-lbl { display: block; overflow: visible; }
   /* The lamp is the icon; the label stays dark enough to read at 10 px. */
-  .nav a[aria-current="page"], .me[aria-expanded="true"] { --ov: transparent; background-color: var(--glass-sel); --raise: var(--sh-none); color: var(--text); }
+  .nav a[aria-current="page"], .me[aria-expanded="true"] { --ov: transparent; background-color: transparent; --raise: var(--sh-none); color: var(--text); }
+  /* The selected key's highlight follows its label, not its column: the label plus 8 px each side, centred. Wider than the
+     key it reaches into the neighbours' empty space; narrower, it keeps clear of a neighbour's long label ("Comments" fills
+     its own key at 350 px, so a key-wide highlight beside it came within 1 px). The keys stay equal, so the hit areas do.
+     Drawn by the label (it knows its own width); the key is the size container that gives the key's width and height. */
+  .nav a, .me { container-type: size; isolation: isolate; }
+  .nav a[aria-current="page"] .lbl, .me[aria-expanded="true"] .me-lbl { position: relative; }
+  .nav a[aria-current="page"] .lbl::before, .me[aria-expanded="true"] .me-lbl::before { content: ""; position: absolute; z-index: var(--z-under); left: 50%; translate: -50% 0; width: calc(100% + 2 * var(--sp-8)); height: 100cqh; bottom: calc((var(--icon-lg) + var(--sp-2) + var(--lbl-h) - 100cqh) / 2); border-radius: var(--r-pill); background: var(--glass-sel); }
+  /* A pill: its ends are concentric with the bar's (4 px inside), so at the first or last key it may use the bar's end
+     padding and still follow the glass. At the last key 6 px each side, so the Vietnamese "Account" label at 350 px stays clear of the
+     glass's end and of its neighbour's label; the first key's labels are short and never reach the end. */
+  .me[aria-expanded="true"] .me-lbl::before { width: calc(100% + 2 * var(--sp-6)); }
   .nav a[aria-current="page"] .i, .me[aria-expanded="true"] .i { color: var(--signal); }
   .main { padding-bottom: calc(var(--bar-h) + var(--bar-gap) * 2 + env(safe-area-inset-bottom, 0px)); }
 }
 /* Below 350 px the labels no longer fit their keys: the bar shows icons only. The label stays as the accessible name. */
 @media (max-width: 349px) {
   .nav a .lbl, .me .me-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .nav a[aria-current="page"], .me[aria-expanded="true"] { background-color: var(--glass-sel); }
 }
 
 /* ===== Page header: title left, actions right, search always the rightmost control ===== */

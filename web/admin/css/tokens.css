@@ -105,7 +105,7 @@
 
   /* Stacking, lowest to highest. */
   --z-sticky-in: 2; --z-sticky: 3; --z-tools: 5; --z-bar: 10; --z-editor: 20; --z-tools-phone: 25;
-  --z-bubble: 30; --z-scrim: 40; --z-drawer: 45; --z-safe: 50; --z-pop: 60; --z-viewer: 65; --z-toast: 70;
+  --z-under: -1; --z-bubble: 30; --z-scrim: 40; --z-drawer: 45; --z-safe: 50; --z-pop: 60; --z-viewer: 65; --z-toast: 70;
 
   /* Overlay strengths for hover / press tints. */
   --a-hover: .06; --a-press: .08; --a-faint: .14; --a-dim: .3; --a-off: .4; --a-quiet: .6;
