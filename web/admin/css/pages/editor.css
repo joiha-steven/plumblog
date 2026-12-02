@@ -142,5 +142,15 @@
 .find-field { min-width: 0; }
 .find-count { flex: none; font: var(--type-meta); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .find-opts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-16); font: var(--type-small); color: var(--muted); }
+/* A narrow panel (a 360 px phone, or the write side of a narrow split): each field gets its own row,
+   the count and its keys under the find field, the two replace buttons sharing a row. */
+.cm-panels-top { container: findbar / inline-size; }
+@container findbar (max-width: 340px) {
+  .findbar { grid-template-columns: minmax(0, 1fr); }
+  /* The count is inset as far as the close key's icon sits inside its target, so the row has
+     the same inset at both ends. */
+  .find-count { margin-inline: calc((var(--ctl) - var(--icon)) / 2) auto; }
+  .find-repl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .cm-searchMatch { background: var(--hl-yellow) !important; color: var(--ink-text); }
 .cm-searchMatch-selected { background: var(--sel) !important; outline: 1px solid var(--accent); }

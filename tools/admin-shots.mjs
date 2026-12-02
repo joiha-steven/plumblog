@@ -4,7 +4,8 @@
 //
 //   node tools/admin-shots.mjs http://localhost:8790 OUT_DIR [LAYOUT_AUDIT_JS]
 //
-// ONLY=state,state and WIDTHS=375,1440 narrow a run while working on one screen.
+// ONLY=state,state and WIDTHS=375,1440 narrow a run while working on one screen; WIDTHS may
+// name a width not in SIZES (320), shot 812 px tall.
 // CLS=1 prints each shot's layout shift (load, the state's action, then 1.5 s of quiet).
 // LAYOUT_AUDIT_JS, when given, is evaluated on each page and must define
 // globalThis.doGiaoDien() returning { tong: {kind: count}, ... }; the counts go into
@@ -1341,7 +1342,7 @@ const widths = process.env.WIDTHS?.split(",").map(Number);
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const shots = [];
 try {
-  for (const [w, hgt] of SIZES.filter(([w]) => !widths || widths.includes(w))) {
+  for (const [w, hgt] of widths ? widths.map((w) => SIZES.find(([s]) => s === w) ?? [w, 812]) : SIZES) {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
