@@ -13,8 +13,11 @@ import { langSwitch, seg } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
 import { closePop, openPop } from "./ui";
 
-/** Renders the frame and returns the element screens draw into. */
-export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void): HTMLElement {
+/**
+ * Renders the frame and returns the element screens draw into. With `keep` (a route change) an
+ * existing frame is kept and the new page waits hidden for `reveal`.
+ */
+export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false): HTMLElement {
   const owner = me !== undefined && PERMISSION_ROLES["settings.manage"].includes(me.role);
   const filter = screen === "posts" ? navFilter() : { status: null, tag: null };
   // "Posts" is current on the unfiltered list and in the editor; a filtered list marks its sub-item or tag.
@@ -60,33 +63,97 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     h("span", { class: "me-lbl" }, t("admin.nav.me")),
   );
   const main = h("main", { class: "main", id: "main" });
-  root.replaceChildren(
+  const nav = h(
+    "nav",
+    { class: "side", "aria-label": t("admin.nav.main") },
+    h("div", { class: "site" }, h("div", { class: "mark" }), h("span", {}, site)),
     h(
       "div",
-      { class: "shell" },
-      h(
-        "nav",
-        { class: "side", "aria-label": t("admin.nav.main") },
-        h("div", { class: "site" }, h("div", { class: "mark" }, icon("plum")), h("span", {}, site)),
-        h(
-          "div",
-          { class: "nav" },
-          link("posts", "posts", t("admin.nav.posts"), ...(me ? postsCount() : [])),
-          side?.subs ?? null,
-          link("pages", "pages", t("admin.nav.pages")),
-          // Content first (posts, pages, comments, media), then the site's own screens (Analytics will sit above Settings).
-          me && canModerate(me.role) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
-          link("media", "media", t("admin.nav.media")),
-          owner ? link("settings", "settings", t("admin.nav.settings")) : null,
-        ),
-        side?.tags ?? null,
-        h("div", { class: "spacer" }),
-        meButton,
-      ),
-      main,
+      { class: "nav" },
+      link("posts", "posts", t("admin.nav.posts"), ...(me ? postsCount() : [])),
+      side?.subs ?? null,
+      link("pages", "pages", t("admin.nav.pages")),
+      // Content first (posts, pages, comments, media), then the site's own screens (Analytics will sit above Settings).
+      me && canModerate(me.role) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
+      link("media", "media", t("admin.nav.media")),
+      owner ? link("settings", "settings", t("admin.nav.settings")) : null,
     ),
+    side?.tags ?? null,
+    h("div", { class: "spacer" }),
+    h("div", { class: "nav foot" }, viewBlog()),
+    meButton,
   );
+  const frame = root.firstElementChild;
+  if (keep && frame instanceof HTMLElement && frame.classList.contains("shell")) {
+    // A route change: the frame stays, the sidebar is redrawn in place (same task, so never seen
+    // half-drawn), and the new page is built hidden beside the one on screen until it is ready
+    // (`reveal`), so a page change never flashes the loading rows of data that comes in 100 ms.
+    frame.querySelector(":scope > .side")?.replaceWith(nav);
+    for (const m of frame.querySelectorAll(":scope > .main.arriving")) m.remove();
+    const shown = frame.querySelector<HTMLElement>(":scope > .main");
+    if (shown) {
+      shown.removeAttribute("id");
+      shown.inert = true;
+      // Hidden from sight, clicks, the Tab key and screen readers until it is shown.
+      main.inert = true;
+      main.classList.add("arriving");
+    }
+    frame.append(main);
+    return main;
+  }
+  root.replaceChildren(h("div", { class: "shell" }, nav, main));
   return main;
+}
+
+/** Longest a page change keeps the old page: past it the new one shows with its loading rows. */
+export const REVEAL_WAIT_MS = 600;
+
+/**
+ * Shows a page `shell` built hidden once nothing in it is loading (`aria-busy`), or after
+ * REVEAL_WAIT_MS, removing the page it replaces; then `done` (focus the title). A page with
+ * nothing to wait for is shown at once, in the same task.
+ */
+export function reveal(main: HTMLElement, done: () => void): void {
+  if (!main.classList.contains("arriving")) {
+    done();
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let watch: MutationObserver | undefined;
+  const show = (): void => {
+    watch?.disconnect();
+    clearTimeout(timer);
+    // Dropped by a later route change before it was ready: that one shows instead.
+    if (!main.isConnected || !main.classList.contains("arriving")) return;
+    for (const m of main.parentElement?.querySelectorAll(":scope > .main") ?? []) if (m !== main) m.remove();
+    main.classList.remove("arriving");
+    main.inert = false;
+    done();
+  };
+  const busy = (): boolean => main.querySelector('[aria-busy="true"]') !== null;
+  if (!busy()) {
+    show();
+    return;
+  }
+  watch = new MutationObserver(() => {
+    if (!busy()) show();
+  });
+  watch.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy"] });
+  timer = setTimeout(show, REVEAL_WAIT_MS);
+}
+
+/**
+ * The public site in a new tab: a global link, so it sits with the account entry at the sidebar's foot
+ * (on phones, where the bar has no room, it is in the account menu). The visible label stays short;
+ * the accessible name says it opens a new tab.
+ */
+function viewBlog(cls = ""): HTMLElement {
+  return h(
+    "a",
+    { class: cls || null, href: "/", target: "_blank", rel: "noopener", "aria-label": t("admin.nav.view_blog_new_tab"), title: t("admin.nav.view_blog_new_tab") },
+    icon("external"),
+    h("span", { class: "lbl" }, t("admin.nav.view_blog")),
+  );
 }
 
 function meMenu(signOut: (() => void) | undefined): HTMLElement {
@@ -97,7 +164,8 @@ function meMenu(signOut: (() => void) | undefined): HTMLElement {
     "div",
     {},
     signOut ? h("a", { class: "menu-item", href: HREF.account, "aria-current": location.pathname === HREF.account ? "page" : null }, icon("user"), t("admin.account.title")) : null,
-    signOut ? h("div", { class: "menu-sep" }) : null,
+    viewBlog("menu-item"),
+    h("div", { class: "menu-sep" }),
     h("div", { class: "menu-head cap" }, t("admin.me.colors")),
     h("div", { class: "menu-pad" }, seg(t("admin.me.colors"), THEMES, storedTheme(), themeName, applyTheme)),
     h("div", { class: "menu-head cap" }, t("admin.me.language")),

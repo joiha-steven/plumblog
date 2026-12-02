@@ -12,7 +12,7 @@ import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
-import { shell } from "./shell";
+import { reveal, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
 import { chunkFailed, closePop, failed, followNetwork, loadingRows, offlineBanner, toast } from "./ui";
@@ -146,15 +146,18 @@ function render(): void {
     return;
   }
   draws++;
-  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut);
+  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, true);
   if (forceOffline || !navigator.onLine) main.append(offlineBanner());
   if (me === undefined) main.append(loadingRows());
   else if (!me.ok) main.append(failed(me.error, () => void load()));
   else {
     main.append(...screen(name, me.value, api, route.section).filter((c): c is HTMLElement => c instanceof HTMLElement));
-    if (navigated) main.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
     if (canModerate(me.value.role) && name !== "comments") void refreshPending(api);
   }
+  // Focus moves once the page is on screen: a hidden title cannot take it.
+  reveal(main, () => {
+    if (navigated && me?.ok) main.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  });
 }
 
 async function load(): Promise<void> {

@@ -142,7 +142,7 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
             manifest(&lang, &site.title),
             "application/manifest+json; charset=utf-8",
         ),
-        "/admin/icon.svg" => (icon(&site.title), "image/svg+xml; charset=utf-8"),
+        "/admin/icon.svg" => (icon(), "image/svg+xml; charset=utf-8"),
         _ => (
             shell(&lang, &site.title, &nonce, ADMIN_PRELOAD, uses_faces(&path)),
             "text/html; charset=utf-8",
@@ -328,10 +328,10 @@ fn manifest(lang: &str, site: &str) -> String {
     )
 }
 
-/// The default mark until a site icon can be uploaded: the site's first letter on a signal
-/// disc, on a dark plate. The disc stays inside the maskable safe zone (80%).
-fn icon(site: &str) -> String {
-    crate::mark::svg(site, PLATE, SIGNAL, PLATE)
+/// The admin's tab and app icon: the plumblog mark in signal orange on a dark plate, inside the
+/// maskable safe zone (80%). The reader site keeps its own icon (the site's letter or upload).
+fn icon() -> String {
+    crate::mark::plum_svg(PLATE, SIGNAL)
 }
 
 /// A JSON string literal.
@@ -344,7 +344,7 @@ use crate::mark::escape;
 #[cfg(test)]
 mod tests {
     use super::{
-        boot_json, csp, icon, is_auth_page, is_file, manifest, pick_lang, shell, uses_faces,
+        SIGNAL, boot_json, csp, icon, is_auth_page, is_file, manifest, pick_lang, shell, uses_faces,
     };
 
     #[test]
@@ -519,8 +519,7 @@ mod tests {
         let m = manifest("en", "Plum \"Notes\"");
         assert!(m.contains("\"scope\":\"/admin/\""));
         assert!(m.contains("Plum \\\"Notes\\\""), "{m}");
-        assert!(icon("plum").contains(">P</text>"));
-        assert!(icon("<").contains(">&lt;</text>"));
-        assert!(icon("").contains("></text>"));
+        assert!(icon().contains(&format!("fill=\"{SIGNAL}\"")));
+        assert!(icon().contains(crate::mark::PLUM));
     }
 }

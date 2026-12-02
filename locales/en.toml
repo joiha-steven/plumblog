@@ -82,6 +82,9 @@ trash = "Trash"
 tag_name = "#{name}"
 # The sidebar line (beside "All tags") and the Posts menu entry that open the series screen.
 manage_series = "Series"
+# The link to the public site (sidebar foot, account menu); the second is its accessible name and tooltip.
+view_blog = "View blog"
+view_blog_new_tab = "View blog (opens in a new tab)"
 
 [admin.role]
 owner = "Owner"

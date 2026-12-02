@@ -33,6 +33,23 @@ font-size=\"300\" font-weight=\"600\" fill=\"{}\">{}</text></svg>",
     )
 }
 
+/// The plumblog mark (decision 2026-12-03-plum-leaf-mark) on a 32 grid, one even-odd path: the
+/// plum with its slit and folded corner, and the leaf. The admin draws the same path
+/// (web/admin/css/tokens.css `--mark-img`); a test below keeps the two equal.
+pub const PLUM: &str = "M4.1 1.2C7 .2 10.5-.2 13 1c2.3 1.1 3.8 3.4 4.5 6.4-1.5-1.5-3.5-2.3-5.7-2.25L10.6 5.2C7.6 5.5 5.2 4 4.1 1.2ZM11 6.48C17.5 5.2 22.2 12.8 16.9 20.5 21.6 16.4 23.2 10.6 20.4 7.2 19.9 6.8 19.9 6.2 20.5 6.29A13.2 13.2 0 1 1 11 6.48ZM21.6 22.6C19.8 22.8 19.3 24.2 19.2 25.2L18.6 30.3C22.5 28.5 25.8 25.3 27.7 21.9Z";
+
+/// A 512x512 SVG of the plumblog mark in `ink` on a `plate` square. Scaled 10.5x and centered,
+/// its farthest point (the leaf tip) stays within the maskable safe zone (radius 204.8).
+pub fn plum_svg(plate: &str, ink: &str) -> String {
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">\
+<rect width=\"512\" height=\"512\" fill=\"{}\"/>\
+<path transform=\"translate(88 88) scale(10.5)\" fill=\"{}\" fill-rule=\"evenodd\" d=\"{PLUM}\"/></svg>",
+        escape(plate),
+        escape(ink),
+    )
+}
+
 pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -98,7 +115,19 @@ pub fn take_clusters(s: &str, n: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{first_cluster, svg, take_clusters};
+    use super::{PLUM, first_cluster, plum_svg, svg, take_clusters};
+
+    #[test]
+    fn the_admin_draws_the_same_plum_mark() {
+        let css = include_str!("../../../web/admin/css/tokens.css");
+        assert!(
+            css.contains(&format!("d='{PLUM}'")),
+            "tokens.css --mark-img differs from mark::PLUM"
+        );
+        let s = plum_svg("#000", "<");
+        assert!(s.contains("fill=\"&lt;\""), "{s}");
+        assert!(s.starts_with("<svg") && s.ends_with("</svg>"));
+    }
 
     #[test]
     fn a_letter_keeps_its_marks_and_flags_and_joined_emoji_stay_whole() {

@@ -13,7 +13,7 @@ import { Window } from "happy-dom";
 
 const root = new URL("../../", import.meta.url).pathname;
 const win = new Window({ url: "http://localhost/admin/" });
-for (const k of ["document", "Node", "HTMLElement", "Element", "addEventListener", "removeEventListener", "getComputedStyle", "requestAnimationFrame", "matchMedia"]) {
+for (const k of ["document", "Node", "HTMLElement", "Element", "addEventListener", "removeEventListener", "getComputedStyle", "requestAnimationFrame", "matchMedia", "MutationObserver"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
