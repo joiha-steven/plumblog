@@ -773,12 +773,12 @@ pub(crate) fn db_source(store: &D1Store) -> Db<'_, D1Store> {
 }
 
 /// The page a draft would publish as, rendered with the site's theme and options: the admin
-/// preview. `now` is the date it shows, Unix seconds. The real route lives with the posts API (#10); test builds serve it as
-/// `/__preview` (`crate::contract`) so the admin is built against the real renderer.
+/// preview. `now` is the date it shows, Unix seconds. Served at `/api/preview`
+/// (`crate::api::preview`); test builds also serve it as `/__preview` (`crate::contract`) for
+/// the admin mock, which has no session.
 ///
 /// # Errors
 /// A storage or template failure, as a detail for the log.
-#[cfg_attr(not(feature = "contract-tests"), allow(dead_code))]
 pub async fn preview(
     src: &impl ReaderSource,
     ext: &impl ExtSource,
@@ -846,7 +846,6 @@ pub async fn preview(
 /// The page with its `<script>` elements removed. The preview frame runs no scripts (it shares
 /// the admin's origin so theme fonts load), so they would only fill the console with blocked
 /// script errors; the page is complete without them.
-#[cfg_attr(not(feature = "contract-tests"), allow(dead_code))]
 fn without_scripts(html: &str) -> String {
     // ASCII lowercasing keeps byte offsets, so indexes found in `lower` apply to `html`.
     let lower = html.to_ascii_lowercase();

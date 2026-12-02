@@ -74,6 +74,7 @@ before(async () => {
     ["long", "Long", LONG],
     ["chunk", "Chunk", "The chunk fails."],
     ["plain", "Plain", "Before the editor."],
+    ["preview", "Preview", "Before the editor."],
   ]) {
     const r = await api("POST", "/api/v1/posts", { lang: "en", slug, title, markdown });
     assert.equal(r.status, 201, JSON.stringify(r.json));
@@ -664,6 +665,143 @@ test("a body with \\r\\n line ends: the click on line 3 lands at the same place 
     assert.ok(sel.focused);
     assert.ok(sel.line?.startsWith("Line three"), `caret line: ${sel.line}`);
     assert.equal(sel.offset, 5, "the caret is 5 characters into line three");
+  } finally {
+    await context.close();
+  }
+});
+
+// --- Preview (POST /api/preview, web/admin/src/editor/index.ts preview) ---
+
+const previewForm = (fields) => new URLSearchParams(fields).toString();
+async function previewPost(fields, { cookie = `__Host-plumblog_session=${session}`, origin = at() } = {}) {
+  const headers = { "content-type": "application/x-www-form-urlencoded" };
+  if (cookie) headers.cookie = cookie;
+  if (origin) headers.origin = origin;
+  return fetch(w.url + "/api/preview", { method: "POST", headers, body: previewForm(fields) });
+}
+
+test("POST /api/preview renders an unsaved draft with the theme, never cached or indexed", async () => {
+  const body = "## Ch\u01b0\u01a1ng m\u1ed9t\n\nC\u00f3 $x^2$ v\u00e0 <b>raw</b>.\n";
+  const res = await previewPost({ title: "B\u00e0i <m\u1edbi>", body, lang: "vi" });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /^text\/html/);
+  assert.match(res.headers.get("cache-control"), /no-store/);
+  assert.equal(res.headers.get("x-robots-tag"), "noindex");
+  assert.equal(res.headers.get("content-security-policy"), "sandbox allow-same-origin; script-src 'none'; frame-ancestors 'self'");
+  assert.equal(res.headers.get("x-frame-options"), null, "DENY would blank the editor's frame");
+  assert.match(res.headers.get("server-timing"), /^render;dur=\d+$/);
+  const html = await res.text();
+  assert.match(html, /B\u00e0i &lt;m\u1edbi&gt;/, "the title, escaped");
+  assert.match(html, /<h2[^>]*>Ch\u01b0\u01a1ng m\u1ed9t/, "markdown rendered");
+  assert.match(html, /<math/, "math rendered");
+  assert.doesNotMatch(html, /<b>raw/, "raw HTML stays text");
+  assert.match(html, /href="\/theme\/[^"]+"/, "the theme's files");
+  assert.match(html, /<html[^>]* lang="vi"/);
+  assert.doesNotMatch(html, /<script/i);
+  // Nothing was saved: the draft exists only in the request.
+  const list = await (await fetch(w.url + "/api/v1/posts?per_page=100", { headers: { cookie: `__Host-plumblog_session=${session}` } })).json();
+  assert.ok(!JSON.stringify(list).includes("Ch\u01b0\u01a1ng m\u1ed9t"));
+});
+
+test("POST /api/preview: signed out is 401, another site's form is 403, both JSON and no-store", async () => {
+  const anon = await previewPost({ title: "x", body: "y" }, { cookie: null });
+  assert.equal(anon.status, 401);
+  assert.match(anon.headers.get("content-type"), /application\/json/);
+  assert.equal(anon.headers.get("cache-control"), "no-store");
+  assert.doesNotMatch(await anon.text(), /<html/);
+  const csrf = await previewPost({ title: "x", body: "y" }, { origin: "https://evil.example" });
+  assert.equal(csrf.status, 403);
+  assert.equal(csrf.headers.get("cache-control"), "no-store");
+});
+
+test("POST /api/preview takes a long Vietnamese post, whose form body is three times its text", async () => {
+  // 150 KB of two-byte letters: under the 160 KB post cap as text, ~450 KB percent-encoded.
+  const body = "\u01b0".repeat(75_000);
+  const res = await previewPost({ title: "D\u00e0i", body, lang: "vi" });
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.ok((await res.text()).includes("\u01b0".repeat(1000)));
+});
+
+/** A signed-in editor on `slug`, the editor chunk let in. */
+async function openEditor(slug, width = 1440) {
+  const held = await heldPage(width);
+  await held.page.goto(at(`/admin/posts/${ids[slug]}`));
+  held.release();
+  await held.page.locator(".cm-content .cm-line").first().waitFor();
+  return held;
+}
+const previewText = (page) => page.frameLocator(".ed-preview iframe.pv-frame:not([hidden])").locator("body");
+const modeButton = (page, m) => page.locator(".seg button", { hasText: tx(`admin.editor.mode.${m}`) });
+
+test("Preview shows the unsaved text as the published page, and the newest edit wins", async () => {
+  const { context, page } = await openEditor("preview");
+  try {
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Typed, not saved yet.");
+    await modeButton(page, "preview").click();
+    await assert.doesNotReject(previewText(page).getByText("Before the editor. Typed, not saved yet.").first().waitFor());
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0);
+    // A slow answer is dropped when a newer edit asks again: its frame is removed, which cancels it.
+    let first = true;
+    await page.route("**/api/preview", async (route) => {
+      if (first) {
+        first = false;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+      await route.continue().catch(() => {});
+    });
+    await modeButton(page, "write").click();
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" One.");
+    await modeButton(page, "preview").click();
+    await page.waitForTimeout(600);
+    await modeButton(page, "write").click();
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Two.");
+    await modeButton(page, "preview").click();
+    await previewText(page).getByText("not saved yet. One. Two.").first().waitFor();
+    assert.equal(await page.locator(".ed-preview iframe").count(), 1, "one frame left");
+    await page.waitForTimeout(3000);
+    assert.ok(await previewText(page).getByText("One. Two.").first().isVisible(), "the stale answer never replaces the newest");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview says so plainly when the render fails, and Try again brings it back", async () => {
+  const { context, page } = await openEditor("preview");
+  try {
+    await page.route("**/api/preview", (route) => route.fulfill({ status: 500, contentType: "application/json; charset=utf-8", body: '{"error":"internal"}' }));
+    const warned = [];
+    page.on("console", (m) => m.type() === "warning" && warned.push(m.text()));
+    await modeButton(page, "preview").click();
+    const alert = page.locator(".ed-preview [role=alert]");
+    await alert.waitFor();
+    assert.match(await alert.innerText(), new RegExp(tx("admin.editor.preview_error_title")));
+    assert.ok(warned.some((t) => /preview failed: application\/json/.test(t)), warned.join("\n"));
+    await page.unroute("**/api/preview");
+    await alert.getByRole("button", { name: tx("admin.state.retry") }).click();
+    await previewText(page).getByText("Before the editor.").first().waitFor();
+    assert.equal(await page.locator(".ed-preview [role=alert]").count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Preview offline keeps its offline note, with no request sent", async () => {
+  const { context, page } = await openEditor("preview");
+  try {
+    const asked = [];
+    page.on("request", (r) => r.url().endsWith("/api/preview") && asked.push(r.url()));
+    // The browser says it is offline (no event: this test has no service worker, so the shell's
+    // own offline handling would replace the screen; the preview reads `navigator.onLine`).
+    await page.evaluate(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
+    await modeButton(page, "preview").click();
+    await page.locator(".ed-preview [role=status]", { hasText: tx("admin.editor.preview_offline_title") }).waitFor();
+    assert.deepEqual(asked, []);
   } finally {
     await context.close();
   }

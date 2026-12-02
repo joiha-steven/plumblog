@@ -34,6 +34,7 @@ import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
 import type { Ctx, FrameStart } from "./frame";
 import { wordCount } from "./goal";
+import { previewProblem } from "./preview";
 import { postOnce } from "../early";
 import { chunkFailed, failed } from "../ui";
 
@@ -329,28 +330,58 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   // lets the theme's fonts load (an opaque origin fails their CORS check).
   // Each preview loads into a fresh frame, swapped in once loaded: a frame's first load
   // replaces its blank page instead of adding to the history, so Back still leaves the editor.
+  // The unsaved text is posted, so the preview never waits for a save.
   let frame: HTMLIFrameElement | undefined;
+  /** The frame still loading; a newer preview removes it, which cancels its request. */
+  let pending: HTMLIFrameElement | undefined;
   let frames = 0;
   const field = (name: string) => h("input", { type: "hidden", name });
   const fTitle = field("title");
   const fBody = field("body");
   const fLang = field("lang");
   const form = h("form", { method: "post", class: "sr", "aria-hidden": "true" }, fTitle, fBody, fLang);
-  const loadPreview = () => {
-    const next = h("iframe", { class: "pv-frame", name: `pb-preview-${++frames}`, title: t("admin.editor.preview_label"), sandbox: "allow-same-origin" });
-    next.hidden = true;
-    next.addEventListener(
-      "load",
-      () => {
-        // Same origin (no scripts in it), so the reading position carries over.
-        const y = frame?.contentWindow?.scrollY ?? 0;
-        frame?.remove();
-        frame = next;
-        next.hidden = false;
-        next.contentWindow?.scrollTo(0, y);
-      },
-      { once: true },
+  const pvNote = (k: "offline" | "error") =>
+    h(
+      "div",
+      { class: "empty full", role: k === "error" ? "alert" : "status" },
+      icon(k === "offline" ? "offline" : "eye"),
+      h("strong", {}, k === "offline" ? t("admin.editor.preview_offline_title") : t("admin.editor.preview_error_title")),
+      h("span", {}, k === "offline" ? t("admin.editor.preview_offline_hint") : t("admin.editor.preview_error_hint")),
+      k === "error" ? h("button", { type: "button", class: "btn", onclick: () => preview() }, t("admin.state.retry")) : null,
     );
+  const showNote = (k: "offline" | "error") => {
+    pending?.remove();
+    pending = undefined;
+    frame?.remove();
+    frame = undefined;
+    // The form stays in the pane, so the next preview posts without rebuilding it.
+    previewPane.replaceChildren(form, pvNote(k));
+  };
+  const loadPreview = () => {
+    pending?.remove();
+    const next = h("iframe", { class: "pv-frame", name: `pb-preview-${++frames}`, title: t("admin.editor.preview_label"), sandbox: "allow-same-origin" });
+    pending = next;
+    next.hidden = true;
+    const loaded = () => {
+      // Chrome fires a load for the frame's first blank page as it is appended: not the answer.
+      if (pending !== next || next.contentDocument?.URL === "about:blank") return;
+      next.removeEventListener("load", loaded);
+      pending = undefined;
+      const problem = previewProblem(next);
+      if (problem !== undefined) {
+        console.warn(`preview failed: ${problem}`);
+        showNote(o.offline() ? "offline" : "error");
+        return;
+      }
+      // Same origin (no scripts in it), so the reading position carries over.
+      const y = frame?.contentWindow?.scrollY ?? 0;
+      frame?.remove();
+      frame = next;
+      for (const n of previewPane.querySelectorAll(":scope > .empty")) n.remove();
+      next.hidden = false;
+      next.contentWindow?.scrollTo(0, y);
+    };
+    next.addEventListener("load", loaded);
     if (!form.isConnected || (frame && !frame.isConnected)) previewPane.replaceChildren(...(frame ? [frame] : []), form);
     previewPane.append(next);
     form.target = next.name;
@@ -360,17 +391,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const preview = () => {
     clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
-      const note = (k: "offline" | "missing") =>
-        h(
-          "div",
-          { class: "empty full" },
-          icon(k === "offline" ? "offline" : "eye"),
-          h("strong", {}, k === "offline" ? t("admin.editor.preview_offline_title") : t("admin.editor.preview_missing_title")),
-          h("span", {}, k === "offline" ? t("admin.editor.preview_offline_hint") : t("admin.editor.preview_missing_hint")),
-        );
-      if (o.offline()) return previewPane.replaceChildren(note("offline"));
-      if (!o.api.previewUrl) return previewPane.replaceChildren(note("missing"));
-      if (!form.isConnected) previewPane.replaceChildren(form);
+      if (o.offline()) return showNote("offline");
       form.action = o.api.previewUrl;
       fTitle.value = titleIn.value;
       fBody.value = view.state.doc.toString();

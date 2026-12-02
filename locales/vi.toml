@@ -1540,8 +1540,8 @@ typewriter_off = "Đã tắt cuộn kiểu máy chữ"
 preview_label = "Xem trước"
 preview_offline_title = "Xem trước cần có mạng"
 preview_offline_hint = "Bài của bạn đã lưu trên máy này. Xem trước sẽ có lại khi có mạng."
-preview_missing_title = "Chưa xem trước được"
-preview_missing_hint = "Tính năng này đến cùng API bài viết. Chế độ Viết đã hiển thị gần giống bài khi đăng."
+preview_error_title = "Không hiện được bản xem trước"
+preview_error_hint = "Bài của bạn vẫn an toàn. Thử lại sau giây lát, hoặc cứ viết tiếp, nó sẽ tự thử lại."
 
 [admin.editor.upload]
 sending = "Đang tải lên {name}…"
