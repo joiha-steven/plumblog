@@ -60,7 +60,9 @@ export async function openEditor(c: Ctx): Promise<void> {
   const face = getComputedStyle(document.documentElement).getPropertyValue("--read").split(",")[0];
   await Promise.race([document.fonts?.load(`1em ${face}`).catch(() => undefined), new Promise((r) => setTimeout(r, 1000))]);
   if (!c.live()) return;
-  const frame = drawFrame(c.root, post, c.lang, await local);
+  // A new post is written in the site's main language, which may not be the admin's.
+  const lang = post ? c.lang : ((await c.site)?.lang ?? c.lang);
+  const frame = drawFrame(c.root, post, lang, await local);
   // The frame of the next animation frame: the one with the text has been painted by then. A
   // hidden tab runs no animation frames, so a timer starts it there.
   await new Promise((go) => {
@@ -70,7 +72,7 @@ export async function openEditor(c: Ctx): Promise<void> {
   try {
     const [{ mountEditor }] = await Promise.all([import("./index"), loadArea("editor"), loadArea("tags")]);
     if (!c.live()) return;
-    await mountEditor({ ...c, post, start: frame.start });
+    await mountEditor({ ...c, post, lang, start: frame.start });
   } catch (e) {
     if (!c.live()) return;
     const el = chunkFailed("editor", e, c.retry, c.offline);

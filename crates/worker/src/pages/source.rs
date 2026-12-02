@@ -135,7 +135,13 @@ pub struct Settings {
     pub lang_set: bool,
     pub per_page: usize,
     /// Languages the site offers, the default first: `/<lang>/` is a home only for these.
+    /// Only `lang` while `multilang` is off.
     pub languages: Vec<String>,
+    /// The `site_languages` setting as stored, the default first, whatever `multilang` says: the
+    /// languages a `/<lang>/...` address may name while the site is in one language.
+    pub stored_languages: Vec<String>,
+    /// The `multilang` setting (`api::MULTILANG_SETTING`); a missing or bad value is off.
+    pub multilang: plumblog_model::api::Multilang,
     /// Public origin (`https://example.com`) for canonical URLs, feeds and the sitemap.
     /// Production must set it: otherwise the request's Host header decides public URLs.
     pub origin: Option<String>,
@@ -146,6 +152,33 @@ pub struct Settings {
     /// The inputs hash each uploaded PNG icon was drawn from, in `ICON_PNG_SIZES` order; a size
     /// is served and linked only while its hash is the current one (`docs::icon_inputs_hash`).
     pub icon_png: [Option<String>; 3],
+}
+
+impl Settings {
+    /// Whether the site is in one language (`multilang` off): every post a reader sees stands
+    /// at `/<slug>`, whatever language it is written in.
+    #[must_use]
+    pub fn one_language(&self) -> bool {
+        self.multilang == plumblog_model::api::Multilang::Off
+    }
+
+    /// The site language while it is the only one (`multilang` off): the language whose
+    /// representatives every listing shows. `None` otherwise.
+    #[must_use]
+    pub fn reps(&self) -> Option<&str> {
+        self.one_language().then_some(self.lang.as_str())
+    }
+
+    /// The URL of a post written in `lang`: at the root while the site is in one language, else
+    /// the default language's at the root and any other under `/<lang>/`.
+    #[must_use]
+    pub fn post_url(&self, lang: &str, slug: &str) -> String {
+        if self.one_language() {
+            super::routes::post(slug)
+        } else {
+            super::routes::post_in(lang, &self.lang, slug)
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +194,13 @@ pub enum Filter<'a> {
     Year(i32),
     /// One language, newest first (feeds).
     Lang(&'a str),
+    /// Each translation group once, by its representative for the language (its own post, else
+    /// the group's original), newest first: what feeds and `llms.txt` list while `multilang`
+    /// is off.
+    Reps(&'a str),
+    /// [`Filter::Year`] keeping each group's representative for the language: the archive while
+    /// `multilang` is off.
+    YearReps(i32, &'a str),
 }
 
 /// One page of posts and how many the filter matches in all.
@@ -229,6 +269,17 @@ pub trait ReaderSource {
     async fn posts(&self, filter: Filter<'_>, offset: usize, limit: usize) -> Result<Slice>;
     /// The published post at `/<lang>/<slug>` with its neighbours and translations.
     async fn post(&self, lang: &str, slug: &str) -> Result<Option<Neighbours>>;
+    /// The post or page at `/<slug>` while `multilang` is off (see
+    /// `ReaderStore::reader_post_rep`), with no translations; neighbours and related posts
+    /// only for one written in `main`. 1 query when there is none.
+    async fn post_rep(&self, main: &str, slug: &str) -> Result<Option<Neighbours>>;
+    /// The slug of the representative of the group of the post at `/<lang>/<slug>`, while
+    /// `multilang` is off. 1 query.
+    async fn rep_slug(&self, main: &str, lang: &str, slug: &str) -> Result<Option<String>>;
+    /// [`ReaderSource::feed`] for the representatives for `main`. 1 query.
+    async fn feed_reps(&self, main: &str, limit: usize) -> Result<Vec<StoredPost>>;
+    /// [`ReaderSource::sitemap_posts`] keeping each group's representative for `main`. 1 query.
+    async fn sitemap_reps(&self, main: &str, limit: usize) -> Result<Vec<SitemapPost>>;
     /// The newest `limit` posts in one language, with bodies (feeds).
     async fn feed(&self, lang: &str, limit: usize) -> Result<Vec<StoredPost>>;
     /// Newest `limit` published posts and pages, for the sitemap.
@@ -238,27 +289,32 @@ pub trait ReaderSource {
     /// The author with page slug `slug`. 1 query.
     async fn author(&self, slug: &str) -> Result<Option<AuthorInfo>>;
     /// Every (tag, language) among `langs` with a published post: the tag pages that exist
-    /// (sitemap), by tag name. 1 query.
-    async fn tag_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>>;
+    /// (sitemap), by tag name. 1 query. `reps` is the site language while `multilang` is off:
+    /// `langs` is then ignored and every tag the language's listing has an entry for counts,
+    /// whatever the language of the entry (the same goes for series and authors).
+    async fn tag_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>>;
     /// As [`ReaderSource::tag_pages`] for series (`name` is the title). 1 query.
-    async fn series_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>>;
+    async fn series_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>>;
     /// Which of `langs` have a published post with the tag, in order. 1 query.
     async fn tag_langs(&self, tag: &Tag, langs: &[String]) -> Result<Vec<String>>;
     /// Which of `langs` have a published post in the series, in order. 1 query.
     async fn series_langs(&self, series: &SeriesInfo, langs: &[String]) -> Result<Vec<String>>;
     /// Every (author, language) among `langs` with a published post: the author pages that
     /// exist (sitemap), by slug; `name` is the display name. 1 query.
-    async fn author_pages(&self, langs: &[String]) -> Result<Vec<TaxonPage>>;
+    async fn author_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>>;
     /// Which of `langs` have a published post by the author, in order. 1 query.
     async fn author_langs(&self, author: &AuthorInfo, langs: &[String]) -> Result<Vec<String>>;
-    /// Years that have posts, newest first.
-    async fn years(&self) -> Result<Vec<i32>>;
+    /// Years that have posts, newest first. `reps` is the site language while `multilang` is
+    /// off: only posts that represent their group count.
+    async fn years(&self, reps: Option<&str>) -> Result<Vec<i32>>;
     /// The `limit` most used tags with a published post in `lang`, with their counts. 1 query.
-    async fn tag_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>>;
+    /// `reps` (a site in one language): every tag the listing has an entry for, as above.
+    async fn tag_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>>;
     /// As [`ReaderSource::tag_index`] for series. 1 query.
-    async fn series_index(&self, lang: &str, limit: usize) -> Result<Vec<IndexEntry>>;
-    /// Years that have posts, newest first, with their counts. 1 query.
-    async fn year_counts(&self) -> Result<Vec<YearCount>>;
+    async fn series_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>>;
+    /// Years that have posts, newest first, with their counts; `reps` as for
+    /// [`ReaderSource::years`]. 1 query.
+    async fn year_counts(&self, reps: Option<&str>) -> Result<Vec<YearCount>>;
     /// Which index pages have content, for each of `langs` in order. 1 query.
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>>;
     /// Whether a published post or page is at `/<lang>/<slug>`. 1 query.

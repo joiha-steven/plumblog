@@ -155,7 +155,7 @@ function editor(api, o = {}) {
   };
   e.sync = (o.startSync ?? startSync)(
     {
-      api, user: 1, lang: "vi", st: e.st, id: o.post?.id, draft: (o.post?.status ?? "draft") === "draft",
+      api, user: 1, st: e.st, id: o.post?.id, draft: (o.post?.status ?? "draft") === "draft",
       offline: () => !e.online, alive: () => e.alive, text: () => [e.title, e.body, e.fields ?? noFields()],
       say: (s) => e.said.push(s), choose: (p) => e.chosen.push(p), live: (p) => e.lived.push(p), made: (p) => e.made.push(p), saved: () => undefined, note: e.note,
     },
@@ -213,7 +213,8 @@ test("a new post is created once, even with edits during a slow create; then upd
     ["create", "update"],
   );
   const { client_id, ...sent } = api.calls[0][1];
-  assert.deepEqual(sent, { lang: "vi", slug: "hello", title: "Hello", markdown: "first" });
+  // No `lang`: the Worker picks the site's main language (the UI may be in another).
+  assert.deepEqual(sent, { slug: "hello", title: "Hello", markdown: "first" });
   assert.match(client_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "a UUID");
   assert.deepEqual(api.calls[1].slice(1), [7, { expected_version: 1, title: "Hello", markdown: "fourth" }]);
   assert.equal(e.st.version, 2);
@@ -517,6 +518,26 @@ test("a taken slug retries with -2, -3; after 5 numbered and 3 random tries a pl
   assert.equal(document.querySelector(".toast")?.textContent, "admin.editor.sync.slug_taken");
   assert.equal(f.said.at(-1), "admin.editor.not_saved");
   assert.equal(rows.get(newKey()).body, "b", "the local draft is kept");
+});
+
+test("a live post's autosave refused over its address says it is taken and links to the post that has it", async () => {
+  reset("/admin/posts/9");
+  const api = fakeApi({ update: () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "slug", post_id: 42 } }) });
+  const e = editor(api, { post: post(9, "T", "a"), key: "1:post-9", title: "T", body: "a" });
+  const log = console.error;
+  console.error = () => undefined;
+  try {
+    await e.save("T", "ab");
+    await settle(80);
+  } finally {
+    console.error = log;
+  }
+  const toast = document.querySelector(".toast");
+  assert.equal(toast?.firstChild?.textContent, "admin.editor.pub.slug_conflict", "not the generic failure");
+  assert.equal(toast?.querySelector("a")?.getAttribute("href"), "/admin/posts/42");
+  assert.equal(e.said.at(-1), "admin.editor.not_saved");
+  assert.equal(rows.get("1:post-9").body, "ab", "the draft is kept");
+  e.sync.stop();
 });
 
 test("a slug the server refuses (input.invalid) is sent once and says the plain error, never \"taken\"", async () => {

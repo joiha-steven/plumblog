@@ -100,7 +100,9 @@ test("publish, update, schedule, unpublish and trash from the editor", async () 
     // 1. A new post, published at once: one create, then the status change.
     await write("Publish me", "First version.");
     await button(tx("admin.editor.pub.publish")).click();
-    assert.match(await page.locator(".pubpop").innerText(), /\/en\/publish-me/);
+    // A new site has no `multilang` row: off, where a post lives at /<slug>.
+    assert.match(await page.locator(".pubpop").innerText(), /\/publish-me/);
+    assert.doesNotMatch(await page.locator(".pubpop").innerText(), /\/en\/publish-me/);
     await page.locator(".pubpop .btn.primary", { hasText: tx("admin.editor.pub.publish_now") }).click();
     await toast(tx("admin.editor.pub.published_toast"));
     // Read now: the toast leaves after a few seconds.
@@ -114,7 +116,7 @@ test("publish, update, schedule, unpublish and trash from the editor", async () 
     assert.equal(live.slug, "publish-me");
     assert.equal(live.markdown, "First version.");
     assert.ok(live.published_at > 0, "published now");
-    assert.equal(viewHref, "/en/publish-me");
+    assert.equal(viewHref, "/publish-me");
     assert.equal(await page.locator(".crumb .st").innerText(), tx("admin.status.published"));
 
     // 2. Editing a live post stays on this device until Update.

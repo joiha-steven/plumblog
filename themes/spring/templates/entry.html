@@ -1,19 +1,24 @@
 {#- One markup for every post row (home, search, archives); each style lays it out its own way.
-    Imported without context, so the caller passes `eager` (true for the page's first row only),
-    `images` (theme option list_images) and the heading `level` that follows its page outline. #}
-{%- macro entry(post, eager, images, level=3) %}
-{#- A post in another language than the page (a listing's fallback for an untranslated group) says so: lang on its own text, hreflang on its link, a badge in the meta line. #}
+    Imported without context, so the caller passes `n` (the row's place on the page, from 1; 0
+    for a list that never loads eagerly), `images` (theme option list_images), the heading
+    `level` that follows its page outline and the `layout` (theme option list_layout). #}
+{%- macro entry(post, n, images, level=3, layout="list") %}
+{%- set grid = layout != "list" %}
+{#- Eager: the first row, which is one post in the list and the first row of cards in a grid. #}
+{%- set eager = n >= 1 and n <= (3 if layout == "grid-large" else 4 if layout == "grid-small" else 1) %}
+{#- A post in another language than the page (a listing's fallback for an untranslated group) says so: lang on its own text, and while the site marks languages (site.mark_languages) hreflang on its link and a badge in the meta line. #}
 {%- set other = post.lang != page.lang %}
+{%- set marked = other and site.mark_languages %}
 {%- set lang_attr = (' lang="' ~ post.lang ~ '"') if other else '' %}
 <li>
-  <a class="entry{% if post.pinned %} is-pinned{% endif %}" href="{{ post.url }}"{% if other %} hreflang="{{ post.lang }}"{% endif %}>
+  <a class="entry{% if post.pinned %} is-pinned{% endif %}" href="{{ post.url }}"{% if marked %} hreflang="{{ post.lang }}"{% endif %}>
     <h{{ level }} class="entry-title"{{ lang_attr | safe }}>{{ post.title }}</h{{ level }}>
     {%- if post.excerpt %}
     <p class="excerpt"{{ lang_attr | safe }}>{{ post.excerpt }}</p>
     {%- endif %}
     <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
       {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.ru #}
-      {%- if other %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif %}
+      {%- if marked %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif %}
       {%- if post.pinned %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
       <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
     {#- The post's cover, in the same sizes and formats as on the post page. `sizes` is the
@@ -22,10 +27,21 @@
         10rem at 3x, so no style would pick a different file. alt is empty: the link is named by the title
         beside it, and the picture adds nothing to that name. Only the page's first row loads
         eagerly. #}
-    {%- set img = post.cover if images else none %}
+    {#- A grid card always has a picture (grid.css widths: the 75rem list, 3 or 4 columns of
+        1.5rem gaps, a 2rem gutter from 50rem); a card without a cover shows the title's first
+        letter, so the rows keep their rhythm. The first card's image is the page's largest. #}
+    {%- set img = post.cover if images or grid else none %}
     {%- if img %}
+    {%- if layout == "grid-large" %}
+    {%- set sizes = "(min-width: 79rem) 384px, (min-width: 64rem) calc((100vw - 7rem) / 3), (min-width: 38rem) calc((100vw - 5.5rem) / 2), calc(100vw - 2rem)" %}
+    {%- elif layout == "grid-small" %}
+    {%- set sizes = "(min-width: 79rem) 282px, (min-width: 64rem) calc((100vw - 8.5rem) / 4), (min-width: 44rem) calc((100vw - 7rem) / 3), calc((100vw - 3rem) / 2)" %}
+    {%- else %}
     {%- set sizes = "(max-width: 34rem) 4.5rem, 6rem" %}
-    <span class="thumb">{% if img.sources %}<picture>{% for s in img.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ sizes }}">{% endfor %}{% endif %}<img src="{{ img.src }}"{% if img.srcset %} srcset="{{ img.srcset }}" sizes="{{ sizes }}"{% endif %} width="{{ img.width }}" height="{{ img.height }}" alt="" loading="{{ 'eager' if eager else 'lazy' }}" decoding="async">{% if img.sources %}</picture>{% endif %}</span>
+    {%- endif %}
+    <span class="thumb">{% if img.sources %}<picture>{% for s in img.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ sizes }}">{% endfor %}{% endif %}<img src="{{ img.src }}"{% if img.srcset %} srcset="{{ img.srcset }}" sizes="{{ sizes }}"{% endif %} width="{{ img.width }}" height="{{ img.height }}" alt="" loading="{{ 'eager' if eager else 'lazy' }}"{% if grid and n == 1 %} fetchpriority="high"{% endif %} decoding="async">{% if img.sources %}</picture>{% endif %}</span>
+    {%- elif grid %}
+    <span class="thumb is-empty" aria-hidden="true">{{ post.initial }}</span>
     {%- endif %}
   </a>
 </li>

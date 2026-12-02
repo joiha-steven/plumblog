@@ -81,6 +81,7 @@ fn site() -> Site {
         nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
         languages: vec![],
+        mark_languages: true,
     }
 }
 

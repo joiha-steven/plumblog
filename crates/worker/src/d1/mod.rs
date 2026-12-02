@@ -12,6 +12,7 @@
 
 mod auth;
 mod comments;
+mod frozen_diff;
 mod lang_budget;
 mod log;
 mod log_sql;
@@ -37,7 +38,8 @@ use plumblog_store::{
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, D1Result};
 
-pub(crate) use lang_budget::{DayUsage, LangCounters};
+pub(crate) use frozen_diff::{FrozenDiff, SAVE_ROWS};
+pub(crate) use lang_budget::{DayUsage, LangCounters, SlugProbe};
 pub(crate) use row::Row;
 
 /// D1 allows at most this many bound parameters per statement.

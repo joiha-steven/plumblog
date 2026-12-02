@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ t("post.page_title", title=post.title, site=site.title) }}{% endblock %}
 {%- block head %}
-{%- if post.lang != page.lang %}
+{%- if post.lang != page.lang and site.mark_languages %}
 {#- The original shown under another language's page: a notice page, never indexed. #}
 <meta name="robots" content="noindex">
 {%- endif %}
@@ -25,7 +25,7 @@
 {%- set ui = ' lang="' ~ page.lang ~ '"' if post.lang != page.lang else '' %}
 {{ slot("before_post") }}
 <article{% if post.lang != page.lang %} lang="{{ post.lang }}"{% endif %}>
-  {%- if post.lang != page.lang %}
+  {%- if post.lang != page.lang and site.mark_languages %}
   <p class="untranslated" role="note" lang="{{ page.lang }}">{{ t("switcher.not_translated", language=page.language_name) }}</p>
   {%- endif %}
   <header class="post-head">

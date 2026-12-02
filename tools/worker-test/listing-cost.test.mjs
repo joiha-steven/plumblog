@@ -23,7 +23,8 @@ before(async () => {
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
         (1, 1, 'boss', '${sha(OWNER)}', 'owner', ${T}, NULL, NULL);
       INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', '"https://blog.test"', ${T}), ('site_languages', '["en","vi","fr"]', ${T}),
-        ('write_daily_rows', '1000000', ${T});`,
+        ('write_daily_rows', '1000000', ${T});
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
   });
 });
 after(async () => {
@@ -112,7 +113,8 @@ async function writes(base) {
 test("migration 0019 adds no D1 write to a save that changes no listing", { timeout: 600_000 }, async () => {
   const withListing = await writes(100_000);
   const names = d1Query(w.state, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'listing\\_%' ESCAPE '\\'").map((r) => r.name);
-  assert.equal(names.length, 16);
+  // 0019's 16 (0021/0022 recreate some under the same names) and 0022's 6 capture triggers.
+  assert.equal(names.length, 22);
   d1Exec(w.state, names.map((n) => `DROP TRIGGER ${n};`).join("\n"));
   const without = await writes(200_000);
   console.log(`${"write (D1 rows_written, 2,000 posts, 3 languages)".padEnd(58)} ${"no 0019".padStart(8)} ${"0019".padStart(8)}`);

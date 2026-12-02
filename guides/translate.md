@@ -3,7 +3,7 @@
 Translate a post into another language and link the two, so readers can switch between them.
 
 You do the translating; plumblog stores one post per language, linked by a translation group.
-Token and request conventions are in `blog guide write`.
+Token and request conventions are in `blog guide write`. Translations need `multilang` on.
 
 ```sh
 blog guide write
@@ -28,6 +28,11 @@ blog guide write
 Errors: `translation_of` "no such post" means a wrong id; a 409 on `lang` means the group
 already has that language: `PATCH` that post instead of creating another.
 
+While `multilang` is `"off"` the site is in `site_lang` only: another `lang` is 409
+`post.multilang_off` (turned on in Settings > General). Each group is at `/<slug>` of its
+`site_lang` post, else its original (own `lang` kept); `/<lang>/<slug>` 301s there, no switcher,
+badge or hreflang. Going live at another listed post's slug: 409 `store.conflict`, `post_id`.
+
 ## Updating a translation
 
 When the source changes, list the group's posts (`GET /api/v1/posts?lang=<target>` and match
@@ -51,6 +56,5 @@ the original and a "not translated yet" notice (not indexed), so there is nothin
 
 A language's listings (home, tag, series, author, search) show each translation group once: the
 version in that language if it exists, else the group's original, in its own language, linking
-to its own page and marked with a small language badge (for example `EN`). Feeds stay per
-language and list only that language's posts. Translate a post to give its group a native
-entry in that language.
+to its own page with a small language badge (`EN`). Feeds list only that language's posts.
+Translate a post to give its group a native entry in that language.

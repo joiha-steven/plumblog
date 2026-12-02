@@ -17,8 +17,10 @@ use super::{Input, Nullable, Principal};
 use super::{media, post_body};
 use crate::api::body::{Out, json_string, object, quote};
 use crate::api::{Ctx, Reply};
-use crate::pages::reader_db::SITE_LANG_KEY;
+use crate::d1::SlugProbe;
+use crate::pages::reader_db::{MULTILANG_KEY, SITE_LANG_KEY, parse_settings};
 use crate::pages::routes::RESERVED;
+use plumblog_model::api::Multilang;
 
 const MAX_TITLE: usize = 300;
 const MAX_EXCERPT: usize = 1000;
@@ -51,19 +53,28 @@ fn slug(v: &str) -> Result<()> {
     }
 }
 
+/// Refuses any slug the router owns (`pages::routes::RESERVED`).
+fn not_router_owned(post_slug: &str) -> Result<()> {
+    if RESERVED.contains(&post_slug) {
+        return Err(invalid(
+            "slug",
+            "reserved: the site uses this address for something else",
+        ));
+    }
+    Ok(())
+}
+
 /// Refuses a slug the router owns (`pages::routes::RESERVED`) in the site's default language,
 /// where posts live at `/<slug>`; another language's posts are at `/<lang>/<slug>`. `search`
 /// is refused in every language: `/<lang>/search` is that language's search page. Reads the
-/// default language only for such a slug.
+/// default language only for such a slug. While multilang is off every listed post is at
+/// `/<slug>` whatever its language: see [`update_lang`].
 async fn not_reserved(ctx: &Ctx, post_lang: &str, post_slug: &str) -> Result<()> {
     if !RESERVED.contains(&post_slug) {
         return Ok(());
     }
     if post_slug == "search" {
-        return Err(invalid(
-            "slug",
-            "reserved: the site uses this address for something else",
-        ));
+        return not_router_owned(post_slug);
     }
     let default = ctx
         .store
@@ -78,6 +89,94 @@ async fn not_reserved(ctx: &Ctx, post_lang: &str, post_slug: &str) -> Result<()>
         ));
     }
     Ok(())
+}
+
+/// The language rules of a save (decision 2026-12-01-multilang-switch, "Off: writing posts"):
+/// the site's main language, and whether `multilang` is off (the site is in that language
+/// only, every listed post at `/<slug>`).
+struct LangRule {
+    off: bool,
+    main: String,
+}
+
+/// 1 query: `site_lang` and `multilang`, read as the reader reads them.
+async fn lang_rule(ctx: &Ctx) -> Result<LangRule> {
+    let (rows, _) = ctx
+        .store
+        .budget_settings(&[SITE_LANG_KEY, MULTILANG_KEY])
+        .await?;
+    let s = parse_settings(&rows);
+    Ok(LangRule {
+        off: s.multilang == Multilang::Off,
+        main: s.lang,
+    })
+}
+
+fn multilang_off(sent: &str, main: &str) -> Error {
+    Error::new(
+        ErrorCode::PostMultilangOff,
+        format!("lang {sent:?}: multilingual is off, the site is in {main:?} only"),
+    )
+    .at("lang")
+}
+
+impl LangRule {
+    /// The language a new post (or translation) is saved in: `sent`, else the main language.
+    /// While off only the main language.
+    fn for_create(&self, sent: Option<&str>) -> Result<String> {
+        match sent {
+            None => Ok(self.main.clone()),
+            Some(l) if self.off && l != self.main => Err(multilang_off(l, &self.main)),
+            Some(l) => Ok(l.to_owned()),
+        }
+    }
+
+    /// The language an update saves: `sent`, else the stored one. While off a post keeps its
+    /// stored language (its article stays right) or moves to the main one, never to another.
+    fn for_update(&self, sent: Option<&str>, stored: &str) -> Result<String> {
+        match sent {
+            None => Ok(stored.to_owned()),
+            Some(l) if self.off && l != stored && l != self.main => {
+                Err(multilang_off(l, &self.main))
+            }
+            Some(l) => Ok(l.to_owned()),
+        }
+    }
+}
+
+/// Live or going live: what off lists (a scheduled post is checked when scheduled, not when
+/// the cron publishes it).
+const fn goes_live(s: PostStatus) -> bool {
+    matches!(s, PostStatus::Published | PostStatus::Scheduled)
+}
+
+/// While off every listed post or page is served at `/<slug>`: refuses a save that would make
+/// `probe` its group's listed post at a slug another listed one already has (409
+/// `store.conflict` at `slug`, with that post's id as `post_id`). 1 query, bounded by the
+/// site's languages (`d1::lang_budget::POST_SLUG_CLASH`).
+async fn refuse_slug_clash(ctx: &Ctx, probe: SlugProbe<'_>) -> Result<()> {
+    let (other, read) = ctx.store.post_slug_clash(probe).await?;
+    let Some(other) = other else {
+        return Ok(());
+    };
+    worker::console_log!(
+        "[{}] post save refused while multilang is off: post {} ({} {}) would share /{} with \
+         post {other} rows_read={read}",
+        ctx.request_id.as_str(),
+        probe.id,
+        probe.kind,
+        probe.lang,
+        probe.slug
+    );
+    Err(Error::new(
+        ErrorCode::Conflict,
+        format!(
+            "slug {:?}: multilingual is off, so post {other} is already served at this address",
+            probe.slug
+        ),
+    )
+    .at("slug")
+    .with_number("post_id", other))
 }
 
 /// A language tag as used in URLs: `en`, `vi`, `pt-br`, `zh-hant`.
@@ -620,6 +719,73 @@ async fn log(ctx: &Ctx, p: &Principal, action: &str, post: &Post) {
     .await;
 }
 
+/// A new post's language ([`LangRule::for_create`]) once its address passes: not reserved,
+/// and while off not another listed post's `/<slug>` when it goes live.
+async fn create_lang(
+    ctx: &Ctx,
+    input: &Input,
+    status: PostStatus,
+    kind: PostKind,
+    group: Option<PostId>,
+) -> Result<String> {
+    let rule = lang_rule(ctx).await?;
+    let lang = rule.for_create(input.str("lang"))?;
+    let slug = input.str("slug").unwrap_or_default();
+    not_reserved(ctx, &lang, slug).await?;
+    if rule.off && goes_live(status) {
+        let probe = SlugProbe {
+            id: 0,
+            group: group.map_or(0, |g| g.0),
+            kind: kind.as_str(),
+            lang: &lang,
+            slug,
+            main: &rule.main,
+            status: status.as_str(),
+        };
+        refuse_slug_clash(ctx, probe).await?;
+    }
+    Ok(lang)
+}
+
+/// An updated post's language ([`LangRule::for_update`]), and while off the checks that it does
+/// not go live at a router-owned slug or at another listed post's `/<slug>`. Reads the settings only when the update can
+/// change either: a new language, going live, or a live post's slug or kind; a body edit reads
+/// nothing more.
+async fn update_lang(
+    ctx: &Ctx,
+    input: &Input,
+    old: &Post,
+    status: PostStatus,
+    kind: PostKind,
+    slug: &str,
+) -> Result<String> {
+    let lang_moves = input.str("lang").is_some_and(|l| l != old.lang);
+    let moves = goes_live(status)
+        && (!goes_live(old.status) || slug != old.slug || lang_moves || kind != old.kind);
+    if !(lang_moves || moves) {
+        return Ok(old.lang.clone());
+    }
+    let rule = lang_rule(ctx).await?;
+    let lang = rule.for_update(input.str("lang"), &old.lang)?;
+    if rule.off && moves {
+        // Off serves a stored post of any language at `/<slug>` (a new one is in the main
+        // language, where `not_reserved` already refuses these). Every live one, not only its
+        // group's listed one: a sibling taken down later makes it the listed one.
+        not_router_owned(slug)?;
+        let probe = SlugProbe {
+            id: old.id.0,
+            group: old.translation_group.0,
+            kind: kind.as_str(),
+            lang: &lang,
+            slug,
+            main: &rule.main,
+            status: status.as_str(),
+        };
+        refuse_slug_clash(ctx, probe).await?;
+    }
+    Ok(lang)
+}
+
 /// `POST /api/v1/posts`: 201 with the saved post and the renderer's warnings. With a
 /// `client_id` this user already created a post with, the same 201 with that post as stored
 /// now, whatever the body says, and nothing written or logged: the client retried a create
@@ -649,6 +815,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         ctx.now,
         true,
     )?;
+    let post_kind = kind(input)?.unwrap_or(PostKind::Post);
     let translation_group = match positive("translation_of", input.int("translation_of"))? {
         Some(id) => Some(
             ctx.store
@@ -671,21 +838,17 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let written = c.excerpt.filter(|e| !e.is_empty());
     let excerpt_auto = Some(written.is_none());
     let excerpt = written.unwrap_or_else(|| r.excerpt.clone());
-    not_reserved(
-        ctx,
-        input.str("lang").unwrap_or_default(),
-        input.str("slug").unwrap_or_default(),
-    )
-    .await?;
+    let post_slug = input.str("slug").unwrap_or_default();
+    let post_lang = create_lang(ctx, input, status, post_kind, translation_group).await?;
     let saved = save(
         ctx,
         SavePost {
             id: None,
             expected_version: None,
             translation_group,
-            kind: kind(input)?.unwrap_or(PostKind::Post),
-            lang: input.str("lang").unwrap_or_default().to_owned(),
-            slug: input.str("slug").unwrap_or_default().to_owned(),
+            kind: post_kind,
+            lang: post_lang.clone(),
+            slug: post_slug.to_owned(),
             status,
             published_at: at,
             author_id: user.id,
@@ -879,6 +1042,9 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     }
     let at = update_published_at(input, &old, status, new_status.is_some(), ctx.now)?;
     not_reserved_if_moved(ctx, input, &old).await?;
+    let post_kind = kind(input)?.unwrap_or(old.kind);
+    let post_slug = input.str("slug").unwrap_or(&old.slug).to_owned();
+    let post_lang = update_lang(ctx, input, &old, status, post_kind, &post_slug).await?;
     let new_markdown = input.str("markdown");
     let Body {
         html,
@@ -897,13 +1063,9 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         id: Some(id),
         expected_version: Some(expected),
         translation_group: None,
-        kind: kind(input)?.unwrap_or(old.kind),
-        lang: input
-            .str("lang")
-            .map_or_else(|| old.lang.clone(), str::to_owned),
-        slug: input
-            .str("slug")
-            .map_or_else(|| old.slug.clone(), str::to_owned),
+        kind: post_kind,
+        lang: post_lang,
+        slug: post_slug,
         status,
         published_at: at,
         author_id: old.author_id,
@@ -1022,8 +1184,8 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 #[cfg(test)]
 mod tests {
     use super::{
-        body_for_update, decode_cursor, encode_cursor, lang, post_json_with, published_at, render,
-        slug, unsized_shown,
+        LangRule, body_for_update, decode_cursor, encode_cursor, goes_live, lang, not_router_owned,
+        post_json_with, published_at, render, slug, unsized_shown,
     };
     use plumblog_model::ErrorCode;
     use plumblog_model::PostId;
@@ -1053,6 +1215,66 @@ mod tests {
         for bad in ["", "!!", "dXBkYXRlZA", "dXBkYXRlZC4tLjE"] {
             assert!(decode_cursor(PostOrder::UpdatedDesc, bad).is_err(), "{bad}");
         }
+    }
+
+    fn rule(off: bool) -> LangRule {
+        LangRule {
+            off,
+            main: "en".to_owned(),
+        }
+    }
+
+    /// While off a new post or translation is in the main language: without `lang` it takes
+    /// it, any other is refused. `by_lang` takes any language, as before.
+    #[test]
+    fn create_lang_while_off_is_the_main_language() {
+        let off = rule(true);
+        assert_eq!(off.for_create(None).unwrap(), "en");
+        assert_eq!(off.for_create(Some("en")).unwrap(), "en");
+        let e = off.for_create(Some("vi")).unwrap_err();
+        assert_eq!(
+            (e.code, e.field.as_deref()),
+            (ErrorCode::PostMultilangOff, Some("lang"))
+        );
+        let on = rule(false);
+        assert_eq!(on.for_create(Some("vi")).unwrap(), "vi");
+        assert_eq!(on.for_create(None).unwrap(), "en");
+    }
+
+    /// While off a post keeps its stored language (absent or the same value) or moves to the
+    /// main one; a move to any other is refused. `by_lang` moves anywhere.
+    #[test]
+    fn update_lang_while_off_keeps_or_moves_to_main() {
+        let off = rule(true);
+        assert_eq!(off.for_update(None, "vi").unwrap(), "vi");
+        assert_eq!(off.for_update(Some("vi"), "vi").unwrap(), "vi");
+        assert_eq!(off.for_update(Some("en"), "vi").unwrap(), "en");
+        let e = off.for_update(Some("fr"), "vi").unwrap_err();
+        assert_eq!(e.code, ErrorCode::PostMultilangOff);
+        assert!(off.for_update(Some("vi"), "en").is_err());
+        let on = rule(false);
+        assert_eq!(on.for_update(Some("fr"), "vi").unwrap(), "fr");
+        assert_eq!(on.for_update(None, "vi").unwrap(), "vi");
+    }
+
+    /// While off a live post of any language is at `/<slug>`: every router-owned word is
+    /// refused, not only `search`.
+    #[test]
+    fn router_owned_slugs_are_refused() {
+        for s in ["tag", "series", "page", "search", "admin", "api"] {
+            let e = not_router_owned(s).unwrap_err();
+            assert_eq!(
+                (e.code, e.field.as_deref()),
+                (ErrorCode::InvalidInput, Some("slug"))
+            );
+        }
+        assert!(not_router_owned("tags").is_ok());
+    }
+
+    #[test]
+    fn scheduled_and_published_go_live() {
+        assert!(goes_live(PostStatus::Published) && goes_live(PostStatus::Scheduled));
+        assert!(!goes_live(PostStatus::Draft) && !goes_live(PostStatus::Trashed));
     }
 
     #[test]

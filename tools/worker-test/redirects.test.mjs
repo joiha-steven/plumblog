@@ -21,6 +21,7 @@ before(async () => {
       INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (2, 'mai', 'mai', 'Mai', 'owner', NULL, NULL, ${T}, ${T});
       INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${createHash("sha256").update(MAI_SECRET).digest("hex")}', 2, ${T}, ${T + 29 * DAY});
       INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', '"https://blog.test"', ${T}), ('site_languages', '["en","vi"]', ${T});
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;
       INSERT INTO redirects (from_path, to_path, created_at) VALUES ('/en/legacy', '/en/legacy-new', ${T}),
         ('/loopa', '/loopb', ${T}), ('/en/loopb', '/en/loopa', ${T}),
         ('/ch1', '/ch2', ${T}), ('/ch2', '/ch3', ${T}),

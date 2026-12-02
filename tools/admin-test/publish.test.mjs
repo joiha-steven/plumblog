@@ -153,7 +153,7 @@ function setup(api, p, text = ["Hello", "Body"]) {
   e.anchor = anchor;
   e.body = body;
   e.host = {
-    api, root: rootEl, body, pub, st, lang: p?.lang ?? "en", ui: {},
+    api, root: rootEl, body, pub, st, lang: p?.lang ?? "en", multi: () => e.multi ?? true, ui: {},
     text: () => [e.text[0], e.text[1], e.fields ?? noFields()],
     fields: () => e.fields ?? noFields(),
     setFields: (f) => (e.fields = { ...(e.fields ?? noFields()), ...f }),
@@ -376,6 +376,21 @@ test("publishing a draft sends one update: text, status, version; no time, no sl
   assert.deepEqual(e.busy, [true, false]);
 });
 
+test("multiple languages off: the confirm, the slug field and the View link show /<slug>, not /<lang>/<slug>", async () => {
+  const api = fakeApi();
+  const e = setup(api, post(7));
+  e.multi = false;
+  m.openPanel(e.host);
+  assert.ok(!document.querySelector(".panel").textContent.includes("/en/"), "no language prefix by the slug field");
+  assert.ok(document.querySelector(".panel").textContent.includes("/"));
+  m.publishClick(e.host, e.anchor);
+  assert.match(popup().querySelector("dl").textContent, /\/hello/);
+  assert.doesNotMatch(popup().querySelector("dl").textContent, /\/en\/hello/);
+  popup().querySelector(".btn.primary").click();
+  await until(() => e.applied === 1);
+  assert.equal(document.querySelector(".toast a").getAttribute("href"), "/hello");
+});
+
 test("the confirm shows address, when and length; Cancel sends nothing", async () => {
   const api = fakeApi();
   const e = setup(api, post(7));
@@ -497,6 +512,23 @@ test("a taken slug says so and opens the slug field", async () => {
   assert.equal(panel.querySelector(".err").textContent, tx("admin.editor.pub.slug_conflict"));
   assert.equal(document.activeElement, panel.querySelector("[data-slug]"));
   assert.equal(e.pub.status, "draft");
+});
+
+test("a taken slug that the server traces to a post links to it, in the toast and under the slug field", async () => {
+  const api = fakeApi({ update: () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "slug", post_id: 42 } }) });
+  const e = setup(api, post(7));
+  e.pub.typed = "taken";
+  m.publishClick(e.host, e.anchor);
+  popup().querySelector(".btn.primary").click();
+  await until(() => document.querySelector(".panel .err")?.textContent.startsWith(tx("admin.editor.pub.slug_conflict")));
+  assert.equal(document.querySelector(".toast a").getAttribute("href"), "/admin/posts/42");
+  const link = document.querySelector(".panel .err a");
+  assert.equal(link.getAttribute("href"), "/admin/posts/42");
+  assert.equal(link.textContent, tx("admin.editor.pub.slug_conflict_open"));
+  const field = document.querySelector("[data-slug]");
+  field.value = "another";
+  field.dispatchEvent(new win.Event("input"));
+  assert.equal(document.querySelector(".panel .err a"), null, "typing clears the message and its link");
 });
 
 test("a taken slug with the panel already open shows the message there", async () => {

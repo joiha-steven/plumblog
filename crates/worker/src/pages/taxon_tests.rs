@@ -467,6 +467,7 @@ fn a_post_stored_as_search_in_a_listed_language_stays_reachable() {
 fn a_post_in_an_unlisted_language_links_the_default_languages_pages_or_none() {
     let db = fixture();
     run(db.put_setting("site_languages", "[\"en\",\"vi\",\"fr\"]", 1)).unwrap();
+    run(db.put_setting("multilang", "\"by_lang\"", 1)).unwrap();
     let plum = run(db.ensure_tag("plum", "Plum")).unwrap();
     let fr_only = run(db.ensure_tag("fr-only", "Fr only")).unwrap();
     let journey = run(db.find_series("journey")).unwrap().unwrap().id;

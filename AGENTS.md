@@ -6,7 +6,7 @@ you are touching. The owner does not read code: report with evidence (output, sc
 ## Commands
 
 ```sh
-scripts/check                      # the only check; also runs on commit and in CI
+scripts/check                      # the full check (CI runs it); the commit hook runs `scripts/check --fast`
 cargo test -p plumblog-<crate>     # fast loop
 scripts/worker-test                # real Worker over HTTP (wrangler dev, local D1/R2; tests read state via node:sqlite, wrangler only for migrations); tests in tools/worker-test/
 scripts/perf                       # real CPU budgets as a table; never gates (--strict does, on a quiet machine)
@@ -54,7 +54,7 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 
 ## Done means
 
-- `scripts/check` green.
+- The PR's CI `check` green; run the full `scripts/check` locally only when the change is risky to the Worker.
 - Bug fix: a test that failed before and passes after.
 - UI change: screenshots at 375, 768, 1440 px in light and dark; Lighthouse 100.
 - Feature: "do this, see that" steps, including empty, offline and no-permission cases.

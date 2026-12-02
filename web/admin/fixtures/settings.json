@@ -4,5 +4,7 @@
   "site_footer": "© 2026 Lan Nguyễn. Viết bằng tay, đăng bằng plumblog.",
   "site_lang": "vi",
   "site_per_page": 12,
-  "site_comments": true
+  "site_comments": true,
+  "multilang": "by_lang",
+  "site_languages": ["vi", "en", "fr"]
 }

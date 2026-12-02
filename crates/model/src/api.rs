@@ -89,16 +89,65 @@ pub const DEFAULT_WRITE_DAILY_ROWS: i64 = 25_000;
 /// 2026-11-30). The Worker cannot read the account's real usage, so a site-language change is
 /// held to this minus what the write counters saw today (`crates/worker/src/api/v1/lang_budget.rs`).
 pub const D1_FREE_DAILY_ROWS: i64 = 100_000;
-/// D1 rows a site-language change may read in its one settings statement (the listing rebuild,
-/// `crates/worker/src/api/v1/lang_budget.rs`): a fifth of the Free plan's 5 million reads a day,
-/// and about 0.6 s of SQLite at the rate measured in decision 2026-12-01-language-change-budget,
-/// far below D1's 30 s per statement.
+/// D1 rows the Free plan lets an account read in a UTC day (Cloudflare D1 pricing).
+pub const D1_FREE_DAILY_READS: i64 = 5_000_000;
+/// D1 rows a `site_lang`/`site_languages` change (not a `multilang` flip) may read in its one
+/// settings statement (the listing rebuild, `crates/worker/src/api/v1/lang_budget.rs`): a fifth
+/// of the Free plan's 5 million reads a day, and about 0.6 s of SQLite at the rate measured in
+/// decision 2026-12-01-language-change-budget, far below D1's 30 s per statement. Its writes
+/// have no per-save cap, only the day's (`D1_FREE_DAILY_ROWS`) and the caller's: adding a
+/// language must keep working up to about 18,000 posts in pairs.
 pub const LANGUAGE_CHANGE_MAX_READS: i64 = 1_000_000;
+/// The share of the Free plan's day, in percent, that one `multilang` flip may use in its one
+/// settings statement (`crates/worker/src/api/v1/lang_budget.rs`): turning multilang on lists
+/// every frozen language again in one statement, so a site with several frozen languages could
+/// spend most of the day in one save; it must leave most of the day to the site's other writes
+/// and readers. Per save, not per language. A save that flips `multilang` is held to these
+/// caps whatever else it changes.
+pub const MULTILANG_FLIP_DAY_SHARE_PCT: i64 = 40;
+/// D1 rows one `multilang` flip may read: 40% of the Free day, 2,000,000; about 1.2 s of
+/// SQLite at the rate measured in decision 2026-12-01-language-change-budget.
+pub const MULTILANG_FLIP_MAX_READS: i64 = D1_FREE_DAILY_READS * MULTILANG_FLIP_DAY_SHARE_PCT / 100;
+/// D1 rows one `multilang` flip may write: 40% of the Free day, 40,000.
+pub const MULTILANG_FLIP_MAX_ROWS: i64 = D1_FREE_DAILY_ROWS * MULTILANG_FLIP_DAY_SHARE_PCT / 100;
 /// D1 rows a write under `write_daily_rows` reserves in its day before it runs, replaced by
 /// its real count after. About one draft save (26 to 42 rows measured, 2026-11-30): writes in
 /// flight together cannot all pass just under the cap, and a typical one passes it by a row or
 /// two at most.
 pub const WRITE_ROWS_ESTIMATE: i64 = 40;
+
+/// Setting: how the site uses its languages (decision 2026-12-01-multilang-switch), a JSON
+/// string. `by_lang`: every language of `site_languages` is listed on its own. `off`, or no
+/// row (a new site): the whole site is in `site_lang` and `site_languages` is only kept, so
+/// turning `by_lang` back on restores it. Migration 0021 reads it the same way.
+pub const MULTILANG_SETTING: &str = "multilang";
+
+/// The two values of [`MULTILANG_SETTING`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Multilang {
+    #[default]
+    Off,
+    ByLang,
+}
+
+impl Multilang {
+    pub const ALL: [Self; 2] = [Self::Off, Self::ByLang];
+
+    /// The stored word, never renamed once shipped (D1 rows and migration 0021 hold it).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::ByLang => "by_lang",
+        }
+    }
+
+    /// Exactly one of the stored words.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.as_str() == s)
+    }
+}
 
 /// A setting whose value the API checks: an integer in `min..=max`, `default` while unset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -480,6 +529,12 @@ pub struct Route {
 /// name: those start with a letter). The router serves it through `{name}`; writes refuse it.
 const ACTIVE_THEME_NOTE: &str = "`{name}` may be `_active`: the theme that renders now (read only; PUT and DELETE refuse it, 400 `input.invalid`)";
 
+/// The language rules of a post save (decision 2026-12-01-multilang-switch, "Off: writing
+/// posts"): what an AI client must know before it picks `lang`.
+const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). While `multilang` is off, any other `lang` (a translation included) is refused with 409 `post.multilang_off`, and publishing a post at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";
+
+const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. While `multilang` is off, `lang` may only stay as stored or become the main language (`site_lang`), else 409 `post.multilang_off`; publishing, or changing the slug, language or kind of a live post, so that it shares `/<slug>` with another listed post or page is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";
+
 const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Content-Type: image/png`) of exactly that many pixels square; `hash` is the `hash` of `GET /api/v1/site/icons` the PNG was drawn from. A re-upload replaces the size; the reader links it only while `hash` is current";
 
 const WRITE: Access = Access::Require(Permission::WritePost);
@@ -501,7 +556,7 @@ const POST_FILTERS: &[Field] = &[
 const PAGE_FILTERS: &[Field] = &[query("cursor", Type::Str), query("limit", Type::Int)];
 
 const POST_CREATE: &[Field] = &[
-    req("lang", Type::Str),
+    opt("lang", Type::Str),
     req("slug", Type::Str),
     req("title", Type::Str),
     req("markdown", Type::Str),
@@ -697,6 +752,7 @@ pub const ROUTES: &[Route] = &[
     Route {
         also: PUBLISH_OR_ANY,
         max_body: MAX_POST_BODY,
+        note: POST_CREATE_NOTE,
         ..route(
             RouteId::PostCreate,
             Method::Post,
@@ -710,6 +766,7 @@ pub const ROUTES: &[Route] = &[
     Route {
         also: PUBLISH_OR_ANY,
         max_body: MAX_POST_BODY,
+        note: POST_UPDATE_NOTE,
         ..route(
             RouteId::PostUpdate,
             Method::Patch,

@@ -29,7 +29,8 @@ before(async () => {
         (1, 1, 'agent', '${sha(TOKEN)}', 'owner', ${T}, NULL, NULL);
       INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY});
       INSERT INTO settings (key, value_json, updated_at) VALUES ('site_languages', '["en","vi","fr"]', ${T}),
-        ('write_daily_rows', '${CAP}', ${T});`,
+        ('write_daily_rows', '${CAP}', ${T});
+      INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
   });
   // 2,000 published posts in groups of two (en, vi), 3 tags each of 50, every 3rd in a series.
   d1Exec(
@@ -173,7 +174,8 @@ test("a save that keeps the same languages is never held, even with D1's day nea
   const { out, log } = await logged(() => put("session", "vi", "site_lang"), /put_setting/);
   assert.equal(out.status, 204, out.raw);
   assert.doesNotMatch(log, /lang_budget/, "no estimate needed");
-  assert.equal((await put("session", "en", "site_lang")).status, 204);
+  // Waited for its log line too: a line arriving late would be read as the next test's save.
+  assert.equal((await logged(() => put("session", "en", "site_lang"), /put_setting/)).out.status, 204);
 });
 
 test("with D1's day free the owner's session adds the language: its listing is built, the estimate within 10%", async () => {

@@ -157,10 +157,26 @@ stable_codes! {
         // (`api::D1_FREE_DAILY_ROWS` minus what the write counters saw today): nothing was
         // saved. Same numbers; `resets_at` only when the change fits in one day at all.
         LanguagesOverD1 => "settings.languages_over_d1",
-        // A site-language change would read more D1 rows in its one settings statement (the
-        // listing rebuild) than `api::LANGUAGE_CHANGE_MAX_READS`: nothing was saved, and waiting
-        // does not help. The error carries `estimated_reads` and `limit_reads`.
-        LanguagesOverReads => "settings.languages_over_reads",
+        // A site-language change would read or write more D1 rows in its one settings
+        // statement (the listing rebuild) than one save may (`api::LANGUAGE_CHANGE_MAX_READS`
+        // for a language list change; `api::MULTILANG_FLIP_MAX_READS`, `api::MULTILANG_FLIP_MAX_ROWS`
+        // for a `multilang` flip): nothing was saved, and waiting does not help; adding
+        // the languages back one at a time does. The error carries `estimated_reads`,
+        // `limit_reads`, `estimated_rows` and `limit_rows` (for a list change, which has no
+        // per-save write cap, the Free day: `api::D1_FREE_DAILY_ROWS`).
+        LanguagesOverSave => "settings.languages_over_save",
+        // A `multilang` value other than the JSON string "off" or "by_lang" (`api::Multilang`).
+        MultilangInvalid => "settings.multilang_invalid",
+        // Turning `multilang` off, or changing `site_lang` while off, was refused: two posts
+        // that would both be listed in the main language share a slug, and off serves every
+        // listed post at `/<slug>`. Nothing was
+        // saved; the error carries `clashes`, pairs of post ids (rename one of each first), and `clash_posts`, id, title,
+        // slug and language of each post in them.
+        MultilangSlugClash => "settings.multilang_slug_clash",
+        // While `multilang` is off the site is in its main language (`site_lang`) only: a new
+        // post or translation in another language, or an update moving a post to one, was
+        // refused (field `lang`). Turned on in Settings > General > Language.
+        PostMultilangOff => "post.multilang_off",
     }
 }
 
@@ -188,6 +204,18 @@ pub fn stats_dataset(site_marker: &str) -> String {
     format!("plumblog_{site_marker}")
 }
 
+/// A named list of id pairs carried by an [`Error`] (see [`Error::pairs`]).
+pub type IdPairs = (&'static str, Vec<[i64; 2]>);
+
+/// A post named by an [`Error`] (see [`Error::clash_posts`]): what an admin needs to show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClashPost {
+    pub id: i64,
+    pub title: String,
+    pub slug: String,
+    pub lang: String,
+}
+
 /// One error type across crates. `detail` is for logs and agents, never shown to readers:
 /// user-facing text comes from the locale key derived from `code`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -200,6 +228,12 @@ pub struct Error {
     /// Numbers a client needs to act on the error (a quota and what is left), sent as extra
     /// integer members of the error object next to `error`.
     pub numbers: Vec<(&'static str, i64)>,
+    /// Pairs of ids a client needs to act on the error (posts that clash), sent as one extra
+    /// member: an array of two-number arrays.
+    /// Boxed: most errors carry none, and `Result<_, Error>` stays small.
+    pub pairs: Option<Box<IdPairs>>,
+    /// The posts named in [`Error::pairs`], one entry each, sent as `clash_posts`.
+    pub clash_posts: Option<Box<[ClashPost]>>,
 }
 
 impl Error {
@@ -209,7 +243,23 @@ impl Error {
             detail: detail.into(),
             field: None,
             numbers: Vec::new(),
+            pairs: None,
+            clash_posts: None,
         }
+    }
+
+    /// The same error with pairs of ids for the client (see [`Error::pairs`]).
+    #[must_use]
+    pub fn with_pairs(mut self, name: &'static str, pairs: Vec<[i64; 2]>) -> Self {
+        self.pairs = Some(Box::new((name, pairs)));
+        self
+    }
+
+    /// The same error with the posts its pairs name (see [`Error::clash_posts`]).
+    #[must_use]
+    pub fn with_clash_posts(mut self, posts: Vec<ClashPost>) -> Self {
+        self.clash_posts = Some(posts.into_boxed_slice());
+        self
     }
 
     /// The same error with one more number for the client (see [`Error::numbers`]).
@@ -492,10 +542,13 @@ mod tests {
                     "settings.languages_over_budget"
                 ),
                 (ErrorCode::LanguagesOverD1, "settings.languages_over_d1"),
+                (ErrorCode::LanguagesOverSave, "settings.languages_over_save"),
+                (ErrorCode::MultilangInvalid, "settings.multilang_invalid"),
                 (
-                    ErrorCode::LanguagesOverReads,
-                    "settings.languages_over_reads"
+                    ErrorCode::MultilangSlugClash,
+                    "settings.multilang_slug_clash"
                 ),
+                (ErrorCode::PostMultilangOff, "post.multilang_off"),
             ]
         );
     }

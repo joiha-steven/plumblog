@@ -80,6 +80,20 @@ help = "options.accent_help"
 token = "accent" # overrides --c-accent; `blog theme check` rejects pairs below 4.5:1 contrast
 default = { light = "#8a2d6f", dark = "#e2a3d2" }
 
+[options.list_layout]
+type = "choice"
+group = "look"
+label = "options.list_layout"
+help = "options.list_layout_help"
+default = "list"
+# Both grids ship one sheet; the template names the size on the list. The list ships nothing,
+# so a site that keeps it renders exactly as before.
+choices = [
+  { value = "list", label = "options.list_layout_list" },
+  { value = "grid-large", label = "options.list_layout_grid_large", css = "styles/grid.css" },
+  { value = "grid-small", label = "options.list_layout_grid_small", css = "styles/grid.css" },
+]
+
 [options.list_images]
 type = "toggle"
 group = "look"
