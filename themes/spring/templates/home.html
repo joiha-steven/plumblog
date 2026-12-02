@@ -5,9 +5,19 @@
 <p class="intro">{{ site.description }}</p>
 {%- endif %}
 {%- set pinned = posts | selectattr("pinned") | list %}
+{%- set layout = theme.options.list_layout %}
+{%- if layout != "list" %}
+{#- A grid is one run of cards, pinned first: year groups would leave half-empty rows. #}
+{%- if posts %}
+<ol class="posts cards {{ layout }}">
+  {%- for post in pinned %}{{ entry(post, loop.index, true, 2, layout) }}{% endfor %}
+  {%- for post in posts | rejectattr("pinned") %}{{ entry(post, loop.index + pinned | length, true, 2, layout) }}{% endfor %}
+</ol>
+{%- endif %}
+{%- else %}
 {%- if pinned %}
 <ol class="posts pinned">
-  {%- for post in pinned %}{{ entry(post, true, theme.options.list_images) }}{% endfor %}
+  {%- for post in pinned %}{{ entry(post, loop.index, theme.options.list_images) }}{% endfor %}
 </ol>
 {%- endif %}
 {#- The rest are grouped by year; a style may show or hide the year heading. #}
@@ -21,12 +31,13 @@
 <h2 class="year-label" id="y_{{ post.year }}">{{ post.year }}</h2>
 <ol class="posts">
 {%- endif %}
-{{ entry(post, loop.index <= 4, theme.options.list_images) }}
+{{ entry(post, loop.index + pinned | length, theme.options.list_images) }}
 {%- if loop.last %}
 </ol>
 </section>
 {%- endif %}
 {%- endfor %}
+{%- endif %}
 {%- if older_url or newer_url %}
 <nav class="older" aria-label="{{ t("home.pages") }}">
   {%- if newer_url %}<a href="{{ newer_url }}" rel="prev">{{ t("home.newer_posts") }}</a>{% endif %}

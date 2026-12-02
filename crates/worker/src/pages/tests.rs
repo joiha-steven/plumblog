@@ -615,6 +615,98 @@ fn every_page_renders_without_a_blowup() {
     }
 }
 
+/// List pages with the spring option `list_images` on and a cover on every post (two formats,
+/// four widths each): each row then prints a `<picture>`. Timed against the same pages with the
+/// option off, interleaved; the `perf` lines are what `scripts/perf` shows, and the gate is the
+/// same ratio to a reference workload as `every_page_renders_without_a_blowup`.
+#[test]
+fn every_page_renders_list_images() {
+    use plumblog_render::{Image, ImageSource};
+    use plumblog_store::{OptionOwner, SettingsStore};
+    const K: f64 = 8.0;
+    let srcset = |ext: &str| {
+        [480, 960, 1440, 1920]
+            .iter()
+            .map(|w| format!("/media/7/cover-{w}-0123456789abcdef.{ext} {w}w"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let cover = Image {
+        src: "/media/7/cover-1440-0123456789abcdef.webp".into(),
+        srcset: None,
+        width: 1440,
+        height: 960,
+        alt: "A cover".into(),
+        sources: vec![
+            ImageSource {
+                mime: "image/avif".into(),
+                srcset: srcset("avif"),
+            },
+            ImageSource {
+                mime: "image/webp".into(),
+                srcset: srcset("webp"),
+            },
+        ],
+    };
+    let fixture = Fixture::new(|posts, _| {
+        for p in posts.iter_mut() {
+            p.cover = Some(cover.clone());
+        }
+    });
+    let (off, on) = (MemoryStore::default(), MemoryStore::default());
+    run(on.put_option(OptionOwner::Theme, "spring", "list_images", "true", 1)).unwrap();
+    let html =
+        |db: &MemoryStore, path: &str| match run(render(&fixture, &Db(db), &Db(db), path, ""))
+            .unwrap()
+        {
+            Outcome::Page { body, .. } => body,
+            _ => panic!("{path} did not render a page"),
+        };
+    let buf = vec![0x5a_u8; 64 * 1024];
+    let reference = || {
+        let t = std::time::Instant::now();
+        let h = std::hint::black_box(&buf)
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            });
+        std::hint::black_box(h);
+        t.elapsed()
+    };
+    for path in ["/", "/tag/tools", "/archive/2026"] {
+        assert!(
+            html(&on, path).contains("<span class=\"thumb\"><picture>"),
+            "{path}"
+        );
+        assert!(!html(&off, path).contains("class=\"thumb\""), "{path}");
+        let (mut with, mut without, mut calibration) = (
+            std::time::Duration::MAX,
+            std::time::Duration::MAX,
+            std::time::Duration::MAX,
+        );
+        for _ in 0..100 {
+            let t = std::time::Instant::now();
+            html(&on, path);
+            with = with.min(t.elapsed());
+            let t = std::time::Instant::now();
+            html(&off, path);
+            without = without.min(t.elapsed());
+            calibration = calibration.min(reference());
+        }
+        eprintln!(
+            "perf page render {path} with list images: {with:?} (without {without:?}; budget 2ms natively); reference {calibration:?}, ratio {:.2} (limit {K})",
+            with.as_secs_f64() / calibration.as_secs_f64()
+        );
+        if std::env::var_os("PLUMBLOG_PERF_STRICT").is_some() {
+            assert!(with.as_micros() < 2_000, "{path} took {with:?} natively");
+        }
+        assert!(
+            with.as_secs_f64() < K * calibration.as_secs_f64(),
+            "{path} took {with:?}, reference {calibration:?}: over {K}x"
+        );
+    }
+}
+
 /// The biggest tag index a page ever lists (`INDEX_MAX` entries) renders within the same
 /// budget as any page; the `perf` line is the number `scripts/perf` shows.
 #[test]

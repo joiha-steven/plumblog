@@ -15,8 +15,8 @@ const sha256hex = (s) => createHash("sha256").update(s).digest("hex");
 const b64u = (buf) => Buffer.from(buf).toString("base64url");
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const newSecret = () => `plb_${b64u(randomBytes(32))}`;
-// crates/model MCP_MAX_BODY: MAX_POST_BODY (160 KiB) + 4 KiB.
-const MCP_MAX_BODY = 164 * 1024;
+// crates/model MCP_MAX_BODY: MAX_CODE_OPTION_BODY (6 x 65,536 + 1 KiB) + 4 KiB.
+const MCP_MAX_BODY = 6 * 65_536 + 1024 + 4 * 1024;
 
 const TOK = {
   owner: newSecret(),
@@ -165,6 +165,24 @@ describe("mcp transport", () => {
       const r = await rpc("ping", undefined, { headers: { origin } });
       assert.equal(r.status, 200, `${origin}: ${r.text}`);
     }
+  });
+
+  test("a 65,536-character code option fits through MCP as over REST; other tools keep their caps", async () => {
+    // Vietnamese: three bytes a character, about 196 KB, past the post cap (160 KiB).
+    const css = `/*${"\u1eef".repeat(65_532)}*/`;
+    assert.equal(css.length, 65_536);
+    const put = result(await callTool("plugin_option_put", { name: "custom-css", key: "css", value: css }));
+    assert.equal(put.isError, false, JSON.stringify(put.structuredContent));
+    const got = result(await callTool("plugin_options", { name: "custom-css" }));
+    assert.equal(got.structuredContent.options.css, css);
+    // One character more: the field's own limit, not the transport.
+    const long = result(await callTool("plugin_option_put", { name: "custom-css", key: "css", value: `${css}a` }));
+    assert.deepEqual(long.structuredContent, { error: "input.invalid", field: "value" });
+    // A field without a format keeps 8 KB, and a post keeps the post cap.
+    const plain = result(await callTool("plugin_option_put", { name: "back-to-top", key: "posts_only", value: "x".repeat(9000) }));
+    assert.deepEqual(plain.structuredContent, { error: "api.body_too_large" });
+    const huge = result(await callTool("post_create", { ...newPost("mcp-huge"), markdown: "x".repeat(170 * 1024) }));
+    assert.deepEqual(huge.structuredContent, { error: "api.body_too_large" });
   });
 
   test("size and shape refusals", async () => {

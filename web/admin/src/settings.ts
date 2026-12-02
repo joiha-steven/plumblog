@@ -604,7 +604,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
         base[key] = cur[key];
         drawn ||= key === "site_title" || key === "site_icon";
       } else {
-        setError(key, explain(r.error, key === "site_icon" || key === "site_image", key), r.error.code === "settings.multilang_slug_clash" ? r.error.clashes : undefined, r.error.clash_posts);
+        setError(key, explain(r.error, key === "site_icon" || key === "site_image", key), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
         firstBad ??= key;
       }
     }

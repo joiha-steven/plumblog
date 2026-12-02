@@ -22,11 +22,14 @@ git fetch -q origin
 git worktree add -b claude/<topic> .claude/worktrees/<session>-<topic> origin/main
 ```
 
-## 2. Commit: the pre-commit hook runs the full check
+## 2. Commit: the pre-commit hook runs the fast check
 
-`scripts/check` sets `core.hooksPath=scripts/hooks`, and `scripts/hooks/pre-commit` runs `scripts/check`.
-A commit therefore takes as long as a full check: minutes locally, more under load. Run
-`git commit` in the background, not with a short timeout.
+`scripts/check` sets `core.hooksPath=scripts/hooks`, and `scripts/hooks/pre-commit` runs
+`scripts/check --fast`: a docs-only change skips the code steps; a code change runs everything
+except the full Worker integration suite, running only the Worker test files it touches. It prints
+`check: fast mode (full suite runs in CI)` and what it skipped. CI runs the full suite on the PR,
+so commit, push, then read CI (step 4). Run the full `scripts/check` locally only when the change
+is risky to the Worker.
 
 The check takes a machine-wide lock (`/tmp/plumblog-check.lock`, `scripts/check-lock`), so parallel
 sessions queue instead of slowing each other:
@@ -34,7 +37,7 @@ sessions queue instead of slowing each other:
 - A dead holder is taken over by itself (`taking over a stale lock`). Never delete the lock by hand, and never kill another session's check.
 
 A red check blocks the commit. Fix the cause in the same branch. If a rule is wrong, change it
-in the same commit and say why (AGENTS.md). Never weaken a check.
+in the same commit and say why (AGENTS.md). Never weaken a check; `--fast` is rejected in CI.
 
 ## 3. Push and open the PR
 
@@ -52,8 +55,8 @@ Don't poll CI: Auto-fix and the main session watch it.
 
 | job | runs | typical |
 |---|---|---|
-| `check shard 1/3` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~6 min |
-| `check shard 2/3`, `3/3` | each builds and runs half of the Worker test files | ~6 min (worker-test ~260 s) |
+| `check shard 1/4` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
+| `check shard 2/4` to `4/4` | each builds and runs a third of the Worker test files, balanced on measured time | ~10 min |
 | `check` | the required status; passes only if every shard passed | seconds |
 
 - A new push cancels the PR's older run, so only the latest commit's run counts.
@@ -70,7 +73,7 @@ Merge main in. Never rebase:
 
 ```sh
 git fetch -q origin && git merge origin/main
-git add <resolved files> && git commit --no-edit   # the hook runs the check again
+git add <resolved files> && git commit --no-edit   # the hook runs the fast check
 git push
 ```
 
@@ -91,7 +94,7 @@ not a speed gate.
    - One file much slower -> that file or your change made it slow. Fix it.
    - Everything slower -> the runner was slow. Rerun the failed jobs once.
 3. If the suite really outgrew the cap:
-   - rebalance `tools/worker-test/shards.json` from the measured table (`times_s`; shard 1 none, shards 2 and 3 even), or
+   - rebalance from a green run's timing tables: `node tools/worker-test/rebalance.mjs --run <id>` (rewrites `shards.json`; shard 1 none), or
    - speed the slow files up (issue #168).
 
    Never raise the cap without the timing table in the PR.

@@ -5,7 +5,7 @@ use crate::data::{
     LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, civil, cut_words, toc_tree,
 };
 use crate::keys;
-use crate::options::{self, FieldType, Group, OptionDecl, Owner, Schema};
+use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
 use crate::plugin::Plugin;
 use crate::{PageKind, SLOTS, css, seo};
 use minijinja::value::{Kwargs, Serde, Value};
@@ -178,6 +178,11 @@ struct ActivePlugin {
     name: String,
     options: BTreeMap<String, Json>,
     slots: Vec<String>,
+    /// Options with a `format`, ready to output unescaped: [`fill_slot`] hands them to the
+    /// partial in `plugin.options` as safe strings, so a partial never needs `| safe`.
+    raw: BTreeMap<String, String>,
+    /// `plugin.preview_hidden`: the draft preview left out non-empty `html` options.
+    preview_hidden: bool,
 }
 
 /// A loaded theme with one set of option values. [`Theme::load`] applies the defaults;
@@ -427,6 +432,36 @@ impl Theme {
         )
     }
 
+    /// This theme as the admin's draft preview renders it: every plugin option with
+    /// `format = "html"` is emptied, so the owner's scripts and markup never reach a page
+    /// framed by the admin; a plugin that had one sees `plugin.preview_hidden` and may say so.
+    /// CSS options stay, so the preview keeps the published look.
+    #[must_use]
+    pub fn for_preview(&self) -> Self {
+        let mut look = self.look.clone();
+        for active in &mut look.plugins {
+            let Some(p) = self.shared.plugins.iter().find(|p| p.name == active.name) else {
+                continue;
+            };
+            for (key, d) in &p.schema.decls {
+                if d.format != Some(Format::Html) {
+                    continue;
+                }
+                if let Some(text) = active.raw.get_mut(key) {
+                    active.preview_hidden |= !text.is_empty();
+                    text.clear();
+                }
+                if let Some(v) = active.options.get_mut(key) {
+                    *v = Json::String(String::new());
+                }
+            }
+        }
+        Self {
+            shared: Arc::clone(&self.shared),
+            look,
+        }
+    }
+
     /// Checks one option value (JSON as stored) against this theme's declaration, or bundled
     /// plugin `plugin`'s. `None`: no such plugin or key, so nothing to check against (such
     /// values are kept and simply not read).
@@ -442,6 +477,13 @@ impl Theme {
             Some(name) => &self.shared.plugins.iter().find(|p| p.name == name)?.schema,
         };
         schema.check_one(key, raw)
+    }
+
+    /// The `format` of bundled plugin `plugin`'s option `key`, if it declares one.
+    #[must_use]
+    pub fn plugin_option_format(&self, plugin: &str, key: &str) -> Option<Format> {
+        let p = self.shared.plugins.iter().find(|p| p.name == plugin)?;
+        p.schema.decls.get(key)?.format
     }
 
     /// The Worker bindings bundled plugin `name` requires (plugin.toml `requires`); empty for
@@ -1017,6 +1059,7 @@ impl Theme {
             reading_minutes: minutes,
             cover: post.cover.as_ref(),
             thumb: post.thumb.as_ref(),
+            initial: crate::data::initial(&post.title),
         }
     }
 }
@@ -1497,6 +1540,33 @@ fn add_functions(
     );
 }
 
+/// `plugin` as its partial reads it: `name`, `slots`, `preview_hidden`, and `options` with
+/// each `format` option replaced by its safe string from `raw` (autoescape leaves it as is).
+fn with_raw_options(plugin: &Value) -> Value {
+    let attr = |k: &str| plugin.get_attr(k).unwrap_or_default();
+    let raw = attr("raw");
+    let options = attr("options");
+    let merged: BTreeMap<String, Value> = options
+        .try_iter()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| {
+            let key = k.as_str()?.to_owned();
+            let v = match raw.get_attr(&key).ok().filter(|v| !v.is_undefined()) {
+                Some(r) => Value::from_safe_string(r.as_str().unwrap_or_default().to_owned()),
+                None => options.get_attr(&key).unwrap_or_default(),
+            };
+            Some((key, v))
+        })
+        .collect();
+    minijinja::context! {
+        name => attr("name"),
+        slots => attr("slots"),
+        preview_hidden => attr("preview_hidden"),
+        options => Value::from_object(merged),
+    }
+}
+
 /// Every enabled plugin's partial for `slot`, in plugin-name order. A partial that fails is
 /// left out and reported; the page still renders.
 fn fill_slot(state: &State, partials: &Environment<'static>, slot: &str) -> String {
@@ -1531,11 +1601,12 @@ fn fill_slot(state: &State, partials: &Environment<'static>, slot: &str) -> Stri
             continue;
         }
         let template = format!("@plugin/{name}/{slot}.html");
+        let plugin = with_raw_options(&plugin);
         let rendered = partials.get_template(&template).and_then(|t| {
             t.render(minijinja::context! {
                 site => state.lookup("site"),
                 page => state.lookup("page"),
-                plugin => plugin.clone(),
+                plugin => plugin,
                 __plugin => name.clone(),
                 __i18n_missing => state.lookup(MISSING_VAR),
             })
@@ -1548,6 +1619,22 @@ fn fill_slot(state: &State, partials: &Environment<'static>, slot: &str) -> Stri
         }
     }
     out
+}
+
+/// A plugin's options with a `format`, ready to output unescaped ([`ActivePlugin::raw`]).
+fn raw_values(schema: &Schema, values: &BTreeMap<String, Json>) -> BTreeMap<String, String> {
+    schema
+        .decls
+        .iter()
+        .filter_map(|(key, d)| {
+            let text = values.get(key)?.as_str()?;
+            let out = match d.format? {
+                Format::Css => options::style_text(text),
+                Format::Html => text.to_owned(),
+            };
+            Some((key.clone(), out))
+        })
+        .collect()
 }
 
 /// Applies stored values: options, color tokens, the chosen style, enabled plugins.
@@ -1620,10 +1707,13 @@ fn look(
         }
         let (values, more) = p.schema.resolve(&format!("plugin:{name}"), stored);
         problems.extend(more);
+        let raw = raw_values(&p.schema, &values);
         active.push(ActivePlugin {
             name: name.clone(),
             options: options::template_values(&p.schema, &values),
             slots: p.slots.clone(),
+            raw,
+            preview_hidden: false,
         });
         plugin_css.push_str(&p.css);
         js.extend(p.js.iter().cloned());

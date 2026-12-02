@@ -32,7 +32,7 @@
     <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>
     {%- if post.author %}<span class="byline"{{ ui | safe }}>{{ t("post.by") }} {% if post.author.url %}<a href="{{ post.author.url }}" rel="author" dir="auto">{{ post.author.name }}</a>{% else %}<span dir="auto">{{ post.author.name }}</span>{% endif %}</span>{% endif %}</p>
     {%- if post.series %}
-    <p class="series">{% if ui %}<span{{ ui | safe }}>{{ t("post.series") }}</span>{% else %}{{ t("post.series") }}{% endif %} {% if post.series.url %}<a href="{{ post.series.url }}">{{ post.series.name }}</a>{% else %}{{ post.series.name }}{% endif %}{% if post.series.position %} ({{ post.series.position }}){% endif %}</p>
+    <p class="meta series">{% if ui %}<span{{ ui | safe }}>{{ t("post.series") }}</span>{% else %}{{ t("post.series") }}{% endif %} {% if post.series.url %}<a href="{{ post.series.url }}">{{ post.series.name }}</a>{% else %}{{ post.series.name }}{% endif %}{% if post.series.position %} ({{ post.series.position }}){% endif %}</p>
     {%- endif %}
     <h1>{{ post.title }}</h1>
     {%- if post.excerpt %}
@@ -136,11 +136,12 @@
       <textarea class="field" id="c_body" name="body" required rows="5" maxlength="{{ comments.max_length }}"></textarea>
     </p>
     {#- Height reserved by CSS when a key is set, so the widget does not move the page. #}
+    {#- The hint sits above the reserved box, so the box reads as the form's own space. #}
+    <p class="hint">{{ t("comments.moderated") }}</p>
     <div class="turnstile"></div>
     <p class="hint nojs">{{ t("comments.needs_js") }}</p>
     <p class="form-foot">
       <button class="btn" type="submit">{{ t("comments.submit") }}</button>
-      <span class="hint">{{ t("comments.moderated") }}</span>
     </p>
   </form>
   {%- else %}

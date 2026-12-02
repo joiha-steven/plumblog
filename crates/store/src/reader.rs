@@ -95,12 +95,13 @@ pub struct ReaderTaxonPage {
     pub lang: String,
 }
 
-/// A listing row: the post without bodies and its tags, ascending by tag id (the same order
-/// as `post.tag_ids`).
+/// A listing row: the post without bodies, its tags, ascending by tag id (the same order
+/// as `post.tag_ids`), and its cover (`None` without one), read in the same query.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderRow {
     pub post: PostSummary,
     pub tags: Vec<ReaderTag>,
+    pub cover: Option<ReaderCover>,
 }
 
 /// One page of a listing.

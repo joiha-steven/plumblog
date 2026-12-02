@@ -4,6 +4,7 @@
 // token's text. Each "client" posts from its own fake address (CF-Connecting-IP), so the
 // per-address limit of one test never touches another.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { d1Sql, startWorker } from "./harness.mjs";
@@ -82,12 +83,12 @@ const addressOf = (client) => {
   if (!addresses.has(client)) addresses.set(client, `10.7.${Math.floor(addresses.size / 250)}.${(addresses.size % 250) + 1}`);
   return addresses.get(client);
 };
-async function send(fields, { client = "default", slug = POST, type, raw, w = worker } = {}) {
+async function send(fields, { client = "default", slug = POST, type, raw, ray, w = worker } = {}) {
   const body = raw ?? new URLSearchParams({ "cf-turnstile-response": TOKEN, ...fields }).toString();
   const res = await fetch(`${w.url}${slug}/comments`, {
     method: "POST",
     redirect: "manual",
-    headers: { "content-type": type ?? "application/x-www-form-urlencoded", "cf-connecting-ip": addressOf(client) },
+    headers: { "content-type": type ?? "application/x-www-form-urlencoded", "cf-connecting-ip": addressOf(client), ...(ray ? { "cf-ray": ray } : {}) },
     body,
   });
   const loc = res.headers.get("location") ?? "";
@@ -321,23 +322,26 @@ test("a token is not asked about when there is none", async () => {
   assert.equal(verifyCalls.length, 0, "no siteverify call for an empty token");
 });
 
-/** D1 calls of the latest comment post, from its `comments.subrequests` line (test builds). */
-const callLines = () => [...worker.log().matchAll(/comments\.subrequests counted=(\d+)/g)].map((m) => Number(m[1]));
-async function d1CallsOfNext(post) {
-  const seen = callLines().length;
-  const r = await post();
+/**
+ * D1 calls of one comment post, from its own `comments.subrequests` line (test builds). The post
+ * carries its own request id (`cf-ray`), so a late line from an earlier post is never counted.
+ */
+async function d1CallsOf(post) {
+  const ray = `calls-${randomBytes(8).toString("hex")}`;
+  const mine = () => [...worker.log().matchAll(new RegExp(`\\[req=${ray}\\] comments\\.subrequests counted=(\\d+)`, "g"))].map((m) => Number(m[1]));
+  await post(ray);
   // The line is written before the answer, but reaches us through wrangler's stdout.
-  for (let i = 0; i < 50 && callLines().length <= seen; i++) await new Promise((ok) => setTimeout(ok, 100));
-  const lines = callLines();
-  assert.equal(lines.length, seen + 1, "one comments.subrequests line per post");
-  return lines.at(-1);
+  for (let i = 0; i < 100 && !mine().length; i++) await new Promise((ok) => setTimeout(ok, 50));
+  const lines = mine();
+  assert.equal(lines.length, 1, `one comments.subrequests line for request ${ray}`);
+  return lines[0];
 }
 
 test("a malformed token costs no D1 call and no siteverify call (#236)", async () => {
   const bad = { "3000 characters": "a".repeat(3000), "2049 characters": "a".repeat(2049), "a space": "pass pass", "a newline": "pass\npass", "non-ASCII": "p\u00e4sst", "a control character": "pa\u0001ss" };
   for (const [what, token] of Object.entries(bad)) {
     verifyCalls.length = 0;
-    const calls = await d1CallsOfNext(() => refusedWith("comments.check_failed", { name: "A", body: "hi", "cf-turnstile-response": token }, { client: `shape-${what}` }));
+    const calls = await d1CallsOf((ray) => refusedWith("comments.check_failed", { name: "A", body: "hi", "cf-turnstile-response": token }, { client: `shape-${what}`, ray }));
     console.log(`malformed token (${what}): D1 calls ${calls}, siteverify calls ${verifyCalls.length}`);
     assert.equal(verifyCalls.length, 0, `${what}: no siteverify call`);
     assert.equal(calls, 0, `${what}: no D1 call`);

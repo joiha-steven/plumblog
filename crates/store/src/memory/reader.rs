@@ -14,6 +14,21 @@ use crate::{
     ReaderYearCount, Tag, page_len, year_bounds, year_of,
 };
 
+/// The cover of `p` as the post page and listings read it (`media` by primary key).
+fn cover_of(s: &State, p: &Post) -> Option<ReaderCover> {
+    let m = s.media.get(&p.cover_media_id?)?;
+    Some(ReaderCover {
+        id: m.id,
+        r2_key: m.r2_key.clone(),
+        width: m.width,
+        height: m.height,
+        alt: m.alt.clone(),
+        variants_json: m.variants_json.clone(),
+        mime: m.mime.clone(),
+        bytes: m.bytes,
+    })
+}
+
 /// The `limit` tags (or series) with most posts; ties keep the older one first.
 fn most_used(mut found: Vec<ReaderTaxonCount>, limit: u32) -> Vec<ReaderTaxonCount> {
     found.sort_by_key(|c| Reverse(c.count));
@@ -111,19 +126,7 @@ impl State {
                     slug: x.slug.clone(),
                     title: x.title.clone(),
                 }),
-            cover: p
-                .cover_media_id
-                .and_then(|id| s.media.get(&id))
-                .map(|m| ReaderCover {
-                    id: m.id,
-                    r2_key: m.r2_key.clone(),
-                    width: m.width,
-                    height: m.height,
-                    alt: m.alt.clone(),
-                    variants_json: m.variants_json.clone(),
-                    mime: m.mime.clone(),
-                    bytes: m.bytes,
-                }),
+            cover: cover_of(s, p),
         }
     }
 
@@ -318,6 +321,7 @@ impl ReaderStore for MemoryStore {
                 .map(|p| ReaderRow {
                     post: PostSummary::from(p),
                     tags: s.reader_tags_of(p),
+                    cover: cover_of(s, p),
                 })
                 .collect();
             ReaderPage {

@@ -1,0 +1,82 @@
+/* List layout "grid-large" and "grid-small" (theme option list_layout): post lists as cards
+   with a 3:2 picture. Shipped only when a grid is chosen, so the default list ships nothing.
+   Option sheets load in key order, before the style sheet (writer), so every rule here is
+   scoped under `.posts.cards` and wins on specificity, not on order. */
+
+/* The frame: list pages, their header and footer are one width, 75rem, whatever the text
+   column (option width) is. Elsewhere the header and footer are 75rem or the text column,
+   whichever is wider, so they never end inside a wide post. */
+:root { --list-max: 75rem; }
+.site-head.wrap, .site-foot.wrap { max-width: calc(max(var(--list-max), var(--measure)) + 2 * var(--gutter)); }
+:root:has(main > .posts.cards) :is(.site-head, .site-foot).wrap, main.wrap:has(> .posts.cards) { max-width: calc(var(--list-max) + 2 * var(--gutter)); }
+/* The search panel stays a reading width, under the search button (at the inline end). */
+.search-panel { inset-inline-start: auto; inset-inline-end: var(--gutter); width: min(calc(100% - 2 * var(--gutter)), 40rem); }
+/* Columns follow the room the list has (a container query), not the screen. @container and
+   :has() are baseline 2023; an older browser shows 1 (large) or 2 (small) columns inside the
+   text column, under a 75rem header: still readable. */
+main:has(> .posts.cards) { container-type: inline-size; }
+
+.posts.cards {
+  --cols: 1; --col-gap: var(--s-6); --row: 2.25rem;
+  display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--row) var(--col-gap);
+}
+.posts.cards.grid-large { --cols: 1; }
+@container (min-width: 34rem) { .posts.cards.grid-large { --cols: 2; } }
+@container (min-width: 60rem) { .posts.cards.grid-large { --cols: 3; } }
+.posts.cards.grid-small { --cols: 2; --col-gap: var(--s-4); --row: 1.75rem; }
+@container (min-width: 40rem) { .posts.cards.grid-small { --cols: 3; --col-gap: var(--s-6); } }
+@container (min-width: 60rem) { .posts.cards.grid-small { --cols: 4; } }
+
+/* A card: picture, title, excerpt (large only), then the date pushed to the bottom, so dates
+   line up across a row and every card in a row is as tall as the row. No border, fill or
+   shadow at rest. The whole card is the link (well over 44px). */
+.posts.cards > li { display: flex; min-width: 0; }
+.posts.cards .entry {
+  display: flex; flex-direction: column; gap: var(--s-3); width: 100%; margin: 0;
+  border-radius: var(--r-item); color: inherit; text-decoration: none;
+  transition: transform var(--dur-state) ease-out;
+}
+.posts.cards .entry:focus-visible { outline-offset: 4px; }
+.posts.cards .entry:active { transform: translateY(var(--sink)); }
+.posts.cards .entry > .thumb {
+  display: block; /* a style may hide list thumbs (book does); a card always has its block */
+  order: -1; width: 100%; aspect-ratio: 3 / 2; margin: 0 0 var(--s-1);
+  border-radius: var(--r-item); overflow: hidden; background: var(--c-surface);
+}
+.posts.cards .entry > .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform var(--dur) var(--ease); }
+.posts.cards .entry:hover > .thumb img { transform: scale(1.02); }
+/* No cover: the same block with the title's first letter, so the row keeps its rhythm. */
+.posts.cards .entry > .thumb.is-empty {
+  display: grid; place-items: center;
+  font: var(--w-head) clamp(2rem, 9cqi, 3.5rem)/1 var(--display);
+  color: color-mix(in srgb, var(--c-text-2) 45%, var(--c-surface));
+}
+/* Titles: at most three lines; the full title stays in the DOM, so the link's name is whole. */
+.posts.cards .entry > .entry-title {
+  margin: 0; font: var(--w-head) var(--t-md)/1.3 var(--display); letter-spacing: -.012em; text-wrap: pretty;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+.posts.cards .entry > .excerpt {
+  margin: 0; font-size: var(--t-sm); line-height: 1.55; color: var(--c-text-2);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+.posts.cards .entry > .meta {
+  display: flex; flex-flow: row wrap; align-items: center; margin: auto 0 0; padding-top: var(--s-1);
+}
+.posts.cards .entry > .meta > * + *::before { content: "/"; margin: 0 .55em; opacity: .55; }
+/* A post in another language says so on its picture's corner, not in the date line: there it
+   would wrap under the date on a narrow card and put the row's dates out of line. */
+.posts.cards .entry { position: relative; }
+.posts.cards .entry > .meta > .lang-badge {
+  position: absolute; top: var(--s-2); inset-inline-start: var(--s-2); margin: 0;
+  background: var(--c-bg); line-height: 1.5;
+}
+.posts.cards .entry > .meta > .lang-badge::before { content: none; }
+.posts.cards.grid-small .entry { gap: var(--s-2); }
+.posts.cards.grid-small .entry > .entry-title { font-size: var(--t-sm); line-height: 1.35; }
+.posts.cards.grid-small .entry > .excerpt { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .posts.cards .entry, .posts.cards .entry > .thumb img { transition: none; }
+  .posts.cards .entry:active, .posts.cards .entry:hover > .thumb img { transform: none; }
+}

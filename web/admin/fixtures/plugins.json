@@ -13,6 +13,30 @@
       "missing": []
     },
     {
+      "name": "custom-css",
+      "title": "Custom CSS",
+      "version": "0.1.0",
+      "description": "Your own CSS on every reader page, after the theme's.",
+      "author": "plumblog",
+      "enabled": false,
+      "disabled_reason": null,
+      "updated_at": null,
+      "available": true,
+      "missing": []
+    },
+    {
+      "name": "custom-html",
+      "title": "Custom HTML",
+      "version": "0.1.0",
+      "description": "Your own HTML and scripts in the head and body of every reader page.",
+      "author": "plumblog",
+      "enabled": true,
+      "disabled_reason": null,
+      "updated_at": 1795400000,
+      "available": true,
+      "missing": []
+    },
+    {
       "name": "external-links",
       "title": "External links",
       "version": "0.1.0",
@@ -73,13 +97,17 @@
           {
             "key": "form",
             "label": "Sign-up box",
+            "help": null,
             "label_key": "options.group_form",
+            "help_key": null,
             "icon": null
           },
           {
             "key": "look",
             "label": "Look",
+            "help": null,
             "label_key": "options.group_look",
+            "help_key": null,
             "icon": null
           }
         ],
@@ -97,6 +125,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "Get new posts by email",
             "choices": [],
             "max_len": 60,
@@ -115,6 +144,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "One email a week. Leave any time.",
             "choices": [],
             "max_len": 300,
@@ -133,6 +163,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "",
             "choices": [],
             "max_len": null,
@@ -151,6 +182,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": [
               "Mastodon",
               "RSS"
@@ -172,6 +204,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "after_post",
             "choices": [
               {
@@ -208,13 +241,17 @@
           {
             "key": "form",
             "label": "Khung đăng ký",
+            "help": null,
             "label_key": "options.group_form",
+            "help_key": null,
             "icon": null
           },
           {
             "key": "look",
             "label": "Diện mạo",
+            "help": null,
             "label_key": "options.group_look",
+            "help_key": null,
             "icon": null
           }
         ],
@@ -232,6 +269,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "Nhận bài mới qua email",
             "choices": [],
             "max_len": 60,
@@ -250,6 +288,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "Mỗi tuần một thư. Hủy lúc nào cũng được.",
             "choices": [],
             "max_len": 300,
@@ -268,6 +307,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "",
             "choices": [],
             "max_len": null,
@@ -286,6 +326,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": [
               "Mastodon",
               "RSS"
@@ -307,6 +348,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "after_post",
             "choices": [
               {
@@ -356,6 +398,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "thin",
             "choices": [
               {
@@ -393,6 +436,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": "thin",
             "choices": [
               {
@@ -432,6 +476,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": false,
             "choices": [],
             "max_len": null,
@@ -458,6 +503,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": false,
             "choices": [],
             "max_len": null,
@@ -486,6 +532,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": false,
             "choices": [],
             "max_len": null,
@@ -512,6 +559,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": false,
             "choices": [],
             "max_len": null,
@@ -540,6 +588,7 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": true,
             "choices": [],
             "max_len": null,
@@ -566,9 +615,216 @@
             "min": null,
             "max": null,
             "step": null,
+            "format": null,
             "default": true,
             "choices": [],
             "max_len": null,
+            "max_items": null
+          }
+        ]
+      }
+    },
+    "custom-css": {
+      "en": {
+        "name": "custom-css",
+        "version": "0.1.0",
+        "lang": "en",
+        "groups": [],
+        "options": [
+          {
+            "key": "css",
+            "label": "CSS",
+            "help": "Added to every reader page after the theme's styles, never to the admin. A mistake can change how the whole site looks; clear the box or switch the plugin off to undo it.",
+            "type": "long_text",
+            "label_key": "options.css",
+            "help_key": "options.css_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "format": "css",
+            "default": "",
+            "choices": [],
+            "max_len": 65536,
+            "max_items": null
+          }
+        ]
+      },
+      "vi": {
+        "name": "custom-css",
+        "version": "0.1.0",
+        "lang": "vi",
+        "groups": [],
+        "options": [
+          {
+            "key": "css",
+            "label": "CSS",
+            "help": "Được thêm vào mọi trang đọc, sau kiểu của giao diện, không bao giờ vào trang quản trị. Viết sai có thể làm cả trang trông khác đi; xoá trống ô này hoặc tắt plugin để trả lại như cũ.",
+            "type": "long_text",
+            "label_key": "options.css",
+            "help_key": "options.css_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "format": "css",
+            "default": "",
+            "choices": [],
+            "max_len": 65536,
+            "max_items": null
+          }
+        ]
+      }
+    },
+    "custom-html": {
+      "en": {
+        "name": "custom-html",
+        "version": "0.1.0",
+        "lang": "en",
+        "groups": [
+          {
+            "key": "code",
+            "label": "Code",
+            "help": "Code here runs for every visitor, including you while signed in. Only paste code from sources you trust.",
+            "label_key": "groups.code",
+            "help_key": "groups.code_help",
+            "icon": "code"
+          }
+        ],
+        "options": [
+          {
+            "key": "head",
+            "label": "Inside <head>",
+            "help": "Added as-is to the <head> of every reader page, never to the admin: meta tags, styles, analytics or other scripts. Scripts run for every reader.",
+            "type": "long_text",
+            "label_key": "options.head",
+            "help_key": "options.head_help",
+            "group": "code",
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "format": "html",
+            "default": "",
+            "choices": [],
+            "max_len": 65536,
+            "max_items": null
+          },
+          {
+            "key": "start",
+            "label": "Start of <body>",
+            "help": "Added as-is right after <body> opens, before the page header. Broken HTML here can break the layout; clear the box or switch the plugin off to undo it.",
+            "type": "long_text",
+            "label_key": "options.start",
+            "help_key": "options.start_help",
+            "group": "code",
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "format": "html",
+            "default": "",
+            "choices": [],
+            "max_len": 65536,
+            "max_items": null
+          },
+          {
+            "key": "tail",
+            "label": "End of <body>",
+            "help": "Added as-is just before </body> closes, after the footer: a good place for scripts. Scripts run for every reader.",
+            "type": "long_text",
+            "label_key": "options.tail",
+            "help_key": "options.tail_help",
+            "group": "code",
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "format": "html",
+            "default": "",
+            "choices": [],
+            "max_len": 65536,
+            "max_items": null
+          }
+        ]
+      },
+      "vi": {
+        "name": "custom-html",
+        "version": "0.1.0",
+        "lang": "vi",
+        "groups": [
+          {
+            "key": "code",
+            "label": "Mã",
+            "help": "Mã ở đây chạy với mọi người xem, kể cả bạn khi đang đăng nhập. Chỉ dán mã từ nguồn bạn tin.",
+            "label_key": "groups.code",
+            "help_key": "groups.code_help",
+            "icon": "code"
+          }
+        ],
+        "options": [
+          {
+            "key": "head",
+            "label": "Trong <head>",
+            "help": "Được thêm nguyên văn vào <head> của mọi trang đọc, không bao giờ vào trang quản trị: thẻ meta, kiểu, script thống kê hay script khác. Script chạy với mọi người đọc.",
+            "type": "long_text",
+            "label_key": "options.head",
+            "help_key": "options.head_help",
+            "group": "code",
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "format": "html",
+            "default": "",
+            "choices": [],
+            "max_len": 65536,
+            "max_items": null
+          },
+          {
+            "key": "start",
+            "label": "Đầu <body>",
+            "help": "Được thêm nguyên văn ngay sau khi <body> mở, trước phần đầu trang. HTML hỏng ở đây có thể làm vỡ bố cục; xoá trống ô này hoặc tắt plugin để trả lại như cũ.",
+            "type": "long_text",
+            "label_key": "options.start",
+            "help_key": "options.start_help",
+            "group": "code",
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "format": "html",
+            "default": "",
+            "choices": [],
+            "max_len": 65536,
+            "max_items": null
+          },
+          {
+            "key": "tail",
+            "label": "Cuối <body>",
+            "help": "Được thêm nguyên văn ngay trước khi </body> đóng, sau chân trang: chỗ hợp để đặt script. Script chạy với mọi người đọc.",
+            "type": "long_text",
+            "label_key": "options.tail",
+            "help_key": "options.tail_help",
+            "group": "code",
+            "icon": null,
+            "token": null,
+            "min": null,
+            "max": null,
+            "step": null,
+            "format": "html",
+            "default": "",
+            "choices": [],
+            "max_len": 65536,
             "max_items": null
           }
         ]
@@ -586,18 +842,26 @@
     },
     "reading-progress": {},
     "back-to-top": {},
-    "external-links": {}
+    "external-links": {},
+    "custom-css": {},
+    "custom-html": {
+      "tail": "<script src=\"https://stats.example.org/a.js\" defer></script>"
+    }
   },
   "description_vi": {
     "back-to-top": "Nút hiện ra sau khi cuộn hết một màn hình, đưa người đọc về đầu trang.",
     "external-links": "Đánh dấu các liên kết sang trang khác trong bài bằng một mũi tên nhỏ, và có thể mở chúng trong thẻ mới.",
     "reading-progress": "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài.",
-    "stats": "Đếm lượt xem và người đọc đọc tới đâu, không dùng cookie."
+    "stats": "Đếm lượt xem và người đọc đọc tới đâu, không dùng cookie.",
+    "custom-css": "CSS của riêng bạn trên mọi trang đọc, sau CSS của giao diện.",
+    "custom-html": "HTML và script của riêng bạn trong phần head và body của mọi trang đọc."
   },
   "title_vi": {
     "back-to-top": "Về đầu trang",
     "external-links": "Liên kết ra ngoài",
     "reading-progress": "Tiến độ đọc",
-    "stats": "Thống kê"
+    "stats": "Thống kê",
+    "custom-css": "CSS tuỳ chỉnh",
+    "custom-html": "HTML tuỳ chỉnh"
   }
 }

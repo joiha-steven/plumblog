@@ -22,6 +22,7 @@ async function api(method, path, body) {
   });
   const raw = await res.text();
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${raw}`);
+  return raw ? JSON.parse(raw) : null;
 }
 
 before(async () => {
@@ -276,6 +277,227 @@ test("table of contents: one left rule, flush rows, nested text indented, hover 
     } finally {
       await ctx.close();
     }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test("post meta and tags: series joins the meta block; tag pills sit close, each with a 44px target", async () => {
+  const names = ["Kinh nghiem", "Bao tang", "Cach xem tranh", "Ghi chu", "Hau an tuong", "Lich su nghe thuat the ky muoi chin", "Mau sac", "Phong canh", "Chan dung tu hoa", "Nghe thuat Nhat Ban", "In khac go", "Hoa si Ha Lan"];
+  const tags = [];
+  for (const [i, name] of names.entries()) tags.push((await api("POST", "/tags", { slug: `mt${i}`, name })).id);
+  const series = (await api("POST", "/series", { slug: "slow", title: "Looking slowly" })).id;
+  await api("POST", "/posts", {
+    lang: "vi", slug: "meta-tags", status: "published", published_at: Date.UTC(2025, 1, 3, 12),
+    title: "Meta and tags", excerpt: "Tags.", markdown: "Words.", tags, series_id: series, series_position: 2,
+  });
+  const problems = [];
+  for (const [width, touch] of [[320, true], [768, false], [1440, false]]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+    const page = await ctx.newPage();
+    try {
+      await page.goto(`${worker.url}/meta-tags`, { waitUntil: "networkidle" });
+      await page.evaluate(() => document.fonts.ready);
+      const m = await page.evaluate(() => {
+        const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+        const meta = document.querySelector(".post-head .meta"), series = document.querySelector(".post-head .series");
+        const fm = getComputedStyle(meta), fs = getComputedStyle(series);
+        // The link box is the target; the pill is what shows. Old rows have no ::before pill:
+        // then the pill is the box itself, with its own fill.
+        const chips = [...document.querySelectorAll(".tags a")].map((a) => {
+          const r = box(a), c = getComputedStyle(a), pc = getComputedStyle(a, "::before");
+          const pillOn = pc.content !== "none" && pc.content !== "normal";
+          const off = (v) => (pillOn ? parseFloat(v) || 0 : 0);
+          const pill = { t: r.t + off(pc.top), b: r.b - off(pc.bottom), l: r.l + off(pc.left), r: r.r - off(pc.right) };
+          pill.h = pill.b - pill.t;
+          const x = r.l + r.w / 2;
+          return { ...r, pill, bg: (pillOn ? pc : c).backgroundColor, radius: parseFloat((pillOn ? pc : c).borderTopLeftRadius), under: c.textDecorationLine,
+            ends: [r.t + 1, r.b - 1].every((y) => document.elementFromPoint(x, y)?.closest(".tags a") === a) };
+        });
+        return {
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          metaFont: [fm.fontFamily, fm.fontSize], seriesFont: [fs.fontFamily, fs.fontSize],
+          gap: box(series).t - box(meta).b,
+          seriesLink: !!series.querySelector("a"), sep: getComputedStyle(series.querySelector("a"), "::before").content,
+          chips,
+        };
+      });
+      if (m.overflow > 0) problems.push(`${width}: page overflows by ${m.overflow}`);
+      if (m.metaFont.join() !== m.seriesFont.join()) problems.push(`${width}: series type ${m.seriesFont} differs from meta ${m.metaFont}`);
+      if (m.gap > 8.5) problems.push(`${width}: series sits ${m.gap} px under the meta line`);
+      if (m.sep !== "none" && m.sep !== "normal") problems.push(`${width}: series link has a separator ${m.sep}`);
+      if (m.chips.length !== names.length) problems.push(`${width}: ${m.chips.length} chips`);
+      for (const [i, c] of m.chips.entries()) {
+        if (/rgba\(.*, 0\)|transparent/.test(c.bg)) problems.push(`${width}: chip ${i} has no fill`);
+        if (c.radius < c.pill.h / 2 - 0.5 && c.pill.h <= 33) problems.push(`${width}: chip ${i} is not a pill (${c.radius} on ${c.pill.h})`);
+        if (c.under !== "none") problems.push(`${width}: chip ${i} is underlined`);
+        // The 44px target is the box; what shows of a one-line chip is a 2rem pill, not a 44px block.
+        if (names[i].length < 25 && c.pill.h > 33) problems.push(`${width}: chip ${i} shows ${c.pill.h} px high`);
+        if (c.w < 43.5 || c.h < 43.5) problems.push(`${width}: chip ${i} target ${c.w}x${c.h}`);
+        if (!c.ends) problems.push(`${width}: chip ${i}'s target edges hit something else`);
+        for (const d of m.chips.slice(i + 1)) {
+          const x = Math.min(c.r, d.r) - Math.max(c.l, d.l), y = Math.min(c.b, d.b) - Math.max(c.t, d.t);
+          if (x > 0.5 && y > 0.5) problems.push(`${width}: targets of chips ${i} and ${m.chips.indexOf(d)} overlap`);
+        }
+      }
+      const rows = [...new Set(m.chips.map((c) => Math.round(c.t)))].sort((a, b) => a - b)
+        .map((t) => { const row = m.chips.filter((c) => Math.round(c.t) === t); return { t: Math.min(...row.map((c) => c.pill.t)), b: Math.max(...row.map((c) => c.pill.b)) }; });
+      // Pills in neighbouring rows sit --tap - 2rem (12px) apart, not the old 44px-plus blocks.
+      for (let i = 1; i < rows.length; i++) if (rows[i].t - rows[i - 1].b > 12.5) problems.push(`${width}: ${rows[i].t - rows[i - 1].b} px between tag rows`);
+      if (rows.length < 2) problems.push(`${width}: tags fit one row; the test needs them to wrap`);
+    } finally {
+      await ctx.close();
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test("post meta: the byline is its own line at any width; meta links keep 44px targets that do not overlap", async () => {
+  // A long author name: on a 480px column it would wrap after the date and start a line with "/".
+  const long = "Nguyen Thi Minh Khai Hoang Phuong Thao Lan";
+  worker.exec(`UPDATE users SET display_name = '${long}' WHERE id = 1`);
+  await api("POST", "/posts", {
+    lang: "vi", slug: "meta-long", status: "published", published_at: Date.UTC(2025, 1, 4, 12),
+    title: "Meta long", excerpt: "Meta.", markdown: "Words.",
+    series_id: (await api("POST", "/series", { slug: "long-author", title: "Long author" })).id, series_position: 1,
+  });
+  const problems = [];
+  try {
+    for (const [width, column, touch] of [[375, null, true], [768, null, false], [1440, null, false], [768, 480, false], [1440, 480, false]]) {
+      if (column) await api("PUT", "/themes/spring/options/width", { value: column });
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+      const page = await ctx.newPage();
+      const at = `${width}${column ? ` (column ${column})` : ""}`;
+      try {
+        await page.goto(`${worker.url}/meta-long`, { waitUntil: "networkidle" });
+        await page.evaluate(() => document.fonts.ready);
+        const m = await page.evaluate(() => {
+          const meta = document.querySelector(".post-head .meta"), by = meta.querySelector(".byline"), date = meta.querySelector("time");
+          const bl = by.querySelector("a"), sl = document.querySelector(".post-head .series a");
+          const b = bl.getBoundingClientRect(), s = sl.getBoundingClientRect();
+          const hit = (x, y) => { const e = document.elementFromPoint(x, y); return e?.closest(".byline a") ? "byline" : e?.closest(".series a") ? "series" : "none"; };
+          const bx = b.left + Math.min(20, b.width / 2), sx = s.left + Math.min(20, s.width / 2);
+          const meet = document.querySelector(".post-head .series").getBoundingClientRect().top;
+          return {
+            own: by.getBoundingClientRect().top >= date.getBoundingClientRect().bottom - 0.5,
+            sep: getComputedStyle(by, "::before").content,
+            // A long name flows on after the label; it never drops whole to the next line.
+            flow: bl.getClientRects()[0].top - by.getBoundingClientRect().top,
+            // The targets meet at the series line's top: the byline's 44px ends there, the series' starts there.
+            byTop: hit(bx, meet - 43), byBelow: hit(bx, b.bottom + 6), byEnd: hit(bx, meet - 1),
+            seTop: hit(sx, meet + 1), seEnd: hit(sx, meet + 43),
+          };
+        });
+        if (!m.own) problems.push(`${at}: the byline shares the date's line`);
+        if (m.sep !== "none" && m.sep !== "normal") problems.push(`${at}: the byline starts with ${m.sep}`);
+        if (m.flow > 1) problems.push(`${at}: the name drops ${m.flow} px below its label`);
+        for (const k of ["byTop", "byBelow", "byEnd"]) if (m[k] !== "byline") problems.push(`${at}: ${k} hits ${m[k]}`);
+        for (const k of ["seTop", "seEnd"]) if (m[k] !== "series") problems.push(`${at}: ${k} hits ${m[k]}`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    await api("PUT", "/themes/spring/options/width", { value: 608 });
+    worker.exec("UPDATE users SET display_name = 'Olga' WHERE id = 1");
+  }
+  assert.deepEqual(problems, []);
+});
+
+test("after the post: related and pager titles in the list's type, flat newer/older items, one section gap, one heading gap", async () => {
+  const tag = (await api("POST", "/tags", { slug: "foot", name: "Foot" })).id;
+  for (const [i, title] of ["Foot one, with a title long enough to wrap on a phone", "Foot two", "Foot three"].entries()) {
+    await api("POST", "/posts", {
+      lang: "vi", slug: `foot-${i}`, status: "published", published_at: Date.UTC(2025, 1, 10 + i, 12),
+      title, excerpt: "Foot.", markdown: "Words.", tags: [tag],
+    });
+  }
+  await api("PUT", "/settings/site_per_page", { value: 2 });
+  // Comments on, with one approved comment, so the comments section and its form render.
+  worker.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), ('turnstile_site_key', '"1x00000000000000000000AA"', 0), ('origin', '"${worker.url}"', 0);
+    UPDATE posts SET comments_enabled = 1 WHERE slug = 'foot-1';
+    INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) SELECT id, 'Lan', 'Nice.', '<p>Nice.</p>', 'approved', ${T} FROM posts WHERE slug = 'foot-1';
+    UPDATE site SET content_version = content_version + 1`);
+  const problems = [];
+  try {
+    for (const [width, touch] of [[375, true], [1440, false]]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+      // No Turnstile script: the slot must look the same before the widget mounts and when it never does.
+      await ctx.route("https://challenges.cloudflare.com/**", (r) => r.abort());
+      const page = await ctx.newPage();
+      try {
+        await page.goto(`${worker.url}/foot-1`, { waitUntil: "networkidle" });
+        await page.evaluate(() => document.fonts.ready);
+        const m = await page.evaluate(() => {
+          const cs = (sel) => { const e = document.querySelector(sel); return e && getComputedStyle(e); };
+          const font = (c) => [c.fontFamily, c.fontSize, c.fontWeight].join(" ");
+          const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+          return {
+            meta: cs(".post-head .meta").fontFamily,
+            rel: [...document.querySelectorAll(".related-list a")].map((a) => { const c = getComputedStyle(a); return { font: font(c), under: c.textDecorationLine, h: a.getBoundingClientRect().height }; }),
+            relTime: cs(".related-list time")?.fontFamily,
+            pager: [...document.querySelectorAll(".pager a")].map((a) => { const c = getComputedStyle(a); return { font: font(c), under: c.textDecorationLine, label: getComputedStyle(a.querySelector("span")).fontFamily }; }),
+            gaps: [".post-foot", ".related", ".comments", ".pager"].map((sel) => parseFloat(cs(sel).marginTop) / rem),
+            heads: [".related h2", ".comments h2"].map((sel) => {
+              const h = document.querySelector(sel);
+              return h && (h.nextElementSibling.getBoundingClientRect().top - h.getBoundingClientRect().bottom) / rem;
+            }),
+            form: (() => {
+              const f = document.querySelector(".comment-form"), list = document.querySelector(".comment-list");
+              const slot = f?.querySelector(".turnstile"), c = slot && getComputedStyle(slot);
+              return f && {
+                gap: (f.getBoundingClientRect().top - list.getBoundingClientRect().bottom) / rem,
+                hintFirst: slot.previousElementSibling?.matches(".hint") && slot.previousElementSibling.getBoundingClientRect().bottom <= slot.getBoundingClientRect().top,
+                slot: { h: slot.getBoundingClientRect().height, paint: [c.backgroundColor, c.backgroundImage, c.borderTopWidth, c.boxShadow].join(" ") },
+              };
+            })(),
+          };
+        });
+        if (m.rel.length < 2) problems.push(`${width}: ${m.rel.length} related posts`);
+        for (const [i, r] of m.rel.entries()) {
+          if (r.font !== m.rel[0].font) problems.push(`${width}: related ${i} type ${r.font}`);
+          if (r.under !== "none") problems.push(`${width}: related ${i} is underlined`);
+          if (r.h < 43.5) problems.push(`${width}: related ${i} is ${r.h} px high`);
+        }
+        if (m.relTime !== m.meta) problems.push(`${width}: related dates in ${m.relTime}, meta in ${m.meta}`);
+        if (!m.pager.length) problems.push(`${width}: no pager`);
+        for (const [i, p] of m.pager.entries()) {
+          if (p.font !== m.rel[0]?.font) problems.push(`${width}: pager ${i} type ${p.font}, related ${m.rel[0]?.font}`);
+          if (p.under !== "none") problems.push(`${width}: pager ${i} is underlined`);
+          if (p.label !== m.meta) problems.push(`${width}: pager ${i} label in ${p.label}`);
+        }
+        if (m.gaps.some((g) => g !== 3)) problems.push(`${width}: section gaps ${m.gaps} rem, not 3`);
+        for (const [i, g] of m.heads.entries()) if (g === null || Math.abs(g - 1.5) > 0.02) problems.push(`${width}: heading ${i} sits ${g} rem above its content, not 1.5`);
+        if (!m.form) problems.push(`${width}: no comment form`);
+        else {
+          if (Math.abs(m.form.gap - 1.5) > 0.02) problems.push(`${width}: the form sits ${m.form.gap} rem under the comments, not 1.5`);
+          if (!m.form.hintFirst) problems.push(`${width}: the moderation hint is not right above the Turnstile box`);
+          if (m.form.slot.h < 65) problems.push(`${width}: the Turnstile box reserves ${m.form.slot.h} px`);
+          if (m.form.slot.paint !== "rgba(0, 0, 0, 0) none 0px none") problems.push(`${width}: the empty Turnstile box is painted: ${m.form.slot.paint}`);
+        }
+        // Page 2 has both a newer and an older link: flat nav items whose first one's content (its arrow) sits on the column edge.
+        await page.goto(`${worker.url}/page/2`, { waitUntil: "networkidle" });
+        const o = await page.evaluate(() => {
+          const col = document.querySelector("main .posts").getBoundingClientRect().left;
+          return [...document.querySelectorAll("nav.older a")].map((a) => {
+            const r = a.getBoundingClientRect(), c = getComputedStyle(a);
+            return { h: r.height, w: r.width, under: c.textDecorationLine, radius: parseFloat(c.borderTopLeftRadius), text: r.left + parseFloat(c.paddingLeft) - col, arrow: getComputedStyle(a, a.rel === "next" ? "::after" : "::before").content };
+          });
+        });
+        if (o.length !== 2) problems.push(`${width}: ${o.length} newer/older links`);
+        for (const [i, a] of o.entries()) {
+          if (a.h < 43.5 || a.w < 43.5) problems.push(`${width}: page link ${i} is ${a.w}x${a.h}`);
+          if (a.under !== "none") problems.push(`${width}: page link ${i} is underlined`);
+          if (a.radius < 9.5) problems.push(`${width}: page link ${i} radius ${a.radius}`);
+          if (!/\u2190|\u2192/.test(a.arrow)) problems.push(`${width}: page link ${i} has no arrow (${a.arrow})`);
+        }
+        if (o[0] && Math.abs(o[0].text) > 1) problems.push(`${width}: the newer link's content starts ${o[0].text} px off the column`);
+      } finally {
+        await ctx.close();
+      }
+    }
+  } finally {
+    await api("PUT", "/settings/site_per_page", { value: 10 });
+    worker.exec("UPDATE settings SET value_json = 'false' WHERE key = 'site_comments'; UPDATE site SET content_version = content_version + 1");
   }
   assert.deepEqual(problems, []);
 });
