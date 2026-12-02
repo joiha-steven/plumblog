@@ -33,7 +33,7 @@ Open:
   multilang off; #286 non-image uploads; #251 draft saves write too many rows; #229 admin speed
   on phones; #274, #269.
 - `guides/theme.md` lacks a section on the spring options `list_layout`, `width`, `list_images`.
-- The `every_page_renders_list_images` timing guard flaked once on CI (#305); no issue yet.
+- Timing flakes in reader layout tests under CI load: #317.
 
 ## 2026-12-01
 
