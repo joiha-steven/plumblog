@@ -394,6 +394,78 @@ test("post keys: Mod-s saves now, Mod-Enter opens the publish confirm, Mod-. foc
   }
 });
 
+test("a save while the tab is in the background keeps the space just typed: the caret's line is never tidied", async () => {
+  const { context, page, problems } = await open();
+  try {
+    await page.getByLabel(tx("admin.editor.title_label")).fill("Away post");
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("S\u01b0\u01a1ng ");
+    // Switched away (another tab or app, common on phones): the document has no focus and is
+    // hidden. Headless Chrome keeps both as they were, so the page is told, as a real switch does.
+    await page.evaluate(() => {
+      window.__hasFocus = Document.prototype.hasFocus;
+      Document.prototype.hasFocus = () => false;
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.locator(".ed-actions .saved").filter({ hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(1000);
+    assert.equal(await doc(page), "S\u01b0\u01a1ng ");
+    // Back: the caret is where it was, after the space.
+    await page.evaluate(() => {
+      Document.prototype.hasFocus = window.__hasFocus;
+      delete document.visibilityState;
+    });
+    await page.keyboard.type("m\u00f9");
+    assert.equal(await doc(page), "S\u01b0\u01a1ng m\u00f9");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("saving tidies: an autosave takes trailing spaces, Mod-s also evens a list's bullets as one undo step; never the line being typed", async () => {
+  const { context, page, problems } = await open();
+  try {
+    await page.getByLabel(tx("admin.editor.title_label")).fill("Tidy post");
+    await page.locator(".cm-content").click();
+    const raw = "S\u01b0\u01a1ng \n- m\u1ed9t\n* hai\n\n```\nx = 1   \n```\n\nm\u00f9 ";
+    await page.locator(".cm-content").evaluate((el, text) => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", text);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, raw);
+    const status = page.locator(".ed-actions .saved");
+    const saved = () => status.filter({ hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+    const stored = () => w.query("SELECT markdown FROM posts ORDER BY id DESC LIMIT 1")[0]?.markdown;
+    // The autosave: trailing spaces go, except on the caret's line ("m\u00f9 ", being typed) and in code.
+    await saved();
+    const spaces = "S\u01b0\u01a1ng\n- m\u1ed9t\n* hai\n\n```\nx = 1   \n```\n\nm\u00f9 ";
+    assert.equal(await doc(page), spaces);
+    // The tidy is part of that save: no second save starts.
+    await page.waitForTimeout(1500);
+    assert.equal(await status.textContent(), tx("admin.editor.saved"));
+    // Mod-s: the list takes its first bullet, and the server has it.
+    await press(page, "Mod+s");
+    const even = spaces.replace("* hai", "- hai");
+    await page.waitForFunction(() => document.querySelector(".cm-content")?.textContent?.includes("- hai"));
+    await saved();
+    assert.equal(await doc(page), even);
+    for (let i = 0; i < 50 && stored() !== even; i++) await page.waitForTimeout(200);
+    assert.equal(stored(), even);
+    // Undo takes back the bullets, then the paste, with nothing left behind.
+    await press(page, "Mod+z");
+    assert.equal(await doc(page), spaces);
+    await press(page, "Mod+z");
+    // Empty: only the placeholder is drawn.
+    assert.equal(await page.locator(".cm-placeholder").count(), 1);
+    assert.equal(await page.locator(".cm-line").count(), 1);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 for (const linux of [false, true]) {
   test(`find panel: its keys step through matches, the post keys work inside it, and no key it does not show${linux ? " (Linux)" : ""}`, async () => {
     const { context, page, problems } = await open({ linux });
