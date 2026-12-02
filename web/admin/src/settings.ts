@@ -10,7 +10,7 @@ import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { resetPhrase, unitText } from "./units";
-import { chunkFailed, closePop, failed, limitText, loadingRows, openPop, secHeader } from "./ui";
+import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
 
 interface Entry {
   key: string;
@@ -491,6 +491,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     status.textContent = offline() ? t("admin.settings.offline") : "";
   };
   const save = h("button", { class: "btn primary", type: "submit" }, t("admin.settings.save"));
+  const saveRow = h("div", { class: "btn-row" }, save, status);
   // Unreadable text in the cap field reads as "" like an empty field; it still counts as an edit, so Save can say why it refuses.
   const dirty = (): Key[] => KEYS.filter((k) => !same(cur[k], base[k]) || (k === "upload_daily_bytes" && cap.validity.badInput));
   const refresh = (): void => {
@@ -525,7 +526,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       multi.field,
       others,
     ),
-    h("div", { class: "sec" }, h("div", { class: "btn-row" }, save, status)),
+    h("div", { class: "sec" }, saveRow),
   );
   showOthers();
   idle();
@@ -539,24 +540,45 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     void submit();
   });
 
-  /** Turning the switch off changes what every reader sees: ask first, once, next to Save. */
+  /**
+   * Turning the switch off changes what every reader sees: ask first, once, in place of the Save row. Inline,
+   * not a popover: a popover above Save covered the very switch it asks about on phones and tablets.
+   */
+  let asking: HTMLElement | undefined;
+  const closeAsk = (refocus = true): void => {
+    if (!asking) return;
+    asking.remove();
+    asking = undefined;
+    saveRow.hidden = false;
+    if (refocus) save.focus();
+  };
   const confirmOff = (): void => {
+    // Enter in a field submits again while the question is open (no input event withdraws it): one question at a time.
+    if (asking) return;
     const go = h("button", { class: "btn primary", type: "button" }, t("admin.settings.multilang_off_yes"));
     go.addEventListener("click", () => {
-      closePop(false);
+      closeAsk(false);
       void submit(true);
     });
-    openPop(
-      save,
-      h(
-        "div",
-        { class: "confirm" },
-        h("div", { class: "confirm-q" }, h("strong", {}, t("admin.settings.multilang_off_title")), h("p", { class: "hint" }, t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }))),
-        h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
-      ),
-      t("admin.settings.multilang_off_title"),
+    asking = h(
+      "div",
+      { class: "confirm inline", role: "group", "aria-label": t("admin.settings.multilang_off_title") },
+      h("div", { class: "confirm-q" }, h("strong", {}, t("admin.settings.multilang_off_title")), h("p", { class: "hint" }, t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }))),
+      h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closeAsk() }, t("admin.common.cancel")), go),
     );
+    asking.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      closeAsk();
+    });
+    saveRow.hidden = true;
+    saveRow.before(asking);
+    // Centred, so the phone's bottom bar never covers its buttons; the switch above stays in view.
+    asking.querySelector("button")?.focus({ preventScroll: true });
+    asking.scrollIntoView?.({ block: "center" });
   };
+  // The question is about the form as it was: any further edit withdraws it.
+  for (const ev of ["input", "change"]) form.addEventListener(ev, () => closeAsk(false));
 
   const submit = async (confirmed = false): Promise<void> => {
     const todo = dirty();
