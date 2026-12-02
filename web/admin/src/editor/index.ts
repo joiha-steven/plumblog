@@ -37,7 +37,10 @@ export interface EditorOptions {
   post: Post | undefined;
   /** The signed-in user: drafts are kept per user. */
   user: number;
+  /** The admin's language: the fallback when the site's own is not known. */
   lang: string;
+  /** The site's main language (a new post's language) and whether it has a page per language, read once; undefined when it could not be. */
+  site?: Promise<{ lang: string; multilang: boolean } | undefined> | undefined;
   /** The page's CSP nonce (boot data), for CodeMirror's `<style>` element. */
   nonce: string;
   /** The `media.upload` permission: without it the picture popover offers the library only. */
@@ -126,7 +129,7 @@ export async function openDirect(c: Ctx): Promise<void> {
     post = r.value;
   }
   try {
-    await mountEditor({ ...c, post });
+    await mountEditor({ ...c, post, lang: post ? c.lang : ((await c.site)?.lang ?? c.lang) });
   } catch (e) {
     if (c.live()) c.fail(chunkFailed("editor", e, c.retry, c.offline));
   }
@@ -206,6 +209,11 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   if (post) learnNames(post);
   const lang = post?.lang ?? o.lang;
   const pub = newPub(post);
+  // By-language addresses until the site's setting is known (the old behaviour); a new post waited for it already.
+  let multi = true;
+  void o.site?.then((s) => {
+    if (s) multi = s.multilang;
+  });
   const start = fromLocal ? local : undefined;
   let title = start?.title ?? post?.title ?? "";
   const body = start?.body ?? post?.markdown ?? "";
@@ -1369,6 +1377,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     pub,
     st,
     lang,
+    multi: () => multi,
     ui,
     text,
     fields: () => fields,

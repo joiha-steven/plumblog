@@ -22,6 +22,8 @@ svg.i { width: var(--icon); height: var(--icon); flex: none; fill: none; stroke:
 .hint { font: var(--type-small); color: var(--faint); }
 .label, .field > label { font: var(--type-label); color: var(--muted); }
 .err { font: var(--type-small); color: var(--st-err); }
+/* A link inside a message (the posts that share an address): the message's colour, underlined, so it reads as part of it. */
+.err a { color: inherit; text-decoration: underline; text-underline-offset: var(--sp-2); }
 .from { color: var(--faint); }
 .count { font: var(--type-meta); color: var(--faint); font-variant-numeric: tabular-nums; }
 .num { font-variant-numeric: tabular-nums; }

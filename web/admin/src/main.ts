@@ -77,6 +77,17 @@ function askPost(id: number | undefined): void {
  * Without the frame chunk (failed, or not in within 3 s: a stalled request must not hold the
  * editor back), or when the frame throws, the editor chunk opens alone.
  */
+/** The site's main language and whether it has a page per language, or undefined when settings cannot be read (the editor then uses the admin's own language and the by-language addresses). */
+async function siteLang(a: Api): Promise<{ lang: string; multilang: boolean } | undefined> {
+  const r = await a.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings");
+  if (!r.ok) console.warn(`admin: the site language could not be read: ${r.error.code} (${r.error.status})`);
+  if (!r.ok) return undefined;
+  const s = r.value.settings ?? {};
+  const v = s["site_lang"];
+  // No site_lang row: the Worker's own default. No multilang row: off, as the Worker reads it.
+  return { lang: typeof v === "string" ? v : "en", multilang: s["multilang"] === "by_lang" };
+}
+
 function editor(route: Route): void {
   const run = ++draws;
   const live = () => run === draws;
@@ -92,6 +103,8 @@ function editor(route: Route): void {
     user: me?.ok ? me.value.id : 0,
     upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role),
     lang: boot.lang,
+    // A new post takes its language from it, every post its address form; one small read, asked now.
+    site: Promise.race([siteLang(api), new Promise<undefined>((r) => setTimeout(r, 1500))]),
     nonce: boot.nonce,
     offline,
     live,
