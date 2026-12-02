@@ -239,6 +239,7 @@ export interface PostSummary {
 }
 export interface Post extends PostSummary {
   tag_names: string[];
+  word_goal: number | null;
   markdown: string;
   html: string;
   media_ids: number[];
@@ -247,6 +248,7 @@ export interface Post extends PostSummary {
 }
 export interface PostSaved extends PostSummary {
   tag_names: string[];
+  word_goal: number | null;
   markdown: string;
   html: string;
   media_ids: number[];
@@ -485,6 +487,7 @@ export interface PostCreateInput {
   cover_media_id?: number | null;
   series_id?: number | null;
   series_position?: number | null;
+  word_goal?: number | null;
   tags?: number[];
   translation_of?: number;
   client_id?: string;
@@ -504,6 +507,7 @@ export interface PostUpdateInput {
   cover_media_id?: number | null;
   series_id?: number | null;
   series_position?: number | null;
+  word_goal?: number | null;
   tags?: number[];
 }
 export interface PostListQuery {
@@ -575,6 +579,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "version": "integer",
     "tags": "integer[]",
     "tag_names": "string[]",
+    "word_goal": "integer|null",
     "markdown": "string",
     "html": "string",
     "media_ids": "integer[]",
@@ -606,6 +611,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "version": "integer",
     "tags": "integer[]",
     "tag_names": "string[]",
+    "word_goal": "integer|null",
     "markdown": "string",
     "html": "string",
     "media_ids": "integer[]",

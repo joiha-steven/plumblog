@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 
 use plumblog_model::{PostId, Result, RevisionId, UserId};
 
-use super::post_save::post_path;
+use super::post_save::{post_path, stale_version};
 use super::{MemoryStore, invalid, not_found, post_not_found};
 use crate::{
     Post, PostCounts, PostKind, PostQuery, PostStatus, PostStore, PostSummary, Revision, SavePost,
@@ -99,6 +99,29 @@ impl PostStore for MemoryStore {
                 *n = (*n).min(crate::COUNT_CAP);
             }
             Ok(counts)
+        })
+    }
+
+    async fn set_word_goal(
+        &self,
+        id: PostId,
+        expected_version: i64,
+        goal: Option<i64>,
+    ) -> Result<()> {
+        self.write(|s| {
+            let p = s.posts.get_mut(&id).ok_or_else(|| post_not_found(id))?;
+            if p.status == PostStatus::Trashed {
+                return Err(invalid(format!(
+                    "post {} is trashed; restore it first",
+                    id.0
+                )));
+            }
+            if p.version != expected_version {
+                return Err(stale_version(id, p.version, Some(expected_version)));
+            }
+            p.word_goal = goal;
+            p.version += 1;
+            Ok(())
         })
     }
 

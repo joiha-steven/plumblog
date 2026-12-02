@@ -16,6 +16,7 @@ mod stats;
 mod tag_keys;
 mod taxon_counts;
 mod update;
+mod word_goal;
 
 use fake_cf::{Failure, Fake, Owner, State, Token};
 use plumblog_cli::cloudflare::{

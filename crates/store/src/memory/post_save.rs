@@ -6,7 +6,7 @@ use super::{State, conflict, invalid, next_seq, post_not_found};
 use crate::{NewRevision, Post, PostStatus, Revision, SavePost, Saved, search};
 
 /// The `Conflict` of a save from a version that is no longer stored.
-pub(super) fn stale_version(id: PostId, current: i64, expected: Option<i64>) -> Error {
+pub(crate) fn stale_version(id: PostId, current: i64, expected: Option<i64>) -> Error {
     conflict(format!(
         "post {} is at version {current}, not {}; reload it and edit again",
         id.0,
@@ -174,6 +174,7 @@ impl State {
             cover_media_id: input.cover_media_id,
             series_id: input.series_id,
             series_position: input.series_position,
+            word_goal: input.word_goal,
             created_at: old.as_ref().map_or(input.now, |o| o.created_at),
             updated_at: input.now,
             version: old.as_ref().map_or(1, |o| o.version + 1),

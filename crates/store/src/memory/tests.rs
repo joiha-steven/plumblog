@@ -58,6 +58,7 @@ fn post(author: UserId, slug: &str, status: PostStatus) -> SavePost {
         cover_media_id: None,
         series_id: None,
         series_position: None,
+        word_goal: None,
         tag_ids: Vec::new(),
         media_ids: Vec::new(),
         search_text: "Con \u{0111}\u{01B0}\u{1EDD}ng NG\u{01AF}\u{1EDC}I \u{0111}i".into(),

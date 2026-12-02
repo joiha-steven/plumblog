@@ -1830,6 +1830,17 @@ sheet = "Keyboard shortcuts"
 title = "In this post"
 none = "No headings yet. Start a line with ## to add one."
 
+[admin.editor.goal]
+tip = "Set a word goal"
+title = "Word goal for this post"
+hint = "Saved with the post: anyone who can edit it sees the goal."
+set = "Set goal"
+clear = "Clear"
+progress = { one = "{count} / {goal} word", other = "{count} / {goal} words" }
+reached = "Goal reached"
+over = { one = "+{count} word over", other = "+{count} over" }
+invalid = "Enter a whole number of words from 1 to {max}, or leave it empty for no goal."
+
 [admin.editor.jump]
 title = "Jump to heading"
 filter = "Filter headings"

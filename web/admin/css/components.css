@@ -32,15 +32,15 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== One state system for every control (Braun: each control is a physical key) =====
    rest = raised key; hover = lifts; pressed = sinks; selected = latched down with a lit lamp; focus = ring; disabled = faded.
    Flat things (nav, menu, rows) tint on hover and become a raised key when selected. Every interactive class is listed once. */
-:where(.c, .btn, .ib, .seg button, .nav a, .nav button, .me, .row, .menu-item, .tile, .theme, .subnav a, .linkbtn, .sw, .cb, .rd, .input, .select, .textarea, .covers button, .pot, .chip, .outline-item) {
+:where(.c, .btn, .ib, .seg button, .nav a, .nav button, .me, .row, .menu-item, .tile, .theme, .subnav a, .linkbtn, .sw, .cb, .rd, .input, .select, .textarea, .covers button, .pot, .chip, .outline-item, .goal) {
   --tc: var(--tint); --ov: transparent; --raise: var(--sh-none); --focus: var(--sh-none);
   position: relative; background-image: linear-gradient(var(--ov), var(--ov)); box-shadow: var(--focus), var(--raise);
   transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease), color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
   outline: none; -webkit-tap-highlight-color: transparent; }
-:where(.c, .btn, .ib, .seg button, .nav a, .nav button, .me, .row, .menu-item, .tile, .theme, .subnav a, .linkbtn, .sw, .cb, .rd, .input, .select, .textarea, .covers button, .pot, .chip, .outline-item):is(:hover, .is-hover) { --ov: rgb(var(--tc) / var(--a-hover)); }
+:where(.c, .btn, .ib, .seg button, .nav a, .nav button, .me, .row, .menu-item, .tile, .theme, .subnav a, .linkbtn, .sw, .cb, .rd, .input, .select, .textarea, .covers button, .pot, .chip, .outline-item, .goal):is(:hover, .is-hover) { --ov: rgb(var(--tc) / var(--a-hover)); }
 :where(.c, .nav a, .nav button, .me, .row, .menu-item, .subnav a):is([aria-pressed="true"], [aria-current="page"], [aria-current="true"], [aria-selected="true"], .is-sel) { --ov: transparent; background-color: var(--key); --raise: var(--sh-sel); color: var(--text); }
 :where(.c, .btn, .ib, .seg button, .nav a, .nav button, .me, .row, .menu-item, .tile, .theme, .subnav a, .linkbtn, .covers button, .chip):is(:active, .is-press) { --ov: rgb(var(--tc) / var(--a-press)); --raise: var(--sh-press); transform: translateY(var(--sink)); }
-:where(.c, .btn, .ib, .seg button, .nav a, .nav button, .me, .row, .menu-item, .tile, .theme, .subnav a, .linkbtn, .sw, .cb, .rd, .input, .select, .textarea, .covers button, .pot, .chip, .outline-item):is(:focus-visible, .is-focus) { --focus: var(--focus-ring); }
+:where(.c, .btn, .ib, .seg button, .nav a, .nav button, .me, .row, .menu-item, .tile, .theme, .subnav a, .linkbtn, .sw, .cb, .rd, .input, .select, .textarea, .covers button, .pot, .chip, .outline-item, .goal):is(:focus-visible, .is-focus) { --focus: var(--focus-ring); }
 :where(.c, .btn, .ib, .seg button, .nav a, .nav button, .me, .row, .menu-item, .tile, .theme, .subnav a, .linkbtn, .sw, .cb, .rd, .input, .select, .textarea, .covers button, .pot, .chip):is(:disabled, .is-dis, [aria-disabled="true"]) { opacity: var(--a-off); cursor: default; --ov: transparent !important; --raise: var(--sh-none) !important; transform: none !important; }
 
 /* ===== Outline items: a heading in the editor's margin; the current one has the accent edge ===== */
@@ -49,6 +49,13 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .outline-l3 { padding-left: var(--sp-24); }
 .outline-item:hover { color: var(--text); }
 .outline-item[aria-current="true"] { border-left-color: var(--accent); color: var(--text); }
+
+/* ===== Word count key (editor header and phone status): opens the word goal; a thin bar once one is set.
+   The editor's loading frame draws the same box around a plain count, so the text never moves. ===== */
+.goal { display: inline-flex; align-items: center; gap: var(--sp-8); min-height: var(--ctl-chip); padding: 0 var(--sp-6); border: 0; border-radius: var(--r-6); background-color: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.goal-bar { display: block; width: var(--goal-bar-w); height: var(--sp-2); border-radius: var(--r-pill); background-color: var(--line-strong); overflow: hidden; }
+.goal-bar > span { display: block; height: 100%; background-color: var(--accent); }
+.goal.reached .goal-bar > span { background-color: var(--st-pub); }
 
 /* ===== Buttons: pill keys ===== */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-6); height: var(--ctl); padding: 0 var(--sp-16); border-radius: var(--r-pill); border: 1px solid var(--line-ctl); background-color: var(--key); color: var(--text); font: var(--type-ctl); white-space: nowrap; text-decoration: none; --raise: var(--sh-rest); }

@@ -12,7 +12,8 @@ use worker::wasm_bindgen::JsValue;
 use super::redirects::live_paths_of;
 
 use super::{
-    D1Store, Row, bound, bump_if, flag, int, invalid, limit, not_found, probe_limit, storage, text,
+    D1Store, Row, bound, bump_if, flag, int, invalid, limit, not_found, opt_int, probe_limit,
+    storage, text,
 };
 
 /// Every `posts` column, in [`read_post`] order, with tag ids as one text column so a post
@@ -20,8 +21,8 @@ use super::{
 pub(super) const POST_COLS: &str = "p.id, p.kind, p.translation_group, p.lang, p.slug, p.status, \
      p.trashed_from, p.published_at, p.author_id, p.title, p.markdown, p.html, p.toc_json, \
      p.excerpt, p.excerpt_auto, p.word_count, p.reading_minutes, p.pinned, p.comments_enabled, \
-     p.cover_media_id, p.series_id, p.series_position, p.created_at, p.updated_at, p.version, \
-     (SELECT group_concat(tag_id) FROM post_tags WHERE post_id = p.id)";
+     p.cover_media_id, p.series_id, p.series_position, p.word_goal, p.created_at, p.updated_at, \
+     p.version, (SELECT group_concat(tag_id) FROM post_tags WHERE post_id = p.id)";
 
 /// [`POST_COLS`] without the bodies: list pages never load them.
 pub(super) const SUMMARY_COLS: &str = "p.id, p.kind, p.translation_group, p.lang, p.slug, p.status, \
@@ -132,6 +133,7 @@ pub(super) fn read_post(r: &mut Row) -> Result<Post> {
         cover_media_id: r.opt_int()?.map(MediaId),
         series_id: r.opt_int()?.map(SeriesId),
         series_position: r.opt_int()?,
+        word_goal: r.opt_int()?,
         created_at: r.int()?,
         updated_at: r.int()?,
         version: r.int()?,
@@ -403,6 +405,39 @@ impl PostStore for D1Store {
             published: r.int()?,
             trashed: r.int()?,
         })
+    }
+
+    async fn set_word_goal(
+        &self,
+        id: PostId,
+        expected_version: i64,
+        goal: Option<i64>,
+    ) -> Result<()> {
+        // One row by primary key, no column a trigger watches: the listing, search index and
+        // updated_at stay as they are.
+        let up = self.stmt(
+            "set_word_goal",
+            "UPDATE posts SET word_goal = ?, version = version + 1 \
+             WHERE id = ? AND version = ? AND status <> 'trashed'",
+            &[opt_int(goal)?, bound(id.0), bound(expected_version)],
+        )?;
+        let results = self.batch("set_word_goal", vec![up]).await?;
+        if Self::changes("set_word_goal", &results[0])? == 0 {
+            let current = self.get_post(id).await?;
+            // As save_post: a trashed post takes no edit.
+            if current.status == PostStatus::Trashed {
+                return Err(invalid(format!(
+                    "post {} is trashed; restore it first",
+                    id.0
+                )));
+            }
+            return Err(super::post_save::stale_version(
+                id,
+                current.version,
+                expected_version,
+            ));
+        }
+        Ok(())
     }
 
     async fn trash_post(&self, id: PostId, now: i64) -> Result<()> {

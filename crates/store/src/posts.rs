@@ -52,6 +52,8 @@ pub struct Post {
     pub cover_media_id: Option<MediaId>,
     pub series_id: Option<SeriesId>,
     pub series_position: Option<i64>,
+    /// The words the writer aims for (1 to [`MAX_WORD_GOAL`]); `None`: no goal. No reader page or feed shows it.
+    pub word_goal: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
     /// Optimistic lock: 1 on insert, +1 on every save, trash, restore, scheduled publish and
@@ -172,6 +174,7 @@ pub struct SavePost {
     pub cover_media_id: Option<MediaId>,
     pub series_id: Option<SeriesId>,
     pub series_position: Option<i64>,
+    pub word_goal: Option<i64>,
     /// Replaces the post's tags; duplicates are ignored.
     pub tag_ids: Vec<TagId>,
     /// Media used in the body, extracted by the caller from the rendered post (the store
@@ -199,6 +202,9 @@ pub struct Saved {
 
 /// Longest client request id.
 pub const MAX_CLIENT_ID: usize = 64;
+
+/// Largest word goal a post can have.
+pub const MAX_WORD_GOAL: i64 = 1_000_000;
 
 /// A client request id is 1-64 of `A-Z a-z 0-9 - _` (a UUID fits).
 #[must_use]
@@ -238,6 +244,7 @@ impl SavePost {
             && self.cover_media_id == stored.cover_media_id
             && self.series_id == stored.series_id
             && self.series_position == stored.series_position
+            && self.word_goal == stored.word_goal
             && tags == stored.tag_ids
     }
 }
@@ -389,6 +396,15 @@ pub trait PostStore {
     ) -> Result<PostCounts>;
     /// `PostNotFound`; `InvalidInput` if already trashed. Keeps the old status in
     /// `trashed_from`; `updated_at = now`; `version + 1`; bumps if it was published.
+    /// Sets only the word goal, if the stored version is `expected_version`: `version + 1`,
+    /// `updated_at` kept (a goal is not an edit readers see), no bump. `PostNotFound`;
+    /// `InvalidInput` if trashed (as [`Self::save_post`]); `Conflict` on another version.
+    async fn set_word_goal(
+        &self,
+        id: PostId,
+        expected_version: i64,
+        goal: Option<i64>,
+    ) -> Result<()>;
     async fn trash_post(&self, id: PostId, now: i64) -> Result<()>;
     /// `PostNotFound`; `InvalidInput` if not trashed. Back to `trashed_from`;
     /// `updated_at = now`; `version + 1`; if that is published, deletes the redirect from

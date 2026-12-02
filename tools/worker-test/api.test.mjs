@@ -378,6 +378,54 @@ describe("api v1", () => {
     assertError(dup, 409, "store.conflict", "slug");
   });
 
+  test("word goal: 1 to 1,000,000 or null; set alone it keeps updated_at; anything else is a 400 naming word_goal; same permission as editing", async () => {
+    const made = await api(w, "POST", "/api/v1/posts", { as: AS.ownerSession, body: newPost("goal", { word_goal: 800, status: "published" }) });
+    assert.equal(made.status, 201, made.text);
+    assert.equal(made.json.word_goal, 800);
+    const id = made.json.id;
+    const patch = (body, as = AS.ownerSession) => api(w, "PATCH", `/api/v1/posts/${id}`, { as, body });
+    for (const bad of [0, -5, 1_000_001, 1.5, "500", true, [1], {}]) {
+      assertError(await patch({ expected_version: made.json.version, word_goal: bad }), 400, "input.invalid", "word_goal");
+      assertError(await api(w, "POST", "/api/v1/posts", { as: AS.ownerSession, body: newPost(`goal-bad-${typeof bad}`, { word_goal: bad }) }), 400, "input.invalid", "word_goal");
+    }
+    // Set alone, or with the unchanged title and Markdown the editor's save sends: a new version, the same updated_at.
+    const set = await patch({ expected_version: made.json.version, word_goal: 1_000_000 });
+    assert.equal(set.status, 200, set.text);
+    assert.deepEqual([set.json.word_goal, set.json.version, set.json.updated_at], [1_000_000, made.json.version + 1, made.json.updated_at]);
+    const withText = await patch({ expected_version: set.json.version, title: made.json.title, markdown: made.json.markdown, word_goal: 1 });
+    assert.equal(withText.status, 200, withText.text);
+    assert.deepEqual([withText.json.word_goal, withText.json.updated_at], [1, made.json.updated_at]);
+    // A stale goal is a 409 like any save; null clears; a text edit keeps the goal.
+    const stale = await patch({ expected_version: set.json.version, word_goal: 5 });
+    assert.deepEqual(stale.json, { error: "store.conflict", field: "expected_version", version: withText.json.version });
+    const cleared = await patch({ expected_version: withText.json.version, word_goal: null });
+    assert.equal(cleared.json.word_goal, null, cleared.text);
+    const goal = await patch({ expected_version: cleared.json.version, word_goal: 300 });
+    const edited = await patch({ expected_version: goal.json.version, markdown: "Longer body of goal." });
+    assert.equal(edited.json.word_goal, 300, edited.text);
+    // Who may not edit the post may not set its goal: read-only tokens, no sign-in. (A writer may edit every post.)
+    for (const as of [AS.readToken, AS.writerReadToken]) {
+      assertError(await patch({ expected_version: edited.json.version, word_goal: 9 }, as), 403, "auth.forbidden");
+    }
+    assertError(await patch({ expected_version: edited.json.version, word_goal: 9 }, {}), 401, "auth.unauthenticated");
+    const now = await api(w, "GET", `/api/v1/posts/${id}`, { as: AS.readToken });
+    assert.deepEqual([now.json.word_goal, now.json.version], [300, edited.json.version]);
+    // Lists carry no goal: it is the editor's, not a listing column.
+    const list = await api(w, "GET", "/api/v1/posts?limit=50", { as: AS.ownerSession });
+    assert.equal("word_goal" in list.json.posts.find((p) => p.id === id), false);
+    // A trashed post takes no edit, a goal alone included: published or draft before the trash.
+    const draft = await api(w, "POST", "/api/v1/posts", { as: AS.ownerSession, body: newPost("goal-draft", { word_goal: 300 }) });
+    for (const post of [made.json, draft.json]) {
+      const trashed = await api(w, "POST", `/api/v1/posts/${post.id}/trash`, { as: AS.ownerSession });
+      assert.equal(trashed.status, 200, trashed.text);
+      const onTrash = await api(w, "PATCH", `/api/v1/posts/${post.id}`, { as: AS.ownerSession, body: { expected_version: trashed.json.version, word_goal: 50 } });
+      assert.equal(onTrash.status, 400, `${post.slug}: ${onTrash.text}`);
+      assert.equal(onTrash.json.error, "input.invalid");
+      const kept = await api(w, "GET", `/api/v1/posts/${post.id}`, { as: AS.ownerSession });
+      assert.deepEqual([kept.json.word_goal, kept.json.version], [300, trashed.json.version], post.slug);
+    }
+  });
+
   test("body caps: 160 KiB on post routes (exactly at is fine, one byte more is 413), 8 KiB elsewhere", async () => {
     const shell = (pad) => `{"lang":"en","slug":"cap","title":"Cap","markdown":"${pad}"}`;
     const fixed = shell("").length;

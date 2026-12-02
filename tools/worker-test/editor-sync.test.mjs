@@ -270,6 +270,69 @@ test("a draft published or scheduled elsewhere is never changed by autosave, eve
   }
 });
 
+test("word goal: set from the word count and saved with the draft; a wrong value says how; a dropped save keeps it on this device", async () => {
+  const p = await newDraft("goal-post", "One two three four.");
+  const { context, page, sent, errors } = await editorPage(`/admin/posts/${p.id}`);
+  const status = page.locator(".ed-actions .saved");
+  const saved = () => status.filter({ hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+  const key = page.locator(".crumb .goal");
+  const dialog = page.getByRole("dialog", { name: tx("admin.editor.goal.title") });
+  const field = dialog.getByLabel(tx("admin.editor.goal.title"));
+  const row = () => w.query(`SELECT word_goal, version, updated_at FROM posts WHERE id = ${p.id}`)[0];
+  try {
+    // 1. Not a number: the dialog stays, says what it takes, and nothing is sent.
+    await key.click();
+    // Not grouping either: "1.5" and "2,50" are not 15 and 250.
+    for (const bad of ["12abc", "1.5", "2,50", "1,0000", "0"]) {
+      await field.fill(bad);
+      await field.press("Enter");
+      await dialog.getByRole("alert").filter({ hasText: tx("admin.editor.goal.invalid").replace("{max}", "1,000,000") }).waitFor();
+      assert.equal(await field.getAttribute("aria-invalid"), "true", bad);
+      assert.equal(await dialog.isVisible(), true, `${bad}: the dialog stays`);
+    }
+    assert.equal(await field.getAttribute("inputmode"), "numeric");
+    await new Promise((ok) => setTimeout(ok, 4500));
+    assert.deepEqual(sent.filter((r) => r.startsWith("PATCH")), [], "a wrong goal sends nothing");
+
+    // 2. "1,000": saved by autosave; the count shows progress and a bar; the post's updated_at stays.
+    await field.fill("1,000");
+    await field.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    assert.match(await key.textContent(), /^6 \/ 1,000 words$/);
+    await saved();
+    assert.equal(row().word_goal, 1000);
+    assert.equal(row().updated_at, p.updated_at, "a goal is not an edit readers see");
+
+    // 3. The network drops as it saves: the goal stays on this device and goes with the next save.
+    const down = (route) => route.abort("internetdisconnected");
+    await page.route(`**/api/v1/posts/${p.id}`, down);
+    await key.click();
+    await field.fill("500");
+    await field.press("Enter");
+    const failed = page.waitForEvent("requestfailed", { predicate: (r) => r.method() === "PATCH", timeout: 15_000 });
+    await failed;
+    assert.equal((await stored(page))[`${uid()}:post-${p.id}`]?.meta?.word_goal, 500, "kept on this device");
+    assert.equal(row().word_goal, 1000, "nothing reached the server");
+    await page.unroute(`**/api/v1/posts/${p.id}`, down);
+    await typeAtEnd(page, " Five.");
+    await saved();
+    assert.deepEqual([row().word_goal, w.query(`SELECT markdown FROM posts WHERE id = ${p.id}`)[0].markdown], [500, "One two three four. Five."]);
+
+    // 4. Opened again: the goal comes from the server; Clear removes it.
+    await page.reload();
+    await page.getByRole("toolbar", { name: tx("admin.editor.toolbar") }).waitFor();
+    assert.match(await key.textContent(), /^7 \/ 500 words$/);
+    await key.click();
+    await dialog.getByRole("button", { name: tx("admin.editor.goal.clear") }).click();
+    await saved();
+    assert.equal(row().word_goal, null);
+    assert.match(await key.textContent(), /^7 words/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("'Use the saved version' after a 409 shows the server text and sends nothing", async () => {
   const p = await newDraft("use-saved", "Base.");
   const { context, page, sent } = await editorPage(`/admin/posts/${p.id}`);

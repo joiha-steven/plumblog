@@ -271,7 +271,7 @@ test("excerpt placeholder: the automatic excerpt, else the generic line; height 
 });
 
 test("meta: diff and merge of the fields a draft keeps", () => {
-  const base = { tags: [1, 2], series_id: null, cover_media_id: 3, excerpt: "" };
+  const base = { tags: [1, 2], series_id: null, cover_media_id: 3, excerpt: "", word_goal: null };
   assert.deepEqual(M.diffFields({ ...base, tags: [2, 1] }, base), {}, "tag order does not count");
   assert.deepEqual(M.diffFields({ ...base, series_id: 4, excerpt: "x" }, base), { series_id: 4, excerpt: "x" });
   assert.deepEqual(M.diffFields({ ...base, cover_media_id: null }, base), { cover_media_id: null });
@@ -284,6 +284,19 @@ test("meta: diff and merge of the fields a draft keeps", () => {
   assert.equal(M.sameText(["T", "b", base], M.textOf(p)), true);
   assert.equal(M.sameText(["T", "b", { ...base, excerpt: "x" }], M.textOf(p)), false);
   assert.equal(M.sameText(["T", "b", base], undefined), false);
+});
+
+test("meta: the word goal is a field like the others; a stored draft's bad goal is ignored", () => {
+  const base = { tags: [], series_id: null, cover_media_id: null, excerpt: "", word_goal: null };
+  assert.deepEqual(M.diffFields({ ...base, word_goal: 1000 }, base), { word_goal: 1000 });
+  assert.deepEqual(M.diffFields(base, { ...base, word_goal: 1000 }), { word_goal: null }, "clearing it is sent as null");
+  const { word_goal: _, ...before } = base;
+  assert.deepEqual(M.diffFields(before, base), {}, "fields kept before goals existed: no goal");
+  assert.deepEqual(M.applyMeta(base, { word_goal: 250 }), { ...base, word_goal: 250 });
+  assert.deepEqual(M.applyMeta({ ...base, word_goal: 9 }, { word_goal: null }), base);
+  for (const bad of [0, -1, 1.5, "300", 1_000_001]) assert.deepEqual(M.applyMeta(base, { word_goal: bad }), base, `goal ${bad}`);
+  assert.equal(M.fieldsOf({ tags: [], series_id: null, cover_media_id: null, excerpt: "", excerpt_auto: true, word_goal: 700 }).word_goal, 700);
+  assert.equal(M.fieldsOf({ tags: [], series_id: null, cover_media_id: null, excerpt: "", excerpt_auto: true }).word_goal, null, "a list row has none");
 });
 
 test("meta: what an update and a create send", () => {
