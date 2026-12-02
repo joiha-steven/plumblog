@@ -166,6 +166,7 @@
 .outline { display: none; }
 @media (min-width: 1200px) {
   .outline { display: block; position: fixed; top: calc(var(--head-h) + var(--sp-40) * 2); width: var(--outline-w); max-height: calc(100vh - var(--head-h) - var(--sp-40) * 3); overflow: auto; padding: var(--sp-4); }
+  .outline:not(.placed) { visibility: hidden; }
   .ed.focus .outline, .ed:not([data-mode="write"]) .outline, .outline.no-room { display: none; }
 }
 .outline-title { margin: 0 0 var(--sp-8); padding-left: var(--sp-8); border-left: 2px solid transparent; font: var(--type-meta); color: var(--faint); }

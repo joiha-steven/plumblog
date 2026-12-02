@@ -93,6 +93,8 @@ export function mountOutline(view: EditorView, host: HTMLElement): Outline {
     const left = Math.max(EDGE, text - GAP - WIDTH);
     nav.style.left = `${left}px`;
     nav.classList.toggle("no-room", text - left - WIDTH < MIN_GAP);
+    // Shown only once placed: drawn first at its unplaced spot and then moved, it was a layout shift.
+    nav.classList.add("placed");
   };
   const resize = new ResizeObserver(place);
   resize.observe(host);
