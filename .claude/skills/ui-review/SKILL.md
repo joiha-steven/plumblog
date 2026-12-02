@@ -27,6 +27,10 @@ submenu inset (#285), a divider that stopped after 40 px (#287).
 - Shoot after motion settles (wait for `transitionend` or use reduced motion). Also shoot
   one frame mid-transition (~90 ms) for anything that animates in: nothing may be
   see-through over text.
+- The admin scrolls inside its own box, so a full-page shot catches only the top: scroll the
+  section under review into the viewport and shoot that.
+- A refused or failed save: the control shows the saved value again, and no status line says
+  "unsaved" next to a disabled Save.
 - Run the layout audit at each width with the panel or menu open. Clean means no edge-touch,
   uneven gap, misaligned column, cut text or small tap target, not "no new findings".
 
@@ -43,6 +47,13 @@ Open the 320 and 375 shots and crop each control. Check:
 - Radii match the token for that element class (images = item radius everywhere).
 - Focus ring inside the control, round on round keys, never clipped by a panel edge.
 - Long titles clamp where the design says; cards in a row stay aligned.
+- Equal columns (a bottom bar): the longest label in en and vi fits its own column at 340-600 px
+  with >= 6 px to a highlight edge; size the highlight by the label, not the column.
+- Icons centred in their buttons: measure icon centre against button centre, then the gaps
+  between glyphs.
+- Skeletons, dividers and tints are visible: measure their colour against the background.
+- An image beside text in a list: the text wraps under the image, not a narrow column all
+  the way down.
 
 If any crop fails, send it back with the crop and the measured numbers. Do not forward to
 the owner and do not approve.
