@@ -230,6 +230,35 @@ frame_file=$(node -e '
   console.log(f[0]);
 ' "$PWD/$meta" "$shell_files") || fail "reading $meta for the editor frame (above)"
 check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
+# Everything a cold open of the editor downloads: the shell (with its core text), the editor entry
+# and every chunk it imports statically, the stylesheet, and the largest editor text area. Each
+# part has its own line above, but the editor shares chunks with the shell, so no single line
+# bounded the total; it grew ~0.5-1 KB with each editor PR (decision 2026-12-02-editor-load-budget).
+# 172452 bytes measured when set (largest language, after tables): the margin is for editor PRs C and D.
+EDITOR_LOAD_BUDGET=179200
+editor_files=$(node -e '
+  const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
+  const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
+  if (todo.length !== 1) throw new Error(`editor entry chunks: ${todo.length}, expected 1`);
+  while (todo.length) {
+    const f = todo.pop();
+    if (seen.has(f) || shell.has(f)) continue;
+    seen.add(f);
+    for (const i of m[f].imports) if (i.kind === "import-statement") todo.push(i.path);
+  }
+  console.log([...seen].join("\n"));
+' "$PWD/$meta" "$shell_files") || fail "reading $meta for the editor (above)"
+editor_size=0
+for f in $editor_files; do editor_size=$((editor_size + $(gz "$f"))); done
+editor_text=0
+for f in "$out"/i18n/*/editor-*.js; do
+  [ -e "$f" ] || continue
+  s=$(gz "$f"); [ "$s" -le "$editor_text" ] || editor_text=$s
+done
+css_size=$(gz "$out/app.css")
+load_size=$((shell_size + editor_size + css_size + editor_text))
+echo "admin-build: editor load (shell $shell_size + editor $editor_size in $(echo $editor_files | wc -w | tr -d ' ') files + css $css_size + text $editor_text) gzip = $load_size bytes (budget $EDITOR_LOAD_BUDGET)"
+[ "$load_size" -le "$EDITOR_LOAD_BUDGET" ] || over+="editor load $load_size > $EDITOR_LOAD_BUDGET; "
 check_size "$out/app.css" "$CSS_BUDGET" "css"
 encoder_size=$(($(gz "$enc/$worker_name") + $(gz "$enc/$wasm_name")))
 echo "admin-build: encoder ($worker_name + $wasm_name) gzip = $encoder_size bytes (budget $ENCODER_BUDGET)"

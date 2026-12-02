@@ -484,6 +484,7 @@ Node.js is a contributor-only tool (wrangler, Playwright, Lighthouse). Users nev
 | Admin lazy chunk (editor, ...), gzip, each | <= 110 KB |
 | Admin auth part (sign-in, setup, invite, account: their chunks and what they import, minus the shell), gzip | <= 12 KB |
 | Admin editor frame (`editor/frame.ts`, its own chunk on the editor's LCP path; imports only shell chunks), gzip | <= 4,130 bytes |
+| Admin editor load (cold open: shell, the editor entry and its static chunks, CSS, the largest editor text area; decision 2026-12-02-editor-load-budget), gzip | <= 179,200 bytes |
 | Admin CSS, gzip | <= 20 KB |
 | Admin image encoder (`encode/worker-<hash>.js` plus the AVIF wasm, together; fetched on the first upload only, never on page load), gzip | <= 1.5 MiB |
 | Lighthouse (mobile + desktop, sample content) | 100, CLS 0 |
