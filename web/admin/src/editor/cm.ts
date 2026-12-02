@@ -95,6 +95,9 @@ function decorate(state: EditorState, missingAlt: string): DecorationSet {
       } else if (node.name === "FencedCode") {
         for (let i = l1; i <= l2; i++) add(i, i === l1 ? "cm-code cm-code-first" : i === l2 ? "cm-code cm-code-last" : "cm-code");
         return false;
+      } else if (node.name === "Table") {
+        // The code font, so columns padded by table.ts line up.
+        for (let i = l1; i <= l2; i++) add(i, "cm-table");
       } else if (node.name === "HorizontalRule") add(l1, "cm-hr");
       else if (node.name === "Image") {
         const text = state.doc.sliceString(node.from, node.to);

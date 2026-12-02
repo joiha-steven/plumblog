@@ -9,6 +9,7 @@ import { copyLineDown, moveLineDown, moveLineUp, redo, undo } from "@codemirror/
 import { type Command, type EditorView, type KeyBinding, runScopeHandlers } from "@codemirror/view";
 import { t } from "../i18n";
 import { HIGHLIGHTS, codeBlock, heading, highlight, linePrefixes, listIndent, wrap } from "./commands";
+import { tableKey } from "./table";
 
 export const MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
 /** Firefox keeps Mod-Shift-p for a private window: its preview key there is Mod-Alt-p. */
@@ -75,9 +76,10 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "move_up", group: "lines", keys: ["Alt-ArrowUp"], run: (v) => moveLineUp(v) },
   { id: "move_down", group: "lines", keys: ["Alt-ArrowDown"], run: (v) => moveLineDown(v) },
   { id: "duplicate", group: "lines", keys: ["Mod-Shift-d"], run: (v) => copyLineDown(v) },
-  // Only in lists: elsewhere Tab keeps CodeMirror's own handling (cm.ts).
-  { id: "indent", group: "lines", keys: ["Tab"], run: (v) => listIndent(v, 1) }, // key name, not text
-  { id: "outdent", group: "lines", keys: ["Shift-Tab"], run: (v) => listIndent(v, -1) },
+  // In a table the next or previous cell (table.ts), in a list the item's depth: elsewhere Tab
+  // keeps CodeMirror's own handling (cm.ts).
+  { id: "indent", group: "lines", keys: ["Tab"], run: (v) => tableKey(v, 1) || listIndent(v, 1) }, // key name, not text
+  { id: "outdent", group: "lines", keys: ["Shift-Tab"], run: (v) => tableKey(v, -1) || listIndent(v, -1) },
 
   // Mod-h hides the browser on a Mac, so replace is Mod-Alt-f everywhere.
   { id: "find", group: "find", keys: ["Mod-f"], where: "find", run: (v, a) => did(() => a.find(v)) },

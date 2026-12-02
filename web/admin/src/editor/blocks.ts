@@ -7,6 +7,7 @@ import type { EditorView } from "@codemirror/view";
 import type { IconName } from "../icons";
 import { t } from "../i18n";
 import { insertBlock } from "./commands";
+import { formatTable } from "./table";
 
 export interface Block {
   id: string;
@@ -58,7 +59,12 @@ export const BLOCKS: readonly Block[] = [
   {
     id: "table",
     icon: "table",
-    run: snippet(() => `| ${t("admin.editor.table_column", { n: 1 })} | ${t("admin.editor.table_column", { n: 2 })} |\n| --- | --- |\n|  |  |\n`, 2),
+    // Aligned, with the first heading selected: typing replaces it, Tab goes to the next cell.
+    run: (v, from, to) => {
+      const head = t("admin.editor.table_column", { n: 1 });
+      const rows = formatTable([`| ${head} | ${t("admin.editor.table_column", { n: 2 })} |`, "| --- | --- |", "|  |  |"]);
+      insertBlock(v, `${rows.join("\n")}\n`, 2, from, to, head.length);
+    },
   },
   {
     id: "footnote",
