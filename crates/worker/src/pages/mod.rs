@@ -833,9 +833,11 @@ pub async fn preview(
     p.site.touch_icon_url = p.touch_icon_url();
     let mut body =
         plumblog_markdown::render(&draft.markdown, plumblog_markdown::Options::default());
-    // As stored on save: a written excerpt replaces the automatic one.
-    if !draft.excerpt.trim().is_empty() {
-        body.excerpt = draft.excerpt;
+    // As stored on save: a written excerpt replaces the automatic one, and the post page
+    // shows it as written.
+    let written = (!draft.excerpt.trim().is_empty()).then(|| draft.excerpt.clone());
+    if let Some(e) = &written {
+        body.excerpt.clone_from(e);
     }
     let stored = StoredPost {
         id: plumblog_model::PostId(0),
@@ -850,7 +852,7 @@ pub async fn preview(
         pinned: false,
         is_page: draft.is_page,
         comments_enabled: false,
-        excerpt: None,
+        excerpt: written,
         cover: draft.cover.as_ref().map(cover::build),
         body,
         tags: draft.tags,

@@ -346,6 +346,9 @@ pub(crate) struct EntryData<'a> {
 pub(crate) struct PostData<'a> {
     #[serde(flatten)]
     pub entry: EntryData<'a>,
+    /// The excerpt when the owner wrote it, whole; `None` for an automatic one, which repeats
+    /// the first paragraph, so a theme can show a standfirst without saying the opening twice.
+    pub standfirst: Option<&'a str>,
     pub html: &'a str,
     /// The theme loads its code-highlighting script only when this is true.
     pub has_code: bool,

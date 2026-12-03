@@ -217,6 +217,9 @@ fn from_summary(
 /// (`div.code`, `<math>`, `div.embed`); only the post page uses them.
 fn from_full(r: ReaderPost) -> StoredPost {
     let p = r.post;
+    // Only an excerpt the owner wrote goes to the theme as written (its standfirst); an
+    // automatic or still-undecided one is the stored excerpt, as on lists.
+    let written = (p.excerpt_auto == Some(false)).then(|| p.excerpt.clone());
     let body = Rendered {
         has_code: p.html.contains("<div class=\"code\""),
         has_math: p.html.contains("<math"),
@@ -236,7 +239,7 @@ fn from_full(r: ReaderPost) -> StoredPost {
         pinned: p.pinned,
         is_page: p.kind == PostKind::Page,
         comments_enabled: p.comments_enabled,
-        excerpt: None,
+        excerpt: written,
         body,
         cover: r.cover.as_ref().map(super::cover::build),
         tags: tags(r.tags),
