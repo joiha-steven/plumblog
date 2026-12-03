@@ -9,7 +9,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/posts/new?draft=abcdefghijkl" });
-for (const k of ["document", "location", "history", "Node", "HTMLElement", "addEventListener", "removeEventListener", "ResizeObserver", "getComputedStyle"]) {
+for (const k of ["document", "location", "history", "Node", "HTMLElement", "addEventListener", "removeEventListener", "ResizeObserver", "MutationObserver", "getComputedStyle"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -162,7 +162,6 @@ function setup(api, p, text = ["Hello", "Body"]) {
     saved: () => undefined,
     sync: () => e.sync,
     offline: () => !e.online,
-    wide: () => true,
     busy: (on) => e.busy.push(on),
     // As index.ts: a post that is not a draft never autosaves.
     applied: () => {

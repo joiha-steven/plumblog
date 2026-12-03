@@ -17,10 +17,7 @@
 .ed[data-mode="split"] .ed-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .ed[data-mode="split"] .ed-preview { border-left: 1px solid var(--line); }
 .ed[data-mode="write"] .ed-preview, .ed[data-mode="preview"] .ed-write { display: none; }
-.ed.panel-open.wide .ed-body { grid-template-columns: minmax(0, 1fr) var(--drawer-w); }
-.ed.panel-open.wide[data-mode="split"] .ed-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--drawer-w); }
 .pane { overflow: auto; min-height: 0; overscroll-behavior: contain; scroll-padding-block: var(--scroll-pad); }
-.lock .pane { overflow: hidden; }
 .col { box-sizing: content-box; max-width: var(--col-w); margin: 0 auto; padding-left: max(var(--gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); font-family: var(--read); font-size: var(--read-size); font-weight: var(--read-weight); line-height: var(--lh-read); letter-spacing: var(--w-track); font-feature-settings: "cv05", "cv08"; }
 .ed-write .col { padding-block: 0 var(--write-tail); }
 .ed-preview .col { padding-block: var(--sp-40) var(--preview-tail); }
