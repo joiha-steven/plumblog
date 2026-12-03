@@ -45,6 +45,7 @@ const LOADS = {
   "options/extra.ts": ["settings", "options"],
   "options/code.ts": ["settings", "options"],
   "syslog/screen.ts": ["syslog", "settings"],
+  "stats/screen.ts": ["stats"],
   "comments/screen.ts": ["comments"],
   "taxonomy/index.ts": ["taxonomy", "tags"],
   "redirects/index.ts": ["settings", "redirects"],

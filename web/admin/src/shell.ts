@@ -73,9 +73,10 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
       link("posts", "posts", t("admin.nav.posts"), ...(me ? postsCount() : [])),
       side?.subs ?? null,
       link("pages", "pages", t("admin.nav.pages")),
-      // Content first (posts, pages, comments, media), then the site's own screens (Analytics will sit above Settings).
+      // Content first (posts, pages, comments, media), then the site's own screens (Stats sits above Settings).
       me && canModerate(me.role) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
       link("media", "media", t("admin.nav.media")),
+      link("stats", "stats", t("admin.nav.stats")),
       owner ? link("settings", "settings", t("admin.nav.settings")) : null,
     ),
     side?.tags ?? null,

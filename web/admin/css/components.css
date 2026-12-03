@@ -330,7 +330,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .nav a, .me { flex: 1 1 0; flex-direction: column; justify-content: center; gap: var(--sp-2); width: auto; min-width: 0; height: var(--bar-item); padding: 0; border-radius: var(--r-16); font: var(--type-bar); --lbl-h: var(--fs-11); }
   /* Below 430 px the longest label (en "Comments", 58 px at 11 px) no longer fits its key: a size down and a hair tighter,
      every label stays inside its own key down to 350 px. Not clipped: at line-height 1 a clipping box cut the descenders. */
-  @media (max-width: 429px) { .nav a, .me { font: var(--type-bar-sm); letter-spacing: var(--ls-title); --lbl-h: var(--fs-10); } }
+  @media (max-width: 479px) { .nav a, .me { font: var(--type-bar-sm); letter-spacing: var(--ls-title); --lbl-h: var(--fs-10); } }
   .nav a .lbl, .me .me-lbl { display: block; overflow: visible; }
   /* The lamp is the icon; the label stays dark enough to read at 10 px. */
   .nav a[aria-current="page"], .me[aria-expanded="true"] { --ov: transparent; background-color: transparent; --raise: var(--sh-none); color: var(--text); }
@@ -348,8 +348,15 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .nav a[aria-current="page"] .i, .me[aria-expanded="true"] .i { color: var(--signal); }
   .main { padding-bottom: calc(var(--bar-h) + var(--bar-gap) * 2 + env(safe-area-inset-bottom, 0px)); }
 }
-/* Below 350 px the labels no longer fit their keys: the bar shows icons only. The label stays as the accessible name. */
-@media (max-width: 349px) {
+/* The highlight is the label plus 4 px each side: with seven keys (owner) a wider one would come within 6 px of the next key's label. */
+.nav a[aria-current="page"] .lbl::before, .me[aria-expanded="true"] .me-lbl::before { width: calc(100% + 2 * var(--sp-4)); }
+/* Where the longest label no longer fits its key with 6 px to the next label, the bar shows icons only; the label stays as the accessible name.
+   Up to 359 px for every role (Vietnamese "Account" beside "Stats" on the six keys of a writer); up to 389 px for the owner, whose seven keys leave English "Comments" too little room (a writer has six). */
+@media (max-width: 389px) {
+  .side:has(a[href="/admin/settings"]) .nav a .lbl, .side:has(a[href="/admin/settings"]) .me .me-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .side:has(a[href="/admin/settings"]) .nav a[aria-current="page"], .side:has(a[href="/admin/settings"]) .me[aria-expanded="true"] { background-color: var(--glass-sel); }
+}
+@media (max-width: 359px) {
   .nav a .lbl, .me .me-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .nav a[aria-current="page"], .me[aria-expanded="true"] { background-color: var(--glass-sel); }
 }

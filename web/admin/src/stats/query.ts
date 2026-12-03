@@ -1,0 +1,55 @@
+/** What the Stats screen asks for and the arithmetic it shows: the range in the URL, the API path, changes against the previous period. */
+
+import type { StatsTotals } from "../api/model.gen";
+
+export const RANGES = ["7d", "30d", "90d"] as const;
+export type Range = (typeof RANGES)[number];
+export const DAYS: Record<Range, number> = { "7d": 7, "30d": 30, "90d": 90 };
+export const DEFAULT_RANGE: Range = "7d";
+
+/** The range in the address (`?range=30d`); anything else is the default. */
+export const rangeOf = (search: string): Range => RANGES.find((r) => r === new URLSearchParams(search).get("range")) ?? DEFAULT_RANGE;
+
+/** A UTC day as the API names it, `YYYY-MM-DD`. The API counts days in UTC and refuses a `to` after its today. */
+export const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+/** The site report, or one post's, for the last `range` days ending today (UTC). */
+export function statsPath(range: Range, now: number, post?: number): string {
+  const to = dayOf(now);
+  const from = dayOf(now - (DAYS[range] - 1) * 86_400_000);
+  return `/api/v1/stats${post === undefined ? "" : `/posts/${post}`}?from=${from}&to=${to}`;
+}
+
+/** Whole percent of `part` in `whole`, or null when nothing was measured. */
+export const share = (part: number, whole: number): number | null => (whole > 0 ? Math.round((part / whole) * 100) : null);
+
+/** The share of views that read to the end, among those whose depth was measured. */
+export const readEnd = (sum: StatsTotals): number | null => share(sum.reached_100, sum.depth_views);
+
+/** A change against the previous period: a signed whole percent, `same`, or `none` when there is nothing to compare with. */
+export type Change = { kind: "pct"; n: number } | { kind: "same" } | { kind: "none" };
+
+export function change(cur: number | null, prev: number | null): Change {
+  if (cur === null || prev === null || (prev === 0 && cur !== 0)) return { kind: "none" };
+  const n = prev === 0 ? 0 : Math.round(((cur - prev) / prev) * 100);
+  return n === 0 ? { kind: "same" } : { kind: "pct", n };
+}
+
+/** Percentage points between two shares (read to the end). */
+export function pointsChange(cur: number | null, prev: number | null): Change {
+  if (cur === null || prev === null) return { kind: "none" };
+  return cur === prev ? { kind: "same" } : { kind: "pct", n: cur - prev };
+}
+
+/** Engaged time as minutes and seconds, rounded to the second. */
+export function minSec(ms: number): { m: number; s: number } {
+  const total = Math.round(ms / 1000);
+  return { m: Math.floor(total / 60), s: total % 60 };
+}
+
+/** A UTC day key shown as a date in the reader's language, always the UTC day (not shifted by the time zone). */
+export const dayLabel = (day: string, lang: string, long = false): string =>
+  new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", ...(long ? { weekday: "short" } : {}), timeZone: "UTC" }).format(Date.parse(`${day}T00:00:00Z`));
+
+/** True when no visit was counted in the range or before it. */
+export const nothingCounted = (sum: StatsTotals, posts: readonly unknown[]): boolean => sum.views === 0 && sum.visitors === 0 && posts.length === 0;
