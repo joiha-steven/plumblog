@@ -5,3 +5,8 @@
 
 | Only head |
 |-----------|
+
+|   | Dong Ho | Hang Trong |
+|---|---|:-:|
+| Place | Bac Ninh | Ha Noi |
+| Colour | Flat | **Shaded** |

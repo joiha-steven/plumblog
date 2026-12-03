@@ -68,6 +68,13 @@ struct Table {
     cell: usize,
     in_head: bool,
     tbody_open: bool,
+    /// The head's first cell is empty (a comparison table's corner): the first column labels
+    /// the rows, so its body cells are row headers. Otherwise a reader of those cells hears no
+    /// header at all (Lighthouse `td-has-header`).
+    row_headers: bool,
+    /// Where the open cell's tag and its content start in the output, and its closing tag.
+    cell_at: (usize, usize),
+    cell_close: &'static str,
 }
 
 /// Features found, so pages load extra assets only when needed.
@@ -312,6 +319,7 @@ impl Writer {
             }
             Tag::TableHead => {
                 self.table.in_head = true;
+                self.table.row_headers = false;
                 self.table.cell = 0;
                 self.push("<thead>\n<tr>");
             }
@@ -324,8 +332,16 @@ impl Writer {
                 self.push("<tr>");
             }
             Tag::TableCell => {
-                let el = if self.table.in_head { "<th" } else { "<td" };
-                self.push(el);
+                // `scope` ties each data cell to its header for screen readers.
+                let (open, close) = if self.table.in_head {
+                    ("<th scope=\"col\"", "</th>")
+                } else if self.table.row_headers && self.table.cell == 0 {
+                    ("<th scope=\"row\"", "</th>")
+                } else {
+                    ("<td", "</td>")
+                };
+                let tag_at = self.out().len();
+                self.push(open);
                 // A data attribute, not `style`, so a strict CSP (admin preview) still applies.
                 match self.table.align.get(self.table.cell) {
                     Some(Alignment::Left) => self.push(" data-align=\"left\""),
@@ -334,6 +350,8 @@ impl Writer {
                     _ => {}
                 }
                 self.push(">");
+                self.table.cell_at = (tag_at, self.out().len());
+                self.table.cell_close = close;
             }
             _ => {}
         }
@@ -455,7 +473,16 @@ impl Writer {
             }
             TagEnd::TableRow => self.push("</tr>\n"),
             TagEnd::TableCell => {
-                self.push(if self.table.in_head { "</th>" } else { "</td>" });
+                let (tag_at, content_at) = self.table.cell_at;
+                if self.table.in_head && self.table.cell == 0 && self.out().len() == content_at {
+                    // The empty corner heads nothing: a plain cell, and the rows get headers.
+                    let open = "<th scope=\"col\"";
+                    self.out().replace_range(tag_at..tag_at + open.len(), "<td");
+                    self.table.cell_close = "</td>";
+                    self.table.row_headers = true;
+                }
+                let close = self.table.cell_close;
+                self.push(close);
                 self.table.cell += 1;
             }
             TagEnd::Emphasis => self.push("</em>"),
