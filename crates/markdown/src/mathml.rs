@@ -409,9 +409,13 @@ pub fn compact(safe: &str) -> String {
         if parents.last().is_some_and(|p| ROWS.contains(p))
             && let Some(after) = rest.strip_prefix(BRACED_COMMA)
         {
-            if out.ends_with("</mn>")
-                && let Some(next) = after.strip_prefix("<mn>")
-            {
+            // Only plain `<mn>` on both sides: a number with its own `mathvariant` (bold...)
+            // must not lend it to, or take it from, the other half.
+            let plain_before = out.ends_with("</mn>")
+                && out
+                    .rfind("<mn")
+                    .is_some_and(|i| out[i..].starts_with("<mn>"));
+            if plain_before && let Some(next) = after.strip_prefix("<mn>") {
                 // Reopen the number before: its `</mn>` already left `parents`.
                 out.truncate(out.len() - "</mn>".len());
                 out.push(',');
@@ -585,6 +589,19 @@ mod tests {
         assert_eq!(
             compact("<math><mi>a</mi><mrow><mo>,</mo></mrow><mi>b</mi></math>"),
             "<math><mi>a</mi><mo lspace=\"0\" rspace=\"0\">,</mo><mi>b</mi></math>"
+        );
+        // A number with its own variant is never merged with a plain one.
+        assert_eq!(
+            compact(
+                "<math><mn mathvariant=\"bold\">1</mn><mrow><mo>,</mo></mrow><mn>5</mn></math>"
+            ),
+            "<math><mn mathvariant=\"bold\">1</mn><mo lspace=\"0\" rspace=\"0\">,</mo><mn>5</mn></math>"
+        );
+        assert_eq!(
+            compact(
+                "<math><mn>1</mn><mrow><mo>,</mo></mrow><mn mathvariant=\"bold\">5</mn></math>"
+            ),
+            "<math><mn>1</mn><mo lspace=\"0\" rspace=\"0\">,</mo><mn mathvariant=\"bold\">5</mn></math>"
         );
         // A plain comma keeps its spacing; scripts count children, so they are left alone.
         let plain = "<math><mi>x</mi><mo>,</mo><mi>y</mi></math>";

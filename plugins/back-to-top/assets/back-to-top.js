@@ -24,7 +24,9 @@
     m.focus({ preventScroll: true });
   });
   // The first state comes from an observer, which the browser feeds after its own layout: reading
-  // scrollY while the page loads would force a layout of a long post.
+  // scrollY while the page loads would force a layout of a long post. Without one, measure
+  // on the next frame.
+  if (!window.IntersectionObserver) return g();
   const o = new IntersectionObserver(([e]) => {
     o.disconnect();
     show(-e.boundingClientRect.top > (e.rootBounds?.height ?? innerHeight));

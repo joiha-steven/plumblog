@@ -14,7 +14,20 @@ const BODY = `<a class="skip" href="#main_content">Skip to content</a>
 <main id="main_content" class="wrap"><p>Post</p></main>
 <button class="btt" type="button" data-btt><span class="btt-text">Back to top</span></button>`;
 
-function load() {
+// The browser calls an observer back after its own layout, with the geometry it measured:
+// here the page is scrolled 2000 px down an 800 px viewport.
+const observer = (frames) =>
+  class {
+    constructor(cb) {
+      this.cb = cb;
+    }
+    observe(el) {
+      frames.push(() => this.cb([{ target: el, boundingClientRect: { top: -2000 }, rootBounds: { height: 800 } }], this));
+    }
+    disconnect() {}
+  };
+
+function load({ io = true } = {}) {
   const window = new Window({ url: "https://blog.test/post" });
   window.document.body.innerHTML = BODY;
   const reads = { scrollY: 0 };
@@ -27,18 +40,10 @@ function load() {
     requestAnimationFrame: (cb) => frames.push(cb),
     setTimeout: (cb) => frames.push(cb),
     innerHeight: 800,
-    // The browser calls an observer back after its own layout, with the geometry it measured:
-    // here the page is scrolled 2000 px down an 800 px viewport.
-    IntersectionObserver: class {
-      constructor(cb) {
-        this.cb = cb;
-      }
-      observe(el) {
-        frames.push(() => this.cb([{ target: el, boundingClientRect: { top: -2000 }, rootBounds: { height: 800 } }], this));
-      }
-      disconnect() {}
-    },
   };
+  // As in a browser, the global and `window.IntersectionObserver` are the same class, or both absent.
+  scope.window = io ? { IntersectionObserver: observer(frames) } : {};
+  if (io) scope.IntersectionObserver = scope.window.IntersectionObserver;
   Object.defineProperty(scope, "scrollY", { get: () => (reads.scrollY++, 2000) });
   // `with` so `scrollY` stays a live getter, as on `window`.
   new Function("scope", `with (scope) {${SRC}}`)(scope);
@@ -54,6 +59,14 @@ test("loading the script reads no layout; the first state comes from an observer
   flush();
   assert.equal(reads.scrollY, 0, "the first state comes from the observer, not a layout read");
   assert.ok(window.document.querySelector("[data-btt]").classList.contains("on"), "shown once measured");
+});
+
+test("without IntersectionObserver the first state is measured on the next frame", () => {
+  const { window, reads, flush } = load({ io: false });
+  assert.equal(reads.scrollY, 0, "no scrollY read while the script runs");
+  flush();
+  assert.equal(reads.scrollY, 1);
+  assert.ok(window.document.querySelector("[data-btt]").classList.contains("on"));
 });
 
 test("a click focuses the main content, not the skip link", () => {
