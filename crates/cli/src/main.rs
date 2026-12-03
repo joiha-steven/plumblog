@@ -249,9 +249,19 @@ enum Command {
     },
 }
 
-#[derive(Clone, Copy, Subcommand)]
+#[derive(Subcommand)]
 enum StatsAction {
     Connect,
+    Show {
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long)]
+        to: Option<String>,
+        #[arg(long)]
+        post: Option<i64>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -357,6 +367,13 @@ fn stats_help(c: clap::Command, text: &Text) -> clap::Command {
     let t = |k: Key| text.t(k, &[]);
     c.about(t(key!("cli.stats.about")))
         .mut_subcommand("connect", |c| c.about(t(key!("cli.stats.connect_about"))))
+        .mut_subcommand("show", |c| {
+            c.about(t(key!("cli.stats.show_about")))
+                .mut_arg("from", |a| a.help(t(key!("cli.stats.from_help"))))
+                .mut_arg("to", |a| a.help(t(key!("cli.stats.to_help"))))
+                .mut_arg("post", |a| a.help(t(key!("cli.stats.post_help"))))
+                .mut_arg("json", |a| a.help(t(key!("cli.stats.json_help"))))
+        })
 }
 
 /// `blog token`'s help texts.
@@ -874,7 +891,6 @@ fn admin_reset(text: &Text, action: AdminAction) -> Result<String, (Code, String
 /// `blog stats connect`: the check and the secret put, to stdout. The token is read from the
 /// environment or `.env`, never from the command line.
 fn stats_command(text: &Text, action: StatsAction) -> Result<String, (Code, String)> {
-    let StatsAction::Connect = action;
     let creds = Credentials::load(Path::new(".")).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
     let migrations = migrations::bundled();
@@ -884,9 +900,32 @@ fn stats_command(text: &Text, action: StatsAction) -> Result<String, (Code, Stri
         now_ms: now_ms(),
         text,
     };
+    let mut out = std::io::stdout().lock();
+    if let StatsAction::Show {
+        from,
+        to,
+        post,
+        json,
+    } = action
+    {
+        let opts = stats::Show {
+            from,
+            to,
+            post,
+            json,
+        };
+        stats::show(
+            &mut client,
+            creds.account_id.as_deref(),
+            &opts,
+            &cx,
+            &mut out,
+        )
+        .map_err(|f| (f.code, f.message))?;
+        return Ok(String::new());
+    }
     let token = stats::read_token(Path::new("."), &|k| std::env::var(k).ok(), &cx)
         .map_err(|f| (f.code, f.message))?;
-    let mut out = std::io::stdout().lock();
     stats::connect(
         &mut client,
         creds.account_id.as_deref(),

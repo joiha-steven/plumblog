@@ -161,13 +161,17 @@ async function stored(req, env, ctx, key, cacheKey) {
 /**
  * Why the cron run at `t` must load wasm ([] when nothing is due), mirroring crates/worker:
  * the daily slot (jobs::is_daily; NaN counts as daily), publish_due's and claim_deliveries'
- * due rows (both read the clock, not `t`), and pages::prerender's done marker, which it writes
- * only once pre-render and cleanup both finished. When unsure it names a reason. `c.n` counts
+ * due rows (both read the clock, not `t`), the stats rollup window, and pages::prerender's done
+ * marker, which it writes only once pre-render and cleanup both finished. When unsure it names
+ * a reason. `c.n` counts
  * its D1 and R2 calls, reserved in the wasm's budget as webhooks::GATE_SUBREQUESTS.
  */
 async function due(t, env, c) {
   const m = Math.floor((t % 864e5) / 6e4);
   if (!(m < 190 || m >= 200)) return ["daily"];
+  // The stats rollup's runs (stats::rollup) once `blog stats connect` ran; the wasm checks the
+  // plugin and missing days itself (one D1 query), so the gate makes no call for it.
+  if (m >= 20 && m < 90 && env.STATS_READ_TOKEN) return ["stats"];
   const id = env.CF_VERSION_METADATA?.id;
   if (typeof id !== "string") throw new Error("no version id");
   c.n++;
