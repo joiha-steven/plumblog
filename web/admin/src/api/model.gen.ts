@@ -386,6 +386,106 @@ export interface LogPage {
   entries: LogEntry[];
   next_cursor: string | null;
 }
+export interface StatsTotals {
+  visitors: number;
+  views: number;
+  depth_views: number;
+  reached_25: number;
+  reached_50: number;
+  reached_75: number;
+  reached_100: number;
+  engaged_ms_median: number | null;
+}
+export interface StatsDay {
+  day: string;
+  visitors: number;
+  views: number;
+  final: boolean;
+}
+export interface StatsPostRow {
+  id: number;
+  title: string | null;
+  views: number;
+  visitors: number;
+  depth_views: number;
+  reached_100: number;
+}
+export interface StatsBucket {
+  key: string;
+  views: number;
+  visitors: number | null;
+}
+export interface StatsFeed {
+  key: string;
+  fetches: number;
+  subscribers: number;
+}
+export interface StatsBreakdowns {
+  channel: StatsBucket[];
+  ref: StatsBucket[];
+  utm_source: StatsBucket[];
+  utm_medium: StatsBucket[];
+  utm_campaign: StatsBucket[];
+  country: StatsBucket[];
+  device: StatsBucket[];
+  os: StatsBucket[];
+  browser: StatsBucket[];
+  lang: StatsBucket[];
+  search: StatsBucket[];
+  search_zero: StatsBucket[];
+  feed: StatsFeed[];
+}
+export interface StatsPostBreakdowns {
+  channel: StatsBucket[];
+  ref: StatsBucket[];
+  country: StatsBucket[];
+  device: StatsBucket[];
+}
+export interface StatsLive {
+  visitors_5m: number;
+}
+export interface StatsReport {
+  plugin_on: boolean;
+  connected: boolean;
+  from: string;
+  to: string;
+  prev_from: string;
+  prev_to: string;
+  totals: StatsTotals;
+  prev_totals: StatsTotals;
+  days: StatsDay[];
+  posts: StatsPostRow[];
+  breakdowns: StatsBreakdowns;
+  live: StatsLive | null;
+  approximate: boolean;
+  estimate: boolean;
+  pending_days: string[];
+  unrecorded_days: string[];
+  error: string | null;
+}
+export interface StatsPostRef {
+  id: number;
+  title: string;
+}
+export interface StatsPostReport {
+  plugin_on: boolean;
+  connected: boolean;
+  from: string;
+  to: string;
+  prev_from: string;
+  prev_to: string;
+  post: StatsPostRef;
+  totals: StatsTotals;
+  prev_totals: StatsTotals;
+  days: StatsDay[];
+  breakdowns: StatsPostBreakdowns;
+  detail_since: string | null;
+  approximate: boolean;
+  estimate: boolean;
+  pending_days: string[];
+  unrecorded_days: string[];
+  error: string | null;
+}
 export interface Invite {
   id: number;
   role: string;
@@ -758,6 +858,106 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "log_page": {
     "entries": "shape:log_entry[]",
     "next_cursor": "string|null",
+  },
+  "stats_totals": {
+    "visitors": "integer",
+    "views": "integer",
+    "depth_views": "integer",
+    "reached_25": "integer",
+    "reached_50": "integer",
+    "reached_75": "integer",
+    "reached_100": "integer",
+    "engaged_ms_median": "integer|null",
+  },
+  "stats_day": {
+    "day": "string",
+    "visitors": "integer",
+    "views": "integer",
+    "final": "boolean",
+  },
+  "stats_post_row": {
+    "id": "integer",
+    "title": "string|null",
+    "views": "integer",
+    "visitors": "integer",
+    "depth_views": "integer",
+    "reached_100": "integer",
+  },
+  "stats_bucket": {
+    "key": "string",
+    "views": "integer",
+    "visitors": "integer|null",
+  },
+  "stats_feed": {
+    "key": "string",
+    "fetches": "integer",
+    "subscribers": "integer",
+  },
+  "stats_breakdowns": {
+    "channel": "shape:stats_bucket[]",
+    "ref": "shape:stats_bucket[]",
+    "utm_source": "shape:stats_bucket[]",
+    "utm_medium": "shape:stats_bucket[]",
+    "utm_campaign": "shape:stats_bucket[]",
+    "country": "shape:stats_bucket[]",
+    "device": "shape:stats_bucket[]",
+    "os": "shape:stats_bucket[]",
+    "browser": "shape:stats_bucket[]",
+    "lang": "shape:stats_bucket[]",
+    "search": "shape:stats_bucket[]",
+    "search_zero": "shape:stats_bucket[]",
+    "feed": "shape:stats_feed[]",
+  },
+  "stats_post_breakdowns": {
+    "channel": "shape:stats_bucket[]",
+    "ref": "shape:stats_bucket[]",
+    "country": "shape:stats_bucket[]",
+    "device": "shape:stats_bucket[]",
+  },
+  "stats_live": {
+    "visitors_5m": "integer",
+  },
+  "stats_report": {
+    "plugin_on": "boolean",
+    "connected": "boolean",
+    "from": "string",
+    "to": "string",
+    "prev_from": "string",
+    "prev_to": "string",
+    "totals": "shape:stats_totals",
+    "prev_totals": "shape:stats_totals",
+    "days": "shape:stats_day[]",
+    "posts": "shape:stats_post_row[]",
+    "breakdowns": "shape:stats_breakdowns",
+    "live": "shape:stats_live|null",
+    "approximate": "boolean",
+    "estimate": "boolean",
+    "pending_days": "string[]",
+    "unrecorded_days": "string[]",
+    "error": "string|null",
+  },
+  "stats_post_ref": {
+    "id": "integer",
+    "title": "string",
+  },
+  "stats_post_report": {
+    "plugin_on": "boolean",
+    "connected": "boolean",
+    "from": "string",
+    "to": "string",
+    "prev_from": "string",
+    "prev_to": "string",
+    "post": "shape:stats_post_ref",
+    "totals": "shape:stats_totals",
+    "prev_totals": "shape:stats_totals",
+    "days": "shape:stats_day[]",
+    "breakdowns": "shape:stats_post_breakdowns",
+    "detail_since": "string|null",
+    "approximate": "boolean",
+    "estimate": "boolean",
+    "pending_days": "string[]",
+    "unrecorded_days": "string[]",
+    "error": "string|null",
   },
   "invite": {
     "id": "integer",
