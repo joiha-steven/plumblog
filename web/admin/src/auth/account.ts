@@ -63,8 +63,8 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
 
 // --- other sessions ---
 
-/** The "Sessions" section: one button that ends every other session of this user, after a confirm. */
-function mountSessions(api: Api): HTMLElement {
+/** The "Sessions" section: one button that ends every other session of this user, after a confirm. For an owner it also forgets every known device (the server's `logout/others`), which the confirm says. */
+function mountSessions(api: Api, owner: boolean): HTMLElement {
   const btn = h("button", { class: "btn", type: "button" }, t("admin.account.sessions_signout"));
   let busy = false;
   btn.addEventListener("click", () => {
@@ -96,7 +96,7 @@ function mountSessions(api: Api): HTMLElement {
     });
     openPop(
       btn,
-      h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, t("admin.account.sessions_title")), h("p", { class: "hint" }, t("admin.account.sessions_confirm_hint"))), alert, h("div", { class: "btn-row end" }, cancel, go)),
+      h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, t("admin.account.sessions_title")), h("p", { class: "hint" }, t("admin.account.sessions_confirm_hint")), owner ? h("p", { class: "hint" }, t("admin.account.sessions_owner_hint")) : null), alert, h("div", { class: "btn-row end" }, cancel, go)),
       t("admin.account.sessions_signout"),
     );
   });
@@ -241,7 +241,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
       list,
       addBox,
     ),
-    mountSessions(api),
+    mountSessions(api, me.role === "owner"),
     tokens,
   );
   void load();

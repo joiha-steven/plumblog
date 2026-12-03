@@ -1330,6 +1330,7 @@ sessions_hint = "Mất thiết bị, hay lỡ đăng nhập ở nơi không nên
 sessions_signout = "Đăng xuất các nơi khác"
 sessions_title = "Đăng xuất mọi nơi khác?"
 sessions_confirm_hint = "Mọi trình duyệt và thiết bị khác đang đăng nhập bằng tài khoản của bạn sẽ phải đăng nhập lại. Máy này vẫn giữ nguyên."
+sessions_owner_hint = "Vì bạn là chủ site, việc này còn quên mọi trình duyệt từng đăng nhập ở đây, nên máy bị mất không còn vượt qua được giới hạn đăng nhập chung của site."
 sessions_submit = "Đăng xuất các nơi khác"
 sessions_busy = "Đang đăng xuất..."
 sessions_toast = { other = "Đã đăng xuất {count} phiên khác." }

@@ -672,10 +672,14 @@ describe("seeded site", () => {
   });
 
   test("sign out other sessions: ends the user's others, keeps this one and other users'", async () => {
+    const deviceKey = () => seeded.query("SELECT value_json AS v FROM settings WHERE key = 'device_key'")[0]?.v;
+    const key = deviceKey();
     const r = await api(seeded, "POST", "/api/auth/logout/others", { cookie: S.wendy3, ip: "192.0.2.60" });
     assert.equal(r.status, 200, r.text);
     assert.deepEqual(r.json, { ended: 2 });
     assert.equal(r.setCookie, null, "this session is untouched");
+    assert.equal(r.deviceCookie, null, "a writer's sign-out keeps the site's known devices");
+    assert.equal(deviceKey(), key);
     for (const [s, status] of [[S.wendy, 401], [S.wendy2, 401], [S.wendy3, 200], [S.bob, 200]]) {
       assert.equal((await api(seeded, "GET", "/api/auth/me", { cookie: s })).status, status);
     }

@@ -275,6 +275,10 @@ impl SetupStore for MemoryStore {
         })
     }
 
+    async fn forget_device_key(&self) -> Result<bool> {
+        self.write(|s| Ok(s.settings.remove(DEVICE_KEY_KEY).is_some()))
+    }
+
     async fn put_setup_code(&self, code_hash: &str, expires_at: i64, now: i64) -> Result<()> {
         self.write(|s| {
             s.settings.insert(

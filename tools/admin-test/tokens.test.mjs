@@ -463,7 +463,7 @@ test("the tokens section says a password or login change revokes every token", a
 // --- Sessions: sign out the other sessions ---
 
 /** The account page over a fake Api; `others` answers `POST /api/auth/logout/others`. */
-async function account(others) {
+async function account(others, role = "owner") {
   const calls = [];
   const call = async (method, path) => {
     calls.push(`${method} ${path}`);
@@ -474,7 +474,7 @@ async function account(others) {
   };
   const box = document.createElement("div");
   document.body.replaceChildren(box);
-  m.mountAccount(box, { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "owner" }, { call });
+  m.mountAccount(box, { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role }, { call });
   await settle();
   const btn = [...box.querySelectorAll("button")].find((b) => b.textContent === en["admin.account.sessions_signout"]);
   return { box, btn, calls };
@@ -491,6 +491,15 @@ test("sessions: the section sits between passkeys and tokens, and nothing is sen
   assert.ok(document.querySelector(".pop").textContent.includes(en["admin.account.sessions_title"]));
   assert.ok(!calls.includes("POST /api/auth/logout/others"));
   m.closePop(false);
+});
+
+test("sessions: only an owner's confirm says it also forgets every known device", async () => {
+  for (const [role, says] of [["owner", true], ["writer", false]]) {
+    const { btn } = await account(async () => ({ ok: true, value: { ended: 0 } }), role);
+    btn.click();
+    assert.equal(document.querySelector(".pop").textContent.includes(en["admin.account.sessions_owner_hint"]), says, role);
+    m.closePop(false);
+  }
 });
 
 test("sessions: confirming posts, then a toast counts the sessions ended (plural-aware)", async () => {

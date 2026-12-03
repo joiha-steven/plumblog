@@ -521,16 +521,29 @@ pub async fn logout_others(ctx: &Ctx, p: &Principal) -> Result<Reply> {
         .session_hash()
         .ok_or_else(|| Error::new(ErrorCode::Unauthenticated, "no session"))?;
     let ended = ctx.store.delete_other_sessions(user.id, keep).await?;
-    ctx.syslog(
-        ctx.event(EventKind::SignOut, Some(user.id))
-            .subject("other sessions")
-            .field("ended", &ended.to_string()),
-    )
-    .await;
-    Ok(Reply::json(
+    // The owner also revokes every known-device cookie (a lost laptop must stop skipping the
+    // site-wide cap); this browser gets a new one. The key is site-wide, so a writer's
+    // sign-out leaves it alone.
+    let owner = user.role == Role::Owner;
+    if owner {
+        ctx.store.forget_device_key().await?;
+    }
+    let mut event = ctx
+        .event(EventKind::SignOut, Some(user.id))
+        .subject("other sessions")
+        .field("ended", &ended.to_string());
+    if owner {
+        event = event.field("known devices", "forgotten");
+    }
+    ctx.syslog(event).await;
+    let reply = Reply::json(
         200,
         object(&[("ended", Out::Int(i64::try_from(ended).unwrap_or(i64::MAX)))]),
-    ))
+    );
+    if owner && let Some(c) = limit::device_cookie(ctx).await {
+        return Ok(reply.with_device_cookie(c));
+    }
+    Ok(reply)
 }
 
 /// Checks the signed-in user's current password, rate limited like sign-in (a stolen session

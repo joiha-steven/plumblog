@@ -261,6 +261,20 @@ describe("Turnstile off", () => {
     assert.equal(globalCount(off), CAP, "signed-in attempts moved the site-wide count");
     assert.equal(capLogs(off), 1);
   });
+
+  test("the owner's sign-out of other sessions forgets every known device; this browser gets a new one", async () => {
+    const old = deviceValue(DEVICE_KEY, Date.now() - 60_000);
+    assert.equal((await api(off, "POST", LOGIN_OPT, { body: {}, device: old })).status, 200, "known before");
+    const r = await api(off, "POST", "/api/auth/logout/others", { cookie: SESSION });
+    assert.equal(r.status, 200, r.text);
+    assert.match(r.device ?? "", /^\d{13}\.[A-Za-z0-9_-]{43}$/, "a new cookie for this browser");
+    const [{ v }] = off.query("SELECT value_json AS v FROM settings WHERE key = 'device_key'");
+    assert.notEqual(JSON.parse(v), b64u(DEVICE_KEY), "a new key");
+    assertError(await api(off, "POST", LOGIN_OPT, { body: {}, device: old }), 429, "auth.locked");
+    assert.equal((await api(off, "POST", LOGIN_OPT, { body: {}, device: r.device })).status, 200, "the new cookie skips the cap");
+    const [log] = off.query("SELECT detail FROM system_log WHERE kind = 'auth.sign_out' ORDER BY id DESC LIMIT 1");
+    assert.match(log.detail, /^other sessions\nended\t\d+\nknown devices\tforgotten$/);
+  });
 });
 
 describe("Turnstile on", () => {

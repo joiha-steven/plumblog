@@ -729,6 +729,27 @@ pub async fn site_id_is_set_once<S: Store>(db: &S) -> Check {
         crate::is_internal_setting(crate::DEVICE_KEY_KEY),
         true,
     )?;
+    // Forgetting it lets the next sign-in store a new one; nothing else changes.
+    eq!(
+        "forget_device_key",
+        ok("forget_device_key", db.forget_device_key().await)?,
+        true,
+    )?;
+    eq!(
+        "forget_device_key again",
+        ok("forget_device_key", db.forget_device_key().await)?,
+        false,
+    )?;
+    let fresh = ok(
+        "ensure_device_key",
+        db.ensure_device_key("\"k3\"", T0 + 2).await,
+    )?;
+    eq!("a new key after forgetting", fresh.as_str(), "\"k3\"")?;
+    eq!(
+        "site id still untouched",
+        ok("get_setting", db.get_setting(crate::SITE_ID_KEY).await)?.as_deref(),
+        Some("\"one\""),
+    )?;
     version_is(db, "ensure_device_key", 1).await
 }
 

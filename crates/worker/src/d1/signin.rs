@@ -303,6 +303,16 @@ impl SetupStore for D1Store {
             .await
     }
 
+    async fn forget_device_key(&self) -> Result<bool> {
+        let s = self.stmt(
+            "forget_device_key",
+            "DELETE FROM settings WHERE key = ?",
+            &[text(DEVICE_KEY_KEY)],
+        )?;
+        let r = self.exec(s).await?;
+        Ok(Self::changes("forget_device_key", &r)? > 0)
+    }
+
     async fn put_setup_code(&self, code_hash: &str, expires_at: i64, now: i64) -> Result<()> {
         let upsert = "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
                       ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, \

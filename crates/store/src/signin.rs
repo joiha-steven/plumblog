@@ -214,6 +214,9 @@ pub trait SetupStore {
     /// As [`Self::ensure_site_id`], for [`DEVICE_KEY_KEY`]: two first sign-ins racing both
     /// get the same key.
     async fn ensure_device_key(&self, value_json: &str, now: i64) -> Result<String>;
+    /// Deletes [`DEVICE_KEY_KEY`], so every known-device cookie stops verifying; the next
+    /// sign-in makes a new key. Returns whether a key was there. No version bump.
+    async fn forget_device_key(&self) -> Result<bool>;
     /// Whether a setup code could still create the first owner as far as users go: true only
     /// while no user row exists (disabled or demoted ones count, exactly as in
     /// [`Self::create_first_owner`]). One read, no code involved; never writes.
