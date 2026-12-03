@@ -68,6 +68,9 @@ trash = "Thùng rác"
 tag_name = "#{name}"
 # The sidebar line (beside "All tags") and the Posts menu entry that open the series screen.
 manage_series = "Loạt bài"
+# The link to the public site (sidebar foot, account menu); the second is its accessible name and tooltip.
+view_blog = "Xem blog"
+view_blog_new_tab = "Xem blog (mở trong tab mới)"
 
 [admin.role]
 owner = "Chủ blog"
