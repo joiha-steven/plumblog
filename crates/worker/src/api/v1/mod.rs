@@ -13,6 +13,7 @@ mod media;
 pub(crate) mod post_body;
 mod posts;
 mod settings;
+mod stats;
 mod taxonomy;
 mod users;
 mod webhooks;
@@ -430,6 +431,8 @@ pub async fn dispatch(
         RouteId::WebhookRotateSecret => webhooks::rotate(ctx, p, &input).await,
         RouteId::UserList => export::users(ctx, &input).await,
         RouteId::LogList => log::list(ctx, &input).await,
+        RouteId::StatsGet => stats::get(ctx, &input).await,
+        RouteId::StatsPost => stats::post(ctx, &input).await,
         RouteId::UserRole => users::set_role(ctx, p, &input).await,
         RouteId::UserDisabled => users::set_disabled(ctx, p, &input).await,
         RouteId::UserDelete => users::delete(ctx, p, &input).await,

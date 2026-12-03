@@ -302,6 +302,11 @@ impl Run<'_> {
         let _ = writeln!(self.out, "{l}");
     }
 
+    /// A line that is data, not a message (`--json` output).
+    pub(crate) fn raw(&mut self, line: &str) {
+        let _ = writeln!(self.out, "{line}");
+    }
+
     fn status(&self, created: bool) -> String {
         self.t(
             if created {

@@ -22,11 +22,14 @@ cd "$(dirname "$0")/.."
 # (every `error.*` ships in core, and it added `error.post.multilang_off` in two languages) and
 # the editor's one settings read for the new post's language. CI also measures ~20 bytes above
 # a local build, so a margin under that is not a margin.
-# Raised to 24576 by post search in the posts and pages lists: local build 24432 (main 23118):
+# Raised to 23808 by the admin shell polish (2026-12-03): local 23536, +429 over main: the page
+# swap that keeps the old page until the new one has its data (shell.ts `reveal`), and
+# the View blog link with its icon and two core keys. The mark moved to CSS to pay for part of it.
+# Raised to 25088 by post search in the posts and pages lists: local build 24983 (main 23536):
 # the header field, its URL state, clear, `/` and IME-safe keys, the phone search key, the
 # "N posts match" line and the no-match state, plus their core text. The lists are the admin's
 # first screen, so it cannot be a lazy chunk.
-SHELL_JS_BUDGET=$((24 * 1024))
+SHELL_JS_BUDGET=$((24 * 1024 + 512))
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so

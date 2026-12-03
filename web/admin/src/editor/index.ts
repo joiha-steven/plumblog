@@ -767,7 +767,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     }
     const vw = document.documentElement.clientWidth;
     const w = bubble.offsetWidth;
-    const x = Math.max(16, Math.min((a.left + b.right) / 2 - w / 2, vw - w - 16));
+    // Post settings open beside the text sits above the bubble (z-drawer > z-bubble): stop short of it.
+    const edge = view.dom.closest(".ed")?.querySelector(".panel.beside")?.getBoundingClientRect().left ?? vw;
+    const x = Math.max(16, Math.min((a.left + b.right) / 2 - w / 2, edge - w - 16));
     const y = a.top - bubble.offsetHeight - 10;
     bubble.style.left = `${x}px`;
     bubble.style.top = `${Math.max(8, y)}px`;
@@ -1564,7 +1566,6 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     canUpload: o.upload,
     sync: () => sync,
     offline: o.offline,
-    wide,
     busy: (on) => {
       working = on;
       pubState();

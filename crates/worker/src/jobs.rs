@@ -2,7 +2,8 @@
 //! dispatched here by the scheduled time: every run publishes due posts and sends due
 //! webhook deliveries, then pre-renders reader pages into R2 and deletes retired ones
 //! (`pages::prerender`); the run scheduled 03:10-03:19 UTC also prunes the system log and old
-//! deliveries. Each job stands alone: one failing never skips the others. The JS entry's
+//! deliveries and deletes old visitor salts, and the runs of 00:20-01:29 roll up finished
+//! stats days (`stats::rollup`). Each job stands alone: one failing never skips the others. The JS entry's
 //! cron gate (`js/entry.mjs`, `due`) runs this only when one of these has work: a change to
 //! when a job has work must change the gate too (tools/worker-test/crongate.test.mjs).
 
@@ -13,6 +14,7 @@ use worker::{Env, console_error, console_log, js_sys};
 
 use crate::d1::D1Store;
 use crate::pages::PRERENDER_JOB;
+use crate::stats::rollup::{self, ROLLUP_JOB, SALT_JOB};
 use crate::webhooks::{self, PUBLISH_JOB};
 
 /// A cron run has no `cf-ray`, so its request id is generated. It only links log lines to
@@ -78,6 +80,15 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         }
         crate::subrequests::lap(PRUNE_JOB, webhooks::PRUNE_USED);
         used += webhooks::DAILY_JOBS;
+        let salts = rollup::salt_cleanup(env, &scope, rollup::left(used)).await;
+        crate::subrequests::lap(SALT_JOB, salts);
+        used += salts;
+    }
+    if rollup::in_window(scheduled_ms) {
+        let rolled =
+            rollup::rollup_job(env, &store, &scope, scheduled_ms, rollup::left(used)).await;
+        crate::subrequests::lap(ROLLUP_JOB, rolled);
+        used += rolled;
     }
     let delivered = webhooks::deliver_job(
         env,
