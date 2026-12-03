@@ -33,20 +33,37 @@ font-size=\"300\" font-weight=\"600\" fill=\"{}\">{}</text></svg>",
     )
 }
 
-/// The plumblog mark (decision 2026-12-03-plum-leaf-mark) on a 32 grid, one even-odd path: the
-/// plum with its slit and folded corner, and the leaf. The admin draws the same path
-/// (web/admin/css/tokens.css `--mark-img`); a test below keeps the two equal.
-pub const PLUM: &str = "M4.1 1.2C7 .2 10.5-.2 13 1c2.3 1.1 3.8 3.4 4.5 6.4-1.5-1.5-3.5-2.3-5.7-2.25L10.6 5.2C7.6 5.5 5.2 4 4.1 1.2ZM11 6.48C17.5 5.2 22.2 12.8 16.9 20.5 21.6 16.4 23.2 10.6 20.4 7.2 19.9 6.8 19.9 6.2 20.5 6.29A13.2 13.2 0 1 1 11 6.48ZM21.6 22.6C19.8 22.8 19.3 24.2 19.2 25.2L18.6 30.3C22.5 28.5 25.8 25.3 27.7 21.9Z";
+/// The plumblog mark (decision 2026-12-03-plum-leaf-mark) on a 32 grid: the fruit, one even-odd
+/// path with its slit and folded corner, and the leaf. The admin draws the same paths and colours
+/// (web/admin/css/tokens.css `--mark-fruit`, `--mark-leaf`, `--brand-*`); a test below keeps them equal.
+pub const FRUIT: &str = "M11 6.48C17.5 5.2 22.2 12.8 16.9 20.5 21.6 16.4 23.2 10.6 20.4 7.2 19.9 6.8 19.9 6.2 20.5 6.29A13.2 13.2 0 1 1 11 6.48ZM21.6 22.6C19.8 22.8 19.3 24.2 19.2 25.2L18.6 30.3C22.5 28.5 25.8 25.3 27.7 21.9Z";
+pub const LEAF: &str = "M4.1 1.2C7 .2 10.5-.2 13 1c2.3 1.1 3.8 3.4 4.5 6.4-1.5-1.5-3.5-2.3-5.7-2.25L10.6 5.2C7.6 5.5 5.2 4 4.1 1.2Z";
+/// The owner's colours, sampled from the artwork: the fruit, the leaf, and the icon's plate on
+/// light and on dark.
+pub const BRAND_PLUM: &str = "#742d5e";
+pub const BRAND_LEAF: &str = "#608b5d";
+pub const BRAND_PLATE: &str = "#e6cedf";
+pub const BRAND_PLATE_DARK: &str = "#151416";
 
-/// A 512x512 SVG of the plumblog mark in `ink` on a `plate` square. Scaled 10.5x and centered,
-/// its farthest point (the leaf tip) stays within the maskable safe zone (radius 204.8).
-pub fn plum_svg(plate: &str, ink: &str) -> String {
+/// A 512x512 SVG of the plumblog mark in colour on its plate. `maskable` fills the whole square
+/// (the platform cuts its own shape); otherwise the plate is a rounded square that turns dark in
+/// a dark color scheme, its `<style>` carrying `nonce` for the CSP. Scaled 10.5x and centered, the
+/// mark's farthest point from the center (the leaf's top-left tip, about 199.4) stays within the
+/// maskable safe zone (radius 204.8).
+pub fn plum_icon(maskable: bool, nonce: &str) -> String {
+    let plate = if maskable {
+        format!("<rect width=\"512\" height=\"512\" fill=\"{BRAND_PLATE}\"/>")
+    } else {
+        format!(
+            "<style nonce=\"{}\">@media (prefers-color-scheme: dark){{.plate{{fill:{BRAND_PLATE_DARK}}}}}</style>\
+<rect class=\"plate\" width=\"512\" height=\"512\" rx=\"96\" fill=\"{BRAND_PLATE}\"/>",
+            escape(nonce)
+        )
+    };
     format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">\
-<rect width=\"512\" height=\"512\" fill=\"{}\"/>\
-<path transform=\"translate(88 88) scale(10.5)\" fill=\"{}\" fill-rule=\"evenodd\" d=\"{PLUM}\"/></svg>",
-        escape(plate),
-        escape(ink),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">{plate}\
+<g transform=\"translate(88 88) scale(10.5)\"><path fill=\"{BRAND_LEAF}\" d=\"{LEAF}\"/>\
+<path fill=\"{BRAND_PLUM}\" fill-rule=\"evenodd\" d=\"{FRUIT}\"/></g></svg>"
     )
 }
 
@@ -115,18 +132,41 @@ pub fn take_clusters(s: &str, n: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{PLUM, first_cluster, plum_svg, svg, take_clusters};
+    use super::{
+        BRAND_LEAF, BRAND_PLATE, BRAND_PLATE_DARK, BRAND_PLUM, FRUIT, LEAF, first_cluster,
+        plum_icon, svg, take_clusters,
+    };
 
     #[test]
     fn the_admin_draws_the_same_plum_mark() {
         let css = include_str!("../../../web/admin/css/tokens.css");
-        assert!(
-            css.contains(&format!("d='{PLUM}'")),
-            "tokens.css --mark-img differs from mark::PLUM"
-        );
-        let s = plum_svg("#000", "<");
-        assert!(s.contains("fill=\"&lt;\""), "{s}");
-        assert!(s.starts_with("<svg") && s.ends_with("</svg>"));
+        for (name, d) in [("--mark-fruit", FRUIT), ("--mark-leaf", LEAF)] {
+            assert!(
+                css.contains(&format!("d='{d}'")),
+                "tokens.css {name} differs"
+            );
+        }
+        for (name, c) in [
+            ("--brand-plum", BRAND_PLUM),
+            ("--brand-leaf", BRAND_LEAF),
+            ("--brand-plate", BRAND_PLATE),
+            ("--brand-plate-dark", BRAND_PLATE_DARK),
+        ] {
+            assert!(
+                css.contains(&format!("{name}: {c};")),
+                "tokens.css {name} differs"
+            );
+        }
+        let s = plum_icon(false, "a\"b");
+        assert!(s.contains("nonce=\"a&quot;b\""), "{s}");
+        assert!(s.contains("rx=") && s.contains(BRAND_PLATE_DARK));
+        let m = plum_icon(true, "n");
+        assert!(!m.contains("rx=") && !m.contains("<style"), "{m}");
+        for s in [s, m] {
+            assert!(s.starts_with("<svg") && s.ends_with("</svg>"));
+            assert!(s.contains(&format!("fill=\"{BRAND_PLUM}\"")));
+            assert!(s.contains(&format!("fill=\"{BRAND_LEAF}\"")));
+        }
     }
 
     #[test]

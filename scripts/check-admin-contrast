@@ -2,7 +2,6 @@
 // Admin text colors against every admin surface, both themes, run by scripts/check.
 // Why: the accent (links, the lit icon) and the Markdown markers sit on any surface the admin has,
 // and a token nudged for looks quietly drops below WCAG AA 4.5:1. The ratios live here, not in a PR.
-// Also pins the installed app's icon color (crates/worker/src/admin.rs) to the dark --signal token.
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 
@@ -86,10 +85,4 @@ for (const fg of [...TEXT, ...NON_TEXT, ...CODE, FAINT]) {
   }
 }
 
-const rs = readFileSync(join(__dirname, "../crates/worker/src/admin.rs"), "utf8");
-const signal = /const SIGNAL: &str = "(#[0-9a-fA-F]{6})";/.exec(rs)?.[1]?.toLowerCase();
-if (signal !== themes["dark (chosen)"]["--signal"]) {
-  console.log(`  crates/worker/src/admin.rs SIGNAL is ${signal}, tokens.css dark --signal is ${themes["dark (chosen)"]["--signal"]}`);
-  bad++;
-}
 process.exit(bad ? 1 : 0);

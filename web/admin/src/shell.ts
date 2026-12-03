@@ -88,7 +88,15 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     // A route change: the frame stays, the sidebar is redrawn in place (same task, so never seen
     // half-drawn), and the new page is built hidden beside the one on screen until it is ready
     // (`reveal`), so a page change never flashes the loading rows of data that comes in 100 ms.
-    frame.querySelector(":scope > .side")?.replaceWith(nav);
+    const old = frame.querySelector(":scope > .side");
+    const had = old?.contains(document.activeElement) ? document.activeElement : null;
+    old?.replaceWith(nav);
+    // The redrawn sidebar keeps the keyboard where it was, or focus would fall to the page body.
+    if (had) {
+      const href = had.getAttribute("href");
+      const same = [...nav.querySelectorAll<HTMLElement>("a, button")].find((e) => (href ? e.getAttribute("href") === href : e.className === had.className));
+      (same ?? nav.querySelector<HTMLElement>('[aria-current="page"]'))?.focus({ preventScroll: true });
+    }
     for (const m of frame.querySelectorAll(":scope > .main.arriving")) m.remove();
     const shown = frame.querySelector<HTMLElement>(":scope > .main");
     if (shown) {
@@ -164,7 +172,7 @@ function meMenu(signOut: (() => void) | undefined): HTMLElement {
     "div",
     {},
     signOut ? h("a", { class: "menu-item", href: HREF.account, "aria-current": location.pathname === HREF.account ? "page" : null }, icon("user"), t("admin.account.title")) : null,
-    viewBlog("menu-item"),
+    viewBlog("menu-item phone"),
     h("div", { class: "menu-sep" }),
     h("div", { class: "menu-head cap" }, t("admin.me.colors")),
     h("div", { class: "menu-pad" }, seg(t("admin.me.colors"), THEMES, storedTheme(), themeName, applyTheme)),

@@ -125,3 +125,28 @@ test("a page title focused by script shows no ring; controls keep the focus-visi
   // ui.ts `head`: the title is the focus target the rule above is for.
   assert.match(readFileSync(new URL("web/admin/src/ui.ts", root), "utf8"), /h\("h1", \{ tabindex: -1 \}, title\)/);
 });
+
+test("a route change keeps keyboard focus on the same sidebar link, not on the page body", () => {
+  const app = frame();
+  m.shell(app, "posts", "Site", undefined, undefined, true);
+  const link = [...app.querySelectorAll(".side .nav a")].find((a) => a.getAttribute("href") !== "/" && !a.getAttribute("aria-current"));
+  link.focus();
+  assert.equal(document.activeElement, link);
+  m.shell(app, "pages", "Site", undefined, undefined, true);
+  assert.ok(!link.isConnected, "the old sidebar is gone");
+  assert.notEqual(document.activeElement, document.body);
+  assert.equal(document.activeElement.getAttribute("href"), link.getAttribute("href"));
+  assert.ok(app.querySelector(".side").contains(document.activeElement));
+});
+
+test("View blog is in the account menu on phones only: the sidebar foot has it from 600 px up", () => {
+  const app = frame();
+  m.shell(app, "posts", "Site", undefined, undefined, true);
+  app.querySelector(".me").click();
+  const item = document.querySelector('.menu-item[href="/"]');
+  assert.ok(item, "the menu has the link");
+  assert.ok(item.classList.contains("phone"));
+  const css = readFileSync(new URL("web/admin/css/components.css", root), "utf8");
+  assert.match(css, /^@media \(min-width: 600px\) \{ \.menu-item\.phone \{ display: none; \} \}$/m);
+  assert.match(css, /@media \(max-width: 599px\) \{[^@]*\.side \.foot \{ display: none; \}/);
+});

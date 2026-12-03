@@ -252,7 +252,11 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .side { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); padding: var(--sp-12) var(--sp-16) max(var(--sp-12), env(safe-area-inset-bottom, 0px)); padding-left: max(var(--sp-16), env(safe-area-inset-left, 0px)); overflow: auto; }
 /* The mark's left edge lines up with the nav icons and the captions (one 12 px inset); the name follows it. */
 .site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
-.mark { width: var(--mark-size); height: var(--mark-size); flex: none; background-color: var(--ink); -webkit-mask: var(--mark-img) center / contain no-repeat; mask: var(--mark-img) center / contain no-repeat; }
+.mark { position: relative; width: var(--mark-size); height: var(--mark-size); flex: none; }
+.mark::before, .mark::after { content: ""; position: absolute; inset: 0; background-color: var(--brand-plum); -webkit-mask: var(--mark-fruit) center / contain no-repeat; mask: var(--mark-fruit) center / contain no-repeat; }
+.mark::after { background-color: var(--brand-leaf); -webkit-mask-image: var(--mark-leaf); mask-image: var(--mark-leaf); }
+/* High contrast would turn the fills into the page colour and the mark would vanish: draw it in the text colour. */
+@media (forced-colors: active) { .mark::before, .mark::after { forced-color-adjust: none; background-color: CanvasText; } }
 .mark.lg { width: var(--mark-size-lg); height: var(--mark-size-lg); }
 .nav { display: grid; gap: var(--sp-2); }
 .side .cap { padding: var(--sp-20) var(--sp-12) var(--sp-6); }
@@ -267,6 +271,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Navigation item: one component for the sidebar, settings sections, menus and the account entry. */
 .nav a, .nav button, .subnav a, .menu-item, .me { display: flex; align-items: center; gap: var(--sp-12); width: 100%; min-width: 0; height: var(--ctl); padding: 0 var(--sp-12); border: 0; border-radius: var(--r-10); background-color: transparent; color: var(--muted); font: var(--type-item); text-align: left; text-decoration: none; white-space: nowrap; }
 .menu-item { color: var(--text); }
+/* View blog sits at the sidebar's foot from 600 px up; the account menu carries it only on phones. */
+@media (min-width: 600px) { .menu-item.phone { display: none; } }
 .menu-item svg { color: var(--muted); }
 .menu-item .k { margin-left: auto; font: var(--type-meta); color: var(--faint); }
 .nav a[aria-current="page"], .nav a.is-sel, .nav button[aria-current="true"], .subnav a[aria-current="page"] { color: var(--text); }
