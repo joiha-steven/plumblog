@@ -1120,6 +1120,14 @@ pub async fn post_urls(store: &D1Store) -> PostUrls {
     }
 }
 
+/// The reader settings (1 query): the stats rollup matches paths to posts by them.
+///
+/// # Errors
+/// The settings read.
+pub(crate) async fn settings(store: &D1Store) -> plumblog_model::Result<source::Settings> {
+    Db(store).settings().await
+}
+
 /// [`post_urls`] for a caller that must not show placeholder links: the settings read's
 /// error, for the caller to log and answer. 1 query.
 ///
