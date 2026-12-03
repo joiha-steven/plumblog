@@ -80,9 +80,23 @@ fn parse_events(input: &Input) -> Result<Vec<WebhookEvent>> {
         .collect()
 }
 
-/// The host of an allowed URL, for the log; never the path or query.
+/// The host of a webhook's URL, for the log; never the port, path, query or userinfo. A stored
+/// URL the policy now refuses (a narrowed rule, such as port 443 only) still names its host, so
+/// the owner can tell which webhook changed.
 fn host(url: &str, pol: Policy) -> String {
-    ssrf::check(url, pol).map(|t| t.host).unwrap_or_default()
+    ssrf::check(url, pol).map_or_else(|_| raw_host(url), |t| t.host)
+}
+
+/// The authority's host, read as text without any policy (`host` falls back to it).
+fn raw_host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = match host_port.find(']') {
+        Some(end) if host_port.starts_with('[') => &host_port[..=end],
+        _ => host_port.split(':').next().unwrap_or_default(),
+    };
+    host.to_ascii_lowercase()
 }
 
 async fn find(ctx: &Ctx, id: i64) -> Result<Webhook> {
@@ -229,8 +243,25 @@ pub async fn rotate(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 
 #[cfg(test)]
 mod tests {
-    use super::{item_json, webhook_json};
+    use super::{host, item_json, webhook_json};
     use plumblog_store::{LastDelivery, Webhook};
+    use plumblog_webhook::Policy;
+
+    /// A stored URL the policy now refuses (a port other than 443, decision
+    /// 2026-12-03-webhook-port-443-only) still logs its host, and never its port, path, query or
+    /// userinfo.
+    #[test]
+    fn host_is_logged_for_a_refused_url_too() {
+        for (url, want) in [
+            ("https://hooks.example.com/in?t=1", "hooks.example.com"),
+            ("https://hooks.example.com:8443/in?t=1", "hooks.example.com"),
+            ("https://u:p@Hooks.Example.com:8080#x", "hooks.example.com"),
+            ("https://[2606:4700::1111]:22/x", "[2606:4700::1111]"),
+            ("https://10.0.0.1/x", "10.0.0.1"),
+        ] {
+            assert_eq!(host(url, Policy::Production), want, "{url}");
+        }
+    }
 
     fn row() -> Webhook {
         Webhook {
