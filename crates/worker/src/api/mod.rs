@@ -10,6 +10,7 @@ mod fields;
 pub(crate) mod limit;
 mod mcp;
 mod passkey;
+pub(crate) mod preview;
 mod principal;
 pub(crate) mod site;
 mod tokens;
@@ -86,6 +87,9 @@ pub struct Raw {
     pub body: worker::ResponseBody,
     pub mime: String,
     pub length: u64,
+    /// A page the Worker rendered (the draft preview), with its render time in ms: framed by
+    /// the editor, so it gets [`preview::CSP`] and `noindex` instead of the stored bytes' policy.
+    pub page: Option<u64>,
 }
 
 impl Reply {
@@ -281,9 +285,15 @@ fn respond(reply: Reply) -> worker::Result<Response> {
         // Read with a session or token: no shared cache may keep it, nor the browser's.
         h.set("cache-control", "private, no-store")?;
         h.set("x-content-type-options", "nosniff")?;
-        // Defence in depth: even if a browser renders the bytes as a document, it runs
-        // sandboxed, with no scripts and an opaque origin.
-        h.set("content-security-policy", "sandbox")?;
+        if let Some(ms) = raw.page {
+            h.set("content-security-policy", preview::CSP)?;
+            h.set("x-robots-tag", "noindex")?;
+            h.set("server-timing", &format!("render;dur={ms}"))?;
+        } else {
+            // Defence in depth: even if a browser renders the bytes as a document, it runs
+            // sandboxed, with no scripts and an opaque origin.
+            h.set("content-security-policy", "sandbox")?;
+        }
         if let Some(c) = reply.cookie {
             h.set("set-cookie", &c)?;
         }
@@ -451,7 +461,11 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
                 .map_or_else(|| ctx.request_origin.clone(), |s| s.origin);
             check_origin(&req, &method, &want)?;
         }
-        let max = v1::max_body(&method, &path);
+        let max = if path == preview::PATH {
+            preview::MAX_BODY
+        } else {
+            v1::max_body(&method, &path)
+        };
         let raw = v1::raw_body(&method, &path);
         let body = if matches!(method, Method::Get | Method::Head) {
             Vec::new()
@@ -529,6 +543,7 @@ async fn route(
         v1::write_limit(ctx, p).await?;
     }
     match (method, path) {
+        (Method::Post, preview::PATH) => preview::handle(ctx, p, body).await,
         (Method::Get, "/api/auth/params") => auth::params(ctx).await,
         (Method::Get, "/api/auth/me") => auth::me(ctx, p).await,
         (Method::Patch, "/api/auth/me") => auth::update_me(ctx, p, body).await,

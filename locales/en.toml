@@ -1573,8 +1573,8 @@ typewriter_off = "Typewriter scrolling off"
 preview_label = "Preview"
 preview_offline_title = "Preview needs a connection"
 preview_offline_hint = "Your writing is saved on this device. The preview comes back when you're online."
-preview_missing_title = "Preview is not available yet"
-preview_missing_hint = "It arrives with the posts API. Write mode shows the text close to how it will look."
+preview_error_title = "The preview could not be shown"
+preview_error_hint = "Your writing is safe. Try again in a moment, or keep writing and it tries again."
 
 [admin.editor.upload]
 sending = "Uploading {name}…"

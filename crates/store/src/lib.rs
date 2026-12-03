@@ -73,8 +73,8 @@ pub use signin::{
     is_internal_setting, public_settings, setup_hash_json,
 };
 pub use taxonomy::{
-    NewSeries, Series, TAG_COUNT_CAP, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW, TOP_TAGS, Tag, TagCursor,
-    TagUse, TaxonomyStore,
+    NewSeries, Series, TAG_COUNT_CAP, TAGS_BY_IDS_MAX, TOP_TAG_CANDIDATES, TOP_TAG_WINDOW,
+    TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
 };
 pub use users::{Admin, NewUser, ProfileUpdate, SiteStore, User, UserStore};
 pub use webhooks::{
