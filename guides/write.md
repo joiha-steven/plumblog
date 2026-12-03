@@ -17,7 +17,7 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
 
 - Send `Authorization: Bearer $TOKEN` and JSON bodies (`curl --json`); integers only.
 - Times are UTC milliseconds. Lists: `limit` <= 100, then `cursor=<next_cursor>` until null. A 400 `input.invalid` on `cursor` means the cursor is stale (kept across an upgrade): start again without one.
-- `GET /api/v1/posts` also returns `counts` (posts per status) on the first page; `null` when `cursor` is set.
+- `GET /api/v1/posts` also returns `counts` (posts per status) on the first page; `null` when `cursor` is set. Find posts by their words with `q=plum+jam` (title and body, every status, with any other filter; each word must start a word of the post).
 - Errors are `{"error": "<code>", "field": "<name>"}`: fix the named field, never retry blindly.
 
 ## Posts

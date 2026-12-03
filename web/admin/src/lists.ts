@@ -1,11 +1,12 @@
 /**
- * The posts and pages lists: status filter kept in the URL, paging with "Load more", and the
- * strip of drafts that exist only in this browser. Screens: screens.ts; data: api.posts.
+ * The posts and pages lists: status filter and search kept in the URL, paging with "Load more",
+ * and the strip of drafts that exist only in this browser. Screens: screens.ts; data: api.posts.
  */
 
 import type { Api, ApiError, Result } from "./api/client";
 import type { PostKind, PostListQuery, PostPage, PostStatus, PostSummary } from "./api/model.gen";
 import { h } from "./dom";
+import { icon } from "./icons";
 import { type DraftEntry, listDrafts } from "./editor/drafts";
 import { lang, t } from "./i18n";
 import { HREF, editHref } from "./router";
@@ -22,13 +23,18 @@ const PAGE = 20;
 const MAX_EXTRA = 5;
 /** Drafts kept on this device that the posts list shows. */
 const STRIP = 3;
+/** Most characters of a search: the API's `MAX_POST_SEARCH`. */
+export const Q_MAX = 100;
+/** Typing waits this long before it asks again. */
+const DEBOUNCE_MS = 300;
 
-/** The first request a list makes for a filter, before any "Load more". */
-const firstQuery = (kind: PostKind, filter: Filter, tag: number | null = null): PostListQuery => ({
+/** The first request a list makes for a filter and search, before any "Load more". */
+const firstQuery = (kind: PostKind, filter: Filter, tag: number | null = null, q = ""): PostListQuery => ({
   kind,
   limit: PAGE,
   ...(filter === "all" ? {} : { status: filter }),
   ...(tag === null ? {} : { tag }),
+  ...(q === "" ? {} : { q }),
 });
 
 /** A first page asked for at boot, used once by the list that asks the same. */
@@ -39,7 +45,7 @@ let early: { key: string; page: Promise<Result<PostPage>> } | undefined;
  * one round trip less before the rows show (the excerpts are the largest paint on phones).
  */
 export function prefetch(api: Api, kind: PostKind, search: string): void {
-  const q = kind === "post" ? firstQuery(kind, filterOf(search), navFilter(search).tag) : firstQuery(kind, "all");
+  const q = kind === "post" ? firstQuery(kind, filterOf(search), navFilter(search).tag, searchOf(search)) : firstQuery(kind, "all", null, searchOf(search));
   early = { key: JSON.stringify(q), page: api.posts(q) };
 }
 
@@ -48,6 +54,11 @@ function ask(api: Api, q: PostListQuery): Promise<Result<PostPage>> {
   const hit = early?.key === JSON.stringify(q) ? early : undefined;
   early = undefined;
   return hit ? hit.page : api.posts(q);
+}
+
+/** The search in `?q=`, trimmed and capped; "" is none. */
+export function searchOf(search: string): string {
+  return (new URLSearchParams(search).get("q") ?? "").trim().slice(0, Q_MAX);
 }
 
 /** The filter in `?status=`; anything else is "all". */
@@ -153,7 +164,7 @@ const colhead = (): HTMLElement =>
  * One list of one kind and filter. It owns its loading, empty and error states; a new filter
  * is a new `pager`, so a late answer for the old one lands in a box nobody sees.
  */
-function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement, tag: number | null = null, top?: { el: HTMLElement; hold: () => Promise<void> }): HTMLElement {
+function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement, tag: number | null = null, q = "", top?: { el: HTMLElement; hold: () => Promise<void> }): HTMLElement {
   const box = h("div");
   const rowsEl = h("div", { class: "rows" });
   const tail = h("div", { class: "more" });
@@ -203,8 +214,8 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
     let err: ApiError | undefined;
     let added = 0;
     for (let asked = 0; ; asked++) {
-      const q = { ...firstQuery(kind, filter, tag), ...(cursor === null ? {} : { cursor }) };
-      const r = await ask(api, q);
+      const asking = { ...firstQuery(kind, filter, tag, q), ...(cursor === null ? {} : { cursor }) };
+      const r = await ask(api, asking);
       if (!r.ok) {
         err = r.error;
         if (kind === "post") missCounts(err);
@@ -227,6 +238,71 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
   void load(false);
   return box;
 }
+
+/**
+ * The search field in the header slot `find` (the rightmost control). Typing asks again once it
+ * pauses and keeps the text in `?q=` (same history entry; Enter or Clear adds one, as the system
+ * log does); `/` anywhere outside a field focuses it. `run` draws the list for the new text.
+ */
+function searchField(find: HTMLElement, label: string, run: (q: string) => void): { clear: () => void } {
+  let q = searchOf(location.search);
+  const input = h("input", { class: "input", id: "list-q", type: "search", placeholder: label, maxlength: String(Q_MAX), autocomplete: "off", enterkeyhint: "search", value: q });
+  const wipe = h("button", { class: "ib", type: "button", "aria-label": t("admin.list.search_clear"), hidden: q === "" }, icon("close"));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const commit = (how: "push" | "replace"): void => {
+    clearTimeout(timer);
+    if (!input.isConnected) return; // the screen is gone (a timer fired late)
+    wipe.hidden = input.value === "";
+    const next = input.value.trim().slice(0, Q_MAX);
+    if (next === q) return;
+    q = next;
+    const url = new URL(location.href);
+    if (q === "") url.searchParams.delete("q");
+    else url.searchParams.set("q", q);
+    const path = url.pathname + url.search;
+    // The router reads the same address on popstate and draws the list from it.
+    if (path !== location.pathname + location.search) {
+      if (how === "push") history.pushState(null, "", path);
+      else history.replaceState(null, "", path);
+    }
+    run(q);
+  };
+  const clear = (): void => {
+    input.value = "";
+    commit("push");
+    input.focus();
+  };
+  input.addEventListener("input", () => {
+    wipe.hidden = input.value === "";
+    clearTimeout(timer);
+    timer = setTimeout(() => commit("replace"), DEBOUNCE_MS);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commit("push");
+    } else if (e.key === "Escape" && input.value !== "") {
+      e.preventDefault();
+      clear();
+    }
+  });
+  wipe.addEventListener("click", clear);
+  const slash = (e: KeyboardEvent): void => {
+    if (!input.isConnected) return document.removeEventListener("keydown", slash);
+    if (e.key !== "/" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    input.focus();
+    input.select();
+  };
+  document.addEventListener("keydown", slash);
+  find.replaceChildren(h("div", { class: "field q-field" }, h("label", { class: "sr", for: "list-q" }, label), h("div", { class: "q-box" }, input, wipe)));
+  return { clear };
+}
+
+/** The empty state of a search: nothing matched, and a way back to the whole list. */
+const noMatch = (title: string, clear: () => void): HTMLElement =>
+  empty({ icon: "posts", title, hint: t("admin.list.no_match_hint"), action: h("button", { class: "btn", type: "button", onclick: clear }, t("admin.list.search_clear")) });
 
 /** Where a kept draft opens: its post, or the editor with the draft id that finds it again. */
 const draftHref = (d: DraftEntry): string => (d.post !== undefined ? editHref(d.post) : `${HREF.new}?draft=${d.newId ?? ""}`);
@@ -255,6 +331,8 @@ function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[
 
 export interface PostsOptions {
   user: number;
+  /** The header slot the search field goes in. */
+  find: HTMLElement;
   /** The "New post" button for the empty state. */
   newPost: () => HTMLElement;
   /** Where kept drafts come from; tests pass their own. */
@@ -290,8 +368,11 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     published: statusName("published"),
     trashed: t("admin.nav.trash"),
   };
+  let q = "";
   const emptyFor = (f: Filter, tag: number | null): (() => HTMLElement) => () =>
-    tag !== null
+    q !== ""
+      ? noMatch(t("admin.list.no_match", { q }), search.clear)
+      : tag !== null
       ? empty({ icon: "posts", title: t("admin.list.empty_tag") })
       : f === "all"
         ? empty({ icon: "posts", title: t("admin.posts.empty"), hint: t("admin.posts.empty_hint"), action: o.newPost() })
@@ -328,19 +409,21 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   };
   const apply = (f: Filter, tag: number | null): void => {
     for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === f));
-    strip.hidden = f !== "all" || tag !== null;
+    q = searchOf(location.search);
+    strip.hidden = f !== "all" || tag !== null || q !== "";
     // Wide screens filter from the sidebar; the row stays there only to show and clear a tag.
     filters.className = tag === null ? "filters rail-only" : "filters";
     // The tag last, so its name arriving later moves nothing (no layout shift); the row is
     // scrolled to its end so the filter in force is in view on a phone, where the row scrolls.
     filters.replaceChildren(seg, ...(tag === null ? [] : [tagChip(tag, () => go(f, null), () => (filters.scrollLeft = filters.scrollWidth))]));
-    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, strip.hidden ? undefined : { el: strip, hold }));
+    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, q, strip.hidden ? undefined : { el: strip, hold }));
   };
   for (const f of FILTERS) {
     const n = h("span", { class: "n" });
     nums.set(f, n);
     buttons.set(f, h("button", { type: "button", "aria-pressed": "false", onclick: () => go(f, navFilter().tag) }, names[f], h("span", { class: "sr" }, " "), n));
   }
+  const search = searchField(o.find, t("admin.list.search"), () => apply(filterOf(location.search), navFilter().tag));
   seg.append(...buttons.values());
   fillNums();
   onNavData(fillNums, () => seg.isConnected, true);
@@ -349,7 +432,14 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   return root;
 }
 
-/** Pages: the same list, no filter, no "New page" until the editor can make one. */
-export function pagesList(api: Api): HTMLElement {
-  return pager(api, "page", "all", () => empty({ icon: "pages", title: t("admin.pages.empty"), hint: t("admin.pages.empty_hint") }));
+/** Pages: the same list and search, no filter, no "New page" until the editor can make one. */
+export function pagesList(api: Api, find: HTMLElement): HTMLElement {
+  const box = h("div");
+  const draw = (q: string): void => {
+    const none = (): HTMLElement => (q !== "" ? noMatch(t("admin.pages.no_match", { q }), search.clear) : empty({ icon: "pages", title: t("admin.pages.empty"), hint: t("admin.pages.empty_hint") }));
+    box.replaceChildren(pager(api, "page", "all", none, null, q));
+  };
+  const search = searchField(find, t("admin.pages.search"), draw);
+  draw(searchOf(location.search));
+  return box;
 }

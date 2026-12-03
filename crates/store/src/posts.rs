@@ -314,6 +314,9 @@ pub struct PostQuery {
     pub tag: Option<TagId>,
     pub series: Option<SeriesId>,
     pub pinned: Option<bool>,
+    /// Search text: every word must be a prefix of a word in the title or body (the search
+    /// index, all statuses). Text without a word matches nothing.
+    pub text: Option<String>,
     pub order: PostOrder,
     pub after: Option<PostCursor>,
     /// Capped at [`crate::MAX_PAGE`] + 1: a page plus the probe row for "is there more".
@@ -332,6 +335,7 @@ impl PostQuery {
             tag: None,
             series: None,
             pinned: None,
+            text: None,
             order,
             after: None,
             limit,

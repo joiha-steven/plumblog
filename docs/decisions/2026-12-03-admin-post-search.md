@@ -1,0 +1,17 @@
+# 2026-12-03 Admin post search
+
+The posts list API takes `q`, and the admin's Posts and Pages screens search with it.
+
+- One index: `q` reads `posts_fts`, the reader's search index, which already holds every post in every
+  status (the app writes it in the same batch as the post). The listing adds
+  `p.id IN (SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?)` to its other filters, so status, kind,
+  tag, order and keyset paging work unchanged. User text reaches `MATCH` only through `to_fts_query`
+  (quoted word prefixes), as on the reader: operators and punctuation are plain words or vanish.
+- Text without a letter or digit matches nothing and costs no query; `q` is 1-100 characters after
+  trimming (at most eight words are used), else 400 `input.invalid` on `q`.
+- `counts` ignore `q`: the pills count each status, as they ignore `tag`.
+- Access is the list's own: every signed-in role and read token already lists every status.
+- Admin: the field sits at the right of the header (the design rule: search always the rightmost
+  control), kept in `?q=` like the system log's search. `/` focuses it: the list screens have no other
+  shortcut, and the editor's table does not apply there. It ships in the shell (the list is the first
+  screen), so the shell budget rose by 512 bytes (`scripts/admin-build` says the numbers).

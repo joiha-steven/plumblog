@@ -43,6 +43,8 @@ pub const ORIGINAL: &str = "original";
 pub const MAX_LIMIT: u32 = 100;
 /// `limit` when none is given.
 pub const DEFAULT_LIMIT: u32 = 20;
+/// Most characters of `q` on `GET /api/v1/posts`; the search keeps at most eight words of it.
+pub const MAX_POST_SEARCH: usize = 100;
 /// Settings only a signed-in session may write or clear; an API token gets 403
 /// `auth.forbidden`. The origin is what browser writes and passkeys are checked against, so
 /// changing it can lock the owner out, like the `/api/auth` routes tokens may not use. The
@@ -531,6 +533,8 @@ const ACTIVE_THEME_NOTE: &str = "`{name}` may be `_active`: the theme that rende
 
 /// The language rules of a post save (decision 2026-12-01-multilang-switch, "Off: writing
 /// posts"): what an AI client must know before it picks `lang`.
+const POST_LIST_NOTE: &str = "`q` (1-100 characters) searches title and body of every status, drafts and trash included, with the other filters and the same order and paging: each word (at most eight; accents and case ignored) must start a word of the post. Punctuation and search operators are plain text, and `q` without a letter or digit matches nothing. `counts` ignore `q`";
+
 const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). While `multilang` is off, any other `lang` (a translation included) is refused with 409 `post.multilang_off`, and publishing a post at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";
 
 const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. While `multilang` is off, `lang` may only stay as stored or become the main language (`site_lang`), else 409 `post.multilang_off`; publishing, or changing the slug, language or kind of a live post, so that it shares `/<slug>` with another listed post or page is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";
@@ -548,6 +552,8 @@ const POST_FILTERS: &[Field] = &[
     query("tag", Type::Int),
     query("series", Type::Int),
     query("author", Type::Int),
+    // Words matched in title and body (the reader's search index), with the other filters.
+    query("q", Type::Str),
     query("order", Type::Str),
     query("cursor", Type::Str),
     query("limit", Type::Int),
@@ -733,15 +739,18 @@ pub const ROUTES: &[Route] = &[
         200,
         "me",
     ),
-    route(
-        RouteId::PostList,
-        Method::Get,
-        "/api/v1/posts",
-        Access::Read,
-        POST_FILTERS,
-        200,
-        "post_page",
-    ),
+    Route {
+        note: POST_LIST_NOTE,
+        ..route(
+            RouteId::PostList,
+            Method::Get,
+            "/api/v1/posts",
+            Access::Read,
+            POST_FILTERS,
+            200,
+            "post_page",
+        )
+    },
     route(
         RouteId::PostGet,
         Method::Get,

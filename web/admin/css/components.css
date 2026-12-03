@@ -346,6 +346,14 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .head h1 { font: var(--type-page); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .head .find { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); min-width: 0; }
 .head .find .input { max-width: var(--find-w); }
+/* The list search: a field with its own clear key inside its end (the browser's own is hidden, as not every browser draws one). */
+/* Beside other actions the slot stops at the field's width, so on wide screens the title takes the rest and the actions stay together at the end; on phones title and field share the row. */
+.head .find.q { max-width: var(--find-w); }
+.q-field { flex: 1; min-width: 0; max-width: var(--find-w); }
+.q-box { position: relative; }
+.q-box .input { max-width: none; padding-right: var(--ctl); }
+.q-box .input::-webkit-search-cancel-button { appearance: none; }
+.q-box .ib { position: absolute; top: 0; right: 0; }
 /* Filters under the header: same place on every page that has them. */
 /* It fades out over its end padding, like the settings tabs: a key cut at the edge reads as "more this way". */
 .filters { display: flex; align-items: center; gap: var(--sp-12); padding: 0 max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-16) max(var(--gutter), env(safe-area-inset-left, 0px)); overflow-x: auto; scrollbar-width: none; -webkit-mask-image: var(--fade-end); mask-image: var(--fade-end); }

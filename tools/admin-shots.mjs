@@ -263,6 +263,12 @@ const STATES = [
   ["posts-published", "/admin/?status=published", ROWS],
   ["posts-trash", "/admin/?status=trashed", ROWS],
   ["posts-filter-empty", "/admin/?status=scheduled&mock=empty", "main .empty"],
+  ["posts-search", "/admin/?q=notes", ROWS],
+  ["posts-search-draft", "/admin/?status=draft&q=da%20lat", ROWS],
+  ["posts-search-empty", "/admin/?q=walrus", "main .empty"],
+  ["posts-search-error", "/admin/?q=notes&mock=error", "main [role=alert]"],
+  ["posts-search-offline", "/admin/?q=notes&mock=offline", "main [role=alert]"],
+  ["pages-search", "/admin/pages?q=about", ROWS],
   // Sidebar sub-items and tags (sidenav.ts); the filter row carries the same counts below 1100 px.
   ["posts-tag", "/admin/?tag=10", ROWS],
   ["posts-tags-many", "/admin/?tags=many", ROWS],

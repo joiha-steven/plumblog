@@ -44,8 +44,9 @@ const newPost = () => document.createElement("a");
 function mount(api, o = {}) {
   history.replaceState(null, "", o.url ?? "/admin/");
   document.body.replaceChildren();
-  const el = lists.postsList(api, { user: 1, newPost, drafts: async () => [], ...o });
-  document.body.append(el);
+  const find = document.createElement("div");
+  const el = lists.postsList(api, { user: 1, newPost, drafts: async () => [], find, ...o });
+  document.body.append(find, el);
   return el;
 }
 const titles = (el) => [...el.querySelectorAll(".rows .row .row-title")].map((x) => x.textContent);
@@ -207,13 +208,13 @@ test("kept drafts: a post's draft and its side copies from other tabs are one ro
 test("pages: kind=page, no filters, no New page button", async () => {
   const api = fakeApi(() => page([post(4, "published", "page"), post(5, "trashed", "page")]));
   history.replaceState(null, "", "/admin/pages");
-  document.body.replaceChildren(lists.pagesList(api));
+  document.body.replaceChildren(lists.pagesList(api, document.createElement("div")));
   await wait();
   assert.equal(api.queries[0].kind, "page");
   assert.equal(document.querySelector(".filters"), null);
   assert.deepEqual(titles(document.body), ["Post 4"]);
   const none = fakeApi(() => page([]));
-  document.body.replaceChildren(lists.pagesList(none));
+  document.body.replaceChildren(lists.pagesList(none, document.createElement("div")));
   await wait();
   assert.ok(document.body.textContent.includes("admin.pages.empty"));
   assert.equal(document.querySelector("a.btn"), null);
@@ -343,3 +344,135 @@ test("?tag= narrows the list, shows a chip at the end of the row, and its remove
   assert.ok(el.querySelector(".filters").classList.contains("rail-only"));
 });
 
+
+// Search: the header field, kept in ?q=, sent as `q` with the other filters.
+const field = () => document.getElementById("list-q");
+const clearKey = () => document.querySelector(".q-box .ib");
+const type = (text) => {
+  field().value = text;
+  field().dispatchEvent(new win.Event("input"));
+};
+const debounce = () => new Promise((r) => setTimeout(r, 350));
+
+test("?q= on load fills the field, asks with q and the status filter, and hides the kept drafts", async () => {
+  const api = fakeApi(() => page([post(3, "draft")]));
+  const kept = [{ key: "k", user: 1, title: "Kept", savedAt: 1, post: 9 }];
+  const el = mount(api, { url: "/admin/?status=draft&q=%20plum%20jam%20", drafts: async () => kept });
+  await wait();
+  assert.equal(field().value, "plum jam", "trimmed");
+  assert.equal(document.querySelector("label.sr[for=list-q]").textContent, "admin.list.search", "a label for screen readers");
+  assert.deepEqual(api.queries[0], { kind: "post", limit: 20, status: "draft", q: "plum jam" });
+  assert.ok(!el.querySelector(".device:not([hidden])") && !el.textContent.includes("admin.list.device_title"), "no kept drafts while searching");
+  assert.equal(clearKey().hidden, false);
+  assert.equal(lists.searchOf(`?q=${"x".repeat(150)}`).length, 100, "capped like the API");
+});
+
+test("typing asks once it pauses and keeps the text in the URL without a new history entry", async () => {
+  const api = fakeApi(() => page([post(1)]));
+  mount(api, { url: "/admin/?status=published" });
+  await wait();
+  const depth = history.length;
+  assert.equal(clearKey().hidden, true, "no clear key while empty");
+  type("p");
+  type("pl");
+  type(" plum ");
+  assert.equal(api.queries.length, 1, "nothing asked while typing");
+  await debounce();
+  await wait();
+  assert.equal(api.queries.length, 2, "one request for the paused text");
+  assert.deepEqual(api.queries[1], { kind: "post", limit: 20, status: "published", q: "plum" });
+  assert.equal(location.search, "?status=published&q=plum");
+  assert.equal(history.length, depth, "typing replaces the entry");
+  assert.equal(clearKey().hidden, false);
+  // Enter with the same text asks nothing new.
+  field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter" }));
+  await wait();
+  assert.equal(api.queries.length, 2);
+});
+
+test("a status filter keeps the search; the search keeps the status filter", async () => {
+  const api = fakeApi(() => page([post(1, "draft")]));
+  const el = mount(api, { url: "/admin/?q=plum" });
+  await wait();
+  button(el, "admin.status.draft").click();
+  await wait();
+  assert.equal(location.search, "?q=plum&status=draft");
+  assert.deepEqual(api.queries.at(-1), { kind: "post", limit: 20, status: "draft", q: "plum" });
+  assert.equal(field().value, "plum");
+});
+
+test("no match shows its own empty state; Clear empties the field, the URL and the search", async () => {
+  const api = fakeApi((q) => page(q.q ? [] : [post(1)]));
+  const el = mount(api, { url: "/admin/?q=walrus" });
+  await wait();
+  assert.ok(el.textContent.includes("admin.list.no_match"), "says nothing matched");
+  assert.ok(!el.textContent.includes("admin.posts.empty"), "not the empty-blog state");
+  const depth = history.length;
+  button(el, "admin.list.search_clear").click();
+  await wait();
+  assert.equal(location.search, "", "q left the URL");
+  assert.equal(history.length, depth + 1, "Clear is a step Back can undo");
+  assert.equal(field().value, "");
+  assert.equal(document.activeElement, field(), "focus back in the field");
+  assert.equal(api.queries.at(-1).q, undefined);
+  assert.deepEqual(titles(el), ["Post 1"]);
+});
+
+test("a failed search shows the error with a retry that asks the same search", async () => {
+  let n = 0;
+  const api = fakeApi(() => (n++ === 0 ? down : page([post(2)])));
+  const el = mount(api, { url: "/admin/?q=plum" });
+  await wait();
+  assert.ok(el.textContent.includes("admin.state.network_title"), "offline says so");
+  button(el, "admin.state.retry").click();
+  await wait();
+  assert.equal(api.queries[1].q, "plum");
+  assert.deepEqual(titles(el), ["Post 2"]);
+});
+
+test("Escape and the clear key empty a typed search; / focuses the field outside other fields", async () => {
+  const api = fakeApi(() => page([post(1)]));
+  mount(api, { url: "/admin/?q=plum" });
+  await wait();
+  field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  await wait();
+  assert.equal(location.search, "");
+  assert.equal(field().value, "");
+  document.body.focus();
+  const slash = new win.KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  document.body.dispatchEvent(slash);
+  assert.equal(document.activeElement, field());
+  assert.ok(slash.defaultPrevented, "the slash is not typed");
+  // Typed in a field, `/` is text.
+  const other = document.createElement("textarea");
+  document.body.append(other);
+  other.focus();
+  const typed = new win.KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  other.dispatchEvent(typed);
+  assert.equal(document.activeElement, other);
+  assert.ok(!typed.defaultPrevented);
+});
+
+test("pages search: ?q= asks kind=page with q, and no match says pages", async () => {
+  const api = fakeApi(() => page([]));
+  history.replaceState(null, "", "/admin/pages?q=about");
+  const find = document.createElement("div");
+  document.body.replaceChildren(find, lists.pagesList(api, find));
+  await wait();
+  assert.deepEqual(api.queries[0], { kind: "page", limit: 20, q: "about" });
+  assert.ok(document.body.textContent.includes("admin.pages.no_match"));
+  type("contact");
+  await debounce();
+  await wait();
+  assert.equal(location.pathname + location.search, "/admin/pages?q=contact");
+  assert.equal(api.queries.at(-1).q, "contact");
+});
+
+test("a boot prefetch with ?q= serves a list that asks the same search", async () => {
+  const api = fakeApi(() => page([post(5)]));
+  lists.prefetch(api, "post", "?q=plum");
+  mount(api, { url: "/admin/?q=plum" });
+  await wait();
+  assert.equal(api.queries.length, 1, "the list used the prefetched page");
+  assert.equal(api.queries[0].q, "plum");
+});

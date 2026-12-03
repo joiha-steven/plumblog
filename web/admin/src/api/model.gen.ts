@@ -517,6 +517,7 @@ export interface PostListQuery {
   tag?: number;
   series?: number;
   author?: number;
+  q?: string;
   order?: string;
   cursor?: string;
   limit?: number;

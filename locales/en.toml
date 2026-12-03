@@ -112,6 +112,8 @@ empty_hint = "What you write shows up here."
 [admin.pages]
 empty = "No pages yet"
 empty_hint = "Pages are for things that stay put, like About or Contact."
+search = "Search pages"
+no_match = "No pages match \u201c{q}\u201d"
 
 [admin.list]
 filter = "Filter by status"
@@ -132,6 +134,10 @@ restore_named = "Restore {title}"
 device_kept = "Kept on this device, {when}"
 empty_tag = "No posts with this tag"
 tag_clear = "Show posts with any tag"
+search = "Search posts"
+search_clear = "Clear search"
+no_match = "No posts match \u201c{q}\u201d"
+no_match_hint = "Search looks at the start of each word in titles and text. Try fewer or shorter words."
 
 [admin.list.lc]
 # The status inside a sentence ("No {status} posts yet").

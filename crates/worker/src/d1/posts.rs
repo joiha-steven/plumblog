@@ -213,6 +213,14 @@ fn listing_sql(q: &PostQuery) -> Result<(String, Vec<JsValue>)> {
         wh.push("p.pinned = ?");
         params.push(flag(b));
     }
+    if let Some(t) = &q.text {
+        // User text never reaches MATCH raw: to_fts_query keeps only quoted word prefixes.
+        // list_posts answers text without a word itself, so None here is a caller's bug.
+        let fts = search::to_fts_query(t)
+            .ok_or_else(|| invalid("search text without a word reached the listing SQL"))?;
+        wh.push("p.id IN (SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?)");
+        params.push(text(&fts));
+    }
     let order = match q.order {
         PostOrder::PublishedDesc => {
             wh.push("p.published_at IS NOT NULL");
@@ -365,7 +373,15 @@ impl PostStore for D1Store {
     }
 
     // 1 query (home, archives, tag/author/series pages, feeds, admin list).
+    // 0 queries for search text without a word (it matches nothing, like the reader's search).
     async fn list_posts(&self, query: &PostQuery) -> Result<Vec<PostSummary>> {
+        if query
+            .text
+            .as_deref()
+            .is_some_and(|t| search::to_fts_query(t).is_none())
+        {
+            return Ok(Vec::new());
+        }
         let (tail, params) = listing_sql(query)?;
         let s = self.stmt(
             "list_posts",

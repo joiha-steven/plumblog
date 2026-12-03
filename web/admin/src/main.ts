@@ -207,7 +207,7 @@ if (isAuth(first)) {
     void import("./editor/frame").catch(() => undefined);
     void loadArea("editor").catch(() => undefined);
   } else if (first === "posts") prefetch(api, "post", location.search);
-  else if (first === "pages") prefetch(api, "page", "");
+  else if (first === "pages") prefetch(api, "page", location.search);
   else if (first === "account") {
     // The account page is its own chunk with two lists: fetch all three alongside `me` rather than
     // one after another. A chunk failure is reported by the screen's own import (screens.ts).
