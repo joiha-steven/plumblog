@@ -85,6 +85,8 @@ const ATTRIBUTES: &[&str] = &[
     "data-kind",
     "data-lang",
     "data-align",
+    // Table headers (`scope="col"`).
+    "scope",
     "data-provider",
     "data-id",
     "data-color",
