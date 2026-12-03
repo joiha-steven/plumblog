@@ -6,15 +6,19 @@ mod http;
 #[cfg(feature = "contract-tests")]
 pub mod test_routes;
 
-use plumblog_model::{PostId, Result};
-use plumblog_store::{PostStatus, PostStore, WebhookStore};
+#[cfg(feature = "contract-tests")]
+use plumblog_model::PostId;
+use plumblog_model::Result;
+#[cfg(feature = "contract-tests")]
+use plumblog_store::PostStore;
+use plumblog_store::{PostStatus, WebhookStore};
 use plumblog_syslog::{EventKind, Scope};
 use plumblog_webhook::{
-    DELIVERY_JOB, MAX_PER_RUN, Policy, PostInfo, SealKey, Sender, enqueue, event_for,
+    DELIVERY_JOB, MAX_PER_RUN, Policy, PostInfo, SealKey, Sender, event_for, new_deliveries,
 };
 use worker::{Env, console_error, console_log};
 
-use crate::d1::D1Store;
+use crate::d1::{D1Store, DuePost, PostDelivery};
 pub use crypto::WebCrypto;
 pub use http::Fetch;
 
@@ -32,20 +36,20 @@ pub const SUBREQUESTS: u32 = 50;
 pub const DELIVERY_FIXED: u32 = 2;
 /// Per delivery: the `fetch`, `finish_attempt`, and its `webhook.delivery` log entry.
 pub const PER_DELIVERY: u32 = 3;
-/// Per post published by cron: `get_post`, list webhooks, queue its deliveries (the
-/// settings for its URL are read once per run, in [`PUBLISH_FIXED`]). A worker-test
-/// measures the real calls per post (tools/worker-test/r2cron.test.mjs): a call added per
-/// post must be added here.
-pub const PER_PUBLISHED: u32 = 3;
-/// The publish job's own calls when it publishes: `publish_due`, the settings for the posts'
-/// URLs, and its `job.run` entry.
-pub const PUBLISH_FIXED: u32 = 3;
-/// The system log retention job: its prune query and its `job.run` entry.
-pub const RETENTION_USED: u32 = 2;
-/// The delivery prune job: its prune query and its `job.run` entry.
-pub const PRUNE_USED: u32 = 2;
-/// The daily jobs together.
-pub const DAILY_JOBS: u32 = RETENTION_USED + PRUNE_USED;
+/// The publish job's calls when it publishes, however many posts: `due_posts`, the webhook
+/// list, the settings for the posts' URLs, the one batch that publishes and queues, and its
+/// `job.run` entry. Nothing is read or written per post (a worker-test measures it:
+/// tools/worker-test/r2cron.test.mjs).
+pub const PUBLISH_FIXED: u32 = 5;
+/// The system log retention job at most: its deletes (`Retention::default().passes`, while
+/// each is full) and its `job.run` entry. A run uses `passes_for(deleted) + 1`.
+pub const RETENTION_USED: u32 = 3 + 1;
+/// The delivery prune job at most: its deletes (`PRUNE_PASSES`) and its `job.run` entry.
+pub const PRUNE_USED: u32 = plumblog_webhook::PRUNE_PASSES + 1;
+/// The expired-sessions job: its one bounded delete and its `job.run` entry.
+pub const SESSIONS_USED: u32 = 2;
+/// The daily jobs together, at most.
+pub const DAILY_JOBS: u32 = RETENTION_USED + PRUNE_USED + SESSIONS_USED;
 /// Calls the JS cron gate (`crates/worker/js/entry.mjs`, `due`) makes before it hands a
 /// normal run to the wasm: one D1 query and at most one R2 head. On the daily run it makes
 /// none ([`gate_used`]). They share the run's [`SUBREQUESTS`], so every run starts with them
@@ -62,19 +66,21 @@ const DAILY_OR_GATE: u32 = if DAILY_JOBS > GATE_SUBREQUESTS {
 } else {
     GATE_SUBREQUESTS
 };
-/// Most posts one cron run publishes: (50 - 3 - 4) / 3 = 14, so publishing plus the daily
-/// jobs (or the gate) always fit, whatever deliveries are left. Further due posts go live
-/// 10 min later with their events; none is published without its `post.published` queued.
-pub const PUBLISH_PER_RUN: u32 = (SUBREQUESTS - PUBLISH_FIXED - DAILY_OR_GATE) / PER_PUBLISHED;
+/// Most posts one cron run publishes. Their cost in subrequests is flat ([`PUBLISH_FIXED`]);
+/// this bounds the one batch (a post's update plus up to 15 delivery rows) and the payloads
+/// built in one run. Further due posts go live 10 min later with their events; none is
+/// published without its `post.published` queued in the same batch.
+pub const PUBLISH_PER_RUN: u32 = 14;
+const _: () = assert!(
+    PUBLISH_FIXED + DAILY_OR_GATE <= SUBREQUESTS,
+    "publishing and the daily jobs (or the gate) must fit one run"
+);
 
-/// Subrequests the publish job uses when it published `n` posts.
+/// Subrequests the publish job may use when `n` posts are due, counted high (the settings
+/// read is skipped on a site with no enabled webhook).
 #[must_use]
 pub const fn publish_used(n: u32) -> u32 {
-    if n == 0 {
-        1
-    } else {
-        PUBLISH_FIXED + n * PER_PUBLISHED
-    }
+    if n == 0 { 1 } else { PUBLISH_FIXED }
 }
 
 /// Most deliveries sent after a response (`waitUntil`, which gets 30 s past the response):
@@ -83,7 +89,8 @@ pub const AFTER_RESPONSE: u32 = 2;
 
 /// How many deliveries fit after `used` subrequests: never more than
 /// [`plumblog_webhook::MAX_PER_RUN`]. A normal cron run uses 3 (gate 2, `publish_due` 1), so
-/// it sends up to (50 - 3 - 2) / 3 = 15; the daily run 5 (retention 2, prune 2, publish 1), 14.
+/// it sends up to (50 - 3 - 2) / 3 = 15; the daily run at most 15 (retention 4, prune 4,
+/// sessions 2, publish 5), 11.
 #[must_use]
 pub fn delivery_limit(used: u32) -> u32 {
     (SUBREQUESTS
@@ -128,90 +135,157 @@ fn ms(t: i64) -> u64 {
     u64::try_from(t).unwrap_or(0)
 }
 
-/// What payloads say about post `id`, as stored now. Only the test routes take one post
-/// alone; the cron reads the URL settings once for all ([`post_info_with`]).
+/// What payloads say about post `id`, as stored now (the test routes' emit).
 #[cfg(feature = "contract-tests")]
 async fn post_info(store: &D1Store, id: PostId) -> Result<PostInfo> {
     let urls = crate::pages::post_urls(store).await;
-    post_info_with(store, &urls, id).await
-}
-
-/// [`post_info`] with the URL settings already read: one query per post.
-async fn post_info_with(
-    store: &D1Store,
-    urls: &crate::pages::PostUrls,
-    id: PostId,
-) -> Result<PostInfo> {
     let post = store.get_post(id).await?;
     let url = urls.url(&post.lang, &post.slug);
     Ok(PostInfo::from_post(&post, url))
 }
 
-/// Publishes up to [`PUBLISH_PER_RUN`] due scheduled posts and queues `post.published` for
-/// each, through the same [`event_for`] the write routes will use. Returns the subrequests
-/// it used.
+/// Publishes up to [`PUBLISH_PER_RUN`] due scheduled posts with their `post.published`
+/// deliveries in the same batch (`D1Store::publish_posts`), through the same [`event_for`]
+/// the write routes use: a run killed at any point leaves each post either still scheduled or
+/// live with its deliveries queued. When the deliveries cannot be built (the webhook list or
+/// the RNG fails) nothing is published: the posts stay due for the next run, and the
+/// failure is logged. Returns the subrequests it used.
 pub async fn publish_job(store: &D1Store, scope: &Scope) -> u32 {
     let prefix = scope.log_prefix();
     let report = |m: &str| console_error!("{m}");
     let now = now_ms();
-    let ids = match store.publish_due(now, PUBLISH_PER_RUN).await {
-        Ok(ids) => ids,
-        Err(e) => {
-            console_error!("{prefix} job.run {PUBLISH_JOB} failed: {e}");
-            let event = scope
-                .event(EventKind::ScheduledJob, ms(now))
-                .subject(PUBLISH_JOB)
-                .error(e.code);
-            plumblog_syslog::record(store, event, report).await;
-            return PUBLISH_FIXED;
-        }
+    let fail = async |e: plumblog_model::Error, used: u32| {
+        console_error!("{prefix} job.run {PUBLISH_JOB} failed: {e}");
+        let event = scope
+            .event(EventKind::ScheduledJob, ms(now))
+            .subject(PUBLISH_JOB)
+            .error(e.code);
+        plumblog_syslog::record(store, event, report).await;
+        used + 1
     };
-    if ids.is_empty() {
+    let due = match store.due_posts(now, PUBLISH_PER_RUN).await {
+        Ok(due) => due,
+        Err(e) => return fail(e, 1).await,
+    };
+    if due.is_empty() {
         return publish_used(0);
     }
-    let urls = crate::pages::post_urls(store).await;
-    let mut queued = 0usize;
-    let mut failed: Vec<String> = Vec::new();
-    for id in &ids {
-        let queue = async {
-            let after = post_info_with(store, &urls, *id).await?;
-            // publish_due only moves scheduled -> published.
-            let before = PostInfo {
-                status: PostStatus::Scheduled,
-                ..after.clone()
-            };
-            match event_for(Some(&before), Some(&after), false) {
-                Some((event, post)) => enqueue(store, &WebCrypto, event, &post, now_ms()).await,
-                None => Ok(Vec::new()),
-            }
-        };
-        match queue.await {
-            Ok(d) => queued += d.len(),
-            Err(e) => {
-                // The post is live; only its notification is lost. Logged for the owner.
-                failed.push(id.0.to_string());
-                console_error!("{prefix} webhook.enqueue_failed post={} error={e}", id.0);
-            }
-        }
-    }
+    let (rows, read_urls) = match publish_deliveries(store, &due, now).await {
+        Ok(r) => r,
+        // due_posts, list webhooks, settings: counted high.
+        Err(e) => return fail(e, 3).await,
+    };
+    // due_posts, list webhooks, the settings when read, the batch, the job.run entry.
+    let used = PUBLISH_FIXED - u32::from(!read_urls);
+    let ids = match store.publish_posts(now, &due, &rows).await {
+        Ok(ids) => ids,
+        Err(e) => return fail(e, PUBLISH_FIXED - 1).await,
+    };
+    let published: Vec<i64> = ids.iter().map(|id| id.0).collect();
+    let queued = rows
+        .iter()
+        .filter(|d| d.post.is_some_and(|p| published.contains(&p.0)))
+        .count();
     console_log!(
-        "{prefix} job.run {PUBLISH_JOB} published={} deliveries={queued} enqueue_failed={}",
+        "{prefix} job.run {PUBLISH_JOB} published={} deliveries={queued} skipped={}",
         ids.len(),
-        failed.len()
+        due.len() - ids.len()
     );
-    let mut event = scope
+    let event = scope
         .event(EventKind::ScheduledJob, ms(now))
         .subject(PUBLISH_JOB)
         .field("published", &ids.len().to_string())
         .field("deliveries", &queued.to_string());
-    if !failed.is_empty() {
-        // Post ids whose `post.published` was not queued: the owner can see which.
-        event = event
-            .field("enqueue_failed_posts", &failed.join(","))
-            .error(plumblog_model::ErrorCode::WebhookDeliveryFailed);
-    }
     plumblog_syslog::record(store, event, report).await;
-    publish_used(u32::try_from(ids.len()).unwrap_or(u32::MAX))
+    used
+}
+
+/// The `post.published` rows for `due`, each tied to the version its publish writes, and
+/// whether the URL settings were read: only when some webhook is enabled.
+async fn publish_deliveries(
+    store: &D1Store,
+    due: &[DuePost],
+    now: i64,
+) -> Result<(Vec<PostDelivery>, bool)> {
+    let webhooks = store.list_webhooks().await?;
+    if !webhooks.iter().any(|w| w.enabled) {
+        return Ok((Vec::new(), false));
+    }
+    let urls = crate::pages::post_urls(store).await;
+    let mut rows = Vec::new();
+    for d in due {
+        let after = PostInfo {
+            post_id: d.id,
+            url: urls.url(&d.lang, &d.slug),
+            slug: d.slug.clone(),
+            lang: d.lang.clone(),
+            title: d.title.clone(),
+            status: PostStatus::Published,
+            published_at: Some(d.published_at),
+            updated_at: d.updated_at,
+            previous_url: None,
+        };
+        let before = PostInfo {
+            status: PostStatus::Scheduled,
+            ..after.clone()
+        };
+        if let Some((event, post)) = event_for(Some(&before), Some(&after), false) {
+            rows.extend(
+                new_deliveries(&webhooks, &WebCrypto, event, &post, now)?
+                    .into_iter()
+                    .map(|row| PostDelivery {
+                        post: Some(d.id),
+                        row,
+                    }),
+            );
+        }
+    }
+    Ok((rows, true))
+}
+
+/// The deliveries a post write sends, built before the write so the store queues them in the
+/// write's own batch: `before` and `after` are the post on each side of the write (`None`:
+/// it does not exist), their `url` left empty and filled here; `before` is `None` for a post
+/// the batch inserts. No query when neither side is published (no event is possible); else
+/// the webhook list, and the URL settings when some webhook is enabled.
+///
+/// # Errors
+/// The webhook list's or the RNG's error: the caller refuses the write rather than make it
+/// without its event.
+pub async fn post_write_deliveries(
+    store: &D1Store,
+    before: Option<PostInfo>,
+    after: Option<PostInfo>,
+    body_changed: bool,
+    now: i64,
+) -> Result<Vec<PostDelivery>> {
+    let live = |p: &Option<PostInfo>| {
+        p.as_ref()
+            .is_some_and(|p| p.status == PostStatus::Published)
+    };
+    if !live(&before) && !live(&after) {
+        return Ok(Vec::new());
+    }
+    let webhooks = store.list_webhooks().await?;
+    if !webhooks.iter().any(|w| w.enabled) {
+        return Ok(Vec::new());
+    }
+    let urls = crate::pages::post_urls(store).await;
+    let with_url = |p: Option<PostInfo>| {
+        p.map(|p| PostInfo {
+            url: urls.url(&p.lang, &p.slug),
+            ..p
+        })
+    };
+    let (before, after) = (with_url(before), with_url(after));
+    let Some((event, post)) = event_for(before.as_ref(), after.as_ref(), body_changed) else {
+        return Ok(Vec::new());
+    };
+    let id = before.is_some().then_some(post.post_id);
+    Ok(new_deliveries(&webhooks, &WebCrypto, event, &post, now)?
+        .into_iter()
+        .map(|row| PostDelivery { post: id, row })
+        .collect())
 }
 
 /// Sends up to `max` due deliveries, within what is left of the subrequest budget after
@@ -305,7 +379,11 @@ mod tests {
             );
         }
         assert_eq!(delivery_limit(gate_used(false) + 1), 15, "normal cron run");
-        assert_eq!(delivery_limit(gate_used(true) + 5), 14, "daily cron run");
+        assert_eq!(
+            delivery_limit(gate_used(true) + 1 + DAILY_JOBS),
+            12,
+            "daily cron run, nothing to publish"
+        );
         assert_eq!(delivery_limit(60), 0);
     }
 
@@ -327,7 +405,21 @@ mod tests {
                 assert!(used + deliver <= SUBREQUESTS, "n={n} daily={daily}");
             }
         }
-        assert_eq!(publish_used(PUBLISH_PER_RUN) + DAILY_JOBS, 49);
-        assert_eq!(GATE_SUBREQUESTS + publish_used(PUBLISH_PER_RUN), 47);
+        // Publishing costs the same whatever the count; the daily jobs at their most.
+        assert_eq!(publish_used(PUBLISH_PER_RUN) + DAILY_JOBS, 15);
+        assert_eq!(GATE_SUBREQUESTS + publish_used(PUBLISH_PER_RUN), 7);
+    }
+
+    /// The daily jobs' budgets are their passes plus the `job.run` entry.
+    #[test]
+    fn daily_job_budgets_follow_their_passes() {
+        use super::{PRUNE_USED, RETENTION_USED, SESSIONS_USED};
+        assert_eq!(
+            RETENTION_USED,
+            plumblog_syslog::Retention::default().passes + 1
+        );
+        assert_eq!(PRUNE_USED, plumblog_webhook::PRUNE_PASSES + 1);
+        assert_eq!(SESSIONS_USED, 2);
+        assert_eq!(DAILY_JOBS, 10);
     }
 }

@@ -1385,6 +1385,7 @@ pub async fn log_retention_job<S: Store>(db: &S) -> Check {
         max_age_days: 30,
         max_rows: 3,
         per_run: 100,
+        passes: 1,
     };
     let scope = plumblog_syslog::Scope::new(
         plumblog_model::RequestId::parse("job-1").ok_or("request id rejected")?,
@@ -1421,6 +1422,42 @@ pub async fn log_retention_job<S: Store>(db: &S) -> Check {
         log.iter().skip(1).map(|e| e.id).collect::<Vec<_>>(),
         desc(&recent).iter().map(|x| x.1).collect::<Vec<_>>(),
     )
+}
+
+/// A backlog larger than one delete drains in the same run: deletes repeat while full, up to
+/// `passes`; what is left past them goes next run.
+pub async fn log_retention_job_passes<S: Store>(db: &S) -> Check {
+    const DAY: u64 = 24 * 60 * 60 * 1000;
+    let now = 100 * DAY;
+    for t in 1..=7 {
+        ok(
+            "append",
+            db.append(event(t, EventKind::Deploy, None)?).await,
+        )?;
+    }
+    let retention = plumblog_syslog::Retention {
+        max_age_days: 30,
+        max_rows: 1_000,
+        per_run: 2,
+        passes: 3,
+    };
+    let scope = plumblog_syslog::Scope::new(
+        plumblog_model::RequestId::parse("job-3").ok_or("request id rejected")?,
+        None,
+    );
+    let first = ok(
+        "retention_job",
+        crate::retention_job(db, &scope, retention, now, |_| ()).await,
+    )?;
+    eq!("three full deletes in one run", first, 6)?;
+    eq!("counted as three passes", retention.passes_for(first), 3)?;
+    // One old row and the first run's own entry (recent) are left.
+    let second = ok(
+        "retention_job",
+        crate::retention_job(db, &scope, retention, now, |_| ()).await,
+    )?;
+    eq!("the rest next run", second, 1)?;
+    eq!("one pass: it was not full", retention.passes_for(second), 1)
 }
 
 /// A failure to record the job's own entry never undoes or stops the prune: the rows are

@@ -18,10 +18,12 @@ use super::{Input, Nullable, Principal};
 use super::{media, post_body};
 use crate::api::body::{Out, json_string, object, quote};
 use crate::api::{Ctx, Reply};
-use crate::d1::SlugProbe;
+use crate::d1::{PostDelivery, SlugProbe};
 use crate::pages::reader_db::{MULTILANG_KEY, SITE_LANG_KEY, parse_settings};
 use crate::pages::routes::RESERVED;
+use crate::webhooks;
 use plumblog_model::api::Multilang;
+use plumblog_webhook::PostInfo;
 
 const MAX_TITLE: usize = 300;
 const MAX_EXCERPT: usize = 1000;
@@ -669,10 +671,13 @@ fn render(markdown: &str) -> plumblog_markdown::Rendered {
 /// holds), and a bad reference (tag, series, cover, body media) stays `InvalidInput`, naming
 /// `series_id`, `cover_media_id` or `tags` when one of those is gone (deleted elsewhere while
 /// an editor held its id), so the admin can say which field to fix.
-async fn save(ctx: &Ctx, post: SavePost) -> Result<Saved> {
+/// The post's webhook events go in the same batch: built first from `before` (the post as
+/// read, `None` for a create) and the save.
+async fn save(ctx: &Ctx, post: SavePost, before: Option<&Post>) -> Result<Saved> {
     let (lang_v, slug_v, id) = (post.lang.clone(), post.slug.clone(), post.id);
     let refs = (post.series_id, post.cover_media_id, post.tag_ids.clone());
-    match ctx.store.save_post_outcome(post).await {
+    let deliveries = save_deliveries(ctx, &post, before).await?;
+    match ctx.store.save_post_queued(post, &deliveries).await {
         Err(e) if e.code == ErrorCode::InvalidInput && e.field.is_none() => {
             Err(match missing_ref(ctx, refs).await {
                 Some(field) => e.at(field),
@@ -689,6 +694,45 @@ async fn save(ctx: &Ctx, post: SavePost) -> Result<Saved> {
         }
         r => r,
     }
+}
+
+/// What a webhook payload says about the post as `p` saves it (the URL is added later). A
+/// create's id is not known yet: 0, which the store replaces in the same batch.
+fn saved_info(p: &SavePost) -> PostInfo {
+    PostInfo {
+        post_id: p.id.unwrap_or(PostId(0)),
+        slug: p.slug.clone(),
+        lang: p.lang.clone(),
+        title: p.title.clone(),
+        url: String::new(),
+        status: p.status,
+        published_at: p.published_at,
+        updated_at: p.now,
+        previous_url: None,
+    }
+}
+
+/// The deliveries a save queues. An update builds them only when it edits the stored
+/// version: otherwise the store writes nothing (a replay, or `Conflict`).
+async fn save_deliveries(
+    ctx: &Ctx,
+    p: &SavePost,
+    before: Option<&Post>,
+) -> Result<Vec<PostDelivery>> {
+    if let Some(old) = before
+        && p.expected_version != Some(old.version)
+    {
+        return Ok(Vec::new());
+    }
+    let body_changed = before.is_some_and(|old| old.markdown != p.markdown);
+    webhooks::post_write_deliveries(
+        &ctx.store,
+        before.map(|old| PostInfo::from_post(old, String::new())),
+        Some(saved_info(p)),
+        body_changed,
+        ctx.now,
+    )
+    .await
 }
 
 /// Tags read to find a deleted one after a refused save; past them the error names no field
@@ -895,6 +939,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             client_id: client_id.map(str::to_owned),
             now: ctx.now,
         },
+        None,
     )
     .await?;
     // Not inserted by this request: it lost a race to a create with the same client id, and
@@ -1118,7 +1163,7 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if goal_only(&save_post, &old) {
         return set_goal(ctx, p, (id, expected), save_post.word_goal, &warnings).await;
     }
-    match save(ctx, save_post).await {
+    match save(ctx, save_post, Some(&old)).await {
         // Stale but equal: this same update landed before and its answer was lost (or another
         // save of the same content won meanwhile); the store wrote nothing, so nothing to log.
         Ok(s) if !s.wrote => {
@@ -1202,13 +1247,49 @@ async fn owned_or_any(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Post> {
     Ok(post)
 }
 
+/// Reads and tries of a trash or restore racing other writes to the same post.
+const MOVE_TRIES: u32 = 3;
+
 /// `POST /api/v1/posts/<id>/trash` and `.../restore`: the post afterwards.
 pub async fn trash(ctx: &Ctx, p: &Principal, input: &Input, to_trash: bool) -> Result<Reply> {
-    let post = owned_or_any(ctx, p, input).await?;
-    if to_trash {
-        ctx.store.trash_post(post.id, ctx.now).await?;
-    } else {
-        ctx.store.restore_post(post.id, ctx.now).await?;
+    let mut post = owned_or_any(ctx, p, input).await?;
+    // The move is made from the version read, with the event built from it; a post changed
+    // in between is read again (it may have been published or unpublished meanwhile).
+    for attempt in 1..=MOVE_TRIES {
+        let after = if to_trash {
+            PostStatus::Trashed
+        } else {
+            post.trashed_from.unwrap_or(PostStatus::Draft)
+        };
+        let before = PostInfo::from_post(&post, String::new());
+        let deliveries = webhooks::post_write_deliveries(
+            &ctx.store,
+            Some(before.clone()),
+            Some(PostInfo {
+                status: after,
+                updated_at: ctx.now,
+                ..before
+            }),
+            false,
+            ctx.now,
+        )
+        .await?;
+        let moved = if to_trash {
+            ctx.store
+                .trash_post_queued(post.id, ctx.now, Some(post.version), &deliveries)
+                .await
+        } else {
+            ctx.store
+                .restore_post_queued(post.id, ctx.now, Some(post.version), &deliveries)
+                .await
+        };
+        match moved {
+            Ok(()) => break,
+            Err(e) if e.code == ErrorCode::Conflict && attempt < MOVE_TRIES => {
+                post = ctx.store.get_post(post.id).await?;
+            }
+            Err(e) => return Err(e),
+        }
     }
     let (post, names) = ctx.store.get_post_with_tag_names(post.id).await?;
     let action = if to_trash {
