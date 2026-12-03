@@ -7,7 +7,7 @@ preview_hidden = "Custom HTML is on but not shown in the preview."
 
 [groups]
 code = "Code"
-code_help = "Code here runs for every visitor, including you while signed in. Only paste code from sources you trust."
+code_help = "Code here runs for every visitor, including you while signed in. Only paste code from sources you trust. Reader pages block <object>, <embed> and <base>, so code that needs them does not work here."
 
 [options]
 head = "Inside <head>"

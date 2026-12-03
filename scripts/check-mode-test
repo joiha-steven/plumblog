@@ -47,7 +47,7 @@ for expr in \
   's/shard: \[1, 2, 3, 4\]/shard: [1, 2]/' \
   's/matrix.shard != 1/matrix.shard == 9/' \
   's/if: matrix.shard != 1/if: matrix.shard != 1 \&\& false/' \
-  's/^    timeout-minutes: 20/    timeout-minutes: 20\n    continue-on-error: true/' \
+  's/^    timeout-minutes: 30/    timeout-minutes: 30\n    continue-on-error: true/' \
   's/^    runs-on: ubuntu-latest/    runs-on: ubuntu-latest\n    if: false/' \
   's/WORKER_TEST_SHARD: .*/WORKER_TEST_SHARD: 1\/4/' \
   's/- run: test .*/- run: true/'; do

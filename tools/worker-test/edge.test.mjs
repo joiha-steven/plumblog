@@ -73,7 +73,10 @@ test("plain http to a public host answers 301 to https, the path and query kept"
     assert.equal(res.statusCode, 301, path);
     assert.equal(res.headers["x-plumblog-entry"], "js", path);
   }
-  assert.deepEqual(await inside("http://blog.example:8080/x"), { status: 301, location: "https://blog.example:8080/x" });
+  // Cloudflare's other http ports have no TLS: https is always the default port.
+  for (const port of [8080, 8880, 2052, 2082, 2086, 2095]) {
+    assert.deepEqual(await inside(`http://blog.example:${port}/x?y=1`), { status: 301, location: "https://blog.example/x?y=1" }, `${port}`);
+  }
 });
 
 test("plain http with another method answers 308, so the method is kept", async () => {

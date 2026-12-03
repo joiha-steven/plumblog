@@ -211,9 +211,12 @@ export default class extends WorkerEntrypoint {
     const url = new URL(req.url);
     const { env, ctx } = this;
     // Plain http goes to https before anything is answered, so a first visit (the admin's
-    // sign-in included) reaches HSTS. Local hosts stay http: wrangler dev has no TLS.
+    // sign-in included) reaches HSTS. Local hosts stay http: wrangler dev has no TLS. The port
+    // goes: Cloudflare takes http on 80, 8080, 8880, 2052, 2082, 2086 and 2095, none of them
+    // with TLS, so https is always the default 443.
     if (url.protocol === "http:" && !/^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/.test(url.hostname)) {
       url.protocol = "https:";
+      url.port = "";
       return new Response(null, { status: req.method === "GET" || req.method === "HEAD" ? 301 : 308, headers: { location: url.href, [MARK]: "js" } });
     }
     if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(secure(healthz(env), url), env);
