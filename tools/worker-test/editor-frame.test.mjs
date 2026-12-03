@@ -815,7 +815,9 @@ test("Preview shows the unsaved text as the published page, and the newest edit 
     await page.keyboard.type(" Two.");
     await modeButton(page, "preview").click();
     await previewText(page).getByText("not saved yet. One. Two.").first().waitFor();
-    assert.equal(await page.locator(".ed-preview iframe").count(), 1, "one frame left");
+    // One frame shown. Another may be loading: a save that lands while Preview is open asks
+    // for a fresh preview (CI run 47000653691 caught one), which is the editor's own behaviour.
+    assert.equal(await page.locator(".ed-preview iframe.pv-frame:not([hidden])").count(), 1, "one frame shown");
     await page.waitForTimeout(3000);
     assert.ok(await previewText(page).getByText("One. Two.").first().isVisible(), "the stale answer never replaces the newest");
   } finally {
