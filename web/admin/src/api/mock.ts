@@ -31,7 +31,7 @@
  * values and plugin states are kept in memory; declarations answer in `?lang=` (English and Vietnamese fixtures).
  * `?mock=empty` leaves no plugins and every option at its default. `?options=` forces `invalid` (writing `excerpt_words`
  * or a plugin's `heading` fails with 400 `input.invalid`), `unavailable` (the bound theme did not load: the list says so, its
- * declarations answer 409 `theme.unavailable`), `bare` (a theme with no options), `plugin-error` (switching a plugin fails) or `list-error` (only the theme list fails).
+ * declarations answer 409 `theme.unavailable`), `bare` (a theme with no options), `plugin-error` (switching a plugin fails) `list-error` (only the theme list fails) or `removed` (every plugin is gone from the build, so none has settings).
  *
  * People and invitations (`/api/v1/users`, `/api/v1/invites`, Settings): in memory from fixtures/users.json
  * (`?mock=empty`: only you, no invitations; `?role=writer`: 403). The last-owner rule is the server's.
@@ -301,7 +301,7 @@ async function optionsCall<T>(params: URLSearchParams, method: Method, path: str
         "themes/spring": mode === "empty" ? {} : structuredClone(themeFixtures.stored),
         ...Object.fromEntries(Object.entries(pluginFixtures.stored).map(([n, v]) => [`plugins/${n}`, mode === "empty" ? {} : structuredClone(v)])),
       },
-      plugins: mode === "empty" ? [] : structuredClone(pluginFixtures.plugins),
+      plugins: mode === "empty" ? [] : structuredClone(pluginFixtures.plugins).map((x) => (flag === "removed" ? { ...x, available: false } : x)),
     };
     optionStates.set(params, state);
   }
