@@ -543,16 +543,17 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--toast-y) + env(safe-area-inset-bottom, 0px)); translate: -50% 0; display: flex; gap: var(--sp-12); align-items: center; max-width: calc(100vw - var(--sp-32)); padding: var(--sp-12) var(--sp-20); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 .toast button, .toast a { color: inherit; font-weight: var(--fw-semibold); background: none; border: 0; text-decoration: underline; padding: 0; }
 .scrim { position: fixed; inset: 0; z-index: var(--z-scrim); background: var(--scrim); animation: fade var(--dur-2) var(--ease); }
-/* Drawer (post settings): a sheet inset from the edges like every floating surface, as tall as its content, scrolling on its own. */
-.panel { display: none; background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); overflow: auto; overscroll-behavior: contain; }
+/* Drawer (post settings): it never moves the text (editor/publish.ts place). It hangs in the editor
+   body under the header, like every floating surface inset from the edges and clear of the pane's
+   scrollbar (--bar), as tall as its content. Over the text: a sheet sliding in from the right,
+   leaving the header's toggle on the scrim, which closes it. */
+.panel { display: none; position: absolute; z-index: var(--z-drawer); top: var(--sp-12); right: max(var(--gutter), calc(var(--bar, 0px) + var(--sp-8)), env(safe-area-inset-right, 0px)); width: min(var(--drawer-w), calc(100% - var(--gutter) * 2)); max-height: calc(100% - var(--sp-12) * 2 - env(safe-area-inset-bottom, 0px)); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); overflow: auto; overscroll-behavior: contain; animation: slide var(--dur-2) var(--ease); }
 .panel-open .panel { display: block; }
-.ed.wide .panel { align-self: start; margin: var(--sp-8); max-height: calc(100% - var(--sp-16)); }
-/* Without room beside the text it floats over it. */
-.ed:not(.wide) .panel { position: fixed; z-index: var(--z-drawer); top: calc(var(--sp-8) + env(safe-area-inset-top, 0px)); right: max(var(--sp-8), env(safe-area-inset-right, 0px)); width: min(var(--drawer-w), calc(100% - var(--sp-16))); max-height: calc(100% - var(--sp-16) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); animation: slide var(--dur-2) var(--ease); }
-/* Phones: a full-width sheet from the bottom, with a grab handle on its header. */
+/* In the empty margin right of the text, as wide as the margin allows up to --drawer-w (--beside-w): no scrim, part of the page. */
+.panel.beside { width: var(--beside-w, var(--drawer-w)); animation-name: fade; }
+/* Phones: a full-height sheet, the same content. */
 @media (max-width: 599px) {
-  .ed:not(.wide) .panel { top: auto; right: 0; bottom: 0; left: 0; width: 100%; max-height: calc(100% - var(--sp-48) - env(safe-area-inset-top, 0px)); border-width: 1px 0 0; border-radius: var(--r-16) var(--r-16) 0 0; animation-name: rise; }
-  .ed:not(.wide) .panel-head::before { content: ""; position: absolute; top: var(--sp-6); left: 50%; translate: -50% 0; width: var(--grab-w); height: var(--grab-h); border-radius: var(--r-pill); background: var(--line-ctl); }
+  .panel:not(.beside) { position: fixed; inset: 0; width: 100%; max-height: none; padding-top: env(safe-area-inset-top, 0px); border: 0; border-radius: 0; box-shadow: none; animation-name: rise; }
 }
 .panel-head { position: sticky; top: 0; z-index: var(--z-sticky-in); display: flex; align-items: center; gap: var(--sp-8); height: var(--head-h); padding: 0 var(--gutter); background: var(--bg); border-bottom: 1px solid var(--line); }
 .panel-head h2 { flex: 1; }

@@ -689,7 +689,7 @@
           {
             "key": "code",
             "label": "Code",
-            "help": "Code here runs for every visitor, including you while signed in. Only paste code from sources you trust.",
+            "help": "Code here runs for every visitor, including you while signed in. Only paste code from sources you trust. Reader pages block <object>, <embed> and <base>, so code that needs them does not work here.",
             "label_key": "groups.code",
             "help_key": "groups.code_help",
             "icon": "code"
@@ -763,7 +763,7 @@
           {
             "key": "code",
             "label": "Mã",
-            "help": "Mã ở đây chạy với mọi người xem, kể cả bạn khi đang đăng nhập. Chỉ dán mã từ nguồn bạn tin.",
+            "help": "Mã ở đây chạy với mọi người xem, kể cả bạn khi đang đăng nhập. Chỉ dán mã từ nguồn bạn tin. Trang đọc chặn <object>, <embed> và <base>, nên mã cần đến chúng sẽ không chạy ở đây.",
             "label_key": "groups.code",
             "help_key": "groups.code_help",
             "icon": "code"
