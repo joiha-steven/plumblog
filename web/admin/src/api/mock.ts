@@ -211,7 +211,6 @@ const LOG_PAGE = 50;
 const LOG_LEVEL_RANK: Record<string, number> = Object.fromEntries(LOG_LEVELS.map((l, i) => [l, i]));
 const LOG_NEWEST_AGO = 20 * 60_000;
 
-/** Whether an entry passes the filters, as the server applies them (`level` is a minimum). */
 /** The server's search, roughly: every word starts a word of the title or text, accents and case ignored. */
 function matches(q: string, p: { title: string; markdown: string }): boolean {
   const fold = (x: string): string[] => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\u0111/g, "d").replace(/\u0110/g, "D").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -220,6 +219,7 @@ function matches(q: string, p: { title: string; markdown: string }): boolean {
   return want.length > 0 && want.every((w) => words.some((x) => x.startsWith(w)));
 }
 
+/** Whether an entry passes the filters, as the server applies them (`level` is a minimum). */
 function logMatches(e: LogEntry, q: LogQuery): boolean {
   if (q.kind !== undefined && e.kind !== q.kind) return false;
   if (q.level !== undefined && (LOG_LEVEL_RANK[e.level] ?? 0) < (LOG_LEVEL_RANK[q.level] ?? 0)) return false;

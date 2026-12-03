@@ -531,10 +531,11 @@ pub struct Route {
 /// name: those start with a letter). The router serves it through `{name}`; writes refuse it.
 const ACTIVE_THEME_NOTE: &str = "`{name}` may be `_active`: the theme that renders now (read only; PUT and DELETE refuse it, 400 `input.invalid`)";
 
+/// Search on the posts list (decision 2026-12-03-admin-post-search): what the table cannot say.
+const POST_LIST_NOTE: &str = "`q` (1-100 characters) searches title and body of every status, drafts and trash included, with the other filters and the same order and paging: each word (at most eight; accents and case ignored) must start a word of the post. Punctuation and search operators are plain text, and `q` without a letter or digit matches nothing. A word of one or two letters starts so many words that it is slow on a large site (near a second at 15,000 posts): send three or more where you can. `counts` ignore `q`";
+
 /// The language rules of a post save (decision 2026-12-01-multilang-switch, "Off: writing
 /// posts"): what an AI client must know before it picks `lang`.
-const POST_LIST_NOTE: &str = "`q` (1-100 characters) searches title and body of every status, drafts and trash included, with the other filters and the same order and paging: each word (at most eight; accents and case ignored) must start a word of the post. Punctuation and search operators are plain text, and `q` without a letter or digit matches nothing. `counts` ignore `q`";
-
 const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). While `multilang` is off, any other `lang` (a translation included) is refused with 409 `post.multilang_off`, and publishing a post at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";
 
 const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. While `multilang` is off, `lang` may only stay as stored or become the main language (`site_lang`), else 409 `post.multilang_off`; publishing, or changing the slug, language or kind of a live post, so that it shares `/<slug>` with another listed post or page is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";

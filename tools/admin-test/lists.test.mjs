@@ -476,3 +476,149 @@ test("a boot prefetch with ?q= serves a list that asks the same search", async (
   assert.equal(api.queries.length, 1, "the list used the prefetched page");
   assert.equal(api.queries[0].q, "plum");
 });
+
+test("during IME composition (Telex) Enter and Escape belong to the input method", async () => {
+  const api = fakeApi(() => page([post(1)]));
+  mount(api, { url: "/admin/?q=plum" });
+  await wait();
+  const depth = history.length;
+  field().value = "plum vie";
+  for (const init of [{ key: "Enter", isComposing: true }, { key: "Escape", isComposing: true }, { key: "Enter", keyCode: 229 }, { key: "Escape", keyCode: 229 }]) {
+    const e = new win.KeyboardEvent("keydown", { ...init, cancelable: true });
+    field().dispatchEvent(e);
+    assert.ok(!e.defaultPrevented, `${init.key} left to the IME`);
+  }
+  await wait();
+  assert.equal(field().value, "plum vie", "Escape did not clear the half-typed word");
+  assert.equal(api.queries.length, 1, "Enter did not search the half-typed word");
+  assert.equal(history.length, depth, "no history entry");
+  assert.equal(location.search, "?q=plum");
+});
+
+test("typing searches from two characters; one character is searched on Enter only", async () => {
+  const api = fakeApi(() => page([post(1)]));
+  mount(api);
+  await wait();
+  type("p");
+  await debounce();
+  await wait();
+  assert.equal(api.queries.length, 1, "one letter is not sent while typing");
+  assert.equal(location.search, "");
+  type("\u0111");
+  await debounce();
+  await wait();
+  assert.equal(api.queries.length, 1, "one accented letter neither");
+  field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+  await wait();
+  assert.equal(api.queries.at(-1).q, "\u0111", "Enter sends it");
+  type("\u0111\u00e0");
+  await debounce();
+  await wait();
+  assert.equal(api.queries.at(-1).q, "\u0111\u00e0", "two letters are sent");
+  type("");
+  await debounce();
+  await wait();
+  assert.equal(api.queries.at(-1).q, undefined, "emptying the field shows the whole list");
+  assert.equal(location.search, "");
+});
+
+test("a superseded search's late answer or error never draws over the newer one", async () => {
+  const gates = [];
+  const api = {
+    queries: [],
+    posts: (q) => {
+      api.queries.push(q);
+      return new Promise((r) => gates.push(r));
+    },
+  };
+  const el = mount(api, { url: "/admin/?q=old" });
+  await wait();
+  type("new");
+  await debounce();
+  await wait();
+  assert.deepEqual(api.queries.map((q) => q.q), ["old", "new"]);
+  gates[1]({ ok: true, value: page([post(2)]) });
+  await wait();
+  assert.deepEqual(titles(el), ["Post 2"]);
+  gates[0](down);
+  await wait();
+  assert.deepEqual(titles(el), ["Post 2"], "the old search's error is dropped");
+  assert.ok(!el.textContent.includes("admin.state.network_title"));
+  // A late success of an older search is dropped too.
+  type("newer");
+  await debounce();
+  await wait();
+  type("newest");
+  await debounce();
+  await wait();
+  gates[3]({ ok: true, value: page([post(4)]) });
+  await wait();
+  gates[2]({ ok: true, value: page([post(3)]) });
+  await wait();
+  assert.deepEqual(titles(el), ["Post 4"]);
+});
+
+test("a search says how many posts match in a polite live region; none is only heard", async () => {
+  const api = fakeApi((q) => (q.q === "many" ? page([post(1), post(2)], "c1") : q.q === "two" ? page([post(1), post(2)]) : page(q.q ? [] : [post(1)])));
+  const el = mount(api, { url: "/admin/?q=two" });
+  await wait();
+  const line = el.querySelector(".q-count");
+  assert.equal(line.getAttribute("role"), "status");
+  assert.equal(line.getAttribute("aria-live"), "polite");
+  assert.equal(line.hidden, false);
+  assert.equal(line.textContent, "admin.list.matches", "the plural message, two rows");
+  assert.ok(!line.classList.contains("sr"));
+  type("many");
+  await debounce();
+  await wait();
+  assert.equal(line.textContent, "admin.list.matches_more", "more remain past Load more");
+  type("walrus");
+  await debounce();
+  await wait();
+  assert.equal(line.textContent, "admin.list.no_match", "heard");
+  assert.ok(line.classList.contains("sr"), "not shown twice beside the empty state");
+  type("");
+  await debounce();
+  await wait();
+  assert.equal(line.hidden, true, "no line without a search");
+});
+
+test("phones: a search key opens the field across the header; Escape closes it and focus returns", async () => {
+  const before = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  try {
+    const api = fakeApi(() => page([post(1)]));
+    history.replaceState(null, "", "/admin/");
+    const head = document.createElement("header");
+    head.className = "head";
+    const find = document.createElement("div");
+    head.append(document.createElement("h1"), find);
+    document.body.replaceChildren(head, lists.postsList(api, { user: 1, newPost, drafts: async () => [], find }));
+    await wait();
+    const key = document.querySelector(".q-toggle");
+    assert.equal(key.getAttribute("aria-label"), "admin.list.search");
+    assert.equal(key.getAttribute("aria-expanded"), "false");
+    assert.ok(!head.classList.contains("q-open"));
+    key.click();
+    assert.ok(head.classList.contains("q-open"));
+    assert.equal(key.getAttribute("aria-expanded"), "true");
+    assert.equal(document.activeElement, field());
+    field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    assert.ok(!head.classList.contains("q-open"), "Escape on an empty field closes it");
+    assert.equal(document.activeElement, key, "focus back on the key");
+    // A search in the address opens it; Clear closes it.
+    history.replaceState(null, "", "/admin/?q=plum");
+    const find2 = document.createElement("div");
+    head.replaceChildren(document.createElement("h1"), find2);
+    document.body.replaceChildren(head, lists.postsList(api, { user: 1, newPost, drafts: async () => [], find: find2 }));
+    await wait();
+    assert.ok(head.classList.contains("q-open"));
+    clearKey().click();
+    await wait();
+    assert.ok(!head.classList.contains("q-open"));
+    assert.equal(location.search, "");
+    assert.equal(document.activeElement, document.querySelector(".q-toggle"));
+  } finally {
+    globalThis.matchMedia = before;
+  }
+});

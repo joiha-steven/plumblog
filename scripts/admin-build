@@ -22,10 +22,11 @@ cd "$(dirname "$0")/.."
 # (every `error.*` ships in core, and it added `error.post.multilang_off` in two languages) and
 # the editor's one settings read for the new post's language. CI also measures ~20 bytes above
 # a local build, so a margin under that is not a margin.
-# Raised to 24064 by post search in the posts and pages lists: local build 23903 (main 23118):
-# +676 code (the header field, its URL state, clear key and `/` key, the no-match state; the
-# lists are the admin's first screen, so it cannot be a lazy chunk) and +109 core text.
-SHELL_JS_BUDGET=$((23 * 1024 + 512))
+# Raised to 24576 by post search in the posts and pages lists: local build 24432 (main 23118):
+# the header field, its URL state, clear, `/` and IME-safe keys, the phone search key, the
+# "N posts match" line and the no-match state, plus their core text. The lists are the admin's
+# first screen, so it cannot be a lazy chunk.
+SHELL_JS_BUDGET=$((24 * 1024))
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so

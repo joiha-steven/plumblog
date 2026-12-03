@@ -180,6 +180,10 @@ fn read_revision(r: &mut Row) -> Result<Revision> {
     })
 }
 
+/// The listing's search filter: a set of FTS hits, so posts are reached by primary key or an
+/// index (the plan test below pins it: a search never scans `posts`).
+const LIST_TEXT: &str = "p.id IN (SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?)";
+
 /// `WHERE`, `ORDER BY` and parameters of a listing. Only fixed fragments go into the SQL;
 /// every value is a parameter.
 fn listing_sql(q: &PostQuery) -> Result<(String, Vec<JsValue>)> {
@@ -218,7 +222,7 @@ fn listing_sql(q: &PostQuery) -> Result<(String, Vec<JsValue>)> {
         // list_posts answers text without a word itself, so None here is a caller's bug.
         let fts = search::to_fts_query(t)
             .ok_or_else(|| invalid("search text without a word reached the listing SQL"))?;
-        wh.push("p.id IN (SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?)");
+        wh.push(LIST_TEXT);
         params.push(text(&fts));
     }
     let order = match q.order {
@@ -623,5 +627,55 @@ impl PostStore for D1Store {
         params.push(limit(limit_n));
         let s = self.stmt("search", &super::reader_sql::search(), &params)?;
         self.rows(s).await?.iter_mut().map(read_summary).collect()
+    }
+}
+
+#[cfg(test)]
+mod plans {
+    use super::super::reader_sql::plans::{db, plan};
+    use super::{LIST_TEXT, SUMMARY_COLS};
+
+    /// The admin list with `q`, as `listing_sql` builds it with and without the other filters
+    /// and a cursor: SQLite reads the FTS hits and reaches posts only through an index, never a
+    /// scan of `posts` (on a 15k-post site a scan reads every row per keystroke).
+    #[test]
+    fn list_search_never_scans_posts() {
+        let c = db();
+        for wh in [
+            "",
+            "p.kind = ? AND ",
+            "p.kind = ? AND p.status = ? AND ",
+            "p.status = ? AND p.author_id = ? AND ",
+            "p.kind = ? AND (p.updated_at, p.id) < (?, ?) AND ",
+        ] {
+            let sql = format!(
+                "SELECT {SUMMARY_COLS} FROM posts p WHERE {wh}{LIST_TEXT} \
+                 ORDER BY p.updated_at DESC, p.id DESC LIMIT ?"
+            );
+            let lines = plan(&c, &sql);
+            let all = lines.join("\n");
+            println!("{wh}:\n{all}");
+            assert!(
+                lines
+                    .iter()
+                    .any(|l| l == "SCAN posts_fts VIRTUAL TABLE INDEX 0:M2"),
+                "{wh}: MATCH reads the index:\n{all}"
+            );
+            // By primary key from the hits, or (with `status`) along `posts_admin` in list
+            // order with the hits as a filter: both read posts through an index.
+            assert!(
+                lines
+                    .iter()
+                    .any(|l| l == "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)"
+                        || l.starts_with("SEARCH p USING INDEX posts_admin")),
+                "{wh}: posts through an index:\n{all}"
+            );
+            assert!(
+                !lines
+                    .iter()
+                    .any(|l| l == "SCAN p" || l.starts_with("SCAN p ")),
+                "{wh}: no scan of posts:\n{all}"
+            );
+        }
     }
 }

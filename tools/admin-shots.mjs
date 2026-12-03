@@ -269,6 +269,8 @@ const STATES = [
   ["posts-search-error", "/admin/?q=notes&mock=error", "main [role=alert]"],
   ["posts-search-offline", "/admin/?q=notes&mock=offline", "main [role=alert]"],
   ["pages-search", "/admin/pages?q=about", ROWS],
+  // Phones: the search key opened over the header, before typing.
+  ["posts-search-key", "/admin/", ROWS, (page) => page.click(".q-toggle"), (w) => w < 600],
   // Sidebar sub-items and tags (sidenav.ts); the filter row carries the same counts below 1100 px.
   ["posts-tag", "/admin/?tag=10", ROWS],
   ["posts-tags-many", "/admin/?tags=many", ROWS],

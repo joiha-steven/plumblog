@@ -114,6 +114,9 @@ empty = "No pages yet"
 empty_hint = "Pages are for things that stay put, like About or Contact."
 search = "Search pages"
 no_match = "No pages match \u201c{q}\u201d"
+matches = { one = "{count} page matches \u201c{q}\u201d", other = "{count} pages match \u201c{q}\u201d" }
+# More pages remain past the ones shown ("Load more").
+matches_more = "{count}+ pages match \u201c{q}\u201d"
 
 [admin.list]
 filter = "Filter by status"
@@ -138,6 +141,10 @@ search = "Search posts"
 search_clear = "Clear search"
 no_match = "No posts match \u201c{q}\u201d"
 no_match_hint = "Search looks at the start of each word in titles and text. Try fewer or shorter words."
+# Under the header while a search is on, announced to screen readers.
+matches = { one = "{count} post matches \u201c{q}\u201d", other = "{count} posts match \u201c{q}\u201d" }
+# More posts remain past the ones shown ("Load more").
+matches_more = "{count}+ posts match \u201c{q}\u201d"
 
 [admin.list.lc]
 # The status inside a sentence ("No {status} posts yet").

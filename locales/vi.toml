@@ -99,6 +99,8 @@ empty = "Chưa có trang nào"
 empty_hint = "Trang dành cho nội dung ít thay đổi, như Giới thiệu hay Liên hệ."
 search = "Tìm trang"
 no_match = "Không có trang nào khớp \u201c{q}\u201d"
+matches = { other = "{count} trang khớp \u201c{q}\u201d" }
+matches_more = "Hơn {count} trang khớp \u201c{q}\u201d"
 
 [admin.list]
 filter = "Lọc theo trạng thái"
@@ -123,6 +125,8 @@ search = "Tìm bài viết"
 search_clear = "Xoá tìm kiếm"
 no_match = "Không có bài nào khớp \u201c{q}\u201d"
 no_match_hint = "Tìm theo đầu mỗi từ trong tiêu đề và nội dung. Thử bớt từ hoặc gõ ngắn hơn."
+matches = { other = "{count} bài khớp \u201c{q}\u201d" }
+matches_more = "Hơn {count} bài khớp \u201c{q}\u201d"
 
 [admin.list.lc]
 # The status inside a sentence ("Chưa có bài {status} nào").

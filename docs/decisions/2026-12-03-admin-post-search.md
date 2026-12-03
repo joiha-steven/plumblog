@@ -14,4 +14,9 @@ The posts list API takes `q`, and the admin's Posts and Pages screens search wit
 - Admin: the field sits at the right of the header (the design rule: search always the rightmost
   control), kept in `?q=` like the system log's search. `/` focuses it: the list screens have no other
   shortcut, and the editor's table does not apply there. It ships in the shell (the list is the first
-  screen), so the shell budget rose by 512 bytes (`scripts/admin-build` says the numbers).
+  screen), so the shell budget rose to 24 KiB (`scripts/admin-build` says the numbers). Phones show a
+  search key that opens the field across the header, so the title stays readable.
+- Cost of short prefixes: one or two letters start ~1,100 words on a 15k-post site (~700 ms). Typing
+  asks from two characters (one only on Enter) and the API note says so. An FTS5 `prefix = '2 3'`
+  index cut two letters to 27 ms in a drill but grew the index 71% (22.7 to 38.9 MB) and needs a
+  migration that rebuilds the reader's index: a separate change with its own migration drill.
