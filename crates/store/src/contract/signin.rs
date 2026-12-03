@@ -707,7 +707,29 @@ pub async fn site_id_is_set_once<S: Store>(db: &S) -> Check {
     eq!("second call keeps the first", again.as_str(), "\"one\"")?;
     let stored = ok("get_setting", db.get_setting(crate::SITE_ID_KEY).await)?;
     eq!("stored value", stored.as_deref(), Some("\"one\""))?;
-    version_is(db, "ensure_site_id", 1).await
+    version_is(db, "ensure_site_id", 1).await?;
+    // The known-device key works the same way, under its own key, and is internal.
+    let key = ok(
+        "ensure_device_key",
+        db.ensure_device_key("\"k1\"", T0).await,
+    )?;
+    eq!("first device key stored", key.as_str(), "\"k1\"")?;
+    let again = ok(
+        "ensure_device_key",
+        db.ensure_device_key("\"k2\"", T0).await,
+    )?;
+    eq!("device key kept", again.as_str(), "\"k1\"")?;
+    eq!(
+        "site id untouched",
+        ok("get_setting", db.get_setting(crate::SITE_ID_KEY).await)?.as_deref(),
+        Some("\"one\""),
+    )?;
+    eq!(
+        "device key is internal",
+        crate::is_internal_setting(crate::DEVICE_KEY_KEY),
+        true,
+    )?;
+    version_is(db, "ensure_device_key", 1).await
 }
 
 /// Renewal moves the expiry of a live session only; it never revives an expired one.

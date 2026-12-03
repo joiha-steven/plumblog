@@ -2,11 +2,11 @@ use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
 
 use super::{MemoryStore, conflict, count, invalid};
 use crate::{
-    ChallengePurpose, ChallengeStore, LoginLimitStore, MAX_FAILURE_KEYS, NewSession, NewUser,
-    OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY,
-    OWNER_RESET_KEYS, OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, ProfileUpdate, Proof,
-    Recorded, SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore,
-    setup_hash_json,
+    ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, LoginLimitStore, MAX_FAILURE_KEYS,
+    NewSession, NewUser, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY,
+    OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS, OWNER_RESET_SINCE_MARGIN_MS,
+    OWNER_RESET_USER_KEY, ProfileUpdate, Proof, Recorded, SETUP_CODE_EXPIRES_KEY,
+    SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore, setup_hash_json,
 };
 
 /// `window_start + window_ms <= now`, overflow-safe.
@@ -259,6 +259,16 @@ impl SetupStore for MemoryStore {
         self.write(|s| {
             Ok(s.settings
                 .entry(SITE_ID_KEY.to_owned())
+                .or_insert_with(|| (value_json.to_owned(), now))
+                .0
+                .clone())
+        })
+    }
+
+    async fn ensure_device_key(&self, value_json: &str, now: i64) -> Result<String> {
+        self.write(|s| {
+            Ok(s.settings
+                .entry(DEVICE_KEY_KEY.to_owned())
                 .or_insert_with(|| (value_json.to_owned(), now))
                 .0
                 .clone())

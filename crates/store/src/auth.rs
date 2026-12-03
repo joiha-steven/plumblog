@@ -173,6 +173,9 @@ pub trait SessionStore {
     async fn delete_user_sessions(&self, user: UserId) -> Result<u64>;
     /// Deletes sessions with `expires_at <= now`; returns how many.
     async fn delete_expired_sessions(&self, now: i64) -> Result<u64>;
+    /// Deletes every session of `user` except the one hashed `keep` ("sign out other
+    /// sessions"); returns how many.
+    async fn delete_other_sessions(&self, user: UserId, keep: &str) -> Result<u64>;
 }
 
 #[allow(async_fn_in_trait)]

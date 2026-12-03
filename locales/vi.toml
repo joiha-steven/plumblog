@@ -1318,10 +1318,20 @@ err_reauth = "Hãy xác nhận đây là bạn trước: nhập mật khẩu ho�
 err_conflict = "Khoá này là cách duy nhất để vào tài khoản. Hãy thêm một khoá khác hoặc đặt mật khẩu trước."
 err_origin = "Khoá truy cập cần địa chỉ trang được đặt trong Cài đặt trước."
 err_unsupported = "Trình duyệt này không tạo được khoá truy cập."
+sessions = "Phiên đăng nhập"
+sessions_hint = "Mất thiết bị, hay lỡ đăng nhập ở nơi không nên? Nút này đăng xuất mọi nơi khác và giữ lại máy này."
+sessions_signout = "Đăng xuất các nơi khác"
+sessions_title = "Đăng xuất mọi nơi khác?"
+sessions_confirm_hint = "Mọi trình duyệt và thiết bị khác đang đăng nhập bằng tài khoản của bạn sẽ phải đăng nhập lại. Máy này vẫn giữ nguyên."
+sessions_submit = "Đăng xuất các nơi khác"
+sessions_busy = "Đang đăng xuất..."
+sessions_toast = { other = "Đã đăng xuất {count} phiên khác." }
+sessions_toast_none = "Không có phiên nào khác đang đăng nhập."
 
 [admin.tokens]
 title = "Mã truy cập API"
 intro = "Mã truy cập cho phép một đoạn script hay trợ lý AI dùng blog này thay bạn, không cần mật khẩu. Bạn chỉ thấy mã một lần, ngay khi tạo."
+password_hint = "Đổi mật khẩu hoặc tên đăng nhập sẽ thu hồi toàn bộ mã của bạn."
 offline = "Bạn đang ngoại tuyến, nên chưa tạo hay thu hồi được mã cho tới khi có mạng lại."
 empty = "Chưa có mã truy cập nào"
 empty_hint = "Hãy tạo một mã khi có công cụ hoặc trợ lý AI cần làm việc trên blog của bạn."

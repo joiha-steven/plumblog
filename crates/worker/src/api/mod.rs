@@ -17,6 +17,7 @@ pub(crate) mod v1;
 
 use plumblog_auth::Crypto;
 use plumblog_auth::base64url;
+use plumblog_auth::device;
 use plumblog_model::UserId;
 use plumblog_model::{Error, ErrorCode, RequestId, Result};
 use plumblog_store::LogStore;
@@ -42,6 +43,9 @@ pub struct Ctx {
     /// This request's own origin (from the Host header): the CSRF check's reference while the
     /// site has no configured origin. Never used for passkeys or Turnstile (see `site`).
     pub request_origin: String,
+    /// The known-device cookie as sent, unverified (`plumblog_auth::device`); only sign-in's
+    /// site-wide cap reads it.
+    pub device: Option<String>,
     /// The caller key, UTC day and rows reserved of a write the daily budget counts, set when
     /// it was allowed (`v1::write_limit`); `v1::settle_writes` trades the reservation for the
     /// request's rows.
@@ -76,6 +80,8 @@ pub struct Reply {
     pub body: Option<String>,
     /// `Set-Cookie` value, when the session changed.
     pub cookie: Option<String>,
+    /// A second `Set-Cookie`: the known-device cookie a sign-in issues.
+    pub device_cookie: Option<String>,
     /// Stored bytes instead of JSON (a media original); `body` is then `None`.
     pub raw: Option<Raw>,
 }
@@ -95,6 +101,7 @@ impl Reply {
             status,
             body: Some(body),
             cookie: None,
+            device_cookie: None,
             raw: None,
         }
     }
@@ -105,6 +112,7 @@ impl Reply {
             status: 204,
             body: None,
             cookie: None,
+            device_cookie: None,
             raw: None,
         }
     }
@@ -116,6 +124,7 @@ impl Reply {
             status: 200,
             body: None,
             cookie: None,
+            device_cookie: None,
             raw: Some(raw),
         }
     }
@@ -123,6 +132,12 @@ impl Reply {
     #[must_use]
     pub fn with_cookie(mut self, cookie: String) -> Self {
         self.cookie = Some(cookie);
+        self
+    }
+
+    #[must_use]
+    pub fn with_device_cookie(mut self, cookie: String) -> Self {
+        self.device_cookie = Some(cookie);
         self
     }
 }
@@ -303,6 +318,9 @@ fn respond(reply: Reply) -> worker::Result<Response> {
     if let Some(c) = reply.cookie {
         h.set("set-cookie", &c)?;
     }
+    if let Some(c) = reply.device_cookie {
+        h.append("set-cookie", &c)?;
+    }
     Ok(res)
 }
 
@@ -401,6 +419,12 @@ fn log_error(rid: &RequestId, method: &str, what: &str, e: &Error) {
     }
 }
 
+/// The known-device cookie as sent, if any (verified only where the site-wide cap reads it).
+fn device_cookie(req: &Request) -> Option<String> {
+    let header = req.headers().get("cookie").ok().flatten()?;
+    device::from_cookie_header(&header).map(str::to_owned)
+}
+
 /// Handles one `/api/` or `/mcp` request. Never returns a non-JSON error for a failure of ours.
 pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
     let crypto = WebCrypto::new();
@@ -437,6 +461,7 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
             request_id: rid.clone(),
             ip: req.headers().get("cf-connecting-ip").ok().flatten(),
             request_origin,
+            device: device_cookie(&req),
             write_day: std::cell::RefCell::default(),
         };
         // A write's rows go to its caller's day after the answer, error or not.
@@ -536,6 +561,7 @@ async fn route(
         (Method::Post, "/api/auth/reset") => auth::redeem_reset(ctx, p, body).await,
         (Method::Post, "/api/auth/login") => auth::login(ctx, p, body).await,
         (Method::Post, "/api/auth/logout") => auth::logout(ctx, p).await,
+        (Method::Post, auth::LOGOUT_OTHERS) => auth::logout_others(ctx, p).await,
         (Method::Post, "/api/auth/invite/accept") => auth::accept_invite(ctx, p, body).await,
         (Method::Post, "/api/auth/password") => auth::change_password(ctx, p, body).await,
         (Method::Post, "/api/auth/passkey/register/options") => {
@@ -585,9 +611,10 @@ async fn route(
 }
 
 /// The session-only writes under the /api/v1 write counter, both passkey steps included: verify
-/// needs a fresh challenge, but the same stolen session can make those. Not revoking a token (it
-/// must work when a runaway token used up its user's day, and writes once per token, which was
-/// counted).
+/// needs a fresh challenge, but the same stolen session can make those, and own profile edits
+/// (`PATCH /api/auth/me`, a write like any other). Not revoking a token (it must work when a
+/// runaway token used up its user's day, and writes once per token, which was counted), nor
+/// ending sessions (sign-out must always work; repeating it deletes nothing more).
 fn counted_auth_write(method: &Method, path: &str) -> bool {
     matches!(
         (method, path),
@@ -596,7 +623,7 @@ fn counted_auth_write(method: &Method, path: &str) -> bool {
             tokens::COLLECTION
                 | "/api/auth/passkey/register/options"
                 | "/api/auth/passkey/register/verify"
-        )
+        ) | (Method::Patch, "/api/auth/me")
     )
 }
 

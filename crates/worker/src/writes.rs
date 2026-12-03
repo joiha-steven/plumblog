@@ -113,15 +113,21 @@ const OTHER: &[Write] = &[
         Guard::ReauthCounted,
     ),
     w("DELETE", "/api/auth/passkey/{id}", "session", Guard::Reauth),
-    w("PATCH", "/api/auth/me", "session", Guard::SessionOnly),
+    w("PATCH", "/api/auth/me", "session", Guard::WriteCounter),
     w("POST", "/api/auth/logout", "session", Guard::SessionOnly),
+    w(
+        "POST",
+        "/api/auth/logout/others",
+        "session",
+        Guard::SessionOnly,
+    ),
     w(
         "POST",
         "/api/auth/passkey/register/options",
         "session",
         Guard::WriteCounter,
     ),
-    w("POST", "/api/auth/tokens", "session", Guard::WriteCounter),
+    w("POST", "/api/auth/tokens", "session", Guard::ReauthCounted),
     w(
         "DELETE",
         "/api/auth/tokens/{id}",
@@ -195,7 +201,8 @@ fn describe(g: Guard) -> String {
             "D1 `login_failures` counters per login or code and per address in a {min}-minute \
              window, counted before the secret is checked: Turnstile after {TURNSTILE_AFTER} \
              failures, locked at {LOCK_AFTER}; site-wide cap of {GLOBAL_CAP} anonymous attempts \
-             a window, past it each needs Turnstile"
+             a window, past it each needs Turnstile (a browser with a valid known-device \
+             cookie is not counted there)"
         ),
         Guard::PasskeyOptions => format!(
             "each call writes a challenge row: {OPTIONS_PER_WINDOW} per address per \
@@ -211,8 +218,8 @@ fn describe(g: Guard) -> String {
              {LOCK_AFTER}), outside the site-wide cap"
         ),
         Guard::ReauthCounted => "the write counter, before the body is parsed, then re-auth \
-                                 (as above) and a fresh challenge from `register/options` \
-                                 (also counted)"
+                                 (as above); adding a passkey also needs a fresh challenge from \
+                                 `register/options` (also counted)"
             .to_owned(),
         Guard::Comment => format!(
             "Turnstile, then a D1 count of {COMMENTS_PER_WINDOW} per address per {} minutes \
@@ -221,9 +228,8 @@ fn describe(g: Guard) -> String {
              (#236)",
             COMMENTS_WINDOW_MS / 60_000
         ),
-        Guard::SessionOnly => "a signed-in session writes its own rows; no count (a login or \
-                               password change in `PATCH /api/auth/me` is re-checked like \
-                               re-auth)"
+        Guard::SessionOnly => "a signed-in session deletes its own rows; no count, so signing \
+                               out always works, and a repeat deletes nothing"
             .to_owned(),
         Guard::OncePerToken => "a signed-in session revokes its own unrevoked token, so at most \
                                 one write per token it created (counted); not counted itself, so \

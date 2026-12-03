@@ -4,13 +4,14 @@
  * Every failure ends as one plain message in the form's alert region, never a raw code.
  */
 
-import type { Api, ApiError, Me, Result } from "../api/client";
-import { type Child, h } from "../dom";
+import type { Api, Me } from "../api/client";
+import { h } from "../dom";
 import { countDrafts } from "../editor/drafts";
 import { t } from "../i18n";
 import { icon } from "../icons";
 import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
-import { type Passkey, type Reauth, addPasskey, listPasskeys, removePasskey, signOut } from "./flows";
+import { type Passkey, addPasskey, listPasskeys, removePasskey, signOut, signOutOthers } from "./flows";
+import { reauthForm } from "./reauth";
 import { chars, field, message } from "./screens";
 import { mountTokens } from "./tokens";
 
@@ -60,134 +61,46 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
   })();
 }
 
-// --- re-authentication form, shared by adding and removing a passkey ---
+// --- other sessions ---
 
-type Kind = "add" | "remove";
-
-/** The one message for a failure, or undefined when nothing should be said (a dismissed prompt). */
-function explain(e: ApiError, kind: Kind): string | undefined {
-  switch (e.code) {
-    case "cancelled":
-      return undefined;
-    case "auth.invalid_credentials":
-      return t("admin.account.err_wrong_password");
-    case "auth.reauth_required":
-      return t("admin.account.err_reauth");
-    case "auth.locked":
-      return t("admin.auth.err_locked");
-    case "store.conflict":
-      return kind === "remove" ? t("admin.account.err_conflict") : message(e, true);
-    case "settings.origin_missing":
-      return t("admin.account.err_origin");
-    case "unsupported":
-      return t("admin.account.err_unsupported");
-    default:
-      return message(e, true);
-  }
-}
-
-interface FormOptions {
-  api: Api;
-  me: Me;
-  kind: Kind;
-  /** Makes element ids unique when two forms could be on the page. */
-  id: string;
-  cls: string;
-  /** Above the choice: a title, a hint, the name field. */
-  lead: Child[];
-  submit: string;
-  busy: string;
-  danger?: boolean;
-  /** A mistake to name before anything is sent. */
-  validate?: () => { text: string; at: HTMLInputElement } | undefined;
-  run: (how: Reauth) => Promise<Result<unknown>>;
-  done: () => void;
-  cancel: () => void;
-}
-
-/** A form asking the writer to prove it is them (password or passkey), then running the action. */
-function reauthForm(o: FormOptions): HTMLFormElement {
-  let how: "password" | "passkey" = "password";
-  const pw = field({ id: `${o.id}-password`, label: t("admin.auth.password"), type: "password", autocomplete: "current-password" });
-  const note = h("p", { class: "hint", hidden: true }, t("admin.account.confirm_passkey_hint"));
-  const choices = (["password", "passkey"] as const).map((v) =>
-    h(
-      "button",
-      {
-        type: "button",
-        "aria-pressed": String(v === how),
-        onclick: () => {
-          how = v;
-          for (const b of choices) b.setAttribute("aria-pressed", String(b === choices[v === "password" ? 0 : 1]));
-          pw.el.hidden = v !== "password";
-          note.hidden = v !== "passkey";
-          say(undefined);
-        },
-      },
-      v === "password" ? t("admin.account.confirm_password") : t("admin.account.confirm_passkey"),
-    ),
-  );
-  const label = h("div", { class: "label", id: `${o.id}-who` }, t("admin.account.confirm_who"));
-  const alert = h("div", { class: "auth-alert", role: "alert", tabindex: "-1" });
-  const cancel = h("button", { class: "btn", type: "button", onclick: o.cancel }, t("admin.common.cancel"));
-  const submit = h("button", { class: o.danger ? "btn danger" : "btn primary", type: "submit" }, o.submit);
-
-  const say = (text: string | undefined, invalid?: HTMLInputElement): void => {
-    alert.textContent = text ?? "";
-    invalid?.setAttribute("aria-invalid", "true");
-    if (text) alert.focus();
-  };
-
+/** The "Sessions" section: one button that ends every other session of this user, after a confirm. */
+function mountSessions(api: Api): HTMLElement {
+  const btn = h("button", { class: "btn", type: "button" }, t("admin.account.sessions_signout"));
   let busy = false;
-
-  async function go(): Promise<void> {
-    if (busy) return;
-    say(undefined);
-    const bad = o.validate?.();
-    if (bad) return say(bad.text, bad.at);
-    let proof: Reauth;
-    if (how === "passkey") proof = "passkey";
-    else {
-      if (!pw.input.value) return say(t("admin.account.err_password_empty"), pw.input);
-      proof = { password: pw.input.value, login: o.me.login };
-    }
-    busy = true;
-    form.setAttribute("aria-busy", "true");
-    submit.disabled = true;
-    cancel.disabled = true;
-    submit.textContent = o.busy;
-    const r = await o.run(proof);
-    busy = false;
-    form.setAttribute("aria-busy", "false");
-    submit.disabled = false;
-    cancel.disabled = false;
-    submit.textContent = o.submit;
-    if (r.ok) return o.done();
-    // Signed-in pages keep the strict CSP, which has no room for Turnstile's script: after
-    // too many wrong proofs the writer waits out the window, as when locked.
-    if (r.error.code === "auth.turnstile_required") return say(t("admin.auth.err_locked"));
-    const wrong = r.error.code === "auth.invalid_credentials" ? pw.input : undefined;
-    say(explain(r.error, o.kind), wrong);
-    wrong?.select();
-  }
-
-  pw.input.addEventListener("input", () => pw.input.removeAttribute("aria-invalid"));
-  const form = h(
-    "form",
-    {
-      class: o.cls,
-      novalidate: true,
-      onsubmit: (e: Event) => {
-        e.preventDefault();
-        void go();
-      },
-    },
-    ...o.lead,
-    h("div", { class: "reauth" }, label, h("div", { class: "reauth-seg" }, h("div", { class: "seg", role: "group", "aria-labelledby": `${o.id}-who` }, ...choices)), pw.el, note),
-    alert,
-    h("div", { class: "btn-row end" }, cancel, submit),
-  );
-  return form;
+  btn.addEventListener("click", () => {
+    const alert = h("div", { class: "auth-alert", role: "alert" });
+    const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
+    const go = h("button", { class: "btn danger", type: "button" }, t("admin.account.sessions_submit"));
+    go.addEventListener("click", () => {
+      if (busy) return;
+      busy = true;
+      btn.disabled = true;
+      alert.textContent = "";
+      cancel.disabled = true;
+      go.disabled = true;
+      go.textContent = t("admin.account.sessions_busy");
+      void signOutOthers(api).then((r) => {
+        busy = false;
+        btn.disabled = false;
+        cancel.disabled = false;
+        go.disabled = false;
+        go.textContent = t("admin.account.sessions_submit");
+        if (!r.ok) {
+          alert.textContent = message(r.error, false) ?? t("admin.auth.err_bad_response");
+          return;
+        }
+        closePop(false);
+        toast(r.value.ended > 0 ? t("admin.account.sessions_toast", { count: r.value.ended }) : t("admin.account.sessions_toast_none"));
+        btn.focus();
+      });
+    });
+    openPop(
+      btn,
+      h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, t("admin.account.sessions_title")), h("p", { class: "hint" }, t("admin.account.sessions_confirm_hint"))), alert, h("div", { class: "btn-row end" }, cancel, go)),
+      t("admin.account.sessions_signout"),
+    );
+  });
+  return h("section", { class: "sec", "aria-labelledby": "acct-sessions" }, h("h2", { id: "acct-sessions" }, t("admin.account.sessions")), h("p", { class: "hint" }, t("admin.account.sessions_hint")), h("div", { class: "btn-row" }, btn));
 }
 
 // --- the screen ---
@@ -328,6 +241,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
       list,
       addBox,
     ),
+    mountSessions(api),
     tokens,
   );
   void load();

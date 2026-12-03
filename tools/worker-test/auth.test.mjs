@@ -6,6 +6,7 @@
 // Node computes stretched passwords with node:crypto, like the browser would.
 import assert from "node:assert/strict";
 import {
+  createHmac,
   createHash, generateKeyPairSync, pbkdf2, pbkdf2Sync, randomBytes, sign as edSign, createSign,
 } from "node:crypto";
 import { createServer } from "node:http";
@@ -53,11 +54,15 @@ async function api(w, method, path, { body, cookie, origin, ip = "203.0.113.1", 
   }
   const res = await fetch(w.url + path, { method, headers: h, body: payload });
   const text = await res.text();
+  // A sign-in sets two cookies: the session one (`setCookie`) and the known-device one.
+  const cookies = res.headers.getSetCookie();
   return {
     status: res.status,
     text,
     json: text ? JSON.parse(text) : null,
-    setCookie: res.headers.get("set-cookie"),
+    setCookie: cookies.find((c) => c.startsWith(`${COOKIE}=`)) ?? null,
+    deviceCookie: cookies.find((c) => c.startsWith("__Host-plumblog_device=")) ?? null,
+    cookieCount: cookies.length,
     cache: res.headers.get("cache-control"),
   };
 }
@@ -79,7 +84,17 @@ const OWNER = { login: "Owner", slug: "owner", display_name: "The Owner", passwo
 const SITE_B = "site-seeded-2";
 const T = Date.now();
 const tok = () => b64u(randomBytes(32));
-const S = { wendy: tok(), expired: tok(), renew: tok(), dora: tok(), bob: tok() };
+const S = {
+  wendy: tok(),
+  wendy2: tok(),
+  wendy3: tok(),
+  expired: tok(),
+  renew: tok(),
+  old: tok(),
+  capped: tok(),
+  dora: tok(),
+  bob: tok(),
+};
 const INVITE_OWNER = "invite-owner-code";
 const INVITE_EXPIRED = "invite-expired-code";
 const TS_SITE_KEY = "1x00000000000000000000AA";
@@ -123,6 +138,10 @@ before(async () => {
       (${sq(sha256hex(S.wendy))}, 2, ${T}, ${T + 29 * DAY}),
       (${sq(sha256hex(S.expired))}, 1, ${T - 31 * DAY}, ${T - 1000}),
       (${sq(sha256hex(S.renew))}, 1, ${T - 20 * DAY}, ${T + 10 * DAY}),
+      (${sq(sha256hex(S.old))}, 1, ${T - 70 * DAY}, ${T + 5 * DAY}),
+      (${sq(sha256hex(S.capped))}, 1, ${T - 89 * DAY}, ${T + DAY}),
+      (${sq(sha256hex(S.wendy2))}, 2, ${T}, ${T + 29 * DAY}),
+      (${sq(sha256hex(S.wendy3))}, 2, ${T}, ${T + 29 * DAY}),
       (${sq(sha256hex(S.dora))}, 3, ${T}, ${T + 29 * DAY}),
       (${sq(sha256hex(S.bob))}, 1, ${T}, ${T + 29 * DAY});`,
     `INSERT INTO invites (code_hash, role, created_by, created_at, expires_at) VALUES
@@ -256,6 +275,21 @@ describe("fresh site", () => {
     const r = await login(fresh, SITE_A, "owner", OWNER.password, { cookie: ownerCookie });
     assert.equal(r.status, 200, r.text);
     assert.match(r.setCookie, freshCookie);
+    // And the known-device cookie, under the site's own key (made at the first sign-in).
+    assert.equal(r.cookieCount, 2);
+    assert.match(
+      r.deviceCookie,
+      /^__Host-plumblog_device=\d{13}\.[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=34560000$/,
+    );
+    const [key] = fresh.query("SELECT value_json FROM settings WHERE key = 'device_key'");
+    assert.match(JSON.parse(key.value_json), /^[A-Za-z0-9_-]{43}$/);
+    const [at, mac] = r.deviceCookie.split(";")[0].split("=")[1].split(".");
+    const want = createHmac("sha256", Buffer.from(JSON.parse(key.value_json), "base64url"))
+      .update(`plumblog-device:${at}`)
+      .digest("base64url");
+    assert.equal(mac, want, "HMAC-SHA256 of the issue time");
+    const failed = await api(fresh, "POST", "/api/auth/login", { body: { login: "owner", password: wrong() }, ip: "203.0.113.39" });
+    assert.equal(failed.deviceCookie, null, "a failed sign-in sets none");
     const next = tokenOf(r.setCookie);
     assert.notEqual(next, ownerCookie);
     const old = await api(fresh, "GET", "/api/auth/me", { cookie: ownerCookie });
@@ -543,6 +577,21 @@ describe("seeded site", () => {
     assert.equal((await api(seeded, "GET", "/api/auth/me", { cookie: S.bob })).setCookie, null);
   });
 
+  test("renewal never carries a session past 90 days from its sign-in", async () => {
+    const expiry = (s) => seeded.query(`SELECT expires_at FROM sessions WHERE token_hash = '${sha256hex(s)}'`)[0].expires_at;
+    // Signed in 70 days ago: renewed, but only up to day 90, not a full 30 days.
+    const r = await api(seeded, "GET", "/api/auth/me", { cookie: S.old });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(expiry(S.old), T - 70 * DAY + 90 * DAY);
+    const maxAge = Number(r.setCookie.match(/Max-Age=(\d+)$/)[1]);
+    assert.ok(maxAge <= 20 * 86_400 && maxAge > 19 * 86_400, `Max-Age ${maxAge}`);
+    // Signed in 89 days ago: at its cap, so no renewal at all; it ends tomorrow.
+    const c = await api(seeded, "GET", "/api/auth/me", { cookie: S.capped });
+    assert.equal(c.status, 200, c.text);
+    assert.equal(c.setCookie, null);
+    assert.equal(expiry(S.capped), T + DAY);
+  });
+
   test("expired session is unauthenticated and the cookie is cleared", async () => {
     const r = await api(seeded, "GET", "/api/auth/me", { cookie: S.expired });
     assertError(r, 401, "auth.unauthenticated");
@@ -620,6 +669,73 @@ describe("seeded site", () => {
     // Another address is not affected; shape errors are not counted.
     assertError(await api(seeded, "POST", "/api/auth/invite/accept", { body: { ...body, code: "x" }, ip: "192.0.2.51" }), 410, "invite.invalid");
     assert.equal(seeded.query("SELECT COUNT(*) AS n FROM users WHERE login = 'guess'")[0].n, 0);
+  });
+
+  test("sign out other sessions: ends the user's others, keeps this one and other users'", async () => {
+    const r = await api(seeded, "POST", "/api/auth/logout/others", { cookie: S.wendy3, ip: "192.0.2.60" });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, { ended: 2 });
+    assert.equal(r.setCookie, null, "this session is untouched");
+    for (const [s, status] of [[S.wendy, 401], [S.wendy2, 401], [S.wendy3, 200], [S.bob, 200]]) {
+      assert.equal((await api(seeded, "GET", "/api/auth/me", { cookie: s })).status, status);
+    }
+    assert.deepEqual((await api(seeded, "POST", "/api/auth/logout/others", { cookie: S.wendy3 })).json, { ended: 0 });
+    const [log] = seeded.query("SELECT detail FROM system_log WHERE kind = 'auth.sign_out' AND actor_id = 2 ORDER BY id DESC LIMIT 1");
+    assert.equal(log.detail, "other sessions\nended\t0");
+    assertError(await api(seeded, "POST", "/api/auth/logout/others"), 401, "auth.unauthenticated");
+    assertError(await api(seeded, "POST", "/api/auth/logout/others", { cookie: S.wendy3, origin: "https://evil.example" }), 403, "auth.forbidden");
+  });
+
+  test("failed anonymous sign-ins on a login never lock its signed-in user's re-auth", async () => {
+    // 20 failures on "wendy" from 20 addresses: her login is locked for anonymous sign-in.
+    for (let i = 0; i < 20; i++) {
+      const r = await api(seeded, "POST", "/api/auth/login", {
+        body: { login: "wendy", password: wrong(), turnstile_token: "pass" },
+        ip: `198.51.100.${10 + i}`,
+      });
+      assertError(r, 401, "auth.invalid_credentials");
+    }
+    const wendyPw = await stretch(SITE_B, "wendy", "wendy pass");
+    assertError(
+      await api(seeded, "POST", "/api/auth/login", { body: { login: "wendy", password: wendyPw, turnstile_token: "pass" }, ip: "198.51.100.99" }),
+      429,
+      "auth.locked",
+    );
+    // Her session still re-authenticates: its own key, reauth:<id>. Adding a passkey passes
+    // re-auth and fails only at the (absent) challenge.
+    assertError(
+      await api(seeded, "POST", "/api/auth/passkey/register/verify", {
+        cookie: S.wendy3,
+        body: { name: "k", client_data_json: b64u("{}"), attestation_object: b64u("x"), current_password: wendyPw },
+        ip: "192.0.2.62",
+      }),
+      400,
+      "auth.passkey_invalid",
+    );
+    const made = await api(seeded, "POST", "/api/auth/tokens", {
+      cookie: S.wendy3,
+      body: { name: "after the flood", scope: "read", current_password: wendyPw },
+      ip: "192.0.2.61",
+    });
+    assert.equal(made.status, 201, made.text);
+    const reauthKey = seeded.query(`SELECT count FROM login_failures WHERE key_hash = ${sq(sha256hex("reauth:2"))}`);
+    assert.deepEqual(reauthKey, [], "a success clears the re-auth key");
+    // And wrong guesses through a session lock that key, not the login: 5 from one address
+    // (Turnstile is on, so the 6th needs a token, which a signed-in page cannot show).
+    for (let i = 0; i < 5; i++) {
+      const r = await api(seeded, "POST", "/api/auth/tokens", {
+        cookie: S.wendy3,
+        body: { name: "guess", scope: "read", current_password: wrong() },
+        ip: `192.0.2.${70 + i}`,
+      });
+      assertError(r, 401, "auth.invalid_credentials");
+    }
+    assert.equal(seeded.query(`SELECT count FROM login_failures WHERE key_hash = ${sq(sha256hex("reauth:2"))}`)[0].count, 5);
+    assertError(
+      await api(seeded, "POST", "/api/auth/tokens", { cookie: S.wendy3, body: { name: "guess", scope: "read", current_password: wendyPw }, ip: "192.0.2.80" }),
+      403,
+      "auth.turnstile_required",
+    );
   });
 });
 

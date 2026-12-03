@@ -576,7 +576,8 @@ describe("passkeys, no configured origin", () => {
   });
 
   test("adding or removing a passkey re-authenticates: none 403, wrong password 401 and counted, password or own passkey ok", async () => {
-    const wesKey = sq(sha256hex("login:wes"));
+    // Re-auth counts on the user's own key (wes is user 4), never the login's.
+    const wesKey = sq(sha256hex("reauth:4"));
     const failures = () => plain.query(`SELECT count FROM login_failures WHERE key_hash = ${wesKey}`)[0]?.count ?? 0;
     const passkeys = () => count(plain, "SELECT COUNT(*) AS n FROM passkeys WHERE user_id = 4");
     const before = passkeys();

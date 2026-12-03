@@ -410,6 +410,45 @@ pub async fn sessions<S: Store>(db: &S) -> Check {
     )
 }
 
+/// "Sign out other sessions": all of the user's but the kept one go; other users' stay.
+pub async fn other_sessions<S: Store>(db: &S) -> Check {
+    let a = user(db, "alice").await?;
+    let b = user(db, "bob").await?;
+    ok(
+        "create_session",
+        db.create_session(session(b, "s5", 9000)).await,
+    )?;
+    for h in ["o1", "o2", "o3"] {
+        ok(
+            "create_session",
+            db.create_session(session(a, h, 9000)).await,
+        )?;
+    }
+    eq!(
+        "delete_other_sessions count",
+        ok(
+            "delete_other_sessions",
+            db.delete_other_sessions(a, "o2").await
+        )?,
+        2,
+    )?;
+    for (h, alive) in [("o1", false), ("o2", true), ("o3", false), ("s5", true)] {
+        eq!(
+            &format!("session {h} after delete_other_sessions"),
+            ok("find_session", db.find_session(h, 0).await)?.is_some(),
+            alive,
+        )?;
+    }
+    eq!(
+        "delete_other_sessions again",
+        ok(
+            "delete_other_sessions",
+            db.delete_other_sessions(a, "o2").await
+        )?,
+        0,
+    )
+}
+
 pub async fn passkeys<S: Store>(db: &S) -> Check {
     let a = user(db, "alice").await?;
     let missing = UserId(a.0 + 1000);
