@@ -82,6 +82,9 @@ trash = "Trash"
 tag_name = "#{name}"
 # The sidebar line (beside "All tags") and the Posts menu entry that open the series screen.
 manage_series = "Series"
+# The link to the public site (sidebar foot, account menu); the second is its accessible name and tooltip.
+view_blog = "View blog"
+view_blog_new_tab = "View blog (opens in a new tab)"
 
 [admin.role]
 owner = "Owner"
@@ -1227,7 +1230,11 @@ err_max = "Enter a number of {max} or less."
 err_step = "Use steps of {step}, counting from {from}."
 err_color = "Use a color code such as #8a2d6f."
 err_image = "Enter a whole picture number, or leave it empty."
-plugins_hint = "Turn plugins on or off. A plugin's own options are further down."
+plugins_hint = "Turn plugins on or off under Installed. Their options are under Options."
+tab_installed = "Installed"
+tab_options = "Options"
+plugin_options_none = "Nothing to set"
+plugin_options_none_hint = "None of the installed plugins has options to change."
 plugins_none = "No plugins installed"
 plugins_none_hint = "Plugins that come with the site appear here, ready to turn on."
 plugin_auto_off = "Switched off automatically after errors"
@@ -1573,8 +1580,8 @@ typewriter_off = "Typewriter scrolling off"
 preview_label = "Preview"
 preview_offline_title = "Preview needs a connection"
 preview_offline_hint = "Your writing is saved on this device. The preview comes back when you're online."
-preview_missing_title = "Preview is not available yet"
-preview_missing_hint = "It arrives with the posts API. Write mode shows the text close to how it will look."
+preview_error_title = "The preview could not be shown"
+preview_error_hint = "Your writing is safe. Try again in a moment, or keep writing and it tries again."
 
 [admin.editor.upload]
 sending = "Uploading {name}…"

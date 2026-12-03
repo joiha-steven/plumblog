@@ -1473,3 +1473,29 @@ pub async fn top_tags_ties<S: Store>(db: &S) -> Check {
     let want: Vec<String> = (3..=10).map(|n| format!("N{n:02}")).collect();
     eq!("ties", (names, more), (want, true))
 }
+
+/// `tags_by_ids`: the asked tags in any order, unknown ids skipped, none for none, at most
+/// `TAGS_BY_IDS_MAX` read.
+pub async fn tags_by_ids<S: Store>(db: &S) -> Check {
+    let a = ok("ensure a", db.ensure_tag("a", "A").await)?;
+    let b = ok("ensure b", db.ensure_tag("b", "B").await)?;
+    let mut got: Vec<TagId> = ok("tags_by_ids", db.tags_by_ids(&[b, TagId(999_999), a]).await)?
+        .iter()
+        .map(|t| t.id)
+        .collect();
+    got.sort_by_key(|t| t.0);
+    let mut want = vec![a, b];
+    want.sort_by_key(|t| t.0);
+    eq!("tags_by_ids", got, want)?;
+    eq!(
+        "tags_by_ids none",
+        ok("tags_by_ids", db.tags_by_ids(&[]).await)?.len(),
+        0
+    )?;
+    // Past the cap the rest is ignored: `b` beyond it is not read.
+    let mut long = vec![a; crate::TAGS_BY_IDS_MAX];
+    long.push(b);
+    let past = ok("tags_by_ids long", db.tags_by_ids(&long).await)?;
+    eq!("tags_by_ids cap", past.iter().any(|t| t.id == b), false)?;
+    Ok(())
+}

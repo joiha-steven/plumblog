@@ -312,6 +312,20 @@ impl TaxonomyStore for D1Store {
         }
     }
 
+    async fn tags_by_ids(&self, ids: &[TagId]) -> Result<Vec<Tag>> {
+        let ids = &ids[..ids.len().min(plumblog_store::TAGS_BY_IDS_MAX)];
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let marks = vec!["?"; ids.len()].join(",");
+        let s = self.stmt(
+            "tags_by_ids",
+            &format!("SELECT {TAG_COLS} FROM tags WHERE id IN ({marks})"),
+            &ids.iter().map(|i| bound(i.0)).collect::<Vec<_>>(),
+        )?;
+        self.rows(s).await?.iter_mut().map(read_tag).collect()
+    }
+
     // 1 query, bounded (see `reader_sql::top_tags`).
     async fn top_tags(&self) -> Result<(Vec<TagUse>, bool)> {
         let s = self.stmt("top_tags", &reader_sql::top_tags(), &[])?;

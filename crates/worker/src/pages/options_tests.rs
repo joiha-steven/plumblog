@@ -166,10 +166,7 @@ fn a_preview_is_the_post_page_with_the_site_theme_and_options() {
     let html = run(super::preview(
         SampleSource::get(),
         &Db(&db),
-        "B\u{e0}i <th\u{1ed1}ng>",
-        md,
-        "vi",
-        0,
+        draft("B\u{e0}i <th\u{1ed1}ng>", md, ""),
     ))
     .unwrap();
     assert!(html.contains("<html lang=\"vi\""), "the draft's language");
@@ -194,6 +191,74 @@ fn a_preview_is_the_post_page_with_the_site_theme_and_options() {
     assert!(
         html.contains("</html>"),
         "nothing after the last script is lost"
+    );
+}
+
+fn draft(title: &str, markdown: &str, excerpt: &str) -> super::Draft {
+    super::Draft {
+        title: title.to_owned(),
+        markdown: markdown.to_owned(),
+        lang: "vi".to_owned(),
+        excerpt: excerpt.to_owned(),
+        slug: String::new(),
+        is_page: false,
+        published_at: 0,
+        tags: Vec::new(),
+        cover: None,
+        series: None,
+        author: None,
+    }
+}
+
+#[test]
+fn a_preview_shows_the_post_settings_as_the_post_page_does() {
+    let db = MemoryStore::default();
+    let mut d = draft("T", "First paragraph with $x^2$.\n\nSecond.\n", "");
+    d.tags = vec![super::source::Tag {
+        id: plumblog_model::TagId(3),
+        slug: "rivers".to_owned(),
+        name: "Rivers".to_owned(),
+    }];
+    d.series = Some(super::source::PostSeries {
+        slug: "autumn".to_owned(),
+        title: "Autumn walks".to_owned(),
+        position: Some(2),
+    });
+    d.author = Some(super::source::PostAuthor {
+        slug: "wren".to_owned(),
+        name: "Wren Owner".to_owned(),
+    });
+    d.published_at = 1_700_000_000;
+    let html = run(super::preview(SampleSource::get(), &Db(&db), d)).unwrap();
+    assert!(html.contains(super::PREVIEW_MARK), "marked for the editor");
+    assert!(
+        html.contains("<head>") && html.find(super::PREVIEW_MARK) > html.find("<head>"),
+        "the mark is inside the head"
+    );
+    assert!(
+        html.contains("Rivers") && html.contains("/tag/rivers"),
+        "tags"
+    );
+    assert!(
+        html.contains("Autumn walks") && html.contains("(2)"),
+        "series and position"
+    );
+    assert!(html.contains("Wren Owner"), "author byline");
+    assert!(html.contains("2023-11-14"), "the post's own date");
+    // No excerpt written: the automatic one, math kept as its source, as the published page.
+    assert!(
+        html.contains("First paragraph with x^2. Second."),
+        "automatic excerpt"
+    );
+    let written = run(super::preview(
+        SampleSource::get(),
+        &Db(&db),
+        draft("T", "Body.\n", "Written by hand."),
+    ))
+    .unwrap();
+    assert!(
+        written.contains("Written by hand."),
+        "a written excerpt replaces it"
     );
 }
 

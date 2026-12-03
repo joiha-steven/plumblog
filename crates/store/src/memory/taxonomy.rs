@@ -170,6 +170,18 @@ impl TaxonomyStore for MemoryStore {
             .ok_or_else(|| not_found("tag", id.0))
     }
 
+    async fn tags_by_ids(&self, ids: &[TagId]) -> Result<Vec<Tag>> {
+        Ok(self.read(|s| {
+            // As SQL's `IN`: each tag once, however often it is asked for.
+            let mut ids: Vec<TagId> = ids.iter().take(crate::TAGS_BY_IDS_MAX).copied().collect();
+            ids.sort_by_key(|i| i.0);
+            ids.dedup();
+            ids.iter()
+                .filter_map(|id| s.tags.get(id).cloned())
+                .collect()
+        }))
+    }
+
     // Mirrors the D1 statement step by step, so both stores pick the same tags.
     async fn top_tags(&self) -> Result<(Vec<TagUse>, bool)> {
         Ok(self.read(|s| {
