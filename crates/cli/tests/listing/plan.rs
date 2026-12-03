@@ -457,7 +457,19 @@ fn multilang_default_seeks_four_times() {
         .collect::<Vec<_>>()
         .join("\n");
     assert_eq!(seeks, 4, "{detail}");
-    assert!(!detail.contains("TEMP B-TREE FOR ORDER BY"), "{detail}");
+    // SQLite 3.54 runs the view's UNION as a merge with a sort on each side; those sorts are of
+    // the few configured language codes, not of posts, so only sorts outside the view count.
+    let outside_view = match (
+        detail.find("CO-ROUTINE listing_langs"),
+        detail.find("SCAN listing_langs"),
+    ) {
+        (Some(a), Some(b)) if a < b => format!("{}{}", &detail[..a], &detail[b..]),
+        _ => detail.clone(),
+    };
+    assert!(
+        !outside_view.contains("TEMP B-TREE FOR ORDER BY"),
+        "{detail}"
+    );
     assert!(!detail.contains("SCAN posts"), "{detail}");
 }
 

@@ -12,6 +12,7 @@ mod limits;
 mod mark;
 mod media;
 mod pages;
+mod stats;
 mod subrequests;
 mod theme_runtime;
 mod webcrypto;

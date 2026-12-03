@@ -127,14 +127,15 @@ function getWithHost(path, host) {
 }
 
 test("an arbitrary Host header never reaches a public URL", async () => {
-  // Proof the Host arrives: redirects stay on the host the reader used.
-  const probe = await getWithHost("/page/1", "evil.test");
+  // Proof the Host arrives: redirects stay on the host the reader used. A .localhost name, since
+  // plain http to any other host is answered with a redirect to https first (edge.test.mjs).
+  const probe = await getWithHost("/page/1", "evil.localhost");
   assert.equal(probe.status, 301);
-  assert.match(probe.headers.location, /^http:\/\/evil\.test(:\d+)?\/$/);
+  assert.match(probe.headers.location, /^http:\/\/evil\.localhost(:\d+)?\/$/);
   for (const path of ["/", "/reading-on-screens", "/feed.xml", "/rss.xml", "/feed.json", "/sitemap.xml", "/robots.txt", "/llms.txt"]) {
-    const { status, body } = await getWithHost(path, "evil.test");
+    const { status, body } = await getWithHost(path, "evil.localhost");
     assert.equal(status, 200, path);
-    assert.ok(!body.includes("evil.test"), `${path} used the Host header`);
+    assert.ok(!body.includes("evil.localhost"), `${path} used the Host header`);
     assert.ok(body.includes(`${SITE}/`), path);
   }
 });

@@ -81,7 +81,7 @@ md-5 = { version = "0.11.0", default-features = false }
 # setup's SQL in real SQLite, so tests assert the rows the Worker reads; the Worker's tests
 # run EXPLAIN QUERY PLAN on the reader queries. Bundled: no system
 # SQLite, and FTS5 is compiled in. Never linked into `blog` or the Worker.
-rusqlite = { version = "0.39", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 # Pinned to the stub back end of `idna` (via `url`, only through `worker`): no Unicode tables, so
 # 48 KB gzip less in the wasm. Costs: a non-ASCII host is refused ("invalid international domain
 # name"; we ask for the `xn--` form), and `xn--` labels are accepted without the UTS 46 checks

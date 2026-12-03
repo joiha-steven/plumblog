@@ -191,9 +191,11 @@ export async function hit(req, url, env, { norm, isLangSearch }) {
   const ua = h.get("user-agent") ?? "";
   const site = h.get("sec-fetch-site");
   const origin = h.get("origin");
-  // `Origin: null` comes from a page sent with `Referrer-Policy: no-referrer`; trusted only when
-  // the browser also says same-origin.
-  if ((site !== null && site !== "same-origin") || (origin !== null && origin !== url.origin && !(origin === "null" && site === "same-origin")) || /__Host-plumblog_session=/.test(h.get("cookie")) ||
+  // Only what a browser sends from this site's own page: Sec-Fetch-Site: same-origin, or, from a
+  // browser too old to send it, this exact Origin. A client sending neither (curl, a script) is
+  // dropped. `Origin: null` comes from a page sent with `Referrer-Policy: no-referrer`; trusted
+  // only with same-origin.
+  if (!(site === "same-origin" ? [null, "null", url.origin].includes(origin) : site === null && origin === url.origin) || /__Host-plumblog_session=/.test(h.get("cookie")) ||
     BOTS.some((r) => r.test(ua)) || req.cf?.verifiedBotCategory) return bare();
   if (!env.STATS) return point(env), bare();
   // Off (or unknown, false): nothing written and no salt work, so a forged hit costs a site
