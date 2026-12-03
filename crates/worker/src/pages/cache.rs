@@ -88,6 +88,12 @@ pub struct Stored {
     pub cf_ray: Option<String>,
 }
 
+/// Header that keeps a stored copy's intended `Cache-Control`. Cloudflare answers Cache API
+/// matches with the zone's Browser Cache TTL in `Cache-Control` (4 h on the demo, so readers
+/// kept stale posts), so a hit restores this value and drops the header. entry.mjs does the
+/// same for the copies and hits it handles.
+pub const INTENDED: &str = "x-plumblog-cache-control";
+
 pub enum Lookup {
     Hit(Response),
     Miss,
@@ -122,15 +128,19 @@ pub async fn get(key: &str) -> Lookup {
     }
 }
 
-/// Cached responses keep the headers of the render that stored them; mark this one a hit and
-/// drop the stored render timing, which no longer describes this request. The body stays the
-/// cache's stream: reading it into wasm and copying it back cost CPU on every hit.
+/// Cached responses keep the headers of the render that stored them; mark this one a hit, put
+/// back the intended `Cache-Control` ([`INTENDED`]) and drop the stored render timing, which
+/// no longer describes this request. The body stays the cache's stream: reading it into wasm
+/// and copying it back cost CPU on every hit.
 fn relabel(cached: Response) -> worker::Result<Response> {
     let headers = Headers::new();
     for (k, v) in cached.headers() {
-        if k != "x-plumblog-cache" && k != "server-timing" {
+        if k != "x-plumblog-cache" && k != "server-timing" && k != INTENDED {
             headers.set(&k, &v)?;
         }
+    }
+    if let Some(cc) = cached.headers().get(INTENDED)? {
+        headers.set("cache-control", &cc)?;
     }
     headers.set("x-plumblog-cache", "hit")?;
     Ok(cached.with_headers(headers))
@@ -146,6 +156,13 @@ static MARKED: AtomicBool = AtomicBool::new(false);
 /// was not stored without sleeping.
 pub fn put_later(ctx: &Context, env: &Env, key: String, resp: Response, stored: Option<Stored>) {
     let env = env.clone();
+    let resp = match remember_cache_control(resp) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            console_warn!("pages: cache copy not built (page still served): {e}");
+            None
+        }
+    };
     ctx.wait_until(async move {
         if let Some(mut s) = stored {
             // Moved, not cloned: it can be 1 MiB, and only the put needs it.
@@ -170,10 +187,24 @@ pub fn put_later(ctx: &Context, env: &Env, key: String, resp: Response, stored: 
                 }
             }
         }
+        let Some(resp) = resp else { return };
         if let Err(e) = Cache::default().put(key.as_str(), resp).await {
             console_warn!("pages: cache store failed (page still served): {e}");
         }
     });
+}
+
+/// `resp` with its `Cache-Control` also under [`INTENDED`], for the Cache API copy.
+fn remember_cache_control(resp: Response) -> worker::Result<Response> {
+    let Some(cc) = resp.headers().get("cache-control")? else {
+        return Ok(resp);
+    };
+    let headers = Headers::new();
+    for (k, v) in resp.headers() {
+        headers.set(&k, &v)?;
+    }
+    headers.set(INTENDED, &cc)?;
+    Ok(resp.with_headers(headers))
 }
 
 /// Writes [`seen_key`] for `id` unless it exists (one conditional put): the first upload
