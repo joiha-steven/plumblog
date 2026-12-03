@@ -14,6 +14,14 @@ for (const k of ["document", "location", "history", "Node", "HTMLElement", "requ
   Object.defineProperty(globalThis, k, { value: win[k], configurable: true, writable: true });
 }
 
+// The screen's minute timer must not keep this process alive.
+const setIntervalReal = globalThis.setInterval;
+globalThis.setInterval = (f, ms) => {
+  const timer = setIntervalReal(f, ms);
+  timer.unref?.();
+  return timer;
+};
+
 const root = new URL("../../", import.meta.url);
 const { SHAPES, ...rest } = gen;
 const lists = Object.fromEntries(Object.entries(rest).filter(([, v]) => Array.isArray(v)));
@@ -63,34 +71,44 @@ const ymd = (ms) => new Date(ms).toISOString().slice(0, 10);
 const totals = (o = {}) => ({ visitors: 120, views: 200, depth_views: 150, reached_25: 120, reached_50: 90, reached_75: 60, reached_100: 45, engaged_ms_median: 125_000, ...o });
 const bucket = (key, views) => ({ key, views, visitors: views - 1 });
 const breakdowns = () => ({
-  channel: [bucket("search", 80), bucket("direct", 40)], ref: [bucket("www.google.com", 50), bucket("(other)", 5)], utm_source: [], utm_medium: [], utm_campaign: [bucket("launch", 9)],
+  channel: [bucket("search", 80), bucket("direct", 40)], ref: [bucket("www.google.com", 50), { key: "(other)", views: 5, visitors: null }], utm_source: [], utm_medium: [], utm_campaign: [bucket("launch", 9)],
   country: [bucket("VN", 70)], device: [bucket("phone", 60)], os: [], browser: [], lang: [], search: [bucket("rss", 3)], search_zero: [], feed: [{ key: "Feedly", fetches: 12, subscribers: 30 }],
 });
-const days = () => [{ day: ymd(Date.now() - DAY), visitors: 50, views: 80, final: true }, { day: ymd(Date.now()), visitors: 30, views: 40, final: false }];
+const days = () => [7, 6, 5, 4, 3, 2, 1].map((n) => ({ day: ymd(Date.now() - n * DAY), visitors: 50, views: 80, final: true }));
+const todayRow = () => ({ day: ymd(Date.now()), visitors: 30, views: 40, final: false });
+/** What the today-only read answers: one open day and the readers of the last 5 minutes. */
+const todayReport = (o = {}) => report({ days: [todayRow()], totals: totals({ visitors: 30, views: 40 }), posts: [], live: { visitors_5m: 3 }, estimate: true, ...o });
 const report = (o = {}) => ({
   plugin_on: true, connected: true, from: ymd(Date.now() - 6 * DAY), to: ymd(Date.now()), prev_from: ymd(Date.now() - 13 * DAY), prev_to: ymd(Date.now() - 7 * DAY),
   totals: totals(), prev_totals: totals({ visitors: 100, views: 250, reached_100: 30, engaged_ms_median: 100_000 }), days: days(),
   posts: [{ id: 7, title: "Seven", views: 90, visitors: 60, depth_views: 80, reached_100: 40 }, { id: 8, title: null, views: 20, visitors: 15, depth_views: 0, reached_100: 0 }],
-  breakdowns: breakdowns(), live: { visitors_5m: 3 }, approximate: false, estimate: true, pending_days: [], unrecorded_days: [], error: null, ...o,
+  breakdowns: breakdowns(), live: null, approximate: false, estimate: false, pending_days: [], unrecorded_days: [], error: null, ...o,
 });
 const postReport = (o = {}) => ({
   plugin_on: true, connected: true, from: ymd(Date.now() - 6 * DAY), to: ymd(Date.now()), prev_from: ymd(Date.now() - 13 * DAY), prev_to: ymd(Date.now() - 7 * DAY),
   post: { id: 7, title: "Seven" }, totals: totals(), prev_totals: totals(), days: days(), breakdowns: { channel: [bucket("search", 80)], ref: [], country: [], device: [] },
-  detail_since: ymd(Date.now() - 30 * DAY), approximate: false, estimate: true, pending_days: [], unrecorded_days: [], error: null, ...o,
+  detail_since: ymd(Date.now() - 30 * DAY), approximate: false, estimate: false, pending_days: [], unrecorded_days: [], error: null, ...o,
 });
 
-const fakeApi = (answer) => {
+/** Answers the range read with `answer` and the today-only read (from = to) with `today`; a function answers by path. */
+const fakeApi = (answer, today = ok(todayReport())) => {
   const paths = [];
-  return { paths, call: async (method, path) => (paths.push(path), typeof answer === "function" ? answer(path) : answer) };
+  const call = async (method, path) => {
+    paths.push(path);
+    const q = new URLSearchParams(path.split("?")[1]);
+    if (q.get("from") === q.get("to")) return typeof today === "function" ? today(path) : today;
+    return typeof answer === "function" ? answer(path) : answer;
+  };
+  return { paths, call };
 };
 const ok = (value) => ({ ok: true, value });
 
-function mount(api, { url = "/admin/stats", owner = true, post } = {}) {
+function mount(api, { url = "/admin/stats", owner = true, post, every } = {}) {
   history.replaceState(null, "", url);
   document.body.replaceChildren();
   const box = document.createElement("div");
   document.body.append(box);
-  m.screen.mountStats(box, api, { owner, post });
+  m.screen.mountStats(box, api, { owner, post, every });
   return box;
 }
 const mockApi = (qs = "") => m.mock.mockApi(new URLSearchParams(qs));
@@ -142,20 +160,26 @@ function ok_(r) {
 
 // --- the screen ---
 
-test("totals and the change against the days before render; the range is asked as UTC days", async () => {
+test("totals and the change against the days before render; the range ends yesterday and today is a separate read", async () => {
   const api = fakeApi(ok(report()));
   const box = mount(api);
   await wait();
-  assert.equal(api.paths.length, 1);
-  assert.match(api.paths[0], /^\/api\/v1\/stats\?from=\d{4}-\d\d-\d\d&to=\d{4}-\d\d-\d\d$/);
-  const cards = [...box.querySelectorAll(".st-card")].map(text);
-  assert.equal(cards.length, 4);
-  assert.match(cards[0], /Visitors 120 .*\+20% vs the days before/);
-  assert.match(cards[1], /Views 200 .*\u221220% vs the days before/);
-  assert.match(cards[2], /Read to the end 30% .*\+10 pts vs the days before/, "45 of 150 now, 30 of 150 before");
-  assert.match(cards[3], /Reading time 2 min 5 s .*\+25% vs the days before/);
-  assert.ok(text(box).includes("Changes compare with the 7 days before"));
+  assert.equal(api.paths.length, 2, "the complete days, and today");
+  const [main, today] = api.paths;
+  assert.equal(main, m.query.statsPath("7d", Date.now() - DAY));
+  assert.equal(today, m.query.todayPath(Date.now()));
+  assert.ok(main.endsWith(`to=${ymd(Date.now() - DAY)}`), "no incomplete day in the totals");
+  const figs = [...box.querySelectorAll(".st-fig")].map(text);
+  assert.equal(figs.length, 4);
+  assert.match(figs[0], /Visitors 120 .*\+20% vs the days before/);
+  assert.match(figs[1], /Views 200 .*\u221220% vs the days before/);
+  assert.match(figs[2], /Read to the end 30% .*\+10 pts vs the days before/, "45 of 150 now, 30 of 150 before");
+  assert.match(figs[3], /Reading time 2 min 5 s .*\+25% vs the days before/);
+  assert.equal(box.querySelector(".st-fig").closest("[class*=card]"), null, "plain figures, not boxes");
+  assert.ok(text(box).includes("Totals and changes count complete days: 7 days,"), text(box));
   assert.ok(text(box).includes("3 readers in the last 5 minutes"), "the live count");
+  assert.ok(/Days run on UTC; today started at \S+/.test(text(box)), "UTC said once, with the local time");
+  assert.ok(text(box).includes("Today so far: 40 views from 30 readers"));
 });
 
 test("range keys: the chosen one is pressed and picking one moves the URL", async () => {
@@ -170,20 +194,22 @@ test("range keys: the chosen one is pressed and picking one moves the URL", asyn
   assert.equal(location.pathname + location.search, "/admin/stats", "7 days is the default: no query");
 });
 
-test("honest labels: estimate, approximate, depth measured, pending and unrecorded days, a failed live read", async () => {
+test("honest labels: today, approximate, depth measured, pending and unrecorded days, a failed live read", async () => {
   const day = ymd(Date.now() - 2 * DAY);
-  const box = mount(fakeApi(ok(report({ approximate: true, pending_days: [day, ymd(Date.now() - DAY)], unrecorded_days: [day], error: "stats.sql_failed" }))));
+  const box = mount(fakeApi(ok(report({ approximate: true, pending_days: [day], unrecorded_days: [day], error: "stats.sql_failed" }))));
   await wait();
   const t = text(box);
-  assert.ok(t.includes("Today's figures are an estimate"));
+  assert.ok(t.includes("Today so far") && t.includes("not in the totals"));
   assert.ok(t.includes("approximate"));
   assert.ok(t.includes("measured for 75% of views"), "150 of 200");
-  assert.ok(t.includes("2 days are not summarised yet"));
+  assert.ok(t.includes("1 day is not summarised yet"));
   assert.ok(t.includes("1 day has no record"));
   assert.ok(t.includes("stats.sql_failed"));
-  const quiet = mount(fakeApi(ok(report({ estimate: false }))));
+  const noToday = mount(fakeApi(ok(report()), { ok: false, error: { code: "internal", status: 500 } }));
   await wait();
-  assert.ok(!text(quiet).includes("Today's figures"), "no estimate note for a range of finished days");
+  assert.ok(!text(noToday).includes("Today so far"), "no today line when today could not be read");
+  assert.ok(text(noToday).includes("internal"), "and it says so");
+  assert.equal(noToday.querySelector(".st-live").hidden, true);
 });
 
 test("top posts open the post's page; a deleted post is named and has no link", async () => {
@@ -228,20 +254,41 @@ test("charts have text beside them: a table of days for screen readers, tables f
   const box = mount(fakeApi(ok(report())));
   await wait();
   const bars = box.querySelector(".st-days");
-  assert.equal(bars.getAttribute("aria-hidden"), "true");
-  assert.equal(bars.children.length, 2);
+  assert.equal(bars.children.length, 8, "seven complete days and today");
+  assert.equal(bars.getAttribute("tabindex"), "0", "the chart is one focus stop");
   const table = box.querySelector("#st-days").parentElement.querySelector(".sr table");
   assert.ok(table.querySelector("caption"), "a caption");
   const rows = [...table.querySelectorAll("tbody tr")].map(text);
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 8);
   assert.ok(rows[0].includes("80") && rows[0].includes("50"));
-  assert.ok(rows[1].includes("estimate, final tomorrow"), "today is marked in the text too");
-  assert.ok(bars.children[1].classList.contains("open") && !bars.children[0].classList.contains("open"));
+  assert.ok(rows[7].includes("estimate, final tomorrow") && rows[7].includes("40"), "today is marked in the text too");
+  assert.ok(bars.children[7].classList.contains("open") && !bars.children[0].classList.contains("open"));
+  assert.ok(text(box).includes("Dashed bar: today (estimate)"), "a legend line, so today is not told by colour alone");
   for (const id of ["channel", "ref", "utm_campaign", "country", "device", "search", "feed"]) {
     const sec = box.querySelector(`#st-b-${id}`).parentElement;
     assert.ok(sec.querySelector("table th[scope=col]"), `${id} has column headers`);
   }
   assert.ok(text(box.querySelector("#st-b-search_zero").parentElement).includes("Nothing in this range"));
+});
+
+test("the chart is read with the keyboard: arrows walk the days and the readout says each in words", async () => {
+  const box = mount(fakeApi(ok(report())));
+  await wait();
+  const chart = box.querySelector(".st-days");
+  const readout = box.querySelector(".st-readout");
+  assert.equal(readout.getAttribute("aria-live"), "polite");
+  const press = (key) => chart.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  press("ArrowLeft");
+  assert.ok(text(readout).includes("40 views, 30 readers") && text(readout).includes("estimate"), "the last day is today");
+  press("ArrowLeft");
+  assert.ok(text(readout).includes("80 views, 50 readers") && !text(readout).includes("estimate"));
+  press("Home");
+  assert.ok(chart.children[0].classList.contains("read"));
+  press("End");
+  assert.ok(chart.children[7].classList.contains("read") && !chart.children[0].classList.contains("read"));
+  chart.children[2].dispatchEvent(new win.Event("pointerenter"));
+  assert.ok(chart.children[2].classList.contains("read"), "hovering a bar reads it too");
+  assert.ok(text(readout).includes("80 views"));
 });
 
 test("a bucket's key is said in words: channel, country, the rest row", async () => {
@@ -263,7 +310,7 @@ test("plugin off: one plain line and a link to Plugins for the owner; a writer g
   await wait();
   assert.ok(text(owner).includes("Stats is switched off"));
   assert.equal(owner.querySelector("a.btn").getAttribute("href"), "/admin/settings/plugins");
-  assert.equal(owner.querySelector(".st-card"), null);
+  assert.equal(owner.querySelector(".st-fig"), null);
   const writer = mount(fakeApi(ok(off)), { owner: false });
   await wait();
   assert.ok(text(writer).includes("The site owner can turn it on"));
@@ -282,21 +329,136 @@ test("token missing: the one step left is the command; a writer is told to ask t
   assert.equal(writer.querySelector("code"), null);
 });
 
-test("nothing counted yet: a plain empty state, no zero cards", async () => {
-  const none = report({ totals: totals({ visitors: 0, views: 0, depth_views: 0, reached_25: 0, reached_50: 0, reached_75: 0, reached_100: 0, engaged_ms_median: null }), days: days().map((d) => ({ ...d, views: 0, visitors: 0 })), posts: [], live: null });
-  const box = mount(fakeApi(ok(none)));
+test("nothing in either period: the controls stay; the empty state only at the widest range", async () => {
+  const zero = totals({ visitors: 0, views: 0, depth_views: 0, reached_25: 0, reached_50: 0, reached_75: 0, reached_100: 0, engaged_ms_median: null });
+  const none = report({ totals: zero, prev_totals: zero, days: days().map((d) => ({ ...d, views: 0, visitors: 0 })), posts: [] });
+  const quiet = fakeApi(ok(none), ok(todayReport({ days: [{ ...todayRow(), views: 0, visitors: 0 }], live: null })));
+  const week = mount(quiet);
   await wait();
-  assert.ok(text(box).includes("No visits counted yet"));
-  assert.equal(box.querySelector(".st-card"), null);
+  assert.ok(week.querySelector(".seg") && text(week).includes("Nothing in this range"), "a picker and one line");
+  assert.equal(week.querySelector(".st-fig"), null, "no zero figures");
+  assert.equal(text(week).includes("No visits counted yet"), false, "a longer range may have views");
+  const wide = mount(fakeApi(ok(none), ok(todayReport({ days: [{ ...todayRow(), views: 0, visitors: 0 }], live: null }))), { url: "/admin/stats?range=90d" });
+  await wait();
+  assert.ok(text(wide).includes("No visits counted yet") && wide.querySelector(".seg"), "nothing in 90 days: the empty state, picker still there");
+});
+
+test("a quiet week after a busy one is not the empty state: the figures show their drop", async () => {
+  const zero = totals({ visitors: 0, views: 0, depth_views: 0, reached_25: 0, reached_50: 0, reached_75: 0, reached_100: 0, engaged_ms_median: null });
+  const box = mount(fakeApi(ok(report({ totals: zero, prev_totals: totals(), days: days().map((d) => ({ ...d, views: 0, visitors: 0 })) }))), { url: "/admin/stats?range=30d" });
+  await wait();
+  assert.equal(text(box).includes("No visits counted yet"), false);
+  assert.match(text(box.querySelector(".st-fig")), /Visitors 0 .*\u2212100% vs the days before/);
+  assert.ok(box.querySelector(".seg"));
+});
+
+test("like with like: at 00:30 UTC with flat traffic the figures say no change", async () => {
+  const realNow = Date.now;
+  const at = Date.UTC(2026, 11, 4, 0, 30);
+  Date.now = () => at;
+  try {
+    const day = (n) => ymd(at - n * DAY);
+    // Yesterday is not summarised yet (the nightly run is at 00:20 to 01:29): the API leaves it out of the totals.
+    const answer = (path) => {
+      const q = new URLSearchParams(path.split("?")[1]);
+      const from = Date.parse(q.get("from"));
+      const to = Date.parse(q.get("to"));
+      const n = (to - from) / DAY + 1;
+      const rows = Array.from({ length: n }, (_, i) => ({ day: ymd(from + i * DAY), visitors: 70, views: 100, final: true }));
+      const pending = q.get("to") === day(1) ? [day(1)] : [];
+      const counted = rows.filter((r) => !pending.includes(r.day)).length;
+      const sum = (k) => totals({ views: 100 * k, visitors: 70 * k });
+      return ok(report({ from: q.get("from"), to: q.get("to"), days: rows, totals: sum(counted), prev_totals: sum(n), pending_days: pending, estimate: false }));
+    };
+    const api = fakeApi(answer);
+    const box = mount(api);
+    await wait();
+    assert.equal(api.paths.filter((p) => !(new URLSearchParams(p.split("?")[1]).get("from") === new URLSearchParams(p.split("?")[1]).get("to"))).length, 2, "asked again, ending before the day still pending");
+    const figs = [...box.querySelectorAll(".st-fig")].map(text);
+    assert.match(figs[1], /Views 700 .*No change vs the days before/, figs[1]);
+    assert.match(figs[0], /Visitors 490 .*No change/);
+    assert.ok(text(box).includes(`${m.query.dayLabel(day(7), "en")} to ${m.query.dayLabel(day(2), "en")}`) || text(box).includes("7 days"), "the line names the complete days");
+    assert.ok(text(box).includes("1 day is not summarised yet"), "and says what was left out");
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("the back link keeps the range", async () => {
+  const box = mount(fakeApi(ok(postReport())), { url: "/admin/stats/posts/7?range=30d", post: 7 });
+  await wait();
+  assert.equal(box.querySelector(".st-post a").getAttribute("href"), "/admin/stats?range=30d");
+  const gone = mount(fakeApi({ ok: false, error: { code: "post.not_found", status: 404 } }), { url: "/admin/stats/posts/99?range=90d", post: 99 });
+  await wait();
+  assert.equal(gone.querySelector("a.btn").getAttribute("href"), "/admin/stats?range=90d");
+});
+
+test("the live count asks again every minute, announces only a change, and stops when the screen has left", async () => {
+  let readers = 3;
+  const api = fakeApi(ok(report()), () => ok(todayReport({ live: { visitors_5m: readers } })));
+  const box = mount(api, { every: 25 });
+  await wait();
+  const live = box.querySelector(".st-live");
+  assert.equal(live.getAttribute("aria-live"), "polite");
+  assert.ok(text(live).includes("3 readers"));
+  const text0 = live.lastChild;
+  const before = api.paths.length;
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(api.paths.length > before, "asked again");
+  assert.equal(live.lastChild, text0, "the same number writes nothing, so nothing is announced");
+  readers = 5;
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(text(live).includes("5 readers"), "a new number shows");
+  document.body.replaceChildren();
+  await new Promise((r) => setTimeout(r, 80));
+  const after = api.paths.length;
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(api.paths.length, after, "no timer left behind once the screen is gone");
+});
+
+test("the live count does not ask while the tab is hidden or the browser is offline", async () => {
+  const api = fakeApi(ok(report()));
+  const box = mount(api, { every: 25 });
+  await wait();
+  const n = api.paths.length;
+  Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(api.paths.length, n, "hidden: no request");
+  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(api.paths.length, n, "offline: no request");
+  Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+  document.body.replaceChildren();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(box);
+});
+
+test("a row whose readers are not counted separately says so in words, with a note", async () => {
+  const box = mount(fakeApi(ok(report())));
+  await wait();
+  const row = [...box.querySelectorAll("#st-b-ref ~ div tbody tr, #st-b-ref + .st-list tbody tr")].map(text).find((r) => r.includes("Everything else"));
+  assert.ok(row.includes("not counted separately"), row);
+  assert.ok(text(box.querySelector("#st-b-ref").parentElement).includes("means readers are not counted separately"));
+  assert.ok(!text(box.querySelector("#st-b-channel").parentElement).includes("not counted separately"), "no note where every row has readers");
+});
+
+test("every live post row is the same kind of link; only a deleted post is plain text", async () => {
+  const box = mount(fakeApi(ok(report({ posts: [{ id: 1, title: "Short", views: 5, visitors: 4, depth_views: 4, reached_100: 1 }, { id: 2, title: "A very long post title ".repeat(8), views: 4, visitors: 3, depth_views: 3, reached_100: 1 }, { id: 3, title: null, views: 1, visitors: 1, depth_views: 0, reached_100: 0 }] }))));
+  await wait();
+  const links = [...box.querySelectorAll("#st-posts ~ table tbody a")];
+  assert.equal(links.length, 2);
+  for (const a of links) assert.ok(a.classList.contains("st-link") && a.firstChild.tagName === "SPAN", "the text node the underline is drawn on is the span");
+  assert.equal(box.querySelectorAll("#st-posts ~ table tbody .st-gone").length, 1);
 });
 
 test("loading, then an error with Try again, then offline", async () => {
   const a = fakeApi(ok(report()));
-  let release;
-  a.call = (method, path) => new Promise((r) => (release = () => r(ok(report()))));
+  const waiting = [];
+  a.call = (method, path) => new Promise((r) => waiting.push(() => r(ok(path.includes("posts") ? postReport() : new URLSearchParams(path.split("?")[1]).get("from") === new URLSearchParams(path.split("?")[1]).get("to") ? ok(todayReport()).value : report()))));
   const box = mount(a);
   assert.ok(box.querySelector('[aria-busy="true"]'), "loading rows while the answer is on its way");
-  release();
+  waiting.forEach((f) => f());
   await wait();
   assert.equal(box.querySelector('[aria-busy="true"]'), null);
 
@@ -307,7 +469,7 @@ test("loading, then an error with Try again, then offline", async () => {
   assert.ok(failed.querySelector("[role=alert]") && text(failed).includes("internal"), "the code is in the plain message");
   [...failed.querySelectorAll("button")].find((b) => text(b) === "Try again").click();
   await wait();
-  assert.ok(failed.querySelector(".st-card"), "after Try again the numbers show");
+  assert.ok(failed.querySelector(".st-fig"), "after Try again the numbers show");
 
   const offline = mount(fakeApi({ ok: false, error: { code: "network", status: 0 } }));
   await wait();
@@ -316,23 +478,28 @@ test("loading, then an error with Try again, then offline", async () => {
 
 test("every state is reachable in the mock, for an owner and a writer", async () => {
   const states = {
-    "": (b) => b.querySelector(".st-card"),
+    "": (b) => b.querySelector(".st-fig"),
     "stats=off": (b) => text(b).includes("Stats is switched off"),
     "stats=unconnected": (b) => text(b).includes("One step left"),
-    "stats=empty": (b) => text(b).includes("No visits counted yet"),
-    "mock=empty": (b) => text(b).includes("No visits counted yet"),
+    "stats=empty": (b) => text(b).includes("Nothing in this range") && b.querySelector(".seg"),
+    "stats=empty&range=90d": (b) => text(b).includes("No visits counted yet") && b.querySelector(".seg"),
+    "mock=empty": (b) => text(b).includes("Nothing in this range"),
+    "stats=quiet": (b) => text(b).includes("Nothing in this range"),
+    "stats=quiet&range=90d": (b) => b.querySelector(".st-fig"),
     "stats=error": (b) => b.querySelector("[role=alert]"),
     "mock=error": (b) => b.querySelector("[role=alert]"),
     "stats=offline": (b) => text(b).includes("Can't reach the blog"),
     "mock=offline": (b) => text(b).includes("Can't reach the blog"),
     "stats=approx": (b) => text(b).includes("approximate"),
     "stats=gaps": (b) => text(b).includes("not summarised yet") && text(b).includes("no record"),
-    "role=writer": (b) => b.querySelector(".st-card"),
+    "role=writer": (b) => b.querySelector(".st-fig"),
   };
   for (const [qs, shown] of Object.entries(states)) {
-    const box = mount(mockApi(qs), { owner: !qs.includes("writer") });
+    const box = mount(mockApi(qs), { owner: !qs.includes("writer"), url: qs.includes("range=90d") ? "/admin/stats?range=90d" : "/admin/stats" });
     await wait();
-    assert.ok(shown(box), `state ${qs || "default"}`);
+    // The mock answers after 250 ms, and "gaps" asks twice in a row.
+    await new Promise((r) => setTimeout(r, 400));
+    assert.ok(shown(box), `state ${qs || "default"}: ${text(box).slice(0, 600)}`);
   }
   const loading = mount(mockApi("stats=loading"));
   await wait();

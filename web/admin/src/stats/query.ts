@@ -13,12 +13,28 @@ export const rangeOf = (search: string): Range => RANGES.find((r) => r === new U
 /** A UTC day as the API names it, `YYYY-MM-DD`. The API counts days in UTC and refuses a `to` after its today. */
 export const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
-/** The site report, or one post's, for the last `range` days ending today (UTC). */
+const DAY_MS = 86_400_000;
+
+/** The site report, or one post's, for the last `range` days ending on the UTC day of `now`. */
 export function statsPath(range: Range, now: number, post?: number): string {
   const to = dayOf(now);
   const from = dayOf(now - (DAYS[range] - 1) * 86_400_000);
   return `/api/v1/stats${post === undefined ? "" : `/posts/${post}`}?from=${from}&to=${to}`;
 }
+
+/** Today alone (UTC): its estimate and, on the site report, the readers of the last 5 minutes. */
+export const todayPath = (now: number, post?: number): string => `/api/v1/stats${post === undefined ? "" : `/posts/${post}`}?from=${dayOf(now)}&to=${dayOf(now)}`;
+
+/** How many of the newest finished days (yesterday backwards) the nightly summary has not reached: the totals leave them out, so the range must end before them to compare like with like. */
+export function pendingTail(pending: readonly string[], now: number): number {
+  let n = 0;
+  while (pending.includes(dayOf(now - (n + 1) * DAY_MS))) n++;
+  return n;
+}
+
+/** When the UTC day of `now` began, as a time in the reader's zone. */
+export const utcDayStart = (now: number, lang: string): string =>
+  new Intl.DateTimeFormat(lang, { hour: "numeric", minute: "2-digit" }).format(Date.parse(`${dayOf(now)}T00:00:00Z`));
 
 /** Whole percent of `part` in `whole`, or null when nothing was measured. */
 export const share = (part: number, whole: number): number | null => (whole > 0 ? Math.round((part / whole) * 100) : null);
@@ -51,5 +67,5 @@ export function minSec(ms: number): { m: number; s: number } {
 export const dayLabel = (day: string, lang: string, long = false): string =>
   new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", ...(long ? { weekday: "short" } : {}), timeZone: "UTC" }).format(Date.parse(`${day}T00:00:00Z`));
 
-/** True when no visit was counted in the range or before it. */
-export const nothingCounted = (sum: StatsTotals, posts: readonly unknown[]): boolean => sum.views === 0 && sum.visitors === 0 && posts.length === 0;
+/** True when no view and no reader was counted in these totals. */
+export const noneCounted = (sum: StatsTotals): boolean => sum.views === 0 && sum.visitors === 0;

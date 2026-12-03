@@ -5,21 +5,23 @@
  * Every chart has its numbers beside it as text or a table, so none is only a picture.
  */
 
-import type { Api, ApiError } from "../api/client";
-import type { StatsBucket, StatsFeed, StatsPostReport, StatsReport, StatsTotals } from "../api/model.gen";
+import type { Api, ApiError, Result } from "../api/client";
+import type { StatsBucket, StatsDay, StatsFeed, StatsPostReport, StatsReport, StatsTotals } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { icon } from "../icons";
 import { lang, num, t } from "../i18n";
 import { HREF, go, statsPostHref } from "../router";
 import { seg } from "../seg";
 import { empty, failed, loadingRows } from "../ui";
-import { type Change, DAYS, RANGES, type Range, change, dayLabel, nothingCounted, minSec, pointsChange, rangeOf, readEnd, share, statsPath } from "./query";
+import { type Change, RANGES, type Range, change, dayLabel, minSec, noneCounted, pendingTail, pointsChange, rangeOf, readEnd, share, statsPath, todayPath, utcDayStart } from "./query";
 
 export interface Mount {
   /** The owner can open Plugins and run the connect command; a writer is told to ask. */
   owner: boolean;
   /** Set on one post's page. */
   post: number | undefined;
+  /** How often the live count and today's figures are asked again, in ms (a test sets it small). */
+  every?: number;
 }
 
 /** What the connect step tells the owner to run (a command, not text for translation). */
@@ -70,8 +72,8 @@ function deltaText(c: Change, points: boolean): string {
   return t("admin.stats.delta", { change: points ? t("admin.stats.delta_pts", { n: signed }) : `${signed}%` });
 }
 
-function card(label: string, value: string, sub: string, delta: string): HTMLElement {
-  return h("div", { class: "st-card" }, h("dt", { class: "cap" }, label), h("dd", { class: "st-val num" }, value), h("dd", { class: "hint" }, sub), h("dd", { class: "hint st-delta" }, delta));
+function fig(label: string, value: string, sub: string, delta: string): HTMLElement {
+  return h("div", { class: "st-fig" }, h("dt", { class: "cap" }, label), h("dd", { class: "st-val num" }, value), sub ? h("dd", { class: "hint" }, sub) : null, h("dd", { class: "hint st-delta" }, delta));
 }
 
 function totalsBlock(cur: StatsTotals, prev: StatsTotals): HTMLElement {
@@ -82,34 +84,63 @@ function totalsBlock(cur: StatsTotals, prev: StatsTotals): HTMLElement {
     h(
       "dl",
       { class: "st-totals" },
-      card(t("admin.stats.visitors"), num(cur.visitors), "", deltaText(change(cur.visitors, prev.visitors), false)),
-      card(t("admin.stats.views"), num(cur.views), "", deltaText(change(cur.views, prev.views), false)),
-      card(t("admin.stats.read_end"), pctText(readEnd(cur)), t("admin.stats.read_end_hint"), deltaText(pointsChange(readEnd(cur), readEnd(prev)), true)),
-      card(t("admin.stats.engaged"), fmtTime(cur.engaged_ms_median), t("admin.stats.engaged_hint"), deltaText(change(cur.engaged_ms_median, prev.engaged_ms_median), false)),
+      fig(t("admin.stats.visitors"), num(cur.visitors), "", deltaText(change(cur.visitors, prev.visitors), false)),
+      fig(t("admin.stats.views"), num(cur.views), "", deltaText(change(cur.views, prev.views), false)),
+      fig(t("admin.stats.read_end"), pctText(readEnd(cur)), t("admin.stats.read_end_hint"), deltaText(pointsChange(readEnd(cur), readEnd(prev)), true)),
+      fig(t("admin.stats.engaged"), fmtTime(cur.engaged_ms_median), t("admin.stats.engaged_hint"), deltaText(change(cur.engaged_ms_median, prev.engaged_ms_median), false)),
     ),
   );
 }
 
-/** Bars for views per day, with the same numbers in a table only screen readers see. */
-function daysBlock(days: StatsReport["days"]): HTMLElement {
+/** One day as words: the readout under the chart and the label a screen reader gets. */
+const dayText = (d: StatsDay): string => t("admin.stats.day_values", { day: dayLabel(d.day, lang(), true), views: num(d.views), visitors: num(d.visitors) }) + (d.final ? "" : ` (${t("admin.stats.day_open")})`);
+
+/**
+ * Thin bars for views per day with a baseline. Today (not final) is a hollow dashed bar and has its legend line, so it
+ * is not told apart by colour alone. The chart takes focus as one stop: Left/Right/Home/End walk the days and the readout
+ * under it (also set by hovering a bar) says the day in words. The same numbers are in a table for screen readers.
+ */
+function daysBlock(days: readonly StatsDay[]): HTMLElement {
   const top = Math.max(1, ...days.map((d) => d.views));
-  const bars = h("div", { class: "st-days", "aria-hidden": "true" });
-  for (const d of days) {
+  const readout = h("p", { class: "hint st-readout", "aria-live": "polite" });
+  const bars = days.map((d, i) => {
     const bar = h("span", { class: d.final ? "st-day" : "st-day open" });
     bar.style.height = d.views === 0 ? "" : `${Math.max(2, Math.round((d.views / top) * 100))}%`;
-    bars.append(bar);
+    bar.addEventListener("pointerenter", () => pick(i, false));
+    return bar;
+  });
+  let at = -1;
+  function pick(i: number, scroll: boolean): void {
+    at = Math.max(0, Math.min(days.length - 1, i));
+    bars.forEach((b, k) => b.classList.toggle("read", k === at));
+    const d = days[at];
+    if (d) readout.textContent = dayText(d);
+    if (scroll) chart.focus();
   }
+  const chart = h("div", { class: days.length > 45 ? "st-days dense" : "st-days", role: "group", tabindex: "0", "aria-label": t("admin.stats.chart_label") }, bars);
+  chart.addEventListener("keydown", (e) => {
+    const move: Record<string, number> = { ArrowRight: at + 1, ArrowLeft: at < 0 ? days.length - 1 : at - 1, Home: 0, End: days.length - 1 };
+    const to = move[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    pick(to, false);
+  });
+  chart.addEventListener("pointerleave", () => {
+    at = -1;
+    bars.forEach((b) => b.classList.remove("read"));
+    readout.textContent = "";
+  });
   const first = days[0];
   const last = days.at(-1);
-  const rows = days.map((d) =>
-    h("tr", {}, h("th", { scope: "row" }, dayLabel(d.day, lang(), true), d.final ? null : ` (${t("admin.stats.day_open")})`), h("td", {}, num(d.views)), h("td", {}, num(d.visitors))),
-  );
+  const rows = days.map((d) => h("tr", {}, h("th", { scope: "row" }, dayLabel(d.day, lang(), true), d.final ? null : ` (${t("admin.stats.day_open")})`), h("td", {}, num(d.views)), h("td", {}, num(d.visitors))));
   return h(
     "section",
     { class: "st-sec", "aria-labelledby": "st-days" },
     h("h2", { class: "cap", id: "st-days" }, t("admin.stats.days")),
-    bars,
+    chart,
     first && last ? h("div", { class: "st-axis hint", "aria-hidden": "true" }, h("span", {}, dayLabel(first.day, lang())), h("span", {}, dayLabel(last.day, lang()))) : null,
+    readout,
+    days.some((d) => !d.final) ? h("p", { class: "hint st-legend" }, h("span", { class: "st-swatch", "aria-hidden": "true" }), t("admin.stats.legend_today")) : null,
     h(
       "div",
       { class: "sr" },
@@ -148,6 +179,9 @@ function section(id: string, title: string, body: HTMLElement, level: "h2" | "h3
   return h("section", { class: "st-sec", "aria-labelledby": id }, h(level, { class: "cap", id }, title), body);
 }
 
+/** A dash for a row whose readers are not counted separately ("everything else"), said in words to a screen reader. */
+const visitorsCell = (n: number | null): Child => (n === null ? [h("span", { "aria-hidden": "true" }, t("admin.stats.none")), h("span", { class: "sr" }, t("admin.stats.visitors_none"))] : num(n));
+
 function bucketList(kind: string, rows: readonly (StatsBucket | StatsFeed)[]): HTMLElement {
   const title = bucketTitle(kind);
   if (rows.length === 0) return section(`st-b-${kind}`, title, h("p", { class: "hint" }, t("admin.stats.list_none")));
@@ -163,10 +197,15 @@ function bucketList(kind: string, rows: readonly (StatsBucket | StatsFeed)[]): H
         ]
       : [
           { head: t("admin.stats.col_views"), cell: (i) => num((rows[i] as StatsBucket).views) },
-          { head: t("admin.stats.col_visitors"), cell: (i) => ((rows[i] as StatsBucket).visitors === null ? t("admin.stats.none") : num((rows[i] as StatsBucket).visitors ?? 0)) },
+          { head: t("admin.stats.col_visitors"), cell: (i) => visitorsCell((rows[i] as StatsBucket).visitors) },
         ];
-  return section(`st-b-${kind}`, title, table(title, names, cols, h("span", { class: "sr" }, title)));
+  const uncounted = kind !== "feed" && rows.some((r) => (r as StatsBucket).visitors === null);
+  const box = h("div", { class: "st-list" }, table(title, names, cols, h("span", { class: "sr" }, title)), uncounted ? h("p", { class: "hint" }, t("admin.stats.visitors_none_note")) : null);
+  return section(`st-b-${kind}`, title, box);
 }
+
+/** The range as an address query; 7 days is the default and stays out of it. */
+const rangeQuery = (r: Range): string => (r === "7d" ? "" : `?range=${r}`);
 
 function postsBlock(posts: StatsReport["posts"], range: Range): HTMLElement {
   const title = t("admin.stats.top_posts");
@@ -174,7 +213,7 @@ function postsBlock(posts: StatsReport["posts"], range: Range): HTMLElement {
   const names = posts.map((p) => {
     const text = p.title ?? t("admin.stats.deleted_post");
     // A deleted post has no page of its own to open.
-    return p.title === null ? h("span", { class: "st-gone", title: text }, text) : h("a", { class: "st-link", href: `${statsPostHref(p.id)}${range === "7d" ? "" : `?range=${range}`}`, title: text }, h("span", {}, text));
+    return p.title === null ? h("span", { class: "st-gone", title: text }, text) : h("a", { class: "st-link", href: `${statsPostHref(p.id)}${rangeQuery(range)}`, title: text }, h("span", {}, text));
   });
   const cols: Col[] = [
     { head: t("admin.stats.col_views"), cell: (i) => num(posts[i]?.views ?? 0) },
@@ -208,18 +247,22 @@ function depthBlock(cur: StatsTotals): HTMLElement {
   return section("st-depth", title, h("ul", { class: "st-steps" }, items), "h2");
 }
 
-/** What the figures are not: estimates, samples, days left out, and how much of the reading depth was measured. */
-function notes(r: StatsReport | StatsPostReport): HTMLElement | null {
+type Rep = StatsReport | StatsPostReport;
+
+/** What the figures are not: today left out, samples, days left out, and how much of the reading depth was measured. */
+function notes(r: Rep, today: Rep | undefined, todayErr: string | undefined, now: number): HTMLElement {
   const list = (days: readonly string[]): string => days.map((d) => dayLabel(d, lang())).join(", ");
-  const lines: string[] = [];
-  if (r.estimate) lines.push(t("admin.stats.note_estimate"));
-  if (r.approximate) lines.push(t("admin.stats.note_approx"));
+  const lines: string[] = [t("admin.stats.note_utc", { time: utcDayStart(now, lang()) })];
+  const day = today?.days[0];
+  if (day) lines.push(t("admin.stats.note_today", { views: num(day.views), visitors: num(day.visitors) }));
+  if (r.approximate || today?.approximate) lines.push(t("admin.stats.note_approx"));
   const measured = share(r.totals.depth_views, r.totals.views);
   if (measured !== null) lines.push(t("admin.stats.note_depth", { pct: measured }));
   if (r.pending_days.length) lines.push(t("admin.stats.note_pending", { count: r.pending_days.length, days: list(r.pending_days) }));
   if (r.unrecorded_days.length) lines.push(t("admin.stats.note_unrecorded", { count: r.unrecorded_days.length, days: list(r.unrecorded_days) }));
-  if (r.error !== null) lines.push(t("admin.stats.note_error", { code: r.error }));
-  return lines.length ? h("div", { class: "st-notes" }, lines.map((l) => h("p", { class: "hint" }, l))) : null;
+  const code = r.error ?? todayErr ?? today?.error ?? null;
+  if (code !== null) lines.push(t("admin.stats.note_error", { code }));
+  return h("div", { class: "st-notes" }, lines.map((l) => h("p", { class: "hint" }, l)));
 }
 
 function offState(owner: boolean): HTMLElement {
@@ -245,32 +288,27 @@ function connectState(owner: boolean): HTMLElement {
 
 const emptyState = (): HTMLElement => empty({ icon: "stats", title: t("admin.stats.empty_title"), hint: t("admin.stats.empty_hint"), full: true });
 
-function postGone(): HTMLElement {
+function postGone(range: Range): HTMLElement {
   return empty({
     icon: "compass",
     title: t("admin.stats.post_gone_title"),
     hint: t("admin.stats.post_gone_hint"),
-    action: h("a", { class: "btn", href: HREF.stats }, t("admin.stats.back")),
+    action: h("a", { class: "btn", href: `${HREF.stats}${rangeQuery(range)}` }, t("admin.stats.back")),
     full: true,
   });
 }
 
-/** The range keys, and what the changes compare with (the answer names the days before). */
-function controls(range: Range, report: StatsReport | StatsPostReport | undefined): HTMLElement {
-  const pick = (r: Range): void => go(`${location.pathname}${r === "7d" ? "" : `?range=${r}`}`);
-  return h(
-    "div",
-    { class: "st-bar" },
-    seg(t("admin.stats.ranges"), RANGES, range, rangeName, pick),
-    report && "live" in report && report.live ? h("span", { class: "st-live", role: "status" }, h("span", { class: "lamp", "aria-hidden": "true" }), t("admin.stats.live", { count: report.live.visitors_5m })) : null,
-  );
+/** The range keys and the live count (its text is set by `setLive`, so it can be announced only when it changes). */
+function controls(range: Range, live: HTMLElement | null): HTMLElement {
+  const pick = (r: Range): void => go(`${location.pathname}${rangeQuery(r)}`);
+  return h("div", { class: "st-bar" }, seg(t("admin.stats.ranges"), RANGES, range, rangeName, pick), live);
 }
 
-function siteBody(r: StatsReport, range: Range): Child[] {
+function siteBody(r: StatsReport, days: readonly StatsDay[], range: Range): Child[] {
   const b = r.breakdowns;
   return [
     totalsBlock(r.totals, r.prev_totals),
-    daysBlock(r.days),
+    daysBlock(days),
     postsBlock(r.posts, range),
     h(
       "div",
@@ -281,51 +319,99 @@ function siteBody(r: StatsReport, range: Range): Child[] {
   ];
 }
 
-function postBody(r: StatsPostReport): Child[] {
+function postBody(r: StatsPostReport, days: readonly StatsDay[]): Child[] {
   const b = r.breakdowns;
   return [
     totalsBlock(r.totals, r.prev_totals),
     depthBlock(r.totals),
-    daysBlock(r.days),
+    daysBlock(days),
     h("div", { class: "st-sources" }, r.detail_since ? h("p", { class: "hint" }, t("admin.stats.detail_since", { date: dayLabel(r.detail_since, lang()) })) : null, h("div", { class: "st-grid" }, bucketList("channel", b.channel), bucketList("ref", b.ref), bucketList("country", b.country), bucketList("device", b.device))),
   ];
 }
 
+/**
+ * Totals and changes cover complete days only, so the figures are like with like: the range ends yesterday (or before
+ * the newest days the nightly summary has not reached, which the totals leave out), and the days before it are as many.
+ * Today is a separate read (an estimate with the readers of the last 5 minutes), shown as a line and the chart's last bar.
+ */
 export function mountStats(box: HTMLElement, api: Api, o: Mount): void {
   const range = rangeOf(location.search);
   const now = Date.now();
-  const path = statsPath(range, now, o.post);
+  const day = 86_400_000;
+  const get = (path: string): Promise<Result<Rep>> => api.call<Rep>("GET", path);
+  let liveEl: HTMLElement | null = null;
+  let liveCount: number | undefined;
 
-  const draw = (r: StatsReport | StatsPostReport): void => {
+  const setLive = (n: number | undefined): void => {
+    if (!liveEl) return;
+    if (n === undefined) {
+      liveEl.hidden = true;
+      return;
+    }
+    liveEl.hidden = false;
+    // Only a new number is written, so a screen reader announces a change and not every minute.
+    if (n !== liveCount) liveEl.lastChild?.replaceWith(t("admin.stats.live", { count: n }));
+    liveCount = n;
+  };
+
+  const draw = (r: Rep, today: Rep | undefined, todayErr: string | undefined): void => {
     if (!r.plugin_on) return box.replaceChildren(offState(o.owner));
     if (!r.connected) return box.replaceChildren(connectState(o.owner));
     const site = "posts" in r;
-    if (nothingCounted(r.totals, site ? r.posts : []) && r.days.every((d) => d.views === 0)) return box.replaceChildren(emptyState());
-    const back = "post" in r ? h("div", { class: "st-post" }, h("a", { class: "btn quiet flush", href: HREF.stats }, icon("back"), t("admin.stats.back")), h("h2", { class: "st-title" }, r.post.title)) : null;
-    const prevDays = DAYS[range];
-    const body = site ? siteBody(r, range) : postBody(r);
-    const page = h(
-      "div",
-      { class: "stats-page" },
-      back,
-      controls(range, r),
-      h("p", { class: "hint" }, t("admin.stats.compare_with", { days: prevDays, from: dayLabel(r.prev_from, lang()), to: dayLabel(r.prev_to, lang()) })),
-      notes(r),
-      body,
-    );
-    box.replaceChildren(page);
+    const todayDay = today?.days[0];
+    const idle = noneCounted(r.totals) && noneCounted(r.prev_totals) && (todayDay === undefined || todayDay.views === 0);
+    const q = rangeQuery(range);
+    const back = "post" in r ? h("div", { class: "st-post" }, h("a", { class: "btn quiet flush", href: `${HREF.stats}${q}` }, icon("back"), t("admin.stats.back")), h("h2", { class: "st-title" }, r.post.title)) : null;
+    liveCount = undefined;
+    liveEl = site || today ? h("span", { class: "st-live", "aria-live": "polite", hidden: true }, h("span", { class: "lamp", "aria-hidden": "true" }), "") : null;
+    // Nothing in either period: the empty state only at the widest range (the API has no "ever recorded" signal, so a quiet blog can still look further back).
+    const head: Child[] = [back, controls(range, liveEl)];
+    if (idle) {
+      const wide = range === RANGES[RANGES.length - 1];
+      box.replaceChildren(h("div", { class: "stats-page" }, head, wide ? emptyState() : h("p", { class: "hint st-none" }, t("admin.stats.none_in_range"))));
+      setLive(today && "live" in today ? (today.live?.visitors_5m ?? undefined) : undefined);
+      return;
+    }
+    const days = [...r.days, ...(todayDay ? [todayDay] : [])];
+    const compare = h("p", { class: "hint" }, t("admin.stats.compare_with", { days: r.days.length, from: dayLabel(r.from, lang()), to: dayLabel(r.to, lang()), prev_from: dayLabel(r.prev_from, lang()), prev_to: dayLabel(r.prev_to, lang()) }));
+    const body = site ? siteBody(r, days, range) : postBody(r, days);
+    box.replaceChildren(h("div", { class: "stats-page" }, head, compare, notes(r, today, todayErr, now), body));
+    setLive(today && "live" in today ? (today.live?.visitors_5m ?? undefined) : undefined);
   };
 
   const fail = (err: ApiError): void => {
-    if (err.code === "post.not_found" && o.post !== undefined) return box.replaceChildren(postGone());
+    if (err.code === "post.not_found" && o.post !== undefined) return box.replaceChildren(postGone(range));
     box.replaceChildren(failed(err, run));
+  };
+
+  /** Asks every minute while the tab is shown and online; stops by itself once the screen has left the page. */
+  const poll = (): void => {
+    const timer = setInterval(() => {
+      if (!box.isConnected) return clearInterval(timer);
+      if (document.visibilityState === "hidden" || !navigator.onLine || !liveEl) return;
+      void get(todayPath(Date.now(), o.post)).then((r) => {
+        if (r.ok && box.isConnected && "live" in r.value) setLive(r.value.live?.visitors_5m ?? undefined);
+      });
+    }, o.every ?? 60_000);
   };
 
   function run(): void {
     const wait = loadingRows(3);
     wait.classList.add("flush");
     box.replaceChildren(wait);
-    void api.call<StatsReport | StatsPostReport>("GET", path).then((r) => (r.ok ? draw(r.value) : fail(r.error)));
+    void (async () => {
+      const [a, tod] = await Promise.all([get(statsPath(range, now - day, o.post)), get(todayPath(now, o.post))]);
+      if (!a.ok) return fail(a.error);
+      let main = a.value;
+      // The newest finished days may still wait for the nightly summary: end the range before them.
+      const skip = pendingTail(main.pending_days, now);
+      if (skip > 0 && skip < main.days.length) {
+        const again = await get(statsPath(range, now - (1 + skip) * day, o.post));
+        if (again.ok) main = { ...again.value, pending_days: main.pending_days };
+      }
+      draw(main, tod.ok ? tod.value : undefined, tod.ok ? undefined : tod.error.code);
+      poll();
+    })();
   }
   run();
 }

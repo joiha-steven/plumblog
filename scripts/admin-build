@@ -25,9 +25,10 @@ cd "$(dirname "$0")/.."
 # Raised to 23808 by the admin shell polish (2026-12-03): local 23536, +429 over main: the page
 # swap that keeps the old page until the new one has its data (shell.ts `reveal`), and
 # the View blog link with its icon and two core keys. The mark moved to CSS to pay for part of it.
-# Raised to 24064 by the Stats screen: local 23871, +335 over main: the nav entry and its icon, the
-# route (with a post id), the lazy frame (stats/load.ts) and one core key; the screen itself is a chunk.
-SHELL_JS_BUDGET=24064
+# Raised to 24320 by the Stats screen: local 24054, +518 over main: the nav entry and its icon, the route (with a
+# post id), the lazy frame (stats/load.ts), and the phone bar's More key with its sheet entries (shell.ts); the screen
+# itself is a chunk. CI measures ~20 above a local build, so the margin is a fix, not a feature.
+SHELL_JS_BUDGET=24320
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
