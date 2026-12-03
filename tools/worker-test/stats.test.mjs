@@ -1,6 +1,6 @@
 // Analytics collection (docs/ARCHITECTURE.md, Analytics): POST /_pb/hit and feed points, answered by
 // crates/worker/js/entry.mjs. Local Analytics Engine writes are a no-op that cannot be read back, so
-// the Worker runs a test-only wrapper module (written below, never shipped) that hands the build's
+// the Worker runs a test-only wrapper module (stats-fake.mjs, never shipped) that hands the build's
 // entry a recording STATS binding which also enforces Analytics Engine's limits, sets `request.cf`
 // from a test header, and can shift the clock for the day-change tests.
 import assert from "node:assert/strict";
@@ -12,149 +12,14 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { r2File, startWorker } from "./harness.mjs";
+import { chromium } from "playwright-core";
+import { quietRoutes, r2File, startWorker } from "./harness.mjs";
+import { wrapperSource } from "./stats-fake.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
 
-const WRAPPER = `
-import Entry from ${JSON.stringify(join(OUT, "entry.mjs"))};
-import { WorkerEntrypoint } from "cloudflare:workers";
-const points = [];
-const bad = [];
-let shift = 0;
-const now = Date.now;
-Date.now = () => now() + shift;
-// Analytics Engine limits: 20 blobs, 20 doubles, one index of at most 96 bytes, 16 KB of blobs.
-const bytes = (s) => new TextEncoder().encode(s).length;
-function check(p) {
-  const { indexes, blobs, doubles } = p;
-  if (!Array.isArray(indexes) || indexes.length !== 1 || typeof indexes[0] !== "string" || bytes(indexes[0]) > 96) return "index";
-  if (!Array.isArray(blobs) || blobs.length > 20 || !blobs.every((b) => typeof b === "string")) return "blobs";
-  if (blobs.reduce((n, b) => n + bytes(b), 0) > 16384) return "blob bytes";
-  if (!Array.isArray(doubles) || doubles.length > 20 || !doubles.every((d) => typeof d === "number" && Number.isFinite(d))) return "doubles";
-}
-const STATS = {
-  writeDataPoint(p) {
-    const why = check(p);
-    if (why) {
-      bad.push({ why, p });
-      throw new Error("writeDataPoint: " + why);
-    }
-    points.push(structuredClone(p));
-  },
-};
-// Subrequests of one hit, by kind (every D1, R2, Cache API and fetch call; Analytics Engine
-// writes apart). Tests send hits one at a time when they read these.
-let calls;
-const reset = () => (calls = { d1: 0, r2: 0, cache: 0, fetch: 0, ae: 0 });
-reset();
-// Two hits racing on a corrupt salt: the "hold" hit stops at its ETag-conditioned put until the
-// "release" hit (sent once the holder is waiting) has finished, then puts with its stale ETag.
-// Flags polled, not shared promises: workerd does not let one request wake another.
-let race;
-const until = async (f) => {
-  for (let i = 0; !f(); i++) {
-    if (i > 500) throw new Error("test: race hook timed out");
-    await new Promise((ok) => setTimeout(ok, 10));
-  }
-};
-// Counts every method call on a binding; \`fail\` ("1", or a comma list of method names) makes
-// those throw instead; \`hold\`: see race.
-const counted = (obj, kind, fail, hold) => new Proxy(obj, {
-  get(t, k) {
-    const v = t[k];
-    if (typeof v !== "function") return v;
-    return (...a) => {
-      if (hold && k === "put" && a[2]?.onlyIf?.etagMatches) {
-        return (async () => {
-          const mine = calls;
-          race.waiting = true;
-          await until(() => race.open);
-          calls = mine;
-          calls[kind]++;
-          return v.apply(t, a);
-        })();
-      }
-      calls[kind]++;
-      if (fail === "1" || fail?.split(",").includes(k)) throw new Error("test: " + kind + " unavailable");
-      return v.apply(t, a);
-    };
-  },
-});
-// Moves the clock by this much right after the next salt lookup in the Cache API (a hit whose
-// day ends between its start and its salt create).
-let shiftAfterCache = 0;
-const C = Object.getPrototypeOf(caches.default);
-for (const m of ["match", "put", "delete"]) {
-  const f = C[m];
-  C[m] = function (...a) {
-    calls.cache++;
-    const r = f.apply(this, a);
-    if (m === "match" && shiftAfterCache && String(a[0].url ?? a[0]).includes("/__pb_salt/")) (shift += shiftAfterCache), (shiftAfterCache = 0);
-    return r;
-  };
-}
-const realFetch = globalThis.fetch;
-globalThis.fetch = (...a) => (calls.fetch++, realFetch(...a));
-const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
-// The entry counts a feed in ctx.waitUntil, after its answer: the points and a counted
-// request's call totals wait for that work, so they see it.
-const pending = new Set();
-const tracked = (ctx) => new Proxy(ctx, {
-  get(t, k) {
-    if (k !== "waitUntil") return typeof t[k] === "function" ? t[k].bind(t) : t[k];
-    return (p) => {
-      const q = Promise.resolve(p).catch(() => {}).finally(() => pending.delete(q));
-      pending.add(q);
-      t.waitUntil(p);
-    };
-  },
-});
-const settled = async () => {
-  while (pending.size) await Promise.all([...pending]);
-};
-export default class extends WorkerEntrypoint {
-  async fetch(req) {
-    const u = new URL(req.url);
-    if (u.pathname === "/__stats/points") return await settled(), Response.json({ points: points.splice(0), bad: bad.splice(0) });
-    if (u.pathname === "/__stats/clock") return (shift = Number(u.searchParams.get("shift"))), new Response("ok");
-    // An R2 object's bytes as hex (GET), or one written unconditionally from hex (PUT).
-    if (u.pathname === "/__stats/r2") {
-      const key = u.searchParams.get("key");
-      if (req.method === "PUT") return await this.env.MEDIA.put(key, Uint8Array.from((await req.text()).match(/../g), (x) => parseInt(x, 16))), new Response("ok");
-      if (req.method === "DELETE") return await this.env.MEDIA.delete(key), new Response("ok");
-      const o = await this.env.MEDIA.get(key);
-      return o ? new Response(hex(await o.arrayBuffer())) : new Response("", { status: 404 });
-    }
-    const h = req.headers;
-    const stats = { writeDataPoint: (p) => (calls.ae++, STATS.writeDataPoint(p)) };
-    const env = { ...this.env, STATS: h.has("x-test-unbound") ? undefined : stats };
-    const cf = JSON.parse(h.get("x-test-cf") ?? "{}");
-    // Hits only: the wasm side (feeds, pages) gets the real bindings.
-    // A feed GET opts in to counting with x-test-count (its render's own calls are counted too).
-    if (u.pathname !== "/_pb/hit" && !h.has("x-test-count")) return new Entry(tracked(this.ctx), env).fetch(new Request(req, { cf }));
-    env.DB = counted(this.env.DB, "d1", h.has("x-test-d1-fail") ? "1" : null);
-    const role = h.get("x-test-race");
-    env.MEDIA = counted(this.env.MEDIA, "r2", h.get("x-test-r2-fail"), role === "hold");
-    if (role === "hold") race = { waiting: false, open: false };
-    if (role === "release") await until(() => race?.waiting);
-    shiftAfterCache = Number(h.get("x-test-shift-after-cache") ?? 0);
-    reset();
-    const res = await new Entry(tracked(this.ctx), env).fetch(new Request(req, { cf }));
-    const atAnswer = JSON.stringify(calls);
-    await settled();
-    const out = new Response(res.body, res);
-    out.headers.set("x-test-calls-at-answer", atAnswer);
-    out.headers.set("x-test-calls", JSON.stringify(calls));
-    if (role === "release") race.open = true;
-    return out;
-  }
-  scheduled(e) {
-    return new Entry(this.ctx, this.env).scheduled(e);
-  }
-}
-`;
+const WRAPPER = wrapperSource(join(OUT, "entry.mjs"));
 
 let worker, main;
 before(async () => {
@@ -316,8 +181,39 @@ test("Origin: null with Sec-Fetch-Site: same-origin (a no-referrer page) accepte
 for (const site of ["cross-site", "same-site", "none", undefined]) {
   test(`Origin: null with Sec-Fetch-Site ${site ?? "missing"} dropped`, () => dropped(view(), { headers: { origin: "null", "sec-fetch-site": site } }));
 }
-test("no Sec-Fetch-Site and no Origin (old browser) accepted", async () => {
-  await accepted(view(), { headers: { "sec-fetch-site": undefined, origin: undefined } });
+// A forged hit from curl or a script sends neither header (audit 2026-12-03); a browser too old
+// for Sec-Fetch-Site still sends Origin on a POST.
+test("no Sec-Fetch-Site and no Origin (not a browser) dropped", () => dropped(view(), { headers: { "sec-fetch-site": undefined, origin: undefined } }));
+test("Sec-Fetch-Site: none (typed, not sent by a page) dropped", () => dropped(view(), { headers: { "sec-fetch-site": "none", origin: undefined } }));
+test("no Sec-Fetch-Site with this site's Origin (old browser) accepted", async () => {
+  await accepted(view(), { headers: { "sec-fetch-site": undefined } });
+});
+test("Sec-Fetch-Site: same-origin without Origin accepted", async () => {
+  await accepted(view(), { headers: { origin: undefined } });
+});
+// The headers above are what a real browser's beacon sends: a page view in Chrome still counts.
+test("a real browser's page view is counted", async () => {
+  worker.exec("INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1) ON CONFLICT (id) DO UPDATE SET enabled = 1");
+  // A page cached before the switch has no beacon.
+  worker.exec("UPDATE site SET content_version = content_version + 1 WHERE id = 1");
+  await points();
+  // Not webdriver and not a headless UA: the beacon skips both, as it should for real bots.
+  const browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true, args: ["--disable-blink-features=AutomationControlled"] }));
+  try {
+    const page = await (await browser.newContext({ userAgent: DESKTOP })).newPage();
+    const res = await page.goto(`${worker.url}/`);
+    assert.equal(res.status(), 200);
+    assert.ok((await res.text()).includes("/_pb/hit"), "the page carries the beacon");
+    let ps = [];
+    for (const end = Date.now() + 10_000; ps.length === 0 && Date.now() < end; ) {
+      await new Promise((ok) => setTimeout(ok, 100));
+      ps = await points();
+    }
+    assert.equal(ps.length, 1, "one view counted");
+    assert.deepEqual(ps[0].blobs.slice(0, 2), ["view", "/"]);
+  } finally {
+    await browser.close();
+  }
 });
 
 const BAD = {

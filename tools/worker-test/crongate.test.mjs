@@ -116,6 +116,21 @@ describe("cron gate", () => {
     assert.equal(await wasmLoaded(w), true);
   });
 
+  test("the stats rollup window loads the wasm with no gate call once the read token is set; the wasm checks the days", async () => {
+    // A non-hex account id: the wasm's rollup refuses it before any fetch (stats::client), so
+    // this file never calls the real SQL API.
+    const stats = { STATS_ACCOUNT_ID: "not-an-account", STATS_READ_TOKEN: "t", PLUMBLOG_SITE_ID: "dev" };
+    const window = DAILY - 170 * 60_000; // 00:22, the window's first run
+    const later = DAILY - 100 * 60_000; // 01:32, past the window
+    await fresh(stats);
+    assert.deepEqual(await fire(w, later), { idle: true, why: "", calls: 2 }, "past the window");
+    assert.deepEqual(await fire(w, window), { idle: false, why: "stats", calls: 0 }, "due before any call");
+    assert.equal(await wasmLoaded(w), true);
+    assert.match(w.log(), /stats\.rollup skipped: STATS_ACCOUNT_ID missing or malformed/);
+    await fresh({ ...stats, STATS_READ_TOKEN: "" });
+    assert.equal((await fire(w, window)).idle, true, "no read token: the window is not a reason");
+  });
+
   test("a D1 failure in the gate loads the wasm and is logged", async () => {
     await fresh();
     w.exec("ALTER TABLE site RENAME TO site_gone");

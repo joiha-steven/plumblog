@@ -190,7 +190,7 @@ describe("embedded theme", () => {
       assert.equal(res.headers.get("x-content-type-options"), "nosniff", what);
       assert.equal(res.headers.get("x-frame-options"), "DENY", what);
       assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", what);
-      assert.equal(res.headers.get("content-security-policy"), "frame-ancestors 'none'", what);
+      assert.equal(res.headers.get("content-security-policy"), "frame-ancestors 'none'; object-src 'none'; base-uri 'self'", what);
       // wrangler dev is http: HSTS is for https only.
       assert.equal(res.headers.get("strict-transport-security"), null, what);
     };

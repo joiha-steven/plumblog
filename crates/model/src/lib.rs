@@ -194,6 +194,9 @@ pub const STATS_PLUGIN: &str = "stats";
 /// Worker secret holding a token with only Account Analytics Read, set by `blog stats
 /// connect`, for the Analytics Engine SQL API.
 pub const STATS_READ_TOKEN: &str = "STATS_READ_TOKEN";
+/// Worker secret holding the Cloudflare account id the SQL API URL names; with
+/// [`STATS_READ_TOKEN`] it makes the site "connected".
+pub const STATS_ACCOUNT_ID: &str = "STATS_ACCOUNT_ID";
 
 /// The site's Analytics Engine dataset: `plumblog_` and the Worker's `PLUMBLOG_SITE_ID` (the
 /// script marker, 32 lowercase hex). Not the D1 `site_id` setting: `blog restore
