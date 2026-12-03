@@ -11,7 +11,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/settings/appearance" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame", "ResizeObserver"]) {
+for (const k of ["document", "location", "history", "Node", "HTMLElement", "addEventListener", "removeEventListener", "requestAnimationFrame", "ResizeObserver"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -127,7 +127,7 @@ const THEME = DECLS(
 const ACTIVE = { name: "spring", version: "0.2.0", description: null, author: null, active: true, source: "embedded", available: true };
 
 /** `routes` maps "METHOD path" to a result; GETs of the lists default to the fixtures above. */
-async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, plugins = [], pluginDecls = {}, pluginStored = {}, offline: off = false, fail = {}, hold = false, mod = m } = {}) {
+async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, plugins = [], pluginDecls = {}, pluginStored = {}, offline: off = false, fail = {}, hold = false, mod = m, role = "owner" } = {}) {
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, allLoaded);
   let offline = off;
   const calls = [];
@@ -159,7 +159,7 @@ async function mount(section, { themes = [ACTIVE], decls = THEME, stored = {}, p
   };
   const box = document.createElement("div");
   document.body.append(box);
-  mod.mountSettings(box, api, { role: "owner", offline: () => offline, section });
+  mod.mountSettings(box, api, { role, offline: () => offline, section });
   await settle();
   const $ = (s) => box.querySelector(s);
   const type = (sel, v) => {
@@ -854,7 +854,7 @@ test("Plugins: a plugin removed from the build says so; it can be switched off i
   const sw = (i) => rows[i].querySelector("input.sw");
   assert.equal(sw(1).disabled, false, "still on: can be turned off");
   assert.equal(sw(2).disabled, true, "off: cannot come back");
-  assert.equal(s.$(".seg"), null, "removed plugins are not in the options picker");
+  assert.equal(s.$(".seg.wrap"), null, "removed plugins are not in the options picker");
   sw(1).checked = false;
   sw(1).dispatchEvent(new win.Event("change", { bubbles: true }));
   await settle();
@@ -883,7 +883,7 @@ test("Plugins: offline disables every switch while the list stays readable", asy
 
 test("Plugins: one tab per plugin, each with its own form and paths", async () => {
   const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, pluginStored: { news: { heading: "Hello" } } });
-  const tabs = [...s.$(".seg").querySelectorAll("button")];
+  const tabs = [...s.$(".seg.wrap").querySelectorAll("button")];
   assert.deepEqual(tabs.map((b) => b.textContent), ["news", "bar", "quiet"]);
   assert.equal(s.$("#plg-news-heading").value, "Hello");
   assert.equal(s.$("[role=group][aria-label='Options of news']") !== null, true);
@@ -907,7 +907,7 @@ test("Plugins: reset all of a plugin deletes under the plugin's path; a missing 
   s.click(s.$("[role=group][aria-label='Reset all to defaults']").querySelector("button.danger"));
   await settle();
   assert.deepEqual(s.writes().map((c) => [c.method, c.path]), [["DELETE", "/api/v1/plugins/news/options"]]);
-  s.click([...s.$(".seg").querySelectorAll("button")][1]);
+  s.click([...s.$(".seg.wrap").querySelectorAll("button")][1]);
   await settle();
   assert.match(s.box.textContent, /not installed on the site/);
 });
@@ -1137,7 +1137,8 @@ test("Plugins: the heading drawn early stays through the load", async () => {
 test("Appearance: a bound theme that did not load, with no name known, is said without one", async () => {
   const gone = { code: "theme.unavailable", status: 409 };
   const b = await mount("appearance", { fail: { "GET /api/v1/themes/_active/declarations": gone, "GET /api/v1/themes": { code: "network", status: 0 } } });
-  const text = b.$("[role=alert]").textContent;
+  // The list's own error sits in the Installed tab; the theme's is in Options.
+  const text = b.$("#th-p-options [role=alert]").textContent;
   assert.match(text, /The theme did not load/);
   assert.doesNotMatch(text, /The theme\s{2}/, "no empty name left in the sentence");
 });
@@ -1162,4 +1163,119 @@ test("Appearance: options OK, list 500 or offline: the form shows and the list s
     assert.ok(a.$("form"), "the form stayed");
     assert.ok(before > 0);
   }
+});
+
+/** A real URL for the tab tests (an earlier test swaps `location` for a reload counter). */
+const at = (path) => {
+  Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+  win.history.replaceState(null, "", path);
+};
+const press = (el, k) => el.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+const tabState = (box) => [...box.querySelectorAll("[role=tab]")].map((b) => `${b.textContent}:${b.getAttribute("aria-selected")}:${b.tabIndex}`);
+const panelShown = (box) => [...box.querySelectorAll("[role=tabpanel]")].map((p) => !p.hidden);
+
+test("Plugins: Installed and Options are a tablist; arrows, Home and End move and open; the URL keeps the tab", async () => {
+  at("/admin/settings/plugins");
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+  const list = s.$("[role=tablist]");
+  assert.equal(list.getAttribute("aria-label"), "Plugins");
+  assert.equal(list.parentElement.matches("header.sec"), true, "the tabs sit under the section heading");
+  assert.deepEqual(tabState(s.box), ["Installed:true:0", "Options:false:-1"]);
+  assert.deepEqual(panelShown(s.box), [true, false]);
+  const [installed, options] = s.box.querySelectorAll("[role=tabpanel]");
+  for (const t of s.box.querySelectorAll("[role=tab]")) {
+    const panel = s.box.querySelector(`#${t.getAttribute("aria-controls")}`);
+    assert.equal(panel.getAttribute("aria-labelledby"), t.id, "each panel is named by its tab");
+    assert.equal(panel.getAttribute("tabindex"), "0", "each panel takes focus");
+  }
+  assert.ok(installed.querySelector(".pk-list input.sw"), "switches are under Installed");
+  assert.equal(installed.querySelector("form"), null);
+  assert.ok(options.querySelector(".seg.wrap") && options.querySelector("form"), "the picker and the form are under Options");
+  const [first, second] = s.box.querySelectorAll("[role=tab]");
+  first.focus();
+  press(first, "ArrowRight");
+  assert.deepEqual(tabState(s.box), ["Installed:false:-1", "Options:true:0"]);
+  assert.deepEqual(panelShown(s.box), [false, true]);
+  assert.equal(document.activeElement, second);
+  assert.equal(win.location.search, "?tab=options");
+  press(second, "ArrowRight");
+  assert.equal(document.activeElement, first, "wraps around");
+  assert.equal(win.location.search, "", "the first tab is the bare URL");
+  press(first, "End");
+  assert.equal(document.activeElement, second);
+  press(second, "Home");
+  assert.equal(document.activeElement, first);
+  press(first, "ArrowLeft");
+  assert.equal(document.activeElement, second);
+  // A refresh (or Back, which redraws the screen) opens the tab the URL names.
+  const again = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+  assert.deepEqual(tabState(again.box), ["Installed:false:-1", "Options:true:0"]);
+  s.click(first);
+  assert.equal(win.location.search, "");
+  at("/admin/settings/plugins?tab=nonsense");
+  const odd = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+  assert.deepEqual(tabState(odd.box), ["Installed:true:0", "Options:false:-1"], "an unknown tab opens the first");
+  at("/admin/settings/plugins");
+});
+
+test("Plugins: other query flags survive a tab switch", async () => {
+  at("/admin/settings/plugins?mock=error");
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+  s.click(s.box.querySelectorAll("[role=tab]")[1]);
+  assert.equal(win.location.search, "?mock=error&tab=options");
+  at("/admin/settings/plugins");
+});
+
+test("Plugins: Options with no plugin to set is a plain empty state; without plugin.manage there are no tabs", async () => {
+  at("/admin/settings/plugins?tab=options");
+  const gone = { name: "old", version: null, description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: false, missing: [] };
+  const s = await mount("plugins", { plugins: [gone] });
+  const panel = s.$("#pk-p-options");
+  assert.equal(panel.hidden, false);
+  assert.match(panel.textContent, /Nothing to set.*None of the installed plugins has options to change/);
+  assert.equal(panel.querySelector("form, .seg"), null);
+  const w = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS, role: "writer" });
+  assert.equal(w.$("[role=tablist]"), null);
+  assert.ok(w.$(".pk-list"));
+  assert.match(w.box.textContent, /Only the owner can change plugins/);
+  at("/admin/settings/plugins");
+});
+
+test("Appearance: Installed lists the themes, Options holds the form or a plain empty state", async () => {
+  at("/admin/settings/appearance");
+  const a = await mount("appearance");
+  assert.deepEqual(tabState(a.box), ["Installed:true:0", "Options:false:-1"]);
+  assert.equal(a.$("[role=tablist]").getAttribute("aria-label"), "Appearance");
+  assert.ok(a.$("#th-p-installed section[aria-label=Themes] .pk"));
+  assert.ok(a.$("#th-p-options form"));
+  assert.equal(a.$("#th-p-installed form"), null);
+  at("/admin/settings/appearance?tab=options");
+  const none = await mount("appearance", { decls: DECLS("spring", []) });
+  assert.equal(none.$("#th-p-options").hidden, false);
+  assert.match(none.$("#th-p-options").textContent, /This theme has no options/);
+  at("/admin/settings/appearance");
+});
+
+test("Plugins: a tab switch replaces the history entry, so Back never redraws over an unsaved edit", async () => {
+  at("/admin/settings/plugins");
+  const s = await mount("plugins", { plugins: PLUGINS, pluginDecls: PDECLS });
+  const before = win.history.length;
+  const [installed, options] = s.box.querySelectorAll("[role=tab]");
+  s.click(options);
+  s.type("#plg-news-heading", "Unsaved");
+  s.click(installed);
+  s.click(options);
+  assert.equal(win.history.length, before, "no history entry per switch: Back leaves the screen as a whole");
+  assert.equal(win.location.search, "?tab=options", "a refresh still opens the tab");
+  assert.equal(s.$("#plg-news-heading").value, "Unsaved");
+  at("/admin/settings/plugins");
+});
+
+test("Plugins: the options picker shows each plugin's name, and its id only when it has none", async () => {
+  at("/admin/settings/plugins?tab=options");
+  const named = PLUGINS.map((p, i) => (i < 2 ? { ...p, title: p.name === "news" ? "News bar" : "Thin bar" } : p));
+  const s = await mount("plugins", { plugins: named, pluginDecls: PDECLS });
+  assert.deepEqual([...s.$(".seg.wrap").querySelectorAll("button")].map((b) => b.textContent), ["News bar", "Thin bar", "quiet"]);
+  assert.ok(s.$("[role=group][aria-label='Options of News bar'] #plg-news-heading"), "the form is named by the plugin's name too");
+  at("/admin/settings/plugins");
 });

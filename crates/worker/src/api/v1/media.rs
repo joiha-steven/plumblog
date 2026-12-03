@@ -384,6 +384,7 @@ pub async fn original(ctx: &Ctx, input: &Input) -> Result<Reply> {
         body,
         mime: m.mime,
         length: size,
+        page: None,
     }))
 }
 
