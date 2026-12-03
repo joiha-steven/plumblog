@@ -90,7 +90,7 @@ type Packed = (String, String, i64, i64, i64, [i64; 4], Option<i64>);
 /// A post's sources as cached: per dimension, `(key, views, visitors)`.
 type Sources = Vec<(String, Vec<(String, i64, i64)>)>;
 
-fn pack(rows: &[DailyRow]) -> String {
+pub(super) fn pack(rows: &[DailyRow]) -> String {
     let v: Vec<Packed> = rows
         .iter()
         .map(|r| {
@@ -108,7 +108,7 @@ fn pack(rows: &[DailyRow]) -> String {
     serde_json::to_string(&v).unwrap_or_default()
 }
 
-fn unpack(text: &str) -> std::result::Result<Vec<Row>, StatsError> {
+pub(super) fn unpack(text: &str) -> std::result::Result<Vec<Row>, StatsError> {
     let v: Vec<Packed> = serde_json::from_str(text)
         .map_err(|e| StatsError::Store(crate::d1::storage("stats.cache", &e.to_string())))?;
     Ok(v.into_iter()
@@ -126,9 +126,58 @@ fn unpack(text: &str) -> std::result::Result<Vec<Row>, StatsError> {
         .collect())
 }
 
-/// The answer cached under `key`, else what `make` gives, stored for `ttl` seconds. A failing
-/// cache only costs the saving. Each Cache API call is a subrequest.
+/// Entries the per-isolate memo keeps.
+const MEMO_MAX: usize = 16;
+
+/// A small in-memory copy of the Cache API answers. The Cache API does nothing on
+/// `*.workers.dev` (docs/ARCHITECTURE.md, Page cache), so there every read would ask the SQL
+/// API ~16 times; this keeps the last few answers of the isolate for the same TTLs.
+#[derive(Default)]
+struct Memo {
+    /// `(key, expires at ms, body)`, oldest first.
+    entries: Vec<(String, i64, String)>,
+}
+
+impl Memo {
+    fn get(&self, key: &str, now: i64) -> Option<String> {
+        self.entries
+            .iter()
+            .find(|e| e.0 == key && e.1 > now)
+            .map(|e| e.2.clone())
+    }
+
+    fn put(&mut self, key: &str, now: i64, ttl: u32, body: &str) {
+        self.entries.retain(|e| e.0 != key && e.1 > now);
+        if self.entries.len() >= MEMO_MAX {
+            self.entries.remove(0);
+        }
+        self.entries
+            .push((key.to_owned(), now + i64::from(ttl) * 1000, body.to_owned()));
+    }
+}
+
+thread_local! {
+    static MEMO: std::cell::RefCell<Memo> = std::cell::RefCell::new(Memo::default());
+}
+
+/// The answer cached under `key`, else what `make` gives, stored for `ttl` seconds (`now` in
+/// ms). The isolate's memo is asked first and filled after a good answer (never an error).
+/// A failing cache only costs the saving. Each Cache API call is a subrequest.
 async fn cached<E>(
+    key: &str,
+    ttl: u32,
+    now: i64,
+    make: impl Future<Output = std::result::Result<String, E>>,
+) -> std::result::Result<String, E> {
+    if let Some(hit) = MEMO.with(|m| m.borrow().get(key, now)) {
+        return Ok(hit);
+    }
+    let body = cached_api(key, ttl, make).await?;
+    MEMO.with(|m| m.borrow_mut().put(key, now, ttl, &body));
+    Ok(body)
+}
+
+async fn cached_api<E>(
     key: &str,
     ttl: u32,
     make: impl Future<Output = std::result::Result<String, E>>,
@@ -179,7 +228,7 @@ async fn live_day(
     day: Day,
 ) -> std::result::Result<Vec<Row>, StatsError> {
     let key = cache_key(ctx, client, &format!("est/{day}"));
-    let text = cached(&key, DAY_TTL, async {
+    let text = cached(&key, DAY_TTL, ctx.now, async {
         let rows = day_rows(client, &ctx.store, day, false).await?;
         Ok::<_, StatsError>(pack(&rows))
     })
@@ -190,7 +239,7 @@ async fn live_day(
 /// Readers in the last 5 minutes, and whether Analytics Engine sampled the answer.
 async fn live_visitors(ctx: &Ctx, client: &Client) -> std::result::Result<(i64, bool), StatsError> {
     let key = cache_key(ctx, client, &format!("live5/{}", Day::from_ms(ctx.now)));
-    let text = cached(&key, LIVE_TTL, async {
+    let text = cached(&key, LIVE_TTL, ctx.now, async {
         let rows = client.query(&sql::live(&client.dataset)).await?;
         let r = rows.first();
         Ok::<_, StatsError>(format!(
@@ -413,7 +462,12 @@ pub async fn site(ctx: &Ctx, range: Range) -> Result<Report> {
     let days = days_json(range.days());
     let live_rows = g.live.values().flatten();
     // Breakdowns: stored top keys plus today's.
-    let stored = stored_buckets(&ctx.store, &days).await?;
+    let live_keys: Vec<&str> = live_rows
+        .clone()
+        .filter(|r| !matches!(r.kind.as_str(), "site" | "sampled" | "post"))
+        .map(|r| r.key.as_str())
+        .collect();
+    let stored = stored_buckets(&ctx.store, &days, &live_keys).await?;
     let mut all: Vec<(&str, &str, i64, i64)> = stored
         .iter()
         .map(|(k, key, v, u)| (k.as_str(), key.as_str(), *v, *u))
@@ -471,9 +525,28 @@ fn post_sum(r: &Row) -> PostSum {
     }
 }
 
-/// The top keys of every breakdown over the days, as `(kind, key, views, visitors)`: per kind
-/// the [`TOP`] keys by views, and one `(other)` row for the rest and the days' own (1 query).
-async fn stored_buckets(store: &D1Store, days: &str) -> Result<Vec<(String, String, i64, i64)>> {
+/// Per kind: the [`TOP`] stored keys by views plus every key in `?5` (today's live keys, so a
+/// key ranked low in the stored days still merges with today's views before ranking), and one
+/// `(other)` row for the rest and the days' own.
+const BREAKDOWNS_SQL: &str = "WITH g AS (SELECT s.kind AS kind, s.key AS key, SUM(s.views) AS v, \
+       CASE WHEN s.kind = 'feed' THEN MAX(s.visitors) ELSE SUM(s.visitors) END AS u \
+       FROM json_each(?1) j JOIN json_each(?2) k \
+       JOIN stats_daily s ON s.day = j.value AND s.kind = k.value GROUP BY s.kind, s.key), \
+     r AS (SELECT kind, key, v, u, ROW_NUMBER() OVER \
+       (PARTITION BY kind ORDER BY key = ?4, v DESC, key) AS n, \
+       key IN (SELECT value FROM json_each(?5)) AS live FROM g) \
+     SELECT kind, key, v, u FROM r WHERE (n <= ?3 OR live) AND key != ?4 \
+     UNION ALL SELECT kind, ?4, SUM(v), 0 FROM r \
+       WHERE key = ?4 OR (n > ?3 AND NOT live) GROUP BY kind";
+
+/// The breakdown rows of the days to merge with today's `live_keys` (1 query): at most
+/// [`TOP`] + the live keys per kind, plus `(other)`. Cutting to [`TOP`] before today is added
+/// would split a key that ranks 21st in the stored days but high with today's views.
+async fn stored_buckets(
+    store: &D1Store,
+    days: &str,
+    live_keys: &[&str],
+) -> Result<Vec<(String, String, i64, i64)>> {
     let kinds: Vec<&str> = DIMS
         .iter()
         .map(|d| d.kind)
@@ -481,19 +554,13 @@ async fn stored_buckets(store: &D1Store, days: &str) -> Result<Vec<(String, Stri
         .collect();
     let q = store.stmt(
         "stats.read_breakdowns",
-        "WITH g AS (SELECT s.kind AS kind, s.key AS key, SUM(s.views) AS v, \
-           CASE WHEN s.kind = 'feed' THEN MAX(s.visitors) ELSE SUM(s.visitors) END AS u \
-           FROM json_each(?1) j JOIN json_each(?2) k \
-           JOIN stats_daily s ON s.day = j.value AND s.kind = k.value GROUP BY s.kind, s.key), \
-         r AS (SELECT kind, key, v, u, ROW_NUMBER() OVER \
-           (PARTITION BY kind ORDER BY key = ?4, v DESC, key) AS n FROM g) \
-         SELECT kind, key, v, u FROM r WHERE n <= ?3 AND key != ?4 \
-         UNION ALL SELECT kind, ?4, SUM(v), 0 FROM r WHERE key = ?4 OR n > ?3 GROUP BY kind",
+        BREAKDOWNS_SQL,
         &[
             bind(days),
             bind(&serde_json::to_string(&kinds).unwrap_or_default()),
             int(i64::try_from(TOP).unwrap_or(20))?,
             bind(OTHER),
+            bind(&serde_json::to_string(live_keys).unwrap_or_default()),
         ],
     )?;
     let mut out = vec![];
@@ -654,7 +721,7 @@ async fn post_sources(
         client,
         &format!("post/{}/{}/{}", post.id.0, range.from, range.to),
     );
-    let text = cached(&key, DAY_TTL, async {
+    let text = cached(&key, DAY_TTL, ctx.now, async {
         let paths: Vec<String> = post_paths(&ctx.store, &post.lang, &post.slug)
             .await?
             .iter()
@@ -698,4 +765,92 @@ async fn post_sources(
             (kind, buckets)
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::{Connection, params};
+
+    /// `BREAKDOWNS_SQL` over an in-memory `stats_daily`, as `stored_buckets` binds it.
+    fn stored(c: &Connection, live_keys: &[&str]) -> Vec<(String, String, i64, i64)> {
+        let mut st = c.prepare(BREAKDOWNS_SQL).unwrap();
+        st.query_map(
+            params![
+                "[\"2026-12-01\"]",
+                "[\"ref\"]",
+                i64::try_from(TOP).unwrap(),
+                OTHER,
+                serde_json::to_string(live_keys).unwrap()
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+    }
+
+    fn db() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(include_str!("../../../../migrations/0013_stats.sql"))
+            .unwrap();
+        // 25 referrers, k00 the most viewed; k22 ranks 23rd.
+        for i in 0..25 {
+            c.execute(
+                "INSERT INTO stats_daily (day, kind, key, views, visitors) VALUES ('2026-12-01', 'ref', ?1, ?2, 1)",
+                params![format!("k{i:02}"), 100 - i],
+            )
+            .unwrap();
+        }
+        c
+    }
+
+    #[test]
+    fn a_key_low_in_the_stored_days_merges_with_todays_views_before_ranking() {
+        let c = db();
+        let rows = stored(&c, &["k22"]);
+        let mut all: Vec<(&str, &str, i64, i64)> = rows
+            .iter()
+            .map(|(k, key, v, u)| (k.as_str(), key.as_str(), *v, *u))
+            .collect();
+        // Today: k22 gets 40 more views, enough for first place (78 + 40 = 118).
+        all.push(("ref", "k22", 40, 1));
+        let out = merge::buckets(all);
+        let b = &out[0].1;
+        assert_eq!(b.iter().filter(|x| x.key == "k22").count(), 1);
+        assert_eq!(b[0].key, "k22");
+        assert_eq!(b[0].views, 118);
+        assert_eq!(b[0].visitors, Some(2));
+        // The rest: stored k20..k24 less k22, and k19 pushed out of the top 20 by k22.
+        let total: i64 = (0..25).map(|i| 100 - i).sum::<i64>() + 40;
+        assert_eq!(b.iter().map(|x| x.views).sum::<i64>(), total);
+        let other = b.last().unwrap();
+        assert_eq!(other.key, OTHER);
+        assert_eq!(other.views, (19..25).map(|i| 100 - i).sum::<i64>() - 78);
+    }
+
+    #[test]
+    fn without_live_keys_the_stored_rows_are_the_top_twenty_and_the_rest() {
+        let rows = stored(&db(), &[]);
+        assert_eq!(rows.len(), TOP + 1);
+        assert_eq!(rows.last().unwrap().1, OTHER);
+    }
+
+    #[test]
+    fn the_memo_expires_by_ttl_and_never_grows_past_its_bound() {
+        let mut m = Memo::default();
+        m.put("a", 1_000, 60, "x");
+        assert_eq!(m.get("a", 60_999).as_deref(), Some("x"));
+        assert_eq!(m.get("a", 61_000), None);
+        // A put replaces the same key and drops expired entries.
+        m.put("a", 70_000, 60, "y");
+        assert_eq!(m.entries.len(), 1);
+        for i in 0..40 {
+            m.put(&format!("k{i}"), 70_000, 300, "z");
+        }
+        assert_eq!(m.entries.len(), MEMO_MAX);
+        // The oldest went first.
+        assert_eq!(m.get("k0", 70_001), None);
+        assert_eq!(m.get("k39", 70_001).as_deref(), Some("z"));
+    }
 }

@@ -67,7 +67,7 @@ fn median(r: &AeRow) -> Option<i64> {
 }
 
 /// Most site-wide rows one day writes: site, sampled, and every breakdown at its cap plus its
-/// `(other)` (feed has none, [`FEED`]). The design bounds it at 131 (docs/ARCHITECTURE.md,
+/// `(other)` (feed has none, [`FEED`]). The design bounds it at 124 (docs/ARCHITECTURE.md,
 /// Analytics, Storage).
 pub const MAX_SITE_ROWS: u32 = {
     let mut n = 2 + FEED.cap + SEARCH.cap + 1 + SEARCH_ZERO.cap + 1;
@@ -78,7 +78,10 @@ pub const MAX_SITE_ROWS: u32 = {
     }
     n
 };
-const _: () = assert!(MAX_SITE_ROWS <= 131, "site-wide rows over the design's 131");
+const _: () = assert!(
+    MAX_SITE_ROWS == 124,
+    "site-wide rows differ from the design's 124"
+);
 
 /// A breakdown's rows: the top keys as answered (already capped), then the rest of `total`
 /// as one `(other)` row when there is a rest.
@@ -260,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn site_rows_stay_within_131() {
+    fn site_rows_are_the_designs_124() {
         assert_eq!(MAX_SITE_ROWS, 124);
     }
 
