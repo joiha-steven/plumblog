@@ -91,7 +91,7 @@ export function mountAppearance(box: HTMLElement, api: Api, offline: () => boole
       below(
         ...tabs(top, t("admin.settings.appearance"), "th", [
           { key: "installed", label: t("admin.options.tab_installed"), fill: themes },
-          { key: "settings", label: t("admin.options.tab_settings"), fill: settings },
+          { key: "options", label: t("admin.options.tab_options"), fill: settings },
         ]),
       );
     })().catch((e: unknown) => box.replaceChildren(chunkFailed("settings form", e, load, offline)));

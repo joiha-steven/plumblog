@@ -35,7 +35,7 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean,
       below(
         ...tabs(top, t("admin.settings.plugins"), "pk", [
           { key: "installed", label: t("admin.options.tab_installed"), fill: (p) => p.append(list) },
-          { key: "settings", label: t("admin.options.tab_settings"), fill: (p) => p.append(...pluginSettings(api, r.value.plugins, offline)) },
+          { key: "options", label: t("admin.options.tab_options"), fill: (p) => p.append(...pluginSettings(api, r.value.plugins, offline)) },
         ]),
       );
     });
@@ -121,21 +121,24 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
   return list;
 }
 
-/** The Settings tab: a picker over the plugins and the chosen one's options form. */
+/** The Options tab: a picker over the plugins and the chosen one's options form. */
 function pluginSettings(api: Api, plugins: PluginInfo[], offline: () => boolean): HTMLElement[] {
   // A plugin removed from the build has no declarations to show.
   const names = plugins.filter((p) => p.available).map((p) => p.name);
   const first = names[0];
-  if (first === undefined) return [empty({ icon: "settings", title: t("admin.options.plugin_settings_none"), hint: t("admin.options.plugin_settings_none_hint") })];
+  if (first === undefined) return [empty({ icon: "settings", title: t("admin.options.plugin_options_none"), hint: t("admin.options.plugin_options_none_hint") })];
+  // The owner reads names, not ids; a plugin without a title shows its id.
+  const title = new Map(plugins.map((p) => [p.name, p.title ?? p.name]));
+  const label = (name: string): string => t("admin.options.plugin_options", { name: title.get(name) ?? name });
   const panel = h("div", { role: "group" });
   const cache = new Map<string, HTMLElement>();
   const show = (name: string): void => {
-    panel.setAttribute("aria-label", t("admin.options.plugin_options", { name }));
+    panel.setAttribute("aria-label", label(name));
     const shown = cache.get(name);
     if (shown) return panel.replaceChildren(shown);
     panel.replaceChildren(loadingRows(3));
     const fail = (e: unknown): void => {
-      if (panel.getAttribute("aria-label") === t("admin.options.plugin_options", { name })) panel.replaceChildren(chunkFailed("plugin options", e, () => show(name), offline));
+      if (panel.getAttribute("aria-label") === label(name)) panel.replaceChildren(chunkFailed("plugin options", e, () => show(name), offline));
     };
     void core().then(({ loadOptions, optionsForm }) => loadOptions(api, `/api/v1/plugins/${enc(name)}`).then(async (r) => {
       let node: HTMLElement;
@@ -144,12 +147,12 @@ function pluginSettings(api: Api, plugins: PluginInfo[], offline: () => boolean)
       else node = await optionsForm({ api, path: `/api/v1/plugins/${enc(name)}`, decls: r.decls, stored: r.stored, offline, prefix: `plg-${name}` });
       // Only a form is kept: a failure is tried again on the next visit.
       if (r.ok) cache.set(name, node);
-      if (panel.getAttribute("aria-label") === t("admin.options.plugin_options", { name })) panel.replaceChildren(node);
+      if (panel.getAttribute("aria-label") === label(name)) panel.replaceChildren(node);
     })).catch(fail);
   };
   show(first);
   if (names.length === 1) return [panel];
-  const picker = seg(t("admin.options.plugin_pick"), names, first, (n) => n, show);
+  const picker = seg(t("admin.options.plugin_pick"), names, first, (n) => title.get(n) ?? n, show);
   // One key per bundled plugin: more than a phone row holds, so they wrap (components.css `.seg.wrap`).
   picker.classList.add("wrap");
   return [h("div", { class: "sec" }, picker), panel];

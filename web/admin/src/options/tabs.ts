@@ -1,8 +1,8 @@
 /**
  * Two or more tabs over their panels, drawn as the segmented control (components.css `.seg`).
- * The open tab is `?tab=<key>` (absent for the first), pushed to history so Back returns to the
- * previous tab and a refresh keeps it: the router redraws the screen on popstate, and the screen
- * reads the tab again. Every panel is filled at once (the screens already ask for both reads at
+ * The open tab is `?tab=<key>` (absent for the first), so a refresh keeps it. It replaces the
+ * history entry instead of adding one: Back makes the router redraw the screen (popstate), which
+ * would drop unsaved edits in a form without a word, as a single-page app gets no beforeunload. Every panel is filled at once (the screens already ask for both reads at
  * boot), so a switch is instant and unsaved edits in a hidden form survive it.
  */
 
@@ -24,7 +24,8 @@ export const tabFromUrl = (keys: readonly string[]): string => {
 export function tabs(top: HTMLElement, label: string, prefix: string, list: Tab[]): HTMLElement[] {
   const keys = list.map((x) => x.key);
   const panels = list.map((x) => {
-    const p = h("div", { role: "tabpanel", id: `${prefix}-p-${x.key}`, "aria-labelledby": `${prefix}-t-${x.key}` });
+    // Focusable (WAI-ARIA tabs): a panel may start with nothing to tab to, like the theme list.
+    const p = h("div", { role: "tabpanel", id: `${prefix}-p-${x.key}`, "aria-labelledby": `${prefix}-t-${x.key}`, tabindex: 0 });
     p.hidden = true;
     return p;
   });
@@ -49,7 +50,7 @@ export function tabs(top: HTMLElement, label: string, prefix: string, list: Tab[
       else q.set("tab", tab.key);
       const s = q.toString();
       const url = location.pathname + (s ? `?${s}` : "");
-      if (url !== location.pathname + location.search) history.pushState(null, "", url);
+      if (url !== location.pathname + location.search) history.replaceState(history.state, "", url);
     }
   };
   // Arrow keys, Home and End move between tabs and open the one reached (WAI-ARIA tabs, automatic activation).
