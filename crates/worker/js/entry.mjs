@@ -33,7 +33,7 @@ const wasm = async () => (await load()).default;
 
 // Security headers on every answer, set here so cache and R2 hits carry them as wasm answers
 // do. Only where the answer has none: the admin keeps its own CSP and Referrer-Policy. The CSP
-// added is frame-ancestors only, since a theme may ship any script. HSTS only over https
+// added sets no script or style source, since a theme may ship any script. HSTS only over https
 // (wrangler dev is http) and without includeSubDomains, which would bind the owner's other
 // hosts. (docs/ARCHITECTURE.md, Reader site.)
 const SECURITY = [
@@ -48,7 +48,7 @@ function secure(res, url) {
   // the editor: 'self') decides framing; X-Frame-Options DENY would override it.
   const framed = csp !== null && /(^|;)\s*frame-ancestors\s/i.test(csp);
   const add = SECURITY.filter(([k]) => !res.headers.has(k) && !(framed && k === "x-frame-options"));
-  if (csp === null) add.push(["content-security-policy", "frame-ancestors 'none'"]);
+  if (csp === null) add.push(["content-security-policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"]);
   if (url.protocol === "https:" && !res.headers.has("strict-transport-security")) add.push(["strict-transport-security", HSTS]);
   if (add.length === 0) return res;
   // Cache API answers have immutable headers; a copy shares the body stream.
@@ -58,6 +58,10 @@ function secure(res, url) {
 }
 
 const MARK = "x-plumblog-entry";
+// Cloudflare answers Cache API matches with the zone's Browser Cache TTL in Cache-Control
+// (4 h: readers kept stale posts), so each stored copy keeps the intended value here too
+// (pages::cache::INTENDED). A hit restores it and never shows this header.
+const INTENDED = "x-plumblog-cache-control";
 
 // What lib.rs routes to pages::serve (media::serve owns /media/) besides search (/search and
 // /<lang>/search), which `searchQ` takes.
@@ -104,7 +108,11 @@ function healthz(env) {
   return new Response("ok", { headers });
 }
 
-const put = (ctx, key, res) => ctx.waitUntil(caches.default.put(key, res.clone()).catch((e) => console.warn(`entry: cache store failed: ${e}`)));
+const put = (ctx, key, res) => {
+  const copy = new Response(res.clone().body, res), cc = res.headers.get("cache-control");
+  if (cc) copy.headers.set(INTENDED, cc);
+  ctx.waitUntil(caches.default.put(key, copy).catch((e) => console.warn(`entry: cache store failed: ${e}`)));
+};
 
 const notModified = (etag) => new Response(null, { status: 304, headers: { etag, [MARK]: "js" } });
 
@@ -128,7 +136,9 @@ async function cached(req, url, env, ctx, q) {
   const etag = hit.headers.get("etag");
   if (etag !== null && req.headers.get("if-none-match") === etag) return notModified(etag);
   const headers = new Headers();
-  for (const [k, v] of hit.headers) if (k !== "x-plumblog-cache" && k !== "server-timing") headers.set(k, v);
+  for (const [k, v] of hit.headers) if (k !== "x-plumblog-cache" && k !== "server-timing" && k !== INTENDED) headers.set(k, v);
+  const cc = hit.headers.get(INTENDED);
+  if (cc) headers.set("cache-control", cc);
   headers.set("x-plumblog-cache", "hit");
   headers.set(MARK, "js");
   return new Response(hit.body, { status: hit.status, headers });
@@ -200,6 +210,12 @@ export default class extends WorkerEntrypoint {
   async fetch(req) {
     const url = new URL(req.url);
     const { env, ctx } = this;
+    // Plain http goes to https before anything is answered, so a first visit (the admin's
+    // sign-in included) reaches HSTS. Local hosts stay http: wrangler dev has no TLS.
+    if (url.protocol === "http:" && !/^(localhost|127\.0\.0\.1|\[::1\])$|\.localhost$/.test(url.hostname)) {
+      url.protocol = "https:";
+      return new Response(null, { status: req.method === "GET" || req.method === "HEAD" ? 301 : 308, headers: { location: url.href, [MARK]: "js" } });
+    }
     if (req.method === "GET" && url.pathname === "/healthz") return withLoadedMark(secure(healthz(env), url), env);
     if (url.pathname === "/_pb/hit") {
       let res;
