@@ -154,10 +154,9 @@ export interface Api {
   updatePost(id: number, input: PostUpdateInput): Promise<Result<Post>>;
   /**
    * Where the editor posts `title`, `body` and `lang` as a form to get the page the draft
-   * would publish as, rendered by the Worker with the site's theme; undefined while the Worker
-   * has no preview route for this build.
+   * would publish as, rendered by the Worker with the site's theme (`POST /api/preview`).
    */
-  previewUrl: string | undefined;
+  previewUrl: string;
   /**
    * Any API route: a flat JSON body (the Worker refuses unknown keys), a Result back. A 204
    * or empty answer resolves to `undefined`. `once`: a write answered 429 `api.rate_limited`
@@ -409,7 +408,7 @@ export function httpApi(ms = REQUEST_MS): Api {
     },
     createPost: (input) => request<Post>("POST", "/api/v1/posts", bodyOf(input), false, 0),
     updatePost: (id, input) => request<Post>("PATCH", `/api/v1/posts/${id}`, bodyOf(input), false, ms),
-    previewUrl: undefined,
+    previewUrl: "/api/preview",
     call: (method, path, body, once) => (once ? requestOnce(method, path, body, true, ms) : request(method, path, body, true, ms)),
     putBlob: (path, blob) => request<undefined>("PUT", path, blob, true, ms),
     media: (q) => getJson<MediaPage>(`/api/v1/media${queryOf(q)}`),

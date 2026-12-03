@@ -19,6 +19,9 @@ pub struct Series {
     pub description: String,
 }
 
+/// Most ids [`TaxonomyStore::tags_by_ids`] reads in its one query (D1 binds at most 100 values).
+pub const TAGS_BY_IDS_MAX: usize = 90;
+
 /// The sidebar's most used tags, bounded so a huge site never reads every link per page view.
 /// Candidates come from the [`TOP_TAG_WINDOW`] newest tag links (newest posts first); the
 /// [`TOP_TAG_CANDIDATES`] seen most there are counted, each over its first
@@ -95,6 +98,9 @@ pub trait TaxonomyStore {
     async fn list_tags(&self) -> Result<Vec<Tag>>;
     /// `NotFound`. 1 query.
     async fn get_tag(&self, id: TagId) -> Result<Tag>;
+    /// The tags with these ids that exist, in any order; 1 query (none for no ids), at most
+    /// [`TAGS_BY_IDS_MAX`] ids (more are ignored: callers refuse more first).
+    async fn tags_by_ids(&self, ids: &[TagId]) -> Result<Vec<Tag>>;
     /// Tags ordered by `(sort_key, id)` (display-name order, a total order; rows with an
     /// empty key first), starting strictly after `after`; at most `limit` (capped at
     /// [`crate::MAX_PAGE`]) and, when more follow, the cursor of the last row returned. The

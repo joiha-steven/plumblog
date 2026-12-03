@@ -64,7 +64,7 @@
       "name": "stats",
       "title": "Stats",
       "version": "0.1.0",
-      "description": "Counts views and how far people read, without cookies.",
+      "description": "Counts views and how far people read, without cookies. Counting starts once it is on, but this version has no screen to see the numbers yet: they will show in a later update.",
       "author": "plumblog",
       "enabled": true,
       "disabled_reason": null,
@@ -852,7 +852,7 @@
     "back-to-top": "Nút hiện ra sau khi cuộn hết một màn hình, đưa người đọc về đầu trang.",
     "external-links": "Đánh dấu các liên kết sang trang khác trong bài bằng một mũi tên nhỏ, và có thể mở chúng trong thẻ mới.",
     "reading-progress": "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài.",
-    "stats": "Đếm lượt xem và người đọc đọc tới đâu, không dùng cookie.",
+    "stats": "Đếm lượt xem và người đọc đọc tới đâu, không dùng cookie. Bật lên là bắt đầu đếm, nhưng bản này chưa có màn hình xem số liệu: số liệu sẽ hiện ở bản cập nhật sau.",
     "custom-css": "CSS của riêng bạn trên mọi trang đọc, sau CSS của giao diện.",
     "custom-html": "HTML và script của riêng bạn trong phần head và body của mọi trang đọc."
   },

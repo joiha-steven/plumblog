@@ -1,6 +1,6 @@
 [meta]
 name = "Stats"
-description = "Counts views and how far people read, without cookies."
+description = "Counts views and how far people read, without cookies. Counting starts once it is on, but this version has no screen to see the numbers yet: they will show in a later update."
 
 [options]
 respect_dnt = "Respect Do Not Track and GPC"

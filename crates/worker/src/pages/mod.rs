@@ -772,20 +772,40 @@ pub(crate) fn db_source(store: &D1Store) -> Db<'_, D1Store> {
     Db(store)
 }
 
+/// A draft as the editor holds it, with its settings resolved to what the post page shows.
+pub struct Draft {
+    pub title: String,
+    pub markdown: String,
+    /// Empty: the site's language.
+    pub lang: String,
+    /// Empty: the automatic excerpt, as on a saved post.
+    pub excerpt: String,
+    pub slug: String,
+    pub is_page: bool,
+    /// Unix seconds: the post's publish date, or now for one not yet published.
+    pub published_at: i64,
+    pub tags: Vec<source::Tag>,
+    pub cover: Option<plumblog_store::ReaderCover>,
+    pub series: Option<source::PostSeries>,
+    pub author: Option<source::PostAuthor>,
+}
+
+/// Marks the preview page, so the editor tells it from any other HTML its frame may get (a
+/// proxy's error page): the frame cannot read the status code.
+pub const PREVIEW_MARK: &str = "<meta name=\"plumblog-preview\" content=\"1\">";
+
 /// The page a draft would publish as, rendered with the site's theme and options: the admin
-/// preview. `now` is the date it shows, Unix seconds. The real route lives with the posts API (#10); test builds serve it as
-/// `/__preview` (`crate::contract`) so the admin is built against the real renderer.
+/// preview. Built through the post page's own conversion (`to_render`), so the excerpt, tags,
+/// cover, series, author and date show as they will once published. Served at `/api/preview`
+/// (`crate::api::preview`); test builds also serve it as `/__preview` (`crate::contract`) for
+/// the admin mock, which has no session.
 ///
 /// # Errors
 /// A storage or template failure, as a detail for the log.
-#[cfg_attr(not(feature = "contract-tests"), allow(dead_code))]
 pub async fn preview(
     src: &impl ReaderSource,
     ext: &impl ExtSource,
-    title: &str,
-    markdown: &str,
-    lang: &str,
-    now: i64,
+    draft: Draft,
 ) -> std::result::Result<String, String> {
     let base = theme().map_err(|e| format!("theme: {e}"))?;
     let (theme, _) = configured(base, ext).await?;
@@ -811,28 +831,35 @@ pub async fn preview(
         all_presence: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();
-    let post = Post {
-        url: "/".to_owned(),
-        title: title.to_owned(),
-        lang: if lang.is_empty() {
+    let mut body =
+        plumblog_markdown::render(&draft.markdown, plumblog_markdown::Options::default());
+    // As stored on save: a written excerpt replaces the automatic one.
+    if !draft.excerpt.trim().is_empty() {
+        body.excerpt = draft.excerpt;
+    }
+    let stored = StoredPost {
+        id: plumblog_model::PostId(0),
+        lang: if draft.lang.is_empty() {
             settings.lang.clone()
         } else {
-            lang.to_owned()
+            draft.lang
         },
-        published_at: now,
+        slug: draft.slug,
+        title: draft.title,
+        published_at: draft.published_at,
         pinned: false,
+        is_page: draft.is_page,
+        comments_enabled: false,
         excerpt: None,
-        body: plumblog_markdown::render(markdown, plumblog_markdown::Options::default()),
-        tags: Vec::new(),
-        cover: None,
-        thumb: None,
-        media: std::collections::BTreeMap::default(),
+        cover: draft.cover.as_ref().map(cover::build),
+        body,
+        tags: draft.tags,
         translations: Vec::new(),
-        notices: Vec::new(),
-        series: None,
-        related: Vec::new(),
-        author: None,
+        series: draft.series,
+        // A static page names no author, as `reader_db::from_full`.
+        author: draft.author.filter(|_| !draft.is_page),
     };
+    let post = to_render(&stored, &settings);
     // A draft has no comments yet; the preview shows the page as it publishes.
     p.render(&Body::Post {
         post: &post,
@@ -840,13 +867,26 @@ pub async fn preview(
         next: None,
         comments: None,
     })
-    .map(|html| without_scripts(&html))
+    .map(|html| marked(&without_scripts(&html)))
+}
+
+/// The page with [`PREVIEW_MARK`] first in its `<head>`.
+fn marked(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    match lower.find("<head>") {
+        Some(i) => {
+            let at = i + "<head>".len();
+            format!("{}{PREVIEW_MARK}{}", &html[..at], &html[at..])
+        }
+        // A theme without a plain `<head>`: the editor then reports a failed preview, which
+        // says the theme is broken rather than showing a page it cannot vouch for.
+        None => html.to_owned(),
+    }
 }
 
 /// The page with its `<script>` elements removed. The preview frame runs no scripts (it shares
 /// the admin's origin so theme fonts load), so they would only fill the console with blocked
 /// script errors; the page is complete without them.
-#[cfg_attr(not(feature = "contract-tests"), allow(dead_code))]
 fn without_scripts(html: &str) -> String {
     // ASCII lowercasing keeps byte offsets, so indexes found in `lower` apply to `html`.
     let lower = html.to_ascii_lowercase();

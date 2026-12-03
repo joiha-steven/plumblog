@@ -94,6 +94,7 @@ cases! {
     reset::owner_reset_redeem_revokes_all_tokens,
     reset::owner_reset_needs_an_active_owner,
     signin::session_renewal,
+    library::tags_by_ids,
     library::media_round_trip,
     library::media_paging,
     library::media_sha256_per_uploader,
