@@ -11,6 +11,7 @@ import { h } from "../dom";
 import { getOnce, listPath } from "../early";
 import { t } from "../i18n";
 import { seg } from "../seg";
+import { tabs } from "./tabs";
 import { chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 /** The form code and the options reader, each in its own chunk (loaded on first use, then cached). */
@@ -22,13 +23,21 @@ const enc = encodeURIComponent;
 export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean, canManage = true): void {
   const load = (): void => {
     // The heading settings.ts drew stays; only what is under it changes.
-    const { below } = sectionTop(box, t("admin.settings.plugins"), t("admin.options.plugins_hint"));
+    const { top, below } = sectionTop(box, t("admin.settings.plugins"), t("admin.options.plugins_hint"));
     void getOnce<PluginList>(api, listPath("plugins")).then((r) => {
       if (!r.ok) return box.replaceChildren(r.error.code === "auth.forbidden" ? forbidden() : failed(r.error, load));
       if (r.value.plugins.length === 0) {
         return below(empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }), pluginsHint());
       }
-      below(...pluginList(api, r.value.plugins, offline, canManage));
+      const list = pluginList(api, r.value.plugins, offline, canManage);
+      // Without plugin.manage there is nothing to set: the list alone, no tabs.
+      if (!canManage) return below(list);
+      below(
+        ...tabs(top, t("admin.settings.plugins"), "pk", [
+          { key: "installed", label: t("admin.options.tab_installed"), fill: (p) => p.append(list) },
+          { key: "options", label: t("admin.options.tab_options"), fill: (p) => p.append(...pluginSettings(api, r.value.plugins, offline)) },
+        ]),
+      );
     });
   };
   load();
@@ -36,7 +45,7 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean,
 
 const pluginsHint = (): HTMLElement => h("p", { class: "hint" }, ...withCode((a) => t("admin.options.plugins_add", a), { folder: "plugins/", command: "blog deploy" }));
 
-function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean): HTMLElement[] {
+function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean): HTMLElement {
   const switches: { sw: HTMLInputElement; busy: boolean; p: PluginInfo }[] = [];
   const rows = plugins.map((p) => {
     // Only the exceptional states get a line; on/off is the switch itself.
@@ -108,15 +117,28 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
   addEventListener("offline", follow);
 
   const list = h("section", { class: "sec", "aria-label": t("admin.settings.plugins") }, h("div", { class: "pk-list", role: "list" }, ...rows), canManage ? pluginsHint() : h("p", { class: "hint" }, t("admin.options.plugins_owner_only")));
+  follow();
+  return list;
+}
+
+/** The Options tab: a picker over the plugins and the chosen one's options form. */
+function pluginSettings(api: Api, plugins: PluginInfo[], offline: () => boolean): HTMLElement[] {
+  // A plugin removed from the build has no declarations to show.
+  const names = plugins.filter((p) => p.available).map((p) => p.name);
+  const first = names[0];
+  if (first === undefined) return [empty({ icon: "settings", title: t("admin.options.plugin_options_none"), hint: t("admin.options.plugin_options_none_hint") })];
+  // The owner reads names, not ids; a plugin without a title shows its id.
+  const title = new Map(plugins.map((p) => [p.name, p.title ?? p.name]));
+  const label = (name: string): string => t("admin.options.plugin_options", { name: title.get(name) ?? name });
   const panel = h("div", { role: "group" });
   const cache = new Map<string, HTMLElement>();
   const show = (name: string): void => {
-    panel.setAttribute("aria-label", t("admin.options.plugin_options", { name }));
+    panel.setAttribute("aria-label", label(name));
     const shown = cache.get(name);
     if (shown) return panel.replaceChildren(shown);
     panel.replaceChildren(loadingRows(3));
     const fail = (e: unknown): void => {
-      if (panel.getAttribute("aria-label") === t("admin.options.plugin_options", { name })) panel.replaceChildren(chunkFailed("plugin options", e, () => show(name), offline));
+      if (panel.getAttribute("aria-label") === label(name)) panel.replaceChildren(chunkFailed("plugin options", e, () => show(name), offline));
     };
     void core().then(({ loadOptions, optionsForm }) => loadOptions(api, `/api/v1/plugins/${enc(name)}`).then(async (r) => {
       let node: HTMLElement;
@@ -125,16 +147,13 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
       else node = await optionsForm({ api, path: `/api/v1/plugins/${enc(name)}`, decls: r.decls, stored: r.stored, offline, prefix: `plg-${name}` });
       // Only a form is kept: a failure is tried again on the next visit.
       if (r.ok) cache.set(name, node);
-      if (panel.getAttribute("aria-label") === t("admin.options.plugin_options", { name })) panel.replaceChildren(node);
+      if (panel.getAttribute("aria-label") === label(name)) panel.replaceChildren(node);
     })).catch(fail);
   };
-  // A plugin removed from the build has no declarations to show.
-  const names = plugins.filter((p) => p.available).map((p) => p.name);
-  const first = canManage ? (names[0] ?? "") : "";
-  if (first) show(first);
-  follow();
-  const picker = canManage && names.length > 1 ? seg(t("admin.options.plugin_pick"), names, first, (n) => n, show) : null;
+  show(first);
+  if (names.length === 1) return [panel];
+  const picker = seg(t("admin.options.plugin_pick"), names, first, (n) => title.get(n) ?? n, show);
   // One key per bundled plugin: more than a phone row holds, so they wrap (components.css `.seg.wrap`).
-  picker?.classList.add("wrap");
-  return [list, picker ? h("div", { class: "sec" }, picker) : null, first ? panel : null].filter((x): x is HTMLElement => x !== null);
+  picker.classList.add("wrap");
+  return [h("div", { class: "sec" }, picker), panel];
 }
