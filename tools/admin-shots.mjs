@@ -721,12 +721,16 @@ const STATES = [
     },
   ],
   // Appearance and Plugins (generated from declarations; the mock's flags force each state).
-  ["appearance", "/admin/settings/appearance", "#app-excerpt_words"],
-  ["appearance-bare", "/admin/settings/appearance?options=bare", "main .empty"],
-  ["appearance-unavailable", "/admin/settings/appearance?options=unavailable", "main [role=alert]"],
+  // Two tabs each: Installed (the list) and Options (`?tab=options`, the form).
+  ["themes", "/admin/settings/appearance", "section[aria-label] .pk-list"],
+  ["themes-list-error", "/admin/settings/appearance?options=list-error", "#th-p-installed [role=alert]"],
+  ["appearance", "/admin/settings/appearance?tab=options", "#app-excerpt_words"],
+  ["appearance-bare", "/admin/settings/appearance?options=bare&tab=options", "#th-p-options .empty"],
+  ["appearance-unavailable", "/admin/settings/appearance?options=unavailable&tab=options", "#th-p-options [role=alert]"],
+  ["appearance-error", "/admin/settings/appearance?mock=error", "main [role=alert]"],
   [
     "appearance-saved",
-    "/admin/settings/appearance",
+    "/admin/settings/appearance?tab=options",
     "#app-excerpt_words",
     async (page) => {
       await page.fill("#app-excerpt_words", "60");
@@ -737,7 +741,7 @@ const STATES = [
   ],
   [
     "appearance-field-error",
-    "/admin/settings/appearance?options=invalid",
+    "/admin/settings/appearance?options=invalid&tab=options",
     "#app-excerpt_words",
     async (page) => {
       await page.fill("#app-excerpt_words", "60");
@@ -747,7 +751,7 @@ const STATES = [
   ],
   [
     "appearance-invalid",
-    "/admin/settings/appearance",
+    "/admin/settings/appearance?tab=options",
     "#app-excerpt_words",
     async (page) => {
       await page.fill("#app-excerpt_words", "500");
@@ -757,7 +761,7 @@ const STATES = [
   ],
   [
     "appearance-reset-all",
-    "/admin/settings/appearance",
+    "/admin/settings/appearance?tab=options",
     "#app-excerpt_words",
     async (page) => {
       await page.getByRole("button", { name: "Reset all to defaults" }).or(page.getByRole("button", { name: "\u0110\u1eb7t l\u1ea1i t\u1ea5t c\u1ea3 v\u1ec1 m\u1eb7c \u0111\u1ecbnh" })).click();
@@ -766,7 +770,7 @@ const STATES = [
   ],
   [
     "appearance-offline",
-    "/admin/settings/appearance",
+    "/admin/settings/appearance?tab=options",
     "#app-excerpt_words",
     async (page) => {
       await page.evaluate(() => {
@@ -777,23 +781,28 @@ const STATES = [
     },
   ],
   ["plugins", "/admin/settings/plugins", ".pk-list"],
+  ["plugins-options", "/admin/settings/plugins?tab=options", "#pk-p-options form"],
+  ["plugins-options-empty", "/admin/settings/plugins?options=removed&tab=options", "#pk-p-options .empty"],
   ["plugins-empty", "/admin/settings/plugins?mock=empty", "main .empty"],
+  ["plugins-error", "/admin/settings/plugins?mock=error", "main [role=alert]"],
   [
     "plugin-tab",
-    "/admin/settings/plugins",
-    ".pk-list",
+    "/admin/settings/plugins?tab=options",
+    ".seg.wrap",
     async (page) => {
-      await page.click(".seg button:has-text('reading-progress')");
+      // The picker shows plugin names, translated: one of the two.
+      await page.locator(".seg.wrap button", { hasText: /^(Reading progress|Ti\u1ebfn \u0111\u1ed9 \u0111\u1ecdc)$/ }).click();
       await page.waitForSelector("#plg-reading-progress-thickness");
     },
   ],
   [
     // Code fields (format = html): monospace areas under the group's warning line.
     "plugin-custom-html",
-    "/admin/settings/plugins",
-    ".pk-list",
+    "/admin/settings/plugins?tab=options",
+    ".seg.wrap",
     async (page) => {
-      await page.click(".seg button:has-text('custom-html')");
+      // The picker shows plugin names, translated: one of the two.
+      await page.locator(".seg.wrap button", { hasText: /^(Custom HTML|HTML tu\u1ef3 ch\u1ec9nh)$/ }).click();
       await page.waitForSelector("#plg-custom-html-tail");
       // Colored as it is typed: HTML with a <style> and a <script> body, one line longer than the field.
       await page.fill("#plg-custom-html-head", CODE_HTML);
@@ -802,10 +811,11 @@ const STATES = [
   ],
   [
     "plugin-custom-css",
-    "/admin/settings/plugins",
-    ".pk-list",
+    "/admin/settings/plugins?tab=options",
+    ".seg.wrap",
     async (page) => {
-      await page.click(".seg button:has-text('custom-css')");
+      // The picker shows plugin names, translated: one of the two.
+      await page.locator(".seg.wrap button", { hasText: /^(Custom CSS|CSS tu\u1ef3 ch\u1ec9nh)$/ }).click();
       await page.waitForSelector("#plg-custom-css-css");
       await page.fill("#plg-custom-css-css", CODE_CSS);
       await page.waitForFunction(() => document.querySelector("#plg-custom-css-css").parentElement.querySelector(".tok-property"));
@@ -1391,7 +1401,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "appearance", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

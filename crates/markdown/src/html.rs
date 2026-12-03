@@ -525,6 +525,13 @@ impl Writer {
     fn math(&mut self, tex: &str, display: bool) {
         use pulldown_latex::{Parser, RenderConfig, Storage, config::DisplayMode, push_mathml};
         self.seen.math = true;
+        // The excerpt is plain text: inline math keeps its source there, so the sentence
+        // around it still reads ("c = a^2", not "c = ."). Display math stays out: a block
+        // (aligned equations) would put raw `\\` and `&` into descriptions and feeds. NFC as
+        // in `prose`, so decomposed input cuts the same.
+        if !display && self.para_depth > 0 && self.note_depth == 0 && self.heading_text.is_none() {
+            self.excerpt_src.push_str(text::nfc(tex.trim()).as_ref());
+        }
         let storage = Storage::new();
         // Parse once to find errors: pulldown-latex would print a multi-line diagnostic into
         // the page. Its output is untrusted even without errors, see `mathml`.
