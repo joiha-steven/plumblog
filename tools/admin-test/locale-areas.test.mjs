@@ -33,7 +33,10 @@ const LOADS = {
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
   "api/media-client.ts": [], // shows no text
+  "units.ts": [], // number and time formats, no text; loaded by Settings after its first paint
   "media/index.ts": ["media"],
+  "media/details.ts": ["media"], // imported by media/index.ts, whose area is already in
+  "media/uploader.ts": ["media"], // the same
   "settings.ts": ["settings"],
   "settings-image.ts": ["settings"],
   "settings-picker.ts": ["settings", "editor"], // the editor's picture library, without Upload

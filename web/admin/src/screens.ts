@@ -9,6 +9,7 @@ import { type Child, h } from "./dom";
 import { icon } from "./icons";
 import { loadArea, t } from "./i18n";
 import { commentsScreen } from "./comments/load";
+import { startEarly } from "./early";
 import { pagesList, postsList } from "./lists";
 import { HREF, type Screen, go } from "./router";
 import { syslogScreen } from "./syslog/load";
@@ -60,11 +61,15 @@ const accountBox = (me: Me, api: Api): HTMLElement =>
     await m.mountAccount(box, me, api);
   });
 
-const mediaBox = (me: Me, api: Api): HTMLElement =>
+const mediaBox = (me: Me, api: Api, top: HTMLElement): HTMLElement =>
   lazyBox("media", "media library", async (box) => {
+    // The first page of "All" is asked for while the chunk downloads, not after it. Written out
+    // here (queryFor("all", null), PAGE in media/query.ts) so the shell imports nothing from media;
+    // a filtered view asks once the chunk runs.
+    const first = new URLSearchParams(location.search).has("show") ? undefined : api.media({ limit: 24 });
     const [{ mountMedia }] = await Promise.all([import("./media/index"), loadArea("media")]);
     box.replaceChildren();
-    mountMedia(box, me, api);
+    mountMedia(box, me, api, top, first);
   });
 
 /** Tags and series share one chunk: the same list, rename, merge and delete. */
@@ -76,12 +81,18 @@ const taxonomyBox = (kind: "tags" | "series", api: Api): HTMLElement =>
   });
 
 /** Settings lives in its own chunk: the shell never carries it. */
-function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement {
+function settingsBox(me: Me, api: Api, section: string | undefined, top: HTMLElement): HTMLElement {
   const box = h("div", { class: "settings-box" });
   const load = (): void => {
     box.replaceChildren(loadingRows(3));
+    // General's values and its image part beside the Settings chunk, not after it runs: each hop
+    // after the chunk was a round trip before the form's first paint (Lighthouse mobile LCP).
+    if ((section ?? "general") === "general") {
+      startEarly(api, ["/api/v1/settings"]);
+      void import("./settings-image").catch(() => undefined);
+    }
     Promise.all([import("./settings"), loadArea("settings")]).then(
-      ([m]) => m.mountSettings(box, api, { role: me.role, userId: me.id, section, offline: () => !navigator.onLine }),
+      ([m]) => m.mountSettings(box, api, { role: me.role, userId: me.id, section, offline: () => !navigator.onLine, head: top }),
       (e: unknown) => {
         box.replaceChildren(chunkFailed("settings", e, load, () => !navigator.onLine));
       },
@@ -100,13 +111,16 @@ export function screen(name: Screen, me: Me, api: Api, section?: string): Child[
       return [head(name === "tags" ? t("admin.nav.tags") : t("admin.nav.manage_series")), taxonomyBox(name, api)];
     case "pages":
       return [head(t("admin.nav.pages")), pagesList(api)];
-    case "media":
-      return [head(t("admin.nav.media")), mediaBox(me, api)];
+    case "media": {
+      // The chunk puts Upload in the header, where every screen keeps its main create action.
+      const top = head(t("admin.nav.media"));
+      return [top, mediaBox(me, api, top)];
+    }
     case "comments":
       return commentsScreen(me, api);
     case "syslog":
       return syslogScreen(me, api);
-    case "settings":
+    case "settings": {
       if (!PERMISSION_ROLES["settings.manage"].includes(me.role)) {
         return [
           head(t("admin.nav.settings")),
@@ -119,7 +133,9 @@ export function screen(name: Screen, me: Me, api: Api, section?: string): Child[
           }),
         ];
       }
-      return [head(t("admin.nav.settings")), settingsBox(me, api, section)];
+      const top = head(t("admin.nav.settings"));
+      return [top, settingsBox(me, api, section, top)];
+    }
     case "account":
       return [head(t("admin.account.title")), accountBox(me, api)];
     case "new":

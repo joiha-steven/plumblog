@@ -97,11 +97,16 @@ function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, 
       throw new Error(`unexpected ${key}`);
     },
   };
+  // The page: its header (where "Invite someone" goes) above the section box.
+  const page = document.createElement("div");
+  const head = document.createElement("header");
   const box = document.createElement("div");
-  document.body.append(box);
-  m.mountUsers(box, api, { me: 1, offline: () => off });
+  page.append(head, box);
+  document.body.append(page);
+  m.mountUsers(box, api, { me: 1, offline: () => off, head });
   return {
-    box,
+    box: page,
+    head,
     calls,
     release,
     api,
@@ -160,17 +165,25 @@ test("demoting an owner reloads the invites list (the server drops their unused 
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/invites").length, 2);
 });
 
-test("demoting yourself asks first; nothing is sent until you confirm", async () => {
+test("your own row: role, Disable and Delete are off with a hint saying why, and stay off online", async () => {
   const users = [user(1, "lan", "Lan", "owner"), user(2, "minh", "Minh", "owner")];
   const s = await ready({ users });
-  choose($(row(s.box, "lan"), "select"), "writer");
+  const lan = row(s.box, "lan");
+  const own = [$(lan, "select"), btn(lan, T("disable")), btn(lan, T("delete"))];
+  assert.ok(own.every((c) => c.disabled));
+  const hint = $(lan, ".usr-self");
+  assert.equal(hint.textContent, T("self_hint"));
+  assert.ok(own.every((c) => c.getAttribute("aria-describedby").split(" ").includes(hint.id)), "each control names the reason");
+  assert.equal($(row(s.box, "minh"), ".usr-self"), null);
+  assert.ok([$(row(s.box, "minh"), "select"), btn(row(s.box, "minh"), T("delete"))].every((c) => !c.disabled));
+  s.go(true);
+  s.go(false);
+  assert.ok(own.every((c) => c.disabled), "back online, your own row stays off");
+  // Even a change event that reaches the select sends nothing.
+  choose($(lan, "select"), "writer");
   await settle();
   assert.equal(s.writes().length, 0);
-  assert.equal($(row(s.box, "lan"), "select").value, "owner", "the control shows the real role until it is confirmed");
-  assert.match(pop().textContent, new RegExp(T("demote_title")));
-  btn(pop(), T("demote_submit")).click();
-  await settle();
-  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/users/1/role", body: { role: "writer" } }]);
+  assert.equal(pop(), null);
 });
 
 test("disable asks first and names the person; then sends PUT and the row turns disabled", async () => {
@@ -215,20 +228,20 @@ test("cancelling the confirm sends nothing", async () => {
 });
 
 test("the last owner refusal is said in plain words and the row is unchanged", async () => {
-  const refuse = { "PUT /api/v1/users/1/role": { code: "user.last_owner", status: 409 }, "DELETE /api/v1/users/1": { code: "user.last_owner", status: 409 } };
-  const s = await ready({ refuse });
-  choose($(row(s.box, "lan"), "select"), "writer");
-  await settle();
-  btn(pop(), T("demote_submit")).click();
+  // Another owner who became the last active one meanwhile (you were demoted elsewhere).
+  const users = [user(1, "lan", "Lan", "owner"), user(2, "minh", "Minh", "owner")];
+  const refuse = { "PUT /api/v1/users/2/role": { code: "user.last_owner", status: 409 }, "DELETE /api/v1/users/2": { code: "user.last_owner", status: 409 } };
+  const s = await ready({ users, refuse });
+  choose($(row(s.box, "minh"), "select"), "writer");
   await settle();
   const alert = $(s.box, "[role=alert]");
   assert.equal(alert.textContent, T("err_last_owner"));
-  assert.equal($(row(s.box, "lan"), "select").value, "owner");
-  btn(row(s.box, "lan"), T("delete")).click();
+  assert.equal($(row(s.box, "minh"), "select").value, "owner");
+  btn(row(s.box, "minh"), T("delete")).click();
   btn(pop(), T("delete_submit")).click();
   await settle();
   assert.equal(alert.textContent, T("err_last_owner"));
-  assert.ok(row(s.box, "lan"));
+  assert.ok(row(s.box, "minh"));
   assert.equal(pop(), null);
 });
 
@@ -275,7 +288,7 @@ test("while a change is in flight the buttons are off; the confirm button says i
   assert.equal(s.writes().length, 1, "a second click sends nothing");
   s.release();
   await settle();
-  assert.equal(btn(row(s.box, "lan"), T("disable")).disabled, false);
+  assert.equal(btn(row(s.box, "bao"), T("enable")).disabled, false);
 });
 
 test("an invite is created with the role and an expiry in UTC ms; the link shows once", async () => {
@@ -306,6 +319,22 @@ test("an invite is created with the role and an expiry in UTC ms; the link shows
   assert.ok(!again.box.innerHTML.includes("CODE-ABC"));
   btn(s.box, T("done")).click();
   assert.equal($(s.box, "input[readonly]"), null);
+});
+
+test("Invite someone is in the page header; its form opens under the People heading, above the list", async () => {
+  const s = await ready();
+  const add = btn(s.head, T("inv_add"));
+  assert.ok(add.classList.contains("primary"));
+  assert.equal(add.getAttribute("aria-label"), T("inv_add"), "named while its label folds away on phones");
+  add.click();
+  const form = $(s.box, "form");
+  const people = $(s.box, "section[aria-labelledby=usr-h]");
+  assert.ok(people.contains(form));
+  assert.ok(form.compareDocumentPosition($(people, ".pk-list")) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.equal(add.getAttribute("aria-expanded"), "true");
+  btn(form, en["admin.common.cancel"]).click();
+  assert.equal($(s.box, "form"), null);
+  assert.equal(document.activeElement, add);
 });
 
 test("an owner invite shows a warning; a writer invite does not; 30 days stays inside the server's limit", async () => {
@@ -370,7 +399,7 @@ test("a failed load shows a retry that loads again", async () => {
 
 test("offline: the list stays, every action is off with the reason shown, and it follows the network", async () => {
   const s = await ready({ offline: true });
-  const acts = () => [...s.box.querySelectorAll(".usr select, .usr button, .inv button")].concat(btn(s.box, T("inv_add")) ?? []);
+  const acts = () => [...s.box.querySelectorAll(".usr select:not([data-self]), .usr button:not([data-self]), .inv button")].concat(btn(s.head, T("inv_add")) ?? []);
   assert.ok(acts().length >= 8);
   assert.ok(acts().every((b) => b.disabled));
   const shown = () => [...s.box.querySelectorAll("p")].some((p) => !p.hidden && p.textContent === T("offline"));
@@ -398,10 +427,12 @@ test("Settings lists People for an owner at /admin/settings/users and draws it",
   const s = setup();
   const box = document.createElement("div");
   document.body.append(box);
-  m.mountSettings(box, s.api, { role: "owner", userId: 1, section: "users", offline: () => false });
+  const head = document.createElement("header");
+  m.mountSettings(box, s.api, { role: "owner", userId: 1, section: "users", offline: () => false, head });
   await settle();
   await settle();
   assert.equal($(box, ".subnav a[aria-current=page]").textContent, en["admin.settings.users"]);
   assert.equal($(box, ".subnav a[aria-current=page]").getAttribute("href"), "/admin/settings/users");
   assert.ok(box.querySelectorAll(".usr").length === 3);
+  assert.ok(btn(head, T("inv_add")), "Invite someone is in the page header");
 });

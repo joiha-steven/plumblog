@@ -14,6 +14,7 @@ for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeE
 Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
 Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true, writable: true });
 Object.defineProperty(globalThis, "matchMedia", { value: () => ({ matches: false }), configurable: true, writable: true });
+Object.defineProperty(globalThis, "MutationObserver", { value: win.MutationObserver, configurable: true, writable: true }); // the viewer watches the page
 Object.defineProperty(globalThis, "ResizeObserver", { value: class { observe() {} disconnect() {} unobserve() {} }, configurable: true, writable: true });
 Object.defineProperty(globalThis, "requestAnimationFrame", { value: (f) => setTimeout(f, 0), configurable: true, writable: true });
 document.documentElement.lang = "en";
@@ -68,7 +69,7 @@ test("where it is used: D1's daily limit says when it resets, not that it could 
   const box = document.createElement("div");
   document.body.append(box);
   const api = { media: async () => ({ ok: true, value: { media: [pic(1)], next_cursor: null } }), mediaItem: async () => limit() };
-  m.mountMedia(box, me, api);
+  m.mountMedia(box, me, api, document.createElement("header"));
   await settle();
   box.querySelector(".tile").click();
   await settle();
@@ -166,7 +167,7 @@ async function mountAt(search, { list, scan, ...more }) {
   history.replaceState(null, "", `/admin/media${search}`);
   const box = document.createElement("div");
   document.body.append(box);
-  m.mountMedia(box, me, { media: async (q) => (q.limit === 100 ? scan(q) : list(q)), ...more });
+  m.mountMedia(box, me, { media: async (q) => (q.limit === 100 ? scan(q) : list(q)), ...more }, document.createElement("header"));
   for (let i = 0; i < 4; i++) await settle();
   return box;
 }
@@ -214,4 +215,56 @@ test("deleting the last picture puts focus on the current filter, not on the pag
   assert.equal(box.querySelectorAll(".tile").length, 0);
   assert.equal(document.activeElement?.getAttribute("aria-pressed"), "true", `focus on ${document.activeElement?.outerHTML.slice(0, 80)}`);
   assert.equal(document.activeElement?.textContent, "All");
+});
+
+test("the first load takes the page the shell already asked for: one request, not two", async () => {
+  init();
+  document.body.replaceChildren();
+  history.replaceState(null, "", "/admin/media");
+  const box = document.createElement("div");
+  document.body.append(box);
+  const asked = [];
+  const api = { media: async (q) => (asked.push(q), okPage(q.limit === 100 ? [] : [pic(9)])) };
+  const early = api.media({ limit: 24 });
+  asked.length = 0;
+  m.mountMedia(box, { id: 1, role: "viewer" }, api, document.createElement("header"), early);
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(box.querySelectorAll(".tile").length, 1, "the early page is drawn");
+  assert.deepEqual(asked, [], "no second request for the first page");
+  [...box.querySelectorAll(".seg button")].find((b) => b.textContent === "All").click();
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal(asked.length, 1, "a later load asks as before");
+});
+
+test("a click on a tile opens the details once their module has loaded; quick clicks on the eye open one viewer", async () => {
+  init();
+  document.body.replaceChildren();
+  history.replaceState(null, "", "/admin/media");
+  const box = document.createElement("div");
+  document.body.append(box);
+  const api = { media: async (q) => okPage(q.limit === 100 ? [] : [pic(1)]), mediaItem: async () => ({ ok: true, value: { ...pic(1), usage: [] } }) };
+  m.mountMedia(box, me, api, document.createElement("header"));
+  // Click the moment the tile exists, before the details module has been asked for.
+  for (let i = 0; i < 50 && !box.querySelector(".tile"); i++) await Promise.resolve();
+  const peek = box.querySelector(".peek");
+  box.querySelector(".tile").click();
+  assert.ok(box.querySelector(".inspector [role=status]"), "says it is loading until the card arrives");
+  await settle();
+  assert.ok(box.querySelector(".inspector .insp-card"), "the card is there");
+  // Two clicks on the eye while the module is still on the way (here: the first one is answered by a fresh mount below).
+  peek.click();
+  await settle();
+  assert.equal(document.querySelectorAll(".lb").length, 1, "the viewer opens");
+  document.querySelector(".lb").remove();
+
+  document.body.replaceChildren();
+  const box2 = document.createElement("div");
+  document.body.append(box2);
+  m.mountMedia(box2, me, api, document.createElement("header"));
+  for (let i = 0; i < 50 && !box2.querySelector(".peek"); i++) await Promise.resolve();
+  box2.querySelector(".peek").click();
+  box2.querySelector(".peek").click();
+  await settle();
+  assert.equal(document.querySelectorAll(".lb").length, 1, "two quick clicks, one viewer");
+  document.querySelector(".lb").remove();
 });

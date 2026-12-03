@@ -1,25 +1,20 @@
 /**
  * The media library screen (a lazy chunk, like the editor and the account page): a grid of
- * the pictures, filters, "Load more", a details card with the description and delete, and a
- * full-screen viewer. Data: api.media*; the pure parts are in logic.ts.
+ * the pictures and filters. This module is the first view only; the details card and viewer
+ * (details.ts) and the upload part (uploader.ts) load right after the first page is drawn.
+ * Data: api.media*; the pure parts are in logic.ts.
  */
 
 import type { Api, ApiError, Me, MediaItem } from "../api/client";
 import { h } from "../dom";
 import { icon } from "../icons";
-import { lang, t } from "../i18n";
-import { editHref } from "../router";
-import { closePop, empty, failed, limitText, openPop, toast } from "../ui";
-import { FILTERS, type Filter, canDelete, canUpload, dimensions, filterOf, formatBytes, kindOf, mergePage, nameOf, queryFor, sizedSrc, FIRST_TILES, TILE_PX } from "./logic";
-import { mountBackfill } from "./backfill";
-import { guardFileDrops, mountUpload } from "./upload";
-import { mountTray } from "../tray";
-
-const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(ms);
-const metaOf = (m: MediaItem): string => `${formatBytes(m.bytes, lang())} \u00b7 ${dimensions(m)}`;
-
-/** The no-description marker: a lit lamp and the words, so it never rests on colour alone. */
-const lamp = (cls: string): HTMLElement => h("span", { class: cls }, h("span", { class: "lamp" }), t("admin.media.no_alt"));
+import { t } from "../i18n";
+import { chunkFailed, closePop, empty, failed, toast } from "../ui";
+import { canUpload, mergePage, nameOf, sizedSrc, FIRST_TILES, TILE_PX } from "./logic";
+import { FILTERS, type Filter, filterOf, queryFor } from "./query";
+import { guardFileDrops } from "./drops";
+import { lamp, metaOf } from "./shared";
+import type { Ctx } from "./details";
 
 const filterName = (f: Filter): string =>
   f === "all" ? t("admin.media.all") : f === "missing_alt" ? t("admin.media.no_alt") : t("admin.media.unused");
@@ -28,9 +23,6 @@ const filterName = (f: Filter): string =>
 const narrow = (): boolean => matchMedia("(max-width: 1099px)").matches;
 
 /** Placeholder tiles while the first page loads. */
-/** Width asked of the stored sizes for the details pane: about 400 CSS px at up to 2x density. */
-const DETAIL_PX = 960;
-
 function loadingTiles(): HTMLElement {
   const tiles = Array.from({ length: 8 }, () => {
     return h("div", { class: "tile-w", "aria-hidden": "true" }, h("div", { class: "tile-ph" }), h("div", { class: "skel tile-line" }));
@@ -38,7 +30,12 @@ function loadingTiles(): HTMLElement {
   return h("div", { class: "grid", "aria-busy": "true" }, h("span", { class: "sr", role: "status" }, t("admin.state.loading")), ...tiles);
 }
 
-export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
+/**
+ * `top`: the page header, where Upload goes (every screen keeps its main create action there).
+ * `first`: the first page, already asked for by the shell while this chunk was loading.
+ */
+export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement, first?: ReturnType<Api["media"]>): void {
+  let early = first;
   let filter = filterOf(location.search);
   let items: MediaItem[] = [];
   let cursor: string | null = null;
@@ -53,7 +50,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   let sizes: HTMLElement | undefined;
   /** The body shows an empty state (none at all, or none for this filter). */
   let emptyView = false;
-  /** Starts the "Make sizes" count after the first page is drawn; undefined without `media.upload` or once started. */
+  /** Starts the "Make sizes" count; set when the upload part arrives, cleared once started (never set without `media.upload`). */
   let startBackfill: (() => void) | undefined;
   /**
    * Until the first tiles have decoded, the others wait for their source: on a phone's bandwidth the
@@ -97,14 +94,36 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
   main.append(bar, body, tail);
   box.append(layout);
 
-  // ---- upload (only for those the API lets add pictures) ---------------------------------
+  // ---- upload (only for those the API lets add pictures; its module loads after the mount) ----
+  // Kept here, small: a file dropped outside the drop target must never make the browser leave the admin.
   guardFileDrops(box, main);
-  if (canUpload(me)) {
-    const tray = mountTray(box, { label: t("admin.media.tray_label"), focusFallback: () => box.querySelector<HTMLElement>(".up-add .btn"), summary: (s) => (s.failed ? t("admin.media.tray_sum_failed", { done: String(s.done), total: String(s.total), failed: String(s.failed) }) : t("admin.media.tray_sum", { done: String(s.done), total: String(s.total) })) });
-    const up = mountUpload({ api, box, main, tray, added: addNew, existing: showExisting, show: (m) => select(m) });
-    bar.append(up.button);
-    startBackfill = mountBackfill({ api, me, box, tray, place: (el) => ((sizes = el), tail.after(el)), changed: () => placeHint() });
-    hint = up.hint;
+  /** The upload part: started once the first view has painted, so its module is not counted in the page's LCP. */
+  let uploader = false;
+  const startUploader = (): void => {
+    // Once: a failed first page that is tried again comes here a second time.
+    if (uploader || !canUpload(me)) return;
+    uploader = true;
+    import("./uploader").then(
+      ({ mountUploader }) => {
+        if (!box.isConnected) return;
+        const up = mountUploader({ api, me, box, main, top, added: addNew, existing: showExisting, show: (m) => select(m), place: (el) => ((sizes = el), tail.after(el)), changed: () => placeHint() });
+        hint = up.hint;
+        startBackfill = up.startBackfill;
+        placeHint();
+        // The first tiles may already be on screen: then nothing else is waiting to start it.
+        if (firstShown) runBackfill();
+      },
+      (e: unknown) => {
+        console.error("admin media: the upload part failed to load", e);
+        toast(t("admin.state.network_title"));
+      },
+    );
+  };
+
+  function runBackfill(): void {
+    const start = startBackfill;
+    startBackfill = undefined;
+    start?.();
   }
 
   /**
@@ -220,8 +239,9 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       // An empty view's hint was in the body: it waits, detached, until the page or its failure is drawn.
       emptyView = false;
     }
-    const q = queryFor(filter, cursor);
-    const r = await api.media(q);
+    // The very first load takes the page the shell already asked for; every later one asks.
+    const r = await (early ?? api.media(queryFor(filter, cursor)));
+    early = undefined;
     if (mine !== gen) return;
     if (!r.ok) {
       if (r.error.code === "auth.unauthenticated") return;
@@ -230,6 +250,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
         loadFailed = true;
         body.replaceChildren(failed(r.error, () => void load(false)));
         placeHint();
+        // Upload still works on a library that failed to list.
+        afterPaint(startUploader);
       }
       else show(r.error);
       return;
@@ -245,31 +267,112 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
     // show() adds the drop hint once the first page is drawn, below it, so it never moves anything on screen.
     show(undefined, append ? before : undefined);
     if (firstShown) return;
-    const start = startBackfill;
-    startBackfill = undefined;
-    // The other tiles' pictures, then the count (it walks the whole library), once the first tiles are on screen.
+    // The other tiles' pictures, the details and upload modules, then the count (it walks the whole
+    // library), once the first tiles are on screen: anything that starts before the page's largest
+    // paint counts toward it in Lighthouse's estimate. The details come while the person looks at
+    // the tiles, so a click is usually answered at once.
     const shown = Promise.all([...body.querySelectorAll<HTMLImageElement>(".tile img[fetchpriority]")].map((i) => i.decode().catch(() => undefined)));
-    // After the frame that paints them, not just their decode.
-    void shown.then(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))).then(() => {
-      firstShown = true;
-      for (const i of body.querySelectorAll<HTMLImageElement>(".tile img[data-src]")) {
-        i.src = i.dataset.src ?? "";
-        i.removeAttribute("data-src");
-      }
-      start?.();
-    });
+    void shown.then(() =>
+      afterPaint(() => {
+        firstShown = true;
+        for (const i of body.querySelectorAll<HTMLImageElement>(".tile img[data-src]")) {
+          i.src = i.dataset.src ?? "";
+          i.removeAttribute("data-src");
+        }
+        warm();
+        startUploader();
+        runBackfill();
+      }),
+    );
   }
 
-  // ---- details --------------------------------------------------------------------------
+  /**
+   * Runs `fn` once, after the browser reports a largest paint inside the screen (or after 1 s, where
+   * it reports none), as settings.ts does: a frame callback alone ran before Chrome's paint time.
+   */
+  let painted = false;
+  function afterPaint(fn: () => void): void {
+    if (painted) return fn();
+    let done = false;
+    let seen: PerformanceObserver | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const go = (): void => {
+      if (done) return;
+      done = painted = true;
+      seen?.disconnect();
+      clearTimeout(timer);
+      fn();
+    };
+    // A browser without paint timing has no LCP to keep clear: go on at once.
+    if (typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("largest-contentful-paint")) return void setTimeout(go);
+    timer = setTimeout(go, 1000);
+    seen = new PerformanceObserver((list) => {
+      if (list.getEntries().some((e) => box.contains((e as LargestContentfulPaint).element))) setTimeout(go);
+    });
+    seen.observe({ type: "largest-contentful-paint", buffered: true });
+  }
+
+  // ---- details (their module is started once the first page is drawn, or by the first click) ----
+  const ctx: Ctx = {
+    api,
+    me,
+    box,
+    inspector,
+    tail,
+    tiles,
+    buttons,
+    items: () => items,
+    cursor: () => cursor,
+    filter: () => filter,
+    selected: () => selected,
+    deselect,
+    tile: (m) => tile(m),
+    show: () => show(),
+  };
+  let detailsP: Promise<typeof import("./details")> | undefined;
+  const details = (): Promise<typeof import("./details")> => (detailsP ??= import("./details").catch((e: unknown) => ((detailsP = undefined), Promise.reject(e))));
+  /** The module that has arrived, for a click that can be answered at once. */
+  let ready: typeof import("./details") | undefined;
+  const warm = (): void => void details().then((d) => (ready = d), () => undefined);
+  /** Bumped by every select, so a late module draws only the card of the last click. */
+  let picks = 0;
+
   function select(m: MediaItem): void {
     const sc = narrow() ? scroller() : null;
     if (!selected && sc) scrolled = sc.scrollTop;
     selected = m;
     for (const [id, el] of tiles) el.querySelector(".tile")?.setAttribute("aria-pressed", String(id === m.id));
     layout.classList.add("has-sel");
-    inspector.replaceChildren(card(m));
-    inspector.querySelector<HTMLElement>(".insp-title b")?.focus({ preventScroll: true });
+    const mine = ++picks;
+    const paint = (d: typeof import("./details")): void => {
+      if (mine !== picks || selected !== m) return;
+      inspector.replaceChildren(d.card(ctx, m));
+      inspector.querySelector<HTMLElement>(".insp-title b")?.focus({ preventScroll: true });
+    };
+    if (ready) paint(ready);
+    else {
+      inspector.replaceChildren(h("p", { class: "hint", role: "status" }, t("admin.state.loading")));
+      const retry = (): void => select(m);
+      details().then(paint, (e: unknown) => {
+        if (mine === picks && selected === m) inspector.replaceChildren(chunkFailed("media details", e, retry, () => !navigator.onLine));
+      });
+    }
     if (sc) sc.scrollTop = 0;
+  }
+
+  /** The viewer; while its module is on the way, a second click does not open a second one. */
+  let opening = false;
+  function viewer(m: MediaItem, from: HTMLElement): void {
+    if (ready) return ready.viewer(ctx, m, from);
+    if (opening) return;
+    opening = true;
+    details().then(
+      (d) => d.viewer(ctx, m, from),
+      (e: unknown) => {
+        console.error("admin media: the viewer failed to load", e);
+        toast(t("admin.state.network_title"));
+      },
+    ).finally(() => (opening = false));
   }
 
   /** Closes the details; `refocus` returns focus to the picture's tile. */
@@ -294,255 +397,6 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api): void {
       deselect(true);
     }
   });
-
-  function card(m: MediaItem): HTMLElement {
-    const name = nameOf(m.src);
-    const close = h("button", { type: "button", class: "ib", "aria-label": t("admin.media.close"), title: t("admin.media.close"), onclick: () => deselect(true) }, icon("close"));
-    // Drawn at its natural size (never upscaled), so its box is empty until it loads: shown only then,
-    // at its final size, it appears instead of growing in place (a layout shift, #258).
-    const pic = h("img", { src: sizedSrc(m, DETAIL_PX), width: m.width, height: m.height, alt: "" });
-    const shown = (): void => pic.classList.add("ld");
-    pic.addEventListener("load", shown);
-    pic.addEventListener("error", shown);
-    if (pic.complete) shown();
-    const stage = h(
-      "button",
-      { type: "button", class: "stage", "aria-label": t("admin.media.view", { name }), onclick: () => viewer(m, stage) },
-      pic,
-      h("span", { class: "stage-ico ib glass" }, icon("eye")),
-    );
-    // One chip row is kept from the start, so the posts arriving below "Loading" do not push the delete key down.
-    const usage = h("dd", { class: "usage" }, t("admin.state.loading"));
-    const facts = h(
-      "dl",
-      { class: "kv" },
-      h("dt", {}, t("admin.media.size")),
-      h("dd", {}, formatBytes(m.bytes, lang())),
-      h("dt", {}, t("admin.media.type")),
-      h("dd", {}, kindOf(m.mime)),
-      h("dt", {}, t("admin.media.dimensions")),
-      h("dd", {}, dimensions(m)),
-      h("dt", {}, t("admin.media.uploaded")),
-      h("dd", {}, when(m.created_at)),
-      h("dt", {}, t("admin.media.used_in")),
-      usage,
-    );
-    void loadUsage(m, usage);
-    return h(
-      "div",
-      { class: "insp-card" },
-      h("div", { class: "insp-head" }, h("div", { class: "insp-title" }, h("b", { tabindex: -1 }, name), h("span", {}, metaOf(m))), close),
-      stage,
-      altForm(m),
-      facts,
-      deleteBlock(m),
-    );
-  }
-
-  /** Where the picture is used comes with the single item, not the list. */
-  async function loadUsage(m: MediaItem, into: HTMLElement): Promise<void> {
-    const r = await api.mediaItem(m.id);
-    if (selected?.id !== m.id) return;
-    if (!r.ok) {
-      console.error(`admin media: loading usage of ${m.id} failed: ${r.error.code} (${r.error.status})`);
-      const retry = h("button", { type: "button", class: "linkbtn", onclick: () => ((into.textContent = t("admin.state.loading")), void loadUsage(m, into)) }, t("admin.state.retry"));
-      into.replaceChildren(limitText(r.error) ?? t("admin.media.err_usage"), " ", retry);
-      return;
-    }
-    const posts = r.value.usage ?? [];
-    into.replaceChildren(posts.length ? h("span", { class: "chips" }, ...postLinks(posts)) : t("admin.media.unused_note"));
-  }
-
-  const postLinks = (ids: readonly number[]): HTMLElement[] =>
-    ids.map((id) => h("a", { class: "chip", href: editHref(id) }, h("span", {}, t("admin.media.post_n", { id }))));
-
-  function altForm(m: MediaItem): HTMLElement {
-    const id = `alt-${m.id}`;
-    const input = h("textarea", { class: "textarea", id, rows: 3, "aria-describedby": `${id}-hint` });
-    input.value = m.alt;
-    const msg = h("p", { class: "err", role: "alert", hidden: true });
-    const save = h("button", { type: "button", class: "btn", disabled: true }, t("admin.media.save"));
-    let saving = false;
-    input.addEventListener("input", () => (save.disabled = saving || input.value === m.alt));
-    /** Saves; if the text changed while a save was out, the latest text goes next. */
-    const run = async (): Promise<void> => {
-      saving = true;
-      save.disabled = true;
-      save.setAttribute("aria-busy", "true");
-      msg.hidden = true;
-      for (;;) {
-        const r = await api.setMediaAlt(m.id, input.value);
-        if (!r.ok) {
-          if (r.error.code === "auth.unauthenticated") break;
-          console.error(`admin media: saving the description of ${m.id} failed: ${r.error.code} (${r.error.status})`);
-          msg.textContent = r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_save"));
-          msg.hidden = false;
-          break;
-        }
-        m.alt = r.value.alt;
-        const i = items.findIndex((x) => x.id === m.id);
-        if (i >= 0) items[i] = m;
-        const old = tiles.get(m.id);
-        if (old) {
-          const fresh = tile(m);
-          old.replaceWith(fresh);
-          tiles.set(m.id, fresh);
-        }
-        if (input.value === m.alt) {
-          toast(t("admin.media.saved"));
-          break;
-        }
-      }
-      saving = false;
-      save.removeAttribute("aria-busy");
-      save.disabled = input.value === m.alt;
-    };
-    save.onclick = () => {
-      if (!saving && !save.disabled) void run();
-    };
-    return h(
-      "div",
-      { class: "field" },
-      h("label", { for: id }, t("admin.media.alt")),
-      input,
-      h("span", { class: "hint", id: `${id}-hint` }, t("admin.media.alt_hint")),
-      msg,
-      h("div", { class: "btn-row" }, save),
-    );
-  }
-
-  function deleteBlock(m: MediaItem): HTMLElement {
-    if (!canDelete(m, me)) {
-      return h(
-        "div",
-        { class: "field" },
-        h("button", { type: "button", class: "btn danger", disabled: true, "aria-describedby": `del-${m.id}` }, t("admin.media.delete")),
-        h("span", { class: "hint", id: `del-${m.id}` }, t("admin.media.err_forbidden")),
-      );
-    }
-    const note = h("div", { role: "alert", class: "del-note", hidden: true });
-    const del = h("button", { type: "button", class: "btn danger", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: () => ask() }, t("admin.media.delete"));
-    const ask = (): void => {
-      const cancel = h("button", { type: "button", class: "btn", onclick: () => closePop() }, t("admin.media.cancel"));
-      const yes = h("button", { type: "button", class: "btn danger", onclick: () => ((yes.disabled = true), closePop(false), void remove()) }, t("admin.media.delete_yes"));
-      openPop(del, h("div", { class: "confirm" }, h("h3", {}, t("admin.media.delete_q")), h("p", { class: "hint" }, t("admin.media.delete_hint")), h("div", { class: "btn-row end" }, cancel, yes)), t("admin.media.delete_q"));
-    };
-    const remove = async (): Promise<void> => {
-      // The button is about to go dead and the popover is closed: keep focus in the card (Esc still works).
-      if (selected?.id === m.id) inspector.querySelector<HTMLElement>(".insp-title b")?.focus({ preventScroll: true });
-      del.disabled = true;
-      del.setAttribute("aria-busy", "true");
-      note.hidden = true;
-      const r = await api.deleteMedia(m.id);
-      del.disabled = false;
-      del.removeAttribute("aria-busy");
-      if (r.ok || r.error.code === "store.not_found") return gone(m);
-      if (r.error.code === "auth.unauthenticated") return;
-      // A refusal (not yours, in use) is an answer, which the client already logged; the rest is a fault.
-      if (r.error.code !== "auth.forbidden" && r.error.code !== "store.conflict") console.error(`admin media: deleting ${m.id} failed: ${r.error.code} (${r.error.status})`);
-      const used = r.error.code === "store.conflict" && r.error.posts?.length ? r.error.posts : [];
-      const text =
-        r.error.code === "auth.forbidden" ? t("admin.media.err_forbidden") : used.length ? t("admin.media.err_used") : r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_delete"));
-      // The card may have been closed (or another opened) while the request was out: then a toast says it.
-      if (selected?.id !== m.id || !note.isConnected) {
-        toast([text, ...used.map((id) => t("admin.media.post_n", { id }))].join(" "), 8000);
-        return;
-      }
-      del.focus();
-      note.replaceChildren(h("p", { class: "err" }, text), ...(used.length ? [h("div", { class: "chips" }, ...postLinks(used))] : []));
-      note.hidden = false;
-      note.scrollIntoView({ block: "nearest" });
-    };
-    return h("div", { class: "field" }, h("div", { class: "btn-row" }, del), note);
-  }
-
-  /** A deleted item leaves the grid; focus goes to its neighbour, or to the current filter when none is left. */
-  function gone(m: MediaItem): void {
-    const i = items.findIndex((x) => x.id === m.id);
-    if (i < 0) return;
-    items.splice(i, 1);
-    tiles.get(m.id)?.remove();
-    tiles.delete(m.id);
-    // Only this item's own card closes; another picture's open card stays.
-    const open = selected?.id === m.id;
-    if (open) deselect(false);
-    toast(t("admin.media.deleted"));
-    if (!items.length && cursor === null) {
-      show();
-      // The card and its tile are gone: keyboard users land on the filters, not on the page.
-      if (open) buttons.get(filter)?.focus();
-      return;
-    }
-    if (!open) return;
-    const next = items[Math.min(i, items.length - 1)];
-    // The last item of a page that has more: "Load more" is still there to ask for them.
-    if (next) tiles.get(next.id)?.querySelector<HTMLElement>(".tile")?.focus();
-    else tail.querySelector("button")?.focus();
-  }
-
-  // ---- viewer ---------------------------------------------------------------------------
-  /** The full-screen dark viewer; Esc closes it, the arrows step through the loaded pictures. */
-  function viewer(start: MediaItem, from: HTMLElement): void {
-    let at = Math.max(0, items.findIndex((x) => x.id === start.id));
-    const cur = (): MediaItem => items[at] ?? start;
-    const name = h("b");
-    const meta = h("span");
-    const fig = h("figure", { class: "lb-fig" });
-    const prev = h("button", { type: "button", class: "ib glass lb-prev", "aria-label": t("admin.media.prev"), onclick: () => step(-1) }, icon("back"));
-    const next = h("button", { type: "button", class: "ib glass lb-next", "aria-label": t("admin.media.next"), onclick: () => step(1) }, icon("back"));
-    const close = h("button", { type: "button", class: "ib glass", "aria-label": t("admin.media.close"), onclick: () => end() }, icon("close"));
-    const el = h(
-      "div",
-      { class: "lb", role: "dialog", "aria-modal": "true", "aria-label": nameOf(start.src) },
-      h("div", { class: "lb-top" }, h("div", { class: "lb-name" }, name, meta), close),
-      fig,
-      h("div", { class: "lb-nav" }, prev, next),
-    );
-    const draw = (): void => {
-      const m = cur();
-      name.textContent = nameOf(m.src);
-      meta.textContent = metaOf(m);
-      fig.replaceChildren(h("img", { src: m.src, width: m.width, height: m.height, alt: m.alt }), m.alt === "" ? lamp("lb-na") : h("figcaption", {}, m.alt));
-      prev.disabled = at === 0;
-      next.disabled = at === items.length - 1;
-    };
-    const step = (d: number): void => {
-      const to = at + d;
-      if (to < 0 || to >= items.length) return;
-      at = to;
-      draw();
-    };
-    // The screen going away (another page, a redraw) takes the viewer with it.
-    const watch = new MutationObserver(() => box.isConnected || end(false));
-    watch.observe(document.body, { childList: true, subtree: true });
-    const end = (refocus = true): void => {
-      watch.disconnect();
-      el.remove();
-      if (!refocus) return;
-      // Back to what opened it; if that is gone, the picture on screen.
-      const back = tiles.get(cur().id)?.querySelector<HTMLElement>(".peek");
-      (from.isConnected ? from : back?.isConnected ? back : null)?.focus();
-    };
-    el.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        end();
-      } else if (e.key === "ArrowLeft") step(-1);
-      else if (e.key === "ArrowRight") step(1);
-      else if (e.key === "Tab") {
-        // Focus stays inside the dialog.
-        const keys = [...el.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-        const first = keys[0];
-        const last = keys[keys.length - 1];
-        if (e.shiftKey && document.activeElement === first) (e.preventDefault(), last?.focus());
-        else if (!e.shiftKey && document.activeElement === last) (e.preventDefault(), first?.focus());
-      }
-    });
-    draw();
-    document.body.append(el);
-    close.focus();
-  }
 
   void load(false);
 }

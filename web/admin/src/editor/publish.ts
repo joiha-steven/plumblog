@@ -347,8 +347,29 @@ async function trash(host: PubHost): Promise<void> {
   }
   // Nothing may save this post again; the local draft stays for a restore.
   sync?.stop();
+  const id = pub.id;
+  // A published post left the blog with this request: say so, since readers lose it at once.
+  const text = pub.status === "published" ? t("admin.editor.pub.trashed_offline") : t("admin.editor.pub.trashed");
   go(HREF.posts);
-  toast(t("admin.editor.pub.trashed"), 5000);
+  undoToast(text, () => void untrash(host.api, id));
+}
+
+/** Undo of a trash from the editor: the post comes back with the status it had, and so does the editor (its local draft too). */
+async function untrash(api: Api, id: number): Promise<void> {
+  const r = await api.call<Post>("POST", `/api/v1/posts/${id}/restore`);
+  if (!r.ok) return oops(r.error, "undoing a move to the trash");
+  go(editHref(id));
+  toast(t("admin.editor.pub.restored"), 5000);
+}
+
+/**
+ * A toast with an Undo button, long enough to reach it. A local stand-in until ui.ts's toast takes
+ * an action (admin polish 1); then this becomes that call.
+ */
+function undoToast(text: string, undo: () => void): void {
+  toast(text, 10_000);
+  const el = document.querySelector(".toast");
+  el?.append(h("button", { type: "button", onclick: () => (el.remove(), undo()) }, t("admin.editor.pub.undo")));
 }
 
 /** Restore from the trash: the post comes back with the status it had; autosave follows it. */

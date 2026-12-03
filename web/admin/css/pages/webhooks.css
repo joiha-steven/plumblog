@@ -7,3 +7,5 @@
 .wh-list .pk-meta { display: block; overflow-wrap: anywhere; }
 .wh-last[data-state="failed"] { color: var(--st-err); }
 .wh-last[data-state="retrying"] { color: var(--st-sched); }
+/* The add form and the new secret sit in the section grid; while closed they take no row (and no gap). */
+.wh-add:empty, .wh-secret:empty { display: none; }

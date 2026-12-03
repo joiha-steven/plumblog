@@ -17,6 +17,8 @@ import { EVENTS, type Fault, classify, cleanUrl, fieldOf, hostOf, lastKind, newe
 export interface WebhooksOptions {
   /** Read at each use: a page that goes offline keeps its list but cannot change anything. */
   offline: () => boolean;
+  /** The page header: "Add webhook" sits there, where every screen keeps its main create action. */
+  head: HTMLElement;
 }
 
 const dateOf = (ms: number): string => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(ms);
@@ -122,21 +124,27 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
 
   const note = h("p", { class: "hint", hidden: true }, t("admin.webhooks.offline"));
   const alert = h("div", { class: "auth-alert", role: "alert", tabindex: "-1" });
-  const secretBox = h("div", {});
+  const secretBox = h("div", { class: "wh-secret" });
   const list = h("div", {});
   const addBox = h("div", { class: "wh-add" });
-  const addBtn = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => openAdd() }, icon("plus"), t("admin.webhooks.add"));
+  // The label folds away on phones like "New post"'s, so the name is on the button too.
+  const addBtn = h("button", { class: "btn primary", type: "button", "aria-expanded": "false", "aria-label": t("admin.webhooks.add"), onclick: () => openAdd() }, icon("plus"), h("span", { class: "new-label" }, t("admin.webhooks.add")));
+  /** Shown once the list has loaded: a failed list offers Try again, not a form. */
+  let listed = false;
 
   /** Everything that writes follows `busy` and the network; one place, so a new control cannot forget. */
   function sync(): void {
     const off = o.offline();
     note.hidden = !off;
-    for (const b of section.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".wh-add > button, .wh-add button[type=submit], .item .sw, .item [data-act]")) b.disabled = off || busy;
+    for (const b of section.querySelectorAll<HTMLButtonElement | HTMLInputElement>(".wh-add button[type=submit], .item .sw, .item [data-act]")) b.disabled = off || busy;
+    addBtn.disabled = off || busy;
+    addBtn.hidden = !listed;
   }
 
   async function load(): Promise<void> {
     list.replaceChildren(loadingRows(2));
-    addBox.hidden = true;
+    listed = false;
+    sync();
     const r = await getOnce<WebhookList>(api, "/api/v1/webhooks");
     if (!r.ok) {
       logFailure("loading the list", r.error);
@@ -144,7 +152,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
       return;
     }
     items = newestFirst(r.value.webhooks);
-    addBox.hidden = false;
+    listed = true;
     draw();
   }
 
@@ -346,13 +354,15 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
   }
 
   function closeAdd(): void {
-    addBox.replaceChildren(addBtn);
+    addBox.replaceChildren();
     addBtn.setAttribute("aria-expanded", "false");
     addBtn.focus();
     sync();
   }
 
   function openAdd(): void {
+    // Already open: the header button takes you back to it.
+    if (addBox.firstElementChild) return addBox.querySelector<HTMLElement>("#wh-new-url")?.focus();
     secretBox.replaceChildren();
     alert.textContent = "";
     const urlErr = h("span", { class: "err", id: "wh-url-err", hidden: true });
@@ -418,7 +428,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
       }
       const { secret, ...hook } = r.value;
       items = newestFirst([{ ...hook, last_delivery: null }, ...items]);
-      addBox.replaceChildren(addBtn);
+      addBox.replaceChildren();
       addBtn.setAttribute("aria-expanded", "false");
       draw();
       showSecret(hook.url, secret);
@@ -445,8 +455,9 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
     url.focus();
   }
 
-  addBox.append(addBtn);
-  const section = h("section", { class: "sec", "aria-labelledby": "wh-h" }, h("h2", { id: "wh-h" }, t("admin.webhooks.title")), h("p", { class: "hint" }, t("admin.webhooks.intro")), note, alert, secretBox, list, addBox);
+  o.head.append(addBtn);
+  // The form opens under the heading, next to the button that asked, above the list it adds to.
+  const section = h("section", { class: "sec", "aria-labelledby": "wh-h" }, h("h2", { id: "wh-h" }, t("admin.webhooks.title")), h("p", { class: "hint" }, t("admin.webhooks.intro")), note, alert, addBox, secretBox, list);
   box.replaceChildren(section);
 
   // The connection can drop or return while the page is open; stop listening once the section is gone.

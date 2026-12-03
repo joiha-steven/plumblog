@@ -9,7 +9,7 @@ import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "
 import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
-import { resetPhrase, unitText } from "./units";
+import { getOnce } from "./early";
 import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
 
 interface Entry {
@@ -38,6 +38,8 @@ export interface SettingsOptions {
   offline: () => boolean;
   /** The section id from the route; General when absent. */
   section?: string | undefined;
+  /** The page header, where a section puts its main create action (People, Webhooks). */
+  head: HTMLElement;
 }
 
 /** The section list for `role`, `active` marked current. Exported so a section drawn by another screen shows the same list. */
@@ -72,7 +74,7 @@ function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void 
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
     Promise.all([import("./users"), loadArea("users")]).then(
-      ([m]) => m.mountUsers(content, api, { me: o.userId, offline: o.offline }),
+      ([m]) => m.mountUsers(content, api, { me: o.userId, offline: o.offline, head: o.head }),
       // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
       (e: unknown) => content.replaceChildren(chunkFailed("people", e, load, o.offline)),
     );
@@ -85,7 +87,7 @@ function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptions): vo
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
     Promise.all([import("./webhooks/index"), loadArea("webhooks")]).then(
-      ([m]) => m.mountWebhooks(content, api, { offline: o.offline }),
+      ([m]) => m.mountWebhooks(content, api, { offline: o.offline, head: o.head }),
       (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
     );
   };
@@ -225,7 +227,7 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
       (m) => ({ m }),
       (e: unknown) => ({ e }),
     );
-    void Promise.all([api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings"), parts]).then(([r, p]) => {
+    void Promise.all([getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings"), parts]).then(([r, p]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
@@ -374,10 +376,13 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     ...codes.map((c) => h("option", { value: c, selected: c === initial.site_lang }, langName(c))),
   );
   // An address typed or picked: the rule is checked when the field settles (and again on Save), not at each key.
+  // The previews' pictures start once the form has painted (below, with the usage line and the icons).
+  let paint = (): void => undefined;
+  const painted = new Promise<void>((r) => (paint = r));
   const image = (key: "site_icon" | "site_image"): { input: HTMLInputElement; choose: HTMLButtonElement | undefined; below: HTMLElement } => {
     const input = h("input", { class: canEdit ? "input fill" : "input", type: "text", value: initial[key], placeholder: t("admin.settings.image_placeholder"), autocomplete: "off", spellcheck: false, maxlength: 2100 });
     input.addEventListener("change", () => setError(key, img.imageError(input.value)));
-    return { input, choose: canEdit ? img.chooseButton(api, input, offline) : undefined, below: img.preview(key === "site_icon" ? "icon" : "image", input) };
+    return { input, choose: canEdit ? img.chooseButton(api, input, offline) : undefined, below: img.preview(key === "site_icon" ? "icon" : "image", input, painted) };
   };
   const icon = image("site_icon");
   const social = image("site_image");
@@ -391,28 +396,35 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const digits = (v: number): Intl.NumberFormatOptions => (v > 0 && v < 0.1 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 1 });
   const gib = (bytes: number): string => new Intl.NumberFormat(lang(), digits(bytes / GIB)).format(bytes / GIB);
   // The limit with its unit ("2 GB"), number and unit on one line.
-  const gibUnit = (bytes: number): string => unitText(bytes / GIB, "gigabyte", lang(), digits(bytes / GIB));
+  // The number formats (units.ts) load with the usage, after the form's first paint: imported
+  // statically, they were one more request between this chunk and that paint (Lighthouse LCP).
+  type Units = typeof import("./units");
+  const gibUnit = (un: Units, bytes: number): string => un.unitText(bytes / GIB, "gigabyte", lang(), digits(bytes / GIB));
   let usageSeq = 0;
   let usageFailed = false;
   // When the limit starts over: the reader's time, then UTC, as the media screen says it.
-  const reset = (at: number): { time: string } => ({ time: resetPhrase(at, lang()) });
-  const paintUsage = (u: UploadUsage | null): void => {
+  const reset = (un: Units, at: number): { time: string } => ({ time: un.resetPhrase(at, lang()) });
+  const paintUsage = (u: UploadUsage | null, un: Units): void => {
     usageFailed = !u;
     usageLine.classList.toggle("act", !u);
     // A failed read gets Try again beside its text (online, a 500 would otherwise stay until a reload); it fits the kept room.
     if (!u)
       usageLine.replaceChildren(
-        h("span", {}, t("admin.settings.upload_usage_unavailable", reset((Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000))),
+        h("span", {}, t("admin.settings.upload_usage_unavailable", reset(un, (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000))),
         h("button", { class: "linkbtn", type: "button", onclick: () => ((usageLine.textContent = t("admin.settings.upload_usage_loading")), usageLine.classList.remove("act"), showUsage(loadUsage(api))) }, t("admin.state.retry")),
       );
     else if (u.limit_bytes === 0) usageLine.textContent = t("admin.settings.upload_usage_off");
     // A small use still shows: 0.04 and not 0.
-    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gibUnit(u.limit_bytes), ...reset(u.resets_at) });
+    else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gibUnit(un, u.limit_bytes), ...reset(un, u.resets_at) });
   };
   // Reads can overlap (the first one, one after a save, one when the connection returns): the latest wins.
   const showUsage = (read: Promise<UploadUsage | null>): void => {
     const n = ++usageSeq;
-    void read.then((u) => n === usageSeq && paintUsage(u));
+    void Promise.all([read, import("./units")]).then(
+      ([u, un]) => n === usageSeq && paintUsage(u, un),
+      // The usage line keeps saying "loading"; the rest of the form works without it.
+      (e: unknown) => console.error("admin settings: the number formats failed to load", e),
+    );
   };
   const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint"), cap);
   // Between the help line and the error, so an error stays last, under everything.
@@ -678,8 +690,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   addEventListener("offline", link);
 
   refresh();
-  // Nobody waits for these two, and the line keeps its room meanwhile.
+  // Nobody waits for these (the preview pictures, the usage line, the icon sync); the line keeps its room meanwhile.
   afterPaint(form, () => {
+    paint();
     showUsage(loadUsage(api));
     if (!offline()) icons(api, status, iconBeside);
   });
@@ -688,11 +701,13 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
 
 /**
  * Runs `fn` once the browser reports the form's largest paint (or after 1 s, where it reports
- * none): a request that ends before the page's LCP counts toward it in Lighthouse's estimate.
+ * none; at once where it has no paint timing): a request that starts before the page's LCP counts
+ * toward it in Lighthouse's estimate.
  */
 function afterPaint(form: HTMLElement, fn: () => void): void {
   let done = false;
   let seen: PerformanceObserver | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const go = (): void => {
     if (done) return;
     done = true;
@@ -700,16 +715,13 @@ function afterPaint(form: HTMLElement, fn: () => void): void {
     clearTimeout(timer);
     fn();
   };
-  const timer = setTimeout(go, 1000);
-  try {
-    seen = new PerformanceObserver((list) => {
-      if (list.getEntries().some((e) => form.contains((e as LargestContentfulPaint).element))) setTimeout(go);
-    });
-    seen.observe({ type: "largest-contentful-paint", buffered: true });
-  } catch (e) {
-    // No LCP entries in this browser: the timer runs it.
-    console.warn("admin settings: no paint timing here, waiting 1 s", e);
-  }
+  // A browser without paint timing (Safari, Firefox) has no LCP to keep clear: go on at once.
+  if (typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("largest-contentful-paint")) return void setTimeout(go);
+  timer = setTimeout(go, 1000);
+  seen = new PerformanceObserver((list) => {
+    if (list.getEntries().some((e) => form.contains((e as LargestContentfulPaint).element))) setTimeout(go);
+  });
+  seen.observe({ type: "largest-contentful-paint", buffered: true });
 }
 
 /** A language in its own name: the admin's text for its own, else the browser's (a stored language the admin has no text for), else the code. */

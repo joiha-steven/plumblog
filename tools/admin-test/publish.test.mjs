@@ -480,7 +480,41 @@ test("trash asks first, then calls the trash route", async () => {
   clickIn(".confirm .btn.danger");
   await until(() => api.calls.length === 1);
   assert.deepEqual(api.calls, [["call", "POST", "/api/v1/posts/7/trash"]]);
-  await until(() => toastText() === tx("admin.editor.pub.trashed"));
+  await until(() => toastLine() === tx("admin.editor.pub.trashed"));
+  assert.equal(location.pathname, "/admin/");
+});
+
+/** The toast's sentence without its Undo button. */
+const toastLine = () => document.querySelector(".toast")?.firstChild?.textContent;
+const undoBtn = () => [...document.querySelectorAll(".toast button")].find((b) => b.textContent === tx("admin.editor.pub.undo"));
+
+test("trashing a published post says it is offline now; Undo restores it and reopens the editor", async () => {
+  const api = fakeApi();
+  const e = setup(api, post(7, { status: "published", published_at: 5000 }));
+  m.openPanel(e.host);
+  document.querySelector('[data-act="trash"]').click();
+  clickIn(".confirm .btn.danger");
+  await until(() => toastLine() === tx("admin.editor.pub.trashed_offline"));
+  assert.equal(location.pathname, "/admin/");
+  assert.ok(undoBtn(), "the toast offers Undo");
+  undoBtn().click();
+  await until(() => api.calls.length === 2);
+  assert.deepEqual(api.calls[1], ["call", "POST", "/api/v1/posts/7/restore"]);
+  await until(() => location.pathname === "/admin/posts/7");
+  assert.equal(toastText(), tx("admin.editor.pub.restored"));
+});
+
+test("trashing a draft says only that it moved; a failed Undo says so and stays on the list", async () => {
+  let n = 0;
+  const api = fakeApi({ call: () => (++n === 1 ? { ok: true, value: post(7, { status: "trashed" }) } : { ok: false, error: { code: "network", status: 0 } }) });
+  const e = setup(api, post(7));
+  m.openPanel(e.host);
+  document.querySelector('[data-act="trash"]').click();
+  clickIn(".confirm .btn.danger");
+  await until(() => toastLine() === tx("admin.editor.pub.trashed"));
+  undoBtn().click();
+  await until(() => api.calls.length === 2);
+  await until(() => toastText() === tx("admin.editor.pub.failed"));
   assert.equal(location.pathname, "/admin/");
 });
 
@@ -682,7 +716,7 @@ test("Trash holds autosave: a save waiting to go is not sent beside the trash re
   clickIn(".confirm .btn.danger");
   await quiet(60);
   release();
-  await until(() => toastText() === tx("admin.editor.pub.trashed"));
+  await until(() => toastLine() === tx("admin.editor.pub.trashed"));
   await quiet(60);
   assert.deepEqual(api.calls.map((c) => c[0]), ["call"], "no PATCH beside the trash");
 });
