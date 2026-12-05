@@ -54,9 +54,10 @@ impl Clock for FakeClock {
 }
 
 const V3: &str = "00000000-0000-4000-8000-000000000003";
-/// What serves after setup: the placeholder's code again, made by the second secret put
-/// (`WEBHOOK_KEY`, then `TURNSTILE_SECRET`), as Cloudflare makes a version per secret change.
-const P: &str = "00000000-0000-4000-9000-000000000002";
+/// What serves after setup: the placeholder's code again, made by the third secret put
+/// (`WEBHOOK_KEY`, `LIMIT_KEY`, then `TURNSTILE_SECRET`), as Cloudflare makes a version per
+/// secret change.
+const P: &str = "00000000-0000-4000-9000-000000000003";
 
 /// Replaces the bundle's migrations/ with `migs`.
 pub(crate) fn write_migrations(bundle: &Path, migs: &[Migration]) {
@@ -1726,7 +1727,12 @@ fn versions_made_by_secret_changes_are_placeholders_too() {
     // Setup's upload, then one version per secret, the last one serving.
     assert_eq!(
         fake.state().scripts["plumblog"].versions,
-        [V1, "00000000-0000-4000-9000-000000000001", P]
+        [
+            V1,
+            "00000000-0000-4000-9000-000000000001",
+            "00000000-0000-4000-9000-000000000002",
+            P
+        ]
     );
     assert_eq!(active(&fake), P);
     assert_eq!(load(&dir).placeholder_version.as_deref(), Some(V1));
@@ -2053,4 +2059,29 @@ fn deploy_decides_undecided_excerpts() {
     let again = deploy(&fake, &dir, &bundle);
     ok(&again);
     assert!(!again.out.contains("Post excerpts"), "{}", again.out);
+}
+
+#[test]
+fn a_deploy_keeps_the_limit_key_the_worker_reads() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let before = secret(&fake, "LIMIT_KEY").expect("setup made LIMIT_KEY");
+    assert_eq!(before.len(), 64);
+    ok(&deploy(&fake, &dir, &bundle));
+    // Not listed among the inherited bindings: carried over by keep_bindings, as every secret
+    // not named in the upload is, and not replaced.
+    assert_eq!(secret(&fake, "LIMIT_KEY").as_deref(), Some(&*before));
+    let version = fake
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|r| r.path.ends_with("/versions") && r.method == "POST")
+        .unwrap();
+    assert!(
+        version.body.contains("secret_text"),
+        "keep_bindings names secrets"
+    );
+    assert!(
+        !version.body.contains(&before),
+        "the secret never travels in an upload"
+    );
 }

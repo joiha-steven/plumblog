@@ -61,6 +61,10 @@ pub const LAST_BACKUP_KEY: &str = "last_backup";
 /// of 32 random bytes; `plumblog_auth::device`), created at the first sign-in. Internal: whoever
 /// reads it can mint cookies that skip the site-wide sign-in cap.
 pub const DEVICE_KEY_KEY: &str = "device_key";
+/// Settings key holding the limiter key epoch, JSON `{"epoch": n, "at": ms}`: which key the
+/// Worker derives from its `LIMIT_KEY` secret for the address-derived limiter keys, and when it
+/// began. Absent = epoch 0. Not secret: the epoch alone derives nothing.
+pub const LIMIT_KEY_EPOCH_KEY: &str = "limit_key_epoch";
 /// Settings key holding the Turnstile site key (a JSON string); absent = Turnstile off.
 pub const TURNSTILE_SITE_KEY: &str = "turnstile_site_key";
 
@@ -85,6 +89,7 @@ pub const INTERNAL_SETTING_KEYS: &[&str] = &[
     OWNER_RESET_AT_KEY,
     OWNER_RESET_KEEP_TOKENS_KEY,
     DEVICE_KEY_KEY,
+    LIMIT_KEY_EPOCH_KEY,
 ];
 
 /// Whether `key` is in [`INTERNAL_SETTING_KEYS`].
@@ -171,6 +176,12 @@ pub trait LoginLimitStore {
         now: i64,
         window_ms: i64,
     ) -> Result<Vec<(i64, i64)>>;
+    /// Moves the live count of `from` to `to` (a limiter key re-made under a new secret, see
+    /// docs/ARCHITECTURE.md, Users and auth), in one batch: the larger count and the earlier
+    /// window start of the two survive on `to`, and `from` is gone. A row whose window ended
+    /// (`window_start + window_ms <= now`) is dropped, not carried. Absent `from` is Ok and
+    /// writes nothing. `from == to` is Ok and changes nothing.
+    async fn adopt_failures(&self, from: &str, to: &str, now: i64, window_ms: i64) -> Result<()>;
     /// Forgets `key_hash` (after a successful sign-in). Absent is Ok.
     async fn clear_failures(&self, key_hash: &str) -> Result<()>;
     /// Takes one back from `key_hash`'s count in one atomic write: an attempt counted up front

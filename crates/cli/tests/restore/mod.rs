@@ -907,9 +907,10 @@ fn count(fake: &Fake, sql: &str) -> i64 {
         .unwrap()
 }
 
-/// Every credential the backup brought back is unusable; passwords, passkeys, used invites
-/// and the rate limiter are left as restored.
-fn assert_credentials_reset(fake: &Fake) {
+/// Every credential the backup brought back is unusable; passwords, passkeys and used invites
+/// are left as restored. `limiter_rows` is what is left of the backup's limiter rows: all of
+/// them when no migration ran, none when 0026 did (the old rows are bare hashes of addresses).
+fn assert_credentials_reset(fake: &Fake, limiter_rows: i64) {
     assert_eq!(count(fake, "sessions"), 0);
     assert_eq!(count(fake, "api_tokens WHERE revoked_at IS NULL"), 0);
     assert_eq!(
@@ -923,7 +924,7 @@ fn assert_credentials_reset(fake: &Fake) {
     assert_eq!(count(fake, "invites WHERE used_at IS NULL"), 0);
     assert_eq!(count(fake, "invites WHERE code_hash = 'ih2'"), 1);
     assert_eq!(count(fake, "auth_challenges"), 0);
-    assert_eq!(count(fake, "login_failures"), 1);
+    assert_eq!(count(fake, "login_failures"), limiter_rows);
     assert_eq!(count(fake, "users WHERE password_hash = 'h'"), 1);
     for k in plumblog_store::OWNER_RESET_KEYS.iter().chain(&[
         plumblog_store::SETUP_CODE_HASH_KEY,
@@ -947,7 +948,7 @@ fn credentials_revoked_after_the_backup_stay_revoked() {
     );
     let r = restore_with(&fake, &dir, &opts(&bundle, true));
     ok(&r);
-    assert_credentials_reset(&fake);
+    assert_credentials_reset(&fake, 1);
     assert!(r.out.contains("sign in again"), "{}", r.out);
     assert!(r.out.contains("2026-11-01T08:00:00Z"), "{}", r.out);
     assert!(r.out.contains("Restore from"), "{}", r.out);
@@ -968,7 +969,7 @@ fn an_old_backup_gets_its_credentials_reset_after_the_migrations() {
     );
     let r = restore_with(&fake, &dir, &opts(&bundle, true));
     ok(&r);
-    assert_credentials_reset(&fake);
+    assert_credentials_reset(&fake, 0);
     let out = &r.out;
     let migrated = out.find(&last.name).expect("migration line");
     let reset = out.find("sign in again").expect("reset line");
@@ -1002,7 +1003,7 @@ fn a_failed_credential_reset_is_an_error_with_the_rerun() {
     for _ in 0..2 {
         let r = reset_with(&fake, &dir);
         ok(&r);
-        assert_credentials_reset(&fake);
+        assert_credentials_reset(&fake, 1);
         assert!(r.out.contains("sign in again"), "{}", r.out);
         assert!(r.out.contains("2026-11-01T08:00:00Z"), "{}", r.out);
     }
@@ -1138,7 +1139,7 @@ fn a_restore_killed_after_the_import_began_is_remembered_until_the_reset() {
 
     let r = reset_with(&fake, &dir);
     ok(&r);
-    assert_credentials_reset(&fake);
+    assert_credentials_reset(&fake, 1);
     assert_eq!(
         load(&dir).rollbacks.last().unwrap().outcome.as_deref(),
         Some("restored")
@@ -1208,7 +1209,7 @@ fn a_row_count_mismatch_still_resets_and_a_failed_reset_is_only_printed() {
     fake.state().after_import = Some("DELETE FROM settings WHERE key = 'lost_in_import'".into());
     let r = restore_with(&fake, &dir, &opts(&bundle, true));
     assert_eq!(code(&r), Code::RestoreCountMismatch, "{}", r.out);
-    assert_credentials_reset(&fake);
+    assert_credentials_reset(&fake, 1);
 
     add_credentials_again(&fake);
     fake.state().after_import = Some("DELETE FROM settings WHERE key = 'lost_in_import'".into());
@@ -1236,7 +1237,7 @@ fn a_failed_migration_still_resets_and_a_failed_reset_is_only_printed() {
     write_migrations(&bundle, &migs);
     let r = restore_with(&fake, &dir, &opts(&bundle, true));
     assert_eq!(code(&r), Code::MigrationFailed, "{}", r.out);
-    assert_credentials_reset(&fake);
+    assert_credentials_reset(&fake, 1);
 
     add_credentials_again(&fake);
     fake.fail_body("UPDATE api_tokens SET revoked_at", Failure::Status(400));
@@ -1258,7 +1259,7 @@ fn the_import_file_ends_with_the_credential_reset() {
     let before = fake.requests().len();
     let r = restore_with(&fake, &dir, &opts(&bundle, true));
     assert_eq!(code(&r), Code::RestoreCredentialsNotReset, "{}", r.out);
-    assert_credentials_reset(&fake);
+    assert_credentials_reset(&fake, 1);
     // Counts saw the deletes as the reset's, not as lost rows.
     assert!(r.out.contains("Checked: all "), "{}", r.out);
     let reqs = fake.requests()[before..].to_vec();
@@ -1291,7 +1292,7 @@ fn an_uncertain_import_still_resets_the_credentials() {
     let r = restore_with(&fake, &dir, &opts(&bundle, true));
     assert_eq!(code(&r), Code::RestoreImportUncertain, "{}", r.out);
     // The import never ran, so this is step 8 on the live database.
-    assert_credentials_reset(&fake);
+    assert_credentials_reset(&fake, 1);
     assert!(r.out.contains("Signed everyone out"), "{}", r.out);
     assert!(
         message(&r).contains("blog restore --reset-credentials --yes"),

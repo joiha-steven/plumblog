@@ -54,6 +54,21 @@ impl LoginLimitStore for MemoryStore {
         })
     }
 
+    async fn adopt_failures(&self, from: &str, to: &str, now: i64, window_ms: i64) -> Result<()> {
+        if from == to {
+            return Ok(());
+        }
+        self.write(|s| {
+            if let Some((n, start)) = s.login_failures.remove(from)
+                && !window_ended(start, now, window_ms)
+            {
+                let row = s.login_failures.entry(to.to_owned()).or_insert((n, start));
+                *row = (row.0.max(n), row.1.min(start));
+            }
+            Ok(())
+        })
+    }
+
     async fn count_capped(
         &self,
         key_hash: &str,
