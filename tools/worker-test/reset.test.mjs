@@ -73,6 +73,7 @@ after(async () => {
 });
 
 const failures = () => w.query("SELECT COALESCE(SUM(count), 0) AS n FROM login_failures WHERE key_hash <> 'global'")[0].n;
+const deviceKeys = () => w.query("SELECT count(*) AS n FROM settings WHERE key = 'device_key'")[0].n;
 const resetKeys = () => w.query("SELECT key FROM settings WHERE key LIKE 'owner_reset%' ORDER BY key").map((r) => r.key);
 
 describe("owner reset", () => {
@@ -80,6 +81,7 @@ describe("owner reset", () => {
     const r = await api(w, "POST", "/api/auth/login", { body: { login: "Bob", password: await stretch("Bob", "old bob pass") }, ip: "203.0.113.1" });
     assert.equal(r.status, 200, r.text);
     assert.equal((await api(w, "GET", "/api/auth/me", { cookie: OLD_SESSION })).status, 200);
+    assert.equal(deviceKeys(), 1, "the sign-in made the known-device key");
   });
 
   test("after the reset: old password, old session refused; an expired code is not a guess, a wrong one is counted", async () => {
@@ -88,6 +90,7 @@ describe("owner reset", () => {
       ('old-owner-invite', 'owner', 1, ${T - DAY}, ${T + DAY}, NULL, NULL), ('old-writer-invite', 'writer', 1, ${T - DAY}, ${T + DAY}, NULL, NULL),
       ('wendy-invite', 'writer', 2, ${T - DAY}, ${T + DAY}, NULL, NULL);`);
     reset(1, "expired-code", T - 1);
+    assert.equal(deviceKeys(), 0, "the reset forgets every known device");
     assert.deepEqual(w.query("SELECT code_hash FROM invites ORDER BY code_hash").map((r) => r.code_hash), ["wendy-invite"], "the reset deletes the owner's unused invites");
     const beforeExpired = failures();
     assertError(await api(w, "POST", "/api/auth/reset", { body: { code: "expired-code", login: "Bob", password: await stretch("Bob", "x pass") }, ip: "203.0.113.2" }), 403, "auth.reset_expired");

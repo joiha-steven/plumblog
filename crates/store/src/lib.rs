@@ -57,7 +57,7 @@ pub use reader::{
     ReaderCover, ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage,
     ReaderPost, ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken,
     ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds,
-    year_of,
+    year_bounds_in, year_of, year_of_in,
 };
 pub use redirects::{
     MAX_HOPS, Redirect, RedirectHit, RedirectStore, SECTIONS, default_lang, follow_redirects,
@@ -65,8 +65,8 @@ pub use redirects::{
 };
 pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{
-    ChallengePurpose, ChallengeStore, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY, LoginLimitStore,
-    MAX_FAILURE_KEYS, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
+    ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY,
+    LoginLimitStore, MAX_FAILURE_KEYS, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
     OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS,
     OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, Recorded, SETUP_CODE_EXPIRES_KEY,
     SETUP_CODE_HASH_KEY, SITE_ID_KEY, SITE_LANG_KEY, SetupStore, TURNSTILE_SITE_KEY,

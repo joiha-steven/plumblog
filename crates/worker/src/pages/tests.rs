@@ -7,6 +7,7 @@ use super::source::{
 };
 use super::{Outcome, render};
 use plumblog_model::Result;
+use plumblog_model::zone::Zone;
 use plumblog_store::RedirectHit;
 use plumblog_store::memory::MemoryStore;
 use std::pin::pin;
@@ -160,9 +161,9 @@ impl ReaderSource for Fixture {
         self.reads.set(self.reads.get() + 1);
         self.posts.series_langs(series, langs).await
     }
-    async fn years(&self, reps: Option<&str>) -> Result<Vec<i32>> {
+    async fn years(&self, reps: Option<&str>, zone: Zone) -> Result<Vec<i32>> {
         self.reads.set(self.reads.get() + 1);
-        self.posts.years(reps).await
+        self.posts.years(reps, zone).await
     }
     async fn tag_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>> {
         self.posts.tag_index(lang, limit, reps).await
@@ -170,12 +171,12 @@ impl ReaderSource for Fixture {
     async fn series_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>> {
         self.posts.series_index(lang, limit, reps).await
     }
-    async fn year_counts(&self, reps: Option<&str>) -> Result<Vec<YearCount>> {
-        self.posts.year_counts(reps).await
+    async fn year_counts(&self, reps: Option<&str>, zone: Zone) -> Result<Vec<YearCount>> {
+        self.posts.year_counts(reps, zone).await
     }
-    async fn year_counts_native(&self, lang: &str) -> Result<Vec<YearCount>> {
+    async fn year_counts_native(&self, lang: &str, zone: Zone) -> Result<Vec<YearCount>> {
         self.reads.set(self.reads.get() + 1);
-        self.posts.year_counts_native(lang).await
+        self.posts.year_counts_native(lang, zone).await
     }
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
         self.posts.index_presence(langs).await

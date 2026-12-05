@@ -479,6 +479,58 @@ pub async fn upgrade_password_hash_only_over_the_same_hash<S: Store>(db: &S) -> 
     version_is(db, "upgrade", v).await
 }
 
+/// A password change revokes every API token of the user (a token made with a stolen session
+/// must not outlive it); other users' tokens and already revoked ones are left as they are; a
+/// refused change revokes nothing.
+pub async fn change_password_revokes_tokens<S: Store>(db: &S) -> Check {
+    let root = owner(db, "root").await?;
+    let a = owner(db, "alice").await?;
+    ok("session a1", db.create_session(session(a, "a1")).await)?;
+    let ta = ok("token a", db.create_token(token(a, "ta", None)).await)?;
+    let old = ok("token a old", db.create_token(token(a, "tb", None)).await)?;
+    ok("revoke old", db.revoke_token(old, T0 + 1).await)?;
+    let tr = ok("token root", db.create_token(token(root, "tr", None)).await)?;
+    let revoked_at = |who: UserId, id: i64| async move {
+        let all = ok("list_tokens", db.list_tokens(who).await)?;
+        Ok::<_, String>(
+            all.into_iter()
+                .find(|t| t.id == id)
+                .and_then(|t| t.revoked_at),
+        )
+    };
+    fails(
+        "change_password with a session of another user",
+        db.change_password(a, Some("h".into()), None, session(root, "a3"), T0 + 2)
+            .await,
+        ErrorCode::InvalidInput,
+    )?;
+    eq!(
+        "a refused change revokes nothing",
+        revoked_at(a, ta).await?,
+        None
+    )?;
+    ok(
+        "change_password",
+        db.change_password(a, Some("p2".into()), None, session(a, "a3"), T0 + 3)
+            .await,
+    )?;
+    eq!(
+        "the user's token revoked",
+        revoked_at(a, ta).await?,
+        Some(T0 + 3)
+    )?;
+    eq!(
+        "an old revocation kept",
+        revoked_at(a, old).await?,
+        Some(T0 + 1)
+    )?;
+    eq!(
+        "another user's token kept",
+        revoked_at(root, tr).await?,
+        None
+    )
+}
+
 /// A password (and login) change ends every session of the user, keeps other users' ones,
 /// creates the rotated session, and on any refusal changes nothing.
 pub async fn change_password_rotates_sessions<S: Store>(db: &S) -> Check {

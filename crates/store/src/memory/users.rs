@@ -251,6 +251,9 @@ impl UserStore for MemoryStore {
             }
             // sessions.token_hash is UNIQUE; the user's own old sessions go first.
             s.sessions.retain(|_, x| x.user_id != id);
+            for t in s.tokens.values_mut().filter(|t| t.user_id == id) {
+                t.revoked_at.get_or_insert(now);
+            }
             if s.sessions
                 .values()
                 .any(|x| x.token_hash == session.token_hash)

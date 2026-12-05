@@ -352,13 +352,13 @@ impl<S: ReaderSource> Pages<'_, S> {
         // By_lang: one archive per language, of its own posts (one read each); off: the one.
         let mut archives: Vec<(String, Vec<i32>)> = Vec::new();
         if s.one_language() {
-            let years = self.src.years(s.reps()).await.map_err(err)?;
+            let years = self.src.years(s.reps(), s.zone).await.map_err(err)?;
             archives.push((s.lang.clone(), years));
         } else {
             for l in &s.languages {
                 let years = self
                     .src
-                    .year_counts_native(l)
+                    .year_counts_native(l, s.zone)
                     .await
                     .map_err(err)?
                     .into_iter()

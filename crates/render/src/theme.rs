@@ -2,7 +2,7 @@
 
 use crate::data::{
     Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, IndexItem, LanguageLink,
-    LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, civil, cut_words, toc_tree,
+    LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, cut_words, toc_tree,
 };
 use crate::keys;
 use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
@@ -11,6 +11,7 @@ use crate::{PageKind, SLOTS, css, seo};
 use minijinja::value::{Kwargs, Serde, Value};
 use minijinja::{Environment, State};
 use plumblog_i18n::{Catalog, Key, MissingKeys};
+use plumblog_model::zone::Zone;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -773,7 +774,8 @@ impl Theme {
 
     /// Template kind, meta description and template data for one body.
     fn body_data<'b>(&self, site: &Site, body: &Body<'b>, lang: &str) -> (PageKind, String, Value) {
-        let entries = |posts: &[&'b Post]| self.entries(posts);
+        let zone = site.zone;
+        let entries = |posts: &[&'b Post]| self.entries(posts, zone);
         match body {
             Body::Home {
                 posts,
@@ -793,7 +795,7 @@ impl Theme {
                 prev,
                 next,
                 comments,
-            } => self.post_data(post, *prev, *next, *comments, lang),
+            } => self.post_data(post, *prev, *next, *comments, lang, zone),
             Body::Tag {
                 tag,
                 posts,
@@ -867,16 +869,22 @@ impl Theme {
             Body::Search { query, posts, more } => plain(
                 PageKind::Search,
                 site,
-                self.search_data(query, posts, *more),
+                self.search_data(query, posts, *more, site.zone),
             ),
         }
     }
 
     /// The search page's template data.
-    fn search_data<'a>(&self, query: &'a str, posts: &[&'a Post], more: bool) -> SearchData<'a> {
+    fn search_data<'a>(
+        &self,
+        query: &'a str,
+        posts: &[&'a Post],
+        more: bool,
+        zone: Zone,
+    ) -> SearchData<'a> {
         SearchData {
             query,
-            results: self.entries(posts),
+            results: self.entries(posts, zone),
             more,
         }
     }
@@ -889,10 +897,11 @@ impl Theme {
         next: Option<&Post>,
         comments: Option<&Comments>,
         chrome: &str,
+        zone: Zone,
     ) -> (PageKind, String, Value) {
         // The page's chrome language dates the post too: on a not-translated page the body is
         // the original's, but every string around it is the page's.
-        let entry = self.entry_in(post, chrome);
+        let entry = self.entry_in(post, chrome, zone);
         let description = entry.excerpt.clone();
         let html = crate::images::sized(
             &post.body.html,
@@ -918,7 +927,7 @@ impl Theme {
                 .related
                 .iter()
                 .map(|r| {
-                    let date = civil(r.published_at);
+                    let date = zone.civil(r.published_at);
                     RelatedData {
                         title: &r.title,
                         url: &r.url,
@@ -928,7 +937,7 @@ impl Theme {
                 })
                 .collect(),
         };
-        let comments = comments.map(|c| self.comments(chrome, c));
+        let comments = comments.map(|c| self.comments(chrome, c, zone));
         (
             PageKind::Post,
             description,
@@ -984,8 +993,8 @@ impl Theme {
         }
     }
 
-    fn entries<'a>(&self, posts: &[&'a Post]) -> Vec<EntryData<'a>> {
-        posts.iter().map(|p| self.entry(p)).collect()
+    fn entries<'a>(&self, posts: &[&'a Post], zone: Zone) -> Vec<EntryData<'a>> {
+        posts.iter().map(|p| self.entry(p, zone)).collect()
     }
 
     fn date_display(&self, lang: &str, (year, month, day): (i32, u32, u32)) -> String {
@@ -1003,14 +1012,14 @@ impl Theme {
         )
     }
 
-    fn comments<'a>(&self, lang: &str, c: &'a Comments) -> CommentsData<'a> {
+    fn comments<'a>(&self, lang: &str, c: &'a Comments, zone: Zone) -> CommentsData<'a> {
         CommentsData {
             open: c.open,
             items: c
                 .items
                 .iter()
                 .map(|i| {
-                    let (year, month, day) = civil(i.created_at);
+                    let (year, month, day) = zone.civil(i.created_at);
                     CommentItemData {
                         id: i.id,
                         author: &i.author,
@@ -1030,13 +1039,13 @@ impl Theme {
         }
     }
 
-    fn entry<'a>(&self, post: &'a Post) -> EntryData<'a> {
-        self.entry_in(post, &post.lang)
+    fn entry<'a>(&self, post: &'a Post, zone: Zone) -> EntryData<'a> {
+        self.entry_in(post, &post.lang, zone)
     }
 
     /// [`Theme::entry`] with the date written in `date_lang`.
-    fn entry_in<'a>(&self, post: &'a Post, date_lang: &str) -> EntryData<'a> {
-        let (year, month, day) = civil(post.published_at);
+    fn entry_in<'a>(&self, post: &'a Post, date_lang: &str, zone: Zone) -> EntryData<'a> {
+        let (year, month, day) = zone.civil(post.published_at);
         let excerpt_words = self
             .look
             .values

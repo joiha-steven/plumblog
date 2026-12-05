@@ -54,4 +54,5 @@ check the room before sending.
 ## Check it
 
 Ask the client to list its plumblog tools, then to call `me`: it answers with the token's
-user and effective scope. `auth.unauthenticated` means the token is wrong, expired or revoked.
+user and effective scope. `auth.unauthenticated` means the token is wrong, expired or revoked
+(changing the user's password revokes all of their tokens).

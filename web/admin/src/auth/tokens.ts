@@ -1,17 +1,19 @@
 /**
  * The account page's API tokens section: the signed-in user's own tokens (list, create, revoke).
- * `/api/auth/tokens` takes the session only and asks for no re-authentication. The token text
+ * Creating a token asks the writer to confirm it's them (reauth.ts); listing and revoking take the session only. The token text
  * comes back once, in the create answer; it lives in this module's DOM until the writer is done
  * with it or leaves the page, and is never kept anywhere else.
  */
 
-import type { Api, ApiError, Me } from "../api/client";
+import { type Api, type ApiError, type Me, fail } from "../api/client";
 import { h } from "../dom";
 import { getOnce } from "../early";
 import { t } from "../i18n";
 import { icon } from "../icons";
 import { seg } from "../seg";
 import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
+import { createToken } from "./flows";
+import { reauthForm } from "./reauth";
 import { chars, field, message } from "./screens";
 
 const MAX_NAME = 64;
@@ -54,7 +56,7 @@ function expiryName(e: Expiry): string {
   }
 }
 
-/** The one plain message for a failure; `what` picks the wording a refusal needs. */
+/** The one plain message for a failure of the token itself; `what` picks the wording a refusal needs. */
 function explain(e: ApiError, what: "create" | "revoke"): string {
   switch (e.code) {
     case "auth.forbidden":
@@ -210,32 +212,19 @@ export function mountTokens(me: Me, api: Api): HTMLElement {
 
   function openAdd(): void {
     secretBox.replaceChildren();
-    const name = field({ id: "tok-name", label: t("admin.tokens.name"), autocomplete: "off", hint: t("admin.tokens.name_hint") });
+    const name = field({ id: "tok-name", label: t("admin.tokens.name"), autocomplete: "off", hint: t("admin.tokens.name_hint"), compact: true });
     const nameErr = h("span", { class: "tok-err", id: "tok-name-err" });
     name.el.append(nameErr);
     let scope: Scope = "read";
     let expiry: Expiry = "never";
-    const when = field({ id: "tok-date", label: t("admin.tokens.exp_date"), type: "date", autocomplete: "off" });
+    const when = field({ id: "tok-date", label: t("admin.tokens.exp_date"), type: "date", autocomplete: "off", compact: true });
     when.el.hidden = true;
     const select = h("select", { class: "select", id: "tok-exp" }, ...EXPIRIES.map((e) => h("option", { value: e }, expiryName(e))));
     select.addEventListener("change", () => {
       expiry = select.value as Expiry;
       when.el.hidden = expiry !== "custom";
-      alert.textContent = "";
     });
-    const alert = h("div", { class: "auth-alert", role: "alert", tabindex: "-1" });
-    const cancel = h("button", { class: "btn", type: "button", onclick: closeAdd }, t("admin.common.cancel"));
-    const submit = h("button", { class: "btn primary", type: "submit" }, t("admin.tokens.add_submit"));
     const scopes = seg(t("admin.tokens.scope"), allowed, scope, scopeName, (v) => (scope = v));
-
-    const bad = (text: string, at: HTMLInputElement, errEl?: HTMLElement): void => {
-      at.setAttribute("aria-invalid", "true");
-      if (errEl) {
-        errEl.textContent = text;
-        at.setAttribute("aria-describedby", `${at.id}-hint ${errEl.id}`);
-      } else alert.textContent = text;
-      at.focus();
-    };
 
     /** The expiry as the API wants it (decimal ms string), or undefined for never, or a mistake. */
     const expiresAt = (): { at?: string } | { err: string } => {
@@ -247,58 +236,59 @@ export function mountTokens(me: Me, api: Api): HTMLElement {
       return Number.isFinite(ms) && ms > Date.now() ? { at: String(ms) } : { err: t("admin.tokens.err_date") };
     };
 
-    async function go(): Promise<void> {
-      if (busy || offline()) return;
+    /** Name and expiry mistakes, named before anything is sent (and before the password is asked for). */
+    const validate = (): { text: string; at: HTMLInputElement; err?: HTMLElement } | undefined => {
       nameErr.textContent = "";
-      alert.textContent = "";
       name.input.removeAttribute("aria-invalid");
       when.input.removeAttribute("aria-invalid");
       const n = name.input.value.trim();
-      if (chars(n) < 1 || chars(n) > MAX_NAME) return bad(t("admin.tokens.err_name"), name.input, nameErr);
+      if (chars(n) < 1 || chars(n) > MAX_NAME) return { text: t("admin.tokens.err_name"), at: name.input, err: nameErr };
       const e = expiresAt();
-      if ("err" in e) return bad(e.err, when.input, undefined);
-      busy = true;
-      form.setAttribute("aria-busy", "true");
-      submit.disabled = true;
-      cancel.disabled = true;
-      submit.textContent = t("admin.tokens.add_busy");
-      const body: { name: string; scope: Scope; expires_at?: string } = { name: n, scope };
-      if (e.at !== undefined) body.expires_at = e.at;
-      const r = await api.call<Token & { token: string }>("POST", "/api/auth/tokens", body);
-      busy = false;
-      form.setAttribute("aria-busy", "false");
-      submit.disabled = offline();
-      cancel.disabled = false;
-      submit.textContent = t("admin.tokens.add_submit");
-      if (!r.ok) {
-        alert.textContent = explain(r.error, "create");
-        alert.focus();
-        return;
-      }
-      const secret = r.value.token;
-      addBox.replaceChildren(addBtn);
-      addBtn.setAttribute("aria-expanded", "false");
-      await load();
-      showSecret(n, secret);
-    }
+      return "err" in e ? { text: e.err, at: when.input } : undefined;
+    };
 
-    const form = h(
-      "form",
-      {
-        class: "acct-panel",
-        novalidate: true,
-        onsubmit: (ev: Event) => {
-          ev.preventDefault();
-          void go();
-        },
+    let secretFor: { name: string; secret: string } | undefined;
+    const form = reauthForm({
+      api,
+      me,
+      kind: "token",
+      id: "tok-add",
+      cls: "acct-panel",
+      lead: [
+        name.el,
+        h("div", { class: "field" }, h("div", { class: "label" }, t("admin.tokens.scope")), scopes, h("span", { class: "hint" }, t("admin.tokens.scope_hint"))),
+        h("div", { class: "field" }, h("label", { for: "tok-exp" }, t("admin.tokens.expiry")), select),
+        when.el,
+      ],
+      submit: t("admin.tokens.add_submit"),
+      busy: t("admin.tokens.add_busy"),
+      validate,
+      explain: (e) => (e.code === "auth.forbidden" || e.code === "input.invalid" ? explain(e, "create") : undefined),
+      settled: () => {
+        busy = false;
+        sync();
       },
-      name.el,
-      h("div", { class: "field" }, h("div", { class: "label" }, t("admin.tokens.scope")), scopes, h("span", { class: "hint" }, t("admin.tokens.scope_hint"))),
-      h("div", { class: "field" }, h("label", { for: "tok-exp" }, t("admin.tokens.expiry")), select),
-      when.el,
-      alert,
-      h("div", { class: "btn-row end" }, cancel, submit),
-    );
+      run: async (how) => {
+        if (offline()) return fail("network", 0);
+        busy = true;
+        sync();
+        const fields: { name: string; scope: Scope; expires_at?: string } = { name: name.input.value.trim(), scope };
+        const e = expiresAt();
+        if ("at" in e && e.at !== undefined) fields.expires_at = e.at;
+        const r = await createToken<Token & { token: string }>(api, fields, how);
+        if (r.ok) secretFor = { name: fields.name, secret: r.value.token };
+        return r;
+      },
+      done: () => {
+        const made = secretFor;
+        addBox.replaceChildren(addBtn);
+        addBtn.setAttribute("aria-expanded", "false");
+        void load().then(() => {
+          if (made) showSecret(made.name, made.secret);
+        });
+      },
+      cancel: closeAdd,
+    });
     addBtn.setAttribute("aria-expanded", "true");
     addBox.replaceChildren(form);
     sync();
@@ -311,6 +301,7 @@ export function mountTokens(me: Me, api: Api): HTMLElement {
     { class: "sec", "aria-labelledby": "acct-tok" },
     h("h2", { id: "acct-tok" }, t("admin.tokens.title")),
     h("p", { class: "hint" }, t("admin.tokens.intro")),
+    h("p", { class: "hint" }, t("admin.tokens.password_hint")),
     note,
     secretBox,
     list,

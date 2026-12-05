@@ -3,6 +3,7 @@
 //! posts to unit tests of rendering and to nothing else.
 
 use plumblog_markdown::Rendered;
+use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 use plumblog_render::PostImage;
 use plumblog_store::RedirectHit;
@@ -141,6 +142,9 @@ pub struct Settings {
     /// pages trust it over the browser's language only then.
     pub lang_set: bool,
     pub per_page: usize,
+    /// The site time zone (`site_timezone`); UTC while none is stored. Which calendar day a
+    /// reader sees and where the archive's years begin; never shown to readers itself.
+    pub zone: plumblog_model::zone::Zone,
     /// Languages the site offers, the default first: `/<lang>/` is a home only for these.
     /// Only `lang` while `multilang` is off.
     pub languages: Vec<String>,
@@ -206,14 +210,14 @@ pub enum Filter<'a> {
     Reps(&'a str),
     /// [`Filter::Year`] keeping each group's representative for the language: the archive while
     /// `multilang` is off.
-    YearReps(i32, &'a str),
+    YearReps(i32, &'a str, Zone),
     /// The `by_lang` forms of `Home`, `Tag`, `Series`, `Author` and `Year`: only posts written
     /// in the language, none standing in for a missing translation.
     NativeHome(&'a str),
     NativeTag(&'a Tag, &'a str),
     NativeSeries(&'a SeriesInfo, &'a str),
     NativeAuthor(&'a AuthorInfo, &'a str),
-    NativeYear(i32, &'a str),
+    NativeYear(i32, &'a str, Zone),
 }
 
 /// One page of posts and how many the filter matches in all.
@@ -317,9 +321,9 @@ pub trait ReaderSource {
     async fn author_pages(&self, langs: &[String], reps: Option<&str>) -> Result<Vec<TaxonPage>>;
     /// Which of `langs` have a published post by the author, in order. 1 query.
     async fn author_langs(&self, author: &AuthorInfo, langs: &[String]) -> Result<Vec<String>>;
-    /// Years that have posts, newest first. `reps` is the site language while `multilang` is
-    /// off: only posts that represent their group count.
-    async fn years(&self, reps: Option<&str>) -> Result<Vec<i32>>;
+    /// Years (as `zone` counts them) that have posts, newest first. `reps` is the site language
+    /// while `multilang` is off: only posts that represent their group count.
+    async fn years(&self, reps: Option<&str>, zone: Zone) -> Result<Vec<i32>>;
     /// The `limit` most used tags with a published post in `lang`, with their counts. 1 query.
     /// `reps` (a site in one language): every tag the listing has an entry for, as above.
     async fn tag_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>>;
@@ -327,10 +331,10 @@ pub trait ReaderSource {
     async fn series_index(&self, lang: &str, limit: usize, reps: bool) -> Result<Vec<IndexEntry>>;
     /// Years that have posts, newest first, with their counts; `reps` as for
     /// [`ReaderSource::years`]. 1 query.
-    async fn year_counts(&self, reps: Option<&str>) -> Result<Vec<YearCount>>;
-    /// Years with a post written in `lang`, newest first, with their counts: the `by_lang`
-    /// archive of one language. 1 query.
-    async fn year_counts_native(&self, lang: &str) -> Result<Vec<YearCount>>;
+    async fn year_counts(&self, reps: Option<&str>, zone: Zone) -> Result<Vec<YearCount>>;
+    /// Years (as `zone` counts them) with a post written in `lang`, newest first, with their
+    /// counts: the `by_lang` archive of one language. 1 query.
+    async fn year_counts_native(&self, lang: &str, zone: Zone) -> Result<Vec<YearCount>>;
     /// Which index pages have content, for each of `langs` in order. 1 query.
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>>;
     /// Whether a published post or page is at `/<lang>/<slug>`. 1 query.

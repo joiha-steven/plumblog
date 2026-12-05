@@ -82,6 +82,7 @@ const ROUTES = [
   "GET /api/v1/themes",
   "GET /api/v1/themes/{name}/declarations",
   "GET /api/v1/themes/{name}/options",
+  "GET /api/v1/timezones",
   "PUT /api/v1/themes/{name}/options/{key}",
   "DELETE /api/v1/themes/{name}/options",
   "GET /api/v1/plugins",

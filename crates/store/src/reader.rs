@@ -5,6 +5,7 @@
 //! Admin and API lists stay keyset. The guards that keep OFFSET cheap are in
 //! [`ReaderStore::reader_posts`].
 
+use plumblog_model::zone::Zone;
 use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId, UserId};
 
 use crate::{Media, Post, PostSummary};
@@ -49,9 +50,9 @@ pub enum ReaderFilter<'a> {
     Series(SeriesId, &'a str),
     /// A language's author page, by date only (disabled authors included).
     Author(UserId, &'a str),
-    /// Calendar year in UTC: `published_at` from Jan 1 00:00:00.000 up to the next Jan 1.
-    /// Years outside 1..=9999 match nothing.
-    Year(i32),
+    /// Calendar year in the zone: `published_at` from local Jan 1 00:00:00.000 up to the next
+    /// Jan 1. Years outside 1..=9999 match nothing.
+    Year(i32, Zone),
     /// One language (feeds, llms.txt).
     Lang(&'a str),
     /// Newest first, no pinning: each group once, by its representative for the language (the
@@ -62,7 +63,7 @@ pub enum ReaderFilter<'a> {
     /// [`ReaderFilter::Year`] keeping only the representatives for the language, as `Reps`
     /// does for the whole site: the archive of a site in one language. The total is the count
     /// of those.
-    YearReps(i32, &'a str),
+    YearReps(i32, &'a str, Zone),
     /// The strict listings of `multilang` = `by_lang` (decision 2026-12-05-by-lang-strict):
     /// only posts written in the language, no fallback rows, each at its own URL. Same order
     /// as the grouped filter of the same name; `total` and `in_lang` are both the count of
@@ -71,8 +72,8 @@ pub enum ReaderFilter<'a> {
     NativeTag(TagId, &'a str),
     NativeSeries(SeriesId, &'a str),
     NativeAuthor(UserId, &'a str),
-    /// Calendar year in UTC, posts written in the language: the `by_lang` archive.
-    NativeYear(i32, &'a str),
+    /// Calendar year in the zone, posts written in the language: the `by_lang` archive.
+    NativeYear(i32, &'a str, Zone),
 }
 
 /// The most tags of a post that [`ReaderStore::reader_related`] looks at (the post's first
@@ -255,6 +256,25 @@ pub fn year_bounds(year: i32) -> Option<(i64, i64)> {
     Some((jan1(i64::from(year)), jan1(i64::from(year) + 1)))
 }
 
+/// `[start, end)` of `year` in Unix ms as `zone` counts it (local Jan 1 to the next), or
+/// `None` outside 1..=9999. [`year_bounds`] for UTC.
+#[must_use]
+pub fn year_bounds_in(year: i32, zone: Zone) -> Option<(i64, i64)> {
+    if !(1..=9999).contains(&year) {
+        return None;
+    }
+    Some((
+        zone.year_start(year) * 1000,
+        zone.year_start(year + 1) * 1000,
+    ))
+}
+
+/// The year of a Unix ms time as `zone` counts it.
+#[must_use]
+pub fn year_of_in(ms: i64, zone: Zone) -> i64 {
+    i64::from(zone.civil(ms.div_euclid(1000)).0)
+}
+
 /// The UTC year of a Unix ms time (proleptic Gregorian).
 #[must_use]
 pub fn year_of(ms: i64) -> i64 {
@@ -294,11 +314,13 @@ pub trait ReaderStore {
     /// (`published_at`, id). Pinned posts are not special here: neighbours follow date only.
     /// Both `None` if `post` is not a published post. 1 query.
     async fn reader_neighbours(&self, post: PostId) -> Result<ReaderNeighbours>;
-    /// UTC years with a published post (kind `post`), newest first. 1 query.
-    async fn reader_years(&self) -> Result<Vec<i32>>;
+    /// Years in `zone` with a published post (kind `post`), newest first. 1 query. A single
+    /// offset (`Zone::year_offset`) groups them, so a post within hours of New Year under an
+    /// older rule of the zone may count to the neighbouring year.
+    async fn reader_years(&self, zone: Zone) -> Result<Vec<i32>>;
     /// As [`ReaderStore::reader_years`], only years of a post that represents its group for
     /// `main` (see [`ReaderStore::reader_post_rep`]). 1 query.
-    async fn reader_years_reps(&self, main: &str) -> Result<Vec<i32>>;
+    async fn reader_years_reps(&self, main: &str, zone: Zone) -> Result<Vec<i32>>;
     /// As [`ReaderStore::reader_neighbours`] among the representatives for `main`, whatever the
     /// languages of `post` and of its neighbours: what a site in one language links. 1 query.
     async fn reader_neighbours_reps(&self, post: PostId, main: &str) -> Result<ReaderNeighbours>;
@@ -386,19 +408,24 @@ pub trait ReaderStore {
         main: &str,
         limit: u32,
     ) -> Result<Vec<ReaderTaxonCount>>;
-    /// UTC years with a published post (kind `post`, any language), newest first, with the
-    /// post count. 1 query.
-    async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>>;
+    /// Years in `zone` with a published post (kind `post`, any language), newest first, with
+    /// the post count. 1 query.
+    async fn reader_year_counts(&self, zone: Zone) -> Result<Vec<ReaderYearCount>>;
     /// As [`ReaderStore::reader_year_counts`], counting only the representatives for `main`.
     /// 1 query.
-    async fn reader_year_counts_reps(&self, main: &str) -> Result<Vec<ReaderYearCount>>;
+    async fn reader_year_counts_reps(&self, main: &str, zone: Zone)
+    -> Result<Vec<ReaderYearCount>>;
     /// As [`ReaderStore::reader_year_counts`] for the posts written in `lang`: the `by_lang`
     /// archive of one language. 1 query.
-    async fn reader_year_counts_native(&self, lang: &str) -> Result<Vec<ReaderYearCount>>;
+    async fn reader_year_counts_native(
+        &self,
+        lang: &str,
+        zone: Zone,
+    ) -> Result<Vec<ReaderYearCount>>;
     /// The years of [`ReaderStore::reader_year_counts_native`], newest first.
-    async fn reader_years_native(&self, lang: &str) -> Result<Vec<i32>> {
+    async fn reader_years_native(&self, lang: &str, zone: Zone) -> Result<Vec<i32>> {
         Ok(self
-            .reader_year_counts_native(lang)
+            .reader_year_counts_native(lang, zone)
             .await?
             .into_iter()
             .map(|y| y.year)

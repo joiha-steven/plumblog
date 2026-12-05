@@ -3,6 +3,7 @@
 //! store and D1 answer the same (`NativeHome`, `NativeTag`, `NativeSeries`, `NativeAuthor`,
 //! `NativeYear`, `reader_year_counts_native`, `search_native`).
 
+use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, SeriesId, TagId, UserId};
 
 use super::kit::{Check, Got, eq, ok, post, save, site_languages, user};
@@ -140,9 +141,9 @@ pub async fn reader_native_listings_hold_only_the_pages_language<S: Store>(db: &
     eq!(
         "year in one language",
         (
-            page(db, ReaderFilter::NativeYear(2003, "vi")).await?,
-            page(db, ReaderFilter::NativeYear(2003, "en")).await?,
-            page(db, ReaderFilter::NativeYear(2005, "en")).await?
+            page(db, ReaderFilter::NativeYear(2003, "vi", Zone::UTC)).await?,
+            page(db, ReaderFilter::NativeYear(2003, "en", Zone::UTC)).await?,
+            page(db, ReaderFilter::NativeYear(2005, "en", Zone::UTC)).await?
         ),
         ((1, 1, vec![x.b]), (0, 0, vec![]), (0, 0, vec![]))
     )?;
@@ -151,17 +152,23 @@ pub async fn reader_native_listings_hold_only_the_pages_language<S: Store>(db: &
     };
     eq!(
         "year counts en",
-        years(ok("years", db.reader_year_counts_native("en").await)?),
+        years(ok(
+            "years",
+            db.reader_year_counts_native("en", Zone::UTC).await
+        )?),
         vec![(2010, 2), (2001, 1)]
     )?;
     eq!(
         "year counts vi",
-        years(ok("years", db.reader_year_counts_native("vi").await)?),
+        years(ok(
+            "years",
+            db.reader_year_counts_native("vi", Zone::UTC).await
+        )?),
         vec![(2005, 1), (2003, 1)]
     )?;
     eq!(
         "years vi",
-        ok("years", db.reader_years_native("vi").await)?,
+        ok("years", db.reader_years_native("vi", Zone::UTC).await)?,
         vec![2005, 2003]
     )?;
     // /tag and /series: the posts written in the language, most first.

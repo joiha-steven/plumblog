@@ -6,6 +6,7 @@ use super::source::{
     SeriesInfo, Settings, SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
 use plumblog_markdown::Options;
+use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, TagId};
 use plumblog_store::RedirectHit;
 use std::sync::OnceLock;
@@ -226,6 +227,7 @@ impl ReaderSource for SampleSource {
                 plumblog_model::api::Multilang::Off
             },
             per_page: SAMPLE_SITE.per_page,
+            zone: plumblog_model::zone::Zone::UTC,
             origin: (!SAMPLE_SITE.origin.is_empty()).then(|| SAMPLE_SITE.origin.to_owned()),
             icon: None,
             image: None,
@@ -253,7 +255,8 @@ impl ReaderSource for SampleSource {
             | Filter::Author(..)
             | Filter::NativeSeries(..)
             | Filter::NativeAuthor(..) => Vec::new(),
-            Filter::YearReps(y, _) | Filter::NativeYear(y, _) => self
+            // The samples are dated in UTC whatever the site zone is.
+            Filter::YearReps(y, _, _) | Filter::NativeYear(y, _, _) => self
                 .by_date()
                 .into_iter()
                 .filter(|p| year_of(p.published_at) == y)
@@ -406,7 +409,7 @@ impl ReaderSource for SampleSource {
         Ok(Vec::new())
     }
 
-    async fn years(&self, _reps: Option<&str>) -> Result<Vec<i32>> {
+    async fn years(&self, _reps: Option<&str>, _zone: Zone) -> Result<Vec<i32>> {
         let mut years: Vec<i32> = self.posts.iter().map(|p| year_of(p.published_at)).collect();
         years.sort_unstable_by(|a, b| b.cmp(a));
         years.dedup();
@@ -447,9 +450,9 @@ impl ReaderSource for SampleSource {
         Ok(Vec::new())
     }
 
-    async fn year_counts(&self, _reps: Option<&str>) -> Result<Vec<YearCount>> {
+    async fn year_counts(&self, _reps: Option<&str>, zone: Zone) -> Result<Vec<YearCount>> {
         let mut out: Vec<YearCount> = Vec::new();
-        for y in self.years(None).await? {
+        for y in self.years(None, zone).await? {
             let count = self
                 .posts
                 .iter()
@@ -460,8 +463,8 @@ impl ReaderSource for SampleSource {
         Ok(out)
     }
 
-    async fn year_counts_native(&self, _lang: &str) -> Result<Vec<YearCount>> {
-        self.year_counts(None).await
+    async fn year_counts_native(&self, _lang: &str, zone: Zone) -> Result<Vec<YearCount>> {
+        self.year_counts(None, zone).await
     }
 
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {

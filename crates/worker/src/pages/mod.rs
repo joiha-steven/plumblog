@@ -2015,9 +2015,9 @@ impl<S: ReaderSource> Pages<'_, S> {
         };
         // Paged like home: storage work per request stays bounded however busy a year was.
         let filter = if self.settings.one_language() {
-            Filter::YearReps(year, &self.settings.lang)
+            Filter::YearReps(year, &self.settings.lang, self.settings.zone)
         } else {
-            Filter::NativeYear(year, lang)
+            Filter::NativeYear(year, lang, self.settings.zone)
         };
         let slice = self
             .src
@@ -2058,11 +2058,14 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// representatives' while off.
     async fn archive_years(&self, lang: &str) -> std::result::Result<Vec<i32>, String> {
         if self.settings.one_language() {
-            self.src.years(self.settings.reps()).await.map_err(err)
+            self.src
+                .years(self.settings.reps(), self.settings.zone)
+                .await
+                .map_err(err)
         } else {
             Ok(self
                 .src
-                .year_counts_native(lang)
+                .year_counts_native(lang, self.settings.zone)
                 .await
                 .map_err(err)?
                 .into_iter()
@@ -2202,9 +2205,11 @@ impl<S: ReaderSource> Pages<'_, S> {
     async fn archive_index(&self, lang: &str) -> PageResult {
         let default = &self.settings.lang;
         let counts = if self.settings.one_language() {
-            self.src.year_counts(self.settings.reps()).await
+            self.src
+                .year_counts(self.settings.reps(), self.settings.zone)
+                .await
         } else {
-            self.src.year_counts_native(lang).await
+            self.src.year_counts_native(lang, self.settings.zone).await
         }
         .map_err(err)?;
         let years: Vec<YearItem> = counts
@@ -2479,6 +2484,7 @@ fn site(s: &Settings, lang: &str) -> Site {
         // Needs the theme's colors: `route` sets it.
         touch_icon_url: None,
         footer: s.footer.clone(),
+        zone: s.zone,
         nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {

@@ -552,6 +552,12 @@ impl D1Store {
             "DELETE FROM sessions WHERE user_id = ?",
             &[bound(id.0)],
         )?);
+        // A token made with a stolen session must not outlive the change that locks it out.
+        stmts.push(self.stmt(
+            "change_password_tokens",
+            "UPDATE api_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+            &[int(now)?, bound(id.0)],
+        )?);
         stmts.push(self.stmt(
             "change_password_session",
             "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
