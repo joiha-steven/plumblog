@@ -129,7 +129,8 @@ pub fn day_cap_of(setting: &IntSetting, stored: Option<&str>) -> i64 {
 pub const RETENTION_JOB: &str = "system_log.retention";
 
 /// The daily retention job (docs/ARCHITECTURE.md, System log): deletes up to
-/// `retention.per_run` rows past the age or row cap, then records one `job.run` event with
+/// `retention.per_run` rows past the age or row cap, again while the last delete was full,
+/// at most `retention.passes` times ([`Retention::passes_for`] counts them), then records one `job.run` event with
 /// how many went, or the error code if pruning failed. The event is written after the
 /// prune, so the log may hold `max_rows + 1` rows until the next run. Recording goes
 /// through [`plumblog_syslog::record`]: its failure reaches `report`, never the result.
@@ -143,13 +144,27 @@ pub async fn retention_job<S: LogStore + LogSink>(
     now_ms: u64,
     report: impl FnOnce(&str),
 ) -> Result<u64> {
-    let pruned = store
-        .prune_log(
-            retention.age_cut_ms(now_ms),
-            retention.max_rows,
-            retention.per_run,
-        )
-        .await;
+    let mut pruned = Ok(0u64);
+    for _ in 0..retention.passes.max(1) {
+        let n = match store
+            .prune_log(
+                retention.age_cut_ms(now_ms),
+                retention.max_rows,
+                retention.per_run,
+            )
+            .await
+        {
+            Ok(n) => n,
+            Err(e) => {
+                pruned = Err(e);
+                break;
+            }
+        };
+        pruned = pruned.map(|total| total + n);
+        if n < u64::from(retention.per_run) {
+            break;
+        }
+    }
     let event = scope
         .event(EventKind::ScheduledJob, now_ms)
         .subject(RETENTION_JOB);
@@ -159,4 +174,37 @@ pub async fn retention_job<S: LogStore + LogSink>(
     };
     plumblog_syslog::record(store, event, report).await;
     pruned
+}
+
+/// Subject of the expired-sessions job's `job.run` event.
+pub const SESSIONS_JOB: &str = "sessions.retention";
+/// Most expired sessions one daily run deletes (each counts four rows written: the row, its
+/// token index and two others). A sign-in makes one session, so a day rarely expires more;
+/// a backlog (the years before this job) drains over the following days.
+pub const SESSIONS_PER_RUN: u32 = 1_000;
+
+/// The daily job that deletes expired sessions: they are refused at sign-in already
+/// (`find_session` checks the time), so this only keeps the table from growing forever.
+/// Deletes up to [`SESSIONS_PER_RUN`] of them, oldest first, then records one `job.run`
+/// event with how many went or the error code; recording never changes the result.
+///
+/// # Errors
+/// The delete's error.
+pub async fn sessions_job<S: crate::SessionStore + LogSink>(
+    store: &S,
+    scope: &Scope,
+    now_ms: u64,
+    report: impl FnOnce(&str),
+) -> Result<u64> {
+    let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    let deleted = store.delete_expired_sessions(now, SESSIONS_PER_RUN).await;
+    let event = scope
+        .event(EventKind::ScheduledJob, now_ms)
+        .subject(SESSIONS_JOB);
+    let event = match &deleted {
+        Ok(n) => event.field("deleted", &n.to_string()),
+        Err(e) => event.error(e.code),
+    };
+    plumblog_syslog::record(store, event, report).await;
+    deleted
 }

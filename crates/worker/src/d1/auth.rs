@@ -132,16 +132,24 @@ impl SessionStore for D1Store {
         Self::changes("delete_user_sessions", &r)
     }
 
-    async fn delete_expired_sessions(&self, now: i64) -> Result<u64> {
+    // 1 query; walks `sessions_expiry` from the oldest, at most `n` entries.
+    async fn delete_expired_sessions(&self, now: i64, n: u32) -> Result<u64> {
         let s = self.stmt(
             "delete_expired_sessions",
-            "DELETE FROM sessions WHERE expires_at <= ?",
-            &[bound(now)],
+            EXPIRED_SESSIONS_SQL,
+            // Not `limit()`: that caps at a list page (100); this bound is the job's own.
+            &[bound(now), bound(i64::from(n))],
         )?;
         let r = self.exec(s).await?;
         Self::changes("delete_expired_sessions", &r)
     }
 }
+
+/// [`AuthStore::delete_expired_sessions`]: the oldest expired sessions first, through
+/// `sessions_expiry (expires_at)` (the rowid is the index's last column, so the order needs
+/// no sort).
+pub(super) const EXPIRED_SESSIONS_SQL: &str = "DELETE FROM sessions WHERE id IN (SELECT id \
+     FROM sessions WHERE expires_at <= ? ORDER BY expires_at, id LIMIT ?)";
 
 impl PasskeyStore for D1Store {
     async fn add_passkey(&self, passkey: NewPasskey) -> Result<i64> {

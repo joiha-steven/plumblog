@@ -171,8 +171,9 @@ pub trait SessionStore {
     async fn delete_session(&self, token_hash: &str) -> Result<()>;
     /// Returns how many were deleted.
     async fn delete_user_sessions(&self, user: UserId) -> Result<u64>;
-    /// Deletes sessions with `expires_at <= now`; returns how many.
-    async fn delete_expired_sessions(&self, now: i64) -> Result<u64>;
+    /// Deletes up to `limit` sessions with `expires_at <= now`, those that expired first;
+    /// returns how many. Bounded, so a backlog drains over later runs.
+    async fn delete_expired_sessions(&self, now: i64, limit: u32) -> Result<u64>;
 }
 
 #[allow(async_fn_in_trait)]
