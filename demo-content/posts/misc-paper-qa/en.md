@@ -45,7 +45,7 @@ GSM is grams per square metre. A sheet of 100 gsm cut to one square metre weighs
 | 80 to 100 gsm | Text block of a notebook, endpapers in a pinch |
 | 120 to 160 gsm | Endpapers, sketchbook leaves, cover wraps for thin booklets |
 | 200 to 300 gsm | Covers of stitched booklets, folders |
-| 1.5 mm board (about 1000 gsm and up) | Cover boards |
+| 2 mm board (about 1300 gsm and up) | Cover boards |
 
 These are our habits, not rules. Ines uses 100 gsm for most notebook pages and will go to 120 if the owner is a fountain pen person, because heavier paper tends to show less show-through.
 
@@ -71,7 +71,7 @@ A pack of 100 sheets of 100 gsm in a size that is a multiple of your book, a pac
 
 ### Can I just use printer paper?
 
-For a first book, yes, and we would encourage it. Office paper is 80 gsm, cheap, flat and nearly always grain long on the sheet as it comes from the ream, so folding a sheet in half across its width puts the fold parallel to the grain, which is what you want. A4 folded once gives an A5 page with the grain running from head to foot.
+For a first book, yes, and we would encourage it. Office paper is 80 gsm, cheap, flat and nearly always grain long on the sheet as it comes from the ream, so folding a sheet in half across its width puts the fold across the grain, which is the wrong way. A4 folded once gives an A5 page with the grain running across the page and not from head to foot. That is an acceptable compromise for a practice book, and [our first signature](/first-signature) explains the cost.
 
 The trouble starts later. Printer paper takes paste badly, it curls when it gets wet, and it feels thin in the hand after you have held a 120 gsm leaf. We keep a ream in the workshop for mock-ups and use it for every practice binding, because the mistakes are cheap and the folds teach the same lessons.
 

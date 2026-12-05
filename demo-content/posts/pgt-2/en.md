@@ -24,7 +24,7 @@ Here is the comparison we wish someone had handed us. The numbers in the open ti
 | | PVA | Wheat paste | Hide glue | Methylcellulose |
 |---|:---:|:---:|:---:|:---:|
 | Made from | Polyvinyl acetate in water | Wheat starch, cooked | Animal collagen, melted | Cellulose ether powder |
-| Open time (ours) | 5 to 8 min | 20 to 30 min | 1 to 2 min, warm | 25 to 35 min |
+| Open time (ours) | 6 to 9 min | 20 to 30 min | 1 to 2 min, warm | 25 to 35 min |
 | Reversible | No | Yes, with moisture | Yes, with heat and moisture | Yes, with moisture |
 | Flexible when dry | Yes | Moderately | Stiff and a little brittle | Yes |
 | Preparation | None, from the bottle | Cook for ten minutes, cool, sieve | Soak overnight, warm in a pot | Stir into cold water, wait |

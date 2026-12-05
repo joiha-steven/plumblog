@@ -14,7 +14,7 @@ comments: true
 ---
 ## Die Zahl, die alle abschreiben
 
-Wer zehn Stylesheets aufmacht, findet in neun davon `line-height: 1.5`. Tomasz hat das in der ersten Version unserer Seite genauso gemacht, und es blieb ein Jahr lang stehen, weil nichts kaputt aussah. Dann druckte Ines eine Seite des Journals auf dem Bürodrucker aus, hielt sie eine Armlänge weit weg und sagte, die Absätze sähen aus wie Gartenzäune.
+Wer zehn Stylesheets aufmacht, findet in neun davon `line-height: 1.5`. Tomasz hat das in der ersten Version unserer Seite genauso gemacht, und es blieb ein Jahr lang stehen, weil nichts kaputt aussah. Dann druckte Ines eine Seite des Journals auf dem Werkstattdrucker aus, hielt sie eine Armlänge weit weg und sagte, die Absätze sähen aus wie Gartenzäune.
 
 Die Zahl ist nicht falsch. Sie ist nur keine Antwort. Sie überlebt, weil niemand nachgemessen hat, und sie überlebt, weil man sie schwer hassen kann. Die Web Content Accessibility Guidelines nennen 1,5 als Zeilenabstand, den Lesende per eigener Einstellung erreichen können sollen, und viele lesen das als Zielwert.[^1] Es ist eine Untergrenze für Menschen, die Hilfe brauchen, und kein Rezept für den Fließtext.
 

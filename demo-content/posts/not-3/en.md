@@ -65,4 +65,4 @@ Small caps earn their place in a few spots. A running head on a printed page, a 
 
 We once set the whole navigation bar of this site in small caps and ~~admired it for a week~~ regretted it by the second day, because nine labels in a row with synthesised small caps looked like a row of stickers. They are lowercase now, with a touch of weight.
 
-One small test finished the argument. Ines printed the navigation at 12pt on the office printer and held it next to a book from her shelf that has real small caps in its running heads. The book looked like it had been set by a person, and the printout looked like a menu.
+One small test finished the argument. Ines printed the navigation at 12pt on the workshop printer and held it next to a book from her shelf that has real small caps in its running heads. The book looked like it had been set by a person, and the printout looked like a menu.

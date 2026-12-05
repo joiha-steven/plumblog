@@ -1,14 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000"><style>.s{fill:none;stroke:#2b2622;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}.pl{fill:#7b3f6e}.oc{fill:#c79a3b}.sg{fill:#7c8f72}.pa{fill:#f4efe6}.w{fill:#fffaf0}.ink{fill:#2b2622}text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;fill:#2b2622}</style><rect width="1600" height="1000" fill="#f4efe6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000"><style>.s{fill:none;stroke:#2b2622;stroke-width:4;stroke-linejoin:round;stroke-linecap:round}.pl{fill:#7b3f6e}.oc{fill:#c79a3b}.sg{fill:#7c8f72}.pa{fill:#e8e0d0}.w{fill:#fffaf0}.ink{fill:#2b2622}text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;font-weight:600;fill:#2b2622}</style><rect width="1600" height="1000" fill="#e8e0d0"/>
 <rect x="480" y="250" width="720" height="52" class="sg s"/><rect x="480" y="698" width="720" height="52" class="sg s"/>
 <path d="M1100 330H500Q440 500 500 670H1100Z" class="w s"/>
 <g class="s" opacity=".35"><path d="M520 360H1100M520 390H1100M520 420H1100M520 450H1100M520 480H1100M520 510H1100M520 540H1100M520 570H1100M520 600H1100M520 630H1100"/></g>
 <path d="M1100 330V670" class="s"/>
-<path d="M494 322Q430 500 494 678" style="fill:none;stroke:#7b3f6e;stroke-width:16"/>
-<path d="M1000 238H470C360 238 360 762 470 762H1000" style="fill:none;stroke:#c79a3b;stroke-width:18;stroke-linecap:round"/>
-<g font-size="32"><text x="1240" y="283">Board</text><path d="M1210 276H1200" class="s"/>
-<text x="1240" y="510">Text block</text><path d="M1112 500H1225" style="fill:none;stroke:#2b2622;stroke-width:2"/>
-<text x="1240" y="740">Board</text>
-<text x="190" y="130">Tape</text><path d="M290 140L480 330" style="fill:none;stroke:#2b2622;stroke-width:2"/>
-<text x="230" y="520" text-anchor="end">Cloth</text><path d="M246 510H348" style="fill:none;stroke:#2b2622;stroke-width:2"/></g>
-<text x="800" y="900" font-size="28" text-anchor="middle">Spine, seen from the top</text>
+<path d="M494 322Q430 500 494 678" style="fill:none;stroke:#7b3f6e;stroke-width:18"/>
+<path d="M1000 238H470C360 238 360 762 470 762H1000" style="fill:none;stroke:#c79a3b;stroke-width:20;stroke-linecap:round"/>
+<g font-size="64"><text x="1250" y="300">Board</text><path d="M1215 276H1200" class="s"/>
+<text x="1240" y="530">Text block</text><path d="M1112 500H1225" style="fill:none;stroke:#2b2622;stroke-width:3"/>
+<text x="150" y="160">Tape</text><path d="M310 150L485 325" style="fill:none;stroke:#2b2622;stroke-width:3"/>
+<text x="300" y="530" text-anchor="end">Cloth</text><path d="M315 510H352" style="fill:none;stroke:#2b2622;stroke-width:3"/></g>
 </svg>

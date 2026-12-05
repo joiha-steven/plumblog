@@ -12,7 +12,7 @@ comments: true
 ---
 ## Who is writing
 
-Ines binds books. She has done it for eleven years, first as an apprentice in a repair shop that smelled of hide glue and wet dog, and for the last six at her own table. She can tell you the grain direction of a sheet of paper by tearing a corner off it, and she will, whether or not you asked.
+Ines binds books. She has done it for eleven years, first as an apprentice in a repair shop that smelled of hide glue and wet dog, and for the last ten at her own table. She can tell you the grain direction of a sheet of paper by tearing a corner off it, and she will, whether or not you asked.
 
 Tomasz writes software. He spent a long stretch building systems that needed four dashboards to explain why a page was slow, and he has been suspicious of complexity ever since. He keeps the workshop's laptop alive and occasionally gets told to put it away because there is glue near it.
 

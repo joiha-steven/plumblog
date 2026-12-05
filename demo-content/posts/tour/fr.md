@@ -61,9 +61,9 @@ Les tableaux gèrent l'alignement. Celui-ci compare trois colles de l'établi, a
 
 |  | Temps ouvert | Odeur | Pour |
 |:--|:--:|:--:|--:|
-| PVA | 9 min | légère | dos, couvrure des plats |
-| Colle d'amidon | 25 min | aucune | papier sur papier |
-| Colle de peau | 40 s à chaud | forte | arrondi, réparations |
+| PVA | 6 à 9 min | légère | dos, couvrure des plats |
+| Colle d'amidon | 20 à 30 min | aucune | papier sur papier |
+| Colle de peau | 1 à 2 min à chaud | forte | arrondi, réparations |
 
 La cellule vide en haut à gauche est voulue. Quand un tableau est une comparaison, le coin n'a rien à dire.
 

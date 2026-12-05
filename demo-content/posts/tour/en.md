@@ -61,9 +61,9 @@ Tables take alignment. This one compares three glues we use at the bench, with n
 
 |  | Open time | Smell | Good for |
 |:--|:--:|:--:|--:|
-| PVA | 9 min | mild | spines, board covering |
-| Wheat paste | 25 min | none | paper to paper |
-| Hide glue | 40 s hot | strong | rounding, repairs |
+| PVA | 6 to 9 min | mild | spines, board covering |
+| Wheat paste | 20 to 30 min | none | paper to paper |
+| Hide glue | 1 to 2 min, warm | strong | rounding, repairs |
 
 The empty cell top left is on purpose. When a table is a comparison, the corner has nothing to say.
 

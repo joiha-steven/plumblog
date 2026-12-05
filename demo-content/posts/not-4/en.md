@@ -59,8 +59,8 @@ There is also `slashed-zero`, which draws a stroke through the 0, useful for par
 
 The price list got the first rule above and a second one for the thread table, where the lengths are in metres and the weights in grams, one column each. Each column is right-aligned and has its unit in the header instead of repeated on every row, which makes the numbers shorter and the column narrower.
 
-The table of cloth weights now reads 120, 180, 240, 320 and 410, with the last digits stacked on each other. It took four lines of CSS and an afternoon of arguing about whether the 1 looked too lonely. It does, slightly. We left it.
+The table of cloth weights now reads 105, 135, 160, 195 and 230, with the last digits stacked on each other. It took four lines of CSS and an afternoon of arguing about whether the 1 looked too lonely. It does, slightly. We left it.
 
 One thing we tried and dropped was setting the entire page in tabular numbers. Dates inside sentences started looking spaced out, with a gap after every 1, and Tomasz noticed within a minute. Tabular numbers belong in tables, in prices, in timers and in counters that change while you watch them, where a digit that changes width makes the whole thing jitter.
 
-The row that convinced us was the cheapest one, thread at 1.20 above cloth at 8.80. In the old version the decimal points were two pixels apart. We measured.
+The row that convinced us was the cheapest one, thread at 1.20 above cloth at 11.00. In the old version the decimal points were two pixels apart. We measured.

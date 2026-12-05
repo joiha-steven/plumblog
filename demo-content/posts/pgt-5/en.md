@@ -67,7 +67,7 @@ Ines says boring is what happens when you stop learning from the mistake. Tomasz
 
 ## The one we almost threw out
 
-There was one more candidate for the shelf, a hardcover on pale green cloth that we bound in the autumn of the first year. The spine lining was fine, the grain was right, and the case fitted. The mistake was the title, which Ines had stamped by hand with the small press, one letter at a time, and which ran downhill from left to right until the last letter sat 4 mm lower than the first.
+There was one more candidate for the shelf, a hardcover on pale green cloth that we bound in the autumn of the first year. The spine lining was fine, the grain was right, and the case fitted. The mistake was the title, which Ines had stamped by hand, one letter at a time, and which ran downhill from left to right until the last letter sat 4 mm lower than the first.
 
 We argued about it for a week. Tomasz said nobody would ever notice. Ines said she would notice every time she opened the drawer. In the end the book went to a friend who writes crime novels and says the slope suits it. It is the only mistake we gave away, and we think about it more than the ones we kept.
 

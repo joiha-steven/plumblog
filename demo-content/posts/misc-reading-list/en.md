@@ -12,7 +12,7 @@ comments: true
 ---
 ## What is on the shelf
 
-We keep a shelf next to the stove for books that are being read right now, not books we mean to read. It holds eleven at the moment, one lying down because it will not stand up between the others, and the honest list follows.[^1] A tick means it is finished.
+We keep a shelf beside the kettle for books that are being read right now, not books we mean to read. It holds eleven at the moment, one lying down because it will not stand up between the others, and the honest list follows.[^1] A tick means it is finished.
 
 ![Flat drawing of a shelf with eleven books of different sizes, one lying down](media:bookshelf "The winter shelf. The book lying down is the one with the broken spine.")
 
@@ -37,9 +37,9 @@ That is Brooks's law, and we have stuck it above the door of the workshop, with 
 
 ## The one that did not survive
 
-*Walden* is a good book that arrived at the wrong time. We read the first fifty pages on a night train and both of us fell asleep around the bean field. It is a matter of mood and not of merit, and it sits on the shelf with a bus ticket as a bookmark, at page 51.
+*Walden* is a good book that arrived at the wrong time. We each read the first fifty pages, Ines on a night train and Tomasz on a tram, and both of us fell asleep around the bean field. It is a matter of mood and not of merit, and it sits on the shelf with a bus ticket as a bookmark, at page 51.
 
-A better way to say this is that a book on a shelf next to the stove is under no obligation to be finished. Some of ours are there to be consulted, some are there for one chapter, and some are there because their spines look like they belong.
+A better way to say this is that a book on a shelf beside the kettle is under no obligation to be finished. Some of ours are there to be consulted, some are there for one chapter, and some are there because their spines look like they belong.
 
 ## What we will do with the list
 

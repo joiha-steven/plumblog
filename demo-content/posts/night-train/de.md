@@ -50,7 +50,7 @@ Anderthalb Stunden Schlaf, mehr habe ich nicht geschafft. Der Knotenbahnhof ist 
 
 Um diese Uhrzeit hat man im Schlafwagen eine ganz eigene Art von Angst. Sie richtet sich auf nichts. Es ist das schlichte Unbehagen eines Tiers, das nicht weiß, wo es ist. Ich lag da, das Rollo halb oben, und sah die Schatten der Bäume in einem Takt vorbeiziehen, den ich dem Rattern der Räder nicht zuordnen konnte. Dann tat ich das Vernünftige und schlug das Heft wieder auf.
 
-Am Tag davor hatte ich über Leim geschrieben, und dort landeten meine Gedanken. Auf der Seite stand: *Kleister 10 bis 15 Minuten offen, PVA 5 bis 8, Hautleim je nach Raum.* Es klingt absurd, nachts um vier im Zug über Leim nachzudenken, aber eine lange Nacht sortiert die Arbeitswoche. Als es hell wurde, hatte ich beschlossen, den Rücken der kleinen Bücher nicht mehr mit PVA zu leimen, sondern wieder mit Kleister.
+Am Tag davor hatte ich über Leim geschrieben, und dort landeten meine Gedanken. Auf der Seite stand: *Kleister 20 bis 30 Minuten offen, PVA 6 bis 9, Hautleim je nach Raum.* Es klingt absurd, nachts um vier im Zug über Leim nachzudenken, aber eine lange Nacht sortiert die Arbeitswoche. Als es hell wurde, hatte ich beschlossen, die Vorsätze der kleinen Bücher künftig auch mit Kleister zu kleben und nicht nur bei Aufträgen.
 
 ## 05:45
 

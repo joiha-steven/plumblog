@@ -55,7 +55,7 @@ The first fear was partly right. The first version of our build script was worse
 
 ## The numbers, before and after
 
-I have the receipt still, so the starting point is honest. After the move, the same home page, on the same phone, with the same one bar of signal, showed its first content in 0.6 seconds on the first visit and under half a second on the second. It loads one stylesheet and no scripts that are not ours. The total weight went from roughly 3.9 MB to 410 KB, and most of that is the photographs, which Ines still insists on keeping large.
+I have the receipt still, so the starting point is honest. After the move, the same home page, on the same phone, with the same one bar of signal, showed its first content in 0.6 seconds on the first visit and under half a second on the second. It loads one stylesheet and no scripts that are not ours. The total weight went from roughly 3.9 MB to 96 KB, and most of that is the photographs, which Ines still insists on keeping large.
 
 None of this is clever. We removed a thing that did a job we did not need done, and the page got out of the way. I would like to say there was a deeper lesson, but the lesson is that a table of nine rows should be a table of nine rows.
 

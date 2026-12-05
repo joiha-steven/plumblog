@@ -10,7 +10,7 @@ kind: post
 cover: bookshelf
 comments: true
 ---
-Bài này do một người bạn trong nhóm quen của xưởng viết bằng tiếng Việt. Chị làm kế toán, cuối tuần hay ghé xưởng ngồi may sổ cùng Ines. Chúng tôi để nguyên giọng của chị.
+Bài này do một người bạn trong nhóm quen của xưởng viết bằng tiếng Việt. Chị làm kế toán ở Sài Gòn, gặp Ines trong một buổi học ở xưởng khi đi chơi xa, và giờ hai người hay gọi video để cùng may sổ. Chúng tôi để nguyên giọng của chị.
 
 ## Giá sách nhỏ cạnh cửa sổ
 
@@ -35,7 +35,7 @@ Từ đó tôi có mấy thói quen nhỏ:
 
 ## Gáy sổ và chuyện một cuốn quen cong
 
-Có lần tôi mang cuốn sổ bìa xanh đến xưởng, định nhờ Ines ép phẳng cho nó thẳng lại. Chị lật từng tay, rồi hỏi tôi một câu mà tôi nhớ mãi: cuốn này hay mở ở trang nào? Tôi trả lời là trang giữa, nơi tôi hay viết nhật ký. Chị chỉ cho tôi thấy gáy đã mòn đúng chỗ đó.
+Có lần tôi giơ cuốn sổ bìa xanh trước camera, định nhờ Ines chỉ cách ép phẳng cho nó thẳng lại. Chị xem từng tay giấy qua màn hình, rồi hỏi tôi một câu mà tôi nhớ mãi: cuốn này hay mở ở trang nào? Tôi trả lời là trang giữa, nơi tôi hay viết nhật ký. Chị chỉ cho tôi thấy gáy đã mòn đúng chỗ đó.
 
 Giấy có chiều thớ. Sợi giấy xếp theo một hướng, và giấy gập theo hướng song song với thớ thì mượt, gập ngang thớ thì dễ nứt và cứng tay. Sổ tay tốt có thớ chạy dọc theo gáy. Cuốn bìa xanh của tôi thì không, ruột in thớ ngang, nên nó chống lại việc mở phẳng và cong dần sang một phía qua nhiều năm.
 
@@ -43,7 +43,7 @@ Giấy có chiều thớ. Sợi giấy xếp theo một hướng, và giấy g�
 
 > Sổ tay không phải đồ vật để giữ nguyên như lúc mới mua. Nó để cho người ta dùng, và dấu vết của việc dùng là một phần của nó.
 >
-> Ines, nói trong lúc lật cuốn sổ bìa xanh
+> Ines, nói trong lúc xem cuốn sổ bìa xanh qua camera
 
 ## Cách tôi ghi và cất
 

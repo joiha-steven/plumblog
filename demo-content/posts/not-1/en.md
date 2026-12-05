@@ -14,7 +14,7 @@ comments: true
 ---
 ## The number everyone copies
 
-Open ten stylesheets and nine of them say `line-height: 1.5`. Tomasz did exactly that on the first version of our site, and it stayed there for a year because nothing looked broken. Then Ines printed a page of the journal on her office printer, held it at arm's length and said the paragraphs looked like fences.
+Open ten stylesheets and nine of them say `line-height: 1.5`. Tomasz did exactly that on the first version of our site, and it stayed there for a year because nothing looked broken. Then Ines printed a page of the journal on the workshop printer, held it at arm's length and said the paragraphs looked like fences.
 
 The number is not wrong. It is just not an answer. It is the value that survives when nobody has measured anything, and it survives because it is hard to hate. The web content accessibility guidelines mention 1.5 as the line spacing a reader should be able to reach by overriding your styles, and a lot of people read that as a target.[^1] It is a floor for people who need help, not a recipe for your body text.
 

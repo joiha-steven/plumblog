@@ -25,7 +25,7 @@ Un anillo de café es un dibujo sorprendentemente sincero. El borde queda más o
 
 ## La regla
 
-En la mesa hay una sola regla, y es de Ines. El café va a la izquierda del escritorio, el pegamento a la derecha y nada cruza por encima de la laptop. En seis años la hemos roto cuatro veces, y siempre fue un martes.
+En la mesa hay una sola regla, y es de Ines. El café va a la izquierda del escritorio, el pegamento a la derecha y nada cruza por encima de la laptop. En diez años la hemos roto cuatro veces, y siempre fue un martes.
 
 La regla no dice que no se pueda tomar café con el pegamento abierto. De eso se trata que esté abierto. Se sostiene la taza con una mano, la otra queda plana sobre la tapa y uno mira a ningún lado en particular. Es la única parte del día sin pantalla y sin herramienta, y sospecho que por eso los libros salen bien.
 
@@ -33,7 +33,7 @@ La regla no dice que no se pueda tomar café con el pegamento abierto. De eso se
 
 No nos ponemos de acuerdo con la leche. Ines lo toma negro, a la italiana, como lo aprendió del dueño del taller de reparación, que consideraba la leche después del desayuno un defecto de carácter. Tomasz le echa un chorrito y lo defiende diciendo que una mancha en el papel también es un chorrito, así que solo es coherente.
 
-Ninguno de los dos ha ganado en once años sumados, y a la cafetera le da igual. Rinde unos 180 mililitros, o sea dos tazas chicas y un poquito que sobra para quien está esperando el reloj.
+Ninguno de los dos ha ganado en diez años, y a la cafetera le da igual. Rinde unos 180 mililitros, o sea dos tazas chicas y un poquito que sobra para quien está esperando el reloj.
 
 ## Cuando se acaba el tiempo
 

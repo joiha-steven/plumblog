@@ -12,7 +12,7 @@ comments: true
 ---
 This one is written by both of us, which means it took three evenings and one argument about the word "shared". Ines says a desk is shared when two people can both find their things on it. Tomasz says it is shared when neither of them is allowed to move the other's things. We have kept both definitions in the post, and you can probably tell which paragraphs belong to whom.
 
-We moved into the room in September 2015. It is on the first floor of a building that used to be a printer's warehouse, 31 square metres with a north window, a concrete floor that someone had painted grey, and one very long desk that the previous tenant had left behind because he could not get it down the stairs. The desk is 3.2 metres long and 80 centimetres deep. It is made of three beech boards on steel trestles, and it has a burn mark near the left end that none of us can explain.
+We moved into the room in September 2015. It is on the ground floor of a building that used to be a printer's warehouse, 22 square metres with a north window, a concrete floor that someone had painted grey, and one very long desk that the previous tenant had left behind because he could not get it back out through the door. The desk is 3.2 metres long and 80 centimetres deep. It is made of three beech boards on steel trestles, and it has a burn mark near the left end that neither of us can explain.
 
 ![A flat drawing of a wooden desk with a bone folder, a spool of thread, a laptop and a cup](media:workshop-desk "The desk as it looks on a normal Tuesday. Ines is on the left, where the light is. Tomasz is on the right, near the socket.")
 
@@ -20,11 +20,11 @@ We moved into the room in September 2015. It is on the first floor of a building
 
 We signed a three-year lease with a break clause at eighteen months. We did not read the break clause. We read the rent, which was 640 euros a month, split in half, and we read the section on deposits, because Tomasz had once lost a deposit on a flat over a stained carpet and has been careful about deposits since.
 
-What neither of us read was the paragraph on alterations. That paragraph said that any change to the room required the landlord's written permission, including "fixed shelving, partitions and the installation of equipment drawing more than 2 kW." The press that Ines wanted to buy in the second year drew 1.8 kW. We stood in the hallway and did the sum for ten minutes, as if the number might change if we looked at it harder.
+What neither of us read was the paragraph on alterations. That paragraph said that any change to the room required the landlord's written permission, including "fixed shelving, partitions and the installation of equipment drawing more than 2 kW." The foil press that Ines wanted to buy in the second year drew 2.4 kW. We stood in the hallway and did the sum for ten minutes, as if the number might change if we looked at it harder.
 
 > If a rule is written down in a contract, someone has been hurt by its absence.
 
-Our landlord said that line to us, a retired chemist called Herr Brandt, when we went to ask about the press. He gave permission on a postcard. We still have the postcard. It lives in the drawer of the desk next to the stamps.
+Our landlord, Herr Brandt, a retired chemist, said that line to us when we went to ask about the press. He gave permission on a postcard. We still have the postcard. It lives in the drawer of the desk next to the stamps.
 
 ### What a shared rent does to a disagreement
 
@@ -66,9 +66,9 @@ A shared room gives you no way to be right alone. If Tomasz is right about the m
 
 ## The bookshelf
 
-The shelf above the desk came in the fifth year, after the landlord's postcard, with his permission. It holds eleven books, or it did when we took the photograph for this post, and one of them lies down because it is too tall.
+The shelf by the window came in the fifth year, with a second postcard from Herr Brandt. It holds eleven books, or it did when we took the photograph for this post, and one of them lies down because it is too tall.
 
-![A flat drawing of a shelf holding eleven books of different sizes, one of them lying on its side](media:bookshelf "The shelf above the desk. One book per year, and the one lying down is the year we do not talk about.")
+![A flat drawing of a shelf holding eleven books of different sizes, one of them lying on its side](media:bookshelf "The shelf by the window. One book per year, and the one lying down is the year we do not talk about.")
 
 The eleven are one per year. The rule is that at the end of each September we each bind one book for the other, from scraps, in secret, and put it on the shelf without comment. Some are good. Some are not. The one from year six has a spine that wanders to the left, because Tomasz was bound by a deadline and glued it while it was still damp. Ines has never offered to fix it and has told him that she never will.
 
@@ -102,7 +102,7 @@ We have also learned to hear the silence of the other person at work. Ines goes 
 
 Some figures from eleven years, all ours, none of them rigorous. The room has had 3 floods, if you count the time a pipe in the ceiling burst and the time we left a window open in a storm and the time Tomasz knocked a bucket. It has had 2 landlords and 4 new chairs, and the break clause was never invoked. We have broken 17 mugs, and we know the number because the broken ones go in a shoebox that Ines is saving for a mosaic she has not started.
 
-We have also had green days, ones when =={green}everything on the desk was in its place and nobody had spoken for two hours and it felt like the whole room was breathing together==.[^3] They are rare. About one in twenty, by our count, which comes to something like 130 days across eleven years. We do not know how to make them happen. We only know that they do not happen when either of us is trying.
+We have also had green days, ones when =={green}everything on the desk was in its place and nobody had spoken for two hours and it felt like the whole room was breathing together==.[^3] They are rare. About one working day in twenty, by our count, which comes to something like 130 days across eleven years. We do not know how to make them happen. We only know that they do not happen when either of us is trying.
 
 [^3]: Ines marks these in the calendar with a small green dot. Tomasz pretends not to have noticed, and every December he asks her for the total.
 

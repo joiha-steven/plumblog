@@ -25,7 +25,7 @@ A ring is a surprisingly honest drawing. The edge is darker than the middle beca
 
 ## The rule
 
-There is one rule at the table, and it is Ines's. Coffee stays on the left of the desk, glue on the right, and nothing crosses the laptop. In six years we have broken it four times and each time it was a Tuesday.
+There is one rule at the table, and it is Ines's. Coffee stays on the left of the desk, glue on the right, and nothing crosses the laptop. In ten years we have broken it four times and each time it was a Tuesday.
 
 The rule does not say that you cannot drink coffee while the glue is open. That is the point of the glue being open. You hold the cup in one hand and the other stays flat on the board, and you look at nothing in particular. It is the only part of the day with no screen and no tool in it, and I suspect it is why the books turn out well.
 
@@ -33,7 +33,7 @@ The rule does not say that you cannot drink coffee while the glue is open. That 
 
 We do not agree on milk. Ines takes it black, in the Italian way she learned from the repair shop owner, who thought milk after breakfast was a character flaw. Tomasz takes a splash, and defends it by saying that a stain on paper is also a splash, so he is only being consistent.
 
-Neither of us has won in eleven years combined, and the pot does not care. It makes about 180 millilitres, which is two small cups and a little left over for the person who is waiting for the clock.
+Neither of us has won in ten years, and the pot does not care. It makes about 180 millilitres, which is two small cups and a little left over for the person who is waiting for the clock.
 
 ## When the time is up
 

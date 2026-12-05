@@ -10,7 +10,7 @@ kind: post
 cover: paper-grain
 comments: true
 ---
-Ines écrit ici dans sa langue maternelle, sans passer par l’anglais. Le ton est un peu plus sec que dans ses textes anglais, elle en convient.
+Ines écrit ici en français, sans passer par l’anglais. Le ton est un peu plus sec que dans ses textes anglais, elle en convient.
 
 ## Une feuille a un endroit et un sens
 

@@ -50,7 +50,7 @@ I slept for ninety minutes, which I think is the longest I managed. The junction
 
 There is a particular kind of fear in a sleeper at this hour. It is not fear of anything. It is the plain animal discomfort of not knowing where you are. I lay there with the blind half up and watched the dark shapes of trees go by in a rhythm that I could not quite match to the wheels. Then I did the sensible thing and opened the notebook again.
 
-I had written the day before about glue, and that is where my mind went. The page said: *wheat paste, 10 to 15 minutes open, PVA 5 to 8, hide glue depends on the room*. It sounds absurd to think of glue at four in the morning on a train, but a long night has a way of putting the working week in order. By the time the light came I had decided to stop using PVA for the spines of the small books and go back to paste.
+I had written the day before about glue, and that is where my mind went. The page said: *wheat paste, 20 to 30 minutes open, PVA 6 to 9, hide glue depends on the room*. It sounds absurd to think of glue at four in the morning on a train, but a long night has a way of putting the working week in order. By the time the light came I had decided to use paste for the endpapers of the small books too, and not only for commissions.
 
 ## 05:45
 

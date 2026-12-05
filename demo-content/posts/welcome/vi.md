@@ -12,7 +12,7 @@ comments: true
 ---
 ## Ai đang viết
 
-Ines đóng sách. Chị làm nghề này được mười một năm, mới đầu là thợ học việc ở một tiệm sửa sách nồng mùi keo da và chó ướt, sáu năm gần đây thì làm ở bàn riêng của mình. Chị chỉ cần xé một góc tờ giấy là biết thớ giấy chạy theo hướng nào, và chị sẽ nói ra, dù bạn có hỏi hay không.
+Ines đóng sách. Chị làm nghề này được mười một năm, mới đầu là thợ học việc ở một tiệm sửa sách nồng mùi keo da và chó ướt, mười năm gần đây thì làm ở bàn riêng của mình. Chị chỉ cần xé một góc tờ giấy là biết thớ giấy chạy theo hướng nào, và chị sẽ nói ra, dù bạn có hỏi hay không.
 
 Tomasz viết phần mềm. Anh từng có một thời gian dài xây những hệ thống cần tới bốn bảng điều khiển mới giải thích được vì sao một trang chậm, và từ đó anh luôn nghi ngờ sự phức tạp. Anh giữ cho chiếc laptop của xưởng còn sống, và thỉnh thoảng bị nhắc cất đi vì gần đó có keo.
 
