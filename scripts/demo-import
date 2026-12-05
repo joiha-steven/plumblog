@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+// Fill a plumblog site with the demo seed in demo-content/ (text and own-made images).
+//   scripts/demo-import --dry-run
+//   scripts/demo-import --site https://host --token "$PLUMBLOG_TOKEN" [--no-settings] [--only=slug,slug]
+// Safe to run again: tags, series and media are found by slug or sha256, a post whose
+// (lang, slug) exists is skipped. Posts are never deleted or overwritten.
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "demo-content");
+const args = process.argv.slice(2);
+const flag = (n) => args.includes(`--${n}`);
+const opt = (n) => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : undefined);
+const dry = flag("dry-run");
+const site = (opt("site") || "").replace(/\/$/, "");
+const token = opt("token") || process.env.PLUMBLOG_TOKEN;
+const only = (args.find((a) => a.startsWith("--only=")) || "").slice(7).split(",").filter(Boolean);
+
+const problems = [];
+const bad = (m) => problems.push(m);
+
+// ---- read the seed -------------------------------------------------------------------
+const json = (f) => JSON.parse(readFileSync(join(root, f), "utf8"));
+const taxonomy = json("taxonomy.json");
+const media = json("media.json");
+const settings = json("site.json");
+const mediaByKey = new Map(media.map((m) => [m.key, m]));
+const tagSlugs = new Set(taxonomy.tags.map((t) => t.slug));
+const seriesSlugs = new Set(taxonomy.series.map((s) => s.slug));
+
+function parseFront(text, file) {
+  const m = text.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+  if (!m) { bad(`${file}: no front matter`); return null; }
+  const meta = {};
+  for (const line of m[1].split("\n")) {
+    const l = line.replace(/\s+#.*$/, "");
+    if (!l.trim()) continue;
+    const i = l.indexOf(":");
+    if (i < 0) { bad(`${file}: bad front matter line "${line}"`); continue; }
+    const k = l.slice(0, i).trim();
+    let v = l.slice(i + 1).trim();
+    if (v.startsWith("[")) v = v.slice(1, v.lastIndexOf("]")).split(",").map((s) => s.trim()).filter(Boolean);
+    else if (v === "true" || v === "false") v = v === "true";
+    else if (/^-?\d+$/.test(v)) v = Number(v);
+    else if (/^(".*"|'.*')$/.test(v)) v = v.slice(1, -1);
+    meta[k] = v;
+  }
+  return { meta, body: m[2].replace(/^\n+/, "").replace(/\s+$/, "") + "\n" };
+}
+
+const SLUG = /^[\p{L}\p{N}]+(-[\p{L}\p{N}]+)*$/u;
+const posts = []; // { group, lang, meta, body, file }
+const groups = readdirSync(join(root, "posts")).filter((d) => statSync(join(root, "posts", d)).isDirectory()).sort();
+for (const g of groups) {
+  const files = readdirSync(join(root, "posts", g)).filter((f) => f.endsWith(".md")).sort();
+  const hasEn = files.includes("en.md");
+  for (const f of files) {
+    const file = `posts/${g}/${f}`;
+    const p = parseFront(readFileSync(join(root, file), "utf8"), file);
+    if (!p) continue;
+    const lang = f.slice(0, -3);
+    const { meta, body } = p;
+    for (const k of ["slug", "title", "status"]) if (!meta[k]) bad(`${file}: missing ${k}`);
+    if (meta.slug && (!SLUG.test(meta.slug.normalize("NFKC")) || meta.slug.length > 100)) bad(`${file}: bad slug ${meta.slug}`);
+    if (!["published", "draft", "scheduled"].includes(meta.status)) bad(`${file}: bad status ${meta.status}`);
+    if (meta.status !== "draft" && !meta.published_at) bad(`${file}: ${meta.status} needs published_at`);
+    if (meta.published_at && Number.isNaN(Date.parse(meta.published_at))) bad(`${file}: bad published_at`);
+    if (meta.status === "scheduled" && Date.parse(meta.published_at) <= Date.now()) bad(`${file}: scheduled date is in the past`);
+    if (meta.status === "published" && Date.parse(meta.published_at) > Date.now()) bad(`${file}: published date is in the future`);
+    for (const t of meta.tags || []) if (!tagSlugs.has(t)) bad(`${file}: unknown tag ${t}`);
+    if (meta.series && !seriesSlugs.has(meta.series)) bad(`${file}: unknown series ${meta.series}`);
+    if (meta.cover && !mediaByKey.has(meta.cover)) bad(`${file}: unknown cover ${meta.cover}`);
+    for (const m of body.matchAll(/\]\(media:([a-z0-9-]+)[ )]/g)) if (!mediaByKey.has(m[1])) bad(`${file}: unknown image ${m[1]}`);
+    if (/[\u2013\u2014]/.test(meta.title + body + (meta.excerpt || ""))) bad(`${file}: dash character`);
+    if (/^#\s/m.test(body.replace(/```[\s\S]*?```/g, ""))) bad(`${file}: h1 in body`);
+    if (/<\/?[a-z][^>]*>/i.test(body.replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, ""))) bad(`${file}: raw HTML`);
+    if (Buffer.byteLength(body) > 150000) bad(`${file}: body too large`);
+    posts.push({ group: g, lang, meta, body, file, original: files.length === 1 || f === (hasEn ? "en.md" : files[0]) });
+  }
+}
+const seen = new Set();
+for (const p of posts) {
+  const k = `${p.lang}/${p.meta.slug}`;
+  if (seen.has(k)) bad(`${p.file}: duplicate ${k}`);
+  seen.add(k);
+}
+for (const m of media) if (!existsSync(join(root, "media", m.file))) bad(`media.json: missing file ${m.file}`);
+
+const count = (f) => posts.filter(f).length;
+const langs = {};
+for (const p of posts) langs[p.lang] = (langs[p.lang] || 0) + 1;
+const multi = groups.filter((g) => posts.filter((p) => p.group === g).length > 1).length;
+console.log(`posts ${posts.length} (published ${count((p) => p.meta.status === "published")}, draft ${count((p) => p.meta.status === "draft")}, scheduled ${count((p) => p.meta.status === "scheduled")}), pages ${count((p) => p.meta.kind === "page")}`);
+console.log(`groups ${groups.length}, with translations ${multi}; languages ${JSON.stringify(langs)}`);
+console.log(`tags ${taxonomy.tags.length}, series ${taxonomy.series.length}, images ${media.length}`);
+if (problems.length) {
+  console.error(`\n${problems.length} problem(s):\n` + problems.map((p) => "  " + p).join("\n"));
+  process.exit(1);
+}
+if (dry) { console.log("dry run: nothing written"); process.exit(0); }
+if (!site || !token) { console.error("need --site and --token (or PLUMBLOG_TOKEN)"); process.exit(2); }
+
+// ---- talk to the site ----------------------------------------------------------------
+async function api(method, path, body, headers = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(site + path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body !== undefined && !(body instanceof Uint8Array) ? { "Content-Type": "application/json" } : {}), ...headers },
+      body: body === undefined ? undefined : body instanceof Uint8Array ? body : JSON.stringify(body),
+    });
+    const text = await r.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+    if (r.status === 429 && attempt < 5) { await new Promise((s) => setTimeout(s, 2000 * (attempt + 1))); continue; }
+    if (data?.error === "api.daily_write_limit") { console.error(`daily write limit reached, resets_at ${data.resets_at}; run again after`); process.exit(3); }
+    return { status: r.status, data };
+  }
+}
+const must = async (label, p) => {
+  const r = await p;
+  if (r.status >= 300) throw new Error(`${label}: ${r.status} ${JSON.stringify(r.data)}`);
+  return r.data;
+};
+async function pages(path) {
+  const out = [];
+  let cursor = null;
+  do {
+    const d = await must(path, api("GET", `${path}${path.includes("?") ? "&" : "?"}limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`));
+    out.push(...(d.items ?? d.posts ?? d.tags ?? d.series ?? d.media ?? []));
+    cursor = d.next_cursor ?? null;
+  } while (cursor);
+  return out;
+}
+const idOf = (d) => d?.id ?? d?.post?.id ?? d?.tag?.id ?? d?.series?.id ?? d?.media?.id;
+
+console.log(`\nimporting into ${site}`);
+if (!flag("no-settings")) {
+  for (const [k, v] of Object.entries(settings)) {
+    const r = await api("PUT", `/api/v1/settings/${k}`, { value: v });
+    console.log(`setting ${k}: ${r.status === 204 ? "set" : `skipped (${r.status} ${r.data?.error ?? ""})`}`);
+  }
+}
+
+const tagId = new Map();
+for (const t of await pages("/api/v1/tags")) tagId.set(t.slug, t.id);
+for (const t of taxonomy.tags) if (!tagId.has(t.slug)) tagId.set(t.slug, idOf(await must(`tag ${t.slug}`, api("POST", "/api/v1/tags", t))));
+const seriesId = new Map();
+for (const s of await pages("/api/v1/series")) seriesId.set(s.slug, s.id);
+for (const s of taxonomy.series) if (!seriesId.has(s.slug)) seriesId.set(s.slug, idOf(await must(`series ${s.slug}`, api("POST", "/api/v1/series", s))));
+
+// Media: original, then 480 and 960 webp sizes when cwebp is installed.
+const mediaSrc = new Map();
+const mediaId = new Map();
+const tmp = mkdtempSync(join(tmpdir(), "demo-media-"));
+let sizesMade = 0;
+for (const m of media) {
+  const bytes = readFileSync(join(root, "media", m.file));
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  const q = new URLSearchParams({ name: m.file, mime: "image/webp", width: m.width, height: m.height, alt: m.alt, sha256: sha });
+  const d = await must(`media ${m.key}`, api("POST", `/api/v1/media?${q}`, new Uint8Array(bytes), { "Content-Type": "application/octet-stream" }));
+  const item = d.media ?? d;
+  mediaId.set(m.key, item.id);
+  mediaSrc.set(m.key, item.src);
+  for (const w of [480, 960]) {
+    if (w >= m.width || (item.variants ?? []).some?.((v) => v.width === w)) continue;
+    const out = join(tmp, `${m.key}-${w}.webp`);
+    const h = Math.round((m.height * w) / m.width);
+    try {
+      execFileSync("cwebp", ["-quiet", "-q", "80", "-resize", String(w), String(h), join(root, "media", m.file), "-o", out]);
+    } catch { continue; }
+    const vb = readFileSync(out);
+    const vq = new URLSearchParams({ mime: "image/webp", width: w, height: h, sha256: createHash("sha256").update(vb).digest("hex") });
+    const vr = await api("POST", `/api/v1/media/${item.id}/variants?${vq}`, new Uint8Array(vb), { "Content-Type": "application/octet-stream" });
+    if (vr.status < 300) sizesMade++;
+  }
+}
+rmSync(tmp, { recursive: true, force: true });
+console.log(`media ${media.length} (sizes made ${sizesMade})`);
+
+// Posts: each group's original first, then its translations with translation_of.
+const existing = new Map();
+for (const status of ["published", "draft", "scheduled"]) {
+  for (const p of await pages(`/api/v1/posts?status=${status}`)) existing.set(`${p.lang}/${p.slug}`, p.id);
+}
+const ts = (iso) => Date.parse(iso);
+let made = 0, skipped = 0;
+for (const g of groups) {
+  const mine = posts.filter((p) => p.group === g).sort((a, b) => Number(b.original) - Number(a.original));
+  let groupId = null;
+  for (const p of mine) {
+    if (only.length && !only.includes(p.meta.slug)) continue;
+    const key = `${p.lang}/${p.meta.slug}`;
+    if (existing.has(key)) { groupId ??= existing.get(key); skipped++; continue; }
+    const md = p.body.replace(/\]\(media:([a-z0-9-]+)/g, (_, k) => `](${mediaSrc.get(k)}`);
+    const body = {
+      lang: p.lang,
+      slug: p.meta.slug,
+      title: p.meta.title,
+      markdown: md,
+      kind: p.meta.kind || "post",
+      status: p.meta.status,
+      pinned: !!p.meta.pinned,
+      comments_enabled: p.meta.comments !== false,
+      tags: (p.meta.tags || []).map((t) => tagId.get(t)),
+      client_id: ((h) => `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`)(createHash("sha256").update(`demo-content/${key}`).digest("hex")),
+    };
+    if (p.meta.excerpt) body.excerpt = p.meta.excerpt;
+    if (p.meta.published_at) body.published_at = ts(p.meta.published_at);
+    if (p.meta.cover) body.cover_media_id = mediaId.get(p.meta.cover);
+    if (p.meta.series) { body.series_id = seriesId.get(p.meta.series); if (p.meta.series_position) body.series_position = p.meta.series_position; }
+    if (groupId) body.translation_of = groupId;
+    const d = await must(`post ${key}`, api("POST", "/api/v1/posts", body));
+    groupId ??= idOf(d);
+    made++;
+    for (const w of d.warnings ?? d.post?.warnings ?? []) console.log(`  warning ${key}: ${JSON.stringify(w)}`);
+  }
+}
+console.log(`posts created ${made}, already there ${skipped}`);

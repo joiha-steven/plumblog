@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000"><style>.s{fill:none;stroke:#2b2622;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}.pl{fill:#7b3f6e}.oc{fill:#c79a3b}.sg{fill:#7c8f72}.pa{fill:#f4efe6}.w{fill:#fffaf0}.ink{fill:#2b2622}text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;fill:#2b2622}</style><rect width="1600" height="1000" fill="#f4efe6"/>
+<rect x="140" y="120" width="1320" height="760" rx="14" class="w s"/>
+<defs><clipPath id="m"><rect x="140" y="120" width="1320" height="760" rx="14"/></clipPath></defs>
+<g clip-path="url(#m)"><path d="M140 640C380 560 520 700 760 620C980 540 1100 440 1460 480V880H140Z" fill="#d7e0d2" opacity=".6" style="display:none"/>
+<path d="M140 700C400 640 480 760 700 700C940 640 1060 560 1460 640" fill="none" style="stroke:#a9bfc7;stroke-width:60;stroke-linecap:round" opacity=".7"/>
+<rect x="250" y="190" width="260" height="170" rx="30" class="sg" opacity=".5"/><rect x="950" y="650" width="320" height="170" rx="30" class="sg" opacity=".5"/><rect x="1130" y="170" width="250" height="150" rx="14" class="oc" opacity=".35"/>
+<g style="fill:none;stroke:#2b2622;stroke-width:3;opacity:.35"><path d="M140 400H1460M140 560H1460M420 120V880M900 120V880M1200 120V880M620 120L720 880"/></g></g>
+<path d="M300 480C420 480 460 380 580 380C720 380 700 520 820 520C960 520 980 330 1100 330C1200 330 1240 400 1280 440" fill="none" style="stroke:#7b3f6e;stroke-width:8;stroke-dasharray:2 20;stroke-linecap:round"/>
+<g class="s"><circle cx="300" cy="480" r="30" class="pl"/><circle cx="820" cy="520" r="30" class="pl"/><circle cx="1280" cy="440" r="30" class="pl"/></g>
+<g font-size="34" text-anchor="middle" style="fill:#f4efe6"><text x="300" y="492" style="fill:#f4efe6">1</text><text x="820" y="532" style="fill:#f4efe6">2</text><text x="1280" y="452" style="fill:#f4efe6">3</text></g>
+<g font-size="32" text-anchor="middle"><text x="300" y="550">Paper shop</text><text x="820" y="590">Print workshop</text><text x="1280" y="510">Cafe</text></g>
+<g class="s"><path d="M1330 790L1330 700M1330 700L1310 725M1330 700L1350 725" style="stroke-width:3"/></g><text x="1330" y="830" font-size="26" text-anchor="middle">N</text>
+</svg>

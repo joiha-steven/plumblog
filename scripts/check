@@ -285,6 +285,8 @@ for f in "${files[@]}"; do
     plugins/*/README.md) ;;
     # Renderer fixtures are Markdown input, not docs; byte-exact output needs real .md files.
     crates/markdown/tests/fixtures/*.md) ;;
+    # The demo's posts are content (the importer's input), not docs: posts/<group>/<lang>.md and the format note.
+    demo-content/format.md|demo-content/posts/*/*.md) ;;
     # Repeated workflows (3+ times) become skills; one SKILL.md per skill folder, nothing else.
     .claude/skills/*/*/*) case "$f" in *.md) bad+="$f "; echo "  skills are one folder deep: $f" ;; esac ;;
     .claude/skills/*/SKILL.md) ;;
@@ -335,7 +337,8 @@ for f in "${files[@]}"; do
   # Themes and plugins ship their own UI text (their locales/), so a zip is self-contained.
   # Renderer fixtures must hold real Vietnamese, Russian and Chinese text to test it.
   # The admin mock's posts must hold real Vietnamese to show how writing in it looks.
-  case "$f" in locales/*|guides/*|themes/*/locales/*|plugins/*/locales/*|crates/markdown/tests/fixtures/*|web/admin/fixtures/*|LICENSE) continue ;; esac
+  # The demo's posts are written in many languages (the demo shows exactly that).
+  case "$f" in locales/*|guides/*|themes/*/locales/*|plugins/*/locales/*|crates/markdown/tests/fixtures/*|web/admin/fixtures/*|demo-content/*|LICENSE) continue ;; esac
   rc=0
   # -I skips binary files; the class allows printable ASCII plus whitespace.
   hits=$(LC_ALL=C grep -nI '[^ -~[:space:]]' "$f") || rc=$?

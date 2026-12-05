@@ -2,6 +2,7 @@
  "source": "CI runs 46599562652, 46612547259, 46620880313, 46637670983, 46669348859 (later wins), 2026-12-01; list-covers.test.mjs, list-grid.test.mjs and reader-details.test.mjs estimated (local 17.1 s, 39.4 s and 17.9 s x 1.24); multilang-{switch,switch-langs,off-reader,off-posts,main-lang}.test.mjs estimated (local x 1.24); editor-keys.test.mjs estimated (CI run 46749453196: 63.3 s with one 30 s timeout, so ~33 s for 6 tests; 8 tests now); stats-rollup.test.mjs estimated (local 8.1 s x 1.24); stats-read.test.mjs estimated; edge.test.mjs estimated (local 8.9 s x 1.24)",
  "times_s": {
   "admin-comments.test.mjs": 15.2,
+  "demo-content.test.mjs": 60,
   "admin-encode.test.mjs": 26.1,
   "admin-icons.test.mjs": 23.4,
   "admin-lang.test.mjs": 14.8,
@@ -109,6 +110,7 @@
  "shards": {
   "1": [],
   "2": [
+   "demo-content.test.mjs",
    "admin-icons.test.mjs",
    "admin-lang.test.mjs",
    "admin-media-dup-shift.test.mjs",

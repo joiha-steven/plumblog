@@ -1,0 +1,194 @@
+[
+  {
+    "key": "workshop-desk",
+    "file": "workshop-desk.webp",
+    "alt": "Flat drawing of a wooden desk with a bone folder, a thread spool, a laptop and a cup",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "signature-fold",
+    "file": "signature-fold.webp",
+    "alt": "Four-step diagram of folding one sheet into a signature",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "coptic-stitch",
+    "file": "coptic-stitch.webp",
+    "alt": "Diagram of the thread path of a Coptic stitch along a book spine",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "spine-anatomy",
+    "file": "spine-anatomy.webp",
+    "alt": "Cross-section drawing of a book spine: text block, tape, cloth, board",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "glue-open-time",
+    "file": "glue-open-time.webp",
+    "alt": "Line chart of open time in minutes for four glues at room temperature",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "line-height-chart",
+    "file": "line-height-chart.webp",
+    "alt": "Three text blocks set at line heights 1.2, 1.5 and 1.8 side by side",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "specimen-sheet",
+    "file": "specimen-sheet.webp",
+    "alt": "Type specimen sheet with large letters, a size ramp and numerals",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "build-pipeline",
+    "file": "build-pipeline.webp",
+    "alt": "Boxes and arrows from markdown file to rendered page to cache",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "latency-chart",
+    "file": "latency-chart.webp",
+    "alt": "Bar chart of page response time in milliseconds on cold and warm cache",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "night-train-window",
+    "file": "night-train-window.webp",
+    "alt": "Illustration of a train window at night with layered hills and a few lit houses",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "letterpress-tray",
+    "file": "letterpress-tray.webp",
+    "alt": "Top view of a wooden type case with sorted metal letters",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "coffee-rings",
+    "file": "coffee-rings.webp",
+    "alt": "Overlapping brown coffee rings on a sheet of paper",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "bike-chain",
+    "file": "bike-chain.webp",
+    "alt": "Exploded diagram of a bicycle chain link and its pin",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "paper-grain",
+    "file": "paper-grain.webp",
+    "alt": "Close drawing of paper fibres with an arrow showing grain direction",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "bone-folder",
+    "file": "bone-folder.webp",
+    "alt": "Flat drawing of a bone folder, an awl, a needle and a ruler laid out in a row",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "cloth-swatches",
+    "file": "cloth-swatches.webp",
+    "alt": "Six cloth swatches in muted colours labelled by weight",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "numerals-table",
+    "file": "numerals-table.webp",
+    "alt": "Two rows of numerals, proportional above and tabular below, aligned on a grid",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "search-index",
+    "file": "search-index.webp",
+    "alt": "Diagram of text split into words and stored as an index with arrows to posts",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "backup-restore",
+    "file": "backup-restore.webp",
+    "alt": "Two-step diagram: a database box copied to a vault, then restored to a fresh box",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "bookshelf",
+    "file": "bookshelf.webp",
+    "alt": "Flat drawing of a shelf with eleven books of different sizes, one lying down",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "press-detail",
+    "file": "press-detail.webp",
+    "alt": "Detail of a small letterpress with a lever and a roller",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "map-route",
+    "file": "map-route.webp",
+    "alt": "Hand-drawn style route map with three stops and a dotted line",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "cover-welcome",
+    "file": "cover-welcome.webp",
+    "alt": "Wide abstract cover: plum and paper tones with a folded sheet",
+    "width": 1600,
+    "height": 900,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "cover-tour",
+    "file": "cover-tour.webp",
+    "alt": "Wide abstract cover: grid of small squares in plum shades",
+    "width": 1600,
+    "height": 900,
+    "credit": "Own work, CC0"
+  }
+]

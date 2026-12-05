@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000"><style>.s{fill:none;stroke:#2b2622;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}.pl{fill:#7b3f6e}.oc{fill:#c79a3b}.sg{fill:#7c8f72}.pa{fill:#f4efe6}.w{fill:#fffaf0}.ink{fill:#2b2622}text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;fill:#2b2622}</style><rect width="1600" height="1000" fill="#f4efe6"/>
+<rect x="500" y="120" width="600" height="700" rx="8" class="w s"/>
+<path d="M500 120V820" style="stroke:#c79a3b;stroke-width:14"/><path d="M1100 120V820" style="stroke:#c79a3b;stroke-width:14"/>
+<g style="fill:none;stroke:#7b3f6e;stroke-width:6;stroke-linecap:round">
+<path d="M500 200H1100M500 320H1100M500 440H1100M500 560H1100M500 680H1100M500 790H1100" stroke-dasharray="2 14" stroke-width="5"/>
+<path d="M1100 200C1150 200 1150 320 1100 320"/><path d="M500 320C450 320 450 440 500 440"/><path d="M1100 440C1150 440 1150 560 1100 560"/><path d="M500 560C450 560 450 680 500 680"/><path d="M1100 680C1150 680 1150 790 1100 790"/>
+</g>
+<g class="ink"><circle cx="500" cy="200" r="10"/><circle cx="500" cy="320" r="10"/><circle cx="500" cy="440" r="10"/><circle cx="500" cy="560" r="10"/><circle cx="500" cy="680" r="10"/><circle cx="500" cy="790" r="10"/><circle cx="1100" cy="200" r="10"/><circle cx="1100" cy="320" r="10"/><circle cx="1100" cy="440" r="10"/><circle cx="1100" cy="560" r="10"/><circle cx="1100" cy="680" r="10"/><circle cx="1100" cy="790" r="10"/></g>
+<g font-size="32" text-anchor="end"><text x="400" y="212">1</text><text x="400" y="332">2</text><text x="400" y="452">3</text><text x="400" y="572">4</text><text x="400" y="692">5</text><text x="400" y="802">6</text></g>
+<text x="1220" y="260" font-size="30">Loop over the</text><text x="1220" y="298" font-size="30">edge of the spine</text><path d="M1215 270L1165 262" class="s" style="stroke-width:2"/>
+<text x="1220" y="720" font-size="30">Thread runs inside</text><text x="1220" y="758" font-size="30">the fold</text><path d="M1215 730L1120 700" class="s" style="stroke-width:2"/>
+<text x="800" y="900" font-size="30" text-anchor="middle">Book spine, six stations, thread path</text>
+</svg>
