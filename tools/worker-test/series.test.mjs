@@ -65,15 +65,14 @@ async function seed() {
   await create({ ...base, lang: "en", slug: "e-draft", title: "E draft", series_position: 0, status: "draft", published_at: null });
 }
 
-// Every post here is its own group, so both languages list all four, each at its own URL.
-test("a tag page lists each group once, with hreflang between the versions", async () => {
+// Every post here is its own group; by_lang is strict, so each language lists its own two.
+test("a tag page lists only its language's posts, with hreflang between the versions", async () => {
   const en = await text("/tag/plums");
   assert.equal(en.status, 200, en.body);
-  const all = ["/e-one", "/e-two", "/vi/v-one", "/vi/v-three"];
-  assert.deepEqual(hits(en.body), all, "newest first");
+  assert.deepEqual(hits(en.body), ["/e-one", "/e-two"], "newest first");
   const vi = await text("/vi/tag/plums");
   assert.equal(vi.status, 200, vi.body);
-  assert.deepEqual(hits(vi.body), all);
+  assert.deepEqual(hits(vi.body), ["/vi/v-one", "/vi/v-three"]);
   assert.match(vi.body, /<html lang="vi"/);
   assert.match(vi.body, /<link rel="canonical" href="https:\/\/blog\.test\/vi\/tag\/plums">/);
   for (const html of [en.body, vi.body]) {
@@ -89,14 +88,13 @@ test("a tag page lists each group once, with hreflang between the versions", asy
 test("a series page is in reading order, per language", async () => {
   const en = await text("/series/orchard");
   assert.equal(en.status, 200, en.body);
-  // Positions 1 (v-one, older, then e-one), 2, 3.
-  const order = ["/vi/v-one", "/e-one", "/e-two", "/vi/v-three"];
-  assert.deepEqual(hits(en.body), order, "by position, not by date");
+  // Positions 1 (e-one), 2 (e-two); vi has 1 (v-one) and 3 (v-three).
+  assert.deepEqual(hits(en.body), ["/e-one", "/e-two"], "by position, not by date");
   assert.match(en.body, /<h1 class="list-title">The Orchard<\/h1>/);
   assert.match(en.body, /Growing plums\./);
   const vi = await text("/vi/series/orchard");
   assert.equal(vi.status, 200, vi.body);
-  assert.deepEqual(hits(vi.body), order);
+  assert.deepEqual(hits(vi.body), ["/vi/v-one", "/vi/v-three"]);
   assert.match(vi.body, /hreflang="en" href="https:\/\/blog\.test\/series\/orchard"/);
   assert.equal((await text("/series/solo")).status, 404, "a series with no posts in the language");
   assert.equal((await text("/vi/series/solo")).status, 200);

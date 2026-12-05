@@ -142,9 +142,9 @@ test("every write path keeps /tag, /series and the footer equal to a recount", a
 
   // Language, series and kind.
   one = await patch(one, { lang: "en" });
-  // A count is the page's own total: Sigma lists one and two in both languages (each the
-  // other's fallback); Alpha in en and Beta, Gamma in vi have only fallbacks, so no page.
-  await agree("change language", { vi: { tags: ["Alpha 1"], series: ["Sigma 2"] }, en: { tags: ["Beta 1", "Gamma 1"], series: ["Sigma 2"] } });
+  // A count is the page's own total, strict by_lang: only posts written in the language. Sigma
+  // has one post in each; Alpha in en and Beta, Gamma in vi have none, so no page.
+  await agree("change language", { vi: { tags: ["Alpha 1"], series: ["Sigma 1"] }, en: { tags: ["Beta 1", "Gamma 1"], series: ["Sigma 1"] } });
   one = await patch(one, { series_id: r });
   await agree("change series", { vi: { tags: ["Alpha 1"], series: ["Sigma 1"] }, en: { tags: ["Beta 1", "Gamma 1"], series: ["Rho 1"] } });
   one = await patch(one, { kind: "page" });

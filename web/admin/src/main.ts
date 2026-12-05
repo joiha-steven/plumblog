@@ -203,7 +203,7 @@ if (isAuth(first)) {
 } else {
   session.expired = () => void toSignIn();
   // The toast and popover part, once the first screen has had its paint (it is not in the first load): in memory before any toast can be needed.
-  addEventListener("load", () => setTimeout(() => void loadExtra(), 1500), { once: true });
+  setTimeout(() => void loadExtra(), 1500);
   start(() => {
     navigated = true;
     render();

@@ -183,42 +183,41 @@ fn links(html: &str) -> Vec<String> {
         .collect()
 }
 
-/// Each translation group once, in date order: every post here is its own group, so each
-/// language's page lists the other language's posts too, at their own URLs.
+/// Strict `by_lang`, in date order: every post here is its own group, and each language's page
+/// lists only the posts written in it (no other language's post stands in).
 #[test]
-fn a_tag_page_lists_each_group_once() {
+fn a_tag_page_lists_only_posts_in_its_language() {
     let db = fixture();
-    let all = [
-        "/vi/v6", "/vi/v5", "/vi/v4", "/vi/v3", "/vi/v2", "/vi/v1", "/e2", "/vi/s-a", "/vi/s-bb",
-        "/vi/s-b", "/vi/s-c", "/vi/v0", "/e1",
+    let vi_all = [
+        "/vi/v6", "/vi/v5", "/vi/v4", "/vi/v3", "/vi/v2", "/vi/v1", "/vi/s-a", "/vi/s-bb",
+        "/vi/s-b", "/vi/s-c", "/vi/v0",
     ];
     let (status, en) = get(&db, "/tag/plum");
     assert_eq!(status, 200, "{en}");
     assert_eq!(
         links(&en),
-        all[..5],
-        "newest first, fallbacks at their own URL"
+        ["/e2", "/e1"],
+        "newest first, written in en only"
     );
     assert!(en.contains("<html lang=\"en\""));
     assert!(en.contains("<link rel=\"canonical\" href=\"https://blog.test/tag/plum\">"));
-    assert_eq!(links(&get(&db, "/tag/plum/page/3").1), all[10..]);
+    assert_eq!(get(&db, "/tag/plum/page/2").0, 404);
 
     let (status, vi) = get(&db, "/vi/tag/plum");
     assert_eq!(status, 200, "{vi}");
     assert!(vi.contains("<html lang=\"vi\""));
     assert!(vi.contains("<link rel=\"canonical\" href=\"https://blog.test/vi/tag/plum\">"));
-    assert_eq!(links(&vi), all[..5], "page size");
+    assert_eq!(links(&vi), vi_all[..5], "page size");
     assert!(vi.contains("href=\"/vi/tag/plum/page/2\" rel=\"next\""));
     let p2 = get(&db, "/vi/tag/plum/page/2").1;
-    assert_eq!(links(&p2), all[5..10], "13 groups: 5, 5, 3");
+    assert_eq!(links(&p2), vi_all[5..10], "11 vi posts: 5, 5, 1");
     assert!(p2.contains("href=\"/vi/tag/plum\" rel=\"prev\""));
     assert!(
         !p2.contains("rel=\"alternate\" hreflang"),
         "alternates on page 1 only"
     );
-    assert_eq!(links(&get(&db, "/vi/tag/plum/page/3").1), all[10..]);
+    assert_eq!(links(&get(&db, "/vi/tag/plum/page/3").1), vi_all[10..]);
     assert_eq!(get(&db, "/vi/tag/plum/page/4").0, 404);
-    assert_eq!(get(&db, "/tag/plum/page/4").0, 404);
 }
 
 #[test]
@@ -281,15 +280,14 @@ fn tag_urls_have_one_form() {
 }
 
 #[test]
-fn a_series_page_is_in_reading_order_per_language() {
+fn a_series_page_is_in_reading_order_and_strict_per_language() {
     let db = fixture();
     let (status, en) = get(&db, "/series/journey");
     assert_eq!(status, 200, "{en}");
     // Positions 1, 1, 2, 2, 2, 3; a tie by publish date, oldest first; the draft is not
-    // listed; every post is its own group, so both languages list all of them.
-    let order = ["/vi/s-a", "/e2", "/e1", "/vi/s-b", "/vi/s-bb"];
-    assert_eq!(links(&en), order, "position, then date");
-    assert_eq!(links(&get(&db, "/series/journey/page/2").1), ["/vi/s-c"]);
+    // listed; every post is its own group, and each language lists only its own posts.
+    assert_eq!(links(&en), ["/e2", "/e1"], "position, then date");
+    assert_eq!(get(&db, "/series/journey/page/2").0, 404);
     assert!(en.contains("<h1 class=\"list-title\">Rust Journey</h1>"));
     assert!(en.contains("A long way."));
     assert!(en.contains("<title>Rust Journey - "));
@@ -297,7 +295,7 @@ fn a_series_page_is_in_reading_order_per_language() {
 
     let (status, vi) = get(&db, "/vi/series/journey");
     assert_eq!(status, 200, "{vi}");
-    assert_eq!(links(&vi), order);
+    assert_eq!(links(&vi), ["/vi/s-a", "/vi/s-b", "/vi/s-bb", "/vi/s-c"]);
     assert!(vi.contains("<html lang=\"vi\""));
     assert!(vi.contains("<link rel=\"canonical\" href=\"https://blog.test/vi/series/journey\">"));
     for html in [&en, &vi] {

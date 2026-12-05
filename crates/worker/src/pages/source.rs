@@ -102,6 +102,13 @@ impl IndexPresence {
         self.tags && !(self.taken.tag && self.lang != default_lang)
     }
 
+    /// Whether `/<lang>/archive` lists years: it has posts, and no post is stored at the
+    /// address of a non-default language (the default language's `/archive` is router-owned).
+    #[must_use]
+    pub fn archive_listed(&self, default_lang: &str) -> bool {
+        self.archive && !(self.taken.archive && self.lang != default_lang)
+    }
+
     /// Whether `/<lang>/series` lists series: it has some, and no post is stored there.
     #[must_use]
     pub fn series_listed(&self) -> bool {
@@ -195,8 +202,6 @@ pub enum Filter<'a> {
     Series(&'a SeriesInfo, &'a str),
     /// One language's posts by an author, newest first.
     Author(&'a AuthorInfo, &'a str),
-    /// A calendar year as the zone counts it.
-    Year(i32, Zone),
     /// One language, newest first (feeds).
     Lang(&'a str),
     /// Each translation group once, by its representative for the language (its own post, else
@@ -206,6 +211,13 @@ pub enum Filter<'a> {
     /// [`Filter::Year`] keeping each group's representative for the language: the archive while
     /// `multilang` is off.
     YearReps(i32, &'a str, Zone),
+    /// The `by_lang` forms of `Home`, `Tag`, `Series`, `Author` and `Year`: only posts written
+    /// in the language, none standing in for a missing translation.
+    NativeHome(&'a str),
+    NativeTag(&'a Tag, &'a str),
+    NativeSeries(&'a SeriesInfo, &'a str),
+    NativeAuthor(&'a AuthorInfo, &'a str),
+    NativeYear(i32, &'a str, Zone),
 }
 
 /// One page of posts and how many the filter matches in all.
@@ -320,6 +332,9 @@ pub trait ReaderSource {
     /// Years that have posts, newest first, with their counts; `reps` as for
     /// [`ReaderSource::years`]. 1 query.
     async fn year_counts(&self, reps: Option<&str>, zone: Zone) -> Result<Vec<YearCount>>;
+    /// Years (as `zone` counts them) with a post written in `lang`, newest first, with their
+    /// counts: the `by_lang` archive of one language. 1 query.
+    async fn year_counts_native(&self, lang: &str, zone: Zone) -> Result<Vec<YearCount>>;
     /// Which index pages have content, for each of `langs` in order. 1 query.
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>>;
     /// Whether a published post or page is at `/<lang>/<slug>`. 1 query.

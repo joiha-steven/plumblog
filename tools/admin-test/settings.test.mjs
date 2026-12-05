@@ -43,6 +43,7 @@ const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
   stdin: {
     contents: `export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
+      export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
       export { imageOk, preview } from ${JSON.stringify(src("settings-image.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
@@ -55,6 +56,8 @@ const out = await build({
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra(); // the part that places an inline question, as after the first paint
+const shut = (e) => e.hidden === true; // what an inline question stands in for is hidden while it is open
 
 /** `GET /api/v1/site/icons` when every PNG icon is current: nothing to draw. */
 const ICONS_FRESH = { hash: "0".repeat(64), sizes: [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null })) };
@@ -400,7 +403,7 @@ test("Choose from Media lists the library and puts the picked path in the field"
   document.querySelector(".libpop .covers button").dispatchEvent(new win.Event("click", { bubbles: true }));
   await tick();
   assert.equal(s.$("#set-site_image").value, "/media/1/heron.png");
-  assert.equal(document.querySelector(".libpop"), null, "the picker closed");
+  assert.equal(document.querySelector(".libpop") === null, true, "the picker closed");
   assert.equal(s.save().disabled, false);
   await s.submit();
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_image", body: { value: "/media/1/heron.png" } }]);
@@ -501,7 +504,7 @@ test("the editor's text failing to load: the picker says so once, and Try again 
     for (let i = 0; i < 40 && !document.querySelector(".pop [role=alert]"); i++) await tick();
     assert.equal(document.querySelectorAll(".pop [role=alert]").length, 1, "one message");
     assert.match(document.querySelector(".pop [role=alert]").textContent, /Can't reach the blog/);
-    assert.equal(document.querySelector(".libpop"), null, "no library drawn without its text");
+    assert.equal(document.querySelector(".libpop") === null, true, "no library drawn without its text");
     assert.ok(log.some((l) => /media picker failed to load/.test(l)), "logged for the next agent");
     [...document.querySelectorAll(".pop button")].find((x) => x.textContent === "Try again").dispatchEvent(new win.Event("click", { bubbles: true }));
     for (let i = 0; i < 40 && !document.querySelector(".libpop .lib-msg"); i++) await tick();
@@ -573,8 +576,8 @@ test("an address on another website is said in words, not loaded (the admin's CS
   s.type("site_icon", "https://x.test/i.png");
   s.type("site_image", "https://x.test/c.png");
   await settle();
-  assert.equal(s.$(".img-tile img"), null);
-  assert.equal(s.$(".img-card img"), null);
+  assert.equal(s.$(".img-tile img") === null, true);
+  assert.equal(s.$(".img-card img") === null, true);
   assert.equal(s.$(".img-tiles").hidden, true, "no empty tiles");
   assert.equal(s.$(".img-card").hidden, true, "no empty card");
   s.type("site_icon", "/media/3/i.png");
@@ -583,14 +586,14 @@ test("an address on another website is said in words, not loaded (the admin's CS
   s.type("site_icon", "https://x.test/i.png");
   await settle();
   for (const sel of [".img-tiles + .hint", ".img-card + .hint"]) assert.match(s.$(sel).textContent, /Only pictures from Media are shown here/);
-  assert.equal(s.$("#set-site_icon").getAttribute("aria-invalid"), null, "a valid address, not an error");
+  assert.equal(s.$("#set-site_icon").getAttribute("aria-invalid") === null, true, "a valid address, not an error");
 });
 
 test("an address the rule refuses shows no picture", async () => {
   const s = await mount();
   s.type("site_icon", "javascript:alert(1)");
   await settle();
-  assert.equal(s.$(".img-tile img"), null);
+  assert.equal(s.$(".img-tile img") === null, true);
   assert.equal(s.$(".img-tile")?.closest("[hidden]") != null, true, "no empty tiles either: the field's message says why");
 });
 
@@ -676,7 +679,7 @@ test("an icon sync failure beside the field goes away when a later sync succeeds
   await s.submit();
   await settle();
   assert.equal(s.$("#set-site_icon-err").hidden, true);
-  assert.equal(s.$("#set-site_icon").getAttribute("aria-invalid"), null);
+  assert.equal(s.$("#set-site_icon").getAttribute("aria-invalid") === null, true);
 });
 
 test("an icon sync success never clears the field's own validation message", async () => {
@@ -715,7 +718,7 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
   s = await mount();
   assert.equal(s.$("#set-upload_daily_bytes").value, "");
   // No grey "2" that reads as a value: the help line names the default.
-  assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder"), null);
+  assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder") === null, true);
   assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2\u00a0GB\.$/);
 });
 
@@ -874,7 +877,7 @@ test("online, a usage read that failed (500) offers Try again on its line, which
   assert.equal(line.textContent, "Loading today's use\u2026", "says it is loading again");
   await tick();
   assert.match(line.textContent, /^Used 0\.4 of 2\u00a0GB today/);
-  assert.equal(line.querySelector("button"), null, "no Try again once it loaded");
+  assert.equal(line.querySelector("button") === null, true, "no Try again once it loaded");
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/media/usage").length, 2);
 });
 
@@ -950,24 +953,24 @@ test("turning the switch off asks first: Cancel writes nothing, Turn off writes 
   const q = popup();
   assert.equal(q.querySelector(".confirm-q strong").textContent, "Turn off multiple languages?");
   assert.equal(q.querySelector(".confirm-q .hint").textContent, "Readers will see the whole site in Ti\u1ebfng Vi\u1ec7t. Addresses like /en/\u2026 will redirect to the matching page. Translations are kept, not deleted, and come back when you turn this on again.");
-  assert.equal(document.querySelector(".pop"), null, "in the page, not over the switch");
-  assert.equal(s.save().closest(".btn-row").hidden, true, "it takes the Save row's place");
+  assert.equal(document.querySelector(".pop") === null, true, "in the page, not over the switch");
+  assert.equal(shut(s.save().closest(".btn-row")), true, "it takes the Save row's place");
   const [cancel, go] = q.querySelectorAll(".btn-row button");
   assert.deepEqual([cancel.textContent, go.textContent], ["Cancel", "Turn off"]);
-  assert.equal(document.activeElement, cancel);
+  assert.equal(document.activeElement === cancel, true);
   cancel.click();
   await tick();
   assert.equal(s.writes().length, 0, "Cancel writes nothing");
   assert.equal(popup(), null);
-  assert.equal(s.save().closest(".btn-row").hidden, false);
-  assert.equal(document.activeElement, s.save(), "focus goes back to Save");
+  assert.equal(shut(s.save().closest(".btn-row")), false);
+  assert.equal(document.activeElement === s.save(), true, "focus goes back to Save");
   // Enter in a field submits again while the question is open: still one question, and its Cancel still works.
   await s.submit();
   await s.submit();
   assert.equal(document.querySelectorAll(".confirm.inline").length, 1, "one question at a time");
   popup().querySelector(".btn-row button").click();
   assert.equal(popup(), null, "Cancel closes it after a second submit");
-  assert.equal(s.save().closest(".btn-row").hidden, false);
+  assert.equal(shut(s.save().closest(".btn-row")), false);
   assert.equal(s.writes().length, 0);
   await s.submit();
   popup().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -1193,7 +1196,7 @@ test("the time zone: a browser zone the Worker does not know gets no button", as
   };
   try {
     const s = await mount();
-    assert.equal(s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button"), null);
+    assert.equal(s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button") === null, true);
   } finally {
     Intl.DateTimeFormat.prototype.resolvedOptions = orig;
   }

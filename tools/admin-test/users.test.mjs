@@ -44,7 +44,7 @@ const out = await build({
     contents: `export { mountUsers } from ${JSON.stringify(src("users.ts"))};
       export { mountSettings } from ${JSON.stringify(src("settings.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { closePop } from ${JSON.stringify(src("ui.ts"))};`,
+      export { loadExtra, closePop } from ${JSON.stringify(src("ui.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -55,6 +55,7 @@ const out = await build({
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra(); // the part that places an inline question, as after the first paint
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
@@ -120,7 +121,7 @@ function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, 
 const $ = (el, s) => el.querySelector(s);
 const row = (box, login) => [...box.querySelectorAll(".usr")].find((r) => $(r, ".usr-login").textContent === login);
 const btn = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent === text);
-const pop = () => document.querySelector(".pop");
+const pop = () => document.querySelector(".pop, .confirm.inline");
 const choose = (select, v) => {
   select.value = v;
   select.dispatchEvent(new win.Event("change", { bubbles: true }));

@@ -183,7 +183,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
     rot.addEventListener("click", () => confirmRotate(w, rot));
     const fix = port !== null && w.enabled ? h("button", { class: "btn", type: "button", "data-act": "fix-port", "aria-describedby": urlId }, t("admin.webhooks.port_fix")) : null;
     const fixBox = h("span", { class: "wh-fix" }, fix);
-    fix?.addEventListener("click", () => confirmFixPort(w, fix, fixBox));
+    fix?.addEventListener("click", () => confirmFixPort(w, fix));
     return h(
       "div",
       { class: "item", "data-id": String(w.id) },
@@ -331,16 +331,11 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
    * without the port, then removes the old. Create first: if it fails nothing has changed; if the
    * removal fails the old row only sends nothing, so the new one stays and the owner is told.
    */
-  function confirmFixPort(w: WebhookItem, button: HTMLElement, holder: HTMLElement): void {
+  function confirmFixPort(w: WebhookItem, button: HTMLElement): void {
     const address = withoutPort(w.url);
     if (address === null) return;
     const msg = h("div", { class: "auth-alert", role: "alert" });
-    // Inline, in place of the button: a popover above it covered the very row it asks about on a phone.
-    const close = (): void => {
-      holder.replaceChildren(button);
-      button.focus();
-    };
-    const cancel = h("button", { class: "btn", type: "button", onclick: close }, t("admin.common.cancel"));
+    const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
     const go = h("button", { class: "btn primary", type: "button" }, t("admin.webhooks.port_fix_submit"));
     go.addEventListener("click", () => {
       if (busy || o.offline()) return;
@@ -364,6 +359,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
         items = newestFirst([{ ...hook, last_delivery: null }, ...items]);
         const removed = await api.call("DELETE", `/api/v1/webhooks/${w.id}`);
         busy = false;
+        closePop(false);
         // A 404 means it is already gone, which is what was wanted.
         const left = !removed.ok && classify(removed.error) !== "gone";
         if (!removed.ok) logFailure(`removing webhook ${w.id} after its port was fixed`, removed.error);
@@ -374,21 +370,17 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
         showSecret(hook.url, secret);
       })();
     });
-    const ask = h(
-      "div",
-      { class: "confirm inline", role: "group", "aria-label": t("admin.webhooks.port_fix_title") },
-      h("div", { class: "confirm-q" }, h("strong", {}, t("admin.webhooks.port_fix_title")), h("p", { class: "hint" }, t("admin.webhooks.port_fix_hint", { url: address }))),
-      msg,
-      h("div", { class: "btn-row end" }, cancel, go),
+    openPop(
+      button,
+      h(
+        "div",
+        { class: "confirm" },
+        h("div", { class: "confirm-q" }, h("strong", {}, t("admin.webhooks.port_fix_title")), h("p", { class: "hint" }, t("admin.webhooks.port_fix_hint", { url: address }))),
+        msg,
+        h("div", { class: "btn-row end" }, cancel, go),
+      ),
+      t("admin.webhooks.port_fix_title"),
     );
-    ask.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || busy) return;
-      e.preventDefault();
-      close();
-    });
-    holder.replaceChildren(ask);
-    cancel.focus({ preventScroll: true });
-    ask.scrollIntoView?.({ block: "center" });
   }
 
   function showSecret(url: string, secret: string): void {

@@ -293,6 +293,7 @@ impl<S: ReaderSource> Pages<'_, S> {
     }
 
     /// Home, every post and page (with its language versions), tag, series, author and year pages.
+    #[expect(clippy::too_many_lines, reason = "one list of every sitemap URL kind")]
     pub(super) async fn sitemap(&self, s: &Settings) -> std::result::Result<String, String> {
         // One read for every post (a dedicated query, not the listing's 100-row pages).
         let posts = if s.one_language() {
@@ -348,7 +349,24 @@ impl<S: ReaderSource> Pages<'_, S> {
         // The index pages, each only where it has something to list, read off the rows above
         // (no query): a language has the tag (series) index when it has a tag (series) page,
         // unless a post is stored at that address, which the page serves instead.
-        let years = self.src.years(s.reps(), s.zone).await.map_err(err)?;
+        // By_lang: one archive per language, of its own posts (one read each); off: the one.
+        let mut archives: Vec<(String, Vec<i32>)> = Vec::new();
+        if s.one_language() {
+            let years = self.src.years(s.reps(), s.zone).await.map_err(err)?;
+            archives.push((s.lang.clone(), years));
+        } else {
+            for l in &s.languages {
+                let years = self
+                    .src
+                    .year_counts_native(l, s.zone)
+                    .await
+                    .map_err(err)?
+                    .into_iter()
+                    .map(|y| y.year)
+                    .collect();
+                archives.push((l.clone(), years));
+            }
+        }
         let taken = |lang: &str, slug: &str| posts.iter().any(|p| p.lang == lang && p.slug == slug);
         for (kind, pages, slug) in [
             (routes::Taxon::Tag, &tags, "tag"),
@@ -372,19 +390,31 @@ impl<S: ReaderSource> Pages<'_, S> {
                 });
             }
         }
-        if !years.is_empty() {
-            urls.push(SitemapUrl {
-                path: routes::ARCHIVE_INDEX.to_owned(),
-                lastmod: None,
-                alternates: Vec::new(),
-            });
-        }
-        for y in years {
-            urls.push(SitemapUrl {
-                path: routes::archive(y, 1),
-                lastmod: None,
-                alternates: Vec::new(),
-            });
+        let with: Vec<String> = archives
+            .iter()
+            .filter(|(l, years)| !years.is_empty() && (**l == s.lang || !taken(l, "archive")))
+            .map(|(l, _)| l.clone())
+            .collect();
+        for (l, years) in &archives {
+            if years.is_empty() {
+                continue;
+            }
+            if with.contains(l) {
+                urls.push(SitemapUrl {
+                    path: routes::archive_index_in(l, &s.lang),
+                    lastmod: None,
+                    alternates: super::taxon_alternates(&s.lang, l, &with, |x| {
+                        routes::archive_index_in(x, &s.lang)
+                    }),
+                });
+            }
+            for y in years {
+                urls.push(SitemapUrl {
+                    path: routes::archive_in(l, &s.lang, *y, 1),
+                    lastmod: None,
+                    alternates: Vec::new(),
+                });
+            }
         }
         let urls = capped(urls, more, SITEMAP_LIMIT);
         Ok(feeds::sitemap(&self.info.origin, &urls))

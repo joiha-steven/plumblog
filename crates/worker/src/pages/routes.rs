@@ -76,9 +76,18 @@ pub enum Route {
         lang: String,
         slug: String,
     },
+    /// `/archive/<year>` (`lang` `None`: the default language) and `/<lang>/archive/<year>`,
+    /// with `/page/N`. While `multilang` is off the archive lists every group once and only
+    /// the root form exists; whether `lang` is a site language only the page knows.
     Archive {
+        lang: Option<String>,
         year: i32,
         page: usize,
+    },
+    /// `/<lang>/archive/<year>/page/1` of a site language: a redirect to the page-less URL.
+    ArchiveFirstPage {
+        lang: Option<String>,
+        year: i32,
     },
     /// `/tag`, `/series` (`lang` `None`: the default language) and `/<lang>/tag`,
     /// `/<lang>/series`. Whether `lang` is a site language only the page knows.
@@ -86,8 +95,11 @@ pub enum Route {
         kind: Taxon,
         lang: Option<String>,
     },
-    /// `/archive`: every year with posts (archives are not per language).
-    ArchiveIndex,
+    /// `/archive` and `/<lang>/archive`: the years with posts (in `lang`'s own posts while
+    /// `multilang` is `by_lang`).
+    ArchiveIndex {
+        lang: Option<String>,
+    },
     /// `/feed.xml` (Atom), `/rss.xml`, `/feed.json`; `/<lang>/...` for other languages.
     Feed {
         lang: Option<String>,
@@ -182,6 +194,7 @@ pub fn canonical(path: &str) -> Option<String> {
 }
 
 /// The route of a path's decoded segments.
+#[expect(clippy::too_many_lines, reason = "one match over every path shape")]
 fn segments(parts: &[&str]) -> Route {
     match parts {
         [""] => Route::Home { page: 1 },
@@ -205,7 +218,10 @@ fn segments(parts: &[&str]) -> Route {
             kind: index_kind(kind),
             lang: None,
         },
-        ["archive"] => Route::ArchiveIndex,
+        ["archive"] => Route::ArchiveIndex { lang: None },
+        [lang, "archive"] if is_lang(lang) && !RESERVED.contains(lang) => Route::ArchiveIndex {
+            lang: Some((*lang).to_owned()),
+        },
         [lang, kind @ ("tag" | "series")] if is_lang(lang) && !RESERVED.contains(lang) => {
             Route::TaxonIndex {
                 kind: index_kind(kind),
@@ -213,14 +229,44 @@ fn segments(parts: &[&str]) -> Route {
             }
         }
         ["archive", y] => match year(y) {
-            Some(year) => Route::Archive { year, page: 1 },
+            Some(year) => Route::Archive {
+                lang: None,
+                year,
+                page: 1,
+            },
             None => Route::NotFound,
         },
         ["archive", y, "page", n] => match (year(y), page_number(n)) {
             (Some(year), Some(1)) => Route::Redirect(archive(year, 1)),
-            (Some(year), Some(page)) => Route::Archive { year, page },
+            (Some(year), Some(page)) => Route::Archive {
+                lang: None,
+                year,
+                page,
+            },
             _ => Route::NotFound,
         },
+        [lang, "archive", y] if is_lang(lang) && !RESERVED.contains(lang) => match year(y) {
+            Some(year) => Route::Archive {
+                lang: Some((*lang).to_owned()),
+                year,
+                page: 1,
+            },
+            None => Route::NotFound,
+        },
+        [lang, "archive", y, "page", n] if is_lang(lang) && !RESERVED.contains(lang) => {
+            match (year(y), page_number(n)) {
+                (Some(year), Some(1)) => Route::ArchiveFirstPage {
+                    lang: Some((*lang).to_owned()),
+                    year,
+                },
+                (Some(year), Some(page)) => Route::Archive {
+                    lang: Some((*lang).to_owned()),
+                    year,
+                    page,
+                },
+                _ => Route::NotFound,
+            }
+        }
         [lang, "page", n] if is_lang(lang) && !RESERVED.contains(lang) => match page_number(n) {
             Some(1) => Route::LangFirstPage {
                 lang: (*lang).to_owned(),
@@ -377,8 +423,26 @@ pub fn taxon_index_in(kind: Taxon, lang: &str, default_lang: &str) -> String {
     format!("{prefix}/{}", kind.segment_name())
 }
 
-/// The archive index: every year with posts, whatever its language.
+/// The default language's archive index.
 pub const ARCHIVE_INDEX: &str = "/archive";
+
+/// The archive index of `lang`: `/archive` for the default language, else `/<lang>/archive`.
+pub fn archive_index_in(lang: &str, default_lang: &str) -> String {
+    if lang == default_lang {
+        ARCHIVE_INDEX.to_owned()
+    } else {
+        format!("/{lang}{ARCHIVE_INDEX}")
+    }
+}
+
+/// Page `n` of the archive of `year` in `lang`: the root form for the default language.
+pub fn archive_in(lang: &str, default_lang: &str, year: i32, n: usize) -> String {
+    if lang == default_lang {
+        archive(year, n)
+    } else {
+        format!("/{lang}{}", archive(year, n))
+    }
+}
 
 /// Page `n` of tag `slug` in `lang`: `/tag/<slug>` for the default language, else
 /// `/<lang>/tag/<slug>`.
