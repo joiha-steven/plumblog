@@ -403,7 +403,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   // Stacked: the text across the whole field and the button under it, never squeezed beside it.
   const tzNote = h("div", { class: "tzhint" }, h("p", { class: "hint" }, t("admin.settings.timezone_unset_note", { zone: here ? zoneNice(here) : zoneCity(browserZone()) })));
   if (here) {
-    const useBtn = h("button", { class: "linkbtn", type: "button" }, t("admin.settings.timezone_use", { zone: zoneNice(here) }));
+    const useBtn = h("button", { class: "btn", type: "button" }, t("admin.settings.timezone_use", { zone: zoneNice(here) }));
     useBtn.addEventListener("click", () => {
       tz.value = here;
       tz.dispatchEvent(new Event("change"));
