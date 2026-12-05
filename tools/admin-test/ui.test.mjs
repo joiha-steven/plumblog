@@ -32,7 +32,7 @@ const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
   stdin: {
-    contents: ["shell.ts", "ui.ts", "i18n.ts"].map((f) => `export * from ${JSON.stringify(src(f))};`).join("\n"),
+    contents: ["shell.ts", "ui.ts", "i18n.ts", "router.ts"].map((f) => `export * from ${JSON.stringify(src(f))};`).join("\n"),
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -314,4 +314,22 @@ test("main.ts uses the remembered role only after the account check failed, and 
   const main = readFileSync(new URL("web/admin/src/main.ts", root), "utf8");
   assert.match(main, /me && !me\.ok \? knownRole\(\) : undefined/, "not while the check is loading");
   assert.match(main, /async function signedOut[^{]*\{\s*rememberRole\(null\);/);
+});
+
+test("router: a popstate that only changed the #hash (skip link, Back from it) draws nothing; a real route change does", () => {
+  fresh();
+  let draws = 0;
+  globalThis.addEventListener = (...a) => win.addEventListener(...a); // the router listens on the window
+  m.start(() => draws++);
+  m.go("/admin/media");
+  assert.equal(draws, 1);
+  history.pushState(null, "", "/admin/media#main"); // what activating the skip link does
+  win.dispatchEvent(new win.PopStateEvent("popstate"));
+  assert.equal(draws, 1, "the skip link does not redraw the screen");
+  history.pushState(null, "", "/admin/media");
+  win.dispatchEvent(new win.PopStateEvent("popstate")); // Back from #main
+  assert.equal(draws, 1, "Back from it does not either");
+  history.pushState(null, "", "/admin/tags");
+  win.dispatchEvent(new win.PopStateEvent("popstate"));
+  assert.equal(draws, 2, "a different route does");
 });

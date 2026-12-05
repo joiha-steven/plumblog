@@ -58,15 +58,24 @@ export function current(): Route {
 }
 
 let listener: (() => void) | undefined;
+/** The route last drawn: a popstate that only changed the #hash (the skip link, Back from it) draws nothing. */
+let at = "";
 
 export function start(onChange: () => void): void {
   listener = onChange;
-  addEventListener("popstate", onChange);
+  at = location.pathname + location.search;
+  addEventListener("popstate", () => {
+    const now = location.pathname + location.search;
+    if (now === at) return;
+    at = now;
+    onChange();
+  });
   document.addEventListener("click", follow);
 }
 
 export function go(path: string): void {
   if (path !== location.pathname + location.search) history.pushState(null, "", path);
+  at = location.pathname + location.search;
   listener?.();
 }
 
