@@ -75,7 +75,6 @@ body {
 :where(a):focus-visible { border-radius: var(--r-sm); } /* inline links get a soft box */
 img { max-width: 100%; height: auto; }
 
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only */
 .wrap { max-width: calc(var(--measure) + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
 /* Its text lines up with the text column (.wrap: the column centred, at least a gutter in); the
    box reaches its padding past it, never more than the gutter, so it stays on a phone's screen. */
@@ -83,14 +82,26 @@ img { max-width: 100%; height: auto; }
 .skip:focus { top: .5em; }
 
 /* Metadata: quiet, normal case, tabular digits; items separated by a middle dot. */
-.meta { margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; }
-.meta > * + *::before { content: "\00b7"; margin: 0 .5em; }
+/* The separator hangs in the gap before its item and is clipped at the line's start, so a line
+   that wraps begins with its item (the clip leaves room above and below for focus rings and the 44px tap areas). */
+.meta { --sep: 1.3em; margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; clip-path: inset(-3rem -3px); }
+.meta > * { position: relative; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only; after the meta rule above, which would make it relative */
+.meta.series, .comment .meta { --sep: 0px; }
+.meta > :not(:last-child) { margin-inline-end: var(--sep); }
+.meta > * + *::before { content: "\00b7"; position: absolute; inset-inline-end: 100%; width: var(--sep); text-align: center; }
 /* Inline and box-less in height (border and padding do not grow a line box), so a badge never moves the rows. */
 .lang-badge { padding: 0 var(--s-1); border: 1px solid currentColor; border-radius: var(--r-sm); font-size: var(--t-xs); }
 /* The meta separator is drawn inside each item; a bordered badge would box it, so the badge
    takes a gap instead. */
-.meta > .lang-badge { margin-inline-start: .5em; }
 .meta > .lang-badge::before { content: none; }
+
+/* Language labels: links in the post's meta line, plain codes (a gap apart) in a list row's. */
+.post-head .meta > :not(.byline) { white-space: nowrap; } /* a line breaks at the separators only */
+.lang-in > * + * { margin-inline-start: .6em; }
+.lang-in a { color: inherit; text-decoration: none; position: relative; }
+.lang-in a::after { content: ""; position: absolute; inset: -9px -4px; } /* a bigger tap area, no layout change */
+.meta [aria-current] { color: var(--c-text); font-weight: var(--w-strong); }
 
 /* Site header: one 64px row at every width, ruled off from the page like the footer: the name,
    then search, light/dark and the menu. Menu items, the index pages and the languages live in the

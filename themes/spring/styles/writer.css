@@ -5,7 +5,8 @@
 main { --row-gap: 2.1em; } /* space between post rows */
 .site-name { font: 400 var(--fs)/1 var(--mono); letter-spacing: -.01em; }
 .meta, .related-list time, .pager span { font: var(--t-xs)/1.5 var(--mono); letter-spacing: 0; }
-.meta > * + *::before { content: "/"; margin: 0 .55em; opacity: .55; }
+.meta { --sep: 1.7em; }
+.meta > * + *::before { content: "/"; opacity: .55; }
 
 /* Post */
 h1 { font-size: clamp(1.875rem, 1.4rem + 1.6vw, 2.375rem); line-height: 1.18; letter-spacing: -.022em; }
@@ -54,7 +55,7 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
   .entry > .entry-title, .entry > .excerpt { grid-column: 1; }
   .entry > .meta { grid-column: 1; grid-row: auto; flex-direction: row; margin-top: .5em; }
   .entry > .meta > * + *::before { content: "/"; }
-  .entry > .meta > .lang-badge { align-self: center; margin: 0 0 0 .55em; }
+  .entry > .meta > .lang-badge { align-self: center; margin: 0; }
   .entry > .meta > .lang-badge::before { content: none; }
   .thumb { float: inline-end; width: 4.5rem; margin: .2em 0 .25rem; margin-inline-start: 1rem; }
 }
