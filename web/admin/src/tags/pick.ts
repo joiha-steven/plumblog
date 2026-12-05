@@ -40,6 +40,8 @@ export interface TagPickOptions {
   /** The listbox's accessible name. */
   label: string;
   placeholder?: string;
+  /** How an option shows a tag's name ("#Travel" on the Tags screens); the editor shows the bare name. */
+  show?: (name: string) => string;
   /** Ids never offered (tags already on the post; the tag being merged). */
   exclude?: () => readonly number[];
   /** Offer "Create tag 'x'" for text that names no tag. Off by default. */
@@ -69,8 +71,8 @@ type Page = { tags: TagLite[]; next_cursor: string | null };
 /** `n`: the slug suffix to start at (the writer agreed to another address); absent, the plain slug. */
 type Opt = { tag: TagLite } | { create: string; n?: number };
 /** An option's text: the tag's name, the create line, or the create at another address. */
-const optText = (x: Opt): string =>
-  "tag" in x ? x.tag.name : x.n ? t("admin.tags.pick.create_at", { slug: slugify(x.create, x.n, TAXON_SLUG) }) : t("admin.tags.pick.create", { name: x.create });
+const optText = (x: Opt, show: (name: string) => string): string =>
+  "tag" in x ? show(x.tag.name) : x.n ? t("admin.tags.pick.create_at", { slug: slugify(x.create, x.n, TAXON_SLUG) }) : t("admin.tags.pick.create", { name: x.create });
 
 /** One more page into `c`; false when there is none to read (end, cap or a failure). */
 async function readPage(api: Api, c: TagCache): Promise<boolean> {
@@ -177,7 +179,7 @@ export function mountTagPicker(el: HTMLElement, o: TagPickOptions): TagPicker {
             onmousedown: (e: Event) => e.preventDefault(),
             onclick: () => void pick(x),
           },
-          optText(x),
+          optText(x, o.show ?? ((name) => name)),
         ),
       ),
     );

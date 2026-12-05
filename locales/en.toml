@@ -2165,6 +2165,8 @@ menu_empty = "No tags in the menu yet."
 menu_list = "Tags in the main menu"
 menu_remove = "Remove {name} from the menu"
 menu_full = "The menu is full ({n} tags). Remove one to add another."
+# A count of posts, with its plural form (the row's count on the Tags and Series screens).
+posts_count = { one = "{count} post", other = "{count} posts" }
 # A count of posts, already formatted.
 posts = "{n} posts"
 posts_unknown = "some posts (the count did not load)"

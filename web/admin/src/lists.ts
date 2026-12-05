@@ -450,6 +450,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
         id: "list-tag",
         label: t("admin.tags.find"),
         placeholder: t("admin.tags.find_ph"),
+        show: (name) => t("admin.nav.tag_name", { name }),
         clearOnPick: true,
         offline: () => !navigator.onLine,
         onChange: (tg) => {
@@ -457,8 +458,9 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
           go(filterOf(location.search), tg.id, null);
         },
       });
-      p.input.classList.add("input");
+      p.input.classList.add("input", "with-icon");
       p.input.setAttribute("aria-label", t("admin.tags.find"));
+      tagField.prepend(icon("tag"));
     }, (e: unknown) => console.error(`admin list: tag filter failed to load: ${String(e)}`));
   };
   mountTagFind();

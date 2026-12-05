@@ -2121,6 +2121,8 @@ menu_empty = "Menu chưa có thẻ nào."
 menu_list = "Các thẻ trong menu chính"
 menu_remove = "Bỏ {name} khỏi menu"
 menu_full = "Menu đã đầy ({n} thẻ). Bỏ một thẻ rồi mới thêm được thẻ khác."
+# A count of posts, with its plural form (the row's count on the Tags and Series screens).
+posts_count = { other = "{count} bài" }
 # A count of posts, already formatted.
 posts = "{n} bài"
 posts_unknown = "một số bài (chưa tải được con số)"
