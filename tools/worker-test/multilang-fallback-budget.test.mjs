@@ -239,3 +239,28 @@ test("a new main language while off: vi thawed from the dirty set and its fallba
   assert.equal(count("SELECT COUNT(*) AS n FROM listing WHERE native = 0"), 0);
   assert.deepEqual(snapshot(true), freshBuild(), "equal to a fresh by_lang build");
 });
+
+test("published posts in a language no longer listed get en fallbacks when turning off: counted, never left to the counters' bound", async () => {
+  // 1,000 published de posts, each its own group with 2 tags; de is not in site_languages, so
+  // by_lang lists none of them and no counter knows them, yet turning off builds an en row for
+  // each group. A bound from the counters would miss them.
+  w.exec(`WITH RECURSIVE s(i) AS (SELECT 20001 UNION ALL SELECT i + 1 FROM s WHERE i < 21000)
+      INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
+      SELECT i, 'post', i, 'de', 'd' || i, 'published', ${T} + i, 1, 'De', 'Words.', '<p>Words.</p>', ${T}, ${T} FROM s;
+    INSERT OR IGNORE INTO post_tags SELECT id, id % 30 + 1 FROM posts WHERE id BETWEEN 20001 AND 21000;
+    INSERT OR IGNORE INTO post_tags SELECT id, (id * 7 + 2) % 30 + 1 FROM posts WHERE id BETWEEN 20001 AND 21000;`);
+  assert.equal(count("SELECT COUNT(*) AS n FROM listing WHERE lang = 'de'"), 0);
+  // A full day left: whatever the guard estimates fits, so it is held to D1's real rows.
+  leave(CAP);
+  spendD1(0);
+  const off = await logged(() => put("multilang", "off"), /d1\.batch put_setting/);
+  assert.equal(off.out.status, 204, off.out.raw);
+  const { est } = assertEstimate(off.log, "by_lang -> off, 1,000 posts in an unlisted language");
+  assert.match(est.fallback, /^read:en:/, "counted, not bounded");
+  assert.equal(count("SELECT COUNT(*) AS n FROM listing WHERE lang = 'en' AND grp BETWEEN 20001 AND 21000 AND native = 0"), 1_000);
+  leave(CAP);
+  const on = await logged(() => put("multilang", "by_lang"), /d1\.batch put_setting/);
+  assert.equal(on.out.status, 204, on.out.raw);
+  assertEstimate(on.log, "off -> by_lang, their fallbacks deleted");
+  assert.equal(count("SELECT COUNT(*) AS n FROM listing WHERE native = 0"), 0);
+});

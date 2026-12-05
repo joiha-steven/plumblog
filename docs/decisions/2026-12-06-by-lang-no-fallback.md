@@ -44,11 +44,13 @@ a `multilang` save, so no new code; the admin texts for turning off are the loca
   fallbacks (`Fallbacks::build_rows`): per row 5, per row in a series 2, per tag row 3, plus 2
   when its tag counter has native entries (it sits in `listing_counts_tag_native`), plus the mark;
   reads 2 per published post + 10 per row + 3 per row in a series + 5 per tag row. The count is
-  one read (`FALLBACK_SQL`, shaped like the trigger step, linear in the published posts) run only
-  when the bound does not fit (`fallback_bound`: site posts minus the language's native rows,
-  every one in a series, tag rows = every built language's native tag rows minus the language's,
-  all at the dear factor; the site's tag counters are read for a guarded save only). A tracked
-  frozen language becoming the main one counts without its dirty groups (its thaw builds them).
+  one read (`FALLBACK_SQL`, shaped like the trigger step, linear in the published posts), run
+  whenever the save builds fallbacks: no bound from the counters is safe, since published posts
+  of a language no longer listed have no counter yet get a row each (PM review: a bound let such
+  a flip pass at 12,668 estimated for 20,924 written). The same read counts the published posts
+  of every language, so the walk of the build and of the slug guard (5 per post) covers those
+  posts too. A tracked frozen language becoming the main one counts without its dirty groups
+  (its thaw builds them).
 - Turning on deletes the marked languages' fallbacks, from their counters (`entries - native`),
   no read: per row 3, per row in a series 1, per tag row 2 (+2 indexed), plus the mark; reads 1
   per row of the language (the walk) + 15 per row + 2 per row in a series + 12 per tag row. An
@@ -67,11 +69,13 @@ a `multilang` save, so no new code; the admin texts for turning off are the loca
 | On after 50 edits, 400 fallbacks deleted, vi and fr thawed (same) | 4,857 / 4,852 | 18,579 / 18,723 |
 | `site_lang` en -> vi while off, 140 vi fallbacks built (same) | 2,210 / 2,274 | 11,039 / 10,900 |
 | On, en and vi fallbacks deleted (same) | 5,903 / 5,966 | 22,714 / 24,513 |
+| Off, 1,000 more posts in unlisted de, each its own group (same) | 20,924 / 20,924 | 42,641 / 39,959 |
+| On, their fallbacks deleted (same) | 15,301 / 15,301 | 56,323 / 60,601 |
 | Off, 600 posts, 1 group with no en (`multilang-switch`) | 28 / 28 | 4,504 / 4,555 |
 | On after 60 edits (same) | 318 / 325 | 2,415 / 2,506 |
 | Off, 2,000 posts, 3 frozen, no fallback (`multilang-switch-langs`) | 10 / 10 | 14,292 / 14,355 |
 | On after 200 edits, 3 frozen (same) | 1,974 / 2,014 | 10,663 / 10,518 |
 
-Not covered: posts of an unlisted language are left out of the bounds and of the per-post
-read term (rare; counting them would read every post); several languages added at once are each
+Not covered: posts of an unlisted language are left out of the read term of adding a language
+and of a thaw (counting them would read every post); several languages added at once are each
 given every unbuilt post (an upper bound).

@@ -358,7 +358,7 @@ pub fn floor_reads(
         .into_iter()
         .map(|l| (l, FrozenDiff::default()))
         .collect();
-    let fallbacks = fallback_cost(change, reference, counters, Some(Fallbacks::default())).1;
+    let fallbacks = fallback_cost(change, reference, counters, None).1;
     estimate_reads(change, reference, counters, &none).saturating_add(fallbacks)
 }
 
@@ -389,23 +389,6 @@ pub fn fallback_target(
     }
 }
 
-/// The most [`fallback_target`]'s build can be, from the counters: every group with a listed
-/// post but none in the language (at most the site's posts minus the language's own), each in
-/// a series, with at most the tag rows of every other built language's native rows
-/// (`site_native_tags`, read for a guarded change only).
-#[must_use]
-pub fn fallback_bound(c: &LangCounters) -> Fallbacks {
-    let built = c.fallbacks.unwrap_or_default();
-    let rows = (c.site_posts - (c.listed - built.rows)).max(0);
-    let tag_rows = (c.site_native_tags - (c.tag_rows - built.tag_rows)).max(0);
-    Fallbacks {
-        rows,
-        in_series: rows,
-        tag_rows,
-        tags_indexed: tag_rows,
-    }
-}
-
 /// The fallback rows turning multilang on deletes (0028: every `native = 0` row of each marked
 /// language), from the counters of the languages read (the main one, and those listed again);
 /// a frozen language rebuilt whole is left out, since its diff counts them gone.
@@ -421,18 +404,33 @@ pub fn purged(change: &Change, counters: &[(String, LangCounters)]) -> Vec<(i64,
         .collect()
 }
 
+/// What the fallback count (`D1Store::fallback_count`) gives: the rows [`fallback_target`]'s build makes, and
+/// the published posts of every language (the walk; the counters know listed ones only).
+pub type Counted = (Fallbacks, i64);
+
 /// Rows written and read by the save's fallback steps (migration 0028): the build of
-/// [`fallback_target`] (`counted`: its count, else its bound) and the purge of [`purged`].
+/// [`fallback_target`] from its count (`counted`; `None`, nothing to build: the floor) and the
+/// purge of [`purged`]. No bound from the counters stands in for the count: posts of a language
+/// no longer listed have no counter, yet turning off builds a row for each of their groups. Those
+/// posts are walked by the build and by the slug guard of the same save, so they are added to
+/// its reads too.
 #[must_use]
 pub fn fallback_cost(
     change: &Change,
     reference: &LangCounters,
     counters: &[(String, LangCounters)],
-    counted: Option<Fallbacks>,
+    counted: Option<Counted>,
 ) -> (i64, i64) {
-    let build = fallback_target(change, counters).map_or((0, 0), |(_, c, _)| {
-        let f = counted.unwrap_or_else(|| fallback_bound(&c));
-        (f.build_rows(), f.build_reads(reference.site_posts))
+    let build = fallback_target(change, counters).map_or((0, 0), |_| {
+        let (f, published) = counted.unwrap_or_default();
+        let walk = published.max(reference.site_posts);
+        let unlisted = walk - reference.site_posts;
+        let guard = if change.guarded {
+            SLUG_GUARD_READS_PER_POST * unlisted
+        } else {
+            0
+        };
+        (f.build_rows(), f.build_reads(walk).saturating_add(guard))
     });
     purged(change, counters)
         .iter()
@@ -638,8 +636,7 @@ async fn read_counters(
     let mut wanted = ch.added.clone();
     wanted.extend(ch.removed.iter().cloned());
     wanted.push(reference_lang.to_owned());
-    // The site's tag counters bound a fallback build: only a save that may run one.
-    let (counters, read) = ctx.store.lang_counters(&wanted, ch.guarded).await?;
+    let (counters, read) = ctx.store.lang_counters(&wanted).await?;
     let reference = counters
         .iter()
         .find(|(l, _)| *l == reference_lang)
@@ -648,20 +645,20 @@ async fn read_counters(
     Ok((counters, reference, read))
 }
 
-/// The estimate of `ch`'s rows written and read: a tracked frozen language's diff of its
+/// The estimate of `ch`'s rows written and read: the fallback build is always counted (one read
+/// linear in the published posts, [`fallback_cost`]); a tracked frozen language's diff of its
 /// dirty groups is always read (linear in them; none read when the set is empty); an untracked
-/// one's bound is used, and the fallback build's bound ([`fallback_bound`]), or, when those do
-/// not fit ([`needs_diff`]), its diff and the fallback count, read here. The diffs, the
-/// fallback count when read, and the rows read.
+/// one's bound is used, or, when that does not fit ([`needs_diff`]), its diff, read here. The
+/// diffs, the fallback count, and the rows read.
 async fn estimates(
     ctx: &Ctx,
     ch: &Change,
     (reference, counters): (&LangCounters, &[(String, LangCounters)]),
     usage: &DayUsage,
     cap: Option<i64>,
-) -> Result<(i64, i64, Vec<(String, FrozenDiff)>, Option<Fallbacks>, u64)> {
+) -> Result<(i64, i64, Vec<(String, FrozenDiff)>, Option<Counted>, u64)> {
     let limits = SaveLimits::of(ch);
-    let total = |diffs: &[(String, FrozenDiff)], fb: Option<Fallbacks>| {
+    let total = |diffs: &[(String, FrozenDiff)], fb: Option<Counted>| {
         let (w, r) = fallback_cost(ch, reference, counters, fb);
         (
             estimate(ch, reference, counters, diffs) + w,
@@ -669,22 +666,19 @@ async fn estimates(
         )
     };
     let (mut diffs, mut read) = read_diffs(ctx, ch, counters, true).await?;
-    let (rows, reads) = total(&diffs, None);
-    let target = fallback_target(ch, counters);
-    if (untracked_added(ch, counters).is_empty() && target.is_none())
-        || !needs_diff(rows, reads, limits, usage, cap)
-    {
-        return Ok((rows, reads, diffs, None, read));
+    let mut fallbacks = None;
+    if let Some((lang, _, skip_dirty)) = fallback_target(ch, counters) {
+        let (f, published, r) = ctx.store.fallback_count(&lang, skip_dirty).await?;
+        read += r;
+        fallbacks = Some((f, published));
+    }
+    let (rows, reads) = total(&diffs, fallbacks);
+    if untracked_added(ch, counters).is_empty() || !needs_diff(rows, reads, limits, usage, cap) {
+        return Ok((rows, reads, diffs, fallbacks, read));
     }
     let (full, r) = read_diffs(ctx, ch, counters, false).await?;
     diffs.extend(full);
     read += r;
-    let mut fallbacks = None;
-    if let Some((lang, _, skip_dirty)) = target {
-        let (f, r) = ctx.store.fallback_count(&lang, skip_dirty).await?;
-        read += r;
-        fallbacks = Some(f);
-    }
     let (rows, reads) = total(&diffs, fallbacks);
     Ok((rows, reads, diffs, fallbacks, read))
 }
@@ -695,7 +689,7 @@ fn inputs(
     ch: &Change,
     counters: &[(String, LangCounters)],
     diffs: &[(String, FrozenDiff)],
-    fallbacks: Option<Fallbacks>,
+    fallbacks: Option<Counted>,
 ) -> String {
     format!(
         "frozen_diffs={:?} fallback={} purge={:?} diff={}",
@@ -709,17 +703,16 @@ fn inputs(
     )
 }
 
-/// For the log: the fallback build, counted (`read:` and the count), from its bound (`bound`)
-/// or none.
+/// For the log: the fallback build counted (`read:`, the language, the count and the published
+/// posts walked), or none.
 fn fallback_label(
     ch: &Change,
     counters: &[(String, LangCounters)],
-    fallbacks: Option<Fallbacks>,
+    fallbacks: Option<Counted>,
 ) -> String {
     match (fallback_target(ch, counters), fallbacks) {
-        (None, _) => "none".to_owned(),
-        (Some((l, _, _)), Some(f)) => format!("read:{l}:{f:?}"),
-        (Some((l, c, _)), None) => format!("bound:{l}:{:?}", fallback_bound(&c)),
+        (Some((l, _, _)), Some((f, published))) => format!("read:{l}:{f:?}:posts={published}"),
+        _ => "none".to_owned(),
     }
 }
 
@@ -1305,7 +1298,6 @@ mod tests {
         dirty_groups: 0,
         unbuilt_posts: 1001,
         fallbacks: None,
-        site_native_tags: 0,
     };
 
     #[test]
@@ -1430,7 +1422,6 @@ mod tests {
         dirty_groups: 0,
         unbuilt_posts: 5_000,
         fallbacks: None,
-        site_native_tags: 0,
     };
 
     /// Adding a language keeps the limits it had before the flip caps (decision
@@ -1615,8 +1606,9 @@ mod tests {
         assert!(one.build_reads(1_000) > 2_000);
     }
 
-    /// Turning off builds the main language's fallbacks: counted when read, else bounded from
-    /// the counters (never under the count); nothing when the language is marked built, or
+    /// Turning off builds the main language's fallbacks, always from their count: posts of a
+    /// language no longer listed have no counter, yet get a row each, and their walk (the build's
+    /// and the slug guard's) is read too. Nothing when the language is marked built, or
     /// when a full thaw makes them; a tracked frozen main language counts without its dirty
     /// groups. Turning on deletes the marked languages', from their counters.
     #[test]
@@ -1626,10 +1618,7 @@ mod tests {
             ("multilang", r#""by_lang""#),
         ]);
         let off = change(&on, "multilang", Some(r#""off""#));
-        let en = LangCounters {
-            site_native_tags: 2 * FR.tag_rows,
-            ..FR
-        };
+        let en = FR;
         let counters = vec![("en".to_owned(), en), ("fr".to_owned(), FR)];
         let (lang, _, skip_dirty) = fallback_target(&off, &counters).unwrap();
         assert_eq!((lang.as_str(), skip_dirty), ("en", false));
@@ -1639,13 +1628,33 @@ mod tests {
             tag_rows: 900,
             tags_indexed: 900,
         };
-        let (w, r) = fallback_cost(&off, &en, &counters, Some(counted));
+        let (w, r) = fallback_cost(&off, &en, &counters, Some((counted, en.site_posts)));
         assert_eq!(
             (w, r),
             (counted.build_rows(), counted.build_reads(en.site_posts))
         );
-        let (bw, br) = fallback_cost(&off, &en, &counters, None);
-        assert!(bw >= w && br >= r, "the bound {bw}/{br} covers the count");
+        // Three languages listed minus one: 300 published posts left in a language no longer
+        // listed, each its own group. No counter has them; the count does, rows and walk.
+        let with_unlisted = Fallbacks {
+            rows: counted.rows + 300,
+            tag_rows: counted.tag_rows + 600,
+            tags_indexed: counted.tags_indexed + 600,
+            ..counted
+        };
+        let walk = en.site_posts + 300;
+        let (uw, ur) = fallback_cost(&off, &en, &counters, Some((with_unlisted, walk)));
+        assert_eq!(uw, with_unlisted.build_rows());
+        assert!(uw > w + 300 * 5, "{uw} vs {w}");
+        assert_eq!(
+            ur,
+            with_unlisted.build_reads(walk) + SLUG_GUARD_READS_PER_POST * 300,
+            "the build and the slug guard walk them too"
+        );
+        // Nothing counted yet: the floor, the walk of the listed posts.
+        assert_eq!(
+            fallback_cost(&off, &en, &counters, None),
+            (1, Fallbacks::default().build_reads(en.site_posts))
+        );
         assert!(
             purged(&off, &counters).is_empty(),
             "turning off deletes none"

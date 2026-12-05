@@ -15,10 +15,8 @@ use super::{D1Store, Stmt, bound, guard, map_error, storage, text};
 
 /// The counters of the languages bound as a JSON array (?1), one row per language with any.
 /// c12 counts the published posts of the asked languages not built yet (a seek of each on
-/// `posts_home`); c14, only when ?2 is 1 (a flip that may build fallback rows), every built
-/// language's native tag rows (one row per tag counter of each language, by primary key);
-/// c15..c17 the language's fallback rows (`entries - native`): home, series, tag; c18 those tag
-/// rows whose counter has native entries.
+/// `posts_home`); c14..c16 the language's fallback rows (`entries - native`): home, series,
+/// tag; c17 those tag rows whose counter has native entries.
 const COUNTERS: &str = "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
                SUM(CASE WHEN kind = 'home' THEN entries ELSE 0 END) AS c2, \
                SUM(CASE WHEN kind = 'series' THEN entries ELSE 0 END) AS c3, \
@@ -34,12 +32,10 @@ const COUNTERS: &str = "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
                  (SELECT value FROM json_each(?1) WHERE value NOT IN \
                    (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0))) AS c12, \
                lang IN (SELECT lang FROM listing_fallbacks) AS c13, \
-               CASE WHEN ?2 THEN (SELECT COALESCE(SUM(native), 0) FROM listing_counts \
-                 WHERE kind = 'tag') ELSE 0 END AS c14, \
-               SUM(CASE WHEN kind = 'home' THEN entries - native ELSE 0 END) AS c15, \
-               SUM(CASE WHEN kind = 'series' THEN entries - native ELSE 0 END) AS c16, \
-               SUM(CASE WHEN kind = 'tag' THEN entries - native ELSE 0 END) AS c17, \
-               SUM(CASE WHEN kind = 'tag' AND native > 0 THEN entries - native ELSE 0 END) AS c18 \
+               SUM(CASE WHEN kind = 'home' THEN entries - native ELSE 0 END) AS c14, \
+               SUM(CASE WHEN kind = 'series' THEN entries - native ELSE 0 END) AS c15, \
+               SUM(CASE WHEN kind = 'tag' THEN entries - native ELSE 0 END) AS c16, \
+               SUM(CASE WHEN kind = 'tag' AND native > 0 THEN entries - native ELSE 0 END) AS c17 \
              FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
                AND lang IN (SELECT value FROM json_each(?1)) GROUP BY lang";
 
@@ -182,9 +178,6 @@ pub struct LangCounters {
     /// Its fallback rows by its counters (`entries - native`) when they are built (marked in
     /// `listing_fallbacks`, migration 0028), else `None`.
     pub fallbacks: Option<Fallbacks>,
-    /// Site-wide, read only for a flip that may build fallback rows (else 0): the native tag
-    /// rows of every built language, the bound of a fallback build's tag rows.
-    pub site_native_tags: i64,
 }
 
 /// Today's write counters (`rate_counts`, migration 0018).
@@ -221,18 +214,13 @@ impl D1Store {
 
     /// 1 query: the listing counters of `langs`, by primary key range (kind, lang), so it reads
     /// one row per counter of those languages (tags, authors and series in use), whatever the
-    /// number of posts; with `site_tags`, also every built language's tag counters.
+    /// number of posts.
     pub(crate) async fn lang_counters(
         &self,
         langs: &[String],
-        site_tags: bool,
     ) -> Result<(Vec<(String, LangCounters)>, u64)> {
         let list = Value::from(langs.to_vec()).to_string();
-        let s = self.stmt(
-            "lang_budget_counters",
-            COUNTERS,
-            &[text(&list), bound(i64::from(site_tags))],
-        )?;
+        let s = self.stmt("lang_budget_counters", COUNTERS, &[text(&list)])?;
         let (rows, read) = self.read_counted(s).await?;
         let mut out = Vec::with_capacity(rows.len());
         for r in &rows {
@@ -254,12 +242,11 @@ impl D1Store {
                     dirty_groups: n(11),
                     unbuilt_posts: n(12),
                     fallbacks: (n(13) > 0).then(|| Fallbacks {
-                        rows: n(15),
-                        in_series: n(16),
-                        tag_rows: n(17),
-                        tags_indexed: n(18),
+                        rows: n(14),
+                        in_series: n(15),
+                        tag_rows: n(16),
+                        tags_indexed: n(17),
                     }),
-                    site_native_tags: n(14),
                 },
             ));
         }
@@ -294,14 +281,14 @@ impl D1Store {
     }
 
     /// 1 query: the fallback rows turning multilang off (or a new main language while off)
-    /// builds in `lang` ([`FALLBACK_SQL`]): linear in the published posts, so the caller runs
-    /// it only when the bound from the counters does not fit (`api::v1::lang_budget::check`).
+    /// builds in `lang` ([`FALLBACK_SQL`]), linear in the published posts, and those posts in
+    /// every language (no counter has the posts of a language not listed), with the rows read.
     /// `skip_dirty`: leave out the groups of `listing_dirty` (a tracked frozen language).
     pub(crate) async fn fallback_count(
         &self,
         lang: &str,
         skip_dirty: bool,
-    ) -> Result<(Fallbacks, u64)> {
+    ) -> Result<(Fallbacks, i64, u64)> {
         let what = "lang_budget_fallbacks";
         let s = self.stmt(
             what,
@@ -317,6 +304,7 @@ impl D1Store {
                 tag_rows: int_at(r, 2),
                 tags_indexed: int_at(r, 3),
             },
+            int_at(r, 4),
             read,
         ))
     }
@@ -620,14 +608,8 @@ mod tests {
     #[test]
     fn counters_read_no_post_beyond_the_asked_languages() {
         let c = db();
-        // `plan` binds one value per `?`; this statement reuses ?1. ?2 on: the site's tag
-        // counters too, by primary key.
-        let lines = plan(
-            &c,
-            &super::COUNTERS
-                .replace("?1", r#"'["en","de"]'"#)
-                .replace("?2", "1"),
-        );
+        // `plan` binds one value per `?`; this statement reuses ?1.
+        let lines = plan(&c, &super::COUNTERS.replace("?1", r#"'["en","de"]'"#));
         let all = lines.join("\n");
         assert!(
             all.contains(
@@ -1121,9 +1103,7 @@ mod tests {
         let c = db();
         let n = |langs: &str| -> i64 {
             c.query_row(
-                &super::COUNTERS
-                    .replace("?1", &format!("'{langs}'"))
-                    .replace("?2", "0"),
+                &super::COUNTERS.replace("?1", &format!("'{langs}'")),
                 [],
                 |r| Ok(r.get::<_, i64>(8)? + r.get::<_, i64>(12)?),
             )
@@ -1188,9 +1168,34 @@ mod tests {
              INSERT INTO settings (key, value_json, updated_at) VALUES \
                ('site_languages', '[\"en\",\"vi\"]', 0), ('multilang', '\"by_lang\"', 0) \
                ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; \
-             UPDATE posts SET status = 'draft' WHERE lang = 'en' AND id % 7 = 0;",
+             UPDATE posts SET status = 'draft' WHERE lang = 'en' AND id % 7 = 0; \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at) \
+               SELECT 90000 + id, 'post', 90000 + id, 'de', 'de' || id, 'published', 1, 1, 't', \
+               'm', 'h', 1, 1 FROM posts WHERE id <= 50; \
+             INSERT INTO post_tags SELECT id, id % 3 + 1 FROM posts WHERE lang = 'de';",
         )
         .unwrap();
+        // de is not listed: no counter knows its 50 posts, yet turning off lists each group.
+        assert_eq!(
+            q0(
+                &c,
+                "SELECT COUNT(*) FROM listing WHERE lang = 'de' OR post_id > 90000"
+            ),
+            0
+        );
+        let walked: i64 = c
+            .query_row(super::FALLBACK_SQL, rusqlite::params!["en", 0], |r| {
+                r.get(4)
+            })
+            .unwrap();
+        assert_eq!(
+            walked,
+            q0(
+                &c,
+                "SELECT COUNT(*) FROM posts WHERE status = 'published' AND kind = 'post'"
+            )
+        );
         let count = |skip: i64| -> [i64; 4] {
             c.query_row(super::FALLBACK_SQL, rusqlite::params!["en", skip], |r| {
                 Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
@@ -1226,6 +1231,11 @@ mod tests {
             ),
         ];
         assert_eq!(got, want);
+        assert_eq!(
+            q("SELECT COUNT(*) FROM listing WHERE lang = 'en' AND post_id > 90000"),
+            50,
+            "the unlisted language's groups are in the count"
+        );
         let counters = [
             q("SELECT entries - native FROM listing_counts WHERE kind = 'home' AND lang = 'en'"),
             q(
@@ -1241,5 +1251,9 @@ mod tests {
         ];
         assert_eq!(counters, want, "the counters know what turning on deletes");
         assert_eq!(count(0), [0; 4], "built: nothing left to build");
+    }
+
+    fn q0(c: &rusqlite::Connection, sql: &str) -> i64 {
+        c.query_row(sql, [], |r| r.get(0)).unwrap()
     }
 }

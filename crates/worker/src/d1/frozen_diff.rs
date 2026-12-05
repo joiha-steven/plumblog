@@ -232,7 +232,8 @@ impl FrozenDiff {
 /// series, and the tag rows of their posts. With ?2 the groups of `listing_dirty` are left out
 /// (a tracked frozen language: its thaw rebuilds them, fallbacks included). c3: the tag rows
 /// whose counter in ?1 has native entries (it sits in `listing_counts_tag_native`, so moving it
-/// writes that index entry too: two rows more). The published
+/// writes that index entry too: two rows more). c4: the published posts of every language, listed
+/// or not (the walk the build and the slug guard make; the counters know only listed ones). The published
 /// posts once (`posts_by_date`), each group by one primary key seek of its row and, when it
 /// has none, two seeks of `posts_group_lang`; then each missing group's post and its tag links.
 pub const FALLBACK_SQL: &str = "\
@@ -249,7 +250,9 @@ pub const FALLBACK_SQL: &str = "\
       (SELECT COUNT(*) FROM m CROSS JOIN post_tags pt ON pt.post_id = m.id) AS c2, \
       (SELECT COUNT(*) FROM m CROSS JOIN post_tags pt ON pt.post_id = m.id \
         WHERE EXISTS (SELECT 1 FROM listing_counts c WHERE c.kind = 'tag' AND c.lang = ?1 \
-          AND c.key_id = pt.tag_id AND c.native > 0)) AS c3 \
+          AND c.key_id = pt.tag_id AND c.native > 0)) AS c3, \
+      (SELECT COUNT(*) FROM posts INDEXED BY posts_by_date \
+        WHERE status = 'published' AND kind = 'post') AS c4 \
     FROM m CROSS JOIN posts p ON p.id = m.id";
 
 /// Fallback rows of one language (migration 0028): built by turning multilang off (or a new
