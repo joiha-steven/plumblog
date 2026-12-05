@@ -701,7 +701,7 @@ test("a search says how many posts match in a polite live region; none is only h
 
 test("phones: a search key opens the field across the header; Escape closes it and focus returns", async () => {
   const before = globalThis.matchMedia;
-  globalThis.matchMedia = () => ({ matches: true });
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
   try {
     const api = fakeApi(() => page([post(1)]));
     history.replaceState(null, "", "/admin/");
