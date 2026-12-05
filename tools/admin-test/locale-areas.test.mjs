@@ -34,6 +34,7 @@ const LOADS = {
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
   "api/media-client.ts": [], // shows no text
+  "ui-extra.ts": [], // the toast and popover part: core keys only (loaded after the first paint)
   "media/index.ts": ["media"],
   "settings.ts": ["settings"],
   "settings-image.ts": ["settings"],

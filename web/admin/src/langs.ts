@@ -91,7 +91,23 @@ function chip(x: LangRef, own: boolean): HTMLElement {
  * Fills `box` (a row's language chips; the list loads this file only after its rows are drawn): each one links to that version's editor and carries its status
  * as a dot (named for screen readers). Past four, "+N" opens the rest; on a phone it is past two.
  */
-export function fillChips(wrap: HTMLElement, p: PostSummary & { langs?: LangRef[] }): void {
+export function chipRows(els: HTMLElement[], posts: (PostSummary & { langs?: LangRef[] })[]): void {
+  els.forEach((el, i) => {
+    const p = posts[i];
+    const link = el.matches("a.row") ? el : el.querySelector<HTMLElement>("a.row");
+    if (!p || !link) return;
+    // The row's link stays as it is; the chips go beside it (a link inside a link is not allowed).
+    const was = document.activeElement === link;
+    const wrap = h("div", { class: "row-grp" });
+    link.replaceWith(wrap);
+    wrap.append(link);
+    link.querySelector(".row-lang")?.replaceChildren();
+    if (was) link.focus();
+    fillChips(wrap, p);
+  });
+}
+
+function fillChips(wrap: HTMLElement, p: PostSummary & { langs?: LangRef[] }): void {
   const all = langsOf(p);
   const box = h("div", { class: "row-lc" });
   wrap.append(box);

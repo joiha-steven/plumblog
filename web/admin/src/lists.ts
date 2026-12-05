@@ -85,27 +85,17 @@ export function ago(ms: number, now = Date.now()): string {
 /** The time a row's date column shows and whether with the clock; none for a draft, which shows its age. */
 const stamp = (p: PostSummary): [number, boolean] | undefined => (p.status === "draft" ? undefined : [p.status === "trashed" ? p.updated_at : (p.published_at ?? p.updated_at), p.status === "scheduled"]);
 
-/**
- * Title / status / date / languages, aligned so the eye can run down each column. The row is one
- * translation group: its title and status are the shown version's, and the language chips beside it
- * (links of their own, so they sit next to the row's link, not inside it) open each version.
- */
-function row(p: PostSummary, chips = true): HTMLElement {
+/** Title / status / date / language, aligned so the eye can run down each column. */
+function row(p: PostSummary): HTMLElement {
   // The date cell remembers its time, so it can be written again in the site's zone when that arrives late.
   const s = stamp(p);
-  const link = h(
+  return h(
     "a",
     { class: "row", href: editHref(p.id) },
     h("div", { class: "row-main" }, h("span", { class: "row-title", lang: p.lang }, p.title || t("admin.posts.untitled")), p.excerpt ? h("span", { class: "row-ex", lang: p.lang }, p.excerpt) : null),
     h("div", { class: "row-meta" }, h("span", {}, h("span", { class: `st ${p.status}` }, statusName(p.status))), h("span", { class: "row-date", ...(s && { "data-at": String(s[0]), "data-time": s[1] ? "1" : "" }) }, s ? date(...s) : t("admin.list.edited", { when: ago(p.updated_at) }))),
-    // Keeps the column's room; the chips lie over it.
-    h("div", { class: "row-lang" }, chips ? null : h("span", { class: "lang" }, p.lang)),
+    h("div", { class: "row-lang" }, h("span", { class: "lang" }, p.lang)),
   );
-  if (!chips) return link;
-  // The chips come from a chunk of their own, after the rows: the row keeps their room meanwhile.
-  const wrap = h("div", { class: "row-grp" }, link);
-  void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.fillChips(wrap, p));
-  return wrap;
 }
 
 /** A trashed row: the link to its editor, and beside it (not inside the link) a Restore button. */
@@ -139,7 +129,7 @@ function trashedRow(api: Api, p: PostSummary, gone: (el: HTMLElement) => void): 
     },
     t("admin.list.restore"),
   );
-  wrap.append(row(p, false), btn);
+  wrap.append(row(p), btn);
   return wrap;
 }
 
@@ -177,12 +167,16 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
       return;
     }
     if (!box.contains(rowsEl)) box.replaceChildren(...lead(), head, rowsEl, tail);
-    rowsEl.append(...rows.slice(rowsEl.childElementCount).map((p) => (filter === "trashed" ? trashedRow(api, p, gone) : row(p))));
+    const fresh = rows.slice(rowsEl.childElementCount);
+    const els = fresh.map((p) => (filter === "trashed" ? trashedRow(api, p, gone) : row(p)));
+    rowsEl.append(...els);
+    // The language chips come from a chunk of their own, after the rows; each row keeps their room meanwhile.
+    void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.chipRows(els, fresh));
     more.disabled = false;
     more.removeAttribute("aria-busy");
     more.textContent = t("admin.list.more");
     tail.replaceChildren(...(err ? [failed(err, () => void load(true))] : cursor !== null ? [more] : []));
-    if (first !== undefined && first < rows.length) rowsEl.children[first]?.querySelector<HTMLElement>("a.row")?.focus();
+    if (first !== undefined && first < rows.length) (rowsEl.children[first] as HTMLElement).focus();
     else if (err) tail.querySelector("button")?.focus();
   };
 

@@ -111,7 +111,7 @@ export async function openDirect(c) {
 const STUB = `
 export const readBoot = () => ({ lang: "en", langs: ["en"], site: "S", nonce: "" });
 export const loadText = async () => ({
-  messages: { "admin.state.retry": "Try again", "admin.state.network_title": "No connection", "admin.state.error_title": "Something went wrong", "admin.state.error_hint": "Code {code}" },
+  messages: { "admin.state.retry": "Try again", "admin.state.network_title": "No connection", "admin.state.error_title": "Something went wrong", "admin.state.error_hint": "Something failed" },
   fallback: {},
 });
 export const areaUrl = (lang, area) => "/admin/i18n/" + lang + "/" + area + ".js";
@@ -404,11 +404,11 @@ for (const [status, code] of [
   [403, "auth.forbidden"],
   [404, "post.not_found"],
 ]) {
-  test(`the post answers ${status}: the error screen with its code and Try again, as before`, async () => {
+  test(`the post answers ${status}: the error screen (plain words, no code) and Try again, as before`, async () => {
     reset({ post: status });
     ed.gate = Promise.resolve();
     await open("/admin/posts/7");
-    assert.match(alertText(), new RegExp(`Something went wrong.*Code ${code.replace(".", "\\.")}`));
+    assert.match(alertText(), /Something went wrong.*Something failed/);
     assert.ok(retryButton());
     assert.ok(document.querySelector(".side, nav, header"), "inside the admin shell");
     assert.equal(document.querySelector("[data-frame]"), null);
@@ -678,7 +678,7 @@ for (const [status, code] of [
     globalThis.__frameFails = true;
     try {
       await open("/admin/posts/7");
-      assert.match(alertText(), new RegExp(`Code ${code.replace(".", "\\.")}`));
+      assert.match(alertText(), /Something failed/);
       assert.ok(retryButton());
       assert.equal(postGets(), 1);
     } finally {

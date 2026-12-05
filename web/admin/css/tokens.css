@@ -133,10 +133,10 @@
 
 /* ---------- Color themes ---------- */
 :root, .t-light {
-  --bg: #f3f2ef; --surface: #ffffff; --field: #f7f6f3; --line: #e7e5e0; --line-strong: #d6d3cd; --line-ctl: #ccc8c1; --sw-edge: #8a8781;
+  --bg: #f3f2ef; --surface: #ffffff; --field: #f7f6f3; --line: #e7e5e0; --line-strong: #d6d3cd; --line-ctl: #ccc8c1; --line-field: #8a8781; --sw-edge: #8a8781;
   --text: #1f1e1c; --muted: #55524c; --faint: #6b6761;
   --ink: #252421; --ink-fg: #fbfaf8; --ink-press: #0f0e0d; --tint: 37 36 33; --tint-inv: 251 250 248;
-  --key: #fdfcfa; --float: #ffffff; --well: #f0eee9; --signal: #b04c1b; --signal-edge: #a94816; --accent: #b04c1b; --ring: rgb(176 76 27 / .45);
+  --key: #fdfcfa; --float: #ffffff; --well: #f0eee9; --signal: #b04c1b; --signal-edge: #a94816; --accent: #b04c1b; --ring: #b04c1b;
   --st-draft: #6b6862; --st-draft-bg: #edebe7; --st-sched: #7d5f17; --st-sched-bg: #f3ead3; --st-pub: #46664c; --st-pub-bg: #e3ebe2; --st-err: #9a3a2c; --st-err-bg: #f5e1dc;
   /* highlighter colors (editor marks, pots) */ --hl-yellow: #fff0a3; --hl-green: #c9f2c7; --hl-pink: #ffd1e8;
   /* code fields (Settings > Plugins): spring's code colors, comment darkened for AA on --well */ --syn-keyword: #8a2d6f; --syn-string: #2c6e46; --syn-number: #9a4a0a; --syn-function: #2556a0; --syn-type: #6340a8; --syn-comment: #6b6269; --syn-property: #1d6672; --syn-punct: #685f66;
@@ -159,10 +159,10 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #1a1918; --surface: #222120; --field: #1d1c1b; --line: #312f2d; --line-strong: #3e3c39; --line-ctl: #4a4743; --sw-edge: #817d77;
+  --bg: #1a1918; --surface: #222120; --field: #1d1c1b; --line: #312f2d; --line-strong: #3e3c39; --line-ctl: #4a4743; --line-field: #827e79; --sw-edge: #817d77;
   --text: #ebe9e5; --muted: #bdb9b2; --faint: #9e9a93;
   --ink: #ebe9e5; --ink-fg: #1a1918; --ink-press: #cfccc6; --tint: 235 233 229; --tint-inv: 26 25 24;
-  --key: #353330; --float: #2d2b29; --well: #1b1a19; --signal: #e4885a; --signal-edge: #c8693a; --accent: #e4885a; --ring: rgb(228 136 90 / .5);
+  --key: #353330; --float: #2d2b29; --well: #1b1a19; --signal: #e4885a; --signal-edge: #c8693a; --accent: #e4885a; --ring: #e4885a;
   --st-draft: #b0aba3; --st-draft-bg: #2e2c2a; --st-sched: #d4b26a; --st-sched-bg: #383020; --st-pub: #9bbb9e; --st-pub-bg: #25302a; --st-err: #e39a8c; --st-err-bg: #3c2522;
   /* highlighter colors (editor marks, pots) */ --hl-yellow: #5c3f0c; --hl-green: #1f4a2c; --hl-pink: #5a2448;
   /* code fields (Settings > Plugins): spring's code colors */ --syn-keyword: #e2a3d2; --syn-string: #9fd4ad; --syn-number: #f0b878; --syn-function: #94b9f2; --syn-type: #c7adf2; --syn-comment: #9a9098; --syn-property: #86cdd6; --syn-punct: #a59aa2;
@@ -185,10 +185,10 @@
   color-scheme: dark;
 } }
 :root[data-theme="dark"], .t-dark {
-  --bg: #1a1918; --surface: #222120; --field: #1d1c1b; --line: #312f2d; --line-strong: #3e3c39; --line-ctl: #4a4743; --sw-edge: #817d77;
+  --bg: #1a1918; --surface: #222120; --field: #1d1c1b; --line: #312f2d; --line-strong: #3e3c39; --line-ctl: #4a4743; --line-field: #827e79; --sw-edge: #817d77;
   --text: #ebe9e5; --muted: #bdb9b2; --faint: #9e9a93;
   --ink: #ebe9e5; --ink-fg: #1a1918; --ink-press: #cfccc6; --tint: 235 233 229; --tint-inv: 26 25 24;
-  --key: #353330; --float: #2d2b29; --well: #1b1a19; --signal: #e4885a; --signal-edge: #c8693a; --accent: #e4885a; --ring: rgb(228 136 90 / .5);
+  --key: #353330; --float: #2d2b29; --well: #1b1a19; --signal: #e4885a; --signal-edge: #c8693a; --accent: #e4885a; --ring: #e4885a;
   --st-draft: #b0aba3; --st-draft-bg: #2e2c2a; --st-sched: #d4b26a; --st-sched-bg: #383020; --st-pub: #9bbb9e; --st-pub-bg: #25302a; --st-err: #e39a8c; --st-err-bg: #3c2522;
   /* highlighter colors (editor marks, pots) */ --hl-yellow: #5c3f0c; --hl-green: #1f4a2c; --hl-pink: #5a2448;
   /* code fields (Settings > Plugins): spring's code colors */ --syn-keyword: #e2a3d2; --syn-string: #9fd4ad; --syn-number: #f0b878; --syn-function: #94b9f2; --syn-type: #c7adf2; --syn-comment: #9a9098; --syn-property: #86cdd6; --syn-punct: #a59aa2;
@@ -225,6 +225,9 @@
   --line-ring-strong: 0 0 0 1px var(--line-strong);
   --rim-ring: inset 0 0 0 1px var(--rim);
   --ctl-ring: inset 0 0 0 1px var(--line-ctl);
+  /* A field is known by its edge alone (WCAG 1.4.11): --line-field is 3:1 on every surface (scripts/check-admin-contrast). */
+  --field-ring: inset 0 0 0 1px var(--line-field);
+  --focus-in: inset 0 0 0 2px var(--ring);
   --signal-ring: inset 0 0 0 1px var(--signal);
   --glass-ring: inset 0 0 0 1px var(--lb-rim);
 }

@@ -88,6 +88,10 @@ manage_series = "Series"
 # The link to the public site (sidebar foot, account menu); the second is its accessible name and tooltip.
 view_blog = "View blog"
 view_blog_new_tab = "View blog (opens in a new tab)"
+# The first Tab stop: jumps past the sidebar.
+skip = "Skip to content"
+editor_new = "New post"
+editor_edit = "Edit post"
 
 [admin.role]
 owner = "Owner"
@@ -300,7 +304,10 @@ trashed = "Comments you move to the trash are kept here until you delete them."
 loading = "Loading"
 retry = "Try again"
 error_title = "Something went wrong"
-error_hint = "The blog did not answer as expected ({code}). Try again in a moment."
+error_hint = "The blog did not answer as expected. Try again in a moment."
+close = "Close"
+# Read out with a toast that has a button; the shortcut is a fixed key (Alt+Shift+T).
+toast_action = "{text} {action}: press Alt+Shift+T."
 daily_limit = "The blog has used today's free database quota. Nothing was changed. Try again after {time}."
 network_title = "Can't reach the blog"
 network_hint = "Check your connection, then try again."
