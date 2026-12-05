@@ -294,6 +294,12 @@ pub fn reset_statements(r: &Reset) -> Vec<(&'static str, Vec<String>)> {
         ),
         ("DELETE FROM passkeys WHERE user_id = ?", s(&[r.user])),
         ("DELETE FROM sessions WHERE user_id = ?", s(&[r.user])),
+        // Every known-device cookie stops skipping the site-wide cap (the attacker's browser
+        // may hold one); the next sign-in makes a new key.
+        (
+            "DELETE FROM settings WHERE key = ?",
+            s(&[plumblog_store::DEVICE_KEY_KEY]),
+        ),
         // Every unused invite they made, of any role and however old: one an attacker made
         // before the reset would otherwise still let someone in.
         (

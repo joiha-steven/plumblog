@@ -143,6 +143,16 @@ impl SessionStore for D1Store {
         let r = self.exec(s).await?;
         Self::changes("delete_expired_sessions", &r)
     }
+
+    async fn delete_other_sessions(&self, user: UserId, keep: &str) -> Result<u64> {
+        let s = self.stmt(
+            "delete_other_sessions",
+            "DELETE FROM sessions WHERE user_id = ? AND token_hash != ?",
+            &[bound(user.0), text(keep)],
+        )?;
+        let r = self.exec(s).await?;
+        Self::changes("delete_other_sessions", &r)
+    }
 }
 
 /// [`AuthStore::delete_expired_sessions`]: the oldest expired sessions first, through

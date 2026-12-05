@@ -95,6 +95,15 @@ impl SessionStore for MemoryStore {
             Ok(count(doomed.len()))
         })
     }
+
+    async fn delete_other_sessions(&self, user: UserId, keep: &str) -> Result<u64> {
+        self.write(|s| {
+            let before = s.sessions.len();
+            s.sessions
+                .retain(|_, x| x.user_id != user || x.token_hash == keep);
+            Ok(count(before - s.sessions.len()))
+        })
+    }
 }
 
 #[expect(

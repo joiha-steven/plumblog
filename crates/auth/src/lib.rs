@@ -5,6 +5,7 @@
 pub mod api_token;
 pub mod base64url;
 pub mod cbor;
+pub mod device;
 pub mod json;
 pub mod password;
 pub mod ratelimit;

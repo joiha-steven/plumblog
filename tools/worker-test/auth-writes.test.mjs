@@ -1,9 +1,10 @@
 // Session-only auth writes under the /api/v1 write counter (issue #235; docs/ARCHITECTURE.md,
-// Users and auth): creating a token and both steps of adding a passkey count like any write,
+// Users and auth): creating a token, both steps of adding a passkey and a profile edit
+// (PATCH /api/auth/me) count like any write,
 // on D1 alone (no rate limit binding, as on the Free plan). A full minute is set up by stamping
 // the caller's row one minute ahead, so no test sends 300 requests or depends on the clock.
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, pbkdf2Sync, randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import { seedSample, startWorker } from "./harness.mjs";
@@ -19,6 +20,13 @@ const TOKENS = "/api/auth/tokens";
 const REG_OPT = "/api/auth/passkey/register/options";
 const REG_VERIFY = "/api/auth/passkey/register/verify";
 const S = { owner: newSession(), writer: newSession(), other: newSession(), cost: newSession() };
+// Each user's current password (stretched, as the browser sends it): creating a token needs it.
+const PW = Object.fromEntries(Object.values(S).map((s) => [s, newSession()]));
+function serverHash(pw) {
+  const salt = randomBytes(16);
+  const h = pbkdf2Sync(Buffer.from(pw, "base64url"), salt, 1000, 32, "sha256");
+  return `p1$1000$${salt.toString("base64url")}$${h.toString("base64url")}`;
+}
 let w;
 let origin;
 
@@ -27,10 +35,10 @@ before(async () => {
   // The sample posts first: seeding them empties the database.
   await seedSample(w);
   w.exec(`INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
-      (301, 'aw-olga', 'aw-olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}),
-      (302, 'aw-will', 'aw-will', 'Will', 'writer', NULL, NULL, ${T}, ${T}),
-      (303, 'aw-ann', 'aw-ann', 'Ann', 'writer', NULL, NULL, ${T}, ${T}),
-      (304, 'aw-cy', 'aw-cy', 'Cy', 'writer', NULL, NULL, ${T}, ${T});
+      (301, 'aw-olga', 'aw-olga', 'Olga', 'owner', ${sq(serverHash(PW[S.owner]))}, NULL, ${T}, ${T}),
+      (302, 'aw-will', 'aw-will', 'Will', 'writer', ${sq(serverHash(PW[S.writer]))}, NULL, ${T}, ${T}),
+      (303, 'aw-ann', 'aw-ann', 'Ann', 'writer', ${sq(serverHash(PW[S.other]))}, NULL, ${T}, ${T}),
+      (304, 'aw-cy', 'aw-cy', 'Cy', 'writer', ${sq(serverHash(PW[S.cost]))}, NULL, ${T}, ${T});
     INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
       (${sq(sha256hex(S.owner))}, 301, ${T}, ${T + DAY}),
       (${sq(sha256hex(S.writer))}, 302, ${T}, ${T + DAY}),
@@ -73,10 +81,10 @@ async function logged(pattern, mark = 0) {
   for (let i = 0; i < 100 && !pattern.test(w.log().slice(mark)); i++) await new Promise((res) => setTimeout(res, 50));
   assert.match(w.log().slice(mark), pattern, "the Worker log line never came");
 }
-const newToken = (cookie, name) => api("POST", TOKENS, cookie, { name, scope: "read" });
+const newToken = (cookie, name) => api("POST", TOKENS, cookie, { name, scope: "read", current_password: PW[cookie] });
 
 describe("auth writes count like /api/v1 writes", () => {
-  test("a writer's session past the minute limit: token create and passkey options and verify are 429 api.rate_limited, nothing written; another user still writes", async () => {
+  test("a writer's session past the minute limit: token create, passkey options and verify, and a profile edit are 429 api.rate_limited, nothing written; another user still writes", async () => {
     const key = "write:user:302";
     fullMinute(key);
     try {
@@ -97,10 +105,17 @@ describe("auth writes count like /api/v1 writes", () => {
       assert.equal(ver.status, 429, ver.text);
       assert.deepEqual(ver.json, { error: "api.rate_limited" });
       assert.equal(ver.headers.get("retry-after"), "60");
+      // A profile edit is a write like any other (it skipped the counter before).
+      const me = await api("PATCH", "/api/auth/me", S.writer, { display_name: "Over the minute" });
+      assert.equal(me.status, 429, me.text);
+      assert.deepEqual(me.json, { error: "api.rate_limited" });
+      assert.equal(w.query("SELECT display_name FROM users WHERE id = 302")[0].display_name, "Will");
       assert.equal(rowOf(key).n, 300, "refusals left the count at the limit");
       // Another user's count is its own.
       assert.equal((await newToken(S.other, "other-user")).status, 201);
       assert.equal((await api("POST", REG_OPT, S.other)).status, 200);
+      const edit = await api("PATCH", "/api/auth/me", S.other, { display_name: "Ann B" });
+      assert.equal(edit.status, 200, edit.text);
     } finally {
       clear(key);
     }
