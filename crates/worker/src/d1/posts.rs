@@ -14,7 +14,7 @@ use super::webhooks::{PostDelivery, queue_stmt};
 
 use super::{
     D1Store, Failure, Row, SlugProbe, bound, bump_if, changed_concurrently, flag, int, invalid,
-    limit, not_found, opt_int, probe_limit, slug_clash_error, storage, text,
+    limit, not_found, opt_int, probe_limit, storage, text,
 };
 
 /// Every `posts` column, in [`read_post`] order, with tag ids as one text column so a post
@@ -576,18 +576,20 @@ impl D1Store {
         now: i64,
         version: Option<i64>,
         deliveries: &[PostDelivery],
+        probe: Option<SlugProbe<'_>>,
     ) -> Result<()> {
-        self.restore_impl(id, now, version, deliveries, true).await
+        self.restore_impl(id, now, version, deliveries, probe).await
     }
 
-    /// `one_address` as in `save_post_impl`.
+    /// `probe`: the post's address as the API holds it, when it goes back to a live status;
+    /// the write then checks it while multilang is off (see `save_post_impl`).
     async fn restore_impl(
         &self,
         id: PostId,
         now: i64,
         version: Option<i64>,
         deliveries: &[PostDelivery],
-        one_address: bool,
+        probe: Option<SlugProbe<'_>>,
     ) -> Result<()> {
         let (at, at_params) = at_version(version);
         let mut params = vec![bound(id.0)];
@@ -627,18 +629,7 @@ impl D1Store {
         )?;
         let mut stmts = vec![bump, take_path, up];
         stmts.extend(queue_stmt(self, deliveries, None)?);
-        // Back to a live status while off takes the address again: checked in the write. A
-        // trashed post's slug cannot change, so reading it here is safe.
-        let post = self.get_post(id).await.ok();
-        let probe = post.as_ref().filter(|_| one_address).and_then(|p| {
-            let back = p.trashed_from?;
-            matches!(back, PostStatus::Published | PostStatus::Scheduled).then(|| SlugProbe {
-                id: id.0,
-                group: p.translation_group.0,
-                kind: p.kind.as_str(),
-                slug: &p.slug,
-            })
-        });
+        // Back to a live status while off takes the address again: checked in the write.
         if let Some(probe) = probe {
             stmts.insert(0, self.slug_free_guard(probe)?);
         }
@@ -647,9 +638,9 @@ impl D1Store {
             Ok(r) => r,
             Err(Failure::Guard) => {
                 if let Some(probe) = probe
-                    && let Some(other) = self.slug_clash_if_off(probe).await?
+                    && let Some(e) = self.slug_refusal(probe).await?
                 {
-                    return Err(slug_clash_error(probe.slug, other));
+                    return Err(e);
                 }
                 return Err(changed_concurrently("restore_post"));
             }
@@ -907,7 +898,7 @@ impl PostStore for D1Store {
     }
 
     async fn restore_post(&self, id: PostId, now: i64) -> Result<()> {
-        self.restore_impl(id, now, None, &[], false).await
+        self.restore_impl(id, now, None, &[], None).await
     }
 
     async fn delete_post(&self, id: PostId) -> Result<()> {

@@ -7,6 +7,8 @@
 use plumblog_model::{ClashPost, Error, ErrorCode, Result};
 use serde_json::Value;
 
+use crate::pages::routes::RESERVED;
+
 use super::frozen_diff::{DIFF_SQL, DIRTY_DIFF_SQL, FrozenDiff};
 use super::{D1Store, Stmt, bound, guard, map_error, storage, text};
 
@@ -104,6 +106,20 @@ pub(crate) fn slug_clash_error(slug: &str, other: i64) -> Error {
     )
     .at("slug")
     .with_number("post_id", other)
+}
+
+/// A live post or page at a slug the router owns (`RESERVED`, the JSON array `?2`).
+const RESERVED_LIVE: &str = "WITH RECURSIVE langs(l) AS ( \
+               SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug) \
+               UNION ALL SELECT (SELECT MIN(lang) FROM posts INDEXED BY posts_lang_slug \
+                 WHERE lang > langs.l) FROM langs WHERE langs.l IS NOT NULL) \
+             SELECT 1 FROM langs CROSS JOIN json_each(?2) w CROSS JOIN posts o \
+               INDEXED BY posts_lang_slug ON o.lang = langs.l AND o.slug = w.value \
+             WHERE o.status IN ('published', 'scheduled') AND o.kind IN ('post', 'page')";
+
+/// `RESERVED` as the JSON array the guards bind.
+fn reserved_json() -> worker::wasm_bindgen::JsValue {
+    text(&serde_json::to_string(RESERVED).unwrap_or_else(|_| "[]".to_owned()))
 }
 
 /// A post as it will be saved, for [`D1Store::post_slug_clash`].
@@ -284,26 +300,77 @@ impl D1Store {
     }
 
     /// A batch statement that aborts the batch unless multilang is on or `probe`'s live save
-    /// shares no slug with another group ([`POST_SLUG_CLASH`]). The API checks before the
-    /// write for a good answer; this is the check that cannot be raced: the batch is one
-    /// transaction, so of two saves of one slug exactly one sees the other.
+    /// is not at a router-owned slug and shares none with another group
+    /// ([`POST_SLUG_CLASH`]). The API checks before the write for a good answer; this is the
+    /// check that cannot be raced: the batch is one transaction, so of two saves of one slug
+    /// exactly one sees the other.
     pub(crate) fn slug_free_guard(&self, p: SlugProbe<'_>) -> Result<Stmt> {
-        let cond = format!("{MULTILANG_ON} OR NOT EXISTS ({POST_SLUG_CLASH})");
+        let cond = format!(
+            "{MULTILANG_ON} OR (?1 NOT IN (SELECT value FROM json_each(?5)) \
+             AND NOT EXISTS ({POST_SLUG_CLASH}))"
+        );
         guard(
             self,
             "slug_free",
             &cond,
-            &[text(p.slug), bound(p.id), bound(p.group), text(p.kind)],
+            &[
+                text(p.slug),
+                bound(p.id),
+                bound(p.group),
+                text(p.kind),
+                reserved_json(),
+            ],
         )
     }
 
     /// Placed after a settings write in its batch: aborts it unless multilang is on in the
-    /// state the write leaves, or no two live posts share a slug ([`SLUG_CLASHES`], one pair
-    /// is enough). Closes the race with a save that goes live between the API's check and
-    /// the write; [`Self::slug_free_guard`] is the other side of it.
+    /// state the write leaves, or no two live posts share a slug ([`SLUG_CLASHES`], one pair is
+    /// enough) and none has a router-owned slug. Closes the race with a save that goes live
+    /// between the API's check and the write; [`Self::slug_free_guard`] is the other side.
     pub(crate) fn slugs_free_guard(&self) -> Result<Stmt> {
-        let cond = format!("{MULTILANG_ON} OR NOT EXISTS ({SLUG_CLASHES})");
-        guard(self, "slugs_free", &cond, &[bound(1)])
+        let cond = format!(
+            "{MULTILANG_ON} OR (NOT EXISTS ({SLUG_CLASHES}) AND NOT EXISTS ({RESERVED_LIVE}))"
+        );
+        guard(self, "slugs_free", &cond, &[bound(1), reserved_json()])
+    }
+
+    /// After a guard fired: why `probe`'s save is refused while multilang is off (a router-owned
+    /// slug: 400; another group's post at the slug: 409 naming it), or `None` when the guard
+    /// that fired was another one (a version, a group). Logged, since the API's own check did
+    /// not see it: another request got there between its check and the write. 1 to 2 queries.
+    pub(crate) async fn slug_refusal(&self, p: SlugProbe<'_>) -> Result<Option<Error>> {
+        if RESERVED.contains(&p.slug) {
+            let off = self.stmt(
+                "slug_off",
+                &format!("SELECT 1 AS c0 WHERE NOT ({MULTILANG_ON})"),
+                &[],
+            )?;
+            if self.row(off).await?.is_some() {
+                worker::console_log!(
+                    "post write refused by its guard: post {} ({}) at router-owned /{}",
+                    p.id,
+                    p.kind,
+                    p.slug
+                );
+                return Ok(Some(
+                    Error::new(
+                        ErrorCode::InvalidInput,
+                        "slug: reserved: the site uses this address for something else",
+                    )
+                    .at("slug"),
+                ));
+            }
+        }
+        let Some(other) = self.slug_clash_if_off(p).await? else {
+            return Ok(None);
+        };
+        worker::console_log!(
+            "post write refused by its guard: post {} ({}) would share /{} with post {other}",
+            p.id,
+            p.kind,
+            p.slug
+        );
+        Ok(Some(slug_clash_error(p.slug, other)))
     }
 
     /// After [`Self::slug_free_guard`] fired: the post that holds `probe`'s slug now while

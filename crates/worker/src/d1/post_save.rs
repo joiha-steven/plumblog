@@ -9,7 +9,7 @@ use super::redirects::{live_paths_sql, put_redirect_stmts, site_lang};
 use super::webhooks::{PostDelivery, queue_stmt};
 use super::{
     D1Store, Failure, GUARD_RETRIES, SlugProbe, Stmt, bound, bump, changed_concurrently, flag,
-    guard, int, invalid, opt_int, slug_clash_error, storage, text,
+    guard, int, invalid, opt_int, storage, text,
 };
 
 /// The `Conflict` of a save from a version that is no longer stored.
@@ -169,9 +169,9 @@ impl D1Store {
                     // would fire again every time, so it is told apart here.
                     if let Some(probe) =
                         slug_probe_if_moved(&input, id, &old).filter(|_| one_address)
-                        && let Some(other) = self.slug_clash_if_off(probe).await?
+                        && let Some(e) = self.slug_refusal(probe).await?
                     {
-                        return Err(slug_clash_error(&input.slug, other));
+                        return Err(e);
                     }
                 }
                 Err(Failure::Error(e)) => return Err(e),
@@ -273,16 +273,21 @@ impl D1Store {
                 })
                 .ok_or_else(|| storage("save_post_insert", "RETURNING gave no id")),
             Err(Failure::Guard) => {
-                if let Some(probe) =
-                    live_probe(p, 0, p.translation_group.map_or(0, |g| g.0)).filter(|_| one_address)
-                    && let Some(other) = self.slug_clash_if_off(probe).await?
+                let group = p.translation_group.map_or(0, |g| g.0);
+                if let Some(probe) = live_probe(p, 0, group).filter(|_| one_address)
+                    && let Some(e) = self.slug_refusal(probe).await?
                 {
-                    return Err(slug_clash_error(&p.slug, other));
+                    return Err(e);
                 }
-                Err(invalid(format!(
-                    "translation group {} does not exist",
-                    p.translation_group.map_or(0, |g| g.0)
-                )))
+                if p.translation_group.is_none() {
+                    // Only the slug guard can fire without a group, and its holder is gone.
+                    worker::console_log!(
+                        "save_post insert: its guard fired and the cause is gone at /{}",
+                        p.slug
+                    );
+                    return Err(changed_concurrently("save_post"));
+                }
+                Err(invalid(format!("translation group {group} does not exist")))
             }
             Err(Failure::Error(e)) => self.replayed(p, e).await,
         }

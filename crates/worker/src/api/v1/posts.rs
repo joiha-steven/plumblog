@@ -1350,13 +1350,20 @@ pub async fn trash(ctx: &Ctx, p: &Principal, input: &Input, to_trash: bool) -> R
             ctx.now,
         )
         .await?;
+        // Back to a live status, the write checks the address again (issue #304).
+        let probe = (!to_trash && goes_live(after)).then(|| SlugProbe {
+            id: post.id.0,
+            group: post.translation_group.0,
+            kind: post.kind.as_str(),
+            slug: &post.slug,
+        });
         let moved = if to_trash {
             ctx.store
                 .trash_post_queued(post.id, ctx.now, Some(post.version), &deliveries)
                 .await
         } else {
             ctx.store
-                .restore_post_queued(post.id, ctx.now, Some(post.version), &deliveries)
+                .restore_post_queued(post.id, ctx.now, Some(post.version), &deliveries, probe)
                 .await
         };
         match moved {

@@ -1,10 +1,49 @@
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 
-use super::{D1Store, Failure, Row, bump, bump_if, flag, int, opt_text, text};
+use super::{D1Store, Failure, Row, Stmt, bump, bump_if, flag, int, opt_text, storage, text};
 
 fn pair(r: &mut Row) -> Result<(String, String)> {
     Ok((r.text()?, r.text()?))
+}
+
+impl D1Store {
+    /// Whether writing `value` (`None`: deleting) to `key` can change which posts off serves at
+    /// `/<slug>`, so its batch needs `slugs_free_guard`: `multilang` leaving `by_lang`, or a
+    /// changed `site_lang` (the guard passes while the site is on). A write that changes
+    /// nothing is not checked, so an old clash cannot fail it. 1 read, only for these keys.
+    async fn changes_slugs(&self, key: &str, value: Option<&str>) -> Result<bool> {
+        if !matches!(key, "multilang" | "site_lang") {
+            return Ok(false);
+        }
+        let stored = SettingsStore::get_setting(self, key).await?;
+        let moved = stored.as_deref() != value;
+        Ok(moved && (key == "site_lang" || stored.as_deref() == Some("\"by_lang\"")))
+    }
+
+    async fn settings_batch(
+        &self,
+        what: &'static str,
+        stmts: Vec<Stmt>,
+        guarded: bool,
+    ) -> Result<()> {
+        match self.batch_guarded(what, stmts).await {
+            Ok(_) => Ok(()),
+            Err(Failure::Guard) if guarded => {
+                worker::console_log!(
+                    "{what} refused by its guard: a post went live at a slug another post \
+                     holds, or at a router-owned one, while this was saved"
+                );
+                Err(Error::new(
+                    ErrorCode::MultilangSlugClash,
+                    "a post went live at a slug another post holds (or one the site uses) \
+                     while this was saved; save again to see which",
+                ))
+            }
+            Err(Failure::Guard) => Err(storage(what, "guard fired in a batch without a guard")),
+            Err(Failure::Error(e)) => Err(e),
+        }
+    }
 }
 
 impl SettingsStore for D1Store {
@@ -52,20 +91,14 @@ impl SettingsStore for D1Store {
         let mut stmts = vec![up];
         // Off serves each live post at `/<slug>`: a write that leaves multilang off (a switch
         // to off, a new main language) may not leave two groups at one slug, even when a
-        // save went live after the API's check.
-        if matches!(key, "multilang" | "site_lang") {
+        // save went live after the API's check. Only a write that changes the value is
+        // checked: saving the same value again must not fail on an old clash.
+        let guarded = self.changes_slugs(key, Some(value_json)).await?;
+        if guarded {
             stmts.push(self.slugs_free_guard()?);
         }
         stmts.push(bump(self)?);
-        match self.batch_guarded("put_setting", stmts).await {
-            Ok(_) => Ok(()),
-            Err(Failure::Guard) => Err(Error::new(
-                ErrorCode::MultilangSlugClash,
-                "a post went live at a slug another post holds while this was saved; \
-                 save again to see which",
-            )),
-            Err(Failure::Error(e)) => Err(e),
-        }
+        self.settings_batch("put_setting", stmts, guarded).await
     }
 
     async fn delete_setting(&self, key: &str) -> Result<()> {
@@ -79,9 +112,14 @@ impl SettingsStore for D1Store {
             "DELETE FROM settings WHERE key = ?",
             &[text(key)],
         )?;
-        self.batch("delete_setting", vec![bump, del])
-            .await
-            .map(drop)
+        let mut stmts = vec![bump, del];
+        // A delete of `multilang` or `site_lang` can turn the site off (or change its main
+        // language while off): checked in the write like a put.
+        let guarded = self.changes_slugs(key, None).await?;
+        if guarded {
+            stmts.push(self.slugs_free_guard()?);
+        }
+        self.settings_batch("delete_setting", stmts, guarded).await
     }
 
     // 1 query (render: options of the active theme or a plugin).
