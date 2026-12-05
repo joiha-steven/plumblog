@@ -11,7 +11,6 @@ import { lang, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
 import { empty, failed, limitText, loadingRows, toast } from "./ui";
-import { loadSiteZone, siteZone } from "./zone";
 
 export const FILTERS = ["all", "draft", "scheduled", "published", "trashed"] as const;
 export type Filter = (typeof FILTERS)[number];
@@ -65,8 +64,11 @@ const lower = (s: PostStatus): string =>
   // i18n: admin.list.lc.draft admin.list.lc.scheduled admin.list.lc.published admin.list.lc.trashed
   t(`admin.list.lc.${s}`);
 
+/** The site's time zone for dates, once zone.ts (its own small chunk) has read it; none: this browser's. */
+let zone: string | undefined;
+
 const date = (ms: number, time = false): string =>
-  new Intl.DateTimeFormat(lang(), { dateStyle: "medium", ...(time && { timeStyle: "short" as const }), timeZone: siteZone() }).format(ms);
+  new Intl.DateTimeFormat(lang(), { dateStyle: "medium", ...(time && { timeStyle: "short" as const }), timeZone: zone }).format(ms);
 
 /** "5 minutes ago" in the page language; a month or more ago reads as the date. */
 export function ago(ms: number, now = Date.now()): string {
@@ -277,7 +279,10 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   let late = false;
   void read.then((kids) => late && strip.replaceChildren(...kids));
   // Dates read in the site's zone: the first rows wait for it (no longer than the strip does).
-  const zoneRead = loadSiteZone(api);
+  const zoneRead = import("./zone").then(
+    (m) => m.loadSiteZone(api).then(() => void (zone = m.siteZone())),
+    () => undefined,
+  );
   const hold = (): Promise<void> =>
     Promise.race([zoneRead, new Promise<void>((r) => setTimeout(r, LOCAL_WAIT_MS))])
       .then(() => Promise.race([read, new Promise<null>((r) => setTimeout(r, LOCAL_WAIT_MS, null))]))
