@@ -18,7 +18,7 @@ plumblog is a blog that runs on your own Cloudflare account, on the free plan, w
 
 This is an alpha. The demo runs on it, but expect rough edges, and keep backups.
 
-| | Works today |
+| Works today? | |
 |---|---|
 | yes | Write in the browser: Markdown, drafts, scheduled posts, tags, series, drag-and-drop images (resized for you) |
 | yes | Sign in with a password or a passkey, invite other writers |
