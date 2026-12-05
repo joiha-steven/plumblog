@@ -1010,8 +1010,8 @@ pub(super) mod plans {
     /// Pages in `by_lang` (decision 2026-12-05-by-lang-strict) read the partial indexes of migration
     /// 0025 as one ordered range, covering, no TEMP B-TREE; the count is one counter row. A
     /// year of one language is a range of `posts_listing`, and search drops the group probe.
-    /// Without the index names (`INDEXED BY`) the planner takes a full `lang` index and filters
-    /// `native` row by row; the check below fails when the hint is removed.
+    /// Reading the full `lang` index instead (dropping `native = 1` and the partial index) makes
+    /// the page filter `native` row by row, and this test fails: it names the partial index.
     #[test]
     fn native_listings_read_one_ordered_index_range() {
         let c = db();
