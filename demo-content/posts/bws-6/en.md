@@ -1,7 +1,7 @@
 ---
 slug: backups-you-have-actually-restored
 title: Backups you have actually restored
-excerpt: Tomasz describes the backup routine for the workshop site and the one rule that matters: a backup counts only after somebody has restored it.
+excerpt: Lando describes the backup routine for the workshop site and the one rule that matters: a backup counts only after somebody has restored it.
 tags: [software, backups, tools]
 series: building-the-workshop-site
 series_position: 6
@@ -72,4 +72,4 @@ It found three things in a year, which is more than I expected. The restore did 
 
 None of those would have shown up in a message that says everything is fine. They showed up because a person unpacked the archive and tried to read a page from it, on a machine that had not been told what to expect.
 
-I keep one printed copy of the checklist in the workshop, clipped to the shelf above the glue. Ines tells me it is the only document of mine that she has ever read to the end. She says this because it is short and has boxes to tick.
+I keep one printed copy of the checklist in the workshop, clipped to the shelf above the glue. Leia tells me it is the only document of mine that she has ever read to the end. She says this because it is short and has boxes to tick.

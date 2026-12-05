@@ -10,15 +10,15 @@ kind: post
 cover: bone-folder
 comments: true
 ---
-Tomasz schreibt hier auf Deutsch, der Sprache seiner Großmutter. Auf Englisch klingt er laut Ines freundlicher, auf Deutsch ehrlicher.
+Lando schreibt hier auf Deutsch, der Sprache seiner Großmutter. Auf Englisch klingt er laut Leia freundlicher, auf Deutsch ehrlicher.
 
 ## Das Falzbein von vor dreißig Jahren
 
-Mein Falzbein ist ungefähr dreißig Jahre alt und gehörte erst einem Buchbinder aus Leipzig, dann dessen Schüler, dann Ines, die es mir zum Reinigen gab. Es ist ein flaches Stück Knochen, an einem Ende rund und am anderen spitz zulaufend, mit einer Politur, die nur Hände machen können. Auf der Rückseite sind drei kleine Kerben. Niemand weiß, wofür.
+Mein Falzbein ist ungefähr dreißig Jahre alt und gehörte erst einem Buchbinder aus Leipzig, dann dessen Schüler, dann Leia, die es mir zum Reinigen gab. Es ist ein flaches Stück Knochen, an einem Ende rund und am anderen spitz zulaufend, mit einer Politur, die nur Hände machen können. Auf der Rückseite sind drei kleine Kerben. Niemand weiß, wofür.
 
 ![Ein Falzbein, eine Ahle, eine Nadel und ein Lineal nebeneinander](media:bone-folder "Falzbein, Ahle, Nadel, Lineal. Zusammen kosten sie weniger als ein neues Smartphone-Etui und halten länger als jedes Gerät, das wir benutzen.")
 
-Vor einem Jahr bekam das Falzbein einen Riss an der Spitze. Ich war kurz davor, ein neues zu bestellen. Ines nahm es mir aus der Hand, schliff die Spitze mit feinem Papier in Körnung 400 zurück und polierte sie mit einem Stück Leder. Dauer: zwanzig Minuten. Seitdem falzt es besser als vorher, weil die Spitze jetzt etwas runder ist.
+Vor einem Jahr bekam das Falzbein einen Riss an der Spitze. Ich war kurz davor, ein neues zu bestellen. Leia nahm es mir aus der Hand, schliff die Spitze mit feinem Papier in Körnung 400 zurück und polierte sie mit einem Stück Leder. Dauer: zwanzig Minuten. Seitdem falzt es besser als vorher, weil die Spitze jetzt etwas runder ist.
 
 ## Wann sich Reparieren lohnt
 
@@ -53,6 +53,6 @@ Deshalb sind mir kleine, lesbare Programme lieber. Nicht aus Ideologie. Ich habe
 
 Bei uns gilt seit dem Frühjahr eine einfache Regel: Bevor ein Werkzeug in den Müll geht, bekommt es einen Tag auf dem Regal „Zweite Chance“. Wer es dort entdeckt, darf es retten. Bisher stehen auf dem Regal ein Zirkel, drei Bleistiftstummel und ein Lineal mit abgebrochener Ecke.
 
-Das Lineal hat Ines inzwischen mit Feile und Schleifpapier nachgearbeitet. Es misst jetzt zwei Millimeter weniger, was keiner merkt, solange man es nicht erwähnt.
+Das Lineal hat Leia inzwischen mit Feile und Schleifpapier nachgearbeitet. Es misst jetzt zwei Millimeter weniger, was keiner merkt, solange man es nicht erwähnt.
 
 [^1]: Das ist übrigens kein Argument gegen Software von der Stange, nur gegen solche, die ihre Wartbarkeit nicht dokumentiert. Wer das Handbuch nicht lesen kann, repariert nichts.

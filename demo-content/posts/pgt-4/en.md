@@ -60,7 +60,7 @@ Glue the cloth, face down on a clean sheet of scrap paper, with a thin even laye
 
 ## What we got wrong
 
-Our first case was too tight, by exactly the thickness of the cloth, because we measured the boards from the flat sheet and forgot the cloth goes around them. The text block would not sit square inside it. We sanded the fore edge of the text block until it fitted, and the book still has a slightly rounded corner that Ines refers to as the "scar".
+Our first case was too tight, by exactly the thickness of the cloth, because we measured the boards from the flat sheet and forgot the cloth goes around them. The text block would not sit square inside it. We sanded the fore edge of the text block until it fitted, and the book still has a slightly rounded corner that Leia refers to as the "scar".
 
 The second case was too big. We measured the text block before pressing it, when it was 4 mm thicker than it would be an hour later, so the spine strip was too wide and the book wobbled in its case. Press the text block first, measure it afterward, and write the number on the back of a card where you can see it.
 

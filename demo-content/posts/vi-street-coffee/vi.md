@@ -10,7 +10,7 @@ kind: post
 cover: coffee-rings
 comments: true
 ---
-Tomasz viết bài này bằng tiếng Việt trong một chuyến đi, rồi nhờ người quen chỉnh giúp câu chữ. Ông vẫn hay bảo tiếng Việt là ngôn ngữ duy nhất ông chưa từng cãi nhau với máy tính.
+Lando viết bài này bằng tiếng Việt trong một chuyến đi, rồi nhờ người quen chỉnh giúp câu chữ. Ông vẫn hay bảo tiếng Việt là ngôn ngữ duy nhất ông chưa từng cãi nhau với máy tính.
 
 ## Sáng thứ Bảy
 
@@ -24,7 +24,7 @@ Cà phê ở đây pha bằng phin nhôm, đặt thẳng lên ly thủy tinh dà
 
 Một phin cà phê đầy mất khoảng năm đến bảy phút để chảy hết, tùy độ xay và lực nén. Tôi đã bấm giờ nhiều lần bằng điện thoại, rồi thôi, vì đồng hồ làm cái chờ đợi ấy trở nên dài hơn.
 
-Ở xưởng, chúng tôi làm việc với keo và giấy, và hầu hết mọi thứ đều có một khoảng thời gian không làm được gì. Keo cần khô, giấy cần phẳng. Ines gọi đó là phần thời gian thuộc về vật liệu. Phin cà phê cũng vậy, và tôi bắt đầu nghĩ rằng quán của bà là nơi duy nhất trong tuần mà tôi bị buộc phải tôn trọng khoảng thời gian đó.[^1]
+Ở xưởng, chúng tôi làm việc với keo và giấy, và hầu hết mọi thứ đều có một khoảng thời gian không làm được gì. Keo cần khô, giấy cần phẳng. Leia gọi đó là phần thời gian thuộc về vật liệu. Phin cà phê cũng vậy, và tôi bắt đầu nghĩ rằng quán của bà là nơi duy nhất trong tuần mà tôi bị buộc phải tôn trọng khoảng thời gian đó.[^1]
 
 Tôi đã thử mang laptop ra đây. Làm được hai buổi. Buổi thứ ba thì mặt bàn rung vì xe máy chạy qua, màn hình cứ nảy lên nảy xuống, và một giọt cà phê rơi trúng phím cách. Giờ tôi chỉ mang một cuốn sổ nhỏ và một cây bút chì.
 
@@ -44,4 +44,4 @@ Giá một ly là hai mươi lăm nghìn, tôi hay để thêm năm nghìn và b
 
 Sáng thứ Bảy vừa rồi bà dọn bàn gỗ vào trong, bảo mưa sắp đến. Tôi ngồi vào cái bàn gạch men. Ly cà phê đặt xuống không để lại vòng nào, và tôi thấy mình hơi tiếc.
 
-[^1]: Ines nói chính xác hơn tôi: keo da chỉ cần vài phút còn keo PVA cần cả đêm dưới sức nặng. Phin cà phê chỉ là cái ví dụ dễ chịu nhất trong số những lần chờ đợi.
+[^1]: Leia nói chính xác hơn tôi: keo da chỉ cần vài phút còn keo PVA cần cả đêm dưới sức nặng. Phin cà phê chỉ là cái ví dụ dễ chịu nhất trong số những lần chờ đợi.

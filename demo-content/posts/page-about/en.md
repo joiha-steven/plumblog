@@ -11,9 +11,9 @@ comments: false
 ---
 ## Who we are
 
-Marrow & Quill is a two-person workshop. Ines binds books and repairs old ones. Tomasz writes the software that keeps this site running and argues with her about line height. We work in one room of about 22 square metres, and most of what we write comes from something that went wrong on that desk.
+Marrow & Quill is a two-person workshop. Leia binds books and repairs old ones. Lando writes the software that keeps this site running and argues with her about line height. We work in one room of about 22 square metres, and most of what we write comes from something that went wrong on that desk.
 
-Ines has been binding for eleven years. Tomasz has been writing software for longer and is better at it than at gluing, which he will admit if you ask on a good day.
+Leia has been binding for eleven years. Lando has been writing software for longer and is better at it than at gluing, which he will admit if you ask on a good day.
 
 ## What we write about
 

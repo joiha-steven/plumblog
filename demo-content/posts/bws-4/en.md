@@ -1,7 +1,7 @@
 ---
 slug: search-without-a-server
 title: Search without a server
-excerpt: Tomasz builds site search as a file that is generated at build time and read in the browser, and explains why it stays under 60 KB.
+excerpt: Lando builds site search as a file that is generated at build time and read in the browser, and explains why it stays under 60 KB.
 tags: [software]
 series: building-the-workshop-site
 series_position: 4
@@ -13,7 +13,7 @@ comments: true
 ---
 ## The requirement
 
-Ines asked for search in one sentence: "I want to find the post where I wrote about the cracked spine." She was right that she needed it. Forty-one pages in, neither of us could find our own sentences any more.
+Leia asked for search in one sentence: "I want to find the post where I wrote about the cracked spine." She was right that she needed it. Forty-one pages in, neither of us could find our own sentences any more.
 
 A search server was out. We run no server, and I did not want to start running one for a feature used a few times a week. So the question became what could be done ahead of time, at build, so that the browser needs only a file.
 
@@ -38,7 +38,7 @@ ORDER BY rank
 LIMIT 5;
 ```
 
-That query found Ines's post in a few milliseconds, with the matching words in brackets. It also told me something useful: the stemmer, which treats "binding", "binds" and "bound" as one word, made the results noticeably better for her style of writing. She uses a lot of verbs.
+That query found Leia's post in a few milliseconds, with the matching words in brackets. It also told me something useful: the stemmer, which treats "binding", "binds" and "bound" as one word, made the results noticeably better for her style of writing. She uses a lot of verbs.
 
 ## What the build produces
 
@@ -69,7 +69,7 @@ It does not rank results as well as a real search engine. It orders them by how 
 
 It also needs JavaScript, which the rest of the site does not. If scripts are off, the search box falls back to a plain link that opens a general web search limited to our domain. That is a compromise, and I have labelled it as one on the page.
 
-There is one more thing I have to admit. For the first week the index included the draft posts, because the build read every file in the folder. =={pink}Ines found a draft of her own birthday present post by searching for "scissors".== I have not heard the end of it. The build now skips anything marked as a draft, and there is a test for it, which I wrote at eleven at night with some feeling.
+There is one more thing I have to admit. For the first week the index included the draft posts, because the build read every file in the folder. =={pink}Leia found a draft of her own birthday present post by searching for "scissors".== I have not heard the end of it. The build now skips anything marked as a draft, and there is a test for it, which I wrote at eleven at night with some feeling.
 
 ## Ending on the cracked spine
 

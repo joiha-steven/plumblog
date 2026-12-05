@@ -14,7 +14,7 @@ comments: true
 ---
 ## A ledger that would not add up
 
-Ines keeps a price list for cloth and thread, and the first version of it on our site looked wrong in a way neither of us could name. The numbers were all correct. But the column of prices wobbled, and 1,111 looked narrower than 8,888 in the row below it, so the eye kept reading the shape of the column instead of the figures.
+Leia keeps a price list for cloth and thread, and the first version of it on our site looked wrong in a way neither of us could name. The numbers were all correct. But the column of prices wobbled, and 1,111 looked narrower than 8,888 in the row below it, so the eye kept reading the shape of the column instead of the figures.
 
 The cause is small. Most fonts give each digit its own width, so a 1 is narrow and an 8 is wide. This is called proportional spacing, and for a sentence it is the right call, because a narrow 1 sits comfortably next to its neighbours. For a column of money it is the wrong one.
 
@@ -61,6 +61,6 @@ The price list got the first rule above and a second one for the thread table, w
 
 The table of cloth weights now reads 105, 135, 160, 195 and 230, with the last digits stacked on each other. It took four lines of CSS and an afternoon of arguing about whether the 1 looked too lonely. It does, slightly. We left it.
 
-One thing we tried and dropped was setting the entire page in tabular numbers. Dates inside sentences started looking spaced out, with a gap after every 1, and Tomasz noticed within a minute. Tabular numbers belong in tables, in prices, in timers and in counters that change while you watch them, where a digit that changes width makes the whole thing jitter.
+One thing we tried and dropped was setting the entire page in tabular numbers. Dates inside sentences started looking spaced out, with a gap after every 1, and Lando noticed within a minute. Tabular numbers belong in tables, in prices, in timers and in counters that change while you watch them, where a digit that changes width makes the whole thing jitter.
 
 The row that convinced us was the cheapest one, thread at 1.20 above cloth at 11.00. In the old version the decimal points were two pixels apart. We measured.

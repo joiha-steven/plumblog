@@ -1,7 +1,7 @@
 ---
 slug: three-font-files
 title: Three font files and nothing else
-excerpt: Tomasz limits the site to three font files, explains what each costs in kilobytes, and shows the few lines of CSS that load them.
+excerpt: Lando limits the site to three font files, explains what each costs in kilobytes, and shows the few lines of CSS that load them.
 tags: [software, typography, css]
 series: building-the-workshop-site
 series_position: 5
@@ -13,7 +13,7 @@ comments: true
 ---
 ## The rule
 
-Ines and I disagree about many things, but not about type. The site has one typeface, in three files: a regular, an italic and a bold. That is the full list. We checked, and a post written in plain prose needs nothing else. ==Every extra weight is another request and another 20 KB or so.==
+Leia and I disagree about many things, but not about type. The site has one typeface, in three files: a regular, an italic and a bold. That is the full list. We checked, and a post written in plain prose needs nothing else. ==Every extra weight is another request and another 20 KB or so.==
 
 I did not arrive at this by taste alone. When I looked at what the old site loaded, there were nine font files, of which the pages used four. The other five were weights that a theme had listed in case somebody wanted them. Nobody did.
 
@@ -68,7 +68,7 @@ body {
 
 All three rules share one family name, so the page asks for "Workshop" in whichever weight and style the text needs, and the browser picks the matching file. A page without italics never asks for the italic file.
 
-The line `font-display: swap` means the text shows at once in the fallback font and then switches when the real one arrives. I used to think a brief flash of the wrong font was ugly. Then I watched Ines read on a slow connection with no text on screen for two seconds, and I changed my mind.
+The line `font-display: swap` means the text shows at once in the fallback font and then switches when the real one arrives. I used to think a brief flash of the wrong font was ugly. Then I watched Leia read on a slow connection with no text on screen for two seconds, and I changed my mind.
 
 ## The fallback matters more than I thought
 
@@ -84,6 +84,6 @@ To stop the browser from ever doing this, I could add `font-synthesis: none` to 
 
 ## What I gave up
 
-No light weight, no semibold, no extra-black for the home page. Ines occasionally asks for a black weight for the titles, and I occasionally say we will see. The bold we have is a plain 700, and it is good enough that nobody has yet noticed what is missing.
+No light weight, no semibold, no extra-black for the home page. Leia occasionally asks for a black weight for the titles, and I occasionally say we will see. The bold we have is a plain 700, and it is good enough that nobody has yet noticed what is missing.
 
 The numerals are proportional in text and tabular in tables, which is a single CSS property and no extra file. I will come back to that next time.
