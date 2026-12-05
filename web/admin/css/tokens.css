@@ -127,8 +127,8 @@
 @media (max-width: 599px) {
   :root { --gutter: var(--sp-16); --head-h: 52px; --stack: var(--sp-16); --toast-y: calc(var(--bar-h) + var(--bar-gap) * 2); }
 }
-/* Phones under 430 px: the bottom bar sits closer to the edges so seven items (owner) keep room. */
-@media (max-width: 429px) { :root { --bar-gap: var(--sp-8); } }
+/* Phones up to 359 px: the bottom bar sits closer to the edges. Measured with 5 keys, 12 px keeps >= 6 px from the selected highlight to the next label from 340 px up; 8 px keeps 6.7 px at 320 (vi). */
+@media (max-width: 359px) { :root { --bar-gap: var(--sp-8); } }
 
 /* ---------- Color themes ---------- */
 :root, .t-light {
