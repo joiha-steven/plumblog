@@ -495,7 +495,7 @@ test("during IME composition (Telex) Enter and Escape belong to the input method
   assert.equal(location.search, "?q=plum");
 });
 
-test("typing searches from two characters; one character is searched on Enter only", async () => {
+test("typing searches from three characters; one or two are searched on Enter only", async () => {
   const api = fakeApi(() => page([post(1)]));
   mount(api);
   await wait();
@@ -504,17 +504,17 @@ test("typing searches from two characters; one character is searched on Enter on
   await wait();
   assert.equal(api.queries.length, 1, "one letter is not sent while typing");
   assert.equal(location.search, "");
-  type("\u0111");
-  await debounce();
-  await wait();
-  assert.equal(api.queries.length, 1, "one accented letter neither");
-  field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
-  await wait();
-  assert.equal(api.queries.at(-1).q, "\u0111", "Enter sends it");
   type("\u0111\u00e0");
   await debounce();
   await wait();
-  assert.equal(api.queries.at(-1).q, "\u0111\u00e0", "two letters are sent");
+  assert.equal(api.queries.length, 1, "two accented letters neither");
+  field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+  await wait();
+  assert.equal(api.queries.at(-1).q, "\u0111\u00e0", "Enter sends them");
+  type("\u0111\u00e0 l");
+  await debounce();
+  await wait();
+  assert.equal(api.queries.at(-1).q, "\u0111\u00e0 l", "three characters are sent while typing");
   type("");
   await debounce();
   await wait();

@@ -182,11 +182,15 @@ fn read_revision(r: &mut Row) -> Result<Revision> {
 
 /// The listing's search filter: a set of FTS hits, so posts are reached by primary key or an
 /// index (the plan test below pins it: a search never scans `posts`).
-const LIST_TEXT: &str = "p.id IN (SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?)";
+const LIST_TEXT: &str = "posts_fts MATCH ?";
+/// `FROM` of a listing: with search text it starts from the FTS hits (CROSS JOIN fixes the loop
+/// order), so a status or kind filter cannot make SQLite walk `posts_admin` over every post of
+/// that status, which D1 (no ANALYZE) would choose: 132,715 steps per keystroke on 15,000 posts.
+const LIST_FROM_TEXT: &str = "posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid";
 
 /// `WHERE`, `ORDER BY` and parameters of a listing. Only fixed fragments go into the SQL;
 /// every value is a parameter.
-fn listing_sql(q: &PostQuery) -> Result<(String, Vec<JsValue>)> {
+fn listing_sql(q: &PostQuery) -> Result<(&'static str, String, Vec<JsValue>)> {
     let mut wh: Vec<&str> = Vec::new();
     let mut params: Vec<JsValue> = Vec::new();
     if let Some(k) = q.kind {
@@ -269,7 +273,16 @@ fn listing_sql(q: &PostQuery) -> Result<(String, Vec<JsValue>)> {
         format!("WHERE {}", wh.join(" AND "))
     };
     params.push(probe_limit(q.limit));
-    Ok((format!("{where_sql} ORDER BY {order} LIMIT ?"), params))
+    let from = if q.text.is_some() {
+        LIST_FROM_TEXT
+    } else {
+        "posts p"
+    };
+    Ok((
+        from,
+        format!("{where_sql} ORDER BY {order} LIMIT ?"),
+        params,
+    ))
 }
 
 /// Why a status change matched no row: the post is missing, or in the wrong state.
@@ -386,10 +399,10 @@ impl PostStore for D1Store {
         {
             return Ok(Vec::new());
         }
-        let (tail, params) = listing_sql(query)?;
+        let (from, tail, params) = listing_sql(query)?;
         let s = self.stmt(
             "list_posts",
-            &format!("SELECT {SUMMARY_COLS} FROM posts p {tail}"),
+            &format!("SELECT {SUMMARY_COLS} FROM {from} {tail}"),
             &params,
         )?;
         self.rows(s).await?.iter_mut().map(read_summary).collect()
@@ -633,7 +646,7 @@ impl PostStore for D1Store {
 #[cfg(test)]
 mod plans {
     use super::super::reader_sql::plans::{db, plan};
-    use super::{LIST_TEXT, SUMMARY_COLS};
+    use super::{LIST_FROM_TEXT, LIST_TEXT, SUMMARY_COLS};
 
     /// The admin list with `q`, as `listing_sql` builds it with and without the other filters
     /// and a cursor: SQLite reads the FTS hits and reaches posts only through an index, never a
@@ -649,7 +662,7 @@ mod plans {
             "p.kind = ? AND (p.updated_at, p.id) < (?, ?) AND ",
         ] {
             let sql = format!(
-                "SELECT {SUMMARY_COLS} FROM posts p WHERE {wh}{LIST_TEXT} \
+                "SELECT {SUMMARY_COLS} FROM {LIST_FROM_TEXT} WHERE {wh}{LIST_TEXT} \
                  ORDER BY p.updated_at DESC, p.id DESC LIMIT ?"
             );
             let lines = plan(&c, &sql);
@@ -661,14 +674,16 @@ mod plans {
                     .any(|l| l == "SCAN posts_fts VIRTUAL TABLE INDEX 0:M2"),
                 "{wh}: MATCH reads the index:\n{all}"
             );
-            // By primary key from the hits, or (with `status`) along `posts_admin` in list
-            // order with the hits as a filter: both read posts through an index.
+            // Always from the hits, then each post by primary key: whatever else filters.
             assert!(
                 lines
                     .iter()
-                    .any(|l| l == "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)"
-                        || l.starts_with("SEARCH p USING INDEX posts_admin")),
-                "{wh}: posts through an index:\n{all}"
+                    .any(|l| l == "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)"),
+                "{wh}: posts by primary key from the hits:\n{all}"
+            );
+            assert!(
+                !lines.iter().any(|l| l.contains("posts_admin")),
+                "{wh}: never walks posts_admin:\n{all}"
             );
             assert!(
                 !lines
@@ -679,42 +694,74 @@ mod plans {
         }
     }
 
-    /// What one admin search reads on the 2,000-post site of `db()`, in SQLite VM steps (they
-    /// follow D1's rows read, like the reader's tests). Every post has the word `common` in its
-    /// body, every 100th `dalat` in its title. Measured: 1,439 steps for the 20 rare hits, 98,481 for
-    /// 2,000 hits (about 49 per hit: the cost follows the hits, not the posts), 19 for none. Printed
-    /// with `--nocapture`; the bounds sit just above, so a plan that gets dearer fails here.
+    /// What one admin search reads on a 15,000-post site (14,700 published), in SQLite VM steps
+    /// (they follow D1's rows read, like the reader's tests). Every post has the word `common`
+    /// in its body, every 100th (id 1, 101, ...) `dalat` in its title. Printed with `--nocapture`; the bounds sit
+    /// just above the measured values (7,075 to 7,677 for 150 hits; 660,475 and 671,616 for 14,700
+    /// to 15,000 hits, about 45 per hit; 14 for none). Cost follows the hits, not the posts or the
+    /// filters: a status filter used to walk `posts_admin` instead (132,715 for a 150-hit word).
     #[test]
     fn list_search_reads_a_bounded_number_of_rows() {
         use rusqlite::{params_from_iter, types::Value};
         let c = db();
         c.execute_batch(
-            "INSERT INTO posts_fts (rowid, title, body) \
-             SELECT id, CASE WHEN id % 100 = 0 THEN 'dalat ' || id ELSE 'note ' || id END, \
+            "WITH RECURSIVE n(i) AS (SELECT 2001 UNION ALL SELECT i + 1 FROM n WHERE i < 15000) \
+             INSERT INTO posts (kind, translation_group, lang, slug, status, published_at, \
+             author_id, title, markdown, html, created_at, updated_at) \
+             SELECT 'post', i, 'en', 's' || i, CASE WHEN i % 50 = 0 THEN 'draft' ELSE 'published' END, \
+             i * 1000, 1, 't', 'm', 'h', i, i FROM n; \
+             INSERT INTO posts_fts (rowid, title, body) \
+             SELECT id, CASE WHEN id % 100 = 1 THEN 'dalat ' || id ELSE 'note ' || id END, \
                'common words of post ' || id FROM posts;",
         )
         .unwrap();
-        let sql = format!(
-            "SELECT {SUMMARY_COLS} FROM posts p WHERE {LIST_TEXT} \
-             ORDER BY p.updated_at DESC, p.id DESC LIMIT ?"
-        );
-        let run = |fts: &str, limit: i64| -> (usize, i32) {
+        let run = |wh: &str, extra: &[&str], fts: &str| -> (usize, i32) {
+            let sql = format!(
+                "SELECT {SUMMARY_COLS} FROM {LIST_FROM_TEXT} WHERE {wh}{LIST_TEXT} \
+                 ORDER BY p.updated_at DESC, p.id DESC LIMIT ?"
+            );
+            let mut args: Vec<Value> = extra.iter().map(|e| Value::Text((*e).into())).collect();
+            args.extend([Value::Text(fts.into()), Value::Integer(21)]);
             let mut st = c.prepare(&sql).unwrap();
             let n = st
-                .query_map(
-                    params_from_iter([Value::Text(fts.into()), Value::Integer(limit)].iter()),
-                    |_| Ok(()),
-                )
+                .query_map(params_from_iter(args.iter()), |_| Ok(()))
                 .unwrap()
                 .count();
             (n, st.get_status(rusqlite::StatementStatus::VmStep))
         };
-        for (name, fts, max_steps) in [
-            ("rare word, 20 hits", "\"dalat\"*", 1_600),
-            ("word in every post, one page of 21", "\"common\"*", 110_000),
-            ("no hit", "\"zzz\"*", 100),
+        for (name, wh, extra, fts, max_steps) in [
+            ("rare word, 150 hits", "", &[][..], "\"dalat\"*", 7_500),
+            (
+                "rare word, published only",
+                "p.status = ? AND ",
+                &["published"][..],
+                "\"dalat\"*",
+                7_800,
+            ),
+            (
+                "rare word, post kind and published",
+                "p.kind = ? AND p.status = ? AND ",
+                &["post", "published"][..],
+                "\"dalat\"*",
+                8_000,
+            ),
+            ("word in every post", "", &[][..], "\"common\"*", 680_000),
+            (
+                "word in every post, published only",
+                "p.status = ? AND ",
+                &["published"][..],
+                "\"common\"*",
+                690_000,
+            ),
+            (
+                "no hit, published only",
+                "p.status = ? AND ",
+                &["published"][..],
+                "\"zzz\"*",
+                100,
+            ),
         ] {
-            let (n, steps) = run(fts, 21);
+            let (n, steps) = run(wh, extra, fts);
             println!("{name}: {n} rows listed, {steps} steps");
             assert!(steps < max_steps, "{name}: {steps} steps");
         }

@@ -17,10 +17,13 @@ The posts list API takes `q`, and the admin's Posts and Pages screens search wit
   screen), so the shell budget rose to 24 KiB (`scripts/admin-build` says the numbers). Phones show a
   search key that opens the field across the header, so the title stays readable.
 - Cost of short prefixes: one or two letters start ~1,100 words on a 15k-post site (~700 ms). Typing
-  asks from two characters (one only on Enter) and the API note says so. An FTS5 `prefix = '2 3'`
+  asks from three characters (one or two only on Enter, which covers Vietnamese's many two-letter words) and the API note says so. An FTS5 `prefix = '2 3'`
   index cut two letters to 27 ms in a drill but grew the index 71% (22.7 to 38.9 MB) and needs a
   migration that rebuilds the reader's index: a separate change with its own migration drill.
-- Rows read, measured on the 2,000-post site of `reader_sql::plans::db()` as SQLite VM steps (which
-  follow D1's rows read; test `list_search_reads_a_bounded_number_of_rows`): 1,439 for a word in 20
-  posts, 98,481 for a word in all 2,000 (one page of 21), 19 for no hit. The cost follows the hits,
-  about 49 steps each, not the size of the site; a word in every post is the worst case.
+- Rows read, measured on 15,000 posts (14,700 published) as SQLite VM steps, which follow D1's rows
+  read (test `list_search_reads_a_bounded_number_of_rows`): a word in 150 posts 7,075 (7,376 with
+  `status=published`, 7,677 with kind and status); a word in every post 660,475 (671,616 with
+  `status`), about 45 per hit; no hit 14. The listing starts from the FTS hits (`posts_fts CROSS JOIN
+  posts p`, as the reader's search does), because with a status filter and no ANALYZE statistics
+  (D1 has none) SQLite walked `posts_admin` over every post of that status: 132,715 steps for the
+  150-hit word. Cost follows the hits, not the posts or the filters.

@@ -27,9 +27,10 @@ const STRIP = 3;
 export const Q_MAX = 100;
 /** Typing waits this long before it asks again. */
 const DEBOUNCE_MS = 300;
-/** Typing asks only from this many characters: one letter expands to every word it starts
- * (~700 ms at 15k posts), so a single character is searched on Enter only. */
-const MIN_TYPED = 2;
+/** Typing asks only from this many characters: one or two letters expand to every word they
+ * start (near a second at 15k posts), so they are searched on Enter only (Vietnamese has many
+ * two-letter words). */
+const MIN_TYPED = 3;
 /** Below this width the header shows a search key that opens the field across it (the CSS
  * breakpoint of `.q-toggle`). */
 const NARROW = "(max-width: 599px)";
