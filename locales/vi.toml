@@ -392,7 +392,8 @@ status_unchanged = "không đổi"
 [cli.plan]
 detected = "Gói Cloudflare: {plan}, đọc từ tài khoản của bạn"
 kept_manual = "Gói Cloudflare: {detected}, đọc từ tài khoản của bạn. Trang vẫn dùng gói {plan}, như bạn đã chọn trong trang quản trị"
-failed = "Cảnh báo: không đọc được gói Cloudflare của bạn ({error}). Trang giữ gói hiện tại: {plan}. Hãy cho token quyền Account | Billing | Read rồi chạy lại, hoặc chọn gói trong trang quản trị, mục Cài đặt."
+unknown = "Gói Cloudflare: không nhận ra được ({reason}). Trang dùng giới hạn của gói {plan}. Hãy chọn gói trong trang quản trị, mục Cài đặt, hoặc thêm quyền tuỳ chọn Account | Billing | Read cho token rồi chạy lại để blog tự biết."
+seen_ids = "Có các gói đăng ký nhưng chưa nhận ra (mã rate plan): {ids}"
 store_failed = "Cảnh báo: không lưu được gói Cloudflare ({error}). Trang giữ gói hiện tại: {plan}."
 
 [cli.deploy]
@@ -675,7 +676,7 @@ not_usable = "Không dùng được các tham số này: {arg}."
 hint = "Chạy `blog --help` để xem những gì được phép."
 
 [cli.call]
-subscriptions_list = "đọc xem tài khoản đang dùng gói Workers nào"
+subscriptions_list = "tuỳ chọn: biết tài khoản đang dùng gói Workers nào, để giới hạn của trang khớp với gói"
 user_token_verify = "kiểm tra token"
 account_token_verify = "kiểm tra token của tài khoản"
 accounts_list = "liệt kê các tài khoản mà token thấy được"

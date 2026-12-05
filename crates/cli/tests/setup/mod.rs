@@ -265,10 +265,10 @@ fn fresh_setup_writes_what_the_worker_reads_and_keeps_secrets_out_of_files() {
         setting(&fake, "setup_code_expires_at").unwrap(),
         (NOW + 24 * 3600 * 1000).to_string()
     );
-    // put_setting bumps the content version: origin, Turnstile key, site language, and the
-    // detected plan and the plan.
+    // put_setting bumps the content version: origin, Turnstile key and site language. The plan
+    // is not detected here (no subscriptions), so none is stored.
     let v = fake.sql("db-1", "SELECT content_version FROM site WHERE id = 1");
-    assert_eq!(v[0]["content_version"], 6);
+    assert_eq!(v[0]["content_version"], 4);
     // The Worker's create_first_owner guard accepts this code now, and not after expiry.
     let guard = |now: i64| {
         fake.sql(
@@ -1463,9 +1463,18 @@ fn workers_paid() -> Value {
     json!({"state": "Paid", "rate_plan": {"id": "workers_paid", "public_name": "Workers Paid"}})
 }
 
+fn workers_free() -> Value {
+    json!({"state": "Provisioned", "rate_plan": {"id": "workers_free", "public_name": "Workers Free"}})
+}
+
 #[test]
-fn a_free_account_is_stored_as_free() {
-    let (fake, _dir, r) = fresh();
+fn a_known_free_subscription_is_stored_as_free() {
+    let mut st = site(ALL);
+    st.subscriptions.push(workers_free());
+    let fake = Fake::start(st);
+    let dir = TempDir::new();
+    let r = run(&fake, &dir, &Options::default());
+    ok(&r);
     assert!(r.out.contains("Cloudflare plan: free"), "{}", r.out);
     assert_eq!(
         setting(&fake, "cloudflare_plan").as_deref(),
@@ -1475,6 +1484,28 @@ fn a_free_account_is_stored_as_free() {
         setting(&fake, "cloudflare_plan_detected").as_deref(),
         Some("\"free\"")
     );
+}
+
+#[test]
+fn an_empty_list_or_an_unknown_shape_is_not_a_guess() {
+    // Empty: nothing stored, one plain line, the free limits.
+    let (fake, _dir, r) = fresh();
+    assert!(r.out.contains("could not be detected"), "{}", r.out);
+    assert!(r.out.contains("free limits"), "{}", r.out);
+    assert!(!r.out.contains("not recognised"), "{}", r.out);
+    assert_eq!(setting(&fake, "cloudflare_plan"), None);
+    assert_eq!(setting(&fake, "cloudflare_plan_detected"), None);
+    // A shape we do not know: the same, and the rate plan ids it saw are printed.
+    let mut st = site(ALL);
+    st.subscriptions
+        .push(json!({"state": "Paid", "rate_plan": {"id": "workers_standard"}}));
+    let fake = Fake::start(st);
+    let dir = TempDir::new();
+    let r = run(&fake, &dir, &Options::default());
+    ok(&r);
+    assert!(r.out.contains("not recognised"), "{}", r.out);
+    assert!(r.out.contains("workers_standard"), "{}", r.out);
+    assert_eq!(setting(&fake, "cloudflare_plan"), None);
 }
 
 #[test]
@@ -1512,6 +1543,7 @@ fn an_account_that_dropped_to_free_cannot_keep_paid() {
     let dir = TempDir::new();
     ok(&run(&fake, &dir, &Options::default()));
     fake.state().subscriptions.clear();
+    fake.state().subscriptions.push(workers_free());
     ok(&run(&fake, &dir, &Options::default()));
     assert_eq!(
         setting(&fake, "cloudflare_plan").as_deref(),
@@ -1524,7 +1556,7 @@ fn an_account_that_dropped_to_free_cannot_keep_paid() {
 }
 
 #[test]
-fn a_failed_plan_read_warns_and_keeps_the_plan() {
+fn a_token_without_billing_says_so_and_keeps_the_plan() {
     let no_billing: Vec<&'static str> = ALL
         .iter()
         .copied()
@@ -1536,12 +1568,10 @@ fn a_failed_plan_read_warns_and_keeps_the_plan() {
     let dir = TempDir::new();
     let r = run(&fake, &dir, &Options::default());
     ok(&r);
-    assert!(
-        r.out.contains("could not read your Cloudflare plan"),
-        "{}",
-        r.out
-    );
-    assert!(r.out.contains("current plan: free"), "{}", r.out);
+    assert!(r.out.contains("could not be detected"), "{}", r.out);
+    assert!(r.out.contains("the token cannot read billing"), "{}", r.out);
+    assert!(r.out.contains("Account | Billing | Read"), "{}", r.out);
+    assert!(r.out.contains("free limits"), "{}", r.out);
     assert_eq!(setting(&fake, "cloudflare_plan"), None);
     assert_eq!(setting(&fake, "cloudflare_plan_detected"), None);
 }

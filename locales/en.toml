@@ -410,7 +410,8 @@ status_unchanged = "unchanged"
 [cli.plan]
 detected = "Cloudflare plan: {plan}, read from your account"
 kept_manual = "Cloudflare plan: {detected}, read from your account. The site stays on {plan}, as set in the admin"
-failed = "Warning: could not read your Cloudflare plan ({error}). The site keeps its current plan: {plan}. Give the token the Account | Billing | Read permission and run this again, or choose the plan in the admin under Settings."
+unknown = "Cloudflare plan: could not be detected ({reason}). The site uses the {plan} limits. Choose the plan in the admin under Settings, or add the optional Account | Billing | Read permission to the token and run this again so blog can tell."
+seen_ids = "Subscriptions seen but not recognised (rate plan ids): {ids}"
 store_failed = "Warning: could not save the Cloudflare plan ({error}). The site keeps its current plan: {plan}."
 
 [cli.deploy]
@@ -696,7 +697,7 @@ not_usable = "These arguments cannot be used: {arg}."
 hint = "Run `blog --help` to see what is allowed."
 
 [cli.call]
-subscriptions_list = "read which Workers plan the account is on"
+subscriptions_list = "optional: tell which Workers plan the account is on, so the site's limits match it"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "verify the token"
 account_token_verify = "verify an account-owned token"

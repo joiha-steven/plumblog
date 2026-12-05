@@ -27,15 +27,27 @@ bills. The paid daily figures are those allowances over 30 days, so a site that 
 never pays more than the plan's base price. A paid site that wants more raises the settings.
 
 The plan is the setting `cloudflare_plan` (`free` or `paid`; no row is free, the safe side).
-`blog setup` and `blog deploy` read the account's subscriptions (`GET /accounts/{id}/subscriptions`,
-token permission Account | Billing | Read) and store the answer as `cloudflare_plan_detected`,
-which only the CLI writes. Detection says free when no paid subscription names Workers, paid when
-one does. On a first sighting, or when the account moved up, `cloudflare_plan` follows it. An
-account detected as free forces `free`, and the API refuses `paid` while it says so. A paid account
-may stay on free on purpose; a rerun keeps that and says so. If the read fails (no permission,
-network, an answer that is not a list) the run logs it in its output, keeps the stored plan and
-prints a plain warning; it never stops. `blog deploy` declares the rate limit bindings from the
-plan it just read; `blog theme push` uses the stored one.
+While the plan is unknown the site uses the free table: safe and cheap. `blog setup` and
+`blog deploy` try to read the account's subscriptions (`GET /accounts/{id}/subscriptions`) and
+store the answer as `cloudflare_plan_detected`, which only the CLI writes.
+
+Not knowing is the normal case. The reading needs a token permission the usual deploy token does
+not have (Account | Billing | Read; without it the API answers 10000 "Authentication error"), and
+nothing else the token can read shows the plan (`workers/account-settings` and `accounts/{id}`
+say `standard` for free and paid alike, checked on the paid demo account). So the permission is
+optional in `blog guide token`, with one line on why, and a run that cannot tell prints one plain
+line (why, that the free limits apply, and how to enable detection) and goes on. Nothing is
+stored, and `cloudflare_plan` stays as it is.
+
+Detection never guesses. Only a known shape counts: an active (Paid or Provisioned)
+subscription whose rate plan id starts with `workers` and names `paid` (paid) or `free` (free).
+An empty list, other products, a Workers-looking id with neither word, an inactive subscription
+or two different answers all mean unknown, and the run prints the rate plan ids it saw so the
+match can be tightened. When the answer is known: free forces `free` and the API refuses `paid`
+while it stands; paid is taken on a first sighting or when the account moved up, after which the
+owner may stay lower on purpose (a rerun keeps that and says so). A failed save of the answer is
+a warning. `blog deploy` declares the rate limit bindings from the plan it just resolved;
+`blog theme push` uses the stored one.
 
 Only an owner session may set `cloudflare_plan` (it raises limits, like `write_daily_rows`).
 
@@ -47,12 +59,13 @@ Route tables keep the largest body cap any plan takes, since they are fixed befo
 known; the Worker narrows media routes to the plan before it reads the body. The API reference and
 `blog guide api` state the free plan's caps and ranges, which every site shares.
 
-Not verified: Cloudflare does not document how a Workers Paid subscription appears in that list
-(the documented rate plan ids are zone plans), so detection matches "workers" in the rate plan's
-id or public name, on a subscription that is Paid or Provisioned. It is tested against the CLI's
-fake API only; there is no free account to try (issue #347). The paid demo account is the first
-real check. A paid account missed by that match is detected as free, and the owner then cannot
-choose paid in the admin.
+Known gap: what a real Workers Paid (or Free) subscription looks like in that list is not
+documented and not verified, because a Billing-scoped token was not available. The known shapes
+above are an informed guess that is tested against the CLI's fake API only (auth error, empty
+list, unknown shape, known paid and free shapes); the "unknown" fallback is what makes a wrong
+guess harmless. There is no free account to try either (issue #347).
+
+Until the admin shows it, an owner whose plan is unknown picks it by API (`PUT /api/v1/settings/cloudflare_plan`).
 
 The admin (a "Cloudflare plan" option showing what each plan changes, the usage bars, the
 anonymity note) follows in the next PR.

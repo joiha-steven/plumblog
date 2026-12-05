@@ -19,34 +19,59 @@ pub(crate) struct Seen {
     stored_detected: Option<Plan>,
 }
 
-/// The plan a subscription list means: paid when a subscription that is paid for (or already
-/// provisioned) names Workers, free when the list holds none. The rate plan ids the API
-/// documents are zone plans, so the Workers one is found by name: its id or public name says
-/// "workers", and a free entry, if one is ever listed, does not count.
-#[must_use]
-pub(crate) fn plan_of(subscriptions: &Value) -> Option<Plan> {
-    let list = subscriptions.as_array()?;
-    let paid = list.iter().any(|s| {
-        let state = s.get("state").and_then(Value::as_str).unwrap_or_default();
-        let plan = s.get("rate_plan");
-        let said = |k: &str| {
-            plan.and_then(|p| p.get(k))
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_ascii_lowercase()
-        };
-        let (id, name) = (said("id"), said("public_name"));
-        matches!(state, "Paid" | "Provisioned")
-            && (id.contains("workers") || name.contains("workers"))
-            && !id.contains("free")
-            && !name.contains("free")
-    });
-    Some(if paid { Plan::Paid } else { Plan::Free })
+/// What a subscription list says about the plan.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Said {
+    Plan(Plan),
+    /// Not a shape we know. `ids` are the rate plan ids that were listed, kept so the match can
+    /// be tightened once a real account shows what its subscription looks like.
+    Unknown {
+        ids: Vec<String>,
+    },
 }
 
-fn detect(run: &Run) -> Result<Plan, ApiError> {
+/// The plan a subscription list means. Only a known shape counts: an active (Paid or
+/// Provisioned) subscription whose rate plan id starts with `workers` and names `paid` is paid,
+/// one that names `free` is free. A list with nothing like that (empty, other products, ids we
+/// have never seen) says nothing: Cloudflare documents no Workers entry, and a guess would
+/// either lock a paid owner out of paid or hand a free account paid limits.
+#[must_use]
+pub(crate) fn plan_of(subscriptions: &Value) -> Said {
+    let list = subscriptions.as_array().map_or(&[][..], Vec::as_slice);
+    let mut ids = Vec::new();
+    let mut found: Option<Plan> = None;
+    for s in list {
+        let state = s.get("state").and_then(Value::as_str).unwrap_or_default();
+        let id = s
+            .get("rate_plan")
+            .and_then(|p| p.get("id"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !id.is_empty() {
+            ids.push(id.clone());
+        }
+        if !matches!(state, "Paid" | "Provisioned") || !id.starts_with("workers") {
+            continue;
+        }
+        let said = match (id.contains("paid"), id.contains("free")) {
+            (true, false) => Plan::Paid,
+            (false, true) => Plan::Free,
+            _ => continue,
+        };
+        // Two different answers are no answer.
+        if found.is_some_and(|f| f != said) {
+            return Said::Unknown { ids };
+        }
+        found = Some(said);
+    }
+    found.map_or(Said::Unknown { ids }, Said::Plan)
+}
+
+/// `Ok(Said)` when the account answered, `Err` when it did not (no permission, network).
+fn detect(run: &Run) -> Result<Said, ApiError> {
     let v = run.client.call(&Call::new(Endpoint::SubscriptionsList))?;
-    plan_of(&v).ok_or_else(|| d1::malformed("the subscription list is not a list".into()))
+    Ok(plan_of(&v))
 }
 
 fn stored(db: &Database) -> (Option<Plan>, Option<Plan>) {
@@ -86,7 +111,7 @@ pub(crate) fn see(run: &mut Run, db: &Database) -> Seen {
         stored_detected,
     };
     match detect(run) {
-        Ok(d) => {
+        Ok(Said::Plan(d)) => {
             seen.detected = Some(d);
             seen.plan = match d {
                 Plan::Free => Plan::Free,
@@ -108,15 +133,35 @@ pub(crate) fn see(run: &mut Run, db: &Database) -> Seen {
                 );
             }
         }
+        // Not knowing is the normal case (the usual deploy token cannot read billing). The
+        // stored plan stays, free while none is stored; the owner picks in the admin.
+        Ok(Said::Unknown { ids }) => {
+            unknown(run, "no known Workers subscription", current);
+            if !ids.is_empty() {
+                run.line(key!("cli.plan.seen_ids"), &[("ids", ids.join(", "))]);
+            }
+        }
         Err(e) => {
-            let error = e.message(run.cx.text);
-            run.line(
-                key!("cli.plan.failed"),
-                &[("error", error), ("plan", current.as_str().to_owned())],
-            );
+            // The usual token has no billing scope: say that plainly, not the API's long text.
+            let reason = if matches!(e.status, Some(401 | 403)) {
+                "the token cannot read billing".to_owned()
+            } else {
+                e.message(run.cx.text)
+            };
+            unknown(run, &reason, current);
         }
     }
     seen
+}
+
+fn unknown(run: &mut Run, reason: &str, plan: Plan) {
+    run.line(
+        key!("cli.plan.unknown"),
+        &[
+            ("reason", reason.to_owned()),
+            ("plan", plan.as_str().to_owned()),
+        ],
+    );
 }
 
 /// Stores what [`see`] decided, once the settings table exists. Only a successful read writes
@@ -153,46 +198,47 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn sub(id: &str, name: &str, state: &str) -> Value {
-        json!({"state": state, "rate_plan": {"id": id, "public_name": name}})
+    fn sub(id: &str, state: &str) -> Value {
+        json!({"state": state, "rate_plan": {"id": id, "public_name": "x"}})
+    }
+
+    fn unknown_ids(v: &Value) -> Vec<String> {
+        match plan_of(v) {
+            Said::Unknown { ids } => ids,
+            Said::Plan(p) => panic!("expected unknown, got {p:?}"),
+        }
     }
 
     #[test]
-    fn a_paid_workers_subscription_is_paid() {
-        let l = json!([
-            sub("pro", "Pro Website", "Paid"),
-            sub("workers_paid", "Workers Paid", "Paid")
-        ]);
-        assert_eq!(plan_of(&l), Some(Plan::Paid));
+    fn a_known_active_shape_is_paid_or_free() {
+        let paid = json!([sub("pro", "Paid"), sub("workers_paid", "Paid")]);
+        assert_eq!(plan_of(&paid), Said::Plan(Plan::Paid));
+        let free = json!([sub("workers_free", "Provisioned")]);
+        assert_eq!(plan_of(&free), Said::Plan(Plan::Free));
     }
 
     #[test]
-    fn no_workers_subscription_is_free() {
-        assert_eq!(plan_of(&json!([])), Some(Plan::Free));
+    fn anything_else_is_unknown_and_keeps_the_ids_it_saw() {
+        assert!(unknown_ids(&json!([])).is_empty());
+        assert_eq!(unknown_ids(&json!([sub("pro", "Paid")])), ["pro"]);
+        // A Workers-looking id that names neither word is not guessed at.
         assert_eq!(
-            plan_of(&json!([sub("pro", "Pro Website", "Paid")])),
-            Some(Plan::Free)
+            unknown_ids(&json!([sub("workers_standard", "Paid")])),
+            ["workers_standard"]
         );
-    }
-
-    #[test]
-    fn a_workers_subscription_that_is_not_paying_is_free() {
+        // A known id that is not active.
         for state in ["Cancelled", "Expired", "Failed", "AwaitingPayment", "Trial"] {
             assert_eq!(
-                plan_of(&json!([sub("x", "Workers Paid", state)])),
-                Some(Plan::Free),
+                unknown_ids(&json!([sub("workers_paid", state)])),
+                ["workers_paid"],
                 "{state}"
             );
         }
-        assert_eq!(
-            plan_of(&json!([sub("workers_free", "Workers Free", "Paid")])),
-            Some(Plan::Free)
-        );
-    }
-
-    #[test]
-    fn something_that_is_not_a_list_is_no_answer() {
-        assert_eq!(plan_of(&json!({"a": 1})), None);
-        assert_eq!(plan_of(&Value::Null), None);
+        // Two different answers.
+        let both = json!([sub("workers_paid", "Paid"), sub("workers_free", "Paid")]);
+        assert_eq!(unknown_ids(&both).len(), 2);
+        // Not a list at all.
+        assert!(unknown_ids(&json!({"a": 1})).is_empty());
+        assert!(unknown_ids(&Value::Null).is_empty());
     }
 }
