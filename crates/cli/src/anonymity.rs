@@ -53,7 +53,10 @@ pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
             }
         }));
     match run.client.call(&logs) {
-        Ok(_) => run.line(key!("cli.deploy.anonymity_logs_off"), &[]),
+        Ok(v) => {
+            run.line(key!("cli.deploy.anonymity_logs_off"), &[]);
+            tail_warning(run, &v);
+        }
         Err(e) => failed |= step_failed(run, &e),
     }
     let origin = site.origin.clone();
@@ -87,6 +90,25 @@ pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
         ));
     }
     Ok(())
+}
+
+/// Tail Workers still receive every log line; they are the owner's to keep or remove, so a
+/// warning, read from the reply already in hand.
+fn tail_warning(run: &mut Run, settings: &Value) {
+    let names: Vec<String> = settings
+        .get("tail_consumers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.get("service").and_then(Value::as_str))
+        .map(crate::setup::printable)
+        .collect();
+    if !names.is_empty() {
+        run.line(
+            key!("cli.deploy.anonymity_tail_consumers"),
+            &[("services", names.join(", "))],
+        );
+    }
 }
 
 fn step_failed(run: &mut Run, e: &ApiError) -> bool {

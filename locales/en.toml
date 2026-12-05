@@ -446,6 +446,7 @@ log_failed = "Note: the deploy could not be written to the site's system log: {e
 done = "Deployed version {version} to {origin}."
 markers_failed = "Could not update which plugins the site marks as on ({error}). Until this command runs again, a plugin may stay off, or one switched off may keep running."
 anonymity_logs_off = "Anonymity mode: Workers Logs and Logpush are off for this Worker."
+anonymity_tail_consumers = "Warning: logs still go to these tail Workers: {services}. Remove them in Cloudflare if you don't want that."
 anonymity_workers_dev_off = "Anonymity mode: the workers.dev address and its preview URLs are off; the site answers only at {origin}."
 anonymity_no_domain = "Anonymity mode: the site is still reachable at its workers.dev address, because it has no custom domain. Add one with blog setup --domain <host>, then run blog deploy again."
 anonymity_domain_pending = "Anonymity mode: the workers.dev address stays on, because {origin} has not passed its check yet. Run blog deploy again once {origin} serves the site."

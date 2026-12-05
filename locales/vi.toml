@@ -428,6 +428,7 @@ log_failed = "Lưu ý: không ghi được lần đưa lên này vào nhật ký
 done = "Đã đưa phiên bản {version} lên {origin}."
 markers_failed = "Chưa cập nhật được danh sách tiện ích trang đánh dấu là bật ({error}). Cho tới khi lệnh này chạy lại, một tiện ích có thể vẫn tắt, hoặc một tiện ích đã tắt có thể vẫn chạy."
 anonymity_logs_off = "Chế độ ẩn danh: Workers Logs và Logpush của Worker này đã tắt."
+anonymity_tail_consumers = "Cảnh báo: log vẫn được gửi tới các tail Worker này: {services}. Hãy gỡ chúng trong Cloudflare nếu bạn không muốn vậy."
 anonymity_workers_dev_off = "Chế độ ẩn danh: địa chỉ workers.dev và các URL xem trước của nó đã tắt; trang chỉ trả lời ở {origin}."
 anonymity_no_domain = "Chế độ ẩn danh: trang vẫn vào được qua địa chỉ workers.dev, vì trang chưa có tên miền riêng. Hãy thêm bằng blog setup --domain <host>, rồi chạy lại blog deploy."
 anonymity_domain_pending = "Chế độ ẩn danh: địa chỉ workers.dev vẫn bật, vì {origin} chưa qua lần kiểm. Hãy chạy lại blog deploy khi {origin} đã chạy được trang."

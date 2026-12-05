@@ -122,7 +122,8 @@ the switch.
   (`PATCH .../workers/scripts/{script}/script-settings` `{"logpush": false, "observability":
   {"enabled": false, "logs": {"enabled": false, "invocation_logs": false}, "traces": {"enabled": false}}}`:
   the reference lists `observability.enabled` and `observability.logs.enabled` as separate switches, so
-  both go off; script settings, not part of a version), and workers.dev with its preview URLs
+  both go off; script settings, not part of a version; tail consumers named in its reply
+  (`result.tail_consumers`) still get the logs, so a warning names them and they stay), and workers.dev with its preview URLs
   off (`POST .../subdomain` `{"enabled": false, "previews_enabled": false}`) only once the custom domain
   has served a version: with no domain, or one not yet serving, workers.dev stays on and a line says
   why. Every step is tried; a failed one prints a line and the command exits `deploy.anonymity_incomplete`

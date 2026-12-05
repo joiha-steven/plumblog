@@ -13,6 +13,36 @@ use serde_json::{Value, json};
 const LOGS_OFF: &str = "Anonymity mode: Workers Logs and Logpush are off for this Worker.";
 const DEV_OFF: &str = "Anonymity mode: the workers.dev address and its preview URLs are off; the site answers only at https://blog.example.com.";
 
+#[test]
+fn tail_consumers_are_warned_about_and_left_alone() {
+    const TAIL: &str = "Warning: logs still go to these tail Workers:";
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    mode_on(&fake);
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(!r.out.contains(TAIL), "{}", r.out);
+    let consumers = vec![
+        json!({"service": "log-sink"}),
+        json!({"service": "audit", "environment": "production"}),
+    ];
+    fake.state()
+        .scripts
+        .get_mut("plumblog")
+        .unwrap()
+        .tail_consumers
+        .clone_from(&consumers);
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(
+        r.out.contains(
+            "Warning: logs still go to these tail Workers: log-sink, audit. Remove them in Cloudflare if you don't want that."
+        ),
+        "{}",
+        r.out
+    );
+    assert_eq!(fake.state().scripts["plumblog"].tail_consumers, consumers);
+}
+
 /// Turns the mode on in the site's D1, as `PUT /api/v1/settings/anonymity` stores it.
 fn mode_on(fake: &Fake) {
     fake.exec(

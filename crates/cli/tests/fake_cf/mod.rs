@@ -96,6 +96,8 @@ pub struct Script {
     /// Workers Logs and Logpush as last set by `PATCH .../script-settings`; `None`: never set.
     pub observability: Option<bool>,
     pub logpush: Option<bool>,
+    /// Tail Workers that receive this script's logs, as `{service, ...}` objects.
+    pub tail_consumers: Vec<Value>,
 }
 
 /// A Worker version as uploaded: its metadata part and module part names.
@@ -1489,7 +1491,8 @@ fn script_switches(st: &mut State, req: &Recorded, name: &str, op: &str) -> (u16
                 script.observability = Some(o);
             }
             ok(
-                &json!({"logpush": script.logpush, "observability": {"enabled": script.observability}}),
+                &json!({"logpush": script.logpush, "observability": {"enabled": script.observability},
+                       "tail_consumers": script.tail_consumers}),
             )
         }
         _ => err(405, 10000, "method not allowed"),
