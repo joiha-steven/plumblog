@@ -50,7 +50,7 @@ pub const SITE_ICON_KEY: &str = "site_icon";
 /// Default social card image (same URL forms), used by pages without a cover.
 pub const SITE_IMAGE_KEY: &str = "site_image";
 
-const DEFAULT_LANG: &str = "en";
+pub(crate) const DEFAULT_LANG: &str = "en";
 const DEFAULT_PER_PAGE: usize = 10;
 const MAX_PER_PAGE: usize = 50;
 

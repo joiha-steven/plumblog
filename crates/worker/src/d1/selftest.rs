@@ -12,12 +12,17 @@ use plumblog_store::{
 };
 
 use super::post_save::Old;
-use super::{D1Store, Failure, bound, guard, text};
+use super::{D1Store, Failure, SlugProbe, bound, guard, text};
 
 pub const CASES: &[&str] = &[
     "d1_guard_aborts_whole_batch",
     "d1_stale_save_writes_nothing",
     "d1_stale_version_writes_nothing",
+    "d1_slug_taken_while_off_writes_nothing",
+    "d1_slug_settings_guards",
+    "d1_slug_write_overtaken_by_a_switch",
+    "d1_slug_guard_cause_is_asked_again",
+    "d1_slug_guards_read_a_bounded_number_of_rows",
     "d1_last_owner_guard_in_batch",
     "d1_last_passkey_guard_in_batch",
     "d1_render_options_is_one_statement",
@@ -33,6 +38,11 @@ pub async fn run(name: &str, db: &D1Store) -> Option<Result<(), String>> {
         "d1_guard_aborts_whole_batch" => guard_aborts_whole_batch(db).await,
         "d1_stale_save_writes_nothing" => stale_save_writes_nothing(db).await,
         "d1_stale_version_writes_nothing" => stale_version_writes_nothing(db).await,
+        "d1_slug_taken_while_off_writes_nothing" => slug_taken_while_off_writes_nothing(db).await,
+        "d1_slug_settings_guards" => slug_settings_guards(db).await,
+        "d1_slug_write_overtaken_by_a_switch" => slug_write_overtaken_by_a_switch(db).await,
+        "d1_slug_guard_cause_is_asked_again" => slug_guard_cause_is_asked_again(db).await,
+        "d1_slug_guards_read_a_bounded_number_of_rows" => slug_guard_rows_read(db).await,
         "d1_last_owner_guard_in_batch" => last_owner_guard_in_batch(db).await,
         "d1_last_passkey_guard_in_batch" => last_passkey_guard_in_batch(db).await,
         "d1_render_options_is_one_statement" => render_options_is_one_statement(db).await,
@@ -134,11 +144,13 @@ async fn stale_save_writes_nothing(db: &D1Store) -> Result<(), String> {
         status: PostStatus::Published,
         lang: "vi".to_owned(),
         slug: "before".to_owned(),
+        kind: "post".to_owned(),
+        group: id.0,
     };
     let mut next = live_post(author, "after");
     next.id = Some(id);
     next.expected_version = Some(1);
-    let out = db.update_post(&next, id, &stale, &[]).await;
+    let out = db.update_post(&next, id, &stale, &[], false).await;
     check(
         "a stale read fires the guard",
         matches!(out, Err(Failure::Guard)),
@@ -162,6 +174,368 @@ async fn stale_save_writes_nothing(db: &D1Store) -> Result<(), String> {
 }
 
 /// Only the version tells the read apart from the row: status, lang and slug still match.
+/// A refusal of `x` at slug, naming `holder`.
+fn names_holder(x: &plumblog_model::Error, holder: PostId) -> bool {
+    x.code == plumblog_model::ErrorCode::Conflict
+        && x.field.as_deref() == Some("slug")
+        && x.numbers.contains(&("post_id", holder.0))
+}
+
+/// Live posts at `slug`.
+async fn live_at(db: &D1Store, slug: &str) -> Result<i64, String> {
+    let e = |e: plumblog_model::Error| e.to_string();
+    let s = db
+        .stmt(
+            "selftest_live_at",
+            "SELECT COUNT(*) AS n FROM posts WHERE slug = ? AND status = 'published'",
+            &[text(slug)],
+        )
+        .map_err(e)?;
+    db.row(s)
+        .await
+        .map_err(e)?
+        .ok_or("no count")?
+        .int()
+        .map_err(e)
+}
+
+/// Issue #304: the API checks a slug, then writes; two requests can both pass the check. These
+/// calls skip the check (as the second of two racing requests does) and must still write
+/// nothing while multilang is off: an insert, a publish, a router-owned slug and a restore.
+async fn slug_taken_while_off_writes_nothing(db: &D1Store) -> Result<(), String> {
+    use plumblog_model::ErrorCode;
+    let e = |e: plumblog_model::Error| e.to_string();
+    let author = owner(db, "a").await?;
+    // Multilang is unset, so off.
+    let held = db
+        .save_post_queued(live_post(author, "dup"), &[])
+        .await
+        .map_err(e)?
+        .id;
+    let mut other = live_post(author, "dup");
+    "en".clone_into(&mut other.lang);
+    check(
+        "an insert at a taken slug is a Conflict at slug naming the holder",
+        db.save_post_queued(other.clone(), &[])
+            .await
+            .err()
+            .is_some_and(|x| names_holder(&x, held)),
+    )?;
+    check("the insert wrote nothing", live_at(db, "dup").await? == 1)?;
+    other.status = PostStatus::Draft;
+    other.published_at = None;
+    let draft = db.save_post_queued(other.clone(), &[]).await.map_err(e)?.id;
+    check("a draft holds no address", live_at(db, "dup").await? == 1)?;
+    other.id = Some(draft);
+    other.expected_version = Some(1);
+    other.status = PostStatus::Published;
+    other.published_at = Some(1_000);
+    check(
+        "publishing at a taken slug is a Conflict naming the holder",
+        db.save_post_queued(other, &[])
+            .await
+            .err()
+            .is_some_and(|x| names_holder(&x, held)),
+    )?;
+    check("the publish wrote nothing", live_at(db, "dup").await? == 1)?;
+    check(
+        "the holder is untouched",
+        db.get_post(held).await.map_err(e)?.version == 1,
+    )?;
+    check(
+        "a live post at a router-owned slug is refused at slug",
+        db.save_post_queued(live_post(author, "tag"), &[])
+            .await
+            .err()
+            .is_some_and(|x| {
+                x.code == ErrorCode::InvalidInput && x.field.as_deref() == Some("slug")
+            }),
+    )?;
+    check(
+        "nothing was written at /tag",
+        live_at(db, "tag").await? == 0,
+    )?;
+
+    // A restore: with multilang on two groups share the slug, then one is trashed and the
+    // site turned off, so restoring it takes the address again.
+    db.put_setting("multilang", "\"by_lang\"", 1)
+        .await
+        .map_err(e)?;
+    let mut fr = live_post(author, "dup");
+    "fr".clone_into(&mut fr.lang);
+    let second = db.save_post_queued(fr, &[]).await.map_err(e)?.id;
+    check(
+        "on, a second live post at the slug lands",
+        live_at(db, "dup").await? == 2,
+    )?;
+    db.trash_post(second, 3).await.map_err(e)?;
+    db.put_setting("multilang", "\"off\"", 4).await.map_err(e)?;
+    let probe = SlugProbe {
+        id: second.0,
+        group: second.0,
+        kind: "post",
+        slug: "dup",
+    };
+    check(
+        "restoring onto a taken slug is a Conflict naming the holder",
+        db.restore_post_queued(second, 5, None, &[], Some(probe))
+            .await
+            .err()
+            .is_some_and(|x| names_holder(&x, held)),
+    )?;
+    check(
+        "the post stays in the trash",
+        live_at(db, "dup").await? == 1,
+    )
+}
+
+/// Issue #304: a write of `multilang` or `site_lang` (a put or a delete) that leaves the site
+/// off may not leave two live posts at a slug or one at a router-owned slug, and a write that
+/// changes nothing is not checked.
+async fn slug_settings_guards(db: &D1Store) -> Result<(), String> {
+    use plumblog_model::ErrorCode;
+    let e = |e: plumblog_model::Error| e.to_string();
+    let clash = |r: Result<(), plumblog_model::Error>| {
+        r.err()
+            .is_some_and(|x| x.code == ErrorCode::MultilangSlugClash)
+    };
+    let author = owner(db, "a").await?;
+    db.put_setting("multilang", "\"by_lang\"", 1)
+        .await
+        .map_err(e)?;
+    let mut fr = live_post(author, "dup");
+    "fr".clone_into(&mut fr.lang);
+    db.save_post_queued(live_post(author, "dup"), &[])
+        .await
+        .map_err(e)?;
+    let second = db.save_post_queued(fr, &[]).await.map_err(e)?.id;
+    check(
+        "turning off over a shared slug is refused",
+        clash(db.put_setting("multilang", "\"off\"", 2).await),
+    )?;
+    check(
+        "deleting multilang over a shared slug is refused",
+        clash(db.delete_setting("multilang").await),
+    )?;
+    let mode = db.get_setting("multilang").await.map_err(e)?;
+    check(
+        "the refused writes left the setting",
+        mode.as_deref() == Some("\"by_lang\""),
+    )?;
+
+    db.trash_post(second, 3).await.map_err(e)?;
+    db.put_setting("multilang", "\"off\"", 4).await.map_err(e)?;
+    // An old clash (made by a write that skips the check), then the same value saved again.
+    db.restore_post_queued(second, 5, None, &[], None)
+        .await
+        .map_err(e)?;
+    check(
+        "the same value again is not checked",
+        db.put_setting("multilang", "\"off\"", 6).await.is_ok(),
+    )?;
+    // An unset main language is the default: saving the default changes nothing.
+    check(
+        "the default over an unset site_lang is not checked",
+        db.put_setting("site_lang", "\"en\"", 7).await.is_ok(),
+    )?;
+    check(
+        "deleting a main language that is the default is not checked",
+        db.delete_setting("site_lang").await.is_ok(),
+    )?;
+    check(
+        "deleting a setting that is not stored is not checked",
+        db.delete_setting("site_lang").await.is_ok(),
+    )?;
+    check(
+        "a changed main language over a clash is refused",
+        clash(db.put_setting("site_lang", "\"fr\"", 7).await),
+    )?;
+    check(
+        "deleting multilang over a clash while off turns nothing",
+        db.delete_setting("multilang").await.is_ok(),
+    )?;
+
+    // A router-owned slug is refused the same way.
+    db.trash_post(second, 8).await.map_err(e)?;
+    db.put_setting("multilang", "\"by_lang\"", 9)
+        .await
+        .map_err(e)?;
+    db.save_post_queued(live_post(author, "tag"), &[])
+        .await
+        .map_err(e)?;
+    check(
+        "turning off over a router-owned slug is refused",
+        clash(db.put_setting("multilang", "\"off\"", 10).await),
+    )?;
+    let mode = db.get_setting("multilang").await.map_err(e)?;
+    check(
+        "the refused switch left the setting",
+        mode.as_deref() == Some("\"by_lang\""),
+    )
+}
+
+/// A write built while the store held "off" and overtaken by a switch to `by_lang` is judged on
+/// `by_lang` when it commits (the decision to check is made inside the batch, on what is stored
+/// then). The statements are built first, the setting flipped under them, then they run: a
+/// guard decided before the batch (a read of "off", so none added) would commit them.
+async fn slug_write_overtaken_by_a_switch(db: &D1Store) -> Result<(), String> {
+    let e = |e: plumblog_model::Error| e.to_string();
+    let author = owner(db, "a").await?;
+    let set = async |v: &str| -> Result<(), String> {
+        let st = db
+            .stmt(
+                "selftest_set_mode",
+                "UPDATE settings SET value_json = ? WHERE key = 'multilang'",
+                &[text(v)],
+            )
+            .map_err(e)?;
+        db.exec(st).await.map(drop).map_err(e)
+    };
+    db.put_setting("multilang", "\"by_lang\"", 1)
+        .await
+        .map_err(e)?;
+    let mut fr = live_post(author, "dup");
+    "fr".clone_into(&mut fr.lang);
+    db.save_post_queued(live_post(author, "dup"), &[])
+        .await
+        .map_err(e)?;
+    db.save_post_queued(fr, &[]).await.map_err(e)?;
+    set("\"off\"").await?;
+    let (built, _) = db.put_setting_stmts("multilang", "\"off\"", 2).map_err(e)?;
+    set("\"by_lang\"").await?;
+    let out = db.batch_guarded("selftest_overtaken", built).await;
+    check(
+        "a write overtaken by a switch to by_lang is refused by its guard",
+        matches!(out, Err(Failure::Guard)),
+    )?;
+    let mode = db.get_setting("multilang").await.map_err(e)?;
+    check(
+        "the overtaken write changed nothing",
+        mode.as_deref() == Some("\"by_lang\""),
+    )
+}
+
+/// A guard that fired is explained by asking again: when its cause is gone (multilang went on
+/// between the guard and the question, or the holder was trashed) an insert with no group gets
+/// the retryable Conflict, never "translation group 0 does not exist"; while the cause stands
+/// it is told as the API tells it.
+async fn slug_guard_cause_is_asked_again(db: &D1Store) -> Result<(), String> {
+    use plumblog_model::ErrorCode;
+    let e = |e: plumblog_model::Error| e.to_string();
+    let author = owner(db, "a").await?;
+    let reserved = live_post(author, "tag");
+    let off = db.insert_guard_fired(&reserved, true).await;
+    check(
+        "off: a router-owned slug is told as 400 at slug",
+        off.code == ErrorCode::InvalidInput && off.field.as_deref() == Some("slug"),
+    )?;
+    db.put_setting("multilang", "\"by_lang\"", 1)
+        .await
+        .map_err(e)?;
+    let gone = db.insert_guard_fired(&reserved, true).await;
+    check(
+        "the cause is gone: a retryable Conflict, not a missing group",
+        gone.code == ErrorCode::Conflict && gone.field.is_none(),
+    )
+}
+
+/// The guards' own reads, measured inside a batch (D1's `rows_read` of the statement): 60 posts
+/// in three languages. A guard that skips (the site is on, or the write changes nothing) reads
+/// the setting rows only; one that checks reads the slugs.
+async fn slug_guard_rows_read(db: &D1Store) -> Result<(), String> {
+    let e = |e: plumblog_model::Error| e.to_string();
+    let author = owner(db, "a").await?;
+    for i in 0..20 {
+        for l in ["vi", "en", "fr"] {
+            let mut p = live_post(author, &format!("bulk-{l}-{i}"));
+            l.clone_into(&mut p.lang);
+            db.save_post(p).await.map_err(e)?;
+        }
+    }
+    let free = SlugProbe {
+        id: 0,
+        group: 0,
+        kind: "post",
+        slug: "free-slug",
+    };
+    let taken = SlugProbe {
+        id: 0,
+        group: 0,
+        kind: "post",
+        slug: "bulk-vi-7",
+    };
+    let (found, read) = db.post_slug_clash(taken).await.map_err(e)?;
+    check(
+        "the probe at a taken slug found its holder",
+        found.is_some(),
+    )?;
+    check(
+        &format!("the clash probe at a taken slug read {read} rows, more than {BOUND_SLUG_CLASH}"),
+        read <= BOUND_SLUG_CLASH,
+    )?;
+    // (mode, what, the guard, what it reads at most)
+    for (mode, other) in [("off", "by_lang"), ("by_lang", "off")] {
+        db.put_setting("multilang", &format!("\"{mode}\""), 1)
+            .await
+            .map_err(e)?;
+        let leaving = db
+            .slugs_free_guard("multilang", Some(&format!("\"{other}\"")))
+            .map_err(e)?;
+        let renamed = db
+            .slugs_free_guard("site_lang", Some("\"fr\""))
+            .map_err(e)?;
+        let (save, switch) = if mode == "off" {
+            (BOUND_SAVE_OFF, BOUND_SKIP)
+        } else {
+            (BOUND_SKIP, BOUND_SETTINGS_SCAN)
+        };
+        for (name, stmt, most) in [
+            ("save", Some(db.slug_free_guard(free).map_err(e)?), save),
+            (
+                "multilang",
+                leaving,
+                if mode == "by_lang" {
+                    BOUND_SETTINGS_SCAN
+                } else {
+                    switch
+                },
+            ),
+            (
+                "site_lang",
+                renamed,
+                if mode == "off" {
+                    BOUND_SETTINGS_SCAN
+                } else {
+                    BOUND_SKIP
+                },
+            ),
+        ] {
+            let stmt = stmt.ok_or("no guard")?;
+            let results = db.batch_guarded("selftest_guard_rows", vec![stmt]).await;
+            let results = results.map_err(|_| format!("the {name} guard fired on {mode}"))?;
+            let read = D1Store::meta("selftest_guard_rows", &results[0])
+                .map_err(e)?
+                .rows_read
+                .unwrap_or(0);
+            check(
+                &format!("the {name} guard read {read} rows on {mode}, more than {most}"),
+                read <= most,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Rows read with three languages and 60 posts. A clash probe at a taken slug: measured 15,
+/// bound 20. The save guard on a free slug while off: 23 (it adds the router-owned list), bound
+/// 30. A settings guard that checks looks at every live post once, about six rows each (364),
+/// and only on the rare write that can change what off serves; one that skips reads 2. The
+/// bounds leave room for a plan change.
+const BOUND_SLUG_CLASH: u64 = 20;
+const BOUND_SAVE_OFF: usize = 30;
+const BOUND_SETTINGS_SCAN: usize = 500;
+const BOUND_SKIP: usize = 4;
+
 async fn stale_version_writes_nothing(db: &D1Store) -> Result<(), String> {
     let e = |e: plumblog_model::Error| e.to_string();
     let author = owner(db, "a").await?;
@@ -187,13 +561,15 @@ async fn stale_version_writes_nothing(db: &D1Store) -> Result<(), String> {
         status: PostStatus::Published,
         lang: "vi".to_owned(),
         slug: "same".to_owned(),
+        kind: "post".to_owned(),
+        group: id.0,
     };
     let mut next = first;
     next.id = Some(id);
     next.expected_version = Some(1);
     "stale".clone_into(&mut next.title);
     next.tag_ids = vec![lost];
-    let out = db.update_post(&next, id, &stale, &[]).await;
+    let out = db.update_post(&next, id, &stale, &[], false).await;
     check(
         "an older version fires the guard",
         matches!(out, Err(Failure::Guard)),

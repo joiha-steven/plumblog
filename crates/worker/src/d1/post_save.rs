@@ -8,8 +8,8 @@ use super::posts::post_not_found;
 use super::redirects::{live_paths_sql, put_redirect_stmts, site_lang};
 use super::webhooks::{PostDelivery, queue_stmt};
 use super::{
-    D1Store, Failure, GUARD_RETRIES, Stmt, bound, bump, changed_concurrently, flag, guard, int,
-    invalid, opt_int, storage, text,
+    D1Store, Failure, GUARD_RETRIES, SlugProbe, Stmt, bound, bump, changed_concurrently, flag,
+    guard, int, invalid, opt_int, storage, text,
 };
 
 /// The `Conflict` of a save from a version that is no longer stored.
@@ -48,6 +48,28 @@ pub(super) struct Old {
     pub(super) status: PostStatus,
     pub(super) lang: String,
     pub(super) slug: String,
+    pub(super) kind: String,
+    pub(super) group: i64,
+}
+
+/// What a live save is checked as while multilang is off ([`D1Store::slug_free_guard`]);
+/// `None` for a save that is not live (a draft holds no address).
+fn live_probe(p: &SavePost, id: i64, group: i64) -> Option<SlugProbe<'_>> {
+    matches!(p.status, PostStatus::Published | PostStatus::Scheduled).then(|| SlugProbe {
+        id,
+        group,
+        kind: p.kind.as_str(),
+        slug: &p.slug,
+    })
+}
+
+/// [`live_probe`] of an update, only when it can take an address: it goes live, or a live post
+/// changes slug, language or kind (a body edit holds the address it already had).
+fn slug_probe_if_moved<'a>(p: &'a SavePost, id: PostId, old: &Old) -> Option<SlugProbe<'a>> {
+    let was_live = matches!(old.status, PostStatus::Published | PostStatus::Scheduled);
+    let moved =
+        !was_live || p.slug != old.slug || p.lang != old.lang || p.kind.as_str() != old.kind;
+    live_probe(p, id.0, old.group).filter(|_| moved)
 }
 
 /// Columns a save writes, in INSERT order after `id` and `translation_group`.
@@ -89,13 +111,17 @@ impl D1Store {
         input: SavePost,
         deliveries: &[PostDelivery],
     ) -> Result<Saved> {
-        self.save_post_impl(input, deliveries).await
+        self.save_post_impl(input, deliveries, true).await
     }
 
+    /// `one_address`: while multilang is off the write also checks, in its own batch, that no
+    /// other group's live post holds the slug (issue #304). The API's saves ask for it; the
+    /// store's own `save_post` does not, so the shared contract can keep two groups at a slug.
     pub(super) async fn save_post_impl(
         &self,
         input: SavePost,
         deliveries: &[PostDelivery],
+        one_address: bool,
     ) -> Result<Saved> {
         if input.status == PostStatus::Trashed {
             return Err(invalid("save_post cannot trash; use trash_post"));
@@ -109,7 +135,7 @@ impl D1Store {
             )));
         }
         let (id, expected) = match (input.id, input.expected_version) {
-            (None, None) => return self.insert_post(&input, deliveries).await,
+            (None, None) => return self.insert_post(&input, deliveries, one_address).await,
             (None, Some(_)) => return Err(invalid("a new post has no version to expect")),
             (Some(id), None) => {
                 return Err(invalid(format!(
@@ -133,9 +159,21 @@ impl D1Store {
                 }
                 return Err(stale_version(id, old.version, expected));
             }
-            match self.update_post(&input, id, &old, deliveries).await {
+            match self
+                .update_post(&input, id, &old, deliveries, one_address)
+                .await
+            {
                 Ok(()) => return Ok(Saved { id, wrote: true }),
-                Err(Failure::Guard) => {}
+                Err(Failure::Guard) => {
+                    // A version race re-reads and ends in `Conflict`; a slug taken meanwhile
+                    // would fire again every time, so it is told apart here.
+                    if let Some(probe) =
+                        slug_probe_if_moved(&input, id, &old).filter(|_| one_address)
+                        && let Some(e) = self.slug_refusal(probe).await?
+                    {
+                        return Err(e);
+                    }
+                }
                 Err(Failure::Error(e)) => return Err(e),
             }
         }
@@ -146,7 +184,7 @@ impl D1Store {
     async fn read_old(&self, id: PostId) -> Result<Old> {
         let s = self.stmt(
             "save_post_old",
-            "SELECT version, status, lang, slug FROM posts WHERE id = ?",
+            "SELECT version, status, lang, slug, kind, translation_group FROM posts WHERE id = ?",
             &[bound(id.0)],
         )?;
         let mut r = self.row(s).await?.ok_or_else(|| post_not_found(id))?;
@@ -155,6 +193,8 @@ impl D1Store {
             status: r.code("post status", PostStatus::parse)?,
             lang: r.text()?,
             slug: r.text()?,
+            kind: r.text()?,
+            group: r.int()?,
         };
         if old.status == PostStatus::Trashed {
             return Err(invalid(format!(
@@ -165,7 +205,12 @@ impl D1Store {
         Ok(old)
     }
 
-    async fn insert_post(&self, p: &SavePost, deliveries: &[PostDelivery]) -> Result<Saved> {
+    async fn insert_post(
+        &self,
+        p: &SavePost,
+        deliveries: &[PostDelivery],
+        one_address: bool,
+    ) -> Result<Saved> {
         let mut stmts = Vec::new();
         if let Some(g) = p.translation_group {
             // A group is the id of its first post; it exists while any post has it.
@@ -175,6 +220,12 @@ impl D1Store {
                 "EXISTS (SELECT 1 FROM posts WHERE translation_group = ?)",
                 &[bound(g.0)],
             )?);
+        }
+        // Off: no other group's live post at this slug, checked in the write itself.
+        if let Some(probe) = live_probe(p, 0, p.translation_group.map_or(0, |g| g.0))
+            && one_address
+        {
+            stmts.push(self.slug_free_guard(probe)?);
         }
         let insert_at = stmts.len();
         let mut params = vec![
@@ -221,12 +272,30 @@ impl D1Store {
                     wrote: true,
                 })
                 .ok_or_else(|| storage("save_post_insert", "RETURNING gave no id")),
-            Err(Failure::Guard) => Err(invalid(format!(
-                "translation group {} does not exist",
-                p.translation_group.map_or(0, |g| g.0)
-            ))),
+            Err(Failure::Guard) => Err(self.insert_guard_fired(p, one_address).await),
             Err(Failure::Error(e)) => self.replayed(p, e).await,
         }
+    }
+
+    /// Why an insert's guard fired: the slug rule (told apart by asking again), else the group
+    /// it joins. With no group only the slug guard can fire; if its cause is gone by now (the
+    /// holder was trashed, or multilang went on) the answer is the retryable `Conflict`.
+    pub(super) async fn insert_guard_fired(&self, p: &SavePost, one_address: bool) -> Error {
+        let group = p.translation_group.map_or(0, |g| g.0);
+        if let Some(probe) = live_probe(p, 0, group).filter(|_| one_address) {
+            match self.slug_refusal(probe).await {
+                Ok(None) => {}
+                Ok(Some(e)) | Err(e) => return e,
+            }
+        }
+        if p.translation_group.is_none() {
+            worker::console_log!(
+                "save_post insert: its guard fired and the cause is gone at /{}",
+                p.slug
+            );
+            return changed_concurrently("save_post");
+        }
+        invalid(format!("translation group {group} does not exist"))
     }
 
     /// A refused insert that carries a client id: if that id is stored (an earlier request,
@@ -254,6 +323,7 @@ impl D1Store {
         id: PostId,
         old: &Old,
         deliveries: &[PostDelivery],
+        one_address: bool,
     ) -> std::result::Result<(), Failure> {
         let mut stmts = vec![guard(
             self,
@@ -268,6 +338,9 @@ impl D1Store {
                 text(&old.slug),
             ],
         )?];
+        if let Some(probe) = slug_probe_if_moved(p, id, old).filter(|_| one_address) {
+            stmts.push(self.slug_free_guard(probe)?);
+        }
         let mut params = post_values(p)?;
         params.extend([int(p.now)?, bound(id.0), bound(old.version)]);
         stmts.push(self.stmt(

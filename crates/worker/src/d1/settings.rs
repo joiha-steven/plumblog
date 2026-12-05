@@ -1,10 +1,61 @@
-use plumblog_model::Result;
+use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 
-use super::{D1Store, Row, bump, bump_if, flag, int, opt_text, text};
+use super::{D1Store, Failure, Row, Stmt, bump, bump_if, flag, int, opt_text, storage, text};
 
 fn pair(r: &mut Row) -> Result<(String, String)> {
     Ok((r.text()?, r.text()?))
+}
+
+impl D1Store {
+    /// The batch of `put_setting` and whether it starts with a guard. Off serves each live post
+    /// at `/<slug>`: a write that leaves multilang off (a switch to off, a new main language)
+    /// may not leave two groups at one slug, even when a save went live after the API's check.
+    /// The guard is first in the batch and decides inside it whether the write changes anything
+    /// (`slugs_free_guard`).
+    pub(super) fn put_setting_stmts(
+        &self,
+        key: &str,
+        value_json: &str,
+        now: i64,
+    ) -> Result<(Vec<Stmt>, bool)> {
+        let up = self.stmt(
+            "put_setting",
+            "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
+             ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, \
+             updated_at = excluded.updated_at",
+            &[text(key), text(value_json), int(now)?],
+        )?;
+        let guard = self.slugs_free_guard(key, Some(value_json))?;
+        let guarded = guard.is_some();
+        let mut stmts: Vec<Stmt> = guard.into_iter().collect();
+        stmts.extend([up, bump(self)?]);
+        Ok((stmts, guarded))
+    }
+
+    async fn settings_batch(
+        &self,
+        what: &'static str,
+        stmts: Vec<Stmt>,
+        guarded: bool,
+    ) -> Result<()> {
+        match self.batch_guarded(what, stmts).await {
+            Ok(_) => Ok(()),
+            Err(Failure::Guard) if guarded => {
+                worker::console_log!(
+                    "{what} refused by its guard: a post went live at a slug another post \
+                     holds, or at a router-owned one, while this was saved"
+                );
+                Err(Error::new(
+                    ErrorCode::MultilangSlugClash,
+                    "a post went live at a slug another post holds (or one the site uses) \
+                     while this was saved; save again to see which",
+                ))
+            }
+            Err(Failure::Guard) => Err(storage(what, "guard fired in a batch without a guard")),
+            Err(Failure::Error(e)) => Err(e),
+        }
+    }
 }
 
 impl SettingsStore for D1Store {
@@ -42,16 +93,8 @@ impl SettingsStore for D1Store {
     }
 
     async fn put_setting(&self, key: &str, value_json: &str, now: i64) -> Result<()> {
-        let up = self.stmt(
-            "put_setting",
-            "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
-             ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, \
-             updated_at = excluded.updated_at",
-            &[text(key), text(value_json), int(now)?],
-        )?;
-        self.batch("put_setting", vec![up, bump(self)?])
-            .await
-            .map(drop)
+        let (stmts, guarded) = self.put_setting_stmts(key, value_json, now)?;
+        self.settings_batch("put_setting", stmts, guarded).await
     }
 
     async fn delete_setting(&self, key: &str) -> Result<()> {
@@ -65,9 +108,13 @@ impl SettingsStore for D1Store {
             "DELETE FROM settings WHERE key = ?",
             &[text(key)],
         )?;
-        self.batch("delete_setting", vec![bump, del])
-            .await
-            .map(drop)
+        // A delete of `multilang` or `site_lang` can turn the site off (or change its main
+        // language while off): checked in the write like a put.
+        let guard = self.slugs_free_guard(key, None)?;
+        let guarded = guard.is_some();
+        let mut stmts: Vec<Stmt> = guard.into_iter().collect();
+        stmts.extend([bump, del]);
+        self.settings_batch("delete_setting", stmts, guarded).await
     }
 
     // 1 query (render: options of the active theme or a plugin).
