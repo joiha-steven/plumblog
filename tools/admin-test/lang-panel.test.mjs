@@ -28,6 +28,7 @@ async function panel({ translations = [], languages = ["en", "fr"], offline = fa
   const events = { setLang: [], follow: [] };
   const api = {
     async post() { throw new Error("the panel must not read the server copy"); },
+    async call(method, path) { assert.equal(`${method} ${path}`, "GET /api/v1/settings"); return { ok: true, value: { settings: { site_languages: languages } } }; },
     async createPost(input) { calls.push(input); return create ? create(input) : { ok: true, value: { ...full, id: 9, lang: input.lang } }; },
     async updatePost() { throw new Error("a language change goes through the editor's save path, not a direct update"); },
   };
@@ -35,7 +36,7 @@ async function panel({ translations = [], languages = ["en", "fr"], offline = fa
   const box = document.createElement("div");
   document.body.replaceChildren(box);
   const draw = () => box.replaceChildren(...m.langSections({
-    api, id: unsaved ? undefined : 1, lang: "vi", multi: () => true, offline: () => offline, status: "published", site: Promise.resolve({ lang: "vi", multilang: true, languages }), post: { ...full, translations },
+    api, id: unsaved ? undefined : 1, lang: "vi", multi: () => true, offline: () => offline, status: "published", site: Promise.resolve({ lang: "vi", multilang: true }), post: { ...full, translations },
     text: () => editorText, follow: (l) => events.follow.push(l), setLang: async (l) => { events.setLang.push(l); return setLang ? setLang(l) : { post: { ...full, lang: l } }; },
   }, key, draw));
   draw();

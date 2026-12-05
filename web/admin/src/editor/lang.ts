@@ -187,8 +187,11 @@ async function read(host: LangHost, s: State): Promise<boolean> {
   const site = await host.site;
   const before = JSON.stringify([s.site, s.blog, s.lang, s.sibs.length]);
   if (site) {
+    // The blog's other languages: read here, when the panel first opens, so the editor's boot read stays as small as before.
+    const cfg = await host.api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings");
+    const l = cfg.ok ? cfg.value.settings?.["site_languages"] : undefined;
     s.site = site.lang;
-    s.blog = [...new Set([site.lang, ...site.languages])];
+    s.blog = [...new Set([site.lang, ...(Array.isArray(l) ? (l as string[]) : [])])];
     if (pending.lang === undefined && host.id === undefined) s.lang = site.lang;
     s.codes = [...new Set([...s.blog, "en", "vi", ...s.codes])];
   }

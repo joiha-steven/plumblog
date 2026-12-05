@@ -35,9 +35,7 @@ cd "$(dirname "$0")/.."
 # itself is a chunk. CI measures ~20 above a local build, so the margin is a fix, not a feature.
 # Raised to 24700 by adding the two above (#327 Stats and #333 a11y), each approved on its own: the union
 # measured 24681 locally (main 23808), the two deltas overlapping a little. A ceiling: nothing raises it again.
-# Raised to 24750 by the language UI: +79 over main with #333 (24648 -> 24727), all of it the posts list wiring that loads
-# the chips as a chunk after the rows (lists.ts); the chips, their text and the panel are not in the shell.
-SHELL_JS_BUDGET=24750
+SHELL_JS_BUDGET=24700
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20880 for the language UI: local 20857 with #333 in, +495 for the list chips and the panel rows.
 CSS_BUDGET=20880
@@ -260,12 +258,13 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 179745 (editor chunks +1276, css +891). +25 B CI margin. Winning bytes back: issue #342.
 # 179770 -> 180471 by the admin a11y pass (#333): its own measured delta over that main is +701 (shell +501,
 # the focus ring and field edges in css +202); the shell ceiling stays 24700.
-# 180471 -> 181234 by the language UI (decision 2026-12-05-admin-language-and-translations-ui): measured with
-# #333 in, main + this = 181214 (CI margin +20). The panel's Language and Translations sections, the shared helpers
-# and their text are a chunk and a text area loaded when the panel first opens, so they are not in this total;
-# the list's chips load the same way after the rows. What is: the list and editor wiring (+79 shell, +230 editor: the
-# language follows a change, the chosen language is sent on create) and the stylesheet (+495, one stylesheet).
-EDITOR_LOAD_BUDGET=181234
+# 180471 -> 181207 by the language UI (decision 2026-12-05-admin-language-and-translations-ui): the real build with
+# #333 in measures main 180408, this 181187 (+779), CI margin +20. The panel's Language and Translations sections, the
+# shared helpers and their text are a chunk and a text area loaded when the panel first opens, so they are not in this
+# total; the list's chips load the same way after the rows. What is: the list and editor wiring (+58 shell, which stays
+# under its own budget, +226 editor: the language follows a change, the chosen language is sent on create) and the
+# stylesheet (+495, one stylesheet).
+EDITOR_LOAD_BUDGET=181207
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

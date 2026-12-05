@@ -34,7 +34,6 @@ export const langsOf = (p: PostSummary & { langs?: LangRef[] }): LangRef[] => {
 export interface SiteInfo {
   lang: string;
   multilang: boolean;
-  languages: string[];
 }
 
 /** A language code written as the writer types it: lower case, `pt-br`. */
@@ -91,11 +90,13 @@ function chip(x: LangRef, own: boolean): HTMLElement {
  * Fills `box` (a row's language chips; the list loads this file only after its rows are drawn): each one links to that version's editor and carries its status
  * as a dot (named for screen readers). Past four, "+N" opens the rest; on a phone it is past two.
  */
-export function chipRows(els: HTMLElement[], posts: (PostSummary & { langs?: LangRef[] })[]): void {
-  els.forEach((el, i) => {
+export function chipRows(box: HTMLElement, posts: (PostSummary & { langs?: LangRef[] })[]): void {
+  for (let i = 0; i < posts.length; i++) {
+    const el = box.children[i];
     const p = posts[i];
-    const link = el.matches("a.row") ? el : el.querySelector<HTMLElement>("a.row");
-    if (!p || !link) return;
+    const link = (el?.matches("a.row") ? el : el?.querySelector("a.row")) as HTMLElement | null | undefined;
+    // Rows that already have their chips (an earlier page) are left as they are.
+    if (!p || !link || link.parentElement?.classList.contains("row-grp")) continue;
     // The row's link stays as it is; the chips go beside it (a link inside a link is not allowed).
     const was = document.activeElement === link;
     const wrap = h("div", { class: "row-grp" });
@@ -104,7 +105,7 @@ export function chipRows(els: HTMLElement[], posts: (PostSummary & { langs?: Lan
     link.querySelector(".row-lang")?.replaceChildren();
     if (was) link.focus();
     fillChips(wrap, p);
-  });
+  }
 }
 
 function fillChips(wrap: HTMLElement, p: PostSummary & { langs?: LangRef[] }): void {

@@ -167,11 +167,9 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
       return;
     }
     if (!box.contains(rowsEl)) box.replaceChildren(...lead(), head, rowsEl, tail);
-    const fresh = rows.slice(rowsEl.childElementCount);
-    const els = fresh.map((p) => (filter === "trashed" ? trashedRow(api, p, gone) : row(p)));
-    rowsEl.append(...els);
+    rowsEl.append(...rows.slice(rowsEl.childElementCount).map((p) => (filter === "trashed" ? trashedRow(api, p, gone) : row(p))));
     // The language chips come from a chunk of their own, after the rows; each row keeps their room meanwhile.
-    void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.chipRows(els, fresh));
+    void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.chipRows(rowsEl, rows));
     more.disabled = false;
     more.removeAttribute("aria-busy");
     more.textContent = t("admin.list.more");

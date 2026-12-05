@@ -46,5 +46,5 @@ wording everywhere (never "site"/"page" language in the admin text).
 - Until the model carries them, `tools/admin-test/shapes.test.mjs` lets the mock answer `langs` and
   `translations`; delete its `PROPOSED` line when `crates/model` has them.
 
-The editor reads the blog's languages from the settings read it already makes at boot (`site`, now
-with `languages`); opening the panel makes no request.
+The editor boot read is unchanged (`site`: the blog language and whether multilang is on); the panel reads
+`site_languages` once, when it first opens, in its own lazy chunk.
