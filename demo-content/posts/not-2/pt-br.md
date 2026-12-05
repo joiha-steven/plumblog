@@ -48,7 +48,7 @@ Falamos do alinhamento direito numa nota mais adiante. Por ora, só repare se a 
 
 ## A linha dos idiomas
 
-Uma linha que sempre procuramos é a das letras acentuadas. A Ines encaderna muitos livros para gente que escreve em mais de uma língua, e uma fonte sem um bom ž, ő ou ñ não serve para folhas de rosto. Algumas folhas mostram um pangrama só em inglês e escondem que os acentos foram acrescentados depois, por outra mão, e ficam um pouco altos demais ou deslocados para a esquerda.
+Uma linha que sempre procuramos é a das letras acentuadas. A Leia encaderna muitos livros para gente que escreve em mais de uma língua, e uma fonte sem um bom ž, ő ou ñ não serve para folhas de rosto. Algumas folhas mostram um pangrama só em inglês e escondem que os acentos foram acrescentados depois, por outra mão, e ficam um pouco altos demais ou deslocados para a esquerda.
 
 Teste você mesmo. Digite o nome de alguém que você conhece com um nome complicado e olhe em corpo 14. Se o diacrítico encosta na letra de cima ou se a entrelinha precisa aumentar para dar espaço, você vai sentir isso em todo parágrafo que tiver essa letra.
 

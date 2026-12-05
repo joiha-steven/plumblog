@@ -12,9 +12,9 @@ comments: true
 ---
 ## Who is writing
 
-Ines binds books. She has done it for eleven years, first as an apprentice in a repair shop that smelled of hide glue and wet dog, and for the last ten at her own table. She can tell you the grain direction of a sheet of paper by tearing a corner off it, and she will, whether or not you asked.
+Leia binds books. She has done it for eleven years, first as an apprentice in a repair shop that smelled of hide glue and wet dog, and for the last ten at her own table. She can tell you the grain direction of a sheet of paper by tearing a corner off it, and she will, whether or not you asked.
 
-Tomasz writes software. He spent a long stretch building systems that needed four dashboards to explain why a page was slow, and he has been suspicious of complexity ever since. He keeps the workshop's laptop alive and occasionally gets told to put it away because there is glue near it.
+Lando writes software. He spent a long stretch building systems that needed four dashboards to explain why a page was slow, and he has been suspicious of complexity ever since. He keeps the workshop's laptop alive and occasionally gets told to put it away because there is glue near it.
 
 We share a room of about 22 square metres, one desk that is too small for both of us, and a kettle that has outlasted three laptops. Marrow & Quill is the name we put on the door. The marrow is the soft bit inside a thing that holds it up, and the quill is for the day we get around to learning to cut one.
 
@@ -34,7 +34,7 @@ If you have five minutes, read [our first signature](/first-signature). It is ab
 
 If you are curious why a bookbinder and a programmer run their own pages rather than use a platform, [why we run our own pages](/why-our-own-pages) is the honest answer, including the parts where it would have been easier not to.
 
-And if you want to see what this blog can do with a heading, a table or a footnote, [the feature tour](/the-feature-tour) goes through all of it. It is written by Tomasz and it is, for him, almost cheerful.
+And if you want to see what this blog can do with a heading, a table or a footnote, [the feature tour](/the-feature-tour) goes through all of it. It is written by Lando and it is, for him, almost cheerful.
 
 ## A word about the demo
 
@@ -44,6 +44,6 @@ If you want to know more about who is behind the fiction, there is an [about pag
 
 ## One small request
 
-If you try a technique from one of our posts and it goes wrong, tell us in the comments. Ines says a method that has only been described by the person who invented it is a rumour, and she would like to find out which of her rumours hold up.
+If you try a technique from one of our posts and it goes wrong, tell us in the comments. Leia says a method that has only been described by the person who invented it is a rumour, and she would like to find out which of her rumours hold up.
 
 The first measurement we ever took for this blog was how long a bead of PVA stays workable in a 19 degree room, and it was 9 minutes. We have been trying to beat that number ever since.

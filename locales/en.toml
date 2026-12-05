@@ -1209,6 +1209,16 @@ timezone_hint = "Decides which day a post shows and where each year of the archi
 timezone_unset = "Not set (UTC)"
 timezone_unset_note = "Not set: readers see UTC days, and this admin uses your device's time zone, {zone}."
 timezone_use = "Use {zone}"
+timezone_anon_hint = "The site runs on UTC while anonymity mode is on. This admin shows times in your browser's time zone, which stays on this device."
+section_privacy = "Privacy"
+anonymity = "Anonymity mode"
+anonymity_hint = "No sign-in history is kept, and the system log keeps only the last 7 days. Passkeys are saved without device names or last-used times. Revoked tokens and used invites are deleted. The site runs on UTC, and public dates show the day only. Uploaded images lose their hidden data, like location, and get random file names."
+anonymity_title = "Turn on anonymity mode?"
+anonymity_text = "This deletes, for good: the sign-in history, log entries older than 7 days, revoked tokens, used invites, passkey names and last-used times, and the site's time zone. Large logs finish clearing within a day. Images you already uploaded keep their hidden data. To clean one, delete it and upload it again."
+anonymity_yes = "Turn on"
+anonymity_off_title = "Turn off anonymity mode?"
+anonymity_off_text = "What was deleted stays deleted. Sign-ins are logged again, and you can set a time zone."
+anonymity_off_yes = "Turn off"
 comments = "Comments"
 comments_hint = "Off hides the comment form on every post and refuses new comments. Comments already approved stay visible, and you can still moderate them. Each post keeps its own switch too."
 save = "Save changes"
@@ -1236,6 +1246,9 @@ err_languages_over_save = "Nothing was saved. Changing the site's languages rebu
 # Turning multiple languages on was refused: the rebuild would pass one save's limits. The
 # numbers are in the system log.
 err_multilang_over_save = "Not turned on: the site has too many posts to switch on in one save. Nothing changed. If you need it on, ask for help in the plumblog issues."
+err_anonymity_on = "Not saved: you can't set a time zone while anonymity mode is on."
+err_anonymity_unfinished = "Anonymity mode is on, but clearing the old data didn't finish. It finishes on its own within a day."
+err_anonymity_unknown = "We couldn't tell whether anonymity mode turned on. Reload the page to see."
 # Turning multiple languages off, or changing the main language while it is off, was refused:
 # pairs of posts would share one address (shown under it, each linking to its post).
 err_multilang_slug_clash = "Can't turn off yet: these posts would share one address. Change one slug in each pair, then try again."
@@ -1391,6 +1404,7 @@ passkeys_empty_hint = "A passkey lets you sign in with your fingerprint, face or
 added = "Added {date}"
 last_used = "Last used {date}"
 never_used = "Never used"
+pk_unnamed = "Passkey"
 add = "Add a passkey"
 add_name = "Name"
 add_name_hint = "So you can tell it apart later, like the device it lives on."

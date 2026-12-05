@@ -12,9 +12,9 @@ comments: true
 ---
 ## Ai đang viết
 
-Ines đóng sách. Chị làm nghề này được mười một năm, mới đầu là thợ học việc ở một tiệm sửa sách nồng mùi keo da và chó ướt, mười năm gần đây thì làm ở bàn riêng của mình. Chị chỉ cần xé một góc tờ giấy là biết thớ giấy chạy theo hướng nào, và chị sẽ nói ra, dù bạn có hỏi hay không.
+Leia đóng sách. Chị làm nghề này được mười một năm, mới đầu là thợ học việc ở một tiệm sửa sách nồng mùi keo da và chó ướt, mười năm gần đây thì làm ở bàn riêng của mình. Chị chỉ cần xé một góc tờ giấy là biết thớ giấy chạy theo hướng nào, và chị sẽ nói ra, dù bạn có hỏi hay không.
 
-Tomasz viết phần mềm. Anh từng có một thời gian dài xây những hệ thống cần tới bốn bảng điều khiển mới giải thích được vì sao một trang chậm, và từ đó anh luôn nghi ngờ sự phức tạp. Anh giữ cho chiếc laptop của xưởng còn sống, và thỉnh thoảng bị nhắc cất đi vì gần đó có keo.
+Lando viết phần mềm. Anh từng có một thời gian dài xây những hệ thống cần tới bốn bảng điều khiển mới giải thích được vì sao một trang chậm, và từ đó anh luôn nghi ngờ sự phức tạp. Anh giữ cho chiếc laptop của xưởng còn sống, và thỉnh thoảng bị nhắc cất đi vì gần đó có keo.
 
 Chúng tôi chung một căn phòng khoảng 22 mét vuông, một cái bàn quá nhỏ cho hai người và một chiếc ấm đun nước đã sống lâu hơn ba cái laptop. Marrow & Quill là cái tên chúng tôi treo trước cửa. Marrow là phần mềm bên trong giữ cho một vật đứng vững, còn quill là bút lông ngỗng, để dành cho ngày nào đó chúng tôi học vót.
 
@@ -34,7 +34,7 @@ Nếu bạn có năm phút, hãy đọc [tập gấp đầu tiên của chúng t
 
 Nếu bạn tò mò vì sao một người đóng sách và một người viết phần mềm lại tự chạy trang của mình thay vì dùng một nền tảng, [vì sao chúng tôi tự chạy trang](/why-our-own-pages) là câu trả lời thật thà, kể cả những chỗ lẽ ra không làm sẽ dễ hơn.
 
-Còn nếu bạn muốn xem blog này làm được gì với một tiêu đề, một bảng hay một chú thích cuối trang, [chuyến tham quan tính năng](/the-feature-tour) đi qua hết. Bài do Tomasz viết, và với anh thì gần như là vui vẻ.
+Còn nếu bạn muốn xem blog này làm được gì với một tiêu đề, một bảng hay một chú thích cuối trang, [chuyến tham quan tính năng](/the-feature-tour) đi qua hết. Bài do Lando viết, và với anh thì gần như là vui vẻ.
 
 ## Vài lời về bản demo
 
@@ -44,6 +44,6 @@ Nếu muốn biết thêm về những người đứng sau câu chuyện hư c�
 
 ## Một lời nhờ nhỏ
 
-Nếu bạn thử một kỹ thuật trong bài của chúng tôi mà hỏng, hãy báo ở phần bình luận. Ines bảo một phương pháp chỉ được mô tả bởi chính người nghĩ ra nó thì mới là tin đồn, và chị muốn biết tin đồn nào của mình đứng vững.
+Nếu bạn thử một kỹ thuật trong bài của chúng tôi mà hỏng, hãy báo ở phần bình luận. Leia bảo một phương pháp chỉ được mô tả bởi chính người nghĩ ra nó thì mới là tin đồn, và chị muốn biết tin đồn nào của mình đứng vững.
 
 Số đo đầu tiên chúng tôi lấy cho blog này là một vệt keo PVA còn dùng được bao lâu trong căn phòng 19 độ, và kết quả là 9 phút. Từ đó đến giờ chúng tôi vẫn cố phá con số ấy.

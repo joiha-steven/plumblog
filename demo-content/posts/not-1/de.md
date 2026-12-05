@@ -14,7 +14,7 @@ comments: true
 ---
 ## Die Zahl, die alle abschreiben
 
-Wer zehn Stylesheets aufmacht, findet in neun davon `line-height: 1.5`. Tomasz hat das in der ersten Version unserer Seite genauso gemacht, und es blieb ein Jahr lang stehen, weil nichts kaputt aussah. Dann druckte Ines eine Seite des Journals auf dem Werkstattdrucker aus, hielt sie eine Armlänge weit weg und sagte, die Absätze sähen aus wie Gartenzäune.
+Wer zehn Stylesheets aufmacht, findet in neun davon `line-height: 1.5`. Lando hat das in der ersten Version unserer Seite genauso gemacht, und es blieb ein Jahr lang stehen, weil nichts kaputt aussah. Dann druckte Leia eine Seite des Journals auf dem Werkstattdrucker aus, hielt sie eine Armlänge weit weg und sagte, die Absätze sähen aus wie Gartenzäune.
 
 Die Zahl ist nicht falsch. Sie ist nur keine Antwort. Sie überlebt, weil niemand nachgemessen hat, und sie überlebt, weil man sie schwer hassen kann. Die Web Content Accessibility Guidelines nennen 1,5 als Zeilenabstand, den Lesende per eigener Einstellung erreichen können sollen, und viele lesen das als Zielwert.[^1] Es ist eine Untergrenze für Menschen, die Hilfe brauchen, und kein Rezept für den Fließtext.
 
@@ -30,7 +30,7 @@ Zwei Dinge verschieben die Antwort. Das erste ist die Schrift. Eine Schrift mit 
 
 Eine lange Zeile schickt das Auge auf einen weiten Rückweg zum Rand. Je weiter der Weg, desto mehr Hilfe braucht es, um die richtige Zeile zu finden, und diese Hilfe ist vertikaler Raum. Eine kurze Zeile mit 35 Zeichen in einer schmalen Spalte braucht kaum etwas. Mit 1,25 verirrt sich niemand.
 
-Wir haben das auf unseren eigenen Seiten gemessen. Das ist eine schwache Stichprobe, nämlich genau eine Website, also nehmt es als Faustregel und nicht als Forschung. Eine Spalte mit 45 Zeichen las sich bei 1,3 angenehm. Eine Spalte mit 75 Zeichen in derselben Schrift brauchte etwa 1,55, bevor Ines aufhörte, die Zeile zu verlieren. Bei 100 Zeichen fühlte sich nichts mehr gut an, und die Lösung war, die Spalte schmaler zu machen.
+Wir haben das auf unseren eigenen Seiten gemessen. Das ist eine schwache Stichprobe, nämlich genau eine Website, also nehmt es als Faustregel und nicht als Forschung. Eine Spalte mit 45 Zeichen las sich bei 1,3 angenehm. Eine Spalte mit 75 Zeichen in derselben Schrift brauchte etwa 1,55, bevor Leia aufhörte, die Zeile zu verlieren. Bei 100 Zeichen fühlte sich nichts mehr gut an, und die Lösung war, die Spalte schmaler zu machen.
 
 Die Zeilenlänge, also die Zahl der Zeichen pro Zeile, ist ungefähr die Spaltenbreite geteilt durch die mittlere Zeichenbreite. Bei vielen Textschriften liegt diese bei rund einem halben Geviert, daher:
 
@@ -70,6 +70,6 @@ Wir haben aufgehört, einen einzigen Wert zu benutzen. Die Artikelspalte ist etw
 
 Zwei kleine Gewohnheiten helfen mehr als jede Formel. Eine Seite ausdrucken und fern vom Bildschirm lesen, denn Papier auf Armlänge zeigt Rhythmusfehler, die ein Monitor versteckt. Und den Zeilenabstand nie in einer festen Einheit an ein Elternelement schreiben, weil ein Kind mit größerer Schrift den berechneten Wert erbt und die Zeilen ineinanderlaufen.
 
-Letzte Woche klebte Ines drei Ausdrucke mit 1,3, 1,5 und 1,7 an die Wand und beschriftete jeden mit der Zahl der Zeichen pro Zeile. Auf dem mit 1,3 stand eine 44, und der war ihr Favorit.
+Letzte Woche klebte Leia drei Ausdrucke mit 1,3, 1,5 und 1,7 an die Wand und beschriftete jeden mit der Zahl der Zeichen pro Zeile. Auf dem mit 1,3 stand eine 44, und der war ihr Favorit.
 
 [^1]: Das betreffende Erfolgskriterium verlangt, dass nichts kaputtgeht, wenn Nutzende den Zeilenabstand auf mindestens das 1,5-Fache der Schriftgröße setzen. Es beschreibt, was einen Eingriff überstehen muss, und nicht, was Gestaltende wählen sollen.

@@ -29,7 +29,7 @@ People ask what to buy first. This is the table we keep on the wall, with prices
 
 The bone folder is the one nobody believes in until they use a ruler handle in its place and tear a page. It is smooth, and it does not scratch the surface when you rub down a fold. Ours is plain, from a hardware shop, and works as well as the fancy one.
 
-The steel ruler needs a check of where the zero sits, as we wrote in a short note earlier in the year. Ines now marks it with paint.
+The steel ruler needs a check of where the zero sits, as we wrote in a short note earlier in the year. Leia now marks it with paint.
 
 The brush is the only entry that says not to buy again. The bristles came out in the glue, which is a small tragedy at the worst moment. We have a replacement we have not tested yet.
 
