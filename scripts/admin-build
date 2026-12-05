@@ -64,7 +64,9 @@ CHUNK_JS_BUDGET=$((110 * 1024))
 # 21235 -> 21353 by the version link (#362), merged over the People row (#350): css 21350 against 21228 on main (+122: the name-and-version block of the sidebar, the rail and the sign-in screens, the latter with a full tap area), +3 for CI.
 # 21353 -> 21338 by the reauth switch and font face fix (#376): css 21335 against 21350 on main (-15: the dead face goes, the stack rule
 # and its concentric key radius are added), +3 for CI.
-CSS_BUDGET=21338
+# 21338 -> 21453 by the Cloudflare plan block (plan profile PR 2): css 21430 locally (about +95 over main: the table of what each plan changes, one rule each for
+# its cells, first and last column, caption and the chosen column), +3 for CI.
+CSS_BUDGET=21453
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))

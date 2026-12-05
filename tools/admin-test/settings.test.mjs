@@ -65,10 +65,15 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const STORED = { site_title: "S\u1ed5 tay c\u1ee7a Lan", site_description: "Ghi ch\u00e9p v\u1ec1 n\u1ea5u \u0103n", site_lang: "vi", site_per_page: 12 };
 
 const GIB = 2 ** 30;
+/** What the Worker sends beside the settings (`plumblog_model::plan::plans_json`). */
+const PLANS = {
+  free: { d1_daily_rows: 100_000, write_daily_rows: 25_000, upload_daily_bytes: 2 * GIB, write_per_minute: 300, search_per_minute: 30, prerender_posts: 3 },
+  paid: { d1_daily_rows: 1_600_000, write_daily_rows: 400_000, upload_daily_bytes: 20 * GIB, write_per_minute: 600, search_per_minute: 60, prerender_posts: 12 },
+};
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, areaFails = 0, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
@@ -106,7 +111,7 @@ async function mount({ mod = m, settings = STORED, reread = null, offline: off =
         if (usageReads) return usageReads.shift()();
         return usage ? { ok: true, value: usage } : { ok: false, error: { code: "internal", status: 500 } };
       }
-      if (method === "GET") return ++loads === 1 && loadFails ? { ok: false, error: { code: "network", status: 0 } } : loads > 1 && reread === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { settings: loads > 1 && reread ? reread : settings } };
+      if (method === "GET") return ++loads === 1 && loadFails ? { ok: false, error: { code: "network", status: 0 } } : loads > 1 && reread === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { settings: loads > 1 && reread ? reread : settings, plans } };
       if (hold) await gate;
       const key = path.split("/").pop();
       return fail[key] ? { ok: false, error: fail[key] } : { ok: true, value: undefined };
@@ -721,7 +726,7 @@ test("the daily upload limit shows in GB with today's use, and empty when it was
   assert.equal(s.$("#set-upload_daily_bytes").value, "");
   // No grey "2" that reads as a value: the help line names the default.
   assert.equal(s.$("#set-upload_daily_bytes").getAttribute("placeholder") === null, true);
-  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the default, 2\u00a0GB\.$/);
+  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /Empty means the plan's default: 2\u00a0GB on Free, 20\u00a0GB on Paid\.$/);
 });
 
 test("a small use still shows, and a limit of 0 says uploads are off", async () => {
@@ -1432,4 +1437,78 @@ test("anonymity: a writer sees it read-only", async () => {
   assert.equal(s.$("#set-anonymity").disabled, true);
   assert.equal(s.$("#set-site_timezone").disabled, true);
   assert.equal(s.save().disabled, true);
+});
+
+// --- The Cloudflare plan (decision 2026-12-06-plan-profile) ---
+
+const planOptions = (s) => [...s.$("#set-cloudflare_plan").querySelectorAll("option")].map((o) => ({ value: o.value, disabled: o.disabled }));
+
+test("plan: its own Cloudflare block, free with no stored value, the help text on the option and the table from the Worker", async () => {
+  const s = await mount();
+  const sec = s.$("section[aria-labelledby=set-cf]");
+  assert.equal(sec.querySelector("h3").textContent, "Cloudflare");
+  assert.equal(s.$("label[for=set-cloudflare_plan]").textContent, "Cloudflare plan");
+  assert.equal(s.$("#set-cloudflare_plan").value, "free");
+  assert.match(s.$("#set-cloudflare_plan-hint").textContent, /^Which Workers plan your Cloudflare account is on\./);
+  const cells = [...s.$("#set-plan-table").querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => c.textContent));
+  assert.deepEqual(cells[0], ["Database writes a day", "100,000", "1,600,000"]);
+  assert.deepEqual(cells.at(-1), ["Newest posts kept ready", "3", "12"]);
+  assert.equal(s.$("#set-plan-table td.now").getAttribute("data-plan"), "free");
+  // The upload hint names both defaults from the table.
+  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /2\u00a0GB on Free, 20\u00a0GB on Paid\./);
+});
+
+test("plan: nothing detected says so, both plans can be chosen, and the deploy line is there", async () => {
+  const s = await mount();
+  assert.deepEqual(planOptions(s), [{ value: "free", disabled: false }, { value: "paid", disabled: false }]);
+  assert.match(s.$("#set-plan-note").textContent, /could not tell which plan your account is on/);
+  assert.match(s.$("#set-plan-deploy").textContent, /rate limiter changes with your next blog deploy/);
+});
+
+test("plan: detected free disables Paid, says why with both Cloudflare links, and the paid value never shows", async () => {
+  const s = await mount({ settings: { ...STORED, cloudflare_plan: "free", cloudflare_plan_detected: "free" } });
+  assert.deepEqual(planOptions(s), [{ value: "free", disabled: false }, { value: "paid", disabled: true }]);
+  const note = s.$("#set-plan-note");
+  assert.match(note.textContent, /so Paid can't be chosen here/);
+  const links = [...note.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("rel")]);
+  assert.deepEqual(links, [
+    ["free-plan limits", "https://developers.cloudflare.com/workers/platform/limits/", "noopener"],
+    ["pricing", "https://developers.cloudflare.com/workers/platform/pricing/", "noopener"],
+  ]);
+});
+
+test("plan: detected paid, the owner chooses Free: the override is named and saved alone", async () => {
+  const s = await mount({ settings: { ...STORED, cloudflare_plan: "paid", cloudflare_plan_detected: "paid" } });
+  assert.equal(s.$("#set-cloudflare_plan").value, "paid");
+  assert.match(s.$("#set-plan-note").textContent, /Read from your Cloudflare account: paid\./);
+  s.type("cloudflare_plan", "free");
+  assert.match(s.$("#set-plan-note").textContent, /You chose Free, so the site keeps to the free limits\./);
+  assert.equal(s.$("#set-plan-table td.now").getAttribute("data-plan"), "free");
+  await s.submit();
+  assert.deepEqual(s.calls.filter((c) => c.method !== "GET"), [{ method: "PUT", path: "/api/v1/settings/cloudflare_plan", body: { value: "free" } }]);
+});
+
+test("plan: the anonymity note shows only with Paid chosen and anonymity on", async () => {
+  const anon = (plan) => ({ ...STORED, anonymity: true, cloudflare_plan: plan });
+  assert.match((await mount({ settings: anon("paid") })).$("#set-plan-anon").textContent, /ties a card, which is an identity, to your Cloudflare account, and D1 keeps 30 days of Time Travel history/);
+  assert.equal((await mount({ settings: anon("free") })).$("#set-plan-anon"), null);
+  assert.equal((await mount({ settings: { ...STORED, cloudflare_plan: "paid" } })).$("#set-plan-anon"), null, "anonymity off");
+  const s = await mount({ settings: anon("free") });
+  s.type("cloudflare_plan", "paid");
+  assert.notEqual(s.$("#set-plan-anon"), null, "appears as soon as Paid is picked");
+});
+
+test("plan: a refused Paid shows the saved plan again with the reason", async () => {
+  const s = await mount({ fail: { cloudflare_plan: { code: "input.invalid", status: 400, field: "value" } } });
+  s.type("cloudflare_plan", "paid");
+  await s.submit();
+  assert.equal(s.$("#set-cloudflare_plan").value, "free");
+  assert.match(s.$("#set-cloudflare_plan-err").textContent, /can't be set to Paid: your Cloudflare account was detected as free/);
+});
+
+test("plan: an older Worker that sends no table still shows the choice, without the table", async () => {
+  const s = await mount({ plans: null });
+  assert.equal(s.$("#set-plan-table"), null);
+  assert.equal(s.$("#set-cloudflare_plan").value, "free");
+  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /2\u00a0GB on Free, 20\u00a0GB on Paid\./);
 });

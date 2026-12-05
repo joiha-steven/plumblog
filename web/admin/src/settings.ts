@@ -150,7 +150,7 @@ function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined)
 
 // --- General ---
 
-const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "anonymity", "upload_daily_bytes"] as const;
+const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "anonymity", "upload_daily_bytes", "cloudflare_plan"] as const;
 type Key = (typeof KEYS)[number];
 type Values = Record<Key, string>;
 
@@ -185,8 +185,18 @@ function toText(stored: Record<string, unknown>): Values {
     // Off unless stored as `true`; only the owner's switch writes it.
     anonymity: stored["anonymity"] === true ? "true" : "false",
     upload_daily_bytes: capText(stored["upload_daily_bytes"]),
+    // No row is the free plan, as the Worker reads it.
+    cloudflare_plan: stored["cloudflare_plan"] === "paid" ? "paid" : "free",
   };
 }
+
+/** What each plan allows, from the Worker's own table (`plumblog_model::plan`), sent beside the settings. */
+type PlanLimits = { d1_daily_rows: number; write_daily_rows: number; upload_daily_bytes: number; write_per_minute: number; search_per_minute: number; prerender_posts: number };
+type Plans = { free: PlanLimits; paid: PlanLimits };
+/** The plan block's inputs: what Cloudflare said (absent: nobody could tell) and the table (absent: an older Worker). */
+type PlanInfo = { detected: "free" | "paid" | undefined; plans: Plans | undefined };
+const FREE_LIMITS_URL = "https://developers.cloudflare.com/workers/platform/limits/";
+const PRICING_URL = "https://developers.cloudflare.com/workers/platform/pricing/";
 
 /**
  * The stored cap as the field shows it, in GB. A value the Worker ignores for the default (not
@@ -237,7 +247,7 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
     // The browser's zone is not sent with it: anonymity mode must not hand it to the server.
     type Zones = { timezones: string[]; resolved: string | null };
     const zones = api.call<Zones>("GET", "/api/v1/timezones");
-    void Promise.all([getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings"), parts, zones]).then(async ([r, p, z]) => {
+    void Promise.all([getOnce<{ settings: Record<string, unknown>; plans?: Plans }>(api, "/api/v1/settings"), parts, zones]).then(async ([r, p, z]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
@@ -254,7 +264,7 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
         const a = await api.call<Zones>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(mine)}`);
         if (a.ok && typeof a.value?.resolved === "string" && names.includes(a.value.resolved)) here = a.value.resolved;
       }
-      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), { names, here }));
+      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), { names, here }, { detected: r.value.settings?.["cloudflare_plan_detected"] === "free" ? "free" : r.value.settings?.["cloudflare_plan_detected"] === "paid" ? "paid" : undefined, plans: r.value.plans }));
     });
   };
   load();
@@ -268,6 +278,7 @@ function explain(e: ApiError, image = false, key?: Key): string {
     case "auth.forbidden":
       return t("admin.settings.err_forbidden");
     case "input.invalid":
+      if (key === "cloudflare_plan") return t("admin.settings.err_plan");
       return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
       return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
@@ -322,7 +333,7 @@ function languagesText(e: ApiError): string {
   return e.code === "settings.languages_over_d1" ? t("admin.settings.err_languages_over_d1", { ...args, time }) : t("admin.settings.err_languages_over_budget", { ...args, time });
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: readonly string[]; here: string | undefined }): HTMLElement {
+function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: readonly string[]; here: string | undefined }, plan: PlanInfo): HTMLElement {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
   let saving = false;
@@ -490,13 +501,66 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       },
     );
   };
-  const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint"), cap);
+  const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint", { free: String((plan.plans?.free.upload_daily_bytes ?? 2 * GIB) / GIB), paid: String((plan.plans?.paid.upload_daily_bytes ?? 20 * GIB) / GIB) }), cap);
   // Between the help line and the error, so an error stays last, under everything.
   fields.upload_daily_bytes.err.before(usageLine);
   // The unit right after the number, in the admin's language (Intl's short "gigabyte").
   const unitRow = h("div", { class: "with-unit" });
   cap.replaceWith(unitRow);
   unitRow.append(cap, h("span", { class: "unit" }, new Intl.NumberFormat(lang(), { style: "unit", unit: "gigabyte" }).formatToParts(1).find((p) => p.type === "unit")?.value ?? ""));
+
+
+  // The Cloudflare plan: Free or Paid. Paid is not offered while Cloudflare says the account is free. The numbers below are the Worker's own table.
+  const lockedPaid = plan.detected === "free";
+  const planSel = h(
+    "select",
+    { class: "select" },
+    h("option", { value: "free", selected: initial.cloudflare_plan === "free" }, t("admin.settings.plan_free")),
+    h("option", { value: "paid", selected: initial.cloudflare_plan === "paid", disabled: lockedPaid }, t("admin.settings.plan_paid")),
+  );
+  planSel.value = initial.cloudflare_plan;
+  const planNotes = h("div", { class: "field" });
+  const planTable = (() => {
+    const p = plan.plans;
+    if (!p) return h("span", { hidden: true });
+    const n = (v: number): string => v.toLocaleString(lang());
+    const gb = (v: number): string => `${(v / GIB).toLocaleString(lang())} GB`;
+    const rowsOf: [string, (l: PlanLimits) => string][] = [
+      [t("admin.settings.plan_row_d1"), (l) => n(l.d1_daily_rows)],
+      [t("admin.settings.plan_row_token"), (l) => n(l.write_daily_rows)],
+      [t("admin.settings.plan_row_upload"), (l) => gb(l.upload_daily_bytes)],
+      [t("admin.settings.plan_row_write_rate"), (l) => n(l.write_per_minute)],
+      [t("admin.settings.plan_row_search_rate"), (l) => n(l.search_per_minute)],
+      [t("admin.settings.plan_row_prerender"), (l) => n(l.prerender_posts)],
+    ];
+    return h(
+      "table",
+      { class: "plan-table", id: "set-plan-table" },
+      h("caption", { class: "hint" }, t("admin.settings.plan_changes")),
+      h("thead", {}, h("tr", {}, h("td", {}), h("th", { scope: "col", "data-plan": "free" }, t("admin.settings.plan_col_free")), h("th", { scope: "col", "data-plan": "paid" }, t("admin.settings.plan_col_paid")))),
+      h("tbody", {}, ...rowsOf.map(([k, f]) => h("tr", {}, h("th", { scope: "row" }, k), h("td", { "data-plan": "free" }, f(p.free)), h("td", { "data-plan": "paid" }, f(p.paid))))),
+    );
+  })();
+  /** The text with its two link words made into links (the Cloudflare pages the owner needs to move up). */
+  const lockedNote = (): (HTMLElement | string)[] => {
+    const [a = "", rest = ""] = t("admin.settings.plan_locked", { limits: "\u0001", pricing: "\u0002" }).split("\u0001");
+    const [b = "", c = ""] = rest.split("\u0002");
+    const link = (href: string, text: string): HTMLElement => h("a", { href, target: "_blank", rel: "noopener" }, text);
+    return [a, link(FREE_LIMITS_URL, t("admin.settings.plan_link_limits")), b, link(PRICING_URL, t("admin.settings.plan_link_pricing")), c];
+  };
+  const paintPlan = (): void => {
+    const notes: HTMLElement[] = [];
+    if (plan.detected === "free") notes.push(h("p", { class: "hint", id: "set-plan-note" }, ...lockedNote()));
+    else if (plan.detected === "paid") notes.push(h("p", { class: "hint", id: "set-plan-note" }, cur.cloudflare_plan === "free" ? t("admin.settings.plan_override") : t("admin.settings.plan_detected_paid")));
+    else notes.push(h("p", { class: "hint", id: "set-plan-note" }, t("admin.settings.plan_unknown")));
+    if (anonOn() && cur.cloudflare_plan === "paid") notes.push(h("p", { class: "hint", id: "set-plan-anon" }, t("admin.settings.plan_anon")));
+    notes.push(h("p", { class: "hint", id: "set-plan-deploy" }, t("admin.settings.plan_deploy")));
+    planNotes.replaceChildren(...notes);
+    for (const el of planTable.querySelectorAll("[data-plan]")) el.classList.toggle("now", el.getAttribute("data-plan") === cur.cloudflare_plan);
+  };
+  const planField = field("cloudflare_plan", t("admin.settings.plan"), t("admin.settings.plan_hint"), planSel, { below: h("div", { class: "field" }, planNotes, planTable) });
+  planSel.addEventListener("change", paintPlan);
+  paintPlan();
 
   /** A switch row (label left, switch right, hint under it): its value is `on` or `off` in `cur`, like the other keys. */
   const toggle = (key: Key, label: string, hint: string, on: string, off: string, after: () => void = () => undefined): { box: HTMLInputElement; hint: HTMLElement; field: HTMLElement } => {
@@ -611,6 +675,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       multi.field,
       others,
     ),
+    h("section", { class: "sec", "aria-labelledby": "set-cf" }, h("h3", { class: "grp", id: "set-cf" }, t("admin.settings.section_cf")), planField),
     h("section", { class: "sec", "aria-labelledby": "set-privacy" }, h("h3", { class: "grp", id: "set-privacy" }, t("admin.settings.section_privacy")), anon.field),
     h("div", { class: "sec" }, saveRow),
   );
@@ -711,6 +776,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     anonUnknown ||= unknown;
     saving = false;
     cur.anonymity = base.anonymity = on ? "true" : "false";
+    paintPlan();
     anon.box.checked = on;
     if (on) {
       // The server deleted the zone: the field is empty and locked, and this admin follows the browser's zone.
@@ -783,11 +849,17 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
         // Another session switched the mode on: the server has no zone and refuses one, so the form shows that state.
         if (key === "site_timezone" && r.error.code === "settings.anonymity_on") {
           cur.anonymity = base.anonymity = "true";
+          paintPlan();
           anon.box.checked = true;
           cur.site_timezone = base.site_timezone = "";
           tz.value = "";
           setSiteZone("");
           showTzNote();
+        }
+        if (key === "cloudflare_plan") {
+          cur.cloudflare_plan = base.cloudflare_plan;
+          planSel.value = base.cloudflare_plan;
+          paintPlan();
         }
         if (key === "multilang") {
           cur.multilang = base.multilang;

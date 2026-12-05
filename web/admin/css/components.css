@@ -97,6 +97,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .linkbtn.flush-start { margin-inline-start: calc(-1 * var(--sp-8)); }
 /* Under a hint, its text lines up with the hint's own. */
 .tzhint .btn { margin-block-start: var(--sp-8); }
+/* Settings > Cloudflare plan: what each plan changes (the Worker's own table); the chosen plan's column reads stronger. */
+.plan-table { width: 100%; border-collapse: collapse; font: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan-table :is(th, td) { padding: var(--sp-6) var(--sp-8); text-align: end; border-block-start: 1px solid var(--line); font-weight: inherit; }
+.plan-table :is(th, td):first-child { text-align: start; padding-inline-start: 0; }
+.plan-table caption { text-align: start; color: var(--faint); padding-block: var(--sp-8) var(--sp-6); }
+.plan-table .now { color: var(--text); font-weight: var(--fw-semibold); }
 
 /* ===== Fields: wells recessed into the surface ===== */
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); align-content: start; }

@@ -28,6 +28,9 @@
  * and, while on, writing `site_timezone` fails with 409 `settings.anonymity_on`;
  * `?settings=anon_late` turns it on just before a zone write (another tab did), `anon_fail` loses the switch's save (network),
  * `anon_unfinished` saves it and then answers 500 (the clearing failed), `anon_unknown` loses the save and the read after it;
+ * `?plan=free|paid|unknown|override` sets the Cloudflare plan the account was detected on (and the site's choice): `free`
+ * (detected free, Paid cannot be chosen), `paid`, `unknown` (nothing detected, the default), `override` (detected paid, the
+ * owner chose free); a save of `paid` on a free account fails with 400 `input.invalid` as the Worker answers;
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
  * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`.
@@ -262,6 +265,12 @@ const ZONES = ["Africa/Cairo", "America/Chicago", "America/Los_Angeles", "Americ
 
 const ZONE_ALIASES: Record<string, string> = { "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata", "US/Pacific": "America/Los_Angeles" };
 
+/** The numbers the Worker sends beside the settings (`plumblog_model::plan::plans_json`). */
+const PLANS = {
+  free: { d1_daily_rows: 100_000, write_daily_rows: 25_000, upload_daily_bytes: 2 * 2 ** 30, write_per_minute: 300, search_per_minute: 30, prerender_posts: 3 },
+  paid: { d1_daily_rows: 1_600_000, write_daily_rows: 400_000, upload_daily_bytes: 20 * 2 ** 30, write_per_minute: 600, search_per_minute: 60, prerender_posts: 12 },
+};
+let planSeen = false;
 /** The mock's settings; reset by a page load, like the rest of the mock. */
 let settings: Record<string, unknown> | undefined;
 
@@ -302,12 +311,19 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     settings["anonymity"] = true;
     delete settings["site_timezone"];
   }
+  const plan = params.get("plan");
+  if (plan && !planSeen) {
+    planSeen = true;
+    if (plan === "free" || plan === "paid" || plan === "override") settings["cloudflare_plan_detected"] = plan === "free" ? "free" : "paid";
+    settings["cloudflare_plan"] = plan === "paid" ? "paid" : plan === "unknown" ? undefined : "free";
+    if (plan === "unknown") delete settings["cloudflare_plan"];
+  }
   if (method === "GET" && key === undefined) {
     if (loseNextRead) {
       loseNextRead = false;
       return fail("network", 0);
     }
-    return { ok: true, value: { settings: structuredClone(settings) } as T };
+    return { ok: true, value: { settings: structuredClone(settings), plans: PLANS } as T };
   }
   if (key === undefined) return fail("api.not_found", 404);
   if (params.get("role") === "writer") return fail("auth.forbidden", 403);
@@ -315,6 +331,8 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     if (body?.["value"] === undefined) return fail("input.invalid", 400, { field: "value" });
     if (params.get("settings") === "invalid" && key === "site_per_page") return fail("input.invalid", 400, { field: "value" });
     if (key === "anonymity" && typeof body["value"] !== "boolean") return fail("input.invalid", 400, { field: "value" });
+    if (key === "cloudflare_plan" && body["value"] !== "free" && body["value"] !== "paid") return fail("input.invalid", 400, { field: "value" });
+    if (key === "cloudflare_plan" && body["value"] === "paid" && settings["cloudflare_plan_detected"] === "free") return fail("input.invalid", 400, { field: "value" });
     // `anon_late`: another tab turned the mode on after this page loaded, so a zone save meets the 409.
     if (params.get("settings") === "anon_late" && key === "site_timezone") settings["anonymity"] = true;
     // `anon_fail`: the switch's save is lost on the way, as offline.
