@@ -1,5 +1,5 @@
 {
- "source": "CI runs 46599562652, 46612547259, 46620880313, 46637670983, 46669348859 (later wins), 2026-12-01; list-covers.test.mjs, list-grid.test.mjs and reader-details.test.mjs estimated (local 17.1 s, 39.4 s and 17.9 s x 1.24); multilang-{switch,switch-langs,off-reader,off-posts,main-lang}.test.mjs estimated (local x 1.24); editor-keys.test.mjs estimated (CI run 46749453196: 63.3 s with one 30 s timeout, so ~33 s for 6 tests; 8 tests now); stats-rollup.test.mjs estimated (local 8.1 s x 1.24); stats-read.test.mjs estimated; edge.test.mjs estimated (local 8.9 s x 1.24)",
+ "source": "CI runs 46599562652, 46612547259, 46620880313, 46637670983, 46669348859 (later wins), 2026-12-01; list-covers.test.mjs, list-grid.test.mjs and reader-details.test.mjs estimated (local 17.1 s, 39.4 s and 17.9 s x 1.24); multilang-{switch,switch-langs,off-reader,off-posts,main-lang}.test.mjs estimated (local x 1.24); editor-keys.test.mjs estimated (CI run 46749453196: 63.3 s with one 30 s timeout, so ~33 s for 6 tests; 8 tests now); stats-rollup.test.mjs estimated (local 8.1 s x 1.24); stats-read.test.mjs estimated; edge.test.mjs estimated (local 8.9 s x 1.24); limit-key.test.mjs estimated (local run)",
  "times_s": {
   "admin-comments.test.mjs": 15.2,
   "admin-encode.test.mjs": 26.1,
@@ -53,6 +53,7 @@
   "lang-budget.test.mjs": 15.7,
   "list-covers.test.mjs": 21.2,
   "list-grid.test.mjs": 49,
+  "limit-key.test.mjs": 12,
   "list-layout.test.mjs": 42.1,
   "listing-cost.test.mjs": 17.3,
   "mcp.test.mjs": 13.6,
@@ -197,6 +198,7 @@
    "icon-png.test.mjs",
    "icon.test.mjs",
    "list-covers.test.mjs",
+   "limit-key.test.mjs",
    "list-layout.test.mjs",
    "media-usage.test.mjs",
    "merge-cost.test.mjs",
