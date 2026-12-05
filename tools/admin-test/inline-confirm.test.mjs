@@ -17,7 +17,7 @@ Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, config
 const root = new URL("../../", import.meta.url);
 const out = await build({
   stdin: {
-    contents: `export { openPop, closePop } from ${JSON.stringify(new URL("web/admin/src/ui.ts", root).pathname)};
+    contents: `export { openPop, closePop, loadExtra } from ${JSON.stringify(new URL("web/admin/src/ui.ts", root).pathname)};
       export { h } from ${JSON.stringify(new URL("web/admin/src/dom.ts", root).pathname)};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
@@ -30,6 +30,9 @@ const out = await build({
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 const { h, openPop, closePop } = m;
+await m.loadExtra(); // the part that places an inline question, as after the first paint
+
+const shut = (e) => e.previousElementSibling?.classList.contains("inline") === true; // the CSS hides what an inline question stands in for
 
 /** A row: text, then its buttons in `.row-act` (or alone), with a neighbour above and below. */
 function page({ group = true } = {}) {
@@ -56,9 +59,9 @@ test("a question stands in place of the row's buttons, in the page: no popover, 
   const q = question();
   openPop(p.del, q.body, "Delete this?");
   assert.equal(document.querySelector(".pop"), null, "not a popover over its neighbours");
-  assert.equal(q.body.parentElement, p.row, "inside the row");
-  assert.equal(p.row.querySelector(".row-act").hidden, true, "the buttons it replaces are hidden while it is open");
-  assert.equal(p.above.hidden || p.below.hidden, false);
+  assert.equal(q.body.parentElement === p.row, true, "inside the row");
+  assert.equal(shut(p.row.querySelector(".row-act")), true, "the buttons it replaces are hidden while it is open");
+  assert.equal(shut(p.above) || shut(p.below), false);
   assert.equal(q.body.getAttribute("role"), "group");
   assert.equal(q.body.getAttribute("aria-label"), "Delete this?");
   assert.ok(q.body.classList.contains("inline"));
@@ -68,7 +71,7 @@ test("focus goes to Cancel, never to the destructive button", () => {
   const p = page();
   const q = question();
   openPop(p.del, q.body, "Delete this?");
-  assert.equal(document.activeElement, q.cancel);
+  assert.equal(document.activeElement === q.cancel, true);
   assert.ok(q.go.classList.contains("danger"), "a destructive action stays visually distinct");
 });
 
@@ -81,8 +84,8 @@ test("Cancel writes nothing, shows the buttons again and returns focus to the on
   q.cancel.click();
   assert.equal(acted, 0);
   assert.equal(q.body.isConnected, false);
-  assert.equal(p.row.querySelector(".row-act").hidden, false);
-  assert.equal(document.activeElement, p.del);
+  assert.equal(shut(p.row.querySelector(".row-act")), false);
+  assert.equal(document.activeElement === p.del, true);
 });
 
 test("Escape does the same as Cancel", () => {
@@ -94,8 +97,8 @@ test("Escape does the same as Cancel", () => {
   key(q.cancel, "Escape");
   assert.equal(acted, 0);
   assert.equal(q.body.isConnected, false);
-  assert.equal(p.row.querySelector(".row-act").hidden, false);
-  assert.equal(document.activeElement, p.del);
+  assert.equal(shut(p.row.querySelector(".row-act")), false);
+  assert.equal(document.activeElement === p.del, true);
 });
 
 test("no global Enter key: Enter in the page or in a field outside the block does not run the primary action", () => {
@@ -110,15 +113,15 @@ test("no global Enter key: Enter in the page or in a field outside the block doe
   closePop();
 });
 
-test("a lone button hides itself and the question follows its row", () => {
+test("a lone button is replaced by the question, placed just before it", () => {
   const p = page({ group: false });
   const q = question();
   openPop(p.del, q.body, "Delete this?");
-  assert.equal(p.del.hidden, true);
-  assert.equal(q.body.previousElementSibling, p.row, "right after the row it is about");
+  assert.equal(shut(p.del), true);
+  assert.equal(q.body.nextElementSibling === p.del, true, "right before the button it stands in for");
   q.cancel.click();
-  assert.equal(p.del.hidden, false);
-  assert.equal(document.activeElement, p.del);
+  assert.equal(shut(p.del), false);
+  assert.equal(document.activeElement === p.del, true);
 });
 
 test("`replace` names what the question stands in for", () => {
@@ -126,8 +129,8 @@ test("`replace` names what the question stands in for", () => {
   const q = question();
   const label = p.row.firstElementChild;
   openPop(p.del, q.body, "Delete this?", { replace: label });
-  assert.equal(label.hidden, true);
-  assert.equal(p.row.querySelector(".row-act").hidden, false);
+  assert.equal(shut(label), true);
+  assert.equal(shut(p.row.querySelector(".row-act")), false);
   closePop();
 });
 
@@ -141,13 +144,13 @@ test("one question at a time: opening another closes the first and shows its but
   assert.equal(b.body.isConnected, true);
   assert.equal(p.row.querySelectorAll(".confirm").length, 1);
   closePop();
-  assert.equal(p.row.querySelector(".row-act").hidden, false);
+  assert.equal(shut(p.row.querySelector(".row-act")), false);
 });
 
 test("a body that is not a question is still a popover", () => {
   const p = page();
   openPop(p.del, h("div", {}, h("button", { class: "menu-item", type: "button" }, "One")), "Menu");
   assert.ok(document.querySelector(".pop"));
-  assert.equal(p.row.querySelector(".row-act").hidden, false);
+  assert.equal(shut(p.row.querySelector(".row-act")), false);
   closePop();
 });

@@ -37,7 +37,7 @@ const out = await build({
     contents: `export { mountWebhooks } from ${JSON.stringify(src("webhooks/index.ts"))};
       export * as logic from ${JSON.stringify(src("webhooks/logic.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { closePop } from ${JSON.stringify(src("ui.ts"))};`,
+      export { loadExtra, closePop } from ${JSON.stringify(src("ui.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -47,7 +47,9 @@ const out = await build({
   logLevel: "silent",
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
+const shut = (e) => e.previousElementSibling?.classList.contains("inline") === true; // the CSS hides what an inline question stands in for
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra(); // the part that places an inline question, as after the first paint
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
@@ -187,12 +189,12 @@ test("Use port 443 asks first, saying the receiver needs the new secret; cancel 
   assert.ok(pop.textContent.includes(T("port_fix_hint", { url: "https://a.example.com/x?k=1" })));
   assert.match(pop.textContent, /new secret/);
   assert.equal(document.querySelector(".pop"), null, "inline, in the row, not a popover over its neighbours");
-  assert.equal($(s.box, '.item[data-id="1"] .wh-fix').hidden, true, "in place of the button, which is hidden while it is open");
+  assert.equal(shut($(s.box, '.item[data-id="1"] .wh-fix')), true, "in place of the button, which is hidden while it is open");
   btn(pop, "Cancel").click();
   await settle();
   assert.equal(s.writes().length, 0);
   assert.equal($(s.box, ".confirm.inline"), null);
-  assert.equal($(s.box, '.item[data-id="1"] .wh-fix').hidden, false, "the button is back");
+  assert.equal(shut($(s.box, '.item[data-id="1"] .wh-fix')), false, "the button is back");
 });
 
 test("Escape closes the Use port 443 question and writes nothing", async () => {

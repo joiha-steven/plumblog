@@ -141,19 +141,17 @@ export function offlineDock(on: boolean): void {
   else if (!at) document.body.append(Object.assign(offlineBanner(), { className: "banner dock" }));
 }
 
-/** `replaced` is set for an inline question: the row it stands in for, hidden while it is open. */
-let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined; replaced?: HTMLElement } | undefined;
+let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined } | undefined;
 
 export function closePop(refocus = true): void {
   if (!pop) return;
-  const { el, anchor, onClose, replaced } = pop;
+  const { el, anchor, onClose } = pop;
   pop = undefined;
   el.remove();
-  if (replaced) replaced.hidden = false;
   anchor.setAttribute("aria-expanded", "false");
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", onKey, true);
-  if (refocus && anchor.isConnected) anchor.focus();
+  if (refocus) anchor.focus();
   onClose?.();
 }
 
@@ -193,29 +191,15 @@ export interface PopOptions {
   replace?: HTMLElement;
 }
 
-/** The group of buttons an inline question takes the place of; a lone button hides itself and the question follows its row. */
-const actionRow = (anchor: HTMLElement): HTMLElement => anchor.closest<HTMLElement>(".wh-act, .row-act, .btn-row, .acts") ?? anchor;
-
-function openInline(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions): HTMLElement {
-  closePop(false);
-  const replaced = o.replace ?? actionRow(anchor);
-  content.classList.add("inline");
-  content.setAttribute("role", "group");
-  content.setAttribute("aria-label", label);
-  if (replaced === anchor && anchor.parentElement) anchor.parentElement.after(content);
-  else replaced.before(content);
-  replaced.hidden = true;
-  anchor.setAttribute("aria-expanded", "true");
-  pop = { el: content, anchor, onClose: o.onClose, replaced };
-  document.addEventListener("keydown", onKey, true);
-  // Not the destructive button first, so Enter or Space never confirms by accident.
-  content.querySelector<HTMLElement>("input,select,textarea,.btn:not(.danger):not(.primary)")?.focus({ preventScroll: true });
-  content.scrollIntoView?.({ block: "center" });
-  return content;
-}
-
 export function openPop(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions = {}): HTMLElement | undefined {
-  if (o.at === undefined && (o.inline ?? content.classList.contains("confirm"))) return openInline(anchor, content, label, o);
+  // An inline question is placed by the lazy part; in the moment before it has arrived it is asked as a popover.
+  if (extra && (o.inline ?? content.classList.contains("confirm"))) {
+    closePop(false);
+    pop = { el: content, anchor, onClose: o.onClose };
+    extra.inline(anchor, content, label, o.replace);
+    document.addEventListener("keydown", onKey, true);
+    return content;
+  }
   const reopen = pop?.anchor !== anchor || o.at !== undefined;
   closePop(!o.keepFocus);
   if (!reopen) return undefined;

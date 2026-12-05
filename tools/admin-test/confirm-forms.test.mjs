@@ -37,7 +37,7 @@ const out = await build({
     contents: `export { reauthForm } from ${JSON.stringify(src("auth/reauth.ts"))};
       export { mountTaxonomy } from ${JSON.stringify(src("taxonomy/index.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { closePop } from ${JSON.stringify(src("ui.ts"))};`,
+      export { loadExtra, closePop } from ${JSON.stringify(src("ui.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -48,6 +48,7 @@ const out = await build({
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra(); // the part that places an inline question, as after the first paint
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
   for (let i = 0; i < 6; i++) await tick();

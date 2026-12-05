@@ -43,6 +43,7 @@ const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
   stdin: {
     contents: `export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
+      export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
       export { imageOk } from ${JSON.stringify(src("settings-image.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
@@ -55,6 +56,8 @@ const out = await build({
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra(); // the part that places an inline question, as after the first paint
+const shut = (e) => e.previousElementSibling?.classList.contains("inline") === true; // the CSS hides what an inline question stands in for
 
 /** `GET /api/v1/site/icons` when every PNG icon is current: nothing to draw. */
 const ICONS_FRESH = { hash: "0".repeat(64), sizes: [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null })) };
@@ -903,23 +906,23 @@ test("turning the switch off asks first: Cancel writes nothing, Turn off writes 
   assert.equal(q.querySelector(".confirm-q strong").textContent, "Turn off multiple languages?");
   assert.equal(q.querySelector(".confirm-q .hint").textContent, "Readers will see the whole site in Ti\u1ebfng Vi\u1ec7t. Addresses like /en/\u2026 will redirect to the matching page. Translations are kept, not deleted, and come back when you turn this on again.");
   assert.equal(document.querySelector(".pop"), null, "in the page, not over the switch");
-  assert.equal(s.save().closest(".btn-row").hidden, true, "it takes the Save row's place");
+  assert.equal(shut(s.save().closest(".btn-row")), true, "it takes the Save row's place");
   const [cancel, go] = q.querySelectorAll(".btn-row button");
   assert.deepEqual([cancel.textContent, go.textContent], ["Cancel", "Turn off"]);
-  assert.equal(document.activeElement, cancel);
+  assert.equal(document.activeElement === cancel, true);
   cancel.click();
   await tick();
   assert.equal(s.writes().length, 0, "Cancel writes nothing");
   assert.equal(popup(), null);
-  assert.equal(s.save().closest(".btn-row").hidden, false);
-  assert.equal(document.activeElement, s.save(), "focus goes back to Save");
+  assert.equal(shut(s.save().closest(".btn-row")), false);
+  assert.equal(document.activeElement === s.save(), true, "focus goes back to Save");
   // Enter in a field submits again while the question is open: still one question, and its Cancel still works.
   await s.submit();
   await s.submit();
   assert.equal(document.querySelectorAll(".confirm.inline").length, 1, "one question at a time");
   popup().querySelector(".btn-row button").click();
   assert.equal(popup(), null, "Cancel closes it after a second submit");
-  assert.equal(s.save().closest(".btn-row").hidden, false);
+  assert.equal(shut(s.save().closest(".btn-row")), false);
   assert.equal(s.writes().length, 0);
   await s.submit();
   popup().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

@@ -14,6 +14,19 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let announce: ReturnType<typeof setTimeout> | undefined;
 let lastReach: ((e: KeyboardEvent) => void) | undefined;
 
+/** The group of buttons an inline question takes the place of (the CSS hides the sibling after it). */
+const actionRow = (anchor: HTMLElement): HTMLElement => anchor.closest<HTMLElement>(".wh-act, .row-act, .btn-row, .acts") ?? anchor;
+
+/** An inline question (ui.ts `openPop`): stands before `replace`, which the CSS hides while it is open; focus skips the destructive button. */
+export function inline(anchor: HTMLElement, content: HTMLElement, label: string, replace?: HTMLElement): void {
+  content.className += " inline";
+  content.setAttribute("role", "group");
+  content.setAttribute("aria-label", label);
+  (replace ?? actionRow(anchor)).before(content);
+  anchor.setAttribute("aria-expanded", "true");
+  content.querySelector<HTMLElement>("input,select,textarea,.btn:not(.danger):not(.primary)")?.focus();
+}
+
 /** A popover: Tab past its last control (or Shift+Tab before its first) closes it and puts the keyboard back on its button, rather than dropping it into the page behind. */
 export function popTab(e: KeyboardEvent, el: HTMLElement, close: () => void): void {
   const all = [...el.querySelectorAll<HTMLElement>("input, button, a[href], select, textarea, [tabindex]")].filter((x) => x.tabIndex >= 0 && !x.hasAttribute("disabled"));

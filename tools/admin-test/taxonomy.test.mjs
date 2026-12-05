@@ -39,7 +39,7 @@ const out = await build({
       export { fold } from ${JSON.stringify(src("taxonomy/pick.ts"))};
       export { mountRedirects } from ${JSON.stringify(src("redirects/index.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { closePop } from ${JSON.stringify(src("ui.ts"))};`,
+      export { loadExtra, closePop } from ${JSON.stringify(src("ui.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -50,6 +50,7 @@ const out = await build({
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra(); // the part that places an inline question, as after the first paint
 // Expected failures are logged on purpose; keep the test output readable.
 console.error = () => {};
 console.warn = () => {};
