@@ -246,7 +246,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # part has its own line above, but the editor shares chunks with the shell, so no single line
 # bounded the total; it grew ~0.5-1 KB with each editor PR (decision 2026-12-02-editor-load-budget).
 # 172452 bytes measured when set (largest language, after tables): the margin is for editor PRs C and D.
-EDITOR_LOAD_BUDGET=179200
+# 179200 -> 179770: #327 (Stats) and #335 (site time zone) each fit alone, together main measured
+# 179745 (editor chunks +1276, css +891). +25 B CI margin. Winning bytes back: issue #342.
+EDITOR_LOAD_BUDGET=179770
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
