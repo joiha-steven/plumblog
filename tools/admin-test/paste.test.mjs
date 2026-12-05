@@ -117,7 +117,7 @@ const within = (name, body, html, passes) => {
 // Reference passes per nesting shape, at 20,000 levels.
 const PASSES = { spans: 50, "spans around a block": 55, divs: 70, bold: 100, lists: 100, quotes: 30 };
 
-test("a large paste converts in work linear in its size, at a bounded cost per byte", () => {
+test("a large paste converts in work linear in its size, at a bounded cost per byte", async () => {
   const para = `<p>Line <b>bold</b> and <i>it</i> with a <a href="https://x.test">link</a>.</p>`;
   const big = para.repeat(5000);
   const body = parsed(big);
@@ -130,6 +130,7 @@ test("a large paste converts in work linear in its size, at a bounded cost per b
   const ratio = readsLarge / readsSmall;
   assert.ok(ratio < 4.5, `${readsSmall} -> ${readsLarge} reads (x${ratio.toFixed(2)})`);
   within("5,000 paragraphs", body, big, 110);
+  await free(body);
 });
 
 // ---- Hostile and awkward input ----
@@ -218,7 +219,17 @@ const SHAPES = {
   lists: (n) => "<ul><li>".repeat(n) + "x" + "</li></ul>".repeat(n),
   quotes: (n) => nest("blockquote", n),
 };
-const parsed = (html) => new win.DOMParser().parseFromString(html, "text/html").body;
+// One Window per parsed tree, closed with `free`: happy-dom keeps every document its Window ever
+// parsed alive (a shared Window held 3.5 GB after the 50,000-deep cases, #349), and only
+// `happyDOM.close()` lets a tree go.
+const windows = new WeakMap();
+const parsed = (html) => {
+  const w = new Window();
+  const body = new w.DOMParser().parseFromString(html, "text/html").body;
+  windows.set(body, w);
+  return body;
+};
+const free = (...bodies) => Promise.all(bodies.map((b) => windows.get(b).happyDOM.close()));
 
 /** Runs `fn` with every tree read the converter uses counted; returns [result, reads]. */
 function counting(fn) {
@@ -254,7 +265,7 @@ function counting(fn) {
   }
 }
 
-test("deep and wide nesting converts with work linear in its size, and never throws", () => {
+test("deep and wide nesting converts with work linear in its size, and never throws", async () => {
   for (const [name, make] of Object.entries(SHAPES)) {
     const small = parsed(make(5_000));
     const large = parsed(make(20_000));
@@ -267,12 +278,15 @@ test("deep and wide nesting converts with work linear in its size, and never thr
     const ratio = readsLarge / readsSmall;
     assert.ok(ratio < 4.5, `${name}: ${readsSmall} -> ${readsLarge} reads (x${ratio.toFixed(2)})`);
     within(name, large, make(20_000), PASSES[name]);
+    await free(small, large);
   }
 });
 
-test("50,000-deep nesting converts without overflowing the stack", () => {
+test("50,000-deep nesting converts without overflowing the stack", async () => {
   for (const [name, make] of Object.entries(SHAPES)) {
-    assert.match(htmlToMarkdown(parsed(make(50_000))), /x/, name);
+    const body = parsed(make(50_000));
+    assert.match(htmlToMarkdown(body), /x/, name);
+    await free(body);
   }
 });
 
