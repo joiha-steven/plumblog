@@ -51,7 +51,8 @@ CHUNK_JS_BUDGET=$((110 * 1024))
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
 # stacking, the touch toast buttons, the 60 px phone header), +3 for CI.
 # 20579 -> 21086 by the language UI (#346): css 21083 against 20576 on main (+507: the list's chips, the panel's rows).
-CSS_BUDGET=21086
+# 21086 -> 21170 by the People row (#350): css 21166 against 21083 on main (+83: the role picker as a key, the meta items' clipped dots, the badge).
+CSS_BUDGET=21170
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
