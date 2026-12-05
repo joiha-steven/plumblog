@@ -3,30 +3,22 @@
  * for a translation group (`translations` on a post, `langs` on a list row).
  */
 
-import type { PostStatus, PostSummary } from "./api/model.gen";
+import type { PostLang, PostStatus, PostSummary, PostTranslation } from "./api/model.gen";
+import type { ApiError } from "./api/client";
 import { h } from "./dom";
 import { lang as uiLang, t } from "./i18n";
 import { editHref } from "./router";
 import { closePop, openPop } from "./ui";
 
-/** One other version of a post, as `GET /api/v1/posts/{id}` lists it in `translations`. */
-export interface Translation {
-  id: number;
-  lang: string;
-  title: string;
-  status: PostStatus;
-  slug: string;
-}
-/** One version of a post's group, as a list row lists it in `langs`. */
-export interface LangRef {
-  id: number;
-  lang: string;
-  status: PostStatus;
-}
+export type Translation = PostTranslation;
+export type LangRef = PostLang;
 
-/** The versions of a row's group in the API's order (stable across filters); a row without `langs` stands alone. */
+/**
+ * The versions of a row's group in the API's order (stable across filters; a row without `langs` stands alone). A trashed
+ * version of another row is left out: its chip would lead to a post that is gone from the lists.
+ */
 export const langsOf = (p: PostSummary & { langs?: LangRef[] }): LangRef[] => {
-  const all = p.langs ?? [];
+  const all = (p.langs ?? []).filter((x) => x.status !== "trashed" || x.id === p.id);
   return all.some((x) => x.id === p.id) ? all : [{ id: p.id, lang: p.lang, status: p.status }, ...all];
 };
 
@@ -131,4 +123,16 @@ function fillChips(wrap: HTMLElement, p: PostSummary & { langs?: LangRef[] }): v
   };
   draw();
   redraws.add({ box, draw });
+}
+
+/**
+ * Why a restore from the trash was refused over the post's address (while multilang is off the server checks it: another
+ * post has it, 409, or the blog itself reserves it, 400), or undefined for any other refusal. The text says what is wrong
+ * and that retrying changes nothing; the link opens the post that has the address.
+ */
+export function restoreRefusal(e: ApiError): { text: string; link?: { text: string; href: string } } | undefined {
+  if (e.field !== "slug") return undefined;
+  if (e.code === "input.invalid") return { text: t("admin.langs.restore_reserved") };
+  if (e.code !== "store.conflict") return undefined;
+  return { text: t("admin.langs.restore_taken"), ...(typeof e.post_id === "number" && { link: { text: t("admin.langs.restore_open"), href: editHref(e.post_id) } }) };
 }

@@ -361,7 +361,7 @@ async function unpublish(host: PubHost): Promise<void> {
   toast(t("admin.editor.pub.unpublished"), 5000);
 }
 
-async function trash(host: PubHost): Promise<void> {
+async function trash(host: PubHost, viaKey: boolean): Promise<void> {
   const { pub } = host;
   if (pub.id === undefined) return;
   lock(host, true);
@@ -376,8 +376,37 @@ async function trash(host: PubHost): Promise<void> {
   }
   // Nothing may save this post again; the local draft stays for a restore.
   sync?.stop();
+  const id = pub.id;
+  // A published post left the blog with this request: say so, since readers lose it at once.
+  const text = pub.status === "published" ? t("admin.editor.pub.trashed_offline") : t("admin.editor.pub.trashed");
   go(HREF.posts);
-  toast(t("admin.editor.pub.trashed"), 5000);
+  // Confirmed with a key: the posts page takes focus for its title, so the Undo is put in reach explicitly.
+  toast(text, { ms: 10_000, action: { label: t("admin.editor.pub.undo"), run: () => void untrash(host.api, id) }, focus: viaKey });
+}
+
+/** Undo of a trash from the editor: the post comes back with the status it had, and so does the editor (its local draft too). */
+async function untrash(api: Api, id: number): Promise<void> {
+  toast(t("admin.editor.pub.restoring"), 30_000);
+  const r = await api.call<Post>("POST", `/api/v1/posts/${id}/restore`);
+  if (!r.ok) {
+    console.error(`admin editor: undoing the move to the trash of post ${id} failed: ${r.error.code} (${r.error.status})`);
+    // 404: deleted for good meanwhile; 409: restored already elsewhere, or its address is taken now.
+    const net = navigator.onLine === false || r.error.code === "network";
+    const kind = r.error.status === 404 ? "gone" : r.error.status === 409 ? "conflict" : "failed";
+    // i18n: admin.editor.pub.undo_gone admin.editor.pub.undo_conflict admin.editor.pub.undo_failed
+    toast(net ? t("admin.state.network_title") : t(`admin.editor.pub.undo_${kind}`), 6000);
+    refocus();
+    return;
+  }
+  go(editHref(id));
+  toast(t("admin.editor.pub.restored"), 5000);
+  refocus();
+}
+
+/** The Undo button is gone after it is pressed: focus the page's title rather than let it fall to the body. */
+function refocus(): void {
+  const at = document.activeElement;
+  if (!at || at === document.body) document.querySelector<HTMLElement>(".title-in, h1")?.focus({ preventScroll: true });
 }
 
 /** Restore from the trash: the post comes back with the status it had; autosave follows it. */
@@ -387,7 +416,18 @@ export async function restore(host: PubHost): Promise<void> {
   lock(host, true);
   const r = await host.api.call<Post>("POST", `/api/v1/posts/${pub.id}/restore`);
   lock(host, false);
-  if (!r.ok) return oops(r.error, "restoring from the trash");
+  if (!r.ok) {
+    // A refused address (off mode) says so plainly: the editor is read-only while trashed, so "choose another" is no help.
+    if (r.error.field === "slug") {
+      const [m] = await Promise.all([import("../langs"), loadArea("langs")]);
+      const why = m.restoreRefusal(r.error);
+      if (why) {
+        console.error(`admin editor: restoring from the trash refused over the address: ${r.error.code} (${r.error.status})`);
+        return toast(why.text, 8000, why.link);
+      }
+    }
+    return oops(r.error, "restoring from the trash");
+  }
   const p = r.value;
   // Restore changes only the status (version + 1): a text based on the trashed copy is based on
   // this one. One based on an older copy keeps its version, so its first save asks (409).
@@ -396,8 +436,9 @@ export async function restore(host: PubHost): Promise<void> {
   toast(t("admin.editor.pub.restored"), 5000);
 }
 
-const ask = (anchor: HTMLElement, q: string, hint: string, text: string, then: () => void): void => {
-  const yes = h("button", { class: "btn danger", type: "button", onclick: () => (closePop(), then()) }, text);
+const ask = (anchor: HTMLElement, q: string, hint: string, text: string, then: (viaKey: boolean) => void): void => {
+  // A click from the keyboard (Enter, Space) has detail 0; a pointer click has at least 1.
+  const yes = h("button", { class: "btn danger", type: "button", onclick: (e) => (closePop(), then((e as MouseEvent).detail === 0)) }, text);
   openPop(anchor, h("div", { class: "confirm" }, h("h3", {}, q), h("p", { class: "hint" }, hint), h("div", { class: "btn-row end" }, cancelBtn(), yes)), q);
 };
 
@@ -625,8 +666,8 @@ function draw(host: PubHost): void {
   const radio = (later: boolean, text: string) =>
     h("label", { class: "opt" }, h("input", { type: "radio", class: "rd", name: "pub-when", checked: pub.later === later, onchange: pick(later) }), text);
   const live = pub.status !== "draft";
-  const danger = (key: "unpublish" | "trash", btn: string, q: string, hint: string, text: string, f: (h: PubHost) => Promise<void>) => {
-    const b = h("button", { class: "btn quiet danger flush", type: "button", "data-act": key, disabled: !!ui.busy, onclick: () => ask(b, q, hint, text, () => void f(host)) }, btn);
+  const danger = (key: "unpublish" | "trash", btn: string, q: string, hint: string, text: string, f: (h: PubHost, viaKey: boolean) => Promise<void>) => {
+    const b = h("button", { class: "btn quiet danger flush", type: "button", "data-act": key, disabled: !!ui.busy, onclick: () => ask(b, q, hint, text, (key) => void f(host, key)) }, btn);
     return h("div", {}, b);
   };
   const langSlot = h("div", { class: "lang-slot" });

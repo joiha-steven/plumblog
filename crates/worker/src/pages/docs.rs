@@ -296,14 +296,38 @@ impl<S: ReaderSource> Pages<'_, S> {
     #[expect(clippy::too_many_lines, reason = "one list of every sitemap URL kind")]
     pub(super) async fn sitemap(&self, s: &Settings) -> std::result::Result<String, String> {
         // One read for every post (a dedicated query, not the listing's 100-row pages).
-        let posts = if s.one_language() {
-            self.src.sitemap_reps(&s.lang, SITEMAP_LIMIT).await
+        // One row past the limit tells a cut list from one that is exactly full.
+        let mut posts = self
+            .src
+            .sitemap_posts(SITEMAP_LIMIT + 1)
+            .await
+            .map_err(err)?;
+        let more = cut_list(&mut posts, SITEMAP_LIMIT);
+        // Off: each group's own post is at `/<slug>`, every other version at `/<lang>/<slug>`.
+        let reps = if s.one_language() {
+            let reps = group_reps(&posts, &s.lang, more);
+            // A group whose own post was cut by the limit is left out: its translations would
+            // be listed without the page they point back to.
+            posts.retain(|p| reps.contains_key(&(p.group, p.is_page)));
+            // A translation saved before its slug was router-owned (`archive`, `tag`, ...)
+            // cannot be read at `/<lang>/<slug>`: it is no sitemap URL and no hreflang.
+            posts.retain(|p| {
+                reps.get(&(p.group, p.is_page)) == Some(&p.id) || !routes::is_lang_owned(&p.slug)
+            });
+            reps
         } else {
-            self.src.sitemap_posts(SITEMAP_LIMIT).await
-        }
-        .map_err(err)?;
-        let more = posts.len() >= SITEMAP_LIMIT;
-        let url = |p: &SitemapPost| s.post_url(&p.lang, &p.slug);
+            HashMap::new()
+        };
+        let is_rep = |p: &SitemapPost| reps.get(&(p.group, p.is_page)) == Some(&p.id);
+        let url = |p: &SitemapPost| {
+            if s.one_language() && is_rep(p) {
+                routes::post(&p.slug)
+            } else {
+                routes::post_in(&p.lang, &s.lang, &p.slug)
+            }
+        };
+        // Only the posts that have a page: off lists every version, so a group's own post is
+        // the one not carrying a prefix.
         let homes = lang_homes(&posts, s);
         let names: Vec<String> = homes.iter().map(|(l, _)| l.clone()).collect();
         let home_alternates = |lang: &str| super::home_alternates(s, lang, &names);
@@ -320,7 +344,7 @@ impl<S: ReaderSource> Pages<'_, S> {
                 alternates: home_alternates(lang),
             });
         }
-        let alternates = sitemap_alternates(&posts, &s.lang);
+        let alternates = sitemap_alternates(&posts, url, |p| p.lang == s.lang);
         for (p, alternates) in posts.iter().zip(alternates) {
             urls.push(SitemapUrl {
                 path: url(p),
@@ -485,9 +509,13 @@ fn lang_homes(posts: &[SitemapPost], s: &Settings) -> Vec<(String, i64)> {
 }
 
 /// The hreflang set of each post (empty when it has no translation): its group's versions,
-/// itself included, plus `x-default` for the default language's. Groups are indexed once, so
-/// the cost is linear in the number of posts.
-fn sitemap_alternates(posts: &[SitemapPost], default_lang: &str) -> Vec<Vec<Alternate>> {
+/// itself included, plus `x-default` for the version `is_default` picks. Groups are indexed
+/// once, so the cost is linear in the number of posts. `url` is where a version is served.
+fn sitemap_alternates(
+    posts: &[SitemapPost],
+    url: impl Fn(&SitemapPost) -> String,
+    is_default: impl Fn(&SitemapPost) -> bool,
+) -> Vec<Vec<Alternate>> {
     let mut groups: HashMap<i64, Vec<&SitemapPost>> = HashMap::new();
     for p in posts {
         groups.entry(p.group).or_default().push(p);
@@ -499,7 +527,6 @@ fn sitemap_alternates(posts: &[SitemapPost], default_lang: &str) -> Vec<Vec<Alte
             if versions.len() < 2 {
                 return Vec::new();
             }
-            let url = |q: &SitemapPost| routes::post_in(&q.lang, default_lang, &q.slug);
             // This post first, then the others in list order.
             let mut all = vec![Alternate {
                 lang: p.lang.clone(),
@@ -514,16 +541,41 @@ fn sitemap_alternates(posts: &[SitemapPost], default_lang: &str) -> Vec<Vec<Alte
                         url: url(q),
                     }),
             );
-            if let Some(d) = all.iter().find(|a| a.lang == default_lang) {
-                let x_default = Alternate {
+            if let Some(d) = versions.iter().find(|q| is_default(q)) {
+                all.push(Alternate {
                     lang: "x-default".to_owned(),
-                    url: d.url.clone(),
-                };
-                all.push(x_default);
+                    url: url(d),
+                });
             }
             all
         })
         .collect()
+}
+
+/// The id of each group's own post while `multilang` is off, keyed by (group, is page): its
+/// `main` version, else the smallest id (the order every off listing and `/<slug>` lookup
+/// use). When the list was cut (`cut`), a group with no `main` version is left out: its own
+/// post may be among the posts that were not read.
+fn group_reps(posts: &[SitemapPost], main: &str, cut: bool) -> HashMap<(i64, bool), i64> {
+    let mut reps: HashMap<(i64, bool), (bool, i64)> = HashMap::new();
+    for p in posts {
+        let key = (p.lang != main, p.id);
+        let best = reps.entry((p.group, p.is_page)).or_insert(key);
+        if key < *best {
+            *best = key;
+        }
+    }
+    reps.into_iter()
+        .filter(|(_, (away, _))| !(cut && *away))
+        .map(|(g, (_, id))| (g, id))
+        .collect()
+}
+
+/// Keeps the first `limit` posts; whether the read had more (it asked for one past the limit).
+fn cut_list(posts: &mut Vec<SitemapPost>, limit: usize) -> bool {
+    let more = posts.len() > limit;
+    posts.truncate(limit);
+    more
 }
 
 /// At most `limit` URLs; anything left out (including posts past the query limit, `more`) is
@@ -541,10 +593,11 @@ fn capped(mut urls: Vec<SitemapUrl>, more: bool, limit: usize) -> Vec<SitemapUrl
 
 #[cfg(test)]
 mod tests {
-    use super::{SitemapPost, SitemapUrl, capped, sitemap_alternates};
+    use super::{SitemapPost, SitemapUrl, capped, cut_list, group_reps, sitemap_alternates};
 
     fn row(lang: &str, slug: &str, group: i64) -> SitemapPost {
         SitemapPost {
+            id: group,
             lang: lang.into(),
             slug: slug.into(),
             updated_at: 0,
@@ -553,10 +606,56 @@ mod tests {
         }
     }
 
+    fn version(id: i64, lang: &str, group: i64, is_page: bool) -> SitemapPost {
+        SitemapPost {
+            id,
+            is_page,
+            ..row(lang, "s", group)
+        }
+    }
+
+    #[test]
+    fn group_reps_prefer_the_main_language_then_the_smallest_id_per_kind() {
+        let posts = [
+            version(5, "vi", 1, false),
+            version(7, "en", 1, false),
+            version(3, "vi", 2, false),
+            version(4, "fr", 2, false),
+            // A page that shares a group number with a post is its own group.
+            version(2, "vi", 1, true),
+        ];
+        let reps = group_reps(&posts, "en", false);
+        assert_eq!(reps[&(1, false)], 7);
+        assert_eq!(reps[&(2, false)], 3);
+        assert_eq!(reps[&(1, true)], 2);
+    }
+
+    #[test]
+    fn a_list_is_cut_only_when_a_row_came_back_past_the_limit() {
+        let mut full: Vec<_> = (1..=3).map(|i| version(i, "en", i, false)).collect();
+        assert!(!cut_list(&mut full, 3), "exactly full is not cut");
+        assert_eq!(full.len(), 3);
+        let mut over: Vec<_> = (1..=4).map(|i| version(i, "en", i, false)).collect();
+        assert!(cut_list(&mut over, 3));
+        assert_eq!(over.len(), 3);
+    }
+
+    #[test]
+    fn a_cut_list_drops_the_groups_whose_own_post_may_be_missing() {
+        let posts = [version(5, "vi", 1, false), version(7, "en", 2, false)];
+        let reps = group_reps(&posts, "en", true);
+        assert!(!reps.contains_key(&(1, false)), "the rep may have been cut");
+        assert_eq!(reps[&(2, false)], 7);
+    }
+
     #[test]
     fn sitemap_alternates_link_translations_both_ways() {
         let posts = [row("en", "a", 1), row("vi", "b", 1), row("en", "solo", 2)];
-        let alt = sitemap_alternates(&posts, "en");
+        let alt = sitemap_alternates(
+            &posts,
+            |q| super::routes::post_in(&q.lang, "en", &q.slug),
+            |q| q.lang == "en",
+        );
         let set = |i: usize| -> Vec<(String, String)> {
             alt[i]
                 .iter()
@@ -594,7 +693,11 @@ mod tests {
         let time = |list: &[SitemapPost], times: usize| {
             let t = std::time::Instant::now();
             for _ in 0..times {
-                let alt = sitemap_alternates(std::hint::black_box(list), "en");
+                let alt = sitemap_alternates(
+                    std::hint::black_box(list),
+                    |q| super::routes::post_in(&q.lang, "en", &q.slug),
+                    |q| q.lang == "en",
+                );
                 assert!(alt.iter().all(|a| a.len() == 3));
             }
             t.elapsed()

@@ -164,6 +164,6 @@ fn post_counts_stop_at_the_cap() {
     for i in 0..=crate::COUNT_CAP {
         run(s.save_post(post(u, &format!("d{i}"), PostStatus::Draft))).unwrap();
     }
-    let c = run(s.count_posts_by_status(None, None)).unwrap();
+    let c = run(s.count_posts_by_status(None, None, false)).unwrap();
     assert_eq!((c.draft, c.published), (crate::COUNT_CAP, 0));
 }

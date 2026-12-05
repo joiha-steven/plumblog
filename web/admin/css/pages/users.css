@@ -10,3 +10,5 @@
 .usr-more { justify-self: start; }
 .inv-warn { color: var(--st-err); }
 @media (max-width: 599px) { .usr-act { justify-content: flex-start; flex-basis: 100%; } }
+/* The invite form and its link sit in the People grid; while closed they take no row (and no gap). */
+.usr-add:empty, .usr-link:empty { display: none; }

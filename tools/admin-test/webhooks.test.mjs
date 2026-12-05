@@ -84,11 +84,16 @@ function setup({ hooks = HOOKS(), offline = false, refuse = {} } = {}) {
       throw new Error(`unexpected ${key}`);
     },
   };
+  // The page: its header (where "Add webhook" goes) above the section box.
+  const page = document.createElement("div");
+  const head = document.createElement("header");
   const box = document.createElement("div");
-  document.body.append(box);
-  m.mountWebhooks(box, api, { offline: () => off });
+  page.append(head, box);
+  document.body.append(page);
+  m.mountWebhooks(box, api, { offline: () => off, head });
   return {
-    box,
+    box: page,
+    head,
     calls,
     writes: () => calls.filter((c) => c.method !== "GET"),
     go: (v) => {
@@ -317,7 +322,18 @@ test("empty list says what webhooks are for", async () => {
 test("a failed list shows the retry state and never the add button", async () => {
   const s = await ready({ refuse: { "GET /api/v1/webhooks": { code: "internal", status: 500 } } });
   assert.ok($(s.box, "[role=alert] .empty"));
-  assert.equal($(s.box, ".wh-add").hidden, true);
+  assert.equal(btn(s.head, T("add")).hidden, true);
+});
+
+test("Add webhook is in the page header, a primary action; its form opens under the heading, above the list", async () => {
+  const s = await ready();
+  const add = btn(s.head, T("add"));
+  assert.ok(add.classList.contains("primary") && !add.hidden);
+  assert.equal(add.getAttribute("aria-label"), T("add"), "named while its label folds away on phones");
+  const form = await addForm(s);
+  assert.ok(form.compareDocumentPosition($(s.box, ".wh-list")) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+  add.click();
+  assert.equal(s.box.querySelectorAll("form").length, 1, "a second press opens no second form");
 });
 
 test("creating sends the url and the events in API order, shows the secret once, and the row is listed", async () => {
@@ -426,7 +442,7 @@ test("a webhook that is already gone (404): the row goes, the list is read again
 
 test("offline: the list stays, every control that writes is off and the reason shows; back online it all returns", async () => {
   const s = await ready({ offline: true });
-  const writers = () => [...s.box.querySelectorAll(".item .sw, .item [data-act], .wh-add > button")];
+  const writers = () => [...s.box.querySelectorAll(".item .sw, .item [data-act]"), btn(s.head, T("add"))];
   assert.ok(writers().length >= 5);
   assert.ok(writers().every((b) => b.disabled));
   assert.equal($(s.box, "p[hidden]"), null);

@@ -378,7 +378,9 @@ describe("api v1", () => {
     assert.equal(now.json.version, 3);
 
     const dup = await api(w, "PATCH", `/api/v1/posts/${id}`, { as: AS.writerSession, body: { expected_version: 3, slug: "by-owner-token" } });
-    assertError(dup, 409, "store.conflict", "slug");
+    assert.equal(dup.status, 409, dup.text);
+    const owner = w.query("SELECT id FROM posts WHERE slug = 'by-owner-token'")[0].id;
+    assert.deepEqual(dup.json, { error: "store.conflict", field: "slug", post_id: owner });
   });
 
   test("word goal: 1 to 1,000,000 or null; set alone it keeps updated_at; anything else is a 400 naming word_goal; same permission as editing", async () => {

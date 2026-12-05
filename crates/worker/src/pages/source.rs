@@ -230,6 +230,7 @@ pub struct Slice {
 
 /// One sitemap URL: a published post or page.
 pub struct SitemapPost {
+    pub id: i64,
     pub lang: String,
     pub slug: String,
     /// Unix seconds.
@@ -287,16 +288,24 @@ pub trait ReaderSource {
     /// The published post at `/<lang>/<slug>` with its neighbours and translations.
     async fn post(&self, lang: &str, slug: &str) -> Result<Option<Neighbours>>;
     /// The post or page at `/<slug>` while `multilang` is off (see
-    /// `ReaderStore::reader_post_rep`), with no translations; neighbours and related posts
-    /// only for one written in `main`. 1 query when there is none.
-    async fn post_rep(&self, main: &str, slug: &str) -> Result<Option<Neighbours>>;
-    /// The slug of the representative of the group of the post at `/<lang>/<slug>`, while
-    /// `multilang` is off. 1 query.
-    async fn rep_slug(&self, main: &str, lang: &str, slug: &str) -> Result<Option<String>>;
+    /// `ReaderStore::reader_post_rep`); neighbours and related posts are the representatives
+    /// for `main`. `versions`: its group's other published versions are read too (1 query).
+    /// 1 query when there is none.
+    async fn post_rep(&self, main: &str, slug: &str, versions: bool) -> Result<Option<Neighbours>>;
+    /// The published post at `/<lang>/<slug>` read as a translation while `multilang` is off:
+    /// as [`ReaderSource::post_rep`] with the versions, neighbours and related posts the
+    /// representatives for `main` (the URLs the site serves). 1 query when there is none.
+    async fn post_away(&self, main: &str, lang: &str, slug: &str) -> Result<Option<Neighbours>>;
+    /// The `(lang, slug)` of the representative of the group of the post at `/<lang>/<slug>`,
+    /// while `multilang` is off. 1 query.
+    async fn rep_link(
+        &self,
+        main: &str,
+        lang: &str,
+        slug: &str,
+    ) -> Result<Option<(String, String)>>;
     /// [`ReaderSource::feed`] for the representatives for `main`. 1 query.
     async fn feed_reps(&self, main: &str, limit: usize) -> Result<Vec<StoredPost>>;
-    /// [`ReaderSource::sitemap_posts`] keeping each group's representative for `main`. 1 query.
-    async fn sitemap_reps(&self, main: &str, limit: usize) -> Result<Vec<SitemapPost>>;
     /// The newest `limit` posts in one language, with bodies (feeds).
     async fn feed(&self, lang: &str, limit: usize) -> Result<Vec<StoredPost>>;
     /// Newest `limit` published posts and pages, for the sitemap.

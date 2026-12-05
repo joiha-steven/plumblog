@@ -89,18 +89,26 @@ async function snapshot() {
   return out;
 }
 
-test("the original is at /slug, its translations are not, and nothing marks a language", async () => {
+test("the original is at /slug, its translations at /<lang>/<slug>, and lists mark no language", async () => {
   await put("multilang", "off");
   const original = await get("/ban-goc");
   assert.equal(original.status, 200);
   assert.match(original.body, /<html lang="en"/);
   assert.match(original.body, /<article lang="vi">/);
   assert.match(original.body, /<link rel="canonical" href="https:\/\/blog\.test\/ban-goc">/);
-  for (const bad of ["noindex", 'class="untranslated"', "hreflang", 'class="langs"']) assert.ok(!original.body.includes(bad), bad);
+  for (const bad of ["noindex", 'class="untranslated"', 'class="langs"']) assert.ok(!original.body.includes(bad), bad);
+  // The original names its translation; the translation is its own indexable page.
+  assert.match(original.body, /hreflang="fr" href="https:\/\/blog\.test\/fr\/ban-goc-fr"/);
   assert.equal((await get("/m3")).status, 200);
   for (const slug of TRANSLATIONS) assert.equal((await get(`/${slug}`)).status, 404, slug);
+  const tr = await get("/fr/ban-goc-fr");
+  assert.equal(tr.status, 200);
+  assert.match(tr.body, /<link rel="canonical" href="https:\/\/blog\.test\/fr\/ban-goc-fr">/);
+  assert.match(tr.body, /<html lang="en"/);
+  assert.match(tr.body, /<article lang="fr">/);
+  assert.ok(!tr.body.includes("noindex"));
   // Lists, feeds, the sitemap and llms.txt: plain URLs, each group once, nothing else.
-  for (const p of ["/", "/page/2", "/page/3", "/tag/g1", "/feed.xml", "/rss.xml", "/feed.json", "/sitemap.xml", "/llms.txt", "/search?q=plum"]) {
+  for (const p of ["/", "/page/2", "/page/3", "/tag/g1", "/feed.xml", "/rss.xml", "/feed.json", "/llms.txt", "/search?q=plum"]) {
     const { status, body } = await get(p);
     assert.equal(status, 200, p);
     for (const bad of [...TRANSLATIONS, "/vi/", "/fr/", 'class="lang-badge"', "hreflang", "xhtml:link"]) assert.ok(!body.includes(bad), `${p}: ${bad}`);
@@ -108,16 +116,17 @@ test("the original is at /slug, its translations are not, and nothing marks a la
   const all = (await Promise.all(["/", "/page/2", "/page/3"].map(get))).map((r) => r.body).join("");
   assert.equal(all.split('href="/ban-goc"').length - 1, 1, "the original is listed once");
   assert.match(all, /<h3 class="entry-title" lang="vi">Ban goc<\/h3>/);
+  // The sitemap lists the translations too, with hreflang among each group.
+  const map0 = (await get("/sitemap.xml")).body;
+  assert.ok(map0.includes("https://blog.test/fr/ban-goc-fr</loc>") && map0.includes("https://blog.test/vi/m3-vi</loc>"));
+  assert.ok(map0.includes("xhtml:link"));
   for (const p of ["/feed.xml", "/sitemap.xml", "/llms.txt", "/search?q=man"]) assert.ok((await get(p)).body.includes("https://blog.test/ban-goc") || p.startsWith("/search"), p);
   assert.ok((await get("/search?q=man")).body.includes('href="/ban-goc"'));
 });
 
-test("/<lang>/... redirects to the same path without the prefix; a post goes to its group's representative", async () => {
+test("/<lang>/... redirects to the same path without the prefix; a representative goes to its plain URL", async () => {
   for (const [from, to] of [
-    ["/vi/m3-vi", "/m3"],
-    ["/fr/m10-fr", "/m10"],
     ["/vi/ban-goc", "/ban-goc"],
-    ["/fr/ban-goc-fr", "/ban-goc"],
     ["/vi/", "/"],
     ["/vi/page/2", "/page/2"],
     ["/vi/tag/g1", "/tag/g1"],
@@ -136,6 +145,11 @@ test("/<lang>/... redirects to the same path without the prefix; a post goes to 
   }
   assert.equal((await get("/vi/nope")).status, 404);
   assert.equal((await get("/xx/m3-vi")).status, 404);
+  // A translation is read at its own prefixed address.
+  for (const p of ["/vi/m3-vi", "/fr/m10-fr", "/fr/ban-goc-fr"]) assert.equal((await get(p)).status, 200, p);
+  // Not at another language's prefix.
+  assert.equal((await get("/fr/m3-vi")).status, 404);
+  assert.equal((await get("/vi/m3")).status, 404, "an en post has no vi version");
   const rows = w.query("SELECT COUNT(*) AS n FROM redirects")[0].n;
   assert.equal(rows, 0, "the redirects are computed, never stored");
 });
@@ -213,12 +227,14 @@ test("a language-shaped word is a post or a listed language; the taxa of an orig
 });
 
 test("translations leave no trace: every reader page is the page of the site without them", async () => {
+  // The pages of a group with translations name them (hreflang) and the sitemap lists them.
+  const GROUPED = ["/m3", "/ban-goc", "/sitemap.xml"];
   const withThem = await snapshot();
   // Each page answers what it is meant to: one that 404s on both sides would pass vacuously.
   for (const p of PAGES) assert.ok(withThem[p].startsWith(["/nope", "/vi/nope", "/page/9"].includes(p) ? "404" : "200"), `${p}: ${withThem[p].slice(0, 12)}`);
   d1Exec(w.state, `DELETE FROM posts WHERE slug IN (${TRANSLATIONS.map((s) => `'${s}'`).join(",")}) OR slug LIKE 'm%-vi' OR slug LIKE 'm%-fr'`);
   const without = await snapshot();
-  for (const p of PAGES) assert.ok(withThem[p] === without[p], `${p} differs once the translations are gone`);
+  for (const p of PAGES.filter((x) => !GROUPED.includes(x))) assert.ok(withThem[p] === without[p], `${p} differs once the translations are gone`);
 });
 
 test("nothing reads the frozen rows: corrupted, every output stays the same", async () => {

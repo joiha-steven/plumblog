@@ -940,7 +940,7 @@ async fn route(
     };
     p.site.touch_icon_url = p.touch_icon_url();
     if settings.one_language()
-        && let Some(outcome) = p.unprefixed(&parsed, path, query).await?
+        && let Some(outcome) = p.unprefixed(&parsed, path, query, ext).await?
     {
         return Ok(outcome);
     }
@@ -1474,15 +1474,19 @@ impl<S: ReaderSource> Pages<'_, S> {
         // One language: the page is the group's representative, in the site's language chrome
         // (an original written elsewhere keeps the `lang` of its own text).
         if s.one_language() && lang == s.lang {
-            let Some(n) = self.src.post_rep(lang, slug).await.map_err(err)? else {
+            // The group's other versions are read whatever `site_languages` holds: posts can
+            // carry languages the setting does not list. A translation lives at
+            // `/<lang>/<slug>`, linked as hreflang from here (1 indexed query, one row for a
+            // post with no translation).
+            let Some(n) = self.src.post_rep(lang, slug, true).await.map_err(err)? else {
                 return Ok(None);
             };
-            return self.post_page(n, lang, ext).await;
+            return self.post_page(n, lang, ext, None).await;
         }
         let Some(n) = self.src.post(lang, slug).await.map_err(err)? else {
             return Ok(None);
         };
-        self.post_page(n, lang, ext).await
+        self.post_page(n, lang, ext, None).await
     }
 
     /// A feed, or the 404 of a language that has none.
@@ -1498,6 +1502,37 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
     }
 
+    /// While off, `/<lang>/<slug>`: the group's own post goes to its one URL, the root; a
+    /// translation is read here, in the site's chrome; anything else is a 404.
+    async fn translation(
+        &self,
+        main: &str,
+        lang: &str,
+        slug: &str,
+        path: &str,
+        ext: &impl ExtSource,
+    ) -> std::result::Result<Outcome, String> {
+        let Some(rep) = self.src.rep_link(main, lang, slug).await.map_err(err)? else {
+            return self.missing(path).await;
+        };
+        if (rep.0.as_str(), rep.1.as_str()) == (lang, slug) {
+            return Ok(Outcome::Redirect(routes::post(&rep.1)));
+        }
+        let Some(n) = self.src.post_away(main, lang, slug).await.map_err(err)? else {
+            return self.missing(path).await;
+        };
+        match self.post_page(n, main, ext, Some(&rep)).await? {
+            Some(html) => {
+                let mut out = doc(HTML, html);
+                if let Outcome::Page { cacheable, .. } = &mut out {
+                    *cacheable &= self.complete.get();
+                }
+                Ok(out)
+            }
+            None => self.missing(path).await,
+        }
+    }
+
     /// While `multilang` is off, a request whose path names a language other than the site's:
     /// the same page without the prefix, computed from the path (no `redirects` row). A post
     /// goes to its group's representative, or is a 404 when there is none. `None` for a path
@@ -1507,6 +1542,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         route: &Route,
         path: &str,
         query: &str,
+        ext: &impl ExtSource,
     ) -> std::result::Result<Option<Outcome>, String> {
         let main = self.settings.lang.as_str();
         // A word shaped like a language that the site never listed is not a prefix: the same
@@ -1541,7 +1577,12 @@ impl<S: ReaderSource> Pages<'_, S> {
                 // a representative written in another language.
                 if *page == 1
                     && (self.src.post_exists(main, lang).await.map_err(err)?
-                        || self.src.post_rep(main, lang).await.map_err(err)?.is_some())
+                        || self
+                            .src
+                            .post_rep(main, lang, false)
+                            .await
+                            .map_err(err)?
+                            .is_some())
                 {
                     routes::post(lang)
                 } else if unlisted {
@@ -1586,11 +1627,7 @@ impl<S: ReaderSource> Pages<'_, S> {
                 lang: Some(l),
                 slug,
             } if l != main => {
-                let found = self.src.rep_slug(main, l, slug).await.map_err(err)?;
-                return match found {
-                    Some(rep) => Ok(Some(Outcome::Redirect(routes::post(&rep)))),
-                    None => self.missing(path).await.map(Some),
-                };
+                return self.translation(main, l, slug, path, ext).await.map(Some);
             }
             _ => return Ok(None),
         };
@@ -1599,14 +1636,32 @@ impl<S: ReaderSource> Pages<'_, S> {
 
     /// The post page of `n`, in `page_lang`'s chrome (the post's own language, except on a
     /// not-translated page).
+    ///
+    /// `away`: the group's representative `(lang, slug)` when this is a translation read at
+    /// `/<lang>/<slug>` while off: its own URL, the representative linked at the root, and no
+    /// comment form (comments live on the representative's page).
     async fn post_page(
         &self,
         n: source::Neighbours,
         page_lang: &str,
         ext: &impl ExtSource,
+        away: Option<&(String, String)>,
     ) -> PageResult {
         let slug = n.post.slug.as_str();
         let mut post = self.to_render(&n.post);
+        if let Some(rep) = away {
+            post.url = routes::post_in(&n.post.lang, &self.settings.lang, slug);
+            for t in &mut post.translations {
+                if (t.lang.as_str(), t.url.as_str())
+                    == (
+                        rep.0.as_str(),
+                        routes::post_in(&rep.0, &self.settings.lang, &rep.1).as_str(),
+                    )
+                {
+                    t.url = routes::post(&rep.1);
+                }
+            }
+        }
         post.media = n.media;
         self.relink_unlisted(&mut post, &n.post).await?;
         let older = n.older.as_ref().map(|p| self.to_render(p));
@@ -1614,7 +1669,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         // Comments are for posts: a static page shows no form (the comment route refuses it),
         // so it reads none. A failed read shows the post without its comments rather than
         // failing the page; the page is then not cached (see `complete`).
-        let comments = if n.post.is_page {
+        let comments = if n.post.is_page || away.is_some() {
             None
         } else {
             match ext.comments(&n.post, &self.settings.lang).await {
@@ -2330,9 +2385,11 @@ impl<S: ReaderSource> Pages<'_, S> {
         // One language: a target `/<lang>/<slug>` is that post's representative, at its root URL.
         if self.settings.one_language()
             && let Some((l, slug)) = post_key(default, &to).filter(|(l, _)| l != default)
-            && let Some(rep) = self.src.rep_slug(default, &l, &slug).await.map_err(err)?
+            && let Some(rep) = self.src.rep_link(default, &l, &slug).await.map_err(err)?
+            // A translation is its own page; only a group's own post is the root.
+            && (rep.0.as_str(), rep.1.as_str()) == (l.as_str(), slug.as_str())
         {
-            return Ok(Some(routes::post(&rep)));
+            return Ok(Some(routes::post(&rep.1)));
         }
         // The default language's `/<lang>/...` has one URL, the root: skip the second hop.
         let root = other_spelling(default, &to);

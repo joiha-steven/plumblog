@@ -5,8 +5,9 @@
 //! before the save, the rows it would write are estimated from the listing counters (small
 //! reads, never the posts; a frozen language listed again also by one read of its diff,
 //! `d1::frozen_diff`), and a change that does not fit is refused with nothing written.
-//! Turning `multilang` off is also refused while two posts listed in the main language share
-//! a slug (off serves them all at `/<slug>`).
+//! Turning `multilang` off (or changing `site_lang` while off) is also refused while two live
+//! posts or pages of different groups share a slug, in any language, or a live post has a
+//! router-owned one (off serves every version at `/<slug>` or `/<lang>/<slug>`).
 
 use plumblog_model::{Error, ErrorCode, Result, api};
 use plumblog_store::LogStore;
@@ -16,6 +17,7 @@ use super::{DAY_MS, Principal, caller_key, daily_rows_setting, day_exempt};
 use crate::api::Ctx;
 use crate::d1::{DayUsage, FrozenDiff, LangCounters, SAVE_ROWS};
 use crate::pages::reader_db::{MULTILANG_KEY, SITE_LANG_KEY, SITE_LANGUAGES_KEY, parse_settings};
+use crate::pages::routes::RESERVED;
 use plumblog_model::api::Multilang;
 
 /// D1 rows that building one language's listing writes, from the counters of a language
@@ -390,8 +392,8 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         .filter(|(k, _)| k != api::WRITE_DAILY_ROWS_SETTING)
         .cloned()
         .collect();
-    if let Some((main, from_posts)) = slug_check(&langs, key, value) {
-        read += refuse_slug_clashes(ctx, &main, from_posts).await?;
+    if slug_check(&langs, key, value) {
+        read += refuse_slugs_off_cannot_serve(ctx).await?;
     }
     let ch = change(&langs, key, value);
     if ch.added.is_empty() && ch.removed.is_empty() {
@@ -593,45 +595,34 @@ pub fn turns_off(stored: &[(String, String)], key: &str, value: Option<&str>) ->
         && parse_settings(&after_save(stored, key, value)).multilang == Multilang::Off
 }
 
-/// The main language whose posts off will serve at `/<slug>`, when the save changes them:
-/// turning off (the main language's `listing` rows, `false`), or a new main language while
-/// off (`site_lang` set or deleted; its rows are frozen or missing, so chosen from `posts`,
-/// `true`). `None` when the slugs off serves stay the same.
+/// Whether the save changes which posts off serves at `/<slug>`: turning off, or a new main
+/// language while off (`site_lang` set or deleted). Then every live post is checked (any
+/// language), so the language itself is not needed.
 #[must_use]
-pub fn slug_check(
-    stored: &[(String, String)],
-    key: &str,
-    value: Option<&str>,
-) -> Option<(String, bool)> {
+pub fn slug_check(stored: &[(String, String)], key: &str, value: Option<&str>) -> bool {
     let before = parse_settings(stored);
     if turns_off(stored, key, value) {
-        return Some((before.lang, false));
+        return true;
     }
     let after = parse_settings(&after_save(stored, key, value));
-    (before.multilang == Multilang::Off
+    before.multilang == Multilang::Off
         && after.multilang == Multilang::Off
-        && after.lang != before.lang)
-        .then_some((after.lang, true))
+        && after.lang != before.lang
 }
 
-/// Off serves every listed post at `/<slug>`, one per group, the one in the main language
-/// (`lang`) else its original: refuses the save while two of them share a slug, naming the
+/// Off serves a post at `/<slug>` as soon as the others of its group are taken down: refuses
+/// the save while two live posts of different groups share a slug, in any language, naming the
 /// pairs and the posts in them. The rows read.
-async fn refuse_slug_clashes(ctx: &Ctx, lang: &str, from_posts: bool) -> Result<u64> {
-    let (pairs, read) = ctx.store.slug_clashes(lang, from_posts).await?;
+async fn refuse_slug_clashes(ctx: &Ctx) -> Result<u64> {
+    let (pairs, read) = ctx.store.slug_clashes().await?;
     if pairs.is_empty() {
         return Ok(read);
     }
     // One more read, by primary key, of at most twice `MAX_CLASHES` posts.
     let (posts, read2) = ctx.store.clash_posts(&pairs).await?;
     let read = read + read2;
-    let what = if from_posts {
-        "site_lang while off"
-    } else {
-        "multilang off"
-    };
     worker::console_log!(
-        "[{}] {what} refused {}: {} pairs listed in {lang} share a slug {pairs:?} rows_read={read}",
+        "[{}] multilang off refused {}: {} pairs of live posts share a slug {pairs:?} rows_read={read}",
         ctx.request_id.as_str(),
         ErrorCode::MultilangSlugClash.as_str(),
         pairs.len()
@@ -639,13 +630,43 @@ async fn refuse_slug_clashes(ctx: &Ctx, lang: &str, from_posts: bool) -> Result<
     Err(Error::new(
         ErrorCode::MultilangSlugClash,
         format!(
-            "{what}: {} pairs of posts listed in {lang} share a slug (first {:?})",
+            "multilang off: {} pairs of live posts share a slug (first {:?})",
             pairs.len(),
             pairs[0]
         ),
     )
     .with_pairs("clashes", pairs)
     .with_clash_posts(posts))
+}
+
+/// [`refuse_slug_clashes`] and [`refuse_reserved_slugs`]: what turning off, or a new main
+/// language while off, may not leave behind. The rows read.
+async fn refuse_slugs_off_cannot_serve(ctx: &Ctx) -> Result<u64> {
+    let read = refuse_slug_clashes(ctx).await?;
+    Ok(read + refuse_reserved_slugs(ctx).await?)
+}
+
+/// Turning off, or a new main language while off: refuses while a live post or page has a slug
+/// the router owns (`RESERVED`), which off would serve at `/<slug>` where the
+/// router answers first. 409 `settings.multilang_slug_clash` with that post's `post_id`. The
+/// rows read.
+async fn refuse_reserved_slugs(ctx: &Ctx) -> Result<u64> {
+    let (found, read) = ctx.store.reserved_slug_post(RESERVED).await?;
+    let Some(id) = found else {
+        return Ok(read);
+    };
+    worker::console_log!(
+        "[{}] multilang off refused {}: post {id} has a router-owned slug rows_read={read}",
+        ctx.request_id.as_str(),
+        ErrorCode::MultilangSlugClash.as_str()
+    );
+    Err(Error::new(
+        ErrorCode::MultilangSlugClash,
+        format!(
+            "post {id} has a slug the site uses for something else, so it would be unreachable"
+        ),
+    )
+    .with_number("post_id", id))
 }
 
 /// The refusal of a change whose rebuild reads or writes more than `limits` (`rows`,
@@ -1028,11 +1049,8 @@ mod tests {
         assert!(!turns_off(&on, "site_languages", None));
         assert!(!turns_off(&[], "multilang", Some(r#""off""#)));
         assert!(!turns_off(&[], "multilang", None));
-        assert_eq!(
-            slug_check(&on, "multilang", Some(r#""off""#)),
-            Some(("en".to_owned(), false))
-        );
-        assert_eq!(slug_check(&on, "site_lang", Some(r#""fr""#)), None, "on");
+        assert!(slug_check(&on, "multilang", Some(r#""off""#)));
+        assert!(!slug_check(&on, "site_lang", Some(r#""fr""#)), "on");
     }
 
     /// While off, a new main language changes which post of each group is served: checked,
@@ -1044,20 +1062,14 @@ mod tests {
             ("site_languages", r#"["en","fr"]"#),
             ("multilang", r#""off""#),
         ]);
-        assert_eq!(
-            slug_check(&off, "site_lang", Some(r#""fr""#)),
-            Some(("fr".to_owned(), true))
-        );
-        assert_eq!(slug_check(&off, "site_lang", Some(r#""en""#)), None);
-        assert_eq!(slug_check(&off, "site_languages", None), None);
-        assert_eq!(slug_check(&off, "multilang", Some(r#""off""#)), None);
-        assert_eq!(slug_check(&off, "multilang", Some(r#""by_lang""#)), None);
+        assert!(slug_check(&off, "site_lang", Some(r#""fr""#)));
+        assert!(!slug_check(&off, "site_lang", Some(r#""en""#)));
+        assert!(!slug_check(&off, "site_languages", None));
+        assert!(!slug_check(&off, "multilang", Some(r#""off""#)));
+        assert!(!slug_check(&off, "multilang", Some(r#""by_lang""#)));
         // Deleting `site_lang` makes en the main language again.
         let off_fr = after_save(&off, "site_lang", Some(r#""fr""#));
-        assert_eq!(
-            slug_check(&off_fr, "site_lang", None),
-            Some(("en".to_owned(), true))
-        );
+        assert!(slug_check(&off_fr, "site_lang", None));
     }
 
     /// The 2,000-post fixture of tools/worker-test/listing-cost.test.mjs (1,000 groups, every

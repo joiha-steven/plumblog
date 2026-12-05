@@ -92,6 +92,15 @@ pub struct PostSummary {
     pub tag_ids: Vec<TagId>,
 }
 
+/// One version of a translation group, as a list row names its other languages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupLang {
+    pub group: PostId,
+    pub id: PostId,
+    pub lang: String,
+    pub status: PostStatus,
+}
+
 impl From<&Post> for PostSummary {
     fn from(p: &Post) -> Self {
         Self {
@@ -314,6 +323,10 @@ pub struct PostQuery {
     pub tag: Option<TagId>,
     pub series: Option<SeriesId>,
     pub pinned: Option<bool>,
+    /// The admin list: one row per translation group (its version with the smallest id among
+    /// those that pass the filters and are not in the trash), and the trash one row per
+    /// version, each restorable on its own. Off: one row per version.
+    pub groups: bool,
     /// Search text: every word must be a prefix of a word in the title or body (the search
     /// index, all statuses). Text without a word matches nothing.
     pub text: Option<String>,
@@ -335,6 +348,7 @@ impl PostQuery {
             tag: None,
             series: None,
             pinned: None,
+            groups: false,
             text: None,
             order,
             after: None,
@@ -391,12 +405,17 @@ pub trait PostStore {
     /// Every post of the group, any status, ordered by lang.
     async fn list_translations(&self, group: PostId) -> Result<Vec<PostSummary>>;
     async fn list_posts(&self, query: &PostQuery) -> Result<Vec<PostSummary>>;
+    /// Every version (any status) of each of `groups`, by group then language: what a list row
+    /// says about the other languages of its post. 1 query (0 for none), by `posts_group_lang`.
+    async fn list_group_langs(&self, groups: &[PostId]) -> Result<Vec<GroupLang>>;
     /// Posts per status, any status (trash included), of `kind` and `lang` when given; each
-    /// count stops at [`COUNT_CAP`](crate::COUNT_CAP).
+    /// count stops at [`COUNT_CAP`](crate::COUNT_CAP). With `groups`, the live statuses count
+    /// translation groups as [`PostQuery::groups`] lists them (the trash still counts versions).
     async fn count_posts_by_status(
         &self,
         kind: Option<PostKind>,
         lang: Option<&str>,
+        groups: bool,
     ) -> Result<PostCounts>;
     /// `PostNotFound`; `InvalidInput` if already trashed. Keeps the old status in
     /// `trashed_from`; `updated_at = now`; `version + 1`; bumps if it was published.

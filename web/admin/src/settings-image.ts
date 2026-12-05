@@ -91,18 +91,29 @@ export function chooseButton(api: Api, input: HTMLInputElement, offline: () => b
 /**
  * What `input` shows once its text settles: the icon at tab and app size on a light and a dark
  * tile (empty: the generated mark), or the social card at 1.91:1 (empty: a plain "no image" box).
- * Says so in words when the picture does not load.
+ * Says so in words when the picture does not load. The first pictures wait for `painted`: started
+ * before the form's largest paint, the reader's `/icon.svg` (drawn by the Worker, slow) counted
+ * toward the page's LCP in Lighthouse's estimate.
  */
-export function preview(kind: ImageKind, input: HTMLInputElement): HTMLElement {
+export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promise<void>): HTMLElement {
   const note = h("span", { class: "hint", "aria-live": "polite" });
   const box = h("div", { class: kind === "icon" ? "img-tiles" : "img-card" });
   const root = h("div", { class: "img-prev" }, box, note);
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let held = true;
+  void painted.then(() => {
+    held = false;
+    for (const img of box.querySelectorAll<HTMLImageElement>("img[data-src]")) {
+      img.src = img.dataset.src ?? "";
+      img.removeAttribute("data-src");
+    }
+  });
 
   /** An `<img>` of `src` that reports to `note` unless a later draw replaced it. */
   const pic = (src: string, cls: string, mine: number): HTMLImageElement => {
-    const img = h("img", { class: cls, alt: "", src });
+    // `loading` cannot hold it: the pictures can be in the first screen.
+    const img = h("img", { class: cls, alt: "", ...(held ? { "data-src": src } : { src }) });
     img.addEventListener("error", () => {
       if (mine !== seq) return;
       console.error(`settings: the ${kind} preview did not load: ${src}`);

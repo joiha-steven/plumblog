@@ -130,7 +130,13 @@ function trashedRow(api: Api, p: PostSummary, gone: (el: HTMLElement) => void): 
           // The client sends the writer to sign in on a 401; nothing else to say then.
           if (r.error.code === "auth.unauthenticated") return;
           console.error(`admin list: restoring post ${p.id} failed: ${r.error.code} (${r.error.status})`);
-          toast(r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.editor.pub.failed")), 6000);
+          const generic = r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.editor.pub.failed"));
+          // A refused address (off mode) has its own words, from the language chunk; retrying would change nothing.
+          if (r.error.field !== "slug") return toast(generic, 6000);
+          void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => {
+            const why = m.restoreRefusal(r.error);
+            toast(why?.text ?? generic, 8000, why?.link);
+          });
         });
       },
     },

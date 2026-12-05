@@ -4,7 +4,7 @@
  * version yet. Adding creates a draft copy linked by `translation_of`.
  */
 import type { Api } from "../api/client";
-import type { Post } from "../api/model.gen";
+import type { Post, PostTranslation } from "../api/model.gen";
 import type { Text } from "./meta";
 import { h } from "../dom";
 import { t } from "../i18n";
@@ -195,9 +195,10 @@ async function read(host: LangHost, s: State): Promise<boolean> {
     if (pending.lang === undefined && host.id === undefined) s.lang = site.lang;
     s.codes = [...new Set([...s.blog, "en", "vi", ...s.codes])];
   }
-  const p = host.post as (Post & { translations?: Translation[] }) | undefined;
+  const p = host.post as (Post & { translations?: PostTranslation[] }) | undefined;
   if (!p) return JSON.stringify([s.site, s.blog, s.lang, s.sibs.length]) !== before;
-  s.sibs = p.translations ?? [];
+  // The answer lists every version of the group, this one too: the rows below show the others.
+  s.sibs = (p.translations ?? []).filter((x) => x.id !== p.id);
   s.lang = p.lang;
   for (const x of s.sibs) if (!s.codes.includes(x.lang)) s.codes.push(x.lang);
   const o = sessionStorage.getItem(ORIGIN);

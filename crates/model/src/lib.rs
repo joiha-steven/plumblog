@@ -4,6 +4,7 @@ use std::fmt;
 
 pub mod api;
 pub mod image;
+pub mod image_strip;
 pub mod shape;
 pub mod site_image;
 pub mod sizes;
@@ -174,9 +175,8 @@ stable_codes! {
         // saved; the error carries `clashes`, pairs of post ids (rename one of each first), and `clash_posts`, id, title,
         // slug and language of each post in them.
         MultilangSlugClash => "settings.multilang_slug_clash",
-        // While `multilang` is off the site is in its main language (`site_lang`) only: a new
-        // post or translation in another language, or an update moving a post to one, was
-        // refused (field `lang`). Turned on in Settings > General > Language.
+        // No longer returned: `lang` is free while `multilang` is off too. The code stays so
+        // clients that still list it (the admin's text table) keep working.
         PostMultilangOff => "post.multilang_off",
     }
 }

@@ -294,6 +294,33 @@ test("Trashed rows have Restore; one click sends one request, removes the row an
   assert.ok(el.textContent.includes("admin.list.empty_status"), "the last restore leaves the empty state");
 });
 
+test("a Restore refused over the address says why, with a link to the post that has it; a reserved address says so", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    for (const [error, text, linked] of [
+      [{ code: "store.conflict", status: 409, field: "slug", post_id: 9 }, "admin.langs.restore_taken", "/admin/posts/9"],
+      [{ code: "input.invalid", status: 400, field: "slug" }, "admin.langs.restore_reserved", undefined],
+    ]) {
+      document.querySelector(".toast")?.remove();
+      const api = trashApi([post(1, "trashed")], async () => ({ ok: false, error }));
+      const el = mount(api, { url: "/admin/?status=trashed" });
+      await wait();
+      restoreButtons(el)[0].click();
+      await wait();
+      await wait();
+      const toast = document.querySelector(".toast");
+      assert.equal(toast?.textContent.includes(text), true, `says ${text}`);
+      assert.equal(toast?.textContent.includes("admin.editor.pub.failed"), false, "not the generic retry line");
+      assert.equal(toast?.querySelector("a")?.getAttribute("href"), linked, "the link opens the post that has the address");
+      assert.deepEqual(titles(el), ["Post 1"], "the row stays");
+      assert.equal(restoreButtons(el)[0].disabled, false);
+    }
+  } finally {
+    console.error = quiet;
+  }
+});
+
 test("a failed Restore keeps the row, enables the button again and says so", async () => {
   document.querySelector(".toast")?.remove();
   const errors = [];

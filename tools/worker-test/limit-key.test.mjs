@@ -17,33 +17,39 @@ const IP = "203.0.113.7";
 const IP2 = "203.0.113.8";
 const IP3 = "203.0.113.9";
 let plain, fallback, rotated, late, none;
+// Every started worker, so a failed start still stops the ones before it.
+const workers = [];
 
 const epochSeed = (epoch, at) => `INSERT INTO settings (key, value_json, updated_at) VALUES ('limit_key_epoch', ${sq(JSON.stringify({ epoch, at }))}, ${T});`;
 const row = (key, count, start) => `INSERT INTO login_failures (key_hash, count, window_start) VALUES (${sq(key)}, ${count}, ${start});`;
 
+// Started one after another: five wrangler dev instances starting at once on a 2-core CI runner
+// missed the 60 s ready timeout on every main run after #341.
 before(async () => {
-  [plain, fallback, rotated, late, none] = await Promise.all([
-    startWorker(),
-    startWorker({ vars: { LIMIT_KEY: null, WEBHOOK_KEY } }),
+  const configs = [
+    {},
+    { vars: { LIMIT_KEY: null, WEBHOOK_KEY } },
     // Rotated a minute ago. IP is locked under epoch 0 (20 failures, window open); IP2's old
     // window has ended; IP3 has 2 failures under epoch 0.
-    startWorker({
+    {
       seedSql: [
         epochSeed(1, T - 60_000),
         row(limitKey("ip:" + IP, { epoch: 0 }), 20, T - 1000),
         row(limitKey("ip:" + IP2, { epoch: 0 }), 20, T - WINDOW - 5000),
         row(limitKey("ip:" + IP3, { epoch: 0 }), 2, T - 2000),
       ].join("\n"),
-    }),
+    },
     // Rotated an hour ago: the previous key is no longer read.
-    startWorker({ seedSql: [epochSeed(1, T - 3_600_000), row(limitKey("ip:" + IP, { epoch: 0 }), 20, T - 1000)].join("\n") }),
+    { seedSql: [epochSeed(1, T - 3_600_000), row(limitKey("ip:" + IP, { epoch: 0 }), 20, T - 1000)].join("\n") },
     // Neither secret.
     // The dev config sets a WEBHOOK_KEY; a blank one counts as none.
-    startWorker({ vars: { LIMIT_KEY: null, WEBHOOK_KEY: "" } }),
-  ]);
+    { vars: { LIMIT_KEY: null, WEBHOOK_KEY: "" } },
+  ];
+  for (const c of configs) workers.push(await startWorker(c));
+  [plain, fallback, rotated, late, none] = workers;
 });
 after(async () => {
-  await Promise.all([plain, fallback, rotated, late, none].map((w) => w?.stop()));
+  await Promise.all(workers.map((w) => w.stop()));
 });
 
 const login = (w, ip, name = "nobody") =>

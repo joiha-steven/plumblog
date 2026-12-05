@@ -49,8 +49,8 @@ pub use log::{
 };
 pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
 pub use posts::{
-    MAX_WORD_GOAL, NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder, PostQuery,
-    PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
+    GroupLang, MAX_WORD_GOAL, NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder,
+    PostQuery, PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, valid_client_id,
 };
 pub use reader::{
     READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor,

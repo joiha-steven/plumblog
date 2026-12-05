@@ -57,7 +57,7 @@ after(async () => {
 });
 
 /** The media screen signed in as `as`; `requests` lists every request's method and path as it goes out. */
-async function open({ width = 1440, height = 900, setup = null, as = OWNER, ready = ".media .up-add" } = {}) {
+async function open({ width = 1440, height = 900, setup = null, as = OWNER, ready = ".up-add" } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, locale: "en-US", timezoneId: "UTC" });
   await context.addCookies([{ name: COOKIE, value: as, domain: "localhost", path: "/", secure: true, httpOnly: true, sameSite: "Lax" }]);
   const page = await context.newPage();

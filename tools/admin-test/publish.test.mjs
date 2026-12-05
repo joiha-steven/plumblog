@@ -42,6 +42,7 @@ const out = await build({
       export { startState } from ${JSON.stringify(src("editor/start.ts"))};
       export { fieldSections, loadNames, newFieldsUi } from ${JSON.stringify(src("editor/fields.ts"))};
       export { setSiteZone, atMs, localValue as zoneLocalValue } from ${JSON.stringify(src("zone-clock.ts"))};
+      export { loadExtra, toast } from ${JSON.stringify(src("ui.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
@@ -54,6 +55,7 @@ const out = await build({
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 // The panel loads its own text area beside its chunk; here it is already in `en`.
+await m.loadExtra(); // the toast with its Undo button lives in the lazy part
 m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
 
 // A Map behind the slice of IndexedDB drafts.ts uses (as in sync.test.mjs).
@@ -483,8 +485,127 @@ test("trash asks first, then calls the trash route", async () => {
   clickIn(".confirm .btn.danger");
   await until(() => api.calls.length === 1);
   assert.deepEqual(api.calls, [["call", "POST", "/api/v1/posts/7/trash"]]);
-  await until(() => toastText() === tx("admin.editor.pub.trashed"));
+  await until(() => toastLine() === tx("admin.editor.pub.trashed"));
   assert.equal(location.pathname, "/admin/");
+});
+
+/** The toast's sentence without its Undo button. */
+const toastLine = () => document.querySelector(".toast")?.firstChild?.textContent;
+const undoBtn = () => [...document.querySelectorAll(".toast button")].find((b) => b.textContent === tx("admin.editor.pub.undo"));
+
+test("trashing a published post says it is offline now; Undo restores it and reopens the editor", async () => {
+  const api = fakeApi();
+  const e = setup(api, post(7, { status: "published", published_at: 5000 }));
+  m.openPanel(e.host);
+  document.querySelector('[data-act="trash"]').click();
+  clickIn(".confirm .btn.danger");
+  await until(() => toastLine() === tx("admin.editor.pub.trashed_offline"));
+  assert.equal(location.pathname, "/admin/");
+  assert.ok(undoBtn(), "the toast offers Undo");
+  undoBtn().click();
+  await until(() => api.calls.length === 2);
+  assert.deepEqual(api.calls[1], ["call", "POST", "/api/v1/posts/7/restore"]);
+  await until(() => location.pathname === "/admin/posts/7");
+  assert.equal(toastText(), tx("admin.editor.pub.restored"));
+});
+
+test("trashing a draft says only that it moved; a failed Undo says the connection is down and stays on the list", async () => {
+  let n = 0;
+  const api = fakeApi({ call: () => (++n === 1 ? { ok: true, value: post(7, { status: "trashed" }) } : { ok: false, error: { code: "network", status: 0 } }) });
+  const e = setup(api, post(7));
+  m.openPanel(e.host);
+  document.querySelector('[data-act="trash"]').click();
+  clickIn(".confirm .btn.danger");
+  await until(() => toastLine() === tx("admin.editor.pub.trashed"));
+  undoBtn().click();
+  await until(() => api.calls.length === 2);
+  await until(() => toastText() === tx("admin.state.network_title"));
+  assert.equal(location.pathname, "/admin/");
+});
+
+const trashIt = async (api, p = post(7)) => {
+  const e = setup(api, p);
+  m.openPanel(e.host);
+  document.querySelector('[data-act="trash"]').click();
+  clickIn(".confirm .btn.danger");
+  await until(() => toastLine() === tx(p.status === "published" ? "admin.editor.pub.trashed_offline" : "admin.editor.pub.trashed"));
+  return e;
+};
+const failing = (error) => {
+  let n = 0;
+  return fakeApi({ call: () => (++n === 1 ? { ok: true, value: post(7, { status: "trashed" }) } : { ok: false, error }) });
+};
+
+test("Undo failing while offline says the connection is down, and focus lands on the page title", async () => {
+  const api = failing({ code: "network", status: 0 });
+  await trashIt(api);
+  // The editor is gone by now (its controls with it), as in the app: the toast gives focus back only to what is still there.
+  for (const n of [...document.body.children]) if (!n.classList.contains("toast")) n.remove();
+  const h1 = document.createElement("h1");
+  h1.tabIndex = -1;
+  document.body.append(h1);
+  undoBtn().click();
+  await until(() => toastText() === tx("admin.state.network_title"));
+  assert.equal(document.activeElement === h1, true, "focus is on the page title");
+});
+
+test("Undo failing for another reason says the post is in the trash", async () => {
+  const api = failing({ code: "internal", status: 500 });
+  await trashIt(api);
+  undoBtn().click();
+  await until(() => toastText() === tx("admin.editor.pub.undo_failed"));
+  assert.match(toastText(), /trash/);
+});
+
+test("Undo failing with 404 says the post is gone; with 409 that it was restored elsewhere or its address is taken", async () => {
+  for (const [status, key] of [[404, "undo_gone"], [409, "undo_conflict"]]) {
+    document.body.replaceChildren();
+    const api = failing({ code: status === 404 ? "post.not_found" : "store.conflict", status });
+    await trashIt(api);
+    undoBtn().click();
+    await until(() => toastText() === tx(`admin.editor.pub.${key}`));
+    assert.notEqual(tx(`admin.editor.pub.${key}`), tx("admin.editor.pub.undo_failed"));
+  }
+});
+
+test("an error while the Undo toast is up shows at once, above it, and is announced; Undo is still there", async () => {
+  await trashIt(fakeApi());
+  const first = document.querySelector(".toast");
+  m.toast("Network is down");
+  await until(() => document.querySelectorAll(".toast").length === 2);
+  assert.equal(!!undoBtn(), true, "the Undo toast stays");
+  assert.equal(first.isConnected, true);
+  await until(() => document.getElementById("live")?.textContent === "Network is down");
+});
+
+test("while Undo restores, a Restoring status shows; after it, focus is not on the body", async () => {
+  let release;
+  let n = 0;
+  const api = fakeApi({ call: () => (++n === 1 ? { ok: true, value: post(7, { status: "trashed" }) } : new Promise((r) => (release = () => r({ ok: true, value: post(7) })))) });
+  await trashIt(api);
+  // The editor is gone by now (its controls with it), as in the app: the toast gives focus back only to what is still there.
+  for (const n of [...document.body.children]) if (!n.classList.contains("toast")) n.remove();
+  const h1 = document.createElement("h1");
+  h1.tabIndex = -1;
+  document.body.append(h1);
+  undoBtn().focus();
+  undoBtn().click();
+  await until(() => toastText() === tx("admin.editor.pub.restoring"));
+  await until(() => document.getElementById("live")?.textContent === tx("admin.editor.pub.restoring")); // announced, a moment after it shows
+  release();
+  await until(() => toastText() === tx("admin.editor.pub.restored"));
+  assert.equal(document.activeElement === h1, true, "focus is on the page title");
+});
+
+test("an Undo confirmed by keyboard takes focus; confirmed by pointer it does not", async () => {
+  await trashIt(fakeApi());
+  assert.equal(!!undoBtn() && document.activeElement === undoBtn(), true, "click with detail 0 is a key press");
+  const e = setup(fakeApi(), post(7));
+  m.openPanel(e.host);
+  document.querySelector('[data-act="trash"]').click();
+  document.querySelector(".confirm .btn.danger").dispatchEvent(new win.MouseEvent("click", { bubbles: true, detail: 1 }));
+  await until(() => toastLine() === tx("admin.editor.pub.trashed"));
+  assert.equal(document.activeElement === undoBtn(), false);
 });
 
 test("a stale version opens the choice and sends nothing more", async () => {
@@ -512,7 +633,7 @@ test("a taken slug says so and opens the slug field", async () => {
   const panel = document.querySelector(".panel");
   assert.ok(panel, "panel open");
   assert.equal(panel.querySelector(".err").textContent, tx("admin.editor.pub.slug_conflict"));
-  assert.ok(document.activeElement === panel.querySelector("[data-slug]"), "focus is in the slug field");
+  assert.equal(document.activeElement === panel.querySelector("[data-slug]"), true, "focus is on the field");
   assert.equal(e.pub.status, "draft");
 });
 
@@ -530,7 +651,7 @@ test("a taken slug that the server traces to a post links to it, in the toast an
   const field = document.querySelector("[data-slug]");
   field.value = "another";
   field.dispatchEvent(new win.Event("input"));
-  assert.equal(document.querySelector(".panel .err a"), null, "typing clears the message and its link");
+  assert.equal(document.querySelector(".panel .err a") === null, true, "typing clears the message and its link");
 });
 
 test("a taken slug with the panel already open shows the message there", async () => {
@@ -545,7 +666,7 @@ test("a taken slug with the panel already open shows the message there", async (
   popup().querySelector(".btn.primary").click();
   await until(() => document.querySelector(".panel .err").textContent === tx("admin.editor.pub.slug_conflict"));
   assert.equal(document.querySelector("[data-slug]").value, "taken", "what the writer typed stays");
-  assert.ok(document.activeElement === document.querySelector("[data-slug]"), "focus is in the slug field");
+  assert.equal(document.activeElement === document.querySelector("[data-slug]"), true, "focus is on the field");
 });
 
 test("another failure says so plainly and keeps the text", async () => {
@@ -685,7 +806,7 @@ test("Trash holds autosave: a save waiting to go is not sent beside the trash re
   clickIn(".confirm .btn.danger");
   await quiet(60);
   release();
-  await until(() => toastText() === tx("admin.editor.pub.trashed"));
+  await until(() => toastLine() === tx("admin.editor.pub.trashed"));
   await quiet(60);
   assert.deepEqual(api.calls.map((c) => c[0]), ["call"], "no PATCH beside the trash");
 });
@@ -727,8 +848,7 @@ test("a published_at refusal says the time is past and opens the time field", as
     console.warn = warn;
   }
   assert.ok(document.querySelector(".panel"), "panel open");
-  // Compared as a boolean: a failed assert.equal on two DOM elements prints both trees (gigabytes under happy-dom).
-  assert.ok(document.activeElement === document.querySelector("[data-at]"), "focus is in the time field");
+  assert.equal(document.activeElement === document.querySelector("[data-at]"), true, "focus is on the field");
 });
 
 // Item 7: an Unpublish stopped by a text choice says so; it is not dropped silently.
@@ -753,13 +873,36 @@ test("a trashed post: the panel has no Trash; Restore calls the restore route an
   const e = setup(api, post(7, { status: "trashed", version: 3 }));
   e.trashed = true;
   m.openPanel(e.host);
-  assert.equal(document.querySelector('[data-act="trash"]'), null);
+  assert.equal(document.querySelector('[data-act="trash"]') === null, true);
   assert.equal(typeof m.restore, "function");
   await m.restore(e.host);
   assert.deepEqual(api.calls, [["call", "POST", "/api/v1/posts/7/restore"]]);
   assert.deepEqual(e.lived, [restored]);
   assert.equal(e.st.version, 4, "based on the trashed copy: the restored version is the base");
   assert.equal(toastText(), tx("admin.editor.pub.restored"));
+});
+
+test("a trashed post's Restore refused over the address says why instead of \"try again\"", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    for (const [error, text, linked] of [
+      [{ code: "store.conflict", status: 409, field: "slug", post_id: 9 }, "admin.langs.restore_taken", "/admin/posts/9"],
+      [{ code: "input.invalid", status: 400, field: "slug" }, "admin.langs.restore_reserved", undefined],
+    ]) {
+      document.querySelector(".toast")?.remove();
+      const api = fakeApi({ call: () => ({ ok: false, error }) });
+      const e = setup(api, post(7, { status: "trashed", version: 3 }));
+      e.trashed = true;
+      await m.restore(e.host);
+      assert.equal(toastText()?.includes(tx(text)), true, `says ${text}`);
+      assert.equal(toastText()?.includes(tx("admin.editor.pub.failed")), false);
+      assert.equal(document.querySelector(".toast a")?.getAttribute("href"), linked);
+      assert.deepEqual(e.lived, [], "nothing adopted");
+    }
+  } finally {
+    console.error = quiet;
+  }
 });
 
 // ---- tag names on the post's chips (editor/fields.ts): a failed lookup never loops or hides a chip ----

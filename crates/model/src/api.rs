@@ -535,13 +535,13 @@ pub struct Route {
 const ACTIVE_THEME_NOTE: &str = "`{name}` may be `_active`: the theme that renders now (read only; PUT and DELETE refuse it, 400 `input.invalid`)";
 
 /// Search on the posts list (decision 2026-12-03-admin-post-search): what the table cannot say.
-const POST_LIST_NOTE: &str = "`q` (1-100 characters) searches title and body of every status, drafts and trash included, with the other filters and the same order and paging: each word (at most eight; accents and case ignored) must start a word of the post. Punctuation and search operators are plain text, and `q` without a letter or digit matches nothing. A word of one or two letters starts so many words that it is slow on a large site (near a second at 15,000 posts): send three or more where you can. `counts` ignore `q`";
+const POST_LIST_NOTE: &str = "`q` (1-100 characters) searches title and body of every status, drafts and trash included, with the other filters and the same order and paging: each word (at most eight; accents and case ignored) must start a word of the post. Punctuation and search operators are plain text, and `q` without a letter or digit matches nothing. A word of one or two letters starts so many words that it is slow on a large site (near a second at 15,000 posts): send three or more where you can. `counts` ignore `q`. Outside the trash a translation group is one row (its version with the smallest id that passes the filters), `langs` lists every version of the group (`id`, `lang`, `status`), and the `counts` of the live statuses count rows as shown; the trash lists and counts every version, each restorable on its own";
 
 /// The language rules of a post save (decision 2026-12-01-multilang-switch, "Off: writing
 /// posts"): what an AI client must know before it picks `lang`.
-const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). While `multilang` is off, any other `lang` (a translation included) is refused with 409 `post.multilang_off`, and publishing a post at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";
+const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). Any `lang` is allowed while `multilang` is off too: a translation (`translation_of`) is read at `/<lang>/<slug>` and keeps its own slug, while a post that is its group's own (no other live version in the main language or with a smaller id) is served at `/<slug>`, so publishing one at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`. A group has one version per language: a second one in the same `lang` is refused with 409 `store.conflict`, `field` `lang` and the existing version's `post_id`";
 
-const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. While `multilang` is off, `lang` may only stay as stored or become the main language (`site_lang`), else 409 `post.multilang_off`; publishing, or changing the slug, language or kind of a live post, so that it shares `/<slug>` with another listed post or page is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`";
+const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any `lang` is allowed while `multilang` is off; publishing, or changing the slug, language or kind of a live post, so that it is its group's own post at a `/<slug>` another listed post or page has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`; moving it to a `lang` its group already has is refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`";
 
 const ICON_PUT_NOTE: &str = "`{size}` is 180, 192 or 512; the body is a PNG (`Content-Type: image/png`) of exactly that many pixels square; `hash` is the `hash` of `GET /api/v1/site/icons` the PNG was drawn from. A re-upload replaces the size; the reader links it only while `hash` is current";
 
@@ -767,7 +767,7 @@ pub const ROUTES: &[Route] = &[
         Access::Read,
         ID,
         200,
-        "post",
+        "post_read",
     ),
     Route {
         also: PUBLISH_OR_ANY,

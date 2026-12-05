@@ -14,12 +14,14 @@ permissions:
   contents: read
 
 jobs:
-  # Four jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
+  # Five jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
   # all of scripts/check (its Worker test step finds no file for shard 1 and skips the build),
-  # then scripts/perf; shards 2 to 4 each build and run a third of the Worker test files, balanced
-  # on measured time (shards.json, rebalance.mjs, #288). Every step runs in exactly one job.
+  # then scripts/perf; shards 2 to 5 each build and run a quarter of the Worker test files,
+  # balanced on measured time (shards.json, rebalance.mjs, #288). Every step runs in exactly one
+  # job. With three test shards each summed ~570 s against the 600 s cap and cut runs on main
+  # (2026-12-05); four leave room.
   shard:
-    name: check shard ${{ matrix.shard }}/4
+    name: check shard ${{ matrix.shard }}/5
     runs-on: ubuntu-latest
     # A hung Worker test must fail fast, not hold the PR for hours: worker-test stops itself after
     # 10 min per shard (tools/worker-test/run.mjs). Shard 1 (the rest of scripts/check, then
@@ -30,9 +32,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     env:
-      WORKER_TEST_SHARD: ${{ matrix.shard }}/4
+      WORKER_TEST_SHARD: ${{ matrix.shard }}/5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install pinned toolchain (reads rust-toolchain.toml)
@@ -59,7 +61,15 @@ jobs:
       - name: scripts/check (all steps, shard 1's Worker tests)
         if: matrix.shard == 1
         run: scripts/check
-      - name: Worker tests (shards 2 to 4)
+      # media-gps.test.mjs decodes uploaded images with Pillow and avifdec and fails in CI
+      # (`CI` is set) when either is missing; any of shards 2 to 5 may run it.
+      - name: Image decoders for the Worker tests (shards 2 to 5)
+        if: matrix.shard != 1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libavif-bin
+          python3 -m pip install --user --break-system-packages pillow==11.3.0
+      - name: Worker tests (shards 2 to 5)
         if: matrix.shard != 1
         run: scripts/worker-test
       # The real CPU budgets, for the log. Over-budget never fails (wall time on a shared runner
