@@ -6,9 +6,10 @@ buttons, not in a popover above its button. On a phone the popover covered the r
 (#324, #337).
 
 - One implementation: `openPop` in `web/admin/src/ui.ts`. A body with class `confirm` is asked inline
-  (`inline: false` keeps a popover, `replace` names what the question stands in for). It stands in place
-  of the anchor's row of buttons (`.wh-act`, `.row-act`, `.btn-row`, `.acts`), or, for a lone button, hides
-  that button and follows its row. Call sites keep their code: they build the body and call `closePop`.
+  (`inline: false` keeps a popover). It stands in place of the anchor's row of buttons (`.wh-act`,
+  `.wh-fix`, `.row-act`, `.btn-row`, `.acts`; the CSS hides the row it precedes), or, for a lone button,
+  hides that button and follows its row. The placing code lives in `ui-extra.ts` (loaded 1.5 s after the
+  shell starts, to keep the shell under its budget); before it arrives a question is asked as a popover. Call sites keep their code: they build the body and call `closePop`.
 - Rules, the same everywhere: focus goes to the first field or to Cancel, never to the destructive button;
   Cancel and Escape write nothing and give focus back to the button that asked; Enter is never a global
   key (a button acts on its own Enter, a form submits itself); the destructive action keeps the danger

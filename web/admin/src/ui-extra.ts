@@ -15,18 +15,23 @@ let announce: ReturnType<typeof setTimeout> | undefined;
 let lastReach: ((e: KeyboardEvent) => void) | undefined;
 
 /** The group of buttons an inline question takes the place of (the CSS hides the sibling after it). */
-const actionRow = (anchor: HTMLElement): HTMLElement => anchor.closest<HTMLElement>(".wh-act, .row-act, .btn-row, .acts") ?? anchor;
+const actionRow = (anchor: HTMLElement): HTMLElement => anchor.closest<HTMLElement>(".wh-act, .wh-fix, .row-act, .btn-row, .acts") ?? anchor;
 
-/** An inline question (ui.ts `openPop`): stands before `replace`, which the CSS hides while it is open; focus skips the destructive button. */
-export function inline(anchor: HTMLElement, content: HTMLElement, label: string, replace?: HTMLElement): void {
+/** An inline question (ui.ts `openPop`): stands before the anchor's row of actions, which the CSS hides while it is open; focus skips the destructive button. */
+export function inline(anchor: HTMLElement, content: HTMLElement, label: string): void {
   content.className += " inline";
   content.setAttribute("role", "group");
   content.setAttribute("aria-label", label);
-  const at = replace ?? actionRow(anchor);
-  // A lone button hides itself (closePop shows it again) and the question follows its row.
+  const at = actionRow(anchor);
+  // A lone button hides itself and the question follows its row; the button is back once the question has gone.
   if (at === anchor) {
     anchor.hidden = true;
     anchor.parentElement?.after(content);
+    new MutationObserver((_, o) => {
+      if (content.isConnected) return;
+      anchor.hidden = false;
+      o.disconnect();
+    }).observe(document.body, { childList: true, subtree: true });
   } else at.before(content);
   anchor.setAttribute("aria-expanded", "true");
   content.querySelector<HTMLElement>("input,select,textarea,.btn:not(.danger):not(.primary)")?.focus();

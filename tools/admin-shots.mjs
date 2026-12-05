@@ -1492,6 +1492,8 @@ try {
         page.on("pageerror", (e) => errors.push(String(e)));
         for (const [state, path, ready, act] of states) {
           await page.goto(base + path, { waitUntil: "networkidle" });
+          // The toast and popover part (and with it the inline question) arrives a moment after the first paint; a person is slower than that.
+          await page.waitForSelector("#live", { state: "attached" }).catch(() => {});
           if (!state.endsWith("loading")) await page.waitForSelector(ready ?? "main h1, main [role=alert]", { timeout: 5000 });
           // Popovers and bubbles fade in: actions wait until their animations are over.
           if (act) await act(page);

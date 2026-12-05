@@ -602,7 +602,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
         h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
       ),
       t("admin.settings.multilang_off_title"),
-      { replace: saveRow, onClose: () => (asking = false) },
+      { onClose: () => (asking = false) },
     );
   };
   // The question is about the form as it was: any further edit withdraws it.

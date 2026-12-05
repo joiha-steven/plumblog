@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/" });
-for (const k of ["document", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
+for (const k of ["document", "Node", "HTMLElement", "MutationObserver", "addEventListener", "removeEventListener"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -113,25 +113,16 @@ test("no global Enter key: Enter in the page or in a field outside the block doe
   closePop();
 });
 
-test("a lone button hides itself and the question follows its row", () => {
+test("a lone button hides itself and the question follows its row", async () => {
   const p = page({ group: false });
   const q = question();
   openPop(p.del, q.body, "Delete this?");
   assert.equal(p.del.hidden, true);
   assert.equal(q.body.previousElementSibling === p.row, true, "right after the row it is about");
   q.cancel.click();
+  await new Promise((r) => setTimeout(r, 0)); // the button comes back when the observer sees the question go
   assert.equal(p.del.hidden, false);
   assert.equal(document.activeElement === p.del, true);
-});
-
-test("`replace` names what the question stands in for", () => {
-  const p = page();
-  const q = question();
-  const label = p.row.firstElementChild;
-  openPop(p.del, q.body, "Delete this?", { replace: label });
-  assert.equal(shut(label), true);
-  assert.equal(shut(p.row.querySelector(".row-act")), false);
-  closePop();
 });
 
 test("one question at a time: opening another closes the first and shows its buttons", () => {

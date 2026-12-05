@@ -108,7 +108,6 @@ function mountSessions(api: Api, owner: boolean): HTMLElement {
         h("div", { class: "btn-row end" }, cancel, go),
       ),
       t("admin.account.sessions_title"),
-      { replace: row },
     );
   });
   return h("section", { class: "sec", "aria-labelledby": "acct-sessions" }, h("h2", { id: "acct-sessions" }, t("admin.account.sessions")), h("p", { class: "hint" }, t("admin.account.sessions_hint")), row);

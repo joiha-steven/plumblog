@@ -148,7 +148,6 @@ export function closePop(refocus = true): void {
   const { el, anchor, onClose } = pop;
   pop = undefined;
   el.remove();
-  anchor.hidden = false;
   anchor.setAttribute("aria-expanded", "false");
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", onKey, true);
@@ -183,21 +182,21 @@ export interface PopOptions {
   /** Called once it has closed, however that happened. */
   onClose?: () => void;
   /**
-   * Ask in the page instead of over it: the content stands in place of `replace` (default: the anchor's
-   * row of actions, else the anchor). A question (`.confirm`) is always asked this way, because a popover
+   * Ask in the page instead of over it: the content stands in place of the anchor's
+   * row of actions (else the anchor). A question (`.confirm`) is always asked this way, because a popover
    * above its button covers the row it is about on a phone. Cancel and Escape work as in a popover; Enter acts
    * on the focused button only (no global Enter key).
    */
   inline?: boolean;
-  replace?: HTMLElement;
 }
 
 export function openPop(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions = {}): HTMLElement | undefined {
-  // An inline question is placed by the lazy part; in the moment before it has arrived it is asked as a popover.
+  // An inline question is placed by the lazy part: asked once it is in (a failed load asks it as a popover).
+  // An inline question is placed by the lazy part (in memory a moment after the first paint); before that it is asked as a popover.
   if (extra && (o.inline ?? content.classList.contains("confirm"))) {
     closePop(false);
     pop = { el: content, anchor, onClose: o.onClose };
-    extra.inline(anchor, content, label, o.replace);
+    extra.inline(anchor, content, label);
     document.addEventListener("keydown", onKey, true);
     return content;
   }
@@ -227,7 +226,7 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
   el.style.left = `${Math.max(edge, Math.min(x, vw - p.width - edge))}px`;
   el.style.top = `${Math.max(edge, y)}px`;
   anchor.setAttribute("aria-expanded", "true");
-  pop = { el, anchor, onClose: o.onClose };
+  pop = { ...o, el, anchor };
   // Focus went on to something else on purpose (a menu item opened a dialog): it stays there.
   extra?.popFocusOut(el, anchor, () => pop?.el === el, () => closePop(false));
   setTimeout(() => document.addEventListener("pointerdown", outside, true));

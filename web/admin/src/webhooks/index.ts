@@ -175,7 +175,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
     rot.addEventListener("click", () => confirmRotate(w, rot));
     const fix = port !== null && w.enabled ? h("button", { class: "btn", type: "button", "data-act": "fix-port", "aria-describedby": urlId }, t("admin.webhooks.port_fix")) : null;
     const fixBox = h("span", { class: "wh-fix" }, fix);
-    fix?.addEventListener("click", () => confirmFixPort(w, fix, fixBox));
+    fix?.addEventListener("click", () => confirmFixPort(w, fix));
     return h(
       "div",
       { class: "item", "data-id": String(w.id) },
@@ -323,7 +323,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
    * without the port, then removes the old. Create first: if it fails nothing has changed; if the
    * removal fails the old row only sends nothing, so the new one stays and the owner is told.
    */
-  function confirmFixPort(w: WebhookItem, button: HTMLElement, holder: HTMLElement): void {
+  function confirmFixPort(w: WebhookItem, button: HTMLElement): void {
     const address = withoutPort(w.url);
     if (address === null) return;
     const msg = h("div", { class: "auth-alert", role: "alert" });
@@ -372,7 +372,6 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
         h("div", { class: "btn-row end" }, cancel, go),
       ),
       t("admin.webhooks.port_fix_title"),
-      { replace: holder },
     );
   }
 
