@@ -511,7 +511,18 @@ Location scrub cost per upload (`image_strip`; native release build, best of fiv
 | PNG 19.1 MB | 1.10 ms | 7.0 ms | about 14 ms (over 10 ms) |
 | AVIF 1.4 MB | 0.02 ms | 0.6 ms | under 2 ms |
 
-A photo of a few MB is inside the 10 ms budget; one near the 20 MiB cap that carries location is not (the hash and the copy are most of it, the scrub about a fifth), as a large upload already was before. The scrub reads JPEG scan data eight bytes at a time (6.65 ms became 1.25 ms for the 17.6 MB file) and never compares output with input.
+Measured on a real Worker (throwaway site, `wrangler tail` `cpuTime`, 15 uploads per row with the client's `sha256`, 2026-12-05; synthetic photos with EXIF GPS padded to size, and the same files without metadata for the baseline):
+
+| Upload | no GPS (no scrub), p50 / p90 ms | with GPS (scrub + one hash), p50 / p90 ms | scrub adds, p50 |
+|---|---|---|---|
+| JPEG 3 MB | 19 / 34 | 33 / 76 | about 14 ms |
+| JPEG 8 MB | 44 / 57 | 50 / 77 | about 6 ms |
+| JPEG 17 MB | 85 / 115 | 122 / 217 | about 37 ms |
+| PNG 19 MB | 78 / 130 | 127 / 266 | about 49 ms |
+
+Two facts: the real Worker is several times slower than the estimates above (the native numbers say where the time goes, not how long it takes), and a plain upload with no GPS already costs about 5-6 ms of CPU per MB for reading the body, so any photo of more than about 2 MB is over 10 ms on the free plan with or without the scrub. The scrub and its one hash roughly double a large upload. The numbers are noisy (3 MB with GPS ranged 33-101 ms). The reader's budget is unaffected: uploads are an owner action.
+
+The scrub reads JPEG scan data eight bytes at a time (6.65 ms became 1.25 ms for the 17.6 MB file) and never compares output with input.
 
 The `theme.json` cap comes from the cold load, which the first request of every isolate pays: parse plus theme load measured natively at 0.6 ms for the default (77 KB), 2.4 ms at 256 KiB, 5.3 ms at 512 KiB and 11.8 ms at 1 MiB, linear (`theme_load_cost` in `crates/worker` theme_runtime, `--ignored`, release). Under `wrangler dev` (worker-test, cold isolate, local clock) the load reads 16 ms for a 77 KB theme and 24 ms at the cap: a fixed cold cost plus about 8 ms for the extra 180 KB. The cap keeps that size-dependent part to a few ms; 1 MiB would add about 4x as much. `blog theme check` and `push` refuse a bigger theme; the Worker refuses one by `Content-Length` and by the bytes it reads, logs `theme.pushed_invalid` and renders the default.
 
