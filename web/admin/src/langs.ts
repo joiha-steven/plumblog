@@ -37,9 +37,6 @@ export interface SiteInfo {
   languages: string[];
 }
 
-/** The language chosen for a post that is not created yet; the first save sends it. */
-export const pending: { lang: string | undefined } = { lang: undefined };
-
 /** A language code written as the writer types it: lower case, `pt-br`. */
 export const LANG_CODE = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/;
 

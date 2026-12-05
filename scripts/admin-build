@@ -30,8 +30,8 @@ cd "$(dirname "$0")/.."
 # itself is a chunk. CI measures ~20 above a local build, so the margin is a fix, not a feature.
 SHELL_JS_BUDGET=24320
 CHUNK_JS_BUDGET=$((110 * 1024))
-# 20736 for the language UI: local 20636, +476 over main (the list chips and the translation rows).
-CSS_BUDGET=$((20 * 1024 + 256))
+# 20672 for the language UI: local 20644, +484 over main 20160 (the list chips and the panel rows).
+CSS_BUDGET=20672
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -249,11 +249,13 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 172452 bytes measured when set (largest language, after tables): the margin is for editor PRs C and D.
 # 179200 -> 179770: #327 (Stats) and #335 (site time zone) each fit alone, together main measured
 # 179745 (editor chunks +1276, css +891). +25 B CI margin. Winning bytes back: issue #342.
-# Raised to 181400 by the language UI (decision 2026-12-05-admin-language-and-translations-ui): local 180866 with
-# #327 and #335 in. The feature is the panel's Language and Translations sections with the shared language helpers,
-# their text in two languages (+441), the stylesheet (+476) and +193 in the shell (the shell budget is not
-# raised: the chips of the posts list load as a chunk after the rows).
-EDITOR_LOAD_BUDGET=181400
+# 179770 -> 179997 by the language UI (decision 2026-12-05-admin-language-and-translations-ui): main measures
+# 178713, this 179977 (+1264) with CI margin +20. The panel's Language and Translations sections and the shared
+# helpers are a chunk loaded when the panel first opens, so they are not in this total. What is: the list and
+# editor wiring (+145 editor, +194 shell: the shell budget is not raised), the stylesheet (+484: the chips of the
+# list and the rows of the panel; one stylesheet, no lazy styles) and their text in the editor's text area (+441,
+# 27 keys in the largest language).
+EDITOR_LOAD_BUDGET=179997
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

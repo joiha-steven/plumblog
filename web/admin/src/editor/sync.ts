@@ -32,7 +32,7 @@ import type { Api, ApiError, Result } from "../api/client";
 import type { Post, PostCreateInput, RenderWarning } from "../api/model.gen";
 import { h } from "../dom";
 import { lang, t } from "../i18n";
-import { pending } from "../langs";
+import { pending } from "./new-lang";
 import { editHref } from "../router";
 import { limitText, toast } from "../ui";
 import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft, wasMoved } from "./drafts";

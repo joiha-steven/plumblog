@@ -29,6 +29,7 @@ const LOADS = {
   "editor/sync.ts": ["editor", "tags"],
   "editor/paste-md.ts": ["editor", "tags"],
   "editor/publish.ts": ["editor", "tags"],
+  "editor/lang.ts": ["editor"], // the panel's language sections, loaded when the panel first opens
   "editor/find.ts": ["editor"], // find and replace, loaded on the first Mod-f
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors

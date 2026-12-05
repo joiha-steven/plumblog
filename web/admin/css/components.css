@@ -696,6 +696,7 @@ a.trow:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 .lc-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-8); align-items: center; text-decoration: none; color: var(--text); }
 .lc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lc-state { color: var(--muted); font: var(--type-small); }
+.lang-slot { display: contents; }
 .lang-adds { display: flex; flex-wrap: wrap; gap: var(--sp-8); }
 .ed-top .lt { flex: none; }
 /* Beside the word count there is no room below 900 px; the panel shows the language there. */

@@ -24,7 +24,6 @@ import { type FieldsUi, fieldSections, newFieldsUi } from "./fields";
 import { fieldSaveError, slugTakenLink } from "./fields-logic";
 import { type Fields, NO_FIELDS, type Text, fieldsInput, sameText, textOf } from "./meta";
 import type { SiteInfo } from "../langs";
-import { langSections } from "./lang";
 import { type Pub, created, fromPost, label, localValue } from "./pub";
 import { type Sync, accept, slugify } from "./sync";
 import { activeZone, atMs, hasSiteZone, lostZone, zoneCity, zoneLabel } from "../zone-clock";
@@ -512,6 +511,9 @@ export function togglePanel(host: PubHost): void {
   } else openPanel(host);
 }
 
+/** The language and translation sections, loaded the first time the panel opens (the editor's first paint does not need them). */
+let langMod: typeof import("./lang") | undefined;
+
 function draw(host: PubHost): void {
   const { pub, ui, st } = host;
   const panel = ui.panel;
@@ -605,6 +607,15 @@ function draw(host: PubHost): void {
     const b = h("button", { class: "btn quiet danger flush", type: "button", "data-act": key, disabled: !!ui.busy, onclick: () => ask(b, q, hint, text, () => void f(host)) }, btn);
     return h("div", {}, b);
   };
+  const langSlot = h("div", { class: "lang-slot" });
+  const fillLang = (m: typeof import("./lang")): void =>
+    langSlot.replaceChildren(...m.langSections({ api: host.api, id: pub.id, lang: host.lang, multi: host.multi, offline: host.offline, saved: host.saved, status: pub.status, site: host.site, post: host.post }, ui, () => draw(host)));
+  if (langMod) fillLang(langMod);
+  else
+    void import("./lang").then((m) => {
+      langMod = m;
+      fillLang(m);
+    });
   panel.replaceChildren(
     h("div", { class: "panel-head" }, h("h2", { id: "pub-panel-title" }, t("admin.editor.pub.settings")), h("button", { class: "ib", type: "button", "aria-label": t("admin.editor.pub.close"), onclick: () => togglePanel(host) }, icon("close"))),
     h(
@@ -622,7 +633,7 @@ function draw(host: PubHost): void {
           h("span", { class: "hint", id: "pub-slug-hint" }, pub.status === "published" ? t("admin.editor.pub.slug_hint_pub") : t("admin.editor.pub.slug_hint")),
         ),
       ),
-      ...langSections({ api: host.api, id: pub.id, lang: host.lang, multi: host.multi, offline: host.offline, saved: host.saved, status: pub.status, site: host.site, post: host.post }, ui, () => draw(host)),
+      langSlot,
       ...fieldSections({
         api: host.api,
         fieldsUi: (ui.fields ??= newFieldsUi(host.tagNames)),
