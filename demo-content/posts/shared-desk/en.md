@@ -90,7 +90,7 @@ The table is a joke too, of course, but each line is true. We keep the thermomet
 
 ### The silence
 
-The hardest part is not the money or the radiator or the monitor. It is the silence. With a desk this long, you can go an hour without a word, and it is not rude. At first we thought it was a problem to be solved. Tomasz put on music. Ines asked him to turn it down. We settled into a rhythm where one of us says something about once an hour, usually small, usually about a tool.
+The hardest part was the silence. The money and the radiator were easy by comparison. With a desk this long, you can go an hour without a word, and it is not rude. At first we thought it was a problem to be solved. Tomasz put on music. Ines asked him to turn it down. We settled into a rhythm where one of us says something about once an hour, usually small, usually about a tool.
 
 Something like *did you move the awl*, or *the light has gone yellow*.[^2]
 
