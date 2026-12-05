@@ -249,12 +249,12 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 172452 bytes measured when set (largest language, after tables): the margin is for editor PRs C and D.
 # 179200 -> 179770: #327 (Stats) and #335 (site time zone) each fit alone, together main measured
 # 179745 (editor chunks +1276, css +891). +25 B CI margin. Winning bytes back: issue #342.
-# 179770 -> 180511 by the language UI (decision 2026-12-05-admin-language-and-translations-ui): the real build
-# measures main 179746, this 180491 (+745) with CI margin +20. The panel's Language and Translations sections and
+# 179770 -> 180602 by the language UI (decision 2026-12-05-admin-language-and-translations-ui): the real build
+# measures main 179746, this 180582 (+836) with CI margin +20. The panel's Language and Translations sections and
 # the shared helpers are a chunk (and a text area) loaded when the panel first opens, so they are not in this total.
-# What is: the list and editor wiring (+114 shell, which stays under its budget, +146 editor) and the stylesheet
+# What is: the list and editor wiring (+122 shell, which stays under its budget, +230 editor: the language follows a change, the chosen language is sent on create) and the stylesheet
 # (+484: the chips of the list and the rows of the panel; one stylesheet, no lazy styles).
-EDITOR_LOAD_BUDGET=180511
+EDITOR_LOAD_BUDGET=180602
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

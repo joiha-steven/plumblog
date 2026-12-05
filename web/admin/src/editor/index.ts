@@ -222,9 +222,11 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const learn = (p: Post) => {
     autoExcerpt = p.excerpt_auto ? p.excerpt : "";
     learnNames(p);
+    if (p.lang !== lang) follow(p.lang);
   };
   if (post) learnNames(post);
-  const lang = post?.lang ?? o.lang;
+  // The post's language: it follows a change made in the settings panel (follow below).
+  let lang = post?.lang ?? o.lang;
   const pub = newPub(post);
   // By-language addresses until the site's setting is known (the old behaviour); a new post waited for it already.
   let multi = true;
@@ -256,10 +258,26 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const chip = h("span", { class: `st ${pub.status}` }, statusName(pub.status));
   // The post's language beside its status, only where it says something (several languages, or not the site's).
   const langChip = h("span", { class: "lt", lang, title: lang }, lang);
-  langChip.hidden = true;
+  let siteInfo: SiteInfo | undefined;
+  const showChip = () => {
+    langChip.hidden = !siteInfo || !(siteInfo.multilang || siteInfo.lang !== lang);
+  };
+  showChip();
   void o.site?.then((s) => {
-    langChip.hidden = !s || !(s.multilang || s.lang !== lang);
+    siteInfo = s;
+    showChip();
   });
+  /** The post's language changed (the panel, or a save's answer): everything that names it follows. */
+  function follow(l: string): void {
+    lang = l;
+    langChip.textContent = l;
+    langChip.lang = l;
+    langChip.title = l;
+    showChip();
+    titleIn.lang = l;
+    cmHost.lang = l;
+    view?.contentDOM.setAttribute("lang", l);
+  }
   const gear = h("button", { type: "button", class: "ib", "data-panel-btn": "", "aria-pressed": "false", "aria-label": t("admin.editor.pub.settings"), title: t("admin.editor.pub.settings_tip") }, icon("panel"));
   const pubBtn = h("button", { type: "button", class: "btn primary" }, pubLabel(pub));
   const wc = wordCount("wc");
@@ -1569,7 +1587,10 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     body: edBody,
     pub,
     st,
-    lang,
+    get lang() {
+      return lang;
+    },
+    follow,
     multi: () => multi,
     site: o.site,
     post,

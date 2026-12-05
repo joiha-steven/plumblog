@@ -62,6 +62,21 @@ const SHOWN_PHONE = 2;
 /** A dot for a version that is not live yet (draft, scheduled); a published one, the normal case, has none. The status is also in the chip's hidden text. */
 const vdot = (s: PostStatus): HTMLElement | null => (s === "published" ? null : h("span", { class: `vdot ${s}`, "aria-hidden": "true" }));
 
+/** The phone width, watched once for the whole list; the boxes of rows that left the page are dropped when it changes. */
+const redraws = new Set<{ box: HTMLElement; draw: () => void }>();
+let mq: MediaQueryList | undefined;
+const phone = (): MediaQueryList | undefined => {
+  // No matchMedia in a bare DOM (tests): the wide form.
+  if (!mq && typeof matchMedia === "function") {
+    mq = matchMedia("(max-width: 599px)");
+    mq.addEventListener("change", () => {
+      for (const r of redraws) if (r.box.isConnected) r.draw();
+      else redraws.delete(r);
+    });
+  }
+  return mq;
+};
+
 function chip(x: LangRef, own: boolean): HTMLElement {
   return h(
     "a",
@@ -82,10 +97,8 @@ export function fillChips(wrap: HTMLElement, p: PostSummary & { langs?: LangRef[
   wrap.append(box);
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", t("admin.langs.group"));
-  // No matchMedia in a bare DOM (tests): the wide form.
-  const phone = typeof matchMedia === "function" ? matchMedia("(max-width: 599px)") : undefined;
   const draw = (): void => {
-    const cut = phone?.matches ? SHOWN_PHONE : SHOWN;
+    const cut = phone()?.matches ? SHOWN_PHONE : SHOWN;
     // The version the row shows is never behind +N: it takes the last chip when it would be.
     const order = [...all];
     const at = order.findIndex((x) => x.id === p.id);
@@ -101,5 +114,5 @@ export function fillChips(wrap: HTMLElement, p: PostSummary & { langs?: LangRef[
     box.replaceChildren(...shown.map((x) => chip(x, x.id === p.id)), ...(more ? [more] : []));
   };
   draw();
-  phone?.addEventListener("change", draw);
+  redraws.add({ box, draw });
 }

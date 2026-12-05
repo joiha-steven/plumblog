@@ -139,7 +139,7 @@ function setup(api, p, text = ["Hello", "Body"]) {
   document.body.replaceChildren();
   const key = p ? `1:post-${p.id}` : `1:new-${new URLSearchParams(location.search).get("draft")}`;
   const { st } = m.startState(key, undefined, p);
-  const e = { text, chosen: [], applied: 0, relabeled: 0, lived: [], busy: [], online: true, sync: undefined };
+  const e = { text, followed: [], chosen: [], applied: 0, relabeled: 0, lived: [], busy: [], online: true, sync: undefined };
   const pub = m.newPub(p);
   const gear = document.createElement("button");
   gear.setAttribute("data-panel-btn", "");
@@ -162,6 +162,7 @@ function setup(api, p, text = ["Hello", "Body"]) {
     autoExcerpt: () => "",
     canUpload: true,
     saved: () => undefined,
+    follow: (l) => e.followed.push(l),
     sync: () => e.sync,
     offline: () => !e.online,
     busy: (on) => e.busy.push(on),
@@ -952,4 +953,31 @@ test("a scheduled time is read in the blog's zone and the confirmation names it"
   assert.match(text, /Ho Chi Minh \(UTC\+7\)/);
   assert.equal(m.atMs("2099-12-31T14:05"), Date.UTC(2099, 11, 31, 7, 5));
   m.setSiteZone(undefined);
+});
+
+// The language change is an update like a publish step: the sync's waiting save goes on the version it answers with.
+test("changing the language while an autosave waits: no conflict, nothing lost, the next save is on the new version", async () => {
+  const api = fakeApi();
+  const e = setup(api, post(7, { version: 3 }));
+  e.text = ["Hello", "Typed while the language changes"];
+  e.sync.changed(); // an autosave is now waiting (5 ms in this setup)
+  const r = await m.setLang(e.host, "fr");
+  assert.equal(r.post?.lang, "fr");
+  await until(() => updates(api).length === 2);
+  const [lang, save] = updates(api);
+  assert.deepEqual(lang.slice(1), [7, { expected_version: 3, lang: "fr" }], "the change goes first, on the version the editor holds");
+  assert.equal(save[2].expected_version, 4, "the typed text goes on the version the change answered with");
+  assert.equal(save[2].markdown, "Typed while the language changes", "nothing typed is lost");
+  assert.equal(e.chosen.length, 0, "no edited-elsewhere choice");
+  assert.equal(toastText(), undefined, "no error");
+  assert.deepEqual(e.followed, ["fr"], "the editor follows the new language");
+});
+
+test("a language another version already has is refused with that version named, and nothing else is sent", async () => {
+  const api = fakeApi({ update: () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "lang", post_id: 5 } }) });
+  const e = setup(api, post(7));
+  const r = await m.setLang(e.host, "en");
+  assert.deepEqual(r, { taken: 5 });
+  assert.equal(toastText(), undefined, "the panel says it, not a toast");
+  assert.deepEqual(e.followed, []);
 });

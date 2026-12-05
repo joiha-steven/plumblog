@@ -14,17 +14,24 @@ wording everywhere (never "site"/"page" language in the admin text).
   readers), each a link to that version's editor, so they cannot live inside the row's link. The
   API's order is kept (stable across filters); four chips, then `+N` opening the rest as a list
   (two chips and `+N` under 600 px). The shown version is never behind `+N`.
-- The trash filter keeps the plain language label: a trashed row has no live group to open.
+- Trash is not grouped: each trashed version is its own row (with its own Restore) and shows its plain
+  language label. Counts: the status tabs (draft, scheduled, published) count rows as shown, that is
+  groups with a version in that status; the trash tab counts versions. These two rules are part of the
+  API contract for the list (`counts` of the first page) and the mock answers them.
 
 ## Post settings
 
 - Language: a select (blog language first, then stored and admin languages, "Add another
   language..." with a code field, `^[a-z]{2,3}(-[a-z0-9]{2,8})*$`). A post not yet created keeps the
-  choice and sends `lang` with its first save.
+  choice and sends `lang` with its first save; if the Worker refuses it (409), sync shows "Not saved" and
+  the reason once and keeps the draft on the device (no retry loop). Changing the language of a saved post
+  is an update like a publish step: sync sends what waits, the change goes on the version it holds, and
+  the next autosave on the version the change answered with, so no "edited elsewhere" choice and no lost
+  typing. The editor follows the new language (chip, text `lang`, preview, addresses).
 - Translations: one row per version (code chip, language name, title, status; the current post
   first, marked "This post"). Adding is one button per blog language with no version yet
   (`+ English`), then "Another language..." revealing a validated code field. It creates a draft copy
-  (title, text, tags, cover, series, written excerpt; the slug from the title, numbered on a clash)
+  (title, text, tags, cover, series, written excerpt, taken from the editor as it is now, typed and unsaved text included; the slug from the title, numbered on a clash)
   linked by `translation_of`, and opens it with a note linking back to the original.
 - No unlink: the API does not let `translation_group` change.
 

@@ -609,14 +609,17 @@ export function mockApi(params: URLSearchParams): Api {
       const limit = q.limit ?? PAGE;
       const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)));
       // As the server: one row per translation group, shown as the blog language's version when it matches, else the first that does.
+      // Trash is not grouped: each trashed version is its own row, so each can be restored.
       const siteLang = String((settings ?? settingsFixture)["site_lang"] ?? "en");
       const shown = new Map<number, Post>();
       for (const p of all.slice().sort((a, b) => a.id - b.id)) {
+        if (p.status === "trashed") continue;
         const cur = shown.get(p.translation_group);
         if (!cur || (p.lang === siteLang && cur.lang !== siteLang)) shown.set(p.translation_group, p);
       }
+      const rest = all.filter((p) => p.status === "trashed");
       all.length = 0;
-      all.push(...shown.values());
+      all.push(...shown.values(), ...rest);
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
         const { tag_names: _t, word_goal: _g, markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
@@ -629,7 +632,17 @@ export function mockApi(params: URLSearchParams): Api {
       let counts: PostPage["counts"] = null;
       if (q.cursor === undefined) {
         counts = { draft: 0, scheduled: 0, published: 0, trashed: 0, cap: COUNT_CAP };
-        if (mode !== "empty") for (const p of store) if ((q.kind === undefined || p.kind === q.kind) && (q.lang === undefined || p.lang === q.lang)) counts[p.status]++;
+        // The tabs count rows as shown (groups with a version in that status); the trash counts versions.
+        const seen = new Set<string>();
+        if (mode !== "empty")
+          for (const p of store) {
+            if (!((q.kind === undefined || p.kind === q.kind) && (q.lang === undefined || p.lang === q.lang))) continue;
+            if (p.status === "trashed") counts[p.status]++;
+            else if (!seen.has(`${p.status}:${p.translation_group}`)) {
+              seen.add(`${p.status}:${p.translation_group}`);
+              counts[p.status]++;
+            }
+          }
         if (params.get("counts") === "cap") counts.published = COUNT_CAP;
       }
       return { ok: true, value: { posts: page, next_cursor: next, counts } };

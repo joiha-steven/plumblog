@@ -19,21 +19,28 @@ const wait = async () => {
 const full = { id: 1, lang: "vi", title: "Hello", markdown: "Body text", tags: [], cover_media_id: null, series_id: null, excerpt: "", excerpt_auto: true, version: 2, translation_group: 1 };
 const tr = (id, lang, status = "published") => ({ id, lang, title: `T${id}`, status, slug: `t${id}` });
 
-/** Draws the panel for `post` on a blog of `languages`; `create` decides the answer to a new translation. */
-async function panel({ translations = [], languages = ["en", "fr"], offline = false, create } = {}) {
+/** The editor's text as it is now: newer than the server's copy (`full`), so a copy made from the server's would show it. */
+const editorText = ["Typed title", "Typed body, not saved yet", { tags: [3], series_id: 2, cover_media_id: 5, excerpt: "Typed excerpt", word_goal: null }];
+
+/** Draws the panel for `post` on a blog of `languages`; `create` decides the answer to a new translation, `setLang` to a language change. */
+async function panel({ translations = [], languages = ["en", "fr"], offline = false, create, setLang, unsaved = false } = {}) {
   const calls = [];
+  const events = { setLang: [], follow: [] };
   const api = {
-    async post() { return { ok: true, value: full }; },
+    async post() { throw new Error("the panel must not read the server copy"); },
     async createPost(input) { calls.push(input); return create ? create(input) : { ok: true, value: { ...full, id: 9, lang: input.lang } }; },
-    async updatePost() { return { ok: true, value: full }; },
+    async updatePost() { throw new Error("a language change goes through the editor's save path, not a direct update"); },
   };
   const key = {};
   const box = document.createElement("div");
   document.body.replaceChildren(box);
-  const draw = () => box.replaceChildren(...m.langSections({ api, id: 1, lang: "vi", multi: () => true, offline: () => offline, saved() {}, status: "published", site: Promise.resolve({ lang: "vi", multilang: true, languages }), post: { ...full, translations } }, key, draw));
+  const draw = () => box.replaceChildren(...m.langSections({
+    api, id: unsaved ? undefined : 1, lang: "vi", multi: () => true, offline: () => offline, status: "published", site: Promise.resolve({ lang: "vi", multilang: true, languages }), post: { ...full, translations },
+    text: () => editorText, follow: (l) => events.follow.push(l), setLang: async (l) => { events.setLang.push(l); return setLang ? setLang(l) : { post: { ...full, lang: l } }; },
+  }, key, draw));
   draw();
   await wait();
-  return { box, calls };
+  return { box, calls, events };
 }
 const adds = (box) => [...box.querySelectorAll(".lang-adds button[lang]")].map((b) => b.getAttribute("lang"));
 
@@ -51,7 +58,10 @@ test("a button creates a draft copy linked by translation_of, then opens it", as
   assert.equal(calls.length, 1);
   assert.equal(calls[0].lang, "en");
   assert.equal(calls[0].translation_of, 1);
-  assert.equal(calls[0].title, "Hello");
+  // Made of the editor's text, typed and unsaved included.
+  assert.equal(calls[0].title, "Typed title");
+  assert.equal(calls[0].markdown, "Typed body, not saved yet");
+  assert.deepEqual([calls[0].tags, calls[0].series_id, calls[0].cover_media_id, calls[0].excerpt], [[3], 2, 5, "Typed excerpt"]);
   assert.ok(calls[0].slug, "the copy gets an address of its own");
   assert.equal(location.pathname, "/admin/posts/9");
 });
@@ -97,4 +107,42 @@ test("many languages: eight versions list as eight rows, and nothing is offered 
 test("this post's own row shows its real status", async () => {
   const { box } = await panel();
   assert.ok(box.querySelector(".trow.here .st.published"));
+});
+
+test("an invalid code, or a failed add, leaves what was typed in the field", async () => {
+  const { box } = await panel({ create: async () => ({ ok: false, error: { code: "internal", status: 500 } }) });
+  [...box.querySelectorAll(".lang-adds button")].at(-1).click();
+  const val = () => box.querySelector("#pf-tr-code").value;
+  box.querySelector("#pf-tr-code").value = "Portuguese!";
+  box.querySelector("#pf-tr-code").dispatchEvent(new win.Event("input"));
+  box.querySelector("#pf-tr-other button").click();
+  assert.equal(val(), "Portuguese!", "kept after an invalid code");
+  box.querySelector("#pf-tr-code").value = "pt-br";
+  box.querySelector("#pf-tr-code").dispatchEvent(new win.Event("input"));
+  box.querySelector("#pf-tr-other button").click();
+  await wait();
+  assert.ok(box.querySelector("#pf-tr-err").textContent.includes("admin.langs.failed"), "the failure is said");
+  assert.equal(val(), "pt-br", "kept after a failed add");
+});
+
+test("the language select changes the language through the editor, and a taken one shows a link", async () => {
+  const { box, events } = await panel({ languages: ["en", "fr"], setLang: async () => ({ taken: 5 }) });
+  const sel = box.querySelector("#pf-lang");
+  sel.value = "en";
+  sel.dispatchEvent(new win.Event("change"));
+  await wait();
+  assert.deepEqual(events.setLang, ["en"]);
+  const err = box.querySelector("#pf-lang-err");
+  assert.equal(err.hidden, false);
+  assert.equal(err.querySelector("a").getAttribute("href"), "/admin/posts/5");
+});
+
+test("a post that does not exist yet keeps the chosen language for its first save and tells the editor", async () => {
+  const { box, events } = await panel({ unsaved: true });
+  const sel = box.querySelector("#pf-lang");
+  sel.value = "fr";
+  sel.dispatchEvent(new win.Event("change"));
+  await wait();
+  assert.deepEqual(events.follow, ["fr"]);
+  assert.deepEqual(events.setLang, [], "nothing to update yet");
 });

@@ -5,6 +5,7 @@
  */
 import type { Api } from "../api/client";
 import type { Post } from "../api/model.gen";
+import type { Text } from "./meta";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { LANG_CODE, type SiteInfo, type Translation, langName } from "../langs";
@@ -19,9 +20,14 @@ export interface LangHost {
   lang: string;
   multi(): boolean;
   offline(): boolean;
-  saved(p: Post): void;
   /** This post's status, for its own row. */
   status: Post["status"];
+  /** Changes the post's language through the editor's save path (publish.ts `setLang`). */
+  setLang(lang: string): Promise<{ post?: Post; taken?: number }>;
+  /** The post's language changed (also before it exists): the editor follows. */
+  follow(lang: string): void;
+  /** The editor's text and fields as they are now, not as the server last had them. */
+  text(): Text;
   /** The blog's settings and the post as the editor loaded them: nothing is read again for the panel. */
   site: Promise<SiteInfo | undefined> | undefined;
   post: Post | undefined;
@@ -40,6 +46,11 @@ interface State {
   /** The Translations "another language" field is open. */
   adding: boolean;
   err: string;
+  /** The version that has the language the select was changed to, to link to. */
+  errPost?: number;
+  /** What is typed in the two code fields: a redraw keeps it. */
+  codeText: string;
+  trCodeText: string;
   trErr: string;
   /** The version a failed add ran into, to link to. */
   trPost?: number;
@@ -56,7 +67,7 @@ const statusName = (s: string): string =>
 export function langSections(host: LangHost, key: object, redraw: () => void): HTMLElement[] {
   let st = states.get(key);
   if (!st) {
-    st = { blog: [host.lang], codes: [host.lang], site: host.lang, sibs: [], lang: pending.lang ?? host.lang, other: false, adding: false, err: "", trErr: "" };
+    st = { blog: [host.lang], codes: [host.lang], site: host.lang, sibs: [], lang: pending.lang ?? host.lang, other: false, adding: false, err: "", codeText: "", trCodeText: "", trErr: "" };
     states.set(key, st);
     void load(host, st, redraw);
   }
@@ -74,8 +85,9 @@ function languageSection(host: LangHost, s: State, offered: string[], redraw: ()
   );
   sel.value = s.other ? "+" : s.lang;
   const err = h("p", { class: "err", id: "pf-lang-err", role: "alert" }, s.err);
+  if (s.errPost) err.append(" ", h("a", { href: editHref(s.errPost) }, t("admin.langs.exists_open")));
   err.hidden = !s.err || s.other;
-  const code = h("input", { class: "input", id: "pf-lang-code", maxlength: "20", spellcheck: "false", autocapitalize: "none", autocomplete: "off", placeholder: t("admin.langs.code_placeholder"), "aria-describedby": "pf-lang-code-hint pf-lang-code-err" });
+  const code = h("input", { class: "input", id: "pf-lang-code", maxlength: "20", spellcheck: "false", autocapitalize: "none", autocomplete: "off", placeholder: t("admin.langs.code_placeholder"), "aria-describedby": "pf-lang-code-hint pf-lang-code-err", value: s.codeText, oninput: () => (s.codeText = code.value) });
   const cerr = h("p", { class: "err", id: "pf-lang-code-err", role: "alert" }, s.other ? s.err : "");
   cerr.hidden = !s.err || !s.other;
   const use = () => {
@@ -86,6 +98,7 @@ function languageSection(host: LangHost, s: State, offered: string[], redraw: ()
     }
     if (!s.codes.includes(c)) s.codes.push(c);
     s.other = false;
+    s.codeText = "";
     void change(host, s, c, redraw);
   };
   code.onkeydown = (e) => {
@@ -129,7 +142,7 @@ function translationsSection(host: LangHost, s: State, redraw: () => void): HTML
   const locked = offline || !!s.busy;
   const buttons = free.map((c) => h("button", { class: "btn", type: "button", lang: c, disabled: locked, onclick: () => void add(host, s, c, redraw) }, t("admin.langs.add_to", { name: langName(c) })));
   const more = h("button", { class: "btn", type: "button", "aria-expanded": String(s.adding), "aria-controls": "pf-tr-other", disabled: locked, onclick: () => ((s.adding = !s.adding), redraw()) }, t("admin.langs.add_more"));
-  const code = h("input", { class: "input", id: "pf-tr-code", maxlength: "20", spellcheck: "false", autocapitalize: "none", autocomplete: "off", placeholder: t("admin.langs.code_placeholder"), "aria-label": t("admin.langs.code_label"), "aria-describedby": "pf-tr-err" });
+  const code = h("input", { class: "input", id: "pf-tr-code", maxlength: "20", spellcheck: "false", autocapitalize: "none", autocomplete: "off", placeholder: t("admin.langs.code_placeholder"), "aria-label": t("admin.langs.code_label"), "aria-describedby": "pf-tr-err", value: s.trCodeText, oninput: () => (s.trCodeText = code.value) });
   const go1 = () => {
     const c = code.value.trim().toLowerCase();
     if (!LANG_CODE.test(c)) {
@@ -194,6 +207,7 @@ async function read(host: LangHost, s: State): Promise<boolean> {
 
 async function change(host: LangHost, s: State, value: string, redraw: () => void): Promise<void> {
   s.err = "";
+  s.errPost = 0;
   if (value === "+") {
     s.other = true;
     return redraw();
@@ -204,25 +218,21 @@ async function change(host: LangHost, s: State, value: string, redraw: () => voi
     // Not created yet: the first save sends it.
     s.lang = value;
     pending.lang = value;
+    host.follow(value);
     return redraw();
   }
-  const cur = await host.api.post(host.id);
-  if (!cur.ok) {
-    s.err = t("admin.langs.saved_err");
-    return redraw();
-  }
-  const r = await host.api.updatePost(host.id, { expected_version: cur.value.version, lang: value });
-  if (!r.ok) {
-    s.err = r.error.code === "store.conflict" && r.error.field === "lang" ? t("admin.langs.exists_err") : t("admin.langs.saved_err");
-    return redraw();
-  }
-  s.lang = value;
-  host.saved(r.value);
+  const r = await host.setLang(value);
+  if (r.post) s.lang = value;
+  else if (r.taken !== undefined) {
+    s.err = t("admin.langs.exists_err");
+    s.errPost = r.taken;
+  } else s.err = t("admin.langs.saved_err");
   redraw();
 }
 
 async function add(host: LangHost, s: State, to: string, redraw: () => void): Promise<void> {
   if (host.id === undefined || s.busy) return;
+  const from = host.id;
   s.busy = true;
   s.trErr = "";
   s.trPost = 0;
@@ -233,24 +243,22 @@ async function add(host: LangHost, s: State, to: string, redraw: () => void): Pr
     s.trPost = post;
     redraw();
   };
-  const src = await host.api.post(host.id);
-  if (!src.ok) return stop(src.error.code === "network" ? t("admin.langs.offline") : t("admin.langs.failed"));
-  const p = src.value;
+  // The copy is made of what the editor holds now, typed text included, not of the server's last copy.
+  const [title, markdown, fields] = host.text();
+  const input = { title, markdown, lang: to, translation_of: from, tags: fields.tags, cover_media_id: fields.cover_media_id, series_id: fields.series_id, excerpt: fields.excerpt };
   // A copy keeps the title, so its address is the original's: it only clashes inside its own language, then a number tells them apart.
-  let r = await host.api.createPost({ title: p.title, markdown: p.markdown, lang: to, translation_of: p.id, tags: p.tags, cover_media_id: p.cover_media_id, series_id: p.series_id, excerpt: p.excerpt_auto ? "" : p.excerpt, slug: slugify(p.title) });
-  for (let n = 2; !r.ok && r.error.code === "store.conflict" && r.error.field === "slug" && n < 6; n++) {
-    r = await host.api.createPost({ title: p.title, markdown: p.markdown, lang: to, translation_of: p.id, tags: p.tags, cover_media_id: p.cover_media_id, series_id: p.series_id, excerpt: p.excerpt_auto ? "" : p.excerpt, slug: slugify(p.title, n) });
-  }
+  let r = await host.api.createPost({ ...input, slug: slugify(title) });
+  for (let n = 2; !r.ok && r.error.code === "store.conflict" && r.error.field === "slug" && n < 6; n++) r = await host.api.createPost({ ...input, slug: slugify(title, n) });
   if (!r.ok) {
     const e = r.error as { code: string; field?: string; post_id?: number };
     if (e.code === "store.conflict" && e.field === "lang") return stop(t("admin.langs.exists_err"), e.post_id ?? 0);
     return stop(e.code === "store.conflict" ? t("admin.langs.slug_err") : e.code === "network" ? t("admin.langs.offline") : t("admin.langs.failed"));
   }
   try {
-    sessionStorage.setItem(ORIGIN, `${r.value.id}:${p.id}`);
+    sessionStorage.setItem(ORIGIN, `${r.value.id}:${from}`);
   } catch {
     /* only the "copy of" note is lost */
   }
-  toast(t("admin.langs.copied", { name: langName(p.lang) }));
+  toast(t("admin.langs.copied", { name: langName(s.lang) }));
   go(editHref(r.value.id));
 }
