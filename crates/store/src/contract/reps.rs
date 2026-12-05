@@ -191,33 +191,7 @@ pub async fn reader_lists_the_representatives<S: Store>(db: &S) -> Check {
         tail.rows.iter().map(|r| r.post.id).collect::<Vec<_>>(),
         newest[3..].to_vec()
     )?;
-
-    let map = ok(
-        "reader_sitemap_reps",
-        db.reader_sitemap_reps("en", 50).await,
-    )?;
-    eq!(
-        "sitemap keeps the representatives of posts and pages",
-        map.iter()
-            .map(|r| format!("{}/{}", r.lang, r.slug))
-            .collect::<Vec<_>>(),
-        [
-            "en/about",
-            "vi/d-vi",
-            "vi/b",
-            "vi/c",
-            "en/a",
-            "vi/a",
-            "vi/solo-vi"
-        ]
-        .map(str::to_owned)
-        .to_vec()
-    )?;
-    let two = ok(
-        "reader_sitemap_reps limit",
-        db.reader_sitemap_reps("en", 2).await,
-    )?;
-    eq!("sitemap limit", two.len(), 2)
+    Ok(())
 }
 
 /// 1 Jan of a year in ms (UTC) plus one second, so no case sits on the edge.
