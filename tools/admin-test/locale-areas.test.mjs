@@ -55,6 +55,7 @@ const LOADS = {
   "stats/screen.ts": ["stats"],
   "comments/screen.ts": ["comments"],
   "taxonomy/index.ts": ["taxonomy", "tags"],
+  "tags/pick.ts": ["tags"], // the posts list's tag filter, loaded when the list draws
   "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field
   "redirects/index.ts": ["settings", "redirects"],
   "encode/index.ts": [],

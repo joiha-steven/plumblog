@@ -1,2 +1,4 @@
 /* Posts > Tags and Posts > Series: the shared list rows; the address under the name is a path, so mono. */
 .tx-path { font: var(--type-mono); }
+/* The main menu block sits in the page gutter like the list's filter row; its rule closes it off from the sort keys. */
+.menu-sec { margin-inline: max(var(--gutter), env(safe-area-inset-left, 0px)); }
