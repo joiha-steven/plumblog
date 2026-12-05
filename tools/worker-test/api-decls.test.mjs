@@ -241,10 +241,10 @@ test("_active with a bound theme that did not load is 409 theme.unavailable", as
 
 test("the reference documents _active on the two theme read routes only", async () => {
   const ref = (await get("/api/v1/reference")).json;
-  // Every route with a note, exactly: the two theme reads (`_active`), the icon upload, and the
-  // post create and update (their language rules while multilang is off).
+  // Every route with a note, exactly: the two theme reads (`_active`), the icon upload, the
+  // post create and update (their language rules while multilang is off) and the posts list (`q`).
   const noted = ref.routes.filter((r) => r.note !== "").map((r) => `${r.method} ${r.path}`).sort();
-  assert.deepEqual(noted, ["GET /api/v1/themes/{name}/declarations", "GET /api/v1/themes/{name}/options", "PATCH /api/v1/posts/{id}", "POST /api/v1/posts", "PUT /api/v1/site/icons/{size}"]);
+  assert.deepEqual(noted, ["GET /api/v1/posts", "GET /api/v1/themes/{name}/declarations", "GET /api/v1/themes/{name}/options", "PATCH /api/v1/posts/{id}", "POST /api/v1/posts", "PUT /api/v1/site/icons/{size}"]);
   const note = (method, path) => ref.routes.find((r) => r.method === method && r.path === path).note;
   for (const path of ["/api/v1/themes/{name}/declarations", "/api/v1/themes/{name}/options"]) assert.match(note("GET", path), /_active/);
   const icon = note("PUT", "/api/v1/site/icons/{size}");
@@ -252,4 +252,5 @@ test("the reference documents _active on the two theme read routes only", async 
   assert.match(icon, /180, 192 or 512/);
   assert.match(icon, /image\/png/);
   assert.match(icon, /`hash`/);
+  assert.match(note("GET", "/api/v1/posts"), /`q`/);
 });

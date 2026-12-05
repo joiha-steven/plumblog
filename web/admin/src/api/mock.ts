@@ -222,6 +222,14 @@ const LOG_PAGE = 50;
 const LOG_LEVEL_RANK: Record<string, number> = Object.fromEntries(LOG_LEVELS.map((l, i) => [l, i]));
 const LOG_NEWEST_AGO = 20 * 60_000;
 
+/** The server's search, roughly: every word starts a word of the title or text, accents and case ignored. */
+function matches(q: string, p: { title: string; markdown: string }): boolean {
+  const fold = (x: string): string[] => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\u0111/g, "d").replace(/\u0110/g, "D").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = fold(`${p.title} ${p.markdown}`);
+  const want = fold(q).slice(0, 8);
+  return want.length > 0 && want.every((w) => words.some((x) => x.startsWith(w)));
+}
+
 /** Whether an entry passes the filters, as the server applies them (`level` is a minimum). */
 function logMatches(e: LogEntry, q: LogQuery): boolean {
   if (q.kind !== undefined && e.kind !== q.kind) return false;
@@ -601,13 +609,14 @@ export function mockApi(params: URLSearchParams): Api {
       const bad = down<PostPage>();
       if (bad) return bad;
       if (q.order !== undefined && q.order !== "updated") return fail("input.invalid", 400, { field: "order" });
+      if (q.q !== undefined && (q.q.trim() === "" || q.q.trim().length > 100)) return fail("input.invalid", 400, { field: "q" });
       let offset = 0;
       if (q.cursor !== undefined) {
         offset = Number(atob(q.cursor));
         if (!Number.isInteger(offset) || offset < 0) return fail("input.invalid", 400, { field: "cursor" });
       }
       const limit = q.limit ?? PAGE;
-      const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)));
+      const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)) && (q.q === undefined || matches(q.q, p)));
       // As the server: one row per translation group, shown as the blog language's version when it matches, else the first that does.
       // Trash is not grouped: each trashed version is its own row, so each can be restored.
       const siteLang = String((settings ?? settingsFixture)["site_lang"] ?? "en");

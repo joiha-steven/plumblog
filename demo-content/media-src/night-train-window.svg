@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000"><style>.s{fill:none;stroke:#2b2622;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}.pl{fill:#7b3f6e}.oc{fill:#c79a3b}.sg{fill:#7c8f72}.pa{fill:#e8e0d0}.w{fill:#fffaf0}.ink{fill:#2b2622}text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;fill:#2b2622}</style><rect width="1600" height="1000" fill="#e8e0d0"/>
+<defs><clipPath id="win"><rect x="330" y="130" width="940" height="700" rx="40"/></clipPath><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#241b2c"/><stop offset="1" stop-color="#4a2c44"/></linearGradient></defs>
+<g clip-path="url(#win)"><rect x="330" y="130" width="940" height="700" fill="url(#sky)"/>
+<g fill="#e8e0d0" opacity=".85"><circle cx="450" cy="230" r="3"/><circle cx="560" cy="180" r="2.5"/><circle cx="700" cy="250" r="3"/><circle cx="880" cy="190" r="2.5"/><circle cx="1000" cy="270" r="3"/><circle cx="1180" cy="210" r="2.5"/><circle cx="780" cy="160" r="2"/></g>
+<circle cx="1050" cy="260" r="62" fill="#f1e3bd"/><circle cx="1076" cy="246" r="56" fill="#3a2639"/>
+<path d="M330 520C450 440 560 430 700 480C830 530 960 420 1270 470V830H330Z" fill="#5d3558"/>
+<path d="M330 580C480 520 600 560 760 540C920 520 1060 560 1270 520V830H330Z" fill="#7b3f6e"/>
+<path d="M330 660C500 610 640 650 800 630C980 610 1100 650 1270 620V830H330Z" fill="#6c7a65"/>
+<path d="M330 740C520 700 700 730 900 710C1080 695 1180 730 1270 715V830H330Z" fill="#7c8f72"/>
+<g class="oc"><rect x="520" y="596" width="30" height="26"/><rect x="900" y="590" width="26" height="24"/><rect x="1130" y="598" width="28" height="24"/><rect x="640" y="672" width="34" height="28"/><rect x="980" y="662" width="30" height="26"/></g>
+<g class="ink" opacity=".85"><path d="M516 596L535 578L554 596Z"/><path d="M896 590L913 574L930 590Z"/><path d="M1126 598L1144 582L1162 598Z"/><path d="M636 672L657 653L678 672Z"/><path d="M976 662L995 645L1014 662Z"/></g>
+</g>
+<rect x="330" y="130" width="940" height="700" rx="40" class="s" style="stroke-width:14"/><path d="M800 130V830" class="s" style="stroke-width:10"/><rect x="290" y="830" width="1020" height="46" rx="10" class="oc s"/>
+</svg>

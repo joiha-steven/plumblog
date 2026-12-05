@@ -210,6 +210,12 @@ for (const sample of samples) {
       const empty = Object.entries(before).filter(([, n]) => n === 0).map(([t]) => t);
       assert.deepEqual(empty, [], `the sample must put rows in every table`);
 
+      // 0026 forgets the limiter rows made before their keys were HMACs (bare hashes of
+      // addresses, on purpose): every row but `global` leaves the comparison.
+      if (at < 26 && content.login_failures) {
+        for (const [k, row] of [...content.login_failures.rows]) if (row.key_hash !== "global") content.login_failures.rows.delete(k);
+        before.login_failures = content.login_failures.rows.size;
+      }
       for (const m of migrations.filter((m) => m.n > at)) executeFile(db.dir, m.path);
       const now = actualSchema(db.dir, virtual).tables;
       const gone = sorted(tables).filter((t) => !now.has(t));

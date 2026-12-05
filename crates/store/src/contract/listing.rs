@@ -235,6 +235,7 @@ pub async fn post_filters<S: Store>(db: &S) -> Check {
         run(f).await?,
         without(&[page, draft, en, by_b]),
     )?;
+    text_filter(db, draft, en).await?;
     let mut f = q();
     f.limit = 0;
     eq!("limit 0", run(f).await?, Vec::new())?;
@@ -245,6 +246,50 @@ pub async fn post_filters<S: Store>(db: &S) -> Check {
             .iter()
             .any(|p| p.id == tagged && p.tag_ids == vec![tag]),
     )
+}
+
+/// The search text filter of [`list_posts`](crate::PostStore::list_posts), on the rows the
+/// filter test saved: titles are "Title <slug>", so "draft" and "english" name one post each.
+async fn text_filter<S: Store>(db: &S, draft: PostId, en: PostId) -> Check {
+    let run = |q: PostQuery| async move {
+        let mut ids: Vec<PostId> = ok("list_posts", db.list_posts(&q).await)?
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        ids.sort_unstable();
+        Ok::<_, String>(ids)
+    };
+    let search = |t: &str| {
+        let mut f = PostQuery::new(PostOrder::UpdatedDesc, 100);
+        f.text = Some(t.into());
+        f
+    };
+    eq!("text, any status", run(search("draft")).await?, vec![draft])?;
+    eq!(
+        "text, word prefixes, accents and case ignored",
+        run(search("T\u{cd}TL dra")).await?,
+        vec![draft],
+    )?;
+    eq!(
+        "text, every word",
+        run(search("draft english")).await?,
+        Vec::new()
+    )?;
+    eq!("text, no match", run(search("walrus")).await?, Vec::new())?;
+    eq!(
+        "text, operators are words",
+        run(search("draft OR english")).await?,
+        Vec::new()
+    )?;
+    eq!(
+        "text without a word",
+        run(search("\"*-()")).await?,
+        Vec::new()
+    )?;
+    let mut f = search("title");
+    f.lang = Some("en".into());
+    eq!("text with filters", run(f).await?, vec![en])?;
+    Ok(())
 }
 
 /// A client's page of [`MAX_PAGE`] rows plus the one probe row that tells whether another

@@ -48,6 +48,8 @@ mod build {
         ("admin.taxa_tags.", "taxonomy"),
         ("admin.taxa_series.", "taxonomy"),
         ("admin.redirects.", "redirects"),
+        // The Posts and Pages search, loaded when the search field is first used.
+        ("admin.find.", "find"),
     ];
 
     /// The area files, each written for every language (empty ones too: an import never 404s).
@@ -67,6 +69,7 @@ mod build {
         "taxonomy",
         "redirects",
         "tags",
+        "find",
     ];
 
     /// Keys under an area prefix that the shell itself shows (before, or without, loading the
