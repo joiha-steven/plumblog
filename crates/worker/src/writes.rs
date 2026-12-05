@@ -232,8 +232,9 @@ fn describe(g: Guard) -> String {
             COMMENTS_WINDOW_MS / 60_000,
             CHECKS_WINDOW_MS / 60_000
         ),
-        Guard::SessionOnly => "a signed-in session deletes its own rows; no count, so signing \
-                               out always works, and a repeat deletes nothing"
+        Guard::SessionOnly => "a signed-in session writes its own rows; no count, so signing \
+                               out always works (a login or password change in \
+                               `PATCH /api/auth/me` is re-checked like re-auth)"
             .to_owned(),
         Guard::OncePerToken => "a signed-in session revokes its own unrevoked token, so at most \
                                 one write per token it created (counted); not counted itself, so \
