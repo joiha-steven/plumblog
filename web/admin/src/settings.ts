@@ -717,6 +717,15 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
           cur.anonymity = base.anonymity;
           anon.box.checked = base.anonymity === "true";
         }
+        // Another session switched the mode on: the server has no zone and refuses one, so the form shows that state.
+        if (key === "site_timezone" && r.error.code === "settings.anonymity_on") {
+          cur.anonymity = base.anonymity = "true";
+          anon.box.checked = true;
+          cur.site_timezone = base.site_timezone = "";
+          tz.value = "";
+          setSiteZone("");
+          showTzNote();
+        }
         if (key === "multilang") {
           cur.multilang = base.multilang;
           multi.box.checked = base.multilang === BY_LANG;

@@ -26,6 +26,7 @@
  * `?settings=off` starts with `multilang` off; `?settings=anon` starts with `anonymity` on (the sweep already run);
  * `anonymity` (owner only, true/false): switching on sweeps (deletes `site_timezone`, clears passkey names and last-used times)
  * and, while on, writing `site_timezone` fails with 409 `settings.anonymity_on`;
+ * `?settings=anon_late` turns it on just before a zone write (another tab did), `anon_fail` loses the switch's save (network);
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
  * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`.
@@ -305,6 +306,10 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     if (body?.["value"] === undefined) return fail("input.invalid", 400, { field: "value" });
     if (params.get("settings") === "invalid" && key === "site_per_page") return fail("input.invalid", 400, { field: "value" });
     if (key === "anonymity" && typeof body["value"] !== "boolean") return fail("input.invalid", 400, { field: "value" });
+    // `anon_late`: another tab turned the mode on after this page loaded, so a zone save meets the 409.
+    if (params.get("settings") === "anon_late" && key === "site_timezone") settings["anonymity"] = true;
+    // `anon_fail`: the switch's save is lost on the way, as offline.
+    if (params.get("settings") === "anon_fail" && key === "anonymity") return fail("network", 0);
     if (key === "site_timezone" && settings["anonymity"] === true) return fail("settings.anonymity_on", 409);
     if (key === "site_timezone" && !ZONES.includes(String(body["value"]))) return fail("input.invalid", 400, { field: "value" });
     if (key === "multilang" && body["value"] !== "off" && body["value"] !== "by_lang") return fail("settings.multilang_invalid", 400, { field: "value" });
