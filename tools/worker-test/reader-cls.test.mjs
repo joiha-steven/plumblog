@@ -62,7 +62,15 @@ async function cold(path, width, delay) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", ...(width < 768 ? { isMobile: true, hasTouch: true } : {}) });
   await ctx.addInitScript(() => {
     window.__cls = 0;
-    new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({ type: "layout-shift", buffered: true });
+    window.__moved = [];
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        if (e.hadRecentInput) continue;
+        window.__cls += e.value;
+        // What moved, so a failure names the element and its before/after box.
+        for (const s of e.sources) window.__moved.push(`${s.node?.nodeName}.${s.node?.className || s.node?.parentElement?.className} ${[s.previousRect, s.currentRect].map((r) => [r.x, r.y, r.width, r.height].map(Math.round)).join(" -> ")} at ${Math.round(e.startTime)} ms`);
+      }
+    }).observe({ type: "layout-shift", buffered: true });
   });
   const page = await ctx.newPage();
   try {
@@ -70,7 +78,7 @@ async function cold(path, width, delay) {
     const res = await page.goto(worker.url + path, { waitUntil: "networkidle" });
     assert.equal(res.status(), 200, `${path} must be a real page`);
     await page.evaluate(() => document.fonts.ready);
-    return await page.evaluate(() => window.__cls);
+    return await page.evaluate(() => ({ cls: window.__cls, moved: window.__moved }));
   } finally {
     await ctx.close();
   }
@@ -83,8 +91,8 @@ test("cold load shifts nothing: home (list and grid), post, tag, at 375, 768 and
     for (const [name, path] of [["home", "/"], ["post", "/en/p0/"], ["tag", "/en/tag/notes/"]]) {
       if (layout !== "list" && name === "post") continue;
       for (const width of [375, 768, 1440]) for (const delay of [0, 500, 2000]) {
-        const cls = await cold(path, width, delay);
-        rows.push({ layout, name, width, delay, cls });
+        const { cls, moved } = await cold(path, width, delay);
+        rows.push({ layout, name, width, delay, cls, moved: moved.join("; ") });
       }
     }
   }
