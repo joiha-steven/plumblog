@@ -29,6 +29,7 @@ use super::routes::{self, FeedFormat, Route};
 use super::source::ReaderSource;
 use crate::d1::D1Store;
 use plumblog_model::ErrorCode;
+use plumblog_model::plan::Plan as SitePlan;
 use plumblog_syslog::{EventKind, Scope};
 use worker::{Bucket, Env, console_error, console_log};
 
@@ -36,10 +37,11 @@ use worker::{Bucket, Env, console_error, console_log};
 pub const PRERENDER_JOB: &str = "pages.prerender";
 pub const CLEANUP_JOB: &str = "pages.cleanup";
 
-/// Most pages one pre-render stores: home, [`PRERENDER_POSTS`] posts, the feed, the sitemap.
-pub const PRERENDER_MAX: usize = 3 + PRERENDER_POSTS;
-/// The newest published posts pre-rendered (in the default language: the ones home lists).
-const PRERENDER_POSTS: usize = 3;
+/// Most pages one pre-render stores: home, the plan's `prerender_posts` newest posts (in the
+/// default language: the ones home lists), the feed, the sitemap.
+fn prerender_max(plan: SitePlan) -> usize {
+    3 + plan.limits().prerender_posts
+}
 /// Version ids kept besides the running one, newest first seen first: room for rollbacks
 /// and for versions still serving during a gradual deploy.
 pub const KEEP_OLD_IDS: usize = 5;
@@ -78,8 +80,28 @@ pub(super) fn sitemap_reads(languages: usize) -> u32 {
     4 + u32::try_from(languages.max(1)).unwrap_or(u32::MAX)
 }
 
-/// Subrequests left in this run.
-struct Budget(u32);
+/// The newest posts of the default language, as many as the site's plan pre-renders. A paid
+/// site's invocation may make more subrequests than the cron's share assumed, so its larger cap
+/// is added to the run's budget here, once its plan is known.
+async fn newest(
+    db: &Db<'_, D1Store>,
+    s: &super::source::Settings,
+    b: &mut Budget,
+) -> plumblog_model::Result<Vec<super::source::StoredPost>> {
+    let extra = s.plan.limits().subrequests - SitePlan::Free.limits().subrequests;
+    b.0 += extra;
+    b.1 += extra;
+    let n = s.plan.limits().prerender_posts;
+    if s.one_language() {
+        db.feed_reps(&s.lang, n).await
+    } else {
+        db.feed(&s.lang, n).await
+    }
+}
+
+/// Subrequests left in this run, and how many a plan's larger cap added to the first number
+/// (the cron's share is sized for the free plan's 50; a paid site's run may spend more).
+struct Budget(u32, u32);
 
 impl Budget {
     fn take(&mut self, n: u32) -> bool {
@@ -176,7 +198,7 @@ pub async fn cron(env: &Env, store: &D1Store, scope: &Scope, budget: u32) -> u32
     let Some(id) = crate::version_id(env) else {
         return 0;
     };
-    let mut b = Budget(budget);
+    let mut b = Budget(budget, 0);
     if !b.take(FIXED + LOG_RESERVE + DONE_PUT) {
         console_log!("{prefix} job.run {PRERENDER_JOB} skipped: {budget} subrequests left");
         return 0;
@@ -187,7 +209,7 @@ pub async fn cron(env: &Env, store: &D1Store, scope: &Scope, budget: u32) -> u32
     run(env, store, &prefix, &id, &mut b, &mut pre, &mut clean).await;
     log(store, scope, PRERENDER_JOB, &pre).await;
     log(store, scope, CLEANUP_JOB, &clean).await;
-    budget - b.0
+    budget + b.1 - b.0
 }
 
 /// Cleanup, then pre-render, then the done marker once both finished. Cleanup first: it is
@@ -255,13 +277,11 @@ async fn prerender(
     }
     let db = Db(store);
     let mut languages = 1;
+    let mut plan = SitePlan::Free;
     let posts = match db.settings().await {
-        Ok(s) => match if s.one_language() {
-            db.feed_reps(&s.lang, PRERENDER_POSTS).await
-        } else {
-            db.feed(&s.lang, PRERENDER_POSTS).await
-        } {
+        Ok(s) => match newest(&db, &s, b).await {
             Ok(posts) => {
+                plan = s.plan;
                 languages = s.languages.len();
                 posts.iter().map(|p| s.post_url(&p.lang, &p.slug)).collect()
             }
@@ -282,7 +302,7 @@ async fn prerender(
         routes::SITEMAP.to_owned(),
     ];
     paths.extend(posts);
-    paths.truncate(PRERENDER_MAX);
+    paths.truncate(prerender_max(plan));
     let tag = crate::theme_runtime::cache_tag();
     let skip = handled_prefix(id, version, tag);
     crate::subrequests::count();

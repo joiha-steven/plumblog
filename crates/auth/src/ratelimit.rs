@@ -19,18 +19,18 @@ pub const LOCK_AFTER: i64 = 20;
 /// The site-wide `login_failures` key. Not a hash: other keys are 64 hex characters, so it
 /// can never collide with one.
 pub const GLOBAL_KEY: &str = "global";
-/// Most anonymous limited attempts (sign-in, codes, anonymous passkey options; not re-auth by
-/// a signed-in user, nor a browser with a valid known-device cookie, see [`crate::device`]) the
-/// whole site counts per [`WINDOW_MS`] before each one must carry a
-/// Turnstile token (or, without Turnstile, is refused with no write). Per-address keys alone
-/// let a /48 (65 536 /64s) spend D1's free 100 000 rows written a day. Worst case without
-/// Turnstile: an attempt writes at most 5 rows (global, address, subject, challenge, failure
-/// log) and later its sweep deletes up to 3: 50 x 96 windows a day x 8 = 38 400. Lock log rows
-/// come on top: one per key reaching [`TURNSTILE_AFTER`], each attempt counts two keys, so at
-/// most 2 x 50 / 5 = 20 a window, 1 920 a day: about 40 000 rows a day, leaving most of the
-/// budget for publishing. With Turnstile on, attempts past the cap are bounded by solved
-/// challenges, not by this constant.
-pub const GLOBAL_CAP: i64 = 50;
+// The site-wide cap on anonymous limited attempts per window (sign-in, codes, anonymous
+// passkey options; not re-auth by a signed-in user, nor a browser with a valid known-device
+// cookie, see [`crate::device`]) is `plumblog_model::plan::Limits::global_cap`: past it each
+// attempt must carry a Turnstile token (or, without Turnstile, is refused with no write).
+// Per-address keys alone let a /48 (65 536 /64s) spend D1's free 100 000 rows written a day.
+// Worst case on the free plan (cap 50) without Turnstile: an attempt writes at most 5 rows
+// (global, address, subject, challenge, failure log) and later its sweep deletes up to 3:
+// 50 x 96 windows a day x 8 = 38 400. Lock log rows come on top: one per key reaching
+// [`TURNSTILE_AFTER`], each attempt counts two keys, so at most 2 x 50 / 5 = 20 a window,
+// 1 920 a day: about 40 000 rows a day, leaving most of the budget for publishing. The paid
+// plan's cap of 200 gives 160 000 rows a day against its 1.6 million. With Turnstile on,
+// attempts past the cap are bounded by solved challenges, not by this number.
 
 /// One `login_failures` row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

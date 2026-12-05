@@ -54,6 +54,9 @@ pub enum Permission {
     WorkersScriptsEdit,
     WorkersR2StorageEdit,
     TurnstileEdit,
+    /// Only to read which Workers plan the account is on (`blog setup`, `blog deploy`); without
+    /// it the plan stays as it is and a warning says so.
+    BillingRead,
     /// Only with a custom domain: find the domain's zone.
     ZoneRead,
 }
@@ -67,6 +70,7 @@ impl Permission {
             Self::WorkersScriptsEdit => (Scope::Account, "Workers Scripts", "Edit"),
             Self::WorkersR2StorageEdit => (Scope::Account, "Workers R2 Storage", "Edit"),
             Self::TurnstileEdit => (Scope::Account, "Turnstile", "Edit"),
+            Self::BillingRead => (Scope::Account, "Billing", "Read"),
             Self::ZoneRead => (Scope::Zone, "Zone", "Read"),
         }
     }
@@ -132,7 +136,9 @@ macro_rules! endpoints {
     };
 }
 
-use Permission::{D1Edit, TurnstileEdit, WorkersR2StorageEdit, WorkersScriptsEdit, ZoneRead};
+use Permission::{
+    BillingRead, D1Edit, TurnstileEdit, WorkersR2StorageEdit, WorkersScriptsEdit, ZoneRead,
+};
 
 endpoints! {
     // Fails with code 1000 for account-owned tokens; those verify under the account instead.
@@ -143,6 +149,13 @@ endpoints! {
         "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/verify/";
     AccountsList => Get "/accounts", None, ApiToken, key!("cli.call.accounts_list"),
         "https://developers.cloudflare.com/api/resources/accounts/methods/list/";
+
+    // `result` lists the account's subscriptions; the Workers plan is the one whose rate plan
+    // names Workers (not documented: the rate plan ids the schema lists are zone plans). The
+    // read is optional for the run: a refusal only means the plan is not detected.
+    SubscriptionsList => Get "/accounts/{account_id}/subscriptions", Some(BillingRead), ApiToken,
+        key!("cli.call.subscriptions_list"),
+        "https://developers.cloudflare.com/api/resources/accounts/subresources/subscriptions/methods/get/";
 
     D1List => Get "/accounts/{account_id}/d1/database", Some(D1Edit), ApiToken,
         key!("cli.call.d1_list"),

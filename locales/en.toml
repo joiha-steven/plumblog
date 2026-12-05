@@ -407,6 +407,16 @@ status_attached = "attached"
 status_written = "written ({keys})"
 status_unchanged = "unchanged"
 
+[cli.plan]
+detected = "Cloudflare plan: {plan}, read from your account"
+kept_manual = "Cloudflare plan: {detected}, read from your account. The site stays on {plan}, as set in the admin"
+unknown = "Cloudflare plan: could not be detected ({reason}). The site uses the {plan} limits. To choose the plan yourself, send PUT /api/v1/settings/cloudflare_plan with {\"value\": \"paid\"} (or \"free\") from the owner's signed-in browser session, or add the optional Account | Billing | Read permission to the token and run this again so blog can tell."
+reason_none = "no known Workers subscription"
+reason_billing = "the token cannot read billing"
+limiter = "Rate limiter set for the {plan} plan. It keeps these numbers until the next `blog deploy`, so a plan change later takes effect for the limiter after that deploy."
+seen_ids = "Subscriptions seen but not recognised (rate plan ids): {ids}"
+store_failed = "Warning: could not save the Cloudflare plan ({error}). The site keeps its current plan: {plan}."
+
 [cli.deploy]
 about = "Deploy this folder's blog: back up the database, apply new migrations, upload the Worker and static files, switch to the new version, check the site, and roll back by itself if the check fails"
 export_help = "Also export the database to backups/ (always done when migrations are pending)"
@@ -690,6 +700,7 @@ not_usable = "These arguments cannot be used: {arg}."
 hint = "Run `blog --help` to see what is allowed."
 
 [cli.call]
+subscriptions_list = "optional: tell which Workers plan the account is on, so the site's limits match it"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "verify the token"
 account_token_verify = "verify an account-owned token"

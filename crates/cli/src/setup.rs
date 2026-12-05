@@ -579,6 +579,8 @@ pub fn run(
 
     // 9. Settings, then 10. the setup code.
     write_settings(&mut run, &database, &origin)?;
+    let seen = crate::plan::see(&mut run, &database);
+    crate::plan::save(&mut run, &database, seen);
     if opts.rotate_limit_key {
         rotate_limit_key(&mut run, &database)?;
     }

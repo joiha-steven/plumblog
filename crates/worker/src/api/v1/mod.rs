@@ -139,7 +139,7 @@ fn is_write(route: &Route) -> bool {
 
 /// The write limits of this caller's user, shared by all its tokens and, for a non-owner, its
 /// sessions (tokens cost nothing to mint, #235); the owner's browser session counts its minute on its own
-/// row (`write:user:<id>:session`) with no day cap, so a token can't block the owner's saves. Per minute (`api::WRITE_LIMIT`): the binding first (free, and it
+/// row (`write:user:<id>:session`) with no day cap, so a token can't block the owner's saves. Per minute (`RateLimit::write`, the plan's row): the binding first (free, and it
 /// refuses on a paid plan and locally), then a D1 count per UTC minute
 /// (`LogStore::count_write`), since the binding never refuses on the Free plan (issue #197).
 /// Per day: the D1 rows its writes wrote today stay under the setting `write_daily_rows`; a
@@ -158,8 +158,10 @@ fn is_write(route: &Route) -> bool {
 pub(super) async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
     let key = caller_key(p)?;
     let rid = ctx.request_id.as_str();
-    let by = if limits::allows(&ctx.env, api::WRITE_LIMIT, &key, rid).await {
-        counted(ctx, p, &key, rid).await
+    let plan = ctx.plan().await;
+    let write = api::RateLimit::write(plan);
+    let by = if limits::allows(&ctx.env, write, &key, rid).await {
+        counted(ctx, p, &key, rid, plan).await
     } else {
         Counted::Minute
     };
@@ -167,14 +169,10 @@ pub(super) async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
         Counted::Allowed => Ok(()),
         Counted::Minute => {
             worker::console_log!("[{rid}] api.rate_limited {key}");
-            log_refusal(ctx, p, ErrorCode::RateLimited, api::WRITE_LIMIT.binding).await;
+            log_refusal(ctx, p, ErrorCode::RateLimited, write.binding).await;
             Err(Error::new(
                 ErrorCode::RateLimited,
-                format!(
-                    "{key}: over {} writes in {} s",
-                    api::WRITE_LIMIT.limit,
-                    api::WRITE_LIMIT.period
-                ),
+                format!("{key}: over {} writes in {} s", write.limit, write.period),
             ))
         }
         Counted::Day => {
@@ -187,7 +185,7 @@ pub(super) async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
                 api::WRITE_DAILY_ROWS_SETTING,
             )
             .await;
-            let limit = daily_rows_setting();
+            let limit = daily_rows_setting(plan);
             Err(Error::new(
                 ErrorCode::DailyWriteLimit,
                 format!(
@@ -203,8 +201,8 @@ pub(super) async fn write_limit(ctx: &Ctx, p: &Principal) -> Result<()> {
 /// One UTC day, the period of the daily write budget.
 const DAY_MS: i64 = 86_400_000;
 
-/// The `write_daily_rows` declaration.
-fn daily_rows_setting() -> api::IntSetting {
+/// The `write_daily_rows` declaration with `plan`'s default and range.
+fn daily_rows_setting(plan: plumblog_model::plan::Plan) -> api::IntSetting {
     api::INT_SETTINGS
         .iter()
         .find(|s| s.key == api::WRITE_DAILY_ROWS_SETTING)
@@ -213,8 +211,9 @@ fn daily_rows_setting() -> api::IntSetting {
             key: api::WRITE_DAILY_ROWS_SETTING,
             min: 0,
             max: i64::MAX,
-            default: api::DEFAULT_WRITE_DAILY_ROWS,
+            default: plan.limits().write_daily_rows,
         })
+        .for_plan(plan)
 }
 
 /// Whether the owner's own signed-in session writes: not capped by the day.
@@ -225,20 +224,25 @@ fn day_exempt(p: &Principal) -> bool {
 /// What the D1 counter says of this write (see [`write_limit`]); `Allowed` on a D1 error. An
 /// allowed write under the day cap reserved its estimate and is noted in `ctx`, so
 /// [`settle_writes`] trades that for its rows.
-async fn counted(ctx: &Ctx, p: &Principal, key: &str, rid: &str) -> Counted {
+async fn counted(
+    ctx: &Ctx,
+    p: &Principal,
+    key: &str,
+    rid: &str,
+    plan: plumblog_model::plan::Plan,
+) -> Counted {
+    let write = api::RateLimit::write(plan);
     let day = ctx.now.div_euclid(DAY_MS);
     let exempt = day_exempt(p);
     let slot = WriteSlot {
         key,
-        minute: ctx
-            .now
-            .div_euclid(i64::from(api::WRITE_LIMIT.period) * 1000),
-        minute_limit: api::WRITE_LIMIT.limit,
+        minute: ctx.now.div_euclid(i64::from(write.period) * 1000),
+        minute_limit: write.limit,
         day,
         day_cap: if exempt {
             DayCap::None
         } else {
-            DayCap::Setting(daily_rows_setting())
+            DayCap::Setting(daily_rows_setting(plan))
         },
         reserve: api::WRITE_ROWS_ESTIMATE,
     };
@@ -497,7 +501,7 @@ fn route_json(r: &Route) -> String {
         ("fields", list(r.fields.iter().map(field_json).collect())),
         (
             "max_body",
-            Out::Int(i64::try_from(r.max_body).unwrap_or(i64::MAX)),
+            Out::Int(i64::try_from(r.documented_max_body()).unwrap_or(i64::MAX)),
         ),
         ("body", Out::Str(r.body.as_str().to_owned())),
         (
@@ -524,8 +528,10 @@ fn route_json(r: &Route) -> String {
 #[must_use]
 pub fn reference() -> String {
     let routes: Vec<String> = ROUTES.iter().map(route_json).collect();
+    // The numbers every site shares: the free plan's range and default (a paid site takes more).
     let settings: Vec<String> = api::INT_SETTINGS
         .iter()
+        .map(|s| s.for_plan(plumblog_model::plan::Plan::Free))
         .map(|s| {
             object(&[
                 ("key", Out::Str(s.key.to_owned())),

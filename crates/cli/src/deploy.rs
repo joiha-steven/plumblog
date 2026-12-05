@@ -483,6 +483,7 @@ fn upload_version(
     assets_jwt: &ApiToken,
     theme: Option<&ThemeRecord>,
     stats: bool,
+    plan: plumblog_model::plan::Plan,
 ) -> Result<(String, Option<String>), Failure> {
     // Every version carries the marker, so setup keeps recognising the script; a site set up
     // before markers gets one now.
@@ -548,7 +549,7 @@ fn upload_version(
         }
         // As wrangler 4.160.0 sends `[[ratelimits]]`. Counters are per namespace on the
         // account, so each site gets its own ids (from its marker) and never shares them.
-        for l in plumblog_model::api::RATE_LIMITS {
+        for l in plumblog_model::api::RateLimit::all(plan) {
             list.push(json!({
                 "type": "ratelimit",
                 "name": l.binding,
@@ -657,9 +658,12 @@ fn ratelimit_refused(e: &ApiError) -> bool {
             ["ratelimit", "rate limit", "rate_limit"]
                 .iter()
                 .any(|w| lower.contains(w))
-                || plumblog_model::api::RATE_LIMITS
-                    .iter()
-                    .any(|l| m.message.contains(l.binding))
+                || [
+                    plumblog_model::api::SEARCH_LIMIT_BINDING,
+                    plumblog_model::api::WRITE_LIMIT_BINDING,
+                ]
+                .iter()
+                .any(|b| m.message.contains(b))
         })
 }
 
@@ -1093,10 +1097,12 @@ fn ship(
     b: &Bundle,
     rec: &mut DeployRecord,
     stats: bool,
+    plan: plumblog_model::plan::Plan,
 ) -> Result<(String, String), Failure> {
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
-    let (version, refusal) = upload_version(run, site, b, &assets_jwt, theme.as_ref(), stats)?;
+    let (version, refusal) =
+        upload_version(run, site, b, &assets_jwt, theme.as_ref(), stats, plan)?;
     rec.version = Some(version.clone());
     rec.rate_limits_off = refusal.is_some();
     rec.rate_limits_refusal = refusal;
@@ -1323,6 +1329,7 @@ fn steps(
         return Err(f);
     }
     put_record(run, rec)?;
+    crate::plan::save(run, db, flow.seen);
     crate::markers::reconcile_with(run, site, &flow.plugins_on);
     release(run, site, b, rec, flow)
 }
@@ -1340,7 +1347,7 @@ pub(crate) fn release(
         .plugins_on
         .iter()
         .any(|p| p == plumblog_model::STATS_PLUGIN);
-    let (version, previous) = ship(run, site, b, rec, stats)?;
+    let (version, previous) = ship(run, site, b, rec, stats, flow.seen.plan)?;
     switch(run, site, rec, &version)?;
     // The theme on record is the one this version must serve: a push's, the one a deploy
     // carries, or none (the default).
@@ -1367,6 +1374,8 @@ pub(crate) struct Flow<'a> {
     pub(crate) export: bool,
     /// Plugins enabled in D1, read once before anything changed ([`Ready::plugins_on`]).
     pub(crate) plugins_on: Vec<String>,
+    /// The Cloudflare plan this run uses (rate limit bindings) and what it saw of the account.
+    pub(crate) seen: crate::plan::Seen,
 }
 
 /// What a new version is made from, read once the folder is locked.
@@ -1514,6 +1523,11 @@ pub fn run(
         rec.bookmark = Some(mark.clone());
         run.update(|s| push_capped(&mut s.deploys, rec.clone()))?;
         run.line(key!("cli.deploy.bookmark"), &[("bookmark", mark)]);
+        let seen = crate::plan::see(run, &db);
+        run.line(
+            key!("cli.plan.limiter"),
+            &[("plan", seen.plan.as_str().to_owned())],
+        );
         let flow = Flow {
             rt,
             targets,
@@ -1522,6 +1536,7 @@ pub fn run(
             pending,
             export: opts.export,
             plugins_on,
+            seen,
         };
         // Every version uploads all its static files: the pushed theme must come along,
         // found before the database or anything on Cloudflare changes.
@@ -2059,7 +2074,7 @@ mod tests {
     #[test]
     fn only_a_ratelimit_refusal_is_retried() {
         let http = ApiErrorKind::Http;
-        let name = plumblog_model::api::RATE_LIMITS[0].binding;
+        let name = plumblog_model::api::SEARCH_LIMIT_BINDING;
         for yes in [
             "Unknown binding type 'ratelimit'",
             "Rate Limit bindings are not available on your plan",
