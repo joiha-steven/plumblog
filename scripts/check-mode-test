@@ -47,12 +47,12 @@ for expr in \
   's/run: scripts\/worker-test/run: echo skipped/' \
   's/run: scripts\/check$/run: scripts\/check --fast/' \
   's/run: scripts\/check$/run: cargo test/' \
-  's/shard: \[1, 2, 3, 4\]/shard: [1, 2]/' \
+  's/shard: \[1, 2, 3, 4, 5\]/shard: [1, 2]/' \
   's/matrix.shard != 1/matrix.shard == 9/' \
   's/if: matrix.shard != 1/if: matrix.shard != 1 \&\& false/' \
   's/^    timeout-minutes: 30/    timeout-minutes: 30\n    continue-on-error: true/' \
   's/^    runs-on: ubuntu-latest/    runs-on: ubuntu-latest\n    if: false/' \
-  's/WORKER_TEST_SHARD: .*/WORKER_TEST_SHARD: 1\/4/' \
+  's/WORKER_TEST_SHARD: .*/WORKER_TEST_SHARD: 1\/5/' \
   's/- run: test .*/- run: true/'; do
   weaken "$expr"
   cmp -s "$wf" "$tmp/wf.yml" && fail "weakening '$expr' changed nothing"
