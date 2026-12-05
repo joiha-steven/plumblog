@@ -309,7 +309,12 @@ fn a_translation_is_read_at_its_prefixed_url() {
     assert!(html.contains("class=\"prev\" href=\"/ban-goc\""), "{html}");
     assert!(html.contains("class=\"next\" href=\"/m3\""), "{html}");
     let (_, rep) = get(&db, "/m1");
-    for page in [&html, &rep] {
+    // The language labels (theme) link the versions on purpose: only the rest is checked.
+    let unlabelled = |h: &str| match h.split_once("<p class=\"lang-labels\"") {
+        Some((a, b)) => a.to_owned() + b.split_once("</p>").map_or("", |(_, rest)| rest),
+        None => h.to_owned(),
+    };
+    for page in [unlabelled(&html), unlabelled(&rep)] {
         for href in [
             "href=\"/vi/",
             "href=\"/fr/",
