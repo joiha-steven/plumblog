@@ -309,10 +309,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .nav .sub .dot.published { background: var(--st-pub); }
 .nav .sub .dot.trashed { background: var(--faint); }
 .subnav a.sub svg { width: var(--icon-md); height: var(--icon-md); }
-/* The posts sub-items and the tag list are filled in place as their counts arrive; their wrappers add no box. */
-.nav-subs, .side-tags-box { display: contents; }
-/* A line of text in the sidebar (tags that could not load) starts where the item labels do. */
-.side .side-note { padding: var(--sp-4) var(--sp-12); }
+/* The posts sub-items are filled in place as their counts arrive; the wrapper adds no box. */
+.nav-subs { display: contents; }
 /* Settings section list: a column beside the page, kept in view while it scrolls. */
 .subnav { display: grid; gap: var(--sp-2); position: sticky; top: calc(var(--head-h) + var(--stack)); }
 /* Narrow screens turn the settings list into one scrolling strip: nesting has no meaning there, so every tab is a full key. */
@@ -331,12 +329,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .me .who span { font: var(--type-meta); color: var(--faint); }
 .me-lbl { display: none; }
 .bar-more { display: none; }
-/* On the icon rail sub-items are hidden, so Posts shows that one of its screens (Tags, Series) is open. */
 @media (max-width: 1099px) {
-  .nav a.in-sub { --ov: transparent; background-color: var(--key); --raise: var(--sh-sel); color: var(--text); }
   .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .side { padding-inline: var(--sp-8); align-items: center; }
-  .side .site-id > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .side .side-tags, .side .side-note, .me .who { display: none; }
+  .side .site-id > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .me .who { display: none; }
   .site { padding: 0; justify-content: center; width: var(--ctl-rail); flex-direction: column; gap: 0; height: auto; }
   .side .site-id { display: contents; }
   .site .ver { width: var(--ctl-rail); text-align: center; margin-top: 0; }
@@ -402,6 +398,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (min-width: 1100px) { .filters.rail-only, .ib.rail-only { display: none; } }
 /* The row scrolls; its keys keep their width instead of squeezing into it. */
 .filters > .seg { flex: none; max-width: none; }
+/* The tag filter: its own row (the listbox opens under it, so no scrolling row), the field then the filter chips. */
+.tagrow { align-items: center; }
+.tagfind { flex: 1 1 var(--thumb-min); max-width: var(--pop-w-lg); min-width: 0; }
 /* A tag filter keeps its remove key in view: a long name ends in an ellipsis. */
 .filters > .tag { flex: none; }
 .tag > span { overflow: hidden; text-overflow: ellipsis; }

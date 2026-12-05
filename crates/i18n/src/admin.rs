@@ -85,6 +85,8 @@ mod build {
         "admin.editor.pub.failed",
         "admin.editor.pub.restored",
         "admin.options.by",
+        "admin.tags.find",
+        "admin.tags.find_ph",
     ];
 
     /// Keys that live in another area than their prefix says: Settings draws them before the

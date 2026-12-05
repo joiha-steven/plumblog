@@ -1,12 +1,12 @@
 /**
- * The sidebar's posts sub-items (status counts) and most used tags, and the data behind them,
- * shared with the posts list's filter row. Both come from bounded server reads (each count
- * stops at `cap`, tags at `capped`; docs/ARCHITECTURE.md, Admin and editor), are kept for the
- * page's life and fetched again after a change to posts or tags (`watch`), never per screen.
+ * The sidebar's posts sub-items (status counts), and the data behind them, shared with the
+ * posts list's filter row. A bounded server read (each count stops at `cap`; docs/ARCHITECTURE.md,
+ * Admin and editor), kept for the page's life and fetched again after a change to posts or tags
+ * (`watch`), never per screen.
  */
 
 import type { Api, ApiError, Result } from "./api/client";
-import type { PostCounts, PostStatus, TagTop, TagUse } from "./api/model.gen";
+import type { PostCounts, PostStatus, TagUse } from "./api/model.gen";
 import { h } from "./dom";
 import { icon } from "./icons";
 import { lang, t } from "./i18n";
@@ -23,15 +23,13 @@ export type Tag = Pick<TagUse, "id" | "slug" | "name">;
 interface State {
   counts?: PostCounts | undefined;
   countsErr?: ApiError | undefined;
-  tags?: TagTop | undefined;
-  tagsErr?: ApiError | undefined;
 }
 
 let api: Api | undefined;
 let state: State = {};
-const loading = { counts: false, tags: false };
+const loading = { counts: false };
 /** What is held is out of date: asked again, shown until the answer replaces it (no flash of blanks). */
-const stale = { counts: false, tags: false };
+const stale = { counts: false };
 /** Filter rows on screen that show counts (below 1100 px nothing else does). */
 const countViews = new Set<() => boolean>();
 /** Redraws of whatever shows the data now (the sidebar, the filter row). */
@@ -89,7 +87,7 @@ export const syncNav = redraw;
 
 const wide = (): boolean => typeof matchMedia === "function" && matchMedia(WIDE).matches;
 
-/** Asks for what is missing: counts always (the filter row shows them too), tags only where the sidebar shows them. */
+/** Asks for what is missing: the counts, wherever a sidebar or filter row shows them. */
 function ensure(): void {
   if (!api) return;
   const a = api;
@@ -110,20 +108,6 @@ function ensure(): void {
       if (stale.counts) ensure();
     });
   }
-  if (wide() && (stale.tags || (!state.tags && !state.tagsErr)) && !loading.tags) {
-    loading.tags = true;
-    stale.tags = false;
-    void a.call<TagTop>("GET", "/api/v1/tags/top").then((r: Result<TagTop>) => {
-      loading.tags = false;
-      if (r.ok) state = { ...state, tags: r.value, tagsErr: undefined };
-      else {
-        console.error(`admin sidebar: top tags failed: ${r.error.code} (${r.error.status})`);
-        state = { ...state, tagsErr: r.error };
-      }
-      redraw();
-      if (stale.tags) ensure();
-    });
-  }
 }
 
 /** Drops what is held and asks again shortly, once for a burst of changes. */
@@ -131,7 +115,6 @@ export function refreshNav(): void {
   clearTimeout(refetch);
   refetch = setTimeout(() => {
     stale.counts = true;
-    stale.tags = true;
     ensure();
   }, 400);
 }
@@ -159,16 +142,19 @@ export function watch(a: Api): Api {
   };
   if (typeof matchMedia === "function") matchMedia(WIDE).addEventListener("change", () => ensure());
   addEventListener("online", () => {
-    if (state.countsErr || state.tagsErr) refreshNav();
+    if (state.countsErr) refreshNav();
   });
   return watched;
 }
 
 /** The posts list's filter, read from the address. */
-export function navFilter(search = location.search): { status: string | null; tag: number | null } {
+export function navFilter(search = location.search): { status: string | null; tag: number | null; series: number | null } {
   const q = new URLSearchParams(search);
-  const tag = Number(q.get("tag"));
-  return { status: q.get("status"), tag: Number.isInteger(tag) && tag > 0 ? tag : null };
+  const id = (k: string): number | null => {
+    const n = Number(q.get(k));
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  return { status: q.get("status"), tag: id("tag"), series: id("series") };
 }
 
 const statusName = (s: PostStatus): string =>
@@ -195,19 +181,18 @@ export function postsCount(): HTMLElement[] {
  * The sub-items under "Posts" and the tag list, redrawn in place as data arrives. `onPosts`:
  * the posts list is the screen, so its filter marks the current item.
  */
-export function sideNav(screen: Screen): { subs: HTMLElement; tags: HTMLElement } {
+export function sideNav(screen: Screen): { subs: HTMLElement } {
   const onPosts = screen === "posts";
   const subs = h("div", { class: "nav-subs" });
-  const tags = h("div", { class: "side-tags-box" });
   const draw = (): void => {
-    const f = onPosts ? navFilter() : { status: null, tag: null };
+    const f = onPosts ? navFilter() : { status: null, tag: null, series: null };
     const c = state.counts;
     subs.replaceChildren(
       // Every status, Trash too, before and after the counts: the list never grows or shrinks, so nothing below moves.
       ...SUB_STATUSES.map((s) =>
         h(
           "a",
-          { class: "sub", href: listHref({ status: s }), "aria-current": f.status === s && f.tag === null ? "page" : null },
+          { class: "sub", href: listHref({ status: s }), "aria-current": f.status === s && f.tag === null && f.series === null ? "page" : null },
           h("span", { class: `dot ${s}` }),
           h("span", { class: "lbl" }, s === "trashed" ? t("admin.nav.trash") : statusName(s)),
           // A hidden space: label and count are separate boxes, read as "Drafts 13".
@@ -216,83 +201,45 @@ export function sideNav(screen: Screen): { subs: HTMLElement; tags: HTMLElement 
         ),
       ),
     );
-    tags.replaceChildren(...tagList(f.tag, screen));
     // "Posts" itself (drawn by the shell just before the sub-items) is current only unfiltered.
     const posts = subs.previousElementSibling;
     if (onPosts && posts) {
-      if (f.status === null && f.tag === null) posts.setAttribute("aria-current", "page");
+      if (f.status === null && f.tag === null && f.series === null) posts.setAttribute("aria-current", "page");
       else posts.removeAttribute("aria-current");
     }
   };
   draw();
   ensure();
   onNavData(draw, () => subs.isConnected);
-  return { subs, tags };
+  return { subs };
 }
 
-/** The management screens, last in the block: one entry each, always there for a signed-in writer. */
-function manageLinks(screen: Screen): HTMLElement[] {
-  return (["tags", "series"] as const).map((to) =>
-    h("a", { href: HREF[to], "aria-current": screen === to ? "page" : null }, h("span", { class: "lbl" }, to === "tags" ? t("admin.nav.all_tags") : t("admin.nav.manage_series"))),
-  );
-}
-
-function tagList(current: number | null, screen: Screen): HTMLElement[] {
-  const group = (...items: HTMLElement[]) => h("div", { class: "nav side-tags", role: "group", "aria-labelledby": "side-tags-cap" }, ...items);
-  const cap = h("div", { class: "cap", id: "side-tags-cap" }, t("admin.nav.tags"));
-  if (state.tagsErr) {
-    return [
-      cap,
-      h("div", { class: "side-note hint", role: "status" }, t("admin.nav.tags_failed"), h("br"), h("button", { class: "linkbtn flush-start", type: "button", onclick: refreshNav }, t("admin.state.retry"))),
-      group(...manageLinks(screen)),
-    ];
-  }
-  const top = state.tags;
-  // Loading: nothing yet, so the block appears once, whole.
-  if (!top) return [];
-  return [
-    cap,
-    group(
-      ...top.tags.map((tg) =>
-        h(
-          "a",
-          { href: listHref({ tag: String(tg.id) }), title: t("admin.nav.tag_name", { name: tg.name }), "aria-current": current === tg.id ? "page" : null },
-          h("span", { class: "lbl" }, t("admin.nav.tag_name", { name: tg.name })),
-          h("span", { class: "sr" }, " "),
-          h("span", { class: "count" }, countText(tg.posts, tg.capped)),
-        ),
-      ),
-      ...manageLinks(screen),
-    ),
-  ];
-}
-
-/** A removable chip naming the tag the list is filtered by. */
+/** A removable chip naming the tag (or series) the list is filtered by. */
 /** `shown`: runs once the name is in place (the caller keeps the chip in view). */
-export function tagChip(id: number, clear: () => void, shown: () => void = () => undefined): HTMLElement {
-  const known = state.tags?.tags.find((tg) => tg.id === id);
-  const name = h("span", {}, known ? t("admin.nav.tag_name", { name: known.name }) : "");
+export function tagChip(id: number, clear: () => void, shown: () => void = () => undefined, kind: "tags" | "series" = "tags"): HTMLElement {
+  const name = h("span", {}, "");
+  const clearLabel = kind === "series" ? t("admin.list.series_clear") : t("admin.list.tag_clear");
   const chip = h(
     "span",
     // Hidden, not absent, until its name is in: it holds its place and nothing moves when it shows.
-    { class: known ? "tag" : "tag is-pending" },
+    { class: "tag is-pending" },
     name,
-    h("button", { class: "ib", type: "button", "aria-label": t("admin.list.tag_clear"), title: t("admin.list.tag_clear"), onclick: clear }, icon("close")),
+    h("button", { class: "ib", type: "button", "aria-label": clearLabel, title: clearLabel, onclick: clear }, icon("close")),
   );
   const show = (): void => {
     chip.classList.remove("is-pending");
     shown();
   };
-  if (known || !api) setTimeout(show);
+  if (!api) setTimeout(show);
   else {
-    void api.call<Tag>("GET", `/api/v1/tags/${id}`).then((r) => {
+    void api.call<{ name?: string; title?: string }>("GET", `/api/v1/${kind}/${id}`).then((r) => {
       if (!r.ok) {
         // A deleted or unknown tag (or no answer): no chip; the list says what it found.
         console.error(`admin list: tag ${id} failed: ${r.error.code} (${r.error.status})`);
         chip.remove();
         return;
       }
-      name.textContent = t("admin.nav.tag_name", { name: r.value.name });
+      name.textContent = kind === "series" ? (r.value.title ?? "") : t("admin.nav.tag_name", { name: r.value.name ?? "" });
       show();
     });
   }
