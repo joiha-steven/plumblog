@@ -78,6 +78,7 @@ fn site() -> Site {
         image_url: None,
         author: None,
         footer: "Footer".into(),
+        zone: plumblog_render::Zone::UTC,
         nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
         languages: vec![],

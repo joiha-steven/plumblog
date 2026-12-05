@@ -14,6 +14,7 @@ use crate::keys;
 use crate::media;
 use plumblog_markdown::{Rendered, TocEntry};
 use plumblog_model::api::Multilang;
+use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
@@ -41,6 +42,8 @@ pub const SITE_LANGUAGES_KEY: &str = "site_languages";
 pub const MULTILANG_KEY: &str = plumblog_model::api::MULTILANG_SETTING;
 /// Posts per listing page, a JSON integer.
 pub const SITE_PER_PAGE_KEY: &str = "site_per_page";
+/// An IANA zone name; absent is UTC (`plumblog_model::zone`).
+pub const SITE_TIMEZONE_KEY: &str = plumblog_model::zone::SETTING;
 
 /// The owner's site icon: an uploaded image's URL (`/media/...`) or an absolute https URL.
 pub const SITE_ICON_KEY: &str = "site_icon";
@@ -118,6 +121,14 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
             |n| n.clamp(1, MAX_PER_PAGE),
         )
     });
+    let zone = text(SITE_TIMEZONE_KEY).map_or(Zone::UTC, |n| {
+        Zone::parse(&n).unwrap_or_else(|| {
+            warn(&format!(
+                "settings.bad_value key={SITE_TIMEZONE_KEY}: not a known time zone"
+            ));
+            Zone::UTC
+        })
+    });
     Settings {
         title: text(SITE_TITLE_KEY)
             .filter(|t| !t.trim().is_empty())
@@ -130,6 +141,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         stored_languages,
         multilang,
         per_page,
+        zone,
         origin: text(ORIGIN_KEY).filter(|o| !o.is_empty()),
         icon: image_url(SITE_ICON_KEY, text(SITE_ICON_KEY)),
         image: image_url(SITE_IMAGE_KEY, text(SITE_IMAGE_KEY)),
@@ -500,10 +512,10 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             Filter::Tag(t, l) => ReaderFilter::Tag(t.id, l),
             Filter::Series(s, l) => ReaderFilter::Series(s.id, l),
             Filter::Author(a, l) => ReaderFilter::Author(a.id, l),
-            Filter::Year(y) => ReaderFilter::Year(y),
+            Filter::Year(y, zone) => ReaderFilter::Year(y, zone),
             Filter::Lang(l) => ReaderFilter::Lang(l),
             Filter::Reps(l) => ReaderFilter::Reps(l),
-            Filter::YearReps(y, l) => ReaderFilter::YearReps(y, l),
+            Filter::YearReps(y, l, zone) => ReaderFilter::YearReps(y, l, zone),
         };
         let page = self.0.reader_posts(f, clamp(offset), clamp(limit)).await?;
         Ok(Slice {
@@ -646,10 +658,10 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
     }
 
     // 1 query.
-    async fn years(&self, reps: Option<&str>) -> Result<Vec<i32>> {
+    async fn years(&self, reps: Option<&str>, zone: Zone) -> Result<Vec<i32>> {
         match reps {
-            Some(main) => self.0.reader_years_reps(main).await,
-            None => self.0.reader_years().await,
+            Some(main) => self.0.reader_years_reps(main, zone).await,
+            None => self.0.reader_years(zone).await,
         }
     }
 
@@ -674,10 +686,10 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
     }
 
     // 1 query.
-    async fn year_counts(&self, reps: Option<&str>) -> Result<Vec<YearCount>> {
+    async fn year_counts(&self, reps: Option<&str>, zone: Zone) -> Result<Vec<YearCount>> {
         let counts = match reps {
-            Some(main) => self.0.reader_year_counts_reps(main).await?,
-            None => self.0.reader_year_counts().await?,
+            Some(main) => self.0.reader_year_counts_reps(main, zone).await?,
+            None => self.0.reader_year_counts(zone).await?,
         };
         Ok(counts
             .into_iter()
@@ -831,5 +843,21 @@ mod tests {
             parse_settings(&rows(&[(SITE_PER_PAGE_KEY, "0")])).per_page,
             1
         );
+    }
+
+    #[test]
+    fn the_zone_is_utc_unless_a_known_name_is_stored() {
+        assert_eq!(parse_settings(&[]).zone, Zone::UTC);
+        let zone = |v: &str| parse_settings(&rows(&[(SITE_TIMEZONE_KEY, v)])).zone;
+        assert_eq!(zone("\"Asia/Ho_Chi_Minh\"").name(), "Asia/Ho_Chi_Minh");
+        assert_eq!(
+            zone("\"Asia/Saigon\"").name(),
+            "Asia/Ho_Chi_Minh",
+            "an old row's alias"
+        );
+        // A bad row never breaks a page: it reads as UTC.
+        for bad in ["\"Mars/Base\"", "7", "null", "\"\""] {
+            assert_eq!(zone(bad), Zone::UTC, "{bad}");
+        }
     }
 }

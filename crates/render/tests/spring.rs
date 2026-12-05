@@ -65,6 +65,7 @@ fn site() -> Site {
         image_url: None,
         author: None,
         footer: "Footer".into(),
+        zone: plumblog_render::Zone::UTC,
         nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
         languages: vec![],
@@ -1346,6 +1347,53 @@ fn a_language_without_a_short_label_falls_back_to_its_code() {
     p.lang = "sv".into();
     let html = render_home("en", &[&p]);
     assert!(html.contains("<span class=\"lang-badge\" lang=\"sv\">SV</span>"));
+}
+
+/// The post's day is the site zone's: 2026-06-10 18:30 UTC is already the 11th in Ho Chi Minh
+/// City. The page says the day only: no zone name, offset or time reaches a reader.
+#[test]
+fn the_date_shown_is_the_site_zones_and_the_zone_itself_is_never_shown() {
+    let at = 1_781_116_200;
+    let render_in = |zone: &str| {
+        let mut p = post("a", "A", at, false);
+        p.related = vec![plumblog_render::RelatedPost {
+            title: "B".into(),
+            url: "/b".into(),
+            published_at: at,
+        }];
+        let mut s = site();
+        s.zone = plumblog_render::Zone::parse(zone).unwrap();
+        load(&theme_files(), &BTreeMap::new())
+            .render(
+                &s,
+                &page("en"),
+                &Body::Post {
+                    post: &p,
+                    prev: None,
+                    next: None,
+                    comments: None,
+                },
+            )
+            .unwrap()
+    };
+    let hcm = render_in("Asia/Ho_Chi_Minh");
+    assert!(
+        hcm.contains("<time datetime=\"2026-06-11\">Jun 11, 2026</time>"),
+        "{hcm}"
+    );
+    assert_eq!(
+        hcm.matches("datetime=\"2026-06-11\"").count(),
+        2,
+        "post and related"
+    );
+    let utc = render_in("UTC");
+    assert!(utc.contains("<time datetime=\"2026-06-10\">Jun 10, 2026</time>"));
+    assert!(render_in("America/New_York").contains("datetime=\"2026-06-10\""));
+    for leak in ["Ho_Chi_Minh", "Asia/", "+07", "UTC+", "T01:30", "T11:30"] {
+        assert!(!hcm.contains(leak), "{leak} leaked");
+    }
+    // The structured data keeps the UTC instant, whatever the zone: the same bytes either way.
+    assert!(hcm.contains("2026-06-10T18:30:00Z") && utc.contains("2026-06-10T18:30:00Z"));
 }
 
 #[test]
