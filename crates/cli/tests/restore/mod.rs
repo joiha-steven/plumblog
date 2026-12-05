@@ -890,6 +890,7 @@ fn add_credentials(fake: &Fake) {
     for k in plumblog_store::OWNER_RESET_KEYS.iter().chain(&[
         plumblog_store::SETUP_CODE_HASH_KEY,
         plumblog_store::SETUP_CODE_EXPIRES_KEY,
+        plumblog_store::DEVICE_KEY_KEY,
     ]) {
         fake.exec(
             DB,
@@ -927,6 +928,7 @@ fn assert_credentials_reset(fake: &Fake) {
     for k in plumblog_store::OWNER_RESET_KEYS.iter().chain(&[
         plumblog_store::SETUP_CODE_HASH_KEY,
         plumblog_store::SETUP_CODE_EXPIRES_KEY,
+        plumblog_store::DEVICE_KEY_KEY,
     ]) {
         assert_eq!(setting(fake, k), None, "{k}");
     }
