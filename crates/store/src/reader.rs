@@ -15,8 +15,9 @@ use crate::{Media, Post, PostSummary};
 pub const READER_MAX_OFFSET: u32 = 10_000;
 
 /// Most rows [`ReaderStore::reader_sitemap`] returns: the sitemap protocol's limit for one
-/// file.
-pub const READER_SITEMAP_MAX: u32 = 50_000;
+/// file (50,000) plus one, so a caller reading the limit plus one can tell a cut list from one
+/// that is exactly full.
+pub const READER_SITEMAP_MAX: u32 = 50_001;
 
 /// Which published posts (kind `post`) a reader listing covers, and in which order.
 ///
@@ -176,6 +177,7 @@ pub struct ReaderLink {
 /// One sitemap entry: a published post or page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderSitemapRow {
+    pub id: PostId,
     pub lang: String,
     pub slug: String,
     /// Unix ms.
@@ -373,9 +375,6 @@ pub trait ReaderStore {
     /// As [`ReaderStore::reader_feed`] for the representatives for `main` ([`ReaderFilter::Reps`]):
     /// the newest groups once each, with bodies. 1 query.
     async fn reader_feed_reps(&self, main: &str, limit: u32) -> Result<Vec<ReaderPost>>;
-    /// As [`ReaderStore::reader_sitemap`], keeping only the posts and pages that represent
-    /// their group for `main`. 1 query.
-    async fn reader_sitemap_reps(&self, main: &str, limit: u32) -> Result<Vec<ReaderSitemapRow>>;
     /// The `langs` that have at least one published post (kind `post`), in the order given:
     /// one `EXISTS` per language in a single statement, each stopping at its first row.
     /// 1 query; none for an empty list.

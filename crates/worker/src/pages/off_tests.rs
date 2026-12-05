@@ -101,7 +101,7 @@ impl Fixture {
             word_count: 5,
             reading_minutes: 1,
             pinned: slug == "m3",
-            comments_enabled: matches!(slug, "m4" | "ban-goc"),
+            comments_enabled: matches!(slug, "m4" | "ban-goc" | "ban-goc-fr"),
             cover_media_id: None,
             series_id: tagged.then_some(series),
             series_position: tagged.then_some(at),
@@ -198,7 +198,18 @@ fn build(translations: bool, bare: bool) -> Fixture {
         f.post("vi", "m1-vi", 1110, Some(ids[0]), post);
         f.post("fr", "m2-fr", 1210, Some(ids[1]), post);
         f.post("vi", "about-vi", 1060, Some(about), PostKind::Page);
-        f.post("fr", "ban-goc-fr", 1260, Some(origin), post);
+        let fr = f.post("fr", "ban-goc-fr", 1260, Some(origin), post);
+        // A comment on a translation (as the API or an import can leave): never shown.
+        run(f.db.add_comment(NewComment {
+            post_id: fr,
+            parent_id: None,
+            author_name: "Reader".into(),
+            body: "Hidden".into(),
+            body_html: Some("<p>Hidden</p>\n".into()),
+            status: CommentStatus::Approved,
+            created_at: 1_500_000,
+        }))
+        .unwrap();
     }
     f
 }
@@ -213,23 +224,164 @@ fn the_representative_is_served_at_the_plain_url() {
     assert!(html.contains("<html lang=\"en\""), "{html}");
     assert!(html.contains("<article lang=\"vi\">"));
     assert!(html.contains("<link rel=\"canonical\" href=\"https://blog.test/ban-goc\">"));
-    for gone in [
-        "noindex",
-        "class=\"untranslated\"",
-        "hreflang",
-        "class=\"langs\"",
-    ] {
+    for gone in ["noindex", "class=\"untranslated\"", "class=\"langs\""] {
         assert!(!html.contains(gone), "{gone} on an original");
     }
-    // A main-language post with translations is just a post.
+    // Its fr translation is linked as hreflang, with the original as x-default.
+    assert!(
+        html.contains("hreflang=\"fr\" href=\"https://blog.test/fr/ban-goc-fr\""),
+        "{html}"
+    );
+    assert!(
+        !html.contains("x-default"),
+        "no version in the main language"
+    );
+    // A main-language post with translations: the same, its vi version at `/vi/<slug>`.
     let (status, html) = get(&db, "/m1");
     assert_eq!(status, 200);
-    assert!(!html.contains("hreflang") && !html.contains("/vi/"));
-    // A translation, or a page's, is no page of its own while the site is in one language.
+    assert!(
+        html.contains("hreflang=\"vi\" href=\"https://blog.test/vi/m1-vi\""),
+        "{html}"
+    );
+    assert!(html.contains("hreflang=\"x-default\" href=\"https://blog.test/m1\""));
+    // A translation has no root URL of its own: it is at `/<lang>/<slug>` (see
+    // `a_translation_is_read_at_its_prefixed_url`).
     assert_eq!(get(&db, "/m1-vi").0, 404);
     assert_eq!(get(&db, "/ban-goc-fr").0, 404);
     assert_eq!(get(&db, "/about-vi").0, 404);
     assert_eq!(get(&db, "/about").0, 200);
+}
+
+/// A translation is read at `/<lang>/<slug>` while off: its own canonical, hreflang among the
+/// group (the group's own post at the root), the article in its own language inside the site's
+/// chrome, indexable, no switcher, and no comment form (comments live on the group's own page).
+#[test]
+fn a_translation_is_read_at_its_prefixed_url() {
+    let db = site(true).db;
+    let (status, html) = get(&db, "/vi/m1-vi");
+    assert_eq!(status, 200, "{html}");
+    assert!(html.contains("<html lang=\"en\""), "the site's chrome");
+    assert!(
+        html.contains("<article lang=\"vi\">"),
+        "the text's own language"
+    );
+    assert!(html.contains("<link rel=\"canonical\" href=\"https://blog.test/vi/m1-vi\">"));
+    assert!(
+        html.contains("hreflang=\"vi\" href=\"https://blog.test/vi/m1-vi\""),
+        "{html}"
+    );
+    assert!(html.contains("hreflang=\"en\" href=\"https://blog.test/m1\""));
+    assert!(html.contains("hreflang=\"x-default\" href=\"https://blog.test/m1\""));
+    for gone in [
+        "noindex",
+        "class=\"untranslated\"",
+        "class=\"langs\"",
+        "<form class=\"comment",
+    ] {
+        assert!(!html.contains(gone), "{gone}");
+    }
+    // Where the group's own post is another language's original, it is linked at the root.
+    let (status, html) = get(&db, "/fr/ban-goc-fr");
+    assert_eq!(status, 200, "{html}");
+    assert!(
+        html.contains("hreflang=\"vi\" href=\"https://blog.test/ban-goc\""),
+        "{html}"
+    );
+    assert!(html.contains("<link rel=\"canonical\" href=\"https://blog.test/fr/ban-goc-fr\">"));
+    // Comments live on the group's own page: the translation shows neither the form nor the
+    // thread, though it takes comments and has an approved one.
+    assert!(
+        !html.contains("Hidden") && !html.contains("class=\"comments"),
+        "{html}"
+    );
+    let own = get(&db, "/ban-goc").1;
+    assert!(own.contains("<p>Nice</p>") && !own.contains("Hidden"));
+    // Neighbours and related posts link the URLs the site serves: the plain URL of each group's
+    // own post, never a translation's.
+    // `ban-goc-fr` (1260) sits after its group's own post `ban-goc` (1250), before `m3`.
+    assert!(html.contains("class=\"prev\" href=\"/ban-goc\""), "{html}");
+    assert!(html.contains("class=\"next\" href=\"/m3\""), "{html}");
+    let (_, rep) = get(&db, "/m1");
+    for page in [&html, &rep] {
+        for href in [
+            "href=\"/vi/",
+            "href=\"/fr/",
+            "href=\"/m1-vi\"",
+            "href=\"/m2-fr\"",
+            "href=\"/ban-goc-fr\"",
+        ] {
+            assert!(!page.contains(href), "{href}: {page}");
+        }
+    }
+}
+
+/// A translation whose slug is router-owned (saved before the rule existed) has no page at
+/// `/<lang>/<slug>`: the sitemap and the group's hreflang leave it out.
+#[test]
+fn a_legacy_translation_with_a_router_owned_slug_is_not_advertised() {
+    let f = site(true);
+    let m5 = run(f.db.find_post("en", "m5")).unwrap().unwrap().id;
+    f.post("vi", "archive", 1520, Some(m5), PostKind::Post);
+    let db = f.db;
+    let map = get(&db, "/sitemap.xml").1;
+    assert!(map.contains("https://blog.test/m1"), "{map}");
+    assert!(!map.contains("/vi/archive"), "{map}");
+    let page = get(&db, "/m5").1;
+    assert!(!page.contains("/vi/archive"), "{page}");
+}
+
+/// `/<lang>/<word>` is a post unless the router answers it: `is_lang_owned` says which, for
+/// every reserved word, from the router itself.
+#[test]
+fn the_language_owned_words_are_the_ones_the_router_answers_under_a_prefix() {
+    use super::routes::{RESERVED, Route, is_lang_owned, parse};
+    for word in RESERVED {
+        let post = matches!(parse(&format!("/vi/{word}")), Route::Post { .. });
+        assert_eq!(post, !is_lang_owned(word), "/vi/{word}");
+    }
+}
+
+/// A translation whose slug is a reserved word the router does not take under a prefix
+/// (`media`) is read at `/vi/media`, so it is advertised: in the sitemap and the hreflang.
+#[test]
+fn a_translation_at_a_reserved_word_the_router_leaves_alone_is_advertised() {
+    let f = site(true);
+    let m5 = run(f.db.find_post("en", "m5")).unwrap().unwrap().id;
+    f.post("vi", "media", 1520, Some(m5), PostKind::Post);
+    let db = f.db;
+    assert_eq!(get(&db, "/vi/media").0, 200);
+    assert!(
+        get(&db, "/sitemap.xml")
+            .1
+            .contains("https://blog.test/vi/media")
+    );
+    assert!(
+        get(&db, "/m5")
+            .1
+            .contains("hreflang=\"vi\" href=\"https://blog.test/vi/media\"")
+    );
+}
+
+/// The group's versions are read whatever `site_languages` lists: with none, or only the main
+/// language, a translation is still linked both ways.
+#[test]
+fn translations_are_linked_whatever_site_languages_lists() {
+    for languages in ["[]", "[\"en\"]"] {
+        let db = site(true).db;
+        run(db.put_setting("site_languages", languages, 2)).unwrap();
+        let rep = get(&db, "/m1").1;
+        assert!(
+            rep.contains("hreflang=\"vi\" href=\"https://blog.test/vi/m1-vi\""),
+            "{languages}: {rep}"
+        );
+        let tr = get(&db, "/vi/m1-vi");
+        assert_eq!(tr.0, 200, "{languages}");
+        assert!(
+            tr.1.contains("hreflang=\"en\" href=\"https://blog.test/m1\""),
+            "{languages}: {}",
+            tr.1
+        );
+    }
 }
 
 #[test]
@@ -256,7 +408,7 @@ fn lists_link_the_plain_url_and_carry_no_language_mark() {
     // An original written elsewhere links plain URLs only: no `/vi/` anywhere on its page.
     let original = get(&db, "/ban-goc").1;
     assert!(
-        !original.contains("/vi/") && !original.contains("/fr/"),
+        !original.contains("href=\"/vi/") && !original.contains("href=\"/fr/"),
         "{original}"
     );
     // The post page: related posts, series and neighbours link plain URLs too.
@@ -271,11 +423,7 @@ fn language_prefixed_urls_redirect_without_the_prefix() {
     let moved = |path: &str| get(&db, path);
     for (from, to) in [
         // A post goes to its group's representative, whatever slug it was asked by.
-        ("/vi/m1-vi", "/m1"),
-        ("/fr/m2-fr", "/m2"),
         ("/vi/ban-goc", "/ban-goc"),
-        ("/fr/ban-goc-fr", "/ban-goc"),
-        ("/vi/about-vi", "/about"),
         ("/en/m1", "/m1"),
         // Everything else is the same path without the prefix.
         ("/vi/", "/"),
@@ -299,9 +447,12 @@ fn language_prefixed_urls_redirect_without_the_prefix() {
         get_q(&db, "/vi/search", "plum pie"),
         (301, "/search?q=plum+pie".to_owned())
     );
-    // No such post, in any language: a 404, not a guess.
+    // No such post, in any language: a 404, not a guess. A translation is read where it is.
     assert_eq!(get(&db, "/vi/nope").0, 404);
     assert_eq!(get(&db, "/xx/m1-vi").0, 404);
+    for translation in ["/vi/m1-vi", "/fr/m2-fr", "/fr/ban-goc-fr", "/vi/about-vi"] {
+        assert_eq!(get(&db, translation).0, 200, "{translation}");
+    }
     // `/abc/` stays a trailing-slash form of the post `abc`.
     assert_eq!(get(&db, "/m1/"), (301, "/m1".to_owned()));
 }
@@ -320,9 +471,20 @@ fn feeds_sitemap_and_llms_list_the_representatives() {
     }
     let (_, map) = get(&db, "/sitemap.xml");
     assert!(map.contains("https://blog.test/ban-goc") && map.contains("https://blog.test/about"));
-    for gone in ["m1-vi", "m2-fr", "about-vi", "/vi/", "xhtml:link"] {
-        assert!(!map.contains(gone), "sitemap: {gone}");
+    // Feeds and llms.txt list each group once; the sitemap also lists every translation at its
+    // own URL, the group linked as hreflang.
+    for url in [
+        "https://blog.test/vi/m1-vi",
+        "https://blog.test/fr/m2-fr",
+        "https://blog.test/fr/ban-goc-fr",
+        "https://blog.test/vi/about-vi",
+    ] {
+        assert!(map.contains(&format!("<loc>{url}</loc>")), "sitemap: {url}");
     }
+    assert!(
+        map.contains("hreflang=\"vi\" href=\"https://blog.test/vi/m1-vi\""),
+        "{map}"
+    );
 }
 
 #[test]
@@ -336,10 +498,11 @@ fn search_lists_the_representatives_at_plain_urls() {
     );
 }
 
-/// Translations never show: a site whose other-language posts are all translations of main
-/// posts is, on every reader page, the site that never had them.
+/// Translations stay out of every listing: a site whose other-language posts are all
+/// translations of main posts lists, on every page but a post's own and the sitemap, as the
+/// site that never had them.
 #[test]
-fn translations_leave_no_trace_on_any_reader_page() {
+fn translations_leave_no_trace_on_any_listing() {
     let with = site(true).db;
     let without = site(false).db;
     let pages = [
@@ -355,19 +518,15 @@ fn translations_leave_no_trace_on_any_reader_page() {
         ("/tag/solo-tag", ""),
         ("/series/solo-series", ""),
         ("/author/bob", ""),
+        ("/m4", ""),
         ("/archive", ""),
         ("/archive/1970", ""),
         ("/archive/1970/page/2", ""),
         ("/archive/1970/page/3", ""),
-        ("/m1", ""),
-        ("/m4", ""),
-        ("/about", ""),
-        ("/ban-goc", ""),
         ("/search", "plum"),
         ("/feed.xml", ""),
         ("/rss.xml", ""),
         ("/feed.json", ""),
-        ("/sitemap.xml", ""),
         ("/llms.txt", ""),
         ("/robots.txt", ""),
         ("/nope", ""),
