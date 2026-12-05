@@ -32,14 +32,40 @@ const BOXES: usize = 4096;
 const ITEMS: usize = 4096;
 const EXTENTS: usize = 65_536;
 
-struct Budget(usize);
+/// What one call may still do: bytes it may overwrite, and bytes of entropy-coded JPEG data it
+/// may read through (shared by every probe for a further image, so a file full of false starts
+/// is read about twice at most, not once per start). `note` is the one thing worth a log line
+/// that did not refuse the file.
+struct Budget {
+    write: usize,
+    walk: usize,
+    note: Option<&'static str>,
+    /// Whether any byte of the output differs from the input.
+    changed: bool,
+}
+
+/// `fill` the slice with `byte`; whether that changed any byte.
+fn blank(s: &mut [u8], byte: u8) -> bool {
+    let differs = s.iter().any(|&x| x != byte);
+    if differs {
+        s.fill(byte);
+    }
+    differs
+}
 
 impl Budget {
     fn spend(&mut self, n: usize) -> Result<(), TiffErr> {
-        self.0 = self.0.checked_sub(n).ok_or(TiffErr::Big)?;
+        self.write = self.write.checked_sub(n).ok_or(TiffErr::Big)?;
+        Ok(())
+    }
+
+    fn scanned(&mut self, n: usize) -> Result<(), Unreadable> {
+        self.walk = self.walk.checked_sub(n).ok_or(Unreadable(WALK_BIG))?;
         Ok(())
     }
 }
+
+const WALK_BIG: &str = "jpeg: more scan data to walk than the file is long";
 
 /// XMP names that carry where a picture was taken.
 const XMP_LOCATION: &[&[u8]] = &[
@@ -84,20 +110,49 @@ fn add(a: usize, b: usize) -> Option<usize> {
     a.checked_add(b)
 }
 
-/// The upload with location removed, or `None` when it had none (the bytes stay as they are).
+/// What [`strip`] made of an upload.
+pub struct Stripped {
+    /// The upload with location removed, or `None` when it had none (the bytes stay as they are).
+    pub bytes: Option<Vec<u8>>,
+    /// Something dropped that the owner may want in the log (never file content).
+    pub note: Option<&'static str>,
+}
+
+/// The upload with location removed, or `None` when it had none.
 ///
 /// # Errors
 /// [`Unreadable`] when the file cannot be proven free of location.
 pub fn strip_location(mime: &str, b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
-    let mut work = Budget(WORK);
+    strip(mime, b).map(|s| s.bytes)
+}
+
+/// [`strip_location`] with the note of what was cut silently.
+///
+/// # Errors
+/// [`Unreadable`] when the file cannot be proven free of location.
+pub fn strip(mime: &str, b: &[u8]) -> Result<Stripped, Unreadable> {
+    let mut work = Budget {
+        write: WORK,
+        walk: b.len().saturating_mul(2),
+        note: None,
+        changed: false,
+    };
     let out = match mime {
         "image/jpeg" => jpeg(b, &mut work),
         "image/png" => png(b, &mut work),
         "image/webp" => webp(b, &mut work),
         "image/avif" => avif(b, &mut work),
-        _ => return Ok(None),
+        _ => {
+            return Ok(Stripped {
+                bytes: None,
+                note: None,
+            });
+        }
     }?;
-    Ok(out.filter(|o| o != b))
+    Ok(Stripped {
+        bytes: out.filter(|_| work.changed),
+        note: work.note,
+    })
 }
 
 // ---- EXIF (TIFF) --------------------------------------------------------------------------
@@ -149,7 +204,7 @@ impl Tiff<'_> {
         // The range first: a broken count or offset is a block to drop, not work to refuse.
         let range = get_mut(self.b, at, len).ok_or(TiffErr::Bad)?;
         work.spend(len)?;
-        range.fill(0);
+        work.changed |= blank(range, 0);
         Ok(())
     }
 }
@@ -245,6 +300,7 @@ fn exif(
 
 // ---- JPEG ---------------------------------------------------------------------------------
 
+const ENDS: &str = "jpeg: ends before its end marker";
 const JPEG_BIG: &str = "jpeg: EXIF holds more entries or data than a photo does";
 
 /// Images in a JPEG file after the first one that are kept (a gain map, a preview), at most.
@@ -269,16 +325,47 @@ fn jpeg(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
             break;
         };
         let start = at + found;
-        if let Ok(done) = jpeg_image(&mut out, start + 2, work) {
-            out[end..start].fill(0);
-            end = done;
-            at = done;
-        } else {
-            at = start + 1;
+        match jpeg_image(&mut out, start + 2, work) {
+            Ok(done) => {
+                work.changed |= blank(&mut out[end..start], 0);
+                end = done;
+                at = done;
+            }
+            // A probe that read to the end of the file found no image in what is left.
+            Err(Unreadable(ENDS)) => break,
+            Err(Unreadable(why)) => {
+                if why == JPEG_BIG || why == WALK_BIG {
+                    work.note = Some(
+                        "jpeg: a further image asked for more work than a photo does and was cut",
+                    );
+                }
+                if why == WALK_BIG {
+                    break;
+                }
+                at = start + 1;
+            }
         }
     }
+    work.changed |= end < out.len();
     out.truncate(end);
     Ok(Some(out))
+}
+
+/// Index of the first `0xFF` in `b`, eight bytes at a time: entropy-coded data is most of a
+/// photo, and the Worker's wasm has no SIMD, so a per-byte loop over 20 MB is the cost.
+fn find_ff(b: &[u8]) -> Option<usize> {
+    let (words, rest) = b.as_chunks::<8>();
+    for (n, w) in words.iter().enumerate() {
+        // A zero byte of the complement is a 0xFF of the input; the lowest flag is exact.
+        let v = !u64::from_le_bytes(*w);
+        let hit = v.wrapping_sub(0x0101_0101_0101_0101) & !v & 0x8080_8080_8080_8080;
+        if hit != 0 {
+            return Some(n * 8 + usize::try_from(hit.trailing_zeros() / 8).ok()?);
+        }
+    }
+    rest.iter()
+        .position(|&x| x == 0xFF)
+        .map(|p| words.len() * 8 + p)
 }
 
 /// Whether `at` starts a marker inside scan data: `0xFF` and then not a stuffed zero or restart.
@@ -291,10 +378,23 @@ fn jpeg_image(out: &mut [u8], start: usize, work: &mut Budget) -> Result<usize, 
     let mut i = start;
     let mut scan = false;
     loop {
-        while scan && add(i, 1).is_some_and(|n| n < out.len()) && !marker_at(out, i) {
+        // Entropy-coded data up to the next marker, found by searching for 0xFF and charged
+        // to the walk budget by the bytes passed.
+        while scan && add(i, 1).is_some_and(|n| n < out.len()) {
+            let Some(rel) = find_ff(&out[i..]) else {
+                work.scanned(out.len() - i)?;
+                i = out.len();
+                break;
+            };
+            work.scanned(rel + 1)?;
+            i += rel;
+            if add(i, 1).is_none_or(|n| n >= out.len()) || marker_at(out, i) {
+                break;
+            }
             i += 1;
         }
-        let head = get(out, i, 2).ok_or(Unreadable("jpeg: ends before its end marker"))?;
+        work.scanned(4)?;
+        let head = get(out, i, 2).ok_or(Unreadable(ENDS))?;
         if head[0] != 0xFF {
             return Err(Unreadable("jpeg: a marker was expected"));
         }
@@ -322,13 +422,13 @@ fn jpeg_image(out: &mut [u8], start: usize, work: &mut Budget) -> Result<usize, 
             let body = &out[i + 4..end];
             if body.starts_with(b"Exif\0\0") {
                 if !exif(out.get_mut(i + 10..end), work, JPEG_BIG)? {
-                    out[i + 4..end].fill(0);
+                    work.changed |= blank(&mut out[i + 4..end], 0);
                 }
             } else if body.starts_with(b"http://ns.adobe.com/xap/1.0/\0") && has_location(body)
                 || body.starts_with(b"http://ns.adobe.com/xmp/extension/\0")
             {
                 // Extended XMP is the overflow of a large packet: it cannot be judged alone.
-                out[i + 4..end].fill(0);
+                work.changed |= blank(&mut out[i + 4..end], 0);
             }
         }
         scan = marker == 0xDA;
@@ -388,6 +488,8 @@ fn png(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
                     let mut crc = kind.to_vec();
                     crc.extend(&copy);
                     out.extend(crc32(&crc).to_be_bytes());
+                } else {
+                    work.changed = true;
                 }
             }
             b"iTXt" if data.starts_with(b"XML:com.adobe.xmp\0") => {
@@ -395,14 +497,18 @@ fn png(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
                 let plain = data.get(18) == Some(&0);
                 if plain && !has_location(data) {
                     out.extend(whole);
+                } else {
+                    work.changed = true;
                 }
             }
             // Hex EXIF text and XMP in tEXt/zTXt: not walked, so not kept.
-            _ if text_chunk(kind, data) => {}
+            _ if text_chunk(kind, data) => work.changed = true,
             _ => out.extend(whole),
         }
         i = add(i, total).ok_or(Unreadable("png: a chunk is too long for the file"))?;
         if kind == b"IEND" {
+            // Anything after the end chunk is not part of the image.
+            work.changed |= i < b.len();
             break;
         }
     }
@@ -455,9 +561,13 @@ fn webp(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
                     out.extend(&whole[8 + len..]);
                 } else {
                     dropped |= 0x08;
+                    work.changed = true;
                 }
             }
-            b"XMP " if has_location(data) => dropped |= 0x04,
+            b"XMP " if has_location(data) => {
+                dropped |= 0x04;
+                work.changed = true;
+            }
             _ => out.extend(whole),
         }
         i = end;
@@ -692,12 +802,15 @@ fn fill(
     (at, len): (usize, usize),
     byte: u8,
     work: &mut Budget,
+    charge: bool,
 ) -> Result<(), Unreadable> {
-    work.spend(len)
-        .map_err(|_| Unreadable("avif: too much metadata"))?;
-    get_mut(out, at, len)
-        .ok_or(Unreadable("avif: an item runs past the end of the file"))?
-        .fill(byte);
+    if charge {
+        work.spend(len)
+            .map_err(|_| Unreadable("avif: too much metadata"))?;
+    }
+    let range =
+        get_mut(out, at, len).ok_or(Unreadable("avif: an item runs past the end of the file"))?;
+    work.changed |= blank(range, byte);
     Ok(())
 }
 
@@ -735,15 +848,16 @@ fn scrub_item(
             None => false,
         };
         if !kept {
-            fill(out, (at, len), 0, work)?;
+            fill(out, (at, len), 0, work, true)?;
         }
     } else if &item.kind == b"Exif" {
         for &r in ranges {
-            fill(out, r, 0, work)?;
+            fill(out, r, 0, work, true)?;
         }
     } else if joined(out, ranges, work)? {
         for &r in ranges {
-            fill(out, r, b' ', work)?;
+            // Charged once, when the extents were read together.
+            fill(out, r, b' ', work, false)?;
         }
     }
     Ok(())
@@ -1111,6 +1225,112 @@ mod tests {
             avif.truncate(at + cut);
             let _ = strip_location("image/avif", &avif);
         }
+    }
+
+    /// A first image, then `probes` false starts (`FFD8FF DA 0002`), then `zeros` zero bytes
+    /// with no end marker: each start used to be read through to the end of the file.
+    fn probe_trap(probes: usize, zeros: usize) -> Vec<u8> {
+        let mut b = jpeg_of(&[1], &[]);
+        for _ in 0..probes {
+            b.extend([0xFF, 0xD8, 0xFF, 0xDA, 0, 2]);
+        }
+        b.resize(b.len() + zeros, 0);
+        b
+    }
+
+    #[test]
+    fn false_starts_are_read_through_once_and_the_time_is_linear() {
+        let time = |zeros: usize| {
+            let b = probe_trap(32, zeros);
+            let start = std::time::Instant::now();
+            let out = strip_location("image/jpeg", &b).unwrap().unwrap();
+            assert_eq!(
+                out.len(),
+                jpeg_of(&[1], &[]).len(),
+                "everything after the image is cut"
+            );
+            start.elapsed().as_secs_f64()
+        };
+        // Best of three, so a busy machine does not decide it.
+        let best = |zeros| (0..3).map(|_| time(zeros)).fold(f64::MAX, f64::min);
+        let (small, big) = (best(2_000_000), best(8_000_000));
+        // Four times the data: linear is 4x, one pass per start would be 4x as well but 32x the
+        // work of the first, so the absolute bound is the one that catches it: 8 MB must not
+        // cost more than a few passes (a pass over 8 MB is a few ms natively).
+        assert!(big < small * 10.0 + 0.05, "{small} s -> {big} s");
+        assert!(big < 1.0, "{big} s for 8 MB");
+    }
+
+    #[test]
+    fn a_further_image_cut_for_its_work_is_noted() {
+        // A second image whose EXIF has 600 entries: more than a photo has, so it is cut, and
+        // the log gets one line. (The first image would be refused outright.)
+        let mut body = b"Exif\0\0MM\0\x2a\0\0\0\x08".to_vec();
+        body.extend([0x02, 0x58]);
+        let mut file = jpeg_of(&[1], &[]);
+        file.extend(jpeg_of(&[2], &[&app1(&body)]));
+        let r = super::strip("image/jpeg", &file).unwrap();
+        assert_eq!(r.bytes.unwrap().len(), jpeg_of(&[1], &[]).len());
+        assert!(r.note.is_some_and(|n| n.contains("further image")));
+        assert!(
+            super::strip("image/jpeg", &jpeg_of(&[1], &[]))
+                .unwrap()
+                .note
+                .is_none()
+        );
+    }
+
+    /// `PLUMBLOG_STRIP_FILES=image/jpeg:/a.jpg,image/png:/b.png cargo test --release -p
+    /// plumblog-model strip_cost -- --ignored --nocapture`: best of five, natively; the Worker's
+    /// wasm runs 1.5-3x slower (docs/ARCHITECTURE.md, Budgets).
+    #[test]
+    #[ignore = "measurement, needs files"]
+    fn strip_cost() {
+        let list = std::env::var("PLUMBLOG_STRIP_FILES").unwrap();
+        for item in list.split(',') {
+            let (mime, path) = item.split_once(':').unwrap();
+            let b = std::fs::read(path).unwrap();
+            let best = (0..5)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    let _ = strip_location(mime, &b).unwrap();
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .fold(f64::MAX, f64::min);
+            println!("strip {mime} {} KB: {best:.2} ms", b.len() / 1000);
+        }
+    }
+
+    #[test]
+    fn find_ff_agrees_with_a_plain_search() {
+        let mut rng = Rng(7);
+        for n in 0..70 {
+            for _ in 0..40 {
+                let b: Vec<u8> = (0..n)
+                    .map(|_| {
+                        if rng.below(9) == 0 {
+                            0xFF
+                        } else {
+                            u8::try_from(rng.below(255)).unwrap()
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    super::find_ff(&b),
+                    b.iter().position(|&x| x == 0xFF),
+                    "{b:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_xmp_item_is_charged_once() {
+        let mut xmp = b"<x exif:GPSLatitude=\"1\"/>".to_vec();
+        xmp.resize(3 * 1024 * 1024, b' ');
+        let file = avif_v0_xmp(&xmp, None);
+        let out = strip_location("image/avif", &file).unwrap().unwrap();
+        assert!(!has_location(&out));
     }
 
     #[test]

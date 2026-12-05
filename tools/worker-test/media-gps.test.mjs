@@ -122,13 +122,17 @@ test("a JPEG with an XMP location packet loses the packet; a clean image is stor
   assert.equal(wrong.status, 400);
 });
 
-test("a GPS image sent with a hash that is not its own is refused and stores nothing", async () => {
+test("a GPS image sent with a hash that is not its own is stored under the hash of the stored bytes", async () => {
   const body = fixture("photo.jpg");
-  const before = w.query("SELECT COUNT(*) AS n FROM media")[0].n;
   const r = await upload("liar.jpg", "image/jpeg", body, { sha256: sha(Buffer.from("another image")) });
-  assert.equal(r.status, 400, JSON.stringify(r.json));
-  assert.match(JSON.stringify(r.json), /sha256/);
-  assert.equal(w.query("SELECT COUNT(*) AS n FROM media")[0].n, before);
+  // The same photo was stored by an earlier test: found by the hash of its stored bytes (200).
+  assert.ok(r.status === 200 || r.status === 201, JSON.stringify(r.json));
+  const out = await stored(r.json.id);
+  assert.equal(w.query(`SELECT sha256 FROM media WHERE id = ${r.json.id}`)[0].sha256, sha(out), "the row's hash is true");
+  assert.equal(w.query("SELECT COUNT(*) AS n FROM media WHERE sha256 = ?".replace("?", `'${sha(Buffer.from("another image"))}'`))[0].n, 0, "the false hash is stored nowhere");
+  // Without location in it, a wrong hash is still refused by R2 on the put.
+  const bad = await upload("bad.png", "image/png", fixture("plain.png"), { sha256: sha(Buffer.from("another image")) });
+  assert.equal(bad.status, 400);
 });
 
 test("a body whose metadata cannot be walked is refused, and the log says which format and why", async () => {

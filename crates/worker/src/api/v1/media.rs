@@ -754,19 +754,20 @@ async fn answer(ctx: &Ctx, m: &Media, status: u16) -> Result<Reply> {
 }
 
 /// The body with location metadata removed (docs/ARCHITECTURE.md, Privacy), as stored, with its
-/// `sha256` and whether it changed. Unchanged: the body and the client's hash as they came
-/// (R2 checks the hash on the put). Changed: the client's hash is first checked against the
-/// body it hashed, then replaced by the hash of the bytes that are stored, so a row and a
-/// variant key never carry a hash their object does not have; two uploads of the same photo
-/// still meet at one hash. An image that cannot be proven free of location is refused, and
-/// the log says why (format and reason, never content).
+/// `sha256` and whether it changed. Unchanged: the body and the client's hash as they came (R2
+/// checks the hash on the put). Changed: the client's hash was of other bytes, so it is not
+/// used again: the hash is that of the bytes that are stored (one SHA-256 pass, the only one;
+/// hashing the original too would double the CPU of a large photo, see Budgets), so a row and
+/// a variant key never carry a hash their object does not have, and a retry of the same photo
+/// is found by it. An image that cannot be proven free of location is refused, and the log
+/// says why (format and reason, never content).
 async fn clean(
     ctx: &Ctx,
     mime: &str,
     body: Vec<u8>,
     sha256: Option<(String, Vec<u8>)>,
 ) -> Result<(Vec<u8>, Option<(String, Vec<u8>)>, bool)> {
-    let stripped = match plumblog_model::image_strip::strip_location(mime, &body) {
+    let stripped = match plumblog_model::image_strip::strip(mime, &body) {
         Ok(s) => s,
         Err(plumblog_model::image_strip::Unreadable(why)) => {
             worker::console_warn!(
@@ -776,14 +777,14 @@ async fn clean(
             return Err(invalid("body", "the image metadata could not be read"));
         }
     };
-    let Some(cleaned) = stripped else {
+    if let Some(note) = stripped.note {
+        worker::console_warn!("[{}] upload ({mime}): {note}", ctx.request_id.as_str());
+    }
+    let Some(cleaned) = stripped.bytes else {
         return Ok((body, sha256, false));
     };
-    let Some((hex, _)) = sha256 else {
+    if sha256.is_none() {
         return Ok((cleaned, None, true));
-    };
-    if base64url::hex(&ctx.crypto.sha256(&body).await?) != hex {
-        return Err(invalid("sha256", "not the SHA-256 of the body"));
     }
     let sum = ctx.crypto.sha256(&cleaned).await?;
     Ok((cleaned, Some((base64url::hex(&sum), sum.to_vec())), true))

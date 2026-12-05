@@ -64,6 +64,7 @@ jobs:
       - name: Image decoders for the Worker tests (shards 2 to 4)
         if: matrix.shard != 1
         run: |
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends libavif-bin
           python3 -m pip install --user --break-system-packages pillow==11.3.0
       - name: Worker tests (shards 2 to 4)
