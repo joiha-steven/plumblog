@@ -1470,7 +1470,11 @@ fn script_switches(st: &mut State, req: &Recorded, name: &str, op: &str) -> (u16
             let body: Value = serde_json::from_str(&req.body).unwrap_or_default();
             let logpush = body.get("logpush").map(Value::as_bool);
             let obs = body.get("observability").map(|o| o["enabled"].as_bool());
-            if logpush == Some(None) || obs == Some(None) {
+            // As the reference marks them: `logs.enabled` and `logs.invocation_logs` are required when `logs` is sent.
+            let logs_ok = body
+                .pointer("/observability/logs")
+                .is_none_or(|l| l["enabled"].is_boolean() && l["invocation_logs"].is_boolean());
+            if logpush == Some(None) || obs == Some(None) || !logs_ok {
                 return err(
                     400,
                     10021,

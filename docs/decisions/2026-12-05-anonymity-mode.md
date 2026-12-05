@@ -120,7 +120,9 @@ the switch.
 - Cloudflare sees everything a Worker sees; while the mode is on, every `blog deploy` (not `theme push`)
   tells the account all it can, after the new version passed its checks: Workers Logs and Logpush off
   (`PATCH .../workers/scripts/{script}/script-settings` `{"logpush": false, "observability":
-  {"enabled": false}}`; script settings, not part of a version), and workers.dev with its preview URLs
+  {"enabled": false, "logs": {"enabled": false, "invocation_logs": false}, "traces": {"enabled": false}}}`:
+  the reference lists `observability.enabled` and `observability.logs.enabled` as separate switches, so
+  both go off; script settings, not part of a version), and workers.dev with its preview URLs
   off (`POST .../subdomain` `{"enabled": false, "previews_enabled": false}`) only once the custom domain
   has served a version: with no domain, or one not yet serving, workers.dev stays on and a line says
   why. Every step is tried; a failed one prints a line and the command exits `deploy.anonymity_incomplete`

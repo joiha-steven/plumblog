@@ -40,9 +40,18 @@ pub(crate) fn domain_works(state: &SiteState) -> bool {
 pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
     let mut failed = false;
     // <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/edit/>
+    // The reference documents `observability.enabled` and `observability.logs.enabled` as separate
+    // switches with no stated link, so logs (both of its required fields) and traces are sent off too.
     let logs = Call::new(Endpoint::ScriptSettingsEdit)
         .param("script_name", site.worker.clone())
-        .json(json!({"logpush": false, "observability": {"enabled": false}}));
+        .json(json!({
+            "logpush": false,
+            "observability": {
+                "enabled": false,
+                "logs": {"enabled": false, "invocation_logs": false},
+                "traces": {"enabled": false}
+            }
+        }));
     match run.client.call(&logs) {
         Ok(_) => run.line(key!("cli.deploy.anonymity_logs_off"), &[]),
         Err(e) => failed |= step_failed(run, &e),

@@ -46,7 +46,9 @@ fn on_with_a_working_domain_turns_logs_and_workers_dev_off() {
     let reqs = fake.requests();
     assert_eq!(
         settings_patches(&reqs[skip..]),
-        [json!({"logpush": false, "observability": {"enabled": false}})]
+        [
+            json!({"logpush": false, "observability": {"enabled": false, "logs": {"enabled": false, "invocation_logs": false}, "traces": {"enabled": false}}})
+        ]
     );
     assert_eq!(
         subdomain_posts(&reqs[skip..]),
