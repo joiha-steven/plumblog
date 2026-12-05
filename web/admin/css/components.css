@@ -19,6 +19,8 @@ svg.i { width: var(--icon); height: var(--icon); flex: none; fill: none; stroke:
 
 /* ===== Text roles ===== */
 .cap { font: var(--type-caption); color: var(--faint); }
+/* A section heading (h2) above caption sub-headings (h3): the section type, in the text colour. */
+.cap.sec { font: var(--type-section); color: var(--text); }
 .hint { font: var(--type-small); color: var(--faint); }
 .label, .field > label { font: var(--type-label); color: var(--muted); }
 .err { font: var(--type-small); color: var(--st-err); }

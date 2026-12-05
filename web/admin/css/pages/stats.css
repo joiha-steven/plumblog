@@ -31,6 +31,9 @@
 .st-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--st-col-min), 100%), 1fr)); gap: var(--sp-24) var(--sp-32); }
 .st-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; font: var(--type-small); }
 .st-tbl th { padding: var(--sp-6) 0; font: var(--type-meta); color: var(--faint); text-align: left; }
+.st-tbl thead th { vertical-align: bottom; }
+/* One row height for every table, linked or plain, so a touch target is the row. */
+.st-tbl tbody tr { height: var(--ctl); }
 .st-tbl .st-n { width: var(--st-num-w); padding-left: var(--sp-8); text-align: right; font-variant-numeric: tabular-nums; }
 .st-tbl td { padding: var(--sp-8) 0; border-top: 1px solid var(--line); }
 .st-tbl tbody th { padding: var(--sp-8) var(--sp-8) var(--sp-8) 0; border-top: 1px solid var(--line); font: var(--type-small); color: var(--text); }

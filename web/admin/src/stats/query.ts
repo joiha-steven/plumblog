@@ -15,11 +15,15 @@ export const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0,
 
 const DAY_MS = 86_400_000;
 
-/** The site report, or one post's, for the last `range` days ending on the UTC day of `now`. */
-export function statsPath(range: Range, now: number, post?: number): string {
-  const to = dayOf(now);
-  const from = dayOf(now - (DAYS[range] - 1) * 86_400_000);
-  return `/api/v1/stats${post === undefined ? "" : `/posts/${post}`}?from=${from}&to=${to}`;
+/** The first day of the window the chart shows: `range` days ending on the UTC day of `now`, today included. */
+export const windowStart = (range: Range, now: number): string => dayOf(now - (DAYS[range] - 1) * DAY_MS);
+
+/**
+ * The site report, or one post's, for the finished days of the window: from its first day to yesterday, or to `skip`
+ * days before yesterday when the newest ones are not summarised yet. Today is read apart (`todayPath`).
+ */
+export function statsPath(range: Range, now: number, post?: number, skip = 0): string {
+  return `/api/v1/stats${post === undefined ? "" : `/posts/${post}`}?from=${windowStart(range, now)}&to=${dayOf(now - (1 + skip) * DAY_MS)}`;
 }
 
 /** Today alone (UTC): its estimate and, on the site report, the readers of the last 5 minutes. */
@@ -64,15 +68,23 @@ export function minSec(ms: number): { m: number; s: number } {
 }
 
 /** A UTC day key shown as a date in the reader's language, always the UTC day (not shifted by the time zone). */
-export const dayLabel = (day: string, lang: string, long = false): string =>
-  new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", ...(long ? { weekday: "short" } : {}), timeZone: "UTC" }).format(Date.parse(`${day}T00:00:00Z`));
+export const dayLabel = (day: string, lang: string, long = false): string => dateFormat(lang, long).format(Date.parse(`${day}T00:00:00Z`));
+
+/** Vietnamese dates are day/month ("28/11"); other languages spell the month. */
+const dateFormat = (lang: string, weekday = false): Intl.DateTimeFormat =>
+  new Intl.DateTimeFormat(lang, { day: "numeric", month: lang.startsWith("vi") ? "numeric" : "short", ...(weekday ? { weekday: "short" } : {}), timeZone: "UTC" });
 
 /** True when no view and no reader was counted in these totals. */
 export const noneCounted = (sum: StatsTotals): boolean => sum.views === 0 && sum.visitors === 0;
 
-/** A span of UTC days as one short phrase in the reader's language ("Nov 26 to Dec 2", "26 to 30 thg 11"). */
-export const spanLabel = (from: string, to: string, lang: string): string =>
-  new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", timeZone: "UTC" }).formatRange(Date.parse(`${from}T00:00:00Z`), Date.parse(`${to}T00:00:00Z`));
+/** A span of UTC days as one short phrase in the reader's language ("Nov 26 to Dec 2", "26/11 to 2/12"). */
+export function spanLabel(from: string, to: string, lang: string): string {
+  const fmt = dateFormat(lang);
+  const a = Date.parse(`${from}T00:00:00Z`);
+  const b = Date.parse(`${to}T00:00:00Z`);
+  // formatRange is missing in old browsers: the two dates with a dash then.
+  return typeof fmt.formatRange === "function" ? fmt.formatRange(a, b) : `${fmt.format(a)} - ${fmt.format(b)}`;
+}
 
 /** The UTC days strictly between `after` and `before`, oldest first (the finished days a range left out). */
 export function daysBetween(after: string, before: string): string[] {

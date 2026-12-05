@@ -74,20 +74,20 @@ const breakdowns = () => ({
   channel: [bucket("search", 80), bucket("direct", 40)], ref: [bucket("www.google.com", 50), { key: "(other)", views: 5, visitors: null }], utm_source: [], utm_medium: [], utm_campaign: [bucket("launch", 9)],
   country: [bucket("VN", 70)], device: [bucket("phone", 60)], os: [], browser: [], lang: [], search: [bucket("rss", 3)], search_zero: [], feed: [{ key: "Feedly", fetches: 12, subscribers: 30 }],
 });
-const days = () => [7, 6, 5, 4, 3, 2, 1].map((n) => ({ day: ymd(Date.now() - n * DAY), visitors: 50, views: 80, final: true }));
+const days = () => [6, 5, 4, 3, 2, 1].map((n) => ({ day: ymd(Date.now() - n * DAY), visitors: 50, views: 80, final: true }));
 const todayRow = () => ({ day: ymd(Date.now()), visitors: 30, views: 40, final: false });
 /** What the today-only read answers: one open day and the readers of the last 5 minutes. */
 const todayReport = (o = {}) => report({ days: [todayRow()], totals: totals({ visitors: 30, views: 40 }), posts: [], live: { visitors_5m: 3 }, estimate: true, ...o });
 const report = (o = {}) => ({
-  plugin_on: true, connected: true, from: ymd(Date.now() - 6 * DAY), to: ymd(Date.now()), prev_from: ymd(Date.now() - 13 * DAY), prev_to: ymd(Date.now() - 7 * DAY),
+  plugin_on: true, connected: true, from: ymd(Date.now() - 6 * DAY), to: ymd(Date.now() - DAY), prev_from: ymd(Date.now() - 12 * DAY), prev_to: ymd(Date.now() - 7 * DAY),
   totals: totals(), prev_totals: totals({ visitors: 100, views: 250, reached_100: 30, engaged_ms_median: 100_000 }), days: days(),
   posts: [{ id: 7, title: "Seven", views: 90, visitors: 60, depth_views: 80, reached_100: 40 }, { id: 8, title: null, views: 20, visitors: 15, depth_views: 0, reached_100: 0 }],
-  breakdowns: breakdowns(), live: null, approximate: false, estimate: false, pending_days: [], unrecorded_days: [], error: null, ...o,
+  breakdowns: breakdowns(), live: null, approximate: false, estimate: false, pending_days: [], unrecorded_days: [], prev_pending_days: [], prev_unrecorded_days: [], error: null, ...o,
 });
 const postReport = (o = {}) => ({
-  plugin_on: true, connected: true, from: ymd(Date.now() - 6 * DAY), to: ymd(Date.now()), prev_from: ymd(Date.now() - 13 * DAY), prev_to: ymd(Date.now() - 7 * DAY),
+  plugin_on: true, connected: true, from: ymd(Date.now() - 6 * DAY), to: ymd(Date.now() - DAY), prev_from: ymd(Date.now() - 12 * DAY), prev_to: ymd(Date.now() - 7 * DAY),
   post: { id: 7, title: "Seven" }, totals: totals(), prev_totals: totals(), days: days(), breakdowns: { channel: [bucket("search", 80)], ref: [], country: [], device: [] },
-  detail_since: ymd(Date.now() - 30 * DAY), approximate: false, estimate: false, pending_days: [], unrecorded_days: [], error: null, ...o,
+  detail_since: ymd(Date.now() - 30 * DAY), approximate: false, estimate: false, pending_days: [], unrecorded_days: [], prev_pending_days: [], prev_unrecorded_days: [], error: null, ...o,
 });
 
 /** Answers the range read with `answer` and the today-only read (from = to) with `today`; a function answers by path. */
@@ -128,8 +128,8 @@ test("the range lives in the URL and asks for whole UTC days ending today", () =
   assert.equal(m.query.rangeOf("?range=30d"), "30d");
   assert.equal(m.query.rangeOf("?range=1y"), "7d");
   const now = Date.UTC(2026, 11, 3, 23, 30);
-  assert.equal(m.query.statsPath("7d", now), "/api/v1/stats?from=2026-11-27&to=2026-12-03");
-  assert.equal(m.query.statsPath("90d", now, 5), "/api/v1/stats/posts/5?from=2026-09-05&to=2026-12-03");
+  assert.equal(m.query.statsPath("7d", now), "/api/v1/stats?from=2026-11-27&to=2026-12-02");
+  assert.equal(m.query.statsPath("90d", now, 5), "/api/v1/stats/posts/5?from=2026-09-05&to=2026-12-02");
 });
 
 test("changes against the days before: percent, same, and nothing to compare", () => {
@@ -147,7 +147,7 @@ test("mock: a site report and a post report match the API shapes", async () => {
   const a = mockApi();
   const site = ok_(await a.call("GET", m.query.statsPath("30d", Date.now())));
   assert.deepEqual(check("stats_report", site), []);
-  assert.equal(site.days.length, 30);
+  assert.equal(site.days.length, 29, "30 days ending today: 29 finished days, today is read apart");
   const post = ok_(await a.call("GET", m.query.statsPath("7d", Date.now(), 1)));
   assert.deepEqual(check("stats_post_report", post), []);
   const gone = await a.call("GET", m.query.statsPath("7d", Date.now(), 99));
@@ -166,7 +166,7 @@ test("totals and the change against the days before render; the range ends yeste
   await wait();
   assert.equal(api.paths.length, 2, "the complete days, and today");
   const [main, today] = api.paths;
-  assert.equal(main, m.query.statsPath("7d", Date.now() - DAY));
+  assert.equal(main, m.query.statsPath("7d", Date.now()));
   assert.equal(today, m.query.todayPath(Date.now()));
   assert.ok(main.endsWith(`to=${ymd(Date.now() - DAY)}`), "no incomplete day in the totals");
   const figs = [...box.querySelectorAll(".st-fig")].map(text);
@@ -176,7 +176,7 @@ test("totals and the change against the days before render; the range ends yeste
   assert.match(figs[2], /Read to the end 30% .*\+10 pts vs the days before/, "45 of 150 now, 30 of 150 before");
   assert.match(figs[3], /Reading time 2 min 5 s .*\+25% vs the days before/);
   assert.equal(box.querySelector(".st-fig").closest("[class*=card]"), null, "plain figures, not boxes");
-  assert.equal(text(box.querySelector(".stats-page > p")), `${m.query.spanLabel(ymd(Date.now() - 6 * DAY), ymd(Date.now()), "en")} \u00B7 vs ${m.query.spanLabel(ymd(Date.now() - 13 * DAY), ymd(Date.now() - 7 * DAY), "en")}`.replace(/\s+/g, " "));
+  assert.equal(text(box.querySelector(".stats-page > p")), `${m.query.spanLabel(ymd(Date.now() - 6 * DAY), ymd(Date.now()), "en")} \u00B7 vs ${m.query.spanLabel(ymd(Date.now() - 12 * DAY), ymd(Date.now() - 7 * DAY), "en")}`.replace(/\s+/g, " "));
   assert.ok(text(box.querySelector(".st-notes")).includes("Totals and changes count complete days only."));
   assert.ok(text(box).includes("3 readers in the last 5 minutes"), "the live count");
   assert.ok(/Days run on UTC; today began at \S+/.test(text(box)), "UTC said once, with the local time");
@@ -255,15 +255,15 @@ test("charts have text beside them: a table of days for screen readers, tables f
   const box = mount(fakeApi(ok(report())));
   await wait();
   const bars = box.querySelector(".st-days");
-  assert.equal(bars.children.length, 8, "seven complete days and today");
+  assert.equal(bars.children.length, 7, "six complete days and today: exactly the 7-day window");
   assert.equal(bars.getAttribute("tabindex"), "0", "the chart is one focus stop");
   const table = box.querySelector("#st-days").parentElement.querySelector(".sr table");
   assert.ok(table.querySelector("caption"), "a caption");
   const rows = [...table.querySelectorAll("tbody tr")].map(text);
-  assert.equal(rows.length, 8);
+  assert.equal(rows.length, 7);
   assert.ok(rows[0].includes("80") && rows[0].includes("50"));
-  assert.ok(rows[7].includes("estimate, final tomorrow") && rows[7].includes("40"), "today is marked in the text too");
-  assert.ok(bars.children[7].classList.contains("open") && !bars.children[0].classList.contains("open"));
+  assert.ok(rows[6].includes("estimate, final tomorrow") && rows[6].includes("40"), "today is marked in the text too");
+  assert.ok(bars.children[6].classList.contains("open") && !bars.children[0].classList.contains("open"));
   assert.ok(text(box).includes("Dashed bar: today (estimate)"), "a legend line, so today is not told by colour alone");
   for (const id of ["channel", "ref", "utm_campaign", "country", "device", "search", "feed"]) {
     const sec = box.querySelector(`#st-b-${id}`).parentElement;
@@ -286,7 +286,7 @@ test("the chart is read with the keyboard: arrows walk the days and the readout 
   press("Home");
   assert.ok(chart.children[0].classList.contains("read"));
   press("End");
-  assert.ok(chart.children[7].classList.contains("read") && !chart.children[0].classList.contains("read"));
+  assert.ok(chart.children[6].classList.contains("read") && !chart.children[0].classList.contains("read"));
   chart.children[2].dispatchEvent(new win.Event("pointerenter"));
   assert.ok(chart.children[2].classList.contains("read"), "hovering a bar reads it too");
   assert.ok(text(readout).includes("80 views"));
@@ -376,9 +376,9 @@ test("like with like: at 00:30 UTC with flat traffic the figures say no change",
     await wait();
     assert.equal(api.paths.filter((p) => !(new URLSearchParams(p.split("?")[1]).get("from") === new URLSearchParams(p.split("?")[1]).get("to"))).length, 2, "asked again, ending before the day still pending");
     const figs = [...box.querySelectorAll(".st-fig")].map(text);
-    assert.match(figs[1], /Views 700 .*No change vs the days before/, figs[1]);
-    assert.match(figs[0], /Visitors 490 .*No change/);
-    assert.ok(text(box.querySelector(".stats-page > p")).startsWith(m.query.spanLabel(day(8), day(2), "en").replace(/\s+/g, " ")), text(box.querySelector(".stats-page > p")));
+    assert.match(figs[1], /Views 500 .*No change vs the days before/, figs[1]);
+    assert.match(figs[0], /Visitors 350 .*No change/);
+    assert.ok(text(box.querySelector(".stats-page > p")).startsWith(m.query.spanLabel(day(6), day(0), "en").replace(/\s+/g, " ")), text(box.querySelector(".stats-page > p")));
     assert.ok(text(box.querySelector(".st-notes")).includes("1 day is not counted yet and left out"), "and says what was left out");
   } finally {
     Date.now = realNow;
@@ -524,7 +524,7 @@ test("the head is numbers first: only the span line sits above the figures; ever
   const kids = [...page.children].map((c) => c.className || c.tagName);
   const figs = kids.findIndex((c) => c === "SECTION");
   assert.deepEqual(kids.slice(0, figs), ["st-bar", "hint"], "range keys and one span line, then the figures");
-  assert.equal(text(page.children[1]), `${m.query.spanLabel(ymd(Date.now() - 6 * DAY), ymd(Date.now()), "en")} \u00B7 vs ${m.query.spanLabel(ymd(Date.now() - 13 * DAY), ymd(Date.now() - 7 * DAY), "en")}`.replace(/\s+/g, " "));
+  assert.equal(text(page.children[1]), `${m.query.spanLabel(ymd(Date.now() - 6 * DAY), ymd(Date.now()), "en")} \u00B7 vs ${m.query.spanLabel(ymd(Date.now() - 12 * DAY), ymd(Date.now() - 7 * DAY), "en")}`.replace(/\s+/g, " "));
   const notes = page.lastElementChild;
   assert.ok(notes.classList.contains("st-notes"), "the notes are the last block");
   assert.ok(notes.children.length >= 6 && [...notes.children].every((p) => p.tagName === "P"));
@@ -537,8 +537,8 @@ test("pending days from both answers are reported and left out of the like-with-
   Date.now = () => at;
   try {
     const d = (n) => ymd(at - n * DAY);
-    // d-1 is pending in the first read; the second read (d-8 .. d-2) finds d-8 pending too.
-    const waiting = new Set([d(1), d(8)]);
+    // d-1 is pending in the first read; the second read (d-6 .. d-2) finds d-6 pending too.
+    const waiting = new Set([d(1), d(6)]);
     const answer = (path) => {
       const q = new URLSearchParams(path.split("?")[1]);
       const from = Date.parse(q.get("from"));
@@ -553,17 +553,17 @@ test("pending days from both answers are reported and left out of the like-with-
     await wait();
     const notes = text(box.querySelector(".st-notes"));
     assert.ok(notes.includes("2 days are not counted yet and left out"), notes);
-    assert.ok(notes.includes(m.query.dayLabel(d(8), "en")) && notes.includes(m.query.dayLabel(d(1), "en")), "both days are named");
+    assert.ok(notes.includes(m.query.dayLabel(d(6), "en")) && notes.includes(m.query.dayLabel(d(1), "en")), "both days are named");
     assert.ok(notes.includes("changes are not shown"), "and the changes say they are not like with like");
-    assert.match(text(box.querySelector(".st-fig")), /Visitors 420 .*Not compared yet/, "the 6 counted days, no change claimed");
+    assert.match(text(box.querySelector(".st-fig")), /Visitors 280 .*Not compared/, "the 4 counted days, no change claimed");
     const slots = [...box.querySelector(".st-days").children].map((c) => c.className);
-    assert.equal(slots.length, 9, "d-8..d-2 (7 slots), the dropped d-1 and today");
-    assert.deepEqual([slots[0], slots[7], slots[8]], ["st-day gap", "st-day gap", "st-day open"], "d-8 and d-1 are empty hatched slots, today is open");
+    assert.equal(slots.length, 7, "exactly the window: d-6 .. d-1 and today");
+    assert.deepEqual([slots[0], slots[5], slots[6]], ["st-day gap", "st-day gap", "st-day open"], "d-6 and d-1 are empty hatched slots, today is open");
     const rows = [...box.querySelector("#st-days").parentElement.querySelectorAll(".sr tbody tr")].map(text);
-    assert.ok(rows[0].includes("not counted yet") && rows[7].includes("not counted yet") && !rows[1].includes("not counted yet"));
-    assert.ok(text(box).includes("Hatched: not counted yet"), "a legend line, so the gap is not told by colour alone");
+    assert.ok(rows[0].includes("no numbers") && rows[5].includes("no numbers") && !rows[1].includes("no numbers"));
+    assert.ok(text(box).includes("Hatched: no numbers for the day"), "a legend line, so the gap is not told by colour alone");
     box.querySelector(".st-days").dispatchEvent(new win.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
-    assert.ok(text(box.querySelector(".st-readout")).includes("not counted yet"));
+    assert.ok(text(box.querySelector(".st-readout")).includes("no numbers"));
   } finally {
     Date.now = realNow;
   }
@@ -580,7 +580,7 @@ test("a tail pending day with nothing else missing keeps the change, and the dro
       const n = (Date.parse(q.get("to")) - from) / DAY + 1;
       const rows = Array.from({ length: n }, (_, i) => ({ day: ymd(from + i * DAY), visitors: 70, views: 100, final: true }));
       const pending = q.get("to") === ymd(at - DAY) ? [ymd(at - DAY)] : [];
-      return ok(report({ from: q.get("from"), to: q.get("to"), days: rows, totals: totals({ views: 100 * (n - pending.length), visitors: 70 * (n - pending.length) }), prev_totals: totals({ views: 700, visitors: 490 }), pending_days: pending }));
+      return ok(report({ from: q.get("from"), to: q.get("to"), days: rows, totals: totals({ views: 100 * (n - pending.length), visitors: 70 * (n - pending.length) }), prev_totals: totals({ views: 100 * (n - pending.length), visitors: 70 * (n - pending.length) }), pending_days: pending }));
     };
     const box = mount(fakeApi(answer));
     await wait();
@@ -597,4 +597,72 @@ test("the percent, the signs and the note on an open day come from the locale, s
   const vi = locale("vi");
   for (const k of keys) assert.ok(k in en && k in vi, k);
   assert.equal(en["admin.stats.sign_minus"], "\u2212{n}");
+});
+
+test("a day with no record inside the range, or missing days before it, say the change is not like with like", async () => {
+  const unrecorded = ymd(Date.now() - 3 * DAY);
+  const a = mount(fakeApi(ok(report({ unrecorded_days: [unrecorded] }))));
+  await wait();
+  assert.match(text(a.querySelector(".st-fig")), /Not compared/);
+  assert.ok(text(a.querySelector(".st-notes")).includes("changes are not shown"));
+  const slots = [...a.querySelector(".st-days").children].map((c) => c.className);
+  assert.equal(slots[3], "st-day gap", "an unrecorded day is an empty slot, not a bar of 0");
+  const prev = ymd(Date.now() - 9 * DAY);
+  const b = mount(fakeApi(ok(report({ prev_unrecorded_days: [prev] }))));
+  await wait();
+  assert.match(text(b.querySelector(".st-fig")), /Not compared/, "a previous period with a lost day is not compared as if it were whole");
+  const notes = text(b.querySelector(".st-notes"));
+  assert.ok(notes.includes("1 day before the range has no numbers") && notes.includes(m.query.dayLabel(prev, "en")), notes);
+  const none = mount(fakeApi(ok(report({ prev_unrecorded_days: [prev], prev_totals: totals({ visitors: 0, views: 0, depth_views: 0, reached_100: 0, engaged_ms_median: null }) }))));
+  await wait();
+  assert.match(text(none.querySelector(".st-fig")), /Nothing from before to compare/, "with nothing before at all, that is what it says");
+});
+
+test("the window is the selected days ending today: the chart and the header agree, vi writes day/month", async () => {
+  const box = mount(fakeApi(ok(report())));
+  await wait();
+  const now = Date.now();
+  assert.equal(box.querySelector(".st-days").children.length, 7);
+  assert.ok(text(box.querySelector(".stats-page > p")).startsWith(m.query.spanLabel(ymd(now - 6 * DAY), ymd(now), "en").replace(/\s+/g, " ")));
+  assert.match(m.query.dayLabel("2026-11-28", "vi"), /^28\/11$/);
+  assert.match(m.query.spanLabel("2026-11-28", "2026-12-04", "vi"), /^28\/11\s.\s4\/12$/);
+});
+
+test("a failed refresh hides the live count instead of leaving an old one", async () => {
+  let fail = false;
+  const today = (path) => (fail ? { ok: false, error: { code: "network", status: 0 } } : ok(todayReport()));
+  const box = mount(fakeApi(ok(report()), today), { every: 30 });
+  await wait();
+  assert.equal(box.querySelector(".st-live").hidden, false);
+  fail = true;
+  await wait();
+  assert.equal(box.querySelector(".st-live").hidden, true, "no stale number");
+  fail = false;
+  await wait();
+  assert.equal(box.querySelector(".st-live").hidden, false, "and it comes back with the next good answer");
+});
+
+test("a throw while drawing shows the error state with Try again, not the skeleton for ever", async () => {
+  const realError = console.error;
+  console.error = () => undefined;
+  try {
+    const bad = report();
+    bad.days = undefined;
+    const box = mount(fakeApi(ok(bad)));
+    await wait();
+    assert.ok(box.querySelector("[role=alert] button"), text(box));
+    assert.ok(!box.querySelector(".skeleton, [class*=skel]"), "the loading rows are gone");
+  } finally {
+    console.error = realError;
+  }
+});
+
+test("a browser without Intl formatRange still gets the span", () => {
+  const real = Intl.DateTimeFormat.prototype.formatRange;
+  try {
+    Intl.DateTimeFormat.prototype.formatRange = undefined;
+    assert.equal(m.query.spanLabel("2026-11-28", "2026-12-04", "en"), "Nov 28 - Dec 4");
+  } finally {
+    Intl.DateTimeFormat.prototype.formatRange = real;
+  }
 });

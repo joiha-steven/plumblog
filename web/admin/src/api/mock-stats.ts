@@ -2,7 +2,7 @@
  * The mock's stats (`GET /api/v1/stats` and `/stats/posts/{id}`): numbers made from the day, so
  * every range has a shape, the previous period differs, and today is an estimate. `?stats=` forces
  * a state on this screen alone: `off` (plugin off), `unconnected` (read token missing), `empty` (nothing
- * counted), `quiet` (nothing in 7 and 30 days, something in 90), `approx` (sampled), `gaps` (pending and unrecorded days and a failed live read), `loading`,
+ * counted), `quiet` (nothing in 7 and 30 days, something in 90), `approx` (sampled), `gaps` (pending and unrecorded days and a failed live read), `prevgaps` (days missing before the range), `loading`,
  * `error`, `offline`. `?mock=empty|loading|error|offline` act as everywhere; `?role=writer` sees it too.
  */
 
@@ -100,7 +100,7 @@ export function statsMock(params: URLSearchParams): <T>(method: Method, path: st
     if (!r) return fail("input.invalid", 400, { field: "from" });
     const days = (at(r.to) - at(r.from)) / DAY + 1;
     const prev = { from: ymd(at(r.from) - days * DAY), to: ymd(at(r.from) - DAY) };
-    const none = flag === "empty" || mode === "empty" || (flag === "quiet" && days < 90);
+    const none = flag === "empty" || mode === "empty" || (flag === "quiet" && days < 85);
     const post = m[1] === undefined ? undefined : POSTS.find((p) => p[0] === Number(m[1]));
     if (m[1] !== undefined && !post) return fail("post.not_found", 404);
     const flags = {
@@ -108,6 +108,8 @@ export function statsMock(params: URLSearchParams): <T>(method: Method, path: st
       estimate: r.to === ymd(now),
       pending_days: flag === "gaps" ? [ymd(now - 2 * DAY), ymd(now - DAY)].filter((d) => d >= r.from && d <= r.to) : [],
       unrecorded_days: flag === "gaps" ? [r.from] : [],
+      prev_pending_days: [] as string[],
+      prev_unrecorded_days: flag === "prevgaps" ? [prev.from, ymd(at(prev.from) + DAY)] : ([] as string[]),
       error: flag === "gaps" ? "stats.sql_failed" : null,
     };
     const plugin_on = flag !== "off";

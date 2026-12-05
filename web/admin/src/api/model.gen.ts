@@ -461,6 +461,8 @@ export interface StatsReport {
   estimate: boolean;
   pending_days: string[];
   unrecorded_days: string[];
+  prev_pending_days: string[];
+  prev_unrecorded_days: string[];
   error: string | null;
 }
 export interface StatsPostRef {
@@ -484,6 +486,8 @@ export interface StatsPostReport {
   estimate: boolean;
   pending_days: string[];
   unrecorded_days: string[];
+  prev_pending_days: string[];
+  prev_unrecorded_days: string[];
   error: string | null;
 }
 export interface Invite {
@@ -934,6 +938,8 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "estimate": "boolean",
     "pending_days": "string[]",
     "unrecorded_days": "string[]",
+    "prev_pending_days": "string[]",
+    "prev_unrecorded_days": "string[]",
     "error": "string|null",
   },
   "stats_post_ref": {
@@ -957,6 +963,8 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "estimate": "boolean",
     "pending_days": "string[]",
     "unrecorded_days": "string[]",
+    "prev_pending_days": "string[]",
+    "prev_unrecorded_days": "string[]",
     "error": "string|null",
   },
   "invite": {
