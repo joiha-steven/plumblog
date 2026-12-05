@@ -266,6 +266,14 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .side { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); padding: var(--sp-12) var(--sp-16) max(var(--sp-12), env(safe-area-inset-bottom, 0px)); padding-left: max(var(--sp-16), env(safe-area-inset-left, 0px)); overflow: auto; }
 /* The mark's left edge lines up with the nav icons and the captions (one 12 px inset); the name follows it. */
 .site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
+/* The build version: the subtitle of the site name (sidebar and sign-in), quiet meta text that links to the project. The name and
+   the version are one block (.site-id), centred against the mark, so the header is no taller than the name alone was. */
+.site-id { display: grid; min-width: 0; line-height: var(--lh-tight); }
+.site-id > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ver { display: block; font: var(--type-meta); line-height: var(--lh-tight); color: var(--faint); text-decoration: none; margin-top: var(--sp-4); }
+/* A phone's tap area (44 px) without moving the text: padding out, margin back in. */
+.auth-id .ver { justify-self: start; padding: var(--sp-16) var(--sp-12); margin: calc(var(--sp-16) * -1 + var(--sp-4)) calc(var(--sp-12) * -1) calc(var(--sp-16) * -1); }
+.ver:hover { color: var(--text); text-decoration: underline; }
 .mark { position: relative; width: var(--mark-size); height: var(--mark-size); flex: none; }
 .mark::before, .mark::after { content: ""; position: absolute; inset: 0; background-color: var(--brand-plum); -webkit-mask: var(--mark-fruit) center / contain no-repeat; mask: var(--mark-fruit) center / contain no-repeat; }
 .mark::after { background-color: var(--brand-leaf); -webkit-mask-image: var(--mark-leaf); mask-image: var(--mark-leaf); }
@@ -325,8 +333,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .nav a.in-sub { --ov: transparent; background-color: var(--key); --raise: var(--sh-sel); color: var(--text); }
   .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .side { padding-inline: var(--sp-8); align-items: center; }
-  .site > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .side .side-tags, .side .side-note, .me .who { display: none; }
-  .site { padding: 0; justify-content: center; width: var(--ctl-rail); }
+  .side .site-id > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .side .side-tags, .side .side-note, .me .who { display: none; }
+  .site { padding: 0; justify-content: center; width: var(--ctl-rail); flex-direction: column; gap: 0; height: auto; }
+  .side .site-id { display: contents; }
+  .site .ver { width: var(--ctl-rail); text-align: center; margin-top: 0; }
   .nav a, .nav button, .me { width: var(--ctl-rail); height: var(--ctl-rail); justify-content: center; padding: 0; }
   .nav a svg, .me > .i { width: var(--icon-lg); height: var(--icon-lg); }
 }

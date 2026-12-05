@@ -88,6 +88,8 @@ manage_series = "Series"
 # The link to the public site (sidebar foot, account menu); the second is its accessible name and tooltip.
 view_blog = "View blog"
 view_blog_new_tab = "View blog (opens in a new tab)"
+# The version under the logo links to the project; this is its accessible name.
+version = "plumblog {version} on GitHub"
 # The first Tab stop: jumps past the sidebar.
 skip = "Skip to content"
 editor_new = "New post"
@@ -1425,6 +1427,8 @@ err_reauth = "Confirm it's you first: enter your password, or use a passkey."
 err_conflict = "This passkey is your only way into this account. Add another passkey or set a password first."
 err_origin = "Passkeys need the site address to be set in Settings first."
 err_unsupported = "This browser cannot create passkeys."
+language = "Language"
+language_hint = "The language of this admin. It applies at once and is remembered on this device."
 sessions = "Sessions"
 sessions_hint = "Lost a device or signed in somewhere you shouldn't have? This ends every other sign-in and keeps this one."
 sessions_signout = "Sign out other sessions"

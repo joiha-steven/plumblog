@@ -9,7 +9,7 @@ import { canModerate } from "./comments/logic";
 import { badge } from "./comments/pending";
 import { HREF, type Screen, inSettings } from "./router";
 import { navFilter, postsCount, sideNav } from "./sidenav";
-import { langSwitch, seg } from "./seg";
+import { seg, versionLink } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
 import { closePop, openPop } from "./ui";
 
@@ -115,7 +115,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
   const nav = h(
     "nav",
     { class: "side", "aria-label": t("admin.nav.main") },
-    h("div", { class: "site" }, h("div", { class: "mark" }), h("span", {}, site)),
+    h("div", { class: "site" }, h("div", { class: "mark" }), h("div", { class: "site-id" }, h("span", {}, site), versionLink())),
     h(
       "div",
       { class: "nav" },
@@ -230,8 +230,6 @@ function meMenu(signOut: (() => void) | undefined, more?: { screen: Screen; owne
     h("div", { class: "menu-sep" }),
     h("div", { class: "menu-head cap" }, t("admin.me.colors")),
     h("div", { class: "menu-pad" }, seg(t("admin.me.colors"), THEMES, storedTheme(), themeName, applyTheme)),
-    h("div", { class: "menu-head cap" }, t("admin.me.language")),
-    h("div", { class: "menu-pad" }, langSwitch()),
     signOut ? h("div", { class: "menu-sep" }) : null,
     signOut
       ? h("button", { class: "menu-item", type: "button", "data-act": "signout", onclick: () => (closePop(false), signOut()) }, t("admin.account.signout"))

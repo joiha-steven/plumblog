@@ -6,8 +6,9 @@
 
 import type { Api, Me } from "../api/client";
 import { h } from "../dom";
-import { t } from "../i18n";
+import { langs, t } from "../i18n";
 import { icon } from "../icons";
+import { langSwitch } from "./lang-switch";
 import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
 import { type Passkey, addPasskey, listPasskeys, removePasskey, signOut, signOutOthers } from "./flows";
 import { reauthForm } from "./reauth";
@@ -272,6 +273,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
       addBox,
     ),
     mountSessions(api, me.role === "owner"),
+    ...(langs().length > 1 ? [h("section", { class: "sec", "aria-labelledby": "acct-lang" }, h("h2", { id: "acct-lang" }, t("admin.account.language")), h("p", { class: "hint" }, t("admin.account.language_hint")), h("div", { class: "btn-row" }, langSwitch()))] : []),
     tokens,
   );
   void load();
