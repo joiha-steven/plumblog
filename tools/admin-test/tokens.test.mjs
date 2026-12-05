@@ -456,6 +456,28 @@ test("lists started early at boot are read once, not fetched again", async () =>
   assert.equal(box.querySelectorAll(".tok").length, 1);
 });
 
+test("the account page has a language section when the admin speaks several languages, and none for one", async () => {
+  const user = { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "writer" };
+  const draw = async () => {
+    const box = document.createElement("div");
+    document.body.replaceChildren(box);
+    m.mountAccount(box, user, { call: async () => ({ ok: true, value: { passkeys: [], tokens: [] } }) });
+    await settle();
+    return box.querySelector("[aria-labelledby=acct-lang]");
+  };
+  assert.equal(await draw(), null, "one language: nothing to switch");
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  try {
+    const sec = await draw();
+    assert.ok(sec, "a writer has it too");
+    assert.equal(sec.querySelector("h2").textContent, en["admin.account.language"]);
+    assert.equal(sec.querySelectorAll(".seg button").length, 2);
+    assert.equal(sec.querySelector(".seg button[aria-pressed=true]").textContent, en["admin.lang.en"]);
+  } finally {
+    m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  }
+});
+
 test("the tokens section says a password or login change revokes every token", async () => {
   const { el } = setup();
   await settle();

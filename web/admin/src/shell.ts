@@ -9,7 +9,7 @@ import { canModerate } from "./comments/logic";
 import { badge } from "./comments/pending";
 import { HREF, type Screen, inSettings } from "./router";
 import { navFilter, postsCount, sideNav } from "./sidenav";
-import { langSwitch, seg } from "./seg";
+import { seg } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
 import { closePop, openPop } from "./ui";
 
@@ -43,6 +43,9 @@ export function knownRole(): Role | undefined {
  * existing frame is kept and the new page waits hidden for `reveal`. `role` stands in for `me`
  * (the last known role) when the account check has not answered or failed.
  */
+/** The build's version ("v0.1.0"); tests build without the define. */
+const version = typeof APP_VERSION === "string" ? APP_VERSION : "dev";
+
 export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false, role: Role | undefined = undefined): HTMLElement {
   const as = me?.role ?? role;
   const owner = as !== undefined && PERMISSION_ROLES["settings.manage"].includes(as);
@@ -116,6 +119,8 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     "nav",
     { class: "side", "aria-label": t("admin.nav.main") },
     h("div", { class: "site" }, h("div", { class: "mark" }), h("span", {}, site)),
+    // The build's version, a link to the project (decision 2026-12-06-admin-version-and-language-place).
+    h("a", { class: "ver", href: "https://github.com/joiha-steven/plumblog", target: "_blank", rel: "noopener", "aria-label": t("admin.nav.version", { version }) }, version),
     h(
       "div",
       { class: "nav" },
@@ -230,8 +235,6 @@ function meMenu(signOut: (() => void) | undefined, more?: { screen: Screen; owne
     h("div", { class: "menu-sep" }),
     h("div", { class: "menu-head cap" }, t("admin.me.colors")),
     h("div", { class: "menu-pad" }, seg(t("admin.me.colors"), THEMES, storedTheme(), themeName, applyTheme)),
-    h("div", { class: "menu-head cap" }, t("admin.me.language")),
-    h("div", { class: "menu-pad" }, langSwitch()),
     signOut ? h("div", { class: "menu-sep" }) : null,
     signOut
       ? h("button", { class: "menu-item", type: "button", "data-act": "signout", onclick: () => (closePop(false), signOut()) }, t("admin.account.signout"))

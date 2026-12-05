@@ -9,7 +9,7 @@ import { h } from "../dom";
 import { TAXON_SLUG, isSlug } from "../editor/slug";
 import { icon } from "../icons";
 import { langs, t } from "../i18n";
-import { langSwitch } from "../seg";
+import { langSwitch } from "./lang-switch";
 import { limitText } from "../ui";
 import { type NewAccount, acceptInvite, params, redeemReset, setup, signIn, signInPasskey } from "./flows";
 import { safeNext } from "./next";

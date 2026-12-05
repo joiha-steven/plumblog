@@ -118,6 +118,28 @@ test("View blog opens the public site in a new tab and says so", () => {
   assert.ok(a.querySelector("svg.i"), "the external-link icon");
 });
 
+test("the version under the logo links to the project, in a new tab, with its own accessible name", () => {
+  const app = frame();
+  m.shell(app, "posts", "Site", undefined, undefined, true);
+  const a = app.querySelector(".side > .ver");
+  assert.equal(a.previousElementSibling.className, "site", "right under the logo");
+  assert.equal(a.getAttribute("href"), "https://github.com/joiha-steven/plumblog");
+  assert.equal(a.getAttribute("target"), "_blank");
+  assert.equal(a.getAttribute("rel"), "noopener");
+  assert.equal(a.getAttribute("aria-label"), "admin.nav.version");
+  assert.equal(a.textContent, "dev", "tests build without the APP_VERSION define");
+});
+
+test("the account menu has the colours but no language switch any more", async () => {
+  const app = frame();
+  m.shell(app, "posts", "Site", { id: 1, login: "a", slug: "a", display_name: "A", bio: "", role: "owner" }, () => {}, true);
+  app.querySelector(".side .me").click();
+  await sleep(0);
+  const menu = document.body.textContent;
+  assert.ok(menu.includes("admin.me.colors"));
+  assert.ok(!menu.includes("admin.me.language"));
+});
+
 test("a page title focused by script shows no ring; controls keep the focus-visible ring", () => {
   const css = readFileSync(new URL("web/admin/css/components.css", root), "utf8");
   assert.match(css, /^:is\(h1, h2\)\[tabindex="-1"\]:focus \{ outline: none; \}$/m);
