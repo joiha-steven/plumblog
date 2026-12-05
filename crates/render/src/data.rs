@@ -345,6 +345,20 @@ pub(crate) struct EntryData<'a> {
     /// The title's first letter or digit, upper-cased (quotes, punctuation, emoji and flags
     /// skipped); empty when it has none. A card without a cover shows it.
     pub initial: String,
+    /// The languages the post is written in, itself included, by code; empty unless it has a
+    /// translation. A row or a post page shows them as links (`lang_labels` in `entry.html`).
+    pub versions: Vec<LangLabel>,
+}
+
+/// One language of a post, for its label.
+#[derive(Serialize)]
+pub(crate) struct LangLabel {
+    pub lang: String,
+    /// The language's own name in the page's language, for the link's title.
+    pub name: String,
+    pub url: String,
+    /// The version this row or page shows: no link.
+    pub current: bool,
 }
 
 #[derive(Serialize)]

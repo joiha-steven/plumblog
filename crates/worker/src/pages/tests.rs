@@ -122,6 +122,10 @@ impl ReaderSource for Fixture {
         self.reads.set(self.reads.get() + 1);
         self.posts.feed_reps(main, limit).await
     }
+    async fn versions(&self, posts: &mut [StoredPost]) -> Result<()> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.versions(posts).await
+    }
     async fn feed(&self, lang: &str, limit: usize) -> Result<Vec<StoredPost>> {
         self.reads.set(self.reads.get() + 1);
         self.posts.feed(lang, limit).await

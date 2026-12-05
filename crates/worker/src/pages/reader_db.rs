@@ -595,6 +595,23 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             .collect())
     }
 
+    // 1 query (none for no posts).
+    async fn versions(&self, posts: &mut [StoredPost]) -> Result<()> {
+        let ids: Vec<PostId> = posts.iter().map(|p| p.id).collect();
+        let found = self.0.reader_versions(&ids).await?;
+        for p in posts {
+            p.translations = found
+                .iter()
+                .filter(|(id, l)| *id == p.id && !(l.lang == p.lang && l.slug == p.slug))
+                // As on the post page: a legacy translation the router answers under its
+                // prefix cannot be read, so it is no label either.
+                .filter(|(_, l)| !super::routes::is_lang_owned(&l.slug))
+                .map(|(_, l)| (l.lang.clone(), l.slug.clone()))
+                .collect();
+        }
+        Ok(())
+    }
+
     // 1 query.
     async fn feed(&self, lang: &str, limit: usize) -> Result<Vec<StoredPost>> {
         Ok(self
