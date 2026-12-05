@@ -18,6 +18,7 @@ pub const CASES: &[&str] = &[
     "d1_guard_aborts_whole_batch",
     "d1_stale_save_writes_nothing",
     "d1_stale_version_writes_nothing",
+    "d1_slug_taken_while_off_writes_nothing",
     "d1_last_owner_guard_in_batch",
     "d1_last_passkey_guard_in_batch",
     "d1_render_options_is_one_statement",
@@ -33,6 +34,7 @@ pub async fn run(name: &str, db: &D1Store) -> Option<Result<(), String>> {
         "d1_guard_aborts_whole_batch" => guard_aborts_whole_batch(db).await,
         "d1_stale_save_writes_nothing" => stale_save_writes_nothing(db).await,
         "d1_stale_version_writes_nothing" => stale_version_writes_nothing(db).await,
+        "d1_slug_taken_while_off_writes_nothing" => slug_taken_while_off_writes_nothing(db).await,
         "d1_last_owner_guard_in_batch" => last_owner_guard_in_batch(db).await,
         "d1_last_passkey_guard_in_batch" => last_passkey_guard_in_batch(db).await,
         "d1_render_options_is_one_statement" => render_options_is_one_statement(db).await,
@@ -134,11 +136,13 @@ async fn stale_save_writes_nothing(db: &D1Store) -> Result<(), String> {
         status: PostStatus::Published,
         lang: "vi".to_owned(),
         slug: "before".to_owned(),
+        kind: "post".to_owned(),
+        group: id.0,
     };
     let mut next = live_post(author, "after");
     next.id = Some(id);
     next.expected_version = Some(1);
-    let out = db.update_post(&next, id, &stale, &[]).await;
+    let out = db.update_post(&next, id, &stale, &[], false).await;
     check(
         "a stale read fires the guard",
         matches!(out, Err(Failure::Guard)),
@@ -162,6 +166,128 @@ async fn stale_save_writes_nothing(db: &D1Store) -> Result<(), String> {
 }
 
 /// Only the version tells the read apart from the row: status, lang and slug still match.
+/// Issue #304: the API checks a slug, then writes; two requests can both pass the check. These
+/// calls skip the check (as the second of two racing requests does) and must still write
+/// nothing while multilang is off: an insert, a publish, a restore and the switch to off.
+async fn slug_taken_while_off_writes_nothing(db: &D1Store) -> Result<(), String> {
+    use plumblog_model::ErrorCode;
+    let e = |e: plumblog_model::Error| e.to_string();
+    let author = owner(db, "a").await?;
+    let live_at = async |slug: &str| -> Result<i64, String> {
+        let s = db
+            .stmt(
+                "selftest_live_at",
+                "SELECT COUNT(*) AS n FROM posts WHERE slug = ? AND status = 'published'",
+                &[text(slug)],
+            )
+            .map_err(e)?;
+        db.row(s)
+            .await
+            .map_err(e)?
+            .ok_or("no count")?
+            .int()
+            .map_err(e)
+    };
+    // Multilang is unset, so off.
+    let held = db
+        .save_post_queued(live_post(author, "dup"), &[])
+        .await
+        .map_err(e)?
+        .id;
+    let mut other = live_post(author, "dup");
+    "en".clone_into(&mut other.lang);
+    let err = db.save_post_queued(other.clone(), &[]).await.err();
+    check(
+        "an insert at a taken slug is a Conflict at slug naming the holder",
+        err.as_ref()
+            .is_some_and(|x| x.code == ErrorCode::Conflict && x.field.as_deref() == Some("slug")),
+    )?;
+    check("the insert wrote nothing", live_at("dup").await? == 1)?;
+    other.status = PostStatus::Draft;
+    other.published_at = None;
+    let draft = db.save_post_queued(other.clone(), &[]).await.map_err(e)?.id;
+    check("a draft holds no address", live_at("dup").await? == 1)?;
+    other.id = Some(draft);
+    other.expected_version = Some(1);
+    other.status = PostStatus::Published;
+    other.published_at = Some(1_000);
+    check(
+        "publishing at a taken slug is a Conflict",
+        db.save_post_queued(other, &[])
+            .await
+            .err()
+            .is_some_and(|x| x.code == ErrorCode::Conflict),
+    )?;
+    check("the publish wrote nothing", live_at("dup").await? == 1)?;
+    check(
+        "the holder is untouched",
+        db.get_post(held).await.map_err(e)?.version == 1,
+    )?;
+
+    // On, the same slug in two groups is allowed; then off is refused while it stands.
+    db.put_setting("multilang", "\"by_lang\"", 1)
+        .await
+        .map_err(e)?;
+    let mut fr = live_post(author, "dup");
+    "fr".clone_into(&mut fr.lang);
+    let second = db.save_post_queued(fr, &[]).await.map_err(e)?.id;
+    check(
+        "on, a second live post at the slug lands",
+        live_at("dup").await? == 2,
+    )?;
+    let out = db.put_setting("multilang", "\"off\"", 2).await;
+    check(
+        "turning off over a shared slug is refused",
+        out.err()
+            .is_some_and(|x| x.code == ErrorCode::MultilangSlugClash),
+    )?;
+    let mode = db.get_setting("multilang").await.map_err(e)?;
+    check(
+        "the refused switch left the setting",
+        mode.as_deref() == Some("\"by_lang\""),
+    )?;
+
+    // Restoring a post to the slug of a live one while off.
+    db.trash_post(second, 3).await.map_err(e)?;
+    db.put_setting("multilang", "\"off\"", 4).await.map_err(e)?;
+    check(
+        "restoring onto a taken slug is a Conflict",
+        db.restore_post_queued(second, 5, None, &[])
+            .await
+            .err()
+            .is_some_and(|x| x.code == ErrorCode::Conflict),
+    )?;
+    check("the post stays in the trash", live_at("dup").await? == 1)?;
+    slug_clash_reads_are_bounded(db, author).await
+}
+
+/// What the guard reads: one seek per language, whatever the posts. 60 posts in three languages.
+async fn slug_clash_reads_are_bounded(db: &D1Store, author: UserId) -> Result<(), String> {
+    let e = |e: plumblog_model::Error| e.to_string();
+    for i in 0..20 {
+        for l in ["vi", "en", "fr"] {
+            let mut p = live_post(author, &format!("bulk-{i}"));
+            l.clone_into(&mut p.lang);
+            db.save_post(p).await.map_err(e)?;
+        }
+    }
+    let probe = super::SlugProbe {
+        id: 0,
+        group: 0,
+        kind: "post",
+        slug: "bulk-7",
+    };
+    let (_, read) = db.post_slug_clash(probe).await.map_err(e)?;
+    check(
+        &format!("the clash probe read {read} rows, more than {BOUND_SLUG_CLASH}"),
+        read <= BOUND_SLUG_CLASH,
+    )
+}
+
+/// Rows the one-address check reads with three languages in the site (measured 15; the
+/// setting row is one more in the guard).
+const BOUND_SLUG_CLASH: u64 = 20;
+
 async fn stale_version_writes_nothing(db: &D1Store) -> Result<(), String> {
     let e = |e: plumblog_model::Error| e.to_string();
     let author = owner(db, "a").await?;
@@ -187,13 +313,15 @@ async fn stale_version_writes_nothing(db: &D1Store) -> Result<(), String> {
         status: PostStatus::Published,
         lang: "vi".to_owned(),
         slug: "same".to_owned(),
+        kind: "post".to_owned(),
+        group: id.0,
     };
     let mut next = first;
     next.id = Some(id);
     next.expected_version = Some(1);
     "stale".clone_into(&mut next.title);
     next.tag_ids = vec![lost];
-    let out = db.update_post(&next, id, &stale, &[]).await;
+    let out = db.update_post(&next, id, &stale, &[], false).await;
     check(
         "an older version fires the guard",
         matches!(out, Err(Failure::Guard)),

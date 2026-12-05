@@ -4,11 +4,11 @@
 //! rebuild, but `frozen_diff`, which reads a frozen language whole once. Each read reports
 //! D1's `rows_read`, so the caller can log what the check cost.
 
-use plumblog_model::{ClashPost, Result};
+use plumblog_model::{ClashPost, Error, ErrorCode, Result};
 use serde_json::Value;
 
 use super::frozen_diff::{DIFF_SQL, DIRTY_DIFF_SQL, FrozenDiff};
-use super::{D1Store, Stmt, bound, map_error, storage, text};
+use super::{D1Store, Stmt, bound, guard, map_error, storage, text};
 
 /// The counters of the languages bound as a JSON array (?1), one row per language with any.
 const COUNTERS: &str = "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
@@ -88,6 +88,23 @@ const POST_SLUG_CLASH: &str = "WITH RECURSIVE langs(l) AS ( \
              WHERE o.id <> ?2 AND o.status IN ('published', 'scheduled') \
                AND o.kind IN ('post', 'page') AND NOT (o.translation_group = ?3 AND o.kind = ?4) \
              ORDER BY o.id LIMIT 1";
+
+/// The stored `multilang` is `by_lang` (as the listing triggers read it; anything else is off).
+const MULTILANG_ON: &str = "(SELECT CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') \
+               END FROM settings WHERE key = 'multilang') IS 'by_lang'";
+
+/// The 409 for a live save of `slug` that another group's post `other` already holds while off.
+/// Shared by the API's early check and the store's answer when [`D1Store::slug_free_guard`] fires.
+pub(crate) fn slug_clash_error(slug: &str, other: i64) -> Error {
+    Error::new(
+        ErrorCode::Conflict,
+        format!(
+            "slug {slug:?}: multilingual is off, so post {other} is already served at this address"
+        ),
+    )
+    .at("slug")
+    .with_number("post_id", other)
+}
 
 /// A post as it will be saved, for [`D1Store::post_slug_clash`].
 #[derive(Clone, Copy, Debug)]
@@ -264,6 +281,42 @@ impl D1Store {
             })
             .collect();
         Ok((posts, read))
+    }
+
+    /// A batch statement that aborts the batch unless multilang is on or `probe`'s live save
+    /// shares no slug with another group ([`POST_SLUG_CLASH`]). The API checks before the
+    /// write for a good answer; this is the check that cannot be raced: the batch is one
+    /// transaction, so of two saves of one slug exactly one sees the other.
+    pub(crate) fn slug_free_guard(&self, p: SlugProbe<'_>) -> Result<Stmt> {
+        let cond = format!("{MULTILANG_ON} OR NOT EXISTS ({POST_SLUG_CLASH})");
+        guard(
+            self,
+            "slug_free",
+            &cond,
+            &[text(p.slug), bound(p.id), bound(p.group), text(p.kind)],
+        )
+    }
+
+    /// Placed after a settings write in its batch: aborts it unless multilang is on in the
+    /// state the write leaves, or no two live posts share a slug ([`SLUG_CLASHES`], one pair
+    /// is enough). Closes the race with a save that goes live between the API's check and
+    /// the write; [`Self::slug_free_guard`] is the other side of it.
+    pub(crate) fn slugs_free_guard(&self) -> Result<Stmt> {
+        let cond = format!("{MULTILANG_ON} OR NOT EXISTS ({SLUG_CLASHES})");
+        guard(self, "slugs_free", &cond, &[bound(1)])
+    }
+
+    /// After [`Self::slug_free_guard`] fired: the post that holds `probe`'s slug now while
+    /// multilang is off, else `None` (the guard that fired was another one). 1 query.
+    pub(crate) async fn slug_clash_if_off(&self, p: SlugProbe<'_>) -> Result<Option<i64>> {
+        let sql = format!("SELECT c0 FROM ({POST_SLUG_CLASH}) WHERE NOT ({MULTILANG_ON})");
+        let s = self.stmt(
+            "slug_clash_if_off",
+            &sql,
+            &[text(p.slug), bound(p.id), bound(p.group), text(p.kind)],
+        )?;
+        let (rows, _) = self.read_counted(s).await?;
+        Ok(rows.first().map(|r| int_at(r, 0)))
     }
 
     /// 1 query ([`POST_SLUG_CLASH`]): the id of a listed post or page `probe` would share

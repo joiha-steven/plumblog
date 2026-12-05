@@ -1,7 +1,7 @@
-use plumblog_model::Result;
+use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 
-use super::{D1Store, Row, bump, bump_if, flag, int, opt_text, text};
+use super::{D1Store, Failure, Row, bump, bump_if, flag, int, opt_text, text};
 
 fn pair(r: &mut Row) -> Result<(String, String)> {
     Ok((r.text()?, r.text()?))
@@ -49,9 +49,23 @@ impl SettingsStore for D1Store {
              updated_at = excluded.updated_at",
             &[text(key), text(value_json), int(now)?],
         )?;
-        self.batch("put_setting", vec![up, bump(self)?])
-            .await
-            .map(drop)
+        let mut stmts = vec![up];
+        // Off serves each live post at `/<slug>`: a write that leaves multilang off (a switch
+        // to off, a new main language) may not leave two groups at one slug, even when a
+        // save went live after the API's check.
+        if matches!(key, "multilang" | "site_lang") {
+            stmts.push(self.slugs_free_guard()?);
+        }
+        stmts.push(bump(self)?);
+        match self.batch_guarded("put_setting", stmts).await {
+            Ok(_) => Ok(()),
+            Err(Failure::Guard) => Err(Error::new(
+                ErrorCode::MultilangSlugClash,
+                "a post went live at a slug another post holds while this was saved; \
+                 save again to see which",
+            )),
+            Err(Failure::Error(e)) => Err(e),
+        }
     }
 
     async fn delete_setting(&self, key: &str) -> Result<()> {
