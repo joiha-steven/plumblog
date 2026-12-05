@@ -25,22 +25,20 @@ check_mode_of() {
   echo "$mode"
 }
 
-# Reads changed paths on stdin; prints the Worker test files (names in tools/worker-test) fast
-# mode runs: a changed test file itself, and tests named after a changed file in the Worker
-# crate or the test tools (comments.rs -> comments.test.mjs, comments-*.test.mjs). A change
-# that touches a shared area with no same-named test selects nothing: the full suite in CI
-# covers it, and a risky Worker change should run scripts/check without --fast.
-check_worker_tests_for() {
-  local p base stem t
+# Reads changed paths on stdin; prints the package name of each crate with a changed file
+# (crates/<dir>/... -> the `name` in crates/<dir>/Cargo.toml), sorted, one per line. Files
+# directly under crates/ and paths elsewhere select nothing.
+check_crates_for() {
+  local p dir name
   while IFS= read -r p; do
     case "$p" in
-      tools/worker-test/*.test.mjs) [ -f "$p" ] && basename "$p" ;;
-      crates/worker/* | tools/worker-test/*)
-        base=$(basename "$p")
-        stem=${base%%.*}
-        for t in tools/worker-test/"$stem".test.mjs tools/worker-test/"$stem"-*.test.mjs; do
-          [ -f "$t" ] && basename "$t"
-        done
+      crates/*/*)
+        dir=${p#crates/}
+        dir=${dir%%/*}
+        [ -f "crates/$dir/Cargo.toml" ] || continue
+        # First `name` of the file is the [package] one (cli also has [[bin]] names after it).
+        name=$(sed -n 's/^name *= *"\(.*\)".*/\1/p' "crates/$dir/Cargo.toml" | head -1)
+        [ -n "$name" ] && echo "$name"
         ;;
     esac
   done | sort -u

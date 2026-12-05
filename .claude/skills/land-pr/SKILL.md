@@ -25,11 +25,12 @@ git worktree add -b claude/<topic> .claude/worktrees/<session>-<topic> origin/ma
 ## 2. Commit: the pre-commit hook runs the fast check
 
 `scripts/check` sets `core.hooksPath=scripts/hooks`, and `scripts/hooks/pre-commit` runs
-`scripts/check --fast`: a docs-only change skips the code steps; a code change runs everything
-except the full Worker integration suite, running only the Worker test files it touches. It prints
-`check: fast mode (full suite runs in CI)` and what it skipped. CI runs the full suite on the PR,
-so commit, push, then read CI (step 4). Run the full `scripts/check` locally only when the change
-is risky to the Worker.
+`scripts/check --fast`: the text and path rules always; on a code change also `cargo fmt`, locale
+keys when locales changed, and clippy plus tests of only the crates touched (the Worker crate:
+wasm clippy only). It prints `check: fast mode (full suite runs in CI)` and what it skipped (perf,
+wasm build and size budgets, admin build, node tests, Worker tests). CI runs the full suite on the
+PR, so commit, push, then read CI (step 4). Do not run the full `scripts/check` or the whole
+`scripts/worker-test` locally; to chase one Worker test, `scripts/worker-test --only=<file>.test.mjs`.
 
 The check takes a machine-wide lock (`/tmp/plumblog-check.lock`, `scripts/check-lock`), so parallel
 sessions queue instead of slowing each other:
