@@ -26,7 +26,7 @@ This is an alpha. The demo runs on it, but expect rough edges, and keep backups.
 | yes | One theme, `spring`, light and dark, that you can copy and change |
 | yes | Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks, cookieless stats |
 | yes | HTTP API, MCP server, `blog` command |
-| yes | Backup, database restore, export, and deploys that roll back by themselves if the new version fails |
+| yes | Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails |
 | **not yet** | Anonymity mode (coming in 0.1.x) |
 | **not yet** | Ready-made downloads: until 0.1.0 is published you build from source, below |
 | **not yet** | A second bundled theme, or a one-click installer (you need a terminal) |
