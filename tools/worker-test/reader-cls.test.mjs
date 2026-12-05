@@ -68,7 +68,11 @@ async function cold(path, width, delay) {
         if (e.hadRecentInput) continue;
         window.__cls += e.value;
         // What moved, so a failure names the element and its before/after box.
-        for (const s of e.sources) window.__moved.push(`${s.node?.nodeName}.${s.node?.className || s.node?.parentElement?.className} ${[s.previousRect, s.currentRect].map((r) => [r.x, r.y, r.width, r.height].map(Math.round)).join(" -> ")} at ${Math.round(e.startTime)} ms`);
+        const box = (r) => [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 100) / 100).join(",");
+        for (const s of e.sources) {
+          const n = s.node, el = n?.nodeType === 1 ? n : n?.parentElement;
+          window.__moved.push(`${n?.nodeName} in <${el?.tagName?.toLowerCase()} class="${el?.className}"> "${(n?.textContent || "").trim().slice(0, 24)}" ${box(s.previousRect)} -> ${box(s.currentRect)} at ${Math.round(e.startTime)} ms (value ${e.value}); fonts loaded ${[...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family + ":" + f.unicodeRange.slice(0, 8)).join(" ")}`);
+        }
       }
     }).observe({ type: "layout-shift", buffered: true });
   });
