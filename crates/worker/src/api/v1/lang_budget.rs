@@ -9,6 +9,7 @@
 //! posts or pages of different groups share a slug, in any language, or a live post has a
 //! router-owned one (off serves every version at `/<slug>` or `/<lang>/<slug>`).
 
+use plumblog_model::plan::Plan;
 use plumblog_model::{Error, ErrorCode, Result, api};
 use plumblog_store::LogStore;
 use plumblog_syslog::EventKind;
@@ -144,10 +145,10 @@ impl SaveLimits {
     }
 
     /// The write limit the refusal reports: a list change has none per save, so the most any
-    /// save may write, the Free day.
+    /// save may write, the plan's D1 day.
     #[must_use]
-    pub fn reported_rows(self) -> i64 {
-        self.rows.unwrap_or(api::D1_FREE_DAILY_ROWS)
+    pub fn reported_rows(self, plan: Plan) -> i64 {
+        self.rows.unwrap_or(plan.limits().d1_daily_rows)
     }
 }
 
@@ -323,6 +324,20 @@ pub fn floor_reads(
 /// is reserved and settled to the real rows after the request, so the diff (a read about as
 /// large as the rebuild's) would buy nothing.
 #[must_use]
+pub fn needs_diff_on(
+    plan: Plan,
+    rows: i64,
+    reads: i64,
+    limits: SaveLimits,
+    usage: &DayUsage,
+    cap: Option<i64>,
+) -> bool {
+    over_save(rows, reads, limits) || over_on(plan, rows, usage, cap).is_some()
+}
+
+/// [`needs_diff_on`] for the free plan, the numbers the unit tests are written in.
+#[cfg(test)]
+#[must_use]
 pub fn needs_diff(
     rows: i64,
     reads: i64,
@@ -330,7 +345,7 @@ pub fn needs_diff(
     usage: &DayUsage,
     cap: Option<i64>,
 ) -> bool {
-    over_save(rows, reads, limits) || over(rows, usage, cap).is_some()
+    needs_diff_on(Plan::Free, rows, reads, limits, usage, cap)
 }
 
 /// Whether one save would read or write more than `limits` ([`SaveLimits::of`]), whatever is
@@ -340,6 +355,14 @@ pub fn over_save(rows: i64, reads: i64, limits: SaveLimits) -> bool {
     reads > limits.reads || limits.rows.is_some_and(|max| rows > max)
 }
 
+/// The settings one check reads in its single query.
+const BUDGET_KEYS: [&str; 4] = [
+    SITE_LANG_KEY,
+    SITE_LANGUAGES_KEY,
+    MULTILANG_KEY,
+    api::WRITE_DAILY_ROWS_SETTING,
+];
+
 /// The limit a change passed, with its numbers.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Over {
@@ -348,15 +371,23 @@ pub struct Over {
     pub left: i64,
 }
 
-/// Which limit `rows` passes, if any: D1's Free day minus the rows the counters saw today
-/// (every caller), then the caller's own budget (`cap`; `None` for the owner's session).
+/// [`over_on`] for the free plan, the numbers the unit tests are written in.
+#[cfg(test)]
 #[must_use]
 pub fn over(rows: i64, usage: &DayUsage, cap: Option<i64>) -> Option<Over> {
-    let d1_left = (api::D1_FREE_DAILY_ROWS - usage.spent).max(0);
+    over_on(Plan::Free, rows, usage, cap)
+}
+
+/// Which limit `rows` passes, if any: the plan's D1 day minus the rows the counters saw today
+/// (every caller), then the caller's own budget (`cap`; `None` for the owner's session).
+#[must_use]
+pub fn over_on(plan: Plan, rows: i64, usage: &DayUsage, cap: Option<i64>) -> Option<Over> {
+    let day = plan.limits().d1_daily_rows;
+    let d1_left = (day - usage.spent).max(0);
     if rows > d1_left {
         return Some(Over {
             code: ErrorCode::LanguagesOverD1,
-            limit: api::D1_FREE_DAILY_ROWS,
+            limit: day,
             left: d1_left,
         });
     }
@@ -371,8 +402,8 @@ pub fn over(rows: i64, usage: &DayUsage, cap: Option<i64>) -> Option<Over> {
 
 /// The `write_daily_rows` cap as the counter reads it: the stored integer when in range, else
 /// the default (`CAP_SQL`, crates/worker/src/d1/log.rs).
-fn cap_of(stored: &[(String, String)]) -> i64 {
-    let d = daily_rows_setting();
+fn cap_of(stored: &[(String, String)], plan: Plan) -> i64 {
+    let d = daily_rows_setting(plan);
     stored
         .iter()
         .find(|(k, _)| k == d.key)
@@ -402,13 +433,7 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         return Ok(());
     }
     let rid = ctx.request_id.as_str();
-    let keys = [
-        SITE_LANG_KEY,
-        SITE_LANGUAGES_KEY,
-        MULTILANG_KEY,
-        api::WRITE_DAILY_ROWS_SETTING,
-    ];
-    let (stored, mut read) = ctx.store.budget_settings(&keys).await?;
+    let (stored, mut read) = ctx.store.budget_settings(&BUDGET_KEYS).await?;
     let langs: Vec<(String, String)> = stored
         .iter()
         .filter(|(k, _)| k != api::WRITE_DAILY_ROWS_SETTING)
@@ -439,7 +464,8 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
     let day = ctx.now.div_euclid(DAY_MS);
     let (usage, r) = ctx.store.day_usage(&caller, day).await?;
     read += r;
-    let cap = (!day_exempt(p)).then(|| cap_of(&stored));
+    let plan = ctx.plan().await;
+    let cap = (!day_exempt(p)).then(|| cap_of(&stored, plan));
     let (rows, reads, diffs, r) = estimates(ctx, &ch, (&reference, &counters), &usage, cap).await?;
     read += r;
     let summary = format!(
@@ -459,7 +485,7 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
             save_refused(ctx, p, (&caller, key, &summary), (rows, reads), limits, &ch).await,
         );
     }
-    let mut refused = over(rows, &usage, cap);
+    let mut refused = over_on(plan, rows, &usage, cap);
     if refused.is_none()
         && let (Some(cap), Some(_)) = (cap, usage.caller)
         && !ctx.store.reserve_day_rows(&caller, day, rows, cap).await?
@@ -539,7 +565,9 @@ async fn estimates(
     let (mut diffs, mut read) = read_diffs(ctx, ch, counters, true).await?;
     let rows = estimate(ch, reference, counters, &diffs);
     let reads = estimate_reads(ch, reference, counters, &diffs);
-    if untracked_added(ch, counters).is_empty() || !needs_diff(rows, reads, limits, usage, cap) {
+    if untracked_added(ch, counters).is_empty()
+        || !needs_diff_on(ctx.plan().await, rows, reads, limits, usage, cap)
+    {
         return Ok((rows, reads, diffs, read));
     }
     let (full, r) = read_diffs(ctx, ch, counters, false).await?;
@@ -713,24 +741,24 @@ async fn save_refused(
         left: limits.reads,
     };
     log(ctx, p, caller, &o, reads, ch).await;
-    over_save_error(key, (rows, reads), limits)
+    over_save_error(key, (rows, reads), limits, ctx.plan().await)
 }
 
 /// The `LanguagesOverSave` error of a change estimated at `rows` written and `reads` read.
-fn over_save_error(key: &str, (rows, reads): (i64, i64), limits: SaveLimits) -> Error {
+fn over_save_error(key: &str, (rows, reads): (i64, i64), limits: SaveLimits, plan: Plan) -> Error {
     Error::new(
         ErrorCode::LanguagesOverSave,
         format!(
             "{key}: the listing rebuild reads about {reads} and writes about {rows} D1 rows, more \
              than one save may ({} reads, {} rows)",
             limits.reads,
-            limits.reported_rows()
+            limits.reported_rows(plan)
         ),
     )
     .with_number("estimated_reads", reads)
     .with_number("limit_reads", limits.reads)
     .with_number("estimated_rows", rows)
-    .with_number("limit_rows", limits.reported_rows())
+    .with_number("limit_rows", limits.reported_rows(plan))
 }
 
 /// One `api.limit_refused` entry with the numbers, at most once a minute per caller (like
@@ -1239,7 +1267,7 @@ mod tests {
             assert!(!needs_diff(rows, reads, limits, &fresh, None));
             // The day still holds it.
             let late = DayUsage {
-                spent: api::D1_FREE_DAILY_ROWS - rows + 1,
+                spent: Plan::Free.limits().d1_daily_rows - rows + 1,
                 caller: None,
             };
             assert_eq!(
@@ -1257,7 +1285,12 @@ mod tests {
             !over_save(i64::MAX, 1, SaveLimits::LIST),
             "no per-save write cap"
         );
-        let e = over_save_error("site_languages", (1, 1_000_001), SaveLimits::LIST);
+        let e = over_save_error(
+            "site_languages",
+            (1, 1_000_001),
+            SaveLimits::LIST,
+            Plan::Free,
+        );
         assert_eq!(
             e.numbers,
             vec![
@@ -1310,7 +1343,7 @@ mod tests {
             None,
             "the day alone would allow it"
         );
-        let e = over_save_error("multilang", (rows, reads), limits);
+        let e = over_save_error("multilang", (rows, reads), limits, Plan::Free);
         assert_eq!(e.code.as_str(), "settings.languages_over_save");
         assert_eq!(
             e.numbers,
@@ -1352,11 +1385,24 @@ mod tests {
 
     #[test]
     fn the_cap_reads_like_the_counter() {
-        let d = api::DEFAULT_WRITE_DAILY_ROWS;
-        assert_eq!(cap_of(&[]), d);
-        assert_eq!(cap_of(&rows(&[("write_daily_rows", "500")])), 500);
-        assert_eq!(cap_of(&rows(&[("write_daily_rows", "\"500\"")])), d);
-        assert_eq!(cap_of(&rows(&[("write_daily_rows", "-1")])), d);
-        assert_eq!(cap_of(&rows(&[("write_daily_rows", " 500")])), d);
+        let d = Plan::Free.limits().write_daily_rows;
+        assert_eq!(cap_of(&[], Plan::Free), d);
+        assert_eq!(
+            cap_of(&[], Plan::Paid),
+            Plan::Paid.limits().write_daily_rows
+        );
+        assert_eq!(
+            cap_of(&rows(&[("write_daily_rows", "500")]), Plan::Free),
+            500
+        );
+        assert_eq!(
+            cap_of(&rows(&[("write_daily_rows", "\"500\"")]), Plan::Free),
+            d
+        );
+        assert_eq!(cap_of(&rows(&[("write_daily_rows", "-1")]), Plan::Free), d);
+        assert_eq!(
+            cap_of(&rows(&[("write_daily_rows", " 500")]), Plan::Free),
+            d
+        );
     }
 }

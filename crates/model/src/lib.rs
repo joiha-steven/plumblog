@@ -5,6 +5,7 @@ use std::fmt;
 pub mod api;
 pub mod image;
 pub mod image_strip;
+pub mod plan;
 pub mod shape;
 pub mod site_image;
 pub mod sizes;
@@ -156,7 +157,7 @@ stable_codes! {
         // `estimated_rows`, `limit_rows`, `left_rows` and `resets_at`.
         LanguagesOverBudget => "settings.languages_over_budget",
         // A site-language change would write more D1 rows than the Free plan's day has left
-        // (`api::D1_FREE_DAILY_ROWS` minus what the write counters saw today): nothing was
+        // (`plan::Limits::d1_daily_rows` minus what the write counters saw today): nothing was
         // saved. Same numbers; `resets_at` only when the change fits in one day at all.
         LanguagesOverD1 => "settings.languages_over_d1",
         // A site-language change would read or write more D1 rows in its one settings
@@ -165,7 +166,7 @@ stable_codes! {
         // for a `multilang` flip): nothing was saved, and waiting does not help; adding
         // the languages back one at a time does. The error carries `estimated_reads`,
         // `limit_reads`, `estimated_rows` and `limit_rows` (for a list change, which has no
-        // per-save write cap, the Free day: `api::D1_FREE_DAILY_ROWS`).
+        // per-save write cap, the Free day: `plan::Limits::d1_daily_rows`).
         LanguagesOverSave => "settings.languages_over_save",
         // A `multilang` value other than the JSON string "off" or "by_lang" (`api::Multilang`).
         MultilangInvalid => "settings.multilang_invalid",

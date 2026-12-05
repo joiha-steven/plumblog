@@ -407,6 +407,12 @@ status_attached = "attached"
 status_written = "written ({keys})"
 status_unchanged = "unchanged"
 
+[cli.plan]
+detected = "Cloudflare plan: {plan}, read from your account"
+kept_manual = "Cloudflare plan: {detected}, read from your account. The site stays on {plan}, as set in the admin"
+failed = "Warning: could not read your Cloudflare plan ({error}). The site keeps its current plan: {plan}. Give the token the Account | Billing | Read permission and run this again, or choose the plan in the admin under Settings."
+store_failed = "Warning: could not save the Cloudflare plan ({error}). The site keeps its current plan: {plan}."
+
 [cli.deploy]
 about = "Deploy this folder's blog: back up the database, apply new migrations, upload the Worker and static files, switch to the new version, check the site, and roll back by itself if the check fails"
 export_help = "Also export the database to backups/ (always done when migrations are pending)"
@@ -690,6 +696,7 @@ not_usable = "These arguments cannot be used: {arg}."
 hint = "Run `blog --help` to see what is allowed."
 
 [cli.call]
+subscriptions_list = "read which Workers plan the account is on"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "verify the token"
 account_token_verify = "verify an account-owned token"

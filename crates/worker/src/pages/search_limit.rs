@@ -1,4 +1,4 @@
-//! The per-address limit on searches wasm answers (`plumblog_model::api::SEARCH_LIMIT`,
+//! The per-address limit on searches wasm answers (`plumblog_model::api::RateLimit::search`,
 //! docs/ARCHITECTURE.md, Rate limits). entry.mjs answers cache hits before wasm, so only
 //! misses count. Every miss is counted; one over the limit is still answered when it carries
 //! a session or API token that validates (checked only then, so a request under the limit
@@ -7,7 +7,17 @@
 //! line with the request id, never the address.
 
 use plumblog_auth::ratelimit::ip_key;
-use plumblog_model::api::SEARCH_LIMIT;
+use plumblog_model::api::RateLimit;
+use plumblog_model::plan::Plan;
+
+/// The search binding. A reader's search never reads the plan from D1: the binding's numbers
+/// were declared at deploy for the site's plan, and the period is the same on every plan
+/// (`plumblog_model::plan` tests), so the free plan's row names it.
+const SEARCH: RateLimit = RateLimit {
+    binding: plumblog_model::api::SEARCH_LIMIT_BINDING,
+    limit: Plan::Free.limits().search_rate.limit,
+    period: Plan::Free.limits().search_rate.period,
+};
 use plumblog_model::{ErrorCode, RequestId};
 
 use worker::{Env, Headers, Request, Response, Result};
@@ -55,7 +65,7 @@ pub async fn refused(req: &Request, env: &Env, path: &str) -> Result<Option<Resp
             return Ok(None);
         }
     };
-    if limits::allows(env, SEARCH_LIMIT, &limits::search_key(&hash), rid).await {
+    if limits::allows(env, SEARCH, &limits::search_key(&hash), rid).await {
         return Ok(None);
     }
     if (headers.has("cookie")? || headers.has("authorization")?)
@@ -75,7 +85,7 @@ pub async fn refused(req: &Request, env: &Env, path: &str) -> Result<Option<Resp
     let h = Headers::new();
     h.set("content-type", "text/plain; charset=utf-8")?;
     h.set("cache-control", "no-store")?;
-    h.set("retry-after", &SEARCH_LIMIT.period.to_string())?;
+    h.set("retry-after", &SEARCH.period.to_string())?;
     h.set("content-language", &lang)?;
     let body = core_text(&lang, keys::SEARCH_RATE_LIMITED);
     Ok(Some(Response::ok(body)?.with_status(429).with_headers(h)))
@@ -102,6 +112,7 @@ async fn signed_in(req: &Request, env: &Env, crypto: WebCrypto, id: &RequestId) 
         request_origin: String::new(),
         device: None,
         write_day: std::cell::RefCell::default(),
+        plan: std::cell::Cell::default(),
     };
     match resolve_read_only(&ctx, req).await {
         Ok(Principal::Anonymous { .. }) => false,

@@ -389,6 +389,12 @@ status_attached = "đã gắn"
 status_written = "đã ghi ({keys})"
 status_unchanged = "không đổi"
 
+[cli.plan]
+detected = "Gói Cloudflare: {plan}, đọc từ tài khoản của bạn"
+kept_manual = "Gói Cloudflare: {detected}, đọc từ tài khoản của bạn. Trang vẫn dùng gói {plan}, như bạn đã chọn trong trang quản trị"
+failed = "Cảnh báo: không đọc được gói Cloudflare của bạn ({error}). Trang giữ gói hiện tại: {plan}. Hãy cho token quyền Account | Billing | Read rồi chạy lại, hoặc chọn gói trong trang quản trị, mục Cài đặt."
+store_failed = "Cảnh báo: không lưu được gói Cloudflare ({error}). Trang giữ gói hiện tại: {plan}."
+
 [cli.deploy]
 about = "Đưa blog của thư mục này lên mạng: sao lưu cơ sở dữ liệu, chạy các bản cập nhật cơ sở dữ liệu mới, tải Worker và các file tĩnh lên, chuyển sang phiên bản mới, kiểm tra trang, và tự quay lại nếu kiểm tra không đạt"
 export_help = "Xuất thêm cơ sở dữ liệu ra backups/ (luôn làm khi có bản cập nhật cơ sở dữ liệu chưa chạy)"
@@ -669,6 +675,7 @@ not_usable = "Không dùng được các tham số này: {arg}."
 hint = "Chạy `blog --help` để xem những gì được phép."
 
 [cli.call]
+subscriptions_list = "đọc xem tài khoản đang dùng gói Workers nào"
 user_token_verify = "kiểm tra token"
 account_token_verify = "kiểm tra token của tài khoản"
 accounts_list = "liệt kê các tài khoản mà token thấy được"

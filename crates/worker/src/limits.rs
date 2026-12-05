@@ -1,4 +1,4 @@
-//! Calls to the Workers Rate Limiting bindings (`plumblog_model::api::RATE_LIMITS`,
+//! Calls to the Workers Rate Limiting bindings (`plumblog_model::api::RateLimit`,
 //! docs/ARCHITECTURE.md, Rate limits). Through `js_sys::Reflect` rather than
 //! `Env::rate_limiter`, whose constructor-name check would turn a runtime that names the class
 //! differently into "missing". Every failure allows the call: a missing binding (an older
@@ -7,7 +7,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use plumblog_model::api::{RateLimit, SEARCH_LIMIT, WRITE_LIMIT};
+use plumblog_model::api::{RateLimit, SEARCH_LIMIT_BINDING, WRITE_LIMIT_BINDING};
 use worker::Env;
 use worker::js_sys::{Function, Object, Promise, Reflect};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -18,9 +18,9 @@ static WRITE_WARNED: AtomicBool = AtomicBool::new(false);
 static OTHER_WARNED: AtomicBool = AtomicBool::new(false);
 
 fn warned(limit: RateLimit) -> &'static AtomicBool {
-    if limit == SEARCH_LIMIT {
+    if limit.binding == SEARCH_LIMIT_BINDING {
         &SEARCH_WARNED
-    } else if limit == WRITE_LIMIT {
+    } else if limit.binding == WRITE_LIMIT_BINDING {
         &WRITE_WARNED
     } else {
         &OTHER_WARNED
