@@ -234,8 +234,10 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
       (e: unknown) => ({ e }),
     );
     // The one list of zones the Worker accepts: a zone it lacks can never be picked and refused.
-    const zones = api.call<{ timezones: string[]; resolved: string | null }>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(browserZone())}`);
-    void Promise.all([getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings"), parts, zones]).then(([r, p, z]) => {
+    // The browser's zone is not sent with it: anonymity mode must not hand it to the server.
+    type Zones = { timezones: string[]; resolved: string | null };
+    const zones = api.call<Zones>("GET", "/api/v1/timezones");
+    void Promise.all([getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings"), parts, zones]).then(async ([r, p, z]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
@@ -244,7 +246,15 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
         content.replaceChildren(chunkFailed("settings images", p.e, load, offline));
         return;
       }
-      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), z.ok && Array.isArray(z.value?.timezones) ? { names: z.value.timezones, here: typeof z.value.resolved === "string" && z.value.timezones.includes(z.value.resolved) ? z.value.resolved : undefined } : { names: [], here: undefined }));
+      const names = z.ok && Array.isArray(z.value?.timezones) ? z.value.timezones : [];
+      const mine = browserZone();
+      let here = names.includes(mine) ? mine : undefined;
+      // An alias ("Asia/Saigon") needs the Worker to name its zone: asked only while the mode is off.
+      if (!here && names.length > 0 && r.value.settings?.["anonymity"] !== true) {
+        const a = await api.call<Zones>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(mine)}`);
+        if (a.ok && typeof a.value?.resolved === "string" && names.includes(a.value.resolved)) here = a.value.resolved;
+      }
+      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), { names, here }));
     });
   };
   load();
@@ -510,8 +520,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const comments = commentsSw.box;
   const commentsField = commentsSw.field;
 
-  // Anonymity mode: its own block after Language; the owner's switch, asked about in both directions.
-  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), "true", "false");
+  // Anonymity mode: its own block after Language. Not a pending edit like the others: flipping it asks at once, the
+  // switch keeps the saved mode meanwhile, and only "Turn on" / "Turn off" saves it, alone (askAnon below).
+  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), "true", "false", () => askAnon());
 
   // Multiple languages: off lists every post once in the main language; on, each language has its own pages.
   const hintFor = (): string => cur.multilang === BY_LANG ? t("admin.settings.multilang_on_hint") : t("admin.settings.multilang_off_hint");
@@ -640,8 +651,67 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       { onClose: () => (asking = false) },
     );
   };
-  // The question is about the form as it was: any further edit withdraws it.
-  for (const ev of ["input", "change"]) form.addEventListener(ev, () => closeAsk(false));
+  // The question is about the form as it was: any further edit withdraws it (the anonymity switch opens its own).
+  for (const ev of ["input", "change"]) form.addEventListener(ev, (e) => e.target !== anon.box && closeAsk(false));
+
+  /** The anonymity switch was flipped: put it back to the saved mode and ask; nothing is pending until the answer. */
+  const askAnon = (): void => {
+    const want = anon.box.checked;
+    anon.box.checked = base.anonymity === "true";
+    cur.anonymity = base.anonymity;
+    closeAsk(false);
+    const q = want
+      ? { title: t("admin.settings.anonymity_title"), text: t("admin.settings.anonymity_text"), yes: t("admin.settings.anonymity_yes") }
+      : { title: t("admin.settings.anonymity_off_title"), text: t("admin.settings.anonymity_off_text"), yes: t("admin.settings.anonymity_off_yes") };
+    // Turning on deletes for good: the danger style, as for removing a passkey.
+    const go = h("button", { class: want ? "btn danger" : "btn primary", type: "button" }, q.yes);
+    go.addEventListener("click", () => {
+      closeAsk(false);
+      void saveAnon(want);
+    });
+    asking = true;
+    openPop(
+      save,
+      h(
+        "div",
+        { class: "confirm" },
+        h("div", { class: "confirm-q" }, h("strong", {}, q.title), h("p", { class: "hint" }, q.text)),
+        h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
+      ),
+      q.title,
+      { onClose: () => (asking = false) },
+    );
+  };
+
+  /** Saves the anonymity switch alone; other unsaved edits stay as they are. */
+  const saveAnon = async (want: boolean): Promise<void> => {
+    saving = true;
+    status.className = "hint";
+    status.textContent = t("admin.settings.saving");
+    refresh();
+    const r = await api.call<undefined>("PUT", "/api/v1/settings/anonymity", { value: want }, true);
+    let on = r.ok ? want : base.anonymity === "true";
+    // The server saves the switch before it clears the old data, so a failed or lost answer may still mean on: ask it.
+    if (!r.ok && want && (r.error.status === 0 || r.error.status >= 500)) {
+      const again = await api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings");
+      if (again.ok && again.value.settings?.["anonymity"] === true) on = true;
+    }
+    saving = false;
+    cur.anonymity = base.anonymity = on ? "true" : "false";
+    anon.box.checked = on;
+    if (on) {
+      // The server deleted the zone: the field is empty and locked, and this admin follows the browser's zone.
+      cur.site_timezone = base.site_timezone = "";
+      tz.value = "";
+      setSiteZone("");
+    }
+    showTzNote();
+    setError("anonymity", r.ok ? undefined : want && on ? t("admin.settings.err_anonymity_unfinished") : explain(r.error, false, "anonymity"));
+    status.className = "hint";
+    status.textContent = r.ok && dirty().length === 0 ? t("admin.settings.saved") : "";
+    refresh();
+    if (!r.ok) anon.box.focus();
+  };
 
   const submit = async (confirmed = false): Promise<void> => {
     const todo = dirty();
@@ -670,23 +740,17 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       return;
     }
     if (todo.includes("multilang") && cur.multilang === OFF && !confirmed) return confirmOff();
-    if (todo.includes("anonymity") && !confirmed) {
-      const on = cur.anonymity === "true";
-      return confirmOff(on ? { title: t("admin.settings.anonymity_title"), text: t("admin.settings.anonymity_text"), yes: t("admin.settings.anonymity_yes") } : { title: t("admin.settings.anonymity_off_title"), text: t("admin.settings.anonymity_off_text"), yes: t("admin.settings.anonymity_off_yes") });
-    }
-    const anonNow = todo.includes("anonymity") && cur.anonymity === "true";
     saving = true;
     status.className = "hint";
     status.textContent = t("admin.settings.saving");
     refresh();
     let firstBad: Key | undefined;
     let drawn = false;
-    // Switching on deletes the zone itself: writing it first would only race that.
-    for (const key of anonNow ? todo.filter((k) => k !== "site_timezone") : todo) {
+    for (const key of todo) {
       const path = `/api/v1/settings/${key}`;
       const v = cur[key].trim();
       const r =
-        key === "site_comments" || key === "anonymity"
+        key === "site_comments"
           ? await api.call<undefined>("PUT", path, { value: v === "true" }, true)
           : key === "site_languages" && v !== ""
             ? await api.call<undefined>("PUT", path, { value: v.split(",") }, true)
@@ -699,24 +763,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
           setSiteZone(cur[key]);
           showTzNote();
         }
-        if (key === "anonymity") {
-          if (anonNow) {
-            // The server deleted the zone: the field is empty and locked, and this admin follows the browser's zone.
-            cur.site_timezone = base.site_timezone = "";
-            tz.value = "";
-            setSiteZone("");
-          }
-          showTzNote();
-        }
         drawn ||= key === "site_title" || key === "site_icon";
       } else {
         setError(key, explain(r.error, key === "site_icon" || key === "site_image", key), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
         firstBad ??= key;
-        // Nothing changed on the server: the switch shows the saved mode again, not the refused one.
-        if (key === "anonymity") {
-          cur.anonymity = base.anonymity;
-          anon.box.checked = base.anonymity === "true";
-        }
         // Another session switched the mode on: the server has no zone and refuses one, so the form shows that state.
         if (key === "site_timezone" && r.error.code === "settings.anonymity_on") {
           cur.anonymity = base.anonymity = "true";

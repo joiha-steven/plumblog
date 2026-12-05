@@ -134,4 +134,6 @@ test("adding a passkey shows no name field while anonymity mode is on", async ()
   assert.equal(box.querySelector("#pk-name"), null);
   assert.ok(box.querySelector("form"), "the form itself is there, with its confirm");
   assert.equal(box.querySelector(".acct-panel button[type=submit]").textContent, "Add passkey");
+  // As with the name field while off, the first field the panel shows has the focus.
+  assert.equal(document.activeElement, box.querySelector(".acct-panel input"), "the first field has the focus");
 });

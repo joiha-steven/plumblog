@@ -240,7 +240,8 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
     });
     addBtn.setAttribute("aria-expanded", "true");
     addBox.replaceChildren(form);
-    if (hide) return;
+    // The first field has the focus: the name while off, the confirm's own field while on.
+    if (hide) return form.querySelector<HTMLInputElement>("input")?.focus();
     name.input.focus();
     name.input.select();
   }
