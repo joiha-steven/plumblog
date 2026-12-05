@@ -9,6 +9,8 @@ import type { ToastOptions } from "./ui";
 /** The one polite live region, made as this part loads (before any toast is shown) and never removed: a region that is new in the page is often missed by screen readers. */
 const liveRegion = (): HTMLElement => document.getElementById("live") ?? document.body.appendChild(h("div", { id: "live", class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" }));
 liveRegion();
+/** When the region was made: the first text waits until it has existed for a frame and ~100 ms (a region inserted together with its text is often skipped). */
+const bornAt = Date.now();
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let announce: ReturnType<typeof setTimeout> | undefined;
@@ -113,7 +115,7 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
   const live = liveRegion();
   live.textContent = "";
   clearTimeout(announce);
-  announce = setTimeout(() => (live.textContent = said), 50);
+  announce = setTimeout(() => (live.textContent = said), Math.max(50, 120 - (Date.now() - bornAt)));
 }
 
 /** The screen's own name for headers and the browser tab. */
