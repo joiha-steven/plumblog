@@ -1069,6 +1069,29 @@ test("turning on refused as too big says so plainly, and the switch shows the sa
   assert.match(bad.$("#set-multilang-err").textContent, /^Choose one of the two choices/);
 });
 
+test("turning off refused for the day's writes says Still on, in the switch's own spot, and the switch stays on", async () => {
+  const resets_at = Date.UTC(2026, 11, 2);
+  const time = new Date(resets_at).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+  const refuse = async (fail) => {
+    const s = await mount({ settings: BY_LANG, fail: { multilang: { status: 429, ...fail } } });
+    setChecked(s.$("#set-multilang"), false);
+    await s.submit();
+    popup().querySelectorAll(".btn-row button")[1].click();
+    await tick();
+    assert.equal(s.$("#set-multilang").checked, true, "the switch shows what is saved: on");
+    assert.equal(s.$("#set-multilang-err").hidden, false, "the message sits under the switch");
+    assert.equal(s.$("#set-site_lang-err")?.hidden ?? true, true, "not under the main language");
+    return s.$("#set-multilang-err").textContent;
+  };
+  assert.equal(
+    await refuse({ code: "settings.languages_over_d1", estimated_rows: 14000, limit_rows: 100000, left_rows: 4000, resets_at }),
+    `Still on: nothing changed. Turning this off rebuilds your post lists, about 14,000 database writes, and Cloudflare's free plan has about 4,000 of its 100,000 daily writes left. Try again after ${time} (00:00 UTC).`,
+  );
+  assert.match(await refuse({ code: "settings.languages_over_d1", estimated_rows: 120000, limit_rows: 100000, left_rows: 100000 }), /^Still on: nothing changed\. Turning this off rebuilds your post lists, about 120,000 database writes, more than the 100,000 .* Workers Paid plan first\.$/);
+  assert.match(await refuse({ code: "settings.languages_over_budget", estimated_rows: 6000, limit_rows: 25000, left_rows: 500, resets_at }), /^Still on: nothing changed\. .* about 6,000 database writes, and this token or account has 500 of its 25,000 left today\./);
+  assert.equal(await refuse({ code: "settings.languages_over_save", estimated_reads: 2400000, limit_reads: 2000000, estimated_rows: 30000, limit_rows: 40000 }), "Still on: nothing changed. The site has too many posts to switch off in one save. If you need it off, ask for help in the plumblog issues.");
+});
+
 test("offline or without permission the language controls are off, and the section reads the same", async () => {
   let s = await mount({ settings: BY_LANG, offline: true });
   assert.equal(s.$("#set-multilang").disabled, true);
