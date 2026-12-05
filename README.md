@@ -4,7 +4,7 @@
 
 I've run WordPress blogs for more than ten years, several at a time, and somewhere along the way I started spending more evenings on servers than on writing. A plugin update would break the theme, then a PHP update would break the plugin. I never stopped worrying that someone would get in. So I built plumblog.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.webp"><img src=".github/readme/hero-light.webp" alt="The demo blog, Marrow &amp; Quill, in a desktop browser and on a phone: a list of posts in English and Chinese, with language labels on a translated post." width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.webp"><img src=".github/readme/hero-light.webp" alt="The demo blog, Marrow &amp; Quill: its front page in a desktop browser, with posts in English and Chinese and language labels, and a post on a phone." width="100%"></picture>
 
 plumblog runs your whole blog on Cloudflare, in your own account. There's no other server and no other service.
 
