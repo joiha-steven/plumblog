@@ -15,7 +15,7 @@ plan. Nothing else keeps such a number.
 | D1 rows read a day | 5,000,000 | 800,000,000 |
 | `write_daily_rows` default (a quarter of the day) | 25,000 | 400,000 |
 | `upload_daily_bytes` default | 2 GiB | 20 GiB |
-| Largest original / resized size | 20 / 8 MiB | 50 / 16 MiB |
+| Largest original / resized size | 20 / 8 MiB | 20 / 8 MiB |
 | Subrequests per invocation | 50 | 1,000 |
 | Newest posts pre-rendered | 3 | 12 |
 | Searches per client per 60 s | 30 | 60 |
@@ -54,6 +54,16 @@ Only an owner session may set `cloudflare_plan` (it raises limits, like `write_d
 What stays the same on every plan, because a statement's time and not the plan bounds it: the
 per-save read and write caps of a language change and of a `multilang` flip
 (`LANGUAGE_CHANGE_MAX_READS`, `MULTILANG_FLIP_MAX_*`).
+
+Upload size is in the table but equal on both plans. A first draft gave paid 50 MiB; it was held
+back because an upload holds about three copies of the body (the request body, the scrubbed copy,
+R2's input) in an isolate of 128 MB that a paid plan does not enlarge: 3 x 50 MiB is over it. A
+local probe (`wrangler dev`, plan paid, a JPEG with EXIF GPS padded to 48 MiB) uploaded cleanly
+with no memory error in the log, but local workerd does not enforce the 128 MB limit, so that
+proves nothing; its peak process memory grew 30 MB for 2 MiB, 168 MB for 20 MiB and 208 MB for
+48 MiB (peaks include memory the runtime keeps after a run). The cap can be raised in the table
+once a throwaway Cloudflare site (skill `throwaway-site`) shows a real 128 MB isolate surviving
+the larger upload.
 
 Route tables keep the largest body cap any plan takes, since they are fixed before the plan is
 known; the Worker narrows media routes to the plan before it reads the body. The API reference and

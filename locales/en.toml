@@ -410,7 +410,10 @@ status_unchanged = "unchanged"
 [cli.plan]
 detected = "Cloudflare plan: {plan}, read from your account"
 kept_manual = "Cloudflare plan: {detected}, read from your account. The site stays on {plan}, as set in the admin"
-unknown = "Cloudflare plan: could not be detected ({reason}). The site uses the {plan} limits. Choose the plan in the admin under Settings, or add the optional Account | Billing | Read permission to the token and run this again so blog can tell."
+unknown = "Cloudflare plan: could not be detected ({reason}). The site uses the {plan} limits. To choose the plan yourself, send PUT /api/v1/settings/cloudflare_plan with {\"value\": \"paid\"} (or \"free\") from the owner's signed-in browser session, or add the optional Account | Billing | Read permission to the token and run this again so blog can tell."
+reason_none = "no known Workers subscription"
+reason_billing = "the token cannot read billing"
+limiter = "Rate limiter set for the {plan} plan. It keeps these numbers until the next `blog deploy`, so a plan change later takes effect for the limiter after that deploy."
 seen_ids = "Subscriptions seen but not recognised (rate plan ids): {ids}"
 store_failed = "Warning: could not save the Cloudflare plan ({error}). The site keeps its current plan: {plan}."
 

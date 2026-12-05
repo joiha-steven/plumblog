@@ -28,10 +28,11 @@ pub const KEY_VAR: &str = "WEBHOOK_KEY";
 /// Subject of the `job.run` entry for scheduled publishing.
 pub const PUBLISH_JOB: &str = "posts.publish_due";
 
-/// Free plan: 50 subrequests per invocation. Counted conservatively as if every D1 call
+/// Free plan: 50 subrequests per invocation (`plumblog_model::plan::FREE`; the cron's hand-counted
+/// budgets are sized for it, and a paid site's prerender adds its larger cap on top). Counted conservatively as if every D1 call
 /// counts like a `fetch` (Cloudflare documents `fetch` and cache calls; D1 is not clearly
 /// separate), so a run cannot fail half-way on the cap and resend after the lease.
-pub const SUBREQUESTS: u32 = 50;
+pub const SUBREQUESTS: u32 = plumblog_model::plan::FREE.subrequests;
 /// A delivery run's own calls before sending: claim, list webhooks.
 pub const DELIVERY_FIXED: u32 = 2;
 /// Per delivery: the `fetch`, `finish_attempt`, and its `webhook.delivery` log entry.

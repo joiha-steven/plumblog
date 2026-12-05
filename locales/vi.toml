@@ -392,7 +392,10 @@ status_unchanged = "không đổi"
 [cli.plan]
 detected = "Gói Cloudflare: {plan}, đọc từ tài khoản của bạn"
 kept_manual = "Gói Cloudflare: {detected}, đọc từ tài khoản của bạn. Trang vẫn dùng gói {plan}, như bạn đã chọn trong trang quản trị"
-unknown = "Gói Cloudflare: không nhận ra được ({reason}). Trang dùng giới hạn của gói {plan}. Hãy chọn gói trong trang quản trị, mục Cài đặt, hoặc thêm quyền tuỳ chọn Account | Billing | Read cho token rồi chạy lại để blog tự biết."
+unknown = "Gói Cloudflare: không nhận ra được ({reason}). Trang dùng giới hạn của gói {plan}. Muốn tự chọn gói, gửi PUT /api/v1/settings/cloudflare_plan với {\"value\": \"paid\"} (hoặc \"free\") từ phiên đăng nhập của chủ trang trên trình duyệt, hoặc thêm quyền tuỳ chọn Account | Billing | Read cho token rồi chạy lại để blog tự biết."
+reason_none = "chưa có gói đăng ký Workers nào nhận ra được"
+reason_billing = "token không đọc được thông tin thanh toán"
+limiter = "Bộ giới hạn tốc độ đã đặt theo gói {plan}. Nó giữ các số này đến lần `blog deploy` sau, nên đổi gói về sau chỉ có tác dụng với bộ giới hạn sau lần deploy đó."
 seen_ids = "Có các gói đăng ký nhưng chưa nhận ra (mã rate plan): {ids}"
 store_failed = "Cảnh báo: không lưu được gói Cloudflare ({error}). Trang giữ gói hiện tại: {plan}."
 

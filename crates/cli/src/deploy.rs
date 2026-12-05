@@ -1524,6 +1524,10 @@ pub fn run(
         run.update(|s| push_capped(&mut s.deploys, rec.clone()))?;
         run.line(key!("cli.deploy.bookmark"), &[("bookmark", mark)]);
         let seen = crate::plan::see(run, &db);
+        run.line(
+            key!("cli.plan.limiter"),
+            &[("plan", seen.plan.as_str().to_owned())],
+        );
         let flow = Flow {
             rt,
             targets,

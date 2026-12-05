@@ -6,7 +6,7 @@
 use crate::cloudflare::{ApiError, Call, Endpoint};
 use crate::d1::{self, Database};
 use crate::setup::Run;
-use plumblog_i18n::key;
+use plumblog_i18n::{Key, key};
 use plumblog_model::plan::{PLAN_DETECTED_SETTING, PLAN_SETTING, Plan};
 use serde_json::Value;
 
@@ -30,11 +30,16 @@ pub(crate) enum Said {
     },
 }
 
+/// Rate plan ids known to mean each plan, exactly. Cloudflare documents no Workers entry, so
+/// these are the expected ids, not a verified list; nothing near them (`workers_paid_trial`,
+/// `workers_unpaid`) is read as either.
+const PAID_IDS: &[&str] = &["workers_paid"];
+const FREE_IDS: &[&str] = &["workers_free"];
+
 /// The plan a subscription list means. Only a known shape counts: an active (Paid or
-/// Provisioned) subscription whose rate plan id starts with `workers` and names `paid` is paid,
-/// one that names `free` is free. A list with nothing like that (empty, other products, ids we
-/// have never seen) says nothing: Cloudflare documents no Workers entry, and a guess would
-/// either lock a paid owner out of paid or hand a free account paid limits.
+/// Provisioned) subscription whose rate plan id is exactly one of [`PAID_IDS`] or [`FREE_IDS`].
+/// A list with nothing like that (empty, other products, ids we have never seen) says nothing:
+/// a guess would either lock a paid owner out of paid or hand a free account paid limits.
 #[must_use]
 pub(crate) fn plan_of(subscriptions: &Value) -> Said {
     let list = subscriptions.as_array().map_or(&[][..], Vec::as_slice);
@@ -51,13 +56,15 @@ pub(crate) fn plan_of(subscriptions: &Value) -> Said {
         if !id.is_empty() {
             ids.push(id.clone());
         }
-        if !matches!(state, "Paid" | "Provisioned") || !id.starts_with("workers") {
+        if !matches!(state, "Paid" | "Provisioned") {
             continue;
         }
-        let said = match (id.contains("paid"), id.contains("free")) {
-            (true, false) => Plan::Paid,
-            (false, true) => Plan::Free,
-            _ => continue,
+        let said = if PAID_IDS.contains(&id.as_str()) {
+            Plan::Paid
+        } else if FREE_IDS.contains(&id.as_str()) {
+            Plan::Free
+        } else {
+            continue;
         };
         // Two different answers are no answer.
         if found.is_some_and(|f| f != said) {
@@ -136,25 +143,30 @@ pub(crate) fn see(run: &mut Run, db: &Database) -> Seen {
         // Not knowing is the normal case (the usual deploy token cannot read billing). The
         // stored plan stays, free while none is stored; the owner picks in the admin.
         Ok(Said::Unknown { ids }) => {
-            unknown(run, "no known Workers subscription", current);
+            unknown(run, key!("cli.plan.reason_none"), current);
             if !ids.is_empty() {
                 run.line(key!("cli.plan.seen_ids"), &[("ids", ids.join(", "))]);
             }
         }
         Err(e) => {
             // The usual token has no billing scope: say that plainly, not the API's long text.
-            let reason = if matches!(e.status, Some(401 | 403)) {
-                "the token cannot read billing".to_owned()
+            if matches!(e.status, Some(401 | 403)) {
+                unknown(run, key!("cli.plan.reason_billing"), current);
             } else {
-                e.message(run.cx.text)
-            };
-            unknown(run, &reason, current);
+                let reason = e.message(run.cx.text);
+                unknown_text(run, &reason, current);
+            }
         }
     }
     seen
 }
 
-fn unknown(run: &mut Run, reason: &str, plan: Plan) {
+fn unknown(run: &mut Run, reason: Key, plan: Plan) {
+    let reason = run.t(reason, &[]);
+    unknown_text(run, &reason, plan);
+}
+
+fn unknown_text(run: &mut Run, reason: &str, plan: Plan) {
     run.line(
         key!("cli.plan.unknown"),
         &[

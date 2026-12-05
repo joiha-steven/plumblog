@@ -70,14 +70,12 @@ describe("plan profile", () => {
     assert.equal(stored("cloudflare_plan_detected"), undefined);
   });
 
-  test("the upload cap is the free plan's until the plan is paid", async () => {
+  test("the upload cap is the same on both plans: memory, not the plan, bounds it", async () => {
     const big = Buffer.alloc(21 * MIB);
     assert.equal((await upload(w, big)).json.error, "api.body_too_large");
     assert.equal((await put("cloudflare_plan", "paid")).status, 204);
     assert.equal(stored("cloudflare_plan"), '"paid"');
-    const paid = await upload(w, big);
-    assert.notEqual(paid.json?.error, "api.body_too_large", paid.text);
-    assert.equal((await upload(w, Buffer.alloc(51 * MIB))).json.error, "api.body_too_large");
+    assert.equal((await upload(w, big)).json.error, "api.body_too_large");
     assert.equal((await put("cloudflare_plan", "free")).status, 204);
     assert.equal((await upload(w, big)).json.error, "api.body_too_large");
   });

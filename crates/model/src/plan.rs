@@ -146,8 +146,11 @@ pub const PAID: Limits = Limits {
     write_daily_rows: 400_000,
     write_daily_rows_max: 16_000_000,
     upload_daily_bytes: 20 * GIB,
-    media_body_max: 50 * MIB,
-    variant_body_max: 16 * MIB,
+    // Not raised: the Worker holds the body and a stripped copy and hands R2 a third, so about
+    // three times the body must fit in the isolate's 128 MB, on every plan. A paid plan has no
+    // more memory. See decision 2026-12-06-plan-profile for what was measured.
+    media_body_max: 20 * MIB,
+    variant_body_max: 8 * MIB,
     subrequests: 1000,
     prerender_posts: 12,
     search_rate: Rate {
