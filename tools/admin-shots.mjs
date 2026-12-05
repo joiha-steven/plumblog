@@ -134,8 +134,8 @@ const seedDrafts = (page) =>
           const db = req.result;
           const tx = db.transaction("drafts", "readwrite");
           const draft = { title: "A draft", body: "Words kept on this device.", base: null, rev: 1, savedAt: Date.now() };
-          tx.objectStore("drafts").put(draft, "1:new-shot-a");
-          tx.objectStore("drafts").put(draft, "1:new-shot-b");
+          tx.objectStore("drafts").put(draft, "1:new-shota0000001");
+          tx.objectStore("drafts").put(draft, "1:new-shotb0000002");
           tx.oncomplete = () => (db.close(), resolve());
           tx.onerror = () => reject(tx.error);
         };

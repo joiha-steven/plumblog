@@ -171,8 +171,8 @@ export interface PopOptions {
   /**
    * Ask in the page instead of over it: the content stands in place of `replace` (default: the anchor's
    * row of actions, else the anchor). A question (`.confirm`) is always asked this way, because a popover
-   * above its button covers the row it is about on a phone. Cancel, Escape and the primary action work as in
-   * a popover; Enter in a field acts only while focus is inside it.
+   * above its button covers the row it is about on a phone. Cancel and Escape work as in a popover; Enter acts
+   * on the focused button only (no global Enter key).
    */
   inline?: boolean;
   replace?: HTMLElement;
@@ -191,12 +191,6 @@ function openInline(anchor: HTMLElement, content: HTMLElement, label: string, o:
   else replaced.before(content);
   replaced.hidden = true;
   anchor.setAttribute("aria-expanded", "true");
-  // Enter in a field is the primary action, only while focus is in this block (a form submits itself).
-  content.addEventListener("keydown", (e) => {
-    const go = content.querySelector<HTMLButtonElement>(".btn.primary:last-child, .btn.danger:last-child");
-    const t = e.target as HTMLInputElement;
-    if (e.key === "Enter" && t.tagName === "INPUT" && !t.form && go && !go.disabled) go.click();
-  });
   pop = { el: content, anchor, onClose: o.onClose, replaced };
   document.addEventListener("keydown", onKey, true);
   // Not the destructive button first, so Enter or Space never confirms by accident.

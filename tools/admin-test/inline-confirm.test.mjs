@@ -1,6 +1,5 @@
 // The shared question (`openPop` with a `.confirm` body, web/admin/src/ui.ts): asked in the page in place of the
-// row's buttons, never over its neighbours; Cancel and Escape write nothing and give focus back; Enter acts only
-// while focus is inside; the destructive button is never the one focused first.
+// row's buttons, never over its neighbours; Cancel and Escape write nothing and give focus back; Enter is never global (a button acts on its own Enter); the destructive button is never the one focused first.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build } from "esbuild";
@@ -99,20 +98,16 @@ test("Escape does the same as Cancel", () => {
   assert.equal(document.activeElement, p.del);
 });
 
-test("Enter in a field inside the question runs the primary action; Enter elsewhere does not", () => {
+test("no global Enter key: Enter in the page or in a field outside the block does not run the primary action", () => {
   const p = page();
-  const field = h("input", { type: "text", class: "input" });
-  const q = question([field]);
+  const q = question();
   let acted = 0;
   q.go.addEventListener("click", () => acted++);
   openPop(p.del, q.body, "Delete this?");
   key(p.above, "Enter");
-  assert.equal(acted, 0, "focus outside the block: nothing");
-  key(field, "Enter");
-  assert.equal(acted, 1);
-  q.go.disabled = true;
-  key(field, "Enter");
-  assert.equal(acted, 1, "a busy (disabled) action is not run again");
+  key(document.body, "Enter");
+  assert.equal(acted, 0);
+  closePop();
 });
 
 test("a lone button hides itself and the question follows its row", () => {
