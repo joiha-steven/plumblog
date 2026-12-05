@@ -1,12 +1,13 @@
 //! `ReaderStore`: what the public site reads. Published posts only, pinned first on the home
 //! listing alone, OFFSET paging behind a count, years and tags of published posts.
 
+use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, SeriesId, TagId, UserId};
 
 use super::kit::{Check, Got, eq, ok, post, save, user};
 use crate::{
     PostKind, PostStatus, READER_MAX_OFFSET, ReaderFilter, ReaderPage, ReaderTag, SavePost, Store,
-    year_bounds,
+    year_bounds, year_bounds_in,
 };
 
 /// A published post (kind `post`) in `lang` at `at`.
@@ -289,30 +290,145 @@ pub async fn reader_years_at_the_edges<S: Store>(db: &S) -> Check {
 
     eq!(
         "Year 2024: both edges inside",
-        ids(db, ReaderFilter::Year(2024), 0, 10).await?,
+        ids(db, ReaderFilter::Year(2024, Zone::UTC), 0, 10).await?,
         (2, vec![last24, first24])
     )?;
     eq!(
         "Year 2023",
-        ids(db, ReaderFilter::Year(2023), 0, 10).await?,
+        ids(db, ReaderFilter::Year(2023, Zone::UTC), 0, 10).await?,
         (1, vec![last23])
     )?;
     eq!(
         "Year 2025, every language",
-        ids(db, ReaderFilter::Year(2025), 0, 10).await?,
+        ids(db, ReaderFilter::Year(2025, Zone::UTC), 0, 10).await?,
         (1, vec![first25])
     )?;
     for y in [0, 2010, 2030, 10_000, i32::MIN] {
         eq!(
             &format!("Year {y}"),
-            ids(db, ReaderFilter::Year(y), 0, 10).await?,
+            ids(db, ReaderFilter::Year(y, Zone::UTC), 0, 10).await?,
             (0, vec![])
         )?;
     }
     eq!(
         "reader_years: published posts only, newest first",
-        ok("reader_years", db.reader_years().await)?,
+        ok("reader_years", db.reader_years(Zone::UTC).await)?,
         vec![2025, 2024, 2023]
+    )
+}
+
+/// A year is the zone's: a post late on Dec 31 UTC is already next year in Ho Chi Minh City
+/// (+7) and still this year in New York, in the year pages, the year list and the counts, and
+/// the zone's New Year edges are exact (ms).
+pub async fn reader_years_in_a_zone<S: Store>(db: &S) -> Check {
+    let hcm = Zone::parse("Asia/Ho_Chi_Minh").ok_or("zone")?;
+    let ny = Zone::parse("America/New_York").ok_or("zone")?;
+    let u = user(db, "alice").await?;
+    let (y25, _) = year_bounds(2025).ok_or("year_bounds(2025)")?;
+    // 2024-12-31 20:00 UTC: 2025-01-01 03:00 in HCM, 15:00 on the 31st in New York.
+    let late = save(db, at(u, "en", "late", y25 - 4 * 3_600_000)).await?;
+    // 2025-01-01 03:00 UTC: 10:00 on the 1st in HCM, 22:00 on Dec 31 in New York.
+    let early = save(db, at(u, "en", "early", y25 + 3 * 3_600_000)).await?;
+    let (h25, h26) = year_bounds_in(2025, hcm).ok_or("bounds")?;
+    eq!(
+        "HCM year 2025 starts at 17:00 UTC the day before",
+        h25,
+        y25 - 7 * 3_600_000
+    )?;
+    eq!(
+        "HCM 2025: both posts",
+        ids(db, ReaderFilter::Year(2025, hcm), 0, 10).await?,
+        (2, vec![early, late])
+    )?;
+    eq!(
+        "HCM 2024: none",
+        ids(db, ReaderFilter::Year(2024, hcm), 0, 10).await?,
+        (0, vec![])
+    )?;
+    eq!(
+        "New York 2024: both posts",
+        ids(db, ReaderFilter::Year(2024, ny), 0, 10).await?,
+        (2, vec![early, late])
+    )?;
+    eq!(
+        "New York 2025: none",
+        ids(db, ReaderFilter::Year(2025, ny), 0, 10).await?,
+        (0, vec![])
+    )?;
+    eq!(
+        "years in HCM",
+        ok("reader_years", db.reader_years(hcm).await)?,
+        vec![2025]
+    )?;
+    eq!(
+        "years in New York",
+        ok("reader_years", db.reader_years(ny).await)?,
+        vec![2024]
+    )?;
+    eq!(
+        "year counts in New York",
+        ok("year counts", db.reader_year_counts(ny).await)?
+            .iter()
+            .map(|y| (y.year, y.count))
+            .collect::<Vec<_>>(),
+        vec![(2024, 2)]
+    )?;
+    // The exact edge: one ms before HCM's New Year is 2024, the edge itself 2025.
+    let before = save(db, at(u, "en", "before", h25 - 1)).await?;
+    let on = save(db, at(u, "en", "on", h25)).await?;
+    eq!(
+        "HCM edge",
+        (
+            ids(db, ReaderFilter::Year(2024, hcm), 0, 10).await?.1,
+            ids(db, ReaderFilter::Year(2025, hcm), 0, 10).await?.1,
+        ),
+        (vec![before], vec![early, late, on])
+    )?;
+    eq!(
+        "HCM 2026 starts where 2025 ends",
+        h26,
+        year_bounds_in(2026, hcm).ok_or("b")?.0
+    )
+}
+
+/// The years the list covers are the zone's own 1..=9999: the last ms of year 9999 there counts
+/// and the next ms is no year, for a zone ahead of UTC and one behind it.
+pub async fn reader_years_range_ends_in_a_zone<S: Store>(db: &S) -> Check {
+    let hcm = Zone::parse("Asia/Ho_Chi_Minh").ok_or("zone")?;
+    let ny = Zone::parse("America/New_York").ok_or("zone")?;
+    let u = user(db, "alice").await?;
+    let end = |z| year_bounds_in(9999, z).map(|b| b.1).ok_or("bounds");
+    for (slug, at_ms) in [
+        ("h-in", end(hcm)? - 1),
+        ("h-out", end(hcm)?),
+        ("n-in", end(ny)? - 1),
+        ("n-out", end(ny)?),
+    ] {
+        save(db, at(u, "en", slug, at_ms)).await?;
+    }
+    let counts =
+        |y: Vec<crate::ReaderYearCount>| y.iter().map(|c| (c.year, c.count)).collect::<Vec<_>>();
+    // Ahead of UTC: only the first post is still in 9999 (the second is January 1, 10000 there).
+    eq!(
+        "years in HCM",
+        ok("reader_years", db.reader_years(hcm).await)?,
+        vec![9999]
+    )?;
+    eq!(
+        "counts in HCM",
+        counts(ok("counts", db.reader_year_counts(hcm).await)?),
+        vec![(9999, 1)]
+    )?;
+    // Behind UTC: the first three are in 9999, the last is January 1, 10000.
+    eq!(
+        "years in New York",
+        ok("reader_years", db.reader_years(ny).await)?,
+        vec![9999]
+    )?;
+    eq!(
+        "counts in New York",
+        counts(ok("counts", db.reader_year_counts(ny).await)?),
+        vec![(9999, 3)]
     )
 }
 
@@ -697,7 +813,7 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
         ok("series counts", db.reader_series_counts("en", 100).await)?.len(),
         0
     )?;
-    let years = ok("year counts", db.reader_year_counts().await)?;
+    let years = ok("year counts", db.reader_year_counts(Zone::UTC).await)?;
     eq!(
         "year counts: all languages, published posts only",
         years.iter().map(|y| (y.year, y.count)).collect::<Vec<_>>(),
