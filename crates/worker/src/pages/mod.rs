@@ -2550,6 +2550,7 @@ fn site(s: &Settings, lang: &str) -> Site {
         touch_icon_url: None,
         footer: s.footer.clone(),
         zone: s.zone,
+        day_only: s.anonymous,
         nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {

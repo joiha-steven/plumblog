@@ -124,6 +124,7 @@ impl Sample {
             author: None,
             footer: field(&s, "footer").to_owned(),
             zone: plumblog_render::Zone::UTC,
+            day_only: false,
             nav: Vec::new(),
             // The footer links are shown, so the check renders them.
             indexes: SiteIndexes {

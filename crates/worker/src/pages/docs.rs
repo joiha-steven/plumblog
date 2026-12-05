@@ -243,6 +243,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             json_path: &paths[2],
             author: self.site.author.as_deref(),
             updated,
+            day_only: s.anonymous,
         }
     }
 
@@ -440,7 +441,11 @@ impl<S: ReaderSource> Pages<'_, S> {
                 });
             }
         }
-        let urls = capped(urls, more, SITEMAP_LIMIT);
+        let mut urls = capped(urls, more, SITEMAP_LIMIT);
+        // Anonymity mode: the day only, like the feeds.
+        for u in &mut urls {
+            u.lastmod = u.lastmod.map(|t| feeds::day_only(t, s.anonymous));
+        }
         Ok(feeds::sitemap(&self.info.origin, &urls))
     }
 

@@ -4,6 +4,7 @@
 //! times. A case returns `Err` instead of panicking: a panic in wasm aborts the Worker.
 
 mod accounts;
+mod anonymity;
 mod counts;
 mod deliveries;
 mod export;
@@ -78,6 +79,9 @@ cases! {
     accounts::token_scopes_round_trip,
     accounts::invites,
     accounts::unused_invites_listed,
+    anonymity::anonymity_off_keeps_everything,
+    anonymity::anonymity_on_stores_nothing_forbidden,
+    anonymity::anonymity_sweep_clears_and_off_keeps_it_cleared,
     accounts::accept_invite_conflict_is_atomic,
     signin::login_failures_count_and_restart,
     signin::login_failures_multi_key_read,

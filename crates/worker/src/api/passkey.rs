@@ -277,11 +277,6 @@ pub async fn register_verify(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Re
             proof: p.session_proof()?,
         })
         .await?;
-    ctx.syslog(
-        ctx.event(EventKind::PasskeyAdded, Some(user.id))
-            .subject(name),
-    )
-    .await;
     let added = ctx
         .store
         .list_passkeys(user.id)
@@ -289,6 +284,15 @@ pub async fn register_verify(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Re
         .into_iter()
         .find(|k| k.id == id)
         .ok_or_else(|| Error::new(ErrorCode::NotFound, format!("passkey {id} gone after add")))?;
+    // The name as stored, not as sent: anonymity mode stores none (migration 0027), so the
+    // log names none either.
+    let event = ctx.event(EventKind::PasskeyAdded, Some(user.id));
+    let event = if added.name.is_empty() {
+        event
+    } else {
+        event.subject(&added.name)
+    };
+    ctx.syslog(event).await;
     Ok(Reply::json(
         201,
         object(&[("passkey", Out::Raw(passkey_json(&added)))]),

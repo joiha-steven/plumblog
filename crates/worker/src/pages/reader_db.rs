@@ -121,15 +121,21 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
             |n| n.clamp(1, MAX_PER_PAGE),
         )
     });
-    let zone = text(SITE_TIMEZONE_KEY).map_or(Zone::UTC, |n| {
-        Zone::parse(&n).unwrap_or_else(|| {
-            warn(&format!(
-                "settings.bad_value key={SITE_TIMEZONE_KEY}: not a known time zone"
-            ));
-            Zone::UTC
-        })
-    });
+    // Anonymity mode runs the site on UTC even if a zone row survived (the switch and the
+    // daily sweep delete it).
+    let anonymous = plumblog_store::anonymity::on_in(rows);
+    let zone = text(SITE_TIMEZONE_KEY)
+        .filter(|_| !anonymous)
+        .map_or(Zone::UTC, |n| {
+            Zone::parse(&n).unwrap_or_else(|| {
+                warn(&format!(
+                    "settings.bad_value key={SITE_TIMEZONE_KEY}: not a known time zone"
+                ));
+                Zone::UTC
+            })
+        });
     Settings {
+        anonymous,
         title: text(SITE_TITLE_KEY)
             .filter(|t| !t.trim().is_empty())
             .unwrap_or_else(|| core_text(&lang, keys::SITE_TITLE_FALLBACK)),
@@ -910,6 +916,20 @@ mod tests {
         // A bad row never breaks a page: it reads as UTC.
         for bad in ["\"Mars/Base\"", "7", "null", "\"\""] {
             assert_eq!(zone(bad), Zone::UTC, "{bad}");
+        }
+    }
+
+    /// Anonymity mode runs the site on UTC even if a zone row survived.
+    #[test]
+    fn anonymity_mode_ignores_a_stored_zone() {
+        let zone = (SITE_TIMEZONE_KEY, "\"Asia/Ho_Chi_Minh\"");
+        let on = parse_settings(&rows(&[zone, ("anonymity", "true")]));
+        assert!(on.anonymous);
+        assert_eq!(on.zone, Zone::UTC);
+        for off in ["false", "\"true\"", "1"] {
+            let s = parse_settings(&rows(&[zone, ("anonymity", off)]));
+            assert!(!s.anonymous, "{off}");
+            assert_eq!(s.zone.name(), "Asia/Ho_Chi_Minh", "{off}");
         }
     }
 }

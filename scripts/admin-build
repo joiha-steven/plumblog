@@ -292,7 +292,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182565 -> 182710 after #360 and #364 landed together: #364 raised the CSS cap (+145 B of app.css) on a base
 # without #360, so this total was never re-measured; measured 182707 on main 28bc209c, +3 for CI.
 # 182710 -> 182888 by the version link and the language move (#362): measured 182885 against 182707 on main (+178: shell +58, css +122, text -2), +3 for CI.
-EDITOR_LOAD_BUDGET=182888
+# 182888 -> 182890 by anonymity mode (#369): measured 182887 against 182885 on main (+2 gzip: the error
+# code `settings.anonymity_on` in the shell's generated ERROR_CODES list), +3 for CI.
+EDITOR_LOAD_BUDGET=182890
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

@@ -27,11 +27,22 @@ fn read_entry(r: &mut Row) -> Result<LogEntry> {
 
 impl LogStore for D1Store {
     async fn append(&self, e: Event) -> Result<i64> {
-        // A missing actor fails the FK: InvalidInput.
+        // A missing actor fails the FK: InvalidInput. A sign-in kind is inserted only while
+        // anonymity mode is off, decided inside the insert so it costs no read.
+        let sql = if e.kind().is_sign_in() {
+            format!(
+                "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) \
+                 SELECT ?, ?, ?, ?, ?, ? WHERE NOT {}",
+                plumblog_store::anonymity::ON_SQL
+            )
+        } else {
+            "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) \
+             VALUES (?, ?, ?, ?, ?, ?)"
+                .to_owned()
+        };
         let s = self.stmt(
             "log_append",
-            "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+            &sql,
             &[
                 uint(e.at_ms())?,
                 text(e.request_id().as_str()),
@@ -42,6 +53,9 @@ impl LogStore for D1Store {
             ],
         )?;
         let r = self.exec(s).await?;
+        if Self::changes("log_append", &r)? == 0 {
+            return Ok(0);
+        }
         Self::last_row_id("log_append", &r)
     }
 

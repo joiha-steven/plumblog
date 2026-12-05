@@ -50,7 +50,8 @@ pub struct LogQuery<'a> {
 // Workers are single-threaded, so futures need not be `Send` (see plumblog_auth::Crypto).
 #[allow(async_fn_in_trait)]
 pub trait LogStore {
-    /// Returns the row id. `InvalidInput` if the actor does not exist.
+    /// Returns the row id. `InvalidInput` if the actor does not exist. While anonymity mode
+    /// is on, a sign-in kind (`EventKind::is_sign_in`) is not stored and the id is 0.
     async fn append(&self, event: Event) -> Result<i64>;
     /// A stored code this version does not know is `Storage`.
     async fn query_log(&self, query: LogQuery<'_>) -> Result<Vec<LogEntry>>;

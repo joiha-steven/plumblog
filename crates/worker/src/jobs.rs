@@ -8,8 +8,9 @@
 //! of these has work: a change to when a job has work must change the gate too
 //! (tools/worker-test/crongate.test.mjs).
 
+use plumblog_store::anonymity::{self, SWEEP_JOB};
 use plumblog_store::{RETENTION_JOB, SESSIONS_JOB, retention_job, sessions_job};
-use plumblog_syslog::{Retention, Scope, request_id};
+use plumblog_syslog::{EventKind, Retention, Scope, request_id};
 use plumblog_webhook::{DELIVERY_JOB, PRUNE_JOB, prune_job, prune_passes};
 use worker::{Env, console_error, console_log, js_sys};
 
@@ -149,7 +150,32 @@ async fn daily_jobs(store: &D1Store, scope: &Scope) -> u32 {
         Err(e) => console_error!("{prefix} job.run {SESSIONS_JOB} failed: {e}"),
     }
     crate::subrequests::lap(SESSIONS_JOB, webhooks::SESSIONS_USED);
-    used_retention + used_prune + webhooks::SESSIONS_USED
+    let used_anonymity = anonymity_job(store, scope, now).await;
+    crate::subrequests::lap(SWEEP_JOB, used_anonymity);
+    used_retention + used_prune + webhooks::SESSIONS_USED + used_anonymity
+}
+
+/// Anonymity mode's daily sweep (docs/decisions/2026-12-05-anonymity-mode.md): each pass is
+/// one batch gated on the setting, so while the mode is off it changes nothing and costs one
+/// call. Only a failure reaches the system log (with its code); success is a Worker log line,
+/// so a site with the mode off gets no daily entry. Returns the subrequests used.
+async fn anonymity_job(store: &D1Store, scope: &Scope, now: u64) -> u32 {
+    let prefix = scope.log_prefix();
+    match anonymity::sweep(store, now).await {
+        Ok(deleted) => {
+            console_log!("{prefix} job.run {SWEEP_JOB} deleted={deleted}");
+            anonymity::passes_for(deleted)
+        }
+        Err(e) => {
+            console_error!("{prefix} job.run {SWEEP_JOB} failed: {e}");
+            let event = scope
+                .event(EventKind::ScheduledJob, now)
+                .subject(SWEEP_JOB)
+                .error(e.code);
+            plumblog_syslog::record(store, event, |m| console_error!("{m}")).await;
+            webhooks::ANONYMITY_USED
+        }
+    }
 }
 
 #[cfg(test)]
