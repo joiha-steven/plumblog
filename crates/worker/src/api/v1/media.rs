@@ -60,7 +60,7 @@ async fn daily_cap(ctx: &Ctx) -> Result<i64> {
 /// Reserves `bytes` of today's upload cap before anything goes to R2; the day reserved on.
 /// A refusal is a Worker log line, a system log entry at most once a minute per caller
 /// (`v1::log_refusal`), and an error carrying the cap, what is left today and when it resets.
-async fn reserve(ctx: &Ctx, p: &Principal, bytes: i64) -> Result<i64> {
+pub(super) async fn reserve(ctx: &Ctx, p: &Principal, bytes: i64) -> Result<i64> {
     let day = ctx.now.div_euclid(DAY_MS);
     let cap = daily_cap(ctx).await?;
     if ctx.store.reserve_upload_bytes(day, bytes, cap).await? {
@@ -101,7 +101,7 @@ pub async fn usage(ctx: &Ctx) -> Result<Reply> {
 /// Gives back a reservation whose R2 put stored nothing. Bytes reserved for an object that
 /// was stored and later removed (a lost race, a failed row) stay counted: conservative, and
 /// those paths are rare.
-async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes: i64) {
+pub(super) async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes: i64) {
     if let Err(e) = store.release_upload_bytes(day, bytes).await {
         worker::console_error!(
             "[{rid}] upload cap: releasing {bytes} bytes of day {day} failed: {e}"
@@ -109,11 +109,11 @@ async fn release<S: MediaStore>(store: &S, rid: &str, day: i64, bytes: i64) {
     }
 }
 
-fn invalid(field: &str, why: &str) -> Error {
+pub(super) fn invalid(field: &str, why: &str) -> Error {
     Error::new(ErrorCode::InvalidInput, format!("{field}: {why}")).at(field)
 }
 
-fn bucket(ctx: &Ctx) -> Result<Bucket> {
+pub(super) fn bucket(ctx: &Ctx) -> Result<Bucket> {
     ctx.env
         .bucket("MEDIA")
         .map_err(|e| Error::new(ErrorCode::Internal, format!("R2 binding MEDIA: {e}")))
@@ -391,7 +391,7 @@ pub async fn original(ctx: &Ctx, input: &Input) -> Result<Reply> {
 
 /// The `sha256` query field: 64 lowercase hex characters, as text and as the 32 bytes R2
 /// checks the body against.
-fn sha256_field(text: &str) -> Result<(String, Vec<u8>)> {
+pub(super) fn sha256_field(text: &str) -> Result<(String, Vec<u8>)> {
     let bad = || invalid("sha256", "64 lowercase hex characters");
     if text.len() != 64 {
         return Err(bad());
@@ -717,9 +717,10 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
                 return Err(full());
             }
         };
+        crate::test_hooks::pause(ctx, "variant:before_swap").await;
         match ctx
             .store
-            .replace_media_variants(m.id, &cur.variants_json, &next)
+            .replace_media_variants_at(m.id, &m.r2_key, &cur.variants_json, &next)
             .await
         {
             Ok(()) => {
@@ -742,15 +743,16 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
     ))
 }
 
-/// A failed row write: the object goes only when the row is gone (nothing can name the key);
-/// on any other failure the row may still come to name it, so it stays and is logged.
+/// A failed row write: the object goes only when the row is gone or was cleaned meanwhile
+/// (`replace_media_variants_at`): nothing can name the key then. On any other failure the row
+/// may still come to name it, so it stays and is logged.
 async fn gone<F: Future<Output = ()>>(
     e: Error,
     remove: impl FnOnce() -> F,
     rid: &str,
     key: &str,
 ) -> Error {
-    if e.code == ErrorCode::NotFound {
+    if matches!(e.code, ErrorCode::NotFound | ErrorCode::MediaCleanConflict) {
         remove().await;
     } else {
         worker::console_error!(
@@ -825,17 +827,26 @@ fn stored_name(ctx: &Ctx, mode: Mode, name: String, mime: &str) -> Result<String
     if mode == Mode::Location {
         return Ok(name);
     }
+    Ok(format!("{}.{}", random_stem(ctx)?, ext_of(mime)))
+}
+
+/// 16 hex characters of 64 random bits: the stem of a name that tells nothing.
+pub(super) fn random_stem(ctx: &Ctx) -> Result<String> {
     let mut r = [0u8; 8];
     ctx.crypto.random_bytes(&mut r)?;
-    let ext = match mime {
+    Ok(base64url::hex(&r))
+}
+
+/// The file extension a random name gets for `mime`.
+pub(super) fn ext_of(mime: &str) -> &'static str {
+    match mime {
         "image/jpeg" => "jpg",
         "image/png" => "png",
         "image/webp" => "webp",
         "image/avif" => "avif",
         "image/gif" => "gif",
         _ => "img",
-    };
-    Ok(format!("{}.{ext}", base64url::hex(&r)))
+    }
 }
 
 /// `POST /api/v1/media`: the body is the original image; `mime` must be what its magic bytes

@@ -59,6 +59,8 @@ export const ERROR_CODES = [
   "settings.anonymity_on",
   "settings.multilang_slug_clash",
   "post.multilang_off",
+  "media.anonymity_off",
+  "media.clean_conflict",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -345,6 +347,27 @@ export interface UploadUsage {
   limit_bytes: number;
   left_bytes: number;
   resets_at: number;
+}
+export interface MediaCleanStage {
+  clean: boolean;
+  key: string | null;
+  bytes: number | null;
+  sha256: string | null;
+  stem: string | null;
+}
+export interface MediaCleanCommit {
+  old_keys_left: string[];
+}
+export interface MediaCleanDiscard {
+  deleted: string[];
+  in_use: string[];
+  young: string[];
+  failed: string[];
+}
+export interface MediaCleanTrash {
+  deleted: string[];
+  failed: string[];
+  more: boolean;
 }
 export interface Webhook {
   id: number;
@@ -888,6 +911,27 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "limit_bytes": "integer",
     "left_bytes": "integer",
     "resets_at": "integer",
+  },
+  "media_clean_stage": {
+    "clean": "boolean",
+    "key": "string|null",
+    "bytes": "integer|null",
+    "sha256": "string|null",
+    "stem": "string|null",
+  },
+  "media_clean_commit": {
+    "old_keys_left": "string[]",
+  },
+  "media_clean_discard": {
+    "deleted": "string[]",
+    "in_use": "string[]",
+    "young": "string[]",
+    "failed": "string[]",
+  },
+  "media_clean_trash": {
+    "deleted": "string[]",
+    "failed": "string[]",
+    "more": "boolean",
   },
   "webhook": {
     "id": "integer",

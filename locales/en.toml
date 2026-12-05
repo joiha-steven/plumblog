@@ -2274,6 +2274,8 @@ settings_multilang_invalid = "A languages setting was refused: its value was not
 settings_anonymity_on = "A time zone change was refused: anonymity mode is on, so the site runs on UTC"
 settings_multilang_slug_clash = "A change of languages was refused: with languages off, posts listed in the main language would share an address"
 post_multilang_off = "A post in another language was refused: multilingual is off"
+media_anonymity_off = "Cleaning an image was refused: anonymity mode is off"
+media_clean_conflict = "Cleaning an image was refused: another clean finished first or the image changed"
 
 [admin.langs]
 language = "Language"

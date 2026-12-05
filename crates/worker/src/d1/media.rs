@@ -277,7 +277,7 @@ impl MediaStore for D1Store {
 }
 
 /// SQL true while a published post uses media `?1` in its body or as cover.
-const ON_PUBLISHED: &str = "EXISTS (SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id \
+pub(super) const ON_PUBLISHED: &str = "EXISTS (SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id \
      WHERE pm.media_id = ?1 AND p.status = 'published') \
      OR EXISTS (SELECT 1 FROM posts WHERE cover_media_id = ?1 AND status = 'published')";
 

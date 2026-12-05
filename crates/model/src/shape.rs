@@ -368,6 +368,28 @@ const UPLOAD_USAGE: &[Prop] = &[
     p("resets_at", Ty::Int),
 ];
 
+/// A staged copy of one part of a media item; all null when the item is already `clean`.
+const MEDIA_CLEAN_STAGE: &[Prop] = &[
+    p("clean", Ty::Bool),
+    nullable("key", Ty::Str),
+    nullable("bytes", Ty::Int),
+    nullable("sha256", Ty::Str),
+    nullable("stem", Ty::Str),
+];
+/// Old object keys a commit could not delete (they stay listed for the trash route).
+const MEDIA_CLEAN_COMMIT: &[Prop] = &[list("old_keys_left", Ty::Str)];
+const MEDIA_CLEAN_DISCARD: &[Prop] = &[
+    list("deleted", Ty::Str),
+    list("in_use", Ty::Str),
+    list("young", Ty::Str),
+    list("failed", Ty::Str),
+];
+const MEDIA_CLEAN_TRASH: &[Prop] = &[
+    list("deleted", Ty::Str),
+    list("failed", Ty::Str),
+    p("more", Ty::Bool),
+];
+
 /// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.
 const WEBHOOK: &[Prop] = &[
     p("id", Ty::Int),
@@ -761,6 +783,26 @@ pub const SHAPES: &[Shape] = &[
         name: "upload_usage",
         extends: None,
         props: UPLOAD_USAGE,
+    },
+    Shape {
+        name: "media_clean_stage",
+        extends: None,
+        props: MEDIA_CLEAN_STAGE,
+    },
+    Shape {
+        name: "media_clean_commit",
+        extends: None,
+        props: MEDIA_CLEAN_COMMIT,
+    },
+    Shape {
+        name: "media_clean_discard",
+        extends: None,
+        props: MEDIA_CLEAN_DISCARD,
+    },
+    Shape {
+        name: "media_clean_trash",
+        extends: None,
+        props: MEDIA_CLEAN_TRASH,
     },
     Shape {
         name: "webhook",

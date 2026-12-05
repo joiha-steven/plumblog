@@ -181,6 +181,13 @@ stable_codes! {
         // No longer returned: `lang` is free while `multilang` is off too. The code stays so
         // clients that still list it (the admin's text table) keep working.
         PostMultilangOff => "post.multilang_off",
+        // Cleaning an existing media item (`/api/v1/media/{id}/clean/...`) needs anonymity
+        // mode on: turn it on first.
+        MediaAnonymityOff => "media.anonymity_off",
+        // Another clean of the same item committed first, or the item changed (a size was
+        // added) since its parts were staged: nothing was changed; discard the staged copies
+        // and start again.
+        MediaCleanConflict => "media.clean_conflict",
     }
 }
 
@@ -557,6 +564,8 @@ mod tests {
                     "settings.multilang_slug_clash"
                 ),
                 (ErrorCode::PostMultilangOff, "post.multilang_off"),
+                (ErrorCode::MediaAnonymityOff, "media.anonymity_off"),
+                (ErrorCode::MediaCleanConflict, "media.clean_conflict"),
             ]
         );
     }

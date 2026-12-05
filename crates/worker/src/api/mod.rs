@@ -181,6 +181,8 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::WebhookLimit
         | ErrorCode::MultilangSlugClash
         | ErrorCode::AnonymityOn
+        | ErrorCode::MediaAnonymityOff
+        | ErrorCode::MediaCleanConflict
         | ErrorCode::PostMultilangOff => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,
