@@ -10,13 +10,13 @@
 //!
 //! [`Mode::All`] (for the anonymity mode, `image_strip/all.rs`) is an allowlist: only what is
 //! needed to draw the picture is kept (pixels, colour profile, animation), every other block
-//! is dropped, known or not. A JPEG keeps its first image only (no gain map, preview or video),
-//! and its EXIF orientation survives as one new minimal EXIF block; a JFIF thumbnail goes. An
-//! AVIF has its `Exif` and `mime` items zeroed in place (its orientation lives in
-//! `irot`/`imir`); a GIF loses comments and application blocks other than the loop count.
-//! Offsets may move: JPEG, PNG, WebP and GIF are rebuilt. PNG and WebP keep no EXIF, so their
-//! EXIF orientation goes with it. Kept as drawing data: ICC profiles, which may name the
-//! profile's maker or a device model.
+//! is dropped, known or not. A JPEG keeps its first image only (no gain map, preview or video);
+//! a JFIF thumbnail goes. In JPEG, PNG and (extended, VP8X) WebP the EXIF orientation survives
+//! as one new minimal big-endian EXIF block holding nothing else. An AVIF has its `Exif` and
+//! `mime` items zeroed in place (its orientation lives in `irot`/`imir`); a GIF loses comments
+//! and application blocks other than the loop count. Offsets may move: JPEG, PNG, WebP and GIF
+//! are rebuilt. Kept as drawing data: ICC profiles, which may name the profile's maker or a
+//! device model.
 //!
 //! In both modes nothing is kept on trust: a block that cannot be walked is dropped (zeroed
 //! where offsets must not move), and a file whose container cannot be walked, or that asks for

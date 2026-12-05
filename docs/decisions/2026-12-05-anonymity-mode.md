@@ -64,9 +64,10 @@ Details found while building it:
 - An upload reads the setting once (one D1 query). The client-hash dedupe runs before the scrub, so a
   photo uploaded before the mode was on is answered with that older item; "clean existing media"
   rewrites those.
-- Strip-all details: the JFIF thumbnail is dropped (it is a second picture, maybe uncropped); PNG and
-  WebP have no orientation outside EXIF, so a rotated PNG or WebP photo may show sideways (phones save
-  JPEG or HEIC, so this is rare); an ICC profile may name its maker (`desc`, `dmnd`) and stays, because
+- Strip-all details: the JFIF thumbnail is dropped (it is a second picture, maybe uncropped); a rotated PNG
+  or WebP keeps a one-entry orientation EXIF as JPEG does (PM review: a sideways photo is a visible
+  bug; re-drawing the pixels is not possible in the Worker, which never decodes images; a WebP without
+  a VP8X header cannot carry EXIF, and had none); an ICC profile may name its maker (`desc`, `dmnd`) and stays, because
   colours are drawn wrong without it.
 - A switch-on whose sweep fails answers the error with the switch already saved; saving it again re-runs
   the sweep, and so does the daily run.

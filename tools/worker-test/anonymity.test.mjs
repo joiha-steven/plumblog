@@ -159,6 +159,30 @@ test("on: an upload loses every metadata block and its name", async () => {
   }
 });
 
+// A rotated WebP keeps its orientation and nothing else: the photo is not shown sideways.
+test("on: a rotated WebP keeps only its orientation", async () => {
+  const photo = fixture("photo.webp");
+  const q = new URLSearchParams({ name: "turned.webp", mime: "image/webp", width: 64, height: 48 });
+  const auth = { origin: w.url, cookie: `__Host-plumblog_session=${SESSION}` };
+  const res = await fetch(`${w.url}/api/v1/media?${q}`, { method: "POST", headers: auth, body: photo });
+  const json = await res.json();
+  assert.equal(res.status, 201, JSON.stringify(json));
+  const stored = Buffer.from(await (await fetch(`${w.url}/api/v1/media/${json.id}/original`, { headers: auth })).arrayBuffer());
+  for (const tell of ["Fixture", "http://ns.adobe.com", "GPS"]) assert.ok(!stored.includes(Buffer.from(tell)), `${tell} left`);
+  // One EXIF chunk: a big-endian TIFF with one IFD0 entry, Orientation (0x0112) = 6.
+  const at = stored.indexOf(Buffer.from("EXIF"));
+  assert.ok(at > 0, "an EXIF chunk is kept for the orientation");
+  assert.equal(stored.indexOf(Buffer.from("EXIF"), at + 4), -1, "only one");
+  const tiff = at + 8;
+  assert.equal(stored.toString("latin1", tiff, tiff + 2), "MM");
+  const ifd = tiff + stored.readUInt32BE(tiff + 4);
+  assert.equal(stored.readUInt16BE(ifd), 1, "one entry");
+  assert.equal(stored.readUInt16BE(ifd + 2), 0x0112);
+  assert.equal(stored.readUInt16BE(ifd + 10), 6);
+  assert.equal(stored[20] & 0x08, 0x08, "the VP8X EXIF flag is set");
+  assert.equal(stored.readUInt32LE(4), stored.length - 8, "RIFF size");
+});
+
 test("the daily run sweeps leftovers inside its budget", async () => {
   w.exec(
     `INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (9, 1, 'late', 'late-hash', 'owner', ${T}, NULL, ${T});

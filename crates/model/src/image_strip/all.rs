@@ -2,7 +2,9 @@
 //! allowlist per format, so a block nobody has named yet is dropped, not kept. AVIF is
 //! scrubbed in place by the parent (`avif`), since its items point into the file.
 
-use super::{Budget, ENDS, IFD_ENTRIES, Unreadable, add, be, entry, find_ff, get, marker_at};
+use super::{
+    Budget, ENDS, IFD_ENTRIES, Unreadable, add, be, crc32, entry, find_ff, get, marker_at,
+};
 
 // ---- JPEG ---------------------------------------------------------------------------------
 
@@ -66,13 +68,26 @@ fn orientation(tiff: &[u8]) -> Option<u16> {
     None
 }
 
-/// An APP1 EXIF segment holding only IFD0 with one entry, Orientation, and no next IFD.
+/// The orientation of an EXIF block that may start with the JPEG-style `Exif\0\0` prefix (PNG
+/// and WebP writers differ on it).
+fn orientation_of(exif: &[u8]) -> Option<u16> {
+    orientation(exif.strip_prefix(b"Exif\0\0").unwrap_or(exif))
+}
+
+/// A big-endian TIFF holding only IFD0 with one entry, Orientation, and no next IFD (26 bytes).
+fn orientation_tiff(v: u16) -> Vec<u8> {
+    let mut t = b"MM\0\x2a\0\0\0\x08".to_vec();
+    t.extend([0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1]);
+    t.extend(v.to_be_bytes());
+    t.extend([0, 0, 0, 0, 0, 0]);
+    t
+}
+
+/// An APP1 EXIF segment holding only [`orientation_tiff`].
 fn orientation_segment(v: u16) -> Vec<u8> {
     let mut s = vec![0xFF, 0xE1, 0, 34];
-    s.extend(b"Exif\0\0MM\0\x2a\0\0\0\x08");
-    s.extend([0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1]);
-    s.extend(v.to_be_bytes());
-    s.extend([0, 0, 0, 0, 0, 0]);
+    s.extend(b"Exif\0\0");
+    s.extend(orientation_tiff(v));
     s
 }
 
@@ -187,6 +202,11 @@ pub(super) fn png(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
     let mut out = Vec::with_capacity(b.len());
     out.extend(sig);
     let mut i = 8;
+    let mut turn = None;
+    let mut exif_seen = false;
+    // The orientation `eXIf` goes before the first IDAT, as the spec requires (or before IEND
+    // in a file with no pixels, or at the end of one cut off before both).
+    let mut insert_at = None;
     while i < b.len() {
         let head = get(b, i, 8).ok_or(Unreadable("png: a chunk header is cut off"))?;
         let len = usize::try_from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]))
@@ -194,6 +214,13 @@ pub(super) fn png(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
         let kind = &head[4..8];
         let total = add(len, 12).ok_or(long)?;
         let whole = get(b, i, total).ok_or(long)?;
+        if kind == b"eXIf" && !exif_seen {
+            exif_seen = true;
+            turn = orientation_of(&whole[8..8 + len]);
+        }
+        if insert_at.is_none() && (kind == b"IDAT" || kind == b"IEND") {
+            insert_at = Some(out.len());
+        }
         if PNG_KEEP.iter().any(|k| k.as_slice() == kind) {
             out.extend(whole);
         } else {
@@ -205,6 +232,15 @@ pub(super) fn png(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
             break;
         }
     }
+    if let Some(v) = turn {
+        let tiff = orientation_tiff(v);
+        let mut c = 26u32.to_be_bytes().to_vec();
+        c.extend(b"eXIf");
+        c.extend(&tiff);
+        c.extend(crc32(&c[4..]).to_be_bytes());
+        let at = insert_at.unwrap_or(out.len());
+        out.splice(at..at, c);
+    }
     Ok(out)
 }
 
@@ -215,7 +251,8 @@ const WEBP_KEEP: &[&[u8; 4]] = &[
     b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP",
 ];
 
-/// VP8X flags that announce an EXIF (0x08) and an XMP (0x04) chunk, neither of which is kept.
+/// VP8X flags that announce an EXIF (0x08) and an XMP (0x04) chunk: only an orientation EXIF
+/// is written back.
 const WEBP_META_FLAGS: u8 = 0x08 | 0x04;
 
 pub(super) fn webp(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
@@ -227,6 +264,8 @@ pub(super) fn webp(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
     out.extend(&b[..12]);
     let mut i = 12;
     let mut flags_at = None;
+    let mut turn = None;
+    let mut exif_seen = false;
     while i < b.len() {
         let head = get(b, i, 8).ok_or(Unreadable("webp: a chunk header is cut off"))?;
         let len = usize::try_from(u32::from_le_bytes([head[4], head[5], head[6], head[7]]))
@@ -244,6 +283,10 @@ pub(super) fn webp(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
             }
             flags_at = Some(out.len() + 8);
         }
+        if kind == b"EXIF" && !exif_seen {
+            exif_seen = true;
+            turn = orientation_of(&b[i + 8..i + 8 + len]);
+        }
         if WEBP_KEEP.iter().any(|k| k.as_slice() == kind) {
             out.extend(&b[i..end]);
         } else {
@@ -251,11 +294,20 @@ pub(super) fn webp(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
         }
         i = end;
     }
-    if let Some(f) = flags_at
-        && out[f] & WEBP_META_FLAGS != 0
-    {
-        out[f] &= !WEBP_META_FLAGS;
-        work.changed = true;
+    // Only an extended (VP8X) file can carry EXIF; its orientation goes back as the last chunk,
+    // after the image data, where the container spec puts EXIF.
+    if let Some(f) = flags_at {
+        let mut flags = out[f] & !WEBP_META_FLAGS;
+        if let Some(v) = turn {
+            out.extend(b"EXIF");
+            out.extend(26u32.to_le_bytes());
+            out.extend(orientation_tiff(v));
+            flags |= 0x08;
+        }
+        if out[f] != flags {
+            out[f] = flags;
+            work.changed = true;
+        }
     }
     let size = u32::try_from(out.len() - 8).map_err(|_| Unreadable("webp: too long"))?;
     out[4..8].copy_from_slice(&size.to_le_bytes());
@@ -711,28 +763,69 @@ mod tests {
         .concat()
     }
 
+    /// `png_clean` with an orientation `eXIf` right before its first IDAT.
+    fn png_turned(v: u16) -> Vec<u8> {
+        let c = png_clean();
+        let idat = c.windows(4).position(|w| w == b"IDAT").unwrap() - 4;
+        [
+            &c[..idat],
+            &chunk(*b"eXIf", &super::orientation_tiff(v)),
+            &c[idat..],
+        ]
+        .concat()
+    }
+
     #[test]
     fn png_keeps_only_drawing_chunks() {
         let c = png_clean();
         let ihdr = 8 + 25;
-        let file = [
-            &c[..ihdr],
-            &chunk(*b"tEXt", b"Author\0Jane"),
-            &chunk(*b"zTXt", b"Comment\0\0xx"),
-            &chunk(*b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0<x:xmpmeta/>"),
-            &chunk(*b"eXIf", &tiff(false, Some(6))),
-            &chunk(*b"tIME", &[7, 0xEA, 1, 2, 3, 4, 5]),
-            &chunk(*b"pHYs", &[0, 0, 0x0B, 0x13, 0, 0, 0x0B, 0x13, 1]),
-            &chunk(*b"prVt", b"secret"),
-            &c[ihdr..],
-            b"Jane trailing",
+        for (turn, prefix) in [
+            (Some(6), false),
+            (Some(6), true),
+            (Some(1), false),
+            (None, true),
+        ] {
+            let exif = tiff(false, turn);
+            let exif = if prefix {
+                [&b"Exif\0\0"[..], &exif].concat()
+            } else {
+                exif
+            };
+            let file = [
+                &c[..ihdr],
+                &chunk(*b"tEXt", b"Author\0Jane"),
+                &chunk(*b"zTXt", b"Comment\0\0xx"),
+                &chunk(*b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0<x:xmpmeta/>"),
+                &chunk(*b"eXIf", &exif),
+                &chunk(*b"tIME", &[7, 0xEA, 1, 2, 3, 4, 5]),
+                &chunk(*b"pHYs", &[0, 0, 0x0B, 0x13, 0, 0, 0x0B, 0x13, 1]),
+                &chunk(*b"prVt", b"secret"),
+                &c[ihdr..],
+                b"Jane trailing",
+            ]
+            .concat();
+            assert!(!clean(&file));
+            let out = all("image/png", &file).unwrap().unwrap();
+            let rotated = turn == Some(6);
+            // Rotated: exactly one eXIf, holding only Orientation 6, before the pixels (and
+            // with a CRC that matches, as `chunk` writes it).
+            assert_eq!(
+                out,
+                if rotated { png_turned(6) } else { c.clone() },
+                "{turn:?}"
+            );
+            assert_eq!(count(&out, b"eXIf"), usize::from(rotated), "{turn:?}");
+            assert!(clean(&out) && !gps(&out) && has(&out, b"iCCP"));
+            assert_eq!(all("image/png", &out), Ok(None), "{turn:?}");
+        }
+        // The orientation is found after the pixels too, and still goes before them.
+        let late = [
+            &c[..c.len() - 12],
+            &chunk(*b"eXIf", &tiff(true, Some(6)))[..],
+            &c[c.len() - 12..],
         ]
         .concat();
-        assert!(!clean(&file));
-        let out = all("image/png", &file).unwrap().unwrap();
-        assert_eq!(out, c);
-        assert!(clean(&out) && !has(&out, b"eXIf") && has(&out, b"iCCP"));
-        assert_eq!(all("image/png", &out), Ok(None));
+        assert_eq!(all("image/png", &late).unwrap().unwrap(), png_turned(6));
         assert!(all("image/png", b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR").is_err());
         let mut huge = c.clone();
         huge[8..12].copy_from_slice(&0xFFFF_FFF0u32.to_be_bytes());
@@ -771,24 +864,62 @@ mod tests {
             riff_chunk(*b"ALPH", b"ab"),
             riff_chunk(*b"VP8L", b"\x2fpixels"),
         ];
-        let file = riff(
-            &[
-                vec![vp8x(0x20 | 0x10 | 0x08 | 0x04)],
-                keep.to_vec(),
-                vec![
-                    riff_chunk(*b"EXIF", &[&b"Exif\0\0"[..], &tiff(true, Some(6))].concat()),
-                    riff_chunk(*b"XMP ", b"<x:xmpmeta Jane/>"),
-                    riff_chunk(*b"abcd", b"secret"),
-                ],
-            ]
-            .concat(),
-        );
-        assert!(!clean(&file));
-        let out = all("image/webp", &file).unwrap().unwrap();
+        for (turn, prefix) in [
+            (Some(6), true),
+            (Some(6), false),
+            (Some(1), true),
+            (None, false),
+        ] {
+            let exif = tiff(true, turn);
+            let exif = if prefix {
+                [&b"Exif\0\0"[..], &exif].concat()
+            } else {
+                exif
+            };
+            let file = riff(
+                &[
+                    vec![vp8x(0x20 | 0x10 | 0x08 | 0x04)],
+                    keep.to_vec(),
+                    vec![
+                        riff_chunk(*b"EXIF", &exif),
+                        riff_chunk(*b"XMP ", b"<x:xmpmeta Jane/>"),
+                        riff_chunk(*b"abcd", b"secret"),
+                    ],
+                ]
+                .concat(),
+            );
+            assert!(!clean(&file));
+            let out = all("image/webp", &file).unwrap().unwrap();
+            let rotated = turn == Some(6);
+            // Rotated: one EXIF chunk after the image data holding only Orientation 6, flag
+            // 0x08 set; `riff` writes the RIFF size the output must have.
+            let want = if rotated {
+                riff(
+                    &[
+                        vec![vp8x(0x38)],
+                        keep.to_vec(),
+                        vec![riff_chunk(*b"EXIF", &super::orientation_tiff(6))],
+                    ]
+                    .concat(),
+                )
+            } else {
+                riff(&[vec![vp8x(0x30)], keep.to_vec()].concat())
+            };
+            assert_eq!(out, want, "{turn:?}");
+            assert_eq!(count(&out, b"EXIF"), usize::from(rotated), "{turn:?}");
+            assert!(clean(&out) && !gps(&out));
+            assert_eq!(all("image/webp", &out), Ok(None), "{turn:?}");
+        }
         let want = riff(&[vec![vp8x(0x30)], keep.to_vec()].concat());
-        assert_eq!(out, want);
-        assert!(clean(&out));
-        assert_eq!(all("image/webp", &out), Ok(None));
+        // A simple WebP (no VP8X) cannot carry EXIF: the chunk goes and nothing is written.
+        let simple = riff(&[
+            riff_chunk(*b"VP8L", b"\x2fpixels"),
+            riff_chunk(*b"EXIF", &tiff(false, Some(6))),
+        ]);
+        assert_eq!(
+            all("image/webp", &simple).unwrap().unwrap(),
+            riff(&[riff_chunk(*b"VP8L", b"\x2fpixels")])
+        );
         // A flag that announces EXIF with no chunk is cleared too.
         let flagged = riff(&[vec![vp8x(0x08)], keep.to_vec()].concat());
         assert_eq!(
@@ -937,11 +1068,15 @@ mod tests {
             assert!(gps(file) && has(file, b"MM\0\x2a"), "{mime}: EXIF with GPS");
             let out = all(mime, file).unwrap().expect(mime);
             assert!(clean(&out) && !has(&out, b"GPS") && !gps(&out), "{mime}");
-            if mime != "image/jpeg" {
+            if mime == "image/avif" {
+                // AVIF orientation lives in `irot`, not EXIF.
                 assert!(!has(&out, b"MM\0\x2a"), "{mime}: no EXIF at all");
+            } else {
+                // The fixtures are turned 6: that, and nothing else of EXIF, survives.
+                assert_eq!(count(&out, b"MM\0\x2a"), 1, "{mime}: one EXIF");
+                assert!(has(&out, &super::orientation_tiff(6)), "{mime}");
             }
             if mime == "image/jpeg" {
-                // The fixtures are turned 6: that, and nothing else of EXIF, survives.
                 assert_eq!(count(&out, b"Exif"), 1, "{mime}");
                 assert!(has(&out, &turned(6)), "{mime}");
             }
@@ -993,8 +1128,17 @@ mod tests {
             ("image/jpeg", JPG.to_vec()),
             ("image/jpeg", XMP.to_vec()),
             ("image/png", png_clean()),
+            ("image/png", png_turned(6)),
             ("image/png", PNG.to_vec()),
             ("image/webp", WEBP.to_vec()),
+            (
+                "image/webp",
+                riff(&[
+                    vp8x(0x08),
+                    riff_chunk(*b"VP8L", b"\x2fpixels"),
+                    riff_chunk(*b"EXIF", &tiff(true, Some(6))),
+                ]),
+            ),
             ("image/avif", AVIF.to_vec()),
             ("image/avif", avif_xmp(b"<x/>")),
             ("image/gif", gif_parts().0),
