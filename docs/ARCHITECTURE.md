@@ -70,7 +70,7 @@ themes/           default themes
 plugins/          default plugins (declarative, see Plugins and options)
 .claude/skills/   agent skills for workflows repeated 3+ times
 web/admin         admin frontend
-scripts/check     the one check, full in CI; the pre-commit hook runs `--fast` (docs/decisions/2026-12-02-fast-local-check.md); runs queue on a machine-wide lock, scripts/check-lock
+scripts/check     the one check, full in CI; the pre-commit hook runs `--fast`, quick rules and the touched crates only (docs/decisions/2026-12-05-light-local-check.md); runs queue on a machine-wide lock, scripts/check-lock
 ```
 
 Each feature (posts, media, auth, search, comments, webhooks, feeds...) is a module with the same shape: types in `model`, logic in its own crate or module, storage behind a `store` trait, one route module in `worker`. Logic never calls D1, R2 or `fetch` directly, so every module is testable without Cloudflare.

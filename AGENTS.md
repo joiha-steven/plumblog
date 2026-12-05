@@ -6,9 +6,9 @@ you are touching. The owner does not read code: report with evidence (output, sc
 ## Commands
 
 ```sh
-scripts/check                      # the full check (CI runs it); the commit hook runs `scripts/check --fast`
+scripts/check                      # the full check: CI runs it, not you; the commit hook runs `scripts/check --fast` (quick rules, fmt, clippy + tests of the touched crates)
 cargo test -p plumblog-<crate>     # fast loop
-scripts/worker-test                # real Worker over HTTP (wrangler dev, local D1/R2; tests read state via node:sqlite, wrangler only for migrations); tests in tools/worker-test/
+scripts/worker-test --only=a.test.mjs  # one Worker test file (names in tools/worker-test/); never the whole suite locally: CI runs it. Real Worker over HTTP (wrangler dev, local D1/R2; tests read state via node:sqlite, wrangler only for migrations); tests in tools/worker-test/
 scripts/perf                       # real CPU budgets as a table; never gates (--strict does, on a quiet machine)
 cargo run -p plumblog-cli -- guide # the `blog` CLI
 ```
@@ -54,7 +54,7 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 
 ## Done means
 
-- The PR's CI `check` green; run the full `scripts/check` locally only when the change is risky to the Worker.
+- The PR's CI `check` green. Do not run the full `scripts/check` or the whole `scripts/worker-test` locally: push and read CI.
 - Bug fix: a test that failed before and passes after.
 - UI change: screenshots at 375, 768, 1440 px in light and dark; Lighthouse 100.
 - Feature: "do this, see that" steps, including empty, offline and no-permission cases.
