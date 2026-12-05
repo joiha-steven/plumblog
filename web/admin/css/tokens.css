@@ -82,7 +82,7 @@
   --thumb-w: 72px; --thumb-h: 48px; --thumb-min: 168px;
   --measure: 560px; --measure-wide: 960px; --pop-w: 200px; --pop-w-lg: 340px; --pop-h: 360px; --item-main-min: 200px; /* a list row's text column before its controls wrap below */
   --find-w: 420px; --q-w: 280px; --msg-w: 400px; --kv-key: 88px; --caption-w: 60ch; --lb-side: 80px;
-  --col-status: 96px; --col-date: 150px; --col-lang: 236px;
+  --col-status: 96px; --col-date: 150px; --col-lang: 236px; --col-code: 80px;
   --col-level: 112px; --col-meta: 176px; --log-key: 128px;
   --theme-min: 150px; --theme-h: 88px;
   --st-card-min: 148px; --st-col-min: 340px; --st-num-w: 80px; --st-chart-h: 96px; --st-track-h: 8px; --st-bar-max: 24px;

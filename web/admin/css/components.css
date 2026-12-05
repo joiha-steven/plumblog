@@ -702,7 +702,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== Language and translations ===== */
 .lang-add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-8); align-items: center; }
 .trs { display: grid; gap: var(--sp-4); }
-.trow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-12); align-items: center; min-height: calc(var(--ctl) + var(--sp-12)); padding: var(--sp-6) var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--line); text-decoration: none; color: var(--text); background-color: var(--key); background-image: linear-gradient(var(--ov), var(--ov)); --ov: transparent; font: var(--type-small); }
+.trow { display: grid; grid-template-columns: var(--col-code) minmax(0, 1fr) auto; gap: var(--sp-12); align-items: center; min-height: calc(var(--ctl) + var(--sp-12)); padding: var(--sp-6) var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--line); text-decoration: none; color: var(--text); background-color: var(--key); background-image: linear-gradient(var(--ov), var(--ov)); --ov: transparent; font: var(--type-small); }
+/* The code chip sits left in a column as wide for every row, so the names line up whatever the code (en, pt-br, zh-hant). */
+.trow .lt { justify-self: start; }
 a.trow:hover { --ov: rgb(var(--tc) / var(--a-hover)); }
 a.trow:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 .trow.here { background-color: var(--well); }
