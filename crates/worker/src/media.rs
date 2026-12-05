@@ -245,6 +245,7 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
         request_id: rid.clone(),
         ip: None,
         request_origin: String::new(),
+        device: None,
         write_day: std::cell::RefCell::default(),
     };
     match answer(&ctx, req, id, name).await {

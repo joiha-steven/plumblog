@@ -598,6 +598,12 @@ struct Dumper<'a> {
 /// as the base table's page, so a post edited while the dump runs keeps matching search text.
 const FTS_OF: &[(&str, &str)] = &[("posts_fts", "posts")];
 
+/// Tables whose rows a dump never carries: `sessions` (a restore ends every session anyway)
+/// and `login_failures` (the sign-in, passkey and search limiters: counters that mean nothing
+/// after a restore, keyed by a hash of the caller's address). A backup file must not hold what
+/// could trace the people who used the site (docs/decisions/2026-12-05-backup-skips-sessions-and-limiters.md).
+const NO_ROWS: &[&str] = &["sessions", "login_failures"];
+
 impl<'a> Dumper<'a> {
     fn new(db: &'a Database<'a>, tables: &'a [Table], out: &'a mut dyn Write) -> Self {
         let index: HashMap<String, usize> = tables
@@ -1030,7 +1036,10 @@ pub fn write(db: &Database, bookmark: &str, out: &mut dyn Write) -> Result<Writt
     let mut d = Dumper::new(db, &tables, out);
     let paired: BTreeSet<usize> = d.fts.values().copied().collect();
     for ti in (0..tables.len()).filter(|i| !paired.contains(i)) {
-        d.table(ti)?;
+        // The table stays (the schema is whole); its rows do not travel.
+        if !NO_ROWS.contains(&tables[ti].name.as_str()) {
+            d.table(ti)?;
+        }
     }
     let (counts, left_out) = (d.counts, d.left_out);
     // Read after the rows, so every id written is at or below it.

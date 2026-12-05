@@ -6,6 +6,7 @@ use worker::wasm_bindgen::JsValue;
 
 use super::posts::post_not_found;
 use super::redirects::{live_paths_sql, put_redirect_stmts, site_lang};
+use super::webhooks::{PostDelivery, queue_stmt};
 use super::{
     D1Store, Failure, GUARD_RETRIES, Stmt, bound, bump, changed_concurrently, flag, guard, int,
     invalid, opt_int, storage, text,
@@ -30,7 +31,7 @@ fn post_path(lang: &str, slug: &str) -> String {
 /// A new post's id for statements after its INSERT in the same batch, found by the unique
 /// `(lang, slug)` the caller gave; bind [`new_post_key`] after it. (`sqlite_sequence` is not
 /// read: D1 does not promise it.)
-const NEW_POST_ID: &str = "(SELECT id FROM posts WHERE lang = ? AND slug = ?)";
+pub(super) const NEW_POST_ID: &str = "(SELECT id FROM posts WHERE lang = ? AND slug = ?)";
 
 /// The parameters of [`NEW_POST_ID`].
 fn new_post_key(p: &SavePost) -> [JsValue; 2] {
@@ -76,7 +77,26 @@ fn post_values(p: &SavePost) -> Result<Vec<JsValue>> {
 }
 
 impl D1Store {
-    pub(super) async fn save_post_impl(&self, input: SavePost) -> Result<Saved> {
+    /// `save_post` with `deliveries` queued in the same batch (built by
+    /// `webhooks::post_write_deliveries`): the post change and its webhook event commit
+    /// together. A save that writes nothing (a replay, a refusal) queues nothing.
+    ///
+    /// # Errors
+    ///
+    /// As `save_post`; on any error nothing was written or queued.
+    pub async fn save_post_queued(
+        &self,
+        input: SavePost,
+        deliveries: &[PostDelivery],
+    ) -> Result<Saved> {
+        self.save_post_impl(input, deliveries).await
+    }
+
+    pub(super) async fn save_post_impl(
+        &self,
+        input: SavePost,
+        deliveries: &[PostDelivery],
+    ) -> Result<Saved> {
         if input.status == PostStatus::Trashed {
             return Err(invalid("save_post cannot trash; use trash_post"));
         }
@@ -89,7 +109,7 @@ impl D1Store {
             )));
         }
         let (id, expected) = match (input.id, input.expected_version) {
-            (None, None) => return self.insert_post(&input).await,
+            (None, None) => return self.insert_post(&input, deliveries).await,
             (None, Some(_)) => return Err(invalid("a new post has no version to expect")),
             (Some(id), None) => {
                 return Err(invalid(format!(
@@ -113,7 +133,7 @@ impl D1Store {
                 }
                 return Err(stale_version(id, old.version, expected));
             }
-            match self.update_post(&input, id, &old).await {
+            match self.update_post(&input, id, &old, deliveries).await {
                 Ok(()) => return Ok(Saved { id, wrote: true }),
                 Err(Failure::Guard) => {}
                 Err(Failure::Error(e)) => return Err(e),
@@ -145,7 +165,7 @@ impl D1Store {
         Ok(old)
     }
 
-    async fn insert_post(&self, p: &SavePost) -> Result<Saved> {
+    async fn insert_post(&self, p: &SavePost, deliveries: &[PostDelivery]) -> Result<Saved> {
         let mut stmts = Vec::new();
         if let Some(g) = p.translation_group {
             // A group is the id of its first post; it exists while any post has it.
@@ -174,6 +194,9 @@ impl D1Store {
              ?, ?, ?, ?, ?) RETURNING id",
             &params,
         )?);
+        // Right after the insert it rides with (`queue_stmt`).
+        let key = new_post_key(p);
+        stmts.extend(queue_stmt(self, deliveries, Some((NEW_POST_ID, &key)))?);
         if p.translation_group.is_none() {
             // A new group is the new post's own id, known only after the INSERT.
             let mut params = vec![int(NO_GROUP_YET)?];
@@ -230,6 +253,7 @@ impl D1Store {
         p: &SavePost,
         id: PostId,
         old: &Old,
+        deliveries: &[PostDelivery],
     ) -> std::result::Result<(), Failure> {
         let mut stmts = vec![guard(
             self,
@@ -255,6 +279,8 @@ impl D1Store {
              word_goal = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?",
             &params,
         )?);
+        // Right after the update it rides with (`queue_stmt`).
+        stmts.extend(queue_stmt(self, deliveries, None)?);
         // Only the tags the save drops: a link deleted and inserted again would be counted
         // down and up by the triggers of migrations 0016 and 0019, rows written for nothing.
         stmts.push(self.stmt(
@@ -354,6 +380,17 @@ impl D1Store {
                 ),
                 &params,
             )?);
+            // A new post has one revision: nothing to prune.
+            if p.id.is_some() {
+                let mut params = id_params.to_vec();
+                params.extend(id_params.iter().cloned());
+                params.push(bound(KEEP_REVISIONS));
+                stmts.push(self.stmt(
+                    "save_post_prune_revisions",
+                    &prune_revisions_sql(id_sql),
+                    &params,
+                )?);
+            }
         }
         if p.status == PostStatus::Published {
             // A live path must not redirect away; a draft keeps the old URL working. Rows
@@ -370,6 +407,24 @@ impl D1Store {
         }
         Ok(())
     }
+}
+
+/// Revisions kept per post: the newest, the one just saved included. Every save that changes
+/// the title or body adds one (the editor's autosave too), so without a cap a post edited for
+/// a year would hold thousands, each a full copy of the Markdown. 50 covers weeks of work on
+/// one post; older ones go in the same batch as the save that pushes them out.
+/// docs/decisions/2026-12-03-keep-50-revisions-per-post.md.
+pub const KEEP_REVISIONS: i64 = 50;
+
+/// The revisions of post `id_sql` past the newest `?` (bind the id twice, then the count).
+/// Walks `revisions_post (post_id, created_at)` from the newest: the kept ones plus what it
+/// deletes, flat per save (one row at the cap, all of a backlog the first time a post that
+/// had more is saved).
+pub(super) fn prune_revisions_sql(id_sql: &str) -> String {
+    format!(
+        "DELETE FROM revisions WHERE post_id = {id_sql} AND id IN (SELECT id FROM revisions \
+         WHERE post_id = {id_sql} ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?)"
+    )
 }
 
 /// The post's tag ids as a JSON array (numbers we format, never user text): one parameter, so a

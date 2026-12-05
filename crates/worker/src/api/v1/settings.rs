@@ -67,27 +67,23 @@ fn values_json(ctx: &Ctx, wrap: &str, rows: &[(String, String)]) -> String {
     object(&[(wrap, Out::Raw(object(&fields)))])
 }
 
-/// `GET /api/v1/redirects`: keyset pages by `from_path` when `limit` or `cursor` is given,
-/// else every row (the CLI and MCP read them all at once).
+/// `GET /api/v1/redirects`: keyset pages by `from_path`, `limit` 1-100 (default 20) like
+/// every other list, so one request never reads the whole table (a site that moved from
+/// another platform can hold thousands of rows). Callers follow `next_cursor`.
 pub async fn redirects(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    let (rows, next) = if input.int("limit").is_none() && input.str("cursor").is_none() {
-        (ctx.store.list_redirects().await?, None)
-    } else {
-        let (limit, after) = super::taxonomy::page_args(input)?;
-        // Only a stored path (it starts with `/`) is a cursor this list handed out.
-        if after.as_deref().is_some_and(|a| !a.starts_with('/')) {
-            return Err(invalid(
-                "cursor",
-                "not a cursor of this listing; start again from the first page (no cursor)",
-            ));
-        }
-        let (rows, more) = ctx.store.redirects_page(after.as_deref(), limit).await?;
-        let next = rows
-            .last()
-            .filter(|_| more)
-            .map(|r| base64url::encode(r.from_path.as_bytes()));
-        (rows, next)
-    };
+    let (limit, after) = super::taxonomy::page_args(input)?;
+    // Only a stored path (it starts with `/`) is a cursor this list handed out.
+    if after.as_deref().is_some_and(|a| !a.starts_with('/')) {
+        return Err(invalid(
+            "cursor",
+            "not a cursor of this listing; start again from the first page (no cursor)",
+        ));
+    }
+    let (rows, more) = ctx.store.redirects_page(after.as_deref(), limit).await?;
+    let next = rows
+        .last()
+        .filter(|_| more)
+        .map(|r| base64url::encode(r.from_path.as_bytes()));
     let items: Vec<String> = rows
         .iter()
         .map(|r| {

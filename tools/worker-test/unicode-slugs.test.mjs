@@ -53,7 +53,7 @@ const answer = async (path) => {
   const loc = res.headers.get("location");
   return { status: res.status, to: loc && new URL(loc, "https://blog.test").pathname, body: await res.text() };
 };
-const fromRows = async () => (await api("GET", "/redirects")).json.redirects.map((x) => x.from);
+const fromRows = async () => (await api("GET", "/redirects?limit=100")).json.redirects.map((x) => x.from);
 
 test("a Cyrillic tag and a CJK post are served at their encoded URLs, an ASCII post as before", async () => {
   const tag = await api("POST", "/tags", { slug: "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}", name: "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}" });

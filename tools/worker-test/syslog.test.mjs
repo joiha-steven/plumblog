@@ -29,11 +29,12 @@ function sql(command) {
   return d1Sql(worker.state, command);
 }
 
-// The daily run also records the webhook delivery prune; this file is about the log's own.
+// The daily run also records the webhook delivery prune and the expired-sessions job; this
+// file is about the log's own.
 const rows = () =>
   sql(
     "SELECT request_id, kind, actor_id, error_code, detail FROM system_log " +
-      "WHERE detail NOT LIKE 'webhook_deliveries.%' ORDER BY at_ms, id",
+      "WHERE detail NOT LIKE 'webhook_deliveries.%' AND detail NOT LIKE 'sessions.%' ORDER BY at_ms, id",
   );
 
 test("page views write nothing; the daily job prunes and records itself", async () => {
@@ -82,26 +83,30 @@ async function logLine(from, re) {
   return undefined;
 }
 
-test("a backlog drains in bounded runs (Retention::per_run)", async () => {
+test("a backlog drains in bounded deletes (Retention::per_run), repeated within one run while full (Retention::passes)", async () => {
   const old = Date.now() - 120 * DAY_MS;
   sql(
     "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500) " +
       `INSERT INTO system_log (at_ms, request_id, kind, detail) SELECT ${old} + i, 'bulk', 'system.deploy', '' FROM n`,
   );
-  const runs = [];
-  for (const want of [2000, 500]) {
-    const from = worker.log().length;
-    const res = await fetch(`${worker.url}${daily()}`);
-    assert.equal(res.status, 200);
-    const line = await logLine(from, /prune_log deleted=/);
-    console.log("Worker log line:", line);
-    assert.match(line ?? "", new RegExp(`prune_log deleted=${want} rows_written=\\d+`));
-    runs.push(Number(/rows_written=(\d+)/.exec(line)[1]));
+  const from = worker.log().length;
+  const res = await fetch(`${worker.url}${daily()}`);
+  assert.equal(res.status, 200);
+  // Both passes of the one run: a full delete of 2,000, then the 500 left (not full: it stops).
+  let lines = [];
+  for (let i = 0; i < 50 && lines.length < 2; i++) {
+    lines = worker.log().slice(from).split("\n").filter((l) => /prune_log deleted=/.test(l));
+    if (lines.length < 2) await new Promise((r) => setTimeout(r, 100));
   }
+  console.log("Worker log lines:", lines);
+  assert.equal(lines.length, 2, "two deletes in the one run");
+  assert.match(lines[0], /prune_log deleted=2000 rows_written=\d+/);
+  assert.match(lines[1], /prune_log deleted=500 rows_written=\d+/);
   const left = sql("SELECT count(*) AS n FROM system_log WHERE request_id = 'bulk'")[0].n;
-  assert.equal(left, 0, "the second run finishes the backlog");
+  assert.equal(left, 0, "one daily run finishes this backlog");
   // Each deleted row is written once per table and index (4 for system_log).
-  assert.ok(runs[0] <= 2000 * 4, `first run wrote ${runs[0]} rows`);
+  const first = Number(/rows_written=(\d+)/.exec(lines[0])[1]);
+  assert.ok(first <= 2000 * 4, `first delete wrote ${first} rows`);
 });
 
 // --- GET /api/v1/log, on its own Worker so the seeded rows are the whole log. ---

@@ -225,6 +225,18 @@ fn several_owners_need_login_and_a_non_owner_is_refused() {
 }
 
 #[test]
+fn reset_forgets_every_known_device() {
+    let (fake, dir) = set_up();
+    fake.sql(
+        DB,
+        "INSERT INTO settings (key, value_json, updated_at) VALUES ('device_key', '\"k\"', 1)",
+    );
+    assert!(setting(&fake, "device_key").is_some());
+    ok(&reset(&fake, &dir, &yes()));
+    assert_eq!(setting(&fake, "device_key"), None);
+}
+
+#[test]
 fn reset_revokes_everything_of_that_owner_and_nobody_else() {
     let (fake, dir) = set_up();
     ok(&reset(&fake, &dir, &yes()));

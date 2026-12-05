@@ -51,9 +51,11 @@ cases! {
     accounts::user_errors,
     accounts::user_delete_effects,
     accounts::sessions,
+    accounts::other_sessions,
     user_writes::user_narrow_writes,
     user_writes::upgrade_password_hash_only_over_the_same_hash,
     user_writes::change_password_rotates_sessions,
+    user_writes::change_password_revokes_tokens,
     user_writes::change_login_passkey_only,
     user_writes::user_writes_do_not_undo_each_other,
     user_writes::disable_ends_sessions,
@@ -222,6 +224,7 @@ cases! {
     site::rate_count_reserve,
     site::log_detail_redacted,
     site::log_retention_job,
+    site::log_retention_job_passes,
     site::log_retention_job_record_failure,
 }
 

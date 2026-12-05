@@ -35,10 +35,10 @@ pub const ASSERTION_FIELDS: &[&str] = &[
     "signature",
     "user_handle",
 ];
-/// Re-authentication before adding or removing a passkey: `current_password`, or an assertion
-/// by one of the user's own passkeys under the `reauth_` prefix (registration already uses
-/// `client_data_json`).
-const REAUTH_FIELDS: &[&str] = &[
+/// Re-authentication before adding or removing a passkey or creating an API token:
+/// `current_password`, or an assertion by one of the user's own passkeys under the `reauth_`
+/// prefix (registration already uses `client_data_json`).
+pub(super) const REAUTH_FIELDS: &[&str] = &[
     "current_password",
     "reauth_credential_id",
     "reauth_client_data_json",
@@ -207,13 +207,13 @@ pub async fn register_options(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<R
     ))
 }
 
-/// Adding or removing a passkey needs the current password or an assertion by one of the
-/// user's own passkeys, rate limited and counted like sign-in.
+/// Adding or removing a passkey, and creating an API token, need the current password or an
+/// assertion by one of the user's own passkeys, rate limited and counted like sign-in.
 ///
 /// # Errors
 ///
 /// `ReauthRequired` without either, `InvalidInput` with both, else as the check used.
-async fn reauthenticate(ctx: &Ctx, user: &User, f: &Fields, how: &str) -> Result<()> {
+pub(super) async fn reauthenticate(ctx: &Ctx, user: &User, f: &Fields, how: &str) -> Result<()> {
     let password = f.opt("current_password")?.is_some();
     let assertion = f.opt("reauth_credential_id")?.is_some();
     match (password, assertion) {
@@ -457,8 +457,12 @@ pub async fn verify(
     }
     // First: without a configured origin nothing is counted or consumed.
     let site = site::site(ctx).await?;
-    let keys = Keys::passkey(ctx, credential_id).await?;
-    // Re-auth (`want_user`) comes from a signed-in user: outside the site-wide cap.
+    // Re-auth (`want_user`) comes from a signed-in user: outside the site-wide cap, and on the
+    // user's own re-auth key, not the credential's that anonymous sign-ins count on.
+    let keys = match want_user {
+        Some(user) => Keys::reauth(ctx, user).await?,
+        None => Keys::passkey(ctx, credential_id).await?,
+    };
     let token = f.opt("turnstile_token")?;
     let (attempt, challenge_taken) = if want_user.is_some() {
         (limit::check_signed_in(ctx, &keys, token).await?, false)

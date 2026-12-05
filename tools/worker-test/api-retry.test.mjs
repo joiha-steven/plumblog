@@ -121,3 +121,27 @@ test("a stale PATCH the stored post already equals is a 200; another writer's ch
   assert.equal(now.json.version, 2);
   assert.equal(now.json.title, "Saved once");
 });
+
+test("a save keeps the newest 50 revisions of its post (d1/post_save.rs KEEP_REVISIONS)", async () => {
+  const made = await api("POST", "/api/v1/posts", newPost("many-revisions"));
+  assert.equal(made.status, 201, made.text);
+  const id = made.json.id;
+  // A post edited for months: 60 older revisions besides its first.
+  w.exec(
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60) " +
+      `INSERT INTO revisions (post_id, author_id, title, markdown, created_at) SELECT ${id}, 2, 'old ' || i, 'm', ${T - DAY} + i FROM n`,
+  );
+  assert.equal(count(`SELECT COUNT(*) AS n FROM revisions WHERE post_id = ${id}`), 61);
+  const saved = await api("PATCH", `/api/v1/posts/${id}`, { expected_version: made.json.version, markdown: "A new body." });
+  assert.equal(saved.status, 200, saved.text);
+  const rows = w.query(`SELECT COUNT(*) AS n, MIN(created_at) AS oldest, MAX(created_at) AS newest FROM revisions WHERE post_id = ${id}`)[0];
+  console.log("revisions after the save:", JSON.stringify(rows));
+  assert.equal(rows.n, 50, "the newest 50 stay, the save's own included");
+  assert.ok(rows.newest >= T, "the new revision is kept");
+  // 60 old + the create's + the save's = 62; the 12 oldest (old 1..12) went.
+  assert.equal(rows.oldest, T - DAY + 13, "the 12 oldest went");
+  // A save that is not a revision (no title or body change) prunes nothing more.
+  const pinned = await api("PATCH", `/api/v1/posts/${id}`, { expected_version: saved.json.version, pinned: true });
+  assert.equal(pinned.status, 200, pinned.text);
+  assert.equal(count(`SELECT COUNT(*) AS n FROM revisions WHERE post_id = ${id}`), 50);
+});

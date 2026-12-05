@@ -10,6 +10,7 @@ use plumblog_store::{
 use worker::wasm_bindgen::JsValue;
 
 use super::redirects::live_paths_of;
+use super::webhooks::{PostDelivery, queue_stmt};
 
 use super::{
     D1Store, Row, bound, bump_if, flag, int, invalid, limit, not_found, opt_int, probe_limit,
@@ -285,6 +286,44 @@ fn listing_sql(q: &PostQuery) -> Result<(&'static str, String, Vec<JsValue>)> {
     ))
 }
 
+/// `AND version = ?` and its parameter when the caller names the version it read.
+fn at_version(version: Option<i64>) -> (&'static str, Vec<JsValue>) {
+    match version {
+        Some(v) => (" AND version = ?", vec![bound(v)]),
+        None => ("", Vec::new()),
+    }
+}
+
+/// [`explain_miss`], or `Conflict` when the caller named a version the post has left.
+async fn explain_miss_at(
+    store: &D1Store,
+    id: PostId,
+    version: Option<i64>,
+    wrong_state: &str,
+) -> Error {
+    if let Some(expected) = version {
+        let current = async {
+            let s = store.stmt(
+                "post_version",
+                "SELECT version FROM posts WHERE id = ?",
+                &[bound(id.0)],
+            )?;
+            match store.row(s).await? {
+                Some(mut r) => Ok::<Option<i64>, Error>(Some(r.int()?)),
+                None => Ok(None),
+            }
+        };
+        match current.await {
+            Ok(Some(v)) if v != expected => {
+                return super::post_save::stale_version(id, v, expected);
+            }
+            Ok(_) => {}
+            Err(e) => return e,
+        }
+    }
+    explain_miss(store, id, wrong_state).await
+}
+
 /// Why a status change matched no row: the post is missing, or in the wrong state.
 /// Nothing was written when this runs, so a read afterwards is safe.
 async fn explain_miss(store: &D1Store, id: PostId, wrong_state: &str) -> Error {
@@ -303,9 +342,257 @@ async fn explain_miss(store: &D1Store, id: PostId, wrong_state: &str) -> Error {
     }
 }
 
+/// A scheduled post that is due: what the publish job needs to publish it and to build its
+/// `post.published` payload, read before the write so the deliveries go in the same batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DuePost {
+    pub id: PostId,
+    /// As read; the publish writes only if it is still this.
+    pub version: i64,
+    pub lang: String,
+    pub slug: String,
+    pub title: String,
+    pub published_at: i64,
+    pub updated_at: i64,
+}
+
+/// The posts a publish batch moves: `?1` the JSON object `{"<id>": version}` of the due posts
+/// read ([`picked_json`]), `?2` now. Still scheduled, still due and still at the version
+/// read: a post edited or unscheduled since the read is left for the next run, so no payload
+/// describes a post that changed after it was built.
+const PICKED: &str = "id IN (SELECT CAST(key AS INTEGER) FROM json_each(?1)) \
+     AND status = 'scheduled' AND published_at <= ?2 \
+     AND version = json_extract(?1, '$.\"' || id || '\"')";
+
+impl D1Store {
+    /// The earliest `limit_n` due scheduled posts, by (`published_at`, id). 1 query; it walks
+    /// `posts_scheduled` (migration 0024), so it reads at most `limit_n` entries however many
+    /// posts are scheduled.
+    ///
+    /// # Errors
+    ///
+    /// `Storage` if D1 refuses the query.
+    pub async fn due_posts(&self, now: i64, limit_n: u32) -> Result<Vec<DuePost>> {
+        let s = self.stmt("due_posts", DUE_POSTS_SQL, &[bound(now), limit(limit_n)])?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                Ok(DuePost {
+                    id: PostId(r.int()?),
+                    version: r.int()?,
+                    lang: r.text()?,
+                    slug: r.text()?,
+                    title: r.text()?,
+                    published_at: r.int()?,
+                    updated_at: r.int()?,
+                })
+            })
+            .collect()
+    }
+
+    /// Publishes `due` (read by [`Self::due_posts`]) and queues `deliveries` in one batch, so a
+    /// post never goes live without its `post.published` queued, nor the other way round. Each
+    /// post is published by its own update, still scheduled, due and at the version read, and
+    /// its rows are queued right after it only if it changed (a post edited or unscheduled
+    /// since the read is left for the next run, with none of its rows). Deletes the redirects
+    /// away from each published post's path and bumps once if any. Returns the ids
+    /// published, ascending, and how many delivery rows the batch inserted (D1's own
+    /// `meta.changes` of the queue statements: fewer than were built when a webhook was
+    /// deleted meanwhile). 1 batch, none when `due` is empty.
+    ///
+    /// # Errors
+    ///
+    /// `Storage` if D1 refuses the batch; then nothing was published or queued.
+    pub async fn publish_posts(
+        &self,
+        now: i64,
+        due: &[DuePost],
+        deliveries: &[PostDelivery],
+    ) -> Result<(Vec<PostId>, u64)> {
+        if due.is_empty() {
+            return Ok((Vec::new(), 0));
+        }
+        let picked = picked_json(due);
+        let p = || [text(&picked), bound(now)];
+        let [redirects, cond] = publish_sql();
+        // Before the updates, while the posts still match.
+        let mut stmts = vec![
+            self.stmt("publish_due_redirects", &redirects, &p())?,
+            bump_if(self, &cond, &p())?,
+        ];
+        let mut updates = Vec::with_capacity(due.len());
+        let mut queues = Vec::new();
+        for d in due {
+            updates.push(stmts.len());
+            stmts.push(self.stmt(
+                "publish_due",
+                PUBLISH_ONE_SQL,
+                &[bound(d.id.0), bound(d.version), bound(now)],
+            )?);
+            let rows: Vec<PostDelivery> = deliveries
+                .iter()
+                .filter(|r| r.post == Some(d.id))
+                .cloned()
+                .collect();
+            if let Some(q) = queue_stmt(self, &rows, None)? {
+                queues.push(stmts.len());
+                stmts.push(q);
+            }
+        }
+        let results = self.batch("publish_due", stmts).await?;
+        let mut ids = Vec::new();
+        for (d, at) in due.iter().zip(updates) {
+            if Self::changes("publish_due", &results[at])? > 0 {
+                ids.push(d.id);
+            }
+        }
+        let mut inserted = 0;
+        for at in queues {
+            inserted += Self::changes("queue_deliveries", &results[at])?;
+        }
+        ids.sort_unstable();
+        Ok((ids, inserted))
+    }
+
+    /// `trash_post` with `deliveries` (its `post.deleted`, when it was published) in the same
+    /// batch. `version`: the version the caller read and built them from; the trash then
+    /// writes only from that version (`Conflict` otherwise, nothing written), so the event
+    /// describes the post it trashed.
+    ///
+    /// # Errors
+    ///
+    /// As `trash_post`, plus `Conflict` when the post moved past `version`.
+    pub async fn trash_post_queued(
+        &self,
+        id: PostId,
+        now: i64,
+        version: Option<i64>,
+        deliveries: &[PostDelivery],
+    ) -> Result<()> {
+        let (at, at_params) = at_version(version);
+        // The bump reads the status inside the same transaction, before the update.
+        let mut params = vec![bound(id.0)];
+        params.extend(at_params.clone());
+        let bump = bump_if(
+            self,
+            &format!("EXISTS (SELECT 1 FROM posts WHERE id = ? AND status = 'published'{at})"),
+            &params,
+        )?;
+        // SQLite evaluates every SET expression on the old row, so trashed_from = old status.
+        let mut params = vec![int(now)?, bound(id.0)];
+        params.extend(at_params);
+        let up = self.stmt(
+            "trash_post",
+            &format!(
+                "UPDATE posts SET trashed_from = status, status = 'trashed', updated_at = ?, \
+                 version = version + 1 WHERE id = ? AND status <> 'trashed'{at}"
+            ),
+            &params,
+        )?;
+        let mut stmts = vec![bump, up];
+        stmts.extend(queue_stmt(self, deliveries, None)?);
+        let results = self.batch("trash_post", stmts).await?;
+        if Self::changes("trash_post", &results[1])? == 0 {
+            // Nothing was written; only the error remains to be told apart.
+            return Err(explain_miss_at(self, id, version, "is already trashed").await);
+        }
+        Ok(())
+    }
+
+    /// `restore_post` with `deliveries` (its `post.published`, when it goes back to
+    /// published) in the same batch; `version` as in [`Self::trash_post_queued`].
+    ///
+    /// # Errors
+    ///
+    /// As `restore_post`, plus `Conflict` when the post moved past `version`.
+    pub async fn restore_post_queued(
+        &self,
+        id: PostId,
+        now: i64,
+        version: Option<i64>,
+        deliveries: &[PostDelivery],
+    ) -> Result<()> {
+        let (at, at_params) = at_version(version);
+        let mut params = vec![bound(id.0)];
+        params.extend(at_params.clone());
+        let bump = bump_if(
+            self,
+            &format!(
+                "EXISTS (SELECT 1 FROM posts WHERE id = ? AND status = 'trashed' \
+                 AND trashed_from = 'published'{at})"
+            ),
+            &params,
+        )?;
+        let mut params = vec![int(now)?, bound(id.0)];
+        params.extend(at_params.clone());
+        let up = self.stmt(
+            "restore_post",
+            &format!(
+                "UPDATE posts SET status = trashed_from, trashed_from = NULL, updated_at = ?, \
+                 version = version + 1 WHERE id = ? AND status = 'trashed'{at}"
+            ),
+            &params,
+        )?;
+        // Before the update, while the condition still holds: a post that goes back to
+        // published takes its path back from any redirect away from it.
+        let cond = format!("id = ? AND status = 'trashed' AND trashed_from = 'published'{at}");
+        let mut params = vec![bound(id.0)];
+        params.extend(at_params.clone());
+        params.push(bound(id.0));
+        params.extend(at_params);
+        let take_path = self.stmt(
+            "restore_post_take_path",
+            &format!(
+                "DELETE FROM redirects WHERE from_path IN {}",
+                live_paths_of(&cond)
+            ),
+            &params,
+        )?;
+        let mut stmts = vec![bump, take_path, up];
+        stmts.extend(queue_stmt(self, deliveries, None)?);
+        let results = self.batch("restore_post", stmts).await?;
+        if Self::changes("restore_post", &results[2])? == 0 {
+            return Err(explain_miss_at(self, id, version, "is not trashed").await);
+        }
+        Ok(())
+    }
+}
+
+/// The `?1` of [`PICKED`].
+pub(super) fn picked_json(due: &[DuePost]) -> String {
+    let picked: serde_json::Map<String, serde_json::Value> = due
+        .iter()
+        .map(|d| (d.id.0.to_string(), serde_json::Value::from(d.version)))
+        .collect();
+    serde_json::Value::Object(picked).to_string()
+}
+
+/// [`D1Store::publish_posts`]' statements for all the posts, each bound to the picked JSON
+/// and now: the redirects away from the posts' paths, and the condition of the version bump.
+pub(super) fn publish_sql() -> [String; 2] {
+    [
+        format!(
+            "DELETE FROM redirects WHERE from_path IN {}",
+            live_paths_of(PICKED)
+        ),
+        format!("EXISTS (SELECT 1 FROM posts WHERE {PICKED})"),
+    ]
+}
+
+/// One post's publish (id, version read, now), by primary key; its queue statement follows.
+pub(super) const PUBLISH_ONE_SQL: &str = "UPDATE posts SET status = 'published', \
+     version = version + 1 WHERE id = ? AND version = ? AND status = 'scheduled' \
+     AND published_at <= ?";
+
+/// [`D1Store::due_posts`]: on `posts_scheduled (status, published_at)`, in order, no sort.
+pub(super) const DUE_POSTS_SQL: &str = "SELECT id, version, lang, slug, title, published_at, \
+     updated_at FROM posts WHERE status = 'scheduled' AND published_at <= ? \
+     ORDER BY published_at, id LIMIT ?";
+
 impl PostStore for D1Store {
     async fn save_post_outcome(&self, post: SavePost) -> Result<Saved> {
-        self.save_post_impl(post).await
+        self.save_post_impl(post, &[]).await
     }
 
     // 1 query (post page by id): the post and its tag ids.
@@ -474,57 +761,11 @@ impl PostStore for D1Store {
     }
 
     async fn trash_post(&self, id: PostId, now: i64) -> Result<()> {
-        // The bump reads the status inside the same transaction, before the update.
-        let bump = bump_if(
-            self,
-            "EXISTS (SELECT 1 FROM posts WHERE id = ? AND status = 'published')",
-            &[bound(id.0)],
-        )?;
-        // SQLite evaluates every SET expression on the old row, so trashed_from = old status.
-        let up = self.stmt(
-            "trash_post",
-            "UPDATE posts SET trashed_from = status, status = 'trashed', updated_at = ?, \
-             version = version + 1 WHERE id = ? AND status <> 'trashed'",
-            &[int(now)?, bound(id.0)],
-        )?;
-        let results = self.batch("trash_post", vec![bump, up]).await?;
-        if Self::changes("trash_post", &results[1])? == 0 {
-            // Nothing was written; only the error remains to be told apart.
-            return Err(explain_miss(self, id, "is already trashed").await);
-        }
-        Ok(())
+        self.trash_post_queued(id, now, None, &[]).await
     }
 
     async fn restore_post(&self, id: PostId, now: i64) -> Result<()> {
-        let bump = bump_if(
-            self,
-            "EXISTS (SELECT 1 FROM posts WHERE id = ? AND status = 'trashed' \
-             AND trashed_from = 'published')",
-            &[bound(id.0)],
-        )?;
-        let up = self.stmt(
-            "restore_post",
-            "UPDATE posts SET status = trashed_from, trashed_from = NULL, updated_at = ?, \
-             version = version + 1 WHERE id = ? AND status = 'trashed'",
-            &[int(now)?, bound(id.0)],
-        )?;
-        // Before the update, while the condition still holds: a post that goes back to
-        // published takes its path back from any redirect away from it.
-        let take_path = self.stmt(
-            "restore_post_take_path",
-            &format!(
-                "DELETE FROM redirects WHERE from_path IN {}",
-                live_paths_of("id = ? AND status = 'trashed' AND trashed_from = 'published'")
-            ),
-            &[bound(id.0), bound(id.0)],
-        )?;
-        let results = self
-            .batch("restore_post", vec![bump, take_path, up])
-            .await?;
-        if Self::changes("restore_post", &results[2])? == 0 {
-            return Err(explain_miss(self, id, "is not trashed").await);
-        }
-        Ok(())
+        self.restore_post_queued(id, now, None, &[]).await
     }
 
     async fn delete_post(&self, id: PostId) -> Result<()> {
@@ -559,45 +800,10 @@ impl PostStore for D1Store {
         Ok(())
     }
 
+    // 1 query and 1 batch ([`D1Store::due_posts`], [`D1Store::publish_posts`]).
     async fn publish_due(&self, now: i64, limit_n: u32) -> Result<Vec<PostId>> {
-        // One batch; every statement selects the same due set (earliest `limit_n`), which
-        // only the last one changes. Paths built in SQL match `/<lang>/<slug>` from save_post.
-        let due = "id IN (SELECT id FROM posts WHERE status = 'scheduled' AND published_at <= ? \
-                   ORDER BY published_at, id LIMIT ?)";
-        let p = || [bound(now), bound(i64::from(limit_n))];
-        let redirects = self.stmt(
-            "publish_due_redirects",
-            &format!(
-                "DELETE FROM redirects WHERE from_path IN {}",
-                live_paths_of(due)
-            ),
-            &[p(), p()].concat(),
-        )?;
-        let bump = bump_if(
-            self,
-            &format!("EXISTS (SELECT 1 FROM posts WHERE {due})"),
-            &p(),
-        )?;
-        let up = self.stmt(
-            "publish_due",
-            &format!(
-                "UPDATE posts SET status = 'published', version = version + 1 WHERE {due} \
-                 RETURNING id"
-            ),
-            &p(),
-        )?;
-        let results = self.batch("publish_due", vec![redirects, bump, up]).await?;
-        let mut ids = Self::batch_ints("publish_due", &results[2])?
-            .into_iter()
-            .map(|row| {
-                row.get("id")
-                    .copied()
-                    .map(PostId)
-                    .ok_or_else(|| storage("publish_due", "RETURNING row without id"))
-            })
-            .collect::<Result<Vec<PostId>>>()?;
-        ids.sort_unstable();
-        Ok(ids)
+        let due = self.due_posts(now, limit_n).await?;
+        Ok(self.publish_posts(now, &due, &[]).await?.0)
     }
 
     // 1 query.

@@ -12,8 +12,8 @@ use crate::retry::{
 use crate::secret::{SealKey, Secret, open, seal};
 use crate::ssrf::{Blocked, Policy, check};
 use crate::{
-    KEEP_MS, PRUNE_PER_RUN, PostInfo, WebhookCrypto, WebhookEvent, WebhookHttp, events_column,
-    payload, sign, wants,
+    KEEP_MS, PRUNE_PASSES, PRUNE_PER_RUN, PostInfo, WebhookCrypto, WebhookEvent, WebhookHttp,
+    events_column, payload, sign, wants,
 };
 
 /// Subject of the `job.run` entry written when a delivery run cannot start.
@@ -141,6 +141,37 @@ fn msg_id<C: WebhookCrypto>(crypto: &C) -> Result<String> {
     Ok(s)
 }
 
+/// The rows [`enqueue`] would queue for `event`: one per webhook in `webhooks` that is enabled
+/// and subscribed to it, due at once. A write path that must commit its change and its
+/// deliveries together (the D1 store puts them in the write's own batch) builds them with
+/// this, from a list read before the write.
+///
+/// # Errors
+/// The RNG's error; then no row is built.
+pub fn new_deliveries<C: WebhookCrypto>(
+    webhooks: &[Webhook],
+    crypto: &C,
+    event: WebhookEvent,
+    post: &PostInfo,
+    now_ms: i64,
+) -> Result<Vec<NewDelivery>> {
+    let mut rows = Vec::new();
+    for w in webhooks {
+        if !wants(w, event) {
+            continue;
+        }
+        let id = msg_id(crypto)?;
+        rows.push(NewDelivery {
+            webhook_id: w.id,
+            payload: payload::build(&id, event, post, now_ms),
+            msg_id: id,
+            event: event.as_str().to_owned(),
+            created_at_ms: now_ms,
+        });
+    }
+    Ok(rows)
+}
+
 /// Queues one delivery of `event` per enabled webhook subscribed to it, in one write, due at
 /// once; returns their ids (empty when nobody listens). The caller then runs
 /// [`Sender::deliver_due`] (attempt 1 right after the response; retries from cron).
@@ -154,20 +185,8 @@ pub async fn enqueue<S: WebhookStore + DeliveryStore, C: WebhookCrypto>(
     post: &PostInfo,
     now_ms: i64,
 ) -> Result<Vec<i64>> {
-    let mut rows = Vec::new();
-    for w in store.list_webhooks().await? {
-        if !wants(&w, event) {
-            continue;
-        }
-        let id = msg_id(crypto)?;
-        rows.push(NewDelivery {
-            webhook_id: w.id,
-            payload: payload::build(&id, event, post, now_ms),
-            msg_id: id,
-            event: event.as_str().to_owned(),
-            created_at_ms: now_ms,
-        });
-    }
+    let webhooks = store.list_webhooks().await?;
+    let rows = new_deliveries(&webhooks, crypto, event, post, now_ms)?;
     store.add_deliveries(&rows).await
 }
 
@@ -404,13 +423,22 @@ fn error_code(f: Failure) -> ErrorCode {
     }
 }
 
+/// How many deletes a [`prune_job`] that removed `deleted` rows made: the caller's
+/// subrequest count.
+#[must_use]
+pub fn prune_passes(deleted: u64) -> u32 {
+    plumblog_syslog::passes_for(deleted, PRUNE_PER_RUN, PRUNE_PASSES)
+}
+
 /// Log times are unsigned; a time before 1970 is a bug upstream, logged as 0.
 fn ms(t: i64) -> u64 {
     u64::try_from(t).unwrap_or(0)
 }
 
 /// Deletes up to [`PRUNE_PER_RUN`] deliveries that finished and are older than
-/// [`KEEP_MS`], and records one `job.run` entry with how many went (or the error).
+/// [`KEEP_MS`], again while the last delete was full, at most [`PRUNE_PASSES`] times
+/// ([`prune_passes`] counts them), and records one `job.run` entry with how many went (or
+/// the error).
 ///
 /// # Errors
 /// The prune's error.
@@ -420,9 +448,24 @@ pub async fn prune_job<S: DeliveryStore + LogSink>(
     now_ms: i64,
     report: impl FnOnce(&str),
 ) -> Result<u64> {
-    let pruned = store
-        .prune_deliveries(now_ms.saturating_sub(KEEP_MS), PRUNE_PER_RUN)
-        .await;
+    let mut pruned = Ok(0u64);
+    for _ in 0..PRUNE_PASSES {
+        match store
+            .prune_deliveries(now_ms.saturating_sub(KEEP_MS), PRUNE_PER_RUN)
+            .await
+        {
+            Ok(n) => {
+                pruned = pruned.map(|total| total + n);
+                if n < u64::from(PRUNE_PER_RUN) {
+                    break;
+                }
+            }
+            Err(e) => {
+                pruned = Err(e);
+                break;
+            }
+        }
+    }
     let event = scope
         .event(EventKind::ScheduledJob, ms(now_ms))
         .subject(PRUNE_JOB);
