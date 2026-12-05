@@ -2,17 +2,25 @@
     Imported without context, so the caller passes `n` (the row's place on the page, from 1; 0
     for a list that never loads eagerly), `images` (theme option list_images), the heading
     `level` that follows its page outline and the `layout` (theme option list_layout). #}
-{#- The languages a post is written in, as links (the one shown, no link): `VI | EN`. A sibling of
-    the row's link, never inside it: a link holds no link. Empty for a post with one language.
-    `class` is the layout's hook. #}
-{%- macro lang_labels(versions, class="lang-labels") %}
-{%- if versions %}
-{#- i18n: lang_labels.label -#}
-<p class="{{ class }}" role="group" aria-label="{{ t("lang_labels.label") }}">
+{#- The languages a post is written in, for the end of the post page's meta line: links to the other
+    versions, the shown one plain; one separator joins the group to the meta line. Empty for a post with one
+    language. #}
+{%- macro lang_labels(versions) %}
+{%- if versions %}<span class="lang-in">
   {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.ru #}
   {%- for v in versions %}{% set short = t("lang_short." ~ v.lang) %}{% set text = v.lang | upper if short == "lang_short." ~ v.lang else short %}
   {%- if v.current %}<span lang="{{ v.lang }}" title="{{ v.name }}" aria-current="true">{{ text }}</span>{% else %}<a href="{{ v.url }}" lang="{{ v.lang }}" hreflang="{{ v.lang }}" title="{{ v.name }}">{{ text }}</a>{% endif %}
-  {%- endfor %}</p>
+  {%- endfor %}</span>
+{%- endif %}
+{%- endmacro %}
+{#- The same in a list row's meta line, as plain text (the row is one link): the codes are for the eye, a screen reader gets the full names of the other languages. #}
+{%- macro lang_in(versions) %}
+{%- if versions %}
+{#- i18n: lang_labels.also -#}
+{%- set others = versions | rejectattr("current") | map(attribute="name") | join(", ") -%}
+<span class="vh">{{ t("lang_labels.also", languages=others) }}</span><span class="lang-in" aria-hidden="true">
+  {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.ru #}
+  {%- for v in versions %}{% set short = t("lang_short." ~ v.lang) %}<span{% if v.current %} aria-current="true"{% endif %}>{{ v.lang | upper if short == "lang_short." ~ v.lang else short }}</span>{% endfor %}</span>
 {%- endif %}
 {%- endmacro %}
 {%- macro entry(post, n, images, level=3, layout="list") %}
@@ -52,13 +60,12 @@
     {%- if post.excerpt %}
     <p class="excerpt"{{ lang_attr | safe }}>{{ post.excerpt }}</p>
     {%- endif %}
-    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
+    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>{{ lang_in(post.versions) }}
       {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.ru #}
       {%- if marked %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif %}
       {#- Pinned means something on the home page only, where pinned posts lead. #}
       {%- if post.pinned and page.kind == "home" %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
       <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
   </a>
-  {{- lang_labels(post.versions, "lang-labels") }}
 </li>
 {%- endmacro %}

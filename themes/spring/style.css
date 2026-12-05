@@ -92,13 +92,12 @@ img { max-width: 100%; height: auto; }
 .meta > .lang-badge { margin-inline-start: .5em; }
 .meta > .lang-badge::before { content: none; }
 
-/* Language labels `EN | VI`: a sibling of the row's link (no link in a link). */
-.lang-labels { display: flex; margin: 0 0 0 -.3em; font-size: var(--t-xs); color: var(--c-text-2); }
-.lang-labels > * { padding: 0 .3em; }
-.lang-labels > * + *::before { content: "\00b7 "; }
-.lang-labels a { color: inherit; text-decoration: none; }
-.lang-labels > span { color: var(--c-text); }
-.post-head > .lang-labels { margin: -.5em 0 1.1em -.3em; }
+/* Language labels: links in the post's meta line, plain codes (a gap apart) in a list row's. */
+.lang-in { white-space: nowrap; }
+.lang-in > * + * { margin-inline-start: .6em; }
+.meta a[hreflang] { color: inherit; text-decoration: none; position: relative; }
+.meta a[hreflang]::after { content: ""; position: absolute; inset: -.7em -.3em; } /* a bigger tap area, no layout change */
+.meta [aria-current] { color: var(--c-text); font-weight: var(--w-strong); }
 
 /* Site header: one 64px row at every width, ruled off from the page like the footer: the name,
    then search, light/dark and the menu. Menu items, the index pages and the languages live in the

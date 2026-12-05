@@ -168,7 +168,7 @@ ru = "Русский"
 
 # the languages a post is written in: label of the group of links
 [lang_labels]
-label = "Ngôn ngữ"
+also = "Cũng có bằng: {languages}"
 
 # short label of a post in another language, in listings
 [lang_short]

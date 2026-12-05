@@ -31,9 +31,9 @@
 /* A card: picture, title, excerpt (large only), then the date pushed to the bottom, so dates
    line up across a row and every card in a row is as tall as the row. No border, fill or
    shadow at rest. The whole card is the link (well over 44px). */
-.posts.cards > li { display: flex; flex-direction: column; min-width: 0; }
+.posts.cards > li { display: flex; min-width: 0; }
 .posts.cards .entry {
-  display: flex; flex-direction: column; flex: 1; gap: var(--s-3); width: 100%; margin: 0;
+  display: flex; flex-direction: column; gap: var(--s-3); width: 100%; margin: 0;
   border-radius: var(--r-item); color: inherit; text-decoration: none;
   transition: transform var(--dur-state) ease-out;
 }
