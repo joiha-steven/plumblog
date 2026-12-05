@@ -7,6 +7,7 @@
 use plumblog_model::{ClashPost, Error, ErrorCode, Result};
 use serde_json::Value;
 
+use crate::pages::reader_db::DEFAULT_LANG;
 use crate::pages::routes::RESERVED;
 
 use super::frozen_diff::{DIFF_SQL, DIRTY_DIFF_SQL, FrozenDiff};
@@ -340,9 +341,13 @@ impl D1Store {
                 "NOT ({MULTILANG_ON}) OR (SELECT CASE WHEN json_valid(?3) THEN \
                  json_extract(?3, '$') END) IS 'by_lang' OR ({free})"
             ),
+            // The main language as the reader parses it: unset is the default, so saving the
+            // default over an unset `site_lang` changes nothing (as `slug_check` decides).
             "site_lang" => format!(
-                "{MULTILANG_ON} OR (SELECT value_json FROM settings WHERE key = 'site_lang') \
-                 IS ?3 OR ({free})"
+                "{MULTILANG_ON} OR COALESCE((SELECT CASE WHEN json_valid(value_json) THEN \
+                 json_extract(value_json, '$') END FROM settings WHERE key = 'site_lang'), \
+                 '{DEFAULT_LANG}') IS COALESCE(CASE WHEN json_valid(?3) THEN json_extract(?3, '$') \
+                 END, '{DEFAULT_LANG}') OR ({free})"
             ),
             _ => return Ok(None),
         };

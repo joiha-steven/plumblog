@@ -8,6 +8,31 @@ fn pair(r: &mut Row) -> Result<(String, String)> {
 }
 
 impl D1Store {
+    /// The batch of `put_setting` and whether it starts with a guard. Off serves each live post
+    /// at `/<slug>`: a write that leaves multilang off (a switch to off, a new main language)
+    /// may not leave two groups at one slug, even when a save went live after the API's check.
+    /// The guard is first in the batch and decides inside it whether the write changes anything
+    /// (`slugs_free_guard`).
+    pub(super) fn put_setting_stmts(
+        &self,
+        key: &str,
+        value_json: &str,
+        now: i64,
+    ) -> Result<(Vec<Stmt>, bool)> {
+        let up = self.stmt(
+            "put_setting",
+            "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
+             ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, \
+             updated_at = excluded.updated_at",
+            &[text(key), text(value_json), int(now)?],
+        )?;
+        let guard = self.slugs_free_guard(key, Some(value_json))?;
+        let guarded = guard.is_some();
+        let mut stmts: Vec<Stmt> = guard.into_iter().collect();
+        stmts.extend([up, bump(self)?]);
+        Ok((stmts, guarded))
+    }
+
     async fn settings_batch(
         &self,
         what: &'static str,
@@ -68,21 +93,7 @@ impl SettingsStore for D1Store {
     }
 
     async fn put_setting(&self, key: &str, value_json: &str, now: i64) -> Result<()> {
-        let up = self.stmt(
-            "put_setting",
-            "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
-             ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, \
-             updated_at = excluded.updated_at",
-            &[text(key), text(value_json), int(now)?],
-        )?;
-        // Off serves each live post at `/<slug>`: a write that leaves multilang off (a switch
-        // to off, a new main language) may not leave two groups at one slug, even when a
-        // save went live after the API's check. First in the batch, deciding inside it
-        // whether the write changes anything (`slugs_free_guard`).
-        let guard = self.slugs_free_guard(key, Some(value_json))?;
-        let guarded = guard.is_some();
-        let mut stmts: Vec<Stmt> = guard.into_iter().collect();
-        stmts.extend([up, bump(self)?]);
+        let (stmts, guarded) = self.put_setting_stmts(key, value_json, now)?;
         self.settings_batch("put_setting", stmts, guarded).await
     }
 

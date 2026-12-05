@@ -80,7 +80,7 @@ const FREEZE_READS: i64 = 20;
 const FREEZE_SAVE_READS: i64 = 192;
 
 /// Reads of the slug guard (`d1::D1Store::slugs_free_guard`) when the write carries it
-/// (`Change::guarded`): `SLUG_GUARD_READS_PER_POST` per live post plus a fixed
+/// (`Change::guarded`): `SLUG_GUARD_READS_PER_POST` per published post (the count the budget has, `site_posts`; the guard also scans scheduled posts and pages, a few more in a normal site) plus a fixed
 /// `SLUG_GUARD_READS_BASE` (the clash scan builds an automatic index and walks the reserved
 /// words in every language). Measured 364 at 60 posts and 3,075 at 600; this gives 340 and 3,040.
 /// Part of the settings batch's `rows_read`.

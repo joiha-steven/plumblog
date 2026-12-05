@@ -20,6 +20,7 @@ pub const CASES: &[&str] = &[
     "d1_stale_version_writes_nothing",
     "d1_slug_taken_while_off_writes_nothing",
     "d1_slug_settings_guards",
+    "d1_slug_write_overtaken_by_a_switch",
     "d1_slug_guard_cause_is_asked_again",
     "d1_slug_guards_read_a_bounded_number_of_rows",
     "d1_last_owner_guard_in_batch",
@@ -39,6 +40,7 @@ pub async fn run(name: &str, db: &D1Store) -> Option<Result<(), String>> {
         "d1_stale_version_writes_nothing" => stale_version_writes_nothing(db).await,
         "d1_slug_taken_while_off_writes_nothing" => slug_taken_while_off_writes_nothing(db).await,
         "d1_slug_settings_guards" => slug_settings_guards(db).await,
+        "d1_slug_write_overtaken_by_a_switch" => slug_write_overtaken_by_a_switch(db).await,
         "d1_slug_guard_cause_is_asked_again" => slug_guard_cause_is_asked_again(db).await,
         "d1_slug_guards_read_a_bounded_number_of_rows" => slug_guard_rows_read(db).await,
         "d1_last_owner_guard_in_batch" => last_owner_guard_in_batch(db).await,
@@ -331,24 +333,15 @@ async fn slug_settings_guards(db: &D1Store) -> Result<(), String> {
         "the same value again is not checked",
         db.put_setting("multilang", "\"off\"", 6).await.is_ok(),
     )?;
-    // The decision to check is made in the batch, on what is stored when it commits: a write
-    // that saw "off" and was overtaken by a switch to by_lang is judged on by_lang.
-    let set = async |v: &str| -> Result<(), String> {
-        let st = db
-            .stmt(
-                "selftest_set_mode",
-                "UPDATE settings SET value_json = ? WHERE key = 'multilang'",
-                &[text(v)],
-            )
-            .map_err(e)?;
-        db.exec(st).await.map(drop).map_err(e)
-    };
-    set("\"by_lang\"").await?;
+    // An unset main language is the default: saving the default changes nothing.
     check(
-        "off over a stored by_lang with a clash is refused, whatever was read before",
-        clash(db.put_setting("multilang", "\"off\"", 6).await),
+        "the default over an unset site_lang is not checked",
+        db.put_setting("site_lang", "\"en\"", 7).await.is_ok(),
     )?;
-    set("\"off\"").await?;
+    check(
+        "deleting a main language that is the default is not checked",
+        db.delete_setting("site_lang").await.is_ok(),
+    )?;
     check(
         "deleting a setting that is not stored is not checked",
         db.delete_setting("site_lang").await.is_ok(),
@@ -377,6 +370,47 @@ async fn slug_settings_guards(db: &D1Store) -> Result<(), String> {
     let mode = db.get_setting("multilang").await.map_err(e)?;
     check(
         "the refused switch left the setting",
+        mode.as_deref() == Some("\"by_lang\""),
+    )
+}
+
+/// A write built while the store held "off" and overtaken by a switch to `by_lang` is judged on
+/// `by_lang` when it commits (the decision to check is made inside the batch, on what is stored
+/// then). The statements are built first, the setting flipped under them, then they run: a
+/// guard decided before the batch (a read of "off", so none added) would commit them.
+async fn slug_write_overtaken_by_a_switch(db: &D1Store) -> Result<(), String> {
+    let e = |e: plumblog_model::Error| e.to_string();
+    let author = owner(db, "a").await?;
+    let set = async |v: &str| -> Result<(), String> {
+        let st = db
+            .stmt(
+                "selftest_set_mode",
+                "UPDATE settings SET value_json = ? WHERE key = 'multilang'",
+                &[text(v)],
+            )
+            .map_err(e)?;
+        db.exec(st).await.map(drop).map_err(e)
+    };
+    db.put_setting("multilang", "\"by_lang\"", 1)
+        .await
+        .map_err(e)?;
+    let mut fr = live_post(author, "dup");
+    "fr".clone_into(&mut fr.lang);
+    db.save_post_queued(live_post(author, "dup"), &[])
+        .await
+        .map_err(e)?;
+    db.save_post_queued(fr, &[]).await.map_err(e)?;
+    set("\"off\"").await?;
+    let (built, _) = db.put_setting_stmts("multilang", "\"off\"", 2).map_err(e)?;
+    set("\"by_lang\"").await?;
+    let out = db.batch_guarded("selftest_overtaken", built).await;
+    check(
+        "a write overtaken by a switch to by_lang is refused by its guard",
+        matches!(out, Err(Failure::Guard)),
+    )?;
+    let mode = db.get_setting("multilang").await.map_err(e)?;
+    check(
+        "the overtaken write changed nothing",
         mode.as_deref() == Some("\"by_lang\""),
     )
 }
@@ -430,7 +464,11 @@ async fn slug_guard_rows_read(db: &D1Store) -> Result<(), String> {
         kind: "post",
         slug: "bulk-vi-7",
     };
-    let (_, read) = db.post_slug_clash(taken).await.map_err(e)?;
+    let (found, read) = db.post_slug_clash(taken).await.map_err(e)?;
+    check(
+        "the probe at a taken slug found its holder",
+        found.is_some(),
+    )?;
     check(
         &format!("the clash probe at a taken slug read {read} rows, more than {BOUND_SLUG_CLASH}"),
         read <= BOUND_SLUG_CLASH,
