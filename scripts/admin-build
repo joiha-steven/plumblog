@@ -51,7 +51,8 @@ cd "$(dirname "$0")/.."
 # 23643 -> 23700 by the version link and the language switch moving to the account page (#362): shell 23679 against 23622 on main (+57):
 # the link (seg.ts versionLink, shared with the sign-in screens, which draw it too) with its core key, less the switch and its menu rows
 # that left the shell (langSwitch is now auth/lang-switch.ts, used by the account page and the sign-in screens only). +3 for CI, as above.
-SHELL_JS_BUDGET=23700
+# 23700 -> 23681 by the reauth switch and font face fix (#374, #274): measured 23678 against 23679 on main (-1), +3 for CI.
+SHELL_JS_BUDGET=23681
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -59,7 +60,9 @@ CHUNK_JS_BUDGET=$((110 * 1024))
 # 20579 -> 21086 by the language UI (#346): css 21083 against 20576 on main (+507: the list's chips, the panel's rows).
 # 21086 -> 21235 by the People row (#350): css 21228 against 21083 on main (+145: the role picker as a key with its hover, the meta items' clipped dots, the badge, the aligned controls).
 # 21235 -> 21353 by the version link (#362), merged over the People row (#350): css 21350 against 21228 on main (+122: the name-and-version block of the sidebar, the rail and the sign-in screens, the latter with a full tap area), +3 for CI.
-CSS_BUDGET=21353
+# 21353 -> 21336 by the reauth switch and font face fix (#374, #274): css 21333 against 21350 on main (-17: the dead face goes, the stack rule
+# is added), +3 for CI.
+CSS_BUDGET=21336
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -292,7 +295,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182565 -> 182710 after #360 and #364 landed together: #364 raised the CSS cap (+145 B of app.css) on a base
 # without #360, so this total was never re-measured; measured 182707 on main 28bc209c, +3 for CI.
 # 182710 -> 182888 by the version link and the language move (#362): measured 182885 against 182707 on main (+178: shell +58, css +122, text -2), +3 for CI.
-EDITOR_LOAD_BUDGET=182888
+# 182888 -> 182869 by the reauth switch and font face fix (#374, #274): measured 182866 against 182885 on main (-19), +3 for CI.
+EDITOR_LOAD_BUDGET=182869
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
