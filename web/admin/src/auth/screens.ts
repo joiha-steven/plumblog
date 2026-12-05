@@ -9,6 +9,7 @@ import { h } from "../dom";
 import { TAXON_SLUG, isSlug } from "../editor/slug";
 import { icon } from "../icons";
 import { langs, t } from "../i18n";
+import { versionLink } from "../seg";
 import { langSwitch } from "./lang-switch";
 import { limitText } from "../ui";
 import { type NewAccount, acceptInvite, params, redeemReset, setup, signIn, signInPasskey } from "./flows";
@@ -354,6 +355,7 @@ export function mountAuth(o: AuthOptions): void {
             "div",
             { class: "auth-brand" },
             h("div", { class: "auth-id" }, h("div", { class: "mark" }), h("span", {}, o.site)),
+            versionLink(),
             h("div", { class: "auth-titles" }, h("h1", {}, title), h("p", { class: "auth-sub" }, sub)),
           ),
           form,

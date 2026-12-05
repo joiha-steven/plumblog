@@ -9,7 +9,7 @@ import { canModerate } from "./comments/logic";
 import { badge } from "./comments/pending";
 import { HREF, type Screen, inSettings } from "./router";
 import { navFilter, postsCount, sideNav } from "./sidenav";
-import { seg } from "./seg";
+import { seg, versionLink } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
 import { closePop, openPop } from "./ui";
 
@@ -43,9 +43,6 @@ export function knownRole(): Role | undefined {
  * existing frame is kept and the new page waits hidden for `reveal`. `role` stands in for `me`
  * (the last known role) when the account check has not answered or failed.
  */
-/** The build's version ("v0.1.0"); tests build without the define. */
-const version = typeof APP_VERSION === "string" ? APP_VERSION : "dev";
-
 export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false, role: Role | undefined = undefined): HTMLElement {
   const as = me?.role ?? role;
   const owner = as !== undefined && PERMISSION_ROLES["settings.manage"].includes(as);
@@ -119,8 +116,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     "nav",
     { class: "side", "aria-label": t("admin.nav.main") },
     h("div", { class: "site" }, h("div", { class: "mark" }), h("span", {}, site)),
-    // The build's version, a link to the project (decision 2026-12-06-admin-version-and-language-place).
-    h("a", { class: "ver", href: "https://github.com/joiha-steven/plumblog", target: "_blank", rel: "noopener", "aria-label": t("admin.nav.version", { version }) }, version),
+    versionLink(),
     h(
       "div",
       { class: "nav" },

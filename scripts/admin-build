@@ -45,17 +45,17 @@ cd "$(dirname "$0")/.."
 # 25493 -> 25621 by the language UI (#346): +128 over main (25490), two lines in lists.ts: the one that loads the list's
 # chips after the rows (chunk and text; a load failure is logged), and the refused-address branch of Restore in the trash
 # (same chunk, on failure; falls back to the generic line). The panel, the chips and their text are lazy. #342 wins this back.
-# 25621 -> 25627 by the version link and the language switch moving to the account page (this PR): shell 25624 against 25618 on main
-# (+6): the link under the logo with its core key (+75), less the switch and its menu rows that left the shell (-70: langSwitch is
-# now auth/lang-switch.ts, used by the account page and the sign-in screens only).
-SHELL_JS_BUDGET=25627
+# 25621 -> 25675 by the version link and the language switch moving to the account page (this PR): shell 25672 against 25618 on main
+# (+54): the link (seg.ts versionLink, shared with the sign-in screens, which draw it too) with its core key, less the switch and its
+# menu rows that left the shell (langSwitch is now auth/lang-switch.ts, used by the account page and the sign-in screens only).
+SHELL_JS_BUDGET=25675
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
 # stacking, the touch toast buttons, the 60 px phone header), +3 for CI.
 # 20579 -> 21086 by the language UI (#346): css 21083 against 20576 on main (+507: the list's chips, the panel's rows).
-# 21086 -> 21124 by the version link (this PR): css 21121 against 21083 on main (+38).
-CSS_BUDGET=21124
+# 21086 -> 21185 by the version link (this PR): css 21182 against 21083 on main (+99, +3 for CI: the sidebar, rail and sign-in placements, the latter with a full tap area).
+CSS_BUDGET=21185
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -284,8 +284,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 181671 -> 182541 by the language UI (#346, decision 2026-12-05-admin-language-and-translations-ui): measured 182538
 # against main 181668 (+870: shell +128, css +507, editor +235). The panel's Language and Translations sections, the shared
 # helpers and their text are a chunk and a text area loaded when the panel first opens, so they are not in this total.
-# 182541 -> 182584 by the version link and the language move (this PR): measured 182581 against 182538 on main (+43: shell +6, css +38, text -1).
-EDITOR_LOAD_BUDGET=182584
+# 182541 -> 182693 by the version link and the language move (this PR): measured 182690 against 182538 on main (+152, +3 for CI: shell +54, css +99, text -1).
+EDITOR_LOAD_BUDGET=182693
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

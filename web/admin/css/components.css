@@ -264,7 +264,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* The mark's left edge lines up with the nav icons and the captions (one 12 px inset); the name follows it. */
 .site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
 /* The build version under the logo: quiet meta text that links to the project. Hidden on the phone bar, which has no logo. */
-.ver { display: block; margin: calc(var(--sp-8) * -1) var(--sp-12) var(--sp-8); font: var(--type-meta); color: var(--faint); text-decoration: none; }
+.ver { display: block; font: var(--type-meta); color: var(--faint); text-decoration: none; }
+.side .ver { margin: calc(var(--sp-8) * -1) var(--sp-12) var(--sp-8); }
+/* On the sign-in screens it belongs to the logo above it: closer than the card's other rows, with a full-height tap area (the text is 16px tall; the margins give the room back). */
+.auth-brand .ver { display: inline-flex; align-items: center; min-height: var(--ctl-lg); min-width: var(--ctl-lg); justify-self: start; margin-block: calc((var(--sp-16) - var(--ctl-lg)) / 2 - var(--sp-8)) calc((var(--sp-16) - var(--ctl-lg)) / 2); }
 .ver:hover { color: var(--text); text-decoration: underline; }
 .mark { position: relative; width: var(--mark-size); height: var(--mark-size); flex: none; }
 .mark::before, .mark::after { content: ""; position: absolute; inset: 0; background-color: var(--brand-plum); -webkit-mask: var(--mark-fruit) center / contain no-repeat; mask: var(--mark-fruit) center / contain no-repeat; }
@@ -327,7 +330,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .side { padding-inline: var(--sp-8); align-items: center; }
   .site > span, .nav .lbl, .nav .count, .nav .sub, .side .cap, .side .side-tags, .side .side-note, .me .who { display: none; }
   .site { padding: 0; justify-content: center; width: var(--ctl-rail); }
-  .ver { margin-inline: 0; width: var(--ctl-rail); text-align: center; }
+  .side .ver { margin-inline: 0; width: var(--ctl-rail); text-align: center; }
   .nav a, .nav button, .me { width: var(--ctl-rail); height: var(--ctl-rail); justify-content: center; padding: 0; }
   .nav a svg, .me > .i { width: var(--icon-lg); height: var(--icon-lg); }
 }
@@ -335,7 +338,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .shell { grid-template-columns: minmax(0, 1fr); }
   .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: 0; overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); box-shadow: var(--sh-glass); }
   /* Five keys: Posts, Comments, Stats, Media and More. Pages, Settings, the account and View blog are in the More sheet (shell.ts). */
-  .site, .ver, .side .spacer, .side .foot, .nav a.in-more, .me:not(.bar-more) { display: none; }
+  .site, .side .ver, .side .spacer, .side .foot, .nav a.in-more, .me:not(.bar-more) { display: none; }
   .bar-more { display: flex; }
   .nav a[href="/admin/"] { order: 1; }
   .nav a[href="/admin/comments"] { order: 2; }
