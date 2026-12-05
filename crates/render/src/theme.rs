@@ -665,7 +665,7 @@ impl Theme {
             preload.extend(extra.iter().map(String::as_str));
         }
         // The not-translated page shows the original's text under another language's chrome:
-        // its letters need their subsets up front too, or those faces miss the first paint and are skipped.
+        // its letters need their subsets up front too, or they swap in late.
         // A list in one language shows another's originals where a group has no translation
         // (the English home listing Vietnamese posts): their titles and excerpts need those
         // subsets as much.
