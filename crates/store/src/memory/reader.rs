@@ -78,7 +78,12 @@ fn grouped(filter: ReaderFilter<'_>) -> Option<&str> {
         ReaderFilter::Lang(_)
         | ReaderFilter::Year(..)
         | ReaderFilter::Reps(_)
-        | ReaderFilter::YearReps(..) => None,
+        | ReaderFilter::YearReps(..)
+        | ReaderFilter::NativeHome(_)
+        | ReaderFilter::NativeTag(..)
+        | ReaderFilter::NativeSeries(..)
+        | ReaderFilter::NativeAuthor(..)
+        | ReaderFilter::NativeYear(..) => None,
     }
 }
 
@@ -219,7 +224,7 @@ impl State {
                     slug: t.slug.clone(),
                     name: t.name.clone(),
                     description: String::new(),
-                    count: count_of(entries),
+                    count: count_of(if any { entries } else { native }),
                 })
             })
             .collect();
@@ -238,7 +243,7 @@ impl State {
                     slug: x.slug.clone(),
                     name: x.title.clone(),
                     description: x.description.clone(),
-                    count: count_of(entries),
+                    count: count_of(if any { entries } else { native }),
                 })
             })
             .collect();
@@ -262,13 +267,21 @@ impl State {
     fn matches(filter: ReaderFilter<'_>, p: &Post) -> bool {
         match filter {
             ReaderFilter::Home(_) | ReaderFilter::Reps(_) => true,
-            ReaderFilter::Lang(l) => p.lang == l,
+            ReaderFilter::NativeHome(l) | ReaderFilter::Lang(l) => p.lang == l,
             ReaderFilter::Tag(t, _) => p.tag_ids.contains(&t),
+            ReaderFilter::NativeTag(t, l) => p.lang == l && p.tag_ids.contains(&t),
             ReaderFilter::Series(id, _) => p.series_id == Some(id),
+            ReaderFilter::NativeSeries(id, l) => p.lang == l && p.series_id == Some(id),
             ReaderFilter::Author(u, _) => p.author_id == u,
+            ReaderFilter::NativeAuthor(u, l) => p.lang == l && p.author_id == u,
             ReaderFilter::Year(y, zone) | ReaderFilter::YearReps(y, _, zone) => {
                 year_bounds_in(y, zone)
                     .is_some_and(|(a, b)| p.published_at.is_some_and(|at| (a..b).contains(&at)))
+            }
+            ReaderFilter::NativeYear(y, l, zone) => {
+                p.lang == l
+                    && year_bounds_in(y, zone)
+                        .is_some_and(|(a, b)| p.published_at.is_some_and(|at| (a..b).contains(&at)))
             }
         }
     }
@@ -311,10 +324,14 @@ impl ReaderStore for MemoryStore {
                     rows: Vec::new(),
                 };
             }
-            if matches!(filter, ReaderFilter::Series(..)) {
+            if matches!(
+                filter,
+                ReaderFilter::Series(..) | ReaderFilter::NativeSeries(..)
+            ) {
                 rows.sort_by_key(|p| (p.series_position, date_key(p)));
             } else {
-                let pinned_first = matches!(filter, ReaderFilter::Home(_));
+                let pinned_first =
+                    matches!(filter, ReaderFilter::Home(_) | ReaderFilter::NativeHome(_));
                 rows.sort_by_key(|p| Reverse((pinned_first && p.pinned, date_key(p))));
             }
             let rows = rows
@@ -776,6 +793,14 @@ impl ReaderStore for MemoryStore {
         Ok(self.read(|s| s.year_counts(zone, |_| true)))
     }
 
+    async fn reader_year_counts_native(
+        &self,
+        lang: &str,
+        zone: Zone,
+    ) -> Result<Vec<ReaderYearCount>> {
+        Ok(self.read(|s| s.year_counts(zone, |p| p.lang == lang)))
+    }
+
     async fn reader_year_counts_reps(
         &self,
         main: &str,
@@ -786,14 +811,15 @@ impl ReaderStore for MemoryStore {
 
     async fn reader_index_presence(&self, langs: &[String]) -> Result<Vec<ReaderIndexPresence>> {
         Ok(self.read(|s| {
-            let archive = s.posts.values().any(listed);
             langs
                 .iter()
                 .map(|l| {
                     // A recount, as the D1 counters (migration 0016) hold.
                     let mut mine = s.posts.values().filter(|p| listed(p) && p.lang == *l);
                     let tags = mine.clone().any(|p| !p.tag_ids.is_empty());
-                    let series = mine.any(|p| p.series_id.is_some());
+                    let series = mine.clone().any(|p| p.series_id.is_some());
+                    // The archive of a language lists its own posts (by_lang).
+                    let archive = mine.next().is_some();
                     ReaderIndexPresence {
                         lang: l.clone(),
                         tags,
@@ -802,6 +828,7 @@ impl ReaderStore for MemoryStore {
                         taken: ReaderSlugsTaken {
                             tag: s.slug_taken(l, "tag"),
                             series: s.slug_taken(l, "series"),
+                            archive: s.slug_taken(l, "archive"),
                         },
                     }
                 })
@@ -843,6 +870,8 @@ impl ReaderStore for MemoryStore {
                 let shown = representatives(s.posts.values().filter(|p| listed(p)), &lang);
                 presence.tags = shown.iter().any(|p| !p.tag_ids.is_empty());
                 presence.series = shown.iter().any(|p| p.series_id.is_some());
+                // One archive lists every group: it exists with any listed post.
+                presence.archive = !shown.is_empty();
             });
         }
         Ok((rows, presence))

@@ -143,7 +143,7 @@ enum Command {
         topic: Option<String>,
     },
     Setup {
-        #[arg(long, conflicts_with_all = ["name", "domain", "no_turnstile", "change_origin", "clear_failed_migration"])]
+        #[arg(long, conflicts_with_all = ["name", "domain", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
         check_token: bool,
         #[arg(long)]
         name: Option<String>,
@@ -157,6 +157,8 @@ enum Command {
         change_origin: bool,
         #[arg(long)]
         clear_failed_migration: bool,
+        #[arg(long)]
+        rotate_limit_key: bool,
     },
     Deploy {
         #[arg(long)]
@@ -517,6 +519,38 @@ fn plugin_help(c: clap::Command, text: &Text) -> clap::Command {
         })
 }
 
+/// `blog setup`'s help texts in `text`'s language.
+fn setup_help(c: clap::Command, text: &Text) -> clap::Command {
+    let t = |k: Key| text.t(k, &[]);
+    c.about(t(key!("cli.setup.about")))
+        .mut_arg("check_token", |a| {
+            a.help(t(key!("cli.setup.check_token_help")))
+        })
+        .mut_arg("name", |a| {
+            a.help(t(key!("cli.setup.name_help")))
+                .value_name(leak(t(key!("cli.setup.name_value"))))
+        })
+        .mut_arg("domain", |a| {
+            a.help(t(key!("cli.setup.domain_help")))
+                .value_name(leak(t(key!("cli.setup.domain_value"))))
+        })
+        .mut_arg("no_turnstile", |a| {
+            a.help(t(key!("cli.setup.no_turnstile_help")))
+        })
+        .mut_arg("yes_i_understand", |a| {
+            a.help(t(key!("cli.setup.yes_help")))
+        })
+        .mut_arg("change_origin", |a| {
+            a.help(t(key!("cli.setup.change_origin_help")))
+        })
+        .mut_arg("clear_failed_migration", |a| {
+            a.help(t(key!("cli.setup.clear_failed_migration_help")))
+        })
+        .mut_arg("rotate_limit_key", |a| {
+            a.help(t(key!("cli.setup.rotate_limit_key_help")))
+        })
+}
+
 /// The clap command with every help text in `text`'s language.
 fn command(text: &Text) -> clap::Command {
     let t = |k: Key| text.t(k, &[]);
@@ -534,32 +568,7 @@ fn command(text: &Text) -> clap::Command {
                     .value_name(leak(t(key!("cli.guide.topic_value"))))
             })
         })
-        .mut_subcommand("setup", |c| {
-            c.about(t(key!("cli.setup.about")))
-                .mut_arg("check_token", |a| {
-                    a.help(t(key!("cli.setup.check_token_help")))
-                })
-                .mut_arg("name", |a| {
-                    a.help(t(key!("cli.setup.name_help")))
-                        .value_name(leak(t(key!("cli.setup.name_value"))))
-                })
-                .mut_arg("domain", |a| {
-                    a.help(t(key!("cli.setup.domain_help")))
-                        .value_name(leak(t(key!("cli.setup.domain_value"))))
-                })
-                .mut_arg("no_turnstile", |a| {
-                    a.help(t(key!("cli.setup.no_turnstile_help")))
-                })
-                .mut_arg("yes_i_understand", |a| {
-                    a.help(t(key!("cli.setup.yes_help")))
-                })
-                .mut_arg("change_origin", |a| {
-                    a.help(t(key!("cli.setup.change_origin_help")))
-                })
-                .mut_arg("clear_failed_migration", |a| {
-                    a.help(t(key!("cli.setup.clear_failed_migration_help")))
-                })
-        })
+        .mut_subcommand("setup", |c| setup_help(c, text))
         .mut_subcommand("deploy", |c| {
             c.about(t(key!("cli.deploy.about")))
                 .mut_arg("export", |a| a.help(t(key!("cli.deploy.export_help"))))
@@ -1200,6 +1209,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
             yes_i_understand,
             change_origin,
             clear_failed_migration,
+            rotate_limit_key,
             ..
         }) => setup_site(
             text,
@@ -1209,6 +1219,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
                 turnstile: setup::Turnstile::from_flags(no_turnstile, yes_i_understand),
                 change_origin,
                 clear_failed_migration,
+                rotate_limit_key,
             },
         ),
         Some(c @ Command::Deploy { .. }) => deploy_command(text, c),

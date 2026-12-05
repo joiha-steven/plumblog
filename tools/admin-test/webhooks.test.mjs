@@ -37,7 +37,7 @@ const out = await build({
     contents: `export { mountWebhooks } from ${JSON.stringify(src("webhooks/index.ts"))};
       export * as logic from ${JSON.stringify(src("webhooks/logic.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { closePop } from ${JSON.stringify(src("ui.ts"))};`,
+      export { loadExtra, closePop } from ${JSON.stringify(src("ui.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -47,7 +47,9 @@ const out = await build({
   logLevel: "silent",
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
+const shut = (e) => e.hidden === true; // what an inline question stands in for is hidden while it is open
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra(); // the part that places an inline question, as after the first paint
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
@@ -61,6 +63,8 @@ const HOOKS = () => [hook(1, "https://a.example.com/x"), hook(2, "https://b.exam
 function setup({ hooks = HOOKS(), offline = false, refuse = {} } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   m.closePop(false);
+  // An inline question lives in its row, so the last test's page goes too.
+  document.body.replaceChildren();
   let off = offline;
   const calls = [];
   const api = {
@@ -80,11 +84,16 @@ function setup({ hooks = HOOKS(), offline = false, refuse = {} } = {}) {
       throw new Error(`unexpected ${key}`);
     },
   };
+  // The page: its header (where "Add webhook" goes) above the section box.
+  const page = document.createElement("div");
+  const head = document.createElement("header");
   const box = document.createElement("div");
-  document.body.append(box);
-  m.mountWebhooks(box, api, { offline: () => off });
+  page.append(head, box);
+  document.body.append(page);
+  m.mountWebhooks(box, api, { offline: () => off, head });
   return {
-    box,
+    box: page,
+    head,
     calls,
     writes: () => calls.filter((c) => c.method !== "GET"),
     go: (v) => {
@@ -185,12 +194,12 @@ test("Use port 443 asks first, saying the receiver needs the new secret; cancel 
   assert.ok(pop.textContent.includes(T("port_fix_hint", { url: "https://a.example.com/x?k=1" })));
   assert.match(pop.textContent, /new secret/);
   assert.equal(document.querySelector(".pop"), null, "inline, in the row, not a popover over its neighbours");
-  assert.equal($(s.box, '.item[data-id="1"] [data-act="fix-port"]'), null, "in place of the button");
+  assert.equal(shut($(s.box, '.item[data-id="1"] .wh-fix')), true, "in place of the button, which is hidden while it is open");
   btn(pop, "Cancel").click();
   await settle();
   assert.equal(s.writes().length, 0);
   assert.equal($(s.box, ".confirm.inline"), null);
-  assert.ok($(s.box, '.item[data-id="1"] [data-act="fix-port"]'), "the button is back");
+  assert.equal(shut($(s.box, '.item[data-id="1"] .wh-fix')), false, "the button is back");
 });
 
 test("Escape closes the Use port 443 question and writes nothing", async () => {
@@ -313,7 +322,18 @@ test("empty list says what webhooks are for", async () => {
 test("a failed list shows the retry state and never the add button", async () => {
   const s = await ready({ refuse: { "GET /api/v1/webhooks": { code: "internal", status: 500 } } });
   assert.ok($(s.box, "[role=alert] .empty"));
-  assert.equal($(s.box, ".wh-add").hidden, true);
+  assert.equal(btn(s.head, T("add")).hidden, true);
+});
+
+test("Add webhook is in the page header, a primary action; its form opens under the heading, above the list", async () => {
+  const s = await ready();
+  const add = btn(s.head, T("add"));
+  assert.ok(add.classList.contains("primary") && !add.hidden);
+  assert.equal(add.getAttribute("aria-label"), T("add"), "named while its label folds away on phones");
+  const form = await addForm(s);
+  assert.ok(form.compareDocumentPosition($(s.box, ".wh-list")) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+  add.click();
+  assert.equal(s.box.querySelectorAll("form").length, 1, "a second press opens no second form");
 });
 
 test("creating sends the url and the events in API order, shows the secret once, and the row is listed", async () => {
@@ -400,12 +420,12 @@ test("delete asks first; confirming sends DELETE and drops the row; cancel sends
   const s = await ready();
   btn(s.box.querySelector('.item[data-id="1"]'), T("delete")).click();
   await settle();
-  assert.match(document.querySelector(".pop").textContent, /a\.example\.com/);
-  btn(document.querySelector(".pop"), "Cancel")?.click();
+  assert.match(document.querySelector(".pop, .confirm.inline").textContent, /a\.example\.com/);
+  btn(document.querySelector(".pop, .confirm.inline"), "Cancel")?.click();
   assert.equal(s.writes().length, 0);
   btn(s.box.querySelector('.item[data-id="1"]'), T("delete")).click();
   await settle();
-  btn(document.querySelector(".pop"), T("delete_submit")).click();
+  btn(document.querySelector(".pop, .confirm.inline"), T("delete_submit")).click();
   await settle();
   assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/webhooks/1", body: undefined }]);
   assert.deepEqual([...s.box.querySelectorAll(".item")].map((r) => r.dataset.id), ["2"]);
@@ -422,7 +442,7 @@ test("a webhook that is already gone (404): the row goes, the list is read again
 
 test("offline: the list stays, every control that writes is off and the reason shows; back online it all returns", async () => {
   const s = await ready({ offline: true });
-  const writers = () => [...s.box.querySelectorAll(".item .sw, .item [data-act], .wh-add > button")];
+  const writers = () => [...s.box.querySelectorAll(".item .sw, .item [data-act]"), btn(s.head, T("add"))];
   assert.ok(writers().length >= 5);
   assert.ok(writers().every((b) => b.disabled));
   assert.equal($(s.box, "p[hidden]"), null);
@@ -434,7 +454,7 @@ test("offline: the list stays, every control that writes is off and the reason s
 const rotate = async (s, id) => {
   btn(s.box.querySelector(`.item[data-id="${id}"]`), T("rotate")).click();
   await settle();
-  return document.querySelector(".pop");
+  return document.querySelector(".pop, .confirm.inline");
 };
 
 test("new secret asks first and says the receiver rejects deliveries until updated; cancel sends nothing", async () => {
@@ -454,7 +474,7 @@ test("confirming a new secret posts once, shows it once with Copy like after cre
   btn(await rotate(s, 1), T("rotate_submit")).click();
   await settle();
   assert.deepEqual(s.writes(), [{ method: "POST", path: "/api/v1/webhooks/1/secret", body: undefined }]);
-  assert.equal(document.querySelector(".pop"), null, "the confirm closed");
+  assert.equal(document.querySelector(".pop, .confirm.inline"), null, "the confirm closed");
   assert.equal($(s.box, "input[readonly]").value, "whsec_NEW");
   assert.equal(s.box.querySelectorAll("input[readonly]").length, 1);
   assert.ok(s.box.textContent.includes(T("secret_once")));
@@ -491,7 +511,7 @@ test("a new secret for a webhook already gone (404): the row goes, the list is r
   const s = await ready({ refuse: { "POST /api/v1/webhooks/1/secret": { code: "store.not_found", status: 404 } } });
   btn(await rotate(s, 1), T("rotate_submit")).click();
   await settle();
-  assert.equal(document.querySelector(".pop"), null);
+  assert.equal(document.querySelector(".pop, .confirm.inline"), null);
   assert.equal(s.calls.filter((c) => c.method === "GET").length, 2);
   assert.equal($(s.box, "input[readonly]"), null);
 });

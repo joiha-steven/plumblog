@@ -27,6 +27,16 @@ pub trait SearchSource {
         query: &str,
         limit: u32,
     ) -> std::result::Result<Vec<PostSummary>, String>;
+    /// As [`SearchSource::search`] for `multilang` = `by_lang`: posts written in `lang` only.
+    /// The default is `search`, for sources that hold one language.
+    async fn search_native(
+        &self,
+        lang: &str,
+        query: &str,
+        limit: u32,
+    ) -> std::result::Result<Vec<PostSummary>, String> {
+        self.search(lang, query, limit).await
+    }
 }
 
 /// The query as shown and searched: whitespace runs as one space, trimmed, at most
@@ -53,7 +63,11 @@ impl<S: super::source::ReaderSource> Pages<'_, S> {
             Vec::new()
         } else {
             let limit = u32::try_from(RESULT_LIMIT + 1).unwrap_or(u32::MAX);
-            from.search(lang, query, limit).await?
+            if self.settings.one_language() {
+                from.search(lang, query, limit).await?
+            } else {
+                from.search_native(lang, query, limit).await?
+            }
         };
         let more = found.len() > RESULT_LIMIT;
         found.truncate(RESULT_LIMIT);

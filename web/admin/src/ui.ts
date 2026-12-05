@@ -4,6 +4,7 @@ import type { ApiError } from "./api/client";
 import { type Child, h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { lang, t } from "./i18n";
+import type { Route } from "./router";
 
 /** Page header: title left, actions right (search, when a page has it, last). */
 export function head(title: string, ...actions: Child[]): HTMLElement {
@@ -30,7 +31,11 @@ export function empty(o: {
 
 /** The text under a failed call: the daily database quota says when it resets (reader's time zone), anything else the generic hint with its code. */
 export function errorHint(e: ApiError): string {
-  return limitText(e) ?? t("admin.state.error_hint", { code: e.code });
+  const limit = limitText(e);
+  if (limit !== undefined) return limit;
+  // The reader gets plain words; the code stays findable in the console.
+  console.error("admin: api error", e.code, e.status);
+  return t("admin.state.error_hint");
 }
 
 /**
@@ -110,7 +115,8 @@ export function loadingRows(n = 5): HTMLElement {
 
 /**
  * A network change. The account page holds what a redraw would lose (an API token shown once), so
- * there only the offline banner (the main's first child) follows; any other screen redraws.
+ * there only the offline banner (the main's first child) follows; any other screen redraws. The editor
+ * is redrawn too: that is how a post created while the network was down opens as saved.
  */
 export function followNetwork(main: HTMLElement | null, screen: string, offline: boolean, render: () => void): void {
   if (screen !== "account" || !main) return render();
@@ -128,13 +134,21 @@ export function offlineBanner(): HTMLElement {
   );
 }
 
-let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined } | undefined;
+/** The offline banner of a screen that cannot be redrawn (the editor): docked at the bottom, outside the page it must not disturb. */
+export function offlineDock(on: boolean): void {
+  const at = document.querySelector(".banner.dock");
+  if (!on) at?.remove();
+  else if (!at) document.body.append(Object.assign(offlineBanner(), { className: "banner dock" }));
+}
+
+let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined; replaced?: HTMLElement } | undefined;
 
 export function closePop(refocus = true): void {
   if (!pop) return;
-  const { el, anchor, onClose } = pop;
+  const { el, anchor, onClose, replaced } = pop;
   pop = undefined;
   el.remove();
+  if (replaced) replaced.hidden = false;
   anchor.setAttribute("aria-expanded", "false");
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", onKey, true);
@@ -148,9 +162,13 @@ function outside(e: Event): void {
 }
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key === "Escape") {
-    e.preventDefault();
-    closePop();
+  // A question whose row was redrawn has nothing to give focus back to; one with a write in flight (its buttons are disabled) stays, so the answer lands where it is read.
+  if (e.key === "Escape" && !pop?.el.querySelector(":disabled")) {
+    const live = pop?.el.isConnected;
+    if (live) e.preventDefault();
+    closePop(live);
+  } else if (e.key === "Tab" && pop?.el.contains(document.activeElement)) {
+    extra?.popTab(e, pop.el, closePop);
   }
 }
 
@@ -166,9 +184,23 @@ export interface PopOptions {
   below?: boolean;
   /** Called once it has closed, however that happened. */
   onClose?: () => void;
+  /**
+   * Ask in the page instead of over it: the content stands in place of the anchor's
+   * row of actions (else the anchor). A question (`.confirm`) is always asked this way, because a popover
+   * above its button covers the row it is about on a phone. Cancel and Escape work as in a popover; Enter acts
+   * on the focused button only (no global Enter key).
+   */
+  inline?: boolean;
 }
 
 export function openPop(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions = {}): HTMLElement | undefined {
+  // An inline question is placed by the lazy part (in memory a moment after the first paint); before that it is asked as a popover.
+  if (extra && (o.inline ?? content.classList.contains("confirm"))) {
+    closePop(false);
+    pop = { ...o, el: content, anchor, replaced: extra.inline(anchor, content, label) };
+    document.addEventListener("keydown", onKey, true);
+    return content;
+  }
   const reopen = pop?.anchor !== anchor || o.at !== undefined;
   closePop(!o.keepFocus);
   if (!reopen) return undefined;
@@ -195,7 +227,9 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
   el.style.left = `${Math.max(edge, Math.min(x, vw - p.width - edge))}px`;
   el.style.top = `${Math.max(edge, y)}px`;
   anchor.setAttribute("aria-expanded", "true");
-  pop = { el, anchor, onClose: o.onClose };
+  pop = { ...o, el, anchor };
+  // Focus went on to something else on purpose (a menu item opened a dialog): it stays there.
+  extra?.popFocusOut(el, anchor, () => pop?.el === el, () => closePop(false));
   setTimeout(() => document.addEventListener("pointerdown", outside, true));
   document.addEventListener("keydown", onKey, true);
   if (!o.keepFocus) el.querySelector<HTMLElement>("input, button, a")?.focus();
@@ -205,19 +239,57 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
 /** The open popover's element, if any. */
 export const openPopEl = (): HTMLElement | undefined => pop?.el;
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export interface ToastOptions {
+  /** How long it stays when nothing holds it. */
+  ms?: number;
+  /** A page that opens in a new tab. */
+  link?: { text: string; href: string };
+  /** A button (Undo): `run` is called on press, then the toast goes. */
+  action?: { label: string; run: () => void };
+  /** Put the keyboard on the button once shown (a key started the action that made the toast). */
+  focus?: boolean;
+}
 
-/** A short note at the bottom of the screen, read out by screen readers; `link` opens a page in a new tab. */
-export function toast(text: string, ms = 2600, link?: { text: string; href: string }): void {
-  document.querySelector(".toast")?.remove();
-  clearTimeout(toastTimer);
-  const el = h("div", { class: "toast", role: "status" }, text, link ? h("a", { href: link.href, target: "_blank", rel: "noopener" }, link.text) : null);
-  // A toast rises above a showing tray by --tray-h, which the tray's ResizeObserver sets only after layout: a tray that
-  // grew (or appeared) in this same task would place the toast one frame low, then jump it. Measured now, it lands once.
-  const tray = document.querySelector<HTMLElement>(".tray:not([hidden])");
-  if (tray) document.documentElement.style.setProperty("--tray-h", `${tray.offsetHeight}px`);
-  document.body.append(el);
-  toastTimer = setTimeout(() => el.remove(), ms);
+type Extra = typeof import("./ui-extra");
+let extra: Extra | undefined;
+let loading: Promise<void> | undefined;
+let titled: [Route, string] | undefined;
+
+/**
+ * The browser tab's title per screen ("<Screen> - <Site>"): drawn once the lazy part is in; the page's own
+ * <title> (the site's name) covers the first paint.
+ */
+export function setTitle(route: Route, site: string): void {
+  if (extra) document.title = extra.pageTitle(route, site);
+  else titled = [route, site];
+}
+
+
+/**
+ * The parts only a toast or an open popover needs (hold, Undo, close, Tab handling) live in their own
+ * chunk, asked for once the first screen has painted so it is not counted in the first load. A toast
+ * or popover before it arrives waits for it (a failed load shows the text alone).
+ */
+export function loadExtra(): Promise<void> {
+  return (loading ??= import("./ui-extra").then(
+    (m) => {
+      extra = m;
+      if (titled) setTitle(...titled);
+    },
+    (e: unknown) => {
+      loading = undefined;
+      console.error("admin: the toast and popover part failed to load", e);
+    },
+  ));
+}
+
+/**
+ * A short note at the bottom of the screen, read out through the live region; with a link or a button
+ * (`toast(text, { action })`) it stays until closed. `toast(text, ms?, link?)` and `toast(text, options)` both work.
+ */
+export function toast(text: string, a?: number | ToastOptions, link?: { text: string; href: string }): void {
+  if (extra) return extra.toast(text, a, link);
+  void loadExtra().then(() => (extra ? extra.toast(text, a, link) : document.body.append(h("div", { class: "toast", role: "status" }, text))));
 }
 
 /** A row's actions behind one "more" (three dots) button (tags, series, redirects): the same control on every list. */

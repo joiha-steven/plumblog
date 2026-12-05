@@ -392,7 +392,9 @@ fn translations_leave_no_trace_on_any_reader_page() {
     }
 }
 
-/// While `by_lang`, the same site still marks, links and lists other languages as before.
+/// While `by_lang`, the same site keeps its prefixed URLs and language marks, and lists strictly:
+/// the en home has no vi post standing in for a missing translation (decision
+/// 2026-12-05-by-lang-strict); the vi home has it.
 #[test]
 fn by_lang_keeps_prefixed_urls_and_marks() {
     let f = site(true);
@@ -404,9 +406,14 @@ fn by_lang_keeps_prefixed_urls_and_marks() {
     assert!(html.contains("<html lang=\"vi\""));
     assert_eq!(get(&db, "/vi/m1-vi").0, 200);
     let home = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
-    assert!(home.contains("href=\"/vi/ban-goc\""));
-    assert!(home.contains("class=\"lang-badge\""));
+    assert!(
+        !home.contains("href=\"/vi/ban-goc\""),
+        "no fallback row on the en home"
+    );
+    assert!(!home.contains("class=\"lang-badge\""));
     assert!(home.contains("hreflang=\"vi\""));
+    let vi_home = get(&db, "/vi/").1 + &get(&db, "/vi/page/2").1 + &get(&db, "/vi/page/3").1;
+    assert!(vi_home.contains("href=\"/vi/ban-goc\""));
 }
 
 /// Same slug in different groups (the settings clash check refuses turning off then, so only a

@@ -57,6 +57,8 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
       o.anchor,
       h("div", { class: "confirm" }, h("p", { class: "confirm-text" }, t("admin.account.signout_drafts", { count: n })), h("div", { class: "btn-row end" }, cancel, go)),
       t("admin.account.signout"),
+      // The account button sits in the shell's footer, with no row of its own to stand in for: it stays a popover.
+      { inline: false },
     );
   })();
 }
@@ -71,18 +73,10 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
 function mountSessions(api: Api, owner: boolean): HTMLElement {
   const btn = h("button", { class: "btn", type: "button" }, t("admin.account.sessions_signout"));
   const row = h("div", { class: "btn-row" }, btn);
-  let asking: HTMLElement | undefined;
   let busy = false;
-  const close = (refocus = true): void => {
-    asking?.remove();
-    asking = undefined;
-    row.hidden = false;
-    if (refocus) btn.focus();
-  };
   btn.addEventListener("click", () => {
-    if (asking) return;
     const alert = h("div", { class: "auth-alert", role: "alert" });
-    const cancel = h("button", { class: "btn", type: "button", onclick: () => close() }, t("admin.common.cancel"));
+    const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
     const go = h("button", { class: "btn danger", type: "button" }, t("admin.account.sessions_submit"));
     go.addEventListener("click", () => {
       if (busy) return;
@@ -100,26 +94,21 @@ function mountSessions(api: Api, owner: boolean): HTMLElement {
           alert.textContent = message(r.error, false) ?? t("admin.auth.err_bad_response");
           return;
         }
-        close();
+        closePop();
         toast(r.value.ended > 0 ? t("admin.account.sessions_toast", { count: r.value.ended }) : t("admin.account.sessions_toast_none"));
       });
     });
-    asking = h(
-      "div",
-      { class: "confirm inline", role: "group", "aria-label": t("admin.account.sessions_title") },
-      h("div", { class: "confirm-q" }, h("strong", {}, t("admin.account.sessions_title")), h("p", { class: "hint" }, t("admin.account.sessions_confirm_hint")), owner ? h("p", { class: "hint" }, t("admin.account.sessions_owner_hint")) : null),
-      alert,
-      h("div", { class: "btn-row end" }, cancel, go),
+    openPop(
+      btn,
+      h(
+        "div",
+        { class: "confirm" },
+        h("div", { class: "confirm-q" }, h("strong", {}, t("admin.account.sessions_title")), h("p", { class: "hint" }, t("admin.account.sessions_confirm_hint")), owner ? h("p", { class: "hint" }, t("admin.account.sessions_owner_hint")) : null),
+        alert,
+        h("div", { class: "btn-row end" }, cancel, go),
+      ),
+      t("admin.account.sessions_title"),
     );
-    asking.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || busy) return;
-      e.preventDefault();
-      close();
-    });
-    row.hidden = true;
-    row.after(asking);
-    cancel.focus({ preventScroll: true });
-    asking.scrollIntoView?.({ block: "center" });
   });
   return h("section", { class: "sec", "aria-labelledby": "acct-sessions" }, h("h2", { id: "acct-sessions" }, t("admin.account.sessions")), h("p", { class: "hint" }, t("admin.account.sessions_hint")), row);
 }

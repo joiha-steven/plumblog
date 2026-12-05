@@ -467,7 +467,7 @@ test("loading, then an error with Try again, then offline", async () => {
   const bad = fakeApi(() => (n++ === 0 ? { ok: false, error: { code: "internal", status: 500 } } : ok(report())));
   const failed = mount(bad);
   await wait();
-  assert.ok(failed.querySelector("[role=alert]") && text(failed).includes("internal"), "the code is in the plain message");
+  assert.ok(failed.querySelector("[role=alert]") && !text(failed).includes("internal"), "plain words only: the code is in the console log, not the message");
   [...failed.querySelectorAll("button")].find((b) => text(b) === "Try again").click();
   await wait();
   assert.ok(failed.querySelector(".st-fig"), "after Try again the numbers show");

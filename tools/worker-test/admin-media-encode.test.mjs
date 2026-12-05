@@ -69,7 +69,7 @@ async function open({ width = 1440, height = 900, setup = null } = {}) {
   page.on("request", (r) => requests.push(`${r.method()} ${new URL(r.url()).pathname}`));
   await setup?.(context);
   await page.goto(at("/admin/media"));
-  await page.locator(".media .up-add").waitFor();
+  await page.locator(".up-add").waitFor();
   return { context, page, problems, logged, requests };
 }
 

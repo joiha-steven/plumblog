@@ -1,5 +1,5 @@
-//! The language switcher, the not-translated page (`/<lang>/<slug>` for a site language with
-//! no such post) and the table of contents, over the in-memory store with the sample site
+//! The language switcher (`by_lang`: a post offers only the languages it has) and the table of
+//! contents, over the in-memory store with the sample site
 //! (en default, vi listed; `first-post` has a Vietnamese translation, `slow-mornings` has none).
 //! tools/worker-test/switcher.test.mjs runs the same on D1.
 
@@ -45,39 +45,49 @@ fn a_translated_post_links_both_ways() {
     assert!(vi.contains("<a lang=\"en\" hreflang=\"en\" href=\"/first-post\">English</a>"));
 }
 
+/// `by_lang` is strict (decision 2026-12-05-by-lang-strict): a post offers only the languages it
+/// has, with no link in place of a missing translation. Listings with no version in another
+/// language link that language's home, which exists and is never a 404.
 #[test]
-fn an_untranslated_post_links_to_the_notice_page_and_lists_never_do() {
+fn an_untranslated_post_offers_no_other_language_and_lists_link_homes() {
     let db = site("[\"en\",\"vi\"]");
     let en = get(&db, "/slow-mornings").1;
-    assert!(en.contains("rel=\"nofollow\" href=\"/vi/slow-mornings\">"));
-    // Pages with no version in the other language go to that language's home.
+    assert!(en.contains("<span lang=\"en\" aria-current=\"true\">English</span>"));
+    assert!(!en.contains("href=\"/vi/slow-mornings\""), "no notice link");
+    assert!(
+        !en.contains("hreflang=\"vi\" href=\"/vi/\""),
+        "no link to another home either"
+    );
     let home = get(&db, "/").1;
     assert!(home.contains("hreflang=\"vi\" href=\"/vi/\">"));
     assert!(get(&db, "/vi/").1.contains("hreflang=\"en\" href=\"/\">"));
+    // A tag page that only English has: the vi entry of its switcher is the vi home.
+    let tag = get(&db, "/tag").1;
+    let slug = tag
+        .split("href=\"/tag/")
+        .nth(1)
+        .and_then(|s| s.split('"').next())
+        .unwrap()
+        .to_owned();
+    let (status, page) = get(&db, &format!("/tag/{slug}"));
+    assert_eq!(status, 200);
+    if !get(&db, &format!("/vi/tag/{slug}")).0.eq(&200) {
+        assert!(page.contains("hreflang=\"vi\" href=\"/vi/\">"), "{slug}");
+    }
 }
 
 #[test]
-fn the_notice_page_shows_the_original_and_is_not_indexed() {
+fn the_notice_page_is_gone() {
     let db = site("[\"en\",\"vi\"]");
-    let (status, html) = get(&db, "/vi/slow-mornings");
-    assert_eq!(status, 200);
-    assert!(html.contains("<html lang=\"vi\""));
-    assert!(html.contains("<article lang=\"en\">"));
-    assert!(html.contains("B\u{e0}i n\u{e0}y ch\u{1b0}a \u{111}\u{1b0}\u{1ee3}c d\u{1ecb}ch sang Ti\u{1ebf}ng Vi\u{1ec7}t. \u{110}ang hi\u{1ec3}n th\u{1ecb} b\u{1ea3}n g\u{1ed1}c."));
-    assert!(html.contains("<title>Slow mornings - Plum Notes</title>"));
-    assert!(html.contains("<meta name=\"robots\" content=\"noindex\">"));
-    assert!(html.contains("<link rel=\"canonical\" href=\"https://blog.test/slow-mornings\">"));
-    assert!(!html.contains("hreflang=\"x-default\""));
-    assert!(html.contains("<a lang=\"en\" hreflang=\"en\" href=\"/slow-mornings\">English</a>"));
-    // Neither the original nor the notice gets the other's tags.
-    assert!(!get(&db, "/slow-mornings").1.contains("noindex"));
+    // The original under another language's prefix is a 404, never the original with a notice.
+    assert_eq!(get(&db, "/vi/slow-mornings").0, 404);
     let map = get(&db, "/sitemap.xml").1;
     assert!(map.contains("https://blog.test/slow-mornings"));
     assert!(!map.contains("/vi/slow-mornings"));
 }
 
 #[test]
-fn the_notice_route_answers_404_for_anything_else() {
+fn language_prefixed_paths_answer_404_for_anything_without_a_post() {
     let db = site("[\"en\",\"vi\"]");
     assert_eq!(get(&db, "/vi/no-such-post").0, 404, "unknown slug");
     assert_eq!(
@@ -91,34 +101,28 @@ fn the_notice_route_answers_404_for_anything_else() {
         (301, "/slow-mornings".to_owned())
     );
     assert_eq!(get(&db, "/bai-viet-dau-tien").0, 404);
-    // A translated post is served as itself, never as a notice.
+    // A translated post is served as itself.
     let t = get(&db, "/vi/bai-viet-dau-tien").1;
     assert!(!t.contains("noindex"));
-    // Only the default language's posts are originals: a translation's slug has no notice
-    // under another prefix.
     assert_eq!(get(&db, "/fr/bai-viet-dau-tien").0, 404);
-    // An original whose translation exists in that language redirects to it.
-    assert_eq!(
-        get(&db, "/vi/first-post"),
-        (301, "/vi/bai-viet-dau-tien".to_owned())
-    );
+    // Even its original's slug under the prefix of the language that has the translation.
+    assert_eq!(get(&db, "/vi/first-post").0, 404);
 }
 
 #[test]
-fn three_languages_each_get_their_own_target() {
+fn three_languages_offer_only_the_versions_a_post_has() {
     let db = site("[\"en\",\"vi\",\"fr\"]");
     let en = get(&db, "/first-post").1;
     assert!(en.contains("hreflang=\"vi\" href=\"/vi/bai-viet-dau-tien\">"));
-    assert!(en.contains("rel=\"nofollow\" href=\"/fr/first-post\">"));
-    let (status, fr) = get(&db, "/fr/first-post");
-    assert_eq!(status, 200);
-    assert!(fr.contains("<html lang=\"fr\""));
-    assert!(fr.contains("Not translated into Fran\u{e7}ais yet. Showing the original."));
-    assert!(fr.contains("<link rel=\"canonical\" href=\"https://blog.test/first-post\">"));
-    // The Vietnamese translation: English is its original, French shows that original.
+    assert!(!en.contains("href=\"/fr/first-post\""));
+    assert!(
+        !en.contains("hreflang=\"fr\""),
+        "no French entry for a post with no French"
+    );
+    assert_eq!(get(&db, "/fr/first-post").0, 404);
     let vi = get(&db, "/vi/bai-viet-dau-tien").1;
     assert!(vi.contains("hreflang=\"en\" href=\"/first-post\">"));
-    assert!(vi.contains("rel=\"nofollow\" href=\"/fr/first-post\">"));
+    assert!(!vi.contains("hreflang=\"fr\""));
 }
 
 #[test]

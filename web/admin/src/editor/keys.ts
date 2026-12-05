@@ -94,6 +94,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "headings", group: "post", keys: ["Mod-Shift-o"], where: "app", run: (v, a) => did(() => a.headings(v)) },
   { id: "focus", group: "post", keys: ["Mod-."], where: "app", run: (_v, a) => did(a.focus) },
   { id: "sheet", group: "post", keys: ["Mod-/"], where: "app", run: (_v, a) => did(a.sheet) },
+  // Listed so it is found and so no editor key can take it; the toast's own listener (ui-extra.ts) does the work.
+  { id: "toast", group: "post", keys: ["Alt-Shift-t"], where: "app", run: () => false },
 ];
 
 /** Keys run by the screen's own listener outside the text (title, preview, toolbar). */
@@ -166,5 +168,5 @@ export function withKey(name: string, id: string): string {
 
 /** A shortcut's name in the UI language. */
 export const shortcutName = (id: string): string =>
-  // i18n: admin.editor.key.bold admin.editor.key.italic admin.editor.key.underline admin.editor.key.strike admin.editor.key.code admin.editor.key.highlight admin.editor.key.link admin.editor.key.paragraph admin.editor.key.h1 admin.editor.key.h2 admin.editor.key.h3 admin.editor.key.h4 admin.editor.key.list admin.editor.key.numbered admin.editor.key.task admin.editor.key.quote admin.editor.key.codeblock admin.editor.key.undo admin.editor.key.redo admin.editor.key.move_up admin.editor.key.move_down admin.editor.key.duplicate admin.editor.key.indent admin.editor.key.outdent admin.editor.key.find admin.editor.key.replace admin.editor.key.find_next admin.editor.key.find_prev admin.editor.key.find_close admin.editor.key.save admin.editor.key.publish admin.editor.key.preview admin.editor.key.headings admin.editor.key.focus admin.editor.key.sheet
+  // i18n: admin.editor.key.bold admin.editor.key.italic admin.editor.key.underline admin.editor.key.strike admin.editor.key.code admin.editor.key.highlight admin.editor.key.link admin.editor.key.paragraph admin.editor.key.h1 admin.editor.key.h2 admin.editor.key.h3 admin.editor.key.h4 admin.editor.key.list admin.editor.key.numbered admin.editor.key.task admin.editor.key.quote admin.editor.key.codeblock admin.editor.key.undo admin.editor.key.redo admin.editor.key.move_up admin.editor.key.move_down admin.editor.key.duplicate admin.editor.key.indent admin.editor.key.outdent admin.editor.key.find admin.editor.key.replace admin.editor.key.find_next admin.editor.key.find_prev admin.editor.key.find_close admin.editor.key.save admin.editor.key.publish admin.editor.key.preview admin.editor.key.headings admin.editor.key.focus admin.editor.key.sheet admin.editor.key.toast
   t(`admin.editor.key.${id}`);

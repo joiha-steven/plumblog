@@ -314,6 +314,9 @@ pub struct PostQuery {
     pub tag: Option<TagId>,
     pub series: Option<SeriesId>,
     pub pinned: Option<bool>,
+    /// Search text: every word must be a prefix of a word in the title or body (the search
+    /// index, all statuses). Text without a word matches nothing.
+    pub text: Option<String>,
     pub order: PostOrder,
     pub after: Option<PostCursor>,
     /// Capped at [`crate::MAX_PAGE`] + 1: a page plus the probe row for "is there more".
@@ -332,6 +335,7 @@ impl PostQuery {
             tag: None,
             series: None,
             pinned: None,
+            text: None,
             order,
             after: None,
             limit,
@@ -431,6 +435,10 @@ pub trait PostStore {
     /// without words returns nothing; user text is never passed to FTS raw (see
     /// `search::to_fts_query`).
     async fn search(&self, lang: &str, query: &str, limit: u32) -> Result<Vec<PostSummary>>;
+    /// [`PostStore::search`] for `multilang` = `by_lang` (decision 2026-12-05-by-lang-strict):
+    /// only the published posts and pages written in `lang`, no fallback to another language's
+    /// version of a group. Same order and limits.
+    async fn search_native(&self, lang: &str, query: &str, limit: u32) -> Result<Vec<PostSummary>>;
 }
 
 #[cfg(test)]

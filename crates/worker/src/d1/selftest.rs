@@ -435,6 +435,10 @@ type RowsCase<'a> = (&'a str, (String, Vec<worker::wasm_bindgen::JsValue>), u64)
 /// all found by one search word; site languages en and vi): D1's own `rows_read` of each
 /// statement `reader_posts`, search and the `/tag` and `/series` indexes run, against a bound
 /// just above the measured value (ARCHITECTURE, rows read).
+#[expect(
+    clippy::too_many_lines,
+    reason = "one list of every page's statement and bound"
+)]
 async fn grouped_listings_bounded(db: &D1Store) -> Result<(), String> {
     use super::reader_sql as sql;
     use plumblog_store::ReaderFilter;
@@ -465,7 +469,40 @@ async fn grouped_listings_bounded(db: &D1Store) -> Result<(), String> {
     search.extend(std::iter::repeat_n(en.clone(), sql::SEARCH_LANG_BINDS));
     search.push(bound(21));
     let zero = bound(0);
+    // The strict by_lang pages (migration 0025's indexes): the same bounds as above, since a
+    // page still reads one counter row and its own rows.
+    let native = |f| sql::grouped(f).map(|g| g.rows).ok_or("grouped");
+    let n_home = native(ReaderFilter::NativeHome("en"))?;
+    let n_tag = native(ReaderFilter::NativeTag(plumblog_model::TagId(1), "en"))?;
+    let n_count = |kind: &str, lang: &JsValue, key: &JsValue| {
+        (
+            sql::NATIVE_COUNT.to_owned(),
+            vec![text(kind), lang.clone(), key.clone()],
+        )
+    };
+    let search_native = vec![text("\"common\"*"), en.clone(), bound(21)];
     let cases: Vec<RowsCase> = vec![
+        (
+            "native home count",
+            n_count("home", &en, &zero),
+            BOUND_COUNT,
+        ),
+        (
+            "native home p1 rows",
+            (n_home, with(&[&en], &page(0))),
+            BOUND_HOME_P1,
+        ),
+        ("native tag count", n_count("tag", &en, &one), BOUND_COUNT),
+        (
+            "native tag p1 rows",
+            (n_tag, with(&[&en, &one], &page(0))),
+            BOUND_TAG,
+        ),
+        (
+            "native search",
+            (sql::search_native(), search_native),
+            BOUND_SEARCH,
+        ),
         ("home count", count("home", &en, &zero), BOUND_COUNT),
         (
             "home p1 rows",

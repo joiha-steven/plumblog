@@ -33,7 +33,11 @@ const LOADS = {
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
   "api/media-client.ts": [], // shows no text
+  "units.ts": [], // number and time formats, no text; loaded by Settings after its first paint
+  "ui-extra.ts": [], // the toast and popover part: core keys only (loaded after the first paint)
   "media/index.ts": ["media"],
+  "media/details.ts": ["media"], // imported by media/index.ts, whose area is already in
+  "media/uploader.ts": ["media"], // the same
   "settings.ts": ["settings"],
   "settings-image.ts": ["settings"],
   "settings-picker.ts": ["settings", "editor"], // the editor's picture library, without Upload
@@ -49,6 +53,7 @@ const LOADS = {
   "stats/screen.ts": ["stats"],
   "comments/screen.ts": ["comments"],
   "taxonomy/index.ts": ["taxonomy", "tags"],
+  "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field
   "redirects/index.ts": ["settings", "redirects"],
   "encode/index.ts": [],
   "zone.ts": [], // the site zone for post-list dates: state only, no text

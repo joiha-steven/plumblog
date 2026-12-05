@@ -833,9 +833,11 @@ pub async fn preview(
     p.site.touch_icon_url = p.touch_icon_url();
     let mut body =
         plumblog_markdown::render(&draft.markdown, plumblog_markdown::Options::default());
-    // As stored on save: a written excerpt replaces the automatic one.
-    if !draft.excerpt.trim().is_empty() {
-        body.excerpt = draft.excerpt;
+    // As stored on save: a written excerpt replaces the automatic one, and the post page
+    // shows it as written.
+    let written = (!draft.excerpt.trim().is_empty()).then(|| draft.excerpt.clone());
+    if let Some(e) = &written {
+        body.excerpt.clone_from(e);
     }
     let stored = StoredPost {
         id: plumblog_model::PostId(0),
@@ -850,7 +852,7 @@ pub async fn preview(
         pinned: false,
         is_page: draft.is_page,
         comments_enabled: false,
-        excerpt: None,
+        excerpt: written,
         cover: draft.cover.as_ref().map(cover::build),
         body,
         tags: draft.tags,
@@ -902,6 +904,7 @@ fn without_scripts(html: &str) -> String {
     out
 }
 
+#[expect(clippy::too_many_lines, reason = "one match over every route")]
 async fn route(
     src: &impl ReaderSource,
     theme: Theme,
@@ -981,7 +984,13 @@ async fn route(
             Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
             Step::Root(to) => return p.root_or_stored(path, to).await,
         },
-        r @ (Route::Archive { .. } | Route::ArchiveIndex) => p.archive_route(r).await?,
+        r @ (Route::Archive { .. }
+        | Route::ArchiveFirstPage { .. }
+        | Route::ArchiveIndex { .. }) => match p.archive_route(r, ext).await? {
+            Step::Page(html) => html,
+            Step::Redirect(to) => return Ok(Outcome::Redirect(to)),
+            Step::Root(to) => return p.root_or_stored(path, to).await,
+        },
         Route::Search { lang: None } => p.search(search, query, &settings.lang).await?,
         Route::Search { lang: Some(l) } if l == settings.lang => {
             return Ok(Outcome::Redirect(search_redirect(query)));
@@ -1252,10 +1261,6 @@ struct Pages<'a, S> {
 type PageResult = std::result::Result<Option<String>, String>;
 
 impl<S: ReaderSource> Pages<'_, S> {
-    fn show(&self, body: &Body<'_>) -> PageResult {
-        self.render(body).map(Some)
-    }
-
     /// [`ReaderSource::index_presence`] for every site language, read once. A failed read is
     /// logged, links no other language and keeps the page out of the cache.
     async fn all_presence(&self) -> Vec<IndexPresence> {
@@ -1292,7 +1297,9 @@ impl<S: ReaderSource> Pages<'_, S> {
             series_url: row
                 .series_listed()
                 .then(|| routes::taxon_index_in(routes::Taxon::Series, lang, default)),
-            archive_url: row.archive.then(|| routes::ARCHIVE_INDEX.to_owned()),
+            archive_url: row
+                .archive_listed(default)
+                .then(|| routes::archive_index_in(lang, default)),
         }
     }
 
@@ -1384,7 +1391,15 @@ impl<S: ReaderSource> Pages<'_, S> {
         let default = &self.settings.lang;
         let slice = self
             .src
-            .posts(Filter::Home(lang), offset, self.per)
+            .posts(
+                if self.settings.one_language() {
+                    Filter::Home(lang)
+                } else {
+                    Filter::NativeHome(lang)
+                },
+                offset,
+                self.per,
+            )
             .await
             .map_err(err)?;
         // Decided from the count: a page past the last one is a 404 (page 1 of an empty
@@ -1582,42 +1597,6 @@ impl<S: ReaderSource> Pages<'_, S> {
         Ok(Some(Outcome::Redirect(to)))
     }
 
-    /// The post at `/<lang>/<slug>`, else the not-translated page ([`Pages::untranslated`]).
-    async fn post_or_untranslated(
-        &self,
-        lang: &str,
-        slug: &str,
-        ext: &impl ExtSource,
-    ) -> Result<Step, String> {
-        match self.post(lang, slug, ext).await? {
-            Some(html) => Ok(Step::Page(Some(html))),
-            None => self.untranslated(lang, slug, ext).await,
-        }
-    }
-
-    /// `/<lang>/<slug>` for a site language that has no such post: the default language's post
-    /// with that slug, shown with a notice. Any other address stays a 404.
-    /// When the original's group already has a version in `lang` (under another slug), the
-    /// address redirects to it instead.
-    async fn untranslated(
-        &self,
-        lang: &str,
-        slug: &str,
-        ext: &impl ExtSource,
-    ) -> std::result::Result<Step, String> {
-        let s = self.settings;
-        if lang == s.lang || !s.languages.iter().any(|l| l == lang) {
-            return Ok(Step::Page(None));
-        }
-        let Some(n) = self.src.post(&s.lang, slug).await.map_err(err)? else {
-            return Ok(Step::Page(None));
-        };
-        if let Some((_, other)) = n.post.translations.iter().find(|(l, _)| l == lang) {
-            return Ok(Step::Redirect(routes::post_in(lang, &s.lang, other)));
-        }
-        Ok(Step::Page(self.post_page(n, lang, ext).await?))
-    }
-
     /// The post page of `n`, in `page_lang`'s chrome (the post's own language, except on a
     /// not-translated page).
     async fn post_page(
@@ -1628,30 +1607,6 @@ impl<S: ReaderSource> Pages<'_, S> {
     ) -> PageResult {
         let slug = n.post.slug.as_str();
         let mut post = self.to_render(&n.post);
-        // Where the switcher sends a site language with no version of this post: the original
-        // (the default language's post of the group) under that language's prefix.
-        let s = self.settings;
-        let original = if n.post.lang == s.lang {
-            Some(n.post.slug.as_str())
-        } else {
-            n.post
-                .translations
-                .iter()
-                .find(|(l, _)| *l == s.lang)
-                .map(|(_, slug)| slug.as_str())
-        };
-        if let Some(original) = original {
-            post.notices = s
-                .languages
-                .iter()
-                .filter(|l| **l != s.lang && **l != n.post.lang)
-                .filter(|l| !n.post.translations.iter().any(|(t, _)| t == *l))
-                .map(|l| Alternate {
-                    lang: l.clone(),
-                    url: routes::post_in(l, &s.lang, original),
-                })
-                .collect();
-        }
         post.media = n.media;
         self.relink_unlisted(&mut post, &n.post).await?;
         let older = n.older.as_ref().map(|p| self.to_render(p));
@@ -1719,7 +1674,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             // A post path (the default language's own `/<lang>/` form is handled by the router).
             Route::Post { lang, slug } => {
                 let l = lang.as_deref().unwrap_or(&s.lang);
-                return self.post_or_untranslated(l, &slug, ext).await;
+                return Ok(Step::Page(self.post(l, &slug, ext).await?));
             }
             _ => return Ok(Step::Page(None)),
         };
@@ -1807,7 +1762,15 @@ impl<S: ReaderSource> Pages<'_, S> {
         };
         let slice = self
             .src
-            .posts(Filter::Tag(&tag, lang), offset, self.per)
+            .posts(
+                if self.settings.one_language() {
+                    Filter::Tag(&tag, lang)
+                } else {
+                    Filter::NativeTag(&tag, lang)
+                },
+                offset,
+                self.per,
+            )
             .await
             .map_err(err)?;
         // A page of fallback rows only (no post of `lang` matches) is a 404, as before.
@@ -1845,12 +1808,65 @@ impl<S: ReaderSource> Pages<'_, S> {
         .map(Some)
     }
 
-    /// The archive pages: a year (paged) or the list of years.
-    async fn archive_route(&self, r: Route) -> PageResult {
-        match r {
-            Route::Archive { year, page } => self.archive(year, page).await,
-            _ => self.archive_index().await,
+    /// The archive pages: a year (paged) or the list of years. While `multilang` is off there is
+    /// one archive at the root; `by_lang` has one per site language (`/<lang>/archive`), each
+    /// of its own posts, a 404 when it has none. A language the site does not list, and the
+    /// default language's prefixed form, behave as for the tag index.
+    async fn archive_route(
+        &self,
+        r: Route,
+        ext: &impl ExtSource,
+    ) -> std::result::Result<Step, String> {
+        let s = self.settings;
+        let (lang, year, page, first) = match r {
+            Route::Archive { lang, year, page } => (lang, Some(year), page, false),
+            Route::ArchiveFirstPage { lang, year } => (lang, Some(year), 1, true),
+            Route::ArchiveIndex { lang } => (lang, None, 1, false),
+            _ => return Ok(Step::Page(None)),
+        };
+        let url = |l: &str| match year {
+            Some(y) => routes::archive_in(l, &s.lang, y, page),
+            None => routes::archive_index_in(l, &s.lang),
+        };
+        let serve = match lang_choice(s, lang.as_deref()) {
+            Choice::Root if first => {
+                return Ok(Step::Root(routes::archive_in(
+                    &s.lang,
+                    &s.lang,
+                    year.unwrap_or(0),
+                    1,
+                )));
+            }
+            Choice::Root => return Ok(Step::Root(url(&s.lang))),
+            Choice::Serve(l) if first => {
+                return Ok(Step::Redirect(routes::archive_in(
+                    &l,
+                    &s.lang,
+                    year.unwrap_or(0),
+                    1,
+                )));
+            }
+            Choice::Serve(l) => l,
+            // Not a site language: `/<seg>/archive` is a post path as before; deeper paths 404.
+            Choice::Unlisted => {
+                return Ok(Step::Page(match (lang, year) {
+                    (Some(l), None) => self.post(&l, "archive", ext).await?,
+                    _ => None,
+                }));
+            }
+        };
+        // A post stored at `/<lang>/archive` before the archive was per language is still
+        // served there.
+        if year.is_none()
+            && lang.is_some()
+            && let Some(html) = self.post(&serve, "archive", ext).await?
+        {
+            return Ok(Step::Page(Some(html)));
         }
+        Ok(Step::Page(match year {
+            Some(y) => self.archive(&serve, y, page).await?,
+            None => self.archive_index(&serve).await?,
+        }))
     }
 
     /// Page `n` of the author page `slug` in `lang`: the author's published posts, each
@@ -1867,7 +1883,15 @@ impl<S: ReaderSource> Pages<'_, S> {
         };
         let slice = self
             .src
-            .posts(Filter::Author(&author, lang), offset, self.per)
+            .posts(
+                if self.settings.one_language() {
+                    Filter::Author(&author, lang)
+                } else {
+                    Filter::NativeAuthor(&author, lang)
+                },
+                offset,
+                self.per,
+            )
             .await
             .map_err(err)?;
         // A page of fallback rows only (no post of `lang` matches) is a 404, as before.
@@ -1918,7 +1942,15 @@ impl<S: ReaderSource> Pages<'_, S> {
         };
         let slice = self
             .src
-            .posts(Filter::Series(&series, lang), offset, self.per)
+            .posts(
+                if self.settings.one_language() {
+                    Filter::Series(&series, lang)
+                } else {
+                    Filter::NativeSeries(&series, lang)
+                },
+                offset,
+                self.per,
+            )
             .await
             .map_err(err)?;
         // A page of fallback rows only (no post of `lang` matches) is a 404, as before.
@@ -1979,7 +2011,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         )
     }
 
-    async fn archive(&self, year: i32, n: usize) -> PageResult {
+    async fn archive(&self, lang: &str, year: i32, n: usize) -> PageResult {
         let Some(offset) = self.offset(n) else {
             return Ok(None);
         };
@@ -1987,7 +2019,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         let filter = if self.settings.one_language() {
             Filter::YearReps(year, &self.settings.lang, self.settings.zone)
         } else {
-            Filter::Year(year, self.settings.zone)
+            Filter::NativeYear(year, lang, self.settings.zone)
         };
         let slice = self
             .src
@@ -1999,25 +2031,49 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
         let posts = self.render_posts(&slice.posts);
         let refs: Vec<&Post> = posts.iter().collect();
+        let default = &self.settings.lang;
         let years = self
-            .src
-            .years(self.settings.reps(), self.settings.zone)
-            .await
-            .map_err(err)?
+            .archive_years(lang)
+            .await?
             .into_iter()
             .map(|y| Link {
                 name: y.to_string(),
-                url: routes::archive(y, 1),
+                url: routes::archive_in(lang, default, y, 1),
             })
             .collect();
-        self.show(&Body::Archive {
-            year,
-            posts: &refs,
-            years,
-            older_url: (offset + slice.posts.len() < slice.total)
-                .then(|| routes::archive(year, n + 1)),
-            newer_url: (n > 1).then(|| routes::archive(year, n - 1)),
-        })
+        self.render_in(
+            lang,
+            &Body::Archive {
+                year,
+                posts: &refs,
+                years,
+                older_url: (offset + slice.posts.len() < slice.total)
+                    .then(|| routes::archive_in(lang, default, year, n + 1)),
+                newer_url: (n > 1).then(|| routes::archive_in(lang, default, year, n - 1)),
+            },
+            &[],
+        )
+        .map(Some)
+    }
+
+    /// The years the archive of `lang` lists, newest first: its own posts' while `by_lang`, the
+    /// representatives' while off.
+    async fn archive_years(&self, lang: &str) -> std::result::Result<Vec<i32>, String> {
+        if self.settings.one_language() {
+            self.src
+                .years(self.settings.reps(), self.settings.zone)
+                .await
+                .map_err(err)
+        } else {
+            Ok(self
+                .src
+                .year_counts_native(lang, self.settings.zone)
+                .await
+                .map_err(err)?
+                .into_iter()
+                .map(|y| y.year)
+                .collect())
+        }
     }
 
     /// `/tag`, `/series` and their `/<lang>` forms: the default language's page, the root
@@ -2145,25 +2201,46 @@ impl<S: ReaderSource> Pages<'_, S> {
         self.render_in(lang, &body, &alternates).map(Some)
     }
 
-    /// `/archive`: every year with posts, newest first. Years are not per language (the year
-    /// pages list every language), so there is one page and no hreflang.
-    async fn archive_index(&self) -> PageResult {
-        let years: Vec<YearItem> = self
-            .src
-            .year_counts(self.settings.reps(), self.settings.zone)
-            .await
-            .map_err(err)?
+    /// `/archive` and `/<lang>/archive`: the years with posts, newest first, each with its
+    /// count. While `by_lang` the years and counts are `lang`'s own posts, and the page links
+    /// the other languages' archives as hreflang like the tag index; off, there is one page.
+    async fn archive_index(&self, lang: &str) -> PageResult {
+        let default = &self.settings.lang;
+        let counts = if self.settings.one_language() {
+            self.src
+                .year_counts(self.settings.reps(), self.settings.zone)
+                .await
+        } else {
+            self.src.year_counts_native(lang, self.settings.zone).await
+        }
+        .map_err(err)?;
+        let years: Vec<YearItem> = counts
             .into_iter()
             .map(|y| YearItem {
                 year: y.year,
-                url: routes::archive(y.year, 1),
+                url: routes::archive_in(lang, default, y.year, 1),
                 count: y.count,
             })
             .collect();
         if years.is_empty() {
             return Ok(None);
         }
-        self.show(&Body::ArchiveIndex { years: &years })
+        let with: Vec<String> = if self.settings.one_language() || self.settings.languages.len() < 2
+        {
+            Vec::new()
+        } else {
+            self.all_presence()
+                .await
+                .into_iter()
+                .filter(|r| r.archive_listed(default))
+                .map(|r| r.lang)
+                .collect()
+        };
+        let alternates = taxon_alternates(default, lang, &with, |l| {
+            routes::archive_index_in(l, default)
+        });
+        self.render_in(lang, &Body::ArchiveIndex { years: &years }, &alternates)
+            .map(Some)
     }
 
     /// `/<default lang>/...` has one URL, the root. A stored redirect from the prefixed URL (a
@@ -2184,7 +2261,17 @@ impl<S: ReaderSource> Pages<'_, S> {
     async fn missing(&self, path: &str) -> std::result::Result<Outcome, String> {
         match self.redirect(path).await? {
             Some(to) => Ok(Outcome::Stored(to)),
-            None => self.not_found_page().await,
+            None => self.not_found_page(self.path_lang(path)).await,
+        }
+    }
+
+    /// The site language `path` is under (`/vi/khong-co`), else the default: the language of
+    /// the 404 page and of its suggestions.
+    fn path_lang(&self, path: &str) -> String {
+        let first = path.trim_start_matches('/').split('/').next();
+        match lang_choice(self.settings, first) {
+            Choice::Serve(l) if first.is_some() => l,
+            _ => self.settings.lang.clone(),
         }
     }
 
@@ -2258,22 +2345,31 @@ impl<S: ReaderSource> Pages<'_, S> {
         ))
     }
 
-    async fn not_found(&self) -> std::result::Result<String, String> {
+    /// The 404 page in `lang`, suggesting that language's own newest posts (`by_lang`).
+    async fn not_found(&self, lang: &str) -> std::result::Result<String, String> {
         let recent = self
             .src
-            .posts(Filter::Home(&self.settings.lang), 0, NOT_FOUND_SUGGESTIONS)
+            .posts(
+                if self.settings.one_language() {
+                    Filter::Home(&self.settings.lang)
+                } else {
+                    Filter::NativeHome(lang)
+                },
+                0,
+                NOT_FOUND_SUGGESTIONS,
+            )
             .await
             .map_err(err)?;
         let posts = self.render_posts(&recent.posts);
         let refs: Vec<&Post> = posts.iter().collect();
-        self.render(&Body::NotFound { recent: &refs })
+        self.render_in(lang, &Body::NotFound { recent: &refs }, &[])
     }
 
-    async fn not_found_page(&self) -> std::result::Result<Outcome, String> {
+    async fn not_found_page(&self, lang: String) -> std::result::Result<Outcome, String> {
         Ok(Outcome::Page {
             status: 404,
             content_type: HTML,
-            body: self.not_found().await?,
+            body: self.not_found(&lang).await?,
             cacheable: true,
         })
     }

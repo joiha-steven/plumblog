@@ -111,7 +111,7 @@ export async function openDirect(c) {
 const STUB = `
 export const readBoot = () => ({ lang: "en", langs: ["en"], site: "S", nonce: "" });
 export const loadText = async () => ({
-  messages: { "admin.state.retry": "Try again", "admin.state.network_title": "No connection", "admin.state.error_title": "Something went wrong", "admin.state.error_hint": "Code {code}" },
+  messages: { "admin.state.retry": "Try again", "admin.state.network_title": "No connection", "admin.state.error_title": "Something went wrong", "admin.state.error_hint": "Something failed" },
   fallback: {},
 });
 export const areaUrl = (lang, area) => "/admin/i18n/" + lang + "/" + area + ".js";
@@ -404,11 +404,11 @@ for (const [status, code] of [
   [403, "auth.forbidden"],
   [404, "post.not_found"],
 ]) {
-  test(`the post answers ${status}: the error screen with its code and Try again, as before`, async () => {
+  test(`the post answers ${status}: the error screen (plain words, no code) and Try again, as before`, async () => {
     reset({ post: status });
     ed.gate = Promise.resolve();
     await open("/admin/posts/7");
-    assert.match(alertText(), new RegExp(`Something went wrong.*Code ${code.replace(".", "\\.")}`));
+    assert.match(alertText(), /Something went wrong.*Something failed/);
     assert.ok(retryButton());
     assert.ok(document.querySelector(".side, nav, header"), "inside the admin shell");
     assert.equal(document.querySelector("[data-frame]"), null);
@@ -612,6 +612,38 @@ test("opened from the posts list: one GET, and the editor chunk still waits for 
   }
 });
 
+test("opened from the posts list with paint timing: the editor is writable within ~100 ms, not after the 1 s fallback", async () => {
+  // Chrome stops reporting largest paints at the first click or key; its buffered entry is the
+  // list that was on screen before. An observer that waited for the frame's own entry met the timer.
+  reset();
+  ed.gate = Promise.resolve();
+  const real = globalThis.PerformanceObserver;
+  const gone = document.createElement("div");
+  globalThis.PerformanceObserver = class {
+    static supportedEntryTypes = ["largest-contentful-paint"];
+    constructor(cb) {
+      this.cb = cb;
+    }
+    observe() {
+      setTimeout(() => this.cb({ getEntries: () => [{ element: gone }] }));
+    }
+    disconnect() {}
+  };
+  nav.userActivation = { hasBeenActive: true };
+  try {
+    await open("/admin/");
+    const t0 = Date.now();
+    await go("/admin/posts/7");
+    for (let i = 0; i < 20 && !ed.mounts.length; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(ed.mounts.length, 1, "the editor is mounted");
+    assert.ok(Date.now() - t0 < 400, `writable after ${Date.now() - t0} ms`);
+  } finally {
+    globalThis.PerformanceObserver = real;
+    delete nav.userActivation;
+    await go("/admin/");
+  }
+});
+
 test("New post from the posts list: the frame first, then the editor chunk after its paint", async () => {
   reset();
   ed.gate = Promise.resolve();
@@ -678,7 +710,7 @@ for (const [status, code] of [
     globalThis.__frameFails = true;
     try {
       await open("/admin/posts/7");
-      assert.match(alertText(), new RegExp(`Code ${code.replace(".", "\\.")}`));
+      assert.match(alertText(), /Something failed/);
       assert.ok(retryButton());
       assert.equal(postGets(), 1);
     } finally {

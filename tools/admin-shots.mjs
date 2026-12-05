@@ -134,8 +134,8 @@ const seedDrafts = (page) =>
           const db = req.result;
           const tx = db.transaction("drafts", "readwrite");
           const draft = { title: "A draft", body: "Words kept on this device.", base: null, rev: 1, savedAt: Date.now() };
-          tx.objectStore("drafts").put(draft, "1:new-shot-a");
-          tx.objectStore("drafts").put(draft, "1:new-shot-b");
+          tx.objectStore("drafts").put(draft, "1:new-shota0000001");
+          tx.objectStore("drafts").put(draft, "1:new-shotb0000002");
           tx.oncomplete = () => (db.close(), resolve());
           tx.onerror = () => reject(tx.error);
         };
@@ -263,6 +263,14 @@ const STATES = [
   ["posts-published", "/admin/?status=published", ROWS],
   ["posts-trash", "/admin/?status=trashed", ROWS],
   ["posts-filter-empty", "/admin/?status=scheduled&mock=empty", "main .empty"],
+  ["posts-search", "/admin/?q=notes", ROWS],
+  ["posts-search-draft", "/admin/?status=draft&q=da%20lat", ROWS],
+  ["posts-search-empty", "/admin/?q=walrus", "main .empty"],
+  ["posts-search-error", "/admin/?q=notes&mock=error", "main [role=alert]"],
+  ["posts-search-offline", "/admin/?q=notes&mock=offline", "main [role=alert]"],
+  ["pages-search", "/admin/pages?q=about", ROWS],
+  // Phones: the search key opened over the header, before typing.
+  ["posts-search-key", "/admin/", ROWS, (page) => page.click(".q-toggle"), (w) => w < 600],
   // Sidebar sub-items and tags (sidenav.ts); the filter row carries the same counts below 1100 px.
   ["posts-tag", "/admin/?tag=10", ROWS],
   ["posts-tags-many", "/admin/?tags=many", ROWS],
@@ -500,7 +508,7 @@ const STATES = [
     async (page) => {
       await page.locator(".row-act .ib").nth(1).click();
       await page.locator(".pop .menu-item").nth(2).click();
-      await page.waitForFunction(() => /\d/.test(document.querySelector(".pop .confirm-q .hint")?.textContent ?? ""));
+      await page.waitForFunction(() => /\d/.test(document.querySelector(".confirm-q .hint")?.textContent ?? ""));
     },
   ],
   [
@@ -525,7 +533,7 @@ const STATES = [
       await page.fill("#tx-into", "ha noi");
       await page.waitForSelector("#tx-into-list [role=option]");
       await page.keyboard.press("Enter");
-      await page.waitForFunction(() => /\d/.test(document.querySelector(".pop .confirm-q > .hint")?.textContent ?? ""));
+      await page.waitForFunction(() => /\d/.test(document.querySelector(".confirm-q > .hint")?.textContent ?? ""));
     },
   ],
   ["posts-menu", "/admin/", ROWS, async (page) => page.locator(".head .ib.rail-only").click(), (w) => w < 1100],
@@ -697,6 +705,37 @@ const STATES = [
       await page.waitForSelector(".banner");
       await page.waitForSelector("#set-site_title");
       await page.context().setOffline(false);
+    },
+  ],
+  // The questions the admin asks in place of the row's buttons (#338): one block per confirm, shot with the row it is about.
+  [
+    "settings-multilang-off",
+    "/admin/settings",
+    "#set-multilang",
+    async (page) => {
+      await page.evaluate(() => document.querySelector("#set-multilang").click());
+      await page.click("button[type=submit]");
+      await page.waitForSelector(".confirm.inline");
+    },
+  ],
+  [
+    "redirects-delete-confirm",
+    "/admin/settings/redirects",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").nth(1).click();
+      await page.waitForSelector(".confirm.inline");
+    },
+  ],
+  [
+    "users-invite-revoke-confirm",
+    "/admin/settings/users",
+    ".inv",
+    async (page) => {
+      await page.locator("#inv-h").scrollIntoViewIfNeeded();
+      await page.locator(".inv [data-act=revoke]").first().click();
+      await page.waitForSelector(".confirm.inline");
     },
   ],
   [
@@ -1437,7 +1476,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
@@ -1461,6 +1500,8 @@ try {
         page.on("pageerror", (e) => errors.push(String(e)));
         for (const [state, path, ready, act] of states) {
           await page.goto(base + path, { waitUntil: "networkidle" });
+          // The toast and popover part (and with it the inline question) arrives a moment after the first paint; a person is slower than that.
+          await page.waitForSelector("#live", { state: "attached" }).catch(() => {});
           if (!state.endsWith("loading")) await page.waitForSelector(ready ?? "main h1, main [role=alert]", { timeout: 5000 });
           // Popovers and bubbles fade in: actions wait until their animations are over.
           if (act) await act(page);

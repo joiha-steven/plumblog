@@ -710,7 +710,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       const c = v.coordsAtPos(head);
       if (!c) return;
       const box = write.getBoundingClientRect();
-      write.scrollTo({ top: write.scrollTop + (c.top - box.top) - box.height * 0.42, behavior: "smooth" });
+      // Read at each scroll, so a change of the system setting applies without a reload.
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      write.scrollTo({ top: write.scrollTop + (c.top - box.top) - box.height * 0.42, behavior: still ? "auto" : "smooth" });
     });
   };
 

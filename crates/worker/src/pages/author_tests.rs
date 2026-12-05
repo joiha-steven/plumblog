@@ -114,8 +114,8 @@ fn links(html: &str) -> Vec<String> {
         .collect()
 }
 
-/// Each translation group once: mai's vi posts have no en version, so they stand for their
-/// groups on the en page, at their own URLs.
+/// `by_lang` is strict: the en page lists mai's en posts only, never a vi post standing in for a
+/// missing translation (decision 2026-12-05-by-lang-strict).
 #[test]
 fn an_author_page_lists_each_group_once_newest_first() {
     let db = fixture();
@@ -123,12 +123,14 @@ fn an_author_page_lists_each_group_once_newest_first() {
     assert_eq!(status, 200, "{en}");
     assert_eq!(
         links(&en),
-        ["/vi/v6", "/vi/v5", "/vi/v4", "/vi/v3", "/vi/v2"],
-        "newest first, fallbacks at their own URL"
+        ["/e2", "/e1"],
+        "newest first, only posts written in en"
     );
-    let (status, p2) = get(&db, "/author/mai/page/2");
-    assert_eq!(status, 200);
-    assert_eq!(links(&p2), ["/vi/v1", "/e2", "/vi/v0", "/e1"]);
+    assert_eq!(
+        get(&db, "/author/mai/page/2").0,
+        404,
+        "two en posts are one page"
+    );
     assert!(en.contains("<html lang=\"en\""));
     assert!(en.contains("<link rel=\"canonical\" href=\"https://blog.test/author/mai\">"));
     assert!(
@@ -161,7 +163,7 @@ fn another_language_lists_each_group_once_with_paging() {
     assert!(vi.contains("hreflang=\"en\" href=\"https://blog.test/author/mai\""));
     let (status, p2) = get(&db, "/vi/author/mai/page/2");
     assert_eq!(status, 200);
-    assert_eq!(links(&p2), ["/vi/v1", "/e2", "/vi/v0", "/e1"]);
+    assert_eq!(links(&p2), ["/vi/v1", "/vi/v0"]);
     assert!(p2.contains("href=\"/vi/author/mai\" rel=\"prev\""));
     assert!(
         !p2.contains("rel=\"alternate\" hreflang"),

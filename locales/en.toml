@@ -88,6 +88,10 @@ manage_series = "Series"
 # The link to the public site (sidebar foot, account menu); the second is its accessible name and tooltip.
 view_blog = "View blog"
 view_blog_new_tab = "View blog (opens in a new tab)"
+# The first Tab stop: jumps past the sidebar.
+skip = "Skip to content"
+editor_new = "New post"
+editor_edit = "Edit post"
 
 [admin.role]
 owner = "Owner"
@@ -118,6 +122,7 @@ empty_hint = "What you write shows up here."
 [admin.pages]
 empty = "No pages yet"
 empty_hint = "Pages are for things that stay put, like About or Contact."
+search = "Search pages"
 
 [admin.list]
 filter = "Filter by status"
@@ -138,6 +143,18 @@ restore_named = "Restore {title}"
 device_kept = "Kept on this device, {when}"
 empty_tag = "No posts with this tag"
 tag_clear = "Show posts with any tag"
+search = "Search posts"
+
+[admin.find]
+# What a search in the Posts and Pages lists says; loaded with the search code (list-search.ts).
+clear = "Clear search"
+list_no_match = "No posts match \u201c{q}\u201d"
+list_no_match_hint = "Search looks at the start of each word in titles and text. Try fewer or shorter words."
+list_matches = { one = "{count} post matches \u201c{q}\u201d", other = "{count} posts match \u201c{q}\u201d" }
+list_matches_more = "{count}+ posts match \u201c{q}\u201d"
+pages_no_match = "No pages match \u201c{q}\u201d"
+pages_matches = { one = "{count} page matches \u201c{q}\u201d", other = "{count} pages match \u201c{q}\u201d" }
+pages_matches_more = "{count}+ pages match \u201c{q}\u201d"
 
 [admin.list.lc]
 # The status inside a sentence ("No {status} posts yet").
@@ -184,6 +201,7 @@ err_forbidden = "Only the uploader, or someone allowed to delete any picture, ca
 err_used = "This picture is used in these posts. Take it out of them first."
 err_delete = "Could not delete the picture. Try again."
 up_button = "Upload files"
+up_unavailable = "Upload is not available right now. Try again."
 up_drop = "Drop pictures here, or paste them. AVIF, WebP, JPEG, PNG or GIF, up to 20 MB each."
 up_waiting = "Waiting"
 up_preparing = "Preparing"
@@ -300,7 +318,10 @@ trashed = "Comments you move to the trash are kept here until you delete them."
 loading = "Loading"
 retry = "Try again"
 error_title = "Something went wrong"
-error_hint = "The blog did not answer as expected ({code}). Try again in a moment."
+error_hint = "The blog did not answer as expected. Try again in a moment."
+close = "Close"
+# Read out with a toast that has a button; the shortcut is a fixed key (Alt+Shift+T).
+toast_action = "{text} {action}: press Alt+Shift+T."
 daily_limit = "The blog has used today's free database quota. Nothing was changed. Try again after {time}."
 network_title = "Can't reach the blog"
 network_hint = "Check your connection, then try again."
@@ -339,6 +360,9 @@ no_turnstile_help = "Do not set up Turnstile (needs --yes-i-understand)"
 yes_help = "Confirm --no-turnstile"
 change_origin_help = "Allow replacing the site address already stored in the database (passkeys made for the old address stop working)"
 clear_failed_migration_help = "Forget a failed database migration after restoring the database yourself, so migrations run again"
+rotate_limit_key_help = "Move the sign-in limiter keys to a new key; counts in progress carry over for 20 minutes"
+limit_key_rotated = "Limiter keys: now epoch {epoch}; counts in progress carry over for 20 minutes."
+limit_key_rotated_soon = "Rotated again within 20 minutes: the counts of the epoch before last are dropped."
 token_ok = "Cloudflare API token is valid ({kind})."
 token_ok_expires = "Cloudflare API token is valid ({kind}, expires {date})."
 kind_user = "user token"
@@ -1550,16 +1574,13 @@ delete_hint = "Their account, sessions and passkeys are removed for good. This c
 delete_submit = "Delete person"
 delete_busy = "Deleting..."
 delete_toast = "{name} was deleted."
-demote_title = "Make yourself a writer?"
-demote_hint = "You will lose access to settings and to this page."
-demote_submit = "Make me a writer"
-demote_busy = "Saving..."
+self_hint = "This is you. Another owner can change your role or remove you."
 role_toast = "{name} is now {role}."
 more = "Load more"
 loading_more = "Loading..."
 offline = "You're offline. You can read this page, but changes are off until you're back."
 empty = "It's just you"
-empty_hint = "Invite someone below to give them a place to write."
+empty_hint = "Invite someone to give them a place to write."
 err_last_owner = "There must always be an active owner. Make someone else an owner first."
 err_has_posts = "This person still has posts. Move them to someone else first."
 err_gone = "This person no longer exists. The list has been refreshed."
@@ -1702,6 +1723,12 @@ trash = "Move to trash"
 trash_q = "Move this post to the trash?"
 trash_hint = "You can restore it from the trash."
 trashed = "Moved to the trash"
+trashed_offline = "Moved to the trash. Readers can no longer see it."
+undo = "Undo"
+restoring = "Restoring..."
+undo_failed = "That post is in the trash. You can restore it from there."
+undo_gone = "That post is gone: it was deleted for good, so it cannot be restored."
+undo_conflict = "That post could not be restored: it was already restored elsewhere, or its address is now used by another post."
 q_publish = "Publish this post?"
 q_update = "Update the live post?"
 q_schedule = "Schedule this post?"
@@ -1887,6 +1914,7 @@ find_close = "Close find"
 headings = "Jump to heading"
 focus = "Focus mode"
 sheet = "Keyboard shortcuts"
+toast = "Reach the toast button (Undo)"
 
 # Jump to heading (Mod-Shift-o)
 [admin.editor.outline]
