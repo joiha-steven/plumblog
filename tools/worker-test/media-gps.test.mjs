@@ -69,9 +69,14 @@ function samePixels(file, input, output) {
     assert.equal(d.status, 0, String(d.stderr));
     return png;
   });
-  if (paths.includes(null)) return console.log(`media-gps: ${file}: pixel check skipped, avifdec is not installed`);
+  // In CI a missing decoder is a failure, never a skip: the workflow installs both.
+  const missing = (what) => {
+    assert.ok(!process.env.CI, `${what} is not installed, and CI must decode`);
+    console.log(`media-gps: ${file}: pixel check skipped, ${what} is not installed`);
+  };
+  if (paths.includes(null)) return missing("avifdec");
   const r = spawnSync("python3", ["-c", PIXELS, ...paths], { cwd: dir });
-  if (r.status === 1 && /No module named 'PIL'/.test(String(r.stderr))) return console.log(`media-gps: ${file}: pixel check skipped, Pillow is not installed`);
+  if (r.status === 1 && /No module named 'PIL'/.test(String(r.stderr))) return missing("Pillow");
   assert.equal(r.status, 0, String(r.stderr));
 }
 
@@ -134,4 +139,51 @@ test("a body whose metadata cannot be walked is refused, and the log says which 
   const logged = /upload refused \(image\/jpeg\): jpeg: ends before its end marker/;
   for (const end = Date.now() + 5000; !logged.test(w.log()) && Date.now() < end; ) await new Promise((x) => setTimeout(x, 50));
   assert.match(w.log(), logged);
+});
+
+// The Worker runs as wasm32, where a length of 0xFFFFFFF0 added to an offset would wrap
+// instead of failing: these bodies reach the real thing, must be refused cleanly, and the Worker
+// must go on answering.
+const stillAnswers = async () => {
+  const ok = await upload("after.png", "image/png", fixture("plain.png"));
+  assert.equal(ok.status, 201, JSON.stringify(ok.json));
+};
+const find = (b, text) => b.indexOf(Buffer.from(text));
+
+test("crafted lengths in PNG and WebP are refused cleanly, and the Worker answers the next request", async () => {
+  const png = Buffer.from(fixture("plain.png"));
+  png.writeUInt32BE(0xfffffff0, 8); // the first chunk's length
+  let r = await upload("wrap.png", "image/png", png);
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  await stillAnswers();
+  const webp = Buffer.from(fixture("photo.webp"));
+  webp.writeUInt32LE(0xfffffff0, find(webp, "EXIF") + 4);
+  r = await upload("wrap.webp", "image/webp", webp);
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  await stillAnswers();
+});
+
+test("AVIF boxes of size 1 with a largesize of 0 are refused cleanly at meta, iinf and iloc", async () => {
+  for (const name of ["meta", "iinf", "iloc"]) {
+    const avif = Buffer.from(fixture("photo.avif"));
+    const at = find(avif, name) - 4;
+    const crafted = Buffer.concat([avif.subarray(0, at), Buffer.from([0, 0, 0, 1]), avif.subarray(at + 4, at + 8), Buffer.alloc(8), avif.subarray(at + 8)]);
+    const r = await upload(`loop-${name}.avif`, "image/avif", crafted, { width: 64, height: 48 });
+    assert.ok(r.status === 400, `${name}: ${r.status} ${JSON.stringify(r.json)}`);
+    await stillAnswers();
+  }
+});
+
+test("a GPS IFD of 65535 entries pointing at 1 MB each is refused cleanly", async () => {
+  const entry = Buffer.from([0, 1, 0, 1, 0, 0x10, 0, 0, 0, 0, 0x20, 0]);
+  const head = Buffer.from("4d4d002a00000008000188250004000000010000001a000000000000000000000000000000000000", "hex").subarray(0, 0x1a);
+  const tiff = Buffer.concat([head, Buffer.from([0xff, 0xff]), ...Array.from({ length: 65535 }, () => entry), Buffer.alloc(0x100000)]);
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(tiff.length);
+  const photo = Buffer.from(fixture("photo.webp"));
+  const webp = Buffer.concat([photo, Buffer.from("EXIF"), size, tiff]);
+  webp.writeUInt32LE(webp.length - 8, 4);
+  const r = await upload("many.webp", "image/webp", webp);
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  await stillAnswers();
 });
