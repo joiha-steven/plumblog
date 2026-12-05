@@ -147,7 +147,7 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
     const lock = self ? { "data-self": "", disabled: true } : {};
     const select = h(
       "select",
-      { class: "select fit", "aria-label": t("admin.users.role_of", { name: u.display_name }), "data-focus": "select", ...lock, ...(self ? { "aria-describedby": selfId } : {}) },
+      { class: "select fit key", "aria-label": t("admin.users.role_of", { name: u.display_name }), "data-focus": "select", ...lock, ...(self ? { "aria-describedby": selfId } : {}) },
       ...ROLES.map((r) => h("option", { value: r, selected: r === u.role }, roleName(r))),
     );
     select.value = u.role;
