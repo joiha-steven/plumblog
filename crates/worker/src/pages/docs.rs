@@ -296,8 +296,13 @@ impl<S: ReaderSource> Pages<'_, S> {
     #[expect(clippy::too_many_lines, reason = "one list of every sitemap URL kind")]
     pub(super) async fn sitemap(&self, s: &Settings) -> std::result::Result<String, String> {
         // One read for every post (a dedicated query, not the listing's 100-row pages).
-        let mut posts = self.src.sitemap_posts(SITEMAP_LIMIT).await.map_err(err)?;
-        let more = posts.len() >= SITEMAP_LIMIT;
+        // One row past the limit tells a cut list from one that is exactly full.
+        let mut posts = self
+            .src
+            .sitemap_posts(SITEMAP_LIMIT + 1)
+            .await
+            .map_err(err)?;
+        let more = cut_list(&mut posts, SITEMAP_LIMIT);
         // Off: each group's own post is at `/<slug>`, every other version at `/<lang>/<slug>`.
         let reps = if s.one_language() {
             let reps = group_reps(&posts, &s.lang, more);
@@ -307,8 +312,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             // A translation saved before its slug was router-owned (`archive`, `tag`, ...)
             // cannot be read at `/<lang>/<slug>`: it is no sitemap URL and no hreflang.
             posts.retain(|p| {
-                reps.get(&(p.group, p.is_page)) == Some(&p.id)
-                    || !routes::RESERVED.contains(&p.slug.as_str())
+                reps.get(&(p.group, p.is_page)) == Some(&p.id) || !routes::is_lang_owned(&p.slug)
             });
             reps
         } else {
@@ -567,6 +571,13 @@ fn group_reps(posts: &[SitemapPost], main: &str, cut: bool) -> HashMap<(i64, boo
         .collect()
 }
 
+/// Keeps the first `limit` posts; whether the read had more (it asked for one past the limit).
+fn cut_list(posts: &mut Vec<SitemapPost>, limit: usize) -> bool {
+    let more = posts.len() > limit;
+    posts.truncate(limit);
+    more
+}
+
 /// At most `limit` URLs; anything left out (including posts past the query limit, `more`) is
 /// logged so the owner learns the site needs a sitemap index.
 fn capped(mut urls: Vec<SitemapUrl>, more: bool, limit: usize) -> Vec<SitemapUrl> {
@@ -582,7 +593,7 @@ fn capped(mut urls: Vec<SitemapUrl>, more: bool, limit: usize) -> Vec<SitemapUrl
 
 #[cfg(test)]
 mod tests {
-    use super::{SitemapPost, SitemapUrl, capped, group_reps, sitemap_alternates};
+    use super::{SitemapPost, SitemapUrl, capped, cut_list, group_reps, sitemap_alternates};
 
     fn row(lang: &str, slug: &str, group: i64) -> SitemapPost {
         SitemapPost {
@@ -617,6 +628,16 @@ mod tests {
         assert_eq!(reps[&(1, false)], 7);
         assert_eq!(reps[&(2, false)], 3);
         assert_eq!(reps[&(1, true)], 2);
+    }
+
+    #[test]
+    fn a_list_is_cut_only_when_a_row_came_back_past_the_limit() {
+        let mut full: Vec<_> = (1..=3).map(|i| version(i, "en", i, false)).collect();
+        assert!(!cut_list(&mut full, 3), "exactly full is not cut");
+        assert_eq!(full.len(), 3);
+        let mut over: Vec<_> = (1..=4).map(|i| version(i, "en", i, false)).collect();
+        assert!(cut_list(&mut over, 3));
+        assert_eq!(over.len(), 3);
     }
 
     #[test]

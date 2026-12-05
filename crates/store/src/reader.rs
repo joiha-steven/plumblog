@@ -15,8 +15,9 @@ use crate::{Media, Post, PostSummary};
 pub const READER_MAX_OFFSET: u32 = 10_000;
 
 /// Most rows [`ReaderStore::reader_sitemap`] returns: the sitemap protocol's limit for one
-/// file.
-pub const READER_SITEMAP_MAX: u32 = 50_000;
+/// file (50,000) plus one, so a caller reading the limit plus one can tell a cut list from one
+/// that is exactly full.
+pub const READER_SITEMAP_MAX: u32 = 50_001;
 
 /// Which published posts (kind `post`) a reader listing covers, and in which order.
 ///

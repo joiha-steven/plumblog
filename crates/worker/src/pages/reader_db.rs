@@ -437,8 +437,9 @@ impl<S: ReaderStore> Db<'_, S> {
                 .await?
                 .into_iter()
                 .filter(|l| !(l.lang == post.lang && l.slug == post.slug))
-                // A legacy translation with a router-owned slug cannot be read at its URL.
-                .filter(|l| !super::routes::RESERVED.contains(&l.slug.as_str()))
+                // A legacy translation whose slug the router answers under a language prefix
+                // (`/vi/tag`...) cannot be read at its URL.
+                .filter(|l| !super::routes::is_lang_owned(&l.slug))
                 .map(|l| (l.lang, l.slug))
                 .collect();
         }
