@@ -93,7 +93,7 @@ img { max-width: 100%; height: auto; }
 .meta > .lang-badge::before { content: none; }
 
 /* Language labels: links in the post's meta line, plain codes (a gap apart) in a list row's. */
-.lang-in { white-space: nowrap; }
+.post-head .meta > :not(.byline) { white-space: nowrap; } /* a line breaks at the separators only */
 .lang-in > * + * { margin-inline-start: .6em; }
 .meta a[hreflang] { color: inherit; text-decoration: none; position: relative; }
 .meta a[hreflang]::after { content: ""; position: absolute; inset: -.7em -.3em; } /* a bigger tap area, no layout change */
