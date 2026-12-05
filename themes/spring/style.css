@@ -485,6 +485,8 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .foot-note { order: 3; flex: 1 0 100%; }
 @media (min-width: 640px) {
   .foot-links { flex: 0 1 auto; justify-content: flex-end; }
+  /* The last slot's text ends at the column edge, as the header icons and the older/newer row do. */
+  .foot-links a:last-child { justify-content: flex-end; }
 }
 /* Related posts look like the home list's rows: the title, then its date in the meta type. The
    title's padding makes one line exactly --tap high, so every row has the same rhythm. */
