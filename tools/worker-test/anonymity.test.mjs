@@ -6,7 +6,10 @@
 // off brings nothing back and the normal rules apply again.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
@@ -196,6 +199,58 @@ test("on: a rotated WebP keeps only its orientation", async () => {
   assert.equal(stored[20] & 0x08, 0x08, "the VP8X EXIF flag is set");
   assert.equal(stored.readUInt32LE(4), stored.length - 8, "RIFF size");
 });
+
+// Stripped files still draw the same picture: decoded with Pillow (avifdec for AVIF, to Y4M,
+// which holds pixels only), input and stored output must match. A strict decoder must not
+// refuse them either (libavif refused an AVIF whose Exif item was zeroed: "Invalid Exif payload").
+// In CI a missing decoder is a failure; the workflow installs both.
+const PIXELS = `import sys
+from PIL import Image
+a, b = (Image.open(p) for p in sys.argv[1:3])
+assert a.size == b.size, (a.size, b.size)
+assert list(a.convert("RGB").getdata()) == list(b.convert("RGB").getdata()), "pixels differ"
+`;
+function sameDrawing(file, input, output) {
+  const dir = mkdtempSync(join(tmpdir(), "anon-"));
+  const [a, b] = [input, output].map((bytes, i) => {
+    const p = join(dir, `${i}-${file}`);
+    writeFileSync(p, bytes);
+    return p;
+  });
+  const missing = (what) => {
+    assert.ok(!process.env.CI, `${what} is not installed, and CI must decode`);
+    console.log(`anonymity: ${file}: decode check skipped, ${what} is not installed`);
+  };
+  if (file.endsWith(".avif")) {
+    const outs = [a, b].map((p) => {
+      const y4m = `${p}.y4m`;
+      const d = spawnSync("avifdec", [p, y4m]);
+      return d.error ? null : { status: d.status, err: String(d.stderr) + String(d.stdout), y4m };
+    });
+    if (outs.includes(null)) return missing("avifdec");
+    for (const o of outs) assert.equal(o.status, 0, `avifdec refused: ${o.err}`);
+    assert.ok(readFileSync(outs[0].y4m).equals(readFileSync(outs[1].y4m)), "decoded pixels differ");
+    return;
+  }
+  const r = spawnSync("python3", ["-c", PIXELS, a, b]);
+  if (r.status === 1 && /No module named 'PIL'/.test(String(r.stderr))) return missing("Pillow");
+  assert.equal(r.status, 0, String(r.stderr));
+}
+
+for (const [file, mime] of [["photo.jpg", "image/jpeg"], ["photo.png", "image/png"], ["photo.webp", "image/webp"], ["photo.avif", "image/avif"], ["photo-xmp.jpg", "image/jpeg"]]) {
+  test(`on: ${file} is stripped and still draws the same picture`, async () => {
+    const body = fixture(file);
+    const q = new URLSearchParams({ name: `same-${file}`, mime, width: 64, height: 48 });
+    const auth = { origin: w.url, cookie: `__Host-plumblog_session=${SESSION}` };
+    const res = await fetch(`${w.url}/api/v1/media?${q}`, { method: "POST", headers: auth, body });
+    const json = await res.json();
+    assert.equal(res.status, 201, JSON.stringify(json));
+    const out = Buffer.from(await (await fetch(`${w.url}/api/v1/media/${json.id}/original`, { headers: auth })).arrayBuffer());
+    assert.ok(!out.equals(body), "something was removed");
+    for (const tell of ["Fixture", "xmpmeta", "GPS"]) assert.ok(!out.includes(Buffer.from(tell)), `${tell} left`);
+    sameDrawing(file, body, out);
+  });
+}
 
 test("the daily run sweeps leftovers inside its budget", async () => {
   w.exec(

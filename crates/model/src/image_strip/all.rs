@@ -4,7 +4,7 @@
 
 use super::{
     Boxy, Budget, ENDS, EXTENTS, IFD_ENTRIES, ITEMS, Item, Locator, Unreadable, add, be, blank,
-    boxes, crc32, entry, fill, find_ff, get, items, marker_at,
+    boxes, crc32, entry, fill, find_ff, get, get_mut, items, marker_at,
 };
 
 // ---- JPEG ---------------------------------------------------------------------------------
@@ -357,9 +357,24 @@ fn free_others(out: &mut [u8], kids: &[Boxy], from: usize, keep: &[&[u8; 4]], wo
     }
 }
 
-/// The property indexes (1-based, into `ipco`) an `ipma` box associates with any item.
-fn associated(b: &[u8], ipma: Boxy) -> Result<Vec<usize>, Unreadable> {
-    let cut = Unreadable("avif: the item properties are cut off");
+/// Item types that are pictures or build one: AV1 images, grids, overlays, derived (turned or
+/// cropped) images, tone-mapped images (gain maps). Every other item's data is zeroed.
+const IMAGE_KINDS: &[&[u8; 4]] = &[b"av01", b"grid", b"iovl", b"iden", b"tmap"];
+
+const PROPS_CUT: &str = "avif: the item properties are cut off";
+
+/// Flag in `used` (one per property, by 1-based index into `ipco`) every property an `ipma`
+/// box associates with an item. The walk reads each byte of the box once and is charged to
+/// the walk budget; an index with no property is ignored.
+fn associated(
+    b: &[u8],
+    ipma: Boxy,
+    used: &mut [bool],
+    work: &mut Budget,
+) -> Result<(), Unreadable> {
+    let cut = Unreadable(PROPS_CUT);
+    work.scanned(ipma.2 - ipma.1)
+        .map_err(|_| Unreadable("avif: more property data than a photo has"))?;
     // Reads stop at the box's end.
     let b = &b[..ipma.2];
     let ver = *b.get(ipma.1).ok_or(cut)?;
@@ -369,7 +384,6 @@ fn associated(b: &[u8], ipma: Boxy) -> Result<Vec<usize>, Unreadable> {
         return Err(Unreadable("avif: too many item property entries"));
     }
     let mut at = ipma.1 + 8;
-    let mut found = Vec::new();
     for _ in 0..n {
         at += if ver < 1 { 2 } else { 4 };
         let k = *b.get(at).ok_or(cut)?;
@@ -382,32 +396,118 @@ fn associated(b: &[u8], ipma: Boxy) -> Result<Vec<usize>, Unreadable> {
                 at += 1;
                 be(b, at - 1, 1).ok_or(cut)? & 0x7F
             };
-            found.push(index);
-        }
-    }
-    Ok(found)
-}
-
-/// `iprp`: `ipco` and `ipma` stay, anything else becomes `free`. Inside `ipco` the properties
-/// stay (colour, rotation, mirror, crop, size, codec configuration), but a `udta` or `uuid`
-/// property is zeroed to `free`; one an item uses is refused, as no valid file does that.
-fn properties(b: &[u8], out: &mut [u8], iprp: Boxy, work: &mut Budget) -> Result<(), Unreadable> {
-    let kids = boxes(b, iprp.1, iprp.2)?;
-    free_others(out, &kids, iprp.1, &[b"ipco", b"ipma"], work);
-    let mut dropped = Vec::new();
-    for ipco in kids.iter().filter(|k| &k.0 == b"ipco") {
-        let props = boxes(b, ipco.1, ipco.2)?;
-        for ((n, p), start) in props.iter().enumerate().zip(starts(ipco.1, &props)) {
-            if matches!(&p.0, b"udta" | b"uuid") {
-                to_free(out, start, *p, work);
-                dropped.push(n + 1);
+            if let Some(u) = used.get_mut(index) {
+                *u = true;
             }
         }
     }
-    if !dropped.is_empty() {
-        for ipma in kids.iter().filter(|k| &k.0 == b"ipma") {
-            if associated(b, *ipma)?.iter().any(|i| dropped.contains(i)) {
-                return Err(Unreadable("avif: an item uses a user-data property"));
+    Ok(())
+}
+
+/// `iprp`: `ipco` and `ipma` stay, anything else becomes `free`. A property no item uses
+/// becomes a zeroed `free` of its length whatever its type (indexes do not move); a used one
+/// stays (colour, rotation, mirror, crop, size, codec configuration), unless it is `udta` or
+/// `uuid`, which no valid file associates: refused.
+fn properties(b: &[u8], out: &mut [u8], iprp: Boxy, work: &mut Budget) -> Result<(), Unreadable> {
+    let kids = boxes(b, iprp.1, iprp.2)?;
+    free_others(out, &kids, iprp.1, &[b"ipco", b"ipma"], work);
+    let ipcos: Vec<Boxy> = kids.iter().copied().filter(|k| &k.0 == b"ipco").collect();
+    let ipco = match ipcos[..] {
+        [] => return Ok(()),
+        [one] => one,
+        _ => return Err(Unreadable("avif: more than one property container")),
+    };
+    let props = boxes(b, ipco.1, ipco.2)?;
+    let mut used = vec![false; props.len() + 1];
+    for ipma in kids.iter().filter(|k| &k.0 == b"ipma") {
+        associated(b, *ipma, &mut used, work)?;
+    }
+    for ((n, p), start) in props.iter().enumerate().zip(starts(ipco.1, &props)) {
+        if !used[n + 1] {
+            to_free(out, start, *p, work);
+        } else if matches!(&p.0, b"udta" | b"uuid") {
+            return Err(Unreadable("avif: an item uses a user-data property"));
+        }
+    }
+    Ok(())
+}
+
+/// `iinf`: children other than `infe` become `free`. Of each `infe` only the fields read stay
+/// (version, flags, item id, protection index and, from version 2, the item type); the name,
+/// content type and anything after are zeroed, as a name can be any text.
+fn item_list(b: &[u8], out: &mut [u8], iinf: Boxy, work: &mut Budget) -> Result<(), Unreadable> {
+    let cut = Unreadable("avif: an item entry is cut off");
+    let version = *b.get(iinf.1).ok_or(cut)?;
+    let first = add(iinf.1, if version == 0 { 6 } else { 8 }).ok_or(cut)?;
+    let kids = boxes(b, first, iinf.2)?;
+    free_others(out, &kids, first, &[b"infe"], work);
+    for &(kind, s, e) in &kids {
+        if &kind != b"infe" {
+            continue;
+        }
+        let ver = *b.get(s).ok_or(cut)?;
+        let read = match ver {
+            0 | 1 => 8,
+            2 => 12,
+            _ => 14,
+        };
+        let from = add(s, read).filter(|&f| f <= e).ok_or(cut)?;
+        work.changed |= blank(&mut out[from..e], 0);
+    }
+    Ok(())
+}
+
+/// `iref`: each reference box keeps its from-id, count and to-ids; bytes after them are
+/// zeroed. Returns `(from, to)` for every reference.
+fn references(
+    b: &[u8],
+    out: &mut [u8],
+    iref: Boxy,
+    work: &mut Budget,
+) -> Result<Vec<(usize, usize)>, Unreadable> {
+    let cut = Unreadable("avif: an item reference is cut off");
+    let width = if *b.get(iref.1).ok_or(cut)? == 0 {
+        2
+    } else {
+        4
+    };
+    let first = add(iref.1, 4).ok_or(cut)?;
+    let mut all = Vec::new();
+    for (_, s, e) in boxes(b, first, iref.2)? {
+        // Reads stop at the reference box's end.
+        let r = &b[..e];
+        let from = be(r, s, width).ok_or(cut)?;
+        let n = be(r, s + width, 2).ok_or(cut)?;
+        let mut at = s + width + 2;
+        for _ in 0..n {
+            all.push((from, be(r, at, width).ok_or(cut)?));
+            at += width;
+        }
+        work.changed |= blank(&mut out[at..e], 0);
+    }
+    Ok(all)
+}
+
+/// `dinf`: only `dref` stays, and in it only `url ` and `urn ` entries, each reduced to its
+/// version and flags (a location names where a file was; this file's items are in itself).
+fn data_references(
+    b: &[u8],
+    out: &mut [u8],
+    dinf: Boxy,
+    work: &mut Budget,
+) -> Result<(), Unreadable> {
+    let cut = Unreadable("avif: a data reference is cut off");
+    let kids = boxes(b, dinf.1, dinf.2)?;
+    free_others(out, &kids, dinf.1, &[b"dref"], work);
+    for dref in kids.iter().filter(|k| &k.0 == b"dref") {
+        // Version, flags and entry count, then the entries.
+        let first = add(dref.1, 8).filter(|&f| f <= dref.2).ok_or(cut)?;
+        let entries = boxes(b, first, dref.2)?;
+        free_others(out, &entries, first, &[b"url ", b"urn "], work);
+        for &(kind, s, e) in &entries {
+            if matches!(&kind, b"url " | b"urn ") {
+                let from = add(s, 4).filter(|&f| f <= e).ok_or(cut)?;
+                work.changed |= blank(&mut out[from..e], 0);
             }
         }
     }
@@ -436,10 +536,13 @@ fn zero_gaps(out: &mut [u8], region: (usize, usize), kept: &[(usize, usize)], wo
 }
 
 /// A still AVIF reduced in place to what draws it: `ftyp`, `meta` and `mdat` stay as boxes,
-/// every other box (top level, in `meta`, in `iprp`) becomes a zeroed `free` of its length;
-/// `Exif` and `mime` items are zeroed, and so is every byte of `mdat` and `idat` that no other
-/// item's extent covers. An animated image (`moov`) or a file that is not one still image
-/// container (no `ftyp`, not exactly one `meta`, no item tables) is refused.
+/// every other box (top level, in `meta`, `iinf`, `iprp`, `dinf`) becomes a zeroed `free` of
+/// its length, and unused properties, names, locations and trailing bytes are zeroed. Only
+/// image items ([`IMAGE_KINDS`]) keep their data: every byte of `mdat` and `idat` no image
+/// item covers is zeroed, and so are other items' bytes anywhere; an `Exif` item then holds
+/// [`EMPTY_EXIF`], as libavif refuses a file whose EXIF is all zero. Refused: an animated image
+/// (`moov`), a file that is not one still image container (no `ftyp`, not exactly one `meta`,
+/// no item tables), and one whose primary item or image needs an item that is dropped.
 pub(super) fn avif(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
     let top = boxes(b, 0, b.len())?;
     if top.iter().any(|x| &x.0 == b"moov") {
@@ -462,10 +565,39 @@ pub(super) fn avif(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
     let (Some(iinf), Some(iloc)) = (find(b"iinf"), find(b"iloc")) else {
         return Err(Unreadable("avif: no item tables"));
     };
-    for iprp in kids.iter().filter(|k| &k.0 == b"iprp") {
-        properties(b, &mut out, *iprp, work)?;
-    }
+    // Kinds are read from the file as it came, before names and content types are zeroed.
     let items = items(b, iinf)?;
+    item_list(b, &mut out, iinf, work)?;
+    let mut images: Vec<usize> = items
+        .iter()
+        .filter(|i| IMAGE_KINDS.contains(&&i.kind))
+        .map(|i| i.id)
+        .collect();
+    images.sort_unstable();
+    let image = |id: usize| images.binary_search(&id).is_ok();
+    for kid in &kids {
+        match &kid.0 {
+            b"iprp" => properties(b, &mut out, *kid, work)?,
+            b"dinf" => data_references(b, &mut out, *kid, work)?,
+            b"iref" => {
+                // A reference from an image to an item that is dropped (or missing) would leave
+                // the image unable to draw.
+                let refs = references(b, &mut out, *kid, work)?;
+                if refs.iter().any(|&(from, to)| image(from) && !image(to)) {
+                    return Err(Unreadable("avif: an image needs an item that is dropped"));
+                }
+            }
+            b"pitm" => {
+                let cut = Unreadable("avif: the primary item is cut off");
+                let width = if *b.get(kid.1).ok_or(cut)? == 0 { 2 } else { 4 };
+                let id = be(&b[..kid.2], kid.1 + 4, width).ok_or(cut)?;
+                if !image(id) {
+                    return Err(Unreadable("avif: the primary item is not an image"));
+                }
+            }
+            _ => {}
+        }
+    }
     let every: Vec<&Item> = items.iter().collect();
     let idat = find(b"idat");
     let (table, count, mut pos) = Locator::read(b, iloc, idat.map(|x| x.1))?;
@@ -475,34 +607,78 @@ pub(super) fn avif(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
         .map(|x| (x.1, x.2))
         .collect();
     regions.extend(idat.map(|x| (x.1, x.2)));
+    let inside = |at: usize, len: usize| regions.iter().any(|&(s, e)| at >= s && at + len <= e);
     let mut kept = Vec::new();
+    let mut exifs = Vec::new();
     let mut extents_left = EXTENTS;
     for _ in 0..count {
         let (id, ranges, next) = table.item(pos, &every, &mut extents_left)?;
         pos = next;
-        // An extent of an item `iinf` does not list is no picture: it is not kept.
-        let Some(item) = items.iter().find(|i| i.id == id) else {
-            continue;
-        };
-        if &item.kind == b"Exif" || &item.kind == b"mime" {
-            for r in ranges {
-                fill(&mut out, r, 0, work, true)?;
+        if !image(id) {
+            // Bytes in `mdat` or `idat` that no image covers are zeroed below; elsewhere now.
+            for &(at, len) in &ranges {
+                if !inside(at, len) {
+                    fill(&mut out, (at, len), 0, work, true)?;
+                }
+            }
+            if items.iter().any(|i| i.id == id && &i.kind == b"Exif") {
+                exifs.push(ranges);
             }
             continue;
         }
         for (at, len) in ranges {
             // Length 0 means "to the end" in ISO BMFF; no encoder writes it for an image.
-            let end = at + len;
-            if len == 0 || !regions.iter().any(|&(s, e)| at >= s && end <= e) {
+            if len == 0 || !inside(at, len) {
                 return Err(Unreadable("avif: image data outside the media data"));
             }
             kept.push((at, len));
         }
     }
+    // Bytes after the last entry the table holds.
+    if pos > iloc.2 {
+        return Err(Unreadable("avif: the item locations run past their box"));
+    }
+    work.changed |= blank(&mut out[pos..iloc.2], 0);
     for region in regions {
         zero_gaps(&mut out, region, &kept, work);
     }
+    for ranges in exifs {
+        empty_exif(&mut out, &ranges, work)?;
+    }
     Ok(out)
+}
+
+/// An EXIF item's payload that holds nothing: header offset 0, then a big-endian TIFF whose
+/// IFD0 has no entry and no next IFD. A zeroed payload makes libavif refuse the whole file.
+const EMPTY_EXIF: [u8; 18] = [
+    0, 0, 0, 0, b'M', b'M', 0, 0x2a, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0,
+];
+
+/// Write [`EMPTY_EXIF`] over an EXIF item's extents (read as one), already zeroed.
+fn empty_exif(
+    out: &mut [u8],
+    ranges: &[(usize, usize)],
+    work: &mut Budget,
+) -> Result<(), Unreadable> {
+    let total = ranges
+        .iter()
+        .map(|r| r.1)
+        .fold(0usize, usize::saturating_add);
+    if total < EMPTY_EXIF.len() {
+        return Err(Unreadable("avif: an Exif item too short to empty"));
+    }
+    let mut src = &EMPTY_EXIF[..];
+    for &(at, len) in ranges {
+        let n = len.min(src.len());
+        let dst =
+            get_mut(out, at, n).ok_or(Unreadable("avif: an item runs past the end of the file"))?;
+        if dst != &src[..n] {
+            dst.copy_from_slice(&src[..n]);
+            work.changed = true;
+        }
+        src = &src[n..];
+    }
+    Ok(())
 }
 
 // ---- GIF ----------------------------------------------------------------------------------
@@ -631,6 +807,12 @@ mod tests {
                 .collect();
             has(b, &m)
         })
+    }
+
+    /// Whether a TIFF (EXIF) other than the empty one `Mode::All` writes into an AVIF is left.
+    fn exif_left(out: &[u8]) -> bool {
+        let empty = &super::EMPTY_EXIF[4..];
+        has(out, b"II\x2a\0") || count(out, b"MM\0\x2a") != count(out, empty)
     }
 
     fn clean(out: &[u8]) -> bool {
@@ -1243,7 +1425,7 @@ mod tests {
         // The real file: its EXIF item (Make, orientation, GPS) is gone, nothing moves.
         let out = all("image/avif", AVIF).unwrap().unwrap();
         assert_eq!(out.len(), AVIF.len());
-        assert!(!has(&out, b"Fixture") && !has(&out, b"MM\0\x2a") && !has(&out, b"II\x2a\0"));
+        assert!(!has(&out, b"Fixture") && !exif_left(&out));
     }
 
     fn bx(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
@@ -1270,40 +1452,82 @@ mod tests {
         method: u8,
         /// The `ipma` association of item 1 (property index, 1-based).
         prop: u8,
+        /// A `jpeg` item 3 (a thumbnail with EXIF and GPS of its own) stored after the EXIF.
+        jpeg: bool,
+        /// The primary item (0: item 1).
+        pitm: u8,
+        /// `iref` child boxes (no `iref` when empty).
+        iref: Vec<Vec<u8>>,
+        /// Bytes after the last `iloc` entry.
+        iloc_tail: Vec<u8>,
+        /// The `av01` item's name.
+        name: Vec<u8>,
+        /// More `iinf` children.
+        iinf: Vec<Vec<u8>>,
+        /// The `ipma` body, instead of item 1's one association.
+        ipma: Vec<u8>,
+    }
+
+    /// A JPEG thumbnail with a camera's EXIF (Make, orientation, GPS).
+    fn thumbnail() -> Vec<u8> {
+        [SOI.to_vec(), exif_seg(false, Some(6)), EOI.to_vec()].concat()
+    }
+
+    /// An `iref` child: `kind` references from `from` to `to` (version 0 ids).
+    fn reference(kind: [u8; 4], from: u8, to: &[u8]) -> Vec<u8> {
+        let mut r = vec![0, from, 0, u8::try_from(to.len()).unwrap()];
+        for &t in to {
+            r.extend([0, t]);
+        }
+        bx(kind, &r)
     }
 
     /// A still AVIF as encoders write it: `ftyp`, `meta` (hdlr, pitm, iinf with an `av01` and
     /// an `Exif` item, iloc, iprp) and `mdat` holding the pixels and the EXIF (Make, GPS).
     fn avif_of(x: &Extra) -> Vec<u8> {
         let exif = [&[0u8, 0, 0, 0][..], &tiff(false, Some(6))].concat();
+        let jpeg = if x.jpeg { thumbnail() } else { Vec::new() };
         let ftyp = bx(*b"ftyp", b"avif\0\0\0\0avifmif1");
         let hdlr = bx(*b"hdlr", &[&[0u8; 8][..], b"pict", &[0; 13]].concat());
-        let pitm = bx(*b"pitm", &[0, 0, 0, 0, 0, 1]);
-        let infe = |id: u8, kind: &[u8; 4]| {
+        let pitm = bx(*b"pitm", &[0, 0, 0, 0, 0, x.pitm.max(1)]);
+        let infe = |id: u8, kind: &[u8; 4], name: &[u8]| {
             bx(
                 *b"infe",
-                &[&[2, 0, 0, 0, 0, id, 0, 0][..], kind, b"\0"].concat(),
+                &[&[2, 0, 0, 0, 0, id, 0, 0][..], kind, name, b"\0"].concat(),
             )
         };
-        let iinf = bx(
-            *b"iinf",
-            &[
-                &[0, 0, 0, 0, 0, 2][..],
-                &infe(1, b"av01"),
-                &infe(2, b"Exif"),
-            ]
-            .concat(),
-        );
+        let n = if x.jpeg { 3 } else { 2 };
+        let mut list = vec![0, 0, 0, 0, 0, n];
+        list.extend(infe(1, b"av01", &x.name));
+        list.extend(infe(2, b"Exif", b""));
+        if x.jpeg {
+            list.extend(infe(3, b"jpeg", b""));
+        }
+        list.extend(x.iinf.concat());
+        let iinf = bx(*b"iinf", &list);
         let ispe = bx(*b"ispe", &[0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1]);
         let ipco = bx(*b"ipco", &[ispe, x.ipco.concat()].concat());
         let prop = if x.prop == 0 { 1 } else { x.prop };
-        let ipma = bx(*b"ipma", &[0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0x80 | prop]);
+        let ipma = if x.ipma.is_empty() {
+            bx(*b"ipma", &[0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0x80 | prop])
+        } else {
+            bx(*b"ipma", &x.ipma)
+        };
         let iprp = bx(*b"iprp", &[ipco, ipma].concat());
+        let iref = if x.iref.is_empty() {
+            Vec::new()
+        } else {
+            bx(*b"iref", &[vec![0, 0, 0, 0], x.iref.concat()].concat())
+        };
         let iloc = |px: u32, ex: u32| {
             let v1 = x.method != 0;
-            let mut l = vec![u8::from(v1), 0, 0, 0, 0x44, 0, 0, 2];
-            for (id, off, len, method) in [(1, px, PIXELS.len(), x.method), (2, ex, exif.len(), 0)]
-            {
+            let mut l = vec![u8::from(v1), 0, 0, 0, 0x44, 0, 0, n];
+            let jp = ex + u32::try_from(exif.len()).unwrap();
+            let mut entries = vec![(1, px, PIXELS.len(), x.method), (2, ex, exif.len(), 0)];
+            if x.jpeg {
+                entries.push((3, jp, jpeg.len(), 0));
+            }
+            for (id, off, len, method) in entries {
                 l.extend([0, id]);
                 if v1 {
                     l.extend([0, method]);
@@ -1312,6 +1536,7 @@ mod tests {
                 l.extend(off.to_be_bytes());
                 l.extend(u32::try_from(len).unwrap().to_be_bytes());
             }
+            l.extend(&x.iloc_tail);
             bx(*b"iloc", &l)
         };
         let meta = |px: u32, ex: u32| {
@@ -1321,6 +1546,7 @@ mod tests {
                 pitm.clone(),
                 iinf.clone(),
                 iloc(px, ex),
+                iref.clone(),
                 iprp.clone(),
                 x.meta.concat(),
             ];
@@ -1338,9 +1564,158 @@ mod tests {
             ftyp,
             meta(px, ex),
             x.top.concat(),
-            bx(*b"mdat", &[PIXELS, &x.gap, &exif].concat()),
+            bx(*b"mdat", &[PIXELS, &x.gap, &exif, &jpeg].concat()),
         ]
         .concat()
+    }
+
+    #[test]
+    fn avif_items_that_are_not_images_are_zeroed() {
+        // A JPEG thumbnail item with EXIF and GPS, unlinked or linked to the primary by `thmb`
+        // (from the thumbnail to the image, as the spec has it).
+        for linked in [false, true] {
+            let x = Extra {
+                jpeg: true,
+                iref: if linked {
+                    vec![reference(*b"thmb", 3, &[1])]
+                } else {
+                    Vec::new()
+                },
+                ..Extra::default()
+            };
+            let file = avif_of(&x);
+            let thumb = thumbnail();
+            let at = file.windows(thumb.len()).position(|w| w == thumb).unwrap();
+            let px = file
+                .windows(PIXELS.len())
+                .position(|w| w == PIXELS)
+                .unwrap();
+            let out = all("image/avif", &file).unwrap().unwrap();
+            assert_eq!(out.len(), file.len());
+            assert!(
+                out[at..at + thumb.len()].iter().all(|&b| b == 0),
+                "{linked}: the thumbnail's bytes are zero"
+            );
+            assert_eq!(
+                &out[px..px + PIXELS.len()],
+                PIXELS,
+                "{linked}: pixels identical"
+            );
+            assert!(clean(&out) && !exif_left(&out), "{linked}");
+            assert_eq!(all("image/avif", &out), Ok(None), "{linked}");
+        }
+    }
+
+    #[test]
+    fn avif_whose_image_needs_a_dropped_item_is_refused() {
+        let refused = |x: &Extra, why: &str| {
+            let r = all("image/avif", &avif_of(x));
+            assert!(
+                matches!(r, Err(Unreadable(w)) if w.contains(why)),
+                "{why}: {r:?}"
+            );
+        };
+        // The primary item is the EXIF; the image derives from the thumbnail; a reference to an
+        // item that does not exist.
+        refused(
+            &Extra {
+                pitm: 2,
+                ..Extra::default()
+            },
+            "primary",
+        );
+        refused(
+            &Extra {
+                jpeg: true,
+                iref: vec![reference(*b"dimg", 1, &[3])],
+                ..Extra::default()
+            },
+            "needs",
+        );
+        refused(
+            &Extra {
+                iref: vec![reference(*b"auxl", 1, &[9])],
+                ..Extra::default()
+            },
+            "needs",
+        );
+        // A metadata item describing the image (`cdsc` from EXIF to image) is fine.
+        let ok = Extra {
+            iref: vec![reference(*b"cdsc", 2, &[1])],
+            ..Extra::default()
+        };
+        assert!(all("image/avif", &avif_of(&ok)).unwrap().is_some());
+    }
+
+    #[test]
+    fn avif_unused_properties_and_trailing_bytes_are_zeroed() {
+        // A reference box with bytes after its last item id.
+        let mut long_ref = reference(*b"cdsc", 2, &[1]);
+        long_ref.extend(b"Jane");
+        long_ref[3] = u8::try_from(long_ref.len()).unwrap();
+        let x = Extra {
+            ipco: vec![bx(*b"xyzw", b"Jane's camera")],
+            iloc_tail: b"Jane".to_vec(),
+            iref: vec![long_ref],
+            name: b"Jane's photo".to_vec(),
+            iinf: vec![bx(*b"abcd", b"Jane")],
+            meta: vec![bx(
+                *b"dinf",
+                &bx(
+                    *b"dref",
+                    &[
+                        &[0u8, 0, 0, 0, 0, 0, 0, 2][..],
+                        &bx(*b"url ", b"\0\0\0\0file:///Users/Jane/x.avif\0"),
+                        &bx(*b"urn ", b"\0\0\0\x01Jane\0"),
+                    ]
+                    .concat(),
+                ),
+            )],
+            ..Extra::default()
+        };
+        let file = avif_of(&x);
+        assert!(!clean(&file));
+        let out = all("image/avif", &file).unwrap().unwrap();
+        assert_eq!(out.len(), file.len());
+        assert!(
+            clean(&out),
+            "names, trailing bytes, the URL and the property are gone"
+        );
+        assert!(!has(&out, b"xyzw") && !has(&out, b"abcd") && !has(&out, b"file:"));
+        // The structure stays: the dref entries keep their type and flags, the iref its
+        // reference, the image its item.
+        assert!(has(&out, b"url \0\0\0\0") && has(&out, b"urn \0\0\0\x01"));
+        assert!(has(&out, &reference(*b"cdsc", 2, &[1])[4..]));
+        assert!(has(&out, PIXELS) && has(&out, b"infe\x02\0\0\0\0\x01\0\0av01"));
+        assert_eq!(all("image/avif", &out), Ok(None));
+    }
+
+    /// 4096 `ipma` entries of 255 associations each and 4096 unused properties: the walk is
+    /// linear, so it ends fast (or is refused), never in billions of comparisons.
+    #[test]
+    fn avif_crafted_property_tables_cost_little() {
+        let mut ipma = vec![0, 0, 0, 0, 0, 0, 0x10, 0];
+        for id in 0..4096u16 {
+            ipma.extend(id.to_be_bytes());
+            ipma.push(255);
+            ipma.extend([0x81; 255]);
+        }
+        // With `ispe`, 4096 properties: the most one box level may hold.
+        let x = Extra {
+            ipco: vec![bx(*b"udta", b""); 4095],
+            ipma,
+            ..Extra::default()
+        };
+        let file = avif_of(&x);
+        let start = std::time::Instant::now();
+        let r = all("image/avif", &file);
+        let took = start.elapsed();
+        println!(
+            "crafted property tables: {took:?}, {} bytes, {:?}",
+            file.len(),
+            r.as_ref().map(Option::is_some)
+        );
+        assert!(took.as_secs_f64() < 1.0, "{took:?}");
     }
 
     /// The `iloc` box of a file, as bytes: it must never change (its offsets are absolute).
@@ -1369,10 +1744,7 @@ mod tests {
         assert_eq!(out.len(), file.len(), "nothing moves");
         assert_eq!(iloc_of(&out), iloc_of(&file), "item locations untouched");
         assert!(has(&out, PIXELS), "the pixels stay");
-        assert!(
-            clean(&out) && !has(&out, b"MM\0\x2a"),
-            "EXIF, XMP, user data gone"
-        );
+        assert!(clean(&out) && !exif_left(&out), "EXIF, XMP, user data gone");
         for kind in [&b"uuid"[..], b"udta", b"\xa9xyz"] {
             assert!(!has(&out, kind), "{kind:?}");
         }
@@ -1396,6 +1768,7 @@ mod tests {
         let mut want = avif_of(&shape);
         let ex = want.len() - (4 + tiff(false, Some(6)).len());
         want[ex..].fill(0);
+        want[ex..ex + 18].copy_from_slice(&super::EMPTY_EXIF);
         assert_eq!(out, want);
         assert_eq!(all("image/avif", &out), Ok(None), "clean already");
     }
@@ -1443,6 +1816,11 @@ mod tests {
             ..Extra::default()
         };
         refused(&avif_of(&in_idat), "idat");
+        // An EXIF item of 10 bytes cannot hold the empty EXIF libavif accepts.
+        let mut short = still.clone();
+        let at = short.windows(4).position(|w| w == b"iloc").unwrap() + 4 + 32;
+        short[at..at + 4].copy_from_slice(&10u32.to_be_bytes());
+        refused(&short, "too short to empty");
     }
 
     #[test]
@@ -1457,7 +1835,7 @@ mod tests {
         assert_eq!(out.len(), file.len());
         // The pixels in idat stay; the idat leftover, the unused mdat copy and EXIF go.
         assert_eq!(count(&out, PIXELS), 1);
-        assert!(clean(&out) && !has(&out, b"MM\0\x2a"));
+        assert!(clean(&out) && !exif_left(&out));
         let at = out.windows(PIXELS.len()).position(|w| w == PIXELS).unwrap();
         assert_eq!(
             &out[at - 8..at - 4],
@@ -1506,7 +1884,7 @@ mod tests {
                     "image bytes identical"
                 );
             }
-            assert!(!has(&out, b"MM\0\x2a") && !has(&out, b"II\x2a\0") && !gps(&out));
+            assert!(!exif_left(&out) && !gps(&out));
             assert!(!has(&out, b"xmpmeta"));
             assert_eq!(all("image/avif", &out), Ok(None));
         }
@@ -1514,7 +1892,7 @@ mod tests {
 
     /// `PLUMBLOG_STRIP_FILES=image/avif:/a.avif,... cargo test -p plumblog-model
     /// files_pass_all_mode -- --ignored --nocapture`: real encoder output (avifenc, phones) is
-    /// accepted, and an AVIF keeps its image bytes.
+    /// accepted, and an AVIF keeps its image bytes and decodes to the same pixels.
     #[test]
     #[ignore = "needs files"]
     fn files_pass_all_mode() {
@@ -1529,11 +1907,53 @@ mod tests {
                     assert_eq!(o[at..at + len], b[at..at + len], "{path}");
                 }
             }
-            let left = out
-                .as_deref()
-                .map(|o| has(o, b"MM\0\x2a") || has(o, b"II\x2a\0"));
-            println!("{path}: changed {}, EXIF left {left:?}", out.is_some());
+            println!("{path}: changed {}", out.is_some());
+            if mime == "image/avif" {
+                decodes_the_same(path, out.as_deref().unwrap_or(&b));
+            }
         }
+    }
+
+    /// The stripped AVIF decodes (libavif's `avifdec`) to the same pixels as the original:
+    /// both are decoded to raw Y4M (PNG would carry the EXIF) and compared byte for byte. Skipped
+    /// when `avifdec` is not on PATH.
+    fn decodes_the_same(path: &str, stripped: &[u8]) {
+        use std::process::Command;
+        let dir = std::env::temp_dir();
+        let stem = std::path::Path::new(path)
+            .file_stem()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let copy = dir.join(format!("{stem}.stripped.avif"));
+        std::fs::write(&copy, stripped).unwrap();
+        let decode = |input: &std::path::Path, png: &std::path::Path| {
+            Command::new("avifdec").arg(input).arg(png).output()
+        };
+        let (a, b) = (
+            dir.join(format!("{stem}.orig.y4m")),
+            dir.join(format!("{stem}.stripped.y4m")),
+        );
+        let Ok(first) = decode(std::path::Path::new(path), &a) else {
+            println!("avifdec is not on PATH: decoding not checked");
+            return;
+        };
+        assert!(
+            first.status.success(),
+            "{path}: the original does not decode"
+        );
+        let second = decode(&copy, &b).unwrap();
+        assert!(
+            second.status.success(),
+            "{path}: the stripped file does not decode: {}",
+            String::from_utf8_lossy(&second.stderr)
+        );
+        let (pa, pb) = (std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+        assert!(
+            pa == pb,
+            "{path}: the stripped file decodes to other pixels"
+        );
+        println!("  decoded alike: {} = {}", a.display(), b.display());
     }
 
     // ---- All formats ----
@@ -1557,7 +1977,7 @@ mod tests {
             assert!(clean(&out) && !has(&out, b"GPS") && !gps(&out), "{mime}");
             if mime == "image/avif" {
                 // AVIF orientation lives in `irot`, not EXIF.
-                assert!(!has(&out, b"MM\0\x2a"), "{mime}: no EXIF at all");
+                assert!(!exif_left(&out), "{mime}: no EXIF but the empty one");
             } else {
                 // The fixtures are turned 6: that, and nothing else of EXIF, survives.
                 assert_eq!(count(&out, b"MM\0\x2a"), 1, "{mime}: one EXIF");

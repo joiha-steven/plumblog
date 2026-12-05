@@ -71,13 +71,23 @@ Details found while building it:
   a VP8X header cannot carry EXIF, and had none); an ICC profile may name its maker (`desc`, `dmnd`) and stays, because
   colours are drawn wrong without it.
 - AVIF (PM review: the first version only blanked Exif and XMP items and passed every other box): a
-  keep-list too, nothing moving (iloc offsets are absolute). Top level keeps `ftyp`, one `meta`, `mdat`;
-  any other box (`uuid` XMP, `udta`, `free` with leftovers) becomes a zeroed `free` of the same length;
-  inside `meta` only `hdlr`, `pitm`, `iloc`, `iinf`, `iref`, `iprp`, `idat`, `dinf` stay; every byte of
-  `mdat`/`idat` no image item uses is zeroed. Refused (400, reason in the log): an animated AVIF (`moov`:
-  track creation times, `udta` GPS), no `meta`, item data outside `mdat`/`idat`, construction method 2.
-  So an animated AVIF cannot be uploaded while the mode is on. Left: the encoder name in `hdlr`, the
-  ICC in `colr`. Still AVIFs from `avifenc` pass.
+  keep-list at every level, nothing moving (iloc offsets are absolute). Top level keeps `ftyp`, one
+  `meta`, `mdat`; any other box (`uuid` XMP, `udta`, `free` with leftovers) becomes a zeroed `free` of
+  the same length. In `meta` only `hdlr`, `pitm`, `iloc`, `iinf`, `iref`, `iprp`, `idat`, `dinf` stay;
+  in `ipco` only properties `ipma` uses; non-`infe` boxes in `iinf` become `free`; item names and
+  content types in `infe`, bytes past the parsed fields of `iloc`, `iref` and `infe`, and `url `/`urn `
+  location strings in `dref` are zeroed. Item data is kept only for image items (`av01`, `grid`, `iovl`,
+  `iden`, `tmap`); every other item's data (a `jpeg` or `hvc1` thumbnail with its own EXIF, `uri `,
+  vendor items, XMP) and every `mdat`/`idat` byte no image item uses is zeroed. An Exif item is
+  overwritten with an empty but valid Exif (offset 0, a TIFF with an empty IFD0, then zeros): libavif
+  refuses a whole file whose Exif payload is all zeros ("Invalid Exif payload"), which the worker test
+  showed. Refused (400, reason in the log): an animated AVIF (`moov`: track creation times, `udta`
+  GPS), no `meta`, two `ipco`s, a primary item or an image whose reference points at a dropped item,
+  item data outside `mdat`/`idat`, construction method 2, an Exif item too short to empty. So an
+  animated AVIF cannot be uploaded while the mode is on. Left: the encoder name in `hdlr`, the ICC in
+  `colr`. Still AVIFs from `avifenc` pass and decode to the same pixels (avifdec, Y4M compared). The
+  `ipma` walk is charged to the work budget with a flag per property, so a crafted table costs
+  milliseconds (4096 entries x 255 associations: 0.7 ms release).
 - A switch-on whose sweep fails answers the error with the switch already saved; saving it again re-runs
   the sweep, and so does the daily run.
 
