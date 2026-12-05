@@ -396,7 +396,8 @@ limit_for() {
   case "$1" in
     AGENTS.md|guides/*.md) echo 60 ;;
     .claude/skills/*/SKILL.md) echo 120 ;;
-    README.md) echo 80 ;;
+    # 90, not 80: the owner asked for measured speed and developer sections up front (2026-12-06).
+    README.md) echo 90 ;;
     CLAUDE.md) echo 1 ;;
     *) echo "" ;;
   esac
