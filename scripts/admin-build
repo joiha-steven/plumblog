@@ -40,12 +40,14 @@ cd "$(dirname "$0")/.."
 # the field); what stays in the shell is the box with its wake triggers (~245) and the loader, `q` in the
 # list's query and boot prefetch, the pager's stale-answer guard and count hook, three core strings and the
 # search icon (~496). Winning bytes back: issue #342.
-SHELL_JS_BUDGET=25461
+# 25461 -> 25493 by the actions and speed pass (#330): shell 25490 against 25454 on main (+36: the media first-page
+# ask, the header handle for Settings and Media), +3 for CI.
+SHELL_JS_BUDGET=25493
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
-# 20540 -> 20567 by the actions and speed pass (#330): css 20564 against 20517 on main (the toast's width and
+# 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
 # stacking, the touch toast buttons, the 60 px phone header), +3 for CI.
-CSS_BUDGET=20567
+CSS_BUDGET=20579
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -267,9 +269,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # the focus ring and field edges in css +202); the shell ceiling stays 24700.
 # 180471 -> 181381 by post search (#322): its measured delta over main is +890 (shell +741, css +155, text -6),
 # plus 20 for CI.
-# 181381 -> 181579 by the actions and speed pass (#330): its measured delta over main (181300) is +276 (shell +26,
-# css +47, text +151: Undo, upload retry and Alt+Shift+T texts, the rest in the toast and editor chunks), +3 for CI.
-EDITOR_LOAD_BUDGET=181579
+# 181381 -> 181671 by the actions and speed pass (#330): its measured delta over main (181378) is +290 (shell +36,
+# css +50, text +151: Undo, upload retry and Alt+Shift+T texts, the rest in the toast and editor chunks), +3 for CI.
+EDITOR_LOAD_BUDGET=181671
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
