@@ -257,9 +257,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 179745 (editor chunks +1276, css +891). +25 B CI margin. Winning bytes back: issue #342.
 # 179770 -> 180471 by the admin a11y pass (#333): its own measured delta over that main is +701 (shell +501,
 # the focus ring and field edges in css +202); the shell ceiling stays 24700.
-# 180471 -> 180700 by the actions and speed pass: its own measured delta over that main (180407) is +291
-# (shell +37, css +59 with the toast's max-content width and stacking, text +68 for two Undo failure messages, editor chunks the rest: the toast action, the trash Undo, the Alt+Shift+T row); +2 B CI margin. The shell ceiling stays 24700.
-EDITOR_LOAD_BUDGET=180700
+# 180471 -> 180703 by the actions and speed pass: its own measured delta over that main (180407) is +293
+# (shell +37, css +59 with the toast's max-content width and stacking, text +68 for two Undo failure messages, editor chunks the rest: the toast action, the trash Undo, the Alt+Shift+T row); +3 B CI margin. The shell ceiling stays 24700.
+EDITOR_LOAD_BUDGET=180703
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
