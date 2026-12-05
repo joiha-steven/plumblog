@@ -63,14 +63,15 @@ export async function openEditor(c: Ctx): Promise<void> {
   // A new post is written in the site's main language, which may not be the admin's.
   const lang = post ? c.lang : ((await c.site)?.lang ?? c.lang);
   const frame = drawFrame(c.root, post, lang, await local);
-  // Once the browser reports the frame's largest paint: two animation frames ran a few ms before
-  // Chrome's paint time, which put the chunk on the LCP path in Lighthouse's estimate. Without
-  // paint timing, two animation frames; a hidden tab paints nothing, so a timer starts it there.
+  // On the first screen of a load nobody has touched yet: once the browser reports the frame's
+  // largest paint (two animation frames ran a few ms before Chrome's paint time, which put the chunk
+  // on the LCP path in Lighthouse's estimate; a hidden tab paints nothing, so a timer starts it there).
+  // Anywhere else two animation frames: Chrome stops reporting largest paints at the first click or
+  // key, so after an in-app open the observer would only ever meet the timer, a read-only second.
   await new Promise<void>((go) => {
+    const frames = (): unknown => requestAnimationFrame(() => requestAnimationFrame(() => go()));
+    if (navigator.userActivation?.hasBeenActive || typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("largest-contentful-paint")) return void frames();
     setTimeout(go, 1000);
-    if (typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("largest-contentful-paint")) {
-      return requestAnimationFrame(() => requestAnimationFrame(() => go()));
-    }
     const seen = new PerformanceObserver((list) => {
       if (!list.getEntries().some((e) => c.root.contains((e as LargestContentfulPaint).element))) return;
       seen.disconnect();

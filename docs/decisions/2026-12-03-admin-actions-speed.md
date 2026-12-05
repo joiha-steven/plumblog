@@ -20,3 +20,13 @@ An audit of the admin found three inconsistencies and three screens at Lighthous
   Settings asks for its values and image part beside its chunk, holds the preview pictures and the
   number formats until after the paint, and syncs the home screen icon sizes side by side; the
   editor chunk waits for the frame's reported paint, not two animation frames.
+
+## Route preloads tried, not kept (Lighthouse mobile)
+
+Modulepreloads of each screen's lazy chunk, its static imports and its first text area in the
+Worker's HTML for that path: on the real build (vi) Media and Settings stayed 99/99/99 with LCP 1.6 s.
+The chunks arrived about 40 ms earlier, but the critical path is HTML, app.js, `/api/auth/me`, then the
+first API read; what keeps the score at 99 is FCP (1.40 s against 1.30 s on `/admin/`, which scores 100).
+Preloading the editor chunk (130 KB gzip) made the editor worse (FCP 2.5 s, score 90): it competes with
+app.css and app.js. The editor's LCP element is a CodeMirror line, so it waits for that chunk; 100 there
+needs CodeMirror off the LCP path, a task of its own.

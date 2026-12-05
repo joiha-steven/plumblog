@@ -127,6 +127,9 @@ async function open(worker, who, path = "/admin/media", { width = 1440, height =
   });
   await setup?.(page);
   await page.goto(at(worker, path));
+  // The upload part loads after the first paint (it is not counted in the page's LCP): an upload test starts
+  // once its button is there. A user without media.upload never gets one, so the wait is short and not an error.
+  if (allow === UP) await page.locator(".up-add").waitFor({ timeout: 4000 }).catch(() => {});
   return { context, page, problems, logged };
 }
 

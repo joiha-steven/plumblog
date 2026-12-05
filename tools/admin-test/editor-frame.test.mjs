@@ -612,6 +612,38 @@ test("opened from the posts list: one GET, and the editor chunk still waits for 
   }
 });
 
+test("opened from the posts list with paint timing: the editor is writable within ~100 ms, not after the 1 s fallback", async () => {
+  // Chrome stops reporting largest paints at the first click or key; its buffered entry is the
+  // list that was on screen before. An observer that waited for the frame's own entry met the timer.
+  reset();
+  ed.gate = Promise.resolve();
+  const real = globalThis.PerformanceObserver;
+  const gone = document.createElement("div");
+  globalThis.PerformanceObserver = class {
+    static supportedEntryTypes = ["largest-contentful-paint"];
+    constructor(cb) {
+      this.cb = cb;
+    }
+    observe() {
+      setTimeout(() => this.cb({ getEntries: () => [{ element: gone }] }));
+    }
+    disconnect() {}
+  };
+  nav.userActivation = { hasBeenActive: true };
+  try {
+    await open("/admin/");
+    const t0 = Date.now();
+    await go("/admin/posts/7");
+    for (let i = 0; i < 20 && !ed.mounts.length; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(ed.mounts.length, 1, "the editor is mounted");
+    assert.ok(Date.now() - t0 < 400, `writable after ${Date.now() - t0} ms`);
+  } finally {
+    globalThis.PerformanceObserver = real;
+    delete nav.userActivation;
+    await go("/admin/");
+  }
+});
+
 test("New post from the posts list: the frame first, then the editor chunk after its paint", async () => {
   reset();
   ed.gate = Promise.resolve();

@@ -205,19 +205,50 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
 /** The open popover's element, if any. */
 export const openPopEl = (): HTMLElement | undefined => pop?.el;
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
+type ToastLink = { text: string; href: string };
+let cur: { el: HTMLElement; act: boolean; stop: () => void } | undefined;
+let held: [string, number, ToastLink | undefined] | undefined;
 
-/** A short note at the bottom of the screen, read out by screen readers; `link` opens a page in a new tab. */
-export function toast(text: string, ms = 2600, link?: { text: string; href: string }): void {
-  document.querySelector(".toast")?.remove();
-  clearTimeout(toastTimer);
-  const el = h("div", { class: "toast", role: "status" }, text, link ? h("a", { href: link.href, target: "_blank", rel: "noopener" }, link.text) : null);
+/**
+ * A short note at the bottom of the screen, read out by screen readers; `link` opens a page in a new tab; `action`
+ * (Undo) is a button that closes the toast and runs. The toast waits while the pointer or focus is on it (WCAG 2.2.1).
+ * An action toast is not replaced by a plain one: the latest plain toast waits and shows when it ends.
+ */
+export function toast(text: string, ms = 2600, link?: ToastLink, action?: { label: string; run: () => void }): void {
+  if (cur && !cur.el.isConnected) cur.stop();
+  if (cur?.act && !action) {
+    held = [text, ms, link];
+    return;
+  }
+  cur?.stop();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = (): void => {
+    clearTimeout(timer);
+    el.remove();
+    if (cur?.el !== el) return;
+    cur = undefined;
+    const w = held;
+    held = undefined;
+    if (w) toast(...w);
+  };
+  const arm = (): void => {
+    clearTimeout(timer);
+    timer = setTimeout(stop, ms);
+  };
+  const el = h(
+    "div",
+    { class: "toast", role: "status", onmouseenter: () => clearTimeout(timer), onfocusin: () => clearTimeout(timer), onmouseleave: arm, onfocusout: arm },
+    text,
+    link ? h("a", { href: link.href, target: "_blank", rel: "noopener" }, link.text) : null,
+    action ? h("button", { type: "button", onclick: () => (stop(), action.run()) }, action.label) : null,
+  );
+  cur = { el, act: !!action, stop };
   // A toast rises above a showing tray by --tray-h, which the tray's ResizeObserver sets only after layout: a tray that
   // grew (or appeared) in this same task would place the toast one frame low, then jump it. Measured now, it lands once.
   const tray = document.querySelector<HTMLElement>(".tray:not([hidden])");
   if (tray) document.documentElement.style.setProperty("--tray-h", `${tray.offsetHeight}px`);
   document.body.append(el);
-  toastTimer = setTimeout(() => el.remove(), ms);
+  arm();
 }
 
 /** A row's actions behind one "more" (three dots) button (tags, series, redirects): the same control on every list. */

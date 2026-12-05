@@ -549,6 +549,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .confirm, .pubpop, .altpop, .libpop { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); padding: var(--sp-8); width: min(var(--pop-w-lg), calc(100vw - 2 * (var(--gutter) + var(--sp-6) + var(--sp-1)))); }
 .toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--toast-y) + env(safe-area-inset-bottom, 0px)); translate: -50% 0; display: flex; gap: var(--sp-12); align-items: center; max-width: calc(100vw - var(--sp-32)); padding: var(--sp-12) var(--sp-20); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 .toast button, .toast a { color: inherit; font-weight: var(--fw-semibold); background: none; border: 0; text-decoration: underline; padding: 0; }
+@media (pointer: coarse) { .toast button { min-height: var(--ctl); padding-inline: var(--sp-8); } }
 .scrim { position: fixed; inset: 0; z-index: var(--z-scrim); background: var(--scrim); animation: fade var(--dur-2) var(--ease); }
 /* Drawer (post settings): it never moves the text (editor/publish.ts place). It hangs in the editor
    body under the header, like every floating surface inset from the edges and clear of the pane's

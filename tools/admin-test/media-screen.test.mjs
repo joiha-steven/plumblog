@@ -268,3 +268,65 @@ test("a click on a tile opens the details once their module has loaded; quick cl
   assert.equal(document.querySelectorAll(".lb").length, 1, "two quick clicks, one viewer");
   document.querySelector(".lb").remove();
 });
+
+/** Media mounted for the owner with `api`, the shell's first page `early` and paint timing that never reports this screen. */
+function mountFresh(api, early) {
+  init();
+  document.body.replaceChildren();
+  history.replaceState(null, "", "/admin/media");
+  const box = document.createElement("div");
+  document.body.append(box);
+  const head = document.createElement("header");
+  m.mountMedia(box, me, api, head, early);
+  return { box, head };
+}
+const lcpNever = class {
+  static supportedEntryTypes = ["largest-contentful-paint"];
+  observe() {}
+  disconnect() {}
+};
+
+test("a filter clicked before the first page arrives shows its own page, not All under its button", async () => {
+  let answer;
+  const early = new Promise((r) => (answer = r));
+  const { box } = mountFresh({ media: async (q) => okPage(q.limit === 100 ? [] : q.unused ? [] : [pic(9)]) }, early);
+  [...box.querySelectorAll(".seg button")].find((b) => b.textContent === "Unused").click();
+  answer(okPage([pic(9)]));
+  for (let i = 0; i < 4; i++) await settle();
+  assert.equal([...box.querySelectorAll(".seg button")].find((b) => b.getAttribute("aria-pressed") === "true")?.textContent, "Unused");
+  assert.equal(box.querySelectorAll(".tile").length, 0, "All's picture is not drawn under Unused");
+  assert.ok(box.querySelector(".media-body .empty"), "Unused's own (empty) page is shown");
+});
+
+test("opened from inside the admin: Upload is in the header with the screen, before the first page", async () => {
+  const real = globalThis.PerformanceObserver;
+  globalThis.PerformanceObserver = lcpNever;
+  navigator.userActivation = { hasBeenActive: true };
+  try {
+    const { head } = mountFresh({ media: () => new Promise(() => {}) });
+    for (let i = 0; i < 4; i++) await settle();
+    assert.ok(head.querySelector(".up-add"), "Upload is there while the library is still loading");
+  } finally {
+    globalThis.PerformanceObserver = real;
+    delete navigator.userActivation;
+  }
+});
+
+test("a file dropped before the upload part has loaded is uploaded once it has, not swallowed", async () => {
+  const real = globalThis.PerformanceObserver;
+  globalThis.PerformanceObserver = lcpNever; // a first load whose paint is not reported yet: the upload part waits
+  try {
+    const sent = [];
+    const { box, head } = mountFresh({ media: async () => okPage([]), upload: async (f) => (sent.push(f.name), new Promise(() => {})) });
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(head.querySelector(".up-add"), null, "the upload part is still waiting for the paint");
+    const drop = new win.Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], files: [new File(["x"], "heron.png", { type: "image/png" })] } });
+    box.querySelector(".media-main").dispatchEvent(drop);
+    assert.equal(drop.defaultPrevented, true, "the browser does not open the file");
+    for (let i = 0; i < 8; i++) await settle();
+    assert.deepEqual(sent, ["heron.png"]);
+  } finally {
+    globalThis.PerformanceObserver = real;
+  }
+});

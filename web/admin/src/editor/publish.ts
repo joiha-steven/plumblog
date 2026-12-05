@@ -332,7 +332,7 @@ async function unpublish(host: PubHost): Promise<void> {
   toast(t("admin.editor.pub.unpublished"), 5000);
 }
 
-async function trash(host: PubHost): Promise<void> {
+async function trash(host: PubHost, viaKey: boolean): Promise<void> {
   const { pub } = host;
   if (pub.id === undefined) return;
   lock(host, true);
@@ -351,25 +351,30 @@ async function trash(host: PubHost): Promise<void> {
   // A published post left the blog with this request: say so, since readers lose it at once.
   const text = pub.status === "published" ? t("admin.editor.pub.trashed_offline") : t("admin.editor.pub.trashed");
   go(HREF.posts);
-  undoToast(text, () => void untrash(host.api, id));
+  toast(text, 10_000, undefined, { label: t("admin.editor.pub.undo"), run: () => void untrash(host.api, id) });
+  // Confirmed with a key: the posts page takes focus for its title, so the Undo must be put in reach explicitly.
+  if (viaKey) document.querySelector<HTMLElement>(".toast button")?.focus();
 }
 
 /** Undo of a trash from the editor: the post comes back with the status it had, and so does the editor (its local draft too). */
 async function untrash(api: Api, id: number): Promise<void> {
+  toast(t("admin.editor.pub.restoring"), 30_000);
   const r = await api.call<Post>("POST", `/api/v1/posts/${id}/restore`);
-  if (!r.ok) return oops(r.error, "undoing a move to the trash");
+  if (!r.ok) {
+    console.error(`admin editor: undoing the move to the trash of post ${id} failed: ${r.error.code} (${r.error.status})`);
+    toast(navigator.onLine === false || r.error.code === "network" ? t("admin.state.network_title") : t("admin.editor.pub.undo_failed"), 6000);
+    refocus();
+    return;
+  }
   go(editHref(id));
   toast(t("admin.editor.pub.restored"), 5000);
+  refocus();
 }
 
-/**
- * A toast with an Undo button, long enough to reach it. A local stand-in until ui.ts's toast takes
- * an action (admin polish 1); then this becomes that call.
- */
-function undoToast(text: string, undo: () => void): void {
-  toast(text, 10_000);
-  const el = document.querySelector(".toast");
-  el?.append(h("button", { type: "button", onclick: () => (el.remove(), undo()) }, t("admin.editor.pub.undo")));
+/** The Undo button is gone after it is pressed: focus the page's title rather than let it fall to the body. */
+function refocus(): void {
+  const at = document.activeElement;
+  if (!at || at === document.body) document.querySelector<HTMLElement>(".title-in, h1")?.focus({ preventScroll: true });
 }
 
 /** Restore from the trash: the post comes back with the status it had; autosave follows it. */
@@ -388,8 +393,9 @@ export async function restore(host: PubHost): Promise<void> {
   toast(t("admin.editor.pub.restored"), 5000);
 }
 
-const ask = (anchor: HTMLElement, q: string, hint: string, text: string, then: () => void): void => {
-  const yes = h("button", { class: "btn danger", type: "button", onclick: () => (closePop(), then()) }, text);
+const ask = (anchor: HTMLElement, q: string, hint: string, text: string, then: (viaKey: boolean) => void): void => {
+  // A click from the keyboard (Enter, Space) has detail 0; a pointer click has at least 1.
+  const yes = h("button", { class: "btn danger", type: "button", onclick: (e) => (closePop(), then((e as MouseEvent).detail === 0)) }, text);
   openPop(anchor, h("div", { class: "confirm" }, h("h3", {}, q), h("p", { class: "hint" }, hint), h("div", { class: "btn-row end" }, cancelBtn(), yes)), q);
 };
 
@@ -601,8 +607,8 @@ function draw(host: PubHost): void {
   const radio = (later: boolean, text: string) =>
     h("label", { class: "opt" }, h("input", { type: "radio", class: "rd", name: "pub-when", checked: pub.later === later, onchange: pick(later) }), text);
   const live = pub.status !== "draft";
-  const danger = (key: "unpublish" | "trash", btn: string, q: string, hint: string, text: string, f: (h: PubHost) => Promise<void>) => {
-    const b = h("button", { class: "btn quiet danger flush", type: "button", "data-act": key, disabled: !!ui.busy, onclick: () => ask(b, q, hint, text, () => void f(host)) }, btn);
+  const danger = (key: "unpublish" | "trash", btn: string, q: string, hint: string, text: string, f: (h: PubHost, viaKey: boolean) => Promise<void>) => {
+    const b = h("button", { class: "btn quiet danger flush", type: "button", "data-act": key, disabled: !!ui.busy, onclick: () => ask(b, q, hint, text, (key) => void f(host, key)) }, btn);
     return h("div", {}, b);
   };
   panel.replaceChildren(
