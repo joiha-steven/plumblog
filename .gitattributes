@@ -1,0 +1,3 @@
+# Tests compare these fixtures byte for byte with what the code writes (LF); a Windows checkout
+# with core.autocrlf would turn them into CRLF and fail the release workflow's Windows CLI tests.
+tools/worker-test/fixtures/** text eol=lf
