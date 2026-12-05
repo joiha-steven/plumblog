@@ -57,6 +57,10 @@ pub const SITE_ID_KEY: &str = "site_id";
 /// was last copied off Cloudflare. Internal: never handed to the API or themes, and not
 /// writable through it; only `blog` says what it backed up.
 pub const LAST_BACKUP_KEY: &str = "last_backup";
+/// Settings key holding the per-site key of the known-device cookie (a JSON string, base64url
+/// of 32 random bytes; `plumblog_auth::device`), created at the first sign-in. Internal: whoever
+/// reads it can mint cookies that skip the site-wide sign-in cap.
+pub const DEVICE_KEY_KEY: &str = "device_key";
 /// Settings key holding the Turnstile site key (a JSON string); absent = Turnstile off.
 pub const TURNSTILE_SITE_KEY: &str = "turnstile_site_key";
 
@@ -80,6 +84,7 @@ pub const INTERNAL_SETTING_KEYS: &[&str] = &[
     OWNER_RESET_EXPIRES_KEY,
     OWNER_RESET_AT_KEY,
     OWNER_RESET_KEEP_TOKENS_KEY,
+    DEVICE_KEY_KEY,
 ];
 
 /// Whether `key` is in [`INTERNAL_SETTING_KEYS`].
@@ -206,6 +211,12 @@ pub trait SetupStore {
     /// the stored value, in one atomic write: two first visitors racing both get the same
     /// id, so a password stretched with it stays valid. Never overwrites. No version bump.
     async fn ensure_site_id(&self, value_json: &str, now: i64) -> Result<String>;
+    /// As [`Self::ensure_site_id`], for [`DEVICE_KEY_KEY`]: two first sign-ins racing both
+    /// get the same key.
+    async fn ensure_device_key(&self, value_json: &str, now: i64) -> Result<String>;
+    /// Deletes [`DEVICE_KEY_KEY`], so every known-device cookie stops verifying; the next
+    /// sign-in makes a new key. Returns whether a key was there. No version bump.
+    async fn forget_device_key(&self) -> Result<bool>;
     /// Whether a setup code could still create the first owner as far as users go: true only
     /// while no user row exists (disabled or demoted ones count, exactly as in
     /// [`Self::create_first_owner`]). One read, no code involved; never writes.

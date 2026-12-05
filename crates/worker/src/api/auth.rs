@@ -153,7 +153,11 @@ pub(super) async fn sign_in(
     }
     ctx.syslog(ctx.event(EventKind::SignIn, Some(user.id)).subject(how))
         .await;
-    Ok(user_reply(status, user).with_cookie(cookie))
+    let reply = user_reply(status, user).with_cookie(cookie);
+    Ok(match limit::device_cookie(ctx).await {
+        Some(device) => reply.with_device_cookie(device),
+        None => reply,
+    })
 }
 
 /// The password hash that just verified (or was just set), as the proof of a new session.
@@ -504,11 +508,50 @@ pub async fn logout(ctx: &Ctx, p: &Principal) -> Result<Reply> {
     Ok(Reply::empty().with_cookie(session::clear_cookie()))
 }
 
+/// `POST /api/auth/logout/others`.
+pub const LOGOUT_OTHERS: &str = "/api/auth/logout/others";
+
+/// `POST /api/auth/logout/others`: ends every session of the signed-in user but this one, and
+/// answers how many ended. No re-auth: it only takes access away, and must work at once for a
+/// user who fears a stolen cookie (a thief can sign the owner out, but signing in again and
+/// changing the password ends the thief's session and tokens).
+pub async fn logout_others(ctx: &Ctx, p: &Principal) -> Result<Reply> {
+    let user = p.session_user()?;
+    let keep = p
+        .session_hash()
+        .ok_or_else(|| Error::new(ErrorCode::Unauthenticated, "no session"))?;
+    let ended = ctx.store.delete_other_sessions(user.id, keep).await?;
+    // The owner also revokes every known-device cookie (a lost laptop must stop skipping the
+    // site-wide cap); this browser gets a new one. The key is site-wide, so a writer's
+    // sign-out leaves it alone.
+    let owner = user.role == Role::Owner;
+    if owner {
+        ctx.store.forget_device_key().await?;
+    }
+    let mut event = ctx
+        .event(EventKind::SignOut, Some(user.id))
+        .subject("other sessions")
+        .field("ended", &ended.to_string());
+    if owner {
+        event = event.field("known devices", "forgotten");
+    }
+    ctx.syslog(event).await;
+    let reply = Reply::json(
+        200,
+        object(&[("ended", Out::Int(i64::try_from(ended).unwrap_or(i64::MAX)))]),
+    );
+    if owner && let Some(c) = limit::device_cookie(ctx).await {
+        return Ok(reply.with_device_cookie(c));
+    }
+    Ok(reply)
+}
+
 /// Checks the signed-in user's current password, rate limited like sign-in (a stolen session
-/// must not become a password oracle), but outside the site-wide cap.
+/// must not become a password oracle), but outside the site-wide cap and on its own key
+/// ([`Keys::reauth`]).
 pub(super) async fn check_current(ctx: &Ctx, user: &User, f: &Fields) -> Result<()> {
     let current = password::parse_stretched(f.req("current_password")?)?;
-    let keys = Keys::new(ctx, &user.login).await?;
+    let keys = Keys::reauth(ctx, user.id).await?;
     let attempt = limit::check_signed_in(ctx, &keys, f.opt("turnstile_token")?).await?;
     if password_matches(ctx, Some(user), &current).await? {
         limit::succeeded(ctx, &keys).await

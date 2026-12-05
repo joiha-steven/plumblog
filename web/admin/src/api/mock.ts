@@ -8,7 +8,7 @@
  * Adding or removing a passkey (account screen): `reauth_wrong|reauth|conflict|origin|unsupported|turnstile`
  * fail as the server does (`turnstile`: removing only; adding sends its token after the browser prompt), before any browser prompt (no real WebAuthn runs in shots); `?passkeys=0`
  * starts with none. Removing works on a list kept in memory. `?upload=quota` answers 429 `media.daily_quota` (and `?usage=error|off` shapes `GET /api/v1/media/usage`); `?upload=fail` makes uploads fail
- * halfway and `?upload=slow` takes 20 s. API tokens (`/api/auth/tokens`, account screen): `?tokens=0|error|forbidden`.
+ * halfway and `?upload=slow` takes 20 s. API tokens (`/api/auth/tokens`, account screen): `?tokens=0|error|forbidden`; a create asks to confirm (`current_password`, or `reauth_*` for a passkey), and `?auth=reauth_wrong|reauth|locked|turnstile` fail it like the passkey forms. `POST /api/auth/logout/others` answers `{ended: 2}` (`?sessions=0` answers 0, `?sessions=error` fails).
  *
  * Publishing: a post update with `status` follows the server's rules (a draft carries no time, a
  * scheduled time must be in the future); `?slug=taken` makes the first publish fail once with a
@@ -115,6 +115,12 @@ function tokenRoutes<T>(params: URLSearchParams, method: Method, path: string, b
     const name = String(body?.["name"] ?? "");
     const scope = String(body?.["scope"] ?? "");
     if (!name || [...name].length > 64 || !["read", "writer", "owner"].includes(scope)) return fail("input.invalid", 400);
+    const flag = params.get("auth");
+    if (flag === "reauth_wrong") return fail("auth.invalid_credentials", 401);
+    if (flag === "reauth") return fail("auth.reauth_required", 403);
+    if (flag === "locked") return fail("auth.locked", 429);
+    if (flag === "turnstile" && !body?.["turnstile_token"]) return fail("auth.turnstile_required", 403);
+    if (!body?.["current_password"] && !body?.["reauth_credential_id"]) return fail("auth.reauth_required", 403);
     if (params.get("tokens") === "forbidden" || (scope === "owner" && params.get("role") === "writer")) return fail("auth.forbidden", 403);
     const list = tokenList(params);
     const made = { id: Math.max(0, ...list.map((k) => k.id)) + 1, name, scope, created_at: Date.now(), expires_at: body?.["expires_at"] ? Number(body["expires_at"]) : null, revoked_at: null };
@@ -175,6 +181,10 @@ async function auth<T>(params: URLSearchParams, method: Method, path: string, bo
   }
   if (path === "/api/auth/passkey/login/verify") return signedIn();
   if (path === "/api/auth/logout") return done();
+  if (path === "/api/auth/logout/others") {
+    if (params.get("sessions") === "error") return fail("network", 0);
+    return done({ ended: params.get("sessions") === "0" ? 0 : 2 });
+  }
   if (path === "/api/auth/me") return done({ ...user, passkeys: keyList(params) });
   if (path === "/api/auth/passkey" && method === "GET") return done({ passkeys: keyList(params) });
   if (path === "/api/auth/passkey/register/options") {

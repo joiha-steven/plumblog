@@ -5,7 +5,7 @@
 // The happy-dom side (one early GET, the failed answers) is tools/admin-test/editor-frame.test.mjs.
 // UI text is read from locales/en.toml, never hard-coded here.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, pbkdf2Sync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
@@ -16,6 +16,8 @@ const T = Date.now();
 const SETUP_CODE = "setup-code-frame-0123456789";
 const OWNER = { login: "Wren", slug: "wren", name: "Wren Owner", password: "correct horse battery" };
 let session;
+// Creating a token re-authenticates: the owner's password, stretched as the browser does it.
+const current = () => pbkdf2Sync(OWNER.password, `plumblog:site-frame-1:${OWNER.login.toLowerCase()}`, 600_000, 32, "sha256").toString("base64url");
 let cookies = [];
 
 const en = (() => {
@@ -729,7 +731,7 @@ test("POST /api/preview holds the decoded text to the post cap: 400 KB of ASCII 
 });
 
 test("POST /api/preview: a read-only token is 403 (every role holds post.write; a token's scope can drop it)", async () => {
-  const made = await api("POST", "/api/auth/tokens", { name: "Preview read", scope: "read" });
+  const made = await api("POST", "/api/auth/tokens", { name: "Preview read", scope: "read", current_password: current() });
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const res = await fetch(w.url + "/api/preview", {
     method: "POST",
@@ -738,7 +740,7 @@ test("POST /api/preview: a read-only token is 403 (every role holds post.write; 
   });
   assert.equal(res.status, 403);
   assert.match(res.headers.get("content-type"), /application\/json/);
-  const writer = await api("POST", "/api/auth/tokens", { name: "Preview writer", scope: "writer" });
+  const writer = await api("POST", "/api/auth/tokens", { name: "Preview writer", scope: "writer", current_password: current() });
   const ok = await fetch(w.url + "/api/preview", {
     method: "POST",
     headers: { authorization: `Bearer ${writer.json.token}`, "content-type": "application/x-www-form-urlencoded" },
