@@ -38,8 +38,11 @@ Known missing or limited:
   still being built. It is planned for 0.1.x.
 - Only one bundled theme. There is no import button: an AI follows `blog guide import` to move a
   WordPress, Ghost, Hugo, Jekyll or Zola blog.
-- On the free plan one user can write about 25,000 database rows a day (one post save is about
-  40) and upload about 2 GB a day, so a big import takes several days (issue #197).
+- Daily caps keep the free plan from running out (issue #197). Each AI agent, token or other
+  user can write about 25,000 database rows a day (one post save is about 40), so a big import
+  takes several days. Your own signed-in session has no daily cap. Uploads stop at about 2 GB a
+  day for the whole site. You can change both in Settings (`write_daily_rows`,
+  `upload_daily_bytes`).
 - Setup needs a terminal and a Cloudflare API token.
 - A `blog` built from source before this release refuses a folder that holds
   `.blog-deploy.lock` (#200): install this version, or delete `.blog-deploy.lock` once.

@@ -77,7 +77,8 @@ archives, `SHA256SUMS`, `SHA256SUMS.minisig`). Never tick "pre-release": `blog u
 Replace the generated notes with the CHANGELOG section:
 
 ```sh
-awk -v h="## X.Y.Z" 'index($0,h)==1{on=1;next} on&&/^## /{exit} on' CHANGELOG.md > notes.md
+git fetch -q origin tag vX.Y.Z    # the notes come from the tagged commit, not your checkout
+git show vX.Y.Z:CHANGELOG.md | awk -v h="## X.Y.Z" 'index($0,h)==1{on=1;next} on&&/^## /{exit} on' > notes.md
 gh release edit vX.Y.Z --notes-file notes.md && rm notes.md
 ```
 
