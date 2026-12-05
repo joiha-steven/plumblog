@@ -256,20 +256,8 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         return Err(invalid("value", "true or false"));
     }
     if key == plumblog_model::zone::SETTING {
-        // The site runs on UTC while anonymity mode is on: a stored zone says where the owner
-        // lives (docs/decisions/2026-12-05-anonymity-mode.md).
-        if anonymity::is_on(
-            ctx.store
-                .get_setting(api::ANONYMITY_SETTING)
-                .await?
-                .as_deref(),
-        ) {
-            return Err(Error::new(
-                ErrorCode::AnonymityOn,
-                "site_timezone: anonymity mode is on, so the site runs on UTC; turn the mode off first",
-            )
-            .at("value"));
-        }
+        // While anonymity mode is on the write itself is refused (migration 0027's trigger):
+        // the site runs on UTC, as a stored zone says where the owner lives.
         // An alias is stored as its canonical name, so the table is the only list there is.
         // A value never reaches the system log (it records the key), nor a webhook.
         let zone = json_string(&value)
@@ -318,7 +306,20 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     }
     // Last check before the write: a language change that does not fit today writes nothing.
     super::lang_budget::check(ctx, p, key, Some(&value)).await?;
-    ctx.store.put_setting(key, &value, ctx.now).await?;
+    ctx.store
+        .put_setting(key, &value, ctx.now)
+        .await
+        .map_err(|e| {
+            if e.code == ErrorCode::AnonymityOn {
+                Error::new(
+                    ErrorCode::AnonymityOn,
+                    "site_timezone: anonymity mode is on, so the site runs on UTC; turn the mode off first",
+                )
+                .at("value")
+            } else {
+                e
+            }
+        })?;
     changed(ctx, p, "setting.put", key).await;
     if key == api::ANONYMITY_SETTING && value == "true" {
         // Turning on clears what was stored while off. The switch is already saved; a failed

@@ -12,11 +12,13 @@
 //! needed to draw the picture is kept (pixels, colour profile, animation), every other block
 //! is dropped, known or not. A JPEG keeps its first image only (no gain map, preview or video);
 //! a JFIF thumbnail goes. In JPEG, PNG and (extended, VP8X) WebP the EXIF orientation survives
-//! as one new minimal big-endian EXIF block holding nothing else. An AVIF has its `Exif` and
-//! `mime` items zeroed in place (its orientation lives in `irot`/`imir`); a GIF loses comments
-//! and application blocks other than the loop count. Offsets may move: JPEG, PNG, WebP and GIF
-//! are rebuilt. Kept as drawing data: ICC profiles, which may name the profile's maker or a
-//! device model.
+//! as one new minimal big-endian EXIF block holding nothing else. An AVIF is scrubbed in place
+//! (item locations are absolute offsets): `ftyp`, `meta` and `mdat` stay, every other box
+//! becomes a zeroed `free` of its length, `Exif` and `mime` items and every byte of `mdat` no
+//! image item covers are zeroed; its orientation lives in `irot`/`imir`; an animated AVIF is
+//! refused. A GIF loses comments and application blocks other than the loop count. Offsets
+//! may move: JPEG, PNG, WebP and GIF are rebuilt. Kept as drawing data: ICC profiles, which may
+//! name the profile's maker or a device model.
 //!
 //! In both modes nothing is kept on trust: a block that cannot be walked is dropped (zeroed
 //! where offsets must not move), and a file whose container cannot be walked, or that asks for
@@ -172,7 +174,8 @@ pub fn strip_with(mime: &str, b: &[u8], mode: Mode) -> Result<Stripped, Unreadab
         (Mode::Location, "image/jpeg") => jpeg(b, &mut work),
         (Mode::Location, "image/png") => png(b, &mut work),
         (Mode::Location, "image/webp") => webp(b, &mut work),
-        (_, "image/avif") => avif(b, &mut work, mode),
+        (Mode::Location, "image/avif") => avif(b, &mut work),
+        (Mode::All, "image/avif") => all::avif(b, &mut work).map(Some),
         (Mode::All, "image/jpeg") => all::jpeg(b, &mut work).map(Some),
         (Mode::All, "image/png") => all::png(b, &mut work).map(Some),
         (Mode::All, "image/webp") => all::webp(b, &mut work).map(Some),
@@ -717,9 +720,8 @@ struct Locator<'a> {
     idat: Option<usize>,
 }
 
-/// Scrub the `Exif` and XMP items of an AVIF in place, found through `iinf` and `iloc`; in
-/// [`Mode::All`] every `Exif` and `mime` item is zeroed whatever it holds.
-fn avif(b: &[u8], work: &mut Budget, mode: Mode) -> Result<Option<Vec<u8>>, Unreadable> {
+/// Scrub the `Exif` and XMP items of an AVIF in place, found through `iinf` and `iloc`.
+fn avif(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
     let top = boxes(b, 0, b.len())?;
     let Some(&(_, ms, me)) = top.iter().find(|x| &x.0 == b"meta") else {
         return Ok(None);
@@ -732,47 +734,12 @@ fn avif(b: &[u8], work: &mut Budget, mode: Mode) -> Result<Option<Vec<u8>>, Unre
     let items = items(b, iinf)?;
     let wanted: Vec<&Item> = items
         .iter()
-        .filter(|i| {
-            &i.kind == b"Exif"
-                || (&i.kind == b"mime" && (mode == Mode::All || has(&i.mime, b"xml")))
-        })
+        .filter(|i| &i.kind == b"Exif" || (&i.kind == b"mime" && has(&i.mime, b"xml")))
         .collect();
     if wanted.is_empty() {
         return Ok(None);
     }
-    let cut = Unreadable("avif: the item locations are cut off");
-    let ver = usize::from(*b.get(iloc.1).ok_or(cut)?);
-    if ver > 2 {
-        return Err(Unreadable(
-            "avif: an item location table of an unknown version",
-        ));
-    }
-    let sz = be(b, iloc.1 + 4, 2).ok_or(cut)?;
-    let sizes = [
-        sz >> 12,
-        (sz >> 8) & 15,
-        (sz >> 4) & 15,
-        if ver == 0 { 0 } else { sz & 15 },
-    ];
-    if sizes.iter().any(|n| ![0, 4, 8].contains(n)) {
-        return Err(Unreadable(
-            "avif: an item location field has an invalid size",
-        ));
-    }
-    let table = Locator {
-        b,
-        ver,
-        sizes,
-        idat: find(b"idat").map(|x| x.1),
-    };
-    let (count, mut pos) = if ver < 2 {
-        (be(b, iloc.1 + 6, 2).ok_or(cut)?, iloc.1 + 8)
-    } else {
-        (be(b, iloc.1 + 6, 4).ok_or(cut)?, iloc.1 + 10)
-    };
-    if count > ITEMS {
-        return Err(Unreadable("avif: too many item locations"));
-    }
+    let (table, count, mut pos) = Locator::read(b, iloc, find(b"idat").map(|x| x.1))?;
     let mut out = b.to_vec();
     let mut extents_left = EXTENTS;
     for _ in 0..count {
@@ -781,18 +748,53 @@ fn avif(b: &[u8], work: &mut Budget, mode: Mode) -> Result<Option<Vec<u8>>, Unre
         let Some(item) = wanted.iter().find(|i| i.id == id) else {
             continue;
         };
-        if mode == Mode::All {
-            for &r in &ranges {
-                fill(&mut out, r, 0, work, true)?;
-            }
-        } else {
-            scrub_item(item, &ranges, &mut out, work)?;
-        }
+        scrub_item(item, &ranges, &mut out, work)?;
     }
     Ok(Some(out))
 }
 
-impl Locator<'_> {
+impl<'a> Locator<'a> {
+    /// The `iloc` box's header: the table, how many entries it has and where the first starts.
+    fn read(
+        b: &'a [u8],
+        iloc: Boxy,
+        idat: Option<usize>,
+    ) -> Result<(Self, usize, usize), Unreadable> {
+        let cut = Unreadable("avif: the item locations are cut off");
+        let ver = usize::from(*b.get(iloc.1).ok_or(cut)?);
+        if ver > 2 {
+            return Err(Unreadable(
+                "avif: an item location table of an unknown version",
+            ));
+        }
+        let sz = be(b, iloc.1 + 4, 2).ok_or(cut)?;
+        let sizes = [
+            sz >> 12,
+            (sz >> 8) & 15,
+            (sz >> 4) & 15,
+            if ver == 0 { 0 } else { sz & 15 },
+        ];
+        if sizes.iter().any(|n| ![0, 4, 8].contains(n)) {
+            return Err(Unreadable(
+                "avif: an item location field has an invalid size",
+            ));
+        }
+        let (count, pos) = if ver < 2 {
+            (be(b, iloc.1 + 6, 2).ok_or(cut)?, iloc.1 + 8)
+        } else {
+            (be(b, iloc.1 + 6, 4).ok_or(cut)?, iloc.1 + 10)
+        };
+        if count > ITEMS {
+            return Err(Unreadable("avif: too many item locations"));
+        }
+        let table = Locator {
+            b,
+            ver,
+            sizes,
+            idat,
+        };
+        Ok((table, count, pos))
+    }
     /// One `iloc` entry at `pos`: its id, the file ranges of its extents (only for an item in
     /// `wanted`; reading the others only walks past them) and where the next entry starts.
     fn item(

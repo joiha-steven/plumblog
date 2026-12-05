@@ -16,6 +16,7 @@ const DAY = 86_400_000;
 const T = Date.now();
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const SESSION = randomBytes(32).toString("base64url");
+const WRITER = randomBytes(32).toString("base64url");
 const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
 // 2024-12-31 20:00:00 UTC: already 2025-01-01 in Ho Chi Minh City.
 const LATE = Date.UTC(2024, 11, 31, 20, 0);
@@ -27,7 +28,7 @@ before(async () => {
     seedSql: `INSERT INTO users (id, login, slug, display_name, bio, role, password_hash, disabled_at, created_at, updated_at) VALUES
         (1, 'olga', 'olga', 'Olga', '', 'owner', NULL, NULL, ${T}, ${T}),
         (2, 'wren', 'wren', 'Wren', '', 'writer', NULL, NULL, ${T}, ${T});
-      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY});
+      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY}), ('${sha(WRITER)}', 2, ${T}, ${T + DAY});
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
         (1, 1, 'boss', '${sha(TOKEN)}', 'owner', ${T}, NULL, NULL),
         (2, 1, 'old', 'old-hash', 'owner', ${T}, NULL, ${T}),
@@ -53,6 +54,7 @@ after(async () => {
 const call = async (method, path, { body, auth = "session", raw } = {}) => {
   const headers = { origin: w.url };
   if (auth === "session") headers.cookie = `__Host-plumblog_session=${SESSION}`;
+  if (auth === "writer") headers.cookie = `__Host-plumblog_session=${WRITER}`;
   if (auth === "token") headers.authorization = `Bearer ${TOKEN}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(`${w.url}${path}`, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
@@ -81,6 +83,15 @@ test("only an owner session switches it, and only to true or false", async () =>
     const r = await setAnon(bad);
     assert.equal(r.status, 400, JSON.stringify(bad));
   }
+  assert.deepEqual(w.query("SELECT value_json FROM settings WHERE key = 'anonymity'"), []);
+});
+
+test("a writer session cannot turn the mode on or off", async () => {
+  for (const value of [true, false]) {
+    const r = await setAnon(value, "writer");
+    assert.equal(r.status, 403, `${value}: ${r.text}`);
+  }
+  assert.equal((await call("DELETE", "/api/v1/settings/anonymity", { auth: "writer" })).status, 403);
   assert.deepEqual(w.query("SELECT value_json FROM settings WHERE key = 'anonymity'"), []);
 });
 
@@ -117,10 +128,13 @@ test("on: no sign-in is logged, a revoked token is deleted, the zone is refused"
   // A token still works for everything else, and still cannot switch the mode off.
   assert.equal((await call("GET", "/api/v1/settings", { auth: "token" })).status, 200);
   assert.equal((await setAnon(false, "token")).status, 403);
+  assert.equal((await setAnon(false, "writer")).status, 403, "a writer cannot turn it off");
+  assert.equal(w.query("SELECT value_json FROM settings WHERE key = 'anonymity'")[0].value_json, "true");
 });
 
 test("on: the site runs on UTC and public dates state the day only", async () => {
-  // A zone row that survived (written straight to D1) is ignored.
+  // A zone row that survived (written past the trigger, as an older Worker would) is ignored.
+  w.exec("DROP TRIGGER settings_zone_anonymity_insert");
   w.exec(`INSERT INTO settings (key, value_json, updated_at) VALUES ('site_timezone', '"Asia/Ho_Chi_Minh"', ${T}); UPDATE site SET content_version = content_version + 1`);
   const post = await page("/late");
   assert.match(post, /<time datetime="2024-12-31">/, "UTC day");

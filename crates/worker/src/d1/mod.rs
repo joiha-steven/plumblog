@@ -549,7 +549,10 @@ fn classify(name: &str, msg: &str) -> Error {
             format!("{name}: D1 daily row {which} limit used up: {msg}"),
         );
     }
-    let code = if msg.contains("UNIQUE constraint failed") {
+    // Migration 0027 aborts a time zone write while anonymity mode is on with the code itself.
+    let code = if msg.contains(ErrorCode::AnonymityOn.as_str()) {
+        ErrorCode::AnonymityOn
+    } else if msg.contains("UNIQUE constraint failed") {
         ErrorCode::Conflict
     } else if msg.contains("FOREIGN KEY constraint failed")
         || msg.contains("CHECK constraint failed")

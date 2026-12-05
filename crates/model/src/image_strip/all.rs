@@ -1,9 +1,10 @@
 //! [`Mode::All`](super::Mode::All): rebuild a file from the blocks needed to draw it. An
 //! allowlist per format, so a block nobody has named yet is dropped, not kept. AVIF is
-//! scrubbed in place by the parent (`avif`), since its items point into the file.
+//! scrubbed in place instead, since its item locations are absolute file offsets.
 
 use super::{
-    Budget, ENDS, IFD_ENTRIES, Unreadable, add, be, crc32, entry, find_ff, get, marker_at,
+    Boxy, Budget, ENDS, EXTENTS, IFD_ENTRIES, ITEMS, Item, Locator, Unreadable, add, be, blank,
+    boxes, crc32, entry, fill, find_ff, get, items, marker_at,
 };
 
 // ---- JPEG ---------------------------------------------------------------------------------
@@ -314,6 +315,196 @@ pub(super) fn webp(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
     Ok(out)
 }
 
+// ---- AVIF ---------------------------------------------------------------------------------
+
+const ANIMATED: &str = "avif: animated images are refused in anonymity mode";
+
+/// Boxes of `meta` a still image needs: handler, primary item, item locations, item list,
+/// item references (alpha, gain map), properties, item data, data references.
+const META_KEEP: &[&[u8; 4]] = &[
+    b"hdlr", b"pitm", b"iloc", b"iinf", b"iref", b"iprp", b"idat", b"dinf",
+];
+
+/// Where each box of `list` starts (its header): boxes are contiguous from `from`.
+fn starts(from: usize, list: &[Boxy]) -> Vec<usize> {
+    let mut at = from;
+    list.iter()
+        .map(|b| {
+            let s = at;
+            at = b.2;
+            s
+        })
+        .collect()
+}
+
+/// The box at `start` made a `free` box of the same length with its payload zeroed: its size
+/// field (and a 64-bit largesize) stays, so no offset in the file moves.
+fn to_free(out: &mut [u8], start: usize, bx: Boxy, work: &mut Budget) {
+    let kind = &mut out[start + 4..start + 8];
+    if kind != b"free" {
+        kind.copy_from_slice(b"free");
+        work.changed = true;
+    }
+    work.changed |= blank(&mut out[bx.1..bx.2], 0);
+}
+
+/// Every box of `kids` (walked from `from`) whose type is not in `keep` made a zeroed `free`.
+fn free_others(out: &mut [u8], kids: &[Boxy], from: usize, keep: &[&[u8; 4]], work: &mut Budget) {
+    for (bx, start) in kids.iter().zip(starts(from, kids)) {
+        if !keep.contains(&&bx.0) {
+            to_free(out, start, *bx, work);
+        }
+    }
+}
+
+/// The property indexes (1-based, into `ipco`) an `ipma` box associates with any item.
+fn associated(b: &[u8], ipma: Boxy) -> Result<Vec<usize>, Unreadable> {
+    let cut = Unreadable("avif: the item properties are cut off");
+    // Reads stop at the box's end.
+    let b = &b[..ipma.2];
+    let ver = *b.get(ipma.1).ok_or(cut)?;
+    let wide = be(b, ipma.1 + 1, 3).ok_or(cut)? & 1 == 1;
+    let n = be(b, ipma.1 + 4, 4).ok_or(cut)?;
+    if n > ITEMS {
+        return Err(Unreadable("avif: too many item property entries"));
+    }
+    let mut at = ipma.1 + 8;
+    let mut found = Vec::new();
+    for _ in 0..n {
+        at += if ver < 1 { 2 } else { 4 };
+        let k = *b.get(at).ok_or(cut)?;
+        at += 1;
+        for _ in 0..k {
+            let index = if wide {
+                at += 2;
+                be(b, at - 2, 2).ok_or(cut)? & 0x7FFF
+            } else {
+                at += 1;
+                be(b, at - 1, 1).ok_or(cut)? & 0x7F
+            };
+            found.push(index);
+        }
+    }
+    Ok(found)
+}
+
+/// `iprp`: `ipco` and `ipma` stay, anything else becomes `free`. Inside `ipco` the properties
+/// stay (colour, rotation, mirror, crop, size, codec configuration), but a `udta` or `uuid`
+/// property is zeroed to `free`; one an item uses is refused, as no valid file does that.
+fn properties(b: &[u8], out: &mut [u8], iprp: Boxy, work: &mut Budget) -> Result<(), Unreadable> {
+    let kids = boxes(b, iprp.1, iprp.2)?;
+    free_others(out, &kids, iprp.1, &[b"ipco", b"ipma"], work);
+    let mut dropped = Vec::new();
+    for ipco in kids.iter().filter(|k| &k.0 == b"ipco") {
+        let props = boxes(b, ipco.1, ipco.2)?;
+        for ((n, p), start) in props.iter().enumerate().zip(starts(ipco.1, &props)) {
+            if matches!(&p.0, b"udta" | b"uuid") {
+                to_free(out, start, *p, work);
+                dropped.push(n + 1);
+            }
+        }
+    }
+    if !dropped.is_empty() {
+        for ipma in kids.iter().filter(|k| &k.0 == b"ipma") {
+            if associated(b, *ipma)?.iter().any(|i| dropped.contains(i)) {
+                return Err(Unreadable("avif: an item uses a user-data property"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Zero every byte of `region` that no kept extent covers.
+fn zero_gaps(out: &mut [u8], region: (usize, usize), kept: &[(usize, usize)], work: &mut Budget) {
+    let mut inside: Vec<(usize, usize)> = kept
+        .iter()
+        .copied()
+        .filter(|&(at, _)| at >= region.0 && at < region.1)
+        .collect();
+    inside.sort_unstable();
+    let mut cursor = region.0;
+    for (at, len) in inside {
+        if at > cursor {
+            work.changed |= blank(&mut out[cursor..at], 0);
+        }
+        // Kept extents were checked to end inside the region.
+        cursor = cursor.max(at + len);
+    }
+    if cursor < region.1 {
+        work.changed |= blank(&mut out[cursor..region.1], 0);
+    }
+}
+
+/// A still AVIF reduced in place to what draws it: `ftyp`, `meta` and `mdat` stay as boxes,
+/// every other box (top level, in `meta`, in `iprp`) becomes a zeroed `free` of its length;
+/// `Exif` and `mime` items are zeroed, and so is every byte of `mdat` and `idat` that no other
+/// item's extent covers. An animated image (`moov`) or a file that is not one still image
+/// container (no `ftyp`, not exactly one `meta`, no item tables) is refused.
+pub(super) fn avif(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
+    let top = boxes(b, 0, b.len())?;
+    if top.iter().any(|x| &x.0 == b"moov") {
+        return Err(Unreadable(ANIMATED));
+    }
+    if !top.iter().any(|x| &x.0 == b"ftyp") {
+        return Err(Unreadable("avif: no ftyp box"));
+    }
+    let metas: Vec<Boxy> = top.iter().copied().filter(|x| &x.0 == b"meta").collect();
+    let [meta] = metas[..] else {
+        return Err(Unreadable("avif: not exactly one meta box"));
+    };
+    let mut out = b.to_vec();
+    free_others(&mut out, &top, 0, &[b"ftyp", b"meta", b"mdat"], work);
+    // `meta` is a full box: version and flags before its children.
+    let first = add(meta.1, 4).ok_or(Unreadable("avif: a box is malformed"))?;
+    let kids = boxes(b, first, meta.2)?;
+    free_others(&mut out, &kids, first, META_KEEP, work);
+    let find = |k: &[u8; 4]| kids.iter().find(|x| &x.0 == k).copied();
+    let (Some(iinf), Some(iloc)) = (find(b"iinf"), find(b"iloc")) else {
+        return Err(Unreadable("avif: no item tables"));
+    };
+    for iprp in kids.iter().filter(|k| &k.0 == b"iprp") {
+        properties(b, &mut out, *iprp, work)?;
+    }
+    let items = items(b, iinf)?;
+    let every: Vec<&Item> = items.iter().collect();
+    let idat = find(b"idat");
+    let (table, count, mut pos) = Locator::read(b, iloc, idat.map(|x| x.1))?;
+    let mut regions: Vec<(usize, usize)> = top
+        .iter()
+        .filter(|x| &x.0 == b"mdat")
+        .map(|x| (x.1, x.2))
+        .collect();
+    regions.extend(idat.map(|x| (x.1, x.2)));
+    let mut kept = Vec::new();
+    let mut extents_left = EXTENTS;
+    for _ in 0..count {
+        let (id, ranges, next) = table.item(pos, &every, &mut extents_left)?;
+        pos = next;
+        // An extent of an item `iinf` does not list is no picture: it is not kept.
+        let Some(item) = items.iter().find(|i| i.id == id) else {
+            continue;
+        };
+        if &item.kind == b"Exif" || &item.kind == b"mime" {
+            for r in ranges {
+                fill(&mut out, r, 0, work, true)?;
+            }
+            continue;
+        }
+        for (at, len) in ranges {
+            // Length 0 means "to the end" in ISO BMFF; no encoder writes it for an image.
+            let end = at + len;
+            if len == 0 || !regions.iter().any(|&(s, e)| at >= s && end <= e) {
+                return Err(Unreadable("avif: image data outside the media data"));
+            }
+            kept.push((at, len));
+        }
+    }
+    for region in regions {
+        zero_gaps(&mut out, region, &kept, work);
+    }
+    Ok(out)
+}
+
 // ---- GIF ----------------------------------------------------------------------------------
 
 const GIF_CUT: &str = "gif: ends before its trailer";
@@ -393,7 +584,9 @@ pub(super) fn gif(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Mode, Unreadable, crc32, has, strip, strip_with};
+    use super::super::{
+        Item, Locator, Mode, Unreadable, boxes, crc32, has, items, strip, strip_with,
+    };
 
     const JPG: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/photo.jpg");
     const PNG: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/photo.png");
@@ -401,6 +594,10 @@ mod tests {
     const AVIF: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/photo.avif");
     const XMP: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/photo-xmp.jpg");
     const PLAIN: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/plain.png");
+    const VARIANT_480: &[u8] =
+        include_bytes!("../../../../tools/worker-test/fixtures/variant-480.avif");
+    const VARIANT_960: &[u8] =
+        include_bytes!("../../../../tools/worker-test/fixtures/variant-960.avif");
 
     fn all(mime: &str, b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
         strip_with(mime, b, Mode::All).map(|s| s.bytes)
@@ -1049,6 +1246,296 @@ mod tests {
         assert!(!has(&out, b"Fixture") && !has(&out, b"MM\0\x2a") && !has(&out, b"II\x2a\0"));
     }
 
+    fn bx(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut b = u32::try_from(body.len() + 8)
+            .unwrap()
+            .to_be_bytes()
+            .to_vec();
+        b.extend(kind);
+        b.extend(body);
+        b
+    }
+
+    const PIXELS: &[u8] = b"AV1PIXELS!";
+
+    /// What to add to [`avif_of`]'s still image.
+    #[derive(Default)]
+    struct Extra {
+        top: Vec<Vec<u8>>,
+        meta: Vec<Vec<u8>>,
+        ipco: Vec<Vec<u8>>,
+        /// Bytes in `mdat` between the pixels and the EXIF item.
+        gap: Vec<u8>,
+        /// `iloc` version 1 with this construction method for the pixels (0: version 0).
+        method: u8,
+        /// The `ipma` association of item 1 (property index, 1-based).
+        prop: u8,
+    }
+
+    /// A still AVIF as encoders write it: `ftyp`, `meta` (hdlr, pitm, iinf with an `av01` and
+    /// an `Exif` item, iloc, iprp) and `mdat` holding the pixels and the EXIF (Make, GPS).
+    fn avif_of(x: &Extra) -> Vec<u8> {
+        let exif = [&[0u8, 0, 0, 0][..], &tiff(false, Some(6))].concat();
+        let ftyp = bx(*b"ftyp", b"avif\0\0\0\0avifmif1");
+        let hdlr = bx(*b"hdlr", &[&[0u8; 8][..], b"pict", &[0; 13]].concat());
+        let pitm = bx(*b"pitm", &[0, 0, 0, 0, 0, 1]);
+        let infe = |id: u8, kind: &[u8; 4]| {
+            bx(
+                *b"infe",
+                &[&[2, 0, 0, 0, 0, id, 0, 0][..], kind, b"\0"].concat(),
+            )
+        };
+        let iinf = bx(
+            *b"iinf",
+            &[
+                &[0, 0, 0, 0, 0, 2][..],
+                &infe(1, b"av01"),
+                &infe(2, b"Exif"),
+            ]
+            .concat(),
+        );
+        let ispe = bx(*b"ispe", &[0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1]);
+        let ipco = bx(*b"ipco", &[ispe, x.ipco.concat()].concat());
+        let prop = if x.prop == 0 { 1 } else { x.prop };
+        let ipma = bx(*b"ipma", &[0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0x80 | prop]);
+        let iprp = bx(*b"iprp", &[ipco, ipma].concat());
+        let iloc = |px: u32, ex: u32| {
+            let v1 = x.method != 0;
+            let mut l = vec![u8::from(v1), 0, 0, 0, 0x44, 0, 0, 2];
+            for (id, off, len, method) in [(1, px, PIXELS.len(), x.method), (2, ex, exif.len(), 0)]
+            {
+                l.extend([0, id]);
+                if v1 {
+                    l.extend([0, method]);
+                }
+                l.extend([0, 0, 0, 1]);
+                l.extend(off.to_be_bytes());
+                l.extend(u32::try_from(len).unwrap().to_be_bytes());
+            }
+            bx(*b"iloc", &l)
+        };
+        let meta = |px: u32, ex: u32| {
+            let parts = [
+                vec![0, 0, 0, 0],
+                hdlr.clone(),
+                pitm.clone(),
+                iinf.clone(),
+                iloc(px, ex),
+                iprp.clone(),
+                x.meta.concat(),
+            ];
+            bx(*b"meta", &parts.concat())
+        };
+        let head = ftyp.len() + meta(0, 0).len() + x.top.concat().len() + 8;
+        // Method 1 counts from the start of `idat`.
+        let px = if x.method == 1 {
+            0
+        } else {
+            u32::try_from(head).unwrap()
+        };
+        let ex = u32::try_from(head + PIXELS.len() + x.gap.len()).unwrap();
+        [
+            ftyp,
+            meta(px, ex),
+            x.top.concat(),
+            bx(*b"mdat", &[PIXELS, &x.gap, &exif].concat()),
+        ]
+        .concat()
+    }
+
+    /// The `iloc` box of a file, as bytes: it must never change (its offsets are absolute).
+    fn iloc_of(b: &[u8]) -> Vec<u8> {
+        let at = b.windows(4).position(|w| w == b"iloc").unwrap() - 4;
+        let n = u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+        b[at..at + n].to_vec()
+    }
+
+    #[test]
+    fn avif_keeps_only_the_image_and_moves_nothing() {
+        let xmp = bx(
+            *b"uuid",
+            b"\xbe\x7a\xcf\xcb\x97\xa9\x42\xe8\x9c\x71\x99\x94\x91\xe3\xaf\xac<x:xmpmeta Jane/>",
+        );
+        let x = Extra {
+            top: vec![xmp, bx(*b"free", b"leftover Jane"), bx(*b"udta", b"Jane")],
+            meta: vec![bx(*b"udta", &bx(*b"\xa9xyz", b"+21.0+105.8 Jane"))],
+            ipco: vec![bx(*b"udta", b"Jane"), bx(*b"uuid", b"0123456789abcdefJane")],
+            gap: b"garbage Jane".to_vec(),
+            ..Extra::default()
+        };
+        let file = avif_of(&x);
+        assert!(!clean(&file));
+        let out = all("image/avif", &file).unwrap().unwrap();
+        assert_eq!(out.len(), file.len(), "nothing moves");
+        assert_eq!(iloc_of(&out), iloc_of(&file), "item locations untouched");
+        assert!(has(&out, PIXELS), "the pixels stay");
+        assert!(
+            clean(&out) && !has(&out, b"MM\0\x2a"),
+            "EXIF, XMP, user data gone"
+        );
+        for kind in [&b"uuid"[..], b"udta", b"\xa9xyz"] {
+            assert!(!has(&out, kind), "{kind:?}");
+        }
+        // Six boxes became `free` (with the one that was): three at the top, one in meta, two
+        // in ipco.
+        assert_eq!(count(&out, b"free"), 6);
+        // Same layout as the clean file of the same shape: every zeroed box is `free` with its
+        // length, and the gap is zero.
+        let freed = |v: &[Vec<u8>]| -> Vec<Vec<u8>> {
+            v.iter()
+                .map(|b| bx(*b"free", &vec![0; b.len() - 8]))
+                .collect()
+        };
+        let shape = Extra {
+            top: freed(&x.top),
+            meta: freed(&x.meta),
+            ipco: freed(&x.ipco),
+            gap: vec![0; x.gap.len()],
+            ..Extra::default()
+        };
+        let mut want = avif_of(&shape);
+        let ex = want.len() - (4 + tiff(false, Some(6)).len());
+        want[ex..].fill(0);
+        assert_eq!(out, want);
+        assert_eq!(all("image/avif", &out), Ok(None), "clean already");
+    }
+
+    #[test]
+    fn avif_that_is_not_one_still_image_is_refused() {
+        let refused = |b: &[u8], why: &str| {
+            let r = all("image/avif", b);
+            assert!(
+                matches!(r, Err(Unreadable(w)) if w.contains(why)),
+                "{why}: {r:?}"
+            );
+        };
+        let still = avif_of(&Extra::default());
+        let mvhd = bx(*b"mvhd", &[0; 100]);
+        let animated = [still.clone(), bx(*b"moov", &mvhd)].concat();
+        refused(&animated, "animated");
+        // No meta, no ftyp, two metas.
+        let ftyp_len = 8 + 16;
+        let meta_len = u32::from_be_bytes(still[ftyp_len..ftyp_len + 4].try_into().unwrap());
+        let meta_end = ftyp_len + meta_len as usize;
+        refused(&[&still[..ftyp_len], &still[meta_end..]].concat(), "meta");
+        refused(&still[ftyp_len..], "ftyp");
+        refused(&[&still[..meta_end], &still[ftyp_len..]].concat(), "meta");
+        // A user-data property an item uses; an item stored by item offset (method 2).
+        let used = Extra {
+            ipco: vec![bx(*b"udta", b"Jane")],
+            prop: 2,
+            ..Extra::default()
+        };
+        refused(&avif_of(&used), "user-data");
+        let by_item = Extra {
+            method: 2,
+            ..Extra::default()
+        };
+        refused(&avif_of(&by_item), "unknown method");
+        // Pixels whose extent points outside mdat (into the ftyp).
+        let mut outside = still.clone();
+        let at = outside.windows(4).position(|w| w == b"iloc").unwrap() + 4 + 4 + 4 + 6;
+        outside[at..at + 4].copy_from_slice(&8u32.to_be_bytes());
+        refused(&outside, "outside the media data");
+        // Construction method 1 (idat) is walked: here there is no idat box.
+        let in_idat = Extra {
+            method: 1,
+            ..Extra::default()
+        };
+        refused(&avif_of(&in_idat), "idat");
+    }
+
+    #[test]
+    fn avif_pixels_in_idat_are_kept_and_the_rest_zeroed() {
+        let x = Extra {
+            method: 1,
+            meta: vec![bx(*b"idat", &[PIXELS, b"Jane"].concat())],
+            ..Extra::default()
+        };
+        let file = avif_of(&x);
+        let out = all("image/avif", &file).unwrap().unwrap();
+        assert_eq!(out.len(), file.len());
+        // The pixels in idat stay; the idat leftover, the unused mdat copy and EXIF go.
+        assert_eq!(count(&out, PIXELS), 1);
+        assert!(clean(&out) && !has(&out, b"MM\0\x2a"));
+        let at = out.windows(PIXELS.len()).position(|w| w == PIXELS).unwrap();
+        assert_eq!(
+            &out[at - 8..at - 4],
+            u32::try_from(8 + PIXELS.len() + 4).unwrap().to_be_bytes()
+        );
+        assert_eq!(&out[at - 4..at], b"idat");
+        assert_eq!(all("image/avif", &out), Ok(None));
+    }
+
+    /// The image items' extents of an AVIF, read with the module's own walkers.
+    fn image_extents(b: &[u8]) -> Vec<(usize, usize)> {
+        let top = boxes(b, 0, b.len()).unwrap();
+        let meta = top.iter().find(|x| &x.0 == b"meta").unwrap();
+        let kids = boxes(b, meta.1 + 4, meta.2).unwrap();
+        let find = |k: &[u8; 4]| kids.iter().find(|x| &x.0 == k).copied().unwrap();
+        let list = items(b, find(b"iinf")).unwrap();
+        let images: Vec<&Item> = list.iter().filter(|i| &i.kind == b"av01").collect();
+        assert!(!images.is_empty());
+        let idat = kids.iter().find(|x| &x.0 == b"idat").map(|x| x.1);
+        let (table, n, mut pos) = Locator::read(b, find(b"iloc"), idat).unwrap();
+        let mut left = 65_536;
+        let mut all = Vec::new();
+        for _ in 0..n {
+            let (_, r, next) = table.item(pos, &images, &mut left).unwrap();
+            all.extend(r);
+            pos = next;
+        }
+        all
+    }
+
+    #[test]
+    fn real_avif_keeps_its_image_bytes() {
+        for file in [AVIF, VARIANT_480, VARIANT_960] {
+            let ext = image_extents(file);
+            let Some(out) = all("image/avif", file).unwrap() else {
+                // Already clean (a browser re-encode carries no metadata).
+                assert!(!has(file, b"MM\0\x2a") && !has(file, b"II\x2a\0"));
+                continue;
+            };
+            assert_eq!(out.len(), file.len());
+            assert_eq!(image_extents(&out), ext, "item locations untouched");
+            for (at, len) in ext {
+                assert_eq!(
+                    out[at..at + len],
+                    file[at..at + len],
+                    "image bytes identical"
+                );
+            }
+            assert!(!has(&out, b"MM\0\x2a") && !has(&out, b"II\x2a\0") && !gps(&out));
+            assert!(!has(&out, b"xmpmeta"));
+            assert_eq!(all("image/avif", &out), Ok(None));
+        }
+    }
+
+    /// `PLUMBLOG_STRIP_FILES=image/avif:/a.avif,... cargo test -p plumblog-model
+    /// files_pass_all_mode -- --ignored --nocapture`: real encoder output (avifenc, phones) is
+    /// accepted, and an AVIF keeps its image bytes.
+    #[test]
+    #[ignore = "needs files"]
+    fn files_pass_all_mode() {
+        let list = std::env::var("PLUMBLOG_STRIP_FILES").unwrap();
+        for item in list.split(',') {
+            let (mime, path) = item.split_once(':').unwrap();
+            let b = std::fs::read(path).unwrap();
+            let out = all(mime, &b).unwrap_or_else(|e| panic!("{path}: {e:?}"));
+            if mime == "image/avif" {
+                let o = out.as_deref().unwrap_or(&b);
+                for (at, len) in image_extents(&b) {
+                    assert_eq!(o[at..at + len], b[at..at + len], "{path}");
+                }
+            }
+            let left = out
+                .as_deref()
+                .map(|o| has(o, b"MM\0\x2a") || has(o, b"II\x2a\0"));
+            println!("{path}: changed {}, EXIF left {left:?}", out.is_some());
+        }
+    }
+
     // ---- All formats ----
 
     #[test]
@@ -1141,6 +1628,24 @@ mod tests {
             ),
             ("image/avif", AVIF.to_vec()),
             ("image/avif", avif_xmp(b"<x/>")),
+            (
+                "image/avif",
+                avif_of(&Extra {
+                    top: vec![bx(*b"uuid", b"0123456789abcdef<x/>")],
+                    meta: vec![bx(*b"udta", b"Jane")],
+                    ipco: vec![bx(*b"udta", b"Jane")],
+                    gap: b"gap".to_vec(),
+                    ..Extra::default()
+                }),
+            ),
+            (
+                "image/avif",
+                avif_of(&Extra {
+                    method: 1,
+                    meta: vec![bx(*b"idat", b"AV1PIXELS!")],
+                    ..Extra::default()
+                }),
+            ),
             ("image/gif", gif_parts().0),
         ];
         for (mime, file) in &files {
