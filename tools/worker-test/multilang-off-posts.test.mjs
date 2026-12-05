@@ -105,6 +105,22 @@ describe("multilang off", () => {
     refusedSlug(await create({ slug: "cafe", lang: "fr", status: "published" }), 2);
   });
 
+  test("a slug is one address while off, whichever of two groups is saved first", async () => {
+    // A live de translation of group 1 at `rev` is not served at `/rev`, but would be if its
+    // group's main went: a main of another group may not take the slug after it.
+    const de = await create({ slug: "rev", lang: "sv", translation_of: 1, status: "published" });
+    assert.equal(de.status, 201, de.raw);
+    refusedSlug(await create({ slug: "rev", status: "published" }), de.json.id);
+    // Two translations of different groups.
+    refusedSlug(await create({ slug: "rev", lang: "fr", translation_of: 5, status: "published" }), de.json.id);
+    // The same group's other versions are no clash, and neither is a draft.
+    let r = await create({ slug: "rev", lang: "ko", translation_of: 1, status: "published" });
+    assert.equal(r.status, 201, r.raw);
+    r = await create({ slug: "rev", lang: "fr", translation_of: 5 });
+    assert.equal(r.status, 201, r.raw);
+    refusedSlug(await update(r.json.id, { status: "published" }), de.json.id);
+  });
+
   test("a new post going live at a router-owned slug is 400, whatever its language", async () => {
     const bad = { error: "input.invalid", field: "slug" };
     for (const body of [

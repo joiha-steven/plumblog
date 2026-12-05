@@ -162,8 +162,11 @@ const have = current.settings ?? current.values ?? current;
 
 // 1. Slugs that already exist (any status, trash included) and are not these posts.
 const existing = new Map(); // "lang/slug" -> { id, title, status }
+// The list is one row per translation group outside the trash: ask by language, so every version shows.
 for (const status of ["published", "draft", "scheduled", "trashed"]) {
-  for (const p of await pages(`/api/v1/posts?status=${status}`)) existing.set(`${p.lang}/${p.slug}`, { id: p.id, title: p.title, status });
+  for (const lang of new Set(posts.map((p) => p.lang))) {
+    for (const p of await pages(`/api/v1/posts?status=${status}&lang=${lang}`)) existing.set(`${p.lang}/${p.slug}`, { id: p.id, title: p.title, status });
+  }
 }
 const clashes = [];
 for (const p of posts) {

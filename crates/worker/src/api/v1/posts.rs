@@ -867,7 +867,6 @@ async fn create_lang(
             group: group.map_or(0, |g| g.0),
             kind: kind.as_str(),
             slug,
-            main: &rule.main,
         };
         refuse_slug_clash(ctx, probe).await?;
     }
@@ -904,7 +903,6 @@ async fn update_lang(
             group: old.translation_group.0,
             kind: kind.as_str(),
             slug,
-            main: &rule.main,
         };
         refuse_slug_clash(ctx, probe).await?;
     }

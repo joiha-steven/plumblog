@@ -82,10 +82,10 @@ test("a Cyrillic tag and a CJK post are served at their encoded URLs, an ASCII p
 });
 
 test("a second post with the same Unicode slug in the language is the slug conflict", async () => {
-  await create({ lang: "ja", slug: "\u{91cd}\u{8907}", title: "One" });
+  const one = await create({ lang: "ja", slug: "\u{91cd}\u{8907}", title: "One" });
   const r = await api("POST", "/posts", { lang: "ja", slug: "\u{91cd}\u{8907}", title: "Two", markdown: "x", status: "draft" });
   assert.equal(r.status, 409, r.raw);
-  assert.deepEqual(r.json, { error: "store.conflict", field: "slug" });
+  assert.deepEqual(r.json, { error: "store.conflict", field: "slug", post_id: one.id });
   const nfd = await api("POST", "/posts", { lang: "ja", slug: "e\u{301}", title: "NFD", markdown: "x", status: "draft" });
   assert.equal(nfd.status, 400, nfd.raw);
   assert.deepEqual(nfd.json, { error: "input.invalid", field: "slug" });

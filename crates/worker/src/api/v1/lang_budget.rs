@@ -16,6 +16,7 @@ use super::{DAY_MS, Principal, caller_key, daily_rows_setting, day_exempt};
 use crate::api::Ctx;
 use crate::d1::{DayUsage, FrozenDiff, LangCounters, SAVE_ROWS};
 use crate::pages::reader_db::{MULTILANG_KEY, SITE_LANG_KEY, SITE_LANGUAGES_KEY, parse_settings};
+use crate::pages::routes::RESERVED;
 use plumblog_model::api::Multilang;
 
 /// D1 rows that building one language's listing writes, from the counters of a language
@@ -391,7 +392,7 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         .cloned()
         .collect();
     if let Some((main, from_posts)) = slug_check(&langs, key, value) {
-        read += refuse_slug_clashes(ctx, &main, from_posts).await?;
+        read += refuse_slugs_off_cannot_serve(ctx, &main, from_posts).await?;
     }
     let ch = change(&langs, key, value);
     if ch.added.is_empty() && ch.removed.is_empty() {
@@ -646,6 +647,36 @@ async fn refuse_slug_clashes(ctx: &Ctx, lang: &str, from_posts: bool) -> Result<
     )
     .with_pairs("clashes", pairs)
     .with_clash_posts(posts))
+}
+
+/// [`refuse_slug_clashes`] and [`refuse_reserved_slugs`]: what turning off, or a new main
+/// language while off, may not leave behind. The rows read.
+async fn refuse_slugs_off_cannot_serve(ctx: &Ctx, main: &str, from_posts: bool) -> Result<u64> {
+    let read = refuse_slug_clashes(ctx, main, from_posts).await?;
+    Ok(read + refuse_reserved_slugs(ctx, main).await?)
+}
+
+/// Turning off, or a new main language while off: refuses while a live post or page outside
+/// `main` has a slug the router owns (`RESERVED`), which off would serve at `/<slug>` where the
+/// router answers first. 409 `settings.multilang_slug_clash` with that post's `post_id`. The
+/// rows read.
+async fn refuse_reserved_slugs(ctx: &Ctx, main: &str) -> Result<u64> {
+    let (found, read) = ctx.store.reserved_slug_post(main, RESERVED).await?;
+    let Some(id) = found else {
+        return Ok(read);
+    };
+    worker::console_log!(
+        "[{}] multilang off refused {}: post {id} outside {main} has a router-owned slug rows_read={read}",
+        ctx.request_id.as_str(),
+        ErrorCode::MultilangSlugClash.as_str()
+    );
+    Err(Error::new(
+        ErrorCode::MultilangSlugClash,
+        format!(
+            "post {id} has a slug the site uses for something else, so it would be unreachable"
+        ),
+    )
+    .with_number("post_id", id))
 }
 
 /// The refusal of a change whose rebuild reads or writes more than `limits` (`rows`,

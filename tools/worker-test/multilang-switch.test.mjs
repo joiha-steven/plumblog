@@ -157,6 +157,26 @@ test("turning off is refused while two posts listed in the main language share a
   assert.deepEqual(tables(), built, "nothing written");
 });
 
+test("turning off is refused while a live post outside the main language has a router-owned slug, naming it", async () => {
+  // The clashes above renamed away: only the reserved word is left to refuse.
+  w.exec("UPDATE posts SET slug = 'c1-vi' WHERE id = 9001; UPDATE posts SET slug = 'c3-fr' WHERE id = 9002");
+  const before = tables();
+  // by_lang allows vi `tag` at /vi/tag; off would serve it at /tag, where the router answers.
+  w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
+    VALUES (9003, 'post', 9003, 'vi', 'tag', 'published', 1, 1, 'Tag', 'x', '<p>x</p>', 1, 1)`);
+  const withTag = tables();
+  const r = await call("PUT", "multilang", "off");
+  assert.equal(r.status, 409, r.raw);
+  assert.equal(r.json.error, "settings.multilang_slug_clash");
+  assert.equal(r.json.post_id, 9003);
+  assert.equal(stored("multilang"), '"by_lang"');
+  assert.deepEqual(tables(), withTag, "nothing written");
+  // A draft or a trashed one is no loss.
+  w.exec("UPDATE posts SET status = 'draft' WHERE id = 9003");
+  w.exec("DELETE FROM posts WHERE id = 9003");
+  assert.deepEqual(tables(), before);
+});
+
 test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebuilt equal after edits, site_languages kept", async () => {
   w.exec("UPDATE posts SET slug = 'c1-vi' WHERE id = 9001; UPDATE posts SET slug = 'c3-fr' WHERE id = 9002");
   built = tables();

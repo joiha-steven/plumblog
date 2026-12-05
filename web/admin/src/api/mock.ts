@@ -621,14 +621,14 @@ export function mockApi(params: URLSearchParams): Api {
       }
       const limit = q.limit ?? PAGE;
       const passes = (p: Post) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)) && (q.q === undefined || matches(q.q, p));
-      // As the server: outside the trash one row per translation group, its version with the smallest id among those that pass and are not trashed; the trash lists every version.
-      const row = (p: Post) => passes(p) && (q.status === "trashed" || (p.status !== "trashed" && !store.some((x) => x.translation_group === p.translation_group && x.id < p.id && x.status !== "trashed" && passes(x))));
+      // As the server: one row per translation group, its version with the smallest id among those that pass and are not trashed, and one row for every trashed version.
+      const row = (p: Post) => passes(p) && (p.status === "trashed" || !store.some((x) => x.translation_group === p.translation_group && x.id < p.id && x.status !== "trashed" && passes(x)));
       const all = mode === "empty" ? [] : store.filter(row);
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
         const { tag_names: _t, word_goal: _g, markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
         // As the server: every version of the post's group.
-        const langs = store.filter((x) => x.translation_group === p.translation_group).map((x) => ({ id: x.id, lang: x.lang, status: x.status }));
+        const langs = store.filter((x) => x.translation_group === p.translation_group).sort((a, b) => (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : a.id - b.id)).map((x) => ({ id: x.id, lang: x.lang, status: x.status }));
         return { ...summary, langs };
       });
       const next = offset + limit < all.length ? btoa(String(offset + limit)) : null;
