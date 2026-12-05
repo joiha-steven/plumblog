@@ -85,7 +85,7 @@ The second was the starting tail. We forgot to leave one, and the first station 
 
 ## When it is done
 
-Close the book and press it under a board for a few hours. The covers will square themselves up to the text block, and the spine will lose the little ripples that sewing leaves behind. Open it at the middle. It will lie flat on the desk. Ines puts a pen in the gutter and watches it not roll away.
+Close the book and press it under a board for a few hours. The covers will square themselves up to the text block, and the spine will lose the little ripples that sewing leaves behind. Open it at the middle. It will lie flat on the desk. Leia puts a pen in the gutter and watches it not roll away.
 
 [^1]: The surviving Coptic codices include some of the earliest books we know of that have a spine and covers, and their sewing is what we copy here, in simplified form. Binders disagree about how many of the details we use were ever done in Egypt, and we are not experts on that.
 [^2]: Beeswax from a hardware store is fine, and so is a candle stub, though a candle can leave soot on the thread. We use a block of plain beeswax that cost less than a loaf of bread and has lasted three years.

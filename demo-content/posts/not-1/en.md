@@ -14,7 +14,7 @@ comments: true
 ---
 ## The number everyone copies
 
-Open ten stylesheets and nine of them say `line-height: 1.5`. Tomasz did exactly that on the first version of our site, and it stayed there for a year because nothing looked broken. Then Ines printed a page of the journal on the workshop printer, held it at arm's length and said the paragraphs looked like fences.
+Open ten stylesheets and nine of them say `line-height: 1.5`. Lando did exactly that on the first version of our site, and it stayed there for a year because nothing looked broken. Then Leia printed a page of the journal on the workshop printer, held it at arm's length and said the paragraphs looked like fences.
 
 The number is not wrong. It is just not an answer. It is the value that survives when nobody has measured anything, and it survives because it is hard to hate. The web content accessibility guidelines mention 1.5 as the line spacing a reader should be able to reach by overriding your styles, and a lot of people read that as a target.[^1] It is a floor for people who need help, not a recipe for your body text.
 
@@ -30,7 +30,7 @@ Two things change the answer. The first is the typeface. A face with a large x-h
 
 A long line gives the eye a long trip back to the margin. The longer the trip, the more help it needs to find the right line, and the help is vertical space. A short line, say 35 characters in a narrow column, needs very little. You can set it at 1.25 and nobody gets lost.
 
-We measured this on our own pages, which is a weak sample of exactly one site, so take it as a habit and not as research. A 45 character column read comfortably at 1.3. A 75 character column in the same face needed about 1.55 before Ines stopped losing her place. At 100 characters nothing we tried felt good, and the fix was to narrow the column.
+We measured this on our own pages, which is a weak sample of exactly one site, so take it as a habit and not as research. A 45 character column read comfortably at 1.3. A 75 character column in the same face needed about 1.55 before Leia stopped losing her place. At 100 characters nothing we tried felt good, and the fix was to narrow the column.
 
 The measure, the number of characters per line, is roughly the column width divided by the average character width. For many text faces that average is close to half an em, so:
 
@@ -70,6 +70,6 @@ We stopped using one value. The article column is about 34rem wide, which lands 
 
 Two small habits help more than any formula. Print a page and read it away from the screen, because paper at arm's length shows rhythm problems that a monitor hides. And never set line height in a fixed unit on a parent, because a child with a larger font inherits the computed value and the lines collide.
 
-Last week Ines taped three printouts to the wall at 1.3, 1.5 and 1.7 and put a sticky note on each with the number of characters per line. The one at 1.3 had a 44 on it, and it was the one she picked.
+Last week Leia taped three printouts to the wall at 1.3, 1.5 and 1.7 and put a sticky note on each with the number of characters per line. The one at 1.3 had a 44 on it, and it was the one she picked.
 
 [^1]: The relevant success criterion asks that nothing breaks when a user sets line spacing to at least 1.5 times the font size. It describes what must survive an override, not what a designer should choose.

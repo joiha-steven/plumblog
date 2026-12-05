@@ -10,7 +10,7 @@ kind: post
 cover: workshop-desk
 comments: true
 ---
-Ines escribe este diario en español, la lengua de su abuela, y lo hace sin traducir nada. Algunas entradas son cortas porque el día también lo fue.
+Leia escribe este diario en español, la lengua de su abuela, y lo hace sin traducir nada. Algunas entradas son cortas porque el día también lo fue.
 
 ## Cuatro entradas de febrero
 
@@ -20,13 +20,13 @@ Llegué a las ocho y el taller olía a cola de almidón de la semana pasada. Me 
 
 Hoy toca el encargo de los doce cuadernos para una escuela de cerámica. Tamaño A5, cosido copto, tapa de tela gris. Doce es un número cómodo, porque da para cortar una tela entera sin desperdiciar más de un palmo.
 
-![Un escritorio de madera con una plegadera de hueso, un carrete de hilo, un portátil y una taza](media:workshop-desk "Mi lado del escritorio. El portátil es de Tomasz y lleva una semana en mi mesa porque dice que aquí hay mejor luz.")
+![Un escritorio de madera con una plegadera de hueso, un carrete de hilo, un portátil y una taza](media:workshop-desk "Mi lado del escritorio. El portátil es de Lando y lleva una semana en mi mesa porque dice que aquí hay mejor luz.")
 
 ### Miércoles 4
 
 Se me rajó un lomo. Estaba tensando el hilo del sexto cuaderno y oí un chasquido seco. El papel de las guardas tenía la fibra en el sentido contrario al lomo, un error mío al cortar, porque olvidé marcar la dirección. Lo rehice entero. Dos horas perdidas y una hoja que guardo para recortes.
 
-Lo apunto aquí para no repetirlo. Marcar con lápiz una flecha en el borde de cada pliego antes de cortar, siempre. Ines de hace un año ya lo sabía, y aun así.
+Lo apunto aquí para no repetirlo. Marcar con lápiz una flecha en el borde de cada pliego antes de cortar, siempre. Leia de hace un año ya lo sabía, y aun así.
 
 > [!NOTE]
 > Una guarda cortada contra el sentido de la fibra se ondula con la humedad y arrastra el lomo. No se nota el día que se hace, se nota en abril.
@@ -43,7 +43,7 @@ Quedamos en que primero hago una maqueta de seis páginas para que vea cómo abr
 
 No debería trabajar en domingo, pero hoy lo hice por gusto. Pasé la tarde probando tres dobleces de papel de arroz que nadie me había pedido. Dos salieron mal. El tercero quedó casi perfecto, lo guardé en el cajón de las cosas que no sé para qué sirven.
 
-Por la noche, Tomasz me escribió para preguntar si había comido. Le contesté que sí, que dos mandarinas. Me mandó una foto de un plato de lentejas con la frase «esto es comer».
+Por la noche, Lando me escribió para preguntar si había comido. Le contesté que sí, que dos mandarinas. Me mandó una foto de un plato de lentejas con la frase «esto es comer».
 
 ## La lista que nunca termina
 

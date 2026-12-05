@@ -1,7 +1,7 @@
 ---
 slug: visite-des-fonctionnalites
 title: La visite des fonctionnalités, écrite comme un article ordinaire
-excerpt: Tomasz fait le tour de tout ce que ce blog sait faire avec du texte, en s'en servant dans un seul article. Titres, tableaux, notes latérales, maths, code, encadrés et une vidéo, avec un mot honnête sur ce qui reste bancal.
+excerpt: Lando fait le tour de tout ce que ce blog sait faire avec du texte, en s'en servant dans un seul article. Titres, tableaux, notes latérales, maths, code, encadrés et une vidéo, avec un mot honnête sur ce qui reste bancal.
 tags: [meta, software]
 status: published
 published_at: 2025-06-02T08:00:00Z
@@ -12,7 +12,7 @@ comments: true
 ---
 ## Pourquoi une visite
 
-Ines m'a demandé d'écrire l'article « comment ça marche » pour qu'elle arrête de l'expliquer au dîner. J'ai d'abord essayé une liste de fonctionnalités et je me suis ennuyé à la quatrième puce. Voici donc un article normal qui se trouve utiliser tous les outils de l'éditeur. Si quelque chose vous paraît bizarre plus bas, c'est une information utile, dites-le-nous dans les commentaires.
+Leia m'a demandé d'écrire l'article « comment ça marche » pour qu'elle arrête de l'expliquer au dîner. J'ai d'abord essayé une liste de fonctionnalités et je me suis ennuyé à la quatrième puce. Voici donc un article normal qui se trouve utiliser tous les outils de l'éditeur. Si quelque chose vous paraît bizarre plus bas, c'est une information utile, dites-le-nous dans les commentaires.
 
 Tout ici est du Markdown ordinaire avec quelques extensions. Il n'y a ni éditeur par blocs ni mise en page cachée. J'écris un fichier texte, le moteur en fait une page, et le thème décide de son apparence. Cette séparation est toute l'idée, et j'y reviendrai.
 
@@ -46,7 +46,7 @@ Une liste de tâches sert à ce qui reste à faire, et la nôtre est longue :
 
 - [x] Écrire le premier article
 - [x] Dessiner le bureau de l'atelier
-- [ ] Apprendre à Ines le raccourci de recherche
+- [ ] Apprendre à Leia le raccourci de recherche
 - [ ] Comprendre pourquoi la bouilloire claque
 
 ## Citations, emphase et un tableau
@@ -142,10 +142,10 @@ La recherche porte sur le texte entier. Elle regarde les titres et les corps d'a
 
 ## Ce qui reste bancal
 
-J'ai promis d'être honnête. Un tableau ou un bloc de code plus large que l'écran défile sur le côté dans sa propre boîte, ce qui marche sans être joli. Les commentaires forment une liste plate, sans réponse à un commentaire pour l'instant. Et l'éditeur vous demande d'écrire le Markdown vous-même, ce que j'aime et qu'Ines supporte.
+J'ai promis d'être honnête. Un tableau ou un bloc de code plus large que l'écran défile sur le côté dans sa propre boîte, ce qui marche sans être joli. Les commentaires forment une liste plate, sans réponse à un commentaire pour l'instant. Et l'éditeur vous demande d'écrire le Markdown vous-même, ce que j'aime et qu'Leia supporte.
 
 Rien de cela n'est caché. Si cela vous gêne, dites-le sous l'article, et je m'y pencherai la prochaine fois que la bouilloire sera sur le feu.
 
 [^1]: Sur un écran étroit, la note latérale passe sous le paragraphe auquel elle appartient, donc rien n'est perdu, seulement déplacé.
-[^2]: Ines en compte neuf dans son essai le plus long. Elle dit que c'est une idée de trop, et elle a probablement raison.
+[^2]: Leia en compte neuf dans son essai le plus long. Elle dit que c'est une idée de trop, et elle a probablement raison.
 [^3]: Cela coûte un peu de temps de serveur à la première visite. Ensuite la page terminée vient d'un cache, ce qui explique que nous ayons cessé de nous en soucier.
