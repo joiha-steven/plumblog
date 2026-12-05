@@ -5,6 +5,7 @@
 main { --row-gap: 2.1em; } /* space between post rows */
 .site-name { font: 400 var(--fs)/1 var(--mono); letter-spacing: -.01em; }
 .meta, .related-list time, .pager span { font: var(--t-xs)/1.5 var(--mono); letter-spacing: 0; }
+.meta { --sep: 1.7em; }
 .meta > * + *::before { content: "/"; opacity: .55; }
 
 /* Post */

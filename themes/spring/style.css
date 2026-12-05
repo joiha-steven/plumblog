@@ -84,7 +84,7 @@ img { max-width: 100%; height: auto; }
 /* Metadata: quiet, normal case, tabular digits; items separated by a middle dot. */
 /* The separator hangs in the gap before its item and is clipped at the line's start, so a line
    that wraps begins with its item (the clip leaves room for focus rings). */
-.meta { --sep: 1.7em; margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; clip-path: inset(-5px -3px); }
+.meta { --sep: 1.3em; margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; clip-path: inset(-5px -3px); }
 .meta > * { position: relative; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only; after the meta rule above, which would make it relative */
 .meta.series, .comment .meta { --sep: 0px; }
