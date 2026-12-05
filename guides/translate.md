@@ -28,10 +28,10 @@ blog guide write
 Errors: `translation_of` "no such post" means a wrong id; a 409 on `lang` means the group
 already has that language: `PATCH` that post instead of creating another.
 
-While `multilang` is `"off"` the site is in `site_lang` only: another `lang` is 409
-`post.multilang_off` (turned on in Settings > General). Each group is at `/<slug>` of its
-`site_lang` post, else its original (own `lang` kept); `/<lang>/<slug>` 301s there, no switcher,
-badge or hreflang. Going live at another listed post's slug: 409 `store.conflict`, `post_id`.
+Any `lang` is accepted while `multilang` is `"off"` too. A translation keeps its own slug (the
+same slug in two languages never clashes). Going live as a group's own post at a `/<slug>`
+another listed post has: 409 `store.conflict` at `slug`, with that post's `post_id`. A 409 at
+`lang` also carries the `post_id` of the group's version in that language.
 
 ## Updating a translation
 

@@ -616,7 +616,9 @@ export function mockApi(params: URLSearchParams): Api {
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
         const { tag_names: _t, word_goal: _g, markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
-        return summary;
+        // As the server: every version of the post's group.
+        const langs = store.filter((x) => x.translation_group === p.translation_group).map((x) => ({ id: x.id, lang: x.lang, status: x.status }));
+        return { ...summary, langs };
       });
       const next = offset + limit < all.length ? btoa(String(offset + limit)) : null;
       // As the server: first page only, by kind and lang, whatever the status filter.

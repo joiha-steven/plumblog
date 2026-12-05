@@ -40,20 +40,8 @@ impl State {
         let mut rows: Vec<&Post> = self
             .posts
             .values()
-            .filter(|p| q.kind.is_none_or(|k| p.kind == k))
-            .filter(|p| q.status.is_none_or(|s| p.status == s))
-            .filter(|p| q.lang.as_ref().is_none_or(|l| &p.lang == l))
-            .filter(|p| q.author.is_none_or(|a| p.author_id == a))
-            .filter(|p| q.tag.is_none_or(|t| p.tag_ids.contains(&t)))
-            .filter(|p| q.series.is_none_or(|x| p.series_id == Some(x)))
-            .filter(|p| q.pinned.is_none_or(|b| p.pinned == b))
-            .filter(|p| {
-                q.text.as_ref().is_none_or(|t| {
-                    self.fts
-                        .get(&p.id)
-                        .is_some_and(|(title, body)| search::matches(t, title, body))
-                })
-            })
+            .filter(|p| self.passes(q, p))
+            .filter(|p| !q.groups || p.status == PostStatus::Trashed || !self.earlier_sibling(q, p))
             .filter(|p| q.order != PostOrder::PublishedDesc || p.published_at.is_some())
             .filter(|p| {
                 q.after.is_none_or(|c| {
@@ -73,6 +61,33 @@ impl State {
             .take(probe_len(q.limit))
             .map(PostSummary::from)
             .collect())
+    }
+
+    /// The filters of `q` a row must pass (not the order, cursor or grouping).
+    fn passes(&self, q: &PostQuery, p: &Post) -> bool {
+        q.kind.is_none_or(|k| p.kind == k)
+            && q.status.is_none_or(|s| p.status == s)
+            && q.lang.as_ref().is_none_or(|l| &p.lang == l)
+            && q.author.is_none_or(|a| p.author_id == a)
+            && q.tag.is_none_or(|t| p.tag_ids.contains(&t))
+            && q.series.is_none_or(|x| p.series_id == Some(x))
+            && q.pinned.is_none_or(|b| p.pinned == b)
+            && q.text.as_ref().is_none_or(|t| {
+                self.fts
+                    .get(&p.id)
+                    .is_some_and(|(title, body)| search::matches(t, title, body))
+            })
+    }
+
+    /// Whether a version of `p`'s group with a smaller id passes `q` and is live: then it is
+    /// the group's row, not `p` ([`PostQuery::groups`]).
+    fn earlier_sibling(&self, q: &PostQuery, p: &Post) -> bool {
+        self.posts.values().any(|x| {
+            x.translation_group == p.translation_group
+                && x.id < p.id
+                && x.status != PostStatus::Trashed
+                && self.passes(q, x)
+        })
     }
 
     pub(super) fn search_native(&self, lang: &str, query: &str, limit: u32) -> Vec<PostSummary> {

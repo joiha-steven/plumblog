@@ -54,9 +54,12 @@ test("create, get, list (paged), update, trash: every answer matches its shape",
   assert.deepEqual(made.warnings, ["markdown.math_invalid"], "a non-empty warnings list is checked too");
   for (const slug of ["shape-b", "shape-c"]) shaped("post", await api("POST", "/api/v1/posts", { lang: "en", slug, title: slug, markdown: "x" }), 201);
 
-  const got = shaped("post", await api("GET", `/api/v1/posts/${made.id}`), 200);
+  const got = shaped("post_read", await api("GET", `/api/v1/posts/${made.id}`), 200);
   // The fixtures stand in for these answers: same keys, same order.
-  assert.deepEqual(Object.keys(got), Object.keys(fixtures[0]));
+  // GET also names the group's versions (`translations`, shape `post_read`), which the
+  // admin's single-post fixtures do not carry yet.
+  assert.deepEqual(Object.keys(got).filter((k) => k !== "translations"), Object.keys(fixtures[0]));
+  assert.ok(got.translations.length >= 1 && got.translations.some((t) => t.id === got.id));
 
   const seen = [];
   let cursor = null;

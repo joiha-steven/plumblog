@@ -4,7 +4,7 @@ use plumblog_model::{
     Error, ErrorCode, MediaId, PostId, Result, RevisionId, SeriesId, TagId, UserId,
 };
 use plumblog_store::{
-    Post, PostCounts, PostCursor, PostKind, PostOrder, PostQuery, PostStatus, PostStore,
+    GroupLang, Post, PostCounts, PostCursor, PostKind, PostOrder, PostQuery, PostStatus, PostStore,
     PostSummary, Revision, SavePost, Saved, search,
 };
 use worker::wasm_bindgen::JsValue;
@@ -215,50 +215,87 @@ fn listing_sql(q: &PostQuery) -> Result<(&'static str, String, Vec<JsValue>)> {
     Ok((from, tail, params))
 }
 
-/// `WHERE`, `ORDER BY` and parameters of a listing. Only fixed fragments go into the SQL;
-/// every value is a parameter.
-fn listing_shape(q: &PostQuery) -> Result<(&'static str, String, Vec<Bind>)> {
-    let mut wh: Vec<&str> = Vec::new();
+/// The filters of a listing on the rows aliased `a` (`p`: the rows listed; `x`: the group's
+/// other versions, see [`PostQuery::groups`]), as SQL fragments and their parameters. Search
+/// text is not here: the listed rows start from the FTS hits, a sibling probes them by id.
+fn filters(q: &PostQuery, a: &str) -> (Vec<String>, Vec<Bind>) {
+    let mut wh: Vec<String> = Vec::new();
     let mut params: Vec<Bind> = Vec::new();
     if let Some(k) = q.kind {
-        wh.push("p.kind = ?");
+        wh.push(format!("{a}.kind = ?"));
         params.push(Bind::Text(k.as_str().into()));
     }
     if let Some(s) = q.status {
-        wh.push("p.status = ?");
+        wh.push(format!("{a}.status = ?"));
         params.push(Bind::Text(s.as_str().into()));
     }
     if let Some(l) = &q.lang {
-        wh.push("p.lang = ?");
+        wh.push(format!("{a}.lang = ?"));
         params.push(Bind::Text(l.clone()));
     }
-    if let Some(a) = q.author {
-        wh.push("p.author_id = ?");
-        params.push(Bind::Int(a.0));
+    if let Some(au) = q.author {
+        wh.push(format!("{a}.author_id = ?"));
+        params.push(Bind::Int(au.0));
     }
     if let Some(t) = q.tag {
-        wh.push("EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ?)");
+        wh.push(format!(
+            "EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = {a}.id AND pt.tag_id = ?)"
+        ));
         params.push(Bind::Int(t.0));
     }
     if let Some(x) = q.series {
-        wh.push("p.series_id = ?");
+        wh.push(format!("{a}.series_id = ?"));
         params.push(Bind::Int(x.0));
     }
     if let Some(b) = q.pinned {
-        wh.push("p.pinned = ?");
+        wh.push(format!("{a}.pinned = ?"));
         params.push(Bind::Flag(b));
     }
-    if let Some(t) = &q.text {
+    (wh, params)
+}
+
+/// `WHERE`, `ORDER BY` and parameters of a listing. Only fixed fragments go into the SQL;
+/// every value is a parameter.
+fn listing_shape(q: &PostQuery) -> Result<(&'static str, String, Vec<Bind>)> {
+    let (own, mut params) = filters(q, "p");
+    let mut wh: Vec<String> = own;
+    let fts = match &q.text {
         // User text never reaches MATCH raw: to_fts_query keeps only quoted word prefixes.
         // list_posts answers text without a word itself, so None here is a caller's bug.
-        let fts = search::to_fts_query(t)
-            .ok_or_else(|| invalid("search text without a word reached the listing SQL"))?;
-        wh.push(LIST_TEXT);
-        params.push(Bind::Text(fts));
+        Some(t) => Some(
+            search::to_fts_query(t)
+                .ok_or_else(|| invalid("search text without a word reached the listing SQL"))?,
+        ),
+        None => None,
+    };
+    if let Some(f) = &fts {
+        wh.push(LIST_TEXT.to_owned());
+        params.push(Bind::Text(f.clone()));
+    }
+    if q.groups {
+        // A trashed row stands for itself; a live one only when no live version with a smaller
+        // id passes the same filters (`posts_group_lang`: one entry per language).
+        let (mut x_wh, x_params) = filters(q, "x");
+        x_wh.push("x.translation_group = p.translation_group".to_owned());
+        x_wh.push("x.id < p.id".to_owned());
+        if q.status.is_none() {
+            x_wh.push("x.status <> 'trashed'".to_owned());
+        }
+        let mut probe_params = x_params;
+        if let Some(f) = &fts {
+            x_wh.push("x.id IN (SELECT rowid FROM posts_fts WHERE posts_fts MATCH ?)".to_owned());
+            probe_params.push(Bind::Text(f.clone()));
+        }
+        wh.push(format!(
+            "(p.status = 'trashed' OR NOT EXISTS (SELECT 1 FROM posts x INDEXED BY \
+             posts_group_lang WHERE {}))",
+            x_wh.join(" AND ")
+        ));
+        params.extend(probe_params);
     }
     let order = match q.order {
         PostOrder::PublishedDesc => {
-            wh.push("p.published_at IS NOT NULL");
+            wh.push("p.published_at IS NOT NULL".to_owned());
             "p.published_at DESC, p.id DESC"
         }
         PostOrder::UpdatedDesc => "p.updated_at DESC, p.id DESC",
@@ -268,22 +305,23 @@ fn listing_shape(q: &PostQuery) -> Result<(&'static str, String, Vec<Bind>)> {
     if let Some(PostCursor { key, id }) = q.after {
         match (q.order, key) {
             (PostOrder::PublishedDesc, Some(k)) => {
-                wh.push("(p.published_at, p.id) < (?, ?)");
+                wh.push("(p.published_at, p.id) < (?, ?)".to_owned());
                 params.extend([Bind::Bound(k), Bind::Bound(id.0)]);
             }
             (PostOrder::UpdatedDesc, Some(k)) => {
-                wh.push("(p.updated_at, p.id) < (?, ?)");
+                wh.push("(p.updated_at, p.id) < (?, ?)".to_owned());
                 params.extend([Bind::Bound(k), Bind::Bound(id.0)]);
             }
             (PostOrder::SeriesAsc, Some(k)) => {
                 wh.push(
                     "(p.series_position IS NULL OR p.series_position > ? \
-                     OR (p.series_position = ? AND p.id > ?))",
+                     OR (p.series_position = ? AND p.id > ?))"
+                        .to_owned(),
                 );
                 params.extend([Bind::Bound(k), Bind::Bound(k), Bind::Bound(id.0)]);
             }
             (PostOrder::SeriesAsc, None) => {
-                wh.push("(p.series_position IS NULL AND p.id > ?)");
+                wh.push("(p.series_position IS NULL AND p.id > ?)".to_owned());
                 params.push(Bind::Bound(id.0));
             }
             (order, None) => {
@@ -702,6 +740,36 @@ impl PostStore for D1Store {
         self.rows(s).await?.iter_mut().map(read_summary).collect()
     }
 
+    // 1 query: every version of the groups, by `posts_group_lang` (one entry per language).
+    async fn list_group_langs(&self, groups: &[PostId]) -> Result<Vec<GroupLang>> {
+        if groups.is_empty() {
+            return Ok(Vec::new());
+        }
+        let marks = vec!["?"; groups.len()].join(", ");
+        let params: Vec<JsValue> = groups.iter().map(|g| bound(g.0)).collect();
+        let s = self.stmt(
+            "list_group_langs",
+            &format!(
+                "SELECT p.translation_group, p.id, p.lang, p.status FROM posts p INDEXED BY \
+                 posts_group_lang WHERE p.translation_group IN ({marks}) \
+                 ORDER BY p.translation_group, p.lang"
+            ),
+            &params,
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                Ok(GroupLang {
+                    group: PostId(r.int()?),
+                    id: PostId(r.int()?),
+                    lang: r.text()?,
+                    status: r.code("post status", PostStatus::parse)?,
+                })
+            })
+            .collect()
+    }
+
     // 1 query (home, archives, tag/author/series pages, feeds, admin list).
     // 0 queries for search text without a word (it matches nothing, like the reader's search).
     async fn list_posts(&self, query: &PostQuery) -> Result<Vec<PostSummary>> {
@@ -726,6 +794,7 @@ impl PostStore for D1Store {
         &self,
         kind: Option<PostKind>,
         lang: Option<&str>,
+        groups: bool,
     ) -> Result<PostCounts> {
         let mut once = Vec::new();
         if let Some(k) = kind {
@@ -734,11 +803,19 @@ impl PostStore for D1Store {
         if let Some(l) = lang {
             once.push(text(l));
         }
-        // The same filter binds once per status.
-        let params: Vec<JsValue> = (0..4).flat_map(|_| once.iter().cloned()).collect();
+        // The same filter binds once per status, and again for each group probe.
+        let per = if groups { 2 } else { 1 };
+        let params: Vec<JsValue> = (0..4)
+            .flat_map(|st| {
+                let n = if groups && st < 3 { per } else { 1 };
+                (0..n)
+                    .flat_map(|_| once.iter().cloned())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         let s = self.stmt(
             "count_posts_by_status",
-            &super::reader_sql::post_counts(kind.is_some(), lang.is_some()),
+            &super::reader_sql::post_counts(kind.is_some(), lang.is_some(), groups),
             &params,
         )?;
         let mut r = self
@@ -1014,6 +1091,85 @@ mod plans {
                 "{name}: no scan of posts:\n{all}"
             );
         }
+    }
+
+    /// The admin list with `groups`: a row's earlier versions are probed through
+    /// `posts_group_lang` (one entry per language), with and without search text, and the
+    /// grouping adds no scan of `posts` or sort.
+    #[test]
+    fn grouped_list_probes_siblings_by_group_lang() {
+        let c = db();
+        for text in [None, Some("dalat")] {
+            let mut q = PostQuery::new(PostOrder::UpdatedDesc, 21);
+            q.groups = true;
+            q.kind = Some(PostKind::Post);
+            q.text = text.map(str::to_owned);
+            let (sql, _) = sql_of(&q);
+            let all = plan(&c, &sql).join("\n");
+            q.groups = false;
+            let plain = plan(&c, &sql_of(&q).0).join("\n");
+            assert_eq!(
+                all.contains("TEMP B-TREE"),
+                plain.contains("TEMP B-TREE"),
+                "{text:?}: grouping adds no sort:\n{all}\nagainst\n{plain}"
+            );
+            assert!(
+                all.contains("posts_group_lang (translation_group=?"),
+                "{text:?}: siblings by their group:\n{all}"
+            );
+            assert!(
+                !all.contains("SCAN x"),
+                "{text:?}: no scan of the sibling probe:\n{all}"
+            );
+        }
+    }
+
+    /// A page of the admin list on 6,000 posts (3,000 groups in two languages) costs a small
+    /// extra for `groups`: one `posts_group_lang` probe per row the query reads. A list with
+    /// only a `kind` filter reads and sorts every post of the kind today (no index for it), the
+    /// admin's usual status filter does not; measured here: 21 rows, plain 270,473 steps,
+    /// grouped 285,474 (+5.5%), the page after a cursor 147,459.
+    #[test]
+    fn grouped_list_page_costs_a_bounded_extra() {
+        let c = db();
+        c.execute_batch(
+            "DELETE FROM posts; \
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000) \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+               author_id, title, markdown, html, created_at, updated_at) \
+             SELECT i, 'post', (i + 1) / 2, CASE i % 2 WHEN 1 THEN 'en' ELSE 'vi' END, 'p' || i, \
+               'published', i, 1, 't', 'm', 'h', i, i FROM n;",
+        )
+        .unwrap();
+        let steps = |q: &PostQuery| {
+            let (sql, args) = sql_of(q);
+            let mut st = c.prepare(&sql).unwrap();
+            let mut rows = st.query(params_from_iter(args)).unwrap();
+            let mut n = 0;
+            while rows.next().unwrap().is_some() {
+                n += 1;
+            }
+            drop(rows);
+            (n, st.get_status(rusqlite::StatementStatus::VmStep))
+        };
+        let mut q = PostQuery::new(PostOrder::UpdatedDesc, 21);
+        q.kind = Some(PostKind::Post);
+        let (rows, plain) = steps(&q);
+        q.groups = true;
+        let (grouped_rows, grouped) = steps(&q);
+        println!(
+            "page of {rows} rows: plain {plain} steps, grouped {grouped_rows} rows {grouped} steps"
+        );
+        assert_eq!((rows, grouped_rows), (21, 21));
+        assert!(grouped * 10 < plain * 12, "{grouped} steps against {plain}");
+        // A later page costs no more than the first.
+        q.after = Some(PostCursor {
+            key: Some(2_000),
+            id: PostId(2_000),
+        });
+        let (_, deep) = steps(&q);
+        println!("deep page grouped {deep} steps");
+        assert!(deep < plain, "{deep} steps against {plain}");
     }
 
     /// A search on a 15,000-post site (14,700 published), in SQLite VM steps (they follow D1's

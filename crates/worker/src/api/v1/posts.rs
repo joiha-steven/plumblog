@@ -115,35 +115,17 @@ async fn lang_rule(ctx: &Ctx) -> Result<LangRule> {
     })
 }
 
-fn multilang_off(sent: &str, main: &str) -> Error {
-    Error::new(
-        ErrorCode::PostMultilangOff,
-        format!("lang {sent:?}: multilingual is off, the site is in {main:?} only"),
-    )
-    .at("lang")
-}
-
 impl LangRule {
     /// The language a new post (or translation) is saved in: `sent`, else the main language.
-    /// While off only the main language.
-    fn for_create(&self, sent: Option<&str>) -> Result<String> {
-        match sent {
-            None => Ok(self.main.clone()),
-            Some(l) if self.off && l != self.main => Err(multilang_off(l, &self.main)),
-            Some(l) => Ok(l.to_owned()),
-        }
+    /// Any language is allowed while off too: a translation lives at `/<lang>/<slug>` and only
+    /// a group's own post is served at `/<slug>` (see `refuse_slug_clash`).
+    fn for_create(&self, sent: Option<&str>) -> String {
+        sent.map_or_else(|| self.main.clone(), str::to_owned)
     }
 
-    /// The language an update saves: `sent`, else the stored one. While off a post keeps its
-    /// stored language (its article stays right) or moves to the main one, never to another.
-    fn for_update(&self, sent: Option<&str>, stored: &str) -> Result<String> {
-        match sent {
-            None => Ok(stored.to_owned()),
-            Some(l) if self.off && l != stored && l != self.main => {
-                Err(multilang_off(l, &self.main))
-            }
-            Some(l) => Ok(l.to_owned()),
-        }
+    /// The language an update saves: `sent`, else the stored one.
+    fn for_update(sent: Option<&str>, stored: &str) -> String {
+        sent.unwrap_or(stored).to_owned()
     }
 }
 
@@ -325,6 +307,16 @@ fn post_json_with(
     warnings: &[&str],
     unsized_media: &[i64],
 ) -> String {
+    object(&post_fields(p, tag_names, warnings, unsized_media))
+}
+
+/// The fields of [`post_json_with`], for a reader that adds its own.
+fn post_fields(
+    p: &Post,
+    tag_names: &[String],
+    warnings: &[&str],
+    unsized_media: &[i64],
+) -> Vec<(&'static str, Out)> {
     let mut out = summary_fields(&PostSummary::from(p));
     out.push((
         "tag_names",
@@ -369,7 +361,7 @@ fn post_json_with(
         )
     };
     out.push(("notices", Out::Raw(format!("[{notices}]"))));
-    object(&out)
+    out
 }
 
 /// The answer to a save: the post, its render warnings and its notices; a real write logs
@@ -519,6 +511,8 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
         .ok_or_else(|| invalid("limit", "1-100"))?;
     // One more row than asked says whether another page exists without an empty last page.
     let mut q = PostQuery::new(order, limit + 1);
+    // One row per translation group (the trash one per version): `langs` names the rest.
+    q.groups = true;
     q.kind = kind(input)?;
     q.status = input
         .str("status")
@@ -545,7 +539,7 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let counts = if q.after.is_none() {
         let c = ctx
             .store
-            .count_posts_by_status(q.kind, q.lang.as_deref())
+            .count_posts_by_status(q.kind, q.lang.as_deref(), true)
             .await?;
         Out::Raw(object(&[
             ("draft", Out::Int(c.draft)),
@@ -564,7 +558,35 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
         Some(last) if more => Out::Str(encode_cursor(order, order.cursor(last))),
         _ => Out::Null,
     };
-    let items: Vec<String> = rows.iter().map(|p| object(&summary_fields(p))).collect();
+    let mut groups: Vec<PostId> = rows.iter().map(|p| p.translation_group).collect();
+    groups.sort_unstable();
+    groups.dedup();
+    let versions = ctx.store.list_group_langs(&groups).await?;
+    let items: Vec<String> = rows
+        .iter()
+        .map(|p| {
+            let mut fields = summary_fields(p);
+            fields.push((
+                "langs",
+                Out::Raw(format!(
+                    "[{}]",
+                    versions
+                        .iter()
+                        .filter(|v| v.group == p.translation_group)
+                        .map(|v| {
+                            object(&[
+                                ("id", Out::Int(v.id.0)),
+                                ("lang", Out::Str(v.lang.clone())),
+                                ("status", Out::Str(v.status.as_str().to_owned())),
+                            ])
+                        })
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )),
+            ));
+            object(&fields)
+        })
+        .collect();
     Ok(Reply::json(
         200,
         object(&[
@@ -584,7 +606,31 @@ pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
         .get_post_with_tag_names(PostId(input.id()))
         .await?;
     decide_on_read(ctx, &mut post).await;
-    Ok(answer_again(ctx, 200, (&post, &names), &[]).await)
+    // Every version of the post's group, itself included, any status: the editor's language
+    // switch and the list of what is missing. 1 query by `posts_group_lang`.
+    let versions = ctx.store.list_translations(post.translation_group).await?;
+    let unsized_media = missing_sizes(ctx, &post).await;
+    let mut fields = post_fields(&post, &names, &[], &unsized_media);
+    fields.push((
+        "translations",
+        Out::Raw(format!(
+            "[{}]",
+            versions
+                .iter()
+                .map(|v| {
+                    object(&[
+                        ("id", Out::Int(v.id.0)),
+                        ("lang", Out::Str(v.lang.clone())),
+                        ("title", Out::Str(v.title.clone())),
+                        ("status", Out::Str(v.status.as_str().to_owned())),
+                        ("slug", Out::Str(v.slug.clone())),
+                    ])
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        )),
+    ));
+    Ok(Reply::json(200, object(&fields)))
 }
 
 /// Decides an undecided excerpt for the answer and stores it if the row is still the one read.
@@ -682,6 +728,7 @@ fn render(markdown: &str) -> plumblog_markdown::Rendered {
 /// read, `None` for a create) and the save.
 async fn save(ctx: &Ctx, post: SavePost, before: Option<&Post>) -> Result<Saved> {
     let (lang_v, slug_v, id) = (post.lang.clone(), post.slug.clone(), post.id);
+    let group_v = post.translation_group;
     let refs = (post.series_id, post.cover_media_id, post.tag_ids.clone());
     let deliveries = save_deliveries(ctx, &post, before).await?;
     match ctx.store.save_post_queued(post, &deliveries).await {
@@ -692,12 +739,27 @@ async fn save(ctx: &Ctx, post: SavePost, before: Option<&Post>) -> Result<Saved>
             })
         }
         Err(e) if e.code == ErrorCode::Conflict => {
+            // The unique pair that failed: `lang` + `slug` (another post has this address) or
+            // the group's `lang` (it already has a version in this language). Either way the
+            // client learns which post is in the way.
             let other = ctx.store.find_post(&lang_v, &slug_v).await.ok().flatten();
-            let field = match other {
-                Some(o) if Some(o.id) != id => "slug",
-                _ => "lang",
+            if let Some(o) = other.filter(|o| Some(o.id) != id) {
+                return Err(e.at("slug").with_number("post_id", o.id.0));
+            }
+            let group = group_v.or_else(|| before.map(|b| b.translation_group));
+            let taken = match group {
+                Some(g) => ctx.store.list_translations(g).await.ok().and_then(|v| {
+                    v.into_iter()
+                        .find(|t| t.lang == lang_v && Some(t.id) != id)
+                        .map(|t| t.id.0)
+                }),
+                None => None,
             };
-            Err(e.at(field))
+            let e = e.at("lang");
+            Err(match taken {
+                Some(n) => e.with_number("post_id", n),
+                None => e,
+            })
         }
         r => r,
     }
@@ -796,7 +858,7 @@ async fn create_lang(
     group: Option<PostId>,
 ) -> Result<String> {
     let rule = lang_rule(ctx).await?;
-    let lang = rule.for_create(input.str("lang"))?;
+    let lang = rule.for_create(input.str("lang"));
     let slug = input.str("slug").unwrap_or_default();
     not_reserved(ctx, &lang, slug).await?;
     if rule.off && goes_live(status) {
@@ -833,7 +895,7 @@ async fn update_lang(
         return Ok(old.lang.clone());
     }
     let rule = lang_rule(ctx).await?;
-    let lang = rule.for_update(input.str("lang"), &old.lang)?;
+    let lang = LangRule::for_update(input.str("lang"), &old.lang);
     if rule.off && moves {
         // Off serves a stored post of any language at `/<slug>` (a new one is in the main
         // language, where `not_reserved` already refuses these). Every live one, not only its
@@ -1363,37 +1425,17 @@ mod tests {
         }
     }
 
-    /// While off a new post or translation is in the main language: without `lang` it takes
-    /// it, any other is refused. `by_lang` takes any language, as before.
+    /// Any language is allowed while off, as under `by_lang`: without `lang` a new post takes
+    /// the main one, an update keeps the stored one.
     #[test]
-    fn create_lang_while_off_is_the_main_language() {
-        let off = rule(true);
-        assert_eq!(off.for_create(None).unwrap(), "en");
-        assert_eq!(off.for_create(Some("en")).unwrap(), "en");
-        let e = off.for_create(Some("vi")).unwrap_err();
-        assert_eq!(
-            (e.code, e.field.as_deref()),
-            (ErrorCode::PostMultilangOff, Some("lang"))
-        );
-        let on = rule(false);
-        assert_eq!(on.for_create(Some("vi")).unwrap(), "vi");
-        assert_eq!(on.for_create(None).unwrap(), "en");
-    }
-
-    /// While off a post keeps its stored language (absent or the same value) or moves to the
-    /// main one; a move to any other is refused. `by_lang` moves anywhere.
-    #[test]
-    fn update_lang_while_off_keeps_or_moves_to_main() {
-        let off = rule(true);
-        assert_eq!(off.for_update(None, "vi").unwrap(), "vi");
-        assert_eq!(off.for_update(Some("vi"), "vi").unwrap(), "vi");
-        assert_eq!(off.for_update(Some("en"), "vi").unwrap(), "en");
-        let e = off.for_update(Some("fr"), "vi").unwrap_err();
-        assert_eq!(e.code, ErrorCode::PostMultilangOff);
-        assert!(off.for_update(Some("vi"), "en").is_err());
-        let on = rule(false);
-        assert_eq!(on.for_update(Some("fr"), "vi").unwrap(), "fr");
-        assert_eq!(on.for_update(None, "vi").unwrap(), "vi");
+    fn lang_is_free_while_off() {
+        for off in [true, false] {
+            let r = rule(off);
+            assert_eq!(r.for_create(None), "en");
+            assert_eq!(r.for_create(Some("vi")), "vi");
+            assert_eq!(LangRule::for_update(None, "vi"), "vi");
+            assert_eq!(LangRule::for_update(Some("fr"), "vi"), "fr");
+        }
     }
 
     /// While off a live post of any language is at `/<slug>`: every router-owned word is

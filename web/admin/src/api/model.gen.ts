@@ -255,12 +255,30 @@ export interface PostSaved extends PostSummary {
   warnings: RenderWarning[];
   notices: Notice[];
 }
+export interface PostRow extends PostSummary {
+  langs: PostLang[];
+}
+export interface PostLang {
+  id: number;
+  lang: string;
+  status: PostStatus;
+}
+export interface PostRead extends Post {
+  translations: PostTranslation[];
+}
+export interface PostTranslation {
+  id: number;
+  lang: string;
+  title: string;
+  status: PostStatus;
+  slug: string;
+}
 export interface Notice {
   code: NoticeCode;
   ids: number[];
 }
 export interface PostPage {
-  posts: PostSummary[];
+  posts: PostRow[];
   next_cursor: string | null;
   counts: PostCounts | null;
 }
@@ -727,12 +745,83 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "warnings": "code:RENDER_WARNINGS[]",
     "notices": "shape:notice[]",
   },
+  "post_row": {
+    "id": "integer",
+    "kind": "code:POST_KINDS",
+    "translation_group": "integer",
+    "lang": "string",
+    "slug": "string",
+    "status": "code:POST_STATUSES",
+    "trashed_from": "code:POST_STATUSES|null",
+    "published_at": "integer|null",
+    "author_id": "integer",
+    "title": "string",
+    "excerpt": "string",
+    "excerpt_auto": "boolean",
+    "word_count": "integer",
+    "reading_minutes": "integer",
+    "pinned": "boolean",
+    "comments_enabled": "boolean",
+    "cover_media_id": "integer|null",
+    "series_id": "integer|null",
+    "series_position": "integer|null",
+    "created_at": "integer",
+    "updated_at": "integer",
+    "version": "integer",
+    "tags": "integer[]",
+    "langs": "shape:post_lang[]",
+  },
+  "post_lang": {
+    "id": "integer",
+    "lang": "string",
+    "status": "code:POST_STATUSES",
+  },
+  "post_read": {
+    "id": "integer",
+    "kind": "code:POST_KINDS",
+    "translation_group": "integer",
+    "lang": "string",
+    "slug": "string",
+    "status": "code:POST_STATUSES",
+    "trashed_from": "code:POST_STATUSES|null",
+    "published_at": "integer|null",
+    "author_id": "integer",
+    "title": "string",
+    "excerpt": "string",
+    "excerpt_auto": "boolean",
+    "word_count": "integer",
+    "reading_minutes": "integer",
+    "pinned": "boolean",
+    "comments_enabled": "boolean",
+    "cover_media_id": "integer|null",
+    "series_id": "integer|null",
+    "series_position": "integer|null",
+    "created_at": "integer",
+    "updated_at": "integer",
+    "version": "integer",
+    "tags": "integer[]",
+    "tag_names": "string[]",
+    "word_goal": "integer|null",
+    "markdown": "string",
+    "html": "string",
+    "media_ids": "integer[]",
+    "warnings": "code:RENDER_WARNINGS[]",
+    "notices": "shape:notice[]",
+    "translations": "shape:post_translation[]",
+  },
+  "post_translation": {
+    "id": "integer",
+    "lang": "string",
+    "title": "string",
+    "status": "code:POST_STATUSES",
+    "slug": "string",
+  },
   "notice": {
     "code": "code:NOTICE_CODES",
     "ids": "integer[]",
   },
   "post_page": {
-    "posts": "shape:post_summary[]",
+    "posts": "shape:post_row[]",
     "next_cursor": "string|null",
     "counts": "shape:post_counts|null",
   },

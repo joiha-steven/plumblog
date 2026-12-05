@@ -1,10 +1,11 @@
 // Writing posts while multilang is off (docs/decisions/2026-12-01-multilang-switch.md, "Off:
-// writing posts"; crates/worker/src/api/v1/posts.rs `LangRule`, `refuse_slug_clash`), over
-// HTTP and MCP against the real Worker. Off: a new post or translation is in the main language
-// (`site_lang`, en here), without `lang` it takes it, any other is 409 `post.multilang_off`; a
-// stored post keeps its language or moves to en only; a post going live at a `/<slug>` another
-// listed post or page has is 409 `store.conflict` at `slug` with that post's `post_id`.
-// by_lang: every one of those is allowed, as before.
+// writing posts", and 2026-12-05-off-translations; crates/worker/src/api/v1/posts.rs
+// `refuse_slug_clash`), over HTTP and MCP against the real Worker. Off: any `lang` is allowed (a
+// new post, a translation, a move), without `lang` a new post takes the main one (`site_lang`,
+// en here); a translation lives at `/<lang>/<slug>` and never clashes, while a post that is its
+// group's own at `/<slug>` going live where another listed post or page is is 409
+// `store.conflict` at `slug` with that post's `post_id`; a second version of a group in one
+// language is 409 at `lang` with the version's `post_id`.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
@@ -74,13 +75,42 @@ describe("multilang off", () => {
     assert.equal(r.json.lang, "en");
   });
 
-  test("a create or a translation in another language is refused, writing nothing", async () => {
-    const before = posts();
-    refusedLang(await create({ slug: "xin-chao", lang: "vi" }));
-    refusedLang(await create({ slug: "bonjour", lang: "fr", translation_of: 1 }));
-    assert.equal(posts(), before);
-    const r = await create({ slug: "in-en", lang: "en" });
+  test("any language is allowed: an own post in vi, a translation in fr", async () => {
+    let r = await create({ slug: "xin-chao", lang: "vi", status: "published" });
     assert.equal(r.status, 201, r.raw);
+    assert.equal(r.json.lang, "vi");
+    r = await create({ slug: "bonjour", lang: "fr", translation_of: 1, status: "published" });
+    assert.equal(r.status, 201, r.raw);
+    assert.equal(r.json.translation_group, 1);
+  });
+
+  test("the same slug in two languages of one group never clashes with a post at /<slug>", async () => {
+    // vi `cafe` (2) is off's post at `/cafe`. A de translation of group 1 under that slug lives
+    // at `/vi/cafe` and is not served at the root: created, published, renamed, all allowed.
+    let r = await create({ slug: "cafe", lang: "de", translation_of: 1, status: "published" });
+    assert.equal(r.status, 201, r.raw);
+    const id = r.json.id;
+    r = await update(id, { slug: "cafe-de" });
+    assert.equal(r.status, 200, r.raw);
+    r = await update(id, { slug: "cafe" });
+    assert.equal(r.status, 200, r.raw);
+    // An own post of another group at that slug is the clash.
+    refusedSlug(await create({ slug: "cafe", lang: "fr", status: "published" }), 2);
+  });
+
+  test("a second version of a group in one language is 409 at lang, naming the version", async () => {
+    const before = posts();
+    let r = await create({ slug: "bonjour-2", lang: "fr", translation_of: 1 });
+    assert.equal(r.status, 409, r.raw);
+    const fr = w.query("SELECT id FROM posts WHERE translation_group = 1 AND lang = 'fr'")[0].id;
+    assert.deepEqual(r.json, { error: "store.conflict", field: "lang", post_id: fr });
+    assert.equal(posts(), before);
+    // The same through an update that moves a version onto a taken language.
+    const d = await create({ slug: "bonjour-3", lang: "it", translation_of: 1 });
+    assert.equal(d.status, 201, d.raw);
+    r = await update(d.json.id, { lang: "fr" });
+    assert.equal(r.status, 409, r.raw);
+    assert.deepEqual(r.json, { error: "store.conflict", field: "lang", post_id: fr });
   });
 
   test("a read token is refused before any language rule", async () => {
@@ -89,15 +119,18 @@ describe("multilang off", () => {
     assert.equal(r.json.error, "auth.forbidden");
   });
 
-  test("a stored post keeps its language; it moves to the main language only", async () => {
+  test("a stored post keeps its language and may move to any other", async () => {
     let r = await update(2, { title: "Ca phe sua" });
     assert.equal(r.status, 200, r.raw);
     assert.equal(r.json.lang, "vi");
     r = await update(2, { lang: "vi", title: "Ca phe da" });
     assert.equal(r.status, 200, r.raw);
-    const before = posts();
-    refusedLang(await update(2, { lang: "fr" }));
-    assert.equal(posts(), before);
+    // Alone in its group and still the one at `/cafe`: no clash, so it may move.
+    r = await update(2, { lang: "fr" });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.json.lang, "fr");
+    r = await update(2, { lang: "vi" });
+    assert.equal(r.status, 200, r.raw);
   });
 
   test("publishing at a slug a listed post of another language holds is refused, naming it", async () => {
@@ -179,13 +212,13 @@ describe("mcp while off", () => {
   }
   const tool = (name, args) => rpc("tools/call", { name, arguments: args });
 
-  test("post_create without lang makes an en post; with vi it is refused", async () => {
+  test("post_create without lang makes an en post; with vi it makes a vi one", async () => {
     const ok = await tool("post_create", { slug: "by-mcp", title: "By MCP", markdown: "Words." });
     assert.equal(ok.isError, false, JSON.stringify(ok));
     assert.equal(ok.structuredContent.lang, "en");
-    const bad = await tool("post_create", { lang: "vi", slug: "boi-mcp", title: "MCP", markdown: "Words." });
-    assert.equal(bad.isError, true);
-    assert.deepEqual(bad.structuredContent, { error: "post.multilang_off", field: "lang" });
+    const vi = await tool("post_create", { lang: "vi", slug: "boi-mcp", title: "MCP", markdown: "Words." });
+    assert.equal(vi.isError, false, JSON.stringify(vi));
+    assert.equal(vi.structuredContent.lang, "vi");
   });
 
   test("the tool list says lang is optional and the main language while off", async () => {
@@ -193,7 +226,7 @@ describe("mcp while off", () => {
     const create = tools.find((t) => t.name === "post_create");
     assert.ok(!create.inputSchema.required.includes("lang"));
     assert.match(create.description, /`multilang` is off/);
-    assert.match(tools.find((t) => t.name === "post_update").description, /`post\.multilang_off`/);
+    assert.match(tools.find((t) => t.name === "post_update").description, /`multilang` is off/);
   });
 });
 
@@ -201,15 +234,58 @@ describe("by_lang keeps today's rules", () => {
   before(() => setMode("by_lang"));
 
   test("any language, translations and a slug another language holds are allowed", async () => {
-    let r = await create({ slug: "xin-chao", lang: "vi", status: "published" });
+    let r = await create({ slug: "xin-chao-2", lang: "vi", status: "published" });
     assert.equal(r.status, 201, r.raw);
-    r = await create({ slug: "bonjour", lang: "fr", translation_of: 1, status: "published" });
+    r = await create({ slug: "bonjour-4", lang: "es", translation_of: 1, status: "published" });
     assert.equal(r.status, 201, r.raw);
     // vi `cafe` lives at /vi/cafe: an en `cafe` is at /cafe.
     r = await create({ slug: "cafe", lang: "en", status: "published" });
     assert.equal(r.status, 201, r.raw);
-    r = await update(2, { lang: "fr" });
+    r = await update(8, { lang: "pt" });
     assert.equal(r.status, 200, r.raw);
-    assert.equal(r.json.lang, "fr");
+    assert.equal(r.json.lang, "pt");
+  });
+});
+
+describe("the post list and read name the other languages", () => {
+  before(() => setMode("off"));
+  const get = (path) => api("GET", path);
+
+  test("GET a post lists every version of its group, itself included", async () => {
+    const r = await get("/posts/3");
+    assert.equal(r.status, 200, r.raw);
+    assert.deepEqual(
+      r.json.translations.map((t) => [t.id, t.lang, t.status, t.slug, t.title]),
+      w.query("SELECT id, lang, status, slug, title FROM posts WHERE translation_group = 3 ORDER BY lang, id").map((t) => [t.id, t.lang, t.status, t.slug, t.title]),
+    );
+    assert.ok(r.json.translations.length >= 2, r.raw);
+  });
+
+  test("the list has one row per group outside the trash, with langs, and counts groups", async () => {
+    const r = await get("/posts?limit=100&order=published");
+    assert.equal(r.status, 200, r.raw);
+    const groups = r.json.posts.map((p) => p.translation_group);
+    assert.equal(new Set(groups).size, groups.length, "one row per group");
+    const row = r.json.posts.find((p) => p.translation_group === 3);
+    assert.deepEqual(
+      row.langs.map((l) => [l.id, l.lang, l.status]),
+      w.query("SELECT id, lang, status FROM posts WHERE translation_group = 3 ORDER BY lang").map((l) => [l.id, l.lang, l.status]),
+    );
+    const live = w.query("SELECT COUNT(DISTINCT translation_group) AS n FROM posts WHERE status = 'published'")[0].n;
+    assert.equal(r.json.counts.published, live);
+  });
+
+  test("the trash lists and counts every version", async () => {
+    const v = w.query("SELECT id FROM posts WHERE translation_group = 3 ORDER BY id");
+    for (const { id } of v) {
+      const t = await api("POST", `/posts/${id}/trash`);
+      assert.equal(t.status, 200, t.raw);
+    }
+    const r = await get("/posts?status=trashed&limit=100");
+    assert.deepEqual(
+      r.json.posts.filter((p) => p.translation_group === 3).map((p) => p.id).sort((a, b) => a - b),
+      v.map((x) => x.id),
+    );
+    assert.equal(r.json.counts.trashed, w.query("SELECT COUNT(*) AS n FROM posts WHERE status = 'trashed'")[0].n);
   });
 });
