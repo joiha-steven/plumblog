@@ -31,6 +31,7 @@ mod build {
     pub const AREA_PREFIXES: &[(&str, &str)] = &[
         ("admin.editor.", "editor"),
         ("admin.tags.", "tags"),
+        ("admin.langs.", "langs"),
         ("admin.syslog.", "syslog"),
         ("admin.stats.", "stats"),
         ("admin.webhooks.", "webhooks"),
@@ -54,6 +55,7 @@ mod build {
     /// The area files, each written for every language (empty ones too: an import never 404s).
     pub const ADMIN_AREAS: &[&str] = &[
         "editor",
+        "langs",
         "syslog",
         "stats",
         "webhooks",

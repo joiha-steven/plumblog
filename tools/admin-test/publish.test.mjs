@@ -54,8 +54,9 @@ const out = await build({
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+// The panel loads its own text area beside its chunk; here it is already in `en`.
 await m.loadExtra(); // the toast with its Undo button lives in the lazy part
-m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en });
+m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
 
 // A Map behind the slice of IndexedDB drafts.ts uses (as in sync.test.mjs).
 const rows = new Map();
@@ -140,7 +141,7 @@ function setup(api, p, text = ["Hello", "Body"]) {
   document.body.replaceChildren();
   const key = p ? `1:post-${p.id}` : `1:new-${new URLSearchParams(location.search).get("draft")}`;
   const { st } = m.startState(key, undefined, p);
-  const e = { text, chosen: [], applied: 0, relabeled: 0, lived: [], busy: [], online: true, sync: undefined };
+  const e = { text, followed: [], chosen: [], applied: 0, relabeled: 0, lived: [], busy: [], online: true, sync: undefined };
   const pub = m.newPub(p);
   const gear = document.createElement("button");
   gear.setAttribute("data-panel-btn", "");
@@ -163,6 +164,7 @@ function setup(api, p, text = ["Hello", "Body"]) {
     autoExcerpt: () => "",
     canUpload: true,
     saved: () => undefined,
+    follow: (l) => e.followed.push(l),
     sync: () => e.sync,
     offline: () => !e.online,
     busy: (on) => e.busy.push(on),
@@ -880,6 +882,41 @@ test("a trashed post: the panel has no Trash; Restore calls the restore route an
   assert.equal(toastText(), tx("admin.editor.pub.restored"));
 });
 
+test("a trashed post's Restore refused over the address says why instead of \"try again\"", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    for (const [error, text, linked] of [
+      [{ code: "store.conflict", status: 409, field: "slug", post_id: 9 }, "admin.langs.restore_taken", "/admin/posts/9"],
+      [{ code: "store.conflict", status: 409, field: "slug" }, "admin.langs.restore_taken", undefined],
+      [{ code: "input.invalid", status: 400, field: "slug" }, "admin.langs.restore_reserved", undefined],
+    ]) {
+      document.querySelector(".toast")?.remove();
+      const api = fakeApi({ call: () => ({ ok: false, error }) });
+      const e = setup(api, post(7, { status: "trashed", version: 3 }));
+      e.trashed = true;
+      await m.restore(e.host);
+      assert.equal(toastText()?.includes(tx(text)), true, `says ${text}`);
+      assert.equal(toastText()?.includes(tx("admin.editor.pub.failed")), false);
+      assert.equal(document.querySelector(".toast a")?.getAttribute("href"), linked);
+      if (linked) assert.equal(document.querySelector(".toast a").textContent, tx("admin.langs.restore_open"));
+      assert.deepEqual(e.lived, [], "nothing adopted");
+    }
+    // The chunk's text cannot load: the generic line, not silence.
+    m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en }, async () => {
+      throw new Error("offline");
+    });
+    document.querySelector(".toast")?.remove();
+    const e = setup(fakeApi({ call: () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "slug", post_id: 9 } }) }), post(7, { status: "trashed", version: 3 }));
+    e.trashed = true;
+    await m.restore(e.host);
+    assert.equal(toastText(), tx("admin.editor.pub.failed"), "the generic line");
+    m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
+  } finally {
+    console.error = quiet;
+  }
+});
+
 // ---- tag names on the post's chips (editor/fields.ts): a failed lookup never loops or hides a chip ----
 
 /** The Tags field drawn for a post with `tags`, over an Api whose tag lookups answer `byId`. */
@@ -1026,6 +1063,17 @@ test("cover load: D1's daily limit says when it resets, not a cover code", async
   assert.equal(box.querySelector("#pf-cover-err").textContent, limitLine(resets));
 });
 
+// The panel's languages load after its first draw; one that finds nothing new must not redraw, or the writer's focus jumps while typing.
+test("the panel keeps focus in a field when its languages load returns nothing new", async () => {
+  const e = setup(fakeApi(), post(7));
+  e.host.site = Promise.resolve(undefined);
+  m.openPanel(e.host);
+  const slug = document.querySelector("[data-slug]");
+  slug.focus();
+  await quiet(80);
+  assert.ok(document.activeElement === slug && document.querySelector("[data-slug]") === slug, "same field, still focused");
+});
+
 // The schedule picker names the clock its time is on: the blog's, the device's, or says the browser lacks the blog's.
 test("the picker names the zone: blog time, device time, or a zone this browser lacks", () => {
   const line = (zone) => {
@@ -1060,4 +1108,31 @@ test("a scheduled time is read in the blog's zone and the confirmation names it"
   assert.match(text, /Ho Chi Minh \(UTC\+7\)/);
   assert.equal(m.atMs("2099-12-31T14:05"), Date.UTC(2099, 11, 31, 7, 5));
   m.setSiteZone(undefined);
+});
+
+// The language change is an update like a publish step: the sync's waiting save goes on the version it answers with.
+test("changing the language while an autosave waits: no conflict, nothing lost, the next save is on the new version", async () => {
+  const api = fakeApi();
+  const e = setup(api, post(7, { version: 3 }));
+  e.text = ["Hello", "Typed while the language changes"];
+  e.sync.changed(); // an autosave is now waiting (5 ms in this setup)
+  const r = await m.setLang(e.host, "fr");
+  assert.equal(r.post?.lang, "fr");
+  await until(() => updates(api).length === 2);
+  const [lang, save] = updates(api);
+  assert.deepEqual(lang.slice(1), [7, { expected_version: 3, lang: "fr" }], "the change goes first, on the version the editor holds");
+  assert.equal(save[2].expected_version, 4, "the typed text goes on the version the change answered with");
+  assert.equal(save[2].markdown, "Typed while the language changes", "nothing typed is lost");
+  assert.equal(e.chosen.length, 0, "no edited-elsewhere choice");
+  assert.equal(toastText(), undefined, "no error");
+  assert.deepEqual(e.followed, ["fr"], "the editor follows the new language");
+});
+
+test("a language another version already has is refused with that version named, and nothing else is sent", async () => {
+  const api = fakeApi({ update: () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "lang", post_id: 5 } }) });
+  const e = setup(api, post(7));
+  const r = await m.setLang(e.host, "en");
+  assert.deepEqual(r, { taken: 5 });
+  assert.equal(toastText(), undefined, "the panel says it, not a toast");
+  assert.deepEqual(e.followed, []);
 });

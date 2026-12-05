@@ -294,6 +294,58 @@ test("Trashed rows have Restore; one click sends one request, removes the row an
   assert.ok(el.textContent.includes("admin.list.empty_status"), "the last restore leaves the empty state");
 });
 
+test("a Restore refused over the address says why, with a link to the post that has it; a reserved address says so", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    for (const [error, text, linked] of [
+      [{ code: "store.conflict", status: 409, field: "slug", post_id: 9 }, "admin.langs.restore_taken", "/admin/posts/9"],
+      [{ code: "store.conflict", status: 409, field: "slug" }, "admin.langs.restore_taken", undefined],
+      [{ code: "input.invalid", status: 400, field: "slug" }, "admin.langs.restore_reserved", undefined],
+    ]) {
+      document.querySelector(".toast")?.remove();
+      const api = trashApi([post(1, "trashed")], async () => ({ ok: false, error }));
+      const el = mount(api, { url: "/admin/?status=trashed" });
+      await wait();
+      restoreButtons(el)[0].click();
+      await wait();
+      await wait();
+      const toast = document.querySelector(".toast");
+      assert.equal(toast?.textContent.includes(text), true, `says ${text}`);
+      assert.equal(toast?.textContent.includes("admin.editor.pub.failed"), false, "not the generic retry line");
+      assert.equal(toast?.querySelector("a")?.getAttribute("href"), linked, "the link opens the post that has the address");
+      if (linked) assert.equal(toast.querySelector("a").textContent, "admin.langs.restore_open", "the link says where it goes");
+      assert.deepEqual(titles(el), ["Post 1"], "the row stays");
+      assert.equal(restoreButtons(el)[0].disabled, false);
+    }
+  } finally {
+    console.error = quiet;
+  }
+});
+
+test("a Restore refused over the address still says something when the language chunk's text cannot load", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  const keep = (l) => lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: {}, fallback: {} }, l);
+  try {
+    keep(async () => {
+      throw new Error("offline");
+    });
+    document.querySelector(".toast")?.remove();
+    const api = trashApi([post(1, "trashed")], async () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "slug", post_id: 9 } }));
+    const el = mount(api, { url: "/admin/?status=trashed" });
+    await wait();
+    restoreButtons(el)[0].click();
+    await wait();
+    await wait();
+    assert.equal(document.querySelector(".toast")?.textContent.includes("admin.editor.pub.failed"), true, "the generic line");
+    assert.equal(restoreButtons(el)[0].disabled, false);
+  } finally {
+    keep(async () => ({ messages: {}, fallback: {} }));
+    console.error = quiet;
+  }
+});
+
 test("a failed Restore keeps the row, enables the button again and says so", async () => {
   document.querySelector(".toast")?.remove();
   const errors = [];
@@ -355,6 +407,46 @@ test("?tag= narrows the list, shows a chip at the end of the row, and its remove
   assert.ok(el.querySelector(".filters").classList.contains("rail-only"));
 });
 
+
+// --- one row per translation group, with language chips ---
+
+const grouped = (id, langs, o = {}) => ({ ...post(id), lang: langs[0][0], langs: langs.map(([lang, status], i) => ({ id: id + i, lang, status })), ...o });
+
+test("a row is a group: its chips link to each version, name the status, and sit beside the row link", async () => {
+  const el = mount(fakeApi([page([grouped(10, [["vi", "published"], ["en", "draft"], ["fr", "scheduled"]])])]));
+  await wait();
+  const grp = el.querySelector(".row-grp");
+  assert.ok(grp, "the row is a group wrapper");
+  assert.ok(!grp.querySelector(".row a"), "no link inside the row link");
+  const chips = [...grp.querySelectorAll(".row-lc .lc")];
+  assert.deepEqual(chips.map((c) => c.getAttribute("lang")), ["vi", "en", "fr"]);
+  assert.deepEqual(chips.map((c) => c.getAttribute("href")), ["/admin/posts/10", "/admin/posts/11", "/admin/posts/12"]);
+  assert.ok(chips[0].classList.contains("own") && !chips[1].classList.contains("own"), "the shown version is highlighted");
+  assert.deepEqual(chips.map((c) => c.querySelector(".vdot")?.className.replace("vdot ", "") ?? "none"), ["none", "draft", "scheduled"], "a dot only for what is not live");
+  assert.ok(chips[1].querySelector(".sr").textContent.includes("admin.langs.chip"), "the status is also text");
+  assert.equal(grp.querySelector(".row-lc").getAttribute("role"), "group");
+});
+
+test("past four languages the rest sit behind +N, a list of links", async () => {
+  const langs = ["vi", "en", "fr", "de", "ja", "pt-br", "zh-hant"].map((l) => [l, "draft"]);
+  const el = mount(fakeApi([page([grouped(20, langs)])]));
+  await wait();
+  const lc = el.querySelector(".row-lc");
+  assert.deepEqual([...lc.querySelectorAll("a.lc")].map((c) => c.getAttribute("lang")), ["vi", "en", "fr", "de"]);
+  const more = lc.querySelector("button.lc.more");
+  assert.equal(more.textContent, "admin.langs.n", "the count is a locale key with {n}");
+  more.click();
+  const items = [...document.querySelectorAll(".pop a.lc-item")];
+  assert.deepEqual(items.map((a) => a.getAttribute("href")), ["/admin/posts/24", "/admin/posts/25", "/admin/posts/26"]);
+});
+
+test("a row without langs still shows its own language as a chip", async () => {
+  const el = mount(fakeApi([page([post(30)])]));
+  await wait();
+  const chips = [...el.querySelectorAll(".row-lc .lc")];
+  assert.equal(chips.length, 1);
+  assert.equal(chips[0].textContent.startsWith("en"), true);
+});
 
 // Search: the header field, kept in ?q=, sent as `q` with the other filters.
 const field = () => document.getElementById("list-q");
@@ -661,7 +753,7 @@ test("a search says how many posts match in a polite live region; none is only h
 
 test("phones: a search key opens the field across the header; Escape closes it and focus returns", async () => {
   const before = globalThis.matchMedia;
-  globalThis.matchMedia = () => ({ matches: true });
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
   try {
     const api = fakeApi(() => page([post(1)]));
     history.replaceState(null, "", "/admin/");

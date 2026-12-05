@@ -15,7 +15,7 @@ import type { Api, ApiError } from "../api/client";
 import type { Post, PostUpdateInput } from "../api/model.gen";
 import { h } from "../dom";
 import { icon } from "../icons";
-import { lang, num, t } from "../i18n";
+import { lang, loadArea, num, t } from "../i18n";
 import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, toast } from "../ui";
 import { countWords } from "./commands";
@@ -23,6 +23,7 @@ import type { EdState } from "./drafts";
 import { type FieldsUi, fieldSections, newFieldsUi } from "./fields";
 import { fieldSaveError, slugTakenLink } from "./fields-logic";
 import { type Fields, NO_FIELDS, type Text, fieldsInput, sameText, textOf } from "./meta";
+import type { SiteInfo } from "../langs";
 import { type Pub, created, fromPost, label, localValue } from "./pub";
 import { type Sync, accept, slugify } from "./sync";
 import { activeZone, atMs, hasSiteZone, lostZone, zoneCity, zoneLabel } from "../zone-clock";
@@ -35,6 +36,8 @@ export interface PubUi {
   opener?: HTMLElement | undefined;
   /** Redraws the panel body, if it is open. */
   draw?: (() => void) | undefined;
+  /** The post that already has the language chosen in the panel (0: the server did not say which). */
+  langTaken?: number | undefined;
   /** A problem the panel shows (a taken slug). */
   slugError?: string | undefined;
   /** The post that has the taken address, when the server says (a link beside the message). */
@@ -60,8 +63,13 @@ export interface PubHost {
   pub: Pub;
   st: EdState;
   lang: string;
+  /** The post's language changed: the chip, the preview, the addresses and the text's `lang` follow. */
+  follow(lang: string): void;
   /** Whether each language has its own pages (`multilang` is `by_lang`); off, a post lives at `/<slug>`. */
   multi(): boolean;
+  /** The blog's languages, read once at boot, and the post as the editor loaded it (its `translations`). */
+  site: Promise<SiteInfo | undefined> | undefined;
+  post: Post | undefined;
   ui: PubUi;
   /** The editor's text and post fields. */
   text(): Text;
@@ -215,6 +223,10 @@ async function send(host: PubHost, sync: Sync | undefined, action: string, build
         openPanel(host);
         return undefined;
       }
+      if (r.error.field === "lang" && r.error.code === "store.conflict") {
+        host.ui.langTaken = typeof r.error.post_id === "number" ? r.error.post_id : 0;
+        return undefined;
+      }
       if (r.error.field === "published_at") {
         // The time passed (or went missing) between the check here and the server's.
         console.warn(`admin editor: the server refused published_at: ${r.error.code}`);
@@ -229,6 +241,20 @@ async function send(host: PubHost, sync: Sync | undefined, action: string, build
   } finally {
     lock(host, false);
   }
+}
+
+/**
+ * Changes the post's language like a publish step: after the sync has sent what waits, on the
+ * version it holds, so a save of the text never meets a stale version. `taken`: another version of
+ * the group already has that language (the post that does, 0 when unknown).
+ */
+export async function setLang(host: PubHost, lang: string): Promise<{ post?: Post; taken?: number }> {
+  host.ui.langTaken = undefined;
+  const p = await commit(host, "language", () => ({ expected_version: host.st.version ?? 0, lang }));
+  if (!p) return host.ui.langTaken === undefined ? {} : { taken: host.ui.langTaken };
+  adopt(host, p);
+  host.follow(p.lang);
+  return { post: p };
 }
 
 /** The server's answer is now what the editor shows. */
@@ -390,7 +416,16 @@ export async function restore(host: PubHost): Promise<void> {
   lock(host, true);
   const r = await host.api.call<Post>("POST", `/api/v1/posts/${pub.id}/restore`);
   lock(host, false);
-  if (!r.ok) return oops(r.error, "restoring from the trash");
+  if (!r.ok) {
+    // A refused address (off mode) says so plainly: the editor is read-only while trashed, so "choose another" is no help.
+    if (r.error.field === "slug") {
+      console.error(`admin editor: restoring from the trash refused over the address: ${r.error.code} (${r.error.status})`);
+      // If the chunk or its text cannot load (offline, a redeploy), the generic line shows instead.
+      const why = await Promise.all([import("../langs"), loadArea("langs")]).then(([m]) => m.restoreRefusal(r.error), () => undefined);
+      return toast(why?.text ?? t("admin.editor.pub.failed"), 8000, why?.link);
+    }
+    return oops(r.error, "restoring from the trash");
+  }
   const p = r.value;
   // Restore changes only the status (version + 1): a text based on the trashed copy is based on
   // this one. One based on an older copy keeps its version, so its first save asks (409).
@@ -537,6 +572,9 @@ export function togglePanel(host: PubHost): void {
   } else openPanel(host);
 }
 
+/** The language and translation sections, loaded the first time the panel opens (the editor's first paint does not need them). */
+let langMod: typeof import("./lang") | undefined;
+
 function draw(host: PubHost): void {
   const { pub, ui, st } = host;
   const panel = ui.panel;
@@ -630,6 +668,15 @@ function draw(host: PubHost): void {
     const b = h("button", { class: "btn quiet danger flush", type: "button", "data-act": key, disabled: !!ui.busy, onclick: () => ask(b, q, hint, text, (key) => void f(host, key)) }, btn);
     return h("div", {}, b);
   };
+  const langSlot = h("div", { class: "lang-slot" });
+  const fillLang = (m: typeof import("./lang")): void =>
+    langSlot.replaceChildren(...m.langSections({ api: host.api, id: pub.id, lang: host.lang, multi: host.multi, offline: host.offline, status: pub.status, site: host.site, post: host.post, text: host.text, setLang: (l) => setLang(host, l), follow: host.follow }, ui, () => draw(host)));
+  if (langMod) fillLang(langMod);
+  else
+    void Promise.all([import("./lang"), loadArea("langs")]).then(([m]) => {
+      langMod = m;
+      fillLang(m);
+    });
   panel.replaceChildren(
     h("div", { class: "panel-head" }, h("h2", { id: "pub-panel-title" }, t("admin.editor.pub.settings")), h("button", { class: "ib", type: "button", "aria-label": t("admin.editor.pub.close"), onclick: () => togglePanel(host) }, icon("close"))),
     h(
@@ -656,6 +703,8 @@ function draw(host: PubHost): void {
         canUpload: host.canUpload,
         offline: host.offline,
       }),
+      // After the fields: the chunk arrives later, so what it adds must not push the sections the writer already sees.
+      langSlot,
       h(
         "div",
         { class: "psec" },
