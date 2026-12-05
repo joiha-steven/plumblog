@@ -158,7 +158,7 @@ const idOf = (d) => d?.id ?? d?.post?.id ?? d?.tag?.id ?? d?.series?.id ?? d?.me
 // ---- preflight: nothing is written until every check passes and --yes is given ---------
 await must("token check (GET /api/v1/me)", api("GET", "/api/v1/me"));
 const current = await must("settings", api("GET", "/api/v1/settings"));
-const have = current.values ?? current;
+const have = current.settings ?? current.values ?? current;
 
 // 1. Slugs that already exist (any status, trash included) and are not these posts.
 const existing = new Map(); // "lang/slug" -> { id, title, status }
