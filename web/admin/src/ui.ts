@@ -148,6 +148,7 @@ export function closePop(refocus = true): void {
   const { el, anchor, onClose } = pop;
   pop = undefined;
   el.remove();
+  anchor.hidden = false;
   anchor.setAttribute("aria-expanded", "false");
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", onKey, true);

@@ -58,7 +58,7 @@ test("a question stands in place of the row's buttons, in the page: no popover, 
   const p = page();
   const q = question();
   openPop(p.del, q.body, "Delete this?");
-  assert.equal(document.querySelector(".pop"), null, "not a popover over its neighbours");
+  assert.equal(document.querySelector(".pop") === null, true, "not a popover over its neighbours");
   assert.equal(q.body.parentElement === p.row, true, "inside the row");
   assert.equal(shut(p.row.querySelector(".row-act")), true, "the buttons it replaces are hidden while it is open");
   assert.equal(shut(p.above) || shut(p.below), false);
@@ -113,14 +113,14 @@ test("no global Enter key: Enter in the page or in a field outside the block doe
   closePop();
 });
 
-test("a lone button is replaced by the question, placed just before it", () => {
+test("a lone button hides itself and the question follows its row", () => {
   const p = page({ group: false });
   const q = question();
   openPop(p.del, q.body, "Delete this?");
-  assert.equal(shut(p.del), true);
-  assert.equal(q.body.nextElementSibling === p.del, true, "right before the button it stands in for");
+  assert.equal(p.del.hidden, true);
+  assert.equal(q.body.previousElementSibling === p.row, true, "right after the row it is about");
   q.cancel.click();
-  assert.equal(shut(p.del), false);
+  assert.equal(p.del.hidden, false);
   assert.equal(document.activeElement === p.del, true);
 });
 

@@ -22,7 +22,12 @@ export function inline(anchor: HTMLElement, content: HTMLElement, label: string,
   content.className += " inline";
   content.setAttribute("role", "group");
   content.setAttribute("aria-label", label);
-  (replace ?? actionRow(anchor)).before(content);
+  const at = replace ?? actionRow(anchor);
+  // A lone button hides itself (closePop shows it again) and the question follows its row.
+  if (at === anchor) {
+    anchor.hidden = true;
+    anchor.parentElement?.after(content);
+  } else at.before(content);
   anchor.setAttribute("aria-expanded", "true");
   content.querySelector<HTMLElement>("input,select,textarea,.btn:not(.danger):not(.primary)")?.focus();
 }
