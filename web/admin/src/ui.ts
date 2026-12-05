@@ -128,17 +128,19 @@ export function offlineBanner(): HTMLElement {
   );
 }
 
-let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined } | undefined;
+/** `replaced` is set for an inline question: the row it stands in for, hidden while it is open. */
+let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined; replaced?: HTMLElement } | undefined;
 
 export function closePop(refocus = true): void {
   if (!pop) return;
-  const { el, anchor, onClose } = pop;
+  const { el, anchor, onClose, replaced } = pop;
   pop = undefined;
   el.remove();
+  if (replaced) replaced.hidden = false;
   anchor.setAttribute("aria-expanded", "false");
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", onKey, true);
-  if (refocus) anchor.focus();
+  if (refocus && anchor.isConnected) anchor.focus();
   onClose?.();
 }
 
@@ -166,9 +168,45 @@ export interface PopOptions {
   below?: boolean;
   /** Called once it has closed, however that happened. */
   onClose?: () => void;
+  /**
+   * Ask in the page instead of over it: the content stands in place of `replace` (default: the anchor's
+   * row of actions, else the anchor). A question (`.confirm`) is always asked this way, because a popover
+   * above its button covers the row it is about on a phone. Cancel, Escape and the primary action work as in
+   * a popover; Enter in a field acts only while focus is inside it.
+   */
+  inline?: boolean;
+  replace?: HTMLElement;
+}
+
+/** The group of buttons an inline question takes the place of; a lone button hides itself and the question follows its row. */
+const actionRow = (anchor: HTMLElement): HTMLElement => anchor.closest<HTMLElement>(".wh-act, .row-act, .btn-row, .acts") ?? anchor;
+
+function openInline(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions): HTMLElement {
+  closePop(false);
+  const replaced = o.replace ?? actionRow(anchor);
+  content.classList.add("inline");
+  content.setAttribute("role", "group");
+  content.setAttribute("aria-label", label);
+  if (replaced === anchor && anchor.parentElement) anchor.parentElement.after(content);
+  else replaced.before(content);
+  replaced.hidden = true;
+  anchor.setAttribute("aria-expanded", "true");
+  // Enter in a field is the primary action, only while focus is in this block (a form submits itself).
+  content.addEventListener("keydown", (e) => {
+    const go = content.querySelector<HTMLButtonElement>(".btn.primary:last-child, .btn.danger:last-child");
+    const t = e.target as HTMLInputElement;
+    if (e.key === "Enter" && t.tagName === "INPUT" && !t.form && go && !go.disabled) go.click();
+  });
+  pop = { el: content, anchor, onClose: o.onClose, replaced };
+  document.addEventListener("keydown", onKey, true);
+  // Not the destructive button first, so Enter or Space never confirms by accident.
+  content.querySelector<HTMLElement>("input,select,textarea,.btn:not(.danger):not(.primary)")?.focus({ preventScroll: true });
+  content.scrollIntoView?.({ block: "center" });
+  return content;
 }
 
 export function openPop(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions = {}): HTMLElement | undefined {
+  if (o.at === undefined && (o.inline ?? content.classList.contains("confirm"))) return openInline(anchor, content, label, o);
   const reopen = pop?.anchor !== anchor || o.at !== undefined;
   closePop(!o.keepFocus);
   if (!reopen) return undefined;

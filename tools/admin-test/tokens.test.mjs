@@ -254,7 +254,7 @@ test("revoke asks first, names the token, then sends DELETE and removes the row"
   const { el, calls } = setup();
   await settle();
   $(el, ".tok button.danger").click();
-  const pop = document.querySelector(".pop .confirm");
+  const pop = document.querySelector(".confirm");
   assert.ok(pop.textContent.includes("CI"));
   assert.equal(calls.some((c) => c.method === "DELETE"), false);
   pop.querySelector("button.danger").click();
@@ -262,14 +262,14 @@ test("revoke asks first, names the token, then sends DELETE and removes the row"
   const del = calls.find((c) => c.method === "DELETE");
   assert.equal(del.path, "/api/auth/tokens/1");
   assert.equal(el.querySelectorAll(".tok").length, 0);
-  assert.equal(document.querySelector(".pop"), null);
+  assert.equal(document.querySelector(".pop, .confirm.inline"), null);
 });
 
 test("a failed revoke keeps the row and says why", async () => {
   const { el } = setup({ routes: { "DELETE /api/auth/tokens/1": async () => ({ ok: false, error: { code: "network", status: 0 } }) } });
   await settle();
   $(el, ".tok button.danger").click();
-  const pop = document.querySelector(".pop .confirm");
+  const pop = document.querySelector(".confirm");
   pop.querySelector("button.danger").click();
   await settle();
   assert.equal(el.querySelectorAll(".tok").length, 1);
@@ -353,7 +353,7 @@ test("revoking a token that is already gone says so and reloads the list", async
   });
   await settle();
   $(el, ".tok button.danger").click();
-  document.querySelector(".pop .confirm button.danger").click();
+  document.querySelector(".confirm button.danger").click();
   await settle();
   assert.equal(calls.filter((c) => c.method === "GET").length, 2);
   assert.equal(el.querySelectorAll(".tok").length, 0);

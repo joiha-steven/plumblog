@@ -582,7 +582,7 @@ function draw(host: PubHost): void {
   const live = pub.status !== "draft";
   const danger = (key: "unpublish" | "trash", btn: string, q: string, hint: string, text: string, f: (h: PubHost) => Promise<void>) => {
     const b = h("button", { class: "btn quiet danger flush", type: "button", "data-act": key, disabled: !!ui.busy, onclick: () => ask(b, q, hint, text, () => void f(host)) }, btn);
-    return h("div", {}, b);
+    return h("div", { class: "acts" }, b);
   };
   panel.replaceChildren(
     h("div", { class: "panel-head" }, h("h2", { id: "pub-panel-title" }, t("admin.editor.pub.settings")), h("button", { class: "ib", type: "button", "aria-label": t("admin.editor.pub.close"), onclick: () => togglePanel(host) }, icon("close"))),

@@ -500,7 +500,7 @@ const STATES = [
     async (page) => {
       await page.locator(".row-act .ib").nth(1).click();
       await page.locator(".pop .menu-item").nth(2).click();
-      await page.waitForFunction(() => /\d/.test(document.querySelector(".pop .confirm-q .hint")?.textContent ?? ""));
+      await page.waitForFunction(() => /\d/.test(document.querySelector(".confirm-q .hint")?.textContent ?? ""));
     },
   ],
   [
@@ -525,7 +525,7 @@ const STATES = [
       await page.fill("#tx-into", "ha noi");
       await page.waitForSelector("#tx-into-list [role=option]");
       await page.keyboard.press("Enter");
-      await page.waitForFunction(() => /\d/.test(document.querySelector(".pop .confirm-q > .hint")?.textContent ?? ""));
+      await page.waitForFunction(() => /\d/.test(document.querySelector(".confirm-q > .hint")?.textContent ?? ""));
     },
   ],
   ["posts-menu", "/admin/", ROWS, async (page) => page.locator(".head .ib.rail-only").click(), (w) => w < 1100],
@@ -697,6 +697,37 @@ const STATES = [
       await page.waitForSelector(".banner");
       await page.waitForSelector("#set-site_title");
       await page.context().setOffline(false);
+    },
+  ],
+  // The questions the admin asks in place of the row's buttons (#338): one block per confirm, shot with the row it is about.
+  [
+    "settings-multilang-off",
+    "/admin/settings",
+    "#set-multilang",
+    async (page) => {
+      await page.evaluate(() => document.querySelector("#set-multilang").click());
+      await page.click("button[type=submit]");
+      await page.waitForSelector(".confirm.inline");
+    },
+  ],
+  [
+    "redirects-delete-confirm",
+    "/admin/settings/redirects",
+    ROWS,
+    async (page) => {
+      await page.locator(".row-act .ib").nth(1).click();
+      await page.locator(".pop .menu-item").nth(1).click();
+      await page.waitForSelector(".confirm.inline");
+    },
+  ],
+  [
+    "users-invite-revoke-confirm",
+    "/admin/settings/users",
+    ".inv",
+    async (page) => {
+      await page.locator("#inv-h").scrollIntoViewIfNeeded();
+      await page.locator(".inv [data-act=revoke]").first().click();
+      await page.waitForSelector(".confirm.inline");
     },
   ],
   [
@@ -1423,7 +1454,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

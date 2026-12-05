@@ -94,7 +94,7 @@ const menuItem = async (box, row, n) => {
   document.querySelectorAll(".pop .menu-item")[n].click();
   await settle();
 };
-const pop = () => document.querySelector(".pop");
+const pop = () => document.querySelector(".pop, .confirm.inline");
 
 test("an empty site says so, with a hint", async () => {
   const box = mount("tags", fakeApi({ "GET /api/v1/tags": ok({ tags: [], next_cursor: null }) }));

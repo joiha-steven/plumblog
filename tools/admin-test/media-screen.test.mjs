@@ -209,7 +209,7 @@ test("deleting the last picture puts focus on the current filter, not on the pag
   box.querySelector(".tile").click();
   await settle();
   box.querySelector(".insp-card button.danger").click();
-  document.querySelector(".pop .confirm button.danger").click();
+  document.querySelector(".confirm button.danger").click();
   for (let i = 0; i < 4; i++) await settle();
   assert.equal(box.querySelectorAll(".tile").length, 0);
   assert.equal(document.activeElement?.getAttribute("aria-pressed"), "true", `focus on ${document.activeElement?.outerHTML.slice(0, 80)}`);

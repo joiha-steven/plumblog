@@ -541,6 +541,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @keyframes slide { from { transform: translateX(var(--sp-16)); } }
 /* The same question in the page (Settings > Language): a panel in place of the Save row, not over the form. */
 .confirm.inline { width: auto; max-width: var(--measure); padding: var(--sp-16); border: 1px solid var(--line-strong); border-radius: var(--r-16); background: var(--surface); }
+/* In a list of rows the question lines up with the rows' text, not the list's edge (a phone's inset list reaches the screen edge). */
+.rows > .confirm.inline { margin-inline: var(--sp-12); }
+@media (max-width: 767px) { .rows > .confirm.inline { margin-inline: var(--gutter); } }
 .menu-head { padding: var(--sp-8) var(--sp-12) var(--sp-4); }
 .menu-pad { padding: var(--sp-2) var(--sp-12) var(--sp-8); }
 .menu-sep { height: 1px; background: var(--line); margin: var(--sp-4) calc(-1 * var(--sp-6)); }

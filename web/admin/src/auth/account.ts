@@ -56,6 +56,8 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
       o.anchor,
       h("div", { class: "confirm" }, h("p", { class: "confirm-text" }, t("admin.account.signout_drafts", { count: n })), h("div", { class: "btn-row end" }, cancel, go)),
       t("admin.account.signout"),
+      // The account button sits in the shell's footer, with no row of its own to stand in for: it stays a popover.
+      { inline: false },
     );
   })();
 }

@@ -115,7 +115,7 @@ function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, 
 const $ = (el, s) => el.querySelector(s);
 const row = (box, login) => [...box.querySelectorAll(".usr")].find((r) => $(r, ".usr-login").textContent === login);
 const btn = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent === text);
-const pop = () => document.querySelector(".pop");
+const pop = () => document.querySelector(".pop, .confirm.inline");
 const choose = (select, v) => {
   select.value = v;
   select.dispatchEvent(new win.Event("change", { bubbles: true }));

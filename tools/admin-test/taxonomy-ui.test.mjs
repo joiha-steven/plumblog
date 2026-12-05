@@ -83,7 +83,7 @@ function mount(kind, api) {
   m.mountTaxonomy(box, kind, api);
   return box;
 }
-const pop = () => document.querySelector(".pop");
+const pop = () => document.querySelector(".pop, .confirm.inline");
 async function openMerge(box) {
   box.querySelectorAll(".row-act .ib")[0].click();
   document.querySelectorAll(".pop .menu-item")[1].click();
