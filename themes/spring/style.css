@@ -472,15 +472,12 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .index-list a { display: inline-flex; flex: 1 1 auto; align-items: center; min-width: 0; min-height: var(--tap); overflow-wrap: anywhere; }
 .index-list .count { font-size: var(--t-sm); color: var(--c-text-2); white-space: nowrap; }
 .index-desc { flex: 0 0 100%; margin: 0 0 var(--s-3); font-size: var(--t-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
-/* Footer links are flat nav items (the menu's rows): padded keys, a tint on hover, sunk when
-   pressed. Each key is as wide as its text plus --foot-pad each side and the keys touch, so the
-   visible gap between two texts is always 2 x --foot-pad whatever the labels (en, vi). Set in the mono stack like
-   the brand line beside them: monospace advances are equal, so JetBrains Mono replacing its fallback moves a word
-   by a fraction of a pixel (Inter's fallback was off by 3-4 px a word, #317). The row's
-   negative margin puts the first text on the column's start edge and, from 640px, the last on its end edge. */
-.foot-links { --foot-pad: .875rem; font: var(--t-xs) var(--mono); letter-spacing: 0; display: flex; flex: 1 0 100%; flex-wrap: wrap; margin-inline: calc(-1 * var(--foot-pad)); }
-.foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--s-3); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
-.foot-links a { padding-inline: var(--foot-pad); }
+/* Footer links: flat nav items, each as wide as its text plus --pad a side, keys touching, so the gap
+   between texts is always 2 x --pad in any language. Mono like the brand line: equal advances mean a
+   font swap moves a word by a fraction of a pixel (#317). The negative margin puts the first text on the
+   column's start edge and, from 640px, the last on its end edge. */
+.foot-links { --pad: .875rem; font: var(--t-xs) var(--mono); letter-spacing: 0; display: flex; flex: 1 0 100%; flex-wrap: wrap; margin-inline: calc(-1 * var(--pad)); }
+.foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--pad, var(--s-3)); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
 .foot-links a:hover, .older a:hover { color: var(--c-text); background: var(--tint-hover); }
 .foot-links a:active, .older a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .foot-note { order: 3; flex: 1 0 100%; }
