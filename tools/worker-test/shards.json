@@ -1,5 +1,5 @@
 {
- "source": "CI runs 46599562652, 46612547259, 46620880313, 46637670983, 46669348859 (later wins), 2026-12-01; list-covers.test.mjs, list-grid.test.mjs and reader-details.test.mjs estimated (local 17.1 s, 39.4 s and 17.9 s x 1.24); multilang-{switch,switch-langs,off-reader,off-posts,main-lang}.test.mjs estimated (local x 1.24); editor-keys.test.mjs estimated (CI run 46749453196: 63.3 s with one 30 s timeout, so ~33 s for 6 tests; 8 tests now); stats-rollup.test.mjs estimated (local 8.1 s x 1.24); stats-read.test.mjs estimated; edge.test.mjs estimated (local 8.9 s x 1.24)",
+ "source": "CI runs 46599562652, 46612547259, 46620880313, 46637670983, 46669348859 (later wins), 2026-12-01; list-covers.test.mjs, list-grid.test.mjs and reader-details.test.mjs estimated (local 17.1 s, 39.4 s and 17.9 s x 1.24); multilang-{switch,switch-langs,off-reader,off-posts,main-lang}.test.mjs estimated (local x 1.24); editor-keys.test.mjs estimated (CI run 46749453196: 63.3 s with one 30 s timeout, so ~33 s for 6 tests; 8 tests now); stats-rollup.test.mjs estimated (local 8.1 s x 1.24); stats-read.test.mjs estimated; edge.test.mjs estimated (local 8.9 s x 1.24); reader-cls.test.mjs estimated (local 8.6 s x 1.24)",
  "times_s": {
   "admin-comments.test.mjs": 15.2,
   "admin-encode.test.mjs": 26.1,
@@ -78,6 +78,7 @@
   "r2cron.test.mjs": 135.3,
   "r2pages.test.mjs": 44.8,
   "rate-limits.test.mjs": 166.8,
+  "reader-cls.test.mjs": 11,
   "reader-details.test.mjs": 22,
   "reader.test.mjs": 13.3,
   "redirects.test.mjs": 14.2,
@@ -171,6 +172,7 @@
    "pages.test.mjs",
    "plugin-marker.test.mjs",
    "rate-limits.test.mjs",
+   "reader-cls.test.mjs",
    "reset.test.mjs",
    "search-cache.test.mjs",
    "series.test.mjs",
