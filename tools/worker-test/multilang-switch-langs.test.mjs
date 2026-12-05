@@ -73,19 +73,22 @@ async function flip(value, what) {
   const { out, log } = await logged(() => put(value), /d1\.batch put_setting/);
   assert.equal(out.status, 204, out.raw);
   const b = log.match(/lang_budget allowed[^\n]* estimated_rows=(\d+) estimated_reads=(\d+)/);
-  const m = log.match(/d1\.batch put_setting statements=\d+ rows_written=(\d+)[^\n]* rows_read=(\d+)/);
+  const m = log.match(/d1\.batch put_setting statements=\d+ rows_written=(\d+)[^\n]* rows_read=(\d+) guard_rows_read=(\d+)/);
   assert.ok(b && m, log);
-  const [est, reads, written, read] = [b[1], b[2], m[1], m[2]].map(Number);
+  const [est, reads, written, read, guard] = [b[1], b[2], m[1], m[2], m[3]].map(Number);
   const off = (e, g) => Math.abs(e - g) / Math.max(g, 1);
   console.log(`${what}: estimated ${est} rows written, D1 ${written} (${(off(est, written) * 100).toFixed(1)}% off); estimated ${reads} read, D1 ${read} (${(off(reads, read) * 100).toFixed(1)}% off)`);
   assert.ok(off(est, written) <= 0.1, `${what}: rows ${est} vs ${written}`);
   assert.ok(off(reads, read) <= 0.15, `${what}: reads ${reads} vs ${read}`);
-  return { log, read };
+  // `read` is the whole batch (the estimate counts the slug guard's scan of the live posts too); `listing` is what the rebuild reads, without it.
+  return { log, read, listing: read - guard, guard };
 }
 
 test("three frozen languages: turning off and on again after edits, each estimate within 10% (writes) and 15% (reads) of D1", async () => {
   const off = await flip("off", "multilang off, 2,000 posts, 3 frozen");
-  assert.ok(off.read < 400, `turning off reads no listing row: ${off.read}`);
+  assert.ok(off.listing < 400, `turning off reads no listing row: ${off.listing}`);
+  // The guard looks at every live post once: about 5 reads each (2,000 posts here).
+  assert.ok(off.guard > 4 * 2_000 && off.guard < 6 * 2_000, `the slug guard read ${off.guard} rows`);
   assert.deepEqual(w.query("SELECT lang FROM listing_frozen ORDER BY lang").map((r) => r.lang), ["de", "fr", "vi"]);
   leave(3_000);
   const none = await flip("by_lang", "multilang on after 0 edits, 3 frozen");

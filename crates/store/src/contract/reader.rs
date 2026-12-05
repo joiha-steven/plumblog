@@ -458,6 +458,39 @@ pub async fn reader_translations_published_only<S: Store>(db: &S) -> Check {
     )
 }
 
+/// The language labels' versions: each listed post gets its group's published versions
+/// (itself included, by lang); a lone post gets itself, a draft sibling is left out, no ids
+/// is no rows.
+pub async fn reader_versions_of_a_page_of_posts<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let vi = save(db, at(u, "vi", "chao", 100)).await?;
+    let in_group = |lang: &str, slug: &str, status: PostStatus| {
+        let mut p = post(u, lang, slug, status);
+        p.translation_group = Some(vi);
+        p
+    };
+    let fr = save(db, in_group("fr", "salut", PostStatus::Published)).await?;
+    save(db, in_group("en", "hello", PostStatus::Draft)).await?;
+    let lone = save(db, at(u, "en", "other", 100)).await?;
+    eq!(
+        "no ids",
+        ok("reader_versions", db.reader_versions(&[]).await)?.len(),
+        0
+    )?;
+    let got = ok("reader_versions", db.reader_versions(&[lone, fr]).await)?;
+    let flat: Vec<(i64, String)> = got
+        .iter()
+        .map(|(id, l)| (id.0, format!("{}/{}", l.lang, l.slug)))
+        .collect();
+    let mut want = vec![
+        (lone.0, "en/other".to_owned()),
+        (fr.0, "fr/salut".to_owned()),
+        (fr.0, "vi/chao".to_owned()),
+    ];
+    want.sort();
+    eq!("versions by post, then lang", flat, want)
+}
+
 /// Neighbours follow date (then id) within one language; pinned, drafts and pages do not
 /// count.
 pub async fn reader_neighbours_by_date<S: Store>(db: &S) -> Check {

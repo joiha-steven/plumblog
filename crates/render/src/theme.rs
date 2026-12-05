@@ -1,8 +1,9 @@
 //! Loading a theme and rendering pages with it.
 
 use crate::data::{
-    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, IndexItem, LanguageLink,
-    LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, cut_words, toc_tree,
+    Alternate, Body, CommentItemData, Comments, CommentsData, EntryData, IndexItem, LangLabel,
+    LanguageLink, LinkData, PageInfo, Post, PostData, RelatedData, Site, YearItem, cut_words,
+    toc_tree,
 };
 use crate::keys;
 use crate::options::{self, FieldType, Format, Group, OptionDecl, Owner, Schema};
@@ -1080,7 +1081,30 @@ impl Theme {
             cover: post.cover.as_ref(),
             thumb: post.thumb.as_ref(),
             initial: crate::data::initial(&post.title),
+            versions: self.lang_labels(post, date_lang),
         }
+    }
+
+    /// `post`'s versions for the labels, by language code; none when it has no translation.
+    fn lang_labels(&self, post: &Post, page_lang: &str) -> Vec<LangLabel> {
+        if post.translations.is_empty() {
+            return Vec::new();
+        }
+        let mut all = vec![(post.lang.as_str(), post.url.as_str(), true)];
+        all.extend(
+            post.translations
+                .iter()
+                .map(|t| (t.lang.as_str(), t.url.as_str(), false)),
+        );
+        all.sort_by_key(|v| v.0);
+        all.into_iter()
+            .map(|(lang, url, current)| LangLabel {
+                lang: lang.to_owned(),
+                name: self.language_name(page_lang, lang),
+                url: url.to_owned(),
+                current,
+            })
+            .collect()
     }
 }
 

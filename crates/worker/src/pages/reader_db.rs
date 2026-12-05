@@ -50,7 +50,7 @@ pub const SITE_ICON_KEY: &str = "site_icon";
 /// Default social card image (same URL forms), used by pages without a cover.
 pub const SITE_IMAGE_KEY: &str = "site_image";
 
-const DEFAULT_LANG: &str = "en";
+pub(crate) const DEFAULT_LANG: &str = "en";
 const DEFAULT_PER_PAGE: usize = 10;
 const MAX_PER_PAGE: usize = 50;
 
@@ -599,6 +599,23 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             .into_iter()
             .map(from_full)
             .collect())
+    }
+
+    // 1 query (none for no posts).
+    async fn versions(&self, posts: &mut [StoredPost]) -> Result<()> {
+        let ids: Vec<PostId> = posts.iter().map(|p| p.id).collect();
+        let found = self.0.reader_versions(&ids).await?;
+        for p in posts {
+            p.translations = found
+                .iter()
+                .filter(|(id, l)| *id == p.id && !(l.lang == p.lang && l.slug == p.slug))
+                // As on the post page: a legacy translation the router answers under its
+                // prefix cannot be read, so it is no label either.
+                .filter(|(_, l)| !super::routes::is_lang_owned(&l.slug))
+                .map(|(_, l)| (l.lang.clone(), l.slug.clone()))
+                .collect();
+        }
+        Ok(())
     }
 
     // 1 query.

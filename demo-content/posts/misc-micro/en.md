@@ -11,7 +11,7 @@ comments: true
 ---
 Last month Ines cut forty-two book boards that were each 1.5 millimetres too short, and the cause was a ruler. Not a bad ruler. A good steel one, bought years ago, with a zero mark that sits a little in from the end of the metal. On this one it is about 2 millimetres in, and the first millimetre line is hard to read because the engraving is worn.
 
-She had been butting the end of the ruler against the stop and reading the number at the other end. That is fine when the zero is at the edge. It is not fine when it is not, and the error is the same on every board, which is what makes it cruel. Every piece agrees with every other piece, so nothing looks wrong. You only find out when the first board meets the first cover.
+She had been butting the end of the ruler against the stop and reading the number at the other end. That is fine when the zero is at the edge. When it is not, the error is the same on every board, which is what makes it cruel. Every piece agrees with every other piece, so nothing looks wrong. You only find out when the first board meets the first cover.
 
 The fix took one minute. Hold the ruler against a second ruler, or against a printed scale, and look at where the zero actually is. If it is inset, either start measuring from the 10 mark and subtract 10, or buy one with a zero at the end. We did both, and we put a dot of paint on the 10 mark of the old one so that nobody starts at the wrong line.
 

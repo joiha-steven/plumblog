@@ -316,6 +316,11 @@ impl ReaderSource for SampleSource {
             .map(|n| (n.post.lang, n.post.slug)))
     }
 
+    // The sample's `translations` are set already.
+    async fn versions(&self, _posts: &mut [StoredPost]) -> Result<()> {
+        Ok(())
+    }
+
     async fn sitemap_posts(&self, limit: usize) -> Result<Vec<SitemapPost>> {
         Ok(self
             .by_date()
