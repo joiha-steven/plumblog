@@ -85,7 +85,7 @@ Le second était la queue de départ. Nous avions oublié d'en laisser une, et l
 
 ## Quand c'est fini
 
-Fermez le livre et pressez-le sous une planche quelques heures. Les plats se mettent d'équerre avec le bloc des cahiers, et le dos perd les petites ondulations que laisse la couture. Ouvrez-le au milieu. Il restera à plat sur le bureau. Ines pose un stylo dans le pli central et le regarde ne pas rouler.
+Fermez le livre et pressez-le sous une planche quelques heures. Les plats se mettent d'équerre avec le bloc des cahiers, et le dos perd les petites ondulations que laisse la couture. Ouvrez-le au milieu. Il restera à plat sur le bureau. Leia pose un stylo dans le pli central et le regarde ne pas rouler.
 
 [^1]: Parmi les codex coptes conservés figurent certains des plus anciens livres connus qui aient un dos et des plats, et leur couture est ce que nous imitons ici, sous une forme simplifiée. Les relieurs ne sont pas d'accord sur le nombre de détails que nous utilisons qui ont réellement été pratiqués en Égypte, et nous ne sommes pas spécialistes de la question.
 [^2]: La cire d'abeille de quincaillerie convient, et un bout de bougie aussi, bien qu'une bougie puisse laisser de la suie sur le fil. Nous utilisons un bloc de cire d'abeille pure qui a coûté moins cher qu'une baguette et qui dure depuis trois ans.

@@ -1,7 +1,7 @@
 ---
 slug: the-feature-tour
 title: The feature tour, written as a normal post
-excerpt: Tomasz walks through everything this blog can do with text, by using all of it in one post. Headings, tables, sidenotes, math, code, callouts and a video, and an honest word about what is still rough.
+excerpt: Lando walks through everything this blog can do with text, by using all of it in one post. Headings, tables, sidenotes, math, code, callouts and a video, and an honest word about what is still rough.
 tags: [meta, software]
 status: published
 published_at: 2025-06-02T08:00:00Z
@@ -12,7 +12,7 @@ comments: true
 ---
 ## Why a tour at all
 
-Ines asked me to write the "how does this thing work" post so she could stop explaining it at dinner. I tried writing it as a list of features and got bored by the fourth bullet, so this is a normal post that happens to use every tool the editor has. If something below looks odd, that is useful information, and you can tell us in the comments.
+Leia asked me to write the "how does this thing work" post so she could stop explaining it at dinner. I tried writing it as a list of features and got bored by the fourth bullet, so this is a normal post that happens to use every tool the editor has. If something below looks odd, that is useful information, and you can tell us in the comments.
 
 Everything here is plain Markdown with a few extensions. There is no block editor and no hidden layout. I write a text file, the engine turns it into a page, and the theme decides how the page looks. That separation is the whole idea, and I will keep coming back to it.
 
@@ -46,7 +46,7 @@ A task list is for what is still undone, and ours is long:
 
 - [x] Write the first post
 - [x] Draw the workshop desk
-- [ ] Teach Ines to use the search shortcut
+- [ ] Teach Leia to use the search shortcut
 - [ ] Find out why the kettle clicks
 
 ## Quotes, emphasis and a table
@@ -142,10 +142,10 @@ Search is full text. It looks at titles and bodies, and it is quick enough that 
 
 ## What is still rough
 
-I said I would be honest. A table or a code block wider than the screen scrolls sideways inside its own box, which works and is not pretty. Comments are a flat list, with no replies to a comment yet. And the editor makes you write the Markdown yourself, which I like and Ines tolerates.
+I said I would be honest. A table or a code block wider than the screen scrolls sideways inside its own box, which works and is not pretty. Comments are a flat list, with no replies to a comment yet. And the editor makes you write the Markdown yourself, which I like and Leia tolerates.
 
 None of this is hidden. If it bothers you, say so under the post, and I will look at it the next time the kettle is on.
 
 [^1]: On a narrow screen the sidenote moves under the paragraph it belongs to, so nothing is lost, only moved.
-[^2]: Ines counts nine in her longest essay. She says that is one idea too many, and she is probably right.
+[^2]: Leia counts nine in her longest essay. She says that is one idea too many, and she is probably right.
 [^3]: The cost is a little server time on the first visit. After that the finished page comes from a cache, which is why we stopped worrying about it.

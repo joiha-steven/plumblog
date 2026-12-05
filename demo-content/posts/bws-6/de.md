@@ -1,7 +1,7 @@
 ---
 slug: backups-die-man-wirklich-zurueckgespielt-hat
 title: Backups, die man wirklich zurückgespielt hat
-excerpt: Tomasz beschreibt die Datensicherung für die Website der Werkstatt und die eine Regel, auf die es ankommt. Ein Backup zählt erst, wenn es jemand zurückgespielt hat.
+excerpt: Lando beschreibt die Datensicherung für die Website der Werkstatt und die eine Regel, auf die es ankommt. Ein Backup zählt erst, wenn es jemand zurückgespielt hat.
 tags: [software, backups, tools]
 series: building-the-workshop-site
 series_position: 6
@@ -72,4 +72,4 @@ Im Lauf eines Jahres hat sie drei Dinge zutage gefördert, mehr als ich erwartet
 
 Keines dieser Probleme wäre in einer Nachricht aufgetaucht, die meldet, alles sei in Ordnung. Sie tauchten auf, weil jemand das Archiv entpackt und versucht hat, eine Seite daraus zu lesen, auf einer Maschine, der niemand gesagt hatte, was sie erwartet.
 
-Einen Ausdruck der Checkliste habe ich in der Werkstatt, an das Regal über dem Leim geklemmt. Ines behauptet, es sei das einzige meiner Dokumente, das sie je bis zum Ende gelesen habe. Sie sagt, das liege daran, dass es kurz ist und Kästchen zum Abhaken hat.
+Einen Ausdruck der Checkliste habe ich in der Werkstatt, an das Regal über dem Leim geklemmt. Leia behauptet, es sei das einzige meiner Dokumente, das sie je bis zum Ende gelesen habe. Sie sagt, das liege daran, dass es kurz ist und Kästchen zum Abhaken hat.
