@@ -4,7 +4,7 @@
     like the CSS, so a larger default font size still asks for the right image; the column itself
     is the `width` option in px. One macro for the preload and the img. #}
 {%- macro cover_sizes_for(w, sizes) -%}
-(min-width: {{ "60rem" if w + 192 <= 960 else "calc(" ~ w ~ "px + 12rem)" }}) calc({{ w }}px + 8rem), {{ sizes }}
+{{ "(min-width: " ~ ("60rem" if w + 192 <= 960 else "calc(" ~ w ~ "px + 12rem)") ~ ") calc(" ~ w ~ "px + 8rem), " ~ sizes }}
 {%- endmacro %}
 {% block title %}{{ t("post.page_title", title=post.title, site=site.title) }}{% endblock %}
 {%- block head %}
