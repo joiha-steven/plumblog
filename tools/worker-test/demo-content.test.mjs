@@ -30,9 +30,8 @@ before(async () => {
   w = await startWorker({
     seedSql: [
       `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
-      // Translations need multilang on until the off-mode language rule is gone; the importer
-      // runs with --no-settings, then the test turns multilang off like the demo.
-      `INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}), ('site_lang', '"en"', ${T});`,
+      // Like the demo before the swap: site language en, multilang left at its default (off).
+      `INSERT INTO settings (key, value_json, updated_at) VALUES ('site_lang', '"en"', ${T});`,
       `INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (11, 1, 'seed', '${sha(token)}', 'owner', ${T}, NULL, NULL);`,
     ].join("\n"),
   });
@@ -57,7 +56,7 @@ const all = async (path) => {
   return out;
 };
 const run = (extra = []) =>
-  spawnSync("node", ["scripts/demo-import", "--site", w.url, "--yes", "--no-settings", ...extra], {
+  spawnSync("node", ["scripts/demo-import", "--site", w.url, "--yes", ...extra], {
     encoding: "utf8",
     timeout: 240_000,
     env: { ...process.env, PLUMBLOG_TOKEN: token },
@@ -72,8 +71,28 @@ test("the importer refuses a --token flag and a plain-http remote site", () => {
   assert.ok(!flag.stdout.includes(token) && !flag.stderr.includes(token));
 });
 
+test("a live post of another language at a seed slug stops the import before any write, naming both", async () => {
+  // The old demo had a Vietnamese page at /colophon: the server refuses the English one while
+  // multilang is off (one slug is one address), so the preflight must say so before it writes.
+  const mk = await fetch(`${w.url}/api/v1/posts`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ lang: "vi", slug: "colophon", title: "Colophon cu", markdown: "Cu.", kind: "page", status: "published", published_at: T }),
+  });
+  const made = await mk.text();
+  assert.equal(mk.status, 201, made);
+  const { id } = JSON.parse(made);
+  const r = run();
+  assert.equal(r.status, 4, r.stdout + r.stderr);
+  assert.match(r.stderr, /en\/colophon would share \/colophon with vi\/colophon \(post \d+, published\)/);
+  assert.equal((await all("/api/v1/tags")).length, 0, "nothing was written");
+  assert.equal((await all("/api/v1/series")).length, 0);
+  const gone = await fetch(`${w.url}/api/v1/posts/${id}/trash`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+  assert.ok(gone.status < 300, await gone.text());
+});
+
 test("without --yes it prints the plan and writes nothing", async () => {
-  const r = spawnSync("node", ["scripts/demo-import", "--site", w.url, "--no-settings"], { encoding: "utf8", env: { ...process.env, PLUMBLOG_TOKEN: token } });
+  const r = spawnSync("node", ["scripts/demo-import", "--site", w.url], { encoding: "utf8", env: { ...process.env, PLUMBLOG_TOKEN: token } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /will create 53 of 53 posts/);
   assert.match(r.stdout, /Nothing written/);
@@ -112,14 +131,11 @@ test("import fills the site exactly, and running it again adds nothing", async (
   assert.equal(second.status, 0, second.stdout + second.stderr);
   assert.match(second.stdout, /created: posts 0, tags 0, series 0, media 0/);
 
-  // Last: turn multilang off like the demo (the importer refuses to run once it is off while
-  // this build still has the off-mode language rule, which is the preflight working).
-  const off = await fetch(`${w.url}/api/v1/settings/multilang`, {
-    method: "PUT",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ value: "off" }),
-  });
-  assert.equal(off.status, 204, await off.text());
+  // The importer set the demo's settings itself: multilang stays off and the seed's title is in.
+  const cfg = await fetch(`${w.url}/api/v1/settings`, { headers: { authorization: `Bearer ${token}` } });
+  const settings = (await cfg.json()).settings;
+  assert.equal(settings.multilang, "off");
+  assert.equal(settings.site_title, "Marrow & Quill");
 });
 
 test("a trashed seed post stops the import before any write, naming its slug", async () => {
