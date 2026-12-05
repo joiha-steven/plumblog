@@ -39,6 +39,11 @@ token needed): totals, the 10 most read posts and the top 5 channels, referrers 
 post's days and how far readers read, `--json` for a script. Today's estimate is not in it:
 the admin and the MCP tool `stats_get` have it.
 
+## Check that it counts
+
+Visit your site with `?utm_campaign=check-1`, then sum `_sample_interval` where `blob8` is that tag in
+the SQL API (never `count()`: sampled). It lags 2 to 4 minutes; scripted browsers are not counted.
+
 ## When it fails
 
 Nothing is stored on any failure.

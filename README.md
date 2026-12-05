@@ -19,7 +19,7 @@ command and the API.
 - Webhooks: the admin (Settings > Webhooks) creates them and shows each signing secret once.
 - An HTTP API and an MCP server, so an AI client can read and write the blog.
 - Backups of the database and the images to your computer, and restoring the database.
-- Plugins (Settings > Plugins): your own CSS, HTML or scripts (they run for every visitor, you included), cookieless view counts, a reading-progress bar, back-to-top, and a mark on outside links.
+- Plugins (Settings > Plugins): your own CSS, HTML or scripts (they run for every visitor, you included), cookieless statistics (visitors, views, how far people read; `blog stats connect`, checked on the demo), a reading-progress bar, back-to-top, and a mark on outside links.
 
 ## What doesn't work yet
 
