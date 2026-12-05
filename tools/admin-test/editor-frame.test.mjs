@@ -378,7 +378,7 @@ test("the frame of a new post carries the site language; an existing post keeps 
   await open("/admin/posts/7");
   assert.equal(api.calls.filter((c) => c.includes("/api/v1/settings")).length, 1, "the same one read gives the address form");
   assert.equal(ed.mounts[0].lang, "en", "an existing post keeps the lang it has");
-  assert.deepEqual(await ed.mounts[0].site, { lang: "vi", multilang: false });
+  assert.deepEqual(await ed.mounts[0].site, { lang: "vi", multilang: false, languages: [] });
 });
 
 test("the post answers 401: sign-in, as before", async () => {

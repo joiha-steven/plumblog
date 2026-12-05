@@ -251,6 +251,8 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
   if (mode === "offline") return fail("network", 0);
   settings ??= mode === "empty" ? {} : structuredClone(settingsFixture);
   if (params.get("settings") === "off" && settings["multilang"] === "by_lang") settings["multilang"] = "off";
+  // `?blog=many`: eight blog languages, to see the add buttons and the panel with a long list.
+  if (params.get("blog") === "many") settings["site_languages"] = ["vi", "en", "fr", "de", "ja", "pt-br", "zh-hant", "es"];
   if (method === "GET" && key === undefined) return { ok: true, value: { settings: structuredClone(settings) } as T };
   if (key === undefined) return fail("api.not_found", 404);
   if (params.get("role") === "writer") return fail("auth.forbidden", 403);
@@ -505,8 +507,10 @@ export function mockApi(params: URLSearchParams): Api {
   /** A whole post as the server answers it: `tag_names` follow `tags` (none when a tag is unknown here, e.g. `?tags=none`). */
   const full = (p: Post): Post => {
     const names = p.tags.map((id) => tags.find((x) => x.id === id)?.name);
-    return { ...structuredClone(p), tag_names: names.every((n) => n !== undefined) ? names : [] };
+    return { ...structuredClone(p), tag_names: names.every((n) => n !== undefined) ? names : [], translations: group(p) } as Post;
   };
+  // As the server: the group's other versions, as `translations` on one post.
+  const group = (p: Post) => store.filter((x) => x.translation_group === p.translation_group && x.id !== p.id && x.status !== "trashed").sort((a, b) => a.id - b.id).map((x) => ({ id: x.id, lang: x.lang, title: x.title, status: x.status, slug: x.slug }));
   const tagsCall = async <T>(path: string, method: Method = "GET", body?: Body): Promise<Result<T>> => {
     await settle();
     const bad = down<T>();
@@ -594,10 +598,21 @@ export function mockApi(params: URLSearchParams): Api {
       }
       const limit = q.limit ?? PAGE;
       const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)));
+      // As the server: one row per translation group, shown as the blog language's version when it matches, else the first that does.
+      const siteLang = String((settings ?? settingsFixture)["site_lang"] ?? "en");
+      const shown = new Map<number, Post>();
+      for (const p of all.slice().sort((a, b) => a.id - b.id)) {
+        const cur = shown.get(p.translation_group);
+        if (!cur || (p.lang === siteLang && cur.lang !== siteLang)) shown.set(p.translation_group, p);
+      }
+      all.length = 0;
+      all.push(...shown.values());
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
         const { tag_names: _t, word_goal: _g, markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
-        return summary;
+        // Every live version of the group, as `langs`.
+        const langs = store.filter((x) => x.translation_group === p.translation_group && x.status !== "trashed").sort((a, b) => Number(b.lang === siteLang) - Number(a.lang === siteLang) || a.id - b.id).map((x) => ({ id: x.id, lang: x.lang, status: x.status }));
+        return { ...summary, langs };
       });
       const next = offset + limit < all.length ? btoa(String(offset + limit)) : null;
       // As the server: first page only, by kind and lang, whatever the status filter.
@@ -649,6 +664,11 @@ export function mockApi(params: URLSearchParams): Api {
       // As the server: without `lang` the post is in the site's main language (en here).
       const lang = input.lang ?? "en";
       if (store.some((p) => p.slug === input.slug && p.lang === lang)) return fail("store.conflict", 409, { field: "slug" });
+      const origin = input.translation_of === undefined ? undefined : store.find((p) => p.id === input.translation_of);
+      // One version per language in a group. `?tr=net` fails a translation's create like a dropped connection, `?tr=clash` like a held address.
+      if (origin && store.some((p) => p.translation_group === origin.translation_group && p.lang === lang && p.status !== "trashed")) return fail("store.conflict", 409, { field: "lang", post_id: store.find((p) => p.translation_group === origin.translation_group && p.lang === lang)?.id ?? 0 });
+      if (params.get("tr") === "net" && origin) return fail("network", 0);
+      if (params.get("tr") === "clash" && origin) return fail("store.conflict", 409, { field: "slug", post_id: origin.id });
       const now = Date.now();
       const id = Math.max(0, ...store.map((p) => p.id)) + 1;
       const status = input.status ?? "draft";
@@ -656,7 +676,7 @@ export function mockApi(params: URLSearchParams): Api {
       const post: Post = {
         id,
         kind: input.kind ?? "post",
-        translation_group: input.translation_of ?? id,
+        translation_group: origin?.translation_group ?? id,
         lang,
         slug: input.slug,
         status,
@@ -710,6 +730,7 @@ export function mockApi(params: URLSearchParams): Api {
       if (fields.slug !== undefined && store.some((x) => x.id !== id && x.slug === fields.slug && x.lang === (fields.lang ?? p.lang))) {
         return fail("store.conflict", 409, { field: "slug" });
       }
+      if (fields.lang !== undefined && fields.lang !== p.lang && store.some((x) => x.id !== id && x.translation_group === p.translation_group && x.lang === fields.lang && x.status !== "trashed")) return fail("store.conflict", 409, { field: "lang", post_id: store.find((x) => x.id !== id && x.translation_group === p.translation_group && x.lang === fields.lang)?.id ?? 0 });
       for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (fields[k] === undefined) delete fields[k];
       // Like the server: a save that changes only the goal keeps updated_at.
       const goalOnly = fields.word_goal !== undefined && (Object.keys(fields) as (keyof typeof fields)[]).every((k) => k === "word_goal" || JSON.stringify(fields[k]) === JSON.stringify(p[k]));

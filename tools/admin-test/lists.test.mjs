@@ -343,3 +343,43 @@ test("?tag= narrows the list, shows a chip at the end of the row, and its remove
   assert.ok(el.querySelector(".filters").classList.contains("rail-only"));
 });
 
+
+// --- one row per translation group, with language chips ---
+
+const grouped = (id, langs, o = {}) => ({ ...post(id), lang: langs[0][0], langs: langs.map(([lang, status], i) => ({ id: id + i, lang, status })), ...o });
+
+test("a row is a group: its chips link to each version, name the status, and sit beside the row link", async () => {
+  const el = mount(fakeApi([page([grouped(10, [["vi", "published"], ["en", "draft"], ["fr", "scheduled"]])])]));
+  await wait();
+  const grp = el.querySelector(".row-grp");
+  assert.ok(grp, "the row is a group wrapper");
+  assert.ok(!grp.querySelector(".row a"), "no link inside the row link");
+  const chips = [...grp.querySelectorAll(".row-lc .lc")];
+  assert.deepEqual(chips.map((c) => c.getAttribute("lang")), ["vi", "en", "fr"]);
+  assert.deepEqual(chips.map((c) => c.getAttribute("href")), ["/admin/posts/10", "/admin/posts/11", "/admin/posts/12"]);
+  assert.ok(chips[0].classList.contains("own") && !chips[1].classList.contains("own"), "the shown version is highlighted");
+  assert.deepEqual(chips.map((c) => c.querySelector(".vdot")?.className.replace("vdot ", "") ?? "none"), ["none", "draft", "scheduled"], "a dot only for what is not live");
+  assert.ok(chips[1].querySelector(".sr").textContent.includes("admin.list.lang_chip"), "the status is also text");
+  assert.equal(grp.querySelector(".row-lc").getAttribute("role"), "group");
+});
+
+test("past four languages the rest sit behind +N, a list of links", async () => {
+  const langs = ["vi", "en", "fr", "de", "ja", "pt-br", "zh-hant"].map((l) => [l, "draft"]);
+  const el = mount(fakeApi([page([grouped(20, langs)])]));
+  await wait();
+  const lc = el.querySelector(".row-lc");
+  assert.deepEqual([...lc.querySelectorAll("a.lc")].map((c) => c.getAttribute("lang")), ["vi", "en", "fr", "de"]);
+  const more = lc.querySelector("button.lc.more");
+  assert.equal(more.textContent, "admin.list.lang_n", "the count is a locale key with {n}");
+  more.click();
+  const items = [...document.querySelectorAll(".pop a.lc-item")];
+  assert.deepEqual(items.map((a) => a.getAttribute("href")), ["/admin/posts/24", "/admin/posts/25", "/admin/posts/26"]);
+});
+
+test("a row without langs still shows its own language as a chip", async () => {
+  const el = mount(fakeApi([page([post(30)])]));
+  await wait();
+  const chips = [...el.querySelectorAll(".row-lc .lc")];
+  assert.equal(chips.length, 1);
+  assert.equal(chips[0].textContent.startsWith("en"), true);
+});

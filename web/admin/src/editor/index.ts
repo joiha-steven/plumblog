@@ -14,6 +14,7 @@ import type { Post } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { type IconName, icon } from "../icons";
 import { num, t } from "../i18n";
+import { type SiteInfo, pending as newLang } from "../langs";
 import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
@@ -48,7 +49,7 @@ export interface EditorOptions {
   /** The admin's language: the fallback when the site's own is not known. */
   lang: string;
   /** The site's main language (a new post's language) and whether it has a page per language, read once; undefined when it could not be. */
-  site?: Promise<{ lang: string; multilang: boolean } | undefined> | undefined;
+  site?: Promise<SiteInfo | undefined> | undefined;
   /** The page's CSP nonce (boot data), for CodeMirror's `<style>` element. */
   nonce: string;
   /** The `media.upload` permission: without it the picture popover offers the library only. */
@@ -149,6 +150,7 @@ export async function openDirect(c: Ctx): Promise<void> {
 }
 
 export async function mountEditor(o: EditorOptions): Promise<void> {
+  newLang.lang = undefined;
   const post = o.post;
   // A new post's draft key lives in its URL (?draft=), so a reload finds it again and two new
   // posts, in two tabs, never share one.
@@ -243,6 +245,12 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const saved2 = h("span", {});
   const stLabel = h("span", {}, statusName(pub.status));
   const chip = h("span", { class: `st ${pub.status}` }, statusName(pub.status));
+  // The post's language beside its status, only where it says something (several languages, or not the site's).
+  const langChip = h("span", { class: "lt", lang, title: lang }, lang);
+  langChip.hidden = true;
+  void o.site?.then((s) => {
+    langChip.hidden = !s || !(s.multilang || s.lang !== lang);
+  });
   const gear = h("button", { type: "button", class: "ib", "data-panel-btn": "", "aria-pressed": "false", "aria-label": t("admin.editor.pub.settings"), title: t("admin.editor.pub.settings_tip") }, icon("panel"));
   const pubBtn = h("button", { type: "button", class: "btn primary" }, pubLabel(pub));
   const wc = wordCount("wc");
@@ -287,7 +295,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       "header",
       { class: "head ed-top" },
       h("a", { class: "ib flush-start", href: HREF.posts, "aria-label": t("admin.editor.back"), title: t("admin.editor.back") }, icon("back")),
-      h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), chip, wc.el),
+      h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), chip, langChip, wc.el),
       h("div", { class: "ed-mid" }, modes),
       h("div", { class: "ed-actions" }, saved, gear, pubBtn),
     ),
@@ -1554,6 +1562,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     st,
     lang,
     multi: () => multi,
+    site: o.site,
+    post,
     ui,
     text,
     fields: () => fields,

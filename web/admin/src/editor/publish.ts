@@ -23,6 +23,8 @@ import type { EdState } from "./drafts";
 import { type FieldsUi, fieldSections, newFieldsUi } from "./fields";
 import { fieldSaveError, slugTakenLink } from "./fields-logic";
 import { type Fields, NO_FIELDS, type Text, fieldsInput, sameText, textOf } from "./meta";
+import type { SiteInfo } from "../langs";
+import { langSections } from "./lang";
 import { type Pub, created, fromPost, label, localValue } from "./pub";
 import { type Sync, accept, slugify } from "./sync";
 
@@ -61,6 +63,9 @@ export interface PubHost {
   lang: string;
   /** Whether each language has its own pages (`multilang` is `by_lang`); off, a post lives at `/<slug>`. */
   multi(): boolean;
+  /** The blog's languages, read once at boot, and the post as the editor loaded it (its `translations`). */
+  site: Promise<SiteInfo | undefined> | undefined;
+  post: Post | undefined;
   ui: PubUi;
   /** The editor's text and post fields. */
   text(): Text;
@@ -601,6 +606,7 @@ function draw(host: PubHost): void {
           h("span", { class: "hint", id: "pub-slug-hint" }, pub.status === "published" ? t("admin.editor.pub.slug_hint_pub") : t("admin.editor.pub.slug_hint")),
         ),
       ),
+      ...langSections({ api: host.api, id: pub.id, lang: host.lang, multi: host.multi, offline: host.offline, saved: host.saved, status: pub.status, site: host.site, post: host.post }, ui, () => draw(host)),
       ...fieldSections({
         api: host.api,
         fieldsUi: (ui.fields ??= newFieldsUi(host.tagNames)),

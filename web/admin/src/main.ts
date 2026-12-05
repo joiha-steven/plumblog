@@ -9,6 +9,7 @@ import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
 import { earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
 import { initI18n, loadArea, t } from "./i18n";
+import type { SiteInfo } from "./langs";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
@@ -78,14 +79,15 @@ function askPost(id: number | undefined): void {
  * editor back), or when the frame throws, the editor chunk opens alone.
  */
 /** The site's main language and whether it has a page per language, or undefined when settings cannot be read (the editor then uses the admin's own language and the by-language addresses). */
-async function siteLang(a: Api): Promise<{ lang: string; multilang: boolean } | undefined> {
+async function siteLang(a: Api): Promise<SiteInfo | undefined> {
   const r = await a.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings");
   if (!r.ok) console.warn(`admin: settings unread: ${r.error.code} (${r.error.status})`);
   if (!r.ok) return undefined;
   const s = r.value.settings ?? {};
   const v = s["site_lang"];
   // No site_lang row: the Worker's own default. No multilang row: off, as the Worker reads it.
-  return { lang: typeof v === "string" ? v : "en", multilang: s["multilang"] === "by_lang" };
+  const l = s["site_languages"];
+  return { lang: typeof v === "string" ? v : "en", multilang: s["multilang"] === "by_lang", languages: Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : [] };
 }
 
 function editor(route: Route): void {

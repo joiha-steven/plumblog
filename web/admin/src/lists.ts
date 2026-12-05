@@ -8,6 +8,7 @@ import type { PostKind, PostListQuery, PostPage, PostStatus, PostSummary } from 
 import { h } from "./dom";
 import { type DraftEntry, listDrafts } from "./editor/drafts";
 import { lang, t } from "./i18n";
+import { langChips } from "./langs";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
 import { empty, failed, limitText, loadingRows, toast } from "./ui";
@@ -93,15 +94,21 @@ function whenOf(p: PostSummary): string {
   }
 }
 
-/** Title / status / date / language, aligned so the eye can run down each column. */
-function row(p: PostSummary): HTMLElement {
-  return h(
+/**
+ * Title / status / date / languages, aligned so the eye can run down each column. The row is one
+ * translation group: its title and status are the shown version's, and the language chips beside it
+ * (links of their own, so they sit next to the row's link, not inside it) open each version.
+ */
+function row(p: PostSummary, chips = true): HTMLElement {
+  const link = h(
     "a",
     { class: "row", href: editHref(p.id) },
     h("div", { class: "row-main" }, h("span", { class: "row-title", lang: p.lang }, p.title || t("admin.posts.untitled")), p.excerpt ? h("span", { class: "row-ex", lang: p.lang }, p.excerpt) : null),
     h("div", { class: "row-meta" }, h("span", {}, h("span", { class: `st ${p.status}` }, statusName(p.status))), h("span", { class: "row-date" }, whenOf(p))),
-    h("div", { class: "row-lang" }, h("span", { class: "lang" }, p.lang)),
+    // Keeps the column's room; the chips lie over it.
+    h("div", { class: "row-lang", "aria-hidden": chips ? "true" : null }, chips ? null : h("span", { class: "lang", lang: p.lang }, p.lang.toUpperCase())),
   );
+  return chips ? h("div", { class: "row-grp" }, link, langChips(p)) : link;
 }
 
 /** A trashed row: the link to its editor, and beside it (not inside the link) a Restore button. */
@@ -135,7 +142,7 @@ function trashedRow(api: Api, p: PostSummary, gone: (el: HTMLElement) => void): 
     },
     t("admin.list.restore"),
   );
-  wrap.append(row(p), btn);
+  wrap.append(row(p, false), btn);
   return wrap;
 }
 
@@ -178,7 +185,7 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
     more.removeAttribute("aria-busy");
     more.textContent = t("admin.list.more");
     tail.replaceChildren(...(err ? [failed(err, () => void load(true))] : cursor !== null ? [more] : []));
-    if (first !== undefined && first < rows.length) (rowsEl.children[first] as HTMLElement).focus();
+    if (first !== undefined && first < rows.length) ((rowsEl.children[first] as HTMLElement).querySelector<HTMLElement>("a.row") ?? (rowsEl.children[first] as HTMLElement)).focus();
     else if (err) tail.querySelector("button")?.focus();
   };
 

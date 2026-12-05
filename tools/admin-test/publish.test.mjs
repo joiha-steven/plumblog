@@ -509,7 +509,7 @@ test("a taken slug says so and opens the slug field", async () => {
   const panel = document.querySelector(".panel");
   assert.ok(panel, "panel open");
   assert.equal(panel.querySelector(".err").textContent, tx("admin.editor.pub.slug_conflict"));
-  assert.equal(document.activeElement, panel.querySelector("[data-slug]"));
+  assert.ok(document.activeElement === panel.querySelector("[data-slug]"), "focus is in the slug field");
   assert.equal(e.pub.status, "draft");
 });
 
@@ -542,7 +542,7 @@ test("a taken slug with the panel already open shows the message there", async (
   popup().querySelector(".btn.primary").click();
   await until(() => document.querySelector(".panel .err").textContent === tx("admin.editor.pub.slug_conflict"));
   assert.equal(document.querySelector("[data-slug]").value, "taken", "what the writer typed stays");
-  assert.equal(document.activeElement, document.querySelector("[data-slug]"));
+  assert.ok(document.activeElement === document.querySelector("[data-slug]"), "focus is in the slug field");
 });
 
 test("another failure says so plainly and keeps the text", async () => {
@@ -724,7 +724,8 @@ test("a published_at refusal says the time is past and opens the time field", as
     console.warn = warn;
   }
   assert.ok(document.querySelector(".panel"), "panel open");
-  assert.equal(document.activeElement, document.querySelector("[data-at]"));
+  // Compared as a boolean: a failed assert.equal on two DOM elements prints both trees (gigabytes under happy-dom).
+  assert.ok(document.activeElement === document.querySelector("[data-at]"), "focus is in the time field");
 });
 
 // Item 7: an Unpublish stopped by a text choice says so; it is not dropped silently.
@@ -902,4 +903,15 @@ test("cover load: D1's daily limit says when it resets, not a cover code", async
   const resets = Date.UTC(2026, 11, 2);
   const box = await coverPanel({ mediaItem: async () => limitError(resets) }, 5);
   assert.equal(box.querySelector("#pf-cover-err").textContent, limitLine(resets));
+});
+
+// The panel's languages load after its first draw; one that finds nothing new must not redraw, or the writer's focus jumps while typing.
+test("the panel keeps focus in a field when its languages load returns nothing new", async () => {
+  const e = setup(fakeApi(), post(7));
+  e.host.site = Promise.resolve(undefined);
+  m.openPanel(e.host);
+  const slug = document.querySelector("[data-slug]");
+  slug.focus();
+  await quiet(80);
+  assert.ok(document.activeElement === slug && document.querySelector("[data-slug]") === slug, "same field, still focused");
 });

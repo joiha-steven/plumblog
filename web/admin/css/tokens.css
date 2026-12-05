@@ -57,6 +57,7 @@
   --ctl: 32px;                          /* buttons, fields, nav and menu items; 44 on touch */
   --ctl-in: 26px;                       /* a key inside a segmented track */
   --ctl-tool: 36px;                     /* editor toolbar keys */
+  --pill: 24px;                         /* the drawn height of a language chip, whatever its tap area */
   --ctl-chip: 24px;                     /* tags, chips */
   --ctl-lg: 40px;                       /* sign-in fields and buttons */
   --ctl-sub: 28px;                      /* sub-items under a sidebar entry */
@@ -81,7 +82,7 @@
   --thumb-w: 72px; --thumb-h: 48px; --thumb-min: 168px;
   --measure: 560px; --measure-wide: 960px; --pop-w: 200px; --pop-w-lg: 340px; --pop-h: 360px; --item-main-min: 200px; /* a list row's text column before its controls wrap below */
   --find-w: 420px; --msg-w: 400px; --kv-key: 88px; --caption-w: 60ch; --lb-side: 80px;
-  --col-status: 96px; --col-date: 150px; --col-lang: 72px;
+  --col-status: 96px; --col-date: 150px; --col-lang: 236px;
   --col-level: 112px; --col-meta: 176px; --log-key: 128px;
   --theme-min: 150px; --theme-h: 88px;
   --bar-h: 60px; --bar-item: 52px; --bar-gap: 12px; --bar-max: 440px;

@@ -424,12 +424,15 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .row-main { grid-area: main; }
   .row-meta { grid-area: meta; display: flex; align-items: center; gap: var(--sp-12); min-width: 0; }
   .row-lang { grid-area: meta; justify-self: end; align-self: center; }
+  .row-grp .row-lc { align-self: end; margin-bottom: calc(var(--sp-12) - (var(--ctl) - var(--pill)) / 2); }
+  .row-grp .row-lang { width: 9.5rem; }
 }
 @media (max-width: 599px) {
   .rows { padding-inline: 0; gap: 0; }
   .row { border-radius: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)); }
   .row-act { border-radius: 0; padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); }
   .row-act .row { padding-right: 0; }
+  .row-grp .row-lc { margin-right: max(var(--gutter), env(safe-area-inset-right, 0px)); }
   .rows.inset { margin-inline: calc(-1 * var(--gutter)); }
 }
 /* Line items: settings lists (devices, keys, users, plugins) and small key/value rows. */
@@ -661,3 +664,42 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .tray { --tray-b: calc(var(--sp-16) + env(safe-area-inset-bottom, 0px)); left: auto; right: max(var(--sp-16), env(safe-area-inset-right, 0px)); width: min(var(--pop-w-lg), calc(100vw - var(--sp-32))); }
   .tray-gap { height: calc(var(--tray-h, 0px) + var(--sp-16)); }
 }
+
+/* ===== Language and translations ===== */
+.lang-add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-8); align-items: center; }
+.trs { display: grid; gap: var(--sp-4); }
+.trow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-12); align-items: center; min-height: calc(var(--ctl) + var(--sp-12)); padding: var(--sp-6) var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--line); text-decoration: none; color: var(--text); background-color: var(--key); background-image: linear-gradient(var(--ov), var(--ov)); --ov: transparent; font: var(--type-small); }
+a.trow:hover { --ov: rgb(var(--tc) / var(--a-hover)); }
+a.trow:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
+.trow.here { background-color: var(--well); }
+.lt { display: inline-flex; align-items: center; justify-content: center; min-width: 2.25rem; height: 24px; padding: 0 var(--sp-8); border-radius: var(--r-pill); border: 1px solid var(--line-ctl); font: var(--type-mono); color: var(--muted); }
+.tr-main { min-width: 0; display: grid; gap: var(--sp-2); }
+.tr-name { font: var(--type-item-strong); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tr-title { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel .note { font: var(--type-small); color: var(--muted); margin: 0; }
+.panel .note a { color: var(--text); text-decoration: underline; text-underline-offset: var(--sp-2); }
+/* The posts list: one row per translation group. Chips sit over the row's last column; they are links of
+   their own, so they cannot be inside the row's link. */
+.row-grp { display: grid; }
+.row-grp > * { grid-area: 1 / 1; }
+.row-lc { justify-self: end; align-self: center; display: flex; align-items: center; gap: var(--sp-6); margin-right: var(--sp-12); }
+/* The link is as tall as a control (44 px on touch) so it can be tapped; the pill drawn inside is 24 px. */
+.lc { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-6); height: var(--ctl); min-width: var(--ctl); padding: 0 var(--sp-8); border: 0; font: var(--type-mono); text-decoration: none; white-space: nowrap; color: var(--muted); background: transparent; cursor: pointer; }
+.lc::before { content: ""; position: absolute; z-index: var(--z-under); inset: calc(50% - var(--pill) / 2) 0; border: 1px solid var(--line-ctl); border-radius: var(--r-pill); }
+.lc:is(:hover, .is-hover) { color: var(--text); }
+.lc:focus-visible { outline: 0; }
+.lc:focus-visible::before { box-shadow: var(--focus-ring); }
+.lc.own { color: var(--text); }
+.lc.own::before { background-color: var(--key); border-color: var(--line-strong); }
+/* A button does not centre its text in a flex box the way a link does: a line as tall as the control does. */
+.lc.more { display: block; line-height: var(--ctl); text-align: center; }
+.vdot { flex: none; width: var(--lamp); height: var(--lamp); border-radius: var(--r-round); background: var(--st-draft); }
+.vdot.scheduled { background: var(--st-sched); }
+.lc-list { display: grid; min-width: 12rem; }
+.lc-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-8); align-items: center; text-decoration: none; color: var(--text); }
+.lc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-state { color: var(--muted); font: var(--type-small); }
+.lang-adds { display: flex; flex-wrap: wrap; gap: var(--sp-8); }
+.ed-top .lt { flex: none; }
+/* Beside the word count there is no room below 900 px; the panel shows the language there. */
+@media (max-width: 899px) { .ed-top .lt { display: none; } }
