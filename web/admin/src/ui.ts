@@ -4,6 +4,7 @@ import type { ApiError } from "./api/client";
 import { type Child, h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { lang, t } from "./i18n";
+import type { Route } from "./router";
 
 /** Page header: title left, actions right (search, when a page has it, last). */
 export function head(title: string, ...actions: Child[]): HTMLElement {
@@ -49,11 +50,6 @@ export function limitText(e: ApiError, writeDay?: (time: string) => string): str
   if (e.code === "store.daily_limit") return t("admin.state.daily_limit", { time });
   if (writeDay && e.code === "api.daily_write_limit") return writeDay(time);
   return undefined;
-}
-
-/** A screen that cannot load: its header stays (title, so the page keeps its name and a heading), the error below. */
-export function pageFailed(title: string, err: ApiError, retry: () => void): HTMLElement[] {
-  return [head(title), failed(err, retry)];
 }
 
 export function failed(err: ApiError, retry: () => void): HTMLElement {
@@ -237,17 +233,23 @@ export interface ToastOptions {
 
 /** The one polite live region, made on first use and never removed: a region that is new in the page is often missed by screen readers. */
 export function liveRegion(): HTMLElement {
-  let el = document.getElementById("live");
-  if (!el) {
-    el = h("div", { id: "live", class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" });
-    document.body.append(el);
-  }
-  return el;
+  return document.getElementById("live") ?? document.body.appendChild(h("div", { id: "live", class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" }));
 }
 
 type Extra = typeof import("./ui-extra");
 let extra: Extra | undefined;
 let loading: Promise<void> | undefined;
+let titled: [Route, string] | undefined;
+
+/**
+ * The browser tab's title per screen ("<Screen> - <Site>"): drawn once the lazy part is in; the page's own
+ * <title> (the site's name) covers the first paint.
+ */
+export function setTitle(route: Route, site: string): void {
+  if (extra) document.title = extra.pageTitle(route, site);
+  else titled = [route, site];
+}
+
 
 /**
  * The parts only a toast or an open popover needs (hold, Undo, close, Tab handling) live in their own
@@ -256,7 +258,10 @@ let loading: Promise<void> | undefined;
  */
 export function loadExtra(): Promise<void> {
   return (loading ??= import("./ui-extra").then(
-    (m) => void (extra = m),
+    (m) => {
+      extra = m;
+      if (titled) setTitle(...titled);
+    },
     (e: unknown) => {
       loading = undefined;
       console.error("admin: the toast and popover part failed to load", e);

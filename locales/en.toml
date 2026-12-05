@@ -90,8 +90,6 @@ view_blog = "View blog"
 view_blog_new_tab = "View blog (opens in a new tab)"
 # The first Tab stop: jumps past the sidebar.
 skip = "Skip to content"
-# The browser tab title: the screen, then the site.
-page_title = "{screen} – {site}"
 editor_new = "New post"
 editor_edit = "Edit post"
 

@@ -75,7 +75,6 @@ manage_series = "Loạt bài"
 view_blog = "Xem blog"
 view_blog_new_tab = "Xem blog (mở trong tab mới)"
 skip = "Bỏ qua tới nội dung"
-page_title = "{screen} – {site}"
 editor_new = "Bài mới"
 editor_edit = "Sửa bài"
 

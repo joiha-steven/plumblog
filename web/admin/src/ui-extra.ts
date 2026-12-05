@@ -3,6 +3,7 @@
 import { h } from "./dom";
 import { icon } from "./icons";
 import { t } from "./i18n";
+import type { Route } from "./router";
 import { type ToastOptions, liveRegion } from "./ui";
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -88,5 +89,40 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
   live.textContent = "";
   clearTimeout(announce);
   announce = setTimeout(() => (live.textContent = said), 50);
+}
+
+/** The screen's own name for headers and the browser tab. */
+export function screenName(route: Route): string {
+  switch (route.screen) {
+    case "posts":
+      return t("admin.nav.posts");
+    case "pages":
+      return t("admin.nav.pages");
+    case "media":
+      return t("admin.nav.media");
+    case "comments":
+      return t("admin.nav.comments");
+    case "tags":
+      return t("admin.nav.tags");
+    case "series":
+      return t("admin.nav.manage_series");
+    case "account":
+      return t("admin.account.title");
+    case "new":
+      return t("admin.nav.editor_new");
+    case "edit":
+      return t("admin.nav.editor_edit");
+    // Every settings section, the log included: the section names load with the settings area, not the shell.
+    case "syslog":
+    case "settings":
+      return t("admin.nav.settings");
+    default:
+      return t("admin.state.not_found_title");
+  }
+}
+
+/** The browser tab's title: "<Screen> - <Site>" (an en dash). */
+export function pageTitle(route: Route, site: string): string {
+  return site ? `${screenName(route)} \u2013 ${site}` : screenName(route);
 }
 

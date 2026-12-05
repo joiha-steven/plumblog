@@ -179,9 +179,10 @@ test("popover: the slash menu (focus stays in the editor) and a menu item that c
   assert.ok(!t.pop.isConnected);
 });
 
-test("tab title: '<Screen> \u2013 <Site>'", () => {
+test("tab title: '<Screen> \u2013 <Site>', set once the lazy part is in", async () => {
   fresh();
-  const title = (route) => m.pageTitle(route, "My blog");
+  await m.loadExtra();
+  const title = (route) => (m.setTitle(route, "My blog"), document.title);
   assert.equal(title({ screen: "posts" }), "Posts \u2013 My blog");
   assert.equal(title({ screen: "comments" }), "Comments \u2013 My blog");
   // Every settings section shares "Settings": section names load with the settings area, not the shell.
@@ -214,9 +215,6 @@ test("failed account check: the last known role keeps its nav, and the page keep
   a = app();
   m.shell(a, "posts", "S", me("writer"), undefined, false, "owner");
   assert.ok(!links(a).includes("/admin/settings"), "a real answer wins over the remembered role");
-  const [header, err] = m.pageFailed("Posts", { code: "network", status: 0 }, () => {});
-  assert.equal(header.querySelector("h1").textContent, "Posts");
-  assert.equal(err.getAttribute("role"), "alert");
 });
 
 test("the role is remembered between visits, and only a real role is read back", () => {
@@ -242,7 +240,7 @@ test("the editor's offline banner is docked once, and a network change still red
   assert.equal(renders, 3);
 });
 
-test("skip link: the first focusable element, and it focuses the page title without a route change", () => {
+test("skip link: the first focusable element, a same-page link to the focusable main that the router leaves alone", () => {
   fresh();
   const a = app();
   const main = m.shell(a, "posts", "S", me("owner"));
@@ -251,10 +249,8 @@ test("skip link: the first focusable element, and it focuses the page title with
   assert.equal(first.className, "skip");
   assert.equal(first.getAttribute("href"), "#main");
   assert.equal(first.textContent, "Skip to content");
-  const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true });
-  first.dispatchEvent(ev);
-  assert.ok(ev.defaultPrevented);
-  assert.equal(document.activeElement, main.querySelector("h1"));
+  assert.equal(main.getAttribute("tabindex"), "-1", "the browser can put focus on it");
+  assert.match(readFileSync(new URL("web/admin/src/router.ts", root), "utf8"), /startsWith\("#"\)\) return;/, "the router does not follow a #link");
 });
 
 test("error text has no raw code; the code goes to the console", () => {

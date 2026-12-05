@@ -12,10 +12,10 @@ import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
-import { knownRole, pageTitle, rememberRole, reveal, screenName, shell } from "./shell";
+import { knownRole, rememberRole, reveal, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
-import { chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, pageFailed, toast } from "./ui";
+import { chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
 
 const boot = readBoot();
 initI18n(boot, await loadText(boot.lang));
@@ -139,7 +139,7 @@ function render(): void {
   closePop();
   const route = current();
   const name = route.screen;
-  document.title = pageTitle(route, boot.site);
+  setTitle(route, boot.site);
   // The early post answer serves only the edit route it was asked for.
   if (earlyPost.at?.[0] !== (name === "edit" ? route.id : 0)) delete earlyPost.at;
   if ((name === "new" || name === "edit") && me?.ok) {
@@ -154,7 +154,7 @@ function render(): void {
   const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated, me && !me.ok ? knownRole() : undefined);
   if (forceOffline || !navigator.onLine) main.append(offlineBanner());
   if (me === undefined) main.append(loadingRows());
-  else if (!me.ok) main.append(...pageFailed(screenName(route), me.error, () => void load()));
+  else if (!me.ok) main.append(failed(me.error, () => void load()));
   else {
     main.append(...screen(name, me.value, api, route.section, route.id).filter((c): c is HTMLElement => c instanceof HTMLElement));
     if (canModerate(me.value.role) && name !== "comments") void refreshPending(api);
