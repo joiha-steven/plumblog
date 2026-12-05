@@ -839,12 +839,12 @@ test("a language change refused for the day's database writes says nothing was s
   let s = await mount({ fail: { site_lang: { code: "settings.languages_over_d1", status: 429, estimated_rows: 11233, limit_rows: 100000, left_rows: 4000, resets_at } } });
   s.type("site_lang", "en");
   await s.submit();
-  assert.equal(s.$("#set-site_lang-err").textContent, `Nothing was saved. Changing the site's languages rebuilds its post lists, about 11,233 database writes, and Cloudflare's free plan allows 100,000 a day, of which about 4,000 are left today. Try again after ${time} (00:00 UTC), or move the site to the Workers Paid plan.`);
+  assert.equal(s.$("#set-site_lang-err").textContent, `Nothing was saved. Changing the site's languages rebuilds its post lists, about 11,233 database writes, and your Cloudflare plan allows 100,000 a day, of which about 4,000 are left today. Try again after ${time} (00:00 UTC), or, on the Free plan, move the site to Workers Paid.`);
   // More than a whole free day: no time to wait for.
   s = await mount({ fail: { site_lang: { code: "settings.languages_over_d1", status: 429, estimated_rows: 120000, limit_rows: 100000, left_rows: 100000 } } });
   s.type("site_lang", "en");
   await s.submit();
-  assert.match(s.$("#set-site_lang-err").textContent, /^Nothing was saved\. .* about 120,000 database writes, more than the 100,000 .* Workers Paid plan first\.$/);
+  assert.match(s.$("#set-site_lang-err").textContent, /^Nothing was saved\. .* about 120,000 database writes, more than the 100,000 that your Cloudflare plan allows in a whole day\. On the Free plan, move the site to Workers Paid first\.$/);
   s = await mount({ fail: { site_lang: { code: "settings.languages_over_budget", status: 429, estimated_rows: 6000, limit_rows: 25000, left_rows: 500, resets_at } } });
   s.type("site_lang", "en");
   await s.submit();
@@ -1085,10 +1085,16 @@ test("turning off refused for the day's writes says Still on, in the switch's ow
   };
   assert.equal(
     await refuse({ code: "settings.languages_over_d1", estimated_rows: 14000, limit_rows: 100000, left_rows: 4000, resets_at }),
-    `Still on: nothing changed. Turning this off rebuilds your post lists, about 14,000 database writes, and Cloudflare's free plan has about 4,000 of its 100,000 daily writes left. Try again after ${time} (00:00 UTC).`,
+    `Still on: nothing changed. Turning this off rebuilds your post lists, about 14,000 database writes, and your Cloudflare plan has about 4,000 of its 100,000 daily writes left. Try again after ${time} (00:00 UTC).`,
   );
-  assert.match(await refuse({ code: "settings.languages_over_d1", estimated_rows: 120000, limit_rows: 100000, left_rows: 100000 }), /^Still on: nothing changed\. Turning this off rebuilds your post lists, about 120,000 database writes, more than the 100,000 .* Workers Paid plan first\.$/);
+  assert.match(await refuse({ code: "settings.languages_over_d1", estimated_rows: 120000, limit_rows: 100000, left_rows: 100000 }), /^Still on: nothing changed\. Turning this off rebuilds your post lists, about 120,000 database writes, more than the 100,000 that your Cloudflare plan allows in a whole day\. On the Free plan, move the site to Workers Paid first\.$/);
   assert.match(await refuse({ code: "settings.languages_over_budget", estimated_rows: 6000, limit_rows: 25000, left_rows: 500, resets_at }), /^Still on: nothing changed\. .* about 6,000 database writes, and this token or account has 500 of its 25,000 left today\./);
+  // A paid site: the numbers are the paid plan's, and the text never calls the plan free.
+  const paid = await refuse({ code: "settings.languages_over_d1", estimated_rows: 60_000_000, limit_rows: 50_000_000, left_rows: 20_000_000, resets_at });
+  assert.match(paid, /about 60,000,000 database writes, and your Cloudflare plan has about 20,000,000 of its 50,000,000 daily writes left\./);
+  const paidNever = await refuse({ code: "settings.languages_over_d1", estimated_rows: 60_000_000, limit_rows: 50_000_000, left_rows: 50_000_000 });
+  assert.match(paidNever, /more than the 50,000,000 that your Cloudflare plan allows in a whole day\./);
+  for (const text of [paid, paidNever, await refuse({ code: "settings.languages_over_d1", estimated_rows: 14000, limit_rows: 100000, left_rows: 4000, resets_at })]) assert.doesNotMatch(text, /Cloudflare's free plan|free plan (has|allows)/);
   assert.equal(await refuse({ code: "settings.languages_over_save", estimated_reads: 2400000, limit_reads: 2000000, estimated_rows: 30000, limit_rows: 40000 }), "Still on: nothing changed. The site has too many posts to switch off in one save. If you need it off, ask for help in the plumblog issues.");
 });
 
