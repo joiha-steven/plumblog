@@ -102,7 +102,6 @@ export function chipRows(box: HTMLElement, posts: (PostSummary & { langs?: LangR
     const wrap = h("div", { class: "row-grp" });
     link.replaceWith(wrap);
     wrap.append(link);
-    link.querySelector(".row-lang")?.replaceChildren();
     if (was) link.focus();
     fillChips(wrap, p);
   }

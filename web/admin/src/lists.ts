@@ -94,7 +94,6 @@ function row(p: PostSummary): HTMLElement {
     { class: "row", href: editHref(p.id) },
     h("div", { class: "row-main" }, h("span", { class: "row-title", lang: p.lang }, p.title || t("admin.posts.untitled")), p.excerpt ? h("span", { class: "row-ex", lang: p.lang }, p.excerpt) : null),
     h("div", { class: "row-meta" }, h("span", {}, h("span", { class: `st ${p.status}` }, statusName(p.status))), h("span", { class: "row-date", ...(s && { "data-at": String(s[0]), "data-time": s[1] ? "1" : "" }) }, s ? date(...s) : t("admin.list.edited", { when: ago(p.updated_at) }))),
-    h("div", { class: "row-lang" }, h("span", { class: "lang" }, p.lang)),
   );
 }
 

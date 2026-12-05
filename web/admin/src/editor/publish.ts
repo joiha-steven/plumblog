@@ -655,7 +655,6 @@ function draw(host: PubHost): void {
           h("span", { class: "hint", id: "pub-slug-hint" }, pub.status === "published" ? t("admin.editor.pub.slug_hint_pub") : t("admin.editor.pub.slug_hint")),
         ),
       ),
-      langSlot,
       ...fieldSections({
         api: host.api,
         fieldsUi: (ui.fields ??= newFieldsUi(host.tagNames)),
@@ -665,6 +664,8 @@ function draw(host: PubHost): void {
         canUpload: host.canUpload,
         offline: host.offline,
       }),
+      // After the fields: the chunk arrives later, so what it adds must not push the sections the writer already sees.
+      langSlot,
       h(
         "div",
         { class: "psec" },
