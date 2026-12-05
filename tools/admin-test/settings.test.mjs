@@ -1452,7 +1452,7 @@ test("plan: its own Cloudflare block, free with no stored value, the help text o
   assert.match(s.$("#set-cloudflare_plan-hint").textContent, /^Which Workers plan your Cloudflare account is on\./);
   const cells = [...s.$("#set-plan-table").querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => c.textContent));
   assert.deepEqual(cells[0], ["Database writes a day", "100,000", "1,600,000"]);
-  assert.deepEqual(cells.at(-1), ["Newest posts kept ready", "3", "12"]);
+  assert.deepEqual(cells.at(-1), ["Newest posts rendered ahead", "3", "12"]);
   assert.equal(s.$("#set-plan-table td.now").getAttribute("data-plan"), "free");
   // The upload hint names both defaults from the table.
   assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /2\u00a0GB on Free, 20\u00a0GB on Paid\./);
@@ -1461,8 +1461,8 @@ test("plan: its own Cloudflare block, free with no stored value, the help text o
 test("plan: nothing detected says so, both plans can be chosen, and the deploy line is there", async () => {
   const s = await mount();
   assert.deepEqual(planOptions(s), [{ value: "free", disabled: false }, { value: "paid", disabled: false }]);
-  assert.match(s.$("#set-plan-note").textContent, /could not tell which plan your account is on/);
-  assert.match(s.$("#set-plan-deploy").textContent, /rate limiter changes with your next blog deploy/);
+  assert.match(s.$("#set-plan-note").textContent, /couldn't tell which plan your account is on/);
+  assert.match(s.$("#set-cloudflare_plan-hint").textContent, /rate limiter switches on your next blog deploy/);
 });
 
 test("plan: detected free disables Paid, says why with both Cloudflare links, and the paid value never shows", async () => {
@@ -1490,7 +1490,7 @@ test("plan: detected paid, the owner chooses Free: the override is named and sav
 
 test("plan: the anonymity note shows only with Paid chosen and anonymity on", async () => {
   const anon = (plan) => ({ ...STORED, anonymity: true, cloudflare_plan: plan });
-  assert.match((await mount({ settings: anon("paid") })).$("#set-plan-anon").textContent, /ties a card, which is an identity, to your Cloudflare account, and D1 keeps 30 days of Time Travel history/);
+  assert.match((await mount({ settings: anon("paid") })).$("#set-plan-anon").textContent, /links a payment card, and so your identity, to the Cloudflare account/);
   assert.equal((await mount({ settings: anon("free") })).$("#set-plan-anon"), null);
   assert.equal((await mount({ settings: { ...STORED, cloudflare_plan: "paid" } })).$("#set-plan-anon"), null, "anonymity off");
   const s = await mount({ settings: anon("free") });
@@ -1510,5 +1510,7 @@ test("plan: an older Worker that sends no table still shows the choice, without 
   const s = await mount({ plans: null });
   assert.equal(s.$("#set-plan-table"), null);
   assert.equal(s.$("#set-cloudflare_plan").value, "free");
-  assert.match(s.$("#set-upload_daily_bytes-hint").textContent, /2\u00a0GB on Free, 20\u00a0GB on Paid\./);
+  const hint = s.$("#set-upload_daily_bytes-hint").textContent;
+  assert.match(hint, /Empty means the plan's default\.$/);
+  assert.doesNotMatch(hint, /on Free|on Paid/, "no numbers the Worker did not send");
 });

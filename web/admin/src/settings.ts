@@ -333,6 +333,11 @@ function languagesText(e: ApiError): string {
   return e.code === "settings.languages_over_d1" ? t("admin.settings.err_languages_over_d1", { ...args, time }) : t("admin.settings.err_languages_over_budget", { ...args, time });
 }
 
+/** Text where `...` marks code, as the locale files write it for the terminal too: the marked parts become <code>. */
+function rich(text: string): (HTMLElement | string)[] {
+  return text.split("`").map((p, i) => (i % 2 ? h("code", {}, p) : p)).filter((p) => p !== "");
+}
+
 function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: readonly string[]; here: string | undefined }, plan: PlanInfo): HTMLElement {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
@@ -360,7 +365,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       { class: "field" },
       h("label", { for: id }, label),
       extra.beside ? h("div", { class: "btn-row img-row" }, control, extra.beside) : control,
-      h("span", { class: "hint", id: `${id}-hint` }, hint),
+      h("span", { class: "hint", id: `${id}-hint` }, ...rich(hint)),
       err,
       ...(extra.below ? [extra.below] : []),
     );
@@ -501,7 +506,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       },
     );
   };
-  const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint", { free: String((plan.plans?.free.upload_daily_bytes ?? 2 * GIB) / GIB), paid: String((plan.plans?.paid.upload_daily_bytes ?? 20 * GIB) / GIB) }), cap);
+  const upload = plan.plans ? t("admin.settings.upload_limit_hint", { free: String(plan.plans.free.upload_daily_bytes / GIB), paid: String(plan.plans.paid.upload_daily_bytes / GIB) }) : t("admin.settings.upload_limit_hint_plain");
+  const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), upload, cap);
   // Between the help line and the error, so an error stays last, under everything.
   fields.upload_daily_bytes.err.before(usageLine);
   // The unit right after the number, in the admin's language (Intl's short "gigabyte").
@@ -546,15 +552,14 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     const [a = "", rest = ""] = t("admin.settings.plan_locked", { limits: "\u0001", pricing: "\u0002" }).split("\u0001");
     const [b = "", c = ""] = rest.split("\u0002");
     const link = (href: string, text: string): HTMLElement => h("a", { href, target: "_blank", rel: "noopener" }, text);
-    return [a, link(FREE_LIMITS_URL, t("admin.settings.plan_link_limits")), b, link(PRICING_URL, t("admin.settings.plan_link_pricing")), c];
+    return [...rich(a), link(FREE_LIMITS_URL, t("admin.settings.plan_link_limits")), ...rich(b), link(PRICING_URL, t("admin.settings.plan_link_pricing")), ...rich(c)];
   };
   const paintPlan = (): void => {
     const notes: HTMLElement[] = [];
     if (plan.detected === "free") notes.push(h("p", { class: "hint", id: "set-plan-note" }, ...lockedNote()));
     else if (plan.detected === "paid") notes.push(h("p", { class: "hint", id: "set-plan-note" }, cur.cloudflare_plan === "free" ? t("admin.settings.plan_override") : t("admin.settings.plan_detected_paid")));
-    else notes.push(h("p", { class: "hint", id: "set-plan-note" }, t("admin.settings.plan_unknown")));
+    else notes.push(h("p", { class: "hint", id: "set-plan-note" }, ...rich(t("admin.settings.plan_unknown"))));
     if (anonOn() && cur.cloudflare_plan === "paid") notes.push(h("p", { class: "hint", id: "set-plan-anon" }, t("admin.settings.plan_anon")));
-    notes.push(h("p", { class: "hint", id: "set-plan-deploy" }, t("admin.settings.plan_deploy")));
     planNotes.replaceChildren(...notes);
     for (const el of planTable.querySelectorAll("[data-plan]")) el.classList.toggle("now", el.getAttribute("data-plan") === cur.cloudflare_plan);
   };
@@ -857,8 +862,19 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
           showTzNote();
         }
         if (key === "cloudflare_plan") {
-          cur.cloudflare_plan = base.cloudflare_plan;
-          planSel.value = base.cloudflare_plan;
+          if (r.error.code === "input.invalid") {
+            // The Worker refused the choice: its answer is the stored value.
+            cur.cloudflare_plan = base.cloudflare_plan;
+            planSel.value = base.cloudflare_plan;
+          } else if (r.error.code === "network" || r.error.code === "bad_response") {
+            // Nobody knows whether it was saved: show what the Worker holds.
+            const again = await api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings", undefined, true);
+            if (again.ok) {
+              base.cloudflare_plan = cur.cloudflare_plan = again.value.settings["cloudflare_plan"] === "paid" ? "paid" : "free";
+              planSel.value = cur.cloudflare_plan;
+            }
+          }
+          // Any other error (a rate limit, say) keeps the owner's choice, with the error beside it.
           paintPlan();
         }
         if (key === "multilang") {
