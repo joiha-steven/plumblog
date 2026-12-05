@@ -85,11 +85,10 @@ area_hashes=$(node tools/admin-areas.mjs "$out/i18n") || fail "hashing the UI te
   || fail "esbuild: admin stylesheet"
 # The writing column's fonts: the default theme's Inter, Inter Display and JetBrains Mono
 # subsets (scripts/subset-fonts), copied rather than linked, so the admin never loads theme
-# files. Browsers fetch a subset only when its characters are on screen. `optional`, as the
-# theme's faces.css already says (the sed keeps that true): a face arriving after the first
-# paint would reflow the column and move the writer's text (layout shift on slow networks); it
-# is skipped instead, the Worker's shell preloads the main faces and the service worker keeps
-# them for the next visit.
+# files. Browsers fetch a subset only when its characters are on screen. `optional`, not the
+# theme's `swap`: a face arriving after the first paint would reflow the column and move the
+# writer's text (layout shift on slow networks); it is skipped instead, the Worker's shell
+# preloads the main faces and the service worker keeps them for the next visit.
 fonts=themes/spring/assets/fonts
 mkdir -p "$out/fonts"
 cp "$fonts"/*.woff2 "$fonts"/license-*.txt "$out/fonts/" || fail "copying $fonts"

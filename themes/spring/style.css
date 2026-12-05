@@ -476,6 +476,10 @@ textarea.field { resize: vertical; line-height: 1.55; }
    pressed; the first one's text, not its key, lines up with the column. */
 .foot-links { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 2px; margin-inline: calc(-1 * var(--s-3)); }
 .foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--s-3); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+/* Each link owns a slot at least 5.5rem wide with its text at the start: a link's position then
+   depends on no other link's text, so Inter replacing its fallback moves no box (an Arial/Inter
+   width difference of a few px used to push the links left of the last one, issue #317). */
+.foot-links a { min-width: 5.5rem; justify-content: flex-start; }
 .foot-links a:hover, .older a:hover { color: var(--c-text); background: var(--tint-hover); }
 .foot-links a:active, .older a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .foot-note { order: 3; flex: 1 0 100%; }
