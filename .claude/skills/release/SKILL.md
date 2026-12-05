@@ -30,7 +30,7 @@ gh run view <id> --json status,conclusion,jobs -q '.jobs[]|.name+" "+.conclusion
 ```
 
 Wait for the notification, never poll in a loop. `verify`, `check`, `bundle` and the five `cli`
-jobs must be green (`release` is skipped on a dry run). The full run takes about 25 minutes.
+jobs must be green (`release` is skipped on a dry run). The full run took 16 minutes on 2026-12-05.
 A failure is fixed through a normal PR (skill `land-pr`) and the dry run repeated.
 
 ## 2. Release PR
