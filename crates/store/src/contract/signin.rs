@@ -16,6 +16,65 @@ fn pair(r: Recorded) -> (i64, i64) {
     (r.count, r.window_start)
 }
 
+/// `adopt_failures`: a limiter key re-made under a new secret keeps its live count.
+async fn adopt_carries_a_live_count<S: Store>(db: &S) -> Result<(), String> {
+    // A key re-made under a new secret keeps its live count.
+    for _ in 0..3 {
+        ok(
+            "record_failure",
+            db.record_failure("old", T0 + 100, WINDOW, NO_CAP).await,
+        )?;
+    }
+    ok(
+        "record_failure",
+        db.record_failure("new", T0 + 200, WINDOW, NO_CAP).await,
+    )?;
+    ok(
+        "adopt_failures",
+        db.adopt_failures("old", "new", T0 + 300, WINDOW).await,
+    )?;
+    eq!(
+        "adopted: the larger count, the earlier window, the old key gone",
+        ok(
+            "failures",
+            db.failures(&["old", "new"], T0 + 300, WINDOW).await
+        )?,
+        vec![(0, 0), (3, T0 + 100)],
+    )?;
+    ok(
+        "adopt_failures absent",
+        db.adopt_failures("old", "new", T0 + 300, WINDOW).await,
+    )?;
+    ok(
+        "adopt_failures same",
+        db.adopt_failures("new", "new", T0 + 300, WINDOW).await,
+    )?;
+    eq!(
+        "absent or same changes nothing",
+        ok("failures", db.failures(&["new"], T0 + 300, WINDOW).await)?,
+        vec![(3, T0 + 100)],
+    )?;
+    ok(
+        "record_failure",
+        db.record_failure("ended", T0, WINDOW, NO_CAP).await,
+    )?;
+    ok(
+        "adopt_failures ended",
+        db.adopt_failures("ended", "fresh", T0 + WINDOW + 1, WINDOW)
+            .await,
+    )?;
+    eq!(
+        "an ended window is dropped, not carried",
+        ok(
+            "failures",
+            db.failures(&["ended", "fresh"], T0 + WINDOW + 1, WINDOW)
+                .await
+        )?,
+        vec![(0, 0), (0, 0)],
+    )?;
+    Ok(())
+}
+
 pub async fn login_failures_count_and_restart<S: Store>(db: &S) -> Check {
     eq!(
         "first failure",
@@ -97,6 +156,7 @@ pub async fn login_failures_count_and_restart<S: Store>(db: &S) -> Check {
         )?,
         (1, T0 + WINDOW + 2),
     )?;
+    adopt_carries_a_live_count(db).await?;
     version_is(db, "failures", 1).await
 }
 

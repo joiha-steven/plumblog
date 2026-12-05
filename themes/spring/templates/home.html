@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {%- from "entry.html" import entry %}
 {% block main %}
+{#- The page's one h1, for screen readers and outlines: the site name already shows in the header. #}
+<h1 class="vh">{{ site.title }}</h1>
 {%- if site.description %}
 <p class="intro">{{ site.description }}</p>
 {%- endif %}
@@ -17,7 +19,7 @@
 {%- else %}
 {%- if pinned %}
 <ol class="posts pinned">
-  {%- for post in pinned %}{{ entry(post, loop.index, theme.options.list_images) }}{% endfor %}
+  {%- for post in pinned %}{{ entry(post, loop.index, theme.options.list_images, 2) }}{% endfor %}
 </ol>
 {%- endif %}
 {#- The rest are grouped by year; a style may show or hide the year heading. #}
@@ -27,7 +29,7 @@
 </ol>
 </section>
 {%- endif %}
-<section class="year" aria-labelledby="y{{ post.year }}">
+<section class="year" aria-labelledby="y_{{ post.year }}">
 <h2 class="year-label" id="y_{{ post.year }}">{{ post.year }}</h2>
 <ol class="posts">
 {%- endif %}

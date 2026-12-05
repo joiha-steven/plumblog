@@ -53,6 +53,7 @@ const LOADS = {
   "stats/screen.ts": ["stats"],
   "comments/screen.ts": ["comments"],
   "taxonomy/index.ts": ["taxonomy", "tags"],
+  "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field
   "redirects/index.ts": ["settings", "redirects"],
   "encode/index.ts": [],
   "zone.ts": [], // the site zone for post-list dates: state only, no text

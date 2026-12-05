@@ -10,7 +10,7 @@ import { createHash, generateKeyPairSync, pbkdf2, pbkdf2Sync, randomBytes, sign 
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 
-import { startWorker } from "./harness.mjs";
+import { limitKey, startWorker } from "./harness.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -577,7 +577,7 @@ describe("passkeys, no configured origin", () => {
 
   test("adding or removing a passkey re-authenticates: none 403, wrong password 401 and counted, password or own passkey ok", async () => {
     // Re-auth counts on the user's own key (wes is user 4), never the login's.
-    const wesKey = sq(sha256hex("reauth:4"));
+    const wesKey = sq(limitKey("reauth:4"));
     const failures = () => plain.query(`SELECT count FROM login_failures WHERE key_hash = ${wesKey}`)[0]?.count ?? 0;
     const passkeys = () => count(plain, "SELECT COUNT(*) AS n FROM passkeys WHERE user_id = 4");
     const before = passkeys();
@@ -636,7 +636,7 @@ describe("passkeys, no configured origin", () => {
     const logged = failed();
     const r = await login(plain, SEEDED.bad);
     refused(r);
-    const key = sq(sha256hex(`passkey:${SEEDED.bad.id}`));
+    const key = sq(limitKey(`passkey:${SEEDED.bad.id}`));
     assert.equal(count(plain, `SELECT count AS n FROM login_failures WHERE key_hash = ${key}`), 1);
     assert.equal(failed(), logged + 1);
     const a = new Authenticator("ES256");

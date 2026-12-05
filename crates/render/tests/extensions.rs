@@ -579,7 +579,14 @@ fn a_number_option_writes_its_css_after_the_style_and_fills_the_sizes() {
     assert!(writer < at, "width css comes after the style");
     assert!(css.ends_with(":root{--measure:900px}"), "{css}");
     let want = "(min-width: calc(900px + 4rem)) 900px, calc(100vw - 2rem)";
-    assert_eq!(image_sizes_in(&on), (want.to_owned(), want.to_owned()));
+    let (body, cover) = image_sizes_in(&on);
+    assert_eq!(body, want);
+    // The cover adds its own wide-screen width (spring's post.html, from its `width` option,
+    // which this test's `col` option is not: the default 608px column) in front of the same sizes.
+    assert_eq!(
+        cover,
+        format!("(min-width: 60rem) calc(608px + 8rem), {want}")
+    );
 }
 
 #[test]

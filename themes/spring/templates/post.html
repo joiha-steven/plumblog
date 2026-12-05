@@ -1,4 +1,11 @@
 {% extends "base.html" %}
+{#- The cover hangs 4rem past each side of the column from 60rem, or from column + 12rem when the
+    owner widened it (style.css, styles/width.css): from there it is the column + 8rem wide. In rem
+    like the CSS, so a larger default font size still asks for the right image; the column itself
+    is the `width` option in px. One macro for the preload and the img. #}
+{%- macro cover_sizes_for(w, sizes) -%}
+{{ "(min-width: " ~ ("60rem" if w + 192 <= 960 else "calc(" ~ w ~ "px + 12rem)") ~ ") calc(" ~ w ~ "px + 8rem), " ~ sizes }}
+{%- endmacro %}
 {% block title %}{{ t("post.page_title", title=post.title, site=site.title) }}{% endblock %}
 {%- block head %}
 {%- if post.lang != page.lang and site.mark_languages %}
@@ -17,11 +24,12 @@
 {%- endblock %}
 {%- block preload %}
 {%- if post.cover %}
+{%- set cover_sizes = cover_sizes_for(theme.options.width, theme.image_sizes) %}
 {#- The cover is the largest thing on screen; fetch it before the fonts, not after layout. #}
 {%- if post.cover.sources %}
-<link rel="preload" as="image" type="{{ post.cover.sources[0].mime }}" imagesrcset="{{ post.cover.sources[0].srcset }}" imagesizes="{{ theme.image_sizes }}" fetchpriority="high">
+<link rel="preload" as="image" type="{{ post.cover.sources[0].mime }}" imagesrcset="{{ post.cover.sources[0].srcset }}" imagesizes="{{ cover_sizes }}" fetchpriority="high">
 {%- else %}
-<link rel="preload" as="image" href="{{ post.cover.src }}"{% if post.cover.srcset %} imagesrcset="{{ post.cover.srcset }}" imagesizes="{{ theme.image_sizes }}"{% endif %} fetchpriority="high">
+<link rel="preload" as="image" href="{{ post.cover.src }}"{% if post.cover.srcset %} imagesrcset="{{ post.cover.srcset }}" imagesizes="{{ cover_sizes }}"{% endif %} fetchpriority="high">
 {%- endif %}
 {%- endif %}
 {%- endblock %}
@@ -33,6 +41,7 @@
   {%- if post.lang != page.lang and site.mark_languages %}
   <p class="untranslated" role="note" lang="{{ page.lang }}">{{ t("switcher.not_translated", language=page.language_name) }}</p>
   {%- endif %}
+  {%- set cover_sizes = cover_sizes_for(theme.options.width, theme.image_sizes) %}
   <header class="post-head">
     <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>
     {%- if post.author %}<span class="byline"{{ ui | safe }}>{{ t("post.by") }} {% if post.author.url %}<a href="{{ post.author.url }}" rel="author" dir="auto">{{ post.author.name }}</a>{% else %}<span dir="auto">{{ post.author.name }}</span>{% endif %}</span>{% endif %}</p>
@@ -40,13 +49,14 @@
     <p class="meta series">{% if ui %}<span{{ ui | safe }}>{{ t("post.series") }}</span>{% else %}{{ t("post.series") }}{% endif %} {% if post.series.url %}<a href="{{ post.series.url }}">{{ post.series.name }}</a>{% else %}{{ post.series.name }}{% endif %}{% if post.series.position %} ({{ post.series.position }}){% endif %}</p>
     {%- endif %}
     <h1>{{ post.title }}</h1>
-    {%- if post.excerpt %}
-    <p class="standfirst">{{ post.excerpt }}</p>
+    {#- Only an excerpt the owner wrote: an automatic one is the first paragraph, shown right below. #}
+    {%- if post.standfirst %}
+    <p class="standfirst">{{ post.standfirst }}</p>
     {%- endif %}
     {%- if post.cover %}
     <figure class="cover">
-      {%- if post.cover.sources %}<picture>{% for s in post.cover.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ theme.image_sizes }}">{% endfor %}{% endif %}
-      <img src="{{ post.cover.src }}"{% if post.cover.srcset %} srcset="{{ post.cover.srcset }}" sizes="{{ theme.image_sizes }}"{% endif %} width="{{ post.cover.width }}" height="{{ post.cover.height }}" alt="{{ post.cover.alt }}" fetchpriority="high" decoding="async">
+      {%- if post.cover.sources %}<picture>{% for s in post.cover.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ cover_sizes }}">{% endfor %}{% endif %}
+      <img src="{{ post.cover.src }}"{% if post.cover.srcset %} srcset="{{ post.cover.srcset }}" sizes="{{ cover_sizes }}"{% endif %} width="{{ post.cover.width }}" height="{{ post.cover.height }}" alt="{{ post.cover.alt }}" fetchpriority="high" decoding="async">
       {%- if post.cover.sources %}</picture>{% endif %}
     </figure>
     {%- endif %}
@@ -71,7 +81,7 @@
   </nav>
   {%- endif %}
   {#- post.html is rendered from Markdown on save and sanitized by core; it is trusted here. #}
-  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}"{% if ui %} data-ui-lang="{{ page.lang }}"{% endif %} data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}">
+  <div class="prose"{% if not theme.options.sidenotes %} data-sidenotes="off"{% endif %} data-note-label="{{ t("post.show_note") }}"{% if ui %} data-ui-lang="{{ page.lang }}"{% endif %} data-copy="{{ t("post.copy_code") }}" data-copied="{{ t("post.copied") }}" data-scroll-code="{{ t("post.scroll_code") }}" data-scroll-table="{{ t("post.scroll_table") }}">
 {{ post.html | safe }}
   </div>
   <footer class="post-foot">

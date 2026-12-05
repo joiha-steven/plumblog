@@ -106,6 +106,7 @@ empty_hint = "Bài bạn viết sẽ hiện ở đây."
 [admin.pages]
 empty = "Chưa có trang nào"
 empty_hint = "Trang dành cho nội dung ít thay đổi, như Giới thiệu hay Liên hệ."
+search = "Tìm trang"
 
 [admin.list]
 filter = "Lọc theo trạng thái"
@@ -126,6 +127,18 @@ restore_named = "Khôi phục {title}"
 device_kept = "Lưu trên thiết bị này, {when}"
 empty_tag = "Chưa có bài nào gắn thẻ này"
 tag_clear = "Bỏ lọc theo thẻ"
+search = "Tìm bài viết"
+
+[admin.find]
+# What a search in the Posts and Pages lists says; loaded with the search code (list-search.ts).
+clear = "Xoá tìm kiếm"
+list_no_match = "Không có bài nào khớp \u201c{q}\u201d"
+list_no_match_hint = "Tìm theo đầu mỗi từ trong tiêu đề và nội dung. Thử bớt từ hoặc gõ ngắn hơn."
+list_matches = { other = "{count} bài khớp \u201c{q}\u201d" }
+list_matches_more = "Hơn {count} bài khớp \u201c{q}\u201d"
+pages_no_match = "Không có trang nào khớp \u201c{q}\u201d"
+pages_matches = { other = "{count} trang khớp \u201c{q}\u201d" }
+pages_matches_more = "Hơn {count} trang khớp \u201c{q}\u201d"
 
 [admin.list.lc]
 # The status inside a sentence ("Chưa có bài {status} nào").
@@ -329,6 +342,9 @@ no_turnstile_help = "Không cài Turnstile (phải kèm --yes-i-understand)"
 yes_help = "Xác nhận --no-turnstile"
 change_origin_help = "Cho phép thay địa chỉ trang đã lưu trong cơ sở dữ liệu (passkey tạo cho địa chỉ cũ sẽ không dùng được nữa)"
 clear_failed_migration_help = "Bỏ ghi nhận lần cập nhật cơ sở dữ liệu bị lỗi, sau khi bạn đã tự khôi phục cơ sở dữ liệu, để cập nhật chạy lại"
+rotate_limit_key_help = "Đổi khoá của bộ giới hạn đăng nhập; số lần đang đếm được giữ lại trong 20 phút"
+limit_key_rotated = "Khoá của bộ giới hạn: nay là đợt {epoch}; số lần đang đếm được giữ lại trong 20 phút."
+limit_key_rotated_soon = "Đổi khoá lần nữa trong vòng 20 phút: số lần đếm của đợt trước đó bị bỏ."
 token_ok = "API token Cloudflare hợp lệ ({kind})."
 token_ok_expires = "API token Cloudflare hợp lệ ({kind}, hết hạn {date})."
 kind_user = "token của người dùng"

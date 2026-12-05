@@ -122,6 +122,7 @@ empty_hint = "What you write shows up here."
 [admin.pages]
 empty = "No pages yet"
 empty_hint = "Pages are for things that stay put, like About or Contact."
+search = "Search pages"
 
 [admin.list]
 filter = "Filter by status"
@@ -142,6 +143,18 @@ restore_named = "Restore {title}"
 device_kept = "Kept on this device, {when}"
 empty_tag = "No posts with this tag"
 tag_clear = "Show posts with any tag"
+search = "Search posts"
+
+[admin.find]
+# What a search in the Posts and Pages lists says; loaded with the search code (list-search.ts).
+clear = "Clear search"
+list_no_match = "No posts match \u201c{q}\u201d"
+list_no_match_hint = "Search looks at the start of each word in titles and text. Try fewer or shorter words."
+list_matches = { one = "{count} post matches \u201c{q}\u201d", other = "{count} posts match \u201c{q}\u201d" }
+list_matches_more = "{count}+ posts match \u201c{q}\u201d"
+pages_no_match = "No pages match \u201c{q}\u201d"
+pages_matches = { one = "{count} page matches \u201c{q}\u201d", other = "{count} pages match \u201c{q}\u201d" }
+pages_matches_more = "{count}+ pages match \u201c{q}\u201d"
 
 [admin.list.lc]
 # The status inside a sentence ("No {status} posts yet").
@@ -347,6 +360,9 @@ no_turnstile_help = "Do not set up Turnstile (needs --yes-i-understand)"
 yes_help = "Confirm --no-turnstile"
 change_origin_help = "Allow replacing the site address already stored in the database (passkeys made for the old address stop working)"
 clear_failed_migration_help = "Forget a failed database migration after restoring the database yourself, so migrations run again"
+rotate_limit_key_help = "Move the sign-in limiter keys to a new key; counts in progress carry over for 20 minutes"
+limit_key_rotated = "Limiter keys: now epoch {epoch}; counts in progress carry over for 20 minutes."
+limit_key_rotated_soon = "Rotated again within 20 minutes: the counts of the epoch before last are dropped."
 token_ok = "Cloudflare API token is valid ({kind})."
 token_ok_expires = "Cloudflare API token is valid ({kind}, expires {date})."
 kind_user = "user token"

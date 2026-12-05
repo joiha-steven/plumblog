@@ -32,6 +32,9 @@ previous = "Bài trước"
 next = "Bài sau"
 copy_code = "Chép"
 copied = "Đã chép"
+# Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.
+scroll_code = "Đoạn code, cuộn ngang"
+scroll_table = "Bảng, cuộn ngang"
 show_note = "Xem chú thích {n}"
 # reader: author
 # A no-break space keeps the label whole when the byline wraps.
