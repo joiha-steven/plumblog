@@ -68,7 +68,7 @@ function chip(x: LangRef, own: boolean): HTMLElement {
     { class: own ? "lc own" : "lc", href: editHref(x.id), lang: x.lang, ...(own ? { "aria-current": "true" } : {}) },
     vdot(x.status),
     h("span", { "aria-hidden": "true" }, x.lang),
-    h("span", { class: "sr" }, t("admin.list.lang_chip", { name: langName(x.lang), status: statusName(x.status) })),
+    h("span", { class: "sr" }, t("admin.langs.chip", { name: langName(x.lang), status: statusName(x.status) })),
   );
 }
 
@@ -76,8 +76,12 @@ function chip(x: LangRef, own: boolean): HTMLElement {
  * Fills `box` (a row's language chips; the list loads this file only after its rows are drawn): each one links to that version's editor and carries its status
  * as a dot (named for screen readers). Past four, "+N" opens the rest; on a phone it is past two.
  */
-export function fillChips(box: HTMLElement, p: PostSummary & { langs?: LangRef[] }): void {
+export function fillChips(wrap: HTMLElement, p: PostSummary & { langs?: LangRef[] }): void {
   const all = langsOf(p);
+  const box = h("div", { class: "row-lc" });
+  wrap.append(box);
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", t("admin.langs.group"));
   // No matchMedia in a bare DOM (tests): the wide form.
   const phone = typeof matchMedia === "function" ? matchMedia("(max-width: 599px)") : undefined;
   const draw = (): void => {
@@ -91,7 +95,7 @@ export function fillChips(box: HTMLElement, p: PostSummary & { langs?: LangRef[]
     let more: HTMLButtonElement | undefined;
     if (rest.length) {
       const list = (): HTMLElement => h("div", { class: "lc-list" }, ...rest.map((x) => h("a", { class: "menu-item lc-item", href: editHref(x.id), lang: x.lang, onclick: () => closePop(false) }, h("span", { class: "lc-name" }, langName(x.lang)), h("span", { class: "lc-state" }, statusName(x.status)))));
-      const btn: HTMLButtonElement = h("button", { class: "lc more", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": t("admin.list.lang_more_names", { names: rest.map((x) => langName(x.lang)).join(", ") }), onclick: () => openPop(btn, list(), t("admin.list.lang_more"), { below: true }) }, t("admin.list.lang_n", { n: String(rest.length) }));
+      const btn: HTMLButtonElement = h("button", { class: "lc more", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": t("admin.langs.more_names", { names: rest.map((x) => langName(x.lang)).join(", ") }), onclick: () => openPop(btn, list(), t("admin.langs.more"), { below: true }) }, t("admin.langs.n", { n: String(rest.length) }));
       more = btn;
     }
     box.replaceChildren(...shown.map((x) => chip(x, x.id === p.id)), ...(more ? [more] : []));

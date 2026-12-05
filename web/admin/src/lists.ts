@@ -7,7 +7,7 @@ import type { Api, ApiError, Result } from "./api/client";
 import type { PostKind, PostListQuery, PostPage, PostStatus, PostSummary } from "./api/model.gen";
 import { h } from "./dom";
 import { type DraftEntry, listDrafts } from "./editor/drafts";
-import { lang, t } from "./i18n";
+import { lang, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
 import { empty, failed, limitText, loadingRows, toast } from "./ui";
@@ -99,13 +99,13 @@ function row(p: PostSummary, chips = true): HTMLElement {
     h("div", { class: "row-main" }, h("span", { class: "row-title", lang: p.lang }, p.title || t("admin.posts.untitled")), p.excerpt ? h("span", { class: "row-ex", lang: p.lang }, p.excerpt) : null),
     h("div", { class: "row-meta" }, h("span", {}, h("span", { class: `st ${p.status}` }, statusName(p.status))), h("span", { class: "row-date", ...(s && { "data-at": String(s[0]), "data-time": s[1] ? "1" : "" }) }, s ? date(...s) : t("admin.list.edited", { when: ago(p.updated_at) }))),
     // Keeps the column's room; the chips lie over it.
-    h("div", { class: "row-lang", "aria-hidden": chips ? "true" : null }, chips ? null : h("span", { class: "lang", lang: p.lang }, p.lang)),
+    h("div", { class: "row-lang" }, chips ? null : h("span", { class: "lang" }, p.lang)),
   );
   if (!chips) return link;
   // The chips come from a chunk of their own, after the rows: the row keeps their room meanwhile.
-  const box = h("div", { class: "row-lc", role: "group", "aria-label": t("admin.list.lang_group") });
-  void import("./langs").then((m) => m.fillChips(box, p));
-  return h("div", { class: "row-grp" }, link, box);
+  const wrap = h("div", { class: "row-grp" }, link);
+  void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.fillChips(wrap, p));
+  return wrap;
 }
 
 /** A trashed row: the link to its editor, and beside it (not inside the link) a Restore button. */
@@ -182,7 +182,7 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
     more.removeAttribute("aria-busy");
     more.textContent = t("admin.list.more");
     tail.replaceChildren(...(err ? [failed(err, () => void load(true))] : cursor !== null ? [more] : []));
-    if (first !== undefined && first < rows.length) ((rowsEl.children[first] as HTMLElement).querySelector<HTMLElement>("a.row") ?? (rowsEl.children[first] as HTMLElement)).focus();
+    if (first !== undefined && first < rows.length) rowsEl.children[first]?.querySelector<HTMLElement>("a.row")?.focus();
     else if (err) tail.querySelector("button")?.focus();
   };
 

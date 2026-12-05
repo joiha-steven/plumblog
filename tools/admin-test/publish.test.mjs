@@ -53,7 +53,8 @@ const out = await build({
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
-m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en });
+// The panel loads its own text area beside its chunk; here it is already in `en`.
+m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
 
 // A Map behind the slice of IndexedDB drafts.ts uses (as in sync.test.mjs).
 const rows = new Map();

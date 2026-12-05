@@ -65,7 +65,7 @@ test("another language opens a code field that refuses a bad code and sends a go
   field().value = "Portuguese!";
   [...box.querySelectorAll("#pf-tr-other button")][0].click();
   assert.equal(calls.length, 0);
-  assert.ok(box.querySelector("#pf-tr-err").textContent.includes("admin.editor.lang.code_bad"));
+  assert.ok(box.querySelector("#pf-tr-err").textContent.includes("admin.langs.code_bad"));
   field().value = "pt-BR";
   [...box.querySelectorAll("#pf-tr-other button")][0].click();
   await wait();
@@ -84,7 +84,7 @@ test("a language that already has a version answers with a link to it", async ()
 test("offline: the add buttons are disabled and the hint says why", async () => {
   const { box } = await panel({ offline: true });
   assert.ok([...box.querySelectorAll(".lang-adds button")].every((b) => b.disabled));
-  assert.ok(box.querySelector("#pf-tr-hint").textContent.includes("admin.editor.lang.offline"));
+  assert.ok(box.querySelector("#pf-tr-hint").textContent.includes("admin.langs.offline"));
 });
 
 test("many languages: eight versions list as eight rows, and nothing is offered to add twice", async () => {

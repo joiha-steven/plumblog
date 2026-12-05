@@ -15,7 +15,7 @@ import type { Api, ApiError } from "../api/client";
 import type { Post, PostUpdateInput } from "../api/model.gen";
 import { h } from "../dom";
 import { icon } from "../icons";
-import { lang, num, t } from "../i18n";
+import { lang, loadArea, num, t } from "../i18n";
 import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, toast } from "../ui";
 import { countWords } from "./commands";
@@ -612,7 +612,7 @@ function draw(host: PubHost): void {
     langSlot.replaceChildren(...m.langSections({ api: host.api, id: pub.id, lang: host.lang, multi: host.multi, offline: host.offline, saved: host.saved, status: pub.status, site: host.site, post: host.post }, ui, () => draw(host)));
   if (langMod) fillLang(langMod);
   else
-    void import("./lang").then((m) => {
+    void Promise.all([import("./lang"), loadArea("langs")]).then(([m]) => {
       langMod = m;
       fillLang(m);
     });

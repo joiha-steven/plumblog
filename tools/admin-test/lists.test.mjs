@@ -12,8 +12,11 @@ for (const k of ["document", "location", "history", "Node", "HTMLElement"]) {
 }
 
 const root = new URL("../../", import.meta.url);
-const out = await build({ entryPoints: [new URL("web/admin/src/lists.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
+// Same bundle, with the text loader: the chips load their own text area beside their chunk (empty here).
+const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
+const out = await build({ stdin: { contents: `export * from ${JSON.stringify(src("lists.ts"))}; export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`, resolveDir: new URL("tools/", root).pathname, loader: "ts" }, bundle: true, write: false, format: "esm", logLevel: "silent" });
 const lists = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: {}, fallback: {} }, async () => ({ messages: {}, fallback: {} }));
 const drafts = await import(new URL("web/admin/src/editor/drafts.ts", root).href);
 
 const wait = async () => {
@@ -361,7 +364,7 @@ test("a row is a group: its chips link to each version, name the status, and sit
   assert.deepEqual(chips.map((c) => c.getAttribute("href")), ["/admin/posts/10", "/admin/posts/11", "/admin/posts/12"]);
   assert.ok(chips[0].classList.contains("own") && !chips[1].classList.contains("own"), "the shown version is highlighted");
   assert.deepEqual(chips.map((c) => c.querySelector(".vdot")?.className.replace("vdot ", "") ?? "none"), ["none", "draft", "scheduled"], "a dot only for what is not live");
-  assert.ok(chips[1].querySelector(".sr").textContent.includes("admin.list.lang_chip"), "the status is also text");
+  assert.ok(chips[1].querySelector(".sr").textContent.includes("admin.langs.chip"), "the status is also text");
   assert.equal(grp.querySelector(".row-lc").getAttribute("role"), "group");
 });
 
@@ -372,7 +375,7 @@ test("past four languages the rest sit behind +N, a list of links", async () => 
   const lc = el.querySelector(".row-lc");
   assert.deepEqual([...lc.querySelectorAll("a.lc")].map((c) => c.getAttribute("lang")), ["vi", "en", "fr", "de"]);
   const more = lc.querySelector("button.lc.more");
-  assert.equal(more.textContent, "admin.list.lang_n", "the count is a locale key with {n}");
+  assert.equal(more.textContent, "admin.langs.n", "the count is a locale key with {n}");
   more.click();
   const items = [...document.querySelectorAll(".pop a.lc-item")];
   assert.deepEqual(items.map((a) => a.getAttribute("href")), ["/admin/posts/24", "/admin/posts/25", "/admin/posts/26"]);

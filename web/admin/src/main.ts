@@ -87,7 +87,7 @@ async function siteLang(a: Api): Promise<SiteInfo | undefined> {
   const v = s["site_lang"];
   // No site_lang row: the Worker's own default. No multilang row: off, as the Worker reads it.
   const l = s["site_languages"];
-  return { lang: typeof v === "string" ? v : "en", multilang: s["multilang"] === "by_lang", languages: Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : [] };
+  return { lang: typeof v === "string" ? v : "en", multilang: s["multilang"] === "by_lang", languages: Array.isArray(l) ? (l as string[]) : [] };
 }
 
 function editor(route: Route): void {

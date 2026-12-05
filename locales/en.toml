@@ -138,11 +138,6 @@ restore_named = "Restore {title}"
 device_kept = "Kept on this device, {when}"
 empty_tag = "No posts with this tag"
 tag_clear = "Show posts with any tag"
-lang_group = "Languages of this post"
-lang_more = "Other languages"
-lang_chip = "{name}, {status}"
-lang_n = "+{n}"
-lang_more_names = "Other languages: {names}"
 
 [admin.list.lc]
 # The status inside a sentence ("No {status} posts yet").
@@ -2247,8 +2242,7 @@ settings_multilang_invalid = "A languages setting was refused: its value was not
 settings_multilang_slug_clash = "A change of languages was refused: with languages off, posts listed in the main language would share an address"
 post_multilang_off = "A post in another language was refused: multilingual is off"
 
-
-[admin.editor.lang]
+[admin.langs]
 language = "Language"
 hint = "The language this post is written in. A new post starts in the blog language."
 hint_off = "Multiple languages is off: readers see one version of each post."
@@ -2276,4 +2270,8 @@ saved_err = "Could not change the language. Try again."
 add_to = "+ {name}"
 add_more = "Another language…"
 code_placeholder = "pt-br"
-
+group = "Languages of this post"
+more = "Other languages"
+chip = "{name}, {status}"
+n = "+{n}"
+more_names = "Other languages: {names}"

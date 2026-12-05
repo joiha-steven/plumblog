@@ -69,19 +69,19 @@ function languageSection(host: LangHost, s: State, offered: string[], redraw: ()
   const sel = h(
     "select",
     { class: "select", id: "pf-lang", "aria-describedby": "pf-lang-hint pf-lang-err", onchange: () => void change(host, s, sel.value, redraw) },
-    ...offered.map((c) => h("option", { value: c, lang: c }, c === s.site ? t("admin.editor.lang.site", { name: langName(c) }) : langName(c))),
-    h("option", { value: "+" }, t("admin.editor.lang.add_other")),
+    ...offered.map((c) => h("option", { value: c, lang: c }, c === s.site ? t("admin.langs.site", { name: langName(c) }) : langName(c))),
+    h("option", { value: "+" }, t("admin.langs.add_other")),
   );
   sel.value = s.other ? "+" : s.lang;
   const err = h("p", { class: "err", id: "pf-lang-err", role: "alert" }, s.err);
   err.hidden = !s.err || s.other;
-  const code = h("input", { class: "input", id: "pf-lang-code", maxlength: "20", spellcheck: "false", autocapitalize: "none", autocomplete: "off", placeholder: t("admin.editor.lang.code_placeholder"), "aria-describedby": "pf-lang-code-hint pf-lang-code-err" });
+  const code = h("input", { class: "input", id: "pf-lang-code", maxlength: "20", spellcheck: "false", autocapitalize: "none", autocomplete: "off", placeholder: t("admin.langs.code_placeholder"), "aria-describedby": "pf-lang-code-hint pf-lang-code-err" });
   const cerr = h("p", { class: "err", id: "pf-lang-code-err", role: "alert" }, s.other ? s.err : "");
   cerr.hidden = !s.err || !s.other;
   const use = () => {
     const c = code.value.trim().toLowerCase();
     if (!LANG_CODE.test(c)) {
-      s.err = t("admin.editor.lang.code_bad");
+      s.err = t("admin.langs.code_bad");
       return redraw();
     }
     if (!s.codes.includes(c)) s.codes.push(c);
@@ -97,16 +97,16 @@ function languageSection(host: LangHost, s: State, offered: string[], redraw: ()
   const adder = h(
     "div",
     { class: "prow lang-add" },
-    h("label", { class: "k", for: "pf-lang-code" }, t("admin.editor.lang.code_label")),
-    h("div", { class: "lang-add-row" }, code, h("button", { class: "btn", type: "button", onclick: use }, t("admin.editor.lang.code_use"))),
+    h("label", { class: "k", for: "pf-lang-code" }, t("admin.langs.code_label")),
+    h("div", { class: "lang-add-row" }, code, h("button", { class: "btn", type: "button", onclick: use }, t("admin.langs.code_use"))),
     cerr,
-    h("span", { class: "hint", id: "pf-lang-code-hint" }, t("admin.editor.lang.code_hint")),
+    h("span", { class: "hint", id: "pf-lang-code-hint" }, t("admin.langs.code_hint")),
   );
   adder.hidden = !s.other;
   return h(
     "div",
     { class: "psec" },
-    h("div", { class: "prow" }, h("label", { class: "k", for: "pf-lang" }, t("admin.editor.lang.language")), sel, err, h("span", { class: "hint", id: "pf-lang-hint" }, host.multi() ? t("admin.editor.lang.hint") : `${t("admin.editor.lang.hint")} ${t("admin.editor.lang.hint_off")}`)),
+    h("div", { class: "prow" }, h("label", { class: "k", for: "pf-lang" }, t("admin.langs.language")), sel, err, h("span", { class: "hint", id: "pf-lang-hint" }, host.multi() ? t("admin.langs.hint") : `${t("admin.langs.hint")} ${t("admin.langs.hint_off")}`)),
     adder,
   );
 }
@@ -115,25 +115,25 @@ function translationsSection(host: LangHost, s: State, redraw: () => void): HTML
   const row = (x: Pick<Translation, "lang" | "title" | "status"> & { id?: number }, here: boolean): HTMLElement => {
     const body = [
       h("span", { class: "lt", lang: x.lang }, x.lang),
-      h("span", { class: "tr-main" }, h("span", { class: "tr-name", title: langName(x.lang) }, langName(x.lang)), h("span", { class: "tr-title", lang: x.lang }, here ? t("admin.editor.lang.this_post") : x.title)),
+      h("span", { class: "tr-main" }, h("span", { class: "tr-name", title: langName(x.lang) }, langName(x.lang)), h("span", { class: "tr-title", lang: x.lang }, here ? t("admin.langs.this_post") : x.title)),
       h("span", { class: `st ${x.status}` }, statusName(x.status)),
     ];
-    return here || x.id === undefined ? h("div", { class: "trow here", "aria-current": "true" }, ...body) : h("a", { class: "trow", href: editHref(x.id) }, ...body, h("span", { class: "sr" }, t("admin.editor.lang.open")));
+    return here || x.id === undefined ? h("div", { class: "trow here", "aria-current": "true" }, ...body) : h("a", { class: "trow", href: editHref(x.id) }, ...body, h("span", { class: "sr" }, t("admin.langs.open")));
   };
   const taken = new Set([s.lang, ...s.sibs.map((x) => x.lang)]);
   const free = [...new Set(s.blog)].filter((c) => !taken.has(c));
   const offline = host.offline();
   const trErr = h("p", { class: "err", id: "pf-tr-err", role: "alert" }, s.trErr);
   trErr.hidden = !s.trErr;
-  if (s.trPost) trErr.append(" ", h("a", { href: editHref(s.trPost) }, t("admin.editor.lang.exists_open")));
+  if (s.trPost) trErr.append(" ", h("a", { href: editHref(s.trPost) }, t("admin.langs.exists_open")));
   const locked = offline || !!s.busy;
-  const buttons = free.map((c) => h("button", { class: "btn", type: "button", lang: c, disabled: locked, onclick: () => void add(host, s, c, redraw) }, t("admin.editor.lang.add_to", { name: langName(c) })));
-  const more = h("button", { class: "btn", type: "button", "aria-expanded": String(s.adding), "aria-controls": "pf-tr-other", disabled: locked, onclick: () => ((s.adding = !s.adding), redraw()) }, t("admin.editor.lang.add_more"));
-  const code = h("input", { class: "input", id: "pf-tr-code", maxlength: "20", spellcheck: "false", autocapitalize: "none", autocomplete: "off", placeholder: t("admin.editor.lang.code_placeholder"), "aria-label": t("admin.editor.lang.code_label"), "aria-describedby": "pf-tr-err" });
+  const buttons = free.map((c) => h("button", { class: "btn", type: "button", lang: c, disabled: locked, onclick: () => void add(host, s, c, redraw) }, t("admin.langs.add_to", { name: langName(c) })));
+  const more = h("button", { class: "btn", type: "button", "aria-expanded": String(s.adding), "aria-controls": "pf-tr-other", disabled: locked, onclick: () => ((s.adding = !s.adding), redraw()) }, t("admin.langs.add_more"));
+  const code = h("input", { class: "input", id: "pf-tr-code", maxlength: "20", spellcheck: "false", autocapitalize: "none", autocomplete: "off", placeholder: t("admin.langs.code_placeholder"), "aria-label": t("admin.langs.code_label"), "aria-describedby": "pf-tr-err" });
   const go1 = () => {
     const c = code.value.trim().toLowerCase();
     if (!LANG_CODE.test(c)) {
-      s.trErr = t("admin.editor.lang.code_bad");
+      s.trErr = t("admin.langs.code_bad");
       s.trPost = 0;
       return redraw();
     }
@@ -145,16 +145,16 @@ function translationsSection(host: LangHost, s: State, redraw: () => void): HTML
       go1();
     }
   };
-  const other = h("div", { class: "lang-add-row", id: "pf-tr-other" }, code, h("button", { class: "btn", type: "button", disabled: locked, onclick: go1 }, t("admin.editor.lang.add_go")));
+  const other = h("div", { class: "lang-add-row", id: "pf-tr-other" }, code, h("button", { class: "btn", type: "button", disabled: locked, onclick: go1 }, t("admin.langs.add_go")));
   other.hidden = !s.adding;
   return h(
     "div",
     { class: "psec" },
-    h("div", { class: "cap" }, t("admin.editor.lang.translations")),
-    s.copied ? h("p", { class: "note" }, t("admin.editor.lang.copied", { name: langName(s.copied.name) }), " ", h("a", { href: editHref(s.copied.id) }, t("admin.editor.lang.copied_open"))) : null,
+    h("div", { class: "cap" }, t("admin.langs.translations")),
+    s.copied ? h("p", { class: "note" }, t("admin.langs.copied", { name: langName(s.copied.name) }), " ", h("a", { href: editHref(s.copied.id) }, t("admin.langs.copied_open"))) : null,
     h("div", { class: "trs" }, row({ lang: s.lang, title: "", status: host.status }, true), ...s.sibs.map((x) => row(x, false))),
-    s.sibs.length ? null : h("p", { class: "hint" }, t("admin.editor.lang.none")),
-    h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.editor.lang.add_label")), h("div", { class: "lang-adds" }, ...buttons, more), other, trErr, h("span", { class: "hint", id: "pf-tr-hint" }, offline ? t("admin.editor.lang.offline") : t("admin.editor.lang.add_hint"))),
+    s.sibs.length ? null : h("p", { class: "hint" }, t("admin.langs.none")),
+    h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.langs.add_label")), h("div", { class: "lang-adds" }, ...buttons, more), other, trErr, h("span", { class: "hint", id: "pf-tr-hint" }, offline ? t("admin.langs.offline") : t("admin.langs.add_hint"))),
   );
 }
 
@@ -208,12 +208,12 @@ async function change(host: LangHost, s: State, value: string, redraw: () => voi
   }
   const cur = await host.api.post(host.id);
   if (!cur.ok) {
-    s.err = t("admin.editor.lang.saved_err");
+    s.err = t("admin.langs.saved_err");
     return redraw();
   }
   const r = await host.api.updatePost(host.id, { expected_version: cur.value.version, lang: value });
   if (!r.ok) {
-    s.err = r.error.code === "store.conflict" && r.error.field === "lang" ? t("admin.editor.lang.exists_err") : t("admin.editor.lang.saved_err");
+    s.err = r.error.code === "store.conflict" && r.error.field === "lang" ? t("admin.langs.exists_err") : t("admin.langs.saved_err");
     return redraw();
   }
   s.lang = value;
@@ -234,7 +234,7 @@ async function add(host: LangHost, s: State, to: string, redraw: () => void): Pr
     redraw();
   };
   const src = await host.api.post(host.id);
-  if (!src.ok) return stop(src.error.code === "network" ? t("admin.editor.lang.offline") : t("admin.editor.lang.failed"));
+  if (!src.ok) return stop(src.error.code === "network" ? t("admin.langs.offline") : t("admin.langs.failed"));
   const p = src.value;
   // A copy keeps the title, so its address is the original's: it only clashes inside its own language, then a number tells them apart.
   let r = await host.api.createPost({ title: p.title, markdown: p.markdown, lang: to, translation_of: p.id, tags: p.tags, cover_media_id: p.cover_media_id, series_id: p.series_id, excerpt: p.excerpt_auto ? "" : p.excerpt, slug: slugify(p.title) });
@@ -243,14 +243,14 @@ async function add(host: LangHost, s: State, to: string, redraw: () => void): Pr
   }
   if (!r.ok) {
     const e = r.error as { code: string; field?: string; post_id?: number };
-    if (e.code === "store.conflict" && e.field === "lang") return stop(t("admin.editor.lang.exists_err"), e.post_id ?? 0);
-    return stop(e.code === "store.conflict" ? t("admin.editor.lang.slug_err") : e.code === "network" ? t("admin.editor.lang.offline") : t("admin.editor.lang.failed"));
+    if (e.code === "store.conflict" && e.field === "lang") return stop(t("admin.langs.exists_err"), e.post_id ?? 0);
+    return stop(e.code === "store.conflict" ? t("admin.langs.slug_err") : e.code === "network" ? t("admin.langs.offline") : t("admin.langs.failed"));
   }
   try {
     sessionStorage.setItem(ORIGIN, `${r.value.id}:${p.id}`);
   } catch {
     /* only the "copy of" note is lost */
   }
-  toast(t("admin.editor.lang.copied", { name: langName(p.lang) }));
+  toast(t("admin.langs.copied", { name: langName(p.lang) }));
   go(editHref(r.value.id));
 }

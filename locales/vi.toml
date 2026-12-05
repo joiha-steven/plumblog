@@ -123,11 +123,6 @@ restore_named = "Khôi phục {title}"
 device_kept = "Lưu trên thiết bị này, {when}"
 empty_tag = "Chưa có bài nào gắn thẻ này"
 tag_clear = "Bỏ lọc theo thẻ"
-lang_group = "Các bản của bài"
-lang_more = "Các ngôn ngữ khác"
-lang_chip = "{name}, {status}"
-lang_n = "+{n}"
-lang_more_names = "Các ngôn ngữ khác: {names}"
 
 [admin.list.lc]
 # The status inside a sentence ("Chưa có bài {status} nào").
@@ -2214,8 +2209,7 @@ settings_multilang_invalid = "Một cài đặt ngôn ngữ bị từ chối: gi
 settings_multilang_slug_clash = "Một thay đổi ngôn ngữ bị từ chối: khi tắt đa ngôn ngữ, có bài liệt kê ở ngôn ngữ chính sẽ trùng địa chỉ"
 post_multilang_off = "Một bài ở ngôn ngữ khác bị từ chối: đa ngôn ngữ đang tắt"
 
-
-[admin.editor.lang]
+[admin.langs]
 language = "Ngôn ngữ"
 hint = "Ngôn ngữ bài viết này được viết bằng. Bài mới bắt đầu bằng ngôn ngữ của blog."
 hint_off = "Đang tắt nhiều ngôn ngữ: người đọc chỉ thấy một bản của mỗi bài."
@@ -2243,4 +2237,8 @@ saved_err = "Chưa đổi được ngôn ngữ. Thử lại nhé."
 add_to = "+ {name}"
 add_more = "Ngôn ngữ khác…"
 code_placeholder = "pt-br"
-
+group = "Các bản của bài"
+more = "Các ngôn ngữ khác"
+chip = "{name}, {status}"
+n = "+{n}"
+more_names = "Các ngôn ngữ khác: {names}"

@@ -29,7 +29,7 @@ const LOADS = {
   "editor/sync.ts": ["editor", "tags"],
   "editor/paste-md.ts": ["editor", "tags"],
   "editor/publish.ts": ["editor", "tags"],
-  "editor/lang.ts": ["editor"], // the panel's language sections, loaded when the panel first opens
+  "editor/lang.ts": ["langs"], // the panel's language sections, loaded when the panel first opens
   "editor/find.ts": ["editor"], // find and replace, loaded on the first Mod-f
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
@@ -53,7 +53,7 @@ const LOADS = {
   "redirects/index.ts": ["settings", "redirects"],
   "encode/index.ts": [],
   "zone.ts": [], // the site zone for post-list dates: state only, no text
-  "langs.ts": [], // the posts list's language chips, loaded after the rows: core keys only
+  "langs.ts": ["langs"], // the posts list's language chips, loaded after the rows
   "api/retry.ts": [], // the wait before a rate-limited write's one retry: no text
   "settings-icons.ts": [], // returns failure codes; settings.ts words them
 };
