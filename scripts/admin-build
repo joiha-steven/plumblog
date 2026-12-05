@@ -289,9 +289,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # against main 181668 (+870: shell +128, css +507, editor +235). The panel's Language and Translations sections, the shared
 # helpers and their text are a chunk and a text area loaded when the panel first opens, so they are not in this total.
 # 182541 -> 182565 by the shell diet (#342): measured 182562 against 182538 on main (+24: one more chunk's wrapper), +3 for CI.
-# 182565 -> 182888 by #364 and #362 together: main's cap was already short of its own editor load because of #364's css (main's measured
-# total was about 182709 against this cap); with the version link and the language move (#362) the merged tree measures 182885 (shell 23680,
-# css 21350, text 4583, editor 133272), +3 for CI.
+# 182565 -> 182710 after #360 and #364 landed together: #364 raised the CSS cap (+145 B of app.css) on a base
+# without #360, so this total was never re-measured; measured 182707 on main 28bc209c, +3 for CI.
+# 182710 -> 182888 by the version link and the language move (#362): measured 182885 against 182707 on main (+178: shell +58, css +122, text -2), +3 for CI.
 EDITOR_LOAD_BUDGET=182888
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
