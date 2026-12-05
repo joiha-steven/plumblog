@@ -3,7 +3,10 @@
 // through /original; the GPS bytes are gone, orientation and the pixels stay.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
@@ -46,6 +49,32 @@ const hasGps = (b) => b.includes(marker(true)) || b.includes(marker(false));
 // Orientation 6 (turn): tag 0x0112, SHORT, 1 value, 6.
 const hasTurn = (b) => b.includes(Buffer.from([0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0])) || b.includes(Buffer.from([0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6]));
 
+// Decoded, the stored image has the input's size and pixels. Needs Pillow (and avifdec for
+// AVIF); where they are missing the check says so instead of passing silently.
+const PIXELS = `import sys
+from PIL import Image
+a, b = (Image.open(p) for p in sys.argv[1:3])
+assert a.size == b.size, (a.size, b.size)
+assert list(a.convert("RGB").getdata()) == list(b.convert("RGB").getdata()), "pixels differ"
+`;
+function samePixels(file, input, output) {
+  const dir = mkdtempSync(join(tmpdir(), "gps-"));
+  const paths = [input, output].map((bytes, i) => {
+    const p = join(dir, `${i}-${file}`);
+    writeFileSync(p, bytes);
+    if (!file.endsWith(".avif")) return p;
+    const png = `${p}.png`;
+    const d = spawnSync("avifdec", [p, png]);
+    if (d.error) return null;
+    assert.equal(d.status, 0, String(d.stderr));
+    return png;
+  });
+  if (paths.includes(null)) return console.log(`media-gps: ${file}: pixel check skipped, avifdec is not installed`);
+  const r = spawnSync("python3", ["-c", PIXELS, ...paths], { cwd: dir });
+  if (r.status === 1 && /No module named 'PIL'/.test(String(r.stderr))) return console.log(`media-gps: ${file}: pixel check skipped, Pillow is not installed`);
+  assert.equal(r.status, 0, String(r.stderr));
+}
+
 for (const [file, mime] of [["photo.jpg", "image/jpeg"], ["photo.png", "image/png"], ["photo.webp", "image/webp"], ["photo.avif", "image/avif"]]) {
   test(`${file}: GPS is removed from the stored original, orientation stays`, async () => {
     const body = fixture(file);
@@ -59,7 +88,14 @@ for (const [file, mime] of [["photo.jpg", "image/jpeg"], ["photo.png", "image/pn
     assert.ok(!hasGps(out), "no GPS bytes left in the stored original");
     assert.ok(hasTurn(out), "orientation kept");
     assert.equal(r.json.bytes, out.length, "the row records the stored size");
-    // The same upload again is the same item (dedupe by the client's hash), not a second copy.
+    samePixels(file, body, out);
+    // Only metadata changed: every other byte (pixels, colour profile) is as uploaded.
+    const diff = [...out].flatMap((b, i) => (i < body.length && b !== body[i] ? [i] : []));
+    assert.ok(diff.length > 0 && diff.at(-1) - diff[0] < 128 || file === "photo.webp", `changed bytes: ${diff.length} from ${diff[0]} to ${diff.at(-1)}`);
+    if (file !== "photo.webp") assert.equal(out.length, body.length);
+    // The row's hash is that of the stored bytes, not the one the client sent.
+    assert.equal(w.query(`SELECT sha256 FROM media WHERE id = ${r.json.id}`)[0].sha256, sha(out));
+    // The same upload again is the same item (found by the stored bytes' hash), not a second copy.
     const again = await upload(file, mime, body, { sha256: sha(body) });
     assert.equal(again.status, 200);
     assert.equal(again.json.id, r.json.id);
@@ -79,4 +115,23 @@ test("a JPEG with an XMP location packet loses the packet; a clean image is stor
   assert.ok((await stored(c.json.id)).equals(clean), "nothing to remove: bytes untouched, checksum still verified");
   const wrong = await upload("wrong.png", "image/png", clean, { sha256: sha(Buffer.from("x")) });
   assert.equal(wrong.status, 400);
+});
+
+test("a GPS image sent with a hash that is not its own is refused and stores nothing", async () => {
+  const body = fixture("photo.jpg");
+  const before = w.query("SELECT COUNT(*) AS n FROM media")[0].n;
+  const r = await upload("liar.jpg", "image/jpeg", body, { sha256: sha(Buffer.from("another image")) });
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  assert.match(JSON.stringify(r.json), /sha256/);
+  assert.equal(w.query("SELECT COUNT(*) AS n FROM media")[0].n, before);
+});
+
+test("a body whose metadata cannot be walked is refused, and the log says which format and why", async () => {
+  // Passes the size check (the header is intact) but has no end marker: it cannot be proven clean.
+  const jpeg = fixture("photo.jpg").subarray(0, -2);
+  const r = await upload("broken.jpg", "image/jpeg", jpeg);
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  const logged = /upload refused \(image\/jpeg\): jpeg: ends before its end marker/;
+  for (const end = Date.now() + 5000; !logged.test(w.log()) && Date.now() < end; ) await new Promise((x) => setTimeout(x, 50));
+  assert.match(w.log(), logged);
 });

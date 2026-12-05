@@ -561,7 +561,12 @@ struct NewVariant {
 
 /// The input checks of a new size: an upload's (type, magic bytes, header size, `sha256`),
 /// then in the original's aspect within one pixel of rounding, at a width it allows.
-fn new_variant(m: &Media, input: &Input, body: &[u8]) -> Result<NewVariant> {
+fn new_variant(
+    m: &Media,
+    input: &Input,
+    body: &[u8],
+    (hex, sum): (String, Vec<u8>),
+) -> Result<NewVariant> {
     let want = input.str("mime").unwrap_or_default();
     let (mime, ext) = *VARIANT_TYPES
         .iter()
@@ -574,7 +579,6 @@ fn new_variant(m: &Media, input: &Input, body: &[u8]) -> Result<NewVariant> {
             return Err(invalid(field, "1-65536"));
         }
     }
-    let (hex, sum) = sha256_field(input.str("sha256").unwrap_or_default())?;
     if image::sniff(body) != Some(mime) {
         return Err(invalid("mime", "the bytes are not this type"));
     }
@@ -633,7 +637,9 @@ fn new_variant(m: &Media, input: &Input, body: &[u8]) -> Result<NewVariant> {
 pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> Result<Reply> {
     let m = owned(ctx, p, MediaId(input.id())).await?;
     // Before the checks, so the size entry records the bytes that are stored.
-    let (body, scrubbed) = scrubbed(input.str("mime").unwrap_or_default(), body)?;
+    let sha = sha256_field(input.str("sha256").unwrap_or_default())?;
+    let (body, sha, _) = clean(ctx, input.str("mime").unwrap_or_default(), body, Some(sha)).await?;
+    let sha = sha.ok_or_else(|| invalid("sha256", "64 lowercase hex characters"))?;
     let NewVariant {
         mime,
         width,
@@ -641,7 +647,7 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
         entry,
         hex,
         sum,
-    } = new_variant(&m, input, &body)?;
+    } = new_variant(&m, input, &body, sha)?;
     // Refused before the put where the row already says so, so nothing is written.
     match slot(&m.variants_json, mime, width, &hex, &entry)? {
         Slot::Free(_) => {}
@@ -653,16 +659,18 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
     let rid = ctx.request_id.as_str();
     let bytes = i64::try_from(body.len()).unwrap_or(i64::MAX);
     let day = reserve(ctx, p, bytes).await?;
-    let mut put = r2.put(key.clone(), body).http_metadata(HttpMetadata {
-        content_type: Some(mime.to_owned()),
-        ..HttpMetadata::default()
-    });
-    if !scrubbed {
-        put = put.sha256(sum);
-    }
-    if let Err(e) = put.execute().await {
+    let put = r2
+        .put(key.clone(), body)
+        .http_metadata(HttpMetadata {
+            content_type: Some(mime.to_owned()),
+            ..HttpMetadata::default()
+        })
+        .sha256(sum)
+        .execute()
+        .await;
+    if let Err(e) = put {
         release(&ctx.store, rid, day, bytes).await;
-        return Err(if !scrubbed && checksum_mismatch(&e) {
+        return Err(if checksum_mismatch(&e) {
             invalid("sha256", "not the SHA-256 of the body")
         } else {
             Error::new(ErrorCode::Storage, format!("R2 put {key}: {e}"))
@@ -745,15 +753,40 @@ async fn answer(ctx: &Ctx, m: &Media, status: u16) -> Result<Reply> {
     Ok(Reply::json(status, media_json(ctx, m, Some(&usage))))
 }
 
-/// The body with location metadata removed (docs/ARCHITECTURE.md, Privacy), and whether that
-/// changed it. A changed body is no longer the bytes the client hashed, so the caller skips
-/// R2's checksum for it; an image whose metadata cannot be walked is refused, never kept.
-fn scrubbed(mime: &str, body: Vec<u8>) -> Result<(Vec<u8>, bool)> {
-    match plumblog_model::image_strip::strip_location(mime, &body) {
-        Ok(Some(clean)) => Ok((clean, true)),
-        Ok(None) => Ok((body, false)),
-        Err(_) => Err(invalid("body", "the image metadata could not be read")),
+/// The body with location metadata removed (docs/ARCHITECTURE.md, Privacy), as stored, with its
+/// `sha256` and whether it changed. Unchanged: the body and the client's hash as they came
+/// (R2 checks the hash on the put). Changed: the client's hash is first checked against the
+/// body it hashed, then replaced by the hash of the bytes that are stored, so a row and a
+/// variant key never carry a hash their object does not have; two uploads of the same photo
+/// still meet at one hash. An image that cannot be proven free of location is refused, and
+/// the log says why (format and reason, never content).
+async fn clean(
+    ctx: &Ctx,
+    mime: &str,
+    body: Vec<u8>,
+    sha256: Option<(String, Vec<u8>)>,
+) -> Result<(Vec<u8>, Option<(String, Vec<u8>)>, bool)> {
+    let stripped = match plumblog_model::image_strip::strip_location(mime, &body) {
+        Ok(s) => s,
+        Err(plumblog_model::image_strip::Unreadable(why)) => {
+            worker::console_warn!(
+                "[{}] upload refused ({mime}): {why}",
+                ctx.request_id.as_str()
+            );
+            return Err(invalid("body", "the image metadata could not be read"));
+        }
+    };
+    let Some(cleaned) = stripped else {
+        return Ok((body, sha256, false));
+    };
+    let Some((hex, _)) = sha256 else {
+        return Ok((cleaned, None, true));
+    };
+    if base64url::hex(&ctx.crypto.sha256(&body).await?) != hex {
+        return Err(invalid("sha256", "not the SHA-256 of the body"));
     }
+    let sum = ctx.crypto.sha256(&cleaned).await?;
+    Ok((cleaned, Some((base64url::hex(&sum), sum.to_vec())), true))
 }
 
 /// `POST /api/v1/media`: the body is the original image; `mime` must be what its magic bytes
@@ -792,7 +825,14 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     {
         return existing(ctx, &m).await;
     }
-    let (body, scrubbed) = scrubbed(mime, body)?;
+    let (body, sha256, scrubbed) = clean(ctx, mime, body, sha256).await?;
+    // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
+    if scrubbed
+        && let Some((hex, _)) = &sha256
+        && let Some(m) = ctx.store.find_media_by_sha256(user.id, hex).await?
+    {
+        return existing(ctx, &m).await;
+    }
     // 128 random bits: R2 keys are never listed publicly, but must not be guessable from ids.
     let mut random = [0u8; 16];
     ctx.crypto.random_bytes(&mut random)?;
@@ -804,14 +844,14 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         content_type: Some(mime.to_owned()),
         ..HttpMetadata::default()
     });
-    if let Some((_, sum)) = sha256.as_ref().filter(|_| !scrubbed) {
+    if let Some((_, sum)) = &sha256 {
         put = put.sha256(sum.clone());
     }
     // A put R2 refuses stores nothing (writes are atomic), so a mismatch leaves no object
     // and its reservation is given back.
     if let Err(e) = put.execute().await {
         release(&ctx.store, ctx.request_id.as_str(), day, bytes).await;
-        return Err(if sha256.is_some() && !scrubbed && checksum_mismatch(&e) {
+        return Err(if sha256.is_some() && checksum_mismatch(&e) {
             invalid("sha256", "not the SHA-256 of the body")
         } else {
             Error::new(ErrorCode::Storage, format!("R2 put {key}: {e}"))

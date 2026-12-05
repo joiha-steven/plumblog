@@ -3,15 +3,43 @@
 //!
 //! Removed: the EXIF GPS IFD (its entries and the values they point to are zeroed in place, so
 //! no offset in the file moves), and XMP packets that carry location fields. Everything else
-//! stays byte for byte: orientation, colour profile, the pixels. A block this code cannot walk
-//! is never kept (removed where it can be, else the upload is refused): fail closed.
+//! stays byte for byte: orientation, colour profile, the pixels. Nothing here is kept on
+//! trust: a block that cannot be walked is dropped (zeroed where offsets must not move), and a
+//! file whose container cannot be walked, or that asks for more work than any real photo
+//! does, is refused with the reason ([`Unreadable`]).
+//!
+//! Every length read from the file goes through [`get`], [`get_mut`] or [`be`], which use
+//! checked arithmetic: the Worker is 32-bit wasm without overflow checks, so `i + len` on a
+//! 4 GiB `len` would wrap. Work is bounded by [`Budget`] and by caps on boxes, entries and items.
 //!
 //! Not covered, on purpose: `MakerNotes` and IPTC text blocks, which no common camera or phone
 //! fills with coordinates; a thumbnail image embedded inside EXIF.
 
-/// The metadata of this image could not be walked, so it could not be proven free of location.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Unreadable;
+/// The file cannot be proven free of location, so it is refused. The text names the format and
+/// the reason for the log; it never holds file content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unreadable(pub &'static str);
+
+/// Total bytes one call may overwrite, EXIF and AVIF items together: a real photo's metadata is
+/// well under it, and a crafted file cannot make the work grow past it.
+const WORK: usize = 4 * 1024 * 1024;
+/// Entries a real EXIF IFD has (tens); more is a crafted file.
+const IFD_ENTRIES: usize = 512;
+/// A GPS IFD has about 30 tags at most.
+const GPS_ENTRIES: usize = 64;
+/// Boxes in one level of an AVIF, items in `iinf` and `iloc`, and extents in `iloc`.
+const BOXES: usize = 4096;
+const ITEMS: usize = 4096;
+const EXTENTS: usize = 65_536;
+
+struct Budget(usize);
+
+impl Budget {
+    fn spend(&mut self, n: usize) -> Result<(), TiffErr> {
+        self.0 = self.0.checked_sub(n).ok_or(TiffErr::Big)?;
+        Ok(())
+    }
+}
 
 /// XMP names that carry where a picture was taken.
 const XMP_LOCATION: &[&[u8]] = &[
@@ -24,21 +52,49 @@ const XMP_LOCATION: &[&[u8]] = &[
 ];
 
 fn has_location(xmp: &[u8]) -> bool {
-    XMP_LOCATION
+    XMP_LOCATION.iter().any(|n| has(xmp, n))
+}
+
+fn has(b: &[u8], needle: &[u8]) -> bool {
+    b.windows(needle.len()).any(|w| w == needle)
+}
+
+/// `b[at..at + n]`, or `None` when it does not fit (also when `at + n` would overflow).
+fn get(b: &[u8], at: usize, n: usize) -> Option<&[u8]> {
+    b.get(at..at.checked_add(n)?)
+}
+
+fn get_mut(b: &mut [u8], at: usize, n: usize) -> Option<&mut [u8]> {
+    b.get_mut(at..at.checked_add(n)?)
+}
+
+/// A big-endian unsigned number of `n` (0 to 8) bytes; 0 bytes read as 0, as ISO BMFF means.
+fn be(b: &[u8], at: usize, n: usize) -> Option<usize> {
+    if n > 8 {
+        return None;
+    }
+    let v = get(b, at, n)?
         .iter()
-        .any(|n| xmp.windows(n.len()).any(|w| w == *n))
+        .fold(0u64, |a, &x| (a << 8) | u64::from(x));
+    usize::try_from(v).ok()
+}
+
+/// `a + b` for offsets read from the file.
+fn add(a: usize, b: usize) -> Option<usize> {
+    a.checked_add(b)
 }
 
 /// The upload with location removed, or `None` when it had none (the bytes stay as they are).
 ///
 /// # Errors
-/// [`Unreadable`] when a metadata block cannot be walked and cannot simply be dropped.
+/// [`Unreadable`] when the file cannot be proven free of location.
 pub fn strip_location(mime: &str, b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
+    let mut work = Budget(WORK);
     let out = match mime {
-        "image/jpeg" => jpeg(b),
-        "image/png" => png(b),
-        "image/webp" => webp(b),
-        "image/avif" => avif(b),
+        "image/jpeg" => jpeg(b, &mut work),
+        "image/png" => png(b, &mut work),
+        "image/webp" => webp(b, &mut work),
+        "image/avif" => avif(b, &mut work),
         _ => return Ok(None),
     }?;
     Ok(out.filter(|o| o != b))
@@ -46,14 +102,21 @@ pub fn strip_location(mime: &str, b: &[u8]) -> Result<Option<Vec<u8>>, Unreadabl
 
 // ---- EXIF (TIFF) --------------------------------------------------------------------------
 
+/// Why an EXIF block was not scrubbed: it cannot be walked (the caller drops it), or it asks
+/// for more work than a photo's does (the caller refuses the file).
+enum TiffErr {
+    Bad,
+    Big,
+}
+
 struct Tiff<'a> {
     b: &'a mut [u8],
     le: bool,
 }
 
 impl Tiff<'_> {
-    fn u16(&self, at: usize) -> Result<usize, Unreadable> {
-        let s = self.b.get(at..at + 2).ok_or(Unreadable)?;
+    fn u16(&self, at: usize) -> Result<usize, TiffErr> {
+        let s = get(self.b, at, 2).ok_or(TiffErr::Bad)?;
         let a = [s[0], s[1]];
         Ok(usize::from(if self.le {
             u16::from_le_bytes(a)
@@ -62,22 +125,39 @@ impl Tiff<'_> {
         }))
     }
 
-    fn u32(&self, at: usize) -> Result<usize, Unreadable> {
-        let s = self.b.get(at..at + 4).ok_or(Unreadable)?;
+    fn u32(&self, at: usize) -> Result<usize, TiffErr> {
+        let s = get(self.b, at, 4).ok_or(TiffErr::Bad)?;
         let a = [s[0], s[1], s[2], s[3]];
         usize::try_from(if self.le {
             u32::from_le_bytes(a)
         } else {
             u32::from_be_bytes(a)
         })
-        .map_err(|_| Unreadable)
+        .map_err(|_| TiffErr::Bad)
     }
 
-    fn zero(&mut self, at: usize, len: usize) -> Result<(), Unreadable> {
-        let end = at.checked_add(len).ok_or(Unreadable)?;
-        self.b.get_mut(at..end).ok_or(Unreadable)?.fill(0);
+    /// The 16-bit field at `at + extra`.
+    fn field16(&self, at: usize, extra: usize) -> Result<usize, TiffErr> {
+        self.u16(add(at, extra).ok_or(TiffErr::Bad)?)
+    }
+
+    fn field32(&self, at: usize, extra: usize) -> Result<usize, TiffErr> {
+        self.u32(add(at, extra).ok_or(TiffErr::Bad)?)
+    }
+
+    fn zero(&mut self, at: usize, len: usize, work: &mut Budget) -> Result<(), TiffErr> {
+        work.spend(len)?;
+        get_mut(self.b, at, len).ok_or(TiffErr::Bad)?.fill(0);
         Ok(())
     }
+}
+
+/// Where entry `i` of the IFD at `at` starts.
+fn entry(at: usize, i: usize) -> Result<usize, TiffErr> {
+    i.checked_mul(12)
+        .and_then(|o| add(o, at))
+        .and_then(|o| add(o, 2))
+        .ok_or(TiffErr::Bad)
 }
 
 /// Bytes of one value of a TIFF field type (BYTE, ASCII, SHORT, LONG, RATIONAL, SBYTE,
@@ -92,103 +172,159 @@ fn type_size(t: usize) -> usize {
 }
 
 /// Empty the GPS IFD of an EXIF block in place. Walks IFD0 and the IFDs chained after it.
-fn scrub_tiff(b: &mut [u8]) -> Result<(), Unreadable> {
-    let le = match b.get(..4) {
+fn scrub_tiff(b: &mut [u8], work: &mut Budget) -> Result<(), TiffErr> {
+    let le = match get(b, 0, 4) {
         Some(b"II\x2a\0") => true,
         Some(b"MM\0\x2a") => false,
-        _ => return Err(Unreadable),
+        _ => return Err(TiffErr::Bad),
     };
     let mut t = Tiff { b, le };
     let mut ifd = t.u32(4)?;
     let mut seen = Vec::new();
     while ifd != 0 {
         if seen.contains(&ifd) || seen.len() >= 8 {
-            return Err(Unreadable);
+            return Err(TiffErr::Bad);
         }
         seen.push(ifd);
         let n = t.u16(ifd)?;
+        if n > IFD_ENTRIES {
+            return Err(TiffErr::Big);
+        }
         for i in 0..n {
-            let e = ifd + 2 + i * 12;
+            let e = entry(ifd, i)?;
             if t.u16(e)? == 0x8825 {
-                let gps = t.u32(e + 8)?;
-                empty_ifd(&mut t, gps)?;
+                let gps = t.field32(e, 8)?;
+                empty_ifd(&mut t, gps, work)?;
             }
         }
-        ifd = t.u32(ifd + 2 + n * 12)?;
+        ifd = t.u32(entry(ifd, n)?)?;
     }
     Ok(())
 }
 
-/// Zero a IFD's entries and the out-of-line values they point to, and make it hold no entry.
-fn empty_ifd(t: &mut Tiff, at: usize) -> Result<(), Unreadable> {
+/// Zero an IFD's entries and the out-of-line values they point to, and make it hold no entry.
+fn empty_ifd(t: &mut Tiff, at: usize, work: &mut Budget) -> Result<(), TiffErr> {
     let n = t.u16(at)?;
+    if n > GPS_ENTRIES {
+        return Err(TiffErr::Big);
+    }
     for i in 0..n {
-        let e = at + 2 + i * 12;
-        let size = type_size(t.u16(e + 2)?)
-            .checked_mul(t.u32(e + 4)?)
-            .ok_or(Unreadable)?;
+        let e = entry(at, i)?;
+        let size = type_size(t.field16(e, 2)?)
+            .checked_mul(t.field32(e, 4)?)
+            .ok_or(TiffErr::Bad)?;
         if size > 4 {
-            let off = t.u32(e + 8)?;
-            t.zero(off, size)?;
+            let off = t.field32(e, 8)?;
+            t.zero(off, size, work)?;
         }
     }
-    // Count and entries; the 4 bytes after them (next IFD) are zeroed with them, ending the chain.
-    t.zero(at, 2 + n * 12 + 4)
+    // Count, entries and the 4 bytes after them (next IFD), which ends the chain.
+    let len = n
+        .checked_mul(12)
+        .and_then(|x| add(x, 6))
+        .ok_or(TiffErr::Bad)?;
+    t.zero(at, len, work)
+}
+
+/// An EXIF block scrubbed in place: `true` when kept (scrubbed), `false` when the caller must
+/// drop it because it cannot be walked; a file that asks for too much work is refused.
+fn exif(
+    tiff: Option<&mut [u8]>,
+    work: &mut Budget,
+    refuse: &'static str,
+) -> Result<bool, Unreadable> {
+    let Some(tiff) = tiff else { return Ok(false) };
+    match scrub_tiff(tiff, work) {
+        Ok(()) => Ok(true),
+        Err(TiffErr::Bad) => Ok(false),
+        Err(TiffErr::Big) => Err(Unreadable(refuse)),
+    }
 }
 
 // ---- JPEG ---------------------------------------------------------------------------------
 
-fn jpeg(b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
-    if b.get(..2) != Some(&[0xFF, 0xD8]) {
-        return Err(Unreadable);
-    }
-    let mut out = b[..2].to_vec();
-    let mut i = 2;
-    while i + 4 <= b.len() {
-        if b[i] != 0xFF {
-            return Err(Unreadable);
+const JPEG_BIG: &str = "jpeg: EXIF holds more entries or data than a photo does";
+
+/// In place, so the file keeps its length and every offset in it (a Multi-Picture or Ultra
+/// HDR file points into itself): an EXIF block that cannot be walked, an XMP packet with
+/// location and extended XMP are zeroed inside their segment. Every image in the file is
+/// walked: scans of a progressive JPEG are crossed marker by marker, and a second image after
+/// the first one's end (a gain map, a preview) is walked the same way.
+fn jpeg(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
+    let mut out = b.to_vec();
+    let mut i = 0;
+    loop {
+        if get(&out, i, 2) != Some(&[0xFF, 0xD8]) {
+            return Err(Unreadable("jpeg: not a JPEG where an image should start"));
         }
-        let marker = b[i + 1];
-        if marker == 0xFF {
-            out.push(0xFF);
-            i += 1;
-            continue;
-        }
-        if matches!(marker, 0x01 | 0xD0..=0xD8) {
-            out.extend(&b[i..i + 2]);
-            i += 2;
-            continue;
-        }
-        let len = usize::from(u16::from_be_bytes([b[i + 2], b[i + 3]]));
-        let end = i + 2 + len;
-        if len < 2 || end > b.len() {
-            return Err(Unreadable);
-        }
-        if marker == 0xDA {
-            // Entropy-coded data follows: nothing more to look at.
-            out.extend(&b[i..]);
+        i = jpeg_image(&mut out, i + 2, work)?;
+        if i == out.len() {
             return Ok(Some(out));
         }
-        let seg = &b[i..end];
-        let body = &seg[4..];
-        if marker == 0xE1 && body.starts_with(b"Exif\0\0") {
-            let mut copy = seg.to_vec();
-            if scrub_tiff(&mut copy[10..]).is_ok() {
-                out.extend(copy);
+        if get(&out, i, 2) != Some(&[0xFF, 0xD8]) {
+            // A trailer that is not an image: it must not hold metadata blocks.
+            let rest = &out[i..];
+            if has(rest, b"Exif\0\0") || has(rest, b"ns.adobe.com/xap") {
+                return Err(Unreadable("jpeg: metadata after the end of the image"));
             }
-            // Unreadable EXIF is dropped whole (orientation lost, location certainly gone).
-        } else if marker == 0xE1 && body.starts_with(b"http://ns.adobe.com/xap/1.0/\0") {
-            if !has_location(body) {
-                out.extend(seg);
-            }
-        } else if marker == 0xE1 && body.starts_with(b"http://ns.adobe.com/xmp/extension/\0") {
-            // Overflow of a large XMP packet: cannot be judged alone, so it goes.
-        } else {
-            out.extend(seg);
+            return Ok(Some(out));
         }
+    }
+}
+
+/// Whether `at` starts a marker inside scan data: `0xFF` and then not a stuffed zero or restart.
+fn marker_at(out: &[u8], at: usize) -> bool {
+    out[at] == 0xFF && out[at + 1] != 0 && !(0xD0..=0xD7).contains(&out[at + 1])
+}
+
+/// One image's segments and scans, from after its SOI; returns where it ends (after EOI).
+fn jpeg_image(out: &mut [u8], start: usize, work: &mut Budget) -> Result<usize, Unreadable> {
+    let mut i = start;
+    let mut scan = false;
+    loop {
+        while scan && add(i, 1).is_some_and(|n| n < out.len()) && !marker_at(out, i) {
+            i += 1;
+        }
+        let head = get(out, i, 2).ok_or(Unreadable("jpeg: ends before its end marker"))?;
+        if head[0] != 0xFF {
+            return Err(Unreadable("jpeg: a marker was expected"));
+        }
+        let marker = head[1];
+        match marker {
+            0xFF => {
+                i += 1;
+                continue;
+            }
+            0x01 | 0xD0..=0xD8 => {
+                i += 2;
+                continue;
+            }
+            0xD9 => return Ok(i + 2),
+            _ => {}
+        }
+        let len = add(i, 2)
+            .and_then(|at| be(out, at, 2))
+            .ok_or(Unreadable("jpeg: a segment length is missing"))?;
+        let end = add(i, 2)
+            .and_then(|x| add(x, len))
+            .filter(|&e| len >= 2 && e <= out.len())
+            .ok_or(Unreadable("jpeg: a segment runs past the end of the file"))?;
+        if marker == 0xE1 {
+            let body = &out[i + 4..end];
+            if body.starts_with(b"Exif\0\0") {
+                if !exif(out.get_mut(i + 10..end), work, JPEG_BIG)? {
+                    out[i + 4..end].fill(0);
+                }
+            } else if body.starts_with(b"http://ns.adobe.com/xap/1.0/\0") && has_location(body)
+                || body.starts_with(b"http://ns.adobe.com/xmp/extension/\0")
+            {
+                // Extended XMP is the overflow of a large packet: it cannot be judged alone.
+                out[i + 4..end].fill(0);
+            }
+        }
+        scan = marker == 0xDA;
         i = end;
     }
-    Err(Unreadable)
 }
 
 // ---- PNG ----------------------------------------------------------------------------------
@@ -208,28 +344,36 @@ fn crc32(data: &[u8]) -> u32 {
     !c
 }
 
-fn png(b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
+/// Chunks that are metadata as text: `ImageMagick` hex EXIF, and XMP in a text chunk.
+fn text_chunk(kind: &[u8], data: &[u8]) -> bool {
+    matches!(kind, b"tEXt" | b"zTXt" | b"iTXt")
+        && (data.starts_with(b"Raw profile type") || data.starts_with(b"XML:com.adobe.xmp\0"))
+}
+
+fn png(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
     let sig = b"\x89PNG\r\n\x1a\n";
     if !b.starts_with(sig) {
-        return Err(Unreadable);
+        return Err(Unreadable("png: not a PNG"));
     }
+    let long = Unreadable("png: a chunk is too long for the file");
     let mut out = sig.to_vec();
     let mut i = 8;
     while i < b.len() {
-        let head = b.get(i..i + 8).ok_or(Unreadable)?;
+        let head = get(b, i, 8).ok_or(Unreadable("png: a chunk header is cut off"))?;
         let len = usize::try_from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]))
-            .map_err(|_| Unreadable)?;
+            .map_err(|_| Unreadable("png: a chunk is too long for the file"))?;
         let kind = &head[4..8];
-        let end = i + 12 + len;
-        if end > b.len() {
-            return Err(Unreadable);
-        }
-        let data = &b[i + 8..i + 8 + len];
-        let whole = &b[i..end];
+        let total = add(len, 12).ok_or(Unreadable("png: a chunk is too long for the file"))?;
+        let whole = get(b, i, total).ok_or(long)?;
+        let data = &whole[8..8 + len];
         match kind {
             b"eXIf" => {
                 let mut copy = data.to_vec();
-                if scrub_tiff(&mut copy).is_ok() {
+                if exif(
+                    Some(&mut copy),
+                    work,
+                    "png: EXIF holds more entries or data than a photo does",
+                )? {
                     out.extend(&whole[..8]);
                     out.extend(&copy);
                     let mut crc = kind.to_vec();
@@ -244,11 +388,11 @@ fn png(b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
                     out.extend(whole);
                 }
             }
-            // ImageMagick keeps EXIF as hex text in a text chunk.
-            b"tEXt" | b"zTXt" | b"iTXt" if data.starts_with(b"Raw profile type") => {}
+            // Hex EXIF text and XMP in tEXt/zTXt: not walked, so not kept.
+            _ if text_chunk(kind, data) => {}
             _ => out.extend(whole),
         }
-        i = end;
+        i = add(i, total).ok_or(Unreadable("png: a chunk is too long for the file"))?;
         if kind == b"IEND" {
             break;
         }
@@ -258,24 +402,25 @@ fn png(b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
 
 // ---- WebP ---------------------------------------------------------------------------------
 
-fn webp(b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
+fn webp(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
     if b.len() < 12 || &b[..4] != b"RIFF" || &b[8..12] != b"WEBP" {
-        return Err(Unreadable);
+        return Err(Unreadable("webp: not a WebP"));
     }
+    let long = Unreadable("webp: a chunk is too long for the file");
     let mut out = b[..12].to_vec();
     let mut i = 12;
     let mut flags_at = None;
     let mut dropped = 0u8;
     while i < b.len() {
-        let head = b.get(i..i + 8).ok_or(Unreadable)?;
+        let head = get(b, i, 8).ok_or(Unreadable("webp: a chunk header is cut off"))?;
         let len = usize::try_from(u32::from_le_bytes([head[4], head[5], head[6], head[7]]))
-            .map_err(|_| Unreadable)?;
-        if i + 8 + len > b.len() {
-            return Err(Unreadable);
-        }
-        // A last chunk missing only its pad byte is tolerated.
-        let end = (i + 8 + len + (len & 1)).min(b.len());
-        let data = &b[i + 8..i + 8 + len];
+            .map_err(|_| Unreadable("webp: a chunk is too long for the file"))?;
+        let data = add(i, 8).and_then(|at| get(b, at, len)).ok_or(long)?;
+        // A last chunk missing only its pad byte is tolerated; `end` is within the file.
+        let end = add(i, 8)
+            .and_then(|x| add(x, len))
+            .and_then(|x| add(x, len & 1))
+            .map_or(b.len(), |e| e.min(b.len()));
         let whole = &b[i..end];
         match &head[..4] {
             b"VP8X" => {
@@ -285,7 +430,12 @@ fn webp(b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
             b"EXIF" => {
                 let skip = if data.starts_with(b"Exif\0\0") { 6 } else { 0 };
                 let mut copy = data.to_vec();
-                if scrub_tiff(&mut copy[skip..]).is_ok() {
+                let walked = exif(
+                    copy.get_mut(skip..),
+                    work,
+                    "webp: EXIF holds more entries or data than a photo does",
+                )?;
+                if walked {
                     out.extend(&whole[..8]);
                     out.extend(&copy);
                     out.extend(&whole[8 + len..]);
@@ -301,38 +451,39 @@ fn webp(b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
     if let Some(f) = flags_at {
         out[f] &= !dropped;
     }
-    let size = u32::try_from(out.len() - 8).map_err(|_| Unreadable)?;
+    let size = u32::try_from(out.len() - 8).map_err(|_| Unreadable("webp: too long"))?;
     out[4..8].copy_from_slice(&size.to_le_bytes());
     Ok(Some(out))
 }
 
 // ---- AVIF (ISO BMFF) ----------------------------------------------------------------------
 
-fn be(b: &[u8], at: usize, n: usize) -> Result<usize, Unreadable> {
-    let s = b.get(at..at + n).ok_or(Unreadable)?;
-    Ok(s.iter().fold(0usize, |a, &x| (a << 8) | usize::from(x)))
-}
+/// A box: its type, where its content starts, and where it ends.
+type Boxy = ([u8; 4], usize, usize);
 
-/// Child boxes of `b[from..to]`: `(type, content start, box end)`.
-fn boxes(b: &[u8], from: usize, to: usize) -> Result<Vec<([u8; 4], usize, usize)>, Unreadable> {
+/// Child boxes of `b[from..to]`. Every box advances by at least its 8-byte header.
+fn boxes(b: &[u8], from: usize, to: usize) -> Result<Vec<Boxy>, Unreadable> {
+    let bad = Unreadable("avif: a box is malformed");
+    let cut = Unreadable("avif: a box header is cut off");
     let mut v = Vec::new();
     let mut i = from;
     while i < to {
-        let size = be(b, i, 4)?;
-        let kind: [u8; 4] = b
-            .get(i + 4..i + 8)
-            .ok_or(Unreadable)?
-            .try_into()
-            .map_err(|_| Unreadable)?;
-        let (head, end) = match size {
-            0 => (8, to),
-            1 => (16, i.checked_add(be(b, i + 8, 8)?).ok_or(Unreadable)?),
-            n if n >= 8 => (8, i + n),
-            _ => return Err(Unreadable),
-        };
-        if end > to {
-            return Err(Unreadable);
+        if v.len() >= BOXES {
+            return Err(Unreadable("avif: too many boxes"));
         }
+        let size = be(b, i, 4).ok_or(cut)?;
+        let kind: [u8; 4] = add(i, 4)
+            .and_then(|at| get(b, at, 4))
+            .ok_or(cut)?
+            .try_into()
+            .map_err(|_| cut)?;
+        let (head, len) = match size {
+            0 => (8, to - i),
+            1 => (16, add(i, 8).and_then(|at| be(b, at, 8)).ok_or(bad)?),
+            n => (8, n),
+        };
+        // The size must hold its own header, so `end > i` and the loop always advances.
+        let end = add(i, len).filter(|&e| len >= head && e <= to).ok_or(bad)?;
         v.push((kind, i + head, end));
         i = end;
     }
@@ -345,45 +496,64 @@ struct Item {
     mime: Vec<u8>,
 }
 
-/// The items `iinf` lists, as far as an `infe` of version 2 or 3 says what they are.
-fn items(b: &[u8], iinf: ([u8; 4], usize, usize)) -> Result<Vec<Item>, Unreadable> {
-    let version = b[iinf.1];
-    let first = iinf.1 + 4 + if version == 0 { 2 } else { 4 };
+/// The first NUL-terminated string at `at`, and where the next one starts.
+fn cstr(b: &[u8], at: usize, end: usize) -> Option<(&[u8], usize)> {
+    let rest = b.get(at..end)?;
+    let n = rest.iter().position(|&x| x == 0)?;
+    Some((&rest[..n], at + n + 1))
+}
+
+/// The items `iinf` lists. Version 0 and 1 entries are typed by their content type; version 2
+/// and 3 by a four-character item type.
+fn items(b: &[u8], iinf: Boxy) -> Result<Vec<Item>, Unreadable> {
+    let cut = Unreadable("avif: an item entry is cut off");
+    let version = *b.get(iinf.1).ok_or(cut)?;
+    let first = add(iinf.1, if version == 0 { 6 } else { 8 }).ok_or(cut)?;
     let mut items = Vec::new();
     for (k, s, e) in boxes(b, first, iinf.2)? {
         if &k != b"infe" {
             continue;
         }
-        let ver = b[s];
-        if ver < 2 {
-            continue;
+        if items.len() >= ITEMS {
+            return Err(Unreadable("avif: too many items"));
         }
-        let width = if ver == 2 { 2 } else { 4 };
-        let id = be(b, s + 4, width)?;
-        let at = s + 4 + width + 2;
-        let kind: [u8; 4] = b
-            .get(at..at + 4)
-            .ok_or(Unreadable)?
-            .try_into()
-            .map_err(|_| Unreadable)?;
-        let mut mime = Vec::new();
-        if &kind == b"mime" {
-            // item_name (cstring) then content_type (cstring).
-            let rest = &b[at + 4..e];
-            let name_end = rest.iter().position(|&x| x == 0).ok_or(Unreadable)?;
-            mime = rest[name_end + 1..]
-                .iter()
-                .take_while(|&&x| x != 0)
-                .copied()
-                .collect();
-        }
+        let ver = *b.get(s).ok_or(cut)?;
+        let (id, kind, mime) = if ver >= 2 {
+            let width = if ver == 2 { 2 } else { 4 };
+            let id = be(b, s + 4, width).ok_or(cut)?;
+            let at = s + 4 + width + 2;
+            let kind: [u8; 4] = get(b, at, 4).ok_or(cut)?.try_into().map_err(|_| cut)?;
+            let mime = if &kind == b"mime" {
+                let (_, ct) = cstr(b, at + 4, e).ok_or(cut)?;
+                cstr(b, ct, e).ok_or(cut)?.0.to_vec()
+            } else {
+                Vec::new()
+            };
+            (id, kind, mime)
+        } else {
+            // item_ID, protection index, name, content_type.
+            let id = be(b, s + 4, 2).ok_or(cut)?;
+            let (_, ct) = cstr(b, s + 8, e).ok_or(cut)?;
+            (id, *b"mime", cstr(b, ct, e).ok_or(cut)?.0.to_vec())
+        };
         items.push(Item { id, kind, mime });
     }
     Ok(items)
 }
 
+/// An `iloc` entry read: its id, the `(offset, length)` of its extents and where the next starts.
+type Found = (usize, Vec<(usize, usize)>, usize);
+
+/// Where one `iloc` item's bytes are: `(file offset, length)` of each extent.
+struct Locator<'a> {
+    b: &'a [u8],
+    ver: usize,
+    sizes: [usize; 4],
+    idat: Option<usize>,
+}
+
 /// Scrub the `Exif` and XMP items of an AVIF in place, found through `iinf` and `iloc`.
-fn avif(b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
+fn avif(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
     let top = boxes(b, 0, b.len())?;
     let Some(&(_, ms, me)) = top.iter().find(|x| &x.0 == b"meta") else {
         return Ok(None);
@@ -396,96 +566,167 @@ fn avif(b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
     let items = items(b, iinf)?;
     let wanted: Vec<&Item> = items
         .iter()
-        .filter(|i| &i.kind == b"Exif" || (&i.kind == b"mime" && i.mime.ends_with(b"xml")))
+        .filter(|i| &i.kind == b"Exif" || (&i.kind == b"mime" && has(&i.mime, b"xml")))
         .collect();
     if wanted.is_empty() {
         return Ok(None);
     }
-    // Extents.
-    let idat = find(b"idat").map(|x| x.1);
-    let ver = b[iloc.1] as usize;
-    let sizes = be(b, iloc.1 + 4, 2)?;
-    let (os, ls, bs, is) = (
-        sizes >> 12,
-        (sizes >> 8) & 15,
-        (sizes >> 4) & 15,
-        if ver == 0 { 0 } else { sizes & 15 },
-    );
-    let mut pos = iloc.1 + 6;
-    let count = if ver < 2 {
-        let c = be(b, pos, 2)?;
-        pos += 2;
-        c
-    } else {
-        let c = be(b, pos, 4)?;
-        pos += 4;
-        c
+    let cut = Unreadable("avif: the item locations are cut off");
+    let ver = usize::from(*b.get(iloc.1).ok_or(cut)?);
+    if ver > 2 {
+        return Err(Unreadable(
+            "avif: an item location table of an unknown version",
+        ));
+    }
+    let sz = be(b, iloc.1 + 4, 2).ok_or(cut)?;
+    let sizes = [
+        sz >> 12,
+        (sz >> 8) & 15,
+        (sz >> 4) & 15,
+        if ver == 0 { 0 } else { sz & 15 },
+    ];
+    if sizes.iter().any(|n| ![0, 4, 8].contains(n)) {
+        return Err(Unreadable(
+            "avif: an item location field has an invalid size",
+        ));
+    }
+    let table = Locator {
+        b,
+        ver,
+        sizes,
+        idat: find(b"idat").map(|x| x.1),
     };
+    let (count, mut pos) = if ver < 2 {
+        (be(b, iloc.1 + 6, 2).ok_or(cut)?, iloc.1 + 8)
+    } else {
+        (be(b, iloc.1 + 6, 4).ok_or(cut)?, iloc.1 + 10)
+    };
+    if count > ITEMS {
+        return Err(Unreadable("avif: too many item locations"));
+    }
     let mut out = b.to_vec();
+    let mut extents_left = EXTENTS;
     for _ in 0..count {
-        let width = if ver < 2 { 2 } else { 4 };
-        let id = be(b, pos, width)?;
-        pos += width;
-        let mut method = 0;
-        if ver >= 1 {
-            method = be(b, pos, 2)? & 15;
-            pos += 2;
-        }
-        pos += 2; // data_reference_index
-        let base = be(b, pos, bs)?;
-        pos += bs;
-        let extents = be(b, pos, 2)?;
-        pos += 2;
-        let mut ranges = Vec::new();
-        for _ in 0..extents {
-            pos += if ver >= 1 { is } else { 0 };
-            let off = be(b, pos, os)?;
-            pos += os;
-            let len = be(b, pos, ls)?;
-            pos += ls;
-            let origin = match method {
-                0 => 0,
-                1 => idat.ok_or(Unreadable)?,
-                _ => return Err(Unreadable),
-            };
-            let at = origin
-                .checked_add(base)
-                .and_then(|x| x.checked_add(off))
-                .ok_or(Unreadable)?;
-            let end = at.checked_add(len).ok_or(Unreadable)?;
-            if end > b.len() {
-                return Err(Unreadable);
-            }
-            ranges.push((at, end));
-        }
+        let (id, ranges, next) = table.item(pos, &wanted, &mut extents_left)?;
+        pos = next;
         let Some(item) = wanted.iter().find(|i| i.id == id) else {
             continue;
         };
-        if &item.kind == b"Exif" && ranges.len() == 1 {
-            let (at, end) = ranges[0];
-            // exif_tiff_header_offset, then the TIFF block that far on.
-            let skip = 4 + be(b, at, 4).unwrap_or(usize::MAX / 2);
-            let tiff = at.checked_add(skip).filter(|&t| t <= end);
-            let ok = tiff.is_some_and(|t| scrub_tiff(&mut out[t..end]).is_ok());
-            if !ok {
-                out[at..end].fill(0);
-            }
-        } else if &item.kind == b"Exif" {
-            for (at, end) in ranges {
-                out[at..end].fill(0);
-            }
-        } else if ranges.iter().any(|&(a, e)| has_location(&b[a..e])) {
-            for (at, end) in ranges {
-                out[at..end].fill(b' ');
-            }
-        }
+        scrub_item(item, &ranges, &mut out, work)?;
     }
     Ok(Some(out))
 }
 
+impl Locator<'_> {
+    /// One `iloc` entry at `pos`: its id, the file ranges of its extents (only for an item in
+    /// `wanted`; reading the others only walks past them) and where the next entry starts.
+    fn item(
+        &self,
+        mut pos: usize,
+        wanted: &[&Item],
+        extents_left: &mut usize,
+    ) -> Result<Found, Unreadable> {
+        let cut = Unreadable("avif: the item locations are cut off");
+        let [os, ls, bs, ix] = self.sizes;
+        let width = if self.ver < 2 { 2 } else { 4 };
+        let id = be(self.b, pos, width).ok_or(cut)?;
+        pos += width;
+        let mut method = 0;
+        if self.ver >= 1 {
+            method = be(self.b, pos, 2).ok_or(cut)? & 15;
+            pos += 2;
+        }
+        pos += 2; // data_reference_index
+        let base = be(self.b, pos, bs).ok_or(cut)?;
+        pos += bs;
+        let extents = be(self.b, pos, 2).ok_or(cut)?;
+        pos += 2;
+        *extents_left = extents_left
+            .checked_sub(extents)
+            .ok_or(Unreadable("avif: too many item extents"))?;
+        let wanted = wanted.iter().any(|i| i.id == id);
+        let mut ranges = Vec::new();
+        for _ in 0..extents {
+            pos += ix;
+            let off = be(self.b, pos, os).ok_or(cut)?;
+            pos += os;
+            let len = be(self.b, pos, ls).ok_or(cut)?;
+            pos += ls;
+            if !wanted {
+                continue;
+            }
+            let origin = match method {
+                0 => 0,
+                1 => self
+                    .idat
+                    .ok_or(Unreadable("avif: item data without an idat box"))?,
+                _ => return Err(Unreadable("avif: an item stored by an unknown method")),
+            };
+            let at = add(origin, base).and_then(|x| add(x, off)).ok_or(cut)?;
+            if get(self.b, at, len).is_none() {
+                return Err(Unreadable("avif: an item runs past the end of the file"));
+            }
+            ranges.push((at, len));
+        }
+        Ok((id, ranges, pos))
+    }
+}
+
+/// Overwrite `len` bytes at `at` with `byte`, within the work budget.
+fn fill(
+    out: &mut [u8],
+    (at, len): (usize, usize),
+    byte: u8,
+    work: &mut Budget,
+) -> Result<(), Unreadable> {
+    work.spend(len)
+        .map_err(|_| Unreadable("avif: too much metadata"))?;
+    get_mut(out, at, len)
+        .ok_or(Unreadable("avif: an item runs past the end of the file"))?
+        .fill(byte);
+    Ok(())
+}
+
+/// One `Exif` or XMP item, scrubbed in place at its extents.
+fn scrub_item(
+    item: &Item,
+    ranges: &[(usize, usize)],
+    out: &mut [u8],
+    work: &mut Budget,
+) -> Result<(), Unreadable> {
+    if &item.kind == b"Exif" && ranges.len() == 1 {
+        let (at, len) = ranges[0];
+        // exif_tiff_header_offset, then the TIFF block that far on.
+        let tiff = be(out, at, 4).and_then(|o| add(o, 4)).filter(|&t| t <= len);
+        let kept = match tiff {
+            Some(t) => exif(
+                get_mut(out, at + t, len - t),
+                work,
+                "avif: EXIF holds more entries or data than a photo does",
+            )?,
+            None => false,
+        };
+        if !kept {
+            fill(out, (at, len), 0, work)?;
+        }
+    } else if &item.kind == b"Exif" {
+        for &r in ranges {
+            fill(out, r, 0, work)?;
+        }
+    } else if ranges
+        .iter()
+        .any(|&(a, n)| get(out, a, n).is_some_and(has_location))
+    {
+        for &r in ranges {
+            fill(out, r, b' ', work)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{crc32, has_location, strip_location};
+    use super::{Unreadable, crc32, has_location, strip_location};
 
     const JPG: &[u8] = include_bytes!("../../../tools/worker-test/fixtures/gps/photo.jpg");
     const PNG: &[u8] = include_bytes!("../../../tools/worker-test/fixtures/gps/photo.png");
@@ -493,6 +734,12 @@ mod tests {
     const AVIF: &[u8] = include_bytes!("../../../tools/worker-test/fixtures/gps/photo.avif");
     const XMP: &[u8] = include_bytes!("../../../tools/worker-test/fixtures/gps/photo-xmp.jpg");
     const PLAIN: &[u8] = include_bytes!("../../../tools/worker-test/fixtures/gps/plain.png");
+    const ALL: [(&str, &[u8]); 4] = [
+        ("image/jpeg", JPG),
+        ("image/png", PNG),
+        ("image/webp", WEBP),
+        ("image/avif", AVIF),
+    ];
 
     /// Longitude 105 50' 3" as rationals, in the file's byte order: what the GPS IFD holds.
     fn gps(b: &[u8]) -> bool {
@@ -517,12 +764,7 @@ mod tests {
 
     #[test]
     fn real_photos_lose_gps_and_keep_orientation() {
-        for (mime, file) in [
-            ("image/jpeg", JPG),
-            ("image/png", PNG),
-            ("image/webp", WEBP),
-            ("image/avif", AVIF),
-        ] {
+        for (mime, file) in ALL {
             assert!(gps(file) && turn(file), "{mime}: the fixture has both");
             let out = strip_location(mime, file).unwrap().expect(mime);
             assert!(!gps(&out), "{mime}: GPS gone");
@@ -544,15 +786,21 @@ mod tests {
             assert_eq!(crc32(&png[i + 4..i + 8 + n]), crc);
             i += 12 + n;
         }
-        let avif = strip_location("image/avif", AVIF).unwrap().unwrap();
-        assert_eq!(avif.len(), AVIF.len());
+        for (mime, file) in [
+            ("image/jpeg", JPG),
+            ("image/avif", AVIF),
+            ("image/jpeg", XMP),
+        ] {
+            let out = strip_location(mime, file).unwrap().unwrap();
+            assert_eq!(out.len(), file.len(), "{mime}: nothing moves");
+        }
         let webp = strip_location("image/webp", WEBP).unwrap().unwrap();
         let riff = u32::from_le_bytes(webp[4..8].try_into().unwrap()) as usize;
         assert_eq!(riff + 8, webp.len());
     }
 
     #[test]
-    fn xmp_location_packet_is_dropped() {
+    fn xmp_location_packet_is_blanked_in_place() {
         assert!(has_location(XMP));
         let out = strip_location("image/jpeg", XMP).unwrap().unwrap();
         assert!(!has_location(&out) && !out.windows(7).any(|w| w == b"xmpmeta"));
@@ -565,29 +813,239 @@ mod tests {
         assert_eq!(strip_location("image/gif", b"GIF89a"), Ok(None));
     }
 
+    /// A JPEG: SOI, a scan (SOS and entropy data), the given segments, EOI.
+    fn jpeg_of(scan: &[u8], after: &[&[u8]]) -> Vec<u8> {
+        let mut b = vec![0xFF, 0xD8, 0xFF, 0xDA, 0, 4, 0, 0];
+        b.extend(scan);
+        for s in after {
+            b.extend(*s);
+        }
+        b.extend([0xFF, 0xD9]);
+        b
+    }
+
+    fn app1(body: &[u8]) -> Vec<u8> {
+        let mut s = vec![0xFF, 0xE1];
+        s.extend(u16::try_from(body.len() + 2).unwrap().to_be_bytes());
+        s.extend(body);
+        s
+    }
+
+    fn xmp_body() -> Vec<u8> {
+        let mut x = b"http://ns.adobe.com/xap/1.0/\0".to_vec();
+        x.extend(b"<x exif:GPSLatitude=\"21,2N\"/>");
+        x
+    }
+
     #[test]
-    fn broken_input_never_panics_and_never_keeps_unreadable_exif() {
-        for (mime, file) in [
-            ("image/jpeg", JPG),
-            ("image/png", PNG),
-            ("image/webp", WEBP),
-            ("image/avif", AVIF),
+    fn metadata_after_the_first_scan_and_in_a_second_image_is_found() {
+        // A progressive JPEG puts APP1 between scans; a gain map is a second JPEG after EOI.
+        let x = app1(&xmp_body());
+        let one = jpeg_of(&[1, 2, 0xFF, 0, 3], &[&x]);
+        let out = strip_location("image/jpeg", &one).unwrap().unwrap();
+        assert!(!has_location(&out), "XMP after the first scan");
+        let mut two = jpeg_of(&[1], &[]);
+        two.extend(jpeg_of(&[2], &[&x]));
+        let out = strip_location("image/jpeg", &two).unwrap().unwrap();
+        assert!(
+            !has_location(&out) && out.len() == two.len(),
+            "XMP in a second image"
+        );
+        // Metadata hidden in a trailer that is not an image is refused, not skipped.
+        let mut trailer = jpeg_of(&[1], &[]);
+        trailer.extend(&xmp_body());
+        assert!(strip_location("image/jpeg", &trailer).is_err());
+    }
+
+    fn chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut c = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+        c.extend(kind);
+        c.extend(data);
+        let mut crc = kind.to_vec();
+        crc.extend(data);
+        c.extend(crc32(&crc).to_be_bytes());
+        c
+    }
+
+    #[test]
+    fn png_text_chunks_with_xmp_or_hex_exif_are_dropped() {
+        for (kind, data) in [
+            (b"tEXt", &b"XML:com.adobe.xmp\0<x GPSLatitude/>"[..]),
+            (b"zTXt", b"XML:com.adobe.xmp\0\0xx"),
+            (b"tEXt", b"Raw profile type exif\0abcd"),
         ] {
+            let mut png = PLAIN[..8].to_vec();
+            png.extend(chunk(*kind, data));
+            png.extend(&PLAIN[8..]);
+            let out = strip_location("image/png", &png).unwrap().unwrap();
+            assert_eq!(out, PLAIN, "{kind:?}");
+        }
+    }
+
+    /// An AVIF with one version 0 `infe` item of type `application/rdf+xml` (XMP), as old
+    /// writers make them, stored after the boxes.
+    fn avif_v0_xmp(xmp: &[u8]) -> Vec<u8> {
+        let boxed = |kind: &[u8; 4], body: &[u8]| {
+            let mut b = u32::try_from(body.len() + 8)
+                .unwrap()
+                .to_be_bytes()
+                .to_vec();
+            b.extend(kind);
+            b.extend(body);
+            b
+        };
+        let mut infe = vec![0, 0, 0, 0, 0, 1, 0, 0, 0];
+        infe.extend(b"application/rdf+xml\0");
+        let infe = boxed(b"infe", &infe);
+        let mut iinf = vec![0, 0, 0, 0, 0, 1];
+        iinf.extend(infe);
+        let iinf = boxed(b"iinf", &iinf);
+        let ftyp = boxed(b"ftyp", b"avif\0\0\0\0avif");
+        // iloc: version 0, offset and length 4 bytes, one item, one extent.
+        let iloc = |offset: u32| {
+            let mut l = vec![0, 0, 0, 0, 0x44, 0, 0, 1, 0, 1, 0, 0, 0, 1];
+            l.extend(offset.to_be_bytes());
+            l.extend(u32::try_from(xmp.len()).unwrap().to_be_bytes());
+            boxed(b"iloc", &l)
+        };
+        let meta = |offset: u32| {
+            let mut m = vec![0, 0, 0, 0];
+            m.extend(&iinf);
+            m.extend(iloc(offset));
+            boxed(b"meta", &m)
+        };
+        let at = u32::try_from(ftyp.len() + meta(0).len() + 8).unwrap();
+        let mut file = ftyp;
+        file.extend(meta(at));
+        file.extend(boxed(b"mdat", xmp));
+        file
+    }
+
+    #[test]
+    fn avif_items_of_old_entry_versions_are_walked() {
+        let file = avif_v0_xmp(b"<x exif:GPSLatitude=\"21,2N\"/>");
+        let out = strip_location("image/avif", &file).unwrap().unwrap();
+        assert!(!has_location(&out) && out.len() == file.len());
+        let clean = avif_v0_xmp(b"<x dc:title=\"pho\"/>");
+        assert_eq!(strip_location("image/avif", &clean), Ok(None));
+    }
+
+    /// Deterministic xorshift.
+    struct Rng(u64);
+    impl Rng {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            usize::try_from(self.0 % n as u64).unwrap()
+        }
+    }
+
+    /// Truncated at every length and mutated at random (also to 0xFFFFFFF0 over four bytes, the
+    /// length that wraps 32-bit arithmetic): an answer or an error, never a panic or a hang.
+    /// Lengths are read through checked arithmetic only; this proves it on the host's 64-bit
+    /// `usize` by also feeding 32-bit-sized extremes, and CI's wasm build shares the source.
+    #[test]
+    fn truncated_and_mutated_files_never_panic_or_hang() {
+        let start = std::time::Instant::now();
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        for (mime, file) in ALL
+            .iter()
+            .chain(&[("image/jpeg", XMP), ("image/png", PLAIN)])
+        {
             for n in 0..file.len() {
-                // Truncated anywhere: an error or an answer, never a panic.
                 let _ = strip_location(mime, &file[..n]);
             }
+            for round in 0..3000 {
+                let mut m = file.to_vec();
+                for _ in 0..=(round % 4) {
+                    let at = rng.below(file.len());
+                    m[at] = [0x00, 0xFF, 0x7F, 0x80][rng.below(4)];
+                }
+                if round % 3 == 0 {
+                    let at = rng.below(file.len() - 4);
+                    let big = if round % 2 == 0 {
+                        0xFFFF_FFF0u32.to_be_bytes()
+                    } else {
+                        0xFFFF_FFF0u32.to_le_bytes()
+                    };
+                    m[at..at + 4].copy_from_slice(&big);
+                }
+                let _ = strip_location(mime, &m);
+            }
+            assert!(
+                start.elapsed().as_secs() < 60,
+                "the mutation loop took too long"
+            );
         }
-        // EXIF whose IFD offset points outside it: JPEG drops the segment instead of keeping it.
-        let mut bad = JPG.to_vec();
-        let at = bad.windows(6).position(|w| w == b"Exif\0\0").unwrap() + 10;
-        let far = if &bad[at..at + 2] == b"II" {
-            [0xFF, 0xFF, 0xFF, 0]
-        } else {
-            [0, 0xFF, 0xFF, 0xFF]
-        };
-        bad[at + 4..at + 8].copy_from_slice(&far);
-        let out = strip_location("image/jpeg", &bad).unwrap().unwrap();
-        assert!(!out.windows(6).any(|w| w == b"Exif\0\0"));
+    }
+
+    #[test]
+    fn crafted_lengths_that_would_wrap_or_loop_are_refused() {
+        // PNG and WebP: a chunk of 0xFFFFFFF0 bytes.
+        let mut png = PLAIN.to_vec();
+        png[8..12].copy_from_slice(&0xFFFF_FFF0u32.to_be_bytes());
+        assert!(strip_location("image/png", &png).is_err());
+        let mut webp = WEBP.to_vec();
+        webp[16..20].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
+        assert!(strip_location("image/webp", &webp).is_err());
+        // AVIF: a box of size 1 with a largesize of 0, in each position that matters.
+        for name in [&b"meta"[..], b"iinf", b"iloc"] {
+            let mut avif = AVIF.to_vec();
+            let at = avif.windows(4).position(|w| w == name).unwrap() - 4;
+            avif[at..at + 4].copy_from_slice(&1u32.to_be_bytes());
+            avif.splice(at + 8..at + 8, [0u8; 8]);
+            assert!(strip_location("image/avif", &avif).is_err(), "{name:?}");
+        }
+        // A largesize below its own header.
+        let mut avif = AVIF.to_vec();
+        avif[0..4].copy_from_slice(&1u32.to_be_bytes());
+        avif[8..16].copy_from_slice(&8u64.to_be_bytes());
+        assert!(strip_location("image/avif", &avif).is_err());
+        // Empty last boxes and short entries: errors, no panic.
+        for cut in [5, 9, 13, 17] {
+            let mut avif = AVIF.to_vec();
+            let at = avif.windows(4).position(|w| w == b"iloc").unwrap() - 4;
+            avif.truncate(at + cut);
+            let _ = strip_location("image/avif", &avif);
+        }
+    }
+
+    #[test]
+    fn a_gps_ifd_that_asks_for_a_lot_of_work_is_refused() {
+        // A GPS IFD of 65535 entries, each a 1 MB value at the same place: 65 GB if believed.
+        let mut tiff = b"MM\0\x2a\0\0\0\x08".to_vec();
+        tiff.extend([
+            0, 1, 0x88, 0x25, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0x1A, 0, 0, 0, 0,
+        ]);
+        tiff.resize(0x1A, 0);
+        tiff.extend([0xFF, 0xFF]);
+        for _ in 0..65_535 {
+            tiff.extend([0, 1, 0, 1, 0, 0x10, 0, 0, 0, 0, 0x20, 0]);
+        }
+        tiff.resize(tiff.len() + 0x10_0000, 0);
+        let mut webp = b"RIFF\0\0\0\0WEBPEXIF".to_vec();
+        webp.extend(u32::try_from(tiff.len()).unwrap().to_le_bytes());
+        webp.extend(&tiff);
+        let r = strip_location("image/webp", &webp);
+        assert!(
+            matches!(r, Err(Unreadable(why)) if why.contains("more entries")),
+            "{r:?}"
+        );
+        // A few legal entries whose values add up past the work budget.
+        let mut tiff = b"MM\0\x2a\0\0\0\x08".to_vec();
+        tiff.extend([
+            0, 1, 0x88, 0x25, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0x1A, 0, 0, 0, 0,
+        ]);
+        tiff.resize(0x1A, 0);
+        tiff.extend([0, 60]);
+        for _ in 0..60 {
+            tiff.extend([0, 1, 0, 1, 0, 0x10, 0, 0, 0, 0, 0x20, 0]);
+        }
+        tiff.resize(tiff.len() + 0x100_0000, 0);
+        let mut webp = b"RIFF\0\0\0\0WEBPEXIF".to_vec();
+        webp.extend(u32::try_from(tiff.len()).unwrap().to_le_bytes());
+        webp.extend(&tiff);
+        assert!(strip_location("image/webp", &webp).is_err());
     }
 }
