@@ -272,25 +272,30 @@ impl D1Store {
                     wrote: true,
                 })
                 .ok_or_else(|| storage("save_post_insert", "RETURNING gave no id")),
-            Err(Failure::Guard) => {
-                let group = p.translation_group.map_or(0, |g| g.0);
-                if let Some(probe) = live_probe(p, 0, group).filter(|_| one_address)
-                    && let Some(e) = self.slug_refusal(probe).await?
-                {
-                    return Err(e);
-                }
-                if p.translation_group.is_none() {
-                    // Only the slug guard can fire without a group, and its holder is gone.
-                    worker::console_log!(
-                        "save_post insert: its guard fired and the cause is gone at /{}",
-                        p.slug
-                    );
-                    return Err(changed_concurrently("save_post"));
-                }
-                Err(invalid(format!("translation group {group} does not exist")))
-            }
+            Err(Failure::Guard) => Err(self.insert_guard_fired(p, one_address).await),
             Err(Failure::Error(e)) => self.replayed(p, e).await,
         }
+    }
+
+    /// Why an insert's guard fired: the slug rule (told apart by asking again), else the group
+    /// it joins. With no group only the slug guard can fire; if its cause is gone by now (the
+    /// holder was trashed, or multilang went on) the answer is the retryable `Conflict`.
+    pub(super) async fn insert_guard_fired(&self, p: &SavePost, one_address: bool) -> Error {
+        let group = p.translation_group.map_or(0, |g| g.0);
+        if let Some(probe) = live_probe(p, 0, group).filter(|_| one_address) {
+            match self.slug_refusal(probe).await {
+                Ok(None) => {}
+                Ok(Some(e)) | Err(e) => return e,
+            }
+        }
+        if p.translation_group.is_none() {
+            worker::console_log!(
+                "save_post insert: its guard fired and the cause is gone at /{}",
+                p.slug
+            );
+            return changed_concurrently("save_post");
+        }
+        invalid(format!("translation group {group} does not exist"))
     }
 
     /// A refused insert that carries a client id: if that id is stored (an earlier request,

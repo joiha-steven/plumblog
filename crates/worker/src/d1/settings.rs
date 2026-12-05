@@ -8,19 +8,6 @@ fn pair(r: &mut Row) -> Result<(String, String)> {
 }
 
 impl D1Store {
-    /// Whether writing `value` (`None`: deleting) to `key` can change which posts off serves at
-    /// `/<slug>`, so its batch needs `slugs_free_guard`: `multilang` leaving `by_lang`, or a
-    /// changed `site_lang` (the guard passes while the site is on). A write that changes
-    /// nothing is not checked, so an old clash cannot fail it. 1 read, only for these keys.
-    async fn changes_slugs(&self, key: &str, value: Option<&str>) -> Result<bool> {
-        if !matches!(key, "multilang" | "site_lang") {
-            return Ok(false);
-        }
-        let stored = SettingsStore::get_setting(self, key).await?;
-        let moved = stored.as_deref() != value;
-        Ok(moved && (key == "site_lang" || stored.as_deref() == Some("\"by_lang\"")))
-    }
-
     async fn settings_batch(
         &self,
         what: &'static str,
@@ -88,16 +75,14 @@ impl SettingsStore for D1Store {
              updated_at = excluded.updated_at",
             &[text(key), text(value_json), int(now)?],
         )?;
-        let mut stmts = vec![up];
         // Off serves each live post at `/<slug>`: a write that leaves multilang off (a switch
         // to off, a new main language) may not leave two groups at one slug, even when a
-        // save went live after the API's check. Only a write that changes the value is
-        // checked: saving the same value again must not fail on an old clash.
-        let guarded = self.changes_slugs(key, Some(value_json)).await?;
-        if guarded {
-            stmts.push(self.slugs_free_guard()?);
-        }
-        stmts.push(bump(self)?);
+        // save went live after the API's check. First in the batch, deciding inside it
+        // whether the write changes anything (`slugs_free_guard`).
+        let guard = self.slugs_free_guard(key, Some(value_json))?;
+        let guarded = guard.is_some();
+        let mut stmts: Vec<Stmt> = guard.into_iter().collect();
+        stmts.extend([up, bump(self)?]);
         self.settings_batch("put_setting", stmts, guarded).await
     }
 
@@ -112,13 +97,12 @@ impl SettingsStore for D1Store {
             "DELETE FROM settings WHERE key = ?",
             &[text(key)],
         )?;
-        let mut stmts = vec![bump, del];
         // A delete of `multilang` or `site_lang` can turn the site off (or change its main
         // language while off): checked in the write like a put.
-        let guarded = self.changes_slugs(key, None).await?;
-        if guarded {
-            stmts.push(self.slugs_free_guard()?);
-        }
+        let guard = self.slugs_free_guard(key, None)?;
+        let guarded = guard.is_some();
+        let mut stmts: Vec<Stmt> = guard.into_iter().collect();
+        stmts.extend([bump, del]);
         self.settings_batch("delete_setting", stmts, guarded).await
     }
 

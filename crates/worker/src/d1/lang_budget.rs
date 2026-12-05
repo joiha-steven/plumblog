@@ -323,15 +323,37 @@ impl D1Store {
         )
     }
 
-    /// Placed after a settings write in its batch: aborts it unless multilang is on in the
-    /// state the write leaves, or no two live posts share a slug ([`SLUG_CLASHES`], one pair is
-    /// enough) and none has a router-owned slug. Closes the race with a save that goes live
-    /// between the API's check and the write; [`Self::slug_free_guard`] is the other side.
-    pub(crate) fn slugs_free_guard(&self) -> Result<Stmt> {
-        let cond = format!(
-            "{MULTILANG_ON} OR (NOT EXISTS ({SLUG_CLASHES}) AND NOT EXISTS ({RESERVED_LIVE}))"
-        );
-        guard(self, "slugs_free", &cond, &[bound(1), reserved_json()])
+    /// First statement of the batch that writes (`value`) or deletes (`None`) `key`, for the
+    /// settings that decide which posts off serves at `/<slug>`; `None` for other keys. Aborts
+    /// the batch when the write would leave the site off with two live posts at a slug
+    /// ([`SLUG_CLASHES`], one pair is enough) or one at a router-owned slug. Whether the write
+    /// changes anything is decided here, inside the batch, against the stored value: `multilang`
+    /// is checked only when it leaves `by_lang`, `site_lang` only when it changes while off, so
+    /// saving the same value again never fails on an old clash, and a write that another
+    /// request made stale is judged on what is stored when it commits. Closes the race with a
+    /// save that goes live between the API's check and the write; [`Self::slug_free_guard`] is
+    /// the other side of it.
+    pub(crate) fn slugs_free_guard(&self, key: &str, value: Option<&str>) -> Result<Option<Stmt>> {
+        let free = format!("NOT EXISTS ({SLUG_CLASHES}) AND NOT EXISTS ({RESERVED_LIVE})");
+        let cond = match key {
+            "multilang" => format!(
+                "NOT ({MULTILANG_ON}) OR (SELECT CASE WHEN json_valid(?3) THEN \
+                 json_extract(?3, '$') END) IS 'by_lang' OR ({free})"
+            ),
+            "site_lang" => format!(
+                "{MULTILANG_ON} OR (SELECT value_json FROM settings WHERE key = 'site_lang') \
+                 IS ?3 OR ({free})"
+            ),
+            _ => return Ok(None),
+        };
+        let value = value.map_or(worker::wasm_bindgen::JsValue::NULL, text);
+        guard(
+            self,
+            "slugs_free",
+            &cond,
+            &[bound(1), reserved_json(), value],
+        )
+        .map(Some)
     }
 
     /// After a guard fired: why `probe`'s save is refused while multilang is off (a router-owned

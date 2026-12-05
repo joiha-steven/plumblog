@@ -20,6 +20,7 @@ pub const CASES: &[&str] = &[
     "d1_stale_version_writes_nothing",
     "d1_slug_taken_while_off_writes_nothing",
     "d1_slug_settings_guards",
+    "d1_slug_guard_cause_is_asked_again",
     "d1_slug_guards_read_a_bounded_number_of_rows",
     "d1_last_owner_guard_in_batch",
     "d1_last_passkey_guard_in_batch",
@@ -38,6 +39,7 @@ pub async fn run(name: &str, db: &D1Store) -> Option<Result<(), String>> {
         "d1_stale_version_writes_nothing" => stale_version_writes_nothing(db).await,
         "d1_slug_taken_while_off_writes_nothing" => slug_taken_while_off_writes_nothing(db).await,
         "d1_slug_settings_guards" => slug_settings_guards(db).await,
+        "d1_slug_guard_cause_is_asked_again" => slug_guard_cause_is_asked_again(db).await,
         "d1_slug_guards_read_a_bounded_number_of_rows" => slug_guard_rows_read(db).await,
         "d1_last_owner_guard_in_batch" => last_owner_guard_in_batch(db).await,
         "d1_last_passkey_guard_in_batch" => last_passkey_guard_in_batch(db).await,
@@ -329,6 +331,24 @@ async fn slug_settings_guards(db: &D1Store) -> Result<(), String> {
         "the same value again is not checked",
         db.put_setting("multilang", "\"off\"", 6).await.is_ok(),
     )?;
+    // The decision to check is made in the batch, on what is stored when it commits: a write
+    // that saw "off" and was overtaken by a switch to by_lang is judged on by_lang.
+    let set = async |v: &str| -> Result<(), String> {
+        let st = db
+            .stmt(
+                "selftest_set_mode",
+                "UPDATE settings SET value_json = ? WHERE key = 'multilang'",
+                &[text(v)],
+            )
+            .map_err(e)?;
+        db.exec(st).await.map(drop).map_err(e)
+    };
+    set("\"by_lang\"").await?;
+    check(
+        "off over a stored by_lang with a clash is refused, whatever was read before",
+        clash(db.put_setting("multilang", "\"off\"", 6).await),
+    )?;
+    set("\"off\"").await?;
     check(
         "deleting a setting that is not stored is not checked",
         db.delete_setting("site_lang").await.is_ok(),
@@ -361,8 +381,33 @@ async fn slug_settings_guards(db: &D1Store) -> Result<(), String> {
     )
 }
 
+/// A guard that fired is explained by asking again: when its cause is gone (multilang went on
+/// between the guard and the question, or the holder was trashed) an insert with no group gets
+/// the retryable Conflict, never "translation group 0 does not exist"; while the cause stands
+/// it is told as the API tells it.
+async fn slug_guard_cause_is_asked_again(db: &D1Store) -> Result<(), String> {
+    use plumblog_model::ErrorCode;
+    let e = |e: plumblog_model::Error| e.to_string();
+    let author = owner(db, "a").await?;
+    let reserved = live_post(author, "tag");
+    let off = db.insert_guard_fired(&reserved, true).await;
+    check(
+        "off: a router-owned slug is told as 400 at slug",
+        off.code == ErrorCode::InvalidInput && off.field.as_deref() == Some("slug"),
+    )?;
+    db.put_setting("multilang", "\"by_lang\"", 1)
+        .await
+        .map_err(e)?;
+    let gone = db.insert_guard_fired(&reserved, true).await;
+    check(
+        "the cause is gone: a retryable Conflict, not a missing group",
+        gone.code == ErrorCode::Conflict && gone.field.is_none(),
+    )
+}
+
 /// The guards' own reads, measured inside a batch (D1's `rows_read` of the statement): 60 posts
-/// in three languages, off and on.
+/// in three languages. A guard that skips (the site is on, or the write changes nothing) reads
+/// the setting rows only; one that checks reads the slugs.
 async fn slug_guard_rows_read(db: &D1Store) -> Result<(), String> {
     let e = |e: plumblog_model::Error| e.to_string();
     let author = owner(db, "a").await?;
@@ -373,32 +418,67 @@ async fn slug_guard_rows_read(db: &D1Store) -> Result<(), String> {
             db.save_post(p).await.map_err(e)?;
         }
     }
-    let probe = SlugProbe {
+    let free = SlugProbe {
         id: 0,
         group: 0,
         kind: "post",
         slug: "free-slug",
     };
-    for mode in ["off", "by_lang"] {
+    let taken = SlugProbe {
+        id: 0,
+        group: 0,
+        kind: "post",
+        slug: "bulk-vi-7",
+    };
+    let (_, read) = db.post_slug_clash(taken).await.map_err(e)?;
+    check(
+        &format!("the clash probe at a taken slug read {read} rows, more than {BOUND_SLUG_CLASH}"),
+        read <= BOUND_SLUG_CLASH,
+    )?;
+    // (mode, what, the guard, what it reads at most)
+    for (mode, other) in [("off", "by_lang"), ("by_lang", "off")] {
         db.put_setting("multilang", &format!("\"{mode}\""), 1)
             .await
             .map_err(e)?;
-        for (name, stmt, off_most) in [
-            ("save", db.slug_free_guard(probe), BOUND_SAVE_OFF),
-            ("settings", db.slugs_free_guard(), BOUND_SETTINGS_OFF),
+        let leaving = db
+            .slugs_free_guard("multilang", Some(&format!("\"{other}\"")))
+            .map_err(e)?;
+        let renamed = db
+            .slugs_free_guard("site_lang", Some("\"fr\""))
+            .map_err(e)?;
+        let (save, switch) = if mode == "off" {
+            (BOUND_SAVE_OFF, BOUND_SKIP)
+        } else {
+            (BOUND_SKIP, BOUND_SETTINGS_SCAN)
+        };
+        for (name, stmt, most) in [
+            ("save", Some(db.slug_free_guard(free).map_err(e)?), save),
+            (
+                "multilang",
+                leaving,
+                if mode == "by_lang" {
+                    BOUND_SETTINGS_SCAN
+                } else {
+                    switch
+                },
+            ),
+            (
+                "site_lang",
+                renamed,
+                if mode == "off" {
+                    BOUND_SETTINGS_SCAN
+                } else {
+                    BOUND_SKIP
+                },
+            ),
         ] {
-            let stmt = stmt.map_err(e)?;
+            let stmt = stmt.ok_or("no guard")?;
             let results = db.batch_guarded("selftest_guard_rows", vec![stmt]).await;
             let results = results.map_err(|_| format!("the {name} guard fired on {mode}"))?;
             let read = D1Store::meta("selftest_guard_rows", &results[0])
                 .map_err(e)?
                 .rows_read
                 .unwrap_or(0);
-            let most = if mode == "off" {
-                off_most
-            } else {
-                BOUND_GUARD_ON
-            };
             check(
                 &format!("the {name} guard read {read} rows on {mode}, more than {most}"),
                 read <= most,
@@ -408,13 +488,15 @@ async fn slug_guard_rows_read(db: &D1Store) -> Result<(), String> {
     Ok(())
 }
 
-/// Rows the guards read in one batch, with three languages and 60 posts. Measured: the save
-/// guard 23 off and 2 on; the settings guard 364 off (about six per live post: it looks at every
-/// live post, once, and only on the rare write that can change what off serves) and 2 on. The
+/// Rows read with three languages and 60 posts. A clash probe at a taken slug: measured 15,
+/// bound 20. The save guard on a free slug while off: 23 (it adds the router-owned list), bound
+/// 30. A settings guard that checks looks at every live post once, about six rows each (364),
+/// and only on the rare write that can change what off serves; one that skips reads 2. The
 /// bounds leave room for a plan change.
+const BOUND_SLUG_CLASH: u64 = 20;
 const BOUND_SAVE_OFF: usize = 30;
-const BOUND_SETTINGS_OFF: usize = 500;
-const BOUND_GUARD_ON: usize = 4;
+const BOUND_SETTINGS_SCAN: usize = 500;
+const BOUND_SKIP: usize = 4;
 
 async fn stale_version_writes_nothing(db: &D1Store) -> Result<(), String> {
     let e = |e: plumblog_model::Error| e.to_string();

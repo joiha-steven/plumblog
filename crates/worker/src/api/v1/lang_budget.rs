@@ -79,6 +79,19 @@ const FREEZE_READS: i64 = 20;
 /// the dirty set's run and the trigger's other statements.
 const FREEZE_SAVE_READS: i64 = 192;
 
+/// Reads of the slug guard (`d1::D1Store::slugs_free_guard`) when the write carries it
+/// (`Change::guarded`): `SLUG_GUARD_READS_PER_POST` per live post plus a fixed
+/// `SLUG_GUARD_READS_BASE` (the clash scan builds an automatic index and walks the reserved
+/// words in every language). Measured 364 at 60 posts and 3,075 at 600; this gives 340 and 3,040.
+/// Part of the settings batch's `rows_read`.
+const SLUG_GUARD_READS_PER_POST: i64 = 5;
+const SLUG_GUARD_READS_BASE: i64 = 40;
+
+/// The guard's reads for a site of `posts` live posts.
+const fn slug_guard_reads(posts: i64) -> i64 {
+    SLUG_GUARD_READS_PER_POST * posts + SLUG_GUARD_READS_BASE
+}
+
 /// What a save that lists tracked frozen languages again reads besides their dirty groups
 /// ([`FrozenDiff::dirty_reads`]): the settings, the language list, the dirty set's run and the
 /// trigger's other statements, once. Measured with no edit (tools/worker-test/
@@ -96,6 +109,9 @@ pub struct Change {
     /// The save changes `multilang` (on or off): held to [`SaveLimits::FLIP`], whatever else
     /// it changes.
     pub flips: bool,
+    /// The write carries the slug guard of issue #304 ([`slug_check`]): turning off, or a new
+    /// main language while off. It looks at every live post once, in the same statement.
+    pub guarded: bool,
 }
 
 /// The most one save's listing rebuild may read and write (`rows`; `None`: no per-save cap,
@@ -174,6 +190,7 @@ pub fn change(stored: &[(String, String)], key: &str, value: Option<&str>) -> Ch
             .collect(),
         freezes,
         flips,
+        guarded: slug_check(stored, key, value),
     }
 }
 
@@ -261,6 +278,11 @@ pub fn estimate_reads(
         .iter()
         .any(|l| of(l).is_some_and(|c| c.tracked));
     let frozen = frozen + if thaws { THAW_SAVE_READS } else { 0 };
+    let frozen = if change.guarded {
+        frozen.saturating_add(slug_guard_reads(reference.site_posts))
+    } else {
+        frozen
+    };
     change
         .added
         .iter()
@@ -834,7 +856,7 @@ mod tests {
         assert_eq!(estimate(&drop, &FR, &counters, &[]), SAVE_ROWS + 2 * 2 + 1);
         assert_eq!(
             estimate_reads(&drop, &FR, &counters, &[]),
-            2 * FREEZE_READS + FREEZE_SAVE_READS
+            2 * FREEZE_READS + FREEZE_SAVE_READS + slug_guard_reads(FR.site_posts)
         );
         // ...while removing a language stays a drop when by_lang.
         let removed = change(&on, "site_languages", Some(r#"["vi","en"]"#));
@@ -1097,6 +1119,7 @@ mod tests {
             removed: langs(&["fr"]),
             freezes: false,
             flips: false,
+            guarded: false,
         };
         let counters = vec![("fr".to_owned(), FR)];
         assert_eq!(
@@ -1108,11 +1131,31 @@ mod tests {
             removed: vec![],
             freezes: false,
             flips: false,
+            guarded: false,
         };
         assert_eq!(estimate(&add, &FR, &[], &[]), add_rows(&FR) + SAVE_ROWS);
         // A language the triggers skip costs nothing: built already, or never built.
         assert_eq!(estimate(&add, &FR, &counters, &[]), SAVE_ROWS);
         assert_eq!(estimate(&drop, &FR, &[], &[]), SAVE_ROWS);
+    }
+
+    /// A write that carries the slug guard reads every live post once more, in its statement.
+    #[test]
+    fn a_guarded_change_counts_the_slug_guard_reads() {
+        let mut off = Change {
+            added: vec![],
+            removed: langs(&["fr"]),
+            freezes: true,
+            flips: true,
+            guarded: false,
+        };
+        let counters = vec![("fr".to_owned(), FR)];
+        let plain = estimate_reads(&off, &FR, &counters, &[]);
+        off.guarded = true;
+        assert_eq!(
+            estimate_reads(&off, &FR, &counters, &[]),
+            plain + slug_guard_reads(FR.site_posts)
+        );
     }
 
     /// Reads grow with the site, one term per row kind the rebuild touches; only an added
@@ -1129,6 +1172,7 @@ mod tests {
             removed: langs(&["vi"]),
             freezes: false,
             flips: false,
+            guarded: false,
         };
         assert_eq!(estimate_reads(&add, &FR, &[], &[]), 2 * add_reads(&FR));
         let built = vec![("fr".to_owned(), FR)];

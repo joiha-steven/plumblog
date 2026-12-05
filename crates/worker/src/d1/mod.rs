@@ -455,13 +455,13 @@ fn log_rows_written(what: &str, names: &[&str], results: &[D1Result]) {
         .zip(&each)
         .map(|(n, c)| format!("{n}:{c}"))
         .collect();
-    // The slug guards (`slug_free`, `slugs_free`) are reported apart: `rows_read` is what the
-    // write itself reads, which the language budget estimates; their scan is its own cost.
-    let reads = |guards: bool| -> usize {
+    // The slug guards (`slug_free`, `slugs_free`) are part of `rows_read` (the language budget
+    // estimates them); `guard_rows_read` is their share.
+    let reads = |only_guards: bool| -> usize {
         names
             .iter()
             .zip(results)
-            .filter(|(n, _)| n.starts_with("slug") == guards)
+            .filter(|(n, _)| !only_guards || n.starts_with("slug"))
             .filter_map(|(_, r)| r.meta().ok().flatten().and_then(|m| m.rows_read))
             .sum()
     };
