@@ -1241,10 +1241,15 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 }
 
 /// The editor's autosave of a draft arrives every few seconds; a log row each (5 D1 rows) would
-/// drown the log and spend the Free plan's writes. Going live, edits to a live post and
-/// unpublishing are still logged (issue #251).
+/// drown the log and spend the Free plan's writes. So a browser session saving its own post,
+/// draft to draft, is not logged. Everything else is: going live, edits to a live post,
+/// unpublishing, and any save through an API token or MCP or by another user, so an agent
+/// changing someone's draft leaves a trace (issue #251).
 async fn log_update(ctx: &Ctx, p: &Principal, was: PostStatus, post: &Post) {
-    if was != PostStatus::Draft || post.status != PostStatus::Draft {
+    let own_session_draft = matches!(p, Principal::Session { user, .. } if user.id == post.author_id)
+        && was == PostStatus::Draft
+        && post.status == PostStatus::Draft;
+    if !own_session_draft {
         log(ctx, p, "post.update", post).await;
     }
 }
@@ -1274,7 +1279,8 @@ async fn set_goal(
         Err(e) => return Err(e),
     }
     let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
-    log(ctx, p, "post.update", &post).await;
+    // A goal change keeps the status: the post was what it is now.
+    log_update(ctx, p, post.status, &post).await;
     answer(ctx, p, 200, (&post, &names), warnings).await
 }
 

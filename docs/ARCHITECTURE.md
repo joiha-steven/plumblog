@@ -438,6 +438,7 @@ Models: Bear and iA Writer for focus; Braun and Dieter Rams (Bauhaus) for the co
 
 - Owner-only page in Settings: a readable timeline of what the system did, with filters (type, user, date) and a request id on each entry.
 - Recorded: sign-ins and failures, write limit and upload cap refusals (`api.limit_refused`, at most one a minute per caller, `log_claims`), content changes (who, what), a live post saved with images that have no sizes (`media.missing_sizes`), settings/theme/plugin changes, deploys and migrations, scheduled jobs, webhook deliveries, automatic plugin disables, errors with a plain message and an error code.
+- A `post.update` row is skipped only for a browser session saving its own post, draft to draft (the editor's autosave, issue #251); tokens, MCP, other users and any change of a live post are logged (`docs/decisions/2026-12-06-draft-autosave-log.md`).
 - Never recorded: page views (those are analytics, below, never the system log), passwords, tokens, personal data beyond the acting user.
 - Stored in D1 with a retention cap (age and row count) so it stays inside free-plan write limits; one write per event, never per view.
 - Worker logs carry the same request id, so an AI can go from an admin entry to the full trace.
