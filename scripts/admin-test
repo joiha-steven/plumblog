@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Admin script tests (node --test, happy-dom). Usage: scripts/admin-test [name.test.mjs ...]
 # The preload keeps a failed assert on DOM values from inflating (see tools/admin-test/setup.mjs).
-# No heap cap: that blow-up grew outside the V8 heap, so a cap did not stop it, and paste.test.mjs
-# alone needs over 3 GB on CI (issue #349).
+# A 1024 MB heap cap catches a test that starts to hoard memory. It does not stop the failed-assert
+# blow-up (that grew outside the V8 heap): the preload does. paste.test.mjs once needed 3 GB because
+# happy-dom keeps every parsed document alive until its Window is closed (issue #349).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 files=()
 for f in "$@"; do files+=("tools/admin-test/${f##*/}"); done
 [ ${#files[@]} -gt 0 ] || files=("tools/admin-test/*.test.mjs")
-exec node --import ./tools/admin-test/setup.mjs --test "${files[@]}"
+exec node --max-old-space-size=1024 --import ./tools/admin-test/setup.mjs --test "${files[@]}"

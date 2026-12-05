@@ -74,6 +74,8 @@ manage_series = "Loạt bài"
 # The link to the public site (sidebar foot, account menu); the second is its accessible name and tooltip.
 view_blog = "Xem blog"
 view_blog_new_tab = "Xem blog (mở trong tab mới)"
+# Phiên bản dưới logo dẫn tới dự án; đây là tên cho trình đọc màn hình.
+version = "plumblog {version} trên GitHub"
 skip = "Bỏ qua tới nội dung"
 editor_new = "Bài mới"
 editor_edit = "Sửa bài"
@@ -1379,6 +1381,8 @@ err_reauth = "Hãy xác nhận đây là bạn trước: nhập mật khẩu ho�
 err_conflict = "Khoá này là cách duy nhất để vào tài khoản. Hãy thêm một khoá khác hoặc đặt mật khẩu trước."
 err_origin = "Khoá truy cập cần địa chỉ trang được đặt trong Cài đặt trước."
 err_unsupported = "Trình duyệt này không tạo được khoá truy cập."
+language = "Ngôn ngữ"
+language_hint = "Ngôn ngữ của trang quản trị này. Áp dụng ngay và được nhớ trên thiết bị này."
 sessions = "Phiên đăng nhập"
 sessions_hint = "Mất thiết bị, hay lỡ đăng nhập ở nơi không nên? Nút này đăng xuất mọi nơi khác và giữ lại máy này."
 sessions_signout = "Đăng xuất các nơi khác"

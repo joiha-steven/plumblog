@@ -19,8 +19,22 @@ globalThis.localStorage = win.localStorage;
 console.warn = () => {};
 
 const root = new URL("../../", import.meta.url);
-const out = await build({ entryPoints: [new URL("web/admin/src/shell.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
+const out = await build({
+  stdin: {
+    contents: `export * from ${JSON.stringify(new URL("web/admin/src/shell.ts", root).pathname)};
+      export { initI18n } from ${JSON.stringify(new URL("web/admin/src/i18n.ts", root).pathname)};`,
+    resolveDir: new URL("web/admin/src/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+});
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+// Only the version label's real text is loaded: every other key stays bare, as these tests read them.
+const versionText = /^version = "(.*)"$/m.exec(readFileSync(new URL("locales/en.toml", root), "utf8").split("[admin.nav]")[1])[1];
+m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: { "admin.nav.version": versionText }, fallback: {} });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function frame() {
@@ -116,6 +130,28 @@ test("View blog opens the public site in a new tab and says so", () => {
   assert.equal(a.getAttribute("aria-label"), "admin.nav.view_blog_new_tab");
   assert.equal(a.querySelector(".lbl").textContent, "admin.nav.view_blog");
   assert.ok(a.querySelector("svg.i"), "the external-link icon");
+});
+
+test("the version under the logo links to the project, in a new tab, with its own accessible name", () => {
+  const app = frame();
+  m.shell(app, "posts", "Site", undefined, undefined, true);
+  const a = app.querySelector(".side .site .site-id .ver");
+  assert.equal(a.previousElementSibling.tagName, "SPAN", "right under the site name");
+  assert.equal(a.getAttribute("href"), "https://github.com/joiha-steven/plumblog");
+  assert.equal(a.getAttribute("target"), "_blank");
+  assert.equal(a.getAttribute("rel"), "noopener");
+  assert.equal(a.getAttribute("aria-label"), "plumblog dev on GitHub", "the filled label, not the bare key");
+  assert.equal(a.textContent, "dev", "tests build without the APP_VERSION define");
+});
+
+test("the account menu has the colours but no language switch any more", async () => {
+  const app = frame();
+  m.shell(app, "posts", "Site", { id: 1, login: "a", slug: "a", display_name: "A", bio: "", role: "owner" }, () => {}, true);
+  app.querySelector(".side .me").click();
+  await sleep(0);
+  const menu = document.body.textContent;
+  assert.ok(menu.includes("admin.me.colors"));
+  assert.ok(!menu.includes("admin.me.language"));
 });
 
 test("a page title focused by script shows no ring; controls keep the focus-visible ring", () => {
