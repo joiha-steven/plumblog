@@ -49,7 +49,7 @@ if $fast; then
   else
     crates=$(printf '%s\n' "$changed" | check_crates_for) || fail "selecting crates"
     printf '%s\n' "$changed" | grep -Eq '^(locales/|(themes|plugins)/[^/]+/locales/)' || locales_touched=false
-    echo "check: skipped in fast mode (CI runs it): release perf tests, worker wasm build and size budgets, dependency graph, admin build and tests, node tests, Worker tests; cargo steps limited to: ${crates:-no crate touched}"
+    echo "check: skipped in fast mode (CI runs it): release perf tests, worker wasm build and size budgets, dependency graph, admin build and tests (except types and text areas when web/admin changed), node tests, Worker tests; cargo steps limited to: ${crates:-no crate touched}"
   fi
 fi
 
@@ -104,6 +104,16 @@ for c in $crates; do
     cargo test -q -p "$c" || fail "tests failed in $c"
   fi
 done
+# Admin code: its types and the lazy-text check are seconds, and a new import() missing from
+# locale-areas' LOADS was only caught in CI twice on 2026-12-05.
+if printf '%s\n' "$changed" | grep -q '^web/admin/'; then
+  step "admin types and text areas"
+  scripts/tools-install > /dev/null || fail "installing tools/ packages"
+  tools/node_modules/.bin/tsc -p web/admin/tsconfig.json || fail "type errors in web/admin/src (above)"
+  tools/node_modules/.bin/tsc -p web/admin/tsconfig.sw.json || fail "type errors in web/admin/src/sw.ts (above)"
+  NODE_PATH="$PWD/tools/node_modules" node --test tools/admin-test/locale-areas.test.mjs \
+    || fail "admin text areas (run: node --test tools/admin-test/locale-areas.test.mjs)"
+fi
 fi
 fi
 
