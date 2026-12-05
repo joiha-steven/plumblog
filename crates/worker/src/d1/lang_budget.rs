@@ -10,24 +10,36 @@ use serde_json::Value;
 use crate::pages::reader_db::DEFAULT_LANG;
 use crate::pages::routes::RESERVED;
 
-use super::frozen_diff::{DIFF_SQL, DIRTY_DIFF_SQL, FrozenDiff};
+use super::frozen_diff::{DIFF_SQL, DIRTY_DIFF_SQL, FALLBACK_SQL, Fallbacks, FrozenDiff};
 use super::{D1Store, Stmt, bound, guard, map_error, storage, text};
 
 /// The counters of the languages bound as a JSON array (?1), one row per language with any.
+/// c12 counts the published posts of the asked languages not built yet (a seek of each on
+/// `posts_home`); c14, only when ?2 is 1 (a flip that may build fallback rows), every built
+/// language's native tag rows (one row per tag counter of each language, by primary key);
+/// c15..c17 the language's fallback rows (`entries - native`): home, series, tag; c18 those tag
+/// rows whose counter has native entries.
 const COUNTERS: &str = "SELECT lang AS c0, SUM(kind = 'home') AS c1, \
                SUM(CASE WHEN kind = 'home' THEN entries ELSE 0 END) AS c2, \
                SUM(CASE WHEN kind = 'series' THEN entries ELSE 0 END) AS c3, \
                SUM(CASE WHEN kind = 'tag' THEN entries ELSE 0 END) AS c4, \
                SUM(kind = 'author') AS c5, SUM(kind = 'series') AS c6, SUM(kind = 'tag') AS c7, \
                (SELECT COALESCE(SUM(native), 0) FROM listing_counts \
-                 WHERE kind = 'home' AND key_id = 0) \
-               + (SELECT COUNT(*) FROM posts INDEXED BY posts_home \
-                 WHERE status = 'published' AND kind = 'post' AND lang IN \
-                 (SELECT value FROM json_each(?1) WHERE value NOT IN \
-                   (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0))) AS c8, \
+                 WHERE kind = 'home' AND key_id = 0) AS c8, \
                lang IN (SELECT lang FROM listing_frozen) AS c9, \
                lang IN (SELECT lang FROM listing_frozen_tracked) AS c10, \
-               (SELECT COUNT(*) FROM listing_dirty WHERE grp > 0) AS c11 \
+               (SELECT COUNT(*) FROM listing_dirty WHERE grp > 0) AS c11, \
+               (SELECT COUNT(*) FROM posts INDEXED BY posts_home \
+                 WHERE status = 'published' AND kind = 'post' AND lang IN \
+                 (SELECT value FROM json_each(?1) WHERE value NOT IN \
+                   (SELECT lang FROM listing_counts WHERE kind = 'home' AND key_id = 0))) AS c12, \
+               lang IN (SELECT lang FROM listing_fallbacks) AS c13, \
+               CASE WHEN ?2 THEN (SELECT COALESCE(SUM(native), 0) FROM listing_counts \
+                 WHERE kind = 'tag') ELSE 0 END AS c14, \
+               SUM(CASE WHEN kind = 'home' THEN entries - native ELSE 0 END) AS c15, \
+               SUM(CASE WHEN kind = 'series' THEN entries - native ELSE 0 END) AS c16, \
+               SUM(CASE WHEN kind = 'tag' THEN entries - native ELSE 0 END) AS c17, \
+               SUM(CASE WHEN kind = 'tag' AND native > 0 THEN entries - native ELSE 0 END) AS c18 \
              FROM listing_counts WHERE kind IN ('home', 'author', 'series', 'tag') \
                AND lang IN (SELECT value FROM json_each(?1)) GROUP BY lang";
 
@@ -164,6 +176,15 @@ pub struct LangCounters {
     pub tracked: bool,
     /// Site-wide, the same in every row: the groups in `listing_dirty`.
     pub dirty_groups: i64,
+    /// Site-wide: the published posts of the asked languages not built yet (part of
+    /// `site_posts`): an added language's rows, since `by_lang` keeps no fallback (0028).
+    pub unbuilt_posts: i64,
+    /// Its fallback rows by its counters (`entries - native`) when they are built (marked in
+    /// `listing_fallbacks`, migration 0028), else `None`.
+    pub fallbacks: Option<Fallbacks>,
+    /// Site-wide, read only for a flip that may build fallback rows (else 0): the native tag
+    /// rows of every built language, the bound of a fallback build's tag rows.
+    pub site_native_tags: i64,
 }
 
 /// Today's write counters (`rate_counts`, migration 0018).
@@ -200,13 +221,18 @@ impl D1Store {
 
     /// 1 query: the listing counters of `langs`, by primary key range (kind, lang), so it reads
     /// one row per counter of those languages (tags, authors and series in use), whatever the
-    /// number of posts.
+    /// number of posts; with `site_tags`, also every built language's tag counters.
     pub(crate) async fn lang_counters(
         &self,
         langs: &[String],
+        site_tags: bool,
     ) -> Result<(Vec<(String, LangCounters)>, u64)> {
         let list = Value::from(langs.to_vec()).to_string();
-        let s = self.stmt("lang_budget_counters", COUNTERS, &[text(&list)])?;
+        let s = self.stmt(
+            "lang_budget_counters",
+            COUNTERS,
+            &[text(&list), bound(i64::from(site_tags))],
+        )?;
         let (rows, read) = self.read_counted(s).await?;
         let mut out = Vec::with_capacity(rows.len());
         for r in &rows {
@@ -222,10 +248,18 @@ impl D1Store {
                     authors: n(5),
                     series: n(6),
                     tags: n(7),
-                    site_posts: n(8),
+                    site_posts: n(8) + n(12),
                     frozen: n(9) > 0,
                     tracked: n(10) > 0,
                     dirty_groups: n(11),
+                    unbuilt_posts: n(12),
+                    fallbacks: (n(13) > 0).then(|| Fallbacks {
+                        rows: n(15),
+                        in_series: n(16),
+                        tag_rows: n(17),
+                        tags_indexed: n(18),
+                    }),
+                    site_native_tags: n(14),
                 },
             ));
         }
@@ -236,14 +270,20 @@ impl D1Store {
     /// ([`DIFF_SQL`]): linear in the published posts and the language's rows, so the caller
     /// runs it only once the rebuild's own reads fit (`api::v1::lang_budget::check`).
     /// With `dirty`, of the groups in `listing_dirty` only ([`DIRTY_DIFF_SQL`], linear in
-    /// them): for a language whose changes are all there.
-    pub(crate) async fn frozen_diff(&self, lang: &str, dirty: bool) -> Result<(FrozenDiff, u64)> {
+    /// them): for a language whose changes are all there. `by_lang`: multilang is `"by_lang"`
+    /// after the save, so the rebuild keeps no fallback row (migration 0028).
+    pub(crate) async fn frozen_diff(
+        &self,
+        lang: &str,
+        dirty: bool,
+        by_lang: bool,
+    ) -> Result<(FrozenDiff, u64)> {
         let (what, sql) = if dirty {
             ("lang_budget_dirty_diff", DIRTY_DIFF_SQL)
         } else {
             ("lang_budget_frozen_diff", DIFF_SQL)
         };
-        let s = self.stmt(what, sql, &[text(lang)])?;
+        let s = self.stmt(what, sql, &[text(lang), bound(i64::from(by_lang))])?;
         let (rows, read) = self.read_counted(s).await?;
         let r = rows.first().ok_or_else(|| storage(what, "no row"))?;
         let mut c = [0i64; 10];
@@ -251,6 +291,34 @@ impl D1Store {
             *v = int_at(r, i);
         }
         Ok((FrozenDiff::from_columns(c), read))
+    }
+
+    /// 1 query: the fallback rows turning multilang off (or a new main language while off)
+    /// builds in `lang` ([`FALLBACK_SQL`]): linear in the published posts, so the caller runs
+    /// it only when the bound from the counters does not fit (`api::v1::lang_budget::check`).
+    /// `skip_dirty`: leave out the groups of `listing_dirty` (a tracked frozen language).
+    pub(crate) async fn fallback_count(
+        &self,
+        lang: &str,
+        skip_dirty: bool,
+    ) -> Result<(Fallbacks, u64)> {
+        let what = "lang_budget_fallbacks";
+        let s = self.stmt(
+            what,
+            FALLBACK_SQL,
+            &[text(lang), bound(i64::from(skip_dirty))],
+        )?;
+        let (rows, read) = self.read_counted(s).await?;
+        let r = rows.first().ok_or_else(|| storage(what, "no row"))?;
+        Ok((
+            Fallbacks {
+                rows: int_at(r, 0),
+                in_series: int_at(r, 1),
+                tag_rows: int_at(r, 2),
+                tags_indexed: int_at(r, 3),
+            },
+            read,
+        ))
     }
 
     /// 1 query: up to [`MAX_CLASHES`] pairs of live posts that share a slug ([`SLUG_CLASHES`]),
@@ -552,8 +620,14 @@ mod tests {
     #[test]
     fn counters_read_no_post_beyond_the_asked_languages() {
         let c = db();
-        // `plan` binds one value per `?`; this statement reuses ?1.
-        let lines = plan(&c, &super::COUNTERS.replace("?1", r#"'["en","de"]'"#));
+        // `plan` binds one value per `?`; this statement reuses ?1. ?2 on: the site's tag
+        // counters too, by primary key.
+        let lines = plan(
+            &c,
+            &super::COUNTERS
+                .replace("?1", r#"'["en","de"]'"#)
+                .replace("?2", "1"),
+        );
         let all = lines.join("\n");
         assert!(
             all.contains(
@@ -914,10 +988,11 @@ mod tests {
         ]
     }
 
-    fn diff_of(c: &rusqlite::Connection, lang: &str) -> FrozenDiff {
+    /// `by_lang`: the diff of turning multilang on, else of `lang` made the main one while off.
+    fn diff_of(c: &rusqlite::Connection, lang: &str, by_lang: bool) -> FrozenDiff {
         let mut st = c.prepare(super::super::frozen_diff::DIFF_SQL).unwrap();
         let cols = st
-            .query_row([lang], |r| {
+            .query_row(rusqlite::params![lang, i64::from(by_lang)], |r| {
                 let mut a = [0i64; 10];
                 for (i, v) in a.iter_mut().enumerate() {
                     *v = r.get(i)?;
@@ -929,9 +1004,11 @@ mod tests {
     }
 
     /// The `vi` listing frozen (multilang off), `edits` edits made while off (dates, tags,
-    /// trashed groups and translations, new posts), then its diff read, then turned on: the
-    /// counts are exactly the rows the rebuild inserted, changed and deleted.
-    fn frozen_after(edits: i64) -> (FrozenDiff, [i64; 10]) {
+    /// trashed groups and translations, new posts), then its diff read, then listed again
+    /// (`on`: multilang turned on; else `vi` made the main language while off, which also
+    /// builds its fallback rows, migration 0028): the counts are exactly the rows the rebuild
+    /// inserted, changed and deleted.
+    fn frozen_after(edits: i64, on: bool) -> (FrozenDiff, [i64; 10]) {
         let c = db();
         c.execute_batch(
             "UPDATE posts SET series_id = NULL; \
@@ -944,12 +1021,15 @@ mod tests {
              UPDATE settings SET value_json = '\"off\"' WHERE key = 'multilang';",
         )
         .unwrap();
-        // A quarter each: en dates (the fallback rows of vi-less groups move), vi tags
-        // swapped, groups trashed whole (their rows go) and new en posts (rows come); and as
-        // many vi drafts published (their groups' rows turn native).
+        // A quarter each: en dates (the fallback rows of vi-less groups move, while off), vi
+        // tags swapped, groups trashed whole (their rows go) and new en posts (rows come, while
+        // off); and as many vi drafts published (their groups' rows turn native, or come) and
+        // vi dates (their rows change in place).
         c.execute_batch(&format!(
             "UPDATE posts SET published_at = published_at + 1 WHERE id IN (SELECT id FROM posts \
                WHERE lang = 'en' AND status = 'published' ORDER BY id LIMIT {q}); \
+             UPDATE posts SET published_at = published_at + 1 WHERE id IN (SELECT id FROM posts \
+               WHERE lang = 'vi' AND status = 'published' ORDER BY id LIMIT {q}); \
              DELETE FROM post_tags WHERE post_id IN (SELECT id FROM posts WHERE lang = 'vi' \
                AND status = 'published' ORDER BY id DESC LIMIT {q}); \
              UPDATE posts SET status = 'trashed', trashed_from = 'published' \
@@ -967,10 +1047,15 @@ mod tests {
             r = edits - 3 * (edits / 4),
         ))
         .unwrap();
-        let diff = diff_of(&c, "vi");
+        let diff = diff_of(&c, "vi", on);
         let (rows, tags) = rows_of(&c, "vi");
-        c.execute_batch("UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';")
-            .unwrap();
+        c.execute_batch(if on {
+            "UPDATE settings SET value_json = '\"by_lang\"' WHERE key = 'multilang';"
+        } else {
+            "INSERT INTO settings (key, value_json, updated_at) VALUES ('site_lang', '\"vi\"', 0) \
+             ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;"
+        })
+        .unwrap();
         let (rows2, tags2) = rows_of(&c, "vi");
         let n = |m: &Map| i64::try_from(m.len()).unwrap();
         let bound = FrozenDiff::bound_rows((n(&rows), n(&tags)), (n(&rows2), n(&tags2)));
@@ -982,7 +1067,7 @@ mod tests {
         let lm = moved(&rows, &rows2);
         let tm = moved(&tags, &tags2);
         assert_eq!(
-            diff_of(&c, "vi"),
+            diff_of(&c, "vi", on),
             FrozenDiff::default(),
             "right after: nothing left to change"
         );
@@ -996,20 +1081,28 @@ mod tests {
 
     #[test]
     fn frozen_diff_counts_the_rows_the_rebuild_rewrites() {
+        for on in [true, false] {
+            frozen_diff_counts(on);
+        }
+    }
+
+    fn frozen_diff_counts(on: bool) {
         let mut last = 0;
         for edits in [0, 10, 40, 200] {
-            let (d, moved) = frozen_after(edits);
-            assert_eq!(d.columns(), moved, "{edits} edits: {d:?}");
+            let (d, moved) = frozen_after(edits, on);
+            assert_eq!(d.columns(), moved, "on={on}, {edits} edits: {d:?}");
             if edits == 200 {
-                // Every kind but a tag row changing nativeness in place (a group's post
-                // changes, so its tags move to other keys).
-                let some = [0, 1, 2, 3, 4, 5, 6, 8, 9];
+                // Every kind but a row or tag row changing nativeness in place. Since 0028 the
+                // frozen vi was built by_lang, so it holds native rows only: a vi draft
+                // published adds a row (it no longer turns a fallback native), and no vi post
+                // is trashed alone (which would turn a row into a fallback while off).
+                let some = [0, 1, 3, 4, 5, 6, 8, 9];
                 assert!(
                     some.iter().all(|i| moved[*i] > 0),
-                    "every kind of change: {moved:?}"
+                    "on={on}: every kind of change: {moved:?}"
                 );
             }
-            if edits == 0 {
+            if edits == 0 && on {
                 assert_eq!(moved, [0; 10]);
                 assert_eq!(d.rows(), 1, "nothing to write but the mark");
             }
@@ -1028,9 +1121,11 @@ mod tests {
         let c = db();
         let n = |langs: &str| -> i64 {
             c.query_row(
-                &super::COUNTERS.replace("?1", &format!("'{langs}'")),
+                &super::COUNTERS
+                    .replace("?1", &format!("'{langs}'"))
+                    .replace("?2", "0"),
                 [],
-                |r| r.get(8),
+                |r| Ok(r.get::<_, i64>(8)? + r.get::<_, i64>(12)?),
             )
             .unwrap()
         };
@@ -1045,5 +1140,106 @@ mod tests {
         assert!(vi > 0);
         assert_eq!(n(r#"["en"]"#), en);
         assert_eq!(n(r#"["en","vi"]"#), en + vi, "vi is being added");
+    }
+
+    /// The fallback read: the published posts once by index, each group by its row's primary
+    /// key and seeks of `posts_group_lang`, each missing group's post and links by key.
+    #[test]
+    fn fallback_count_reads_by_index() {
+        let c = db();
+        let lines = plan(
+            &c,
+            &super::FALLBACK_SQL.replace("?1", "'en'").replace("?2", "1"),
+        );
+        let all = lines.join("\n");
+        for want in [
+            "SEARCH posts USING INDEX posts_by_date (status=? AND kind=?)",
+            "SEARCH o USING INDEX posts_group_lang (translation_group=? AND lang=?)",
+            "SEARCH o USING INDEX posts_group_lang (translation_group=?)",
+            "SEARCH x USING PRIMARY KEY (grp=? AND lang=?)",
+            "SEARCH pt USING PRIMARY KEY (post_id=?)",
+        ] {
+            assert!(lines.iter().any(|l| l.starts_with(want)), "{want}:\n{all}");
+        }
+        for l in &lines {
+            let table = l.strip_prefix("SCAN ").unwrap_or_default();
+            assert!(
+                !["posts", "listing", "tag_listing", "p", "o", "x", "pt"]
+                    .iter()
+                    .any(|t| table == *t || table.starts_with(&format!("{t} "))),
+                "{l}:\n{all}"
+            );
+        }
+    }
+
+    /// What turning multilang off builds in the main language (migration 0028's fallback step)
+    /// is exactly what [`super::FALLBACK_SQL`] counts beforehand: rows, rows in a series, tag
+    /// rows; and the main language's counters then say the same (`entries - native`), which is
+    /// what turning on deletes.
+    #[test]
+    fn fallback_count_is_what_turning_off_builds() {
+        let c = db();
+        c.execute_batch(
+            "INSERT INTO tags (id, slug, name) VALUES (1, 'a', 'A'), (2, 'b', 'B'), (3, 'c', 'C'); \
+             INSERT INTO post_tags SELECT id, id % 3 + 1 FROM posts; \
+             INSERT OR IGNORE INTO post_tags SELECT id, (id * 7) % 3 + 1 FROM posts WHERE id % 4 = 0; \
+             INSERT INTO series (id, slug, title) VALUES (1, 's', 'S'); \
+             UPDATE posts SET series_id = 1, series_position = id WHERE id % 3 = 0; \
+             INSERT INTO settings (key, value_json, updated_at) VALUES \
+               ('site_languages', '[\"en\",\"vi\"]', 0), ('multilang', '\"by_lang\"', 0) \
+               ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json; \
+             UPDATE posts SET status = 'draft' WHERE lang = 'en' AND id % 7 = 0;",
+        )
+        .unwrap();
+        let count = |skip: i64| -> [i64; 4] {
+            c.query_row(super::FALLBACK_SQL, rusqlite::params!["en", skip], |r| {
+                Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
+            })
+            .unwrap()
+        };
+        let q = |sql: &str| -> i64 { c.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(
+            q("SELECT COUNT(*) FROM listing WHERE native = 0"),
+            0,
+            "by_lang holds no fallback"
+        );
+        // Tag 3 has no native en entry (no en post carries it): its counter is not in the
+        // partial index, so its tag rows are counted apart.
+        c.execute_batch("DELETE FROM post_tags WHERE tag_id = 3 AND post_id IN (SELECT id FROM posts WHERE lang = 'en')")
+            .unwrap();
+        let want = count(0);
+        assert!(want.iter().all(|n| *n > 0), "{want:?}");
+        assert!(want[3] < want[2], "{want:?}");
+        c.execute_batch("UPDATE settings SET value_json = '\"off\"' WHERE key = 'multilang';")
+            .unwrap();
+        let got = [
+            q("SELECT COUNT(*) FROM listing WHERE lang = 'en' AND native = 0"),
+            q(
+                "SELECT COUNT(*) FROM listing WHERE lang = 'en' AND native = 0 \
+               AND series_id IS NOT NULL",
+            ),
+            q("SELECT COUNT(*) FROM tag_listing WHERE lang = 'en' AND native = 0"),
+            q(
+                "SELECT COUNT(*) FROM tag_listing t WHERE lang = 'en' AND native = 0 AND EXISTS \
+               (SELECT 1 FROM listing_counts c WHERE c.kind = 'tag' AND c.lang = 'en' \
+                 AND c.key_id = t.tag_id AND c.native > 0)",
+            ),
+        ];
+        assert_eq!(got, want);
+        let counters = [
+            q("SELECT entries - native FROM listing_counts WHERE kind = 'home' AND lang = 'en'"),
+            q(
+                "SELECT SUM(entries - native) FROM listing_counts WHERE kind = 'series' AND lang = 'en'",
+            ),
+            q(
+                "SELECT SUM(entries - native) FROM listing_counts WHERE kind = 'tag' AND lang = 'en'",
+            ),
+            q(
+                "SELECT SUM(entries - native) FROM listing_counts WHERE kind = 'tag' AND lang = 'en' \
+               AND native > 0",
+            ),
+        ];
+        assert_eq!(counters, want, "the counters know what turning on deletes");
+        assert_eq!(count(0), [0; 4], "built: nothing left to build");
     }
 }

@@ -6,6 +6,7 @@
 //! `cargo test -p plumblog-cli --test cloudflare listing::heal -- --nocapture`
 
 mod cost;
+mod fallback;
 // The Worker's budget estimate of turning multilang on (pure SQL and arithmetic; the worker
 // crate is wasm-only, so its file is compiled here too): planned in `plan`, printed in `scale`.
 #[path = "../../../worker/src/d1/frozen_diff.rs"]
@@ -107,7 +108,7 @@ fn sync(fake: &Fake, label: &str) -> (Result<Counts, String>, Vec<Counts>, usize
     let db = Database::new(&cl, DB);
     let before = fake.requests().len();
     let mut batches = Vec::new();
-    let r = listing::sync(&db, true, |n| batches.push(n));
+    let r = listing::sync(&db, true, true, |n| batches.push(n));
     let reqs = fake.requests().len() - before;
     let r = r.map_err(|e| format!("{e:?}"));
     println!("{label}: {reqs} requests, {} batches, {r:?}", batches.len());
@@ -253,21 +254,36 @@ fn settings_triggers_from_0021_after_0022_stop_the_heal() {
     );
     let (r, batches, reqs) = sync(&fake, "0021 again");
     let Err(e) = r else { panic!("{r:?}") };
+    // 0021 also puts back its two posts triggers, which write fallback rows while by_lang.
     assert!(
         e.contains(
-            "MissingTriggers([\"listing_langs_insert\", \"listing_langs_update\", \
-             \"listing_langs_delete\"])"
+            "MissingTriggers([\"listing_post_delete\", \"listing_post_update\", \
+             \"listing_langs_insert\", \"listing_langs_update\", \"listing_langs_delete\"])"
         ),
         "{e}"
     );
     assert!(batches.is_empty());
     assert_eq!(reqs, 1, "the check alone, nothing written");
-    // Running 0022 again too puts its bodies back.
+    // Running 0022 again puts its settings bodies back, still without 0028's rule.
     fake.exec(
         DB,
         include_str!("../../../../migrations/0022_multilang_dirty.sql"),
     );
     let (r, _, _) = sync(&fake, "0022 again");
+    let Err(e) = r else { panic!("{r:?}") };
+    assert!(
+        e.contains(
+            "MissingTriggers([\"listing_post_delete\", \"listing_post_update\", \
+             \"listing_langs_insert\", \"listing_langs_update\", \"listing_langs_delete\"])"
+        ),
+        "{e}"
+    );
+    // And 0028 again puts every body back.
+    fake.exec(
+        DB,
+        include_str!("../../../../migrations/0028_listing_no_fallback.sql"),
+    );
+    let (r, _, _) = sync(&fake, "0028 again");
     assert!(r.is_ok(), "{r:?}");
 }
 

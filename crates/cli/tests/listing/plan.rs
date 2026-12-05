@@ -111,6 +111,7 @@ fn migration_statements() -> Vec<(String, String)> {
         "0019_listing.sql",
         "0021_multilang.sql",
         "0022_multilang_dirty.sql",
+        "0028_listing_no_fallback.sql",
     ] {
         let mut n = 0;
         for s in statements(&migration_sql(file)) {
@@ -132,7 +133,7 @@ fn migration_statements() -> Vec<(String, String)> {
                 let name = if file.starts_with("0019") {
                     format!("backfill #{n}")
                 } else {
-                    format!("0021 #{n}")
+                    format!("{} #{n}", &file[..4])
                 };
                 out.push((name, s));
             }
@@ -159,6 +160,9 @@ const SETTINGS_5: &[&str] = &[
     "0022 listing_langs_insert #15",
     "0022 listing_langs_update #15",
     "0022 listing_langs_delete #15",
+    "0028 listing_langs_insert #15",
+    "0028 listing_langs_update #15",
+    "0028 listing_langs_delete #15",
 ];
 /// 0021's counter reset of a language listed again (0022's for one rebuilt whole): the
 /// backfill's reset (`backfill #8`).
@@ -169,6 +173,9 @@ const SETTINGS_10: &[&str] = &[
     "0022 listing_langs_insert #16",
     "0022 listing_langs_update #16",
     "0022 listing_langs_delete #16",
+    "0028 listing_langs_insert #16",
+    "0028 listing_langs_update #16",
+    "0028 listing_langs_delete #16",
 ];
 const HOME_COUNT: &str =
     "the new language's home count and native sum: once per language added, over its own rows";
@@ -211,8 +218,10 @@ const EXEMPT: [(&[&str], &str, &str); 6] = [
 fn one_key_range(d: &str) -> bool {
     let Some(i) = d.find(" (") else { return false };
     let keys = &d[i + 2..d.len() - 1];
+    // `settings` by its primary key is one row (the `multilang` test of migration 0028).
     d.starts_with("SEARCH")
         && !d.contains("INTEGER PRIMARY KEY")
+        && d != "SEARCH settings USING PRIMARY KEY (key=?)"
         && !keys.contains(" AND ")
         && keys != "translation_group=?"
 }
@@ -235,6 +244,7 @@ fn check(name: &str, sql: &str, lines: &[Line]) {
         "listing_frozen".into(),
         "listing_frozen_since".into(),
         "listing_dirty".into(),
+        "listing_fallbacks".into(),
     ];
     let mut rest = sql;
     while let Some(i) = rest.find("listing_langs ") {
@@ -332,8 +342,9 @@ fn triggers_seek_the_group_never_scan() {
     }
     // 0019: three posts triggers, three settings triggers, the backfill; 0021: two posts
     // triggers and three settings triggers; 0022: three settings triggers, twice (whole, and
-    // from the dirty set).
-    assert_eq!(fallbacks, 18);
+    // from the dirty set); 0028: three posts triggers, three settings triggers three times
+    // (whole, dirty set, a language's missing fallbacks).
+    assert_eq!(fallbacks, 30);
 }
 
 /// A language added or removed (the settings triggers): the groups are one read of the
@@ -343,7 +354,9 @@ fn triggers_seek_the_group_never_scan() {
 fn settings_rebuild_reads_each_group_once() {
     for (name, _, lines) in planned() {
         let m21 = name.starts_with("0021 listing_langs_");
-        let m22 = name.starts_with("0022 listing_langs_");
+        // 0028 keeps 0022's statements in place and adds its own after them.
+        let m22 =
+            name.starts_with("0022 listing_langs_") || name.starts_with("0028 listing_langs_");
         if !name.starts_with("listing_langs_") && !m21 && !m22 {
             continue;
         }
@@ -425,7 +438,7 @@ fn heal_statements_pass_the_same_check() {
             n += 1;
         }
     }
-    assert_eq!(n, 10, "a heal statement was added or removed: plan it here");
+    assert_eq!(n, 12, "a heal statement was added or removed: plan it here");
 }
 
 /// 0021's default for an existing site: the old language list and four seeks of
@@ -479,7 +492,9 @@ fn multilang_default_seeks_four_times() {
 #[test]
 fn frozen_diff_read_passes_the_same_check() {
     let c = db();
-    let sql = super::frozen_diff::DIFF_SQL.replace("?1", "?");
+    let sql = super::frozen_diff::DIFF_SQL
+        .replace("?1", "?")
+        .replace("?2", "?");
     let lines = plan(&c, &sql);
     check("frozen diff", &sql, &lines);
     for want in [
@@ -504,7 +519,7 @@ fn dirty_rebuild_reads_only_the_dirty_groups() {
     let all = planned();
     let mut n = 0;
     for (name, sql, lines) in &all {
-        if !name.starts_with("0022 listing_langs_")
+        if !(name.starts_with("0022 listing_langs_") || name.starts_with("0028 listing_langs_"))
             || !sql.contains("FROM listing_dirty WHERE grp > 0")
         {
             continue;
@@ -543,8 +558,8 @@ fn dirty_rebuild_reads_only_the_dirty_groups() {
             );
         }
     }
-    // Four statements in each of the three settings triggers.
-    assert_eq!(n, 12);
+    // Four statements in each of the three settings triggers, of 0022 and of 0028.
+    assert_eq!(n, 24);
 }
 
 /// 0022's capture triggers: the frozen gate reads `listing_frozen` (empty on a `by_lang` site),
@@ -585,7 +600,9 @@ fn dirty_capture_writes_one_row_after_a_seek() {
 #[test]
 fn dirty_diff_read_seeks_only_the_dirty_groups() {
     let c = db();
-    let sql = super::frozen_diff::DIRTY_DIFF_SQL.replace("?1", "?");
+    let sql = super::frozen_diff::DIRTY_DIFF_SQL
+        .replace("?1", "?")
+        .replace("?2", "?");
     let lines = plan(&c, &sql);
     check("dirty diff", &sql, &lines);
     for want in [
@@ -607,4 +624,57 @@ fn dirty_diff_read_seeks_only_the_dirty_groups() {
             l.detail
         );
     }
+}
+
+/// Migration 0028's own statements. The purge reads the marked languages' rows by language
+/// (none while off: the `by_lang` test is in the language list); the build of a language's
+/// missing fallbacks reads the published posts once, probes each group's row by primary key and
+/// picks the representative with the two group seeks; the data fix reads each built language by
+/// index. Removing `INDEXED BY posts_group_lang` from the build makes `check` refuse it (a
+/// `posts_by_date` range per group).
+#[test]
+fn no_fallback_statements_seek() {
+    let all = planned();
+    let get = |n: &str| {
+        all.iter()
+            .find(|(name, ..)| name == n)
+            .unwrap_or_else(|| panic!("no {n}"))
+    };
+    let by_lang = |lines: &[Line], table: &str| {
+        lines.iter().any(|l| {
+            l.detail.starts_with(&format!("SEARCH {table} USING "))
+                && l.detail.ends_with("(lang=?)")
+        })
+    };
+    for t in ["insert", "update", "delete"] {
+        let (name, sql, lines) = get(&format!("0028 listing_langs_{t} #20"));
+        assert!(
+            sql.starts_with("DELETE FROM listing WHERE native = 0"),
+            "{name}: {sql}"
+        );
+        assert!(by_lang(lines, "listing"), "{name}: the marked languages");
+        let (name, sql, lines) = get(&format!("0028 listing_langs_{t} #22"));
+        assert!(
+            sql.contains("ON CONFLICT (grp, lang) DO NOTHING"),
+            "{name}: {sql}"
+        );
+        for want in [
+            "SEARCH posts USING INDEX posts_by_date (status=? AND kind=?)",
+            "SEARCH x USING PRIMARY KEY (grp=? AND lang=?)",
+            GROUP,
+            GROUP_LANG,
+        ] {
+            assert!(has(lines, want), "{name}: {want}");
+        }
+    }
+    assert!(by_lang(&get("0028 #1").2, "listing"));
+    assert!(has(
+        &get("0028 #2").2,
+        "SEARCH tag_listing USING INDEX tag_listing_page (lang=?)"
+    ));
+    assert_eq!(
+        all.iter().filter(|(n, ..)| n.starts_with("0028 #")).count(),
+        3,
+        "a 0028 data statement was added or removed: plan it here"
+    );
 }

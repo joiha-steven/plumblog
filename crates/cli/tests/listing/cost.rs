@@ -117,7 +117,9 @@ struct Row {
 }
 
 /// Runs the same steps on both copies.
-fn compare() -> Vec<Row> {
+/// The writes, and of the site as the flips found it (no post changes between them) the `en`
+/// fallback rows off wants: listing rows and their tag rows (migration 0028).
+fn compare() -> (Vec<Row>, i64, i64) {
     let steps: Vec<(&'static str, String)> = vec![
         ("create a draft with 5 tags", draft(5001, FIVE)),
         ("draft autosave (title, body)", save(5001, "draft", "autosaved", FIVE, "NULL")),
@@ -174,12 +176,30 @@ fn compare() -> Vec<Row> {
         super::rule::drift(&with, &["en", "vi", "fr"].map(str::to_owned)),
         Vec::<String>::new()
     );
-    rows
+    let fallbacks = |count: &str| -> i64 {
+        with.query_row(
+            &format!(
+                "SELECT {count} FROM posts p WHERE p.status = 'published' AND p.kind = 'post' \
+                 AND p.id = (SELECT MIN(o.id) FROM posts o WHERE o.translation_group = \
+                   p.translation_group AND o.status = 'published' AND o.kind = 'post') \
+                 AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.translation_group = \
+                   p.translation_group AND o.lang = 'en' AND o.status = 'published' \
+                   AND o.kind = 'post')"
+            ),
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let rows_ = fallbacks("COUNT(*)");
+    let tags =
+        fallbacks("COALESCE(SUM((SELECT COUNT(*) FROM post_tags t WHERE t.post_id = p.id)), 0)");
+    (rows, rows_, tags)
 }
 
 #[test]
 fn listing_write_costs() {
-    let rows = compare();
+    let (rows, fb_rows, fb_tags) = compare();
     println!(
         "{:<40} {:>10} {:>10} {:>8}",
         "write (2,000 posts, 3 languages)", "before", "0019", "ms"
@@ -222,17 +242,21 @@ fn listing_write_costs() {
         );
     }
     // A flip freezes (off) and thaws (on) vi and fr: their rows stay, so with no post changed
-    // in between it writes only the two frozen marks, their run rows (0022) and the dirty
-    // set's run row, each way.
-    assert!(
-        extra("multilang by_lang -> off") <= 5,
-        "{}",
-        extra("multilang by_lang -> off")
-    );
-    assert!(
-        extra("multilang off -> by_lang") <= 5,
-        "{}",
-        extra("multilang off -> by_lang")
-    );
+    // in between it writes the two frozen marks, their run rows (0022) and the dirty set's run
+    // row, each way, and en's mark (0028). Since 0028 off also builds en's fallback rows and
+    // by_lang deletes them: per listing row itself, its home, author and series counters, per
+    // tag row itself and its counter.
+    let fallbacks = 4 * fb_rows + 2 * fb_tags;
+    println!("en fallbacks: {fb_rows} listing rows, {fb_tags} tag rows");
+    assert!(fb_rows > 0, "the site has groups with no en post");
+    for w in ["multilang by_lang -> off", "multilang off -> by_lang"] {
+        assert!(
+            extra(w) >= fb_rows + fb_tags && extra(w) <= 6 + fallbacks,
+            "{w}: {} not in {}..={}",
+            extra(w),
+            fb_rows + fb_tags,
+            6 + fallbacks
+        );
+    }
     // Times are printed, not asserted (machine-dependent; `scripts/perf` never gates either).
 }

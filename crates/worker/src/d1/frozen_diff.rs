@@ -6,8 +6,9 @@
 pub const SAVE_ROWS: i64 = 2;
 
 /// One frozen language ?1: its rows as the rebuild would make them (`w`, `wt`: per group with a
-/// listed post the group's post in ?1, else its smallest id, and that post's tags) against its
-/// stored rows, counted by kind of change. The published posts once (`posts_by_date`), each
+/// listed post the group's post in ?1, else, unless ?2 (1: multilang is `"by_lang"` after the
+/// save, migration 0028), its smallest id, and that post's tags) against its stored rows,
+/// counted by kind of change; with ?2 a stored row of a group with no listed post in ?1 goes. The published posts once (`posts_by_date`), each
 /// group by two seeks of `posts_group_lang`, then each wanted row by one primary key seek of
 /// the stored one, and each stored row by one seek of what it should be (the group's posts, a
 /// wanted tag row): linear in the posts and the language's rows, like the CLI heal's batch
@@ -21,7 +22,8 @@ pub const DIFF_SQL: &str = "\
         (SELECT o.id FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g \
           AND o.lang = ?1 AND o.status = 'published' AND o.kind = 'post'), \
         (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang \
-          WHERE o.translation_group = gs.g AND o.status = 'published' AND o.kind = 'post'))), \
+          WHERE o.translation_group = gs.g AND o.status = 'published' AND o.kind = 'post' \
+          AND NOT ?2))), \
     wt AS MATERIALIZED (SELECT w.grp, pt.tag_id, w.published_at, w.post_id, w.native \
       FROM w CROSS JOIN post_tags pt ON pt.post_id = w.post_id), \
     r AS (SELECT SUM(s.grp IS NULL) AS new, \
@@ -38,7 +40,8 @@ pub const DIFF_SQL: &str = "\
       FROM wt LEFT JOIN tag_listing s ON s.grp = wt.grp AND s.lang = ?1 \
         AND s.tag_id = wt.tag_id), \
     g AS (SELECT SUM(NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
-        WHERE o.translation_group = s.grp AND o.status = 'published' AND o.kind = 'post')) AS gone \
+        WHERE o.translation_group = s.grp AND o.status = 'published' AND o.kind = 'post' \
+        AND (o.lang = ?1 OR NOT ?2))) AS gone \
       FROM listing s INDEXED BY listing_home WHERE s.lang = ?1), \
     gt AS (SELECT SUM(x.gone) AS gone, SUM(x.gone AND x.native) AS gone_native \
       FROM (SELECT NOT EXISTS (SELECT 1 FROM wt WHERE wt.grp = s.grp \
@@ -64,7 +67,8 @@ pub const DIRTY_DIFF_SQL: &str = "\
         (SELECT o.id FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g \
           AND o.lang = ?1 AND o.status = 'published' AND o.kind = 'post'), \
         (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang \
-          WHERE o.translation_group = gs.g AND o.status = 'published' AND o.kind = 'post'))), \
+          WHERE o.translation_group = gs.g AND o.status = 'published' AND o.kind = 'post' \
+          AND NOT ?2))), \
     wt AS MATERIALIZED (SELECT w.grp, pt.tag_id, w.published_at, w.post_id, w.native \
       FROM w CROSS JOIN post_tags pt ON pt.post_id = w.post_id), \
     r AS (SELECT SUM(s.grp IS NULL) AS new, \
@@ -81,7 +85,8 @@ pub const DIRTY_DIFF_SQL: &str = "\
       FROM wt LEFT JOIN tag_listing s ON s.grp = wt.grp AND s.lang = ?1 \
         AND s.tag_id = wt.tag_id), \
     g AS (SELECT SUM(NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
-        WHERE o.translation_group = s.grp AND o.status = 'published' AND o.kind = 'post')) AS gone \
+        WHERE o.translation_group = s.grp AND o.status = 'published' AND o.kind = 'post' \
+        AND (o.lang = ?1 OR NOT ?2))) AS gone \
       FROM d CROSS JOIN listing s ON s.grp = d.g AND s.lang = ?1), \
     gt AS (SELECT SUM(x.gone) AS gone, SUM(x.gone AND x.native) AS gone_native \
       FROM (SELECT NOT EXISTS (SELECT 1 FROM wt WHERE wt.grp = s.grp \
@@ -158,7 +163,8 @@ impl FrozenDiff {
             + W_ROW_FLIPPED * self.rows_flipped
             + W_ROW_GONE * self.rows_gone
             + W_TAG_NEW * self.tags_new
-            + W_TAG_NATIVE * (self.tags_new_native + self.tags_gone_native)
+            + W_TAG_NEW_NATIVE * self.tags_new_native
+            + W_TAG_GONE_NATIVE * self.tags_gone_native
             + W_TAG_CHANGED * self.tags_changed
             + W_TAG_FLIPPED * self.tags_flipped
             + W_TAG_GONE * self.tags_gone;
@@ -205,8 +211,8 @@ impl FrozenDiff {
     pub fn bound_rows(stored: (i64, i64), wanted: (i64, i64)) -> i64 {
         let tenths = W_ROW_NEW * wanted.0
             + W_ROW_GONE * stored.0
-            + (W_TAG_NEW + W_TAG_NATIVE) * wanted.1
-            + (W_TAG_GONE + W_TAG_NATIVE) * stored.1;
+            + (W_TAG_NEW + W_TAG_NEW_NATIVE) * wanted.1
+            + (W_TAG_GONE + W_TAG_GONE_NATIVE) * stored.1;
         (tenths + 9) / 10 + 1
     }
 
@@ -220,6 +226,113 @@ impl FrozenDiff {
     }
 }
 
+/// The fallback rows (`native = 0`) migration 0028's settings triggers build in language ?1
+/// while multilang is off (its step after the thaw: per group with a published post and no row
+/// in ?1, a row for the group's post in ?1, else its smallest id): the groups, those in a
+/// series, and the tag rows of their posts. With ?2 the groups of `listing_dirty` are left out
+/// (a tracked frozen language: its thaw rebuilds them, fallbacks included). c3: the tag rows
+/// whose counter in ?1 has native entries (it sits in `listing_counts_tag_native`, so moving it
+/// writes that index entry too: two rows more). The published
+/// posts once (`posts_by_date`), each group by one primary key seek of its row and, when it
+/// has none, two seeks of `posts_group_lang`; then each missing group's post and its tag links.
+pub const FALLBACK_SQL: &str = "\
+    WITH m AS MATERIALIZED (SELECT COALESCE( \
+        (SELECT o.id FROM posts o INDEXED BY posts_group_lang WHERE o.translation_group = gs.g \
+          AND o.lang = ?1 AND o.status = 'published' AND o.kind = 'post'), \
+        (SELECT MIN(o.id) FROM posts o INDEXED BY posts_group_lang \
+          WHERE o.translation_group = gs.g AND o.status = 'published' AND o.kind = 'post')) AS id \
+      FROM (SELECT DISTINCT translation_group AS g FROM posts INDEXED BY posts_by_date \
+        WHERE status = 'published' AND kind = 'post') gs \
+      WHERE NOT EXISTS (SELECT 1 FROM listing x WHERE x.grp = gs.g AND x.lang = ?1) \
+        AND NOT (?2 AND EXISTS (SELECT 1 FROM listing_dirty d WHERE d.grp = gs.g))) \
+    SELECT COUNT(*) AS c0, COALESCE(SUM(p.series_id IS NOT NULL), 0) AS c1, \
+      (SELECT COUNT(*) FROM m CROSS JOIN post_tags pt ON pt.post_id = m.id) AS c2, \
+      (SELECT COUNT(*) FROM m CROSS JOIN post_tags pt ON pt.post_id = m.id \
+        WHERE EXISTS (SELECT 1 FROM listing_counts c WHERE c.kind = 'tag' AND c.lang = ?1 \
+          AND c.key_id = pt.tag_id AND c.native > 0)) AS c3 \
+    FROM m CROSS JOIN posts p ON p.id = m.id";
+
+/// Fallback rows of one language (migration 0028): built by turning multilang off (or a new
+/// main language while off, [`FALLBACK_SQL`]), deleted by turning it on (from the language's
+/// counters: `entries - native`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fallbacks {
+    /// `listing` rows, those of them in a series, and their `tag_listing` rows; of those, the
+    /// ones whose tag counter has native entries (in the partial index `listing_counts_tag_native`,
+    /// migration 0025: moving it costs two rows more).
+    pub rows: i64,
+    pub in_series: i64,
+    pub tag_rows: i64,
+    pub tags_indexed: i64,
+}
+
+impl Fallbacks {
+    /// D1 rows building them writes: per row its index entries and the counter rows its
+    /// triggers move (home, author, series), per tag row its entry and its counter, plus the
+    /// language's `listing_fallbacks` mark. Measured factors, in tenths, rounded up.
+    #[must_use]
+    pub fn build_rows(&self) -> i64 {
+        let tenths = W_FB_ROW * self.rows
+            + W_FB_SERIES * self.in_series
+            + W_FB_TAG * self.tag_rows
+            + W_FB_TAG_INDEXED * self.tags_indexed;
+        (tenths + 9) / 10 + 1
+    }
+
+    /// D1 rows building them reads: the published posts once (each group's probe of its row,
+    /// `site_posts`), then per missing group its seeks and per row and tag row its triggers.
+    #[must_use]
+    pub fn build_reads(&self, site_posts: i64) -> i64 {
+        let tenths = R_FB_POST * site_posts
+            + R_FB_ROW * self.rows
+            + R_FB_SERIES * self.in_series
+            + R_FB_TAG * self.tag_rows;
+        (tenths + 9) / 10
+    }
+
+    /// D1 rows deleting them writes (turning multilang on): a deleted row bills once, its index
+    /// entries included; then the counter rows its triggers move; plus the language's
+    /// `listing_fallbacks` mark.
+    #[must_use]
+    pub fn purge_rows(&self) -> i64 {
+        let tenths = W_PURGE_ROW * self.rows
+            + W_PURGE_SERIES * self.in_series
+            + W_PURGE_TAG * self.tag_rows
+            + W_PURGE_TAG_INDEXED * self.tags_indexed;
+        (tenths + 9) / 10 + 1
+    }
+
+    /// D1 rows deleting them reads: the language's rows once (`lang_rows`, its home entries:
+    /// the delete walks the language for `native = 0`), then each deleted row's triggers.
+    #[must_use]
+    pub fn purge_reads(&self, lang_rows: i64) -> i64 {
+        let tenths = R_PURGE_LANG * lang_rows
+            + R_PURGE_ROW * self.rows
+            + R_PURGE_SERIES * self.in_series
+            + R_PURGE_TAG * self.tag_rows;
+        (tenths + 9) / 10
+    }
+}
+
+// Fallback rows (migration 0028), fitted like the factors below on D1's `rows_written` and
+// `rows_read` (tools/worker-test/multilang-fallback-budget.test.mjs).
+const W_FB_ROW: i64 = 50;
+const W_FB_SERIES: i64 = 20;
+const W_FB_TAG: i64 = 30;
+const W_FB_TAG_INDEXED: i64 = 20;
+const R_FB_POST: i64 = 20;
+const R_FB_ROW: i64 = 100;
+const R_FB_SERIES: i64 = 30;
+const R_FB_TAG: i64 = 50;
+const W_PURGE_ROW: i64 = 30;
+const W_PURGE_SERIES: i64 = 10;
+const W_PURGE_TAG: i64 = 20;
+const W_PURGE_TAG_INDEXED: i64 = 20;
+const R_PURGE_LANG: i64 = 10;
+const R_PURGE_ROW: i64 = 150;
+const R_PURGE_SERIES: i64 = 20;
+const R_PURGE_TAG: i64 = 120;
+
 // A changed row or tag row costs less than a new one and a gone one together (see
 // `bound_rows`).
 const _: () = assert!(W_ROW_CHANGED + W_ROW_FLIPPED < W_ROW_NEW + W_ROW_GONE);
@@ -229,13 +342,19 @@ const _: () = assert!(W_TAG_CHANGED + W_TAG_FLIPPED < W_TAG_NEW + W_TAG_GONE);
 // (tools/worker-test/multilang-switch.test.mjs; the formula: docs/decisions/2026-12-01-multilang-switch.md).
 // Raised by migration 0025 (its partial indexes add an entry to each native row written):
 // W_ROW_NEW 55 -> 60, W_ROW_CHANGED 34 -> 44, W_ROW_FLIPPED 37 -> 46, W_TAG_CHANGED 20 -> 26.
+// Refitted for migration 0028 (a frozen language holds native rows only, so nearly every row
+// the thaw touches moves the partial native indexes; 12 flips at 2,000 posts, each kind of
+// edit alone, tools/worker-test/multilang-fallback-budget.test.mjs's method):
+// W_ROW_CHANGED 44 -> 80, W_ROW_FLIPPED 46 -> 20, W_ROW_GONE 35 -> 50, W_TAG_CHANGED 26 -> 20,
+// W_TAG_NATIVE 10 split into W_TAG_NEW_NATIVE 40 and W_TAG_GONE_NATIVE 15.
 const W_ROW_NEW: i64 = 60;
-const W_ROW_CHANGED: i64 = 44;
-const W_ROW_FLIPPED: i64 = 46;
-const W_ROW_GONE: i64 = 35;
+const W_ROW_CHANGED: i64 = 80;
+const W_ROW_FLIPPED: i64 = 20;
+const W_ROW_GONE: i64 = 50;
 const W_TAG_NEW: i64 = 30;
-const W_TAG_NATIVE: i64 = 10;
-const W_TAG_CHANGED: i64 = 26;
+const W_TAG_NEW_NATIVE: i64 = 40;
+const W_TAG_GONE_NATIVE: i64 = 15;
+const W_TAG_CHANGED: i64 = 20;
 const W_TAG_FLIPPED: i64 = 10;
 const W_TAG_GONE: i64 = 20;
 const R_POST: i64 = 30;
