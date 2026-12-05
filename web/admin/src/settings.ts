@@ -150,7 +150,7 @@ function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined)
 
 // --- General ---
 
-const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "upload_daily_bytes"] as const;
+const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "anonymity", "upload_daily_bytes"] as const;
 type Key = (typeof KEYS)[number];
 type Values = Record<Key, string>;
 
@@ -182,6 +182,8 @@ function toText(stored: Record<string, unknown>): Values {
     site_timezone: str("site_timezone"),
     // On unless stored as `false`, as the Worker reads it.
     site_comments: stored["site_comments"] === false ? "false" : "true",
+    // Off unless stored as `true`; only the owner's switch writes it.
+    anonymity: stored["anonymity"] === true ? "true" : "false",
     upload_daily_bytes: capText(stored["upload_daily_bytes"]),
   };
 }
@@ -259,6 +261,8 @@ function explain(e: ApiError, image = false, key?: Key): string {
       return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
       return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
+    case "settings.anonymity_on":
+      return t("admin.settings.err_anonymity_on");
     case "settings.multilang_invalid":
       return t("admin.settings.err_multilang_invalid");
     case "settings.multilang_slug_clash":
@@ -417,8 +421,13 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     });
     tzNote.append(useBtn);
   }
+  // Anonymity mode (saved value): the site is on UTC, the zone cannot be set, and this admin uses the browser's own.
+  const anonOn = (): boolean => base.anonymity === "true";
+  const tzAnon = h("p", { class: "hint" }, t("admin.settings.timezone_anon_hint"));
   const showTzNote = (): void => {
-    tzNote.hidden = tz.value !== "" || base.site_timezone !== "";
+    tzNote.hidden = anonOn() || tz.value !== "" || base.site_timezone !== "";
+    tzAnon.hidden = !anonOn();
+    tz.disabled = !canEdit || anonOn();
   };
   tz.addEventListener("change", showTzNote);
   const per = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
@@ -501,6 +510,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const comments = commentsSw.box;
   const commentsField = commentsSw.field;
 
+  // Anonymity mode: its own block after Language; the owner's switch, asked about in both directions.
+  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), "true", "false");
+
   // Multiple languages: off lists every post once in the main language; on, each language has its own pages.
   const hintFor = (): string => cur.multilang === BY_LANG ? t("admin.settings.multilang_on_hint") : t("admin.settings.multilang_off_hint");
   const multi = toggle("multilang", t("admin.settings.multilang"), hintFor(), BY_LANG, OFF, () => showOthers());
@@ -553,6 +565,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     save.disabled = saving || offline() || !canEdit || dirty().length === 0;
     comments.disabled = saving || offline() || !canEdit;
     multi.box.disabled = comments.disabled;
+    anon.box.disabled = comments.disabled;
     for (const r of rows) r.cb.disabled = comments.disabled;
     for (const b of [icon.choose, social.choose]) if (b) b.disabled = saving || offline();
   };
@@ -570,7 +583,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { ...(icon.choose && { beside: icon.choose }), below: icon.below }),
       field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { ...(social.choose && { beside: social.choose }), below: social.below }),
       field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per),
-      field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { below: tzNote }),
+      field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { below: h("div", {}, tzAnon, tzNote) }),
       commentsField,
       capField,
     ),
@@ -582,6 +595,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       multi.field,
       others,
     ),
+    h("section", { class: "sec", "aria-labelledby": "set-privacy" }, h("h3", { class: "grp", id: "set-privacy" }, t("admin.settings.section_privacy")), anon.field),
     h("div", { class: "sec" }, saveRow),
   );
   showOthers();
@@ -605,10 +619,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const closeAsk = (refocus = true): void => {
     if (asking) closePop(refocus);
   };
-  const confirmOff = (): void => {
+  const confirmOff = (q = { title: t("admin.settings.multilang_off_title"), text: t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }), yes: t("admin.settings.multilang_off_yes") }): void => {
     // Enter in a field submits again while the question is open (no input event withdraws it): one question at a time.
     if (asking) return;
-    const go = h("button", { class: "btn primary", type: "button" }, t("admin.settings.multilang_off_yes"));
+    const go = h("button", { class: "btn primary", type: "button" }, q.yes);
     go.addEventListener("click", () => {
       closeAsk(false);
       void submit(true);
@@ -619,10 +633,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       h(
         "div",
         { class: "confirm" },
-        h("div", { class: "confirm-q" }, h("strong", {}, t("admin.settings.multilang_off_title")), h("p", { class: "hint" }, t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }))),
+        h("div", { class: "confirm-q" }, h("strong", {}, q.title), h("p", { class: "hint" }, q.text)),
         h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
       ),
-      t("admin.settings.multilang_off_title"),
+      q.title,
       { onClose: () => (asking = false) },
     );
   };
@@ -656,17 +670,23 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       return;
     }
     if (todo.includes("multilang") && cur.multilang === OFF && !confirmed) return confirmOff();
+    if (todo.includes("anonymity") && !confirmed) {
+      const on = cur.anonymity === "true";
+      return confirmOff(on ? { title: t("admin.settings.anonymity_title"), text: t("admin.settings.anonymity_text"), yes: t("admin.settings.anonymity_yes") } : { title: t("admin.settings.anonymity_off_title"), text: t("admin.settings.anonymity_off_text"), yes: t("admin.settings.anonymity_off_yes") });
+    }
+    const anonNow = todo.includes("anonymity") && cur.anonymity === "true";
     saving = true;
     status.className = "hint";
     status.textContent = t("admin.settings.saving");
     refresh();
     let firstBad: Key | undefined;
     let drawn = false;
-    for (const key of todo) {
+    // Switching on deletes the zone itself: writing it first would only race that.
+    for (const key of anonNow ? todo.filter((k) => k !== "site_timezone") : todo) {
       const path = `/api/v1/settings/${key}`;
       const v = cur[key].trim();
       const r =
-        key === "site_comments"
+        key === "site_comments" || key === "anonymity"
           ? await api.call<undefined>("PUT", path, { value: v === "true" }, true)
           : key === "site_languages" && v !== ""
             ? await api.call<undefined>("PUT", path, { value: v.split(",") }, true)
@@ -679,11 +699,24 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
           setSiteZone(cur[key]);
           showTzNote();
         }
+        if (key === "anonymity") {
+          if (anonNow) {
+            // The server deleted the zone: the field is empty and locked, and this admin follows the browser's zone.
+            cur.site_timezone = base.site_timezone = "";
+            tz.value = "";
+            setSiteZone("");
+          }
+          showTzNote();
+        }
         drawn ||= key === "site_title" || key === "site_icon";
       } else {
         setError(key, explain(r.error, key === "site_icon" || key === "site_image", key), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
         firstBad ??= key;
         // Nothing changed on the server: the switch shows the saved mode again, not the refused one.
+        if (key === "anonymity") {
+          cur.anonymity = base.anonymity;
+          anon.box.checked = base.anonymity === "true";
+        }
         if (key === "multilang") {
           cur.multilang = base.multilang;
           multi.box.checked = base.multilang === BY_LANG;

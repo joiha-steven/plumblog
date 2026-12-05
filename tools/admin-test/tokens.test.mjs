@@ -440,7 +440,8 @@ test("the account page shows tokens only once the passkeys above have settled, s
 test("lists started early at boot are read once, not fetched again", async () => {
   let gets = 0;
   const call = async (method, path) => {
-    if (method === "GET") gets++;
+    // The account page also reads the settings once (anonymity mode): not one of the early lists.
+    if (method === "GET" && path !== "/api/v1/settings") gets++;
     if (path === "/api/auth/passkey") return { ok: true, value: { passkeys: [] } };
     if (path === "/api/auth/tokens") return { ok: true, value: { tokens: [T(1, "CI", "writer")] } };
     return { ok: false, error: { code: "network", status: 0 } };

@@ -122,6 +122,11 @@ const dateOf = (ms: number): string => new Intl.DateTimeFormat(document.document
 
 /** Draws the account into `box` (the page's content area). */
 export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
+  // Anonymity mode (one read, any signed-in user may): passkeys carry no name or last-used time, so the form asks for no name. A failed read behaves as off.
+  let anonymous = false;
+  void api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings").then((r) => {
+    anonymous = r.ok && r.value.settings?.["anonymity"] === true;
+  });
   const list = h("div", {});
   const addBox = h("div", { class: "acct-add" });
   const addBtn = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => openAdd() }, icon("plus"), t("admin.account.add"));
@@ -146,7 +151,9 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
 
   function item(p: Passkey): HTMLElement {
     const nameId = `pk-name-${p.id}`;
-    const last = p.last_used_at === null ? t("admin.account.never_used") : t("admin.account.last_used", { date: dateOf(p.last_used_at) });
+    // No name is the anonymity rule at work: the last use is then not known, not "never".
+    const label = p.name === "" ? t("admin.account.pk_unnamed") : p.name;
+    const last = p.last_used_at !== null ? t("admin.account.last_used", { date: dateOf(p.last_used_at) }) : p.name === "" ? "" : t("admin.account.never_used");
     const remove = h("button", { class: "btn danger", type: "button", "aria-describedby": nameId }, t("admin.account.remove"));
     remove.addEventListener("click", () => {
       const form = reauthForm({
@@ -155,7 +162,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
         kind: "remove",
         id: "pk-remove",
         cls: "confirm reauth-pop",
-        lead: [h("div", { class: "confirm-q" }, h("strong", {}, t("admin.account.remove_title", { name: p.name })), h("p", { class: "hint" }, t("admin.account.remove_hint")))],
+        lead: [h("div", { class: "confirm-q" }, h("strong", {}, t("admin.account.remove_title", { name: label })), h("p", { class: "hint" }, t("admin.account.remove_hint")))],
         submit: t("admin.account.remove_submit"),
         busy: t("admin.account.remove_busy"),
         danger: true,
@@ -176,8 +183,8 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
       h(
         "div",
         { class: "pk-main" },
-        h("span", { class: "pk-name", id: nameId }, p.name),
-        h("span", { class: "pk-meta" }, h("span", {}, t("admin.account.added", { date: dateOf(p.created_at) })), h("span", {}, last)),
+        h("span", { class: "pk-name", id: nameId }, label),
+        h("span", { class: "pk-meta" }, h("span", {}, t("admin.account.added", { date: dateOf(p.created_at) })), ...(last ? [h("span", {}, last)] : [])),
       ),
       remove,
     );
@@ -190,6 +197,8 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
   }
 
   function openAdd(): void {
+    // The server needs a non-empty name and the store drops it under anonymity mode: this fixed value is never shown.
+    const hide = anonymous;
     const name = field({
       id: "pk-name",
       label: t("admin.account.add_name"),
@@ -204,14 +213,15 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
       kind: "add",
       id: "pk-add",
       cls: "acct-panel",
-      lead: [name.el],
+      lead: hide ? [] : [name.el],
       submit: t("admin.account.add_submit"),
       busy: t("admin.account.add_busy"),
       validate: () => {
+        if (hide) return undefined;
         const n = chars(name.input.value.trim());
         return n < 1 || n > MAX_NAME ? { text: t("admin.account.err_name"), at: name.input } : undefined;
       },
-      run: (how) => addPasskey(api, name.input.value.trim(), how),
+      run: (how) => addPasskey(api, hide ? "passkey" : name.input.value.trim(), how),
       done: () => {
         toast(t("admin.account.add_toast"));
         closeAdd();
@@ -221,6 +231,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
     });
     addBtn.setAttribute("aria-expanded", "true");
     addBox.replaceChildren(form);
+    if (hide) return;
     name.input.focus();
     name.input.select();
   }
