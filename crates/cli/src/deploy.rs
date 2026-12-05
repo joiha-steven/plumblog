@@ -21,6 +21,7 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The Workers runtime date every upload uses; tools/wrangler.dev.toml has the same (a test
@@ -351,8 +352,17 @@ pub(crate) enum Purpose {
     Backup,
 }
 
-/// No token, ever: these go to the site and to presigned URLs.
+/// No token, ever: these go to the site and to presigned URLs. One agent per setting for the
+/// whole run, so keep-alive connections are reused: a new socket per call exhausts the
+/// ephemeral ports on Windows (`TIME_WAIT`) on a big site.
 pub(crate) fn plain_agent(local: bool, timeout: Duration, redirects: u32) -> ureq::Agent {
+    type Key = (bool, Duration, u32);
+    static AGENTS: Mutex<Vec<(Key, ureq::Agent)>> = Mutex::new(Vec::new());
+    let key: Key = (local, timeout, redirects);
+    let mut agents = AGENTS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, a)) = agents.iter().find(|(k, _)| *k == key) {
+        return a.clone();
+    }
     let mut config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(redirects)
@@ -362,7 +372,9 @@ pub(crate) fn plain_agent(local: bool, timeout: Duration, redirects: u32) -> ure
     if local {
         config = config.proxy(None);
     }
-    config.build().into()
+    let agent: ureq::Agent = config.build().into();
+    agents.push((key, agent.clone()));
+    agent
 }
 
 /// Assets upload session, then only the buckets Cloudflare asks for, each as multipart of
