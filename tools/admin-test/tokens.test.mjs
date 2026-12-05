@@ -479,7 +479,8 @@ async function account(others, role = "owner") {
   const btn = [...box.querySelectorAll("button")].find((b) => b.textContent === en["admin.account.sessions_signout"]);
   return { box, btn, calls };
 }
-const confirmBtn = () => document.querySelector(".pop .confirm button.danger");
+const confirmEl = () => document.querySelector(".confirm.inline");
+const confirmBtn = () => document.querySelector(".confirm.inline button.danger");
 const toastText = () => document.querySelector(".toast")?.textContent;
 
 test("sessions: the section sits between passkeys and tokens, and nothing is sent before the confirm", async () => {
@@ -488,17 +489,33 @@ test("sessions: the section sits between passkeys and tokens, and nothing is sen
   assert.deepEqual(heads, [en["admin.account.you"], en["admin.account.passkeys"], en["admin.account.sessions"], en["admin.tokens.title"]]);
   btn.click();
   assert.ok(confirmBtn(), "a confirm opens");
-  assert.ok(document.querySelector(".pop").textContent.includes(en["admin.account.sessions_title"]));
+  assert.ok(confirmEl().textContent.includes(en["admin.account.sessions_title"]));
+  assert.ok(box.querySelector("section[aria-labelledby=acct-sessions]").contains(confirmEl()), "the confirm is inside the Sessions section, not a popover");
+  assert.equal(document.querySelector(".pop"), null);
+  assert.equal(btn.parentElement.hidden, true, "it replaces the button row");
   assert.ok(!calls.includes("POST /api/auth/logout/others"));
-  m.closePop(false);
+});
+
+test("sessions: Cancel and Escape write nothing, restore the button and give focus back", async () => {
+  for (const how of ["cancel", "escape"]) {
+    const { btn, calls } = await account(async () => ({ ok: true, value: { ended: 2 } }));
+    btn.click();
+    const cancel = [...confirmEl().querySelectorAll("button")].find((b) => b.textContent === en["admin.common.cancel"]);
+    assert.equal(document.activeElement, cancel, "focus moves into the confirm");
+    if (how === "cancel") cancel.click();
+    else confirmEl().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    assert.equal(confirmEl(), null, how);
+    assert.equal(btn.parentElement.hidden, false, how);
+    assert.equal(document.activeElement, btn, `${how}: focus is back on the button`);
+    assert.ok(!calls.includes("POST /api/auth/logout/others"), how);
+  }
 });
 
 test("sessions: only an owner's confirm says it also forgets every known device", async () => {
   for (const [role, says] of [["owner", true], ["writer", false]]) {
     const { btn } = await account(async () => ({ ok: true, value: { ended: 0 } }), role);
     btn.click();
-    assert.equal(document.querySelector(".pop").textContent.includes(en["admin.account.sessions_owner_hint"]), says, role);
-    m.closePop(false);
+    assert.equal(confirmEl().textContent.includes(en["admin.account.sessions_owner_hint"]), says, role);
   }
 });
 
@@ -513,8 +530,8 @@ test("sessions: confirming posts, then a toast counts the sessions ended (plural
     await settle();
     assert.equal(calls.filter((c) => c === "POST /api/auth/logout/others").length, 1);
     assert.equal(toastText(), text);
-    assert.equal(document.querySelector(".pop"), null, "the confirm closes");
-    assert.equal(btn.disabled, false);
+    assert.equal(confirmEl(), null, "the confirm closes");
+    assert.equal(btn.parentElement.hidden, false);
   }
 });
 
@@ -532,13 +549,12 @@ test("sessions: busy disables the buttons and a second click sends nothing more"
   btn.click();
   const go = confirmBtn();
   go.click();
-  assert.equal(btn.disabled, true);
   assert.equal(go.disabled, true);
   go.click();
   release();
   await settle();
   assert.equal(calls.filter((c) => c === "POST /api/auth/logout/others").length, 1);
-  assert.equal(btn.disabled, false);
+  assert.equal(confirmEl(), null);
 });
 
 test("sessions: a network failure keeps the confirm open with a plain message, and can be retried", async () => {
@@ -547,7 +563,7 @@ test("sessions: a network failure keeps the confirm open with a plain message, a
   btn.click();
   confirmBtn().click();
   await settle();
-  assert.equal(document.querySelector(".pop .auth-alert").textContent, en["admin.auth.err_network"]);
+  assert.equal(confirmEl().querySelector(".auth-alert").textContent, en["admin.auth.err_network"]);
   assert.equal(confirmBtn().disabled, false);
   fail = false;
   confirmBtn().click();

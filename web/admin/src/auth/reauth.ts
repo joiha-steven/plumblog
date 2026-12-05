@@ -60,7 +60,7 @@ export interface FormOptions {
 /** A form asking the writer to prove it is them (password or passkey), then running the action. */
 export function reauthForm(o: FormOptions): HTMLFormElement {
   let how: "password" | "passkey" = "password";
-  const pw = field({ id: `${o.id}-password`, label: t("admin.auth.password"), type: "password", autocomplete: "current-password" });
+  const pw = field({ id: `${o.id}-password`, label: t("admin.auth.password"), type: "password", autocomplete: "current-password", compact: true });
   const note = h("p", { class: "hint", hidden: true }, t("admin.account.confirm_passkey_hint"));
   const choices = (["password", "passkey"] as const).map((v) =>
     h(

@@ -212,12 +212,12 @@ export function mountTokens(me: Me, api: Api): HTMLElement {
 
   function openAdd(): void {
     secretBox.replaceChildren();
-    const name = field({ id: "tok-name", label: t("admin.tokens.name"), autocomplete: "off", hint: t("admin.tokens.name_hint") });
+    const name = field({ id: "tok-name", label: t("admin.tokens.name"), autocomplete: "off", hint: t("admin.tokens.name_hint"), compact: true });
     const nameErr = h("span", { class: "tok-err", id: "tok-name-err" });
     name.el.append(nameErr);
     let scope: Scope = "read";
     let expiry: Expiry = "never";
-    const when = field({ id: "tok-date", label: t("admin.tokens.exp_date"), type: "date", autocomplete: "off" });
+    const when = field({ id: "tok-date", label: t("admin.tokens.exp_date"), type: "date", autocomplete: "off", compact: true });
     when.el.hidden = true;
     const select = h("select", { class: "select", id: "tok-exp" }, ...EXPIRIES.map((e) => h("option", { value: e }, expiryName(e))));
     select.addEventListener("change", () => {

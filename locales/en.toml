@@ -1386,7 +1386,7 @@ sessions_hint = "Lost a device or signed in somewhere you shouldn't have? This e
 sessions_signout = "Sign out other sessions"
 sessions_title = "Sign out every other session?"
 sessions_confirm_hint = "Every other browser and device signed in as you will need to sign in again. This one stays signed in."
-sessions_owner_hint = "As the owner, this also forgets every browser that signed in here before, so a lost one can no longer get past the site-wide sign-in limit."
+sessions_owner_hint = "As the owner, the other browsers will also have to pass the bot check the next time they sign in."
 sessions_submit = "Sign out others"
 sessions_busy = "Signing out..."
 sessions_toast = { one = "Signed out {count} other session.", other = "Signed out {count} other sessions." }
