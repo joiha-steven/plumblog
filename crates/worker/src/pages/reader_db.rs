@@ -405,6 +405,7 @@ fn post_images(rows: Vec<Media>) -> BTreeMap<i64, PostImage> {
 fn sitemap_posts(rows: Vec<ReaderSitemapRow>) -> Vec<SitemapPost> {
     rows.into_iter()
         .map(|r| SitemapPost {
+            id: r.id.0,
             lang: r.lang,
             slug: r.slug,
             updated_at: r.updated_at.div_euclid(1000),
@@ -416,15 +417,20 @@ fn sitemap_posts(rows: Vec<ReaderSitemapRow>) -> Vec<SitemapPost> {
 
 impl<S: ReaderStore> Db<'_, S> {
     /// What the post page reads beside `found`: its media, translations, neighbours and
-    /// related posts. `off` is the site language while `multilang` is off: translations are
-    /// not read (none is a version of anything), and neighbours and related posts are the
-    /// representatives for it, whatever their language (the rows the listings show).
-    async fn with_context(&self, found: ReaderPost, off: Option<&str>) -> Result<Neighbours> {
+    /// related posts. `off` is the site language while `multilang` is off: neighbours and
+    /// related posts are the representatives for it, whatever their language (the rows the
+    /// listings show). `versions`: the group's other published versions are read too.
+    async fn with_context(
+        &self,
+        found: ReaderPost,
+        off: Option<&str>,
+        versions: bool,
+    ) -> Result<Neighbours> {
         let group = found.post.translation_group;
         let is_post = found.post.kind == PostKind::Post;
         let mut post = from_full(found);
         let media = post_images(self.0.reader_post_media(post.id).await?);
-        if off.is_none() {
+        if versions {
             post.translations = self
                 .0
                 .reader_translations(group)
@@ -539,25 +545,40 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
         let Some(found) = self.0.reader_post(lang, slug).await? else {
             return Ok(None);
         };
-        self.with_context(found, None).await.map(Some)
+        self.with_context(found, None, true).await.map(Some)
     }
 
     // 1 query when there is none; else the post's media, and its neighbours and related posts
     // when it is a post (among the representatives for `main`).
-    async fn post_rep(&self, main: &str, slug: &str) -> Result<Option<Neighbours>> {
+    async fn post_rep(&self, main: &str, slug: &str, versions: bool) -> Result<Option<Neighbours>> {
         let Some(found) = self.0.reader_post_rep(main, slug).await? else {
             return Ok(None);
         };
-        self.with_context(found, Some(main)).await.map(Some)
+        self.with_context(found, Some(main), versions)
+            .await
+            .map(Some)
+    }
+
+    // 1 query when there is none; else as `post_rep`, with the translations.
+    async fn post_away(&self, main: &str, lang: &str, slug: &str) -> Result<Option<Neighbours>> {
+        let Some(found) = self.0.reader_post(lang, slug).await? else {
+            return Ok(None);
+        };
+        self.with_context(found, Some(main), true).await.map(Some)
     }
 
     // 1 query.
-    async fn rep_slug(&self, main: &str, lang: &str, slug: &str) -> Result<Option<String>> {
+    async fn rep_link(
+        &self,
+        main: &str,
+        lang: &str,
+        slug: &str,
+    ) -> Result<Option<(String, String)>> {
         Ok(self
             .0
             .reader_rep_link(main, lang, slug)
             .await?
-            .map(|l| l.slug))
+            .map(|l| (l.lang, l.slug)))
     }
 
     // 1 query.
@@ -569,13 +590,6 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             .into_iter()
             .map(from_full)
             .collect())
-    }
-
-    // 1 query.
-    async fn sitemap_reps(&self, main: &str, limit: usize) -> Result<Vec<SitemapPost>> {
-        Ok(sitemap_posts(
-            self.0.reader_sitemap_reps(main, clamp(limit)).await?,
-        ))
     }
 
     // 1 query.

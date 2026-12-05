@@ -275,6 +275,44 @@ fn the_archive_index_lists_a_languages_years_newest_first() {
     assert_eq!(get(&db, "/en/archive"), (301, "/archive".to_owned()));
 }
 
+/// The `by_lang` archive of a language counts years as the site zone does: a post at 23:30 UTC
+/// on 31 December is in the next year's archive in UTC+7, and in this year's in UTC.
+#[test]
+fn a_language_archive_counts_years_in_the_site_zone() {
+    const NEW_YEAR_EVE_2026_UTC: i64 = 1_798_759_800_000;
+    for (zone, year, other) in [
+        (None, "2026", "2027"),
+        (Some("Asia/Ho_Chi_Minh"), "2027", "2026"),
+    ] {
+        let db = empty();
+        if let Some(z) = zone {
+            run(plumblog_store::SettingsStore::put_setting(
+                &db,
+                "site_timezone",
+                &format!("\"{z}\""),
+                9,
+            ))
+            .unwrap();
+        }
+        add(&db, post("en", "e1", T0));
+        add(&db, post("vi", "v1", NEW_YEAR_EVE_2026_UTC));
+        let (status, index) = get(&db, "/vi/archive");
+        assert_eq!(status, 200, "{zone:?}");
+        assert!(
+            index.contains(&format!("href=\"/vi/archive/{year}\"")),
+            "{zone:?}: {index}"
+        );
+        assert!(!index.contains(&format!("/vi/archive/{other}")), "{zone:?}");
+        assert!(
+            get(&db, &format!("/vi/archive/{year}"))
+                .1
+                .contains("Title v1"),
+            "{zone:?}"
+        );
+        assert_eq!(get(&db, &format!("/vi/archive/{other}")).0, 404, "{zone:?}");
+    }
+}
+
 #[test]
 fn language_prefixes_slashes_and_unlisted_languages_follow_the_other_listings() {
     let db = empty();

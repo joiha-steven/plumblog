@@ -101,21 +101,26 @@ impl ReaderSource for Fixture {
         self.reads.set(self.reads.get() + 1);
         self.posts.post(lang, slug).await
     }
-    async fn post_rep(&self, main: &str, slug: &str) -> Result<Option<Neighbours>> {
+    async fn post_rep(&self, main: &str, slug: &str, versions: bool) -> Result<Option<Neighbours>> {
         self.reads.set(self.reads.get() + 1);
-        self.posts.post_rep(main, slug).await
+        self.posts.post_rep(main, slug, versions).await
     }
-    async fn rep_slug(&self, main: &str, lang: &str, slug: &str) -> Result<Option<String>> {
+    async fn post_away(&self, main: &str, lang: &str, slug: &str) -> Result<Option<Neighbours>> {
         self.reads.set(self.reads.get() + 1);
-        self.posts.rep_slug(main, lang, slug).await
+        self.posts.post_away(main, lang, slug).await
+    }
+    async fn rep_link(
+        &self,
+        main: &str,
+        lang: &str,
+        slug: &str,
+    ) -> Result<Option<(String, String)>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.rep_link(main, lang, slug).await
     }
     async fn feed_reps(&self, main: &str, limit: usize) -> Result<Vec<StoredPost>> {
         self.reads.set(self.reads.get() + 1);
         self.posts.feed_reps(main, limit).await
-    }
-    async fn sitemap_reps(&self, main: &str, limit: usize) -> Result<Vec<SitemapPost>> {
-        self.reads.set(self.reads.get() + 1);
-        self.posts.sitemap_reps(main, limit).await
     }
     async fn feed(&self, lang: &str, limit: usize) -> Result<Vec<StoredPost>> {
         self.reads.set(self.reads.get() + 1);

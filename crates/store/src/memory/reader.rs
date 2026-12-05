@@ -505,6 +505,7 @@ impl ReaderStore for MemoryStore {
             rows.into_iter()
                 .take(usize::try_from(limit.min(READER_SITEMAP_MAX)).unwrap_or(0))
                 .map(|p| ReaderSitemapRow {
+                    id: p.id,
                     lang: p.lang.clone(),
                     slug: p.slug.clone(),
                     updated_at: p.updated_at,
@@ -583,6 +584,7 @@ impl ReaderStore for MemoryStore {
             rows.into_iter()
                 .take(usize::try_from(limit.min(READER_SITEMAP_MAX)).unwrap_or(0))
                 .map(|p| ReaderSitemapRow {
+                    id: p.id,
                     lang: p.lang.clone(),
                     slug: p.slug.clone(),
                     updated_at: p.updated_at,

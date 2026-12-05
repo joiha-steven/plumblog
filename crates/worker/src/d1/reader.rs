@@ -850,6 +850,7 @@ impl D1Store {
         let mut rows = Vec::new();
         for r in &mut self.rows(s).await? {
             let mut row = ReaderSitemapRow {
+                id: PostId(0),
                 lang: r.text()?,
                 slug: r.text()?,
                 updated_at: r.int()?,
@@ -857,6 +858,7 @@ impl D1Store {
                 is_page: false,
             };
             let (at, id) = (r.int()?, r.int()?);
+            row.id = PostId(id);
             row.is_page = r.int()? == 1;
             rows.push((at, id, row));
         }

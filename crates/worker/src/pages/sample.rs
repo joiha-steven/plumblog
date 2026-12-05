@@ -290,16 +290,29 @@ impl ReaderSource for SampleSource {
         self.feed(main, limit).await
     }
 
-    async fn sitemap_reps(&self, _main: &str, limit: usize) -> Result<Vec<SitemapPost>> {
-        self.sitemap_posts(limit).await
-    }
-
-    async fn post_rep(&self, main: &str, slug: &str) -> Result<Option<Neighbours>> {
+    async fn post_rep(
+        &self,
+        main: &str,
+        slug: &str,
+        _versions: bool,
+    ) -> Result<Option<Neighbours>> {
         self.post(main, slug).await
     }
 
-    async fn rep_slug(&self, _main: &str, lang: &str, slug: &str) -> Result<Option<String>> {
-        Ok(self.post(lang, slug).await?.map(|n| n.post.slug))
+    async fn post_away(&self, _main: &str, lang: &str, slug: &str) -> Result<Option<Neighbours>> {
+        self.post(lang, slug).await
+    }
+
+    async fn rep_link(
+        &self,
+        _main: &str,
+        lang: &str,
+        slug: &str,
+    ) -> Result<Option<(String, String)>> {
+        Ok(self
+            .post(lang, slug)
+            .await?
+            .map(|n| (n.post.lang, n.post.slug)))
     }
 
     async fn sitemap_posts(&self, limit: usize) -> Result<Vec<SitemapPost>> {
@@ -308,6 +321,7 @@ impl ReaderSource for SampleSource {
             .into_iter()
             .take(limit)
             .map(|p| SitemapPost {
+                id: p.id.0,
                 lang: p.lang.clone(),
                 slug: p.slug.clone(),
                 updated_at: p.published_at,

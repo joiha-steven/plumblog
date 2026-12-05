@@ -176,6 +176,7 @@ pub struct ReaderLink {
 /// One sitemap entry: a published post or page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderSitemapRow {
+    pub id: PostId,
     pub lang: String,
     pub slug: String,
     /// Unix ms.
