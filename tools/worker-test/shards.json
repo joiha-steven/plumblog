@@ -2,6 +2,7 @@
  "source": "job logs, 2026-12-05",
  "times_s": {
   "admin-comments.test.mjs": 15.2,
+  "demo-content.test.mjs": 60,
   "admin-encode.test.mjs": 26.1,
   "admin-icons.test.mjs": 23.4,
   "admin-lang.test.mjs": 14.8,
@@ -110,6 +111,7 @@
  "shards": {
   "1": [],
   "2": [
+   "demo-content.test.mjs",
    "admin-comments.test.mjs",
    "admin-icons.test.mjs",
    "admin-media-dup-shift.test.mjs",

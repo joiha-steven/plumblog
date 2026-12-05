@@ -232,6 +232,7 @@ Users do not need Rust: releases ship the built Worker and `blog` binaries for m
 - Translations: one row per language, linked by a translation group. URLs `/<lang>/<slug>`. Missing translation shows the original with a notice (the not-translated page, see Reader site). Listings in a language show each translation group once: its version in that language, else its original with a language badge (feeds, `llms.txt` and the sitemap stay per language; decision `2026-12-01-untranslated-posts-in-listings`). Translation itself is done by the user's AI.
 - Changing a slug creates a permanent redirect automatically; the reader follows every stored redirect, automatic or owner-made (see Reader site).
 - Author pages.
+- Demo content: the public demo's posts are a seed in `demo-content/`, loaded by `scripts/demo-import` (decision `2026-12-05-demo-content`).
 
 ### Markdown
 
