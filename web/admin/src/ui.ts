@@ -30,7 +30,11 @@ export function empty(o: {
 
 /** The text under a failed call: the daily database quota says when it resets (reader's time zone), anything else the generic hint with its code. */
 export function errorHint(e: ApiError): string {
-  return limitText(e) ?? t("admin.state.error_hint", { code: e.code });
+  const limit = limitText(e);
+  if (limit !== undefined) return limit;
+  // The reader gets plain words; the code stays findable in the console.
+  console.error(`admin: the blog answered with an error: ${e.code} (${e.status})`);
+  return t("admin.state.error_hint");
 }
 
 /**
@@ -45,6 +49,11 @@ export function limitText(e: ApiError, writeDay?: (time: string) => string): str
   if (e.code === "store.daily_limit") return t("admin.state.daily_limit", { time });
   if (writeDay && e.code === "api.daily_write_limit") return writeDay(time);
   return undefined;
+}
+
+/** A screen that cannot load: its header stays (title, so the page keeps its name and a heading), the error below. */
+export function pageFailed(title: string, err: ApiError, retry: () => void): HTMLElement[] {
+  return [head(title), failed(err, retry)];
 }
 
 export function failed(err: ApiError, retry: () => void): HTMLElement {
@@ -110,9 +119,12 @@ export function loadingRows(n = 5): HTMLElement {
 
 /**
  * A network change. The account page holds what a redraw would lose (an API token shown once), so
- * there only the offline banner (the main's first child) follows; any other screen redraws.
+ * there only the offline banner (the main's first child) follows; any other screen redraws. The
+ * editor holds the writer's text and saves it on this device, so a signed-in editor only gets
+ * the docked banner.
  */
-export function followNetwork(main: HTMLElement | null, screen: string, offline: boolean, render: () => void): void {
+export function followNetwork(main: HTMLElement | null, screen: string, offline: boolean, render: () => void, signedIn = main !== null): void {
+  if ((screen === "edit" || screen === "new") && signedIn) return offlineDock(offline);
   if (screen !== "account" || !main) return render();
   const banner = main.firstElementChild?.classList.contains("banner") ? main.firstElementChild : null;
   if (offline && !banner) main.prepend(offlineBanner());
@@ -126,6 +138,13 @@ export function offlineBanner(): HTMLElement {
     icon("offline"),
     h("div", {}, h("b", {}, t("admin.state.offline_title")), " ", t("admin.state.offline_hint")),
   );
+}
+
+/** The offline banner of a screen that cannot be redrawn (the editor): docked at the bottom, outside the page it must not disturb. */
+export function offlineDock(on: boolean): void {
+  const at = document.querySelector(".banner.dock");
+  if (!on) at?.remove();
+  else if (!at) document.body.append(Object.assign(offlineBanner(), { className: "banner dock" }));
 }
 
 let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined } | undefined;
@@ -151,6 +170,15 @@ function onKey(e: KeyboardEvent): void {
   if (e.key === "Escape") {
     e.preventDefault();
     closePop();
+  } else if (e.key === "Tab" && pop?.el.contains(document.activeElement)) {
+    // Tab past the popover's last control (or Shift+Tab before its first) closes it and puts the
+    // keyboard back on its button, rather than dropping it into the page behind.
+    const all = [...pop.el.querySelectorAll<HTMLElement>("input, button, a[href], select, textarea, [tabindex]")].filter((x) => x.tabIndex >= 0 && !x.hasAttribute("disabled"));
+    const edge = e.shiftKey ? all[0] : all.at(-1);
+    if (!edge || document.activeElement === edge) {
+      e.preventDefault();
+      closePop();
+    }
   }
 }
 
@@ -196,6 +224,11 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
   el.style.top = `${Math.max(edge, y)}px`;
   anchor.setAttribute("aria-expanded", "true");
   pop = { el, anchor, onClose: o.onClose };
+  // Focus that moves on out of the popover and its button (a pointer click is handled by `outside`) closes it.
+  el.addEventListener("focusout", (e) => {
+    const to = e.relatedTarget;
+    if (pop?.el === el && to instanceof Node && !el.contains(to) && !anchor.contains(to)) closePop();
+  });
   setTimeout(() => document.addEventListener("pointerdown", outside, true));
   document.addEventListener("keydown", onKey, true);
   if (!o.keepFocus) el.querySelector<HTMLElement>("input, button, a")?.focus();
@@ -205,19 +238,71 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
 /** The open popover's element, if any. */
 export const openPopEl = (): HTMLElement | undefined => pop?.el;
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export interface ToastOptions {
+  /** How long it stays when nothing holds it. */
+  ms?: number;
+  /** A page that opens in a new tab. */
+  link?: { text: string; href: string };
+  /** A button (Undo): `run` is called on press, then the toast goes. */
+  action?: { label: string; run: () => void };
+}
 
-/** A short note at the bottom of the screen, read out by screen readers; `link` opens a page in a new tab. */
-export function toast(text: string, ms = 2600, link?: { text: string; href: string }): void {
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let announce: ReturnType<typeof setTimeout> | undefined;
+
+/** The one polite live region, made on first use and never removed: a region that is new in the page is often missed by screen readers. */
+export function liveRegion(): HTMLElement {
+  let el = document.getElementById("live");
+  if (!el) {
+    el = h("div", { id: "live", class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" });
+    document.body.append(el);
+  }
+  return el;
+}
+
+/**
+ * A short note at the bottom of the screen. Its text is read out through the live region; the visible
+ * note stays while hovered or focused. One with a link or a button stays until closed.
+ * `toast(text, ms?, link?)` and `toast(text, options)` both work.
+ */
+export function toast(text: string, a?: number | ToastOptions, link?: { text: string; href: string }): void {
+  const o: ToastOptions = typeof a === "object" ? a : { ...(a !== undefined && { ms: a }), ...(link && { link }) };
+  const ms = o.ms ?? 2600;
+  const sticky = o.link !== undefined || o.action !== undefined;
   document.querySelector(".toast")?.remove();
   clearTimeout(toastTimer);
-  const el = h("div", { class: "toast", role: "status" }, text, link ? h("a", { href: link.href, target: "_blank", rel: "noopener" }, link.text) : null);
+  const el = h("div", { class: "toast" }, text);
+  const close = (): void => {
+    clearTimeout(toastTimer);
+    el.remove();
+  };
+  if (o.link) el.append(h("a", { href: o.link.href, target: "_blank", rel: "noopener" }, o.link.text));
+  const act = o.action;
+  if (act) el.append(h("button", { type: "button", class: "toast-act", onclick: () => (close(), act.run()) }, act.label));
+  if (sticky) {
+    el.append(h("button", { type: "button", class: "toast-x", "aria-label": t("admin.state.close"), title: t("admin.state.close"), onclick: close }, icon("close")));
+    el.addEventListener("keydown", (e) => e.key === "Escape" && close());
+  }
+  const arm = (): void => {
+    clearTimeout(toastTimer);
+    if (!sticky) toastTimer = setTimeout(close, ms);
+  };
+  // Held while the pointer is on it or the keyboard is inside it.
+  el.addEventListener("pointerenter", () => clearTimeout(toastTimer));
+  el.addEventListener("pointerleave", () => !el.contains(document.activeElement) && arm());
+  el.addEventListener("focusin", () => clearTimeout(toastTimer));
+  el.addEventListener("focusout", (e) => !(e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) && arm());
   // A toast rises above a showing tray by --tray-h, which the tray's ResizeObserver sets only after layout: a tray that
   // grew (or appeared) in this same task would place the toast one frame low, then jump it. Measured now, it lands once.
   const tray = document.querySelector<HTMLElement>(".tray:not([hidden])");
   if (tray) document.documentElement.style.setProperty("--tray-h", `${tray.offsetHeight}px`);
   document.body.append(el);
-  toastTimer = setTimeout(() => el.remove(), ms);
+  arm();
+  // Emptied, then filled a moment later: the same text twice in a row is still announced.
+  const live = liveRegion();
+  live.textContent = "";
+  clearTimeout(announce);
+  announce = setTimeout(() => (live.textContent = text), 50);
 }
 
 /** A row's actions behind one "more" (three dots) button (tags, series, redirects): the same control on every list. */

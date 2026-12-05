@@ -1,24 +1,86 @@
 /** The frame around every screen: sidebar, icon rail on tablets, glass bar on phones. */
 
 import type { Me } from "./api/client";
-import { PERMISSION_ROLES } from "./api/model.gen";
+import { PERMISSION_ROLES, ROLES, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { t } from "./i18n";
 import { canModerate } from "./comments/logic";
 import { badge } from "./comments/pending";
-import { HREF, type Screen, inSettings } from "./router";
+import { HREF, type Route, type Screen, inSettings } from "./router";
 import { navFilter, postsCount, sideNav } from "./sidenav";
 import { langSwitch, seg } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
-import { closePop, openPop } from "./ui";
+import { closePop, liveRegion, openPop } from "./ui";
 
 /**
  * Renders the frame and returns the element screens draw into. With `keep` (a route change) an
  * existing frame is kept and the new page waits hidden for `reveal`.
  */
-export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false): HTMLElement {
-  const owner = me !== undefined && PERMISSION_ROLES["settings.manage"].includes(me.role);
+const ROLE_KEY = "plumblog.admin.role";
+
+/** Remembered (a role name, nothing secret) so a failed account check can still draw the nav that role has. */
+export function rememberRole(role: Role): void {
+  try {
+    localStorage.setItem(ROLE_KEY, role);
+  } catch {
+    // Storage blocked: the minimal nav is shown when the check fails.
+  }
+}
+
+export function knownRole(): Role | undefined {
+  try {
+    const r = localStorage.getItem(ROLE_KEY);
+    return ROLES.find((x) => x === r);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The screen's own name for headers and the browser tab. */
+export function screenName(route: Route): string {
+  switch (route.screen) {
+    case "posts":
+      return t("admin.nav.posts");
+    case "pages":
+      return t("admin.nav.pages");
+    case "media":
+      return t("admin.nav.media");
+    case "comments":
+      return t("admin.nav.comments");
+    case "tags":
+      return t("admin.nav.tags");
+    case "series":
+      return t("admin.nav.manage_series");
+    case "account":
+      return t("admin.account.title");
+    case "new":
+      return t("admin.nav.editor_new");
+    case "edit":
+      return t("admin.nav.editor_edit");
+    // Every settings section, the log included: the section names load with the settings area, not the shell.
+    case "syslog":
+    case "settings":
+      return t("admin.nav.settings");
+    default:
+      return t("admin.state.not_found_title");
+  }
+}
+
+/** The browser tab's title: "<Screen> - <Site>" (the dash comes from the locale). */
+export function pageTitle(route: Route, site: string): string {
+  return site ? t("admin.nav.page_title", { screen: screenName(route), site }) : screenName(route);
+}
+
+/**
+ * Renders the frame and returns the element screens draw into. With `keep` (a route change) an
+ * existing frame is kept and the new page waits hidden for `reveal`. `role` stands in for `me`
+ * (the last known role) when the account check has not answered or failed.
+ */
+export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false, role: Role | undefined = undefined): HTMLElement {
+  liveRegion();
+  const as = me?.role ?? role;
+  const owner = as !== undefined && PERMISSION_ROLES["settings.manage"].includes(as);
   const filter = screen === "posts" ? navFilter() : { status: null, tag: null };
   // "Posts" is current on the unfiltered list and in the editor; a filtered list marks its sub-item or tag.
   const postsHere = (screen === "posts" && filter.status === null && filter.tag === null) || screen === "new" || screen === "edit";
@@ -62,7 +124,21 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
       : null,
     h("span", { class: "me-lbl" }, t("admin.nav.me")),
   );
-  const main = h("main", { class: "main", id: "main" });
+  const main = h("main", { class: "main", id: "main", tabindex: -1 });
+  const skip = h(
+    "a",
+    {
+      class: "skip",
+      href: "#main",
+      // Not a route change (the router follows every /admin/ link): focus goes to the page's title.
+      onclick: (e: Event) => {
+        e.preventDefault();
+        const m = document.getElementById("main");
+        (m?.querySelector<HTMLElement>("h1") ?? m)?.focus();
+      },
+    },
+    t("admin.nav.skip"),
+  );
   const nav = h(
     "nav",
     { class: "side", "aria-label": t("admin.nav.main") },
@@ -74,7 +150,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
       side?.subs ?? null,
       link("pages", "pages", t("admin.nav.pages")),
       // Content first (posts, pages, comments, media), then the site's own screens (Analytics will sit above Settings).
-      me && canModerate(me.role) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
+      as && canModerate(as) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
       link("media", "media", t("admin.nav.media")),
       owner ? link("settings", "settings", t("admin.nav.settings")) : null,
     ),
@@ -91,6 +167,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     const old = frame.querySelector(":scope > .side");
     const had = old?.contains(document.activeElement) ? document.activeElement : null;
     old?.replaceWith(nav);
+    if (!frame.querySelector(":scope > .skip")) frame.prepend(skip);
     // The redrawn sidebar keeps the keyboard where it was, or focus would fall to the page body.
     if (had) {
       const href = had.getAttribute("href");
@@ -109,7 +186,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     frame.append(main);
     return main;
   }
-  root.replaceChildren(h("div", { class: "shell" }, nav, main));
+  root.replaceChildren(h("div", { class: "shell" }, skip, nav, main));
   return main;
 }
 

@@ -1,0 +1,266 @@
+// Shared UI pieces (web/admin/src/ui.ts, shell.ts) in happy-dom: the toast and its live region, the
+// popover's keyboard exit, the tab title, the nav of a failed account check, the editor staying
+// on screen when the network changes, the skip link, and error text without raw codes.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { build } from "esbuild";
+import { Window } from "happy-dom";
+
+const win = new Window({ url: "http://localhost/admin/" });
+for (const k of ["document", "location", "history", "Node", "HTMLElement", "MutationObserver", "getComputedStyle", "requestAnimationFrame", "localStorage"]) {
+  Object.defineProperty(globalThis, k, { value: win[k], configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true, writable: true });
+globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+globalThis.addEventListener ??= () => {};
+document.documentElement.lang = "en";
+
+const en = {};
+{
+  let section = "";
+  for (const line of readFileSync(new URL("../../locales/en.toml", import.meta.url), "utf8").split("\n")) {
+    const s = /^\[(.+)\]$/.exec(line);
+    if (s) section = s[1];
+    const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
+    if (kv) en[`${section}.${kv[1]}`] = kv[2].replace(/\\"/g, '"');
+  }
+}
+
+const root = new URL("../../", import.meta.url);
+const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
+const out = await build({
+  stdin: {
+    contents: ["shell.ts", "ui.ts", "i18n.ts"].map((f) => `export * from ${JSON.stringify(src(f))};`).join("\n"),
+    resolveDir: new URL("tools/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+  nodePaths: [new URL("tools/node_modules", root).pathname],
+});
+const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const logged = [];
+console.error = (...a) => logged.push(a.join(" "));
+
+function fresh() {
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  document.body.replaceChildren();
+  document.querySelector("#live")?.remove();
+}
+const toastEl = () => document.querySelector(".toast");
+
+test("toast: the text is announced through one permanent polite live region", async () => {
+  fresh();
+  m.toast("Saved");
+  const live = document.getElementById("live");
+  assert.ok(live, "a live region exists");
+  assert.equal(live.getAttribute("role"), "status");
+  assert.equal(live.getAttribute("aria-live"), "polite");
+  assert.equal(toastEl().getAttribute("role"), null, "the visible note is not a second live region");
+  await sleep(120);
+  assert.equal(live.textContent, "Saved");
+  m.toast("Saved");
+  await sleep(120);
+  assert.equal(document.getElementById("live"), live, "the same node serves every toast");
+  assert.equal(live.textContent, "Saved");
+});
+
+test("toast: hover and focus hold it, leaving lets it go", async () => {
+  fresh();
+  m.toast("Held", 60);
+  const el = toastEl();
+  el.dispatchEvent(new win.Event("pointerenter"));
+  await sleep(120);
+  assert.ok(el.isConnected, "kept while hovered");
+  el.dispatchEvent(new win.Event("pointerleave"));
+  await sleep(120);
+  assert.ok(!el.isConnected, "gone after the pointer left");
+  m.toast("Focus", { ms: 60 });
+  const b = toastEl();
+  b.dispatchEvent(new win.FocusEvent("focusin", { bubbles: true }));
+  await sleep(120);
+  assert.ok(b.isConnected, "kept while focus is inside");
+  b.dispatchEvent(new win.FocusEvent("focusout", { bubbles: true }));
+  await sleep(120);
+  assert.ok(!b.isConnected);
+});
+
+test("toast: a link or an action stays until closed, with a named close button", async () => {
+  fresh();
+  m.toast("Posted", 30, { text: "View", href: "/x" });
+  await sleep(100);
+  const el = toastEl();
+  assert.ok(el, "a toast with a link stays");
+  const x = el.querySelector(".toast-x");
+  assert.equal(x.getAttribute("aria-label"), "Close");
+  x.click();
+  assert.equal(toastEl(), null);
+  let ran = 0;
+  m.toast("Deleted", { ms: 30, action: { label: "Undo", run: () => ran++ } });
+  await sleep(100);
+  const undo = [...toastEl().querySelectorAll("button")].find((b) => b.textContent === "Undo");
+  assert.ok(undo);
+  undo.click();
+  assert.equal(ran, 1);
+  assert.equal(toastEl(), null);
+  m.toast("Plain", 30);
+  await sleep(100);
+  assert.equal(toastEl(), null, "a plain toast still times out");
+});
+
+function menu(keepFocus = false) {
+  const outside = document.createElement("button");
+  const anchor = document.createElement("button");
+  const a = document.createElement("button");
+  const b = document.createElement("button");
+  const box = document.createElement("div");
+  box.append(a, b);
+  document.body.append(outside, anchor);
+  const pop = m.openPop(anchor, box, "Menu", { keepFocus });
+  return { outside, anchor, a, b, pop };
+}
+const tab = (shiftKey = false) => document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }));
+
+test("popover: focus moving out closes it and returns to its button", () => {
+  fresh();
+  const { outside, anchor, a, pop } = menu();
+  assert.ok(pop.isConnected);
+  a.dispatchEvent(new win.FocusEvent("focusout", { bubbles: true, relatedTarget: outside }));
+  assert.ok(!pop.isConnected);
+  assert.equal(anchor.getAttribute("aria-expanded"), "false");
+  assert.equal(document.activeElement, anchor);
+});
+
+test("popover: Tab past its last control (or Shift+Tab before its first) closes it and refocuses its button", () => {
+  fresh();
+  let t = menu();
+  t.b.focus();
+  tab();
+  assert.ok(!t.pop.isConnected);
+  assert.equal(document.activeElement, t.anchor);
+  fresh();
+  t = menu();
+  t.a.focus();
+  tab(true);
+  assert.ok(!t.pop.isConnected);
+  fresh();
+  t = menu();
+  t.a.focus();
+  tab();
+  assert.ok(t.pop.isConnected, "Tab inside the menu is left alone");
+  m.closePop();
+});
+
+test("popover: the slash menu (focus stays in the editor) and a menu item that closes it are unharmed", () => {
+  fresh();
+  const editor = document.createElement("textarea");
+  document.body.append(editor);
+  editor.focus();
+  const { pop } = menu(true);
+  editor.focus();
+  tab();
+  assert.ok(pop.isConnected, "Tab in the editor does not close the slash menu");
+  m.closePop(false);
+  assert.ok(!pop.isConnected);
+  const t = menu();
+  t.a.addEventListener("click", () => m.closePop(false));
+  t.a.click();
+  assert.ok(!t.pop.isConnected);
+});
+
+test("tab title: '<Screen> \u2013 <Site>'", () => {
+  fresh();
+  const title = (route) => m.pageTitle(route, "My blog");
+  assert.equal(title({ screen: "posts" }), "Posts \u2013 My blog");
+  assert.equal(title({ screen: "comments" }), "Comments \u2013 My blog");
+  // Every settings section shares "Settings": section names load with the settings area, not the shell.
+  assert.equal(title({ screen: "settings" }), "Settings \u2013 My blog");
+  assert.equal(title({ screen: "settings", section: "webhooks" }), "Settings \u2013 My blog");
+  assert.equal(title({ screen: "syslog" }), "Settings \u2013 My blog");
+  assert.equal(title({ screen: "account" }), "Account \u2013 My blog");
+  assert.equal(title({ screen: "edit", id: 3 }), "Edit post \u2013 My blog");
+  assert.equal(title({ screen: "new" }), "New post \u2013 My blog");
+  assert.equal(title({ screen: "missing" }), "Page not found \u2013 My blog");
+});
+
+const me = (role) => ({ id: 1, display_name: "Ann", role });
+const app = () => {
+  const a = document.createElement("div");
+  document.body.replaceChildren(a);
+  return a;
+};
+const links = (a) => [...a.querySelectorAll(".side .nav a")].map((x) => x.getAttribute("href"));
+
+test("failed account check: the last known role keeps its nav, and the page keeps its header", () => {
+  fresh();
+  let a = app();
+  m.shell(a, "posts", "S", undefined);
+  assert.ok(!links(a).includes("/admin/settings"), "no role known: the minimal nav");
+  a = app();
+  m.shell(a, "posts", "S", undefined, undefined, false, "owner");
+  assert.ok(links(a).includes("/admin/settings"), "the owner's nav");
+  assert.ok(links(a).includes("/admin/comments"));
+  a = app();
+  m.shell(a, "posts", "S", me("writer"), undefined, false, "owner");
+  assert.ok(!links(a).includes("/admin/settings"), "a real answer wins over the remembered role");
+  const [header, err] = m.pageFailed("Posts", { code: "network", status: 0 }, () => {});
+  assert.equal(header.querySelector("h1").textContent, "Posts");
+  assert.equal(err.getAttribute("role"), "alert");
+});
+
+test("the role is remembered between visits, and only a real role is read back", () => {
+  fresh();
+  localStorage.clear();
+  assert.equal(m.knownRole(), undefined);
+  m.rememberRole("owner");
+  assert.equal(m.knownRole(), "owner");
+  localStorage.setItem("plumblog.admin.role", "root");
+  assert.equal(m.knownRole(), undefined);
+});
+
+test("network change in the editor keeps it: only the docked offline banner follows", () => {
+  fresh();
+  let renders = 0;
+  const render = () => renders++;
+  for (const screen of ["edit", "new"]) {
+    m.followNetwork(null, screen, true, render, true);
+    assert.equal(document.querySelectorAll(".banner.dock").length, 1);
+    m.followNetwork(null, screen, true, render, true);
+    assert.equal(document.querySelectorAll(".banner.dock").length, 1, "never twice");
+    m.followNetwork(null, screen, false, render, true);
+    assert.equal(document.querySelectorAll(".banner.dock").length, 0);
+  }
+  assert.equal(renders, 0);
+  m.followNetwork(null, "edit", true, render, false);
+  assert.equal(renders, 1, "an editor that is not signed in is redrawn as before");
+  m.followNetwork(document.createElement("main"), "posts", true, render, true);
+  assert.equal(renders, 2, "other screens are redrawn");
+});
+
+test("skip link: the first focusable element, and it focuses the page title without a route change", () => {
+  fresh();
+  const a = app();
+  const main = m.shell(a, "posts", "S", me("owner"));
+  main.append(m.head("Posts"));
+  const first = a.querySelector("a, button");
+  assert.equal(first.className, "skip");
+  assert.equal(first.getAttribute("href"), "#main");
+  assert.equal(first.textContent, "Skip to content");
+  const ev = new win.MouseEvent("click", { bubbles: true, cancelable: true });
+  first.dispatchEvent(ev);
+  assert.ok(ev.defaultPrevented);
+  assert.equal(document.activeElement, main.querySelector("h1"));
+});
+
+test("error text has no raw code; the code goes to the console", () => {
+  fresh();
+  logged.length = 0;
+  const text = m.errorHint({ code: "internal", status: 500 });
+  assert.ok(!text.includes("internal") && !text.includes("{") && !text.includes("("), text);
+  assert.ok(logged.some((l) => l.includes("internal") && l.includes("500")));
+});

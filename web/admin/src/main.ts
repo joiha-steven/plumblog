@@ -12,10 +12,10 @@ import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
-import { reveal, shell } from "./shell";
+import { knownRole, pageTitle, rememberRole, reveal, screenName, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
-import { chunkFailed, closePop, failed, followNetwork, loadingRows, offlineBanner, toast } from "./ui";
+import { chunkFailed, closePop, failed, followNetwork, loadingRows, offlineBanner, offlineDock, pageFailed, toast } from "./ui";
 
 const boot = readBoot();
 initI18n(boot, await loadText(boot.lang));
@@ -139,19 +139,22 @@ function render(): void {
   closePop();
   const route = current();
   const name = route.screen;
+  document.title = pageTitle(route, boot.site);
   // The early post answer serves only the edit route it was asked for.
   if (earlyPost.at?.[0] !== (name === "edit" ? route.id : 0)) delete earlyPost.at;
   if ((name === "new" || name === "edit") && me?.ok) {
+    offlineDock(forceOffline || !navigator.onLine);
     editor(route);
     return;
   }
   draws++;
+  offlineDock(false);
   // Only a route change keeps the page on screen: on the first load nothing is there to keep, and
   // holding back the first page's title would only make its first paint (LCP) later.
-  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated);
+  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated, knownRole());
   if (forceOffline || !navigator.onLine) main.append(offlineBanner());
   if (me === undefined) main.append(loadingRows());
-  else if (!me.ok) main.append(failed(me.error, () => void load()));
+  else if (!me.ok) main.append(...pageFailed(screenName(route), me.error, () => void load()));
   else {
     main.append(...screen(name, me.value, api, route.section).filter((c): c is HTMLElement => c instanceof HTMLElement));
     if (canModerate(me.value.role) && name !== "comments") void refreshPending(api);
@@ -177,6 +180,7 @@ async function load(): Promise<void> {
     await toSignIn();
     return;
   }
+  if (me.ok) rememberRole(me.value.role);
   render();
 }
 
@@ -203,7 +207,7 @@ if (isAuth(first)) {
   });
   const network = (): void => {
     const signedIn = me?.ok === true;
-    followNetwork(signedIn ? document.getElementById("main") : null, current().screen, forceOffline || !navigator.onLine, render);
+    followNetwork(signedIn ? document.getElementById("main") : null, current().screen, forceOffline || !navigator.onLine, render, signedIn);
   };
   addEventListener("online", network);
   addEventListener("offline", network);
