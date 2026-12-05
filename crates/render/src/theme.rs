@@ -665,7 +665,7 @@ impl Theme {
             preload.extend(extra.iter().map(String::as_str));
         }
         // The not-translated page shows the original's text under another language's chrome:
-        // its letters need their subsets up front too, or they swap in late and shift the text.
+        // its letters need their subsets up front too, or those faces miss the first paint and are skipped.
         // A list in one language shows another's originals where a group has no translation
         // (the English home listing Vietnamese posts): their titles and excerpts need those
         // subsets as much.
@@ -1269,7 +1269,6 @@ fn archive_data<'a>(
     )
 }
 
-/// A page with the site's description and no other meta of its own.
 /// The posts a list page shows as rows; none for a post or an index page.
 fn listed<'a>(body: &Body<'a>) -> &'a [&'a Post] {
     match body {
@@ -1287,6 +1286,7 @@ fn listed<'a>(body: &Body<'a>) -> &'a [&'a Post] {
     }
 }
 
+/// A page with the site's description and no other meta of its own.
 fn plain(kind: PageKind, site: &Site, data: impl Serialize) -> (PageKind, String, Value) {
     (kind, site.description.clone(), ser(data))
 }

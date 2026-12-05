@@ -65,6 +65,8 @@ after(async () => {
   await worker?.stop();
 });
 
+const FONT_DELAY_MS = 500;
+
 /** The page's cards, rows and frame at `width`, with layout shift and image requests. */
 async function look(path, width) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", ...(width < 768 ? { isMobile: true, hasTouch: true } : {}) });
@@ -76,13 +78,11 @@ async function look(path, width) {
   ctx.on("request", (r) => { if (r.url().includes("/media/")) media.push(r.url()); });
   const page = await ctx.newPage();
   try {
-    // Measured on a second load, fonts and covers in the cache (issue #317): on a cold load
-    // under CI's CPU load Inter could arrive after the first paint, and its swap from the
-    // metric-matched fallback narrows the right-aligned footer links by ~3px, a shift of
-    // ~4e-5 that sits in view only on short pages (2 posts at 768) and belongs to the fonts,
-    // not the grid. The init script resets the count for the second load.
-    await page.goto(worker.url + path, { waitUntil: "networkidle" });
-    media.length = 0;
+    // A cold first load with the fonts held back past the first paint, as a slow first visit
+    // gets them (issue #317): a face that swapped in late moved the right-aligned footer links
+    // (Inter's "RSS" is 4px narrower than its fallback's), so the shift is measured here, and
+    // so are the image requests (a warm cache may fire none, hiding a wrongly eager cover).
+    await page.route(/\.woff2$/, async (r) => { await new Promise((ok) => setTimeout(ok, FONT_DELAY_MS)); await r.continue(); });
     await page.goto(worker.url + path, { waitUntil: "networkidle" });
     await page.evaluate(() => document.fonts.ready);
     const m = await page.evaluate(() => {
