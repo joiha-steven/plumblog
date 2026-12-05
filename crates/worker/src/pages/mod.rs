@@ -55,7 +55,8 @@ pub enum Outcome {
         cacheable: bool,
     },
     /// A deterministic redirect (the default language's prefixed URL to its root, a page-1
-    /// URL...): the same until the content version changes, so the edge keeps it.
+    /// URL...): browsers keep it per the versioned page policy, but the edge does not, as
+    /// random URLs of these shapes would each fill a cache entry.
     Redirect(String),
     /// A redirect an owner or a rename stored in `redirects`. Not kept by the edge, and the
     /// browser may keep it for an hour only: a post may later take the old address back.
@@ -66,7 +67,7 @@ pub enum Outcome {
 }
 
 /// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
-/// (browsers revalidate, the edge keeps it until the content version moves), an hour for a
+/// (browsers revalidate; the edge never keeps it, see `redirect_answer`), an hour for a
 /// stored row's 301 and the favicon's 302.
 fn redirect_cache_control(short: bool) -> &'static str {
     if short {
@@ -115,7 +116,11 @@ fn redirect_answer(
         stored || temporary,
     )?;
     resp.headers_mut().set("x-plumblog-cache", lookup.label())?;
-    let keep = !stored && url.query().is_none() && matches!(lookup, cache::Lookup::Miss);
+    // Only the favicon's fixed URL is kept: every other redirect is decided by the URL's shape
+    // (a trailing slash, `/tag/<any>/page/1`, `/en/<any>`) before or without checking its
+    // target exists, so a random URL would add one Cache API entry each. Answering one costs
+    // a parse, not a read, so uncached is cheap.
+    let keep = temporary && url.query().is_none() && matches!(lookup, cache::Lookup::Miss);
     Ok((resp, keep))
 }
 
