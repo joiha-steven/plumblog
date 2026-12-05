@@ -174,6 +174,9 @@ pub trait SessionStore {
     /// Deletes up to `limit` sessions with `expires_at <= now`, those that expired first;
     /// returns how many. Bounded, so a backlog drains over later runs.
     async fn delete_expired_sessions(&self, now: i64, limit: u32) -> Result<u64>;
+    /// Deletes every session of `user` except the one hashed `keep` ("sign out other
+    /// sessions"); returns how many.
+    async fn delete_other_sessions(&self, user: UserId, keep: &str) -> Result<u64>;
 }
 
 #[allow(async_fn_in_trait)]

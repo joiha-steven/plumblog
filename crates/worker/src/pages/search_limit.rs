@@ -97,6 +97,7 @@ async fn signed_in(req: &Request, env: &Env, crypto: WebCrypto, id: &RequestId) 
         request_id: id.clone(),
         ip: None,
         request_origin: String::new(),
+        device: None,
         write_day: std::cell::RefCell::default(),
     };
     match resolve_read_only(&ctx, req).await {

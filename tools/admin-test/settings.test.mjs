@@ -88,6 +88,12 @@ async function mount({ mod = m, settings = STORED, offline: off = false, loadFai
     call: async (method, path, body, once) => {
       // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
       if (path === "/api/v1/site/icons") return typeof icons === "function" ? icons() : icons;
+      // The one list of zones the Worker accepts.
+      if (path.startsWith("/api/v1/timezones")) {
+        const asked = decodeURIComponent(path.split("resolve=")[1] ?? "");
+        const names = ["America/New_York", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "UTC"];
+        return { ok: true, value: { timezones: names, resolved: names.includes(asked) ? asked : ({ "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata" }[asked] ?? null) } };
+      }
       calls.push({ method, path, body });
       if (method !== "GET") onces.push(once === true);
       // `usageReads`: one function per read, in order, each answering when it likes (out-of-order tests).
@@ -1111,5 +1117,84 @@ test("opened from inside the admin: the usage line is read at once, not after a 
   } finally {
     globalThis.PerformanceObserver = real;
     delete navigator.userActivation;
+  }
+});
+
+test("the time zone: not set by default, offers only the Worker's list, and saves one write", async () => {
+  const s = await mount();
+  const tz = s.$("#set-site_timezone");
+  assert.equal(tz.value, "", "no row is UTC for readers");
+  assert.deepEqual([...tz.options].map((o) => o.value), ["", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "America/New_York", "UTC"], "sorted by the place as people say it");
+  const label = (v) => [...tz.options].find((o) => o.value === v).textContent;
+  assert.match(label("Asia/Ho_Chi_Minh"), /^Ho Chi Minh \(UTC\+7\) \u00b7 Asia\/Ho_Chi_Minh$/, "the place, its offset, the IANA name after");
+  assert.equal(s.save().disabled, true);
+  s.type("site_timezone", "Asia/Ho_Chi_Minh");
+  assert.equal(s.save().disabled, false);
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_timezone", body: { value: "Asia/Ho_Chi_Minh" } }]);
+});
+
+test("the time zone: choosing Not set deletes the row", async () => {
+  const s = await mount({ settings: { ...STORED, site_timezone: "Asia/Ho_Chi_Minh" } });
+  assert.equal(s.$("#set-site_timezone").value, "Asia/Ho_Chi_Minh");
+  s.type("site_timezone", "");
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/settings/site_timezone", body: undefined }]);
+});
+
+test("the time zone: while none is stored the page names the device's zone and offers it, never sets it", async () => {
+  const s = await mount();
+  const wrap = s.$("#set-site_timezone").closest(".field").querySelector(".tzhint");
+  assert.equal(wrap.hidden, false);
+  assert.equal(s.$("#set-site_timezone").value, "", "nothing is chosen for the owner");
+  assert.deepEqual(s.writes(), []);
+  const btn = wrap.querySelector("button");
+  // The name offered is the Worker's canonical one, not the alias a browser may report.
+  const offered = btn ? btn.textContent : "";
+  if (btn) {
+    btn.click();
+    const v = s.$("#set-site_timezone").value;
+    assert.notEqual(v, "");
+    assert.ok(![...s.$("#set-site_timezone").options].every((o) => o.value !== v), "a listed zone");
+    assert.equal(s.save().disabled, false, "a click fills the field; Save is still the owner's");
+    assert.deepEqual(s.writes(), []);
+    assert.equal(wrap.hidden, true);
+    assert.ok(offered.length > 4);
+  }
+});
+
+test("the time zone: a stored zone shows no note", async () => {
+  const s = await mount({ settings: { ...STORED, site_timezone: "UTC" } });
+  assert.equal(s.$("#set-site_timezone").closest(".field").querySelector(".tzhint").hidden, true);
+});
+
+test("the time zone: a browser that reports an old alias is offered the canonical name", async () => {
+  const orig = Intl.DateTimeFormat.prototype.resolvedOptions;
+  Intl.DateTimeFormat.prototype.resolvedOptions = function () {
+    return { ...orig.call(this), timeZone: "Asia/Saigon" };
+  };
+  try {
+    const s = await mount();
+    const btn = s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button");
+    assert.equal(btn.textContent, "Use Ho Chi Minh (UTC+7)");
+    btn.click();
+    assert.equal(s.$("#set-site_timezone").value, "Asia/Ho_Chi_Minh", "what the Worker will store");
+    await s.submit();
+    assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_timezone", body: { value: "Asia/Ho_Chi_Minh" } }]);
+  } finally {
+    Intl.DateTimeFormat.prototype.resolvedOptions = orig;
+  }
+});
+
+test("the time zone: a browser zone the Worker does not know gets no button", async () => {
+  const orig = Intl.DateTimeFormat.prototype.resolvedOptions;
+  Intl.DateTimeFormat.prototype.resolvedOptions = function () {
+    return { ...orig.call(this), timeZone: "Mars/Base" };
+  };
+  try {
+    const s = await mount();
+    assert.equal(s.$("#set-site_timezone").closest(".field").querySelector(".tzhint button"), null);
+  } finally {
+    Intl.DateTimeFormat.prototype.resolvedOptions = orig;
   }
 });

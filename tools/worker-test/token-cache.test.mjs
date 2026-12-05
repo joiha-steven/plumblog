@@ -3,7 +3,7 @@
 // refusal can be undone (a disabled user) nor a valid one (revocation counts at once).
 // Counted on the test-only log line `d1.find_token` (crates/worker/src/d1/auth.rs).
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, pbkdf2Sync, randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
@@ -17,6 +17,12 @@ const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const newSecret = () => `plb_${b64u(randomBytes(32))}`;
 
 const OWNER = b64u(randomBytes(32));
+// Current passwords (stretched, as the browser sends them): creating a token re-authenticates.
+const PW = { olga: b64u(randomBytes(32)), will: b64u(randomBytes(32)) };
+function serverHash(pw) {
+  const salt = randomBytes(16);
+  return `p1$1000$${b64u(salt)}$${b64u(pbkdf2Sync(Buffer.from(pw, "base64url"), salt, 1000, 32, "sha256"))}`;
+}
 // `legacy`: an unrevoked token of a disabled user, as rows from before disabling revoked tokens.
 const SEEDED = { expired: newSecret(), revoked: newSecret(), legacy: newSecret() };
 
@@ -25,8 +31,8 @@ before(async () => {
   w = await startWorker({
     seedSql: [
       `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
-        (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}),
-        (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T}),
+        (1, 'olga', 'olga', 'Olga', 'owner', ${sq(serverHash(PW.olga))}, NULL, ${T}, ${T}),
+        (2, 'will', 'will', 'Will', 'writer', ${sq(serverHash(PW.will))}, NULL, ${T}, ${T}),
         (3, 'lena', 'lena', 'Lena', 'writer', NULL, ${T - 1000}, ${T}, ${T});`,
       `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
         (${sq(sha256hex(OWNER))}, 1, ${T}, ${T + 29 * DAY});`,
@@ -88,7 +94,7 @@ describe("token negative cache", () => {
   });
 
   test("a valid token is read every time: revoked, the very next request is refused", async () => {
-    const made = await call("POST", "/api/auth/tokens", { cookie: OWNER, body: { name: "short", scope: "read" } });
+    const made = await call("POST", "/api/auth/tokens", { cookie: OWNER, body: { name: "short", scope: "read", current_password: PW.olga } });
     assert.equal(made.status, 201, made.text);
     assert.deepEqual(await probe(made.json.token), { status: 200, d1: 1 });
     assert.deepEqual(await probe(made.json.token), { status: 200, d1: 1 });
@@ -112,7 +118,7 @@ describe("token negative cache", () => {
     const will = b64u(randomBytes(32));
     w.exec(`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
       (${sq(sha256hex(will))}, 2, ${T}, ${T + 29 * DAY});`);
-    const made = await call("POST", "/api/auth/tokens", { cookie: will, body: { name: "again", scope: "read" } });
+    const made = await call("POST", "/api/auth/tokens", { cookie: will, body: { name: "again", scope: "read", current_password: PW.will } });
     assert.equal(made.status, 201, made.text);
     assert.deepEqual(await probe(made.json.token), { status: 200, d1: 1 });
   });

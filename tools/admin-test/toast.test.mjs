@@ -20,8 +20,9 @@ const out = await build({
   logLevel: "silent",
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
-const { toast } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+const { toast, loadExtra } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
+await loadExtra();
 const el = () => document.querySelector(".toast");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const fire = (type) => el().dispatchEvent(new win.Event(type));
@@ -30,42 +31,48 @@ const fresh = () => document.body.replaceChildren();
 test("the action button closes the toast and runs the action once", () => {
   fresh();
   let ran = 0;
-  toast("Moved", 1000, undefined, { label: "Undo", run: () => ran++ });
+  toast("Moved", { ms: 1000, action: { label: "Undo", run: () => ran++ } });
   const b = el().querySelector("button");
   assert.equal(b.type, "button");
   assert.equal(b.textContent, "Undo");
   b.click();
-  assert.equal(el(), null);
+  assert.equal(el() === null, true);
   assert.equal(ran, 1);
 });
 
 test("hovering or focusing a toast holds it; leaving restarts the time", async () => {
   fresh();
-  toast("Held", 60, undefined, { label: "Undo", run: () => {} });
-  fire("mouseenter");
+  toast("Held", { ms: 60, action: { label: "Undo", run: () => {} } });
+  fire("pointerenter");
   await wait(120);
   assert.ok(el(), "still there while hovered");
-  fire("mouseleave");
+  fire("pointerleave");
   await wait(120);
-  assert.equal(el(), null);
-  toast("Held", 60, undefined, { label: "Undo", run: () => {} });
+  assert.equal(el() === null, true);
+  toast("Held", { ms: 60, action: { label: "Undo", run: () => {} } });
   fire("focusin");
   await wait(120);
   assert.ok(el(), "still there while focused");
   fire("focusout");
   await wait(120);
-  assert.equal(el(), null);
+  assert.equal(el() === null, true);
 });
 
 test("a plain toast arriving during an action toast waits for it, and does not drop the action", async () => {
   fresh();
   let ran = 0;
-  toast("Moved", 100, undefined, { label: "Undo", run: () => ran++ });
+  toast("Moved", { ms: 100, action: { label: "Undo", run: () => ran++ } });
   toast("Something else", 1000);
   assert.equal(el().textContent, "MovedUndo");
   await wait(160);
   assert.equal(el().textContent, "Something else", "shown once the action toast has ended");
   assert.equal(ran, 0);
+});
+
+test("the focus option puts the keyboard on the action button", () => {
+  fresh();
+  toast("Moved", { ms: 1000, action: { label: "Undo", run: () => {} }, focus: true });
+  assert.equal(document.activeElement === el().querySelector("button"), true, "the Undo button has focus");
 });
 
 test("plain toasts still replace each other", () => {

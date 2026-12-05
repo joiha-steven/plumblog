@@ -41,6 +41,8 @@ const out = await build({
       export { startSync } from ${JSON.stringify(src("editor/sync.ts"))};
       export { startState } from ${JSON.stringify(src("editor/start.ts"))};
       export { fieldSections, loadNames, newFieldsUi } from ${JSON.stringify(src("editor/fields.ts"))};
+      export { setSiteZone, atMs, localValue as zoneLocalValue } from ${JSON.stringify(src("zone-clock.ts"))};
+      export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
@@ -52,6 +54,7 @@ const out = await build({
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+await m.loadExtra(); // the toast with its Undo button lives in the lazy part
 m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en });
 
 // A Map behind the slice of IndexedDB drafts.ts uses (as in sync.test.mjs).
@@ -534,12 +537,14 @@ const failing = (error) => {
 test("Undo failing while offline says the connection is down, and focus lands on the page title", async () => {
   const api = failing({ code: "network", status: 0 });
   await trashIt(api);
+  // The editor is gone by now (its controls with it), as in the app: the toast gives focus back only to what is still there.
+  for (const n of [...document.body.children]) if (!n.classList.contains("toast")) n.remove();
   const h1 = document.createElement("h1");
   h1.tabIndex = -1;
   document.body.append(h1);
   undoBtn().click();
   await until(() => toastText() === tx("admin.state.network_title"));
-  assert.equal(document.activeElement, h1);
+  assert.equal(document.activeElement === h1, true, "focus is on the page title");
 });
 
 test("Undo failing for another reason says the post is in the trash", async () => {
@@ -555,27 +560,29 @@ test("while Undo restores, a Restoring status shows; after it, focus is not on t
   let n = 0;
   const api = fakeApi({ call: () => (++n === 1 ? { ok: true, value: post(7, { status: "trashed" }) } : new Promise((r) => (release = () => r({ ok: true, value: post(7) })))) });
   await trashIt(api);
+  // The editor is gone by now (its controls with it), as in the app: the toast gives focus back only to what is still there.
+  for (const n of [...document.body.children]) if (!n.classList.contains("toast")) n.remove();
   const h1 = document.createElement("h1");
   h1.tabIndex = -1;
   document.body.append(h1);
   undoBtn().focus();
   undoBtn().click();
   await until(() => toastText() === tx("admin.editor.pub.restoring"));
-  assert.equal(document.querySelector(".toast").getAttribute("role"), "status");
+  await until(() => document.getElementById("live")?.textContent === tx("admin.editor.pub.restoring")); // announced, a moment after it shows
   release();
   await until(() => toastText() === tx("admin.editor.pub.restored"));
-  assert.equal(document.activeElement, h1);
+  assert.equal(document.activeElement === h1, true, "focus is on the page title");
 });
 
 test("an Undo confirmed by keyboard takes focus; confirmed by pointer it does not", async () => {
   await trashIt(fakeApi());
-  assert.equal(document.activeElement, undoBtn(), "click with detail 0 is a key press");
+  assert.equal(!!undoBtn() && document.activeElement === undoBtn(), true, "click with detail 0 is a key press");
   const e = setup(fakeApi(), post(7));
   m.openPanel(e.host);
   document.querySelector('[data-act="trash"]').click();
   document.querySelector(".confirm .btn.danger").dispatchEvent(new win.MouseEvent("click", { bubbles: true, detail: 1 }));
   await until(() => toastLine() === tx("admin.editor.pub.trashed"));
-  assert.notEqual(document.activeElement, undoBtn());
+  assert.equal(document.activeElement === undoBtn(), false);
 });
 
 test("a stale version opens the choice and sends nothing more", async () => {
@@ -603,7 +610,7 @@ test("a taken slug says so and opens the slug field", async () => {
   const panel = document.querySelector(".panel");
   assert.ok(panel, "panel open");
   assert.equal(panel.querySelector(".err").textContent, tx("admin.editor.pub.slug_conflict"));
-  assert.equal(document.activeElement, panel.querySelector("[data-slug]"));
+  assert.equal(document.activeElement === panel.querySelector("[data-slug]"), true, "focus is on the field");
   assert.equal(e.pub.status, "draft");
 });
 
@@ -621,7 +628,7 @@ test("a taken slug that the server traces to a post links to it, in the toast an
   const field = document.querySelector("[data-slug]");
   field.value = "another";
   field.dispatchEvent(new win.Event("input"));
-  assert.equal(document.querySelector(".panel .err a"), null, "typing clears the message and its link");
+  assert.equal(document.querySelector(".panel .err a") === null, true, "typing clears the message and its link");
 });
 
 test("a taken slug with the panel already open shows the message there", async () => {
@@ -636,7 +643,7 @@ test("a taken slug with the panel already open shows the message there", async (
   popup().querySelector(".btn.primary").click();
   await until(() => document.querySelector(".panel .err").textContent === tx("admin.editor.pub.slug_conflict"));
   assert.equal(document.querySelector("[data-slug]").value, "taken", "what the writer typed stays");
-  assert.equal(document.activeElement, document.querySelector("[data-slug]"));
+  assert.equal(document.activeElement === document.querySelector("[data-slug]"), true, "focus is on the field");
 });
 
 test("another failure says so plainly and keeps the text", async () => {
@@ -818,7 +825,7 @@ test("a published_at refusal says the time is past and opens the time field", as
     console.warn = warn;
   }
   assert.ok(document.querySelector(".panel"), "panel open");
-  assert.equal(document.activeElement, document.querySelector("[data-at]"));
+  assert.equal(document.activeElement === document.querySelector("[data-at]"), true, "focus is on the field");
 });
 
 // Item 7: an Unpublish stopped by a text choice says so; it is not dropped silently.
@@ -843,7 +850,7 @@ test("a trashed post: the panel has no Trash; Restore calls the restore route an
   const e = setup(api, post(7, { status: "trashed", version: 3 }));
   e.trashed = true;
   m.openPanel(e.host);
-  assert.equal(document.querySelector('[data-act="trash"]'), null);
+  assert.equal(document.querySelector('[data-act="trash"]') === null, true);
   assert.equal(typeof m.restore, "function");
   await m.restore(e.host);
   assert.deepEqual(api.calls, [["call", "POST", "/api/v1/posts/7/restore"]]);
@@ -996,4 +1003,40 @@ test("cover load: D1's daily limit says when it resets, not a cover code", async
   const resets = Date.UTC(2026, 11, 2);
   const box = await coverPanel({ mediaItem: async () => limitError(resets) }, 5);
   assert.equal(box.querySelector("#pf-cover-err").textContent, limitLine(resets));
+});
+
+// The schedule picker names the clock its time is on: the blog's, the device's, or says the browser lacks the blog's.
+test("the picker names the zone: blog time, device time, or a zone this browser lacks", () => {
+  const line = (zone) => {
+    const warn = console.warn;
+    console.warn = () => undefined;
+    try {
+      m.setSiteZone(zone);
+    } finally {
+      console.warn = warn;
+    }
+    const e = setup(fakeApi(), post(7));
+    e.pub.later = true;
+    e.pub.at = m.localValue(Date.now() + 86_400_000);
+    m.openPanel(e.host);
+    return document.querySelector("[data-zone]").textContent;
+  };
+  assert.match(line("Asia/Ho_Chi_Minh"), /^Ho Chi Minh \(UTC\+7\), blog time$/);
+  assert.match(line(undefined), /, your device's time$/);
+  const lost = line("Mars/Base");
+  assert.match(lost, /does not know the time zone Base/);
+  assert.match(lost, /your device's time/);
+  m.setSiteZone(undefined);
+});
+
+test("a scheduled time is read in the blog's zone and the confirmation names it", () => {
+  m.setSiteZone("Asia/Ho_Chi_Minh");
+  const e = setup(fakeApi(), post(7));
+  e.pub.later = true;
+  e.pub.at = "2099-12-31T14:05";
+  m.publishClick(e.host, e.anchor);
+  const text = popup().textContent;
+  assert.match(text, /Ho Chi Minh \(UTC\+7\)/);
+  assert.equal(m.atMs("2099-12-31T14:05"), Date.UTC(2099, 11, 31, 7, 5));
+  m.setSiteZone(undefined);
 });

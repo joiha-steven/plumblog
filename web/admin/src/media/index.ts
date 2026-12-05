@@ -35,8 +35,9 @@ function loadingTiles(): HTMLElement {
  * `first`: the first page, already asked for by the shell while this chunk was loading.
  */
 export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement, first?: ReturnType<Api["media"]>): void {
-  let early = first;
   let filter = filterOf(location.search);
+  // The shell asked for the unfiltered first page; a filtered view needs a different one.
+  let early = filter === "all" ? first : undefined;
   let items: MediaItem[] = [];
   let cursor: string | null = null;
   /** Bumped by every fresh load, so a late answer for an old filter is dropped. */

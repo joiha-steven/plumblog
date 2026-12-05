@@ -256,8 +256,8 @@ async fn from_token(
         return Ok((p, Some(session::clear_cookie())));
     };
     let mut cookie = None;
-    if renew && session::needs_renewal(found.expires_at, ctx.now) {
-        let expires = session::expires_at(ctx.now);
+    if renew && session::needs_renewal(found.created_at, found.expires_at, ctx.now) {
+        let expires = session::renewed_expiry(found.created_at, ctx.now);
         match ctx.store.renew_session(&hash, expires, ctx.now).await {
             Ok(true) => cookie = Some(session::set_cookie(token, expires, ctx.now)),
             // Ended between the read and the write (sign-out elsewhere): it stays valid for
