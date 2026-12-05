@@ -666,3 +666,16 @@ test("a browser without Intl formatRange still gets the span", () => {
     Intl.DateTimeFormat.prototype.formatRange = real;
   }
 });
+
+test("the tables come from their own chunk into a slot below the chart: totals and chart first, then top posts and the lists", async () => {
+  const box = mount(fakeApi(ok(report())));
+  await wait();
+  const page = box.querySelector(".stats-page");
+  const kids = [...page.children].map((c) => c.className || c.tagName);
+  assert.deepEqual(kids.slice(-4), ["SECTION", "st-sec", "st-detail", "st-notes"], "totals, chart, the tables' slot, the notes");
+  const slot = box.querySelector(".st-detail");
+  assert.ok(slot.querySelector("#st-posts") && slot.querySelector("#st-b-channel"), "top posts and the lists are in the slot");
+  const post = mount(fakeApi(ok(postReport())), { url: "/admin/stats/posts/7", post: 7 });
+  await wait();
+  assert.ok(post.querySelector(".st-detail #st-depth") && post.querySelector(".st-detail #st-b-ref"), "a post's read-through and lists load the same way");
+});
