@@ -42,7 +42,9 @@ const out = await build({
   logLevel: "silent",
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
-const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+const load = (tag) => import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text + `\n// ${tag}`).toString("base64")}`);
+const m = await load("main");
+await m.loadExtra(); // the toast and popover part, as after the first paint
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const logged = [];
 console.error = (...a) => logged.push(a.join(" "));
@@ -56,6 +58,7 @@ const toastEl = () => document.querySelector(".toast");
 
 test("toast: the text is announced through one permanent polite live region", async () => {
   fresh();
+  await m.loadExtra();
   m.toast("Saved");
   const live = document.getElementById("live");
   assert.ok(live, "a live region exists");
@@ -72,6 +75,7 @@ test("toast: the text is announced through one permanent polite live region", as
 
 test("toast: hover and focus hold it, leaving lets it go", async () => {
   fresh();
+  await m.loadExtra();
   m.toast("Held", 60);
   const el = toastEl();
   el.dispatchEvent(new win.Event("pointerenter"));
@@ -92,6 +96,7 @@ test("toast: hover and focus hold it, leaving lets it go", async () => {
 
 test("toast: a link or an action stays until closed, with a named close button", async () => {
   fresh();
+  await m.loadExtra();
   m.toast("Posted", 30, { text: "View", href: "/x" });
   await sleep(100);
   const el = toastEl();
@@ -257,4 +262,30 @@ test("error text has no raw code; the code goes to the console", () => {
   const text = m.errorHint({ code: "internal", status: 500 });
   assert.ok(!text.includes("internal") && !text.includes("{") && !text.includes("("), text);
   assert.ok(logged.some((l) => l.includes("internal") && l.includes("500")));
+});
+
+test("toast before the extra chunk is loaded: it waits for it, in order, and nothing is lost", async () => {
+  const x = await load("cold"); // its own copy: nothing loaded yet
+  x.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  document.body.replaceChildren();
+  x.toast("First");
+  assert.equal(document.querySelector(".toast"), null, "not drawn before the chunk is in");
+  await x.loadExtra();
+  await sleep(10);
+  assert.equal(document.querySelector(".toast")?.textContent, "First");
+  x.toast("Second", { action: { label: "Undo", run: () => {} } });
+  assert.match(document.querySelector(".toast")?.textContent ?? "", /^SecondUndo/, "after the load a toast is drawn at once, and replaces the first");
+});
+
+test("toast and popover after the chunk is loaded need no network", async () => {
+  fresh();
+  await m.loadExtra();
+  const real = globalThis.fetch;
+  globalThis.fetch = () => Promise.reject(new Error("offline"));
+  try {
+    m.toast("Offline Undo", { action: { label: "Undo", run: () => {} } });
+    assert.ok(document.querySelector(".toast .toast-act"), "the Undo button is there with no fetch");
+  } finally {
+    globalThis.fetch = real;
+  }
 });

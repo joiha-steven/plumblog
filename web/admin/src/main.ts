@@ -15,7 +15,7 @@ import { screen } from "./screens";
 import { knownRole, pageTitle, rememberRole, reveal, screenName, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
-import { chunkFailed, closePop, failed, followNetwork, loadingRows, offlineBanner, offlineDock, pageFailed, toast } from "./ui";
+import { chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, pageFailed, toast } from "./ui";
 
 const boot = readBoot();
 initI18n(boot, await loadText(boot.lang));
@@ -201,6 +201,8 @@ if (isAuth(first)) {
   void signedOut(first);
 } else {
   session.expired = () => void toSignIn();
+  // The toast and popover part, once the first screen has had its paint (it is not in the first load): in memory before any toast can be needed.
+  addEventListener("load", () => setTimeout(() => void loadExtra(), 1500), { once: true });
   start(() => {
     navigated = true;
     render();

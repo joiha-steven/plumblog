@@ -169,14 +169,7 @@ function onKey(e: KeyboardEvent): void {
     e.preventDefault();
     closePop();
   } else if (e.key === "Tab" && pop?.el.contains(document.activeElement)) {
-    // Tab past the popover's last control (or Shift+Tab before its first) closes it and puts the
-    // keyboard back on its button, rather than dropping it into the page behind.
-    const all = [...pop.el.querySelectorAll<HTMLElement>("input, button, a[href], select, textarea, [tabindex]")].filter((x) => x.tabIndex >= 0 && !x.hasAttribute("disabled"));
-    const edge = e.shiftKey ? all[0] : all.at(-1);
-    if (!edge || document.activeElement === edge) {
-      e.preventDefault();
-      closePop();
-    }
+    extra?.popTab(e, pop.el, closePop);
   }
 }
 
@@ -222,11 +215,7 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
   el.style.top = `${Math.max(edge, y)}px`;
   anchor.setAttribute("aria-expanded", "true");
   pop = { el, anchor, onClose: o.onClose };
-  // Focus that moves on out of the popover and its button (a pointer click is handled by `outside`) closes it.
-  el.addEventListener("focusout", (e) => {
-    const to = e.relatedTarget;
-    if (pop?.el === el && to instanceof Node && !el.contains(to) && !anchor.contains(to)) closePop();
-  });
+  extra?.popFocusOut(el, anchor, () => pop?.el === el, closePop);
   setTimeout(() => document.addEventListener("pointerdown", outside, true));
   document.addEventListener("keydown", onKey, true);
   if (!o.keepFocus) el.querySelector<HTMLElement>("input, button, a")?.focus();
@@ -245,9 +234,6 @@ export interface ToastOptions {
   action?: { label: string; run: () => void };
 }
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-let announce: ReturnType<typeof setTimeout> | undefined;
-
 /** The one polite live region, made on first use and never removed: a region that is new in the page is often missed by screen readers. */
 export function liveRegion(): HTMLElement {
   let el = document.getElementById("live");
@@ -258,49 +244,32 @@ export function liveRegion(): HTMLElement {
   return el;
 }
 
+type Extra = typeof import("./ui-extra");
+let extra: Extra | undefined;
+let loading: Promise<void> | undefined;
+
 /**
- * A short note at the bottom of the screen. Its text is read out through the live region; the visible
- * note stays while hovered or focused. One with a link or a button stays until closed.
- * `toast(text, ms?, link?)` and `toast(text, options)` both work.
+ * The parts only a toast or an open popover needs (hold, Undo, close, Tab handling) live in their own
+ * chunk, asked for once the first screen has painted so it is not counted in the first load. A toast
+ * or popover before it arrives waits for it (a failed load shows the text alone).
+ */
+export function loadExtra(): Promise<void> {
+  return (loading ??= import("./ui-extra").then(
+    (m) => void (extra = m),
+    (e: unknown) => {
+      loading = undefined;
+      console.error("admin: the toast and popover part failed to load", e);
+    },
+  ));
+}
+
+/**
+ * A short note at the bottom of the screen, read out through the live region; with a link or a button
+ * (`toast(text, { action })`) it stays until closed. `toast(text, ms?, link?)` and `toast(text, options)` both work.
  */
 export function toast(text: string, a?: number | ToastOptions, link?: { text: string; href: string }): void {
-  const o: ToastOptions = typeof a === "object" ? a : { ...(a !== undefined && { ms: a }), ...(link && { link }) };
-  const ms = o.ms ?? 2600;
-  const sticky = o.link !== undefined || o.action !== undefined;
-  document.querySelector(".toast")?.remove();
-  clearTimeout(toastTimer);
-  const el = h("div", { class: "toast" }, text);
-  const close = (): void => {
-    clearTimeout(toastTimer);
-    el.remove();
-  };
-  if (o.link) el.append(h("a", { href: o.link.href, target: "_blank", rel: "noopener" }, o.link.text));
-  const act = o.action;
-  if (act) el.append(h("button", { type: "button", class: "toast-act", onclick: () => (close(), act.run()) }, act.label));
-  if (sticky) {
-    el.append(h("button", { type: "button", class: "toast-x", "aria-label": t("admin.state.close"), title: t("admin.state.close"), onclick: close }, icon("close")));
-    el.addEventListener("keydown", (e) => e.key === "Escape" && close());
-  }
-  const arm = (): void => {
-    clearTimeout(toastTimer);
-    if (!sticky) toastTimer = setTimeout(close, ms);
-  };
-  // Held while the pointer is on it or the keyboard is inside it.
-  el.addEventListener("pointerenter", () => clearTimeout(toastTimer));
-  el.addEventListener("pointerleave", () => !el.contains(document.activeElement) && arm());
-  el.addEventListener("focusin", () => clearTimeout(toastTimer));
-  el.addEventListener("focusout", (e) => !(e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) && arm());
-  // A toast rises above a showing tray by --tray-h, which the tray's ResizeObserver sets only after layout: a tray that
-  // grew (or appeared) in this same task would place the toast one frame low, then jump it. Measured now, it lands once.
-  const tray = document.querySelector<HTMLElement>(".tray:not([hidden])");
-  if (tray) document.documentElement.style.setProperty("--tray-h", `${tray.offsetHeight}px`);
-  document.body.append(el);
-  arm();
-  // Emptied, then filled a moment later: the same text twice in a row is still announced.
-  const live = liveRegion();
-  live.textContent = "";
-  clearTimeout(announce);
-  announce = setTimeout(() => (live.textContent = text), 50);
+  if (extra) return extra.toast(text, a, link);
+  void loadExtra().then(() => (extra ? extra.toast(text, a, link) : document.body.append(h("div", { class: "toast", role: "status" }, text))));
 }
 
 /** A row's actions behind one "more" (three dots) button (tags, series, redirects): the same control on every list. */

@@ -25,12 +25,12 @@ cd "$(dirname "$0")/.."
 # Raised to 23808 by the admin shell polish (2026-12-03): local 23536, +429 over main: the page
 # swap that keeps the old page until the new one has its data (shell.ts `reveal`), and
 # the View blog link with its icon and two core keys. The mark moved to CSS to pay for part of it.
-# Raised to 24960 by the admin a11y pass (2026-12-03): local 24684, about +1150 over main: one
-# polite live region for toasts, toasts held on hover/focus with a close and an action button,
-# a popover closed by Tab with focus back on its button, the tab title per screen (core keys),
-# the skip link, the last known role's nav and the header kept when the account check fails, and
-# the editor's docked offline banner. Settings sections share the "Settings" title so their names stay out of core.
-SHELL_JS_BUDGET=24960
+# Raised to 24320 by the admin a11y pass (2026-12-03): local 24275, +467 over main. The toast
+# (hold on hover and focus, close and action buttons) and the popover's Tab and focus-out handling
+# live in their own chunk (ui-extra.ts, 938 B), fetched once the first screen has painted; what stays
+# is the one polite live region, the skip link, the tab title per screen (core keys), the last known
+# role's nav, the header kept when the account check fails, and the editor's docked offline banner.
+SHELL_JS_BUDGET=24320
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
