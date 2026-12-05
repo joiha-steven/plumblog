@@ -15,6 +15,7 @@ pub enum Method {
     Get,
     Post,
     Put,
+    Patch,
     Delete,
 }
 
@@ -25,6 +26,7 @@ impl Method {
             Self::Get => "GET",
             Self::Post => "POST",
             Self::Put => "PUT",
+            Self::Patch => "PATCH",
             Self::Delete => "DELETE",
         }
     }
@@ -234,6 +236,11 @@ endpoints! {
     ScriptSettingsGet => Get "/accounts/{account_id}/workers/scripts/{script_name}/settings",
         Some(WorkersScriptsEdit), ApiToken, key!("cli.call.script_settings_get"),
         "https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/get/";
+    // Script-level, not part of a version: the versions upload metadata has no `logpush` or
+    // `observability`, so anonymity mode sets them here after each deploy.
+    ScriptSettingsEdit => Patch "/accounts/{account_id}/workers/scripts/{script_name}/script-settings",
+        Some(WorkersScriptsEdit), ApiToken, key!("cli.call.script_settings_edit"),
+        "https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/edit/";
     SchedulesPut => Put "/accounts/{account_id}/workers/scripts/{script_name}/schedules",
         Some(WorkersScriptsEdit), ApiToken, key!("cli.call.schedules_put"),
         "https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/schedules/methods/update/";

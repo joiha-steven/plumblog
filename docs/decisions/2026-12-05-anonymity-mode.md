@@ -117,8 +117,17 @@ the switch.
 - Sessions keep `created_at`/`expires_at` (a session renewal dates the last visit within its lifetime);
   users and posts keep their own timestamps. Not in the owner's list.
 - Passkey sign counters still grow with each sign-in (a count, not a time).
-- Cloudflare sees everything a Worker sees; `blog deploy` turns off Workers Logs/Logpush and workers.dev
-  when a custom domain exists (CLI PR), which is all the account can be told.
+- Cloudflare sees everything a Worker sees; while the mode is on, every `blog deploy` (not `theme push`)
+  tells the account all it can, after the new version passed its checks: Workers Logs and Logpush off
+  (`PATCH .../workers/scripts/{script}/script-settings` `{"logpush": false, "observability":
+  {"enabled": false}}`; script settings, not part of a version), and workers.dev with its preview URLs
+  off (`POST .../subdomain` `{"enabled": false, "previews_enabled": false}`) only once the custom domain
+  has served a version: with no domain, or one not yet serving, workers.dev stays on and a line says
+  why. Every step is tried; a failed one prints a line and the command exits `deploy.anonymity_incomplete`
+  while the version stands; both calls are idempotent, so a re-run fixes it. A failed read of the mode
+  stops the deploy before any change (`deploy.anonymity_unreadable`). `blog setup` does not turn
+  workers.dev back on while the mode is on and the domain works. Switching the mode off turns none of
+  these back on: logs in the dashboard, workers.dev with `blog setup`.
 
 ## Proof
 

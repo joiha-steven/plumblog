@@ -91,6 +91,11 @@ pub struct Script {
     pub deployments: Vec<String>,
     /// The last `PUT .../schedules` body.
     pub schedules: Option<Value>,
+    /// `previews_enabled` as last set by `POST .../subdomain`; `None`: never set.
+    pub previews_enabled: Option<bool>,
+    /// Workers Logs and Logpush as last set by `PATCH .../script-settings`; `None`: never set.
+    pub observability: Option<bool>,
+    pub logpush: Option<bool>,
 }
 
 /// A Worker version as uploaded: its metadata part and module part names.
@@ -1214,18 +1219,17 @@ fn route_workers(
         (_, ["accounts", _, "workers", "scripts", _, op]) if SCRIPT_OPS.contains(op) => {
             route_versions(st, req, segs)
         }
-        ("GET", ["accounts", _, "workers", "scripts", name, "subdomain"]) => {
-            let on = st.scripts[*name].workers_dev;
-            ok(&json!({"enabled": on, "previews_enabled": false}))
-        }
-        ("POST", ["accounts", _, "workers", "scripts", name, "subdomain"]) => {
-            let body: Value = serde_json::from_str(&req.body).unwrap_or_default();
-            let Some(on) = body["enabled"].as_bool() else {
-                return err(400, 10021, "enabled is required");
-            };
-            st.scripts.get_mut(*name).unwrap().workers_dev = on;
-            ok(&json!({"enabled": on}))
-        }
+        (
+            _,
+            [
+                "accounts",
+                _,
+                "workers",
+                "scripts",
+                name,
+                op @ ("subdomain" | "script-settings"),
+            ],
+        ) => script_switches(st, req, name, op),
         // Paged, and any hostname filter ignored: the client must filter itself.
         ("GET", ["accounts", _, "workers", "domains"]) => paged(&st.domains, &req.query),
         ("PUT", ["accounts", _, "workers", "domains"]) => {
@@ -1434,6 +1438,58 @@ fn new_version(st: &mut State, req: &Recorded, name: &str) -> (u16, Value) {
         script.secrets.clear();
     }
     ok(&json!({"id": id, "number": script.versions.len()}))
+}
+
+/// A script's workers.dev address and its logs settings, apart to keep [`route_workers`]
+/// short.
+fn script_switches(st: &mut State, req: &Recorded, name: &str, op: &str) -> (u16, Value) {
+    match (req.method.as_str(), op) {
+        ("GET", "subdomain") => {
+            let s = &st.scripts[name];
+            ok(
+                &json!({"enabled": s.workers_dev, "previews_enabled": s.previews_enabled.unwrap_or(true)}),
+            )
+        }
+        ("POST", "subdomain") => {
+            let body: Value = serde_json::from_str(&req.body).unwrap_or_default();
+            let Some(on) = body["enabled"].as_bool() else {
+                return err(400, 10021, "enabled is required");
+            };
+            let script = st.scripts.get_mut(name).unwrap();
+            script.workers_dev = on;
+            if let Some(p) = body.get("previews_enabled") {
+                let Some(p) = p.as_bool() else {
+                    return err(400, 10021, "previews_enabled must be a boolean");
+                };
+                script.previews_enabled = Some(p);
+            }
+            ok(&json!({"enabled": on, "previews_enabled": script.previews_enabled.unwrap_or(true)}))
+        }
+        // JSON, unlike the multipart `PATCH .../settings`; fields left out stay as they are.
+        ("PATCH", "script-settings") => {
+            let body: Value = serde_json::from_str(&req.body).unwrap_or_default();
+            let logpush = body.get("logpush").map(Value::as_bool);
+            let obs = body.get("observability").map(|o| o["enabled"].as_bool());
+            if logpush == Some(None) || obs == Some(None) {
+                return err(
+                    400,
+                    10021,
+                    "logpush and observability.enabled must be booleans",
+                );
+            }
+            let script = st.scripts.get_mut(name).unwrap();
+            if let Some(l) = logpush.flatten() {
+                script.logpush = Some(l);
+            }
+            if let Some(o) = obs.flatten() {
+                script.observability = Some(o);
+            }
+            ok(
+                &json!({"logpush": script.logpush, "observability": {"enabled": script.observability}}),
+            )
+        }
+        _ => err(405, 10000, "method not allowed"),
+    }
 }
 
 /// Assets upload sessions, versions, deployments and cron schedules of a script.

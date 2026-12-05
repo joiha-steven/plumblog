@@ -1,6 +1,7 @@
 //! `blog deploy` and `blog rollback` against the fake API: real migrations in SQLite, a fake
 //! site answering `/healthz` with the active version, and a virtual clock (no real waits).
 
+mod anonymity;
 mod release;
 mod theme;
 

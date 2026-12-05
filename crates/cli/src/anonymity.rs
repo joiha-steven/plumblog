@@ -1,0 +1,90 @@
+//! What `blog deploy` and `blog setup` do on Cloudflare while anonymity mode is on
+//! (docs/decisions/2026-12-05-anonymity-mode.md): the Worker's logs off, and its workers.dev
+//! address off once a custom domain serves the site. The Worker cannot change these about
+//! itself, so the CLI does, on every deploy; each call is idempotent, so a re-run repairs a
+//! failed one. Switching the mode off turns nothing back on.
+
+use plumblog_i18n::key;
+use plumblog_model::api::ANONYMITY_SETTING;
+use serde_json::{Value, json};
+
+use crate::cloudflare::{ApiError, Call, Endpoint};
+use crate::d1::Database;
+use crate::deploy::Site;
+use crate::setup::{Failure, Run};
+use crate::state::SiteState;
+use crate::text::Code;
+
+/// Whether the mode is on in D1: one primary-key read of the settings row. Anything but the
+/// stored `true` is off, as in the Worker ([`plumblog_store::anonymity::is_on`]).
+pub(crate) fn on(db: &Database) -> Result<bool, ApiError> {
+    let rows = db.rows(
+        "SELECT value_json FROM settings WHERE key = ?",
+        &[ANONYMITY_SETTING],
+    )?;
+    Ok(plumblog_store::anonymity::is_on(
+        rows.first()
+            .and_then(|r| r.get("value_json"))
+            .and_then(Value::as_str),
+    ))
+}
+
+/// The site has a custom domain that has served a version: only then may workers.dev go, or
+/// the site would answer nowhere.
+pub(crate) fn domain_works(state: &SiteState) -> bool {
+    state.domain.is_some() && state.domain_smoke_passed
+}
+
+/// Every step tried, each failure one line; any failure makes the command fail
+/// ([`Code::AnonymityIncomplete`]) while the deploy itself stands.
+pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
+    let mut failed = false;
+    // <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/edit/>
+    let logs = Call::new(Endpoint::ScriptSettingsEdit)
+        .param("script_name", site.worker.clone())
+        .json(json!({"logpush": false, "observability": {"enabled": false}}));
+    match run.client.call(&logs) {
+        Ok(_) => run.line(key!("cli.deploy.anonymity_logs_off"), &[]),
+        Err(e) => failed |= step_failed(run, &e),
+    }
+    let origin = site.origin.clone();
+    if site.domain.is_none() {
+        run.line(key!("cli.deploy.anonymity_no_domain"), &[]);
+    } else if !domain_works(&run.state) {
+        run.line(
+            key!("cli.deploy.anonymity_domain_pending"),
+            &[("origin", origin)],
+        );
+    } else {
+        // Previews too: a preview URL is another workers.dev address of the same code.
+        // <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/create/>
+        let off = Call::new(Endpoint::ScriptSubdomainSet)
+            .param("script_name", site.worker.clone())
+            .json(json!({"enabled": false, "previews_enabled": false}));
+        match run.client.call(&off) {
+            Ok(_) => run.line(
+                key!("cli.deploy.anonymity_workers_dev_off"),
+                &[("origin", origin)],
+            ),
+            Err(e) => failed |= step_failed(run, &e),
+        }
+    }
+    if failed {
+        return Err(Failure::new(
+            Code::AnonymityIncomplete,
+            run.cx.text,
+            key!("cli.error.anonymity_incomplete"),
+            &[],
+        ));
+    }
+    Ok(())
+}
+
+fn step_failed(run: &mut Run, e: &ApiError) -> bool {
+    let error = e.message(run.cx.text);
+    run.line(
+        key!("cli.deploy.anonymity_step_failed"),
+        &[("error", error)],
+    );
+    true
+}

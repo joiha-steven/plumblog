@@ -1500,6 +1500,17 @@ pub fn run(
             pending,
             plugins_on,
         } = r;
+        // Read before anything changes, like the plugins: a deploy that cannot tell must not
+        // leave a site in anonymity mode with its logs and workers.dev on.
+        let anonymous = !before.is_empty()
+            && crate::anonymity::on(&db).map_err(|e| {
+                Failure::new(
+                    Code::AnonymityUnreadable,
+                    run.cx.text,
+                    key!("cli.error.anonymity_unreadable"),
+                    &[("error", e.message(run.cx.text))],
+                )
+            })?;
         let targets = targets(run, &site, rt)?;
 
         // Backup, recorded before anything changes.
@@ -1531,6 +1542,15 @@ pub fn run(
                 rec.theme = theme;
                 put_record(run, &rec)?;
                 steps(run, &site, &db, &b, &mut rec, &flow)
+            })
+            // After the checks: workers.dev goes only once the domain has served this
+            // version. The deploy stands either way; a failure here fails the command.
+            .and_then(|()| {
+                if anonymous {
+                    crate::anonymity::enforce(run, &site)
+                } else {
+                    Ok(())
+                }
             });
         finish(run, &db, &mut rec, result)
     })
