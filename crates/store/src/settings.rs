@@ -34,7 +34,8 @@ pub trait SettingsStore {
     /// real change time, for a feed with no posts. 1 query.
     async fn settings_updated_at(&self) -> Result<Option<i64>>;
     async fn get_setting(&self, key: &str) -> Result<Option<String>>;
-    /// Upsert; bumps the content version.
+    /// Upsert; bumps the content version. `AnonymityOn` for `site_timezone` while anonymity
+    /// mode is on (migration 0027's trigger; nothing written).
     async fn put_setting(&self, key: &str, value_json: &str, now: i64) -> Result<()>;
     /// Absent key is Ok and does not bump; otherwise bumps.
     async fn delete_setting(&self, key: &str) -> Result<()>;

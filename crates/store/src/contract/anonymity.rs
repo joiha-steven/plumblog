@@ -1,10 +1,10 @@
 //! Anonymity mode (docs/decisions/2026-12-05-anonymity-mode.md): what the store keeps with the
 //! switch off, on, and after the sweep.
 
-use plumblog_model::{Role, TokenScope, UserId};
+use plumblog_model::{ErrorCode, Role, TokenScope, UserId};
 use plumblog_syslog::EventKind;
 
-use super::kit::{ADMIN, Check, Got, T0, eq, event, new_user, ok, that, version};
+use super::kit::{ADMIN, Check, Got, T0, eq, event, fails, new_user, ok, that, version};
 use crate::anonymity::{ZONE_SETTING, log_cut_ms};
 use crate::{LogQuery, NewInvite, NewPasskey, NewToken, Store, TokenLookup};
 
@@ -192,6 +192,18 @@ pub async fn anonymity_on_stores_nothing_forbidden<S: Store>(db: &S) -> Check {
         0
     )?;
 
+    fails(
+        "no time zone while on",
+        db.put_setting(ZONE_SETTING, "\"Asia/Ho_Chi_Minh\"", T0)
+            .await,
+        ErrorCode::AnonymityOn,
+    )?;
+    eq!(
+        "the refused zone wrote nothing",
+        ok("get zone", db.get_setting(ZONE_SETTING).await)?,
+        None
+    )?;
+
     for kind in EventKind::SIGN_IN {
         eq!(
             &format!("{} not stored", kind.as_str()),
@@ -298,7 +310,17 @@ pub async fn anonymity_sweep_clears_and_off_keeps_it_cleared<S: Store>(db: &S) -
         0
     )?;
 
+    off_again(db, o, live).await
+}
+
+/// Switching off after a sweep: nothing comes back, and the normal rules apply again.
+async fn off_again<S: Store>(db: &S, o: UserId, live: i64) -> Check {
     set(db, false).await?;
+    ok(
+        "off: a zone is taken again",
+        db.put_setting(ZONE_SETTING, "\"Asia/Ho_Chi_Minh\"", T0)
+            .await,
+    )?;
     let p = ok("find_passkey", db.find_passkey("c1").await)?.ok_or("passkey gone")?;
     eq!(
         "off brings no name back",

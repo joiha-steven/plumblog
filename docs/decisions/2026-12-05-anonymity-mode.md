@@ -28,7 +28,8 @@ against both.
   one, the same final answer). Disabling a user deletes their tokens the same way.
 - Invites: an accepted invite is deleted in the same write that creates the user.
 - Time zone: the whole site runs on UTC. `site_timezone` is deleted and writing it is refused with
-  `settings.anonymity_on`; the reader ignores a stored zone even if one appears. The admin shows times in
+  `settings.anonymity_on` by migration 0027's triggers, whoever writes (the API, `blog`'s direct D1
+  writes, a hand-run query), so a switch-on racing a zone save cannot leave a zone stored; the reader ignores a stored zone even if one appears. The admin shows times in
   the browser's own zone, computed in the browser and never sent or stored. No log entry or webhook carries
   a zone (a settings change logs the key only, as before).
 - Public dates: feeds (Atom, RSS, JSON Feed), the sitemap, JSON-LD and `article:published_time` carry the
@@ -64,10 +65,19 @@ Details found while building it:
 - An upload reads the setting once (one D1 query). The client-hash dedupe runs before the scrub, so a
   photo uploaded before the mode was on is answered with that older item; "clean existing media"
   rewrites those.
-- Strip-all details: the JFIF thumbnail is dropped (it is a second picture, maybe uncropped); PNG and
-  WebP have no orientation outside EXIF, so a rotated PNG or WebP photo may show sideways (phones save
-  JPEG or HEIC, so this is rare); an ICC profile may name its maker (`desc`, `dmnd`) and stays, because
+- Strip-all details: the JFIF thumbnail is dropped (it is a second picture, maybe uncropped); a rotated PNG
+  or WebP keeps a one-entry orientation EXIF as JPEG does (PM review: a sideways photo is a visible
+  bug; re-drawing the pixels is not possible in the Worker, which never decodes images; a WebP without
+  a VP8X header cannot carry EXIF, and had none); an ICC profile may name its maker (`desc`, `dmnd`) and stays, because
   colours are drawn wrong without it.
+- AVIF (PM review: the first version only blanked Exif and XMP items and passed every other box): a
+  keep-list too, nothing moving (iloc offsets are absolute). Top level keeps `ftyp`, one `meta`, `mdat`;
+  any other box (`uuid` XMP, `udta`, `free` with leftovers) becomes a zeroed `free` of the same length;
+  inside `meta` only `hdlr`, `pitm`, `iloc`, `iinf`, `iref`, `iprp`, `idat`, `dinf` stay; every byte of
+  `mdat`/`idat` no image item uses is zeroed. Refused (400, reason in the log): an animated AVIF (`moov`:
+  track creation times, `udta` GPS), no `meta`, item data outside `mdat`/`idat`, construction method 2.
+  So an animated AVIF cannot be uploaded while the mode is on. Left: the encoder name in `hdlr`, the
+  ICC in `colr`. Still AVIFs from `avifenc` pass.
 - A switch-on whose sweep fails answers the error with the switch already saved; saving it again re-runs
   the sweep, and so does the daily run.
 
