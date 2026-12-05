@@ -12,9 +12,7 @@ liveRegion();
 /** When the region was made: the first text waits until it has existed for a frame and ~100 ms (a region inserted together with its text is often skipped). */
 const bornAt = Date.now();
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let announce: ReturnType<typeof setTimeout> | undefined;
-let lastReach: ((e: KeyboardEvent) => void) | undefined;
 
 /** A popover: Tab past its last control (or Shift+Tab before its first) closes it and puts the keyboard back on its button, rather than dropping it into the page behind. */
 export function popTab(e: KeyboardEvent, el: HTMLElement, close: () => void): void {
@@ -34,13 +32,13 @@ export function popFocusOut(el: HTMLElement, anchor: HTMLElement, current: () =>
   });
 }
 
-/** The toast on screen, and the plain one that came while an action toast (Undo) was up: it waits and is shown when that one ends, so Undo is never replaced. */
-let cur: { el: HTMLElement; act: boolean } | undefined;
-let waiting: Parameters<typeof toast> | undefined;
+/** How each toast on screen is taken down (timer, key listener, the node), so a newer one can replace it. */
+const closers = new Map<HTMLElement, () => void>();
 
 /**
  * The toast itself: its text goes to the live region, the note stays while hovered or focused, one with a link
- * stays until closed, and one with a button (Undo) until closed or, with `ms`, until that time has passed.
+ * stays until closed, and one with a button (Undo) until closed or, with `ms`, until that time has passed. A toast
+ * that comes while an Undo one is up (an error, say) shows at once above it: Undo is never replaced, nothing is held back.
  */
 export function toast(text: string, a?: number | ToastOptions, link?: { text: string; href: string }): void {
   const o: ToastOptions = typeof a === "object" ? a : { ...(a !== undefined && { ms: a }), ...(link && { link }) };
@@ -49,15 +47,10 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
   const said = o.action ? t("admin.state.toast_action", { text, action: o.action.label }) : text;
   const rich = o.link !== undefined || o.action !== undefined;
   const sticky = o.link !== undefined || (o.action !== undefined && o.ms === undefined);
-  if (cur?.act && !cur.el.isConnected) cur = undefined;
-  if (cur?.act && !o.action) {
-    waiting = [text, a, link];
-    return;
-  }
-  waiting = undefined;
-  document.querySelector(".toast")?.remove();
-  clearTimeout(toastTimer);
-  if (lastReach) document.removeEventListener("keydown", lastReach, true);
+  // An Undo toast replaces everything; any other replaces the other plain ones and stands above an Undo.
+  for (const [x, close] of closers) if (o.action || !x.querySelector(".toast-act")) close();
+  const under = document.querySelector<HTMLElement>(".toast");
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
   const el = h("div", { class: "toast" }, text);
   // Where the keyboard was before the toast took it: closing the toast from inside gives it back.
   let back: HTMLElement | null = null;
@@ -66,13 +59,12 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
     document.removeEventListener("keydown", reach, true);
     const held = el.contains(document.activeElement);
     el.remove();
+    closers.delete(el);
     if (held && back?.isConnected) back.focus();
-    if (cur?.el !== el) return;
-    cur = undefined;
-    const w = waiting;
-    waiting = undefined;
-    if (w) toast(...w);
+    // The Undo toast is gone: what stood above it drops to the bottom.
+    if (el.querySelector(".toast-act")) for (const x of closers.keys()) x.style.removeProperty("--lift");
   };
+  closers.set(el, close);
   // The keyboard path to a toast's button without Tabbing through the page: Alt+Shift+T (the physical T key).
   const reach = (e: KeyboardEvent): void => {
     if (e.altKey && e.shiftKey && e.code === "KeyT") {
@@ -80,10 +72,7 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
       el.querySelector<HTMLElement>(".toast-act, a, .toast-x")?.focus();
     }
   };
-  if (rich) {
-    lastReach = reach;
-    document.addEventListener("keydown", reach, true);
-  }
+  if (rich) document.addEventListener("keydown", reach, true);
   if (o.link) el.append(h("a", { href: o.link.href, target: "_blank", rel: "noopener" }, o.link.text));
   const act = o.action;
   if (act) el.append(h("button", { type: "button", class: "toast-act", onclick: () => (close(), act.run()) }, act.label));
@@ -107,7 +96,7 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
   // grew (or appeared) in this same task would place the toast one frame low, then jump it. Measured now, it lands once.
   const tray = document.querySelector<HTMLElement>(".tray:not([hidden])");
   if (tray) document.documentElement.style.setProperty("--tray-h", `${tray.offsetHeight}px`);
-  cur = { el, act: o.action !== undefined };
+  if (under && !o.action) el.style.setProperty("--lift", `${under.offsetHeight + 8}px`);
   document.body.append(el);
   if (o.focus) el.querySelector<HTMLElement>(".toast-act")?.focus();
   arm();

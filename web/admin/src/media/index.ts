@@ -108,6 +108,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
   });
   /** The upload part: started once the first view has painted, so its module is not counted in the page's LCP. */
   let uploader = false;
+  /** Upload's stand-in in the header when the upload part did not load. */
+  let retry: HTMLElement | undefined;
   const startUploader = (): void => {
     // Once: a failed first page that is tried again comes here a second time.
     if (uploader || !canUpload(me)) return;
@@ -115,6 +117,7 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
     import("./uploader").then(
       ({ mountUploader }) => {
         if (!box.isConnected) return;
+        retry?.remove();
         const up = mountUploader({ api, me, box, main, top, added: addNew, existing: showExisting, show: (m) => select(m), place: (el) => ((sizes = el), tail.after(el)), changed: () => placeHint() });
         hint = up.hint;
         startBackfill = up.startBackfill;
@@ -127,12 +130,19 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
       (e: unknown) => {
         console.error("admin media: the upload part failed to load", e);
         toast(t("admin.state.network_title"));
-        // The next drop (or the first page's retry) tries again; what was dropped is said lost by the toast.
+        // The dropped files are lost (said by the toast); Upload stays in the header as a button that tries again, and
+        // coming back online tries too.
         uploader = false;
         dropped.length = 0;
+        retry ??= h("button", { type: "button", class: "btn primary up-retry", "aria-label": t("admin.media.up_unavailable"), title: t("admin.media.up_unavailable"), onclick: startUploader }, icon("upload"), h("span", { class: "new-label" }, t("admin.media.up_button")));
+        top.append(retry);
       },
     );
   };
+  window.addEventListener("online", function back() {
+    if (!box.isConnected) return window.removeEventListener("online", back);
+    if (retry?.isConnected) startUploader();
+  });
   // Opened from inside the admin: no first-load paint to keep clear, so Upload comes with the screen.
   if (navigator.userActivation?.hasBeenActive) startUploader();
 

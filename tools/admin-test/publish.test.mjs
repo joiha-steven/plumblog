@@ -42,7 +42,7 @@ const out = await build({
       export { startState } from ${JSON.stringify(src("editor/start.ts"))};
       export { fieldSections, loadNames, newFieldsUi } from ${JSON.stringify(src("editor/fields.ts"))};
       export { setSiteZone, atMs, localValue as zoneLocalValue } from ${JSON.stringify(src("zone-clock.ts"))};
-      export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
+      export { loadExtra, toast } from ${JSON.stringify(src("ui.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
@@ -553,6 +553,27 @@ test("Undo failing for another reason says the post is in the trash", async () =
   undoBtn().click();
   await until(() => toastText() === tx("admin.editor.pub.undo_failed"));
   assert.match(toastText(), /trash/);
+});
+
+test("Undo failing with 404 says the post is gone; with 409 that it was restored elsewhere or its address is taken", async () => {
+  for (const [status, key] of [[404, "undo_gone"], [409, "undo_conflict"]]) {
+    document.body.replaceChildren();
+    const api = failing({ code: status === 404 ? "post.not_found" : "store.conflict", status });
+    await trashIt(api);
+    undoBtn().click();
+    await until(() => toastText() === tx(`admin.editor.pub.${key}`));
+    assert.notEqual(tx(`admin.editor.pub.${key}`), tx("admin.editor.pub.undo_failed"));
+  }
+});
+
+test("an error while the Undo toast is up shows at once, above it, and is announced; Undo is still there", async () => {
+  await trashIt(fakeApi());
+  const first = document.querySelector(".toast");
+  m.toast("Network is down");
+  await until(() => document.querySelectorAll(".toast").length === 2);
+  assert.equal(!!undoBtn(), true, "the Undo toast stays");
+  assert.equal(first.isConnected, true);
+  await until(() => document.getElementById("live")?.textContent === "Network is down");
 });
 
 test("while Undo restores, a Restoring status shows; after it, focus is not on the body", async () => {

@@ -58,14 +58,17 @@ test("hovering or focusing a toast holds it; leaving restarts the time", async (
   assert.equal(el() === null, true);
 });
 
-test("a plain toast arriving during an action toast waits for it, and does not drop the action", async () => {
+test("a plain toast arriving during an action toast shows at once above it; the action stays", async () => {
   fresh();
   let ran = 0;
   toast("Moved", { ms: 100, action: { label: "Undo", run: () => ran++ } });
   toast("Something else", 1000);
-  assert.equal(el().textContent, "MovedUndo");
+  const texts = [...document.querySelectorAll(".toast")].map((x) => x.textContent);
+  assert.deepEqual(texts, ["MovedUndo", "Something else"]);
+  assert.equal(document.querySelectorAll(".toast")[1].style.getPropertyValue("--lift") !== "", true, "stands above the Undo toast");
   await wait(160);
-  assert.equal(el().textContent, "Something else", "shown once the action toast has ended");
+  assert.deepEqual([...document.querySelectorAll(".toast")].map((x) => x.textContent), ["Something else"], "the Undo toast timed out, the other stays");
+  assert.equal(document.querySelector(".toast").style.getPropertyValue("--lift"), "", "and drops to the bottom");
   assert.equal(ran, 0);
 });
 

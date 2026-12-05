@@ -364,7 +364,11 @@ async function untrash(api: Api, id: number): Promise<void> {
   const r = await api.call<Post>("POST", `/api/v1/posts/${id}/restore`);
   if (!r.ok) {
     console.error(`admin editor: undoing the move to the trash of post ${id} failed: ${r.error.code} (${r.error.status})`);
-    toast(navigator.onLine === false || r.error.code === "network" ? t("admin.state.network_title") : t("admin.editor.pub.undo_failed"), 6000);
+    // 404: deleted for good meanwhile; 409: restored already elsewhere, or its address is taken now.
+    const net = navigator.onLine === false || r.error.code === "network";
+    const kind = r.error.status === 404 ? "gone" : r.error.status === 409 ? "conflict" : "failed";
+    // i18n: admin.editor.pub.undo_gone admin.editor.pub.undo_conflict admin.editor.pub.undo_failed
+    toast(net ? t("admin.state.network_title") : t(`admin.editor.pub.undo_${kind}`), 6000);
     refocus();
     return;
   }
