@@ -1,9 +1,11 @@
-// A new main language while multilang is off (crates/worker/src/api/v1/lang_budget.rs
-// `slug_check`): off serves one post per group at `/<slug>`, the group's post in the main
-// language else its original, so changing `site_lang` changes which posts share `/<slug>`.
-// Group 1 has en `a` and fr `x`, group 3 only en `x`: off in en serves `/a` and `/x`; in fr
-// group 1 would serve fr `x` next to group 3's en `x`. The save is refused, 409
-// `settings.multilang_slug_clash`, with nothing written; renamed, it is allowed.
+// What turning off, and a new main language while off (crates/worker/src/api/v1/lang_budget.rs
+// `slug_check`), may not leave behind. Off serves one post per group at `/<slug>`, the group's
+// post in the main language else its original, and a version takes the group's place as soon as
+// the others are taken down, so any two live posts of different groups with one slug are a
+// clash, in any language. Group 1 has en `a` and fr `x`, group 3 only en `x`: off is refused,
+// 409 `settings.multilang_slug_clash`, with nothing written; renamed, it is allowed. A live
+// post or page with a router-owned slug (`tag`...) in any language refuses turning off and a
+// main-language change, 409 with its `post_id`.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -53,14 +55,9 @@ const tables = () => ({
   dirty: rows("SELECT * FROM listing_dirty ORDER BY grp"),
 });
 
-test("off in en: no clash, so turning off is allowed", async () => {
-  const r = await call("PUT", "multilang", "off");
-  assert.equal(r.status, 204, r.raw);
-});
-
-test("site_lang -> fr while off is refused when it makes two posts share a slug, writing nothing", async () => {
+test("off is refused while another group's live version shares a slug (group 1's fr `x`, group 3's en `x`)", async () => {
   const before = tables();
-  const r = await call("PUT", "site_lang", "fr");
+  const r = await call("PUT", "multilang", "off");
   assert.equal(r.status, 409, r.raw);
   assert.equal(r.json.error, "settings.multilang_slug_clash");
   assert.deepEqual(r.json.clashes, [[2, 3]]);
@@ -71,9 +68,54 @@ test("site_lang -> fr while off is refused when it makes two posts share a slug,
   assert.deepEqual(tables(), before, "nothing written");
 });
 
-test("renamed, the same change is allowed", async () => {
+test("renamed, turning off and a new main language are allowed", async () => {
   w.exec("UPDATE posts SET slug = 'x-en' WHERE id = 3");
-  const r = await call("PUT", "site_lang", "fr");
+  let r = await call("PUT", "multilang", "off");
+  assert.equal(r.status, 204, r.raw);
+  r = await call("PUT", "site_lang", "fr");
   assert.equal(r.status, 204, r.raw);
   assert.equal(w.query("SELECT value_json FROM settings WHERE key = 'site_lang'")[0].value_json, '"fr"');
+});
+
+test("a main-language change while off is refused while a live post, scheduled post or page has a router-owned slug", async () => {
+  const bad = (id, kind, status) =>
+    `INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
+       VALUES (${id}, '${kind}', ${id}, 'fr', 'tag', '${status}', ${T}, 1, 'Tag', 'x', '<p>x</p>', ${T}, ${T})`;
+  for (const [id, kind, status] of [[9101, "post", "scheduled"], [9102, "page", "published"], [9103, "post", "published"]]) {
+    w.exec(bad(id, kind, status));
+    const before = tables();
+    const r = await call("PUT", "site_lang", "en");
+    assert.equal(r.status, 409, `${kind} ${status}: ${r.raw}`);
+    assert.equal(r.json.error, "settings.multilang_slug_clash");
+    assert.equal(r.json.post_id, id);
+    assert.deepEqual(tables(), before, "nothing written");
+    w.exec(`DELETE FROM posts WHERE id = ${id}`);
+  }
+  // A draft is no loss: allowed again, and back.
+  w.exec(bad(9104, "post", "draft"));
+  let r = await call("PUT", "site_lang", "en");
+  assert.equal(r.status, 204, r.raw);
+  r = await call("PUT", "site_lang", "fr");
+  assert.equal(r.status, 204, r.raw);
+  w.exec("DELETE FROM posts WHERE id = 9104");
+});
+
+test("a router-owned slug in the new main language is found too: by_lang, site_lang vi, then off is refused", async () => {
+  // by_lang allows a vi post `tag` (at /vi/tag) and changing site_lang unchecked; off would then
+  // serve it at /tag where the router answers: refused with the post named.
+  let r = await call("PUT", "multilang", "by_lang");
+  assert.equal(r.status, 204, r.raw);
+  r = await call("PUT", "site_lang", "en");
+  assert.equal(r.status, 204, r.raw);
+  w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
+    VALUES (9105, 'post', 9105, 'vi', 'tag', 'published', ${T}, 1, 'Tag', 'x', '<p>x</p>', ${T}, ${T})`);
+  r = await call("PUT", "site_lang", "vi");
+  assert.equal(r.status, 204, r.raw);
+  r = await call("PUT", "multilang", "off");
+  assert.equal(r.status, 409, r.raw);
+  assert.equal(r.json.error, "settings.multilang_slug_clash");
+  assert.equal(r.json.post_id, 9105);
+  w.exec("DELETE FROM posts WHERE id = 9105");
+  r = await call("PUT", "multilang", "off");
+  assert.equal(r.status, 204, r.raw);
 });

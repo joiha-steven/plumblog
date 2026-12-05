@@ -303,9 +303,13 @@ mod tests {
             let t = tool(name);
             assert!(t.contains(r#""lang":{"type":"string"}"#), "{name}: {t}");
             assert!(!t.contains(r#""required":["lang""#), "{name}: {t}");
-            for want in ["`multilang` is off", "`site_lang`", "`post.multilang_off`"] {
-                assert!(t.contains(want), "{name} says {want}: {t}");
-            }
+            assert!(t.contains("`multilang` is off"), "{name}: {t}");
+        }
+        for (name, want) in [
+            ("post_create", "`site_lang`"),
+            ("post_create", "`/<lang>/<slug>`"),
+        ] {
+            assert!(tool(name).contains(want), "{name} says {want}");
         }
         assert!(tool("post_create").contains(r#""required":["slug","title","markdown"]"#));
         // A post without `lang` passes the tool's own checks.
@@ -340,7 +344,7 @@ mod tests {
             r#"{"name":"post_update","description":"PATCH /api/v1/posts/{id}; needs post.write; may need post.publish, post.edit_any. Without `lang` the post keeps its language."#
         ));
         assert!(all.contains(
-            r#"refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"expected_version":{"type":"integer"},"#
+            r#"refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"expected_version":{"type":"integer"},"#
         ));
         assert!(all.contains(r#""cover_media_id":{"type":["integer","null"]}"#));
         assert!(all.contains(r#""word_goal":{"type":["integer","null"]}"#));

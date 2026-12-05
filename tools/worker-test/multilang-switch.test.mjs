@@ -150,11 +150,47 @@ test("turning off is refused while two posts listed in the main language share a
       assert.deepEqual({ title: p.title, slug: p.slug, lang: p.lang }, row);
       assert.ok(p.title && p.slug && p.lang, JSON.stringify(p));
     }
-    assert.match(log, /multilang off refused settings\.multilang_slug_clash: 2 pairs listed in en/);
+    assert.match(log, /multilang off refused settings\.multilang_slug_clash: 2 pairs of live posts share a slug/);
   }
   assert.equal(stored("multilang"), '"by_lang"');
   assert.equal(stored("site_languages"), LANGS);
   assert.deepEqual(tables(), built, "nothing written");
+});
+
+test("turning off is refused while a live post or page, in any language, has a router-owned slug, naming it", async () => {
+  // The clashes above renamed away: only the reserved word is left to refuse.
+  w.exec("UPDATE posts SET slug = 'c1-vi' WHERE id = 9001; UPDATE posts SET slug = 'c3-fr' WHERE id = 9002");
+  const before = tables();
+  const add = (id, kind, status, lang) =>
+    w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, trashed_from, published_at, author_id, title, markdown, html, created_at, updated_at)
+      VALUES (${id}, '${kind}', ${id}, '${lang}', 'tag', '${status}', ${status === "trashed" ? "'published'" : "NULL"}, ${T}, 1, 'Tag', 'x', '<p>x</p>', ${T}, ${T})`);
+  // by_lang allows vi `tag` at /vi/tag; off would serve it at /tag, where the router answers.
+  for (const [id, kind, status, lang] of [[9003, "post", "published", "vi"], [9004, "post", "scheduled", "fr"], [9005, "page", "published", "fr"], [9006, "post", "published", "en"]]) {
+    add(id, kind, status, lang);
+    const withTag = tables();
+    const r = await call("PUT", "multilang", "off");
+    assert.equal(r.status, 409, `${lang} ${kind} ${status}: ${r.raw}`);
+    assert.equal(r.json.error, "settings.multilang_slug_clash");
+    assert.equal(r.json.post_id, id);
+    assert.equal(stored("multilang"), '"by_lang"');
+    assert.deepEqual(tables(), withTag, "nothing written");
+    w.exec(`DELETE FROM posts WHERE id = ${id}`);
+  }
+  // A draft is no loss: off is allowed, and back.
+  add(9007, "post", "draft", "vi");
+  let r = await call("PUT", "multilang", "off");
+  assert.equal(r.status, 204, r.raw);
+  r = await call("PUT", "multilang", "by_lang");
+  assert.equal(r.status, 204, r.raw);
+  w.exec("DELETE FROM posts WHERE id = 9007");
+  // A trashed post is no live holder either.
+  add(9008, "post", "trashed", "vi");
+  r = await call("PUT", "multilang", "off");
+  assert.equal(r.status, 204, r.raw);
+  r = await call("PUT", "multilang", "by_lang");
+  assert.equal(r.status, 204, r.raw);
+  w.exec("DELETE FROM posts WHERE id = 9008");
+  assert.deepEqual(tables(), before);
 });
 
 test("by_lang -> off -> by_lang: every row kept and the others frozen, then rebuilt equal after edits, site_languages kept", async () => {
