@@ -6,6 +6,8 @@ into the GitHub release notes (`.claude/skills/release/SKILL.md`).
 
 ## Unreleased
 
+- Update note: migration 0028 rewrites the post-list rows once. On a large multilingual site (several thousand posts in three languages) on the free plan, that can take more than one day of D1 writes, so it may finish on the next day's retry. After it, publishing a post in a multilingual site writes fewer rows, and turning "one language" off or on is checked against the day's write limit before anything changes.
+
 ## 0.1.0 Alpha
 
 The first release. plumblog runs a real blog on your own Cloudflare account, on the free plan.
