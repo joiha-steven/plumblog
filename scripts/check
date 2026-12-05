@@ -112,8 +112,8 @@ if printf '%s\n' "$changed" | grep -q '^web/admin/'; then
   tools/node_modules/.bin/tsc -p web/admin/tsconfig.json || fail "type errors in web/admin/src (above)"
   tools/node_modules/.bin/tsc -p web/admin/tsconfig.sw.json || fail "type errors in web/admin/src/sw.ts (above)"
   # ESM ignores NODE_PATH: run from tools/ so `import "esbuild"` resolves to tools/node_modules.
-  (cd tools && node --test admin-test/locale-areas.test.mjs) \
-    || fail "admin text areas (run: cd tools && node --test admin-test/locale-areas.test.mjs)"
+  scripts/admin-test locale-areas.test.mjs \
+    || fail "admin text areas (run: scripts/admin-test locale-areas.test.mjs)"
 fi
 fi
 fi
@@ -256,7 +256,7 @@ scripts/admin-build || fail "admin build (run scripts/admin-build for details)"
 step "worker integration (wrangler dev, local D1/R2)"
 scripts/worker-test --admin-prebuilt || fail "worker integration tests (run scripts/worker-test for details)"
 step "admin script tests (node)"
-node --test "tools/admin-test/*.test.mjs" || fail "admin script tests (run: node --test 'tools/admin-test/*.test.mjs')"
+scripts/admin-test || fail "admin script tests (run one: scripts/admin-test X.test.mjs)"
 step "theme script tests (node)"
 node --test "tools/theme-test/*.test.mjs" || fail "theme script tests (run: node --test 'tools/theme-test/*.test.mjs')"
 fi
