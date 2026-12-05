@@ -1,5 +1,5 @@
-// Shape-only reader redirects (a trailing slash, /tag/<any>/page/1) are answered but never kept
-// in the Cache API: a random URL of those shapes must not add one entry each (#269).
+// Shape redirects (a trailing slash, /tag/<any>/page/1) are kept in the Cache API only when their
+// target exists: a random URL of those shapes must not add one entry each (#269).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -23,7 +23,7 @@ const get = async (path) => {
 };
 const target = (res) => new URL(res.headers.get("location"), worker.url).pathname;
 
-test("random shape-only redirects leave the cache unchanged, and still redirect", async () => {
+test("shape redirects to missing targets leave the cache unchanged, and still redirect", async () => {
   // A real page is cached as before: the baseline holds at least its entry.
   await get("/reading-on-screens");
   await sleep(1000);
@@ -36,7 +36,6 @@ test("random shape-only redirects leave the cache unchanged, and still redirect"
     cases.push([`/tag/anything-${n}/page/1`, `/tag/anything-${n}`]);
     cases.push([`/series/anything-${n}/page/1`, `/series/anything-${n}`]);
   }
-  cases.push(["/reading-on-screens/", "/reading-on-screens"], ["/page/1", "/"]);
   for (const [from, to] of cases) {
     const res = await get(from);
     assert.equal(res.status, 301, from);
@@ -46,8 +45,29 @@ test("random shape-only redirects leave the cache unchanged, and still redirect"
   await sleep(1500); // the cache write, if any, runs after the response
   assert.equal(cacheKeys(worker).length, before, "redirects added Cache API entries");
 
-  // Repeats are never served from the cache either.
+  // Repeats of a missing target are never served from the cache either.
   const again = await get("/random-0/");
   assert.equal(again.status, 301);
   assert.notEqual(again.headers.get("x-plumblog-cache"), "hit");
+});
+
+test("shape redirects to a real target are kept and hit the cache", async () => {
+  for (const [from, to] of [
+    ["/reading-on-screens/", "/reading-on-screens"],
+    ["/page/1", "/"],
+  ]) {
+    const miss = await get(from);
+    assert.equal(miss.status, 301, from);
+    assert.equal(target(miss), to, from);
+    assert.equal(miss.headers.get("x-plumblog-cache"), "miss", from);
+    let hit;
+    for (let i = 0; i < 20 && !hit; i++) {
+      const res = await get(from);
+      if (res.headers.get("x-plumblog-cache") === "hit") hit = res;
+      else await sleep(100);
+    }
+    assert.ok(hit, `${from} never came from the cache`);
+    assert.equal(hit.status, 301);
+    assert.equal(target(hit), to);
+  }
 });
