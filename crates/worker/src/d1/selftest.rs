@@ -539,6 +539,12 @@ async fn grouped_listings_bounded(db: &D1Store) -> Result<(), String> {
             BOUND_AUTHOR,
         ),
         ("search", (sql::search(), search), BOUND_SEARCH),
+        // The language labels of a list page: the published versions of its 10 posts.
+        (
+            "versions of a page",
+            (sql::versions(10), (1..=10).map(bound).collect()),
+            BOUND_VERSIONS,
+        ),
         (
             "tag index",
             (sql::tag_counts(), vec![en.clone(), bound(500)]),
@@ -579,6 +585,7 @@ const BOUND_SERIES: u64 = 80;
 const BOUND_AUTHOR: u64 = 80;
 const BOUND_SEARCH: u64 = 3_500;
 const BOUND_INDEX: u64 = 4;
+const BOUND_VERSIONS: u64 = 60;
 
 /// The site of [`grouped_listings_bounded`].
 async fn seed_bilingual(db: &D1Store, author: UserId) -> Result<(), String> {

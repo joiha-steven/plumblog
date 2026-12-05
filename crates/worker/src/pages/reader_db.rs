@@ -603,6 +603,9 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             p.translations = found
                 .iter()
                 .filter(|(id, l)| *id == p.id && !(l.lang == p.lang && l.slug == p.slug))
+                // As on the post page: a legacy translation the router answers under its
+                // prefix cannot be read, so it is no label either.
+                .filter(|(_, l)| !super::routes::is_lang_owned(&l.slug))
                 .map(|(_, l)| (l.lang.clone(), l.slug.clone()))
                 .collect();
         }

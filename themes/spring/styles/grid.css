@@ -64,7 +64,7 @@
 .posts.cards .entry > .meta {
   display: flex; flex-flow: row wrap; align-items: center; margin: auto 0 0; padding-top: var(--s-1);
 }
-.posts.cards .entry > .meta > * + *::before { content: "/"; margin: 0 .55em; opacity: .55; }
+.posts.cards .entry > .meta > * + *::before { content: "/"; opacity: .55; }
 /* A post in another language says so on its picture's corner, not in the date line: there it
    would wrap under the date on a narrow card and put the row's dates out of line. */
 .posts.cards .entry { position: relative; }

@@ -172,7 +172,7 @@ ru = "Русский"
 
 # the languages a post is written in: label of the group of links
 [lang_labels]
-also = "Also in: {languages}"
+also = "Also in:"
 
 # short label of a post in another language, in listings
 [lang_short]
