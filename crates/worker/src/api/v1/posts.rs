@@ -1236,8 +1236,17 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         Err(e) => return Err(e),
     }
     let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
-    log(ctx, p, "post.update", &post).await;
+    log_update(ctx, p, old.status, &post).await;
     answer(ctx, p, 200, (&post, &names), &warnings).await
+}
+
+/// The editor's autosave of a draft arrives every few seconds; a log row each (5 D1 rows) would
+/// drown the log and spend the Free plan's writes. Going live, edits to a live post and
+/// unpublishing are still logged (issue #251).
+async fn log_update(ctx: &Ctx, p: &Principal, was: PostStatus, post: &Post) {
+    if was != PostStatus::Draft || post.status != PostStatus::Draft {
+        log(ctx, p, "post.update", post).await;
+    }
 }
 
 /// True when an update changes only the word goal.
