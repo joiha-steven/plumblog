@@ -1201,3 +1201,142 @@ test("the time zone: a browser zone the Worker does not know gets no button", as
     Intl.DateTimeFormat.prototype.resolvedOptions = orig;
   }
 });
+
+// --- Anonymity mode ---
+
+const ZONED = { ...STORED, site_timezone: "Asia/Ho_Chi_Minh" };
+const ANON = { ...STORED, anonymity: true };
+const ANON_HINT = "The site runs on UTC while anonymity mode is on. This admin shows times in your browser's time zone, which is never sent or saved.";
+const anonHint = (s) => [...s.$("#set-site_timezone").closest(".field").querySelectorAll(".hint")].find((e) => e.textContent === ANON_HINT);
+
+test("anonymity: its own Privacy block after Language, off with no stored value, zone untouched", async () => {
+  const s = await mount({ settings: ZONED });
+  const sec = s.$("section[aria-labelledby=set-privacy]");
+  assert.equal(sec.querySelector("h3").textContent, "Privacy");
+  assert.equal(sec.compareDocumentPosition(s.$("section[aria-labelledby=set-language]")) & 2, 2, "after the Language block");
+  const sw = s.$("#set-anonymity");
+  assert.equal(sw.checked, false);
+  assert.equal(sw.getAttribute("role"), "switch");
+  assert.equal(s.$("label[for=set-anonymity]").textContent, "Anonymity mode");
+  assert.match(s.$("#set-anonymity-hint").textContent, /^Stores as little about you as possible\./);
+  assert.equal(s.$("#set-site_timezone").disabled, false);
+  assert.equal(anonHint(s).hidden, true, "no zone hint while off");
+});
+
+test("anonymity: turning it on asks first; Cancel writes nothing; the answer writes true and empties and locks the zone", async () => {
+  const s = await mount({ settings: ZONED });
+  setChecked(s.$("#set-anonymity"), true);
+  assert.equal(s.save().disabled, false);
+  await s.submit();
+  assert.equal(s.writes().length, 0, "nothing before the answer");
+  const q = popup();
+  assert.equal(q.querySelector(".confirm-q strong").textContent, "Turn on anonymity mode?");
+  assert.match(q.querySelector(".confirm-q .hint").textContent, /can't be undone: the sign-in history, log entries older than 7 days, revoked tokens, used invites, passkey names and last-used times, and the site's time zone\. Images you already uploaded keep their hidden data for now\.$/);
+  assert.equal(document.querySelector(".pop"), null, "in the page");
+  const [cancel, go] = q.querySelectorAll(".btn-row button");
+  assert.deepEqual([cancel.textContent, go.textContent], ["Cancel", "Turn on"]);
+  cancel.click();
+  await tick();
+  assert.equal(s.writes().length, 0, "Cancel writes nothing");
+  assert.equal(popup(), null);
+  await s.submit();
+  popup().querySelectorAll(".btn-row button")[1].click();
+  await tick();
+  await tick();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/anonymity", body: { value: true } }]);
+  assert.equal(s.$("#set-site_timezone").value, "", "the server deleted the zone");
+  assert.equal(s.$("#set-site_timezone").disabled, true);
+  assert.equal(anonHint(s).hidden, false);
+  assert.equal(s.$("#set-site_timezone").closest(".field").querySelector(".tzhint").hidden, true, "no unset note, no button");
+  assert.equal(s.save().disabled, true);
+  assert.match(s.$("[role=status]").textContent, /Saved/);
+});
+
+test("anonymity: a zone edited in the same save is not written", async () => {
+  const s = await mount();
+  s.type("site_timezone", "Asia/Kolkata");
+  setChecked(s.$("#set-anonymity"), true);
+  await s.submit();
+  popup().querySelectorAll(".btn-row button")[1].click();
+  await tick();
+  await tick();
+  assert.deepEqual(s.writes().map((w) => w.path), ["/api/v1/settings/anonymity"]);
+  assert.equal(s.$("#set-site_timezone").value, "");
+});
+
+test("anonymity: stored on shows the switch on, the zone locked with its reason; turning off asks and writes false", async () => {
+  const s = await mount({ settings: ANON });
+  assert.equal(s.$("#set-anonymity").checked, true);
+  assert.equal(s.$("#set-site_timezone").disabled, true);
+  assert.equal(s.$("#set-site_timezone").value, "");
+  assert.equal(anonHint(s).hidden, false);
+  assert.equal(s.$("#set-site_timezone").closest(".field").querySelector(".tzhint").hidden, true);
+  setChecked(s.$("#set-anonymity"), false);
+  await s.submit();
+  assert.equal(s.writes().length, 0);
+  const q = popup();
+  assert.equal(q.querySelector(".confirm-q strong").textContent, "Turn off anonymity mode?");
+  assert.equal(q.querySelector(".confirm-q .hint").textContent, "What was deleted stays deleted. From now on, sign-ins are logged again and the usual rules apply.");
+  q.querySelector(".btn-row button").click();
+  await tick();
+  assert.equal(s.writes().length, 0, "Cancel writes nothing");
+  await s.submit();
+  popup().querySelectorAll(".btn-row button")[1].click();
+  await tick();
+  await tick();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/anonymity", body: { value: false } }]);
+  assert.equal(s.$("#set-site_timezone").disabled, false, "the zone can be set again");
+  assert.equal(anonHint(s).hidden, true);
+});
+
+test("anonymity: a refused zone write (409) says why and shows the mode another session turned on", async () => {
+  // A form opened before another session switched the mode on.
+  const s = await mount({ settings: ZONED, fail: { site_timezone: { code: "settings.anonymity_on", status: 409 } } });
+  s.type("site_timezone", "Asia/Kolkata");
+  await s.submit();
+  const err = s.$("#set-site_timezone-err");
+  assert.equal(err.hidden, false);
+  assert.equal(err.textContent, "Not saved: you can't set a time zone while anonymity mode is on. The site runs on UTC.");
+  // The server is in anonymity mode now: the form shows that, not the refused zone.
+  assert.equal(s.$("#set-anonymity").checked, true, "the switch shows the mode as saved");
+  assert.equal(s.$("#set-site_timezone").value, "", "the zone is gone on the server");
+  assert.equal(s.$("#set-site_timezone").disabled, true, "and locked");
+  assert.equal(s.$("[role=status]").textContent, "", "nothing left unsaved");
+  assert.equal(s.save().disabled, true);
+});
+
+test("anonymity: a failed switch-on puts the switch back and shows the error, with no unsaved status", async () => {
+  const s = await mount({ fail: { anonymity: { code: "internal", status: 500 } } });
+  setChecked(s.$("#set-anonymity"), true);
+  await s.submit();
+  popup().querySelectorAll(".btn-row button")[1].click();
+  await tick();
+  await tick();
+  assert.equal(s.$("#set-anonymity").checked, false, "the saved value again");
+  assert.equal(s.$("#set-anonymity-err").hidden, false);
+  assert.equal(s.$("[role=status]").textContent, "");
+  assert.equal(s.save().disabled, true);
+  assert.equal(s.$("#set-site_timezone").disabled, false, "nothing was switched on");
+});
+
+test("anonymity: a forbidden or offline write also restores the switch", async () => {
+  const s = await mount({ settings: ANON, fail: { anonymity: { code: "auth.forbidden", status: 403 } } });
+  setChecked(s.$("#set-anonymity"), false);
+  await s.submit();
+  popup().querySelectorAll(".btn-row button")[1].click();
+  await tick();
+  await tick();
+  assert.equal(s.$("#set-anonymity").checked, true);
+  assert.equal(s.$("#set-anonymity-err").textContent, "Only the owner can change settings.");
+  const o = await mount({ settings: ANON });
+  o.go(true);
+  assert.equal(o.$("#set-anonymity").disabled, true, "no switching while offline");
+});
+
+test("anonymity: a writer sees it read-only", async () => {
+  const s = await mount({ role: "writer", settings: ANON });
+  assert.equal(s.$("#set-anonymity").checked, true);
+  assert.equal(s.$("#set-anonymity").disabled, true);
+  assert.equal(s.$("#set-site_timezone").disabled, true);
+  assert.equal(s.save().disabled, true);
+});
