@@ -22,7 +22,7 @@ import { parseShard, shardOf, timeOf } from "./shards.mjs";
 const shard = parseShard(process.env.WORKER_TEST_SHARD);
 const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? (shard === undefined ? 900_000 : 600_000));
 
-// WORKER_TEST_ONLY=a.test.mjs,b.test.mjs (scripts/worker-test --only, from scripts/check --fast) runs just those.
+// WORKER_TEST_ONLY=a.test.mjs,b.test.mjs (scripts/worker-test --only=...) runs just those.
 const only = process.env.WORKER_TEST_ONLY ? process.env.WORKER_TEST_ONLY.split(",") : undefined;
 
 const dir = process.env.WORKER_TEST_DIR ?? dirname(fileURLToPath(import.meta.url));
