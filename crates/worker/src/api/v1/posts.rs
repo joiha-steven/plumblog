@@ -18,7 +18,7 @@ use super::{Input, Nullable, Principal};
 use super::{media, post_body};
 use crate::api::body::{Out, json_string, object, quote};
 use crate::api::{Ctx, Reply};
-use crate::d1::{PostDelivery, SlugProbe};
+use crate::d1::{PostDelivery, SlugProbe, slug_clash_error};
 use crate::pages::reader_db::{MULTILANG_KEY, SITE_LANG_KEY, parse_settings};
 use crate::pages::routes::RESERVED;
 use crate::webhooks;
@@ -152,15 +152,7 @@ async fn refuse_slug_clash(ctx: &Ctx, probe: SlugProbe<'_>) -> Result<()> {
         probe.kind,
         probe.slug
     );
-    Err(Error::new(
-        ErrorCode::Conflict,
-        format!(
-            "slug {:?}: multilingual is off, so post {other} is already served at this address",
-            probe.slug
-        ),
-    )
-    .at("slug")
-    .with_number("post_id", other))
+    Err(slug_clash_error(probe.slug, other))
 }
 
 /// A language tag as used in URLs: `en`, `vi`, `pt-br`, `zh-hant`.
@@ -1358,13 +1350,20 @@ pub async fn trash(ctx: &Ctx, p: &Principal, input: &Input, to_trash: bool) -> R
             ctx.now,
         )
         .await?;
+        // Back to a live status, the write checks the address again (issue #304).
+        let probe = (!to_trash && goes_live(after)).then(|| SlugProbe {
+            id: post.id.0,
+            group: post.translation_group.0,
+            kind: post.kind.as_str(),
+            slug: &post.slug,
+        });
         let moved = if to_trash {
             ctx.store
                 .trash_post_queued(post.id, ctx.now, Some(post.version), &deliveries)
                 .await
         } else {
             ctx.store
-                .restore_post_queued(post.id, ctx.now, Some(post.version), &deliveries)
+                .restore_post_queued(post.id, ctx.now, Some(post.version), &deliveries, probe)
                 .await
         };
         match moved {

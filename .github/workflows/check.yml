@@ -4,10 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs this same sharded check before it builds anything.
+  workflow_call:
 
-# A new push to a PR makes the older run useless; main runs always finish.
+# A new push to a PR makes the older run useless; main runs always finish. github.workflow is the
+# caller's name when release.yml calls this, so a release dry run on main never shares (and never
+# cancels a pending run in) the group of main's own check.
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -304,6 +304,9 @@ pub trait ReaderSource {
         lang: &str,
         slug: &str,
     ) -> Result<Option<(String, String)>>;
+    /// Sets `translations` of listed `posts` to the other published versions of their groups, for
+    /// the language labels. 1 query (none for no posts).
+    async fn versions(&self, posts: &mut [StoredPost]) -> Result<()>;
     /// [`ReaderSource::feed`] for the representatives for `main`. 1 query.
     async fn feed_reps(&self, main: &str, limit: usize) -> Result<Vec<StoredPost>>;
     /// The newest `limit` posts in one language, with bodies (feeds).

@@ -621,3 +621,51 @@ test("the version link names the project and carries the version in its label", 
   assert.equal(a.getAttribute("target"), "_blank");
   assert.equal(a.getAttribute("rel"), "noopener");
 });
+
+// --- Sign-out when the draft store does not load ---
+
+test("sign-out stops with the sign-out message when the drafts chunk cannot load, and signs nobody out", async () => {
+  // The same flow, built with the drafts module failing as a lazy chunk does offline or after a redeploy.
+  const broken = await build({
+    stdin: {
+      contents: `export { signOutFlow } from ${JSON.stringify(src("auth/account.ts"))};
+        export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
+        export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      resolveDir: new URL("tools/", root).pathname,
+      loader: "ts",
+    },
+    bundle: true,
+    write: false,
+    format: "esm",
+    logLevel: "silent",
+    nodePaths: [new URL("tools/node_modules", root).pathname],
+    plugins: [
+      {
+        name: "drafts-fail",
+        setup(b) {
+          b.onResolve({ filter: /editor\/drafts$/ }, () => ({ path: "drafts-fail", namespace: "fail" }));
+          b.onLoad({ filter: /.*/, namespace: "fail" }, () => ({ contents: 'throw new Error("chunk load failed");', loader: "js" }));
+        },
+      },
+    ],
+  });
+  const f = await import(`data:text/javascript;base64,${Buffer.from(broken.outputFiles[0].text).toString("base64")}`);
+  await f.loadExtra();
+  f.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  document.querySelectorAll(".toast").forEach((e) => e.remove());
+  const calls = [];
+  const errors = [];
+  const oldError = console.error;
+  console.error = (...a) => errors.push(a);
+  try {
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    f.signOutFlow({ anchor, api: { call: async (...a) => (calls.push(a), { ok: true, value: undefined }) }, me: { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "writer" } });
+    await settle();
+  } finally {
+    console.error = oldError;
+  }
+  assert.equal(toastText(), en["admin.account.err_signout"]);
+  assert.deepEqual(calls, [], "the session is not ended while the draft count is unknown");
+  assert.ok(errors.length >= 1, "the failure is logged");
+});

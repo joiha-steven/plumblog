@@ -44,7 +44,7 @@ Here is the arithmetic we settled on. Start from a base of 1.25 and add a little
 
 $$h = \min\!\left(1.7,\; 1.25 + \frac{n - 45}{100}\right)$$
 
-For $n = 45$ this returns 1.25. For $n = 75$ it returns 1.55. For $n = 100$ it returns 1.7, where it stops, because past that point the column is the problem. This is not a law. It is a first guess that is within a few hundredths of what our eyes picked, and it gives us a starting point instead of a copied constant.
+For $n = 45$ this returns 1.25. For $n = 75$ it returns 1.55. For $n = 100$ it returns 1.7, where it stops, because past that point the column is the problem. Call it a first guess rather than a law: it lands within a few hundredths of what our eyes picked, and it gives us a starting point instead of a copied constant.
 
 The page height also matters if you care about vertical rhythm. The number of lines in a text area of height $H$ is:
 

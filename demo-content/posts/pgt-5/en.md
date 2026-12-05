@@ -61,7 +61,7 @@ We keep it because it taught us what actual use does to a book, which is more th
 
 ## The tidy one
 
-At the right end of the shelf stands a book with no flaw at all. It is perfectly square, the cloth is smooth, the corners are tidy, and the pages open flat. We made it for a customer who never collected it. The book is beautiful, and we put it at the end of the shelf, because its presence among the other ten is a reminder that we can do it, and it is boring.
+At the right end of the shelf stands a book with no flaw at all. It is perfectly square, the cloth is smooth, the corners are tidy, and the pages open flat. We made it for a customer who never collected it. It sits at the end of the shelf among the other ten as a reminder that we can do it. It is also a little boring.
 
 Ines says boring is what happens when you stop learning from the mistake. Tomasz says boring is what you ship. They have this conversation roughly once a month and nobody wins.[^3]
 

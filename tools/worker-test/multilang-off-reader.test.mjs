@@ -234,7 +234,10 @@ test("translations leave no trace: every reader page is the page of the site wit
   for (const p of PAGES) assert.ok(withThem[p].startsWith(["/nope", "/vi/nope", "/page/9"].includes(p) ? "404" : "200"), `${p}: ${withThem[p].slice(0, 12)}`);
   d1Exec(w.state, `DELETE FROM posts WHERE slug IN (${TRANSLATIONS.map((s) => `'${s}'`).join(",")}) OR slug LIKE 'm%-vi' OR slug LIKE 'm%-fr'`);
   const without = await snapshot();
-  for (const p of PAGES.filter((x) => !GROUPED.includes(x))) assert.ok(withThem[p] === without[p], `${p} differs once the translations are gone`);
+  // The language labels of a row (screen-reader text and the codes, themes/spring entry.html
+  // `lang_in`) are the one thing translations add to a list: only they are stripped.
+  const label = /<span class="vh">[^<]*(?:<span[^>]*>[^<]*<\/span>[^<]*)*<\/span><span class="lang-in"[^>]*>(?:<span[^>]*>[^<]*<\/span>)*<\/span>/g;
+  for (const p of PAGES.filter((x) => !GROUPED.includes(x))) assert.ok(withThem[p].replace(label, "") === without[p].replace(label, ""), `${p} differs once the translations are gone`);
 });
 
 test("nothing reads the frozen rows: corrupted, every output stays the same", async () => {
