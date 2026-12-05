@@ -223,12 +223,41 @@ fn session_only(p: &Principal, key: &str) -> Result<()> {
     Ok(())
 }
 
+/// `GET /api/v1/timezones`: the names `site_timezone` accepts, sorted (the generated table in
+/// `plumblog_model::zone`).
+#[allow(clippy::unnecessary_wraps)] // the dispatcher's shape
+pub fn timezones(input: &Input) -> Result<Reply> {
+    let items: Vec<String> = plumblog_model::zone::names()
+        .map(|n| format!("{n:?}"))
+        .collect();
+    // The admin asks what the browser's name is called here: browsers report old aliases.
+    let resolved = input
+        .str("resolve")
+        .and_then(plumblog_model::zone::Zone::parse)
+        .map_or_else(|| "null".to_owned(), |z| format!("{:?}", z.name()));
+    Ok(Reply::json(
+        200,
+        format!(
+            "{{\"timezones\":[{}],\"resolved\":{resolved}}}",
+            items.join(",")
+        ),
+    ))
+}
+
 pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManageSettings)?;
     let key = input.str("key").unwrap_or_default();
     writable_key(key)?;
     session_only(p, key)?;
-    let value = input.json("value").unwrap_or_default();
+    let mut value = input.json("value").unwrap_or_default();
+    if key == plumblog_model::zone::SETTING {
+        // An alias is stored as its canonical name, so the table is the only list there is.
+        // A value never reaches the system log (it records the key), nor a webhook.
+        let zone = json_string(&value)
+            .and_then(|n| plumblog_model::zone::Zone::parse(&n))
+            .ok_or_else(|| invalid("value", "a time zone name from GET /api/v1/timezones"))?;
+        value = format!("{:?}", zone.name());
+    }
     if key == ORIGIN_KEY {
         // The same rule the sign-in code reads it with, so a stored origin always loads.
         let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;

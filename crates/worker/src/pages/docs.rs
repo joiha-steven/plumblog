@@ -348,7 +348,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         // The index pages, each only where it has something to list, read off the rows above
         // (no query): a language has the tag (series) index when it has a tag (series) page,
         // unless a post is stored at that address, which the page serves instead.
-        let years = self.src.years(s.reps()).await.map_err(err)?;
+        let years = self.src.years(s.reps(), s.zone).await.map_err(err)?;
         let taken = |lang: &str, slug: &str| posts.iter().any(|p| p.lang == lang && p.slug == slug);
         for (kind, pages, slug) in [
             (routes::Taxon::Tag, &tags, "tag"),

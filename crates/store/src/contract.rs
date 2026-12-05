@@ -160,6 +160,8 @@ cases! {
     reader::reader_author_filter_and_lookup,
     reader::reader_author_pages_ignore_the_sitemap_window,
     reader::reader_years_at_the_edges,
+    reader::reader_years_in_a_zone,
+    reader::reader_years_range_ends_in_a_zone,
     reader::reader_translations_published_only,
     reader::reader_neighbours_by_date,
     reader::reader_feed_and_sitemap,

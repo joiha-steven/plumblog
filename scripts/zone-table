@@ -1,0 +1,8 @@
+#!/bin/sh
+# Rewrites crates/model/src/zone/table.rs from the tz database bundled in jiff-tzdb (the
+# version is in the file header). `cargo test -p plumblog-model --test zone_table` fails when
+# the file is stale, so scripts/check catches a forgotten run.
+set -eu
+cd "$(dirname "$0")/.."
+UPDATE_ZONE_TABLE=1 cargo test -p plumblog-model --test zone_table table_is_current
+cargo fmt -p plumblog-model
