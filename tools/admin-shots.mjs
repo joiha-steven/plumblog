@@ -564,8 +564,7 @@ const STATES = [
     ".wh-port",
     async (page) => {
       await page.locator('.item[data-id="6"] [data-act=fix-port]').click();
-      await page.waitForSelector(".confirm");
-      await settle(page, ".pop");
+      await page.waitForSelector(".confirm.inline");
     },
   ],
   [

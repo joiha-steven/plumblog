@@ -174,7 +174,7 @@ test("a webhook on a port other than 443 says in words that nothing is sent, and
 const fixPort = async (s, id = 1) => {
   btn($(s.box, `.item[data-id="${id}"]`), T("port_fix")).click();
   await settle();
-  return document.querySelector(".pop");
+  return $(s.box, `.item[data-id="${id}"] .confirm.inline`);
 };
 const PORTED = () => [hook(1, "https://a.example.com:8443/x?k=1", ["post.published", "post.deleted"]), hook(2, "https://b.example.com/y")];
 
@@ -184,9 +184,23 @@ test("Use port 443 asks first, saying the receiver needs the new secret; cancel 
   assert.ok(pop.textContent.includes(T("port_fix_title")));
   assert.ok(pop.textContent.includes(T("port_fix_hint", { url: "https://a.example.com/x?k=1" })));
   assert.match(pop.textContent, /new secret/);
+  assert.equal(document.querySelector(".pop"), null, "inline, in the row, not a popover over its neighbours");
+  assert.equal($(s.box, '.item[data-id="1"] [data-act="fix-port"]'), null, "in place of the button");
   btn(pop, "Cancel").click();
   await settle();
   assert.equal(s.writes().length, 0);
+  assert.equal($(s.box, ".confirm.inline"), null);
+  assert.ok($(s.box, '.item[data-id="1"] [data-act="fix-port"]'), "the button is back");
+});
+
+test("Escape closes the Use port 443 question and writes nothing", async () => {
+  const s = await ready({ hooks: PORTED() });
+  const pop = await fixPort(s);
+  pop.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal($(s.box, ".confirm.inline"), null);
+  assert.equal(s.writes().length, 0);
+  assert.ok($(s.box, '.item[data-id="1"] [data-act="fix-port"]'));
 });
 
 test("Use port 443: creates the same address without the port with the same events, then deletes the old, shows the new secret once", async () => {
@@ -229,11 +243,13 @@ test("Use port 443 when the old one cannot be deleted: the new one stays with it
   assert.ok(btn($(s.box, '.item[data-id="1"]'), T("delete")), "its normal Delete is still there");
 });
 
-test("offline: Use port 443 is off, and a confirm left open sends nothing", async () => {
+test("offline: Use port 443 is off, and a question left open sends nothing", async () => {
   const s = await ready({ hooks: PORTED() });
-  const pop = await fixPort(s);
   s.go(true);
   assert.equal(btn($(s.box, '.item[data-id="1"]'), T("port_fix")).disabled, true);
+  s.go(false);
+  const pop = await fixPort(s);
+  s.go(true);
   btn(pop, T("port_fix_submit")).click();
   await settle();
   assert.equal(s.writes().length, 0);
