@@ -48,14 +48,18 @@ cd "$(dirname "$0")/.."
 # 25621 -> 23643 by the shell diet (#342): shell 23623 against 25618 on main (-1995), +20 for CI. The editor's draft store
 # (editor/drafts.ts, 5.7 KB raw) was in the shell through three static imports (the posts list's device strip, sign-out's
 # draft count and clear); all three now import() it, so it loads beside the list's data and only on sign-out.
-SHELL_JS_BUDGET=23643
+# 23643 -> 23700 by the version link and the language switch moving to the account page (#362): shell 23679 against 23622 on main (+57):
+# the link (seg.ts versionLink, shared with the sign-in screens, which draw it too) with its core key, less the switch and its menu rows
+# that left the shell (langSwitch is now auth/lang-switch.ts, used by the account page and the sign-in screens only). +3 for CI, as above.
+SHELL_JS_BUDGET=23700
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
 # stacking, the touch toast buttons, the 60 px phone header), +3 for CI.
 # 20579 -> 21086 by the language UI (#346): css 21083 against 20576 on main (+507: the list's chips, the panel's rows).
 # 21086 -> 21235 by the People row (#350): css 21228 against 21083 on main (+145: the role picker as a key with its hover, the meta items' clipped dots, the badge, the aligned controls).
-CSS_BUDGET=21235
+# 21235 -> 21353 by the version link (#362), merged over the People row (#350): css 21350 against 21228 on main (+122: the name-and-version block of the sidebar, the rail and the sign-in screens, the latter with a full tap area), +3 for CI.
+CSS_BUDGET=21353
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -104,9 +108,11 @@ worker_name=$(cd "$enc" && ls worker-*.js)
 # those names, so a shell asks only for the text it was built with (web/admin/src/boot.ts).
 cargo run -q -p plumblog-i18n --example admin_locales -- locales "$out/i18n" \
   || fail "UI text modules (locales/*.toml, above)"
+app_version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+[ -n "$app_version" ] || fail "no [workspace.package] version in Cargo.toml"
 area_hashes=$(node tools/admin-areas.mjs "$out/i18n") || fail "hashing the UI text areas (tools/admin-areas.mjs, above)"
 "$bin/esbuild" web/admin/src/main.ts "${common[@]}" --format=esm --splitting \
-  --outdir="$out" --entry-names=app --chunk-names='chunks/[name]-[hash]' --define:MOCK="$mock" \
+  --outdir="$out" --entry-names=app --chunk-names='chunks/[name]-[hash]' --define:MOCK="$mock" --define:APP_VERSION="\"v$app_version\"" \
   --define:AREA_HASHES="$area_hashes" --define:ENCODER_WORKER_URL="\"/admin/encode/$worker_name\"" --define:ENCODER_WASM_URL="\"/admin/encode/$wasm_name\"" \
   --metafile="$meta" || fail "esbuild: admin script"
 "$bin/esbuild" web/admin/src/app.css "${common[@]}" --outfile="$out/app.css" \
@@ -285,7 +291,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182541 -> 182565 by the shell diet (#342): measured 182562 against 182538 on main (+24: one more chunk's wrapper), +3 for CI.
 # 182565 -> 182710 after #360 and #364 landed together: #364 raised the CSS cap (+145 B of app.css) on a base
 # without #360, so this total was never re-measured; measured 182707 on main 28bc209c, +3 for CI.
-EDITOR_LOAD_BUDGET=182710
+# 182710 -> 182888 by the version link and the language move (#362): measured 182885 against 182707 on main (+178: shell +58, css +122, text -2), +3 for CI.
+EDITOR_LOAD_BUDGET=182888
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

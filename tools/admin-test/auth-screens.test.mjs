@@ -80,6 +80,19 @@ test("picking the other language sets the cookie and reloads; the current one do
   assert.match(document.cookie, /pb_lang=vi/);
 });
 
+for (const kind of ["signin", "setup", "invite", "reset"]) {
+  test(`${kind}: the version link sits right under the logo`, () => {
+    const root = mount(kind, { lang: "en", langs: ["en"] });
+    const a = root.querySelector(".auth-id .site-id > span + .ver");
+    assert.ok(a, "the link follows the logo");
+    assert.equal(a.getAttribute("href"), "https://github.com/joiha-steven/plumblog");
+    assert.equal(a.getAttribute("rel"), "noopener");
+    assert.equal(a.getAttribute("target"), "_blank");
+    assert.equal(a.getAttribute("aria-label"), en["admin.nav.version"].replace("{version}", "dev"));
+    assert.match(a.getAttribute("aria-label"), /^plumblog dev on GitHub$/);
+  });
+}
+
 test("one language: no switch", () => {
   const root = mount("signin", { lang: "en", langs: ["en"] });
   assert.equal(root.querySelector(".auth-lang"), null);

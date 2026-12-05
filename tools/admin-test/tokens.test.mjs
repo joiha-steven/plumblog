@@ -55,6 +55,7 @@ const out = await build({
   stdin: {
     contents: `export { mountTokens } from ${JSON.stringify(src("auth/tokens.ts"))};
       export { mountAccount } from ${JSON.stringify(src("auth/account.ts"))};
+      export { versionLink } from ${JSON.stringify(src("seg.ts"))};
       export { startEarly } from ${JSON.stringify(src("early.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
       export { loadExtra, closePop, followNetwork, offlineBanner } from ${JSON.stringify(src("ui.ts"))};`,
@@ -456,6 +457,43 @@ test("lists started early at boot are read once, not fetched again", async () =>
   assert.equal(box.querySelectorAll(".tok").length, 1);
 });
 
+test("the account page has a language section when the admin speaks several languages, and none for one", async () => {
+  const user = { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "writer" };
+  const draw = async () => {
+    const box = document.createElement("div");
+    document.body.replaceChildren(box);
+    m.mountAccount(box, user, { call: async () => ({ ok: true, value: { passkeys: [], tokens: [] } }) });
+    await settle();
+    return box.querySelector("[aria-labelledby=acct-lang]");
+  };
+  assert.equal(await draw(), null, "one language: nothing to switch");
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  try {
+    const sec = await draw();
+    assert.ok(sec, "a writer has it too");
+    assert.equal(sec.querySelector("h2").textContent, en["admin.account.language"]);
+    assert.equal(sec.querySelectorAll(".seg button").length, 2);
+    assert.equal(sec.querySelector(".seg button[aria-pressed=true]").textContent, en["admin.lang.en"]);
+    // Picking the other language sets the cookie and reloads (setLang); picking the current one does nothing.
+    let reloads = 0;
+    const had = Object.getOwnPropertyDescriptor(globalThis, "location");
+    Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
+    try {
+      const [enKey, viKey] = sec.querySelectorAll(".seg button");
+      enKey.click();
+      assert.equal(reloads, 0);
+      viKey.click();
+      assert.equal(reloads, 1);
+      assert.match(document.cookie, /pb_lang=vi/);
+    } finally {
+      if (had) Object.defineProperty(globalThis, "location", had);
+      else delete globalThis.location;
+    }
+  } finally {
+    m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  }
+});
+
 test("the tokens section says a password or login change revokes every token", async () => {
   const { el } = setup();
   await settle();
@@ -572,6 +610,16 @@ test("sessions: a network failure keeps the confirm open with a plain message, a
   await settle();
   assert.equal(toastText(), "Signed out 2 other sessions.");
   assert.equal(calls.filter((c) => c === "POST /api/auth/logout/others").length, 2);
+});
+
+test("the version link names the project and carries the version in its label", () => {
+  const a = m.versionLink();
+  assert.equal(a.getAttribute("aria-label"), en["admin.nav.version"].replace("{version}", "dev"), "the filled text, not the bare key");
+  assert.match(a.getAttribute("aria-label"), /^plumblog dev on GitHub$/);
+  assert.equal(a.textContent, "dev");
+  assert.equal(a.getAttribute("href"), "https://github.com/joiha-steven/plumblog");
+  assert.equal(a.getAttribute("target"), "_blank");
+  assert.equal(a.getAttribute("rel"), "noopener");
 });
 
 // --- Sign-out when the draft store does not load ---
