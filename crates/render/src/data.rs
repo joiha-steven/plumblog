@@ -2,6 +2,7 @@
 //! are what templates see, so every template variable is defined by a Rust type here.
 
 use plumblog_markdown::Rendered;
+use plumblog_model::zone::Zone;
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -83,6 +84,10 @@ pub struct Site {
     /// Named as the author in feeds and JSON-LD; the site itself when `None`.
     pub author: Option<String>,
     pub footer: String,
+    /// The zone that decides which calendar day a post or comment shows. UTC while the site
+    /// has none; instants in feeds, the sitemap and JSON-LD stay UTC whatever it is.
+    #[serde(skip)]
+    pub zone: Zone,
     pub nav: Vec<NavItem>,
     /// The index pages that exist in the page's language; each `None` when it would be empty.
     pub indexes: SiteIndexes,

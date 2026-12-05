@@ -504,6 +504,9 @@ export interface Conflict {
   field: string;
   version: number;
 }
+export interface TimezoneList {
+  timezones: string[];
+}
 export interface ThemeList {
   themes: ThemeInfo[];
 }
@@ -981,6 +984,9 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "error": "string",
     "field": "string",
     "version": "integer",
+  },
+  "timezone_list": {
+    "timezones": "string[]",
   },
   "theme_list": {
     "themes": "shape:theme_info[]",

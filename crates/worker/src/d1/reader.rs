@@ -1,12 +1,13 @@
 //! Reader reads (`ReaderStore`): published posts only. The SQL is in `reader_sql`, where a test
 //! checks the plan of each query against the index it is meant to use.
 
+use plumblog_model::zone::Zone;
 use plumblog_model::{MediaId, PostId, Result, SeriesId, TagId, UserId};
 use plumblog_store::{
     Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_TAGS, ReaderAuthor, ReaderCover,
     ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost,
     ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore,
-    ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds,
+    ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds, year_bounds_in,
 };
 use worker::js_sys::{Array, JSON};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -70,14 +71,16 @@ fn listing(filter: ReaderFilter<'_>) -> Result<Option<(String, Vec<JsValue>)>> {
         return Ok(None);
     };
     let params = match filter {
-        ReaderFilter::Year(y) => {
-            let (from, to) = year_bounds(y).ok_or_else(|| storage("reader_posts", "year"))?;
+        ReaderFilter::Year(y, zone) => {
+            let (from, to) =
+                year_bounds_in(y, zone).ok_or_else(|| storage("reader_posts", "year"))?;
             vec![int(from)?, int(to)?]
         }
         ReaderFilter::Lang(l) => vec![text(l)],
         ReaderFilter::Reps(l) => vec![text(l), text(l)],
-        ReaderFilter::YearReps(y, l) => {
-            let (from, to) = year_bounds(y).ok_or_else(|| storage("reader_posts", "year"))?;
+        ReaderFilter::YearReps(y, l, zone) => {
+            let (from, to) =
+                year_bounds_in(y, zone).ok_or_else(|| storage("reader_posts", "year"))?;
             vec![int(from)?, int(to)?, text(l), text(l)]
         }
         ReaderFilter::Home(_)
@@ -96,7 +99,7 @@ fn grouped_key(filter: ReaderFilter<'_>) -> Option<(&str, i64)> {
         | ReaderFilter::Series(SeriesId(k), l)
         | ReaderFilter::Author(UserId(k), l) => Some((l, k)),
         ReaderFilter::Lang(_)
-        | ReaderFilter::Year(_)
+        | ReaderFilter::Year(..)
         | ReaderFilter::Reps(_)
         | ReaderFilter::YearReps(..) => None,
     }
@@ -302,13 +305,18 @@ impl ReaderStore for D1Store {
             .collect())
     }
 
-    // 1 query: a covering scan of posts_by_date. '%Y' of ms / 1000.0 is the UTC year,
-    // agreeing with plumblog_store::year_of at the Jan 1 edges (contract case). Posts outside
+    // 1 query: a covering scan of posts_by_date. '%Y' of ms / 1000.0 plus the zone's offset at
+    // New Year is the local year; with UTC it agrees with plumblog_store::year_of at the Jan 1
+    // edges (contract case). Posts outside
     // years 1..=9999 are left out (strftime answers NULL there), as ReaderFilter::Year does.
-    async fn reader_years(&self) -> Result<Vec<i32>> {
+    async fn reader_years(&self, zone: Zone) -> Result<Vec<i32>> {
         let (from, _) = year_bounds(1).ok_or_else(|| storage("reader_years", "year 1"))?;
         let (_, to) = year_bounds(9999).ok_or_else(|| storage("reader_years", "year 9999"))?;
-        let s = self.stmt("reader_years", &sql::years(), &[int(from)?, int(to)?])?;
+        let s = self.stmt(
+            "reader_years",
+            &sql::years(zone.year_offset()),
+            &[int(from)?, int(to)?],
+        )?;
         self.rows(s)
             .await?
             .iter_mut()
@@ -321,12 +329,12 @@ impl ReaderStore for D1Store {
 
     // 1 query: an ordered walk of posts_by_date that probes the group of every row in another
     // language (see reader_years).
-    async fn reader_years_reps(&self, main: &str) -> Result<Vec<i32>> {
+    async fn reader_years_reps(&self, main: &str, zone: Zone) -> Result<Vec<i32>> {
         let (from, _) = year_bounds(1).ok_or_else(|| storage("reader_years_reps", "year 1"))?;
         let (_, to) = year_bounds(9999).ok_or_else(|| storage("reader_years_reps", "year 9999"))?;
         let s = self.stmt(
             "reader_years_reps",
-            &sql::years_reps(),
+            &sql::years_reps(zone.year_offset()),
             &[int(from)?, int(to)?, text(main), text(main)],
         )?;
         self.rows(s)
@@ -546,16 +554,24 @@ impl ReaderStore for D1Store {
     }
 
     // 1 query: a covering scan of posts_by_date, grouped by year (see reader_years).
-    async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>> {
-        self.year_counts("reader_year_counts", &sql::year_counts(), None)
-            .await
+    async fn reader_year_counts(&self, zone: Zone) -> Result<Vec<ReaderYearCount>> {
+        self.year_counts(
+            "reader_year_counts",
+            &sql::year_counts(zone.year_offset()),
+            None,
+        )
+        .await
     }
 
     // 1 query: as reader_years_reps, grouped by year.
-    async fn reader_year_counts_reps(&self, main: &str) -> Result<Vec<ReaderYearCount>> {
+    async fn reader_year_counts_reps(
+        &self,
+        main: &str,
+        zone: Zone,
+    ) -> Result<Vec<ReaderYearCount>> {
         self.year_counts(
             "reader_year_counts_reps",
-            &sql::year_counts_reps(),
+            &sql::year_counts_reps(zone.year_offset()),
             Some(main),
         )
         .await

@@ -22,6 +22,7 @@ with the defaults. A malformed value falls back to its default.
 | `site_languages` | array of language codes | `[site_lang]` |
 | `multilang` | `"by_lang"`: each language of `site_languages` has its own lists; `"off"`: the whole site is in `site_lang`: each group is listed once at `/<slug>` (its `site_lang` post, else its original, whatever its language) and `/<lang>/...` redirects (301) to the same path without the prefix; the list is kept for later | `"off"` (sites from before it: `"by_lang"` when they used two languages) |
 | `site_per_page` | integer 1-50 | 10 |
+| `site_timezone` | IANA zone name (`Asia/Ho_Chi_Minh`; an alias is stored canonical; `GET /api/v1/timezones` lists them): the day readers see and where archive years start, and the admin's scheduling clock. Feeds, sitemap, JSON-LD and API times stay UTC; no page shows the zone | none: UTC |
 | `site_icon` | `/media/...` path of an uploaded image, or an https URL (no spaces, quotes, `..` or `%` in a site path, at most 2048 bytes; `PUT` refuses anything else with `input.invalid`; also a field in Settings > General): the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |
 | `site_image` | same forms and rule (also a field in Settings > General): the social card of pages without a cover (needs `origin`) | none |
 | `site_comments` | `true` or `false` | `true` |
@@ -51,8 +52,7 @@ The first `blog setup` sets `site_lang` from the CLI language (`--lang`, `PLUMBL
   `theme`, `plugin`, `media`, `admin`, `api`, `healthz` (400 on `slug`); another language may.
 - `status: published` with a future `published_at` is 400 `post.published_in_future`: use
   `scheduled`. The home page lists the default language only.
-- Only published posts and pages are public; drafts, scheduled and trashed posts are 404.
-- Unpublish: `PATCH` the post with `status: "draft"` and `published_at: null`.
+- Only published posts and pages are public (drafts, scheduled, trashed: 404). Unpublish: `PATCH` `status: "draft"`, `published_at: null`.
 - Index pages: `/tag` and `/series` (`/<lang>/tag`, `/<lang>/series`) list every tag or series
   of a language with its post count, `/archive` lists the years; an index with nothing in it is a 404.
   A post page shows up to 3 related posts (same language, shared tags).

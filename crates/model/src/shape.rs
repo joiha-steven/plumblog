@@ -397,6 +397,9 @@ const USER_PAGE: &[Prop] = &[
     nullable("next_cursor", Ty::Str),
 ];
 
+/// `GET /api/v1/timezones`: every canonical IANA name `site_timezone` accepts, sorted.
+const TIMEZONE_LIST: &[Prop] = &[list("timezones", Ty::Str)];
+
 /// `GET /api/v1/themes`: the embedded default and the pushed theme, if one is bound.
 const THEME_LIST: &[Prop] = &[list("themes", Ty::Shape("theme_info"))];
 
@@ -835,6 +838,11 @@ pub const SHAPES: &[Shape] = &[
         name: "conflict",
         extends: None,
         props: CONFLICT,
+    },
+    Shape {
+        name: "timezone_list",
+        extends: None,
+        props: TIMEZONE_LIST,
     },
     Shape {
         name: "theme_list",

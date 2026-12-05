@@ -88,6 +88,8 @@ async function mount({ mod = m, settings = STORED, offline: off = false, loadFai
     call: async (method, path, body, once) => {
       // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
       if (path === "/api/v1/site/icons") return typeof icons === "function" ? icons() : icons;
+      // The one list of zones the Worker accepts.
+      if (path === "/api/v1/timezones") return { ok: true, value: { timezones: ["America/New_York", "Asia/Ho_Chi_Minh", "UTC"] } };
       calls.push({ method, path, body });
       if (method !== "GET") onces.push(once === true);
       // `usageReads`: one function per read, in order, each answering when it likes (out-of-order tests).
@@ -1031,4 +1033,44 @@ test("a stored language the admin has no text for is offered under its own name;
   setChecked(rows[1].querySelector("input"), false);
   await s.submit();
   assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/settings/site_languages", body: undefined }]);
+});
+
+test("the time zone: not set by default, offers only the Worker's list, and saves one write", async () => {
+  const s = await mount();
+  const tz = s.$("#set-site_timezone");
+  assert.equal(tz.value, "", "no row is UTC for readers");
+  assert.deepEqual([...tz.options].map((o) => o.value), ["", "America/New_York", "Asia/Ho_Chi_Minh", "UTC"]);
+  assert.equal(s.save().disabled, true);
+  s.type("site_timezone", "Asia/Ho_Chi_Minh");
+  assert.equal(s.save().disabled, false);
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/site_timezone", body: { value: "Asia/Ho_Chi_Minh" } }]);
+});
+
+test("the time zone: choosing Not set deletes the row", async () => {
+  const s = await mount({ settings: { ...STORED, site_timezone: "Asia/Ho_Chi_Minh" } });
+  assert.equal(s.$("#set-site_timezone").value, "Asia/Ho_Chi_Minh");
+  s.type("site_timezone", "");
+  await s.submit();
+  assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/settings/site_timezone", body: undefined }]);
+});
+
+test("the time zone: while none is stored the page names the browser's zone and offers it, never sets it", async () => {
+  const s = await mount();
+  const here = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const note = s.$("#set-site_timezone").closest(".field").querySelector("p.hint");
+  assert.ok(note.textContent.includes(here), note.textContent);
+  assert.equal(note.hidden, false);
+  assert.equal(s.$("#set-site_timezone").value, "", "nothing is chosen for the owner");
+  assert.deepEqual(s.writes(), []);
+  note.querySelector("button").click();
+  assert.equal(s.$("#set-site_timezone").value, here);
+  assert.equal(s.save().disabled, false, "a click fills the field; Save is still the owner's");
+  assert.deepEqual(s.writes(), []);
+  assert.equal(note.hidden, true);
+});
+
+test("the time zone: a stored zone shows no note", async () => {
+  const s = await mount({ settings: { ...STORED, site_timezone: "UTC" } });
+  assert.equal(s.$("#set-site_timezone").closest(".field").querySelector("p.hint").hidden, true);
 });

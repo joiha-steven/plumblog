@@ -3,6 +3,7 @@
 //! `/<lang>/<slug>`, and the feed, sitemap and `Reps` listing, which list each group once.
 
 use plumblog_model::PostId;
+use plumblog_model::zone::Zone;
 
 use super::kit::{Check, Got, eq, ok, post, save, user};
 use crate::{PostKind, PostStatus, ReaderFilter, SavePost, Store};
@@ -247,19 +248,22 @@ pub async fn reader_archive_neighbours_related_reps<S: Store>(db: &S) -> Check {
 
     eq!(
         "years: a translation's year is not one",
-        ok("reader_years_reps", db.reader_years_reps("en").await)?,
+        ok(
+            "reader_years_reps",
+            db.reader_years_reps("en", Zone::UTC).await
+        )?,
         vec![2010, 2003, 2001]
     )?;
     eq!(
         "years: every row counts without it",
-        ok("reader_years", db.reader_years().await)?,
+        ok("reader_years", db.reader_years(Zone::UTC).await)?,
         vec![2010, 2005, 2003, 2001]
     )?;
     eq!(
         "year counts",
         ok(
             "reader_year_counts_reps",
-            db.reader_year_counts_reps("en").await
+            db.reader_year_counts_reps("en", Zone::UTC).await
         )?
         .into_iter()
         .map(|y| (y.year, y.count))
@@ -269,7 +273,7 @@ pub async fn reader_archive_neighbours_related_reps<S: Store>(db: &S) -> Check {
     let year = |y: i32| async move {
         let page = ok(
             "reader_posts YearReps",
-            db.reader_posts(ReaderFilter::YearReps(y, "en"), 0, 10)
+            db.reader_posts(ReaderFilter::YearReps(y, "en", Zone::UTC), 0, 10)
                 .await,
         )?;
         let ids: Vec<PostId> = page.rows.iter().map(|r| r.post.id).collect();

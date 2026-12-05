@@ -413,6 +413,7 @@ pub enum RouteId {
     SettingList,
     SettingPut,
     SettingDelete,
+    TimezoneList,
     SiteIcons,
     SiteIconPut,
     ThemeList,
@@ -1288,6 +1289,16 @@ pub const ROUTES: &[Route] = &[
         200,
         "values",
     ),
+    // The one list of site time zones the admin offers: what `site_timezone` accepts.
+    route(
+        RouteId::TimezoneList,
+        Method::Get,
+        "/api/v1/timezones",
+        Access::Read,
+        &[],
+        200,
+        "timezone_list",
+    ),
     Route {
         session_only_keys: SESSION_ONLY_SETTINGS,
         ..route(
@@ -1521,6 +1532,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::SettingList => Some("setting_list"),
         RouteId::SettingPut => Some("setting_put"),
         RouteId::SettingDelete => Some("setting_delete"),
+        RouteId::TimezoneList => Some("timezone_list"),
         RouteId::SiteIcons => Some("site_icons"),
         RouteId::ThemeList => Some("theme_list"),
         RouteId::ThemeDeclarations => Some("theme_declarations"),

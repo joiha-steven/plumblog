@@ -25,7 +25,10 @@ cd "$(dirname "$0")/.."
 # Raised to 23808 by the admin shell polish (2026-12-03): local 23536, +429 over main: the page
 # swap that keeps the old page until the new one has its data (shell.ts `reveal`), and
 # the View blog link with its icon and two core keys. The mark moved to CSS to pay for part of it.
-SHELL_JS_BUDGET=23808
+# Raised to 24064 by the site time zone (2026-12-05): local 23974, +166 over the old budget: the post
+# list shows its dates in the site's zone (zone.ts: the state and one settings read, with the editor's
+# clock code kept out of the shell in zone-clock.ts).
+SHELL_JS_BUDGET=24064
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so

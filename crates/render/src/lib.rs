@@ -23,6 +23,7 @@ pub use data::{
 };
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::Plugin;
+pub use plumblog_model::zone::Zone;
 pub use pushed::{PushedTheme, THEME_API};
 pub use theme::{PluginMeta, Report, Theme, ThemeError, ThemeFiles, is_rtl};
 

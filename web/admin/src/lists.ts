@@ -11,6 +11,7 @@ import { lang, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
 import { empty, failed, limitText, loadingRows, toast } from "./ui";
+import { loadSiteZone, siteZone } from "./zone";
 
 export const FILTERS = ["all", "draft", "scheduled", "published", "trashed"] as const;
 export type Filter = (typeof FILTERS)[number];
@@ -65,7 +66,7 @@ const lower = (s: PostStatus): string =>
   t(`admin.list.lc.${s}`);
 
 const date = (ms: number, time = false): string =>
-  new Intl.DateTimeFormat(lang(), time ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" }).format(ms);
+  new Intl.DateTimeFormat(lang(), { dateStyle: "medium", ...(time && { timeStyle: "short" as const }), timeZone: siteZone() }).format(ms);
 
 /** "5 minutes ago" in the page language; a month or more ago reads as the date. */
 export function ago(ms: number, now = Date.now()): string {
@@ -275,11 +276,15 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   // Too late for the first rows: drawn when it comes.
   let late = false;
   void read.then((kids) => late && strip.replaceChildren(...kids));
+  // Dates read in the site's zone: the first rows wait for it (no longer than the strip does).
+  const zoneRead = loadSiteZone(api);
   const hold = (): Promise<void> =>
-    Promise.race([read, new Promise<null>((r) => setTimeout(r, LOCAL_WAIT_MS, null))]).then((kids) => {
-      if (kids) strip.replaceChildren(...kids);
-      else late = true;
-    });
+    Promise.race([zoneRead, new Promise<void>((r) => setTimeout(r, LOCAL_WAIT_MS))])
+      .then(() => Promise.race([read, new Promise<null>((r) => setTimeout(r, LOCAL_WAIT_MS, null))]))
+      .then((kids) => {
+        if (kids) strip.replaceChildren(...kids);
+        else late = true;
+      });
   const body = h("div");
   const buttons = new Map<Filter, HTMLButtonElement>();
   const nums = new Map<Filter, HTMLElement>();
