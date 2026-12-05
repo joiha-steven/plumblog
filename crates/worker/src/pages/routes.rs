@@ -309,6 +309,17 @@ fn segments(parts: &[&str]) -> Route {
     }
 }
 
+/// The names the router answers itself at `/<lang>/<name>` (the language's archive, tag and
+/// series indexes and search), so a post saved with one of them as slug is not readable at
+/// `/<lang>/<slug>`. Every other word there is a post (pinned by a test against [`route`]).
+const LANG_OWNED: [&str; 4] = ["archive", "tag", "series", "search"];
+
+/// Whether `/<lang>/<slug>` is answered by the router rather than by a post.
+#[must_use]
+pub fn is_lang_owned(slug: &str) -> bool {
+    LANG_OWNED.contains(&slug)
+}
+
 /// The language (`None`: the default) and slug of `/<slug>/comments` or
 /// `/<lang>/<slug>/comments`, where a post's comment form posts (POST only; GET there is a
 /// 404 like any unknown path).

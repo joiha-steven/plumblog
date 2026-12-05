@@ -330,6 +330,60 @@ fn a_legacy_translation_with_a_router_owned_slug_is_not_advertised() {
     assert!(!page.contains("/vi/archive"), "{page}");
 }
 
+/// `/<lang>/<word>` is a post unless the router answers it: `is_lang_owned` says which, for
+/// every reserved word, from the router itself.
+#[test]
+fn the_language_owned_words_are_the_ones_the_router_answers_under_a_prefix() {
+    use super::routes::{RESERVED, Route, is_lang_owned, parse};
+    for word in RESERVED {
+        let post = matches!(parse(&format!("/vi/{word}")), Route::Post { .. });
+        assert_eq!(post, !is_lang_owned(word), "/vi/{word}");
+    }
+}
+
+/// A translation whose slug is a reserved word the router does not take under a prefix
+/// (`media`) is read at `/vi/media`, so it is advertised: in the sitemap and the hreflang.
+#[test]
+fn a_translation_at_a_reserved_word_the_router_leaves_alone_is_advertised() {
+    let f = site(true);
+    let m5 = run(f.db.find_post("en", "m5")).unwrap().unwrap().id;
+    f.post("vi", "media", 1520, Some(m5), PostKind::Post);
+    let db = f.db;
+    assert_eq!(get(&db, "/vi/media").0, 200);
+    assert!(
+        get(&db, "/sitemap.xml")
+            .1
+            .contains("https://blog.test/vi/media")
+    );
+    assert!(
+        get(&db, "/m5")
+            .1
+            .contains("hreflang=\"vi\" href=\"https://blog.test/vi/media\"")
+    );
+}
+
+/// The group's versions are read whatever `site_languages` lists: with none, or only the main
+/// language, a translation is still linked both ways.
+#[test]
+fn translations_are_linked_whatever_site_languages_lists() {
+    for languages in ["[]", "[\"en\"]"] {
+        let db = site(true).db;
+        run(db.put_setting("site_languages", languages, 2)).unwrap();
+        let rep = get(&db, "/m1").1;
+        assert!(
+            rep.contains("hreflang=\"vi\" href=\"https://blog.test/vi/m1-vi\""),
+            "{languages}: {rep}"
+        );
+        let tr = get(&db, "/vi/m1-vi");
+        assert_eq!(tr.0, 200, "{languages}");
+        assert!(
+            tr.1.contains("hreflang=\"en\" href=\"https://blog.test/m1\""),
+            "{languages}: {}",
+            tr.1
+        );
+    }
+}
+
 #[test]
 fn lists_link_the_plain_url_and_carry_no_language_mark() {
     let db = site(true).db;
