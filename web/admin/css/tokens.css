@@ -124,7 +124,7 @@
     --type-field-mono: var(--fw-regular) var(--fs-16)/var(--lh-snug) var(--mono); }
 }
 @media (max-width: 599px) {
-  :root { --gutter: var(--sp-16); --stack: var(--sp-16); --toast-y: calc(var(--bar-h) + var(--bar-gap) * 2); }
+  :root { --gutter: var(--sp-16); --head-h: 52px; --stack: var(--sp-16); --toast-y: calc(var(--bar-h) + var(--bar-gap) * 2); }
 }
 /* Very narrow phones: the bottom bar sits closer to the edges so five items keep room. */
 @media (max-width: 359px) { :root { --bar-gap: var(--sp-8); } }

@@ -7,6 +7,7 @@ import { type ToastOptions, liveRegion } from "./ui";
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let announce: ReturnType<typeof setTimeout> | undefined;
+let lastReach: ((e: KeyboardEvent) => void) | undefined;
 
 /** A popover: Tab past its last control (or Shift+Tab before its first) closes it and puts the keyboard back on its button, rather than dropping it into the page behind. */
 export function popTab(e: KeyboardEvent, el: HTMLElement, close: () => void): void {
@@ -30,14 +31,33 @@ export function popFocusOut(el: HTMLElement, anchor: HTMLElement, current: () =>
 export function toast(text: string, a?: number | ToastOptions, link?: { text: string; href: string }): void {
   const o: ToastOptions = typeof a === "object" ? a : { ...(a !== undefined && { ms: a }), ...(link && { link }) };
   const ms = o.ms ?? 2600;
+  // What a screen reader hears: with a button, it says so and how to reach it.
+  const said = o.action ? t("admin.state.toast_action", { text, action: o.action.label }) : text;
   const sticky = o.link !== undefined || o.action !== undefined;
   document.querySelector(".toast")?.remove();
   clearTimeout(toastTimer);
+  if (lastReach) document.removeEventListener("keydown", lastReach, true);
   const el = h("div", { class: "toast" }, text);
+  // Where the keyboard was before the toast took it: closing the toast from inside gives it back.
+  let back: HTMLElement | null = null;
   const close = (): void => {
     clearTimeout(toastTimer);
+    document.removeEventListener("keydown", reach, true);
+    const held = el.contains(document.activeElement);
     el.remove();
+    if (held && back?.isConnected) back.focus();
   };
+  // The keyboard path to a toast's button without Tabbing through the page: Alt+Shift+T (the physical T key).
+  const reach = (e: KeyboardEvent): void => {
+    if (e.altKey && e.shiftKey && e.code === "KeyT") {
+      e.preventDefault();
+      el.querySelector<HTMLElement>(".toast-act, a, .toast-x")?.focus();
+    }
+  };
+  if (sticky) {
+    lastReach = reach;
+    document.addEventListener("keydown", reach, true);
+  }
   if (o.link) el.append(h("a", { href: o.link.href, target: "_blank", rel: "noopener" }, o.link.text));
   const act = o.action;
   if (act) el.append(h("button", { type: "button", class: "toast-act", onclick: () => (close(), act.run()) }, act.label));
@@ -52,7 +72,10 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
   // Held while the pointer is on it or the keyboard is inside it.
   el.addEventListener("pointerenter", () => clearTimeout(toastTimer));
   el.addEventListener("pointerleave", () => !el.contains(document.activeElement) && arm());
-  el.addEventListener("focusin", () => clearTimeout(toastTimer));
+  el.addEventListener("focusin", (e) => {
+    clearTimeout(toastTimer);
+    if (e.relatedTarget instanceof HTMLElement && !el.contains(e.relatedTarget)) back = e.relatedTarget;
+  });
   el.addEventListener("focusout", (e) => !(e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) && arm());
   // A toast rises above a showing tray by --tray-h, which the tray's ResizeObserver sets only after layout: a tray that
   // grew (or appeared) in this same task would place the toast one frame low, then jump it. Measured now, it lands once.
@@ -64,6 +87,6 @@ export function toast(text: string, a?: number | ToastOptions, link?: { text: st
   const live = liveRegion();
   live.textContent = "";
   clearTimeout(announce);
-  announce = setTimeout(() => (live.textContent = text), 50);
+  announce = setTimeout(() => (live.textContent = said), 50);
 }
 

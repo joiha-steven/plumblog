@@ -436,10 +436,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .rows.inset { margin-inline: calc(-1 * var(--gutter)); }
 }
 /* Line items: settings lists (devices, keys, users, plugins) and small key/value rows. */
-/* Rows are told apart by space and a hover surface, never by a full-width rule (docs/ARCHITECTURE.md, Space): the surface reaches past the text by --sp-12 so the text stays on the content edge. */
-.item, .plug { display: flex; align-items: center; gap: var(--sp-12); min-height: var(--row-h); padding: var(--sp-8) var(--sp-12); border-radius: var(--r-12); margin-inline: calc(-1 * var(--sp-12)); transition: background-color var(--dur-1) var(--ease); flex-wrap: wrap; }
-.item + .item, .plug + .plug { margin-top: var(--sp-4); }
-.item:hover, .plug:hover { background-color: rgb(var(--tint) / var(--a-hover)); }
+.item, .plug { display: flex; align-items: center; gap: var(--sp-12); min-height: var(--row-h); padding: var(--sp-8) 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.item:first-child, .plug:first-child { border-top: 0; }
 .item .grow, .plug .grow, .tr .grow { flex: 1; min-width: 0; }
 .item .t, .plug .t { font: var(--type-item); }
 .item .s, .plug .s, .tr .s { font: var(--type-meta); color: var(--faint); }
@@ -541,7 +539,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .pop.pop-pots { min-width: 0; padding: var(--sp-4) var(--sp-12); }
 /* Every tag: a fixed width (long names end in an ellipsis) and its own scroll. */
 /* Overlays move in but never fade: a half-transparent panel over text cannot be read. */
-@keyframes rise { from { opacity: 0; transform: translateY(var(--sp-4)); } }
+@keyframes rise { from { transform: translateY(var(--sp-4)); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide { from { transform: translateX(var(--sp-16)); } }
 /* The same question in the page (Settings > Language): a panel in place of the Save row, not over the form. */

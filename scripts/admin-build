@@ -25,7 +25,7 @@ cd "$(dirname "$0")/.."
 # Raised to 23808 by the admin shell polish (2026-12-03): local 23536, +429 over main: the page
 # swap that keeps the old page until the new one has its data (shell.ts `reveal`), and
 # the View blog link with its icon and two core keys. The mark moved to CSS to pay for part of it.
-# Raised to 24320 by the admin a11y pass (2026-12-03): local 24275, +467 over main. The toast
+# Raised to 24320 by the admin a11y pass (2026-12-03): local 24317, +509 over main. The toast
 # (hold on hover and focus, close and action buttons) and the popover's Tab and focus-out handling
 # live in their own chunk (ui-extra.ts, 938 B), fetched once the first screen has painted; what stays
 # is the one polite live region, the skip link, the tab title per screen (core keys), the last known

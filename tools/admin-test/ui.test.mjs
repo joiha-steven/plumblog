@@ -131,14 +131,15 @@ function menu(keepFocus = false) {
 }
 const tab = (shiftKey = false) => document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }));
 
-test("popover: focus moving out closes it and returns to its button", () => {
+test("popover: focus moving out closes it and stays where it went (a dialog a menu item opened keeps its focus)", () => {
   fresh();
   const { outside, anchor, a, pop } = menu();
   assert.ok(pop.isConnected);
+  outside.focus();
   a.dispatchEvent(new win.FocusEvent("focusout", { bubbles: true, relatedTarget: outside }));
   assert.ok(!pop.isConnected);
   assert.equal(anchor.getAttribute("aria-expanded"), "false");
-  assert.equal(document.activeElement, anchor);
+  assert.ok(document.activeElement === outside, "focus was not pulled back to the menu button");
 });
 
 test("popover: Tab past its last control (or Shift+Tab before its first) closes it and refocuses its button", () => {
@@ -288,4 +289,33 @@ test("toast and popover after the chunk is loaded need no network", async () => 
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("toast with a button: the live region says how to reach it, Alt+Shift+T focuses it, closing returns focus", async () => {
+  fresh();
+  const before = document.createElement("button");
+  document.body.append(before);
+  before.focus();
+  m.toast("Deleted", { ms: 30, action: { label: "Undo", run: () => {} } });
+  await sleep(80);
+  assert.match(document.getElementById("live").textContent, /^Deleted Undo: press Alt\+Shift\+T/);
+  document.dispatchEvent(new window.KeyboardEvent("keydown", { altKey: true, shiftKey: true, code: "KeyT", bubbles: true, cancelable: true }));
+  assert.equal(document.activeElement.textContent, "Undo", "the shortcut lands on the button");
+  document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(toastEl(), null);
+  assert.equal(document.activeElement, before, "focus goes back to where it was");
+});
+
+test("the remembered role is forgotten on sign-out and when the sign-in page loads", () => {
+  fresh();
+  m.rememberRole("owner");
+  assert.equal(m.knownRole(), "owner");
+  m.rememberRole(null);
+  assert.equal(m.knownRole(), undefined, "the next person at this browser sees no one's nav");
+});
+
+test("main.ts uses the remembered role only after the account check failed, and forgets it on sign-in screens", () => {
+  const main = readFileSync(new URL("web/admin/src/main.ts", root), "utf8");
+  assert.match(main, /me && !me\.ok \? knownRole\(\) : undefined/, "not while the check is loading");
+  assert.match(main, /async function signedOut[^{]*\{\s*rememberRole\(null\);/);
 });

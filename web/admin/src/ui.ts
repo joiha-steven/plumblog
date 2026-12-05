@@ -33,7 +33,7 @@ export function errorHint(e: ApiError): string {
   const limit = limitText(e);
   if (limit !== undefined) return limit;
   // The reader gets plain words; the code stays findable in the console.
-  console.error(`admin: the blog answered with an error: ${e.code} (${e.status})`);
+  console.error("admin: api error", e.code, e.status);
   return t("admin.state.error_hint");
 }
 
@@ -215,7 +215,8 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
   el.style.top = `${Math.max(edge, y)}px`;
   anchor.setAttribute("aria-expanded", "true");
   pop = { el, anchor, onClose: o.onClose };
-  extra?.popFocusOut(el, anchor, () => pop?.el === el, closePop);
+  // Focus went on to something else on purpose (a menu item opened a dialog): it stays there.
+  extra?.popFocusOut(el, anchor, () => pop?.el === el, () => closePop(false));
   setTimeout(() => document.addEventListener("pointerdown", outside, true));
   document.addEventListener("keydown", onKey, true);
   if (!o.keepFocus) el.querySelector<HTMLElement>("input, button, a")?.focus();

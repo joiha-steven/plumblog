@@ -19,21 +19,16 @@ import { closePop, liveRegion, openPop } from "./ui";
  */
 const ROLE_KEY = "plumblog.admin.role";
 
-/** Remembered (a role name, nothing secret) so a failed account check can still draw the nav that role has. */
-export function rememberRole(role: Role): void {
+/**
+ * Remembered (a role name, nothing secret) so a failed account check can still draw the nav that role has;
+ * `null` forgets it, on sign-out and whenever the sign-in page loads: the next person at this browser must never see this one's nav.
+ */
+export function rememberRole(role: Role | null): void {
   try {
-    localStorage.setItem(ROLE_KEY, role);
+    if (role) localStorage.setItem(ROLE_KEY, role);
+    else localStorage.removeItem(ROLE_KEY);
   } catch {
     // Storage blocked: the minimal nav is shown when the check fails.
-  }
-}
-
-/** Dropped on sign-out and whenever the sign-in page loads: the next person at this browser must never see this one's nav. */
-export function forgetRole(): void {
-  try {
-    localStorage.removeItem(ROLE_KEY);
-  } catch {
-    // Storage blocked: nothing was kept.
   }
 }
 
