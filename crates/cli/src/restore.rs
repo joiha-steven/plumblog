@@ -444,8 +444,8 @@ pub const RESET_COMMAND: &str = "blog restore --reset-credentials --yes";
 /// What a restore makes unusable, per table: the backup holds every credential as it was
 /// then, so one revoked or ended since (a token, a session, an invite, a code) would work
 /// again. Tokens are revoked, not deleted, so the owner still sees them. Passwords, passkeys
-/// and users stay: changing them would lock the owner out. `login_failures` stays too: it is
-/// the rate limiter, and emptying it would only help someone guessing.
+/// and users stay: changing them would lock the owner out. A backup holds no `login_failures`
+/// (the dump leaves the limiter out), so a restore starts it empty; one an old backup holds stays.
 const CREDENTIAL_RESET: &[(&str, &str)] = &[
     ("sessions", "DELETE FROM sessions"),
     (
