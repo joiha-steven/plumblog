@@ -13,13 +13,18 @@ and one rule of 2026-12-01-multilang-switch changes.
   at `/<slug>` (once #354 lands it is at `/<lang>/<slug>`): trashing or unpublishing its
   group's main makes it the group's post at `/<slug>`, nothing checks at that moment, and a
   post would be unreachable with no error. Checking every live post is order-independent and
-  needs no holder rule, so the query is also cheaper. The cost: the same slug in two groups'
+  needs no holder rule, so the query is also cheaper. The switch to off uses the same rule
+  (`SLUG_CLASHES`: every live post once, any two of different groups with one slug), not the
+  group-representative rule it had: a version takes its group's place when the others are taken
+  down, and nothing checks then. Restoring from the trash to a live status is checked like a
+  save. The cost: the same slug in two groups'
   languages is refused while off (by_lang allows it). The same group's versions never clash.
   A new post going live at a router-owned slug (`tag`, `series`, ...) is 400 on `slug`
   whatever its language, as an update already was. Turning `multilang` off (or changing
   `site_lang` while off) is refused, 409 `settings.multilang_slug_clash` with the `post_id`,
-  while a live post or page outside the main language has such a slug: by_lang allows it at
-  `/<lang>/tag`, off would serve it where the router answers first.
+  while a live post or page, in any language (the main language may have changed unchecked
+  while by_lang), has such a slug: by_lang allows it at `/<lang>/tag`, off would serve it where
+  the router answers first.
 - **A 409 names the post in the way.** `store.conflict` at `slug` (another post has that
   `/<lang>/<slug>`) and at `lang` (the group already has a version in that language) both carry
   `post_id`.

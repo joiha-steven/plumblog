@@ -135,10 +135,10 @@ const fn goes_live(s: PostStatus) -> bool {
     matches!(s, PostStatus::Published | PostStatus::Scheduled)
 }
 
-/// While off every listed post or page is served at `/<slug>`: refuses a save that would make
-/// `probe` its group's listed post at a slug another listed one already has (409
-/// `store.conflict` at `slug`, with that post's id as `post_id`). 1 query, bounded by the
-/// site's languages (`d1::lang_budget::POST_SLUG_CLASH`).
+/// While off a slug is one address for the whole site: refuses a live save of `probe` at a slug
+/// another group's live post or page has, in any language (409 `store.conflict` at `slug`, with
+/// that post's id as `post_id`). 1 query, bounded by the site's languages
+/// (`d1::lang_budget::POST_SLUG_CLASH`).
 async fn refuse_slug_clash(ctx: &Ctx, probe: SlugProbe<'_>) -> Result<()> {
     let (other, read) = ctx.store.post_slug_clash(probe).await?;
     let Some(other) = other else {
@@ -1310,12 +1310,32 @@ async fn owned_or_any(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Post> {
     Ok(post)
 }
 
+/// While off, restoring a post to a live status (published or scheduled) is a save like going
+/// live: the same router-owned (400) and clash (409) refusals, the post staying in the trash.
+async fn check_restore(ctx: &Ctx, post: &Post) -> Result<()> {
+    let after = post.trashed_from.unwrap_or(PostStatus::Draft);
+    if !goes_live(after) || !lang_rule(ctx).await?.off {
+        return Ok(());
+    }
+    not_router_owned(&post.slug)?;
+    let probe = SlugProbe {
+        id: post.id.0,
+        group: post.translation_group.0,
+        kind: post.kind.as_str(),
+        slug: &post.slug,
+    };
+    refuse_slug_clash(ctx, probe).await
+}
+
 /// Reads and tries of a trash or restore racing other writes to the same post.
 const MOVE_TRIES: u32 = 3;
 
 /// `POST /api/v1/posts/<id>/trash` and `.../restore`: the post afterwards.
 pub async fn trash(ctx: &Ctx, p: &Principal, input: &Input, to_trash: bool) -> Result<Reply> {
     let mut post = owned_or_any(ctx, p, input).await?;
+    if !to_trash {
+        check_restore(ctx, &post).await?;
+    }
     // The move is made from the version read, with the event built from it; a post changed
     // in between is read again (it may have been published or unpublished meanwhile).
     for attempt in 1..=MOVE_TRIES {

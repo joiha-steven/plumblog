@@ -98,8 +98,10 @@ same rules for the admin, API tokens and MCP (one dispatch); by_lang keeps its r
   `input.invalid` at `slug`, since off serves it at `/<slug>` (by_lang refuses those in the main
   language only, and a new post while off is in the main language). Any live post, not only its
   group's holder: a sibling taken down later would make it the holder.
-- Not refused: unpublishing, trashing or restoring, which can make another post of the group
-  the listed one (taking content down must always work); two saves racing to the same slug
+- Restoring from the trash to a live status (published or scheduled) is a save like going live:
+  the same router-owned (400) and clash (409) refusals, the post staying in the trash
+  (2026-12-05-admin-translations-api).
+- Not refused: unpublishing or trashing (taking content down must always work); two saves racing to the same slug
   (no index can hold a derived rule; the check reads, then the save writes, so two concurrent publishes can both pass: issue #304). Both surface as a clash when `multilang` is turned off
   again or `site_lang` changes; until then one of them is unreachable at `/<slug>`.
 - `blog restore` writes D1 rows directly, not through the API: restored data is never refused.

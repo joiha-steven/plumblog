@@ -391,8 +391,8 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         .filter(|(k, _)| k != api::WRITE_DAILY_ROWS_SETTING)
         .cloned()
         .collect();
-    if let Some((main, from_posts)) = slug_check(&langs, key, value) {
-        read += refuse_slugs_off_cannot_serve(ctx, &main, from_posts).await?;
+    if slug_check(&langs, key, value).is_some() {
+        read += refuse_slugs_off_cannot_serve(ctx).await?;
     }
     let ch = change(&langs, key, value);
     if ch.added.is_empty() && ch.removed.is_empty() {
@@ -615,24 +615,19 @@ pub fn slug_check(
         .then_some((after.lang, true))
 }
 
-/// Off serves every listed post at `/<slug>`, one per group, the one in the main language
-/// (`lang`) else its original: refuses the save while two of them share a slug, naming the
+/// Off serves a post at `/<slug>` as soon as the others of its group are taken down: refuses
+/// the save while two live posts of different groups share a slug, in any language, naming the
 /// pairs and the posts in them. The rows read.
-async fn refuse_slug_clashes(ctx: &Ctx, lang: &str, from_posts: bool) -> Result<u64> {
-    let (pairs, read) = ctx.store.slug_clashes(lang, from_posts).await?;
+async fn refuse_slug_clashes(ctx: &Ctx) -> Result<u64> {
+    let (pairs, read) = ctx.store.slug_clashes().await?;
     if pairs.is_empty() {
         return Ok(read);
     }
     // One more read, by primary key, of at most twice `MAX_CLASHES` posts.
     let (posts, read2) = ctx.store.clash_posts(&pairs).await?;
     let read = read + read2;
-    let what = if from_posts {
-        "site_lang while off"
-    } else {
-        "multilang off"
-    };
     worker::console_log!(
-        "[{}] {what} refused {}: {} pairs listed in {lang} share a slug {pairs:?} rows_read={read}",
+        "[{}] multilang off refused {}: {} pairs of live posts share a slug {pairs:?} rows_read={read}",
         ctx.request_id.as_str(),
         ErrorCode::MultilangSlugClash.as_str(),
         pairs.len()
@@ -640,7 +635,7 @@ async fn refuse_slug_clashes(ctx: &Ctx, lang: &str, from_posts: bool) -> Result<
     Err(Error::new(
         ErrorCode::MultilangSlugClash,
         format!(
-            "{what}: {} pairs of posts listed in {lang} share a slug (first {:?})",
+            "multilang off: {} pairs of live posts share a slug (first {:?})",
             pairs.len(),
             pairs[0]
         ),
@@ -651,22 +646,22 @@ async fn refuse_slug_clashes(ctx: &Ctx, lang: &str, from_posts: bool) -> Result<
 
 /// [`refuse_slug_clashes`] and [`refuse_reserved_slugs`]: what turning off, or a new main
 /// language while off, may not leave behind. The rows read.
-async fn refuse_slugs_off_cannot_serve(ctx: &Ctx, main: &str, from_posts: bool) -> Result<u64> {
-    let read = refuse_slug_clashes(ctx, main, from_posts).await?;
-    Ok(read + refuse_reserved_slugs(ctx, main).await?)
+async fn refuse_slugs_off_cannot_serve(ctx: &Ctx) -> Result<u64> {
+    let read = refuse_slug_clashes(ctx).await?;
+    Ok(read + refuse_reserved_slugs(ctx).await?)
 }
 
-/// Turning off, or a new main language while off: refuses while a live post or page outside
-/// `main` has a slug the router owns (`RESERVED`), which off would serve at `/<slug>` where the
+/// Turning off, or a new main language while off: refuses while a live post or page has a slug
+/// the router owns (`RESERVED`), which off would serve at `/<slug>` where the
 /// router answers first. 409 `settings.multilang_slug_clash` with that post's `post_id`. The
 /// rows read.
-async fn refuse_reserved_slugs(ctx: &Ctx, main: &str) -> Result<u64> {
-    let (found, read) = ctx.store.reserved_slug_post(main, RESERVED).await?;
+async fn refuse_reserved_slugs(ctx: &Ctx) -> Result<u64> {
+    let (found, read) = ctx.store.reserved_slug_post(RESERVED).await?;
     let Some(id) = found else {
         return Ok(read);
     };
     worker::console_log!(
-        "[{}] multilang off refused {}: post {id} outside {main} has a router-owned slug rows_read={read}",
+        "[{}] multilang off refused {}: post {id} has a router-owned slug rows_read={read}",
         ctx.request_id.as_str(),
         ErrorCode::MultilangSlugClash.as_str()
     );

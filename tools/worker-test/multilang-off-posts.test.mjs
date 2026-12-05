@@ -121,6 +121,27 @@ describe("multilang off", () => {
     refusedSlug(await update(r.json.id, { status: "published" }), de.json.id);
   });
 
+  test("restoring a post to a live status is a save: refused at a taken or router-owned slug, the post staying in the trash", async () => {
+    const a = await create({ slug: "rs", status: "published" });
+    assert.equal(a.status, 201, a.raw);
+    assert.equal((await api("POST", `/posts/${a.json.id}/trash`)).status, 200);
+    const b = await create({ slug: "rs", lang: "vi", status: "published" });
+    assert.equal(b.status, 201, b.raw);
+    refusedSlug(await api("POST", `/posts/${a.json.id}/restore`), b.json.id);
+    assert.equal(w.query(`SELECT status FROM posts WHERE id = ${a.json.id}`)[0].status, "trashed");
+    // A router-owned slug (a post saved while by_lang, trashed since).
+    w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, trashed_from, author_id, title, markdown, html, created_at, updated_at)
+      VALUES (9500, 'post', 9500, 'nl', 'tag', 'trashed', 'published', 1, 'Tag', 'x', '<p>x</p>', ${T}, ${T})`);
+    let r = await api("POST", "/posts/9500/restore");
+    assert.equal(r.status, 400, r.raw);
+    assert.deepEqual(r.json, { error: "input.invalid", field: "slug" });
+    // Once the other is out of the way, the restore works; a draft restores anywhere.
+    assert.equal((await api("POST", `/posts/${b.json.id}/trash`)).status, 200);
+    r = await api("POST", `/posts/${a.json.id}/restore`);
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.json.status, "published");
+  });
+
   test("a new post going live at a router-owned slug is 400, whatever its language", async () => {
     const bad = { error: "input.invalid", field: "slug" };
     for (const body of [
