@@ -14,7 +14,7 @@ plumblog is a blog that runs on your own Cloudflare account, on the free plan. T
 
 **Live demo:** https://demo-plumblog.stevensdesk.com. It's a made-up workshop blog in English, with some posts in Japanese, Vietnamese, Portuguese and Chinese.
 
-<img src="docs/images/reader-home.webp" alt="The demo's front page, with language labels on a translated post" width="49%"> <img src="docs/images/admin-posts.webp" alt="The demo's post list in the admin, each post with its languages" width="49%">
+<img src="docs/images/reader-home.webp" alt="The demo's front page, with language labels on a translated post" width="49%"> <img src="docs/images/admin-posts.webp" alt="The admin's post list with the demo's posts, each with its languages" width="49%">
 
 It's an alpha. The demo runs on it, but you'll hit rough edges, so keep backups.
 
@@ -31,7 +31,7 @@ It's an alpha. The demo runs on it, but you'll hit rough edges, so keep backups.
 | **not yet** | Ready-made downloads: until 0.1.0 is published you build from source, below |
 | **not yet** | A second bundled theme, or a one-click installer (you need a terminal) |
 
-On the free plan, one user can write about 25,000 database rows a day (saving a post takes about 40) and upload about 2 GB. That's plenty for a personal blog, but a big import will take a few days. Details: [guides/site.md](guides/site.md#settings) and issue [#197](https://github.com/joiha-steven/plumblog/issues/197).
+To stay inside the free plan, API tokens and other writers can save about 25,000 database rows a day (one post save is about 40), so a big import takes a few days. Your own signed-in session has no daily cap, uploads stop at about 2 GB a day for the whole site, and you can change both limits in Settings. Details: [guides/site.md](guides/site.md#settings) and issue [#197](https://github.com/joiha-steven/plumblog/issues/197).
 
 ## Install
 
