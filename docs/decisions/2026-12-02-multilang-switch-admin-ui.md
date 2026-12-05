@@ -17,8 +17,8 @@ Settings > General > Language (`web/admin/src/settings.ts`), in the same Save as
   that is not stored. 429 `settings.languages_over_save` on a flip says only that the site is too big
   to switch in one save and where to ask; the numbers are in the system log.
 - Editor: a new post's language is `site_lang`, read by one `GET /api/v1/settings` beside `me`
-  (the frame waits for it with the font, at most 1.5 s; else the admin's language). The admin has
-  no per-post language or translation UI, so there is nothing to hide while off. A 409
+  (the frame waits for it with the font, at most 1.5 s; else the admin's language). The per-post
+  language and translation UI came later (`2026-12-05-admin-language-and-translations-ui`). A 409
   `store.conflict` at `slug` links to the post that has the address (`post_id`), in the publish panel,
   its toast and an autosave's toast.
 - Publish panel: while off the address shown (slug prefix, publish confirmation, View post) is

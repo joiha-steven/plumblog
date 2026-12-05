@@ -32,6 +32,7 @@ import type { Api, ApiError, Result } from "../api/client";
 import type { Post, PostCreateInput, RenderWarning } from "../api/model.gen";
 import { h } from "../dom";
 import { lang, t } from "../i18n";
+import { pending } from "./new-lang";
 import { editHref } from "../router";
 import { limitText, toast } from "../ui";
 import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft, wasMoved } from "./drafts";
@@ -296,9 +297,9 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
       const tries: (number | string)[] = Array.from({ length: SLUG_TRIES }, (_, i) => i + 1);
       for (let i = 0; i < RANDOM_TRIES; i++) tries.push(randomTail());
       for (const n of tries) {
-        // No `lang`: the Worker saves a new post in the site's main language, the only one it
-        // takes while multilang is off (the UI's language may be another).
-        const input: PostCreateInput = { slug: slugify(title, n), title, markdown, client_id, ...createFields(fields) };
+        // `lang` only when the writer chose one: the Worker saves a new post in the blog's own language
+        // otherwise (the UI's language may be another).
+        const input: PostCreateInput = { slug: slugify(title, n), title, markdown, client_id, ...(pending.lang ? { lang: pending.lang } : {}), ...createFields(fields) };
         const r = await createOnce(input);
         // Only a held slug moves on: a refused one (`input.invalid`) is not cured by a suffix.
         if (r.ok || r.error.code !== "store.conflict" || r.error.field !== "slug") return r;

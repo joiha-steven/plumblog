@@ -14,6 +14,8 @@ import type { Post } from "../api/model.gen";
 import { type Child, h } from "../dom";
 import { type IconName, icon } from "../icons";
 import { num, t } from "../i18n";
+import type { SiteInfo } from "../langs";
+import { pending as newLang } from "./new-lang";
 import { HREF, editHref, go } from "../router";
 import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { BLOCKS, type Block, blockName, fold, picker } from "./blocks";
@@ -49,7 +51,7 @@ export interface EditorOptions {
   /** The admin's language: the fallback when the site's own is not known. */
   lang: string;
   /** The site's main language (a new post's language) and whether it has a page per language, read once; undefined when it could not be. */
-  site?: Promise<{ lang: string; multilang: boolean } | undefined> | undefined;
+  site?: Promise<SiteInfo | undefined> | undefined;
   /** The page's CSP nonce (boot data), for CodeMirror's `<style>` element. */
   nonce: string;
   /** The `media.upload` permission: without it the picture popover offers the library only. */
@@ -150,6 +152,7 @@ export async function openDirect(c: Ctx): Promise<void> {
 }
 
 export async function mountEditor(o: EditorOptions): Promise<void> {
+  newLang.lang = undefined;
   const post = o.post;
   // A new post's draft key lives in its URL (?draft=), so a reload finds it again and two new
   // posts, in two tabs, never share one.
@@ -219,9 +222,11 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const learn = (p: Post) => {
     autoExcerpt = p.excerpt_auto ? p.excerpt : "";
     learnNames(p);
+    if (p.lang !== lang) follow(p.lang);
   };
   if (post) learnNames(post);
-  const lang = post?.lang ?? o.lang;
+  // The post's language: it follows a change made in the settings panel (follow below).
+  let lang = post?.lang ?? o.lang;
   const pub = newPub(post);
   // By-language addresses until the site's setting is known (the old behaviour); a new post waited for it already.
   let multi = true;
@@ -251,6 +256,28 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   const saved2 = h("span", {});
   const stLabel = h("span", {}, statusName(pub.status));
   const chip = h("span", { class: `st ${pub.status}` }, statusName(pub.status));
+  // The post's language beside its status, only where it says something (several languages, or not the site's).
+  const langChip = h("span", { class: "lt", lang, title: lang }, lang);
+  let siteInfo: SiteInfo | undefined;
+  const showChip = () => {
+    langChip.hidden = !siteInfo || !(siteInfo.multilang || siteInfo.lang !== lang);
+  };
+  showChip();
+  void o.site?.then((s) => {
+    siteInfo = s;
+    showChip();
+  });
+  /** The post's language changed (the panel, or a save's answer): everything that names it follows. */
+  function follow(l: string): void {
+    lang = l;
+    langChip.textContent = l;
+    langChip.lang = l;
+    langChip.title = l;
+    showChip();
+    titleIn.lang = l;
+    cmHost.lang = l;
+    view?.contentDOM.setAttribute("lang", l);
+  }
   const gear = h("button", { type: "button", class: "ib", "data-panel-btn": "", "aria-pressed": "false", "aria-label": t("admin.editor.pub.settings"), title: t("admin.editor.pub.settings_tip") }, icon("panel"));
   const pubBtn = h("button", { type: "button", class: "btn primary" }, pubLabel(pub));
   const wc = wordCount("wc");
@@ -295,7 +322,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       "header",
       { class: "head ed-top" },
       h("a", { class: "ib flush-start", href: HREF.posts, "aria-label": t("admin.editor.back"), title: t("admin.editor.back") }, icon("back")),
-      h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), chip, wc.el),
+      h("div", { class: "crumb" }, h("span", {}, t("admin.nav.posts")), chip, langChip, wc.el),
       h("div", { class: "ed-mid" }, modes),
       h("div", { class: "ed-actions" }, saved, gear, pubBtn),
     ),
@@ -1562,8 +1589,13 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     body: edBody,
     pub,
     st,
-    lang,
+    get lang() {
+      return lang;
+    },
+    follow,
     multi: () => multi,
+    site: o.site,
+    post,
     ui,
     text,
     fields: () => fields,

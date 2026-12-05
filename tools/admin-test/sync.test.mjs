@@ -19,7 +19,8 @@ const root = new URL("../../", import.meta.url);
 const out = await build({
   stdin: {
     contents: `export * from ${JSON.stringify(new URL("web/admin/src/editor/sync.ts", root).pathname)};
-      export { initI18n } from ${JSON.stringify(new URL("web/admin/src/i18n.ts", root).pathname)};`,
+      export { initI18n } from ${JSON.stringify(new URL("web/admin/src/i18n.ts", root).pathname)};
+      export { pending } from ${JSON.stringify(new URL("web/admin/src/editor/new-lang.ts", root).pathname)};`,
     resolveDir: new URL("web/admin/src/", root).pathname,
     loader: "ts",
   },
@@ -29,7 +30,7 @@ const out = await build({
   logLevel: "silent",
 });
 const { startState } = await import(new URL("web/admin/src/editor/start.ts", root).href);
-const { initI18n, settled, slugify, startSync } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+const { initI18n, pending, settled, slugify, startSync } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 const outClient = await build({ entryPoints: [new URL("web/admin/src/api/client.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
 const client = await import(`data:text/javascript;base64,${Buffer.from(outClient.outputFiles[0].text).toString("base64")}`);
 
@@ -1290,4 +1291,22 @@ test("a create whose draft could not be moved (no stored draft, no note) keeps t
   const creates = s.calls.filter((c) => c[0] === "create");
   assert.equal(new Set(creates.map((c) => c[1].client_id)).size, 1, "every create carries B's id");
   assert.equal(s.posts.size, 1, "one post");
+});
+
+test("a new post whose chosen language the Worker refuses: one create, 'Not saved', a message, the draft kept", async () => {
+  reset();
+  pending.lang = "fr";
+  try {
+    const api = fakeApi({ create: () => ({ ok: false, error: { code: "post.multilang_off", status: 409, field: "lang" } }) });
+    const e = editor(api);
+    await e.save("Hello", "first");
+    await settle();
+    assert.deepEqual(api.calls.map((c) => c[0]), ["create"], "one attempt, no retry loop");
+    assert.equal(api.calls[0][1].lang, "fr", "the chosen language is sent");
+    assert.equal(e.said.at(-1), "admin.editor.not_saved");
+    assert.equal(document.querySelector(".toast")?.textContent, "error.post.multilang_off", "the writer is told why");
+    assert.ok(rows.get(e.st.key), "the draft is still on this device");
+  } finally {
+    pending.lang = undefined;
+  }
 });

@@ -102,7 +102,6 @@ function row(p: PostSummary): HTMLElement {
     { class: "row", href: editHref(p.id) },
     h("div", { class: "row-main" }, h("span", { class: "row-title", lang: p.lang }, p.title || t("admin.posts.untitled")), p.excerpt ? h("span", { class: "row-ex", lang: p.lang }, p.excerpt) : null),
     h("div", { class: "row-meta" }, h("span", {}, h("span", { class: `st ${p.status}` }, statusName(p.status))), h("span", { class: "row-date", ...(s && { "data-at": String(s[0]), "data-time": s[1] ? "1" : "" }) }, s ? date(...s) : t("admin.list.edited", { when: ago(p.updated_at) }))),
-    h("div", { class: "row-lang" }, h("span", { class: "lang" }, p.lang)),
   );
 }
 
@@ -131,7 +130,14 @@ function trashedRow(api: Api, p: PostSummary, gone: (el: HTMLElement) => void): 
           // The client sends the writer to sign in on a 401; nothing else to say then.
           if (r.error.code === "auth.unauthenticated") return;
           console.error(`admin list: restoring post ${p.id} failed: ${r.error.code} (${r.error.status})`);
-          toast(r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.editor.pub.failed")), 6000);
+          const generic = r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.editor.pub.failed"));
+          // A refused address (off mode) has its own words, from the language chunk; retrying would change nothing.
+          if (r.error.field !== "slug") return toast(generic, 6000);
+          // If the chunk or its text cannot load (offline, a redeploy), the generic line still shows.
+          void Promise.all([import("./langs"), loadArea("langs")])
+            .then(([m]) => m.restoreRefusal(r.error))
+            .catch(() => undefined)
+            .then((why) => toast(why?.text ?? generic, 8000, why?.link));
         });
       },
     },
@@ -192,6 +198,8 @@ function pager(
     }
     if (!box.contains(rowsEl)) box.replaceChildren(...lead(), head, rowsEl, tail);
     rowsEl.append(...rows.slice(rowsEl.childElementCount).map((p) => (filter === "trashed" ? trashedRow(api, p, gone) : row(p))));
+    // The language chips come from a chunk of their own, after the rows; each row keeps their room meanwhile.
+    void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.chipRows(rowsEl, rows), (e) => console.error(`admin list: the language chips did not load: ${e}`));
     more.disabled = false;
     more.removeAttribute("aria-busy");
     more.textContent = t("admin.list.more");

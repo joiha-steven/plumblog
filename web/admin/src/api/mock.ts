@@ -265,6 +265,8 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
   if (mode === "offline") return fail("network", 0);
   settings ??= mode === "empty" ? {} : structuredClone(settingsFixture);
   if (params.get("settings") === "off" && settings["multilang"] === "by_lang") settings["multilang"] = "off";
+  // `?blog=many`: eight blog languages, to see the add buttons and the panel with a long list.
+  if (params.get("blog") === "many") settings["site_languages"] = ["vi", "en", "fr", "de", "ja", "pt-br", "zh-hant", "es"];
   // `?settings=zone`: the site has a time zone (none otherwise, as a new site).
   if (params.get("settings") === "zone") settings["site_timezone"] ??= "Asia/Ho_Chi_Minh";
   if (method === "GET" && key === undefined) return { ok: true, value: { settings: structuredClone(settings) } as T };
@@ -522,7 +524,7 @@ export function mockApi(params: URLSearchParams): Api {
   /** A whole post as the server answers it: `tag_names` follow `tags` (none when a tag is unknown here, e.g. `?tags=none`). */
   const full = (p: Post): Post => {
     const names = p.tags.map((id) => tags.find((x) => x.id === id)?.name);
-    return { ...structuredClone(p), tag_names: names.every((n) => n !== undefined) ? names : [] };
+    return { ...structuredClone(p), tag_names: names.every((n) => n !== undefined) ? names : [] } as Post;
   };
   /** `GET /posts/{id}` (shape `post_read`): the post and every version of its group, itself included, by language then id. */
   const read = (p: Post): PostRead => ({
@@ -688,6 +690,11 @@ export function mockApi(params: URLSearchParams): Api {
       // As the server: without `lang` the post is in the site's main language (en here).
       const lang = input.lang ?? "en";
       if (store.some((p) => p.slug === input.slug && p.lang === lang)) return fail("store.conflict", 409, { field: "slug" });
+      const origin = input.translation_of === undefined ? undefined : store.find((p) => p.id === input.translation_of);
+      // One version per language in a group. `?tr=net` fails a translation's create like a dropped connection, `?tr=clash` like a held address.
+      if (origin && store.some((p) => p.translation_group === origin.translation_group && p.lang === lang)) return fail("store.conflict", 409, { field: "lang", post_id: store.find((p) => p.translation_group === origin.translation_group && p.lang === lang)?.id ?? 0 });
+      if (params.get("tr") === "net" && origin) return fail("network", 0);
+      if (params.get("tr") === "clash" && origin) return fail("store.conflict", 409, { field: "slug", post_id: origin.id });
       const now = Date.now();
       const id = Math.max(0, ...store.map((p) => p.id)) + 1;
       const status = input.status ?? "draft";
@@ -695,7 +702,7 @@ export function mockApi(params: URLSearchParams): Api {
       const post: Post = {
         id,
         kind: input.kind ?? "post",
-        translation_group: input.translation_of ?? id,
+        translation_group: origin?.translation_group ?? id,
         lang,
         slug: input.slug,
         status,
@@ -749,6 +756,7 @@ export function mockApi(params: URLSearchParams): Api {
       if (fields.slug !== undefined && store.some((x) => x.id !== id && x.slug === fields.slug && x.lang === (fields.lang ?? p.lang))) {
         return fail("store.conflict", 409, { field: "slug" });
       }
+      if (fields.lang !== undefined && fields.lang !== p.lang && store.some((x) => x.id !== id && x.translation_group === p.translation_group && x.lang === fields.lang)) return fail("store.conflict", 409, { field: "lang", post_id: store.find((x) => x.id !== id && x.translation_group === p.translation_group && x.lang === fields.lang)?.id ?? 0 });
       for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (fields[k] === undefined) delete fields[k];
       // Like the server: a save that changes only the goal keeps updated_at.
       const goalOnly = fields.word_goal !== undefined && (Object.keys(fields) as (keyof typeof fields)[]).every((k) => k === "word_goal" || JSON.stringify(fields[k]) === JSON.stringify(p[k]));

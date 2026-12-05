@@ -111,7 +111,8 @@ test("mock: filters, and paging walks every post once", async () => {
   }
   assert.equal(cursor, null);
   assert.equal(new Set(seen).size, seen.length, "no duplicates");
-  assert.deepEqual([...seen].sort((x, y) => x - y), fixtures.map((p) => p.id));
+  // One row per translation group: the walk meets every group once, and every post is in the `langs` of its row.
+  assert.deepEqual(new Set(seen.map((id) => fixtures[id - 1].translation_group)), new Set(fixtures.map((p) => p.translation_group)));
 });
 
 test("mock: a stale update is a conflict with the current version; a fresh one saves", async () => {
@@ -262,4 +263,26 @@ test("mock: themes, declarations in the asked language, options and plugin switc
   assert.ok(!refused.ok && refused.error.code === "input.invalid");
   const writer = await a("role=writer").call("PUT", "/api/v1/plugins/newsletter", { enabled: false });
   assert.ok(!writer.ok && writer.error.code === "auth.forbidden");
+});
+
+test("mock: the tabs count groups, the trash counts versions, and the trash lists each version", async () => {
+  const a = api();
+  const first = ok(await a.posts({ kind: "post", limit: 100 }));
+  const count = async (status) => {
+    const rows = [];
+    let cursor;
+    for (;;) {
+      const page = ok(await a.posts({ kind: "post", status, limit: 100, ...(cursor ? { cursor } : {}) }));
+      rows.push(...page.posts);
+      if (!(cursor = page.next_cursor)) return rows;
+    }
+  };
+  for (const s of ["draft", "scheduled", "published"]) {
+    const rows = await count(s);
+    assert.equal(rows.length, first.counts[s], `${s}: rows as shown`);
+    assert.equal(new Set(rows.map((p) => p.translation_group)).size, rows.length, `${s}: a group once`);
+  }
+  const trash = await count("trashed");
+  assert.equal(trash.length, first.counts.trashed, "the trash counts versions");
+  assert.ok(trash.every((p) => p.status === "trashed"));
 });
