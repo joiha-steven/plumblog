@@ -6,10 +6,18 @@ and one rule of 2026-12-01-multilang-switch changes.
 - **Any `lang` is allowed while `multilang` is off.** Off no longer refuses a create, a
   translation or a language move with 409 `post.multilang_off` (the code stays in the table,
   unused, so clients that list it keep working). The slug rule is unchanged and already
-  right: only a group's own post (no other live version in the main language or with a smaller
-  id) is served at `/<slug>`, so only that one is checked against other listed posts
-  (`post_slug_clash`); a translation keeps its own slug and, once the reader serves it, lives
-  at `/<lang>/<slug>`. The same slug in two languages of one group never clashes.
+  right: a live save (published or
+  scheduled, new or moved) is checked by `post_slug_clash` against the other groups' live
+  holders of `/<slug>`, **translations included**: a translation lives at `/<lang>/<slug>`
+  and holds nothing now, but trashing or unpublishing its group's main makes it the group's
+  post at `/<slug>`, and nothing checks at that moment, so the slug is refused up front (409
+  at `slug`, `post_id` of the holder). The cost: a translation cannot take a slug another
+  group's main is at, even though it would be reachable. The reverse order (a new main at a
+  slug a live translation of another group has, then that translation promoted) is not
+  refused: it holds nothing yet, and checking it would forbid the same slug in two languages.
+  A new post going live at a router-owned slug (`tag`, `series`, ...) is 400 on `slug`
+  whatever its language, as an update already was. The same slug in two languages of one
+  group never clashes.
 - **A 409 names the post in the way.** `store.conflict` at `slug` (another post has that
   `/<lang>/<slug>`) and at `lang` (the group already has a version in that language) both carry
   `post_id`.

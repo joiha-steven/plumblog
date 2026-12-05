@@ -2,8 +2,9 @@
 // writing posts", and 2026-12-05-off-translations; crates/worker/src/api/v1/posts.rs
 // `refuse_slug_clash`), over HTTP and MCP against the real Worker. Off: any `lang` is allowed (a
 // new post, a translation, a move), without `lang` a new post takes the main one (`site_lang`,
-// en here); a translation lives at `/<lang>/<slug>` and never clashes, while a post that is its
-// group's own at `/<slug>` going live where another listed post or page is is 409
+// en here); a translation lives at `/<lang>/<slug>`, yet it may not go live at another group's
+// `/<slug>` (trashing its group's main would put it there), nor may any post at a router-owned
+// slug (400); a post going live where another listed post or page is is 409
 // `store.conflict` at `slug` with that post's `post_id`; a second version of a group in one
 // language is 409 at `lang` with the version's `post_id`.
 import assert from "node:assert/strict";
@@ -84,18 +85,43 @@ describe("multilang off", () => {
     assert.equal(r.json.translation_group, 1);
   });
 
-  test("the same slug in two languages of one group never clashes with a post at /<slug>", async () => {
-    // vi `cafe` (2) is off's post at `/cafe`. A de translation of group 1 under that slug lives
-    // at `/vi/cafe` and is not served at the root: created, published, renamed, all allowed.
-    let r = await create({ slug: "cafe", lang: "de", translation_of: 1, status: "published" });
+  test("a translation never clashes with its own group, but not at another group's /<slug> either", async () => {
+    // vi `cafe` (2) is off's post at `/cafe`. A de translation of group 1 under that slug would
+    // live at `/de/cafe`, but trashing group 1's en post makes it group 1's post at `/cafe`:
+    // refused up front, at create, publish, schedule and rename.
+    refusedSlug(await create({ slug: "cafe", lang: "de", translation_of: 1, status: "published" }), 2);
+    let r = await create({ slug: "cafe", lang: "de", translation_of: 1 });
     assert.equal(r.status, 201, r.raw);
     const id = r.json.id;
-    r = await update(id, { slug: "cafe-de" });
+    refusedSlug(await update(id, { status: "published" }), 2);
+    refusedSlug(await update(id, { status: "scheduled", published_at: Date.now() + 86_400_000 }), 2);
+    r = await update(id, { slug: "cafe-de", status: "published" });
     assert.equal(r.status, 200, r.raw);
-    r = await update(id, { slug: "cafe" });
-    assert.equal(r.status, 200, r.raw);
+    refusedSlug(await update(id, { slug: "cafe" }), 2);
+    // Its own group's slug is no clash: group 1's en `hello` under a de translation.
+    r = await create({ slug: "hello", lang: "ja", translation_of: 1, status: "published" });
+    assert.equal(r.status, 201, r.raw);
     // An own post of another group at that slug is the clash.
     refusedSlug(await create({ slug: "cafe", lang: "fr", status: "published" }), 2);
+  });
+
+  test("a new post going live at a router-owned slug is 400, whatever its language", async () => {
+    const bad = { error: "input.invalid", field: "slug" };
+    for (const body of [
+      { slug: "tag", status: "published" },
+      { slug: "tag", lang: "vi", status: "published" },
+      { slug: "tag", lang: "fr", translation_of: 1, status: "published" },
+      { slug: "series", lang: "de", translation_of: 3, status: "scheduled", published_at: Date.now() + 86_400_000 },
+    ]) {
+      const r = await create(body);
+      assert.equal(r.status, 400, r.raw);
+      assert.deepEqual(r.json, bad, JSON.stringify(body));
+    }
+    // A draft may carry the word: going live is what is refused.
+    const d = await create({ slug: "tag", lang: "de" });
+    assert.equal(d.status, 201, d.raw);
+    const r = await update(d.json.id, { status: "published" });
+    assert.equal(r.status, 400, r.raw);
   });
 
   test("a second version of a group in one language is 409 at lang, naming the version", async () => {

@@ -64,7 +64,7 @@ import usersFixture from "../../fixtures/users.json";
 import longPost from "../../fixtures/post-1.txt";
 import { TAXON_SLUG, isSlug } from "../editor/slug";
 import { type Api, type Encoder, type JsonBody, type LogQuery, type Me, type Media, type MediaItem, type MediaPage, type Method, type Result, fail } from "./client";
-import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type PluginInfo, type Post, type PostCreateInput, type PostPage, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type ThemeInfo, type User } from "./model.gen";
+import { LOG_KINDS, LOG_LEVELS, type Invite, type LogEntry, type LogPage, type PluginInfo, type Post, type PostCreateInput, type PostPage, type PostRead, type PostUpdateInput, type RenderWarning, type TagTop, type TagUse, type ThemeInfo, type User } from "./model.gen";
 
 /** `crates/store` COUNT_CAP: each status count stops there. */
 const COUNT_CAP = 1000;
@@ -524,6 +524,14 @@ export function mockApi(params: URLSearchParams): Api {
     const names = p.tags.map((id) => tags.find((x) => x.id === id)?.name);
     return { ...structuredClone(p), tag_names: names.every((n) => n !== undefined) ? names : [] };
   };
+  /** `GET /posts/{id}` (shape `post_read`): the post and every version of its group, itself included, by language then id. */
+  const read = (p: Post): PostRead => ({
+    ...full(p),
+    translations: store
+      .filter((x) => x.translation_group === p.translation_group)
+      .sort((a, b) => (a.lang < b.lang ? -1 : a.lang > b.lang ? 1 : a.id - b.id))
+      .map((x) => ({ id: x.id, lang: x.lang, title: x.title, status: x.status, slug: x.slug })),
+  });
   const tagsCall = async <T>(path: string, method: Method = "GET", body?: Body): Promise<Result<T>> => {
     await settle();
     const bad = down<T>();
@@ -612,7 +620,10 @@ export function mockApi(params: URLSearchParams): Api {
         if (!Number.isInteger(offset) || offset < 0) return fail("input.invalid", 400, { field: "cursor" });
       }
       const limit = q.limit ?? PAGE;
-      const all = mode === "empty" ? [] : store.filter((p) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)) && (q.q === undefined || matches(q.q, p)));
+      const passes = (p: Post) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)) && (q.q === undefined || matches(q.q, p));
+      // As the server: outside the trash one row per translation group, its version with the smallest id among those that pass and are not trashed; the trash lists every version.
+      const row = (p: Post) => passes(p) && (q.status === "trashed" || (p.status !== "trashed" && !store.some((x) => x.translation_group === p.translation_group && x.id < p.id && x.status !== "trashed" && passes(x))));
+      const all = mode === "empty" ? [] : store.filter(row);
       all.sort((a, b) => b.updated_at - a.updated_at || b.id - a.id);
       const page = all.slice(offset, offset + limit).map((p) => {
         const { tag_names: _t, word_goal: _g, markdown: _m, html: _h, media_ids: _i, warnings: _w, notices: _n, ...summary } = p;
@@ -625,7 +636,14 @@ export function mockApi(params: URLSearchParams): Api {
       let counts: PostPage["counts"] = null;
       if (q.cursor === undefined) {
         counts = { draft: 0, scheduled: 0, published: 0, trashed: 0, cap: COUNT_CAP };
-        if (mode !== "empty") for (const p of store) if ((q.kind === undefined || p.kind === q.kind) && (q.lang === undefined || p.lang === q.lang)) counts[p.status]++;
+        // Live statuses count groups, the trash versions.
+        const seen = new Set<string>();
+        if (mode !== "empty")
+          for (const p of store)
+            if ((q.kind === undefined || p.kind === q.kind) && (q.lang === undefined || p.lang === q.lang) && (p.status === "trashed" || !seen.has(`${p.status}:${p.translation_group}`))) {
+              seen.add(`${p.status}:${p.translation_group}`);
+              counts[p.status]++;
+            }
         if (params.get("counts") === "cap") counts.published = COUNT_CAP;
       }
       return { ok: true, value: { posts: page, next_cursor: next, counts } };
@@ -634,7 +652,7 @@ export function mockApi(params: URLSearchParams): Api {
       await settle();
       if (mode === "offline") return fail("network", 0);
       const p = store.find((x) => x.id === id);
-      return p ? { ok: true, value: full(p) } : fail("post.not_found", 404);
+      return p ? { ok: true, value: read(p) } : fail("post.not_found", 404);
     },
     async logList(q) {
       // `?log=loading|error|offline|empty` forces a state on the log alone (`?mock=` also stops `me`, so the shell fails first).

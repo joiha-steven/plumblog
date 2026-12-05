@@ -78,8 +78,10 @@ const CLASH_POSTS: &str = "SELECT id AS c0, title AS c1, slug AS c2, lang AS c3 
 /// The post or page another post would share `/?1` with while multilang is off: a live
 /// (published or scheduled) post or page with slug ?1 that holds its group's `/<slug>` (the
 /// group's post of its kind in main language ?5, else its smallest id), outside the saved post's
-/// own group and kind (?3, ?4), and only when the saved post (id ?2, 0 for a new one; language
-/// ?6, status ?7) holds its own group's. Scheduled posts count as live so that the check when
+/// own group and kind (?3, ?4; the saved post has id ?2, 0 for a new one). Asked for every live
+/// save, translations too, though a translation is served at `/<lang>/<slug>` and holds nothing
+/// now: trashing or unpublishing its group's main makes it the group's holder, and nothing
+/// checks that then. Scheduled posts count as live so that the check when
 /// one is scheduled is enough (the cron publishes it with no check): a published post holds
 /// its group's slug when no published post of its group and kind is before it (the reader
 /// serves it now), a scheduled one when no live one is (the reader will serve it once
@@ -100,10 +102,6 @@ const POST_SLUG_CLASH: &str = "WITH RECURSIVE langs(l) AS ( \
                  WHERE x.translation_group = o.translation_group \
                  AND (x.status = 'published' OR (x.status = 'scheduled' AND o.status = 'scheduled')) \
                  AND x.kind = o.kind AND (x.lang = ?5 OR x.id < o.id))) \
-               AND (?6 = ?5 OR NOT EXISTS (SELECT 1 FROM posts y INDEXED BY posts_group_lang \
-                 WHERE y.translation_group = ?3 AND y.id <> ?2 \
-                 AND (y.status = 'published' OR (y.status = 'scheduled' AND ?7 = 'scheduled')) \
-                 AND y.kind = ?4 AND (y.lang = ?5 OR ?2 = 0 OR y.id < ?2))) \
              ORDER BY o.id LIMIT 1";
 
 /// A post as it will be saved, for [`D1Store::post_slug_clash`].
@@ -114,12 +112,9 @@ pub struct SlugProbe<'a> {
     /// Its translation group; 0 for a new post of its own group.
     pub group: i64,
     pub kind: &'a str,
-    pub lang: &'a str,
     pub slug: &'a str,
     /// The site's main language (`site_lang`).
     pub main: &'a str,
-    /// `published` or `scheduled`: the status it is saved with.
-    pub status: &'a str,
 }
 
 /// Listing counters of one language (`listing_counts`, migration 0019).
@@ -298,8 +293,6 @@ impl D1Store {
                 bound(p.group),
                 text(p.kind),
                 text(p.main),
-                text(p.lang),
-                text(p.status),
             ],
         )?;
         let (rows, read) = self.read_counted(s).await?;
@@ -609,16 +602,13 @@ mod tests {
     fn post_clash_as(
         c: &rusqlite::Connection,
         p: (&str, i64, i64, &str, &str),
-        status: &str,
+        _status: &str,
     ) -> Option<i64> {
         let mut st = c.prepare(super::POST_SLUG_CLASH).unwrap();
-        st.query_map(
-            rusqlite::params![p.0, p.1, p.2, p.3, "en", p.4, status],
-            |r| r.get(0),
-        )
-        .unwrap()
-        .map(Result::unwrap)
-        .next()
+        st.query_map(rusqlite::params![p.0, p.1, p.2, p.3, "en"], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .next()
     }
 
     /// Scheduled posts hold a slug as if live, so the check when one is scheduled is enough
@@ -645,13 +635,15 @@ mod tests {
         // A published vi post keeps its slug while its en version waits; the en one holds its.
         assert_eq!(post_clash(&c, ("v", 0, 0, "page", "fr")), Some(11));
         assert_eq!(post_clash(&c, ("w", 0, 0, "page", "fr")), Some(12));
-        // A scheduled fr translation of group 11 holds nothing: its en version will.
+        // A translation holds nothing yet, but trashing its group's main would make it the
+        // holder: it is refused at a holder's slug of another group all the same.
         assert_eq!(
             post_clash_as(&c, ("s", 0, 11, "post", "fr"), "scheduled"),
-            None
+            Some(10)
         );
-        // While vi 11 is published, a published fr translation of it holds nothing either.
-        assert_eq!(post_clash(&c, ("s", 0, 11, "post", "fr")), None);
+        assert_eq!(post_clash(&c, ("s", 0, 11, "post", "fr")), Some(10));
+        // Its own group's slugs are no clash.
+        assert_eq!(post_clash(&c, ("v", 0, 11, "post", "fr")), None);
         // Off lists the same pairs when turned off or when the main language changes.
         c.execute_batch(
             "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
@@ -691,8 +683,9 @@ mod tests {
         assert_eq!(post_clash(&c, ("d", 0, 0, "post", "en")), None);
         // A post never clashes with itself, nor with its own group's post of its kind.
         assert_eq!(post_clash(&c, ("a", 1, 1, "post", "en")), None);
-        // A new vi translation in group 1 is not listed (group 1 has en): no clash at `b`.
-        assert_eq!(post_clash(&c, ("b", 0, 1, "post", "vi")), None);
+        // A new vi translation in group 1 is not listed (group 1 has en), but it would be if
+        // group 1's en post went: refused at `b`, group 3's.
+        assert_eq!(post_clash(&c, ("b", 0, 1, "post", "vi")), Some(3));
         // Post 2 moved to en replaces post 1 as group 1's listed one: then `b` clashes.
         assert_eq!(post_clash(&c, ("b", 2, 1, "post", "en")), Some(3));
         // A new page `a` (its own group) clashes with post 1.
@@ -713,9 +706,7 @@ mod tests {
                 .replace("?2", "0")
                 .replace("?3", "0")
                 .replace("?4", "'post'")
-                .replace("?5", "'en'")
-                .replace("?6", "'en'")
-                .replace("?7", "'published'"),
+                .replace("?5", "'en'"),
         );
         let all = lines.join("\n");
         assert!(

@@ -145,12 +145,11 @@ async fn refuse_slug_clash(ctx: &Ctx, probe: SlugProbe<'_>) -> Result<()> {
         return Ok(());
     };
     worker::console_log!(
-        "[{}] post save refused while multilang is off: post {} ({} {}) would share /{} with \
+        "[{}] post save refused while multilang is off: post {} ({}) would share /{} with \
          post {other} rows_read={read}",
         ctx.request_id.as_str(),
         probe.id,
         probe.kind,
-        probe.lang,
         probe.slug
     );
     Err(Error::new(
@@ -849,7 +848,7 @@ async fn log(ctx: &Ctx, p: &Principal, action: &str, post: &Post) {
 }
 
 /// A new post's language ([`LangRule::for_create`]) once its address passes: not reserved,
-/// and while off not another listed post's `/<slug>` when it goes live.
+/// and while off, when it goes live, not router-owned and not another group's live `/<slug>`.
 async fn create_lang(
     ctx: &Ctx,
     input: &Input,
@@ -862,14 +861,13 @@ async fn create_lang(
     let slug = input.str("slug").unwrap_or_default();
     not_reserved(ctx, &lang, slug).await?;
     if rule.off && goes_live(status) {
+        not_router_owned(slug)?;
         let probe = SlugProbe {
             id: 0,
             group: group.map_or(0, |g| g.0),
             kind: kind.as_str(),
-            lang: &lang,
             slug,
             main: &rule.main,
-            status: status.as_str(),
         };
         refuse_slug_clash(ctx, probe).await?;
     }
@@ -905,10 +903,8 @@ async fn update_lang(
             id: old.id.0,
             group: old.translation_group.0,
             kind: kind.as_str(),
-            lang: &lang,
             slug,
             main: &rule.main,
-            status: status.as_str(),
         };
         refuse_slug_clash(ctx, probe).await?;
     }
