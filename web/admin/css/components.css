@@ -207,7 +207,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (max-width: 479px) { .seg .n-opt { display: none; } }
 @media (max-width: 379px) { .seg.snug button { padding-inline: var(--sp-8); } }
 /* `.seg.stack`: two long-label keys (the reauth switch) stack on the narrowest phones so the label keeps its padding in any locale (#374). */
-@media (max-width: 359px) { .seg.stack { flex-direction: column; width: 100%; border-radius: var(--r-16); } }
+@media (max-width: 359px) {
+  .seg.stack { flex-direction: column; width: 100%; border-radius: var(--r-16); }
+  .seg.stack button { border-radius: var(--r-12); } }
 /* A picker with more keys than a phone has room for (one per plugin) wraps instead of squeezing them. A wrapped track looks cramped (keys touch its edge, rows sit 2 px apart), so the keys become separate chips and the well box goes. */
 .seg.wrap { flex-wrap: wrap; padding: 0; gap: var(--sp-8); background: none; border: 0; box-shadow: none; border-radius: 0; }
 .seg.wrap button { flex: none; }
