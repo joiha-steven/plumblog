@@ -11,7 +11,7 @@ import { lang, langs, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { resetPhrase, unitText } from "./units";
 import { browserZone, setSiteZone, zoneCity, zoneNice } from "./zone-clock";
-import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
+import { chunkFailed, closePop, failed, limitText, loadingRows, openPop, secHeader } from "./ui";
 
 interface Entry {
   key: string;
@@ -580,13 +580,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
    * Turning the switch off changes what every reader sees: ask first, once, in place of the Save row. Inline,
    * not a popover: a popover above Save covered the very switch it asks about on phones and tablets.
    */
-  let asking: HTMLElement | undefined;
+  let asking = false;
   const closeAsk = (refocus = true): void => {
-    if (!asking) return;
-    asking.remove();
-    asking = undefined;
-    saveRow.hidden = false;
-    if (refocus) save.focus();
+    if (asking) closePop(refocus);
   };
   const confirmOff = (): void => {
     // Enter in a field submits again while the question is open (no input event withdraws it): one question at a time.
@@ -596,22 +592,18 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       closeAsk(false);
       void submit(true);
     });
-    asking = h(
-      "div",
-      { class: "confirm inline", role: "group", "aria-label": t("admin.settings.multilang_off_title") },
-      h("div", { class: "confirm-q" }, h("strong", {}, t("admin.settings.multilang_off_title")), h("p", { class: "hint" }, t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }))),
-      h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closeAsk() }, t("admin.common.cancel")), go),
+    asking = true;
+    openPop(
+      save,
+      h(
+        "div",
+        { class: "confirm" },
+        h("div", { class: "confirm-q" }, h("strong", {}, t("admin.settings.multilang_off_title")), h("p", { class: "hint" }, t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }))),
+        h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
+      ),
+      t("admin.settings.multilang_off_title"),
+      { onClose: () => (asking = false) },
     );
-    asking.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      closeAsk();
-    });
-    saveRow.hidden = true;
-    saveRow.before(asking);
-    // Centred, so the phone's bottom bar never covers its buttons; the switch above stays in view.
-    asking.querySelector("button")?.focus({ preventScroll: true });
-    asking.scrollIntoView?.({ block: "center" });
   };
   // The question is about the form as it was: any further edit withdraws it.
   for (const ev of ["input", "change"]) form.addEventListener(ev, () => closeAsk(false));
