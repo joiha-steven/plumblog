@@ -141,13 +141,14 @@ export function offlineDock(on: boolean): void {
   else if (!at) document.body.append(Object.assign(offlineBanner(), { className: "banner dock" }));
 }
 
-let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined } | undefined;
+let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined; replaced?: HTMLElement } | undefined;
 
 export function closePop(refocus = true): void {
   if (!pop) return;
-  const { el, anchor, onClose } = pop;
+  const { el, anchor, onClose, replaced } = pop;
   pop = undefined;
   el.remove();
+  if (replaced) replaced.hidden = false;
   anchor.setAttribute("aria-expanded", "false");
   document.removeEventListener("pointerdown", outside, true);
   document.removeEventListener("keydown", onKey, true);
@@ -161,9 +162,11 @@ function outside(e: Event): void {
 }
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key === "Escape") {
-    e.preventDefault();
-    closePop();
+  // A question whose row was redrawn has nothing to give focus back to; one with a write in flight (its buttons are disabled) stays, so the answer lands where it is read.
+  if (e.key === "Escape" && !pop?.el.querySelector(":disabled")) {
+    const live = pop?.el.isConnected;
+    if (live) e.preventDefault();
+    closePop(live);
   } else if (e.key === "Tab" && pop?.el.contains(document.activeElement)) {
     extra?.popTab(e, pop.el, closePop);
   }
@@ -191,12 +194,10 @@ export interface PopOptions {
 }
 
 export function openPop(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions = {}): HTMLElement | undefined {
-  // An inline question is placed by the lazy part: asked once it is in (a failed load asks it as a popover).
   // An inline question is placed by the lazy part (in memory a moment after the first paint); before that it is asked as a popover.
   if (extra && (o.inline ?? content.classList.contains("confirm"))) {
     closePop(false);
-    pop = { el: content, anchor, onClose: o.onClose };
-    extra.inline(anchor, content, label);
+    pop = { ...o, el: content, anchor, replaced: extra.inline(anchor, content, label) };
     document.addEventListener("keydown", onKey, true);
     return content;
   }

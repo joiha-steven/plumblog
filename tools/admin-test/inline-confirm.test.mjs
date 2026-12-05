@@ -32,7 +32,7 @@ const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFile
 const { h, openPop, closePop } = m;
 await m.loadExtra(); // the part that places an inline question, as after the first paint
 
-const shut = (e) => e.previousElementSibling?.classList.contains("inline") === true; // the CSS hides what an inline question stands in for
+const shut = (e) => e.hidden === true; // what an inline question stands in for is hidden while it is open
 
 /** A row: text, then its buttons in `.row-act` (or alone), with a neighbour above and below. */
 function page({ group = true } = {}) {
@@ -113,16 +113,45 @@ test("no global Enter key: Enter in the page or in a field outside the block doe
   closePop();
 });
 
-test("a lone button hides itself and the question follows its row", async () => {
+test("a lone button hides itself and the question follows its row; the next row stays", () => {
   const p = page({ group: false });
   const q = question();
+  let hiddenAtFocus;
+  p.del.addEventListener("focus", () => (hiddenAtFocus = p.del.hidden));
   openPop(p.del, q.body, "Delete this?");
   assert.equal(p.del.hidden, true);
   assert.equal(q.body.previousElementSibling === p.row, true, "right after the row it is about");
+  assert.equal(shut(p.below) || shut(p.row), false, "the next row and the row itself stay");
   q.cancel.click();
-  await new Promise((r) => setTimeout(r, 0)); // the button comes back when the observer sees the question go
   assert.equal(p.del.hidden, false);
+  assert.equal(hiddenAtFocus, false, "the button is shown before it takes focus back");
   assert.equal(document.activeElement === p.del, true);
+});
+
+test("Escape while a write is pending keeps the question", () => {
+  const p = page();
+  const q = question();
+  openPop(p.del, q.body, "Delete this?");
+  q.go.disabled = true;
+  q.cancel.disabled = true;
+  key(q.go, "Escape");
+  assert.equal(q.body.isConnected, true);
+  q.go.disabled = false;
+  q.cancel.disabled = false;
+  key(q.cancel, "Escape");
+  assert.equal(q.body.isConnected, false);
+});
+
+test("a question whose row was redrawn closes on Escape without giving focus to a detached button", () => {
+  const p = page();
+  const q = question();
+  openPop(p.del, q.body, "Delete this?");
+  p.row.remove();
+  document.body.append(h("div", { id: "fresh" }, "redrawn"));
+  key(document.body, "Escape");
+  assert.equal(q.body.isConnected, false);
+  assert.equal(document.activeElement === p.del, false);
+  assert.equal(document.querySelector(".pop") === null, true);
 });
 
 test("one question at a time: opening another closes the first and shows its buttons", () => {

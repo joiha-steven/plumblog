@@ -57,7 +57,7 @@ const out = await build({
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 await m.loadExtra(); // the part that places an inline question, as after the first paint
-const shut = (e) => e.previousElementSibling?.classList.contains("inline") === true; // the CSS hides what an inline question stands in for
+const shut = (e) => e.hidden === true; // what an inline question stands in for is hidden while it is open
 
 /** `GET /api/v1/site/icons` when every PNG icon is current: nothing to draw. */
 const ICONS_FRESH = { hash: "0".repeat(64), sizes: [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null })) };

@@ -47,7 +47,7 @@ const out = await build({
   logLevel: "silent",
   nodePaths: [new URL("tools/node_modules", root).pathname],
 });
-const shut = (e) => e.previousElementSibling?.classList.contains("inline") === true; // the CSS hides what an inline question stands in for
+const shut = (e) => e.hidden === true; // what an inline question stands in for is hidden while it is open
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 await m.loadExtra(); // the part that places an inline question, as after the first paint
 

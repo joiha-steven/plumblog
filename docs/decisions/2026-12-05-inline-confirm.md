@@ -7,11 +7,12 @@ buttons, not in a popover above its button. On a phone the popover covered the r
 
 - One implementation: `openPop` in `web/admin/src/ui.ts`. A body with class `confirm` is asked inline
   (`inline: false` keeps a popover). It stands in place of the anchor's row of buttons (`.wh-act`,
-  `.wh-fix`, `.row-act`, `.btn-row`, `.acts`; the CSS hides the row it precedes), or, for a lone button,
+  `.wh-fix`, `.row-act`, `.btn-row`, `.acts`), hidden while it is open and shown again by `closePop` before
+  focus goes back, or, for a lone button,
   hides that button and follows its row. The placing code lives in `ui-extra.ts` (loaded 1.5 s after the
   shell starts, to keep the shell under its budget); before it arrives a question is asked as a popover. Call sites keep their code: they build the body and call `closePop`.
 - Rules, the same everywhere: focus goes to the first field or to Cancel, never to the destructive button;
-  Cancel and Escape write nothing and give focus back to the button that asked; Enter is never a global
+  Escape keeps a question open while a write is pending (its buttons are disabled); Cancel and Escape write nothing and give focus back to the button that asked; Enter is never a global
   key (a button acts on its own Enter, a form submits itself); the destructive action keeps the danger
   style; one question at a time.
 - Short forms tied to a row (remove a passkey with the password, rename and merge a tag) use the same block.
