@@ -1,11 +1,45 @@
 # Changelog
 
-Notes for the next GitHub release; the person who publishes the draft release copies the
-Unreleased section into it.
+What changed in each release, written for people who run a plumblog. New work goes under
+Unreleased. When a release is cut, that section gets the version as its heading and is copied
+into the GitHub release notes (`.claude/skills/release/SKILL.md`).
 
 ## Unreleased
 
-- The admin has a Stats screen above Settings: views and visitors against the days before, top posts, where readers come from, and how far people read each post. It tells the owner when the Stats plugin is off or `blog stats connect` is still to run.
-- `blog` now holds `.blog-deploy.lock` as an OS file lock and leaves the file in place; a killed
-  run no longer blocks the folder (#200). A `blog` older than this version refuses to run in a
-  folder that has this file: upgrade it, or delete `.blog-deploy.lock` once.
+## 0.1.0 Alpha
+
+The first release. plumblog runs a real blog on your own Cloudflare account, on the free plan.
+It is an alpha: expect rough edges, read these notes before each update, and keep backups.
+
+What is in it:
+
+- Writing in the browser: posts and pages in Markdown with a toolbar, drafts, scheduled posts,
+  tags, series, and drag-and-drop images, resized in your browser before upload.
+- Sign-in with a password or a passkey. Invite other people as writers or owners.
+- Posts in several languages, linked to each other for search engines. One switch in Settings
+  decides whether readers pick a language or see every post once.
+- One theme, `spring`, with light and dark modes, that you can copy and change.
+- Search, RSS, Atom and JSON feeds, redirects for old links, and a system log in the admin.
+- Reader comments with a Turnstile spam check, moderated in the admin.
+- Webhooks, created in Settings, each with a signing secret shown once.
+- Plugins in Settings: your own CSS, HTML or scripts, cookieless statistics with a Stats screen
+  in the admin, a reading-progress bar, back-to-top, and a mark on outside links.
+- An HTTP API, an MCP server and the `blog` command, so an AI agent can set up, write and run
+  the blog. `blog guide` prints the guides it reads.
+- `blog backup` and `blog restore` for the database and the images. `blog deploy` backs up
+  first and goes back to the previous version by itself if the new one fails its check.
+- Privacy that is always on: location data (GPS) is removed from every uploaded image, and the
+  sign-in limiter stores keyed hashes (HMAC) instead of IP addresses.
+- `blog update` downloads a signed release and checks it before it replaces anything.
+
+Known missing or limited:
+
+- Anonymity mode (no time zone, nothing stored that points at the owner or the readers) is
+  still being built. It is planned for 0.1.x.
+- Only one bundled theme. There is no import button: an AI follows `blog guide import` to move a
+  WordPress, Ghost, Hugo, Jekyll or Zola blog.
+- On the free plan one user can write about 25,000 database rows a day (one post save is about
+  40) and upload about 2 GB a day, so a big import takes several days (issue #197).
+- Setup needs a terminal and a Cloudflare API token.
+- A `blog` built from source before this release refuses a folder that holds
+  `.blog-deploy.lock` (#200): install this version, or delete `.blog-deploy.lock` once.

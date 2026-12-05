@@ -241,4 +241,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes dist/*
+        # 0.x is "Alpha" in the title only: the GitHub pre-release flag would hide it from
+        # /releases/latest, which `blog update` reads (docs/decisions/2026-12-05-alpha-label.md).
+        run: |
+          title="$TAG"
+          case "$VERSION" in 0.*) title="$TAG Alpha" ;; esac
+          gh release create "$TAG" --draft --verify-tag --title "$title" --generate-notes dist/*
