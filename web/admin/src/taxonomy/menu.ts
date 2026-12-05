@@ -30,6 +30,7 @@ export function menuPanel(api: Api): HTMLElement {
     id: "menu-add",
     label: t("admin.taxa.menu_add"),
     placeholder: t("admin.taxa.menu_add_ph"),
+    show: (name) => t("admin.nav.tag_name", { name }),
     exclude: () => entries.map((x) => x.id),
     clearOnPick: true,
     onChange: (tag) => {

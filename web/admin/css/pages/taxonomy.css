@@ -2,3 +2,5 @@
 .tx-path { font: var(--type-mono); }
 /* The main menu block sits in the page gutter like the list's filter row; its rule closes it off from the sort keys. */
 .menu-sec { margin-inline: max(var(--gutter), env(safe-area-inset-left, 0px)); }
+/* Tags and Series live in one content column, the width of the main menu block: the count sits against the "more" key, never mid-screen. */
+.taxa { max-width: calc(var(--measure) + 2 * max(var(--gutter), env(safe-area-inset-left, 0px))); }

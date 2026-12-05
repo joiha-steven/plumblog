@@ -398,6 +398,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* The tag filter: its own row (the listbox opens under it, so no scrolling row), the field then the filter chips. */
 .tagrow { align-items: center; }
 .tagfind { flex: 1 1 var(--thumb-min); max-width: var(--pop-w-lg); min-width: 0; }
+/* The tag icon sits inside the field's start edge; the text clears it. */
+.tagfind > .i { position: absolute; top: 50%; left: var(--sp-12); width: var(--icon-md); height: var(--icon-md); margin-top: calc(var(--icon-md) / -2); color: var(--muted); pointer-events: none; }
+.input.with-icon { padding-left: calc(var(--sp-12) + var(--icon-md) + var(--sp-8)); }
 /* A tag filter keeps its remove key in view: a long name ends in an ellipsis. */
 .filters > .tag { flex: none; }
 .tag > span { overflow: hidden; text-overflow: ellipsis; }
@@ -425,6 +428,10 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .row.still:is(:hover, .is-hover, :active, .is-press) { --ov: transparent; --raise: var(--sh-none); transform: none; }
 /* A row with only a main column and one meta cell (redirects): the text gets the width, the meta stays at the end. */
 .row.duo { grid-template-columns: minmax(0, 1fr) auto; }
+/* A duo row whose meta stays one line against the end at every width (tags, series: the count beside the "more" key). */
+.row.tx { grid-template-areas: "main meta"; }
+.row.tx .row-meta { display: flex; grid-area: meta; justify-content: flex-end; }
+.row-act .row.tx { padding-bottom: var(--sp-12); }
 /* Rows inside a settings section: the text lines up with the section heading, the row surface bleeds past it like on Posts. */
 .rows.inset { margin-inline: calc(-1 * var(--sp-12)); }
 .colhead { padding: var(--sp-12) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-6) max(var(--gutter), env(safe-area-inset-left, 0px)); }

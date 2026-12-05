@@ -129,9 +129,9 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     const main = [
       h("div", { class: "row-main" }, h("span", { class: "row-title" }, shown(k, x)), h("span", { class: "row-ex tx-path" }, pathOf(k, x.slug))),
       // The count column: filled only when the list carries counts (#207), so nothing here reads per row today.
-      h("div", { class: "row-meta" }, h("span", { class: "row-date" }, x.posts === undefined ? "" : t("admin.taxa.posts", { n: num(x.posts) }))),
+      h("div", { class: "row-meta" }, h("span", { class: "row-date" }, x.posts === undefined ? "" : t("admin.taxa.posts_count", { count: x.posts }))),
     ];
-    const link = h("a", { class: "row", href: `${HREF.posts}?${k === "tags" ? "tag" : "series"}=${x.id}` }, ...main);
+    const link = h("a", { class: "row duo tx", href: `${HREF.posts}?${k === "tags" ? "tag" : "series"}=${x.id}` }, ...main);
     return h("div", { class: "row-act", "data-id": String(x.id) }, link, more);
   }
 
