@@ -145,6 +145,18 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> Resu
     if !png_complete(&body) {
         return Err(invalid("body", "not a complete PNG"));
     }
+    // No checksum on this put, so removing location changes nothing else.
+    let body = match plumblog_model::image_strip::strip_location(PNG, &body) {
+        Ok(Some(clean)) => clean,
+        Ok(None) => body,
+        Err(plumblog_model::image_strip::Unreadable(why)) => {
+            worker::console_warn!(
+                "[{}] site icon refused (image/png): {why}",
+                ctx.request_id.as_str()
+            );
+            return Err(invalid("body", "the image metadata could not be read"));
+        }
+    };
     let key = icon_png_key(ICON_PNG_SIZES[i]);
     // The hash goes on the object too: the reader serves it only when object and row agree,
     // so two uploads racing can never leave one's bytes under the other's hash.
