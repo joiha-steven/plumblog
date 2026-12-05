@@ -35,6 +35,7 @@ test("shape redirects to missing targets leave the cache unchanged, and still re
     cases.push([`/random-${n}/`, `/random-${n}`]);
     cases.push([`/tag/anything-${n}/page/1`, `/tag/anything-${n}`]);
     cases.push([`/series/anything-${n}/page/1`, `/series/anything-${n}`]);
+    cases.push([`/en/random-${n}`, `/random-${n}`]);
   }
   for (const [from, to] of cases) {
     const res = await get(from);
@@ -55,6 +56,7 @@ test("shape redirects to a real target are kept and hit the cache", async () => 
   for (const [from, to] of [
     ["/reading-on-screens/", "/reading-on-screens"],
     ["/page/1", "/"],
+    ["/en/reading-on-screens", "/reading-on-screens"],
   ]) {
     const miss = await get(from);
     assert.equal(miss.status, 301, from);

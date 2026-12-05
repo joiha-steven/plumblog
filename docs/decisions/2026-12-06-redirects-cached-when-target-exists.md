@@ -13,5 +13,8 @@ so it is answered and never kept: the cache is bounded by real content. Dropping
 all of them was rejected: sites moved from WordPress get most old inbound links with a trailing
 slash, and every such hit would cost D1 reads, an R2 GET and a wasm run. The favicon's fixed 302
 is kept as before; stored `redirects` rows are never kept. Status codes, targets and browser
-`Cache-Control` are unchanged. Cost of the rule: a random shape URL now renders its 404 target on
-its first hop (it was one hop cheaper), a small price for a bounded cache.
+`Cache-Control` are unchanged.
+
+Real cost: a shape redirect is not decided for free. The Worker has already read the content
+version, settings and theme options before it returns one, and on a miss it renders the target once
+more to check it; for a random URL that render is a 404 and is thrown away. A hit costs nothing.
