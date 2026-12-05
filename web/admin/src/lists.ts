@@ -1,13 +1,14 @@
 /**
- * The posts and pages lists: status filter kept in the URL, paging with "Load more", and the
- * strip of drafts that exist only in this browser. Screens: screens.ts; data: api.posts.
+ * The posts and pages lists: status filter and search kept in the URL, paging with "Load more",
+ * and the strip of drafts that exist only in this browser. Screens: screens.ts; data: api.posts.
  */
 
 import type { Api, ApiError, Result } from "./api/client";
 import type { PostKind, PostListQuery, PostPage, PostStatus, PostSummary } from "./api/model.gen";
 import { h } from "./dom";
+import { icon } from "./icons";
 import { type DraftEntry, listDrafts } from "./editor/drafts";
-import { lang, t } from "./i18n";
+import { lang, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
 import { empty, failed, limitText, loadingRows, toast } from "./ui";
@@ -22,13 +23,15 @@ const PAGE = 20;
 const MAX_EXTRA = 5;
 /** Drafts kept on this device that the posts list shows. */
 const STRIP = 3;
-
-/** The first request a list makes for a filter, before any "Load more". */
-const firstQuery = (kind: PostKind, filter: Filter, tag: number | null = null): PostListQuery => ({
+/** Most characters of a search: the API's `MAX_POST_SEARCH`. */
+export const Q_MAX = 100;
+/** The first request a list makes for a filter and search, before any "Load more". */
+const firstQuery = (kind: PostKind, filter: Filter, tag: number | null = null, q = ""): PostListQuery => ({
   kind,
   limit: PAGE,
   ...(filter === "all" ? {} : { status: filter }),
   ...(tag === null ? {} : { tag }),
+  ...(q === "" ? {} : { q }),
 });
 
 /** A first page asked for at boot, used once by the list that asks the same. */
@@ -39,7 +42,7 @@ let early: { key: string; page: Promise<Result<PostPage>> } | undefined;
  * one round trip less before the rows show (the excerpts are the largest paint on phones).
  */
 export function prefetch(api: Api, kind: PostKind, search: string): void {
-  const q = kind === "post" ? firstQuery(kind, filterOf(search), navFilter(search).tag) : firstQuery(kind, "all");
+  const q = kind === "post" ? firstQuery(kind, filterOf(search), navFilter(search).tag, searchOf(search)) : firstQuery(kind, "all", null, searchOf(search));
   early = { key: JSON.stringify(q), page: api.posts(q) };
 }
 
@@ -48,6 +51,11 @@ function ask(api: Api, q: PostListQuery): Promise<Result<PostPage>> {
   const hit = early?.key === JSON.stringify(q) ? early : undefined;
   early = undefined;
   return hit ? hit.page : api.posts(q);
+}
+
+/** The search in `?q=`, trimmed and capped; "" is none. */
+export function searchOf(search: string): string {
+  return (new URLSearchParams(search).get("q") ?? "").trim().slice(0, Q_MAX);
 }
 
 /** The filter in `?status=`; anything else is "all". */
@@ -143,11 +151,27 @@ const colhead = (): HTMLElement =>
     h("span", {}, t("admin.list.col_lang")),
   );
 
+/** The newest pager of each kind: an older one (a filter or search since replaced) drops its answers. */
+const newest = new Map<PostKind, symbol>();
+
 /**
  * One list of one kind and filter. It owns its loading, empty and error states; a new filter
- * is a new `pager`, so a late answer for the old one lands in a box nobody sees.
+ * or search is a new `pager`, and the old one's late answers and errors are dropped, so they
+ * neither draw nor touch the sidebar counts. `found` hears the rows shown and whether more exist.
  */
-function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLElement, tag: number | null = null, top?: { el: HTMLElement; hold: () => Promise<void> }): HTMLElement {
+function pager(
+  api: Api,
+  kind: PostKind,
+  filter: Filter,
+  emptyState: () => HTMLElement,
+  tag: number | null = null,
+  q = "",
+  top?: { el: HTMLElement; hold: () => Promise<void> },
+  found?: (n: number, more: boolean) => void,
+): HTMLElement {
+  const me = Symbol(kind);
+  newest.set(kind, me);
+  const stale = (): boolean => newest.get(kind) !== me;
   const box = h("div");
   const rowsEl = h("div", { class: "rows" });
   const tail = h("div", { class: "more" });
@@ -182,6 +206,7 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
     if (i < 0) return;
     rows.splice(i, 1);
     el.remove();
+    found?.(rows.length, cursor !== null);
     if (!rows.length) return show(undefined);
     (rowsEl.children[Math.min(i, rows.length - 1)]?.querySelector("button") as HTMLElement | null)?.focus();
   };
@@ -197,8 +222,9 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
     let err: ApiError | undefined;
     let added = 0;
     for (let asked = 0; ; asked++) {
-      const q = { ...firstQuery(kind, filter, tag), ...(cursor === null ? {} : { cursor }) };
-      const r = await ask(api, q);
+      const asking = { ...firstQuery(kind, filter, tag, q), ...(cursor === null ? {} : { cursor }) };
+      const r = await ask(api, asking);
+      if (stale()) return;
       if (!r.ok) {
         err = r.error;
         if (kind === "post") missCounts(err);
@@ -215,11 +241,76 @@ function pager(api: Api, kind: PostKind, filter: Filter, emptyState: () => HTMLE
     // Rows that appear with something else above them (the kept-drafts strip) wait for it once.
     if (!append && hold) await hold();
     hold = undefined;
+    if (stale()) return;
     show(err, append ? before : undefined);
+    if (!err) found?.(rows.length, cursor !== null);
   };
 
   void load(false);
   return box;
+}
+
+/** The search code, once loaded: the field's behaviour and the texts of a search (list-search.ts). */
+type Finder = typeof import("./list-search");
+let finder: Finder | undefined;
+let finding: Promise<Finder | undefined> | undefined;
+let broke = false;
+/** Loads it with its text. A failure is logged and forgotten (the next use asks again); the lists
+ * then still answer a search, only without its count and no-match text. */
+const findCode = (): Promise<Finder | undefined> =>
+  (finding ??= Promise.all([import("./list-search"), loadArea("find")]).then(
+    ([m]) => (finder = m),
+    (e: unknown) => {
+      finding = undefined;
+      broke = true;
+      console.error("admin: the search code failed to load", e);
+      return undefined;
+    },
+  ));
+
+/**
+ * The search field in the header slot `find` (the rightmost control) and the line under the
+ * header that says how many rows match. Only the box is drawn here: its behaviour loads from
+ * list-search.ts when the field is first focused, the phone key or `/` is pressed, or a search is
+ * in the address (the lists are the admin's first screen, so the shell stays small). `run` draws
+ * the list for the address.
+ */
+function searchUi(kind: PostKind, find: HTMLElement, label: string, run: () => void) {
+  const q = searchOf(location.search);
+  const input = h("input", { class: "input", id: "list-q", type: "search", "aria-label": label, placeholder: label, value: q });
+  const key = h("button", { class: "ib q-toggle", type: "button", "aria-label": label }, icon("search"));
+  find.replaceChildren(key, h("div", { class: "field q-field q-box", id: "list-q-field" }, input));
+  const line = h("p", { class: "q-count", role: "status", "aria-live": "polite", hidden: true });
+  let clear = (): void => undefined;
+  let want = false;
+  let woke = false;
+  const wake = (): void => {
+    if (woke) return;
+    woke = true;
+    void findCode().then((m) => (m ? (clear = m.wire({ find, input, key, max: Q_MAX }, run, want)) : (woke = false)));
+  };
+  find.addEventListener("focusin", wake);
+  key.addEventListener("click", () => {
+    want = true;
+    wake();
+  });
+  // The first key anywhere may be `/`, which focuses the field once its code is here.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      want ||= e.key === "/";
+      if (input.isConnected) wake();
+    },
+    { once: true },
+  );
+  if (q !== "") wake();
+  return {
+    line,
+    /** The match line for `q`: none for no search, the count once known. */
+    note: (q: string, n?: number, more?: boolean): void => finder?.note(line, kind, q, n, more),
+    /** The empty state of a search, once the code is here (a search in force always has it). */
+    none: (q: string): HTMLElement | undefined => finder?.noMatch(kind, q, clear),
+  };
 }
 
 /** Where a kept draft opens: its post, or the editor with the draft id that finds it again. */
@@ -249,6 +340,8 @@ function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[
 
 export interface PostsOptions {
   user: number;
+  /** The header slot the search field goes in. */
+  find: HTMLElement;
   /** The "New post" button for the empty state. */
   newPost: () => HTMLElement;
   /** Where kept drafts come from; tests pass their own. */
@@ -292,8 +385,10 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     published: statusName("published"),
     trashed: t("admin.nav.trash"),
   };
+  let q = "";
   const emptyFor = (f: Filter, tag: number | null): (() => HTMLElement) => () =>
-    tag !== null
+    (q !== "" && ui.none(q)) ||
+    (tag !== null
       ? empty({ icon: "posts", title: t("admin.list.empty_tag") })
       : f === "all"
         ? empty({ icon: "posts", title: t("admin.posts.empty"), hint: t("admin.posts.empty_hint"), action: o.newPost() })
@@ -304,7 +399,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
               title: t("admin.list.empty_status", { status: lower(f) }),
               hint: f === "scheduled" ? t("admin.list.empty_scheduled_hint") : t("admin.list.empty_hint"),
               action: o.newPost(),
-            });
+            }));
   const seg = h("div", { class: "seg", role: "group", "aria-label": t("admin.list.filter") });
   const filters = h("div", { class: "filters" }, seg);
   /** Counts beside each filter, from the sidebar's data; empty until they arrive. */
@@ -330,28 +425,44 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   };
   const apply = (f: Filter, tag: number | null): void => {
     for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === f));
-    strip.hidden = f !== "all" || tag !== null;
+    q = searchOf(location.search);
+    strip.hidden = f !== "all" || tag !== null || q !== "";
     // Wide screens filter from the sidebar; the row stays there only to show and clear a tag.
     filters.className = tag === null ? "filters rail-only" : "filters";
     // The tag last, so its name arriving later moves nothing (no layout shift); the row is
     // scrolled to its end so the filter in force is in view on a phone, where the row scrolls.
     filters.replaceChildren(seg, ...(tag === null ? [] : [tagChip(tag, () => go(f, null), () => (filters.scrollLeft = filters.scrollWidth))]));
-    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, strip.hidden ? undefined : { el: strip, hold }));
+    // A search needs its code first (a page opened on one asks for it at once).
+    if (q !== "" && !finder && !broke) return void findCode().then(() => apply(filterOf(location.search), navFilter().tag));
+    ui.note(q);
+    const shown = q;
+    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, q, strip.hidden ? undefined : { el: strip, hold }, (n, more) => ui.note(shown, n, more)));
   };
   for (const f of FILTERS) {
     const n = h("span", { class: "n" });
     nums.set(f, n);
     buttons.set(f, h("button", { type: "button", "aria-pressed": "false", onclick: () => go(f, navFilter().tag) }, names[f], h("span", { class: "sr" }, " "), n));
   }
+  const ui = searchUi("post", o.find, t("admin.list.search"), () => apply(filterOf(location.search), navFilter().tag));
   seg.append(...buttons.values());
   fillNums();
   onNavData(fillNums, () => seg.isConnected, true);
-  root.append(filters, body);
+  root.append(filters, ui.line, body);
   apply(filterOf(location.search), navFilter().tag);
   return root;
 }
 
-/** Pages: the same list, no filter, no "New page" until the editor can make one. */
-export function pagesList(api: Api): HTMLElement {
-  return pager(api, "page", "all", () => empty({ icon: "pages", title: t("admin.pages.empty"), hint: t("admin.pages.empty_hint") }));
+/** Pages: the same list and search, no filter, no "New page" until the editor can make one. */
+export function pagesList(api: Api, find: HTMLElement): HTMLElement {
+  const list = h("div");
+  const draw = (): void => {
+    const q = searchOf(location.search);
+    if (q !== "" && !finder && !broke) return void findCode().then(draw);
+    ui.note(q);
+    const none = (): HTMLElement => (q !== "" && ui.none(q)) || empty({ icon: "pages", title: t("admin.pages.empty"), hint: t("admin.pages.empty_hint") });
+    list.replaceChildren(pager(api, "page", "all", none, null, q, undefined, (n, more) => ui.note(q, n, more)));
+  };
+  const ui = searchUi("page", find, t("admin.pages.search"), draw);
+  draw();
+  return h("div", {}, ui.line, list);
 }

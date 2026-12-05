@@ -17,6 +17,7 @@ use worker::{Fetch, Headers, Method, RequestInit};
 
 use super::Ctx;
 use super::body::json_string;
+use crate::limit_key;
 
 /// Cloudflare's endpoint; tests point `TURNSTILE_VERIFY_URL` at a local stub.
 const DEFAULT_VERIFY_URL: &str = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -31,8 +32,21 @@ pub struct Keys {
     subject: Option<String>,
 }
 
+/// The limiter key of `text` (docs/ARCHITECTURE.md, Users and auth): an HMAC under a key that
+/// is not in D1 (`crate::limit_key`), never a bare hash. Within the carry window after a
+/// rotation, a row made under the previous key moves to this one first, so the count in its
+/// window survives the rotation.
 async fn hash_key(ctx: &Ctx, text: &str) -> Result<String> {
-    Ok(base64url::hex(&ctx.crypto.sha256(text.as_bytes()).await?))
+    let rid = ctx.request_id.as_str();
+    let keys = limit_key::keys(&ctx.env, &ctx.store, ctx.now, rid).await?;
+    let key = limit_key::mac(&keys.current, text).await?;
+    if let Some(previous) = &keys.previous {
+        let old = limit_key::mac(previous, text).await?;
+        ctx.store
+            .adopt_failures(&old, &key, ctx.now, WINDOW_MS)
+            .await?;
+    }
+    Ok(key)
 }
 
 impl Keys {

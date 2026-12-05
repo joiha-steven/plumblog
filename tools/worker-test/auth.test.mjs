@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 
-import { startWorker } from "./harness.mjs";
+import { limitKey, startWorker } from "./harness.mjs";
 import { stretch as stretchJs } from "../../web/admin/src/auth/stretch.ts";
 
 const ITER = 600000; // crates/auth STRETCH_ITERATIONS; stretch.test.mjs pins it.
@@ -364,7 +364,7 @@ describe("fresh site", () => {
     assert.equal(res.status, 411, await res.clone().text());
     assert.deepEqual(await res.json(), { error: "api.length_required" });
     // Neither was counted: refused before the route ran.
-    assert.equal(fresh.query(`SELECT COUNT(*) AS n FROM login_failures WHERE key_hash = ${sq(sha256hex("ip:" + ip))}`)[0].n, 0);
+    assert.equal(fresh.query(`SELECT COUNT(*) AS n FROM login_failures WHERE key_hash = ${sq(limitKey("ip:" + ip))}`)[0].n, 0);
   });
 
   test("no configured origin: passkeys refuse with settings.origin_missing; passwords still work", async () => {
@@ -547,7 +547,7 @@ describe("seeded site", () => {
     assert.ok(checked >= 1 && checked <= 5, `${checked} attempts reached the password check`);
     const failedAfter = seeded.query("SELECT COUNT(*) AS n FROM system_log WHERE kind = 'auth.sign_in_failed' AND detail = 'password'")[0].n;
     assert.equal(failedAfter - failedBefore, checked);
-    const row = seeded.query(`SELECT count FROM login_failures WHERE key_hash = ${sq(sha256hex("login:racer"))}`);
+    const row = seeded.query(`SELECT count FROM login_failures WHERE key_hash = ${sq(limitKey("login:racer"))}`);
     // Counted up to the lock (20 with Turnstile on), then a locked key costs no more writes.
     assert.equal(row[0].count, 20);
   });
@@ -722,7 +722,7 @@ describe("seeded site", () => {
       ip: "192.0.2.61",
     });
     assert.equal(made.status, 201, made.text);
-    const reauthKey = seeded.query(`SELECT count FROM login_failures WHERE key_hash = ${sq(sha256hex("reauth:2"))}`);
+    const reauthKey = seeded.query(`SELECT count FROM login_failures WHERE key_hash = ${sq(limitKey("reauth:2"))}`);
     assert.deepEqual(reauthKey, [], "a success clears the re-auth key");
     // And wrong guesses through a session lock that key, not the login: 5 from one address
     // (Turnstile is on, so the 6th needs a token, which a signed-in page cannot show).
@@ -734,7 +734,7 @@ describe("seeded site", () => {
       });
       assertError(r, 401, "auth.invalid_credentials");
     }
-    assert.equal(seeded.query(`SELECT count FROM login_failures WHERE key_hash = ${sq(sha256hex("reauth:2"))}`)[0].count, 5);
+    assert.equal(seeded.query(`SELECT count FROM login_failures WHERE key_hash = ${sq(limitKey("reauth:2"))}`)[0].count, 5);
     assertError(
       await api(seeded, "POST", "/api/auth/tokens", { cookie: S.wendy3, body: { name: "guess", scope: "read", current_password: wendyPw }, ip: "192.0.2.80" }),
       403,

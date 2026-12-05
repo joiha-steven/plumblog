@@ -8,13 +8,14 @@
    whichever is wider, so they never end inside a wide post. */
 :root { --list-max: 75rem; }
 .site-head.wrap, .site-foot.wrap { max-width: calc(max(var(--list-max), var(--measure)) + 2 * var(--gutter)); }
-:root:has(main > .posts.cards) :is(.site-head, .site-foot).wrap, main.wrap:has(> .posts.cards) { max-width: calc(var(--list-max) + 2 * var(--gutter)); }
+/* body.has-cards comes from the template, not from :has(.posts.cards): known at the first paint. */
+.has-cards :is(.site-head, .site-foot).wrap, .has-cards main.wrap { max-width: calc(var(--list-max) + 2 * var(--gutter)); }
 /* The search panel stays a reading width, under the search button (at the inline end). */
 .search-panel { inset-inline-start: auto; inset-inline-end: var(--gutter); width: min(calc(100% - 2 * var(--gutter)), 40rem); }
-/* Columns follow the room the list has (a container query), not the screen. @container and
-   :has() are baseline 2023; an older browser shows 1 (large) or 2 (small) columns inside the
+/* Columns follow the room the list has (a container query), not the screen. @container is
+   baseline 2023; an older browser shows 1 (large) or 2 (small) columns inside the
    text column, under a 75rem header: still readable. */
-main:has(> .posts.cards) { container-type: inline-size; }
+.has-cards main { container-type: inline-size; }
 
 .posts.cards {
   --cols: 1; --col-gap: var(--s-6); --row: 2.25rem;

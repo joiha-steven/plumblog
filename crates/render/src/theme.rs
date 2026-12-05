@@ -666,12 +666,16 @@ impl Theme {
             preload.extend(extra.iter().map(String::as_str));
         }
         // The not-translated page shows the original's text under another language's chrome:
-        // its letters need their subsets up front too, or they swap in late and shift the text.
-        if let Body::Post { post, .. } = body
-            && post.lang != lang
-            && let Some(extra) = self.shared.preload_by_lang.get(post.lang.as_str())
-        {
-            for href in extra {
+        // its letters need their subsets up front too, or they swap in late.
+        // A list in one language shows another's originals where a group has no translation
+        // (the English home listing Vietnamese posts): their titles and excerpts need those
+        // subsets as much.
+        let other_langs: Vec<&str> = match body {
+            Body::Post { post, .. } => vec![post.lang.as_str()],
+            _ => listed(body).iter().map(|p| p.lang.as_str()).collect(),
+        };
+        for other in other_langs.into_iter().filter(|l| *l != lang) {
+            for href in self.shared.preload_by_lang.get(other).into_iter().flatten() {
                 if !preload.contains(&href.as_str()) {
                     preload.push(href);
                 }
@@ -775,7 +779,7 @@ impl Theme {
     /// Template kind, meta description and template data for one body.
     fn body_data<'b>(&self, site: &Site, body: &Body<'b>, lang: &str) -> (PageKind, String, Value) {
         let zone = site.zone;
-        let entries = |posts: &[&'b Post]| self.entries(posts, zone);
+        let entries = |posts: &[&'b Post]| self.entries(posts, lang, zone);
         match body {
             Body::Home {
                 posts,
@@ -869,7 +873,7 @@ impl Theme {
             Body::Search { query, posts, more } => plain(
                 PageKind::Search,
                 site,
-                self.search_data(query, posts, *more, site.zone),
+                self.search_data(query, posts, *more, lang, site.zone),
             ),
         }
     }
@@ -880,11 +884,12 @@ impl Theme {
         query: &'a str,
         posts: &[&'a Post],
         more: bool,
+        lang: &str,
         zone: Zone,
     ) -> SearchData<'a> {
         SearchData {
             query,
-            results: self.entries(posts, zone),
+            results: self.entries(posts, lang, zone),
             more,
         }
     }
@@ -911,6 +916,11 @@ impl Theme {
         );
         let (toc, toc_entries) = toc_tree(&post.body.toc);
         let data = PostData {
+            standfirst: post
+                .excerpt
+                .as_deref()
+                .map(str::trim)
+                .filter(|e| !e.is_empty()),
             entry,
             html: &html,
             has_code: post.body.has_code,
@@ -932,7 +942,7 @@ impl Theme {
                         title: &r.title,
                         url: &r.url,
                         date_iso: format!("{:04}-{:02}-{:02}", date.0, date.1, date.2),
-                        date_display: self.date_display(&post.lang, date),
+                        date_display: self.date_display(chrome, date),
                     }
                 })
                 .collect(),
@@ -993,8 +1003,10 @@ impl Theme {
         }
     }
 
-    fn entries<'a>(&self, posts: &[&'a Post], zone: Zone) -> Vec<EntryData<'a>> {
-        posts.iter().map(|p| self.entry(p, zone)).collect()
+    /// Rows dated in the page's language `lang`: a row in another language (an untranslated
+    /// original) keeps its own words, but its date sits in the page's meta line.
+    fn entries<'a>(&self, posts: &[&'a Post], lang: &str, zone: Zone) -> Vec<EntryData<'a>> {
+        posts.iter().map(|p| self.entry_in(p, lang, zone)).collect()
     }
 
     fn date_display(&self, lang: &str, (year, month, day): (i32, u32, u32)) -> String {
@@ -1039,11 +1051,7 @@ impl Theme {
         }
     }
 
-    fn entry<'a>(&self, post: &'a Post, zone: Zone) -> EntryData<'a> {
-        self.entry_in(post, &post.lang, zone)
-    }
-
-    /// [`Theme::entry`] with the date written in `date_lang`.
+    /// One post row, its date written in `date_lang`.
     fn entry_in<'a>(&self, post: &'a Post, date_lang: &str, zone: Zone) -> EntryData<'a> {
         let (year, month, day) = zone.civil(post.published_at);
         let excerpt_words = self
@@ -1266,6 +1274,23 @@ fn archive_data<'a>(
             newer_url,
         },
     )
+}
+
+/// The posts a list page shows as rows; none for a post or an index page.
+fn listed<'a>(body: &Body<'a>) -> &'a [&'a Post] {
+    match body {
+        Body::Home { posts, .. }
+        | Body::Tag { posts, .. }
+        | Body::Author { posts, .. }
+        | Body::Series { posts, .. }
+        | Body::Archive { posts, .. }
+        | Body::Search { posts, .. }
+        | Body::NotFound { recent: posts } => posts,
+        Body::Post { .. }
+        | Body::TagIndex { .. }
+        | Body::SeriesIndex { .. }
+        | Body::ArchiveIndex { .. } => &[],
+    }
 }
 
 /// A page with the site's description and no other meta of its own.

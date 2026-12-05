@@ -6,8 +6,6 @@
 //! writes no system log entry (a bot would turn its refusals into D1 writes): one Worker log
 //! line with the request id, never the address.
 
-use plumblog_auth::Crypto;
-use plumblog_auth::base64url;
 use plumblog_auth::ratelimit::ip_key;
 use plumblog_model::api::SEARCH_LIMIT;
 use plumblog_model::{ErrorCode, RequestId};
@@ -45,8 +43,13 @@ pub async fn refused(req: &Request, env: &Env, path: &str) -> Result<Option<Resp
             return Ok(None);
         }
     };
-    let hash = match crypto.sha256(prefix.as_bytes()).await {
-        Ok(h) => base64url::hex(&h),
+    // An HMAC under a key outside D1 and the code, never a bare hash of the address.
+    let hashed = match crate::limit_key::search_key(env, rid).await {
+        Ok(k) => crate::limit_key::mac(&k, &prefix).await,
+        Err(e) => Err(e),
+    };
+    let hash = match hashed {
+        Ok(h) => h,
         Err(e) => {
             worker::console_error!("[{rid}] search limit skipped: {e}");
             return Ok(None);

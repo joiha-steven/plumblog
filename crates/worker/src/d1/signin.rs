@@ -192,6 +192,31 @@ impl LoginLimitStore for D1Store {
         self.batch("forgive_failure", stmts).await.map(drop)
     }
 
+    // 1 batch of 2 statements on the primary key; 0 rows written when `from` is absent.
+    async fn adopt_failures(&self, from: &str, to: &str, now: i64, window_ms: i64) -> Result<()> {
+        if from == to {
+            return Ok(());
+        }
+        let stmts = vec![
+            self.stmt(
+                "adopt_failures_copy",
+                "INSERT INTO login_failures (key_hash, count, window_start) \
+                 SELECT ?2, count, window_start FROM login_failures \
+                 WHERE key_hash = ?1 AND window_start + ?3 > ?4 \
+                 ON CONFLICT (key_hash) DO UPDATE SET \
+                 count = max(count, excluded.count), \
+                 window_start = min(window_start, excluded.window_start)",
+                &[text(from), text(to), bound(window_ms), bound(now)],
+            )?,
+            self.stmt(
+                "adopt_failures_drop",
+                "DELETE FROM login_failures WHERE key_hash = ?",
+                &[text(from)],
+            )?,
+        ];
+        self.batch("adopt_failures", stmts).await.map(drop)
+    }
+
     async fn clear_failures(&self, key_hash: &str) -> Result<()> {
         let s = self.stmt(
             "clear_failures",

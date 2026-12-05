@@ -1,0 +1,101 @@
+{
+  "tags": [
+    {
+      "slug": "bookbinding",
+      "name": "Bookbinding"
+    },
+    {
+      "slug": "how-to",
+      "name": "How-to"
+    },
+    {
+      "slug": "typography",
+      "name": "Typography"
+    },
+    {
+      "slug": "software",
+      "name": "Software"
+    },
+    {
+      "slug": "rust",
+      "name": "Rust"
+    },
+    {
+      "slug": "performance",
+      "name": "Performance"
+    },
+    {
+      "slug": "essay",
+      "name": "Essay"
+    },
+    {
+      "slug": "travel",
+      "name": "Travel"
+    },
+    {
+      "slug": "letterpress",
+      "name": "Letterpress"
+    },
+    {
+      "slug": "coffee",
+      "name": "Coffee"
+    },
+    {
+      "slug": "notes",
+      "name": "Notes"
+    },
+    {
+      "slug": "tools",
+      "name": "Tools"
+    },
+    {
+      "slug": "paper",
+      "name": "Paper"
+    },
+    {
+      "slug": "workshop",
+      "name": "Workshop"
+    },
+    {
+      "slug": "meta",
+      "name": "About this blog"
+    },
+    {
+      "slug": "bicycles",
+      "name": "Bicycles"
+    },
+    {
+      "slug": "reading",
+      "name": "Reading"
+    },
+    {
+      "slug": "backups",
+      "name": "Backups"
+    },
+    {
+      "slug": "css",
+      "name": "CSS"
+    },
+    {
+      "slug": "math",
+      "name": "Math"
+    }
+  ],
+  "series": [
+    {
+      "slug": "building-the-workshop-site",
+      "title": "Building the workshop site",
+      "description": "Six posts on the first version of the workshop site, a small program of ours, and what we measured and broke. The site now runs on plumblog."
+    },
+    {
+      "slug": "paper-glue-thread",
+      "title": "Paper, glue, thread",
+      "description": "Five posts on binding a book by hand, from the first fold to the mistakes we keep."
+    },
+    {
+      "slug": "notes-on-type",
+      "title": "Notes on type",
+      "description": "Four short posts on setting text so people keep reading."
+    }
+  ]
+}

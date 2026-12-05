@@ -47,6 +47,13 @@ impl State {
             .filter(|p| q.tag.is_none_or(|t| p.tag_ids.contains(&t)))
             .filter(|p| q.series.is_none_or(|x| p.series_id == Some(x)))
             .filter(|p| q.pinned.is_none_or(|b| p.pinned == b))
+            .filter(|p| {
+                q.text.as_ref().is_none_or(|t| {
+                    self.fts
+                        .get(&p.id)
+                        .is_some_and(|(title, body)| search::matches(t, title, body))
+                })
+            })
             .filter(|p| q.order != PostOrder::PublishedDesc || p.published_at.is_some())
             .filter(|p| {
                 q.after.is_none_or(|c| {

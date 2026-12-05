@@ -4,8 +4,8 @@ Dev-time only; output is committed.
 
 Downloads each font from its official GitHub release (pinned by sha256) into a cache outside the
 repo, trims the variable axes to what the theme uses, splits it into unicode-range subsets and
-writes woff2 files plus the generated @font-face CSS (with a metric-matched fallback so the
-font swap moves nothing).
+writes woff2 files plus the generated @font-face CSS (font-display: swap for the preloaded faces,
+optional for the rest, with a metric-matched fallback for the page that paints before a face arrives).
 
 Needs: python3, fonttools, brotli (pip install fonttools brotli).
 Run:   scripts/subset-fonts            (from the repo root)
@@ -180,6 +180,14 @@ def _save(font):
     return buf.getvalue()
 
 
+# The files themes/spring/theme.toml preloads (preload and preload_by_lang): keep in step.
+PRELOADED = {
+    "inter-latin.woff2", "inter-display-latin.woff2", "mono-latin.woff2",
+    "inter-vietnamese.woff2", "inter-display-vietnamese.woff2", "mono-vietnamese.woff2",
+    "inter-cyrillic.woff2", "inter-greek.woff2",
+}
+
+
 def write_css(faces, inter):
     upm = inter["head"].unitsPerEm
     hhea = inter["hhea"]
@@ -188,9 +196,14 @@ def write_css(faces, inter):
         "/* Inter 4.1 and JetBrains Mono 2.304, SIL Open Font License 1.1 (see license-*.txt). */",
     ]
     for family, style, weight, file, ranges in faces:
+        # swap for the faces theme.toml preloads (what a page's first visit needs to read in the
+        # real font, even on a slow phone, where `optional` would keep it in the fallback for
+        # good); optional for the rest (italic, latin-ext, scripts a page rarely uses): a late
+        # one is skipped for that page instead of reflowing it.
+        display = "swap" if file in PRELOADED else "optional"
         lines.append(
-            '@font-face{font-family:"%s";font-style:%s;font-weight:%s;font-display:swap;'
-            'src:url("{{fonts}}/%s") format("woff2");unicode-range:%s}' % (family, style, weight, file, ranges)
+            '@font-face{font-family:"%s";font-style:%s;font-weight:%s;font-display:%s;'
+            'src:url("{{fonts}}/%s") format("woff2");unicode-range:%s}' % (family, style, weight, display, file, ranges)
         )
     for names, path in FALLBACKS:
         if not Path(path).exists():

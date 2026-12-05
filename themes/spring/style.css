@@ -75,8 +75,11 @@ body {
 :where(a):focus-visible { border-radius: var(--r-sm); } /* inline links get a soft box */
 img { max-width: 100%; height: auto; }
 
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only */
 .wrap { max-width: calc(var(--measure) + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
-.skip { position: absolute; left: var(--gutter); top: -4em; padding: .5em 1em; background: var(--c-bg); z-index: 2; }
+/* Its text lines up with the text column (.wrap: the column centred, at least a gutter in); the
+   box reaches its padding past it, never more than the gutter, so it stays on a phone's screen. */
+.skip { --skip-pad: min(1em, var(--gutter)); position: absolute; left: calc(max(var(--gutter), (100% - var(--measure)) / 2) - var(--skip-pad)); top: -4em; padding: .5em var(--skip-pad); background: var(--c-bg); z-index: 2; }
 .skip:focus { top: .5em; }
 
 /* Metadata: quiet, normal case, tabular digits; items separated by a middle dot. */
@@ -234,6 +237,10 @@ figcaption { margin-top: .7em; font-size: var(--t-sm); line-height: 1.55; color:
   .prose figure.wide figcaption { padding-inline: var(--gutter); }
 }
 
+/* Math: numbers and words in a formula use the text face, so "0,5%" reads as it does in the
+   sentence around it; letters and operators keep the browser's math font (font-family: math). */
+math mn, math mtext { font-family: var(--font); }
+
 /* Tables scroll inside their box instead of widening the page. */
 .table, pre { scrollbar-width: thin; scrollbar-color: var(--c-rule) transparent; }
 .table { overflow-x: auto; }
@@ -333,7 +340,8 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .search-bar > svg { flex: none; width: 1.15em; height: 1.15em; color: var(--c-text-2); }
 .search-bar input { flex: 1; min-width: 0; min-height: calc(var(--tap) + var(--s-2)); padding: 0; border: 0; background: none; font: inherit; color: var(--c-text); outline: none; }
 .search-bar input::placeholder { color: var(--c-text-2); opacity: 1; }
-.search-bar input::-webkit-search-cancel-button { display: none; }
+/* Chrome's own clear button is a blue x in neither theme's colours; the panel has a close button. */
+.search-bar input::-webkit-search-cancel-button, .search-row .field::-webkit-search-cancel-button { display: none; }
 .search-panel:focus-within { border-color: color-mix(in srgb, var(--c-accent) 60%, var(--c-border)); } /* the field's focus ring, drawn on the panel */
 .search-live:not(:empty) { border-top: 1px solid var(--c-rule); }
 .live-list { display: grid; gap: 2px; list-style: none; margin: 0; padding: 6px; }
@@ -468,6 +476,10 @@ textarea.field { resize: vertical; line-height: 1.55; }
    pressed; the first one's text, not its key, lines up with the column. */
 .foot-links { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 2px; margin-inline: calc(-1 * var(--s-3)); }
 .foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--s-3); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+/* Each link owns a slot at least 5.5rem wide with its text at the start: a link's position then
+   depends on no other link's text, so Inter replacing its fallback moves no box (an Arial/Inter
+   width difference of a few px used to push the links left of the last one, issue #317). */
+.foot-links a { min-width: 5.5rem; justify-content: flex-start; }
 .foot-links a:hover, .older a:hover { color: var(--c-text); background: var(--tint-hover); }
 .foot-links a:active, .older a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .foot-note { order: 3; flex: 1 0 100%; }
