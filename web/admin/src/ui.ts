@@ -231,11 +231,6 @@ export interface ToastOptions {
   action?: { label: string; run: () => void };
 }
 
-/** The one polite live region, made on first use and never removed: a region that is new in the page is often missed by screen readers. */
-export function liveRegion(): HTMLElement {
-  return document.getElementById("live") ?? document.body.appendChild(h("div", { id: "live", class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" }));
-}
-
 type Extra = typeof import("./ui-extra");
 let extra: Extra | undefined;
 let loading: Promise<void> | undefined;

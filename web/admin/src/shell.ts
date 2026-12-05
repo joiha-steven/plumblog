@@ -11,7 +11,7 @@ import { HREF, type Screen, inSettings } from "./router";
 import { navFilter, postsCount, sideNav } from "./sidenav";
 import { langSwitch, seg } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
-import { closePop, liveRegion, openPop } from "./ui";
+import { closePop, openPop } from "./ui";
 
 const ROLE_KEY = "plumblog.admin.role";
 
@@ -44,7 +44,6 @@ export function knownRole(): Role | undefined {
  * (the last known role) when the account check has not answered or failed.
  */
 export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false, role: Role | undefined = undefined): HTMLElement {
-  liveRegion();
   const as = me?.role ?? role;
   const owner = as !== undefined && PERMISSION_ROLES["settings.manage"].includes(as);
   const filter = screen === "posts" ? navFilter() : { status: null, tag: null };

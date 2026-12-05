@@ -4,7 +4,11 @@ import { h } from "./dom";
 import { icon } from "./icons";
 import { t } from "./i18n";
 import type { Route } from "./router";
-import { type ToastOptions, liveRegion } from "./ui";
+import type { ToastOptions } from "./ui";
+
+/** The one polite live region, made as this part loads (before any toast is shown) and never removed: a region that is new in the page is often missed by screen readers. */
+const liveRegion = (): HTMLElement => document.getElementById("live") ?? document.body.appendChild(h("div", { id: "live", class: "sr", role: "status", "aria-live": "polite", "aria-atomic": "true" }));
+liveRegion();
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let announce: ReturnType<typeof setTimeout> | undefined;
