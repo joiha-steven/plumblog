@@ -246,6 +246,8 @@ export interface ToastOptions {
   link?: { text: string; href: string };
   /** A button (Undo): `run` is called on press, then the toast goes. */
   action?: { label: string; run: () => void };
+  /** Put the keyboard on the button once shown (a key started the action that made the toast). */
+  focus?: boolean;
 }
 
 type Extra = typeof import("./ui-extra");

@@ -109,7 +109,8 @@
   "tokens.test.mjs": 12.4,
   "unicode-slugs.test.mjs": 12.9,
   "webhooks-api.test.mjs": 32.3,
-  "webhooks.test.mjs": 25
+  "webhooks.test.mjs": 25,
+  "admin-head-geometry.test.mjs": 12
  },
  "shards": {
   "1": [],
@@ -185,7 +186,8 @@
    "taxonomy-moves.test.mjs",
    "theme.test.mjs",
    "tokens.test.mjs",
-   "webhooks.test.mjs"
+   "webhooks.test.mjs",
+   "admin-head-geometry.test.mjs"
   ],
   "4": [
    "admin-lang.test.mjs",

@@ -1,30 +1,12 @@
 /** The media screen's pure parts: filters, paging, who may delete, how sizes read. No DOM. */
 
-import type { MediaItem, MediaListQuery, MediaPage } from "../api/client";
+import type { MediaItem, MediaPage } from "../api/client";
 import type { Role } from "../api/model.gen";
 import { PERMISSION_ROLES } from "../api/model.gen";
 import { pickWidths } from "../encode/plan";
 import { clock, resetPhrase, unitText } from "../units";
 
-export const FILTERS = ["all", "missing_alt", "unused"] as const;
-export type Filter = (typeof FILTERS)[number];
-
-/** Items asked per request; the grid is wide, so a page fills a few rows. */
-export const PAGE = 24;
-
-/** The filter in `?show=`; anything else is "all". */
-export function filterOf(search: string): Filter {
-  const s = new URLSearchParams(search).get("show");
-  return FILTERS.find((f) => f === s) ?? "all";
-}
-
-/** The request for one page of a filter; `cursor` is the previous page's `next_cursor`. */
-export function queryFor(filter: Filter, cursor: string | null): MediaListQuery {
-  const q: MediaListQuery = { limit: PAGE };
-  if (filter !== "all") q[filter] = true;
-  if (cursor !== null) q.cursor = cursor;
-  return q;
-}
+export { FILTERS, type Filter, PAGE, filterOf, queryFor } from "./query";
 
 /** `items` plus a page's items, skipping any already shown (an item can slide across a page edge). */
 export function mergePage(items: readonly MediaItem[], page: MediaPage): MediaItem[] {
