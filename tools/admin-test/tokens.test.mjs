@@ -476,13 +476,19 @@ test("the account page has a language section when the admin speaks several lang
     assert.equal(sec.querySelector(".seg button[aria-pressed=true]").textContent, en["admin.lang.en"]);
     // Picking the other language sets the cookie and reloads (setLang); picking the current one does nothing.
     let reloads = 0;
+    const had = Object.getOwnPropertyDescriptor(globalThis, "location");
     Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
-    const [enKey, viKey] = sec.querySelectorAll(".seg button");
-    enKey.click();
-    assert.equal(reloads, 0);
-    viKey.click();
-    assert.equal(reloads, 1);
-    assert.match(document.cookie, /pb_lang=vi/);
+    try {
+      const [enKey, viKey] = sec.querySelectorAll(".seg button");
+      enKey.click();
+      assert.equal(reloads, 0);
+      viKey.click();
+      assert.equal(reloads, 1);
+      assert.match(document.cookie, /pb_lang=vi/);
+    } finally {
+      if (had) Object.defineProperty(globalThis, "location", had);
+      else delete globalThis.location;
+    }
   } finally {
     m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
   }

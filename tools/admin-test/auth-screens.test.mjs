@@ -88,6 +88,8 @@ for (const kind of ["signin", "setup", "invite", "reset"]) {
     assert.equal(a.getAttribute("href"), "https://github.com/joiha-steven/plumblog");
     assert.equal(a.getAttribute("rel"), "noopener");
     assert.equal(a.getAttribute("target"), "_blank");
+    assert.equal(a.getAttribute("aria-label"), en["admin.nav.version"].replace("{version}", "dev"));
+    assert.match(a.getAttribute("aria-label"), /^plumblog dev on GitHub$/);
   });
 }
 

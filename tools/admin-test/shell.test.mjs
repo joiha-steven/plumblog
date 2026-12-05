@@ -19,8 +19,22 @@ globalThis.localStorage = win.localStorage;
 console.warn = () => {};
 
 const root = new URL("../../", import.meta.url);
-const out = await build({ entryPoints: [new URL("web/admin/src/shell.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
+const out = await build({
+  stdin: {
+    contents: `export * from ${JSON.stringify(new URL("web/admin/src/shell.ts", root).pathname)};
+      export { initI18n } from ${JSON.stringify(new URL("web/admin/src/i18n.ts", root).pathname)};`,
+    resolveDir: new URL("web/admin/src/", root).pathname,
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+});
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+// Only the version label's real text is loaded: every other key stays bare, as these tests read them.
+const versionText = /^version = "(.*)"$/m.exec(readFileSync(new URL("locales/en.toml", root), "utf8").split("[admin.nav]")[1])[1];
+m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: { "admin.nav.version": versionText }, fallback: {} });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function frame() {
@@ -126,7 +140,7 @@ test("the version under the logo links to the project, in a new tab, with its ow
   assert.equal(a.getAttribute("href"), "https://github.com/joiha-steven/plumblog");
   assert.equal(a.getAttribute("target"), "_blank");
   assert.equal(a.getAttribute("rel"), "noopener");
-  assert.equal(a.getAttribute("aria-label"), "admin.nav.version");
+  assert.equal(a.getAttribute("aria-label"), "plumblog dev on GitHub", "the filled label, not the bare key");
   assert.equal(a.textContent, "dev", "tests build without the APP_VERSION define");
 });
 
