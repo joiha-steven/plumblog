@@ -133,10 +133,11 @@ function trashedRow(api: Api, p: PostSummary, gone: (el: HTMLElement) => void): 
           const generic = r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.editor.pub.failed"));
           // A refused address (off mode) has its own words, from the language chunk; retrying would change nothing.
           if (r.error.field !== "slug") return toast(generic, 6000);
-          void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => {
-            const why = m.restoreRefusal(r.error);
-            toast(why?.text ?? generic, 8000, why?.link);
-          });
+          // If the chunk or its text cannot load (offline, a redeploy), the generic line still shows.
+          void Promise.all([import("./langs"), loadArea("langs")])
+            .then(([m]) => m.restoreRefusal(r.error))
+            .catch(() => undefined)
+            .then((why) => toast(why?.text ?? generic, 8000, why?.link));
         });
       },
     },
@@ -198,7 +199,7 @@ function pager(
     if (!box.contains(rowsEl)) box.replaceChildren(...lead(), head, rowsEl, tail);
     rowsEl.append(...rows.slice(rowsEl.childElementCount).map((p) => (filter === "trashed" ? trashedRow(api, p, gone) : row(p))));
     // The language chips come from a chunk of their own, after the rows; each row keeps their room meanwhile.
-    void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.chipRows(rowsEl, rows));
+    void Promise.all([import("./langs"), loadArea("langs")]).then(([m]) => m.chipRows(rowsEl, rows), (e) => console.error(`admin list: the language chips did not load: ${e}`));
     more.disabled = false;
     more.removeAttribute("aria-busy");
     more.textContent = t("admin.list.more");

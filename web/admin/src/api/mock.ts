@@ -692,7 +692,7 @@ export function mockApi(params: URLSearchParams): Api {
       if (store.some((p) => p.slug === input.slug && p.lang === lang)) return fail("store.conflict", 409, { field: "slug" });
       const origin = input.translation_of === undefined ? undefined : store.find((p) => p.id === input.translation_of);
       // One version per language in a group. `?tr=net` fails a translation's create like a dropped connection, `?tr=clash` like a held address.
-      if (origin && store.some((p) => p.translation_group === origin.translation_group && p.lang === lang && p.status !== "trashed")) return fail("store.conflict", 409, { field: "lang", post_id: store.find((p) => p.translation_group === origin.translation_group && p.lang === lang)?.id ?? 0 });
+      if (origin && store.some((p) => p.translation_group === origin.translation_group && p.lang === lang)) return fail("store.conflict", 409, { field: "lang", post_id: store.find((p) => p.translation_group === origin.translation_group && p.lang === lang)?.id ?? 0 });
       if (params.get("tr") === "net" && origin) return fail("network", 0);
       if (params.get("tr") === "clash" && origin) return fail("store.conflict", 409, { field: "slug", post_id: origin.id });
       const now = Date.now();
@@ -756,7 +756,7 @@ export function mockApi(params: URLSearchParams): Api {
       if (fields.slug !== undefined && store.some((x) => x.id !== id && x.slug === fields.slug && x.lang === (fields.lang ?? p.lang))) {
         return fail("store.conflict", 409, { field: "slug" });
       }
-      if (fields.lang !== undefined && fields.lang !== p.lang && store.some((x) => x.id !== id && x.translation_group === p.translation_group && x.lang === fields.lang && x.status !== "trashed")) return fail("store.conflict", 409, { field: "lang", post_id: store.find((x) => x.id !== id && x.translation_group === p.translation_group && x.lang === fields.lang)?.id ?? 0 });
+      if (fields.lang !== undefined && fields.lang !== p.lang && store.some((x) => x.id !== id && x.translation_group === p.translation_group && x.lang === fields.lang)) return fail("store.conflict", 409, { field: "lang", post_id: store.find((x) => x.id !== id && x.translation_group === p.translation_group && x.lang === fields.lang)?.id ?? 0 });
       for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (fields[k] === undefined) delete fields[k];
       // Like the server: a save that changes only the goal keeps updated_at.
       const goalOnly = fields.word_goal !== undefined && (Object.keys(fields) as (keyof typeof fields)[]).every((k) => k === "word_goal" || JSON.stringify(fields[k]) === JSON.stringify(p[k]));

@@ -42,16 +42,16 @@ cd "$(dirname "$0")/.."
 # search icon (~496). Winning bytes back: issue #342.
 # 25461 -> 25493 by the actions and speed pass (#330): shell 25490 against 25454 on main (+36: the media first-page
 # ask, the header handle for Settings and Media), +3 for CI.
-# 25493 -> 25588 by the language UI (#346): +95 over main (25490), two lines in lists.ts: the one that loads the list's
-# chips after the rows (chunk and text), and the refused-address branch of Restore in the trash (same chunk, on failure).
-# The panel, the chips and their text are lazy. #342 wins this back.
-SHELL_JS_BUDGET=25588
+# 25493 -> 25621 by the language UI (#346): +128 over main (25490), two lines in lists.ts: the one that loads the list's
+# chips after the rows (chunk and text; a load failure is logged), and the refused-address branch of Restore in the trash
+# (same chunk, on failure; falls back to the generic line). The panel, the chips and their text are lazy. #342 wins this back.
+SHELL_JS_BUDGET=25621
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
 # stacking, the touch toast buttons, the 60 px phone header), +3 for CI.
-# 20579 -> 21038 by the language UI (#346): css 21035 against 20576 on main (+459: the list's chips, the panel's rows).
-CSS_BUDGET=21038
+# 20579 -> 21067 by the language UI (#346): css 21064 against 20576 on main (+488: the list's chips, the panel's rows).
+CSS_BUDGET=21067
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -275,10 +275,10 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # plus 20 for CI.
 # 181381 -> 181671 by the actions and speed pass (#330): its measured delta over main (181378) is +290 (shell +36,
 # css +50, text +151: Undo, upload retry and Alt+Shift+T texts, the rest in the toast and editor chunks), +3 for CI.
-# 181671 -> 182456 by the language UI (#346, decision 2026-12-05-admin-language-and-translations-ui): measured 182453
-# against main 181668 (+785: shell +95, css +459, editor +231). The panel's Language and Translations sections, the shared
+# 181671 -> 182522 by the language UI (#346, decision 2026-12-05-admin-language-and-translations-ui): measured 182519
+# against main 181668 (+851: shell +128, css +488, editor +235). The panel's Language and Translations sections, the shared
 # helpers and their text are a chunk and a text area loaded when the panel first opens, so they are not in this total.
-EDITOR_LOAD_BUDGET=182456
+EDITOR_LOAD_BUDGET=182522
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

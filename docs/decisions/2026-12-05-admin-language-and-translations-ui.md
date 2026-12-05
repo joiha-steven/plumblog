@@ -35,16 +35,24 @@ wording everywhere (never "site"/"page" language in the admin text).
   linked by `translation_of`, and opens it with a note linking back to the original.
 - No unlink: the API does not let `translation_group` change.
 
-## API the admin reads (mock-first; session multilang adds them)
+## API the admin reads (posts API, #353)
 
-- `GET /api/v1/posts/{id}`: `translations: [{id, lang, title, status, slug}]`, the group's other
-  non-trashed versions.
-- Each `GET /api/v1/posts` row: `langs: [{id, lang, status}]`, the group's live versions; the list
-  answers one row per group.
-- `lang` accepted on create and update with `multilang` off; 409 `store.conflict` on `lang`
-  carries `post_id`.
-- Until the model carries them, `tools/admin-test/shapes.test.mjs` lets the mock answer `langs` and
-  `translations`; delete its `PROPOSED` line when `crates/model` has them.
+- `GET /api/v1/posts/{id}`: `translations: [{id, lang, title, status, slug}]`, every version of the
+  group, the post itself and trashed ones included, by language then id. The panel leaves the post
+  itself out of the rows (it has its own "this post" row) and labels a trashed version with its
+  status; a trashed version still holds its language (the unique index counts it).
+- Each `GET /api/v1/posts` row: `langs: [{id, lang, status}]`, every version of the group (trashed
+  ones too); the list answers one row per group, its version with the smallest id that passes the
+  filters; the trash answers one row per trashed version. The chips leave out a trashed version of
+  another row (it is gone from the lists), and keep the row's own.
+- `lang` accepted on create and update with `multilang` off; 409 `store.conflict` on `lang` or
+  `slug` carries `post_id`, the post that holds it.
+- Restore from the trash while `multilang` is off can be refused over the address: 409
+  `store.conflict` at `slug` (another post has it; `post_id` says which) or 400 `input.invalid` at
+  `slug` (the blog reserves it). The trash list and the editor say so ("Not restored: another post
+  uses this post's link now", with a link to that post; "Not restored: the blog keeps this post's
+  link for itself now") instead of "try again", which would change nothing. The words live in the
+  `langs` text area with the chips; if that chunk or its text cannot load, the generic line shows.
 
 The editor boot read is unchanged (`site`: the blog language and whether multilang is on); the panel reads
 `site_languages` once, when it first opens, in its own lazy chunk.

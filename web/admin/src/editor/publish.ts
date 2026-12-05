@@ -419,12 +419,10 @@ export async function restore(host: PubHost): Promise<void> {
   if (!r.ok) {
     // A refused address (off mode) says so plainly: the editor is read-only while trashed, so "choose another" is no help.
     if (r.error.field === "slug") {
-      const [m] = await Promise.all([import("../langs"), loadArea("langs")]);
-      const why = m.restoreRefusal(r.error);
-      if (why) {
-        console.error(`admin editor: restoring from the trash refused over the address: ${r.error.code} (${r.error.status})`);
-        return toast(why.text, 8000, why.link);
-      }
+      console.error(`admin editor: restoring from the trash refused over the address: ${r.error.code} (${r.error.status})`);
+      // If the chunk or its text cannot load (offline, a redeploy), the generic line shows instead.
+      const why = await Promise.all([import("../langs"), loadArea("langs")]).then(([m]) => m.restoreRefusal(r.error), () => undefined);
+      return toast(why?.text ?? t("admin.editor.pub.failed"), 8000, why?.link);
     }
     return oops(r.error, "restoring from the trash");
   }

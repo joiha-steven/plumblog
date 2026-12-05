@@ -300,6 +300,7 @@ test("a Restore refused over the address says why, with a link to the post that 
   try {
     for (const [error, text, linked] of [
       [{ code: "store.conflict", status: 409, field: "slug", post_id: 9 }, "admin.langs.restore_taken", "/admin/posts/9"],
+      [{ code: "store.conflict", status: 409, field: "slug" }, "admin.langs.restore_taken", undefined],
       [{ code: "input.invalid", status: 400, field: "slug" }, "admin.langs.restore_reserved", undefined],
     ]) {
       document.querySelector(".toast")?.remove();
@@ -313,10 +314,34 @@ test("a Restore refused over the address says why, with a link to the post that 
       assert.equal(toast?.textContent.includes(text), true, `says ${text}`);
       assert.equal(toast?.textContent.includes("admin.editor.pub.failed"), false, "not the generic retry line");
       assert.equal(toast?.querySelector("a")?.getAttribute("href"), linked, "the link opens the post that has the address");
+      if (linked) assert.equal(toast.querySelector("a").textContent, "admin.langs.restore_open", "the link says where it goes");
       assert.deepEqual(titles(el), ["Post 1"], "the row stays");
       assert.equal(restoreButtons(el)[0].disabled, false);
     }
   } finally {
+    console.error = quiet;
+  }
+});
+
+test("a Restore refused over the address still says something when the language chunk's text cannot load", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  const keep = (l) => lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: {}, fallback: {} }, l);
+  try {
+    keep(async () => {
+      throw new Error("offline");
+    });
+    document.querySelector(".toast")?.remove();
+    const api = trashApi([post(1, "trashed")], async () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "slug", post_id: 9 } }));
+    const el = mount(api, { url: "/admin/?status=trashed" });
+    await wait();
+    restoreButtons(el)[0].click();
+    await wait();
+    await wait();
+    assert.equal(document.querySelector(".toast")?.textContent.includes("admin.editor.pub.failed"), true, "the generic line");
+    assert.equal(restoreButtons(el)[0].disabled, false);
+  } finally {
+    keep(async () => ({ messages: {}, fallback: {} }));
     console.error = quiet;
   }
 });

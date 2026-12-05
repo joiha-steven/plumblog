@@ -888,6 +888,7 @@ test("a trashed post's Restore refused over the address says why instead of \"tr
   try {
     for (const [error, text, linked] of [
       [{ code: "store.conflict", status: 409, field: "slug", post_id: 9 }, "admin.langs.restore_taken", "/admin/posts/9"],
+      [{ code: "store.conflict", status: 409, field: "slug" }, "admin.langs.restore_taken", undefined],
       [{ code: "input.invalid", status: 400, field: "slug" }, "admin.langs.restore_reserved", undefined],
     ]) {
       document.querySelector(".toast")?.remove();
@@ -898,8 +899,19 @@ test("a trashed post's Restore refused over the address says why instead of \"tr
       assert.equal(toastText()?.includes(tx(text)), true, `says ${text}`);
       assert.equal(toastText()?.includes(tx("admin.editor.pub.failed")), false);
       assert.equal(document.querySelector(".toast a")?.getAttribute("href"), linked);
+      if (linked) assert.equal(document.querySelector(".toast a").textContent, tx("admin.langs.restore_open"));
       assert.deepEqual(e.lived, [], "nothing adopted");
     }
+    // The chunk's text cannot load: the generic line, not silence.
+    m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en }, async () => {
+      throw new Error("offline");
+    });
+    document.querySelector(".toast")?.remove();
+    const e = setup(fakeApi({ call: () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "slug", post_id: 9 } }) }), post(7, { status: "trashed", version: 3 }));
+    e.trashed = true;
+    await m.restore(e.host);
+    assert.equal(toastText(), tx("admin.editor.pub.failed"), "the generic line");
+    m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   } finally {
     console.error = quiet;
   }
