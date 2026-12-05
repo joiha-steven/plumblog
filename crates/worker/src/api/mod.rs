@@ -180,6 +180,7 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::LastOwner
         | ErrorCode::WebhookLimit
         | ErrorCode::MultilangSlugClash
+        | ErrorCode::AnonymityOn
         | ErrorCode::PostMultilangOff => 409,
         ErrorCode::InviteInvalid => 410,
         ErrorCode::LengthRequired => 411,

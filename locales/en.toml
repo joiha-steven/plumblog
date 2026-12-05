@@ -2267,6 +2267,7 @@ settings_languages_over_budget = "A change of site languages was refused: it wou
 settings_languages_over_d1 = "A change of site languages was refused: it would pass the free plan's daily database writes"
 settings_languages_over_save = "A change of site languages was refused: its rebuild would read or write too many database rows in one save"
 settings_multilang_invalid = "A languages setting was refused: its value was not one of the two choices"
+settings_anonymity_on = "A time zone change was refused: anonymity mode is on, so the site runs on UTC"
 settings_multilang_slug_clash = "A change of languages was refused: with languages off, posts listed in the main language would share an address"
 post_multilang_off = "A post in another language was refused: multilingual is off"
 

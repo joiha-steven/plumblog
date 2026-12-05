@@ -88,6 +88,10 @@ pub struct Site {
     /// has none; instants in feeds, the sitemap and JSON-LD stay UTC whatever it is.
     #[serde(skip)]
     pub zone: Zone,
+    /// Anonymity mode: JSON-LD and `article:published_time` state the UTC day only
+    /// (`feeds::day_only`); the zone is then UTC too.
+    #[serde(skip)]
+    pub day_only: bool,
     pub nav: Vec<NavItem>,
     /// The index pages that exist in the page's language; each `None` when it would be empty.
     pub indexes: SiteIndexes,

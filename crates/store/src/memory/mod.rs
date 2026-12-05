@@ -1,6 +1,7 @@
 //! In-memory store for tests. Mirrors D1 exactly, including the schema's unique, CHECK and
 //! ON DELETE rules, so the contract suite passes against both.
 
+mod anonymity;
 mod auth;
 mod comments;
 mod log;
@@ -140,6 +141,7 @@ impl MemoryStore {
     fn write<T>(&self, f: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
         let mut draft = self.state.borrow().clone();
         let out = f(&mut draft)?;
+        anonymity::triggers(&self.state.borrow(), &mut draft);
         *self.state.borrow_mut() = draft;
         Ok(out)
     }

@@ -1,0 +1,97 @@
+# Anonymity mode
+
+Owner decision, 2026-12-05. A site-level switch, setting `anonymity` (JSON `true`/`false`; no row is off),
+default off. Goal: whoever takes over the admin, the database, a backup or the Cloudflare account learns
+as little as possible about the owner. Not a goal: hiding anything from Cloudflare itself, hiding the
+author byline, warning at publish time, or an anonymity guide (owner rejected all four).
+
+## Who may switch it
+
+The owner only (`settings.manage`), and only from a signed-in session (`SESSION_ONLY_SETTINGS`): a leaked
+owner token must not be able to turn it off and start collecting again. Any value but `true`/`false` is
+refused, so a typo never switches it.
+
+## What "on" does
+
+Every rule is enforced in the storage layer's SQL, gated on the stored setting (`EXISTS (SELECT 1 FROM
+settings WHERE key = 'anonymity' AND value_json = 'true')`), so no route, job or future caller can forget
+it and no rule costs an extra D1 read. The in-memory store mirrors each one; the store contract tests run
+against both.
+
+- System log: no sign-in events (`auth.sign_in`, `auth.sign_in_failed`, `auth.sign_in_locked`,
+  `auth.sign_out`): the insert writes nothing. Sign-out is included because it dates a session as well as
+  a sign-in does. Retention is 7 days instead of 90.
+- Passkeys: no device name and no last-used time. A new passkey is stored with name `''`, a sign-in
+  updates the counter but leaves `last_used_at` NULL; the account page shows neither (the API sends
+  `""`/`null`). The passkey-added log entry names no passkey.
+- API tokens: revoking deletes the row instead of marking it (a deleted token is refused like an unknown
+  one, the same final answer). Disabling a user deletes their tokens the same way.
+- Invites: an accepted invite is deleted in the same write that creates the user.
+- Time zone: the whole site runs on UTC. `site_timezone` is deleted and writing it is refused with
+  `settings.anonymity_on`; the reader ignores a stored zone even if one appears. The admin shows times in
+  the browser's own zone, computed in the browser and never sent or stored. No log entry or webhook carries
+  a zone (a settings change logs the key only, as before).
+- Public dates: feeds (Atom, RSS, JSON Feed), the sitemap, JSON-LD and `article:published_time` carry the
+  UTC day only: the instant is cut to 00:00:00Z before it is written. `article:published_time` is not in
+  the owner's list but carries the same instant as JSON-LD, so leaving it would defeat the rule. Lists keep
+  their real order (posts of one day stay in publish order).
+- Uploads: every metadata block is removed, not only location (`image_strip::Mode::All`): EXIF, XMP, IPTC,
+  comments, text chunks, MPF, gain maps and anything after the first JPEG image. Kept, because the picture
+  is drawn wrong without them: the colour profile (ICC) and, when the photo is rotated, a new EXIF block
+  holding only the orientation. The file name in the R2 key and the public URL is random
+  (`<16 hex>.<ext>`), never the uploaded name.
+
+## Turning it on
+
+The switch-on request runs one sweep, in the same request, gated the same way: deletes `site_timezone`,
+revoked tokens and used invites, clears every passkey name and last-used time, and deletes sign-in log
+entries and entries older than 7 days (at most 2,000 per pass, 3 passes, like retention). The daily job
+runs the same sweep (one batch, no extra read; a no-op while off), so a backlog drains over the next days.
+Media already uploaded keeps its metadata and names until the owner runs "clean existing media", which
+rewrites every original after a backup (its own PR).
+
+Details found while building it:
+
+- The sweep's log delete is gated in its LIMIT (`LIMIT CASE WHEN <on> THEN 2000 ELSE 0 END`), not in a
+  WHERE term: as a WHERE term this SQLite walked the whole log even while off (41,042 VM steps at 10,000
+  rows); LIMIT 0 stops before the walk. A plan test pins it (`d1/anonymity.rs`). The other sweep
+  statements scan tables of a few rows (tokens, invites, passkeys).
+- Scratch-SQLite drill (every migration, 10,000 log rows): 0027 applies in 0.14 ms and changes no row;
+  a re-run changes nothing; each sweep pass deletes 2,000 log rows in about 4 ms; the trigger bodies
+  and the gate are primary-key lookups.
+- The daily run's worst case grows by 4 subrequests (`webhooks::ANONYMITY_USED`: 3 passes and a failure
+  entry); a daily run with nothing to publish now sends 11 deliveries, not 12.
+- An upload reads the setting once (one D1 query). The client-hash dedupe runs before the scrub, so a
+  photo uploaded before the mode was on is answered with that older item; "clean existing media"
+  rewrites those.
+- Strip-all details: the JFIF thumbnail is dropped (it is a second picture, maybe uncropped); PNG and
+  WebP have no orientation outside EXIF, so a rotated PNG or WebP photo may show sideways (phones save
+  JPEG or HEIC, so this is rare); an ICC profile may name its maker (`desc`, `dmnd`) and stays, because
+  colours are drawn wrong without it.
+- A switch-on whose sweep fails answers the error with the switch already saved; saving it again re-runs
+  the sweep, and so does the daily run.
+
+## Turning it off
+
+Safe and one-way for data: nothing deleted comes back (log entries, revoked tokens, used invites, passkey
+names and times, the old time zone). From then on the normal rules apply again; the admin says so next to
+the switch.
+
+## Known limits, accepted
+
+- Sessions keep `created_at`/`expires_at` (a session renewal dates the last visit within its lifetime);
+  users and posts keep their own timestamps. Not in the owner's list.
+- Passkey sign counters still grow with each sign-in (a count, not a time).
+- Cloudflare sees everything a Worker sees; `blog deploy` turns off Workers Logs/Logpush and workers.dev
+  when a custom domain exists (CLI PR), which is all the account can be told.
+
+## Proof
+
+- Store contract (memory and D1): `anonymity_off_keeps_everything`,
+  `anonymity_on_stores_nothing_forbidden`, `anonymity_sweep_clears_and_off_keeps_it_cleared`
+  (red with the memory triggers removed).
+- `tools/worker-test/anonymity.test.mjs`: the switch, the sweep, sign-ins, revoke, zone refusal, UTC,
+  public dates, an upload, the daily run's budget, switching off (red with the sweep and log gate
+  removed: 4 of 8 fail).
+- Native: `image_strip::all` tests, `feeds` and spring `anonymity_mode_states_the_day_only`,
+  `reader_db` `anonymity_mode_ignores_a_stored_zone`, the sweep plan test.

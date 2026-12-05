@@ -1,0 +1,1024 @@
+//! [`Mode::All`](super::Mode::All): rebuild a file from the blocks needed to draw it. An
+//! allowlist per format, so a block nobody has named yet is dropped, not kept. AVIF is
+//! scrubbed in place by the parent (`avif`), since its items point into the file.
+
+use super::{Budget, ENDS, IFD_ENTRIES, Unreadable, add, be, entry, find_ff, get, marker_at};
+
+// ---- JPEG ---------------------------------------------------------------------------------
+
+/// Bytes of a JFIF APP0 body up to its thumbnail: identifier, version, units, density and the
+/// thumbnail's width and height.
+const JFIF_HEAD: usize = 14;
+
+/// Segments a decoder needs: frames and Huffman tables (`C0`-`CF`, which hold DHT, JPG and
+/// DAC too), scans, quantisation and restart intervals, line counts, hierarchical markers; and
+/// the three `APPn` blocks that change how pixels look: JFIF, the ICC profile, Adobe's colour
+/// transform. Everything else (EXIF, XMP, MPF, IPTC, vendor blocks, comments) is dropped.
+fn keep_segment(marker: u8, body: &[u8]) -> bool {
+    match marker {
+        0xC0..=0xCF | 0xDA..=0xDF => true,
+        0xE0 => body.starts_with(b"JFIF\0"),
+        0xE2 => body.starts_with(b"ICC_PROFILE\0"),
+        0xEE => body.starts_with(b"Adobe"),
+        _ => false,
+    }
+}
+
+/// The EXIF Orientation (tag 0x0112) of IFD0 when it turns or flips the picture (2 to 8).
+fn orientation(tiff: &[u8]) -> Option<u16> {
+    let le = match get(tiff, 0, 4)? {
+        b"II\x2a\0" => true,
+        b"MM\0\x2a" => false,
+        _ => return None,
+    };
+    let u16_at = |at: usize| {
+        let s = get(tiff, at, 2)?;
+        Some(if le {
+            u16::from_le_bytes([s[0], s[1]])
+        } else {
+            u16::from_be_bytes([s[0], s[1]])
+        })
+    };
+    let s = get(tiff, 4, 4)?;
+    let ifd = usize::try_from(if le {
+        u32::from_le_bytes([s[0], s[1], s[2], s[3]])
+    } else {
+        u32::from_be_bytes([s[0], s[1], s[2], s[3]])
+    })
+    .ok()?;
+    let n = usize::from(u16_at(ifd)?);
+    if n > IFD_ENTRIES {
+        return None;
+    }
+    for i in 0..n {
+        let e = entry(ifd, i).ok()?;
+        if u16_at(e)? != 0x0112 {
+            continue;
+        }
+        // SHORT, one value, held in the first two bytes of the value field.
+        let count = get(tiff, add(e, 4)?, 4)?;
+        let one = if le { [1, 0, 0, 0] } else { [0, 0, 0, 1] };
+        if u16_at(add(e, 2)?)? != 3 || count != one {
+            return None;
+        }
+        return u16_at(add(e, 8)?).filter(|v| (2..=8).contains(v));
+    }
+    None
+}
+
+/// An APP1 EXIF segment holding only IFD0 with one entry, Orientation, and no next IFD.
+fn orientation_segment(v: u16) -> Vec<u8> {
+    let mut s = vec![0xFF, 0xE1, 0, 34];
+    s.extend(b"Exif\0\0MM\0\x2a\0\0\0\x08");
+    s.extend([0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1]);
+    s.extend(v.to_be_bytes());
+    s.extend([0, 0, 0, 0, 0, 0]);
+    s
+}
+
+/// The first image only, with the segments [`keep_segment`] allows, scans copied as they are,
+/// and its orientation (if it has one) written back as the only EXIF. Everything after the
+/// first image's end marker (a gain map, a preview, a motion-photo video) is cut.
+pub(super) fn jpeg(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
+    if get(b, 0, 2) != Some(&[0xFF, 0xD8]) {
+        return Err(Unreadable("jpeg: not a JPEG where an image should start"));
+    }
+    let mut out = Vec::with_capacity(b.len());
+    out.extend([0xFF, 0xD8]);
+    // Where the orientation segment goes: after SOI, or after a JFIF APP0 that follows it.
+    let mut insert_at = 2;
+    let mut turn = None;
+    let mut exif_seen = false;
+    let mut i = 2;
+    let mut scan = false;
+    loop {
+        // Entropy-coded data up to the next marker, as the location walk reads it.
+        let from = i;
+        while scan && add(i, 1).is_some_and(|n| n < b.len()) {
+            let Some(rel) = find_ff(&b[i..]) else {
+                work.scanned(b.len() - i)?;
+                i = b.len();
+                break;
+            };
+            work.scanned(rel + 1)?;
+            i += rel;
+            if add(i, 1).is_none_or(|n| n >= b.len()) || marker_at(b, i) {
+                break;
+            }
+            i += 1;
+        }
+        out.extend(&b[from..i]);
+        work.scanned(4)?;
+        let head = get(b, i, 2).ok_or(Unreadable(ENDS))?;
+        if head[0] != 0xFF {
+            return Err(Unreadable("jpeg: a marker was expected"));
+        }
+        let marker = head[1];
+        match marker {
+            0xFF => {
+                out.push(0xFF);
+                i += 1;
+                continue;
+            }
+            0x01 | 0xD0..=0xD8 => {
+                out.extend(head);
+                i += 2;
+                continue;
+            }
+            0xD9 => {
+                out.extend(head);
+                i += 2;
+                break;
+            }
+            _ => {}
+        }
+        let len = add(i, 2)
+            .and_then(|at| be(b, at, 2))
+            .ok_or(Unreadable("jpeg: a segment length is missing"))?;
+        let end = add(i, 2)
+            .and_then(|x| add(x, len))
+            .filter(|&e| len >= 2 && e <= b.len())
+            .ok_or(Unreadable("jpeg: a segment runs past the end of the file"))?;
+        let body = &b[i + 4..end];
+        if marker == 0xE1 && !exif_seen && body.starts_with(b"Exif\0\0") {
+            exif_seen = true;
+            turn = orientation(&body[6..]);
+        }
+        let before = out.len();
+        if !keep_segment(marker, body) {
+            work.changed = true;
+        } else if marker == 0xE0 && body.len() > JFIF_HEAD {
+            // A JFIF thumbnail is a picture of its own (perhaps of the uncropped photo).
+            out.extend([0xFF, 0xE0, 0, 16]);
+            out.extend(&body[..JFIF_HEAD - 2]);
+            out.extend([0, 0]);
+            work.changed = true;
+        } else {
+            out.extend(&b[i..end]);
+        }
+        if marker == 0xE0 && i == 2 && out.len() > before {
+            insert_at = out.len();
+        }
+        scan = marker == 0xDA;
+        i = end;
+    }
+    work.changed |= i < b.len();
+    if let Some(v) = turn {
+        out.splice(insert_at..insert_at, orientation_segment(v));
+    }
+    Ok(out)
+}
+
+// ---- PNG ----------------------------------------------------------------------------------
+
+/// Chunks that draw the picture: header, palette, pixels, transparency, colour (gamma,
+/// chromaticities, sRGB, ICC), significant bits, background, APNG animation.
+const PNG_KEEP: &[&[u8; 4]] = &[
+    b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"sBIT",
+    b"bKGD", b"acTL", b"fcTL", b"fdAT",
+];
+
+pub(super) fn png(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
+    let sig = b"\x89PNG\r\n\x1a\n";
+    if !b.starts_with(sig) {
+        return Err(Unreadable("png: not a PNG"));
+    }
+    let long = Unreadable("png: a chunk is too long for the file");
+    let mut out = Vec::with_capacity(b.len());
+    out.extend(sig);
+    let mut i = 8;
+    while i < b.len() {
+        let head = get(b, i, 8).ok_or(Unreadable("png: a chunk header is cut off"))?;
+        let len = usize::try_from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]))
+            .map_err(|_| long)?;
+        let kind = &head[4..8];
+        let total = add(len, 12).ok_or(long)?;
+        let whole = get(b, i, total).ok_or(long)?;
+        if PNG_KEEP.iter().any(|k| k.as_slice() == kind) {
+            out.extend(whole);
+        } else {
+            work.changed = true;
+        }
+        i = add(i, total).ok_or(long)?;
+        if kind == b"IEND" {
+            work.changed |= i < b.len();
+            break;
+        }
+    }
+    Ok(out)
+}
+
+// ---- WebP ---------------------------------------------------------------------------------
+
+/// Chunks that draw the picture: the three bitstreams' headers and data, alpha, animation, ICC.
+const WEBP_KEEP: &[&[u8; 4]] = &[
+    b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP",
+];
+
+/// VP8X flags that announce an EXIF (0x08) and an XMP (0x04) chunk, neither of which is kept.
+const WEBP_META_FLAGS: u8 = 0x08 | 0x04;
+
+pub(super) fn webp(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
+    if b.len() < 12 || &b[..4] != b"RIFF" || &b[8..12] != b"WEBP" {
+        return Err(Unreadable("webp: not a WebP"));
+    }
+    let long = Unreadable("webp: a chunk is too long for the file");
+    let mut out = Vec::with_capacity(b.len());
+    out.extend(&b[..12]);
+    let mut i = 12;
+    let mut flags_at = None;
+    while i < b.len() {
+        let head = get(b, i, 8).ok_or(Unreadable("webp: a chunk header is cut off"))?;
+        let len = usize::try_from(u32::from_le_bytes([head[4], head[5], head[6], head[7]]))
+            .map_err(|_| long)?;
+        add(i, 8).and_then(|at| get(b, at, len)).ok_or(long)?;
+        // A last chunk missing only its pad byte is tolerated; `end` is within the file.
+        let end = add(i, 8)
+            .and_then(|x| add(x, len))
+            .and_then(|x| add(x, len & 1))
+            .map_or(b.len(), |e| e.min(b.len()));
+        let kind = &head[..4];
+        if kind == b"VP8X" {
+            if len < 10 || flags_at.is_some() {
+                return Err(Unreadable("webp: a VP8X chunk is not a valid header"));
+            }
+            flags_at = Some(out.len() + 8);
+        }
+        if WEBP_KEEP.iter().any(|k| k.as_slice() == kind) {
+            out.extend(&b[i..end]);
+        } else {
+            work.changed = true;
+        }
+        i = end;
+    }
+    if let Some(f) = flags_at
+        && out[f] & WEBP_META_FLAGS != 0
+    {
+        out[f] &= !WEBP_META_FLAGS;
+        work.changed = true;
+    }
+    let size = u32::try_from(out.len() - 8).map_err(|_| Unreadable("webp: too long"))?;
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    Ok(out)
+}
+
+// ---- GIF ----------------------------------------------------------------------------------
+
+const GIF_CUT: &str = "gif: ends before its trailer";
+
+/// Where the data sub-blocks starting at `at` end (after their zero-length terminator). Each
+/// step moves on by at least one byte, so the walk is linear in the file.
+fn sub_blocks(b: &[u8], mut at: usize) -> Result<usize, Unreadable> {
+    loop {
+        let n = usize::from(*b.get(at).ok_or(Unreadable(GIF_CUT))?);
+        // `at < b.len()`, so `at + 1` does not wrap.
+        at = add(at + 1, n)
+            .filter(|&e| e <= b.len())
+            .ok_or(Unreadable(GIF_CUT))?;
+        if n == 0 {
+            return Ok(at);
+        }
+    }
+}
+
+/// Bytes of a colour table announced by a packed field (flag 0x80, size in the low 3 bits).
+fn colour_table(packed: u8) -> usize {
+    if packed & 0x80 == 0 {
+        0
+    } else {
+        3 << ((packed & 7) + 1)
+    }
+}
+
+/// The blocks that draw a GIF: header, screen descriptor, colour tables, graphic control,
+/// images, plain text, and the application blocks that hold the loop count. Comments and every
+/// other application block (XMP among them) are dropped; whatever follows the trailer is cut.
+pub(super) fn gif(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
+    if !matches!(get(b, 0, 6), Some(b"GIF87a" | b"GIF89a")) {
+        return Err(Unreadable("gif: not a GIF"));
+    }
+    let packed = *b.get(10).ok_or(Unreadable(GIF_CUT))?;
+    let mut i = 13 + colour_table(packed);
+    let mut out = Vec::with_capacity(b.len());
+    out.extend(get(b, 0, i).ok_or(Unreadable(GIF_CUT))?);
+    loop {
+        let start = i;
+        let keep = match *b.get(i).ok_or(Unreadable(GIF_CUT))? {
+            0x3B => {
+                out.push(0x3B);
+                work.changed |= i + 1 < b.len();
+                return Ok(out);
+            }
+            0x2C => {
+                let packed = *b.get(i + 9).ok_or(Unreadable(GIF_CUT))?;
+                // Descriptor, local colour table, LZW minimum code size, then the data.
+                let data = add(i, 11 + colour_table(packed)).ok_or(Unreadable(GIF_CUT))?;
+                i = sub_blocks(b, data)?;
+                true
+            }
+            0x21 => {
+                let label = *b.get(i + 1).ok_or(Unreadable(GIF_CUT))?;
+                let keep = match label {
+                    0xF9 | 0x01 => true,
+                    0xFF => {
+                        b.get(i + 2) == Some(&11)
+                            && matches!(get(b, i + 3, 11), Some(b"NETSCAPE2.0" | b"ANIMEXTS1.0"))
+                    }
+                    _ => false,
+                };
+                i = sub_blocks(b, i + 2)?;
+                keep
+            }
+            _ => return Err(Unreadable("gif: a block of an unknown kind")),
+        };
+        if keep {
+            out.extend(&b[start..i]);
+        } else {
+            work.changed = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Mode, Unreadable, crc32, has, strip, strip_with};
+
+    const JPG: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/photo.jpg");
+    const PNG: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/photo.png");
+    const WEBP: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/photo.webp");
+    const AVIF: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/photo.avif");
+    const XMP: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/photo-xmp.jpg");
+    const PLAIN: &[u8] = include_bytes!("../../../../tools/worker-test/fixtures/gps/plain.png");
+
+    fn all(mime: &str, b: &[u8]) -> Result<Option<Vec<u8>>, Unreadable> {
+        strip_with(mime, b, Mode::All).map(|s| s.bytes)
+    }
+
+    fn count(b: &[u8], needle: &[u8]) -> usize {
+        b.windows(needle.len()).filter(|w| *w == needle).count()
+    }
+
+    /// Words a camera, a phone or an editor writes that name the owner or the device.
+    const TELLS: &[&[u8]] = &[
+        b"Canon",
+        b"EOS R5",
+        b"2026:01:02",
+        b"Jane",
+        b"xmpmeta",
+        b"Fixture",
+        b"MPF",
+        b"Ducky",
+        b"Photoshop",
+        b"vendor",
+        b"secret",
+    ];
+
+    /// Longitude 105 50' 3" as rationals, in either byte order: what the fixtures' GPS holds.
+    fn gps(b: &[u8]) -> bool {
+        [true, false].iter().any(|&le| {
+            let m: Vec<u8> = [105u32, 1, 50, 1, 3, 1]
+                .iter()
+                .flat_map(|v| if le { v.to_le_bytes() } else { v.to_be_bytes() })
+                .collect();
+            has(b, &m)
+        })
+    }
+
+    fn clean(out: &[u8]) -> bool {
+        TELLS.iter().all(|t| !has(out, t))
+    }
+
+    // ---- EXIF fixture ----
+
+    /// One IFD placed at `at`: entries `(tag, type, count, value)` with values over 4 bytes
+    /// stored after it, and no next IFD.
+    fn ifd(le: bool, at: usize, entries: &[(u16, u16, u32, Vec<u8>)]) -> Vec<u8> {
+        let w16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let w32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let mut data_at = at + 2 + 12 * entries.len() + 4;
+        let mut head = w16(u16::try_from(entries.len()).unwrap()).to_vec();
+        let mut data: Vec<u8> = Vec::new();
+        for (tag, kind, n, value) in entries {
+            head.extend(w16(*tag));
+            head.extend(w16(*kind));
+            head.extend(w32(*n));
+            if value.len() <= 4 {
+                let mut v = value.clone();
+                v.resize(4, 0);
+                head.extend(v);
+            } else {
+                head.extend(w32(u32::try_from(data_at).unwrap()));
+                data.extend(value);
+                data_at += value.len();
+            }
+        }
+        head.extend([0, 0, 0, 0]);
+        head.extend(data);
+        head
+    }
+
+    /// A camera's EXIF: Make, Model, an optional Orientation, `DateTimeOriginal` in the EXIF
+    /// IFD, and a GPS latitude.
+    fn tiff(le: bool, turn: Option<u16>) -> Vec<u8> {
+        let w16 = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let w32 = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let ifd0 = |exif: u32, gps: u32| {
+            let mut e = vec![
+                (0x010F, 2, 6, b"Canon\0".to_vec()),
+                (0x0110, 2, 7, b"EOS R5\0".to_vec()),
+            ];
+            if let Some(v) = turn {
+                e.push((0x0112, 3, 1, w16(v).to_vec()));
+            }
+            e.push((0x8769, 4, 1, w32(exif).to_vec()));
+            e.push((0x8825, 4, 1, w32(gps).to_vec()));
+            ifd(le, 8, &e)
+        };
+        let exif_at = 8 + ifd0(0, 0).len();
+        let exif = ifd(
+            le,
+            exif_at,
+            &[(0x9003, 2, 20, b"2026:01:02 03:04:05\0".to_vec())],
+        );
+        let gps_at = exif_at + exif.len();
+        let lat: Vec<u8> = [21u32, 1, 2, 1, 30, 1]
+            .iter()
+            .flat_map(|&v| w32(v))
+            .collect();
+        let gps = ifd(le, gps_at, &[(0x0002, 5, 3, lat)]);
+        let mut t = if le {
+            b"II\x2a\0".to_vec()
+        } else {
+            b"MM\0\x2a".to_vec()
+        };
+        t.extend(w32(8));
+        t.extend(ifd0(
+            u32::try_from(exif_at).unwrap(),
+            u32::try_from(gps_at).unwrap(),
+        ));
+        t.extend(exif);
+        t.extend(gps);
+        t
+    }
+
+    // ---- JPEG ----
+
+    fn seg(marker: u8, body: &[u8]) -> Vec<u8> {
+        let mut s = vec![0xFF, marker];
+        s.extend(u16::try_from(body.len() + 2).unwrap().to_be_bytes());
+        s.extend(body);
+        s
+    }
+
+    fn exif_seg(le: bool, turn: Option<u16>) -> Vec<u8> {
+        seg(0xE1, &[&b"Exif\0\0"[..], &tiff(le, turn)].concat())
+    }
+
+    const SOI: [u8; 2] = [0xFF, 0xD8];
+    const EOI: [u8; 2] = [0xFF, 0xD9];
+    /// Entropy-coded data with a stuffed 0xFF and a restart marker.
+    const SCAN: [u8; 7] = [0x12, 0xFF, 0x00, 0x34, 0xFF, 0xD0, 0x56];
+
+    fn jfif() -> Vec<u8> {
+        seg(0xE0, b"JFIF\0\x01\x02\0\0\x01\0\x01\0\0")
+    }
+    fn icc() -> Vec<u8> {
+        seg(0xE2, b"ICC_PROFILE\0\x01\x01profile")
+    }
+    fn adobe() -> Vec<u8> {
+        seg(0xEE, b"Adobe\0\x64\0\0\0\0\x01")
+    }
+    /// DQT, SOF0, DHT and DRI: what the decoder needs before the scan.
+    fn tables() -> Vec<u8> {
+        [
+            seg(0xDB, &[0; 65]),
+            seg(0xC0, &[8, 0, 1, 0, 1, 1, 1, 0x11, 0]),
+            seg(0xC4, &[0; 20]),
+            seg(0xDD, &[0, 4]),
+        ]
+        .concat()
+    }
+    fn sos() -> Vec<u8> {
+        seg(0xDA, &[1, 1, 0, 0, 0x3F, 0])
+    }
+
+    /// The minimal orientation EXIF this mode writes.
+    fn turned(v: u8) -> Vec<u8> {
+        let mut t = b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
+        t.extend([v, 0, 0, 0, 0, 0, 0]);
+        seg(0xE1, &t)
+    }
+
+    /// A phone photo with every kind of block, a gain map and a motion-photo video after it.
+    fn phone_jpeg() -> Vec<u8> {
+        [
+            SOI.to_vec(),
+            jfif(),
+            exif_seg(false, Some(6)),
+            seg(
+                0xE1,
+                b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta tiff:Make=\"Canon\"/>",
+            ),
+            seg(
+                0xE1,
+                b"http://ns.adobe.com/xmp/extension/\0ABCD<x:xmpmeta/>",
+            ),
+            icc(),
+            seg(0xE2, b"MPF\0II*\0\x08\0\0\0"),
+            seg(0xED, b"Photoshop 3.0\08BIM\x04\x04\0\0\0\0\0\x08By Jane"),
+            seg(0xEC, b"Ducky\0\x01"),
+            seg(0xE3, b"vendor block"),
+            seg(0xEF, b"vendor block"),
+            seg(0xFE, b"Taken by Jane"),
+            adobe(),
+            tables(),
+            sos(),
+            SCAN.to_vec(),
+            EOI.to_vec(),
+            // The gain map, then the video.
+            SOI.to_vec(),
+            exif_seg(true, Some(3)),
+            sos(),
+            vec![1, 2],
+            EOI.to_vec(),
+            b"\0\0\0\x14ftypmp42 Jane +21.0+105.8".to_vec(),
+        ]
+        .concat()
+    }
+
+    fn phone_jpeg_clean() -> Vec<u8> {
+        [
+            SOI.to_vec(),
+            jfif(),
+            turned(6),
+            icc(),
+            adobe(),
+            tables(),
+            sos(),
+            SCAN.to_vec(),
+            EOI.to_vec(),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn jpeg_keeps_what_draws_and_the_orientation_only() {
+        let file = phone_jpeg();
+        assert!(!clean(&file), "the fixture has the tells");
+        let out = all("image/jpeg", &file).unwrap().unwrap();
+        assert_eq!(out, phone_jpeg_clean());
+        assert!(clean(&out));
+        assert_eq!(count(&out, b"Exif"), 1, "only the orientation EXIF");
+        assert!(has(&out, b"ICC_PROFILE") && has(&out, b"Adobe"));
+        assert!(
+            out.ends_with(&[&SCAN[..], &EOI].concat()),
+            "scan data identical"
+        );
+        // Clean already: byte for byte, so `None`.
+        assert_eq!(all("image/jpeg", &out), Ok(None));
+    }
+
+    #[test]
+    fn jpeg_orientation_in_either_byte_order_and_without_jfif() {
+        // No JFIF, little-endian EXIF between two scans of a progressive JPEG, a comment too:
+        // the orientation goes right after SOI.
+        let file = [
+            SOI.to_vec(),
+            tables(),
+            sos(),
+            SCAN.to_vec(),
+            exif_seg(true, Some(6)),
+            seg(0xFE, b"Jane"),
+            sos(),
+            vec![7, 8],
+            EOI.to_vec(),
+        ]
+        .concat();
+        let out = all("image/jpeg", &file).unwrap().unwrap();
+        let want = [
+            SOI.to_vec(),
+            turned(6),
+            tables(),
+            sos(),
+            SCAN.to_vec(),
+            sos(),
+            vec![7, 8],
+            EOI.to_vec(),
+        ]
+        .concat();
+        assert_eq!(out, want);
+        for v in 2..=8u8 {
+            let file = [
+                SOI.to_vec(),
+                exif_seg(false, Some(v.into())),
+                sos(),
+                EOI.to_vec(),
+            ]
+            .concat();
+            let out = all("image/jpeg", &file).unwrap().unwrap();
+            assert_eq!(out, [SOI.to_vec(), turned(v), sos(), EOI.to_vec()].concat());
+        }
+    }
+
+    #[test]
+    fn jpeg_orientation_1_none_or_unreadable_writes_no_exif() {
+        let bare = [SOI.to_vec(), jfif(), sos(), SCAN.to_vec(), EOI.to_vec()].concat();
+        let broken = [
+            &b"Exif\0\0MM\0\x2a\xFF\xFF\xFF\xF0"[..],
+            b"Exif\0\0MM\0\x2a\0\0\0\x08\xFF\xFF",
+            b"Exif\0\0II",
+            // Orientation 6 stored as a LONG: not what the tag is, so not believed.
+            b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x04\0\0\0\x01\0\0\0\x06\0\0\0\0",
+        ];
+        let mut exifs = vec![
+            exif_seg(false, Some(1)),
+            exif_seg(true, None),
+            exif_seg(false, Some(9)),
+        ];
+        exifs.extend(broken.iter().map(|b| seg(0xE1, b)));
+        for e in exifs {
+            let file = [SOI.to_vec(), jfif(), e, sos(), SCAN.to_vec(), EOI.to_vec()].concat();
+            let out = all("image/jpeg", &file).unwrap().unwrap();
+            assert_eq!(out, bare);
+            assert!(!has(&out, b"Exif"));
+        }
+        assert_eq!(all("image/jpeg", &bare), Ok(None));
+    }
+
+    #[test]
+    fn jpeg_jfif_thumbnail_is_dropped() {
+        let mut body = b"JFIF\0\x01\x02\0\0\x01\0\x01\x01\x01".to_vec();
+        body.extend([1, 2, 3]);
+        let file = [SOI.to_vec(), seg(0xE0, &body), sos(), EOI.to_vec()].concat();
+        let out = all("image/jpeg", &file).unwrap().unwrap();
+        assert_eq!(out, [SOI.to_vec(), jfif(), sos(), EOI.to_vec()].concat());
+        // JFXX holds only a thumbnail: not JFIF, dropped.
+        let file = [
+            SOI.to_vec(),
+            seg(0xE0, b"JFXX\0\x10abc"),
+            sos(),
+            EOI.to_vec(),
+        ]
+        .concat();
+        let out = all("image/jpeg", &file).unwrap().unwrap();
+        assert_eq!(out, [SOI.to_vec(), sos(), EOI.to_vec()].concat());
+    }
+
+    #[test]
+    fn jpeg_malformed_is_refused() {
+        let cases: Vec<Vec<u8>> = vec![
+            vec![],
+            b"\xFF\xD9".to_vec(),
+            // A segment that runs past the end, one shorter than its own length field.
+            [&SOI[..], b"\xFF\xE1\x00\x40Exif\0\0"].concat(),
+            [&SOI[..], b"\xFF\xE1\x00\x01"].concat(),
+            [&SOI[..], b"\xFF\xE1\xFF\xFF"].concat(),
+            // No end marker.
+            [SOI.to_vec(), sos(), SCAN.to_vec()].concat(),
+            [SOI.to_vec(), vec![0x12, 0x34]].concat(),
+        ];
+        for c in cases {
+            assert!(all("image/jpeg", &c).is_err(), "{c:?}");
+        }
+    }
+
+    // ---- PNG ----
+
+    fn chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut c = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+        c.extend(kind);
+        c.extend(data);
+        let mut crc = kind.to_vec();
+        crc.extend(data);
+        c.extend(crc32(&crc).to_be_bytes());
+        c
+    }
+
+    const SIG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+    fn png_clean() -> Vec<u8> {
+        [
+            SIG.to_vec(),
+            chunk(*b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]),
+            chunk(*b"iCCP", b"icc\0\0zz"),
+            chunk(*b"gAMA", &[0, 0, 0xB1, 0x8F]),
+            chunk(*b"acTL", &[0, 0, 0, 2, 0, 0, 0, 0]),
+            chunk(*b"fcTL", &[0; 26]),
+            chunk(*b"IDAT", b"pixels"),
+            chunk(*b"fdAT", b"\0\0\0\x01frame"),
+            chunk(*b"IEND", b""),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn png_keeps_only_drawing_chunks() {
+        let c = png_clean();
+        let ihdr = 8 + 25;
+        let file = [
+            &c[..ihdr],
+            &chunk(*b"tEXt", b"Author\0Jane"),
+            &chunk(*b"zTXt", b"Comment\0\0xx"),
+            &chunk(*b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0<x:xmpmeta/>"),
+            &chunk(*b"eXIf", &tiff(false, Some(6))),
+            &chunk(*b"tIME", &[7, 0xEA, 1, 2, 3, 4, 5]),
+            &chunk(*b"pHYs", &[0, 0, 0x0B, 0x13, 0, 0, 0x0B, 0x13, 1]),
+            &chunk(*b"prVt", b"secret"),
+            &c[ihdr..],
+            b"Jane trailing",
+        ]
+        .concat();
+        assert!(!clean(&file));
+        let out = all("image/png", &file).unwrap().unwrap();
+        assert_eq!(out, c);
+        assert!(clean(&out) && !has(&out, b"eXIf") && has(&out, b"iCCP"));
+        assert_eq!(all("image/png", &out), Ok(None));
+        assert!(all("image/png", b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR").is_err());
+        let mut huge = c.clone();
+        huge[8..12].copy_from_slice(&0xFFFF_FFF0u32.to_be_bytes());
+        assert!(all("image/png", &huge).is_err());
+    }
+
+    // ---- WebP ----
+
+    fn riff_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut c = kind.to_vec();
+        c.extend(u32::try_from(data.len()).unwrap().to_le_bytes());
+        c.extend(data);
+        if data.len() % 2 == 1 {
+            c.push(0);
+        }
+        c
+    }
+
+    fn riff(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let body = chunks.concat();
+        let mut f = b"RIFF".to_vec();
+        f.extend(u32::try_from(body.len() + 4).unwrap().to_le_bytes());
+        f.extend(b"WEBP");
+        f.extend(body);
+        f
+    }
+
+    fn vp8x(flags: u8) -> Vec<u8> {
+        riff_chunk(*b"VP8X", &[flags, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    }
+
+    #[test]
+    fn webp_keeps_only_drawing_chunks_and_fixes_flags_and_size() {
+        let keep = [
+            riff_chunk(*b"ICCP", b"icc"),
+            riff_chunk(*b"ALPH", b"ab"),
+            riff_chunk(*b"VP8L", b"\x2fpixels"),
+        ];
+        let file = riff(
+            &[
+                vec![vp8x(0x20 | 0x10 | 0x08 | 0x04)],
+                keep.to_vec(),
+                vec![
+                    riff_chunk(*b"EXIF", &[&b"Exif\0\0"[..], &tiff(true, Some(6))].concat()),
+                    riff_chunk(*b"XMP ", b"<x:xmpmeta Jane/>"),
+                    riff_chunk(*b"abcd", b"secret"),
+                ],
+            ]
+            .concat(),
+        );
+        assert!(!clean(&file));
+        let out = all("image/webp", &file).unwrap().unwrap();
+        let want = riff(&[vec![vp8x(0x30)], keep.to_vec()].concat());
+        assert_eq!(out, want);
+        assert!(clean(&out));
+        assert_eq!(all("image/webp", &out), Ok(None));
+        // A flag that announces EXIF with no chunk is cleared too.
+        let flagged = riff(&[vec![vp8x(0x08)], keep.to_vec()].concat());
+        assert_eq!(
+            all("image/webp", &flagged).unwrap().unwrap(),
+            riff(&[vec![vp8x(0)], keep.to_vec()].concat())
+        );
+        let mut huge = want.clone();
+        huge[16..20].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
+        assert!(all("image/webp", &huge).is_err());
+    }
+
+    // ---- GIF ----
+
+    /// A GIF with every kind of block, and the same GIF with only what draws it.
+    fn gif_parts() -> (Vec<u8>, Vec<u8>) {
+        let head = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xFF\xFF\xFF".to_vec();
+        let netscape = b"\x21\xFF\x0bNETSCAPE2.0\x03\x01\0\0\0".to_vec();
+        let gce = b"\x21\xF9\x04\0\0\0\0\0".to_vec();
+        let image = b"\x2C\0\0\0\0\x01\0\x01\0\x80\0\0\0\xFF\xFF\xFF\x02\x02\x4C\x01\0".to_vec();
+        let text = b"\x21\x01\x0c\0\0\0\0\x01\0\x01\0\x01\x01\0\x01\x02Hi\0".to_vec();
+        let kept = [
+            head.clone(),
+            netscape.clone(),
+            gce.clone(),
+            image.clone(),
+            text.clone(),
+            vec![0x3B],
+        ]
+        .concat();
+        let file = [
+            head,
+            netscape,
+            b"\x21\xFE\x0dTaken by Jane\0".to_vec(),
+            b"\x21\xFF\x0bXMP DataXMP\x0c<x:xmpmeta/>\0".to_vec(),
+            b"\x21\x99\x02ab\0".to_vec(),
+            gce,
+            image,
+            text,
+            vec![0x3B],
+            b"secret".to_vec(),
+        ]
+        .concat();
+        (file, kept)
+    }
+
+    #[test]
+    fn gif_loses_comments_and_application_blocks_but_the_loop() {
+        let (file, want) = gif_parts();
+        assert!(!clean(&file));
+        let out = all("image/gif", &file).unwrap().unwrap();
+        assert_eq!(out, want);
+        assert!(has(&out, b"NETSCAPE2.0") && clean(&out));
+        assert_eq!(all("image/gif", &out), Ok(None));
+        // Location mode leaves a GIF alone, as before.
+        assert_eq!(strip("image/gif", &file).unwrap().bytes, None);
+    }
+
+    #[test]
+    fn gif_malformed_is_refused() {
+        let (_, good) = gif_parts();
+        let mut cases = vec![
+            b"GIF89a".to_vec(),
+            b"GIF90a\x01\0\x01\0\0\0\0\x3B".to_vec(),
+            // No trailer.
+            good[..good.len() - 1].to_vec(),
+            // A byte that starts no block.
+            [&good[..good.len() - 1], &[0x42, 0x3B]].concat(),
+        ];
+        // A sub-block longer than the file.
+        let mut long = good.clone();
+        let at = long.len() - 5;
+        long[at] = 0xFF;
+        cases.push(long);
+        for c in cases {
+            assert!(all("image/gif", &c).is_err(), "{c:?}");
+        }
+    }
+
+    // ---- AVIF ----
+
+    /// An AVIF with one version 2 `mime` item (XMP) stored after the boxes.
+    fn avif_xmp(xmp: &[u8]) -> Vec<u8> {
+        let boxed = |kind: &[u8; 4], body: &[u8]| {
+            let mut b = u32::try_from(body.len() + 8)
+                .unwrap()
+                .to_be_bytes()
+                .to_vec();
+            b.extend(kind);
+            b.extend(body);
+            b
+        };
+        let mut infe = vec![2, 0, 0, 0, 0, 1, 0, 0];
+        infe.extend(b"mime\0application/rdf+xml\0");
+        let mut iinf = vec![0, 0, 0, 0, 0, 1];
+        iinf.extend(boxed(b"infe", &infe));
+        let iinf = boxed(b"iinf", &iinf);
+        let ftyp = boxed(b"ftyp", b"avif\0\0\0\0avif");
+        let meta = |offset: u32| {
+            let mut l = vec![0, 0, 0, 0, 0x44, 0, 0, 1, 0, 1, 0, 0, 0, 1];
+            l.extend(offset.to_be_bytes());
+            l.extend(u32::try_from(xmp.len()).unwrap().to_be_bytes());
+            let mut m = vec![0, 0, 0, 0];
+            m.extend(&iinf);
+            m.extend(boxed(b"iloc", &l));
+            boxed(b"meta", &m)
+        };
+        let at = u32::try_from(ftyp.len() + meta(0).len() + 8).unwrap();
+        let mut file = ftyp;
+        file.extend(meta(at));
+        file.extend(boxed(b"mdat", xmp));
+        file
+    }
+
+    #[test]
+    fn avif_exif_and_every_mime_item_are_zeroed_in_place() {
+        // XMP with no location: kept by location mode, zeroed here.
+        let xmp = b"<x:xmpmeta dc:creator=\"Jane\"/>";
+        let file = avif_xmp(xmp);
+        assert_eq!(strip("image/avif", &file).unwrap().bytes, None);
+        let out = all("image/avif", &file).unwrap().unwrap();
+        assert_eq!(out.len(), file.len());
+        assert!(out.ends_with(&[0u8; 30]) && !has(&out, b"Jane"));
+        assert_eq!(all("image/avif", &out), Ok(None));
+        // The real file: its EXIF item (Make, orientation, GPS) is gone, nothing moves.
+        let out = all("image/avif", AVIF).unwrap().unwrap();
+        assert_eq!(out.len(), AVIF.len());
+        assert!(!has(&out, b"Fixture") && !has(&out, b"MM\0\x2a") && !has(&out, b"II\x2a\0"));
+    }
+
+    // ---- All formats ----
+
+    #[test]
+    fn real_photos_lose_every_tell() {
+        for (mime, file) in [
+            ("image/jpeg", JPG),
+            ("image/jpeg", XMP),
+            ("image/png", PNG),
+            ("image/webp", WEBP),
+            ("image/avif", AVIF),
+        ] {
+            // The AVIF fixture's EXIF holds orientation and GPS, no camera name.
+            assert!(
+                has(file, b"Fixture") || mime == "image/avif",
+                "{mime}: the fixture names its camera"
+            );
+            assert!(gps(file) && has(file, b"MM\0\x2a"), "{mime}: EXIF with GPS");
+            let out = all(mime, file).unwrap().expect(mime);
+            assert!(clean(&out) && !has(&out, b"GPS") && !gps(&out), "{mime}");
+            if mime != "image/jpeg" {
+                assert!(!has(&out, b"MM\0\x2a"), "{mime}: no EXIF at all");
+            }
+            if mime == "image/jpeg" {
+                // The fixtures are turned 6: that, and nothing else of EXIF, survives.
+                assert_eq!(count(&out, b"Exif"), 1, "{mime}");
+                assert!(has(&out, &turned(6)), "{mime}");
+            }
+            assert_eq!(
+                all(mime, &out),
+                Ok(None),
+                "{mime}: twice changes nothing more"
+            );
+        }
+        assert_eq!(all("image/png", PLAIN), Ok(None));
+        assert_eq!(all("text/plain", b"Jane"), Ok(None));
+    }
+
+    /// Location mode output of the fixtures, pinned by CRC-32 from the code before `Mode::All`
+    /// existed: adding the mode changed none of it.
+    #[test]
+    fn location_mode_output_is_unchanged() {
+        for (mime, file, len, crc) in [
+            ("image/jpeg", JPG, 1117, 0x8630_5c21),
+            ("image/png", PNG, 338, 0x9470_6b8b),
+            ("image/webp", WEBP, 468, 0x93e3_8ba9),
+            ("image/avif", AVIF, 633, 0x5d01_c182),
+            ("image/jpeg", XMP, 1391, 0x0e97_9d05),
+        ] {
+            let a = strip(mime, file).unwrap().bytes.unwrap();
+            let b = strip_with(mime, file, Mode::Location)
+                .unwrap()
+                .bytes
+                .unwrap();
+            assert_eq!(a, b, "{mime}");
+            assert_eq!((a.len(), crc32(&a)), (len, crc), "{mime}");
+        }
+    }
+
+    /// Every truncation and a few thousand mutations of each file: an answer or an error,
+    /// never a panic or a hang.
+    #[test]
+    fn truncated_and_mutated_files_never_panic() {
+        let start = std::time::Instant::now();
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut below = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            usize::try_from(seed % n as u64).unwrap()
+        };
+        let files: Vec<(&str, Vec<u8>)> = vec![
+            ("image/jpeg", phone_jpeg()),
+            ("image/jpeg", JPG.to_vec()),
+            ("image/jpeg", XMP.to_vec()),
+            ("image/png", png_clean()),
+            ("image/png", PNG.to_vec()),
+            ("image/webp", WEBP.to_vec()),
+            ("image/avif", AVIF.to_vec()),
+            ("image/avif", avif_xmp(b"<x/>")),
+            ("image/gif", gif_parts().0),
+        ];
+        for (mime, file) in &files {
+            for n in 0..file.len() {
+                let _ = all(mime, &file[..n]);
+            }
+            for round in 0..2000 {
+                let mut m = file.clone();
+                for _ in 0..=(round % 4) {
+                    let at = below(file.len());
+                    m[at] = [0x00, 0xFF, 0x7F, 0x80, 0x21, 0x2C, 0x3B][below(7)];
+                }
+                if round % 3 == 0 {
+                    let at = below(file.len() - 4);
+                    m[at..at + 4].copy_from_slice(&0xFFFF_FFF0u32.to_be_bytes());
+                }
+                let _ = all(mime, &m);
+            }
+        }
+        assert!(
+            start.elapsed().as_secs() < 60,
+            "the mutation loop took too long"
+        );
+    }
+}

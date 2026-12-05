@@ -45,7 +45,9 @@ cd "$(dirname "$0")/.."
 # 25493 -> 25621 by the language UI (#346): +128 over main (25490), two lines in lists.ts: the one that loads the list's
 # chips after the rows (chunk and text; a load failure is logged), and the refused-address branch of Restore in the trash
 # (same chunk, on failure; falls back to the generic line). The panel, the chips and their text are lazy. #342 wins this back.
-SHELL_JS_BUDGET=25621
+# 25621 -> 25624 by anonymity mode: +2 measured (25623), the error code `settings.anonymity_on` in the shell's
+# ERROR_CODES list (generated from the Rust codes, which the API client checks every error against), +1 for CI.
+SHELL_JS_BUDGET=25624
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and

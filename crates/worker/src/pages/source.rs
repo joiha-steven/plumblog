@@ -145,6 +145,9 @@ pub struct Settings {
     /// The site time zone (`site_timezone`); UTC while none is stored. Which calendar day a
     /// reader sees and where the archive's years begin; never shown to readers itself.
     pub zone: plumblog_model::zone::Zone,
+    /// Anonymity mode (`api::ANONYMITY_SETTING`): the zone is UTC whatever is stored, and
+    /// feeds, the sitemap and JSON-LD state the UTC day only.
+    pub anonymous: bool,
     /// Languages the site offers, the default first: `/<lang>/` is a home only for these.
     /// Only `lang` while `multilang` is off.
     pub languages: Vec<String>,

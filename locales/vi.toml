@@ -2232,6 +2232,7 @@ settings_languages_over_budget = "Một thay đổi ngôn ngữ của trang bị
 settings_languages_over_d1 = "Một thay đổi ngôn ngữ của trang bị từ chối: nó sẽ vượt số lần ghi cơ sở dữ liệu trong ngày của gói miễn phí"
 settings_languages_over_save = "Một thay đổi ngôn ngữ của trang bị từ chối: việc dựng lại sẽ đọc hoặc ghi quá nhiều dòng cơ sở dữ liệu trong một lần lưu"
 settings_multilang_invalid = "Một cài đặt ngôn ngữ bị từ chối: giá trị không phải một trong hai lựa chọn"
+settings_anonymity_on = "Một thay đổi múi giờ bị từ chối: chế độ ẩn danh đang bật, nên trang chạy theo giờ UTC"
 settings_multilang_slug_clash = "Một thay đổi ngôn ngữ bị từ chối: khi tắt đa ngôn ngữ, có bài liệt kê ở ngôn ngữ chính sẽ trùng địa chỉ"
 post_multilang_off = "Một bài ở ngôn ngữ khác bị từ chối: đa ngôn ngữ đang tắt"
 

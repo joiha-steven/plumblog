@@ -66,6 +66,7 @@ fn site() -> Site {
         author: None,
         footer: "Footer".into(),
         zone: plumblog_render::Zone::UTC,
+        day_only: false,
         nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
         languages: vec![],
@@ -1394,6 +1395,51 @@ fn the_date_shown_is_the_site_zones_and_the_zone_itself_is_never_shown() {
     }
     // The structured data keeps the UTC instant, whatever the zone: the same bytes either way.
     assert!(hcm.contains("2026-06-10T18:30:00Z") && utc.contains("2026-06-10T18:30:00Z"));
+}
+
+/// Anonymity mode (docs/decisions/2026-12-05-anonymity-mode.md): JSON-LD and
+/// `article:published_time` state the UTC day, never the time the post went out.
+#[test]
+fn anonymity_mode_states_the_day_only() {
+    let at = 1_781_116_200; // 2026-06-10 18:30:00 UTC
+    let render = |day_only: bool| {
+        let p = post("a", "A", at, false);
+        let mut s = site();
+        s.day_only = day_only;
+        load(&theme_files(), &BTreeMap::new())
+            .render(
+                &s,
+                &page("en"),
+                &Body::Post {
+                    post: &p,
+                    prev: None,
+                    next: None,
+                    comments: None,
+                },
+            )
+            .unwrap()
+    };
+    let normal = render(false);
+    assert!(
+        normal.contains("2026-06-10T18:30:00Z"),
+        "off keeps the instant"
+    );
+    let anon = render(true);
+    assert!(!anon.contains("18:30"), "{anon}");
+    assert!(
+        anon.contains("\"datePublished\":\"2026-06-10T00:00:00Z\""),
+        "{anon}"
+    );
+    assert!(
+        anon.contains(
+            "<meta property=\"article:published_time\" content=\"2026-06-10T00:00:00Z\">"
+        ),
+        "{anon}"
+    );
+    assert!(
+        anon.contains("<time datetime=\"2026-06-10\">"),
+        "the shown day is unchanged"
+    );
 }
 
 #[test]

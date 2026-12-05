@@ -1,19 +1,33 @@
-//! Location metadata out of an uploaded original, so a stored or served image never says
-//! where it was taken (docs/ARCHITECTURE.md, Privacy). Header walking only, no decoding.
+//! Metadata out of an uploaded original, so a stored or served image never says where it was
+//! taken (docs/ARCHITECTURE.md, Privacy) or, in [`Mode::All`], who took it with what. Header
+//! walking only, no decoding. Two modes:
 //!
-//! Removed: the EXIF GPS IFD (its entries and the values they point to are zeroed in place, so
-//! no offset in the file moves), and XMP packets that carry location fields. Everything else
-//! stays byte for byte: orientation, colour profile, the pixels. Nothing here is kept on
-//! trust: a block that cannot be walked is dropped (zeroed where offsets must not move), and a
-//! file whose container cannot be walked, or that asks for more work than any real photo
-//! does, is refused with the reason ([`Unreadable`]).
+//! [`Mode::Location`] (the default, [`strip`]) removes the EXIF GPS IFD (its entries and the
+//! values they point to are zeroed in place, so no offset in the file moves), and XMP packets
+//! that carry location fields. Everything else stays byte for byte: orientation, colour
+//! profile, the pixels. Not covered, on purpose: `MakerNotes` and IPTC text blocks, which no
+//! common camera or phone fills with coordinates; a thumbnail image embedded inside EXIF.
+//!
+//! [`Mode::All`] (for the anonymity mode, `image_strip/all.rs`) is an allowlist: only what is
+//! needed to draw the picture is kept (pixels, colour profile, animation), every other block
+//! is dropped, known or not. A JPEG keeps its first image only (no gain map, preview or video),
+//! and its EXIF orientation survives as one new minimal EXIF block; a JFIF thumbnail goes. An
+//! AVIF has its `Exif` and `mime` items zeroed in place (its orientation lives in
+//! `irot`/`imir`); a GIF loses comments and application blocks other than the loop count.
+//! Offsets may move: JPEG, PNG, WebP and GIF are rebuilt. PNG and WebP keep no EXIF, so their
+//! EXIF orientation goes with it. Kept as drawing data: ICC profiles, which may name the
+//! profile's maker or a device model.
+//!
+//! In both modes nothing is kept on trust: a block that cannot be walked is dropped (zeroed
+//! where offsets must not move), and a file whose container cannot be walked, or that asks for
+//! more work than any real photo does, is refused with the reason ([`Unreadable`]). A file
+//! with nothing to remove is returned as `None` and stays byte for byte.
 //!
 //! Every length read from the file goes through [`get`], [`get_mut`] or [`be`], which use
 //! checked arithmetic: the Worker is 32-bit wasm without overflow checks, so `i + len` on a
 //! 4 GiB `len` would wrap. Work is bounded by [`Budget`] and by caps on boxes, entries and items.
-//!
-//! Not covered, on purpose: `MakerNotes` and IPTC text blocks, which no common camera or phone
-//! fills with coordinates; a thumbnail image embedded inside EXIF.
+
+mod all;
 
 /// The file cannot be proven free of location, so it is refused. The text names the format and
 /// the reason for the log; it never holds file content.
@@ -126,22 +140,43 @@ pub fn strip_location(mime: &str, b: &[u8]) -> Result<Option<Vec<u8>>, Unreadabl
     strip(mime, b).map(|s| s.bytes)
 }
 
+/// What to remove from an upload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Location only: GPS and location XMP; everything else stays byte for byte.
+    Location,
+    /// Everything not needed to draw the picture (the anonymity mode).
+    All,
+}
+
 /// [`strip_location`] with the note of what was cut silently.
 ///
 /// # Errors
 /// [`Unreadable`] when the file cannot be proven free of location.
 pub fn strip(mime: &str, b: &[u8]) -> Result<Stripped, Unreadable> {
+    strip_with(mime, b, Mode::Location)
+}
+
+/// The upload with what `mode` removes taken out; `bytes` is `None` when nothing changed.
+///
+/// # Errors
+/// [`Unreadable`] when the file cannot be walked, so it cannot be proven clean.
+pub fn strip_with(mime: &str, b: &[u8], mode: Mode) -> Result<Stripped, Unreadable> {
     let mut work = Budget {
         write: WORK,
         walk: b.len().saturating_mul(2),
         note: None,
         changed: false,
     };
-    let out = match mime {
-        "image/jpeg" => jpeg(b, &mut work),
-        "image/png" => png(b, &mut work),
-        "image/webp" => webp(b, &mut work),
-        "image/avif" => avif(b, &mut work),
+    let out = match (mode, mime) {
+        (Mode::Location, "image/jpeg") => jpeg(b, &mut work),
+        (Mode::Location, "image/png") => png(b, &mut work),
+        (Mode::Location, "image/webp") => webp(b, &mut work),
+        (_, "image/avif") => avif(b, &mut work, mode),
+        (Mode::All, "image/jpeg") => all::jpeg(b, &mut work).map(Some),
+        (Mode::All, "image/png") => all::png(b, &mut work).map(Some),
+        (Mode::All, "image/webp") => all::webp(b, &mut work).map(Some),
+        (Mode::All, "image/gif") => all::gif(b, &mut work).map(Some),
         _ => {
             return Ok(Stripped {
                 bytes: None,
@@ -149,8 +184,14 @@ pub fn strip(mime: &str, b: &[u8]) -> Result<Stripped, Unreadable> {
             });
         }
     }?;
+    let mut bytes = out.filter(|_| work.changed);
+    if mode == Mode::All {
+        // A dropped block may be written back as it was (the minimal orientation EXIF), so a
+        // clean file is only known clean by its bytes; lengths differ in every other case.
+        bytes = bytes.filter(|o| o.as_slice() != b);
+    }
     Ok(Stripped {
-        bytes: out.filter(|_| work.changed),
+        bytes,
         note: work.note,
     })
 }
@@ -676,8 +717,9 @@ struct Locator<'a> {
     idat: Option<usize>,
 }
 
-/// Scrub the `Exif` and XMP items of an AVIF in place, found through `iinf` and `iloc`.
-fn avif(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
+/// Scrub the `Exif` and XMP items of an AVIF in place, found through `iinf` and `iloc`; in
+/// [`Mode::All`] every `Exif` and `mime` item is zeroed whatever it holds.
+fn avif(b: &[u8], work: &mut Budget, mode: Mode) -> Result<Option<Vec<u8>>, Unreadable> {
     let top = boxes(b, 0, b.len())?;
     let Some(&(_, ms, me)) = top.iter().find(|x| &x.0 == b"meta") else {
         return Ok(None);
@@ -690,7 +732,10 @@ fn avif(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
     let items = items(b, iinf)?;
     let wanted: Vec<&Item> = items
         .iter()
-        .filter(|i| &i.kind == b"Exif" || (&i.kind == b"mime" && has(&i.mime, b"xml")))
+        .filter(|i| {
+            &i.kind == b"Exif"
+                || (&i.kind == b"mime" && (mode == Mode::All || has(&i.mime, b"xml")))
+        })
         .collect();
     if wanted.is_empty() {
         return Ok(None);
@@ -736,7 +781,13 @@ fn avif(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
         let Some(item) = wanted.iter().find(|i| i.id == id) else {
             continue;
         };
-        scrub_item(item, &ranges, &mut out, work)?;
+        if mode == Mode::All {
+            for &r in &ranges {
+                fill(&mut out, r, 0, work, true)?;
+            }
+        } else {
+            scrub_item(item, &ranges, &mut out, work)?;
+        }
     }
     Ok(Some(out))
 }

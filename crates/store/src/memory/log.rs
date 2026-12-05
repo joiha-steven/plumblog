@@ -11,6 +11,10 @@ use crate::{Counted, DayCap, LogEntry, LogQuery, LogStore, WriteSlot, day_cap_of
 impl LogStore for MemoryStore {
     async fn append(&self, event: Event) -> Result<i64> {
         self.write(|s| {
+            // As D1's insert: anonymity mode stores no sign-in kind; 0 is no row.
+            if event.kind().is_sign_in() && s.anonymous() {
+                return Ok(0);
+            }
             if let Some(a) = event.actor_id()
                 && !s.user_exists(a)
             {

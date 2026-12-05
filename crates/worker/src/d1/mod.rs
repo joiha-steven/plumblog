@@ -10,6 +10,7 @@
 //!   written.
 //! - Each read method says in a comment how many queries it makes.
 
+mod anonymity;
 mod auth;
 mod comments;
 mod frozen_diff;

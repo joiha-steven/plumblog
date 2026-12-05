@@ -2,7 +2,7 @@
 //! (schema.org). Templates decide which tags to print; this builds the values.
 
 use crate::data::{Alternate, Body, PageInfo, Post, Site, UNSET_ORIGIN};
-use crate::feeds::{abs, alternates, rfc3339};
+use crate::feeds::{abs, alternates, day_only, rfc3339};
 use crate::json::J;
 use serde::Serialize;
 
@@ -198,7 +198,7 @@ pub fn build(
                 seo.image_height = Some(cover.height);
                 seo.image_alt = (!cover.alt.is_empty()).then(|| cover.alt.clone());
             }
-            let date = rfc3339(post.published_at);
+            let date = rfc3339(day_only(post.published_at, site.day_only));
             seo.title.clone_from(&post.title);
             seo.og_type = "article";
             // Every version of the post, itself included: the page's own language (its chrome)
