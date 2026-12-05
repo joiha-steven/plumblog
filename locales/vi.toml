@@ -1216,6 +1216,7 @@ err_languages_over_save = "Chưa lưu gì. Đổi ngôn ngữ của trang sẽ d
 err_multilang_over_save = "Chưa bật: site có quá nhiều bài để bật trong một lần lưu. Không có gì thay đổi. Nếu cần bật, hãy hỏi trợ giúp ở mục issues của plumblog."
 err_anonymity_on = "Chưa lưu: đang bật chế độ ẩn danh nên không đặt được múi giờ."
 err_anonymity_unfinished = "Chế độ ẩn danh đã bật, nhưng chưa dọn xong dữ liệu cũ. Việc dọn sẽ tự xong trong vòng một ngày."
+err_anonymity_unknown = "Không rõ chế độ ẩn danh đã bật hay chưa. Hãy tải lại trang để xem."
 err_multilang_slug_clash = "Chưa tắt được: các bài này sẽ trùng địa chỉ. Hãy đổi đường dẫn của một bài trong mỗi cặp, rồi thử lại."
 err_lang_slug_clash = "Chưa đổi được ngôn ngữ chính: các bài này sẽ trùng địa chỉ. Hãy đổi đường dẫn của một bài trong mỗi cặp, rồi thử lại."
 err_multilang_invalid = "Hãy chọn một trong hai: tắt đa ngôn ngữ, hoặc liệt kê riêng từng ngôn ngữ."

@@ -106,7 +106,7 @@ async function mount({ mod = m, settings = STORED, reread = null, offline: off =
         if (usageReads) return usageReads.shift()();
         return usage ? { ok: true, value: usage } : { ok: false, error: { code: "internal", status: 500 } };
       }
-      if (method === "GET") return ++loads === 1 && loadFails ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { settings: loads > 1 && reread ? reread : settings } };
+      if (method === "GET") return ++loads === 1 && loadFails ? { ok: false, error: { code: "network", status: 0 } } : loads > 1 && reread === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { settings: loads > 1 && reread ? reread : settings } };
       if (hold) await gate;
       const key = path.split("/").pop();
       return fail[key] ? { ok: false, error: fail[key] } : { ok: true, value: undefined };
@@ -1369,6 +1369,38 @@ test("anonymity: a failed switch-on asks the server; saved there, it shows on an
     assert.equal(s.$("[role=status]").textContent, "");
     assert.equal(s.save().disabled, true);
   }
+});
+
+test("anonymity: a failed switch-on whose re-read fails too says it cannot tell, and locks the zone until reload", async () => {
+  const s = await mount({ settings: ZONED, reread: "fail", fail: { anonymity: { code: "network", status: 0 } } });
+  setChecked(s.$("#set-anonymity"), true);
+  await answer(1);
+  assert.equal(s.$("#set-anonymity-err").textContent, "We couldn't tell whether anonymity mode turned on. Reload the page to see.");
+  assert.equal(s.$("#set-site_timezone").disabled, true, "no zone write that might meet a mode that is on");
+  assert.equal(s.$("#set-site_timezone").closest(".field").querySelector(".tzhint").hidden, true, "no button to set it either");
+  assert.equal(s.$("[role=status]").textContent, "");
+  assert.equal(s.save().disabled, true);
+});
+
+test("anonymity: Enter in a field while the question is open saves nothing, and its buttons wait while a save runs", async () => {
+  const s = await mount({ settings: ZONED });
+  s.type("site_title", "New title");
+  setChecked(s.$("#set-anonymity"), true);
+  await s.submit();
+  assert.equal(s.writes().length, 0, "the open question blocks Save");
+  assert.equal(popup().querySelector(".confirm-q strong").textContent, "Turn on anonymity mode?", "and stays open");
+  await answer(0);
+  // A question opened while another save runs (the switch is disabled then, but a change can still arrive).
+  const h = await mount({ settings: ZONED, hold: true });
+  h.type("site_title", "New title");
+  await h.submit();
+  setChecked(h.$("#set-anonymity"), true);
+  const buttons = [...popup().querySelectorAll(".btn-row button")];
+  assert.deepEqual(buttons.map((b) => b.disabled), [true, true], "nothing to press while saving");
+  h.release();
+  await tick();
+  await tick();
+  assert.deepEqual(buttons.map((b) => b.disabled), [false, false], "free again once the save is done");
 });
 
 test("anonymity: a failed switch-on the server did not save shows it off, with the error and no unsaved status", async () => {

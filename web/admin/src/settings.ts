@@ -433,11 +433,13 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   }
   // Anonymity mode (saved value): the site is on UTC, the zone cannot be set, and this admin uses the browser's own.
   const anonOn = (): boolean => base.anonymity === "true";
+  // A switch-on whose answer and re-read were both lost: the mode may be on, so the zone stays locked until a reload tells.
+  let anonUnknown = false;
   const tzAnon = h("p", { class: "hint" }, t("admin.settings.timezone_anon_hint"));
   const showTzNote = (): void => {
-    tzNote.hidden = anonOn() || tz.value !== "" || base.site_timezone !== "";
+    tzNote.hidden = anonOn() || anonUnknown || tz.value !== "" || base.site_timezone !== "";
     tzAnon.hidden = !anonOn();
-    tz.disabled = !canEdit || anonOn();
+    tz.disabled = !canEdit || anonOn() || anonUnknown;
   };
   tz.addEventListener("change", showTzNote);
   const per = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
@@ -579,7 +581,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     anon.box.disabled = comments.disabled;
     for (const r of rows) r.cb.disabled = comments.disabled;
     for (const b of [icon.choose, social.choose]) if (b) b.disabled = saving || offline();
+    for (const b of askButtons) b.disabled = saving;
   };
+  // The open question's buttons: nothing to press while a save runs.
+  let askButtons: HTMLButtonElement[] = [];
 
   const form = h(
     "form",
@@ -618,7 +623,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (saving || offline()) return;
+    // An open question is answered first: Enter in a field must not start a second save beside it.
+    if (saving || offline() || asking) return;
     void submit();
   });
 
@@ -666,21 +672,25 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     // Turning on deletes for good: the danger style, as for removing a passkey.
     const go = h("button", { class: want ? "btn danger" : "btn primary", type: "button" }, q.yes);
     go.addEventListener("click", () => {
+      if (saving) return;
       closeAsk(false);
       void saveAnon(want);
     });
+    const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
+    askButtons = [cancel, go];
     asking = true;
     openPop(
       save,
-      h(
-        "div",
-        { class: "confirm" },
-        h("div", { class: "confirm-q" }, h("strong", {}, q.title), h("p", { class: "hint" }, q.text)),
-        h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
-      ),
+      h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, q.title), h("p", { class: "hint" }, q.text)), h("div", { class: "btn-row end" }, cancel, go)),
       q.title,
-      { onClose: () => (asking = false) },
+      {
+        onClose: () => {
+          asking = false;
+          askButtons = [];
+        },
+      },
     );
+    refresh();
   };
 
   /** Saves the anonymity switch alone; other unsaved edits stay as they are. */
@@ -691,11 +701,14 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     refresh();
     const r = await api.call<undefined>("PUT", "/api/v1/settings/anonymity", { value: want }, true);
     let on = r.ok ? want : base.anonymity === "true";
+    let unknown = false;
     // The server saves the switch before it clears the old data, so a failed or lost answer may still mean on: ask it.
     if (!r.ok && want && (r.error.status === 0 || r.error.status >= 500)) {
       const again = await api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings");
       if (again.ok && again.value.settings?.["anonymity"] === true) on = true;
+      unknown = !again.ok;
     }
+    anonUnknown ||= unknown;
     saving = false;
     cur.anonymity = base.anonymity = on ? "true" : "false";
     anon.box.checked = on;
@@ -706,7 +719,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       setSiteZone("");
     }
     showTzNote();
-    setError("anonymity", r.ok ? undefined : want && on ? t("admin.settings.err_anonymity_unfinished") : explain(r.error, false, "anonymity"));
+    setError("anonymity", r.ok ? undefined : unknown ? t("admin.settings.err_anonymity_unknown") : want && on ? t("admin.settings.err_anonymity_unfinished") : explain(r.error, false, "anonymity"));
     status.className = "hint";
     status.textContent = r.ok && dirty().length === 0 ? t("admin.settings.saved") : "";
     refresh();

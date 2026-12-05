@@ -1248,6 +1248,7 @@ err_languages_over_save = "Nothing was saved. Changing the site's languages rebu
 err_multilang_over_save = "Not turned on: the site has too many posts to switch on in one save. Nothing changed. If you need it on, ask for help in the plumblog issues."
 err_anonymity_on = "Not saved: you can't set a time zone while anonymity mode is on."
 err_anonymity_unfinished = "Anonymity mode is on, but clearing the old data didn't finish. It finishes on its own within a day."
+err_anonymity_unknown = "We couldn't tell whether anonymity mode turned on. Reload the page to see."
 # Turning multiple languages off, or changing the main language while it is off, was refused:
 # pairs of posts would share one address (shown under it, each linking to its post).
 err_multilang_slug_clash = "Can't turn off yet: these posts would share one address. Change one slug in each pair, then try again."

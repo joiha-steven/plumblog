@@ -27,7 +27,7 @@
  * `anonymity` (owner only, true/false): switching on sweeps (deletes `site_timezone`, clears passkey names and last-used times)
  * and, while on, writing `site_timezone` fails with 409 `settings.anonymity_on`;
  * `?settings=anon_late` turns it on just before a zone write (another tab did), `anon_fail` loses the switch's save (network),
- * `anon_unfinished` saves it and then answers 500 (the clearing failed);
+ * `anon_unfinished` saves it and then answers 500 (the clearing failed), `anon_unknown` loses the save and the read after it;
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
  * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`.
@@ -270,6 +270,8 @@ const clashPost = (id: number, title: string, slug: string, lang: string) => ({ 
 
 let anonSeen = false;
 let anonStart = false;
+// `?settings=anon_unknown`: the read right after a lost switch save is lost too.
+let loseNextRead = false;
 /** What switching anonymity on deletes right now, as the server's sweep does. */
 function sweep(params: URLSearchParams): void {
   anonSeen = true;
@@ -300,7 +302,13 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     settings["anonymity"] = true;
     delete settings["site_timezone"];
   }
-  if (method === "GET" && key === undefined) return { ok: true, value: { settings: structuredClone(settings) } as T };
+  if (method === "GET" && key === undefined) {
+    if (loseNextRead) {
+      loseNextRead = false;
+      return fail("network", 0);
+    }
+    return { ok: true, value: { settings: structuredClone(settings) } as T };
+  }
   if (key === undefined) return fail("api.not_found", 404);
   if (params.get("role") === "writer") return fail("auth.forbidden", 403);
   if (method === "PUT") {
@@ -311,6 +319,10 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     if (params.get("settings") === "anon_late" && key === "site_timezone") settings["anonymity"] = true;
     // `anon_fail`: the switch's save is lost on the way, as offline.
     if (params.get("settings") === "anon_fail" && key === "anonymity") return fail("network", 0);
+    if (params.get("settings") === "anon_unknown" && key === "anonymity") {
+      loseNextRead = true;
+      return fail("network", 0);
+    }
     // `anon_unfinished`: the server saves the switch, then its clearing fails (500), as a timed-out sweep would.
     if (params.get("settings") === "anon_unfinished" && key === "anonymity" && body["value"] === true) {
       settings[key] = true;
