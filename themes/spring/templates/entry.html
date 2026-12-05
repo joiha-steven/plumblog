@@ -42,7 +42,8 @@
     <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
       {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.ru #}
       {%- if marked %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif %}
-      {%- if post.pinned %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
+      {#- Pinned means something on the home page only, where pinned posts lead. #}
+      {%- if post.pinned and page.kind == "home" %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
       <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
   </a>
 </li>
