@@ -16,13 +16,13 @@ const WEBHOOK_KEY = randomBytes(32).toString("base64");
 const IP = "203.0.113.7";
 const IP2 = "203.0.113.8";
 const IP3 = "203.0.113.9";
-let plain, fallback, rotated, late;
+let plain, fallback, rotated, late, none;
 
 const epochSeed = (epoch, at) => `INSERT INTO settings (key, value_json, updated_at) VALUES ('limit_key_epoch', ${sq(JSON.stringify({ epoch, at }))}, ${T});`;
 const row = (key, count, start) => `INSERT INTO login_failures (key_hash, count, window_start) VALUES (${sq(key)}, ${count}, ${start});`;
 
 before(async () => {
-  [plain, fallback, rotated, late] = await Promise.all([
+  [plain, fallback, rotated, late, none] = await Promise.all([
     startWorker(),
     startWorker({ vars: { LIMIT_KEY: null, WEBHOOK_KEY } }),
     // Rotated a minute ago. IP is locked under epoch 0 (20 failures, window open); IP2's old
@@ -37,10 +37,13 @@ before(async () => {
     }),
     // Rotated an hour ago: the previous key is no longer read.
     startWorker({ seedSql: [epochSeed(1, T - 3_600_000), row(limitKey("ip:" + IP, { epoch: 0 }), 20, T - 1000)].join("\n") }),
+    // Neither secret.
+    // The dev config sets a WEBHOOK_KEY; a blank one counts as none.
+    startWorker({ vars: { LIMIT_KEY: null, WEBHOOK_KEY: "" } }),
   ]);
 });
 after(async () => {
-  await Promise.all([plain, fallback, rotated, late].map((w) => w?.stop()));
+  await Promise.all([plain, fallback, rotated, late, none].map((w) => w?.stop()));
 });
 
 const login = (w, ip, name = "nobody") =>
@@ -90,4 +93,13 @@ test("after a rotation a locked address stays locked, its row moves to the new k
 test("long after a rotation the previous key is no longer read", async () => {
   assert.equal((await login(late, IP)).status, 401, "not locked: the epoch 0 row is not looked at any more");
   assert.equal(Object.fromEntries(keys(late).map((r) => [r.key_hash, r.count]))[limitKey("ip:" + IP, { epoch: 1 })], 1);
+});
+
+test("with neither LIMIT_KEY nor WEBHOOK_KEY sign-in is refused and no limiter row is written", async () => {
+  const r = await login(none, IP);
+  assert.equal(r.status, 500, await r.text());
+  assert.deepEqual(none.query("SELECT key_hash FROM login_failures"), [], "no row, not even a bare hash");
+  const said = /limit key|LIMIT_KEY/i;
+  for (const end = Date.now() + 5000; !said.test(none.log()) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50));
+  assert.match(none.log(), said, "the log names the missing secret");
 });

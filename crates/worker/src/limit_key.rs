@@ -63,7 +63,12 @@ async fn master(env: &Env, rid: &str) -> Result<[u8; 32]> {
             )
         });
     }
-    let Ok(v) = env.secret(WEBHOOK_KEY) else {
+    // A blank secret is no secret: a key made from nothing would be guessable.
+    let Some(v) = env
+        .secret(WEBHOOK_KEY)
+        .ok()
+        .filter(|v| !v.to_string().trim().is_empty())
+    else {
         return Err(Error::new(
             ErrorCode::Internal,
             format!("neither {LIMIT_KEY} nor {WEBHOOK_KEY} is set: no key for the limiter"),
