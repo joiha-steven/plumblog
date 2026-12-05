@@ -3,6 +3,7 @@
 // tablet and desktop widths, in the Writer style (the default; the others are drafts). Vietnamese dates are the
 // longest the theme ships ("14 thg 12, 2024"), so the site is Vietnamese.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
@@ -565,3 +566,38 @@ test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1
     await api("PUT", "/themes/spring/options/width", { value: 608 });
   }
 });
+
+// The footer's last link ends where the column ends, like the header icons and the older/newer row
+// (#357). Under 640px the links wrap as a start-aligned row on purpose, so only wider screens are pinned.
+// Writer is the only style an owner can pick (book and magazine are drafts, the option refuses them), so the
+// drafts are pinned by their sheets: neither may style the footer, or they would move its last link.
+test("writer: the footer's last link ends at the column's right edge from 640px up", async () => {
+  await api("PUT", "/themes/spring/options/style", { value: "writer" });
+  const problems = [];
+  for (const path of ["/", "/bai-0"]) {
+    for (const width of [640, 768, 1024, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        await page.goto(`${worker.url}${path}`, { waitUntil: "networkidle" });
+        await page.evaluate(() => document.fonts.ready);
+        const m = await page.evaluate(() => {
+          const foot = document.querySelector(".site-foot");
+          const range = document.createRange();
+          range.selectNodeContents(foot.querySelector(".foot-links a:last-child"));
+          return { column: foot.getBoundingClientRect().right - parseFloat(getComputedStyle(foot).paddingRight), text: range.getBoundingClientRect().right };
+        });
+        if (Math.abs(m.column - m.text) > 1) problems.push(`${path} ${width}px: the last link's text ends at ${m.text}px, the column at ${m.column}px`);
+      } finally {
+        await page.close();
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+for (const draft of ["book", "magazine"]) {
+  test(`${draft} (draft): its sheet leaves the footer alone`, () => {
+    const css = readFileSync(new URL(`../../themes/spring/styles/${draft}.css`, import.meta.url), "utf8");
+    assert.doesNotMatch(css, /site-foot|foot-links/);
+  });
+}
