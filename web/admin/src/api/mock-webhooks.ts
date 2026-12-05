@@ -1,6 +1,6 @@
 /**
- * The mock's webhooks (`/api/v1/webhooks`, Settings): in memory, five samples (one with a very long
- * address; one last delivery in each state, and none); `?webhooks=long` gives the failed delivery an error code with no words and no breaks; `?webhooks=0` starts with none, `error` fails the list, and `blocked|events|key|limit` make a
+ * The mock's webhooks (`/api/v1/webhooks`, Settings): in memory, six samples (one with a very long
+ * address; one on port 8443, saved before the 443-only rule; one last delivery in each state, and none); `?webhooks=long` gives the failed delivery an error code with no words and no breaks; `?webhooks=0` starts with none, `error` fails the list, and `blocked|events|key|limit` make a
  * create fail as the server does (`webhook.url_blocked` under the address, `input.invalid` on events, 503
  * `webhook.key_invalid`, `webhook.limit_reached`); `gone` makes a switch, delete or new secret answer 404, `rotatekey` makes a new secret answer 503
  * `webhook.key_invalid`;
@@ -31,6 +31,7 @@ export function webhooksMock(params: URLSearchParams) {
           { id: 4, url: "https://chat.example.net/hooks/blog", events: ["post.updated"], enabled: true, created_at: Date.now() - 2 * DAY, last_delivery: last("post.updated", 5 * HOUR, "retrying", 2, 503, "status") },
           { id: 3, url: "https://hooks.example.com/blog", events: ["post.published", "post.updated", "post.deleted"], enabled: true, created_at: Date.now() - 3 * DAY, last_delivery: last("post.published", 3 * HOUR, "delivered", 1, 204, null) },
           { id: 2, url: "https://example.org/api/integrations/newsletter/plumblog/incoming-events/0a1b2c3d4e5f60718293a4b5c6d7e8f9/receive?source=plumblog&format=json&version=2", events: ["post.published"], enabled: false, created_at: Date.now() - 20 * DAY, last_delivery: last("post.deleted", 6 * DAY, "failed", 5, null, flag === "long" ? "a_very_long_error_code_from_a_newer_version_of_the_sender_that_has_no_words_yet_0123456789" : "timeout") },
+          { id: 6, url: "https://ci.example.com:8443/hooks/blog", events: ["post.published"], enabled: true, created_at: Date.now() - 30 * DAY, last_delivery: last("post.published", 4 * HOUR, "failed", 1, null, "url_blocked") },
           { id: 1, url: "https://203.0.113.7/build", events: ["post.updated", "post.deleted"], enabled: true, created_at: Date.now() - 90 * DAY, last_delivery: null },
         ];
 
