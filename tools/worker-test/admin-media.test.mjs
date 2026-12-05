@@ -627,12 +627,23 @@ const UP = { allow: /status of 400|status of 413|admin media: uploading|api: POS
 
 test("when the upload part cannot load, Upload stays in the header as a button that tries again", async () => {
   let block = true;
+  let detailsAsked;
   const { context, page, problems, logged } = await open(w, "owner", "/admin/media", {
     allow: /the upload part failed to load|net::ERR_FAILED/,
-    setup: (pg) => pg.route(/\/chunks\/uploader-[A-Z0-9]+\.js/, (r) => (block ? r.abort() : r.continue())),
+    setup: (pg) => {
+      // The page tries the upload part by itself right after its first tiles are drawn, and asks for the
+      // details part in the same step: that response is the sign that no automatic try is still to come.
+      // Switching the block off earlier lets such a try succeed, and the button is gone before the click.
+      detailsAsked = pg.waitForResponse((r) => /\/chunks\/details-[A-Z0-9]+\.js/.test(r.url()), { timeout: 20_000 });
+      detailsAsked.catch(() => undefined); // awaited below; this keeps an early failure from also raising it unhandled
+      return pg.route(/\/chunks\/uploader-[A-Z0-9]+\.js/, (r) => (block ? r.abort() : r.continue()));
+    },
   });
   try {
     await page.locator(".up-retry").waitFor({ timeout: 8000 });
+    await detailsAsked;
+    // One frame on: the module request the page made in that same step has been answered (aborted) too.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
     assert.equal(await page.locator(".up-add").count(), 0, "no working Upload yet");
     assert.ok(logged.some((l) => /the upload part failed to load/.test(l)), logged.join("\n"));
     block = false;
