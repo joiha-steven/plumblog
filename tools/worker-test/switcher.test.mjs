@@ -1,7 +1,7 @@
-// The language switcher, the not-translated page and the table of contents, through the real
-// Worker and local D1: a translated post links both ways, an untranslated one links to
-// `/<lang>/<slug>` (the original with a notice, noindex, canonical to the original), and every
-// other address stays a 404. Three site languages, Vietnamese headings.
+// The language switcher and the table of contents, through the real Worker and local D1: a
+// translated post links both ways, an untranslated one offers no other language, and
+// `/<lang>/<slug>` with no post there is a 404 (no not-translated page). Three site languages,
+// Vietnamese headings.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -58,51 +58,43 @@ async function seed() {
   await create({ lang: "en", slug: "three-headings", title: "Three", markdown: "## One\n\nx\n\n### One A\n\nz\n\n## Two\n\ny\n" });
 }
 
-test("a translated post links to its translation, the rest to the notice page or a home", async () => {
+test("a post offers only the languages it has", async () => {
   const en = await get("/hello");
   assert.equal(en.status, 200);
   assert.match(en.body, /<span lang="en" aria-current="true">English<\/span>/);
   assert.match(en.body, /<a lang="vi" hreflang="vi" href="\/vi\/xin-chao">Ti\u1ebfng Vi\u1ec7t<\/a>/);
-  assert.match(en.body, /<a lang="fr" rel="nofollow" href="\/fr\/hello">Fran\u00e7ais<\/a>/);
+  assert.doesNotMatch(en.body, /lang="fr"/, "no French entry for a post with no French");
   const vi = await get("/vi/xin-chao");
   assert.match(vi.body, /<span lang="vi" aria-current="true">Ti\u1ebfng Vi\u1ec7t<\/span>/);
   assert.match(vi.body, /<a lang="en" hreflang="en" href="\/hello">English<\/a>/);
-  assert.match(vi.body, /rel="nofollow" href="\/fr\/hello">/, "French shows the original of the group");
-  assert.match((await get("/vi/chi-tieng-viet")).body, /hreflang="fr" href="\/fr\/">/, "no original to show: the home");
+  assert.doesNotMatch(vi.body, /hreflang="fr"/);
+  const alone = await get("/vi/chi-tieng-viet");
+  assert.doesNotMatch(alone.body, /hreflang="en"|hreflang="fr"/, "a vi-only post links no other language");
   assert.doesNotMatch(vi.body, /noindex/);
+  // Listings with no version elsewhere link that language's home, which exists.
   assert.match((await get("/")).body, /hreflang="vi" href="\/vi\/">/);
+  assert.match((await get("/vi/")).body, /hreflang="fr" href="\/fr\/">/);
+  assert.equal((await get("/fr/")).status, 200, "an empty home is a page, not a 404");
 });
 
-test("the not-translated page shows the original with a notice, noindex and a canonical", async () => {
-  const r = await get("/vi/alone");
-  assert.equal(r.status, 200, r.body);
-  assert.match(r.body, /<html lang="vi"/);
-  assert.match(r.body, /<article lang="en">/);
-  assert.match(r.body, /B\u00e0i n\u00e0y ch\u01b0a \u0111\u01b0\u1ee3c d\u1ecbch sang Ti\u1ebfng Vi\u1ec7t\. \u0110ang hi\u1ec3n th\u1ecb b\u1ea3n g\u1ed1c\./);
-  assert.match(r.body, /<meta name="robots" content="noindex">/);
-  assert.match(r.body, /<link rel="canonical" href="https:\/\/blog\.test\/alone">/);
-  assert.doesNotMatch(r.body, /rel="alternate" hreflang/);
-  assert.match(r.body, /<h1>A very long title/);
-  const fr = await get("/fr/alone");
-  assert.equal(fr.status, 200);
-  assert.match(fr.body, /Not translated into Fran\u00e7ais yet\. Showing the original\./);
+test("the not-translated page is gone: /<lang>/<slug> of another language's post is a 404", async () => {
+  assert.equal((await get("/vi/alone")).status, 404);
+  assert.equal((await get("/fr/alone")).status, 404);
   const map = (await get("/sitemap.xml")).body;
   assert.doesNotMatch(map, /\/(vi|fr)\/alone/);
   assert.match(map, /https:\/\/blog\.test\/alone/);
 });
 
-test("every other notice address is a 404", async () => {
+test("every other language-prefixed address without a post is a 404", async () => {
   assert.equal((await get("/vi/nope")).status, 404, "unknown slug");
   assert.equal((await get("/de/alone")).status, 404, "language the site does not list");
-  const moved = await get("/vi/hello");
-  assert.equal(moved.status, 301, "the group already has a vi version: redirect, no notice");
-  assert.equal(new URL(moved.location).pathname, "/vi/xin-chao");
+  assert.equal((await get("/vi/hello")).status, 404, "no redirect to the vi version either");
   assert.equal((await get("/chi-tieng-viet")).status, 404, "another language's post is never a guess at the root");
-  assert.equal((await get("/fr/chi-tieng-viet")).status, 404, "the original must be in the default language");
+  assert.equal((await get("/fr/chi-tieng-viet")).status, 404);
   const en = await get("/en/alone");
   assert.equal(en.status, 301);
   assert.equal(new URL(en.location).pathname, "/alone");
-  assert.match((await get("/vi/xin-chao")).body, /<h1>Xin ch\u00e0o<\/h1>/, "a real translation is no notice");
+  assert.match((await get("/vi/xin-chao")).body, /<h1>Xin ch\u00e0o<\/h1>/);
 });
 
 test("the contents list shows from three headings, with anchors that exist in the body", async () => {

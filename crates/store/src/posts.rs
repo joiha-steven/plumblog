@@ -435,6 +435,10 @@ pub trait PostStore {
     /// without words returns nothing; user text is never passed to FTS raw (see
     /// `search::to_fts_query`).
     async fn search(&self, lang: &str, query: &str, limit: u32) -> Result<Vec<PostSummary>>;
+    /// [`PostStore::search`] for `multilang` = `by_lang` (decision 2026-12-05-by-lang-strict):
+    /// only the published posts and pages written in `lang`, no fallback to another language's
+    /// version of a group. Same order and limits.
+    async fn search_native(&self, lang: &str, query: &str, limit: u32) -> Result<Vec<PostSummary>>;
 }
 
 #[cfg(test)]

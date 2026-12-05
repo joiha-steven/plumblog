@@ -227,13 +227,15 @@ const _: () = assert!(W_TAG_CHANGED + W_TAG_FLIPPED < W_TAG_NEW + W_TAG_GONE);
 
 // Per-row factors in tenths of a row, measured against D1's `rows_written` and `rows_read`
 // (tools/worker-test/multilang-switch.test.mjs; the formula: docs/decisions/2026-12-01-multilang-switch.md).
-const W_ROW_NEW: i64 = 55;
-const W_ROW_CHANGED: i64 = 34;
-const W_ROW_FLIPPED: i64 = 37;
+// Raised by migration 0025 (its partial indexes add an entry to each native row written):
+// W_ROW_NEW 55 -> 60, W_ROW_CHANGED 34 -> 44, W_ROW_FLIPPED 37 -> 46, W_TAG_CHANGED 20 -> 26.
+const W_ROW_NEW: i64 = 60;
+const W_ROW_CHANGED: i64 = 44;
+const W_ROW_FLIPPED: i64 = 46;
 const W_ROW_GONE: i64 = 35;
 const W_TAG_NEW: i64 = 30;
 const W_TAG_NATIVE: i64 = 10;
-const W_TAG_CHANGED: i64 = 20;
+const W_TAG_CHANGED: i64 = 26;
 const W_TAG_FLIPPED: i64 = 10;
 const W_TAG_GONE: i64 = 20;
 const R_POST: i64 = 30;

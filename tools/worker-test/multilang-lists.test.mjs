@@ -1,7 +1,8 @@
-// Reader lists by translation group, through the real Worker and local D1: in each language a
-// home, tag, series, author or search page lists every group once, by its post in that
-// language, else by its original at the original's own URL. Feeds stay one language, and a tag
-// page with no post in the page's language is still a 404. Two site languages, 2 per page.
+// Strict by_lang lists (decision 2026-12-05-by-lang-strict), through the real Worker and local D1:
+// in each language a home, tag, series, author or search page lists only posts written in that
+// language; a group with no post there is absent, never stood in for by its original. A tag,
+// series or author page with no post in the page's language is a 404. Two site languages, 2
+// per page.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -75,34 +76,34 @@ async function pages(first) {
   }
 }
 
-const EN_DATE = [["/both-en", "/only-en"], ["/vi/chi-viet"]];
-const VI_DATE = [["/vi/ca-hai", "/only-en"], ["/vi/chi-viet"]];
+const EN_DATE = [["/both-en", "/only-en"]];
+const VI_DATE = [["/vi/ca-hai", "/vi/chi-viet"]];
 
-test("home pages list each group once, the fallback at its own URL", async () => {
+test("home pages list only the page's own language", async () => {
   assert.deepEqual(await pages("/"), EN_DATE);
   assert.deepEqual(await pages("/vi/"), VI_DATE);
-  assert.equal((await get("/page/2")).status, 200);
-  assert.equal((await get("/page/3")).status, 404, "3 groups, 2 per page");
-  // Each page's links are themselves: the fallback rows link to their own language's URL.
-  for (const path of ["/vi/chi-viet", "/only-en"]) assert.equal((await get(path)).status, 200, path);
+  assert.equal((await get("/page/2")).status, 404, "2 en posts, 2 per page");
+  assert.equal((await get("/vi/page/2")).status, 404, "2 vi posts, 2 per page");
 });
 
-test("tag, series and author pages list each group once, by the representative's order", async () => {
+test("tag, series and author pages list only the page's own language", async () => {
   assert.deepEqual(await pages("/tag/t"), EN_DATE);
   assert.deepEqual(await pages("/vi/tag/t"), VI_DATE);
   // Reading order (positions 1, 2, 3).
-  assert.deepEqual(await pages("/series/s"), [["/vi/chi-viet", "/only-en"], ["/both-en"]]);
-  assert.deepEqual(await pages("/vi/series/s"), [["/vi/chi-viet", "/only-en"], ["/vi/ca-hai"]]);
+  assert.deepEqual(await pages("/series/s"), [["/only-en", "/both-en"]]);
+  assert.deepEqual(await pages("/vi/series/s"), [["/vi/chi-viet", "/vi/ca-hai"]]);
   assert.deepEqual(await pages("/author/olga"), EN_DATE);
   assert.deepEqual(await pages("/vi/author/olga"), VI_DATE);
 });
 
-test("a tag with no post in the page's language is still a 404", async () => {
+test("a tag with no post in the page's language is a 404", async () => {
   assert.equal((await get("/tag/v")).status, 404);
   assert.deepEqual(await pages("/vi/tag/v"), [["/vi/chi-viet"]]);
+  assert.equal((await get("/vi/tag/e")).status, 404);
+  assert.deepEqual(await pages("/tag/e"), [["/only-en"]]);
 });
 
-test("search finds each group once", async () => {
+test("search finds only the page's own language", async () => {
   assert.deepEqual(links((await get("/search?q=kiwi")).body), EN_DATE.flat());
   assert.deepEqual(links((await get("/vi/search?q=kiwi")).body), VI_DATE.flat());
 });
@@ -123,7 +124,7 @@ const indexRows = (html) =>
     Number(m[2].match(/\d+/)?.[0]),
   ]);
 
-test("the /tag and /series indexes count each page's own entries, fallbacks included", async () => {
+test("the /tag and /series indexes count the posts written in the language", async () => {
   for (const index of ["/tag", "/vi/tag", "/series", "/vi/series"]) {
     const r = await get(index);
     assert.equal(r.status, 200, index);
@@ -134,10 +135,9 @@ test("the /tag and /series indexes count each page's own entries, fallbacks incl
       assert.equal(count, entries.length, `${index}: ${href} shows ${count}, its page lists ${entries}`);
     }
   }
-  // t on every group: 3 entries in both languages (one fallback each); e and v each only in
-  // their own language's index.
-  assert.deepEqual(indexRows((await get("/tag")).body).sort(), [["/tag/e", 1], ["/tag/t", 3]]);
-  assert.deepEqual(indexRows((await get("/vi/tag")).body).sort(), [["/vi/tag/t", 3], ["/vi/tag/v", 1]]);
+  // t on every post: 2 in each language; e and v each only in their own language's index.
+  assert.deepEqual(indexRows((await get("/tag")).body).sort(), [["/tag/e", 1], ["/tag/t", 2]]);
+  assert.deepEqual(indexRows((await get("/vi/tag")).body).sort(), [["/vi/tag/t", 2], ["/vi/tag/v", 1]]);
 });
 
 test("a tag only on another language's posts is neither in the index nor a page", async () => {
@@ -146,12 +146,21 @@ test("a tag only on another language's posts is neither in the index nor a page"
   assert.equal((await get("/tag/e")).status, 200);
 });
 
-test("a fallback entry links to its own language: its post URL and its tag pages", async () => {
-  const vi = (await pages("/vi/tag/t")).flat();
-  assert.ok(vi.includes("/only-en"), `the vi tag page lists the en-only post at its en URL: ${vi}`);
-  const post = await get("/only-en");
-  assert.equal(post.status, 200);
-  const tags = [...post.body.matchAll(/<a href="([^"]+)" rel="tag">/g)].map((m) => m[1]).sort();
-  assert.deepEqual(tags, ["/tag/e", "/tag/t"]);
-  for (const href of tags) assert.equal((await get(href)).status, 200, href);
+test("the archive is per language and holds only its own posts", async () => {
+  const en = await get("/archive");
+  const vi = await get("/vi/archive");
+  assert.equal(en.status, 200);
+  assert.equal(vi.status, 200);
+  assert.match(en.body, /2 posts|2 b\u00e0i/, "en counts its 2 posts");
+  assert.ok(vi.body.includes('lang="vi"'));
+  const year = new Date(T - 3 * DAY).getUTCFullYear();
+  const enYear = links((await get(`/archive/${year}`)).body);
+  const viYear = links((await get(`/vi/archive/${year}`)).body);
+  assert.ok(enYear.every((l) => !l.startsWith("/vi/")), `en year page: ${enYear}`);
+  assert.ok(viYear.every((l) => l.startsWith("/vi/")), `vi year page: ${viYear}`);
+});
+
+test("the original under another language's prefix is a 404, not a notice page", async () => {
+  assert.equal((await get("/vi/only-en")).status, 404);
+  assert.equal((await get("/vi/both-en")).status, 404, "even when the group has a vi version");
 });

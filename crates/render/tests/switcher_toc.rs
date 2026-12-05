@@ -155,7 +155,8 @@ fn a_translated_post_links_to_its_translation_and_others_to_notices() {
     let html = show(&site(&["en", "vi", "fr"]), "en", &p);
     assert!(html.contains("hreflang=\"vi\" href=\"/vi/xin-chao\">"));
     assert!(html.contains("rel=\"nofollow\" href=\"/fr/hello\">"));
-    // Seen from the translation: the English original; French has no original to point at.
+    // Seen from the translation: the English original; a post page offers only the languages
+    // the post has, so French (no version) is not listed at all.
     let mut v = post("Ch\u{e0}o.", "vi", "Xin ch\u{e0}o");
     v.translations = vec![alt("en", "/hello")];
     let html = show(&site(&["en", "vi", "fr"]), "vi", &v);
@@ -163,7 +164,7 @@ fn a_translated_post_links_to_its_translation_and_others_to_notices() {
         html.contains("<span lang=\"vi\" aria-current=\"true\">Ti\u{1ebf}ng Vi\u{1ec7}t</span>")
     );
     assert!(html.contains("hreflang=\"en\" href=\"/hello\">English"));
-    assert!(html.contains("hreflang=\"fr\" href=\"/fr/\">"));
+    assert!(!html.contains("hreflang=\"fr\""));
     assert!(html.contains("aria-label=\"Ng\u{f4}n ng\u{1eef}\""));
 }
 

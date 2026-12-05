@@ -174,6 +174,10 @@ impl ReaderSource for Fixture {
     async fn year_counts(&self, reps: Option<&str>, zone: Zone) -> Result<Vec<YearCount>> {
         self.posts.year_counts(reps, zone).await
     }
+    async fn year_counts_native(&self, lang: &str, zone: Zone) -> Result<Vec<YearCount>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.year_counts_native(lang, zone).await
+    }
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
         self.posts.index_presence(langs).await
     }
@@ -381,7 +385,7 @@ fn routes_parse_to_one_canonical_url() {
             lang: None
         }
     );
-    assert_eq!(parse("/archive"), Route::ArchiveIndex);
+    assert_eq!(parse("/archive"), Route::ArchiveIndex { lang: None });
     assert_eq!(parse("/tag/"), Route::Redirect("/tag".into()));
     assert_eq!(parse("/vi/series/"), Route::Redirect("/vi/series".into()));
     assert_eq!(
@@ -391,12 +395,26 @@ fn routes_parse_to_one_canonical_url() {
             lang: Some("vi".into())
         }
     );
-    // The archive is not per language; `/<lang>/archive` is an ordinary post path.
+    // The archive is per language while `multilang` is by_lang (`/<lang>/archive`).
     assert_eq!(
         parse("/vi/archive"),
-        Route::Post {
+        Route::ArchiveIndex {
+            lang: Some("vi".into())
+        }
+    );
+    assert_eq!(
+        parse("/vi/archive/2026/page/2"),
+        Route::Archive {
             lang: Some("vi".into()),
-            slug: "archive".into()
+            year: 2026,
+            page: 2
+        }
+    );
+    assert_eq!(
+        parse("/vi/archive/2026/page/1"),
+        Route::ArchiveFirstPage {
+            lang: Some("vi".into()),
+            year: 2026
         }
     );
     assert_eq!(parse("/archive/"), Route::Redirect("/archive".into()));
@@ -423,6 +441,7 @@ fn routes_parse_to_one_canonical_url() {
     assert_eq!(
         parse("/archive/2026"),
         Route::Archive {
+            lang: None,
             year: 2026,
             page: 1
         }
@@ -430,6 +449,7 @@ fn routes_parse_to_one_canonical_url() {
     assert_eq!(
         parse("/archive/2026/page/2"),
         Route::Archive {
+            lang: None,
             year: 2026,
             page: 2
         }
@@ -909,7 +929,7 @@ fn a_theme_that_fails_on_a_real_post_falls_back_to_the_default() {
     }
 }
 
-/// The prerender budgets a sitemap by `SITEMAP_READS`, kept by hand: it must equal the store
+/// The prerender budgets a sitemap by `sitemap_reads`, kept by hand: it must equal the store
 /// reads the sitemap makes (each `ReaderSource` method is one query, see its doc), or a feature
 /// that adds a read (author pages did) silently under-counts. Add the read, then raise the
 /// constant.
@@ -920,7 +940,18 @@ fn sitemap_reads_match_the_budget() {
     assert_eq!(status, 200);
     assert_eq!(
         f.reads.get(),
-        super::prerender::SITEMAP_READS,
-        "the sitemap's store reads changed: update SITEMAP_READS in prerender.rs"
+        super::prerender::sitemap_reads(2),
+        "the sitemap's store reads changed: update sitemap_reads in prerender.rs"
     );
+}
+
+/// The years are read once per language, so a four-language site costs two reads more.
+#[test]
+fn sitemap_reads_grow_with_the_languages() {
+    let f = Fixture::new(|_, s| {
+        s.languages = ["en", "vi", "fr", "de"].map(str::to_owned).to_vec();
+    });
+    let (status, _, _) = get_from(&f, "/sitemap.xml");
+    assert_eq!(status, 200);
+    assert_eq!(f.reads.get(), super::prerender::sitemap_reads(4));
 }

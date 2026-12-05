@@ -141,10 +141,9 @@ test("another language lives under /<lang>/, with alternates both ways", async (
   const moved = await text("/en/hello-world");
   assert.equal(moved.status, 301);
   assert.match(moved.location, /^https?:\/\/[^/]+\/hello-world$/);
-  // The original under the prefix of a language that has its translation redirects to it.
-  const toTranslation = await text("/vi/hello-world");
-  assert.equal(toTranslation.status, 301);
-  assert.equal(new URL(toTranslation.location).pathname, "/vi/chao-the-gioi");
+  // The original under another language's prefix is a 404, even when that language has a
+  // translation (no not-translated page, no redirect).
+  assert.equal((await text("/vi/hello-world")).status, 404);
 
   // The home page and /page/N are the default language only, like the feed.
   assert.doesNotMatch((await text("/")).body, /chao-the-gioi/);

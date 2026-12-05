@@ -780,22 +780,22 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
         v
     };
     eq!(
-        "tag counts in vi: entries of the tag page (published posts, en-one as a fallback), \
-         unused tags absent",
+        "tag counts in vi: the posts written in vi (the strict by_lang tag page), unused tags \
+         absent",
         counts(ok("tag counts", db.reader_tag_counts("vi", 100).await)?),
         [
-            "t1:\u{110}\u{E0} L\u{1EA1}t::5",
+            "t1:\u{110}\u{E0} L\u{1EA1}t::4",
             "t2:\u{103}n u\u{1ED1}ng::3"
         ]
         .map(str::to_owned)
         .to_vec()
     )?;
     eq!(
-        "tag counts in en: me-en and en-one, the vi-only groups as fallbacks",
+        "tag counts in en: me-en and en-one only",
         counts(ok("tag counts", db.reader_tag_counts("en", 100).await)?),
         [
-            "t1:\u{110}\u{E0} L\u{1EA1}t::5",
-            "t2:\u{103}n u\u{1ED1}ng::3"
+            "t1:\u{110}\u{E0} L\u{1EA1}t::2",
+            "t2:\u{103}n u\u{1ED1}ng::1"
         ]
         .map(str::to_owned)
         .to_vec()
@@ -829,7 +829,7 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
         vec![
             ("vi", true, true, true),
             ("en", true, false, true),
-            ("fr", false, false, true)
+            ("fr", false, false, false)
         ]
     )?;
     eq!(
@@ -839,6 +839,7 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
     )?;
     // A post stored at an index address shadows it; a draft does not.
     save(db, at(u, "fr", "tag", 5)).await?;
+    save(db, at(u, "fr", "archive", 5)).await?;
     let mut draft = at(u, "fr", "series", 5);
     draft.status = PostStatus::Draft;
     draft.published_at = None;
@@ -847,13 +848,17 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
     eq!(
         "slug taken per language",
         fr.iter()
-            .map(|p| (p.taken.tag, p.taken.series))
+            .map(|p| (p.taken.tag, p.taken.series, p.taken.archive))
             .collect::<Vec<_>>(),
-        vec![(false, false), (false, false), (true, false)]
+        vec![
+            (false, false, false),
+            (false, false, false),
+            (true, false, true)
+        ]
     )?;
     let (_, with) = ok("settings", db.reader_settings(Some("fr")).await)?;
     eq!(
-        "settings and presence of fr",
+        "settings and presence of fr (multilang unset, so off: one archive for the whole site)",
         (with.lang.as_str(), with.tags, with.archive, with.taken.tag),
         ("fr", false, true, true)
     )?;
