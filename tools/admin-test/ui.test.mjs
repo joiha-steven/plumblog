@@ -106,7 +106,7 @@ test("toast: a link or an action stays until closed, with a named close button",
   x.click();
   assert.equal(toastEl(), null);
   let ran = 0;
-  m.toast("Deleted", { ms: 30, action: { label: "Undo", run: () => ran++ } });
+  m.toast("Deleted", { action: { label: "Undo", run: () => ran++ } }); // no ms: an action waits to be used or closed
   await sleep(100);
   const undo = [...toastEl().querySelectorAll("button")].find((b) => b.textContent === "Undo");
   assert.ok(undo);
@@ -292,7 +292,7 @@ test("toast with a button: the live region says how to reach it, Alt+Shift+T foc
   const before = document.createElement("button");
   document.body.append(before);
   before.focus();
-  m.toast("Deleted", { ms: 30, action: { label: "Undo", run: () => {} } });
+  m.toast("Deleted", { action: { label: "Undo", run: () => {} } });
   await sleep(80);
   assert.match(document.getElementById("live").textContent, /^Deleted Undo: press Alt\+Shift\+T/);
   document.dispatchEvent(new window.KeyboardEvent("keydown", { altKey: true, shiftKey: true, code: "KeyT", bubbles: true, cancelable: true }));

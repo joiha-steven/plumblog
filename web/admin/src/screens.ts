@@ -63,9 +63,13 @@ const accountBox = (me: Me, api: Api): HTMLElement =>
 
 const mediaBox = (me: Me, api: Api): HTMLElement =>
   lazyBox("media", "media library", async (box) => {
+    // The first page of "All" is asked for while the chunk downloads, not after it. Written out
+    // here (queryFor("all", null), PAGE in media/query.ts) so the shell imports nothing from media;
+    // a filtered view drops this answer and asks for its own once the chunk runs.
+    const first = api.media({ limit: 24 });
     const [{ mountMedia }] = await Promise.all([import("./media/index"), loadArea("media")]);
     box.replaceChildren();
-    mountMedia(box, me, api);
+    mountMedia(box, me, api, box.previousElementSibling as HTMLElement, first);
   });
 
 /** Tags and series share one chunk: the same list, rename, merge and delete. */
@@ -82,7 +86,7 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
   const load = (): void => {
     box.replaceChildren(loadingRows(3));
     Promise.all([import("./settings"), loadArea("settings")]).then(
-      ([m]) => m.mountSettings(box, api, { role: me.role, userId: me.id, section, offline: () => !navigator.onLine }),
+      ([m]) => m.mountSettings(box, api, { role: me.role, userId: me.id, section, offline: () => !navigator.onLine, head: box.previousElementSibling as HTMLElement }),
       (e: unknown) => {
         box.replaceChildren(chunkFailed("settings", e, load, () => !navigator.onLine));
       },
@@ -106,6 +110,7 @@ export function screen(name: Screen, me: Me, api: Api, section?: string, id?: nu
     case "series":
       return [head(name === "tags" ? t("admin.nav.tags") : t("admin.nav.manage_series")), taxonomyBox(name, api)];
     case "media":
+      // The chunk puts Upload in the header (the box's previous sibling), where every screen keeps its main create action.
       return [head(t("admin.nav.media")), mediaBox(me, api)];
     case "comments":
       return commentsScreen(me, api);

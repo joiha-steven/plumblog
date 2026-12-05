@@ -45,7 +45,7 @@ const out = await build({
     contents: `export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
       export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
-      export { imageOk } from ${JSON.stringify(src("settings-image.ts"))};`,
+      export { imageOk, preview } from ${JSON.stringify(src("settings-image.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
   },
@@ -422,7 +422,9 @@ test("a double click on Choose from Media loads the library once and leaves it o
 });
 
 /** A split build (as the admin ships), so the picker chunk can vanish like after a deploy. */
-async function pickerGone() {
+const pickerGone = () => chunkGone("settings-picker");
+/** A split build in which the chunk whose name starts with `name` is gone until `show()`. */
+async function chunkGone(name) {
   const d = mkdtempSync(join(tmpdir(), "settings-picker-"));
   await build({
     stdin: {
@@ -439,8 +441,8 @@ async function pickerGone() {
     logLevel: "silent",
     nodePaths: [new URL("tools/node_modules", root).pathname],
   });
-  const f = readdirSync(d).find((x) => /^settings-picker-/.test(x));
-  assert.ok(f, "the picker is its own chunk");
+  const f = readdirSync(d).find((x) => x.startsWith(`${name}-`));
+  assert.ok(f, `${name} is its own chunk`);
   renameSync(join(d, f), join(d, `${f}.hidden`));
   return { mod: await import(join(d, "stdin.js")), show: () => renameSync(join(d, `${f}.hidden`), join(d, f)) };
 }
@@ -538,6 +540,21 @@ test("an empty icon previews the generated mark on a light and a dark tile; the 
   assert.match(s.$(".img-card").textContent, /No image/);
 });
 
+test("the first preview pictures start only once the form has painted, so they stay out of its LCP", async () => {
+  const input = document.createElement("input");
+  let paint;
+  const el = m.preview("icon", input, new Promise((r) => (paint = r)));
+  const imgs = [...el.querySelectorAll("img")];
+  assert.equal(imgs.length, 4);
+  assert.ok(imgs.every((i) => i.getAttribute("src") === null && i.dataset.src === "/icon.svg"), "held");
+  paint();
+  await settle();
+  assert.ok(imgs.every((i) => i.getAttribute("src") === "/icon.svg" && i.dataset.src === undefined));
+  input.value = "/media/3/i.png";
+  input.dispatchEvent(new win.Event("change"));
+  assert.equal(el.querySelector("img").getAttribute("src"), "/media/3/i.png", "later draws load at once");
+});
+
 test("the preview follows the field after a pause, and says when the picture does not load", async () => {
   const s = await mount();
   s.type("site_icon", "/media/3/i.png");
@@ -615,6 +632,37 @@ test("an icon upload refused on D1's daily limit says when it resets, not a code
     const stale = { hash: "0".repeat(64), sizes: [{ size: 180, fresh: false, src: "/icon.svg", plate: null }] };
     const s = await mount({ icons: { ok: true, value: stale }, putBlob: async () => ({ ok: false, error: { code: "store.daily_limit", status: 503, resets_at: resets } }) });
     assert.equal(s.$("#set-site_icon-err").textContent, en["admin.state.daily_limit"].replace("{time}", time));
+  } finally {
+    document.createElement = create;
+    delete globalThis.Image;
+    delete globalThis.location;
+  }
+});
+
+test("stale icon sizes are drawn and uploaded side by side, not one after another", async () => {
+  Object.defineProperty(globalThis, "location", { value: win.location, configurable: true, writable: true });
+  globalThis.Image = class {
+    decode() {
+      return Promise.resolve();
+    }
+  };
+  const create = document.createElement.bind(document);
+  document.createElement = (tag, ...rest) => {
+    const el = create(tag, ...rest);
+    if (tag === "canvas") Object.assign(el, { getContext: () => ({ fillRect() {}, drawImage() {} }), toBlob: (cb) => cb(new Blob(["png"])) });
+    return el;
+  };
+  try {
+    const sent = [];
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const stale = { hash: "0".repeat(64), sizes: [180, 192, 512].map((size) => ({ size, fresh: false, src: "/icon.svg", plate: null })) };
+    const s = await mount({ icons: { ok: true, value: stale }, putBlob: async (path) => (sent.push(path), await gate, { ok: true, value: undefined }) });
+    await settle();
+    assert.deepEqual(sent.map((p) => p.split("?")[0]), ["/api/v1/site/icons/180", "/api/v1/site/icons/192", "/api/v1/site/icons/512"], "all three are out before any answer");
+    release();
+    await settle();
+    assert.equal(s.$("#set-site_icon-err").hidden, true);
   } finally {
     document.createElement = create;
     delete globalThis.Image;
@@ -1040,6 +1088,39 @@ test("a stored language the admin has no text for is offered under its own name;
   setChecked(rows[1].querySelector("input"), false);
   await s.submit();
   assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/settings/site_languages", body: undefined }]);
+});
+
+test("number formats that fail to load: the usage line says so with Try again, which loads them and the use", async () => {
+  const sp = await chunkGone("units");
+  await quiet(async (log) => {
+    const s = await mount({ mod: sp.mod });
+    const line = s.$("#set-upload-usage");
+    for (let i = 0; i < 40 && !line.querySelector("button"); i++) await tick();
+    assert.match(line.textContent, /^Can't reach the blog/, "not Loading\u2026 forever");
+    assert.ok(log.some((l) => /number formats failed to load/.test(l)), "logged for the next agent");
+    sp.show();
+    line.querySelector("button").click();
+    for (let i = 0; i < 40 && !/^Used/.test(line.textContent); i++) await tick();
+    assert.match(line.textContent, /^Used 0\.4 of 2\u00a0GB today/);
+  });
+});
+
+test("opened from inside the admin: the usage line is read at once, not after a paint Chrome no longer reports", async () => {
+  const real = globalThis.PerformanceObserver;
+  globalThis.PerformanceObserver = class {
+    static supportedEntryTypes = ["largest-contentful-paint"];
+    observe() {}
+    disconnect() {}
+  };
+  navigator.userActivation = { hasBeenActive: true };
+  try {
+    const s = await mount();
+    for (let i = 0; i < 10; i++) await tick();
+    assert.equal(s.calls.filter((c) => c.path === "/api/v1/media/usage").length, 1, "read without waiting for the 1 s fallback");
+  } finally {
+    globalThis.PerformanceObserver = real;
+    delete navigator.userActivation;
+  }
 });
 
 test("the time zone: not set by default, offers only the Worker's list, and saves one write", async () => {

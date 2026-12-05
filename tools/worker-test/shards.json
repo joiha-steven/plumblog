@@ -63,6 +63,7 @@
   "media-picture.test.mjs": 16,
   "media-serve.test.mjs": 17.2,
   "media-usage.test.mjs": 12.9,
+  "media-gps.test.mjs": 20,
   "media-variants.test.mjs": 17.1,
   "merge-cost.test.mjs": 15.3,
   "migrations.test.mjs": 396.1,
@@ -109,7 +110,8 @@
   "tokens.test.mjs": 12.4,
   "unicode-slugs.test.mjs": 12.9,
   "webhooks-api.test.mjs": 32.3,
-  "webhooks.test.mjs": 25
+  "webhooks.test.mjs": 25,
+  "admin-head-geometry.test.mjs": 12
  },
  "shards": {
   "1": [],
@@ -165,6 +167,7 @@
    "custom-code.test.mjs",
    "editor-publish.test.mjs",
    "listing-cost.test.mjs",
+   "media-gps.test.mjs",
    "media-missing-sizes.test.mjs",
    "media-variants.test.mjs",
    "multilang-lists.test.mjs",
@@ -185,7 +188,8 @@
    "taxonomy-moves.test.mjs",
    "theme.test.mjs",
    "tokens.test.mjs",
-   "webhooks.test.mjs"
+   "webhooks.test.mjs",
+   "admin-head-geometry.test.mjs"
   ],
   "4": [
    "admin-lang.test.mjs",

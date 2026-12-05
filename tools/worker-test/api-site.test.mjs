@@ -262,14 +262,13 @@ describe("api v1 site", () => {
   });
 
   test("media: a body over 20 MiB is 413; at the cap it is read", async () => {
-    const big = Buffer.alloc(MAX_MEDIA_BODY + 1);
-    pngBytesInto(big);
+    const big = bigPng(MAX_MEDIA_BODY + 1);
     const q = { name: "big.png", mime: "image/png", width: 3, height: 2 };
     assertError(await api(w, "POST", uploadPath(q), { as: AS.writerToken, raw: big }), 413, "api.body_too_large");
     // Anonymous and too large: refused for size before anything else.
     assertError(await api(w, "POST", uploadPath(q), { raw: big }), 413, "api.body_too_large");
     // Exactly the cap passes the gate; the header (a 3x2 PNG) is what is checked.
-    const r = await api(w, "POST", uploadPath(q), { as: AS.writerToken, raw: big.subarray(0, MAX_MEDIA_BODY) });
+    const r = await api(w, "POST", uploadPath(q), { as: AS.writerToken, raw: bigPng(MAX_MEDIA_BODY) });
     assert.equal(r.status, 201, r.text);
     assert.equal(w.r2Size(r2Key(r.json.id)), MAX_MEDIA_BODY);
   });
@@ -726,6 +725,21 @@ describe("api v1 site", () => {
 });
 
 /** Writes a 3x2 PNG header at the start of `buf`. */
-function pngBytesInto(buf) {
-  IMAGES[0][1].copy(buf, 0);
+/** A whole 3x2 PNG of `size` bytes: the pixels are one IDAT padded with zeros (the scrub reads chunks). */
+function bigPng(size) {
+  const chunk = (kind, data) => {
+    const c = Buffer.alloc(12 + data.length);
+    c.writeUInt32BE(data.length, 0);
+    c.write(kind, 4, "latin1");
+    data.copy(c, 8);
+    return c;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(3, 0);
+  head.writeUInt32BE(2, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const parts = [Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head)];
+  const used = 8 + 25 + 12 + 12;
+  parts.push(chunk("IDAT", Buffer.alloc(size - used)), chunk("IEND", Buffer.alloc(0)));
+  return Buffer.concat(parts);
 }
