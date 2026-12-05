@@ -1,7 +1,7 @@
 /** The frame around every screen: sidebar, icon rail on tablets, glass bar on phones. */
 
 import type { Me } from "./api/client";
-import { PERMISSION_ROLES } from "./api/model.gen";
+import { PERMISSION_ROLES, ROLES, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { type IconName, icon } from "./icons";
 import { t } from "./i18n";
@@ -13,15 +13,43 @@ import { langSwitch, seg } from "./seg";
 import { THEMES, type ThemeChoice, applyTheme, storedTheme } from "./theme";
 import { closePop, openPop } from "./ui";
 
+const ROLE_KEY = "plumblog.admin.role";
+
+/**
+ * Remembered (a role name, nothing secret) so a failed account check can still draw the nav that role has;
+ * `null` forgets it, on sign-out and whenever the sign-in page loads: the next person at this browser must never see this one's nav.
+ */
+export function rememberRole(role: Role | null): void {
+  try {
+    if (role) localStorage.setItem(ROLE_KEY, role);
+    else localStorage.removeItem(ROLE_KEY);
+  } catch {
+    // Storage blocked: the minimal nav is shown when the check fails.
+  }
+}
+
+/** Used only after the account check failed (never while it is loading), so a stale value cannot flash another person's nav. */
+export function knownRole(): Role | undefined {
+  try {
+    const r = localStorage.getItem(ROLE_KEY);
+    return ROLES.find((x) => x === r);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Renders the frame and returns the element screens draw into. With `keep` (a route change) an
- * existing frame is kept and the new page waits hidden for `reveal`.
+ * existing frame is kept and the new page waits hidden for `reveal`. `role` stands in for `me`
+ * (the last known role) when the account check has not answered or failed.
  */
-export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false): HTMLElement {
-  const owner = me !== undefined && PERMISSION_ROLES["settings.manage"].includes(me.role);
+export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false, role: Role | undefined = undefined): HTMLElement {
+  const as = me?.role ?? role;
+  const owner = as !== undefined && PERMISSION_ROLES["settings.manage"].includes(as);
   const filter = screen === "posts" ? navFilter() : { status: null, tag: null };
   // "Posts" is current on the unfiltered list and in the editor; a filtered list marks its sub-item or tag.
   const postsHere = (screen === "posts" && filter.status === null && filter.tag === null) || screen === "new" || screen === "edit";
+  // On phones the bar holds five keys: Pages and Settings move into the More sheet (`bar-more`).
   const link = (to: keyof typeof HREF, ic: IconName, label: string, ...extra: HTMLElement[]) =>
     h(
       "a",
@@ -29,7 +57,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
         href: HREF[to],
         "aria-current": (to === "posts" ? postsHere : screen === to || (to === "settings" && inSettings(screen))) ? "page" : null,
         // Tags and series: their sub-item is current; on the icon rail, where sub-items are hidden, Posts shows it.
-        class: to === "posts" && (screen === "tags" || screen === "series") ? "in-sub" : null,
+        class: to === "posts" && (screen === "tags" || screen === "series") ? "in-sub" : to === "pages" || to === "settings" ? "in-more" : null,
       },
       icon(ic),
       h("span", { class: "lbl" }, label),
@@ -62,7 +90,28 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
       : null,
     h("span", { class: "me-lbl" }, t("admin.nav.me")),
   );
-  const main = h("main", { class: "main", id: "main" });
+  const main = h("main", { class: "main", id: "main", tabindex: -1 });
+  // A same-page link: the router leaves it alone, the browser moves focus to the main (tabindex -1).
+  const skip = h("a", { class: "skip", href: "#main" }, t("admin.nav.skip"));
+  // Phones only (css): the keys the bar has no room for, and the account menu, in one sheet. It is current when the screen is one of its entries.
+  const inMore = screen === "pages" || screen === "account" || inSettings(screen);
+  const moreButton = h(
+    "button",
+    {
+      class: "me bar-more",
+      type: "button",
+      "aria-haspopup": "dialog",
+      "aria-expanded": "false",
+      "aria-controls": "more-sheet",
+      "aria-current": inMore ? "page" : null,
+    },
+    icon("more"),
+    h("span", { class: "me-lbl" }, t("admin.nav.more")),
+  );
+  moreButton.addEventListener("click", () => {
+    const sheet = openPop(moreButton, meMenu(me && signOut ? () => signOut(moreButton) : undefined, { screen, owner }), t("admin.nav.more"));
+    if (sheet) sheet.id = "more-sheet";
+  });
   const nav = h(
     "nav",
     { class: "side", "aria-label": t("admin.nav.main") },
@@ -73,15 +122,17 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
       link("posts", "posts", t("admin.nav.posts"), ...(me ? postsCount() : [])),
       side?.subs ?? null,
       link("pages", "pages", t("admin.nav.pages")),
-      // Content first (posts, pages, comments, media), then the site's own screens (Analytics will sit above Settings).
-      me && canModerate(me.role) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
+      // Content first (posts, pages, comments, media), then the site's own screens (Stats sits above Settings).
+      as && canModerate(as) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
       link("media", "media", t("admin.nav.media")),
+      link("stats", "stats", t("admin.nav.stats")),
       owner ? link("settings", "settings", t("admin.nav.settings")) : null,
     ),
     side?.tags ?? null,
     h("div", { class: "spacer" }),
     h("div", { class: "nav foot" }, viewBlog()),
     meButton,
+    moreButton,
   );
   const frame = root.firstElementChild;
   if (keep && frame instanceof HTMLElement && frame.classList.contains("shell")) {
@@ -91,6 +142,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     const old = frame.querySelector(":scope > .side");
     const had = old?.contains(document.activeElement) ? document.activeElement : null;
     old?.replaceWith(nav);
+    if (!frame.querySelector(":scope > .skip")) frame.prepend(skip);
     // The redrawn sidebar keeps the keyboard where it was, or focus would fall to the page body.
     if (had) {
       const href = had.getAttribute("href");
@@ -109,7 +161,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
     frame.append(main);
     return main;
   }
-  root.replaceChildren(h("div", { class: "shell" }, nav, main));
+  root.replaceChildren(h("div", { class: "shell" }, skip, nav, main));
   return main;
 }
 
@@ -164,13 +216,15 @@ function viewBlog(cls = ""): HTMLElement {
   );
 }
 
-function meMenu(signOut: (() => void) | undefined): HTMLElement {
+function meMenu(signOut: (() => void) | undefined, more?: { screen: Screen; owner: boolean }): HTMLElement {
   const themeName = (v: ThemeChoice) =>
     // i18n: admin.theme.light admin.theme.dark admin.theme.system
     t(`admin.theme.${v}`);
   return h(
     "div",
     {},
+    more ? h("a", { class: "menu-item", href: HREF.pages, "aria-current": more.screen === "pages" ? "page" : null }, icon("pages"), t("admin.nav.pages")) : null,
+    more?.owner ? h("a", { class: "menu-item", href: HREF.settings, "aria-current": inSettings(more.screen) ? "page" : null }, icon("settings"), t("admin.nav.settings")) : null,
     signOut ? h("a", { class: "menu-item", href: HREF.account, "aria-current": location.pathname === HREF.account ? "page" : null }, icon("user"), t("admin.account.title")) : null,
     viewBlog("menu-item phone"),
     h("div", { class: "menu-sep" }),

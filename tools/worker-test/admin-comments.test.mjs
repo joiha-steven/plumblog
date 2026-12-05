@@ -99,11 +99,12 @@ test("approve a pending comment: it leaves Pending, counts and the nav badge fol
     assert.deepEqual(await authors(page), ["Mia", "Noor"], "oldest first");
     assert.equal(await tab(page, tx("admin.comments.tab.pending")).locator(".n").innerText(), "2");
     assert.equal(await page.locator(".nav .count[data-pending]").innerText(), "2");
-    // Content first, then the site's own screens; the phone bar is the same list. (Posts'
-    // status sub-items and the tag list are not screens; View blog at the foot leaves the admin.)
+    // Content first, then the site's own screens, Stats above Settings (the phone bar shows five
+    // of these, the rest under More: 2026-12-03-admin-stats-screen-and-five-key-bar). Posts'
+    // status sub-items and the tag list are not screens; View blog at the foot leaves the admin.
     assert.deepEqual(
       await page.locator(".nav:not(.side-tags, .foot) > a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))),
-      ["/admin/", "/admin/pages", "/admin/comments", "/admin/media", "/admin/settings"],
+      ["/admin/", "/admin/pages", "/admin/comments", "/admin/media", "/admin/stats", "/admin/settings"],
     );
     // A pending comment is not on the post page yet.
     const before = await (await fetch(at("/harbour"))).text();

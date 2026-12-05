@@ -59,6 +59,13 @@ pulldown-latex = "0.8.0"
 # Tests only: a real XML parser proves feeds and the sitemap parse; the hand checker can share
 # blind spots with the writer it tests. Not linked into the Worker.
 roxmltree = "0.21.2"
+# Tests only: crates/model/tests/zone_table.rs generates the site time zone table (the rule of
+# each zone, zone/table.rs) from jiff-tzdb's bundled tz database, whose version it pins in the
+# file header, and checks the table against jiff on real instants. Writing the table reader and
+# a zone database into the Worker would cost far more than the table (about 6 KB gzip). Never
+# linked into the Worker or `blog`.
+jiff = { version = "0.2.46", default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff-tzdb = "0.1.10"
 # `blog` talks to the Cloudflare REST API (issue #7): blocking HTTP over rustls (ring, bundled
 # webpki roots), so no async runtime and no system OpenSSL; far smaller than reqwest. TLS and
 # HTTP/1.1 are not code to own. Default features off: no gzip decoder.

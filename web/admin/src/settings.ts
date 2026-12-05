@@ -10,6 +10,7 @@ import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { resetPhrase, unitText } from "./units";
+import { browserZone, setSiteZone, zoneCity, zoneNice } from "./zone-clock";
 import { chunkFailed, closePop, failed, limitText, loadingRows, openPop, secHeader } from "./ui";
 
 interface Entry {
@@ -146,7 +147,7 @@ function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined)
 
 // --- General ---
 
-const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_comments", "upload_daily_bytes"] as const;
+const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "upload_daily_bytes"] as const;
 type Key = (typeof KEYS)[number];
 type Values = Record<Key, string>;
 
@@ -174,6 +175,8 @@ function toText(stored: Record<string, unknown>): Values {
     // No row reads as off, as the Worker does.
     multilang: stored["multilang"] === "by_lang" ? BY_LANG : OFF,
     site_per_page: typeof per === "number" || typeof per === "string" ? String(per) : "",
+    // No row: UTC for readers, and each browser's own zone in this admin.
+    site_timezone: str("site_timezone"),
     // On unless stored as `false`, as the Worker reads it.
     site_comments: stored["site_comments"] === false ? "false" : "true",
     upload_daily_bytes: capText(stored["upload_daily_bytes"]),
@@ -225,7 +228,9 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
       (m) => ({ m }),
       (e: unknown) => ({ e }),
     );
-    void Promise.all([api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings"), parts]).then(([r, p]) => {
+    // The one list of zones the Worker accepts: a zone it lacks can never be picked and refused.
+    const zones = api.call<{ timezones: string[]; resolved: string | null }>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(browserZone())}`);
+    void Promise.all([api.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings"), parts, zones]).then(([r, p, z]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
@@ -234,7 +239,7 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
         content.replaceChildren(chunkFailed("settings images", p.e, load, offline));
         return;
       }
-      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role)));
+      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), z.ok && Array.isArray(z.value?.timezones) ? { names: z.value.timezones, here: typeof z.value.resolved === "string" && z.value.timezones.includes(z.value.resolved) ? z.value.resolved : undefined } : { names: [], here: undefined }));
     });
   };
   load();
@@ -300,7 +305,7 @@ function languagesText(e: ApiError): string {
   return e.code === "settings.languages_over_d1" ? t("admin.settings.err_languages_over_d1", { ...args, time }) : t("admin.settings.err_languages_over_budget", { ...args, time });
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean): HTMLElement {
+function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: { names: readonly string[]; here: string | undefined }): HTMLElement {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
   let saving = false;
@@ -381,6 +386,35 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   };
   const icon = image("site_icon");
   const social = image("site_image");
+  // The zone: no row is UTC for readers. Only the Worker's own list is offered, plus a stored name that is not in it.
+  const here = zones.here;
+  const tzNames = [...new Set([...zones.names, ...(initial.site_timezone ? [initial.site_timezone] : [])])];
+  // As people read a zone ("Ho Chi Minh (UTC+7)", the way the schedule picker names it), the IANA name after it.
+  const now = Date.now();
+  const tzOptions = tzNames.map((n) => ({ n, label: `${zoneNice(n, now)} \u00b7 ${n}`, key: zoneCity(n) })).sort((a, b) => a.key.localeCompare(b.key, lang()) || a.n.localeCompare(b.n));
+  const tz = h(
+    "select",
+    { class: "select" },
+    h("option", { value: "", selected: initial.site_timezone === "" }, t("admin.settings.timezone_unset")),
+    ...tzOptions.map((o) => h("option", { value: o.n, selected: o.n === initial.site_timezone }, o.label)),
+  );
+  tz.value = initial.site_timezone;
+  // While none is stored: say what that means here, and offer this browser's zone in one click (never set for them).
+  // Stacked: the text across the whole field and the button under it, never squeezed beside it.
+  const tzNote = h("div", { class: "tzhint" }, h("p", { class: "hint" }, t("admin.settings.timezone_unset_note", { zone: here ? zoneNice(here) : zoneCity(browserZone()) })));
+  if (here) {
+    const useBtn = h("button", { class: "btn", type: "button" }, t("admin.settings.timezone_use", { zone: zoneNice(here) }));
+    useBtn.addEventListener("click", () => {
+      tz.value = here;
+      tz.dispatchEvent(new Event("change"));
+      tz.focus();
+    });
+    tzNote.append(useBtn);
+  }
+  const showTzNote = (): void => {
+    tzNote.hidden = tz.value !== "" || base.site_timezone !== "";
+  };
+  tz.addEventListener("change", showTzNote);
   const per = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
 
   // No placeholder: a grey "2" read as a value. Empty means the default, and the help line says so.
@@ -515,6 +549,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { ...(icon.choose && { beside: icon.choose }), below: icon.below }),
       field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { ...(social.choose && { beside: social.choose }), below: social.below }),
       field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per),
+      field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { below: tzNote }),
       commentsField,
       capField,
     ),
@@ -529,6 +564,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     h("div", { class: "sec" }, saveRow),
   );
   showOthers();
+  showTzNote();
   idle();
   // A value stored before the rule existed (an old dump) is named at once, so the owner sees why
   // the site ignores it; Save still works for every other field.
@@ -618,6 +654,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
             : await api.call<undefined>("PUT", path, { value: key === "site_per_page" ? Number(v) : key === "site_lang" ? cur[key] : key === "upload_daily_bytes" ? Math.round(Number(v) * GIB) : v }, true);
       if (r.ok) {
         base[key] = cur[key];
+        if (key === "site_timezone") {
+          setSiteZone(cur[key]);
+          showTzNote();
+        }
         drawn ||= key === "site_title" || key === "site_icon";
       } else {
         setError(key, explain(r.error, key === "site_icon" || key === "site_image", key), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));

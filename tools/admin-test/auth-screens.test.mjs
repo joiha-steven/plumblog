@@ -129,5 +129,5 @@ test("the write day's reset reads in the reader's local time from the server's r
     else process.env.TZ = tz;
   }
   // No reset time in the answer: the code, never a made-up time.
-  assert.equal(m.message({ code: "api.daily_write_limit", status: 429 }, false), en["admin.state.error_hint"].replace("{code}", "api.daily_write_limit"));
+  assert.equal(m.message({ code: "api.daily_write_limit", status: 429 }, false), en["admin.state.error_hint"]);
 });

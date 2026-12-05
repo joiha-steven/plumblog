@@ -1135,6 +1135,20 @@ const STATES = [
       await page.waitForTimeout(400);
     },
   ],
+  ["settings-zone", "/admin/settings?settings=zone", "#set-site_timezone"],
+  [
+    "settings-later-zone",
+    "/admin/posts/1?settings=zone",
+    EDITOR,
+    async (page) => {
+      await page.click("[data-panel-btn]");
+      await page.waitForSelector(".panel .panel-body");
+      await page.check('.panel input[name="pub-when"] >> nth=1');
+      await page.waitForSelector("[data-at]:not([hidden])");
+      await settle(page, ".panel");
+      await page.waitForTimeout(400);
+    },
+  ],
   [
     "settings-published",
     "/admin/posts/4",

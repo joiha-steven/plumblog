@@ -148,5 +148,88 @@ test("View blog is in the account menu on phones only: the sidebar foot has it f
   assert.ok(item.classList.contains("phone"));
   const css = readFileSync(new URL("web/admin/css/components.css", root), "utf8");
   assert.match(css, /^@media \(min-width: 600px\) \{ \.menu-item\.phone \{ display: none; \} \}$/m);
-  assert.match(css, /@media \(max-width: 599px\) \{[^@]*\.side \.foot \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 599px\) \{[^@]*\.side \.foot[^{]*\{ display: none; \}/);
+});
+
+// --- the phone bar: five keys, the rest in the More sheet ---
+
+const person = (role) => ({ id: 1, display_name: "Lan", role });
+const draw = (screen, role = "owner") => {
+  const app = frame();
+  m.shell(app, screen, "Site", person(role), () => {}, true);
+  return app;
+};
+const keys = (app) => [...app.querySelectorAll(".side .nav:not(.foot) > a:not(.in-more), .side .bar-more")].map((e) => e.getAttribute("href") ?? "more");
+const keydown = (key) => document.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+
+test("the phone bar has five keys for the owner and the writer: Pages and Settings are in More", () => {
+  for (const role of ["owner", "writer"]) {
+    const app = draw("posts", role);
+    assert.deepEqual([...keys(app)].sort(), ["/admin/", "/admin/comments", "/admin/media", "/admin/stats", "more"].sort(), role);
+    assert.equal(keys(app).length, 5, `${role}: at most five keys`);
+    assert.ok(app.querySelector('.nav a[href="/admin/pages"]').classList.contains("in-more"));
+    assert.equal(!!app.querySelector('.nav a[href="/admin/settings"]'), role === "owner", "Settings is the owner's");
+    if (role === "owner") assert.ok(app.querySelector('.nav a[href="/admin/settings"]').classList.contains("in-more"));
+  }
+});
+
+test("the stylesheet puts the five keys in order, hides the rest, and keeps every label at 11 px", () => {
+  const css = readFileSync(new URL("web/admin/css/components.css", root), "utf8");
+  const phone = /@media \(max-width: 599px\) \{\n  \.shell[\s\S]*?\n\}\n/.exec(css)?.[0] ?? "";
+  assert.match(phone, /\.nav a\.in-more, \.me:not\(\.bar-more\) \{ display: none; \}/);
+  const order = [...phone.matchAll(/\.nav a\[href="([^"]+)"\] \{ order: (\d); \}/g)].map((x) => `${x[2]}${x[1]}`);
+  assert.deepEqual(order, ["1/admin/", "2/admin/comments", "3/admin/stats", "4/admin/media"]);
+  assert.match(phone, /\.bar-more \{ order: 5; \}/);
+  assert.ok(!/type-bar-sm/.test(phone), "no smaller label size on phones");
+  assert.ok(!/clip-path: inset/.test(css.slice(css.indexOf("max-width: 599px"), css.indexOf("Page header"))), "labels are never hidden");
+});
+
+test("More opens the sheet with the rest in sidebar order, and Escape closes it and gives focus back", async () => {
+  const app = draw("posts");
+  const more = app.querySelector(".bar-more");
+  assert.equal(more.tagName, "BUTTON");
+  assert.equal(more.getAttribute("aria-expanded"), "false");
+  assert.equal(more.getAttribute("aria-controls"), "more-sheet");
+  more.click();
+  const sheet = document.querySelector("#more-sheet");
+  assert.ok(sheet, "the sheet exists with the id aria-controls names");
+  assert.equal(more.getAttribute("aria-expanded"), "true");
+  assert.deepEqual([...sheet.querySelectorAll("a.menu-item")].map((a) => a.getAttribute("href")), ["/admin/pages", "/admin/settings", "/admin/account", "/"]);
+  assert.ok(sheet.contains(document.activeElement), "focus moves into the sheet");
+  assert.equal(sheet.querySelectorAll("[aria-current]").length, 0, "nothing current on Posts");
+  keydown("Escape");
+  assert.equal(document.querySelector("#more-sheet"), null);
+  assert.equal(more.getAttribute("aria-expanded"), "false");
+  assert.equal(document.activeElement, more, "Escape returns focus to More");
+  more.click();
+  more.click();
+  assert.equal(document.querySelector("#more-sheet"), null, "the key toggles it");
+  more.click();
+  await sleep(5);
+  document.body.dispatchEvent(new win.Event("pointerdown", { bubbles: true }));
+  assert.equal(document.querySelector("#more-sheet"), null, "a press outside closes it");
+});
+
+test("a writer's sheet has no Settings", () => {
+  const app = draw("posts", "writer");
+  app.querySelector(".bar-more").click();
+  assert.deepEqual([...document.querySelectorAll("#more-sheet a.menu-item")].map((a) => a.getAttribute("href")), ["/admin/pages", "/admin/account", "/"]);
+});
+
+test("More is the current key when the screen is one of its entries, and the entry says so", () => {
+  const cases = [["pages", "/admin/pages"], ["settings", "/admin/settings"], ["syslog", "/admin/settings"], ["account", "/admin/account"]];
+  for (const [screen, href] of cases) {
+    history.replaceState(null, "", screen === "account" ? "/admin/account" : "/admin/");
+    const app = draw(screen);
+    const more = app.querySelector(".bar-more");
+    assert.equal(more.getAttribute("aria-current"), "page", screen);
+    more.click();
+    const current = [...document.querySelectorAll("#more-sheet [aria-current=page]")].map((a) => a.getAttribute("href"));
+    assert.deepEqual(current, [href], screen);
+    keydown("Escape");
+  }
+  history.replaceState(null, "", "/admin/");
+  for (const screen of ["posts", "comments", "media", "stats"]) {
+    assert.equal(draw(screen).querySelector(".bar-more").getAttribute("aria-current"), null, `${screen}: a key of its own is current`);
+  }
 });

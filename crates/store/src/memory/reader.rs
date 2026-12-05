@@ -3,6 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 
 use super::{MemoryStore, State, count};
@@ -11,7 +12,7 @@ use crate::{
     RELATED_PER_TAG, RELATED_TAGS, ReaderAuthor, ReaderCover, ReaderFilter, ReaderIndexPresence,
     ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost, ReaderRelated, ReaderRow, ReaderSeries,
     ReaderSitemapRow, ReaderSlugsTaken, ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage,
-    ReaderYearCount, Tag, page_len, year_bounds, year_of,
+    ReaderYearCount, Tag, page_len, year_bounds_in, year_of_in,
 };
 
 /// The cover of `p` as the post page and listings read it (`media` by primary key).
@@ -75,7 +76,7 @@ fn grouped(filter: ReaderFilter<'_>) -> Option<&str> {
         | ReaderFilter::Series(_, l)
         | ReaderFilter::Author(_, l) => Some(l),
         ReaderFilter::Lang(_)
-        | ReaderFilter::Year(_)
+        | ReaderFilter::Year(..)
         | ReaderFilter::Reps(_)
         | ReaderFilter::YearReps(..) => None,
     }
@@ -142,15 +143,15 @@ impl State {
             })
     }
 
-    /// The listed posts that pass `keep`, counted per UTC year (years outside 1..=9999 left
-    /// out), newest year first.
-    fn year_counts(&self, keep: impl Fn(&Post) -> bool) -> Vec<ReaderYearCount> {
+    /// The listed posts that pass `keep`, counted per year in `zone` (years outside 1..=9999
+    /// left out), newest year first.
+    fn year_counts(&self, zone: Zone, keep: impl Fn(&Post) -> bool) -> Vec<ReaderYearCount> {
         let mut years: BTreeMap<i32, u64> = BTreeMap::default();
         for p in self.posts.values().filter(|p| listed(p) && keep(p)) {
             let year = p
                 .published_at
-                .and_then(|at| i32::try_from(year_of(at)).ok())
-                .filter(|y| year_bounds(*y).is_some());
+                .and_then(|at| i32::try_from(year_of_in(at, zone)).ok())
+                .filter(|y| (1..=9999).contains(y));
             if let Some(y) = year {
                 *years.entry(y).or_default() += 1;
             }
@@ -265,8 +266,10 @@ impl State {
             ReaderFilter::Tag(t, _) => p.tag_ids.contains(&t),
             ReaderFilter::Series(id, _) => p.series_id == Some(id),
             ReaderFilter::Author(u, _) => p.author_id == u,
-            ReaderFilter::Year(y) | ReaderFilter::YearReps(y, _) => year_bounds(y)
-                .is_some_and(|(a, b)| p.published_at.is_some_and(|at| (a..b).contains(&at))),
+            ReaderFilter::Year(y, zone) | ReaderFilter::YearReps(y, _, zone) => {
+                year_bounds_in(y, zone)
+                    .is_some_and(|(a, b)| p.published_at.is_some_and(|at| (a..b).contains(&at)))
+            }
         }
     }
 }
@@ -288,7 +291,7 @@ impl ReaderStore for MemoryStore {
                 (ReaderFilter::Reps(lang), _) | (_, Some(lang)) => {
                     representatives(candidates, lang)
                 }
-                (ReaderFilter::YearReps(_, main), _) => {
+                (ReaderFilter::YearReps(_, main, _), _) => {
                     candidates.filter(|p| s.represents(p, main)).collect()
                 }
                 (_, None) => candidates.collect(),
@@ -505,14 +508,14 @@ impl ReaderStore for MemoryStore {
         }))
     }
 
-    async fn reader_years(&self) -> Result<Vec<i32>> {
+    async fn reader_years(&self, zone: Zone) -> Result<Vec<i32>> {
         Ok(self.read(|s| {
             let mut years: Vec<i32> = s
                 .posts
                 .values()
                 .filter(|p| listed(p))
                 .filter_map(|p| p.published_at)
-                .map(year_of)
+                .map(|at| year_of_in(at, zone))
                 .filter(|y| (1..=9999).contains(y))
                 .filter_map(|y| i32::try_from(y).ok())
                 .collect();
@@ -522,9 +525,9 @@ impl ReaderStore for MemoryStore {
         }))
     }
 
-    async fn reader_years_reps(&self, main: &str) -> Result<Vec<i32>> {
+    async fn reader_years_reps(&self, main: &str, zone: Zone) -> Result<Vec<i32>> {
         Ok(self
-            .reader_year_counts_reps(main)
+            .reader_year_counts_reps(main, zone)
             .await?
             .into_iter()
             .map(|y| y.year)
@@ -769,12 +772,16 @@ impl ReaderStore for MemoryStore {
         Ok(self.read(|s| s.series_counts(lang, limit, false)))
     }
 
-    async fn reader_year_counts(&self) -> Result<Vec<ReaderYearCount>> {
-        Ok(self.read(|s| s.year_counts(|_| true)))
+    async fn reader_year_counts(&self, zone: Zone) -> Result<Vec<ReaderYearCount>> {
+        Ok(self.read(|s| s.year_counts(zone, |_| true)))
     }
 
-    async fn reader_year_counts_reps(&self, main: &str) -> Result<Vec<ReaderYearCount>> {
-        Ok(self.read(|s| s.year_counts(|p| s.represents(p, main))))
+    async fn reader_year_counts_reps(
+        &self,
+        main: &str,
+        zone: Zone,
+    ) -> Result<Vec<ReaderYearCount>> {
+        Ok(self.read(|s| s.year_counts(zone, |p| s.represents(p, main))))
     }
 
     async fn reader_index_presence(&self, langs: &[String]) -> Result<Vec<ReaderIndexPresence>> {
