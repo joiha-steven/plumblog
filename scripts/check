@@ -49,7 +49,7 @@ if $fast; then
   else
     crates=$(printf '%s\n' "$changed" | check_crates_for) || fail "selecting crates"
     printf '%s\n' "$changed" | grep -Eq '^(locales/|(themes|plugins)/[^/]+/locales/)' || locales_touched=false
-    echo "check: skipped in fast mode (CI runs it): release perf tests, worker wasm build and size budgets, dependency graph, admin build and tests, node tests, Worker tests; cargo steps limited to: ${crates:-no crate touched}"
+    echo "check: skipped in fast mode (CI runs it): release perf tests, worker wasm build and size budgets, dependency graph, admin build and tests (except types and text areas when web/admin changed), node tests, Worker tests; cargo steps limited to: ${crates:-no crate touched}"
   fi
 fi
 
@@ -104,6 +104,17 @@ for c in $crates; do
     cargo test -q -p "$c" || fail "tests failed in $c"
   fi
 done
+# Admin code: its types and the lazy-text check are seconds, and a new import() missing from
+# locale-areas' LOADS was only caught in CI twice on 2026-12-05.
+if printf '%s\n' "$changed" | grep -q '^web/admin/'; then
+  step "admin types and text areas"
+  scripts/tools-install > /dev/null || fail "installing tools/ packages"
+  tools/node_modules/.bin/tsc -p web/admin/tsconfig.json || fail "type errors in web/admin/src (above)"
+  tools/node_modules/.bin/tsc -p web/admin/tsconfig.sw.json || fail "type errors in web/admin/src/sw.ts (above)"
+  # ESM ignores NODE_PATH: run from tools/ so `import "esbuild"` resolves to tools/node_modules.
+  (cd tools && node --test admin-test/locale-areas.test.mjs) \
+    || fail "admin text areas (run: cd tools && node --test admin-test/locale-areas.test.mjs)"
+fi
 fi
 fi
 
@@ -179,6 +190,8 @@ worker   futures-core           # Stream trait to read theme.json in bounded chu
 worker   roxmltree              # tests only: feeds and sitemap parse as real XML
 worker   rusqlite               # tests only: EXPLAIN QUERY PLAN of every reader query
 worker   serde_json             # tests only: edits the JSON form of the embedded theme
+model    jiff                   # tests only: the zone table is checked against jiff on real instants (tests/zone_table.rs)
+model    jiff-tzdb              # tests only: the tz database the zone table is generated from
 model    serde_json             # tests only: reads tests/sizes-cases.json and site-image-cases.json, the cases the admin node tests run too
 cli      clap                   # argument parsing for the `blog` binary
 cli      ureq                   # blocking HTTPS to the Cloudflare REST API (setup, deploy)

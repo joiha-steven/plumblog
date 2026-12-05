@@ -10,6 +10,7 @@ pub mod sizes;
 pub mod slug;
 pub mod sort_key;
 pub mod ts;
+pub mod zone;
 
 /// Whether `id` is an anchor the reader page itself owns and public links already use:
 /// `comments` (the comment section) and `c<N>` (one comment). Markdown never gives a heading

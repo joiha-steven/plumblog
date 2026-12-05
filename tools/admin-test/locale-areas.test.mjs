@@ -45,10 +45,13 @@ const LOADS = {
   "options/extra.ts": ["settings", "options"],
   "options/code.ts": ["settings", "options"],
   "syslog/screen.ts": ["syslog", "settings"],
+  "stats/detail.ts": ["stats"],
+  "stats/screen.ts": ["stats"],
   "comments/screen.ts": ["comments"],
   "taxonomy/index.ts": ["taxonomy", "tags"],
   "redirects/index.ts": ["settings", "redirects"],
   "encode/index.ts": [],
+  "zone.ts": [], // the site zone for post-list dates: state only, no text
   "api/retry.ts": [], // the wait before a rate-limited write's one retry: no text
   "settings-icons.ts": [], // returns failure codes; settings.ts words them
 };

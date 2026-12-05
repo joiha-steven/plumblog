@@ -138,6 +138,14 @@ fn head_end(h: &Head) -> Vec<(&'static str, Out)> {
             list(h.unrecorded.iter().map(|d| crate::api::body::quote(d))),
         ),
         (
+            "prev_pending_days",
+            list(h.prev_pending.iter().map(|d| crate::api::body::quote(d))),
+        ),
+        (
+            "prev_unrecorded_days",
+            list(h.prev_unrecorded.iter().map(|d| crate::api::body::quote(d))),
+        ),
+        (
             "error",
             h.error.map_or(Out::Null, |e| Out::Str(e.to_owned())),
         ),

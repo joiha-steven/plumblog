@@ -57,7 +57,7 @@ pub use reader::{
     ReaderCover, ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage,
     ReaderPost, ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken,
     ReaderStore, ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds,
-    year_of,
+    year_bounds_in, year_of, year_of_in,
 };
 pub use redirects::{
     MAX_HOPS, Redirect, RedirectHit, RedirectStore, SECTIONS, default_lang, follow_redirects,
