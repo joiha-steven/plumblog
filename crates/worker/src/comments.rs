@@ -37,6 +37,61 @@ fn token_well_shaped(token: &str) -> bool {
         && token.bytes().all(|b| (0x21..=0x7E).contains(&b))
 }
 
+/// Turnstile checks one address may cause per [`CHECKS_WINDOW_MS`] in one isolate. Valid or
+/// not, every token sent to siteverify counts, so a flood of fake tokens costs at most this
+/// many outbound calls per address; then it is refused before the call. Far above what people
+/// need (5 comments per 10 min, `limit::COMMENTS_PER_WINDOW`, plus typos), even several
+/// readers behind one shared address.
+pub const CHECKS_PER_WINDOW: u32 = 20;
+/// The window of [`CHECKS_PER_WINDOW`]: as long as the comment window.
+pub const CHECKS_WINDOW_MS: i64 = limit::COMMENTS_WINDOW_MS;
+/// Addresses the counter remembers; past it, ended windows go first, then everything (a
+/// flood from that many addresses gets a fresh count, the cap on memory wins).
+const CHECKS_KEYS: usize = 4_096;
+
+/// Counts of siteverify calls per address prefix, in this isolate's memory: no D1 read or
+/// write, so a flood still writes nothing (the rule the comment tests pin). Per isolate and
+/// approximate (another data centre or a recycled isolate starts at 0); a flood from one
+/// address mostly reaches the same one, and what it can no longer do is make one outbound
+/// call per request without end.
+#[derive(Default)]
+struct CheckCounts(std::collections::HashMap<String, (i64, u32)>);
+
+impl CheckCounts {
+    /// Whether `key` may cause one more check at `now`; counts it when so.
+    fn take(&mut self, key: &str, now: i64) -> bool {
+        if self.0.len() >= CHECKS_KEYS && !self.0.contains_key(key) {
+            self.0
+                .retain(|_, (start, _)| *start + CHECKS_WINDOW_MS > now);
+            if self.0.len() >= CHECKS_KEYS {
+                self.0.clear();
+            }
+        }
+        let entry = self.0.entry(key.to_owned()).or_insert((now, 0));
+        if entry.0 + CHECKS_WINDOW_MS <= now {
+            *entry = (now, 0);
+        }
+        if entry.1 >= CHECKS_PER_WINDOW {
+            return false;
+        }
+        entry.1 += 1;
+        true
+    }
+}
+
+thread_local! {
+    static CHECKS: std::cell::RefCell<CheckCounts> = std::cell::RefCell::default();
+}
+
+/// [`CheckCounts::take`] for the sender's address prefix (IPv4 /32, IPv6 /64); a request
+/// with no usable address is not counted here (the D1 limiter logs that case).
+fn take_check(remote_ip: Option<&str>, now: i64) -> bool {
+    let Some(Ok(key)) = remote_ip.map(plumblog_auth::ratelimit::ip_key) else {
+        return true;
+    };
+    CHECKS.with(|c| c.borrow_mut().take(&key, now))
+}
+
 /// What stands between a form post and the database, in call order: `precheck` refuses an
 /// address already at its cap from one read; `verify` proves a person sent it (Turnstile);
 /// `record` counts the attempt. Only a valid token is ever counted, so a flood without
@@ -90,6 +145,19 @@ impl CommentGate for Turnstile {
         let failed = || Error::new(ErrorCode::CommentCheckFailed, "turnstile refused the token");
         if token.is_empty() {
             return Err(Error::new(ErrorCode::CommentCheckFailed, "no token"));
+        }
+        let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX);
+        if !take_check(remote_ip, now) {
+            // The Worker log only: a system log entry would turn the flood into D1 writes.
+            console_log!(
+                "[{}] comments: {CHECKS_PER_WINDOW} checks from this address in the window; \
+                 refused before siteverify",
+                self.ctx.request_id.as_str()
+            );
+            return Err(Error::new(
+                ErrorCode::CommentRateLimited,
+                "too many spam checks from this address",
+            ));
         }
         // Never fail open: a siteverify error (network, status, bad answer) refuses the
         // comment, with the detail in the Worker log for the next agent.
@@ -183,6 +251,7 @@ fn context(env: &Env, req: &Request, request_id: RequestId) -> Option<Ctx> {
         request_id,
         ip: req.headers().get("cf-connecting-ip").ok().flatten(),
         request_origin: String::new(),
+        device: None,
         write_day: std::cell::RefCell::default(),
     })
 }
@@ -411,7 +480,37 @@ fn random_id() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_TOKEN_LEN, token_well_shaped};
+    use super::{
+        CHECKS_KEYS, CHECKS_PER_WINDOW, CHECKS_WINDOW_MS, CheckCounts, MAX_TOKEN_LEN,
+        token_well_shaped,
+    };
+
+    #[test]
+    fn checks_per_address_stop_at_the_cap_until_the_window_ends() {
+        let mut c = CheckCounts::default();
+        for _ in 0..CHECKS_PER_WINDOW {
+            assert!(c.take("ip:203.0.113.7", 1_000));
+        }
+        assert!(!c.take("ip:203.0.113.7", 1_000), "one past the cap");
+        assert!(!c.take("ip:203.0.113.7", 1_000 + CHECKS_WINDOW_MS - 1));
+        assert!(
+            c.take("ip:203.0.113.8", 1_000),
+            "another address has its own count"
+        );
+        assert!(
+            c.take("ip:203.0.113.7", 1_000 + CHECKS_WINDOW_MS),
+            "a new window"
+        );
+    }
+
+    #[test]
+    fn check_counts_stay_bounded() {
+        let mut c = CheckCounts::default();
+        for i in 0..CHECKS_KEYS * 3 {
+            assert!(c.take(&format!("ip:{i}"), 5));
+        }
+        assert!(c.0.len() <= CHECKS_KEYS, "{}", c.0.len());
+    }
 
     #[test]
     fn token_shape_accepts_anything_a_real_token_could_be() {

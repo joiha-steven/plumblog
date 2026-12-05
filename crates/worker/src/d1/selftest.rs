@@ -138,7 +138,7 @@ async fn stale_save_writes_nothing(db: &D1Store) -> Result<(), String> {
     let mut next = live_post(author, "after");
     next.id = Some(id);
     next.expected_version = Some(1);
-    let out = db.update_post(&next, id, &stale).await;
+    let out = db.update_post(&next, id, &stale, &[]).await;
     check(
         "a stale read fires the guard",
         matches!(out, Err(Failure::Guard)),
@@ -193,7 +193,7 @@ async fn stale_version_writes_nothing(db: &D1Store) -> Result<(), String> {
     next.expected_version = Some(1);
     "stale".clone_into(&mut next.title);
     next.tag_ids = vec![lost];
-    let out = db.update_post(&next, id, &stale).await;
+    let out = db.update_post(&next, id, &stale, &[]).await;
     check(
         "an older version fires the guard",
         matches!(out, Err(Failure::Guard)),

@@ -11,6 +11,7 @@ import { loadArea, t } from "./i18n";
 import { commentsScreen } from "./comments/load";
 import { pagesList, postsList } from "./lists";
 import { HREF, type Screen, go } from "./router";
+import { statsScreen } from "./stats/load";
 import { syslogScreen } from "./syslog/load";
 import { chunkFailed, empty, head, loadingRows, rowMenu } from "./ui";
 
@@ -91,7 +92,7 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
   return box;
 }
 
-export function screen(name: Screen, me: Me, api: Api, section?: string): Child[] {
+export function screen(name: Screen, me: Me, api: Api, section?: string, id?: number): Child[] {
   switch (name) {
     case "posts":
       return [head(t("admin.nav.posts"), postsMenu(), newPost(true)), postsList(api, { user: me.id, newPost: () => newPost(false) })];
@@ -104,6 +105,8 @@ export function screen(name: Screen, me: Me, api: Api, section?: string): Child[
       return [head(t("admin.nav.media")), mediaBox(me, api)];
     case "comments":
       return commentsScreen(me, api);
+    case "stats":
+      return statsScreen(me, api, id);
     case "syslog":
       return syslogScreen(me, api);
     case "settings":

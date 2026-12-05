@@ -20,7 +20,8 @@ pub const LOCK_AFTER: i64 = 20;
 /// can never collide with one.
 pub const GLOBAL_KEY: &str = "global";
 /// Most anonymous limited attempts (sign-in, codes, anonymous passkey options; not re-auth by
-/// a signed-in user) the whole site counts per [`WINDOW_MS`] before each one must carry a
+/// a signed-in user, nor a browser with a valid known-device cookie, see [`crate::device`]) the
+/// whole site counts per [`WINDOW_MS`] before each one must carry a
 /// Turnstile token (or, without Turnstile, is refused with no write). Per-address keys alone
 /// let a /48 (65 536 /64s) spend D1's free 100 000 rows written a day. Worst case without
 /// Turnstile: an attempt writes at most 5 rows (global, address, subject, challenge, failure

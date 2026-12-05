@@ -154,6 +154,117 @@ test("each row says how its last delivery went, in words; no delivery yet says s
   assert.equal($(s.box, ".wh-last").dataset.state, "failed");
 });
 
+test("a webhook on a port other than 443 says in words that nothing is sent, and an enabled one offers Use port 443", async () => {
+  const s = await ready({ hooks: [hook(1, "https://a.example.com:8443/x", ["post.published"], true, last("failed", 1, null, "url_blocked")), hook(2, "https://b.example.com:443/y"), hook(3, "https://c.example.com/z"), hook(4, "https://d.example.com:8080/w", ["post.published"], false)] });
+  const note = (id) => $(s.box, `.item[data-id="${id}"] .wh-port`);
+  const item = (id) => $(s.box, `.item[data-id="${id}"]`);
+  assert.equal(note(1).textContent, T("port_refused", { port: "8443" }));
+  assert.equal(note(1).dataset.state, "failed", "also in the failure colour, never only in it");
+  assert.equal(note(2), null, "443 written out is the allowed port");
+  assert.equal(note(3), null);
+  assert.ok(btn(item(1), T("port_fix")));
+  assert.equal(btn(item(2), T("port_fix")), undefined, "no button where the port is fine");
+  // A switched-off one sends nothing anyway: it says so and offers no action.
+  assert.equal(note(4).textContent, T("port_refused_off", { port: "8080" }));
+  assert.equal(btn(item(4), T("port_fix")), undefined);
+  // The switch, New secret and Delete stay.
+  assert.ok(btn(item(1), T("delete")));
+});
+
+const fixPort = async (s, id = 1) => {
+  btn($(s.box, `.item[data-id="${id}"]`), T("port_fix")).click();
+  await settle();
+  return $(s.box, `.item[data-id="${id}"] .confirm.inline`);
+};
+const PORTED = () => [hook(1, "https://a.example.com:8443/x?k=1", ["post.published", "post.deleted"]), hook(2, "https://b.example.com/y")];
+
+test("Use port 443 asks first, saying the receiver needs the new secret; cancel sends nothing", async () => {
+  const s = await ready({ hooks: PORTED() });
+  const pop = await fixPort(s);
+  assert.ok(pop.textContent.includes(T("port_fix_title")));
+  assert.ok(pop.textContent.includes(T("port_fix_hint", { url: "https://a.example.com/x?k=1" })));
+  assert.match(pop.textContent, /new secret/);
+  assert.equal(document.querySelector(".pop"), null, "inline, in the row, not a popover over its neighbours");
+  assert.equal($(s.box, '.item[data-id="1"] [data-act="fix-port"]'), null, "in place of the button");
+  btn(pop, "Cancel").click();
+  await settle();
+  assert.equal(s.writes().length, 0);
+  assert.equal($(s.box, ".confirm.inline"), null);
+  assert.ok($(s.box, '.item[data-id="1"] [data-act="fix-port"]'), "the button is back");
+});
+
+test("Escape closes the Use port 443 question and writes nothing", async () => {
+  const s = await ready({ hooks: PORTED() });
+  const pop = await fixPort(s);
+  pop.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal($(s.box, ".confirm.inline"), null);
+  assert.equal(s.writes().length, 0);
+  assert.ok($(s.box, '.item[data-id="1"] [data-act="fix-port"]'));
+});
+
+test("Use port 443: creates the same address without the port with the same events, then deletes the old, shows the new secret once", async () => {
+  const s = await ready({ hooks: PORTED() });
+  const pop = await fixPort(s);
+  btn(pop, T("port_fix_submit")).click();
+  await settle();
+  assert.deepEqual(s.writes(), [
+    { method: "POST", path: "/api/v1/webhooks", body: { url: "https://a.example.com/x?k=1", events: ["post.published", "post.deleted"] } },
+    { method: "DELETE", path: "/api/v1/webhooks/1", body: undefined },
+  ]);
+  assert.deepEqual([...s.box.querySelectorAll(".item")].map((r) => r.dataset.id).sort(), ["2", "9"], "the old row is gone, the new one listed");
+  assert.equal($(s.box, "input[readonly]").value, "whsec_SECRET", "the new secret, shown once");
+  assert.equal($(s.box, ".wh-port"), null);
+  assert.equal($(s.box, '[role="alert"].auth-alert').textContent, "");
+});
+
+test("Use port 443 when the create is refused: nothing changed, the old row stays, no delete is sent, no secret", async () => {
+  const s = await ready({ hooks: PORTED(), refuse: { "POST /api/v1/webhooks": { code: "webhook.limit_reached", status: 409, message: "x" } } });
+  const pop = await fixPort(s);
+  btn(pop, T("port_fix_submit")).click();
+  await settle();
+  assert.deepEqual(s.writes().map((c) => c.method), ["POST"]);
+  assert.ok(pop.textContent.includes(T("port_fix_none")));
+  assert.ok(pop.textContent.includes(T("err_limit")));
+  assert.deepEqual([...s.box.querySelectorAll(".item")].map((r) => r.dataset.id), ["2", "1"]);
+  assert.equal($(s.box, "input[readonly]"), null);
+  assert.equal(btn(pop, T("port_fix_submit")).disabled, false, "the owner can try again");
+});
+
+test("Use port 443 when the old one cannot be deleted: the new one stays with its secret, the old row says to delete it", async () => {
+  const s = await ready({ hooks: PORTED(), refuse: { "DELETE /api/v1/webhooks/1": { code: "storage.failed", status: 500, message: "x" } } });
+  const pop = await fixPort(s);
+  btn(pop, T("port_fix_submit")).click();
+  await settle();
+  assert.deepEqual(s.writes().map((c) => c.method), ["POST", "DELETE"]);
+  assert.deepEqual([...s.box.querySelectorAll(".item")].map((r) => r.dataset.id).sort(), ["1", "2", "9"]);
+  assert.equal($(s.box, "input[readonly]").value, "whsec_SECRET");
+  assert.equal($(s.box, '[role="alert"].auth-alert').textContent, T("port_fix_old_left"));
+  assert.ok(btn($(s.box, '.item[data-id="1"]'), T("delete")), "its normal Delete is still there");
+});
+
+test("offline: Use port 443 is off, and a question left open sends nothing", async () => {
+  const s = await ready({ hooks: PORTED() });
+  s.go(true);
+  assert.equal(btn($(s.box, '.item[data-id="1"]'), T("port_fix")).disabled, true);
+  s.go(false);
+  const pop = await fixPort(s);
+  s.go(true);
+  btn(pop, T("port_fix_submit")).click();
+  await settle();
+  assert.equal(s.writes().length, 0);
+});
+
+test("only an https address with an explicit port other than 443 is refused by port", () => {
+  const p = m.logic.refusedPort;
+  assert.deepEqual(
+    ["https://a.example/x", "https://a.example:443/", "https://a.example:8443/", "https://[2606:4700::1111]:22/", "http://127.0.0.1:8788/hook", "not a url"].map(p),
+    [null, null, "8443", "22", null, null],
+  );
+  const w = m.logic.withoutPort;
+  assert.deepEqual(["https://a.example:8443/x?k=1", "https://[2606:4700::1111]:22/", "https://a.example/", "http://a.example:80/", "nope"].map(w), ["https://a.example/x?k=1", "https://[2606:4700::1111]/", null, null, null]);
+});
+
 test("a very long or unknown error code and event are shown as they are, in a span that may wrap", async () => {
   const code = `new_code_${"x".repeat(300)}`;
   const { box } = await ready({ hooks: [hook(1, "https://a.example.com/x", ["post.published"], true, last("failed", 5, null, code, "post.future"))] });

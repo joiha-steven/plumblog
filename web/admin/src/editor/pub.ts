@@ -5,6 +5,7 @@
 
 import type { Post } from "../api/model.gen";
 import { t } from "../i18n";
+import { localValue } from "../zone-clock";
 
 export interface Pub {
   /** The post's id; undefined until a new post is created. */
@@ -24,12 +25,12 @@ export interface Pub {
   typed: string | undefined;
   /** "Later" is picked: the button says Schedule. */
   later: boolean;
-  /** The chosen time as a `datetime-local` value (local time), "" until one is picked. */
+  /** The chosen time as a `datetime-local` value (in the zone in use, zone.ts), "" until one is picked. */
   at: string;
 }
 
-/** A `datetime-local` value (local time) for a time in ms. */
-export const localValue = (ms: number): string => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+/** A `datetime-local` value for a time in ms, in the zone the admin uses (the site's, else this browser's). */
+export { localValue };
 
 /** The server's copy `p` is what `pub` now says; what the writer typed for the slug stays. */
 export const fromPost = (pub: Pub, p: Post): Pub => {

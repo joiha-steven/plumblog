@@ -106,10 +106,11 @@ export interface Field {
   input: HTMLInputElement;
 }
 
-export function field(o: { id: string; label: string; type?: string; autocomplete: string; value?: string; hint?: string; mono?: boolean }): Field {
+/** `compact`: the admin's own field height (`--ctl`, like the selects beside it) instead of the sign-in screens' taller one. */
+export function field(o: { id: string; label: string; type?: string; autocomplete: string; value?: string; hint?: string; mono?: boolean; compact?: boolean }): Field {
   const hintId = `${o.id}-hint`;
   const input = h("input", {
-    class: o.mono ? "input lg mono" : "input lg",
+    class: `input${o.compact ? "" : " lg"}${o.mono ? " mono" : ""}`,
     id: o.id,
     name: o.id,
     type: o.type ?? "text",

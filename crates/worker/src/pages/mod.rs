@@ -1985,9 +1985,9 @@ impl<S: ReaderSource> Pages<'_, S> {
         };
         // Paged like home: storage work per request stays bounded however busy a year was.
         let filter = if self.settings.one_language() {
-            Filter::YearReps(year, &self.settings.lang)
+            Filter::YearReps(year, &self.settings.lang, self.settings.zone)
         } else {
-            Filter::Year(year)
+            Filter::Year(year, self.settings.zone)
         };
         let slice = self
             .src
@@ -2001,7 +2001,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         let refs: Vec<&Post> = posts.iter().collect();
         let years = self
             .src
-            .years(self.settings.reps())
+            .years(self.settings.reps(), self.settings.zone)
             .await
             .map_err(err)?
             .into_iter()
@@ -2150,7 +2150,7 @@ impl<S: ReaderSource> Pages<'_, S> {
     async fn archive_index(&self) -> PageResult {
         let years: Vec<YearItem> = self
             .src
-            .year_counts(self.settings.reps())
+            .year_counts(self.settings.reps(), self.settings.zone)
             .await
             .map_err(err)?
             .into_iter()
@@ -2390,6 +2390,7 @@ fn site(s: &Settings, lang: &str) -> Site {
         // Needs the theme's colors: `route` sets it.
         touch_icon_url: None,
         footer: s.footer.clone(),
+        zone: s.zone,
         nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {

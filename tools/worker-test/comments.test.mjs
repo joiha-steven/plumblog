@@ -389,6 +389,27 @@ test("a flood of bad tokens from many addresses writes nothing at all", async ()
   assert.deepEqual(snapshot(), before, "0 comments, 0 system_log rows, same content version");
 });
 
+test("a flood of fake tokens from one address: at most 20 siteverify calls, then refused before the call, nothing written", async () => {
+  const CHECKS = 20; // CHECKS_PER_WINDOW in crates/worker/src/comments.rs
+  const rows = () => sql("SELECT count(*) AS n FROM login_failures")[0].n;
+  const limiterBefore = rows();
+  const before = snapshot();
+  verifyCalls.length = 0;
+  const codes = [];
+  for (let i = 0; i < CHECKS + 10; i++) {
+    const r = await send({ name: "Bot", body: "spam", "cf-turnstile-response": `fake-${i}` }, { client: "flood-one" });
+    codes.push(/code=([a-z_.]+)#/.exec(r.to)?.[1]);
+  }
+  console.log("siteverify calls:", verifyCalls.length, "answers:", JSON.stringify(codes));
+  assert.equal(verifyCalls.length, CHECKS, "one outbound call per check up to the cap, none after");
+  assert.deepEqual(codes.slice(0, CHECKS), Array(CHECKS).fill("comments.check_failed"));
+  assert.deepEqual(codes.slice(CHECKS), Array(10).fill("comments.rate_limited"));
+  assert.equal(rows(), limiterBefore, "no limiter row: the counter is in memory");
+  assert.deepEqual(snapshot(), before, "0 comments, 0 system_log rows, same content version");
+  // Another address is not affected.
+  assert.deepEqual(await send({ name: "R", body: "a person" }, { client: "flood-other" }), { status: 303, to: pending });
+});
+
 test("an address at the cap is refused without a siteverify call, even with a bad token", async () => {
   for (let i = 0; i < LIMIT; i++) await send({ name: "C", body: `cap ${i}` }, { client: "capped" });
   verifyCalls.length = 0;

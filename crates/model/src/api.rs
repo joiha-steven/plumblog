@@ -413,6 +413,7 @@ pub enum RouteId {
     SettingList,
     SettingPut,
     SettingDelete,
+    TimezoneList,
     SiteIcons,
     SiteIconPut,
     ThemeList,
@@ -682,6 +683,8 @@ const fn user_admin(
 const OWNER: &[Field] = &[path_name("name")];
 /// `lang`: the language of descriptions (`vi`, `vi-VN`); English when absent or unknown.
 const LIST_LANG: &[Field] = &[query("lang", Type::Str)];
+/// `GET /api/v1/timezones?resolve=<name>`: also answer the canonical name of one zone or alias.
+const TZ_RESOLVE: &[Field] = &[query("resolve", Type::Str)];
 /// `lang`: the language of labels and help (`vi`, `vi-VN`); English when absent or unknown.
 const DECLARATIONS: &[Field] = &[path_name("name"), query("lang", Type::Str)];
 const OWNER_VALUE: &[Field] = &[
@@ -1288,6 +1291,16 @@ pub const ROUTES: &[Route] = &[
         200,
         "values",
     ),
+    // The one list of site time zones the admin offers: what `site_timezone` accepts.
+    route(
+        RouteId::TimezoneList,
+        Method::Get,
+        "/api/v1/timezones",
+        Access::Read,
+        TZ_RESOLVE,
+        200,
+        "timezone_list",
+    ),
     Route {
         session_only_keys: SESSION_ONLY_SETTINGS,
         ..route(
@@ -1521,6 +1534,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::SettingList => Some("setting_list"),
         RouteId::SettingPut => Some("setting_put"),
         RouteId::SettingDelete => Some("setting_delete"),
+        RouteId::TimezoneList => Some("timezone_list"),
         RouteId::SiteIcons => Some("site_icons"),
         RouteId::ThemeList => Some("theme_list"),
         RouteId::ThemeDeclarations => Some("theme_declarations"),

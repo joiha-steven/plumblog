@@ -36,7 +36,7 @@ export interface NewAccount {
   password: string;
 }
 
-/** Proof of identity before adding or removing a passkey: the password, or another passkey. */
+/** Proof of identity before adding or removing a passkey or creating an API token: the password, or another passkey. */
 export type Reauth = { password: string; login: string } | "passkey";
 
 type Body = Record<string, string | boolean>;
@@ -219,6 +219,20 @@ export function removePasskey(api: Api, id: number, how: Reauth, token?: string)
     if (!proof.ok) return failed(proof.error);
     return api.call<void>("DELETE", `/api/auth/passkey/${id}`, withToken(proof.value, token));
   });
+}
+
+/** Creates an API token (`fields`: name, scope, expires_at); the answer carries the token text once. */
+export function createToken<T>(api: Api, fields: Body, how: Reauth, token?: string): Promise<Result<T>> {
+  return guard("token create", async () => {
+    const proof = await reauthFields(api, how);
+    if (!proof.ok) return failed(proof.error);
+    return api.call<T>("POST", "/api/auth/tokens", withToken({ ...fields, ...proof.value }, token));
+  });
+}
+
+/** Ends every other session of the signed-in user; the answer says how many. */
+export function signOutOthers(api: Api): Promise<Result<{ ended: number }>> {
+  return guard("sign-out others", () => api.call<{ ended: number }>("POST", "/api/auth/logout/others"));
 }
 
 export function listPasskeys(api: Api): Promise<Result<Passkey[]>> {

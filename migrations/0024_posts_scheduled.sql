@@ -1,0 +1,21 @@
+-- plumblog schema v24: a partial index of scheduled posts by publish time, for the two queries
+-- that run on every cron tick: the JS gate's `EXISTS (... status = 'scheduled' AND
+-- published_at <= now)` (crates/worker/js/entry.mjs) and `publish_due`'s earliest due posts
+-- (crates/worker/src/d1/posts.rs). Before it, both used `posts_by_date (status, kind,
+-- published_at)`: `kind` sits between the two, so the planner seeks `status` only and reads
+-- every scheduled post, and the due query sorts them in a temp B-tree. This index holds only
+-- scheduled posts, ordered by time: the gate reads one entry, publish_due at most its limit.
+-- `status` leads although every entry has the same one: with no ANALYZE (D1 has none) the
+-- planner picks an index for the terms it can seek, and `(status, published_at)` seeks both,
+-- where `(published_at)` alone loses to `posts_by_date`; so neither query needs a hint
+-- (crates/worker/src/d1/upkeep_tests.rs pins both plans).
+--
+-- Existing rows: none written; building the index reads `posts` once (the scheduled ones go
+-- in). Re-running: wrangler and `blog` record applied files and never run one twice; by hand,
+-- IF NOT EXISTS makes a second run a no-op. Rollback: DROP INDEX posts_scheduled; no Worker
+-- depends on it for correctness, only for cheaper reads.
+--
+-- Cost per write: a post entering or leaving `scheduled` adds or removes one index entry;
+-- every other save leaves it alone (a partial index is touched only for rows it holds).
+CREATE INDEX IF NOT EXISTS posts_scheduled ON posts (status, published_at)
+  WHERE status = 'scheduled';

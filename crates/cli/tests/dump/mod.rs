@@ -964,3 +964,37 @@ fn search_rows_match_their_posts_when_a_post_is_edited_mid_dump() {
     assert_eq!(before["posts_fts"], after["posts_fts"]);
     assert!(page_queries(&fake, "posts").len() >= 3);
 }
+
+#[test]
+fn a_dump_never_carries_sessions_or_limiter_rows_and_still_restores() {
+    let (fake, dir) = set_up();
+    seed(&fake);
+    fake.exec(
+        DB,
+        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) \
+           VALUES ('session-hash-marker', 1, 1, 9999999999999); \
+         INSERT INTO login_failures (key_hash, count, window_start) \
+           VALUES ('address-hash-marker', 3, 1);",
+    );
+    let text = dumped(&fake, &dir);
+    assert!(
+        !text.contains("session-hash-marker"),
+        "a session in the dump"
+    );
+    assert!(
+        !text.contains("address-hash-marker"),
+        "a limiter row in the dump"
+    );
+    // The schema is whole: both tables exist, empty, in the restored database.
+    let restored = snapshot(&import_into_empty(&text));
+    assert!(restored["sessions"].is_empty() && restored["login_failures"].is_empty());
+    assert!(!restored["posts"].is_empty() && !restored["users"].is_empty());
+    // blog restore puts it back and its per-table row check passes.
+    let out = restore_file(&fake, &dir)
+        .unwrap_or_else(|(e, out)| panic!("{:?}: {}\n{out}", e.code, e.message));
+    assert!(out.contains("Checked: all "), "{out}");
+    let rows = |sql: &str| fake.sql(DB, sql)[0]["n"].as_i64().unwrap();
+    assert_eq!(rows("SELECT count(*) AS n FROM sessions"), 0);
+    assert_eq!(rows("SELECT count(*) AS n FROM login_failures"), 0);
+    assert_eq!(rows("SELECT count(*) AS n FROM posts"), 3);
+}

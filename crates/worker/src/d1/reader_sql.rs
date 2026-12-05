@@ -5,7 +5,7 @@
 
 use plumblog_store::{
     COUNT_CAP, RELATED_PER_TAG, RELATED_TAGS, ReaderFilter, TAG_COUNT_CAP, TOP_TAG_CANDIDATES,
-    TOP_TAG_WINDOW, TOP_TAGS, year_bounds,
+    TOP_TAG_WINDOW, TOP_TAGS, year_bounds_in,
 };
 
 use super::comments::COMMENT_COLS;
@@ -35,8 +35,8 @@ pub(super) const LISTED: &str = "p.status = 'published' AND p.kind = 'post'";
 pub(super) fn listing_from(filter: ReaderFilter<'_>) -> Option<String> {
     Some(match filter {
         ReaderFilter::Lang(_) => format!("posts p WHERE {LISTED} AND p.lang = ?"),
-        ReaderFilter::Year(y) => {
-            year_bounds(y)?;
+        ReaderFilter::Year(y, zone) => {
+            year_bounds_in(y, zone)?;
             format!("posts p WHERE {LISTED} AND p.published_at >= ? AND p.published_at < ?")
         }
         // Binds the language twice (see `represents`).
@@ -45,8 +45,8 @@ pub(super) fn listing_from(filter: ReaderFilter<'_>) -> Option<String> {
             represents("p", "'post'")
         ),
         // Binds the range, then the language twice.
-        ReaderFilter::YearReps(y, _) => {
-            year_bounds(y)?;
+        ReaderFilter::YearReps(y, _, zone) => {
+            year_bounds_in(y, zone)?;
             format!(
                 "posts p INDEXED BY posts_by_date WHERE {LISTED} AND p.published_at >= ? \
                  AND p.published_at < ? AND {}",
@@ -124,7 +124,7 @@ pub(super) fn grouped(filter: ReaderFilter<'_>) -> Option<Grouped> {
             ],
         ),
         ReaderFilter::Lang(_)
-        | ReaderFilter::Year(_)
+        | ReaderFilter::Year(..)
         | ReaderFilter::Reps(_)
         | ReaderFilter::YearReps(..) => return None,
     };
@@ -270,9 +270,9 @@ pub(super) fn neighbours() -> String {
 /// agreeing with `plumblog_store::year_of` at the Jan 1 edges (contract case). Posts outside
 /// years 1..=9999 are left out (strftime answers NULL there), as `ReaderFilter::Year` does.
 /// The DISTINCT/ORDER BY run on the few years, so a TEMP B-TREE here is small by design.
-pub(super) fn years() -> String {
+pub(super) fn years(offset: i32) -> String {
     format!(
-        "SELECT DISTINCT CAST(strftime('%Y', p.published_at / 1000.0, 'unixepoch') \
+        "SELECT DISTINCT CAST(strftime('%Y', p.published_at / 1000.0 + {offset}, 'unixepoch') \
          AS INTEGER) AS y FROM posts p WHERE {LISTED} \
          AND p.published_at >= ? AND p.published_at < ? ORDER BY y DESC"
     )
@@ -280,9 +280,9 @@ pub(super) fn years() -> String {
 
 /// [`years`] keeping the posts that represent their group for the main language. Binds the
 /// range, then the language twice.
-pub(super) fn years_reps() -> String {
+pub(super) fn years_reps(offset: i32) -> String {
     format!(
-        "SELECT DISTINCT CAST(strftime('%Y', p.published_at / 1000.0, 'unixepoch') \
+        "SELECT DISTINCT CAST(strftime('%Y', p.published_at / 1000.0 + {offset}, 'unixepoch') \
          AS INTEGER) AS y FROM posts p INDEXED BY posts_by_date WHERE {LISTED} \
          AND p.published_at >= ? AND p.published_at < ? AND {} ORDER BY y DESC",
         represents("p", "'post'")
@@ -549,9 +549,9 @@ pub(super) fn series_counts() -> String {
 }
 
 /// [`years`] with the post count of each year.
-pub(super) fn year_counts() -> String {
+pub(super) fn year_counts(offset: i32) -> String {
     format!(
-        "SELECT CAST(strftime('%Y', p.published_at / 1000.0, 'unixepoch') AS INTEGER) AS y, \
+        "SELECT CAST(strftime('%Y', p.published_at / 1000.0 + {offset}, 'unixepoch') AS INTEGER) AS y, \
          COUNT(*) FROM posts p WHERE {LISTED} AND p.published_at >= ? AND p.published_at < ? \
          GROUP BY y ORDER BY y DESC"
     )
@@ -559,9 +559,9 @@ pub(super) fn year_counts() -> String {
 
 /// [`year_counts`] counting the posts that represent their group for the main language.
 /// Binds the range, then the language twice.
-pub(super) fn year_counts_reps() -> String {
+pub(super) fn year_counts_reps(offset: i32) -> String {
     format!(
-        "SELECT CAST(strftime('%Y', p.published_at / 1000.0, 'unixepoch') AS INTEGER) AS y, \
+        "SELECT CAST(strftime('%Y', p.published_at / 1000.0 + {offset}, 'unixepoch') AS INTEGER) AS y, \
          COUNT(*) FROM posts p INDEXED BY posts_by_date WHERE {LISTED} \
          AND p.published_at >= ? AND p.published_at < ? AND {} GROUP BY y ORDER BY y DESC",
         represents("p", "'post'")
@@ -740,9 +740,11 @@ pub(super) fn users_by_id() -> String {
 }
 
 #[cfg(test)]
-pub(super) mod plans {
+pub(in crate::d1) mod plans {
     use super::*;
+    use plumblog_model::zone::Zone;
     use plumblog_model::{SeriesId, TagId};
+    use plumblog_store::year_bounds;
     use rusqlite::{Connection, params_from_iter, types::Value};
 
     /// The migrations in order, in real SQLite, with no rows and no ANALYZE: the planner
@@ -767,6 +769,7 @@ pub(super) mod plans {
             include_str!("../../../../migrations/0021_multilang.sql"),
             include_str!("../../../../migrations/0022_multilang_dirty.sql"),
             include_str!("../../../../migrations/0023_post_word_goal.sql"),
+            include_str!("../../../../migrations/0024_posts_scheduled.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }
@@ -1105,7 +1108,7 @@ pub(super) mod plans {
                 plan(&c, &tag_counts()).join("\n"),
                 plan(&c, &series_counts()).join("\n")
             );
-            let (years, year_steps) = work(&c, &year_counts(), &[int(0), int(4_000_000_000_000)]);
+            let (years, year_steps) = work(&c, &year_counts(0), &[int(0), int(4_000_000_000_000)]);
             println!("{n} posts: year counts {years} rows {year_steps} steps");
             assert!(rows <= 500 && series_rows <= 500, "{rows} {series_rows}");
             // About ten VM steps per row returned (index row, tag by primary key, output).
@@ -1170,7 +1173,7 @@ pub(super) mod plans {
             plan(&c, &settings_presence()).join("\n")
         );
         assert!(steps < 200, "presence on an untagged site: {steps} steps");
-        let (_, steps) = work(&c, &year_counts(), &[int(0), int(4_000_000_000_000)]);
+        let (_, steps) = work(&c, &year_counts(0), &[int(0), int(4_000_000_000_000)]);
         println!("year counts: {steps} steps (a covering scan of the published posts)");
     }
 
@@ -1274,7 +1277,7 @@ pub(super) mod plans {
         check(
             &c,
             "year counts",
-            &year_counts(),
+            &year_counts(0),
             &["COVERING INDEX posts_by_date"],
             true,
         );
@@ -1415,7 +1418,7 @@ pub(super) mod plans {
         );
         // The archive of a site in one language: a range of posts_by_date, a group probe per
         // row in another language, and no scan of `posts`.
-        let year = listing_from(ReaderFilter::YearReps(2024, "en")).unwrap();
+        let year = listing_from(ReaderFilter::YearReps(2024, "en", Zone::UTC)).unwrap();
         check(
             &c,
             "count year reps",
@@ -1433,14 +1436,14 @@ pub(super) mod plans {
         check(
             &c,
             "years reps",
-            &years_reps(),
+            &years_reps(0),
             &["posts_by_date", "posts_group_lang"],
             true,
         );
         check(
             &c,
             "year counts reps",
-            &year_counts_reps(),
+            &year_counts_reps(0),
             &["posts_by_date", "posts_group_lang"],
             true,
         );
@@ -1491,7 +1494,7 @@ pub(super) mod plans {
         assert_eq!(map, en_posts + en_pages);
         // The archive counts each group once too: the year counts add up to the same posts.
         let (from, to) = (Value::Integer(i64::MIN), Value::Integer(i64::MAX));
-        let mut st = c.prepare(&year_counts_reps()).unwrap();
+        let mut st = c.prepare(&year_counts_reps(0)).unwrap();
         let total: i64 = st
             .query_map(
                 params_from_iter([from.clone(), to.clone(), en(), en()]),
@@ -1530,7 +1533,7 @@ pub(super) mod plans {
     #[test]
     fn every_reader_query_uses_the_index_it_is_meant_to() {
         let c = db();
-        let year = listing_from(ReaderFilter::Year(2024)).unwrap();
+        let year = listing_from(ReaderFilter::Year(2024, Zone::UTC)).unwrap();
         let lang = listing_from(ReaderFilter::Lang("en")).unwrap();
 
         // Counts read an index alone (home, tag, series and author: see
@@ -1594,7 +1597,7 @@ pub(super) mod plans {
         check(
             &c,
             "years",
-            &years(),
+            &years(0),
             &["COVERING INDEX posts_by_date"],
             true,
         );
@@ -1974,7 +1977,7 @@ pub(super) mod plans {
             | ReaderFilter::Series(SeriesId(k), l)
             | ReaderFilter::Author(plumblog_model::UserId(k), l) => (l, Some(k)),
             ReaderFilter::Lang(_)
-            | ReaderFilter::Year(_)
+            | ReaderFilter::Year(..)
             | ReaderFilter::Reps(_)
             | ReaderFilter::YearReps(..) => {
                 unreachable!("not a grouped listing")
@@ -2106,7 +2109,7 @@ pub(super) mod plans {
                 a.extend([int(10), int(offset)]);
                 a
             };
-            let year = listing_from(ReaderFilter::Year(1970)).unwrap();
+            let year = listing_from(ReaderFilter::Year(1970, Zone::UTC)).unwrap();
             let (from, to) = year_bounds(1970).unwrap();
             let cases = [
                 (

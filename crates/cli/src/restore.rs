@@ -25,7 +25,9 @@ use crate::state::{RollbackRecord, SiteState, push_capped};
 use crate::text::Code;
 use plumblog_i18n::{Key, key};
 use plumblog_model::api::ICON_PNG_SETTINGS;
-use plumblog_store::{OWNER_RESET_KEYS, SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY};
+use plumblog_store::{
+    DEVICE_KEY_KEY, OWNER_RESET_KEYS, SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY,
+};
 use plumblog_syslog::{Event, EventKind};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -444,8 +446,8 @@ pub const RESET_COMMAND: &str = "blog restore --reset-credentials --yes";
 /// What a restore makes unusable, per table: the backup holds every credential as it was
 /// then, so one revoked or ended since (a token, a session, an invite, a code) would work
 /// again. Tokens are revoked, not deleted, so the owner still sees them. Passwords, passkeys
-/// and users stay: changing them would lock the owner out. `login_failures` stays too: it is
-/// the rate limiter, and emptying it would only help someone guessing.
+/// and users stay: changing them would lock the owner out. A backup holds no `login_failures`
+/// (the dump leaves the limiter out), so a restore starts it empty; one an old backup holds stays.
 const CREDENTIAL_RESET: &[(&str, &str)] = &[
     ("sessions", "DELETE FROM sessions"),
     (
@@ -460,7 +462,9 @@ const CREDENTIAL_RESET: &[(&str, &str)] = &[
 ];
 
 /// Settings rows a restore removes: the one-time codes (every owner reset key and the setup
-/// code, which only works while no user exists; `blog setup` makes a new one), and the hashes
+/// code, which only works while no user exists; `blog setup` makes a new one), the device key
+/// (a known-device cookie an attacker holds would stay valid; the next sign-in makes a new key,
+/// as `blog admin reset` does), and the hashes
 /// of the admin-drawn PNG icons. A backup holds those rows but not the PNG objects (it copies
 /// what the `media` table lists), so a restored hash would link every page to icons that
 /// answer 404; without it the site serves its SVG icons until Settings draws the PNGs again.
@@ -468,7 +472,7 @@ fn reset_settings() -> Vec<&'static str> {
     OWNER_RESET_KEYS
         .iter()
         .copied()
-        .chain([SETUP_CODE_HASH_KEY, SETUP_CODE_EXPIRES_KEY])
+        .chain([SETUP_CODE_HASH_KEY, SETUP_CODE_EXPIRES_KEY, DEVICE_KEY_KEY])
         .chain(ICON_PNG_SETTINGS)
         .collect()
 }

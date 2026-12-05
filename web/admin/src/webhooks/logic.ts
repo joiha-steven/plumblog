@@ -41,6 +41,32 @@ export function hostOf(url: string): string {
   }
 }
 
+/**
+ * The port of an https address that names one other than 443, else null. The server sends only to
+ * 443 (decision 2026-12-03-webhook-port-443-only), so such a webhook, saved before that rule, is
+ * refused at every send; the row says so. `URL` drops an explicit 443, the https default.
+ */
+export function refusedPort(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.port !== "" ? u.port : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The address with its port removed (so https's 443); null when it does not parse or names none. */
+export function withoutPort(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.port === "") return null;
+    u.port = "";
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
 /** Which sentence says how the last delivery stands. A retry with neither status nor error is the first attempt, still in flight. */
 export type Last = "none" | "waiting" | "sending" | "delivered" | "delivered_status" | "retrying" | "failed";
 

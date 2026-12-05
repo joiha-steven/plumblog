@@ -3,7 +3,7 @@
 // (a valid token lets the attempt through). Every attempt comes from its own address, like a
 // flood from a /48, so only the site-wide key can stop it.
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, pbkdf2, pbkdf2Sync, randomBytes, sign } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, pbkdf2, pbkdf2Sync, randomBytes, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
@@ -22,6 +22,12 @@ const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const wrong = () => b64u(randomBytes(32));
 const SESSION = b64u(randomBytes(32));
 const LOGIN_OPT = "/api/auth/passkey/login/options";
+// The off site's known-device key, seeded so the test can mint cookies like the Worker does
+// (crates/auth device.rs); the on site makes its own at its first sign-in.
+const DEVICE_KEY = randomBytes(32);
+const DEVICE = "__Host-plumblog_device";
+const deviceValue = (key, at) =>
+  `${at}.${createHmac("sha256", key).update(`plumblog-device:${at}`).digest("base64url")}`;
 const LOGIN_VERIFY = "/api/auth/passkey/login/verify";
 
 // Bob's passkey (Ed25519), seeded as passkeys row 1; row 2 is a spare to remove.
@@ -39,9 +45,12 @@ function serverHash(stretched) {
 let ipSeq = 0;
 const nextIp = () => `2001:db8:${(++ipSeq).toString(16)}::1`;
 
-async function api(w, method, path, { body, cookie, ip } = {}) {
+async function api(w, method, path, { body, cookie, ip, device } = {}) {
   const h = { "cf-connecting-ip": ip ?? nextIp(), origin: w.url };
-  if (cookie) h.cookie = `${COOKIE}=${cookie}`;
+  const jar = [];
+  if (cookie) jar.push(`${COOKIE}=${cookie}`);
+  if (device) jar.push(`${DEVICE}=${device}`);
+  if (jar.length) h.cookie = jar.join("; ");
   if (body !== undefined) h["content-type"] = "application/json";
   let res;
   try {
@@ -51,7 +60,11 @@ async function api(w, method, path, { body, cookie, ip } = {}) {
     throw new Error(`${method} ${path}: ${e.message}: ${e.cause?.code ?? ""} ${e.cause?.message ?? e.cause ?? ""}`, { cause: e });
   }
   const text = await res.text();
-  return { status: res.status, text, json: text ? JSON.parse(text) : null };
+  const device_ = res.headers
+    .getSetCookie()
+    .find((c) => c.startsWith(`${DEVICE}=`))
+    ?.match(/^[^=]+=([^;]*);/)?.[1];
+  return { status: res.status, text, json: text ? JSON.parse(text) : null, device: device_ ?? null };
 }
 
 function assertError(r, status, code) {
@@ -85,7 +98,7 @@ before(async () => {
   const seed = (url, turnstile) => `
     INSERT INTO settings (key, value_json, updated_at) VALUES
       ('site_id', ${sq(JSON.stringify(SITE))}, ${T}), ('origin', ${sq(JSON.stringify(url))}, ${T})
-      ${turnstile ? `, ('turnstile_site_key', ${sq(JSON.stringify(TS_SITE_KEY))}, ${T})` : ""};
+      ${turnstile ? `, ('turnstile_site_key', ${sq(JSON.stringify(TS_SITE_KEY))}, ${T})` : `, ('device_key', ${sq(JSON.stringify(b64u(DEVICE_KEY)))}, ${T})`};
     INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
       (1, 'Bob', 'bob', 'Bob', 'owner', ${sq(serverHash(bobPw))}, NULL, ${T}, ${T});
     INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
@@ -111,8 +124,8 @@ after(async () => {
   stub?.close();
 });
 
-const login = (w, password, extra = {}) =>
-  api(w, "POST", "/api/auth/login", { body: { login: "bob", password, ...extra } });
+const login = (w, password, extra = {}, opts = {}) =>
+  api(w, "POST", "/api/auth/login", { body: { login: "bob", password, ...extra }, ...opts });
 
 /** Re-authentication by a signed-in user: current password, or a passkey assertion. */
 const changePassword = (w, current, ip) =>
@@ -197,6 +210,41 @@ describe("Turnstile off", () => {
     assert.equal(r.status, 200, r.text);
   });
 
+  test("a browser that signed in before (known-device cookie) is not counted by the cap", async () => {
+    const before = globalCount(off);
+    const device = deviceValue(DEVICE_KEY, Date.now() - 60_000);
+    const ok = await login(off, bobPw, {}, { device });
+    assert.equal(ok.status, 200, ok.text);
+    assert.match(ok.device, /^\d{13}\.[A-Za-z0-9_-]{43}$/, "a fresh cookie for the next time");
+    assertError(await login(off, wrong(), {}, { device }), 401, "auth.invalid_credentials");
+    assert.equal((await api(off, "POST", LOGIN_OPT, { body: {}, device })).status, 200, "passkey options too");
+    assert.equal(globalCount(off), before, "known-device attempts moved the site-wide count");
+    // Not a valid cookie: counted like any browser, so refused at the cap.
+    for (const bad of [
+      deviceValue(randomBytes(32), Date.now() - 60_000), // another site's key
+      deviceValue(DEVICE_KEY, Date.now() - 401 * DAY), // expired
+      deviceValue(DEVICE_KEY, Date.now() + DAY), // from the future
+      `${Date.now()}.${b64u(randomBytes(32))}`, // forged
+      "garbage",
+    ]) {
+      assertError(await login(off, bobPw, {}, { device: bad }), 429, "auth.locked");
+    }
+    assert.equal(globalCount(off), before);
+  });
+
+  test("a known device keeps the per-address and per-login limits", async () => {
+    const device = deviceValue(DEVICE_KEY, Date.now());
+    const ip = "2001:db8:eeee::1";
+    const nobody = (i) => api(off, "POST", "/api/auth/login", { body: { login: `nobody${i}`, password: wrong() }, ip, device });
+    for (let i = 0; i < 5; i++) assertError(await nobody(i), 401, "auth.invalid_credentials");
+    assertError(await nobody(5), 429, "auth.locked");
+    // Per login, from other addresses: 5 failures lock it.
+    for (let i = 0; i < 5; i++) {
+      assertError(await api(off, "POST", "/api/auth/login", { body: { login: "carol", password: wrong() }, device }), 401, "auth.invalid_credentials");
+    }
+    assertError(await api(off, "POST", "/api/auth/login", { body: { login: "carol", password: wrong() }, device }), 429, "auth.locked");
+  });
+
   test("signed-in re-auth skips the cap and keeps its own per-address and per-login limits", async () => {
     const ip = "2001:db8:ffff::1";
     // The right password passes re-auth and fails later, at the (absent) challenge.
@@ -207,11 +255,25 @@ describe("Turnstile off", () => {
     // 5 failures from this address: locked, as without the cap.
     assertError(await changePassword(off, wrong(), ip), 429, "auth.locked");
     assertError(await addPasskey(off, unknownKey, ip), 429, "auth.locked");
-    // A 5th wrong current password, from another address, locks his login too.
-    assertError(await changePassword(off, wrong()), 401, "auth.invalid_credentials");
+    // Those 5 (passwords and passkeys alike) also locked his own re-auth key, so another
+    // address is refused too, even with the right password.
     assertError(await changePassword(off, bobPw), 429, "auth.locked");
     assert.equal(globalCount(off), CAP, "signed-in attempts moved the site-wide count");
     assert.equal(capLogs(off), 1);
+  });
+
+  test("the owner's sign-out of other sessions forgets every known device; this browser gets a new one", async () => {
+    const old = deviceValue(DEVICE_KEY, Date.now() - 60_000);
+    assert.equal((await api(off, "POST", LOGIN_OPT, { body: {}, device: old })).status, 200, "known before");
+    const r = await api(off, "POST", "/api/auth/logout/others", { cookie: SESSION });
+    assert.equal(r.status, 200, r.text);
+    assert.match(r.device ?? "", /^\d{13}\.[A-Za-z0-9_-]{43}$/, "a new cookie for this browser");
+    const [{ v }] = off.query("SELECT value_json AS v FROM settings WHERE key = 'device_key'");
+    assert.notEqual(JSON.parse(v), b64u(DEVICE_KEY), "a new key");
+    assertError(await api(off, "POST", LOGIN_OPT, { body: {}, device: old }), 429, "auth.locked");
+    assert.equal((await api(off, "POST", LOGIN_OPT, { body: {}, device: r.device })).status, 200, "the new cookie skips the cap");
+    const [log] = off.query("SELECT detail FROM system_log WHERE kind = 'auth.sign_out' ORDER BY id DESC LIMIT 1");
+    assert.match(log.detail, /^other sessions\nended\t\d+\nknown devices\tforgotten$/);
   });
 });
 
@@ -229,9 +291,11 @@ describe("Turnstile on", () => {
     for (const r of replies) assertError(r, 403, "auth.turnstile_required");
   });
 
+  let onDevice;
   test("a valid token goes through the usual limits", async () => {
     const ok = await login(on, bobPw, { turnstile_token: "pass" });
     assert.equal(ok.status, 200, ok.text);
+    onDevice = ok.device;
     const before = snapshot(on);
     assertError(await login(on, wrong(), { turnstile_token: "pass" }), 401, "auth.invalid_credentials");
     assert.ok(snapshot(on).failures.length > before.failures.length, "the per-address key is counted");
@@ -282,6 +346,15 @@ describe("Turnstile on", () => {
   test("a signed-in session still works", async () => {
     const r = await api(on, "GET", "/api/auth/me", { cookie: SESSION });
     assert.equal(r.status, 200, r.text);
+  });
+
+  test("the cookie a sign-in set lets that browser sign in at the cap without a token", async () => {
+    assert.ok(onDevice, "the sign-in set a known-device cookie");
+    const before = snapshot(on).failures.find((r) => r.key_hash === "global");
+    const ok = await login(on, bobPw, {}, { device: onDevice });
+    assert.equal(ok.status, 200, ok.text);
+    assert.deepEqual(snapshot(on).failures.find((r) => r.key_hash === "global"), before);
+    assertError(await login(on, bobPw), 403, "auth.turnstile_required");
   });
 
   test("signed-in re-auth needs no token at the cap", async () => {

@@ -67,27 +67,23 @@ fn values_json(ctx: &Ctx, wrap: &str, rows: &[(String, String)]) -> String {
     object(&[(wrap, Out::Raw(object(&fields)))])
 }
 
-/// `GET /api/v1/redirects`: keyset pages by `from_path` when `limit` or `cursor` is given,
-/// else every row (the CLI and MCP read them all at once).
+/// `GET /api/v1/redirects`: keyset pages by `from_path`, `limit` 1-100 (default 20) like
+/// every other list, so one request never reads the whole table (a site that moved from
+/// another platform can hold thousands of rows). Callers follow `next_cursor`.
 pub async fn redirects(ctx: &Ctx, input: &Input) -> Result<Reply> {
-    let (rows, next) = if input.int("limit").is_none() && input.str("cursor").is_none() {
-        (ctx.store.list_redirects().await?, None)
-    } else {
-        let (limit, after) = super::taxonomy::page_args(input)?;
-        // Only a stored path (it starts with `/`) is a cursor this list handed out.
-        if after.as_deref().is_some_and(|a| !a.starts_with('/')) {
-            return Err(invalid(
-                "cursor",
-                "not a cursor of this listing; start again from the first page (no cursor)",
-            ));
-        }
-        let (rows, more) = ctx.store.redirects_page(after.as_deref(), limit).await?;
-        let next = rows
-            .last()
-            .filter(|_| more)
-            .map(|r| base64url::encode(r.from_path.as_bytes()));
-        (rows, next)
-    };
+    let (limit, after) = super::taxonomy::page_args(input)?;
+    // Only a stored path (it starts with `/`) is a cursor this list handed out.
+    if after.as_deref().is_some_and(|a| !a.starts_with('/')) {
+        return Err(invalid(
+            "cursor",
+            "not a cursor of this listing; start again from the first page (no cursor)",
+        ));
+    }
+    let (rows, more) = ctx.store.redirects_page(after.as_deref(), limit).await?;
+    let next = rows
+        .last()
+        .filter(|_| more)
+        .map(|r| base64url::encode(r.from_path.as_bytes()));
     let items: Vec<String> = rows
         .iter()
         .map(|r| {
@@ -227,12 +223,41 @@ fn session_only(p: &Principal, key: &str) -> Result<()> {
     Ok(())
 }
 
+/// `GET /api/v1/timezones`: the names `site_timezone` accepts, sorted (the generated table in
+/// `plumblog_model::zone`).
+#[allow(clippy::unnecessary_wraps)] // the dispatcher's shape
+pub fn timezones(input: &Input) -> Result<Reply> {
+    let items: Vec<String> = plumblog_model::zone::names()
+        .map(|n| format!("{n:?}"))
+        .collect();
+    // The admin asks what the browser's name is called here: browsers report old aliases.
+    let resolved = input
+        .str("resolve")
+        .and_then(plumblog_model::zone::Zone::parse)
+        .map_or_else(|| "null".to_owned(), |z| format!("{:?}", z.name()));
+    Ok(Reply::json(
+        200,
+        format!(
+            "{{\"timezones\":[{}],\"resolved\":{resolved}}}",
+            items.join(",")
+        ),
+    ))
+}
+
 pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManageSettings)?;
     let key = input.str("key").unwrap_or_default();
     writable_key(key)?;
     session_only(p, key)?;
-    let value = input.json("value").unwrap_or_default();
+    let mut value = input.json("value").unwrap_or_default();
+    if key == plumblog_model::zone::SETTING {
+        // An alias is stored as its canonical name, so the table is the only list there is.
+        // A value never reaches the system log (it records the key), nor a webhook.
+        let zone = json_string(&value)
+            .and_then(|n| plumblog_model::zone::Zone::parse(&n))
+            .ok_or_else(|| invalid("value", "a time zone name from GET /api/v1/timezones"))?;
+        value = format!("{:?}", zone.name());
+    }
     if key == ORIGIN_KEY {
         // The same rule the sign-in code reads it with, so a stored origin always loads.
         let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
