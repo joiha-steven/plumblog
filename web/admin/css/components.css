@@ -430,6 +430,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 }
 @media (max-width: 599px) {
   .rows { padding-inline: 0; gap: 0; }
+  /* Rows run edge to edge here, so an outer ring would be cut by the screen: the ring goes inside. */
+  .rows .row:is(:focus-visible, .is-focus) { box-shadow: var(--focus-in); }
   .row { border-radius: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)); }
   .row-act { border-radius: 0; padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); }
   .row-act .row { padding-right: 0; }

@@ -225,6 +225,7 @@
   --ctl-ring: inset 0 0 0 1px var(--line-ctl);
   /* A field is known by its edge alone (WCAG 1.4.11): --line-field is 3:1 on every surface (scripts/check-admin-contrast). */
   --field-ring: inset 0 0 0 1px var(--line-field);
+  --focus-in: inset 0 0 0 2px var(--ring);
   --signal-ring: inset 0 0 0 1px var(--signal);
   --glass-ring: inset 0 0 0 1px var(--lb-rim);
 }
