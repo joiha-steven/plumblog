@@ -205,18 +205,22 @@ test("a tag or series slug change keeps the old reader URLs working", async () =
   assert.deepEqual(await answer("/vi/tag/old-tag"), [301, "/vi/tag/new-tag"]);
   assert.deepEqual(await answer("/series/old-series"), [301, "/series/new-series"]);
   assert.equal((await answer("/tag/new-tag"))[0], 200);
-  const rows = (await ok("GET", "/redirects")).redirects.map((r) => `${r.from} -> ${r.to}`);
+  const rows = (await ok("GET", "/redirects?limit=100")).redirects.map((r) => `${r.from} -> ${r.to}`);
   for (const want of ["/en/tag/old-tag -> /en/tag/new-tag", "/vi/series/old-series -> /vi/series/new-series"]) {
     assert.ok(rows.includes(want), `${want} in ${JSON.stringify(rows)}`);
   }
 });
 
-test("redirects page by from path; without limit or cursor every row comes at once", async () => {
-  for (const x of ["pa", "pb", "pc", "pd", "pe"]) await ok("PUT", "/redirects", { from: `/zz/${x}`, to: "/" }, 204);
-  const all = await ok("GET", "/redirects");
+test("redirects page by from path; without limit the first page is the default 20, never every row", async () => {
+  for (let i = 0; i < 25; i++) await ok("PUT", "/redirects", { from: `/zz/p${String(i).padStart(2, "0")}`, to: "/" }, 204);
+  const first = await ok("GET", "/redirects");
+  assert.equal(first.redirects.length, 20, "the default page, not the whole table");
+  assert.ok(first.next_cursor, "a cursor to the rest");
+  const all = await ok("GET", "/redirects?limit=100");
   assert.equal(all.next_cursor, null);
   const want = all.redirects.map((r) => r.from);
-  assert.ok(want.length >= 5);
+  assert.ok(want.length >= 25);
+  assert.deepEqual(first.redirects.map((r) => r.from), want.slice(0, 20));
   const seen = [];
   let cursor = null;
   let pages = 0;
@@ -236,12 +240,12 @@ test("redirects page by from path; without limit or cursor every row comes at on
 
 test("the owner's redirect writes refuse loops, live pages and other roles", async () => {
   await ok("PUT", "/redirects", { from: "/loop-a", to: "/loop-b" }, 204);
-  const before = (await ok("GET", "/redirects")).redirects;
+  const before = (await ok("GET", "/redirects?limit=100")).redirects;
   await refused(await api("PUT", "/redirects", { from: "/loop-b", to: "/loop-a" }), 400, "redirect.loop", "to");
   // The other spelling of the same URLs, and a trailing slash, are the same loop.
   await refused(await api("PUT", "/redirects", { from: "/en/loop-b", to: "/loop-a/" }), 400, "redirect.loop", "to");
   await refused(await api("PUT", "/redirects", { from: "/loop-b", to: "/en/loop-a" }), 400, "redirect.loop", "to");
-  assert.deepEqual((await ok("GET", "/redirects")).redirects, before, "a refused write changes nothing");
+  assert.deepEqual((await ok("GET", "/redirects?limit=100")).redirects, before, "a refused write changes nothing");
   // Rows an older build left in a cycle: a walk the reader refuses is refused here too.
   w.exec(`INSERT INTO redirects (from_path, to_path, created_at) VALUES ('/cy1', '/cy2', ${T}), ('/cy2', '/cy1', ${T})`);
   await refused(await api("PUT", "/redirects", { from: "/cy0", to: "/cy1" }), 400, "redirect.loop", "to");
@@ -255,7 +259,7 @@ test("the owner's redirect writes refuse loops, live pages and other roles", asy
 });
 
 test("an edit replaces its row in one write: same row in another spelling, reversal, stale", async () => {
-  const rows = async (prefix) => (await ok("GET", "/redirects")).redirects.map((r) => `${r.from} -> ${r.to}`).filter((l) => l.startsWith(prefix));
+  const rows = async (prefix) => (await ok("GET", "/redirects?limit=100")).redirects.map((r) => `${r.from} -> ${r.to}`).filter((l) => l.startsWith(prefix));
   // The same row under a trailing slash: still one row, and the reader still answers.
   await ok("PUT", "/redirects", { from: "/ed-old", to: "/ed-new" }, 204);
   await ok("PUT", "/redirects", { from: "/ed-old/", to: "/ed-newer", replaces: "/ed-old" }, 204);

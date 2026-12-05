@@ -19,6 +19,10 @@ pub const LEASE_MS: i64 = 15 * MINUTE_MS;
 pub const KEEP_MS: i64 = 7 * 24 * HOUR_MS;
 /// Most finished deliveries pruned per run; a backlog drains over later runs.
 pub const PRUNE_PER_RUN: u32 = 1_000;
+/// Most prune deletes one daily run makes: it repeats while the last one was full, so a
+/// backlog of up to 3,000 finished rows goes in one day (about 12,000 rows written, each
+/// row counted with its three indexes).
+pub const PRUNE_PASSES: u32 = 3;
 
 /// When to try again after failed attempt number `attempt` (1-based) at `now_ms`; `None`
 /// when that was the last attempt.

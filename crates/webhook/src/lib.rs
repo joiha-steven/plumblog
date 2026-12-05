@@ -16,14 +16,14 @@ mod tests;
 mod transition;
 
 pub use deliver::{
-    Created, DELIVERY_JOB, PRUNE_JOB, Run, Sender, create_webhook, enqueue, prune_job,
-    rotate_secret,
+    Created, DELIVERY_JOB, PRUNE_JOB, Run, Sender, create_webhook, enqueue, new_deliveries,
+    prune_job, prune_passes, rotate_secret,
 };
 pub use event::{WebhookEvent, events_column, wants};
 pub use payload::{PostInfo, build as build_payload, rfc3339};
 pub use retry::{
-    Failure, HttpError, KEEP_MS, LEASE_MS, MAX_ATTEMPTS, MAX_PER_RUN, Outcome, PRUNE_PER_RUN,
-    RETRY_DELAYS_MS, classify, next_attempt_at,
+    Failure, HttpError, KEEP_MS, LEASE_MS, MAX_ATTEMPTS, MAX_PER_RUN, Outcome, PRUNE_PASSES,
+    PRUNE_PER_RUN, RETRY_DELAYS_MS, classify, next_attempt_at,
 };
 pub use secret::{KEY_LEN, SECRET_PREFIX, SealKey, Secret, open, seal};
 pub use sign::{headers, signature_header, signed_content};

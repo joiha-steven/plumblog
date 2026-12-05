@@ -222,6 +222,7 @@ cases! {
     site::rate_count_reserve,
     site::log_detail_redacted,
     site::log_retention_job,
+    site::log_retention_job_passes,
     site::log_retention_job_record_failure,
 }
 
