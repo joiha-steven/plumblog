@@ -928,7 +928,7 @@ fn a_theme_that_fails_on_a_real_post_falls_back_to_the_default() {
     }
 }
 
-/// The prerender budgets a sitemap by `SITEMAP_READS`, kept by hand: it must equal the store
+/// The prerender budgets a sitemap by `sitemap_reads`, kept by hand: it must equal the store
 /// reads the sitemap makes (each `ReaderSource` method is one query, see its doc), or a feature
 /// that adds a read (author pages did) silently under-counts. Add the read, then raise the
 /// constant.
@@ -939,7 +939,18 @@ fn sitemap_reads_match_the_budget() {
     assert_eq!(status, 200);
     assert_eq!(
         f.reads.get(),
-        super::prerender::SITEMAP_READS,
-        "the sitemap's store reads changed: update SITEMAP_READS in prerender.rs"
+        super::prerender::sitemap_reads(2),
+        "the sitemap's store reads changed: update sitemap_reads in prerender.rs"
     );
+}
+
+/// The years are read once per language, so a four-language site costs two reads more.
+#[test]
+fn sitemap_reads_grow_with_the_languages() {
+    let f = Fixture::new(|_, s| {
+        s.languages = ["en", "vi", "fr", "de"].map(str::to_owned).to_vec();
+    });
+    let (status, _, _) = get_from(&f, "/sitemap.xml");
+    assert_eq!(status, 200);
+    assert_eq!(f.reads.get(), super::prerender::sitemap_reads(4));
 }

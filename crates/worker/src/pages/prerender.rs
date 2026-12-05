@@ -64,15 +64,19 @@ const LIST_COST: u32 = 4;
 const PAGE_BASE: u32 = 4;
 /// D1 reads by route (`reader_db.rs`, `db.rs`): home 2 (count, rows); post 5 (post with its
 /// author, media, translations, neighbours, related posts for a tagged post) plus comments up
-/// to 4 (site switch, comments, Turnstile key 2); feed 2 (rows, settings date); sitemap 6
-/// (posts, tag, series and author pages, then the years: one read per site language while
-/// `multilang` is `by_lang`, counted for the two languages of the test site; its index pages come
+/// to 4 (site switch, comments, Turnstile key 2); feed 2 (rows, settings date); sitemap
+/// [`sitemap_reads`] (posts, tag, series and author pages, then the years: one read per site language while
+/// `multilang` is `by_lang`; its index pages come
 /// off those rows; `tests::sitemap_reads_match_the_budget`). The settings read of [`PAGE_BASE`] also answers
 /// the footer links, so they cost nothing more.
 const HOME_READS: u32 = 2;
 const POST_READS: u32 = 9;
 const FEED_READS: u32 = 2;
-pub(super) const SITEMAP_READS: u32 = 6;
+/// The sitemap's reads for a site of `languages` languages: 4 fixed, then one years read per
+/// language (an upper bound while `multilang` is off, which reads the years once).
+pub(super) fn sitemap_reads(languages: usize) -> u32 {
+    4 + u32::try_from(languages.max(1)).unwrap_or(u32::MAX)
+}
 
 /// Subrequests left in this run.
 struct Budget(u32);
@@ -133,11 +137,11 @@ fn retired(current: &str, ids: &[(String, Option<u64>)]) -> Vec<String> {
 
 /// D1 reads a page at `path` may make, by its route. The theme's options and the enabled
 /// plugins' are one read, already in [`PAGE_BASE`].
-fn page_cost(path: &str) -> u32 {
+fn page_cost(path: &str, languages: usize) -> u32 {
     let route = match routes::parse(path) {
         Route::Home { .. } => HOME_READS,
         Route::Feed { .. } => FEED_READS,
-        Route::Sitemap => SITEMAP_READS,
+        Route::Sitemap => sitemap_reads(languages),
         _ => POST_READS,
     };
     PAGE_BASE + route
@@ -250,13 +254,17 @@ async fn prerender(
         report.fail(&cache::seen_key(id), &e);
     }
     let db = Db(store);
+    let mut languages = 1;
     let posts = match db.settings().await {
         Ok(s) => match if s.one_language() {
             db.feed_reps(&s.lang, PRERENDER_POSTS).await
         } else {
             db.feed(&s.lang, PRERENDER_POSTS).await
         } {
-            Ok(posts) => posts.iter().map(|p| s.post_url(&p.lang, &p.slug)).collect(),
+            Ok(posts) => {
+                languages = s.languages.len();
+                posts.iter().map(|p| s.post_url(&p.lang, &p.slug)).collect()
+            }
             Err(e) => {
                 report.fail("newest posts", &e);
                 Vec::new()
@@ -307,7 +315,7 @@ async fn prerender(
                 continue;
             }
         }
-        if !b.take(page_cost(path) - 1) {
+        if !b.take(page_cost(path, languages) - 1) {
             report.unfinished = true;
             break;
         }
@@ -603,6 +611,10 @@ mod tests {
     fn the_list_uses_the_reader_routes() {
         assert_eq!(routes::parse(routes::SITEMAP), routes::Route::Sitemap);
         assert_eq!(routes::feed(None, routes::FeedFormat::Atom), "/feed.xml");
-        assert!(page_cost("/a-post") > page_cost("/"));
+        assert!(page_cost("/a-post", 2) > page_cost("/", 2));
+        assert_eq!(
+            page_cost("/sitemap.xml", 4),
+            page_cost("/sitemap.xml", 2) + 2
+        );
     }
 }

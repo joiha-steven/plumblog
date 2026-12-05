@@ -817,6 +817,7 @@ impl ReaderStore for MemoryStore {
                         taken: ReaderSlugsTaken {
                             tag: s.slug_taken(l, "tag"),
                             series: s.slug_taken(l, "series"),
+                            archive: s.slug_taken(l, "archive"),
                         },
                     }
                 })

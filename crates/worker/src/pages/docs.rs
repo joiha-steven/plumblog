@@ -392,20 +392,22 @@ impl<S: ReaderSource> Pages<'_, S> {
         }
         let with: Vec<String> = archives
             .iter()
-            .filter(|(_, years)| !years.is_empty())
+            .filter(|(l, years)| !years.is_empty() && (**l == s.lang || !taken(l, "archive")))
             .map(|(l, _)| l.clone())
             .collect();
         for (l, years) in &archives {
             if years.is_empty() {
                 continue;
             }
-            urls.push(SitemapUrl {
-                path: routes::archive_index_in(l, &s.lang),
-                lastmod: None,
-                alternates: super::taxon_alternates(&s.lang, l, &with, |x| {
-                    routes::archive_index_in(x, &s.lang)
-                }),
-            });
+            if with.contains(l) {
+                urls.push(SitemapUrl {
+                    path: routes::archive_index_in(l, &s.lang),
+                    lastmod: None,
+                    alternates: super::taxon_alternates(&s.lang, l, &with, |x| {
+                        routes::archive_index_in(x, &s.lang)
+                    }),
+                });
+            }
             for y in years {
                 urls.push(SitemapUrl {
                     path: routes::archive_in(l, &s.lang, *y, 1),

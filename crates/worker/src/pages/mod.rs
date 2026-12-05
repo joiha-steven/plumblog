@@ -1295,7 +1295,9 @@ impl<S: ReaderSource> Pages<'_, S> {
             series_url: row
                 .series_listed()
                 .then(|| routes::taxon_index_in(routes::Taxon::Series, lang, default)),
-            archive_url: row.archive.then(|| routes::archive_index_in(lang, default)),
+            archive_url: row
+                .archive_listed(default)
+                .then(|| routes::archive_index_in(lang, default)),
         }
     }
 
@@ -2223,7 +2225,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             self.all_presence()
                 .await
                 .into_iter()
-                .filter(|r| r.archive)
+                .filter(|r| r.archive_listed(default))
                 .map(|r| r.lang)
                 .collect()
         };
@@ -2252,7 +2254,17 @@ impl<S: ReaderSource> Pages<'_, S> {
     async fn missing(&self, path: &str) -> std::result::Result<Outcome, String> {
         match self.redirect(path).await? {
             Some(to) => Ok(Outcome::Stored(to)),
-            None => self.not_found_page().await,
+            None => self.not_found_page(self.path_lang(path)).await,
+        }
+    }
+
+    /// The site language `path` is under (`/vi/khong-co`), else the default: the language of
+    /// the 404 page and of its suggestions.
+    fn path_lang(&self, path: &str) -> String {
+        let first = path.trim_start_matches('/').split('/').next();
+        match lang_choice(self.settings, first) {
+            Choice::Serve(l) if first.is_some() => l,
+            _ => self.settings.lang.clone(),
         }
     }
 
@@ -2326,14 +2338,15 @@ impl<S: ReaderSource> Pages<'_, S> {
         ))
     }
 
-    async fn not_found(&self) -> std::result::Result<String, String> {
+    /// The 404 page in `lang`, suggesting that language's own newest posts (`by_lang`).
+    async fn not_found(&self, lang: &str) -> std::result::Result<String, String> {
         let recent = self
             .src
             .posts(
                 if self.settings.one_language() {
                     Filter::Home(&self.settings.lang)
                 } else {
-                    Filter::NativeHome(&self.settings.lang)
+                    Filter::NativeHome(lang)
                 },
                 0,
                 NOT_FOUND_SUGGESTIONS,
@@ -2342,14 +2355,14 @@ impl<S: ReaderSource> Pages<'_, S> {
             .map_err(err)?;
         let posts = self.render_posts(&recent.posts);
         let refs: Vec<&Post> = posts.iter().collect();
-        self.render(&Body::NotFound { recent: &refs })
+        self.render_in(lang, &Body::NotFound { recent: &refs }, &[])
     }
 
-    async fn not_found_page(&self) -> std::result::Result<Outcome, String> {
+    async fn not_found_page(&self, lang: String) -> std::result::Result<Outcome, String> {
         Ok(Outcome::Page {
             status: 404,
             content_type: HTML,
-            body: self.not_found().await?,
+            body: self.not_found(&lang).await?,
             cacheable: true,
         })
     }

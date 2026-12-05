@@ -723,6 +723,7 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
     )?;
     // A post stored at an index address shadows it; a draft does not.
     save(db, at(u, "fr", "tag", 5)).await?;
+    save(db, at(u, "fr", "archive", 5)).await?;
     let mut draft = at(u, "fr", "series", 5);
     draft.status = PostStatus::Draft;
     draft.published_at = None;
@@ -731,9 +732,13 @@ async fn index_counts<S: Store>(db: &S, u: UserId) -> Check {
     eq!(
         "slug taken per language",
         fr.iter()
-            .map(|p| (p.taken.tag, p.taken.series))
+            .map(|p| (p.taken.tag, p.taken.series, p.taken.archive))
             .collect::<Vec<_>>(),
-        vec![(false, false), (false, false), (true, false)]
+        vec![
+            (false, false, false),
+            (false, false, false),
+            (true, false, true)
+        ]
     )?;
     let (_, with) = ok("settings", db.reader_settings(Some("fr")).await)?;
     eq!(

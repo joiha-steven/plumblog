@@ -37,7 +37,7 @@ pub const SITE_FOOTER_KEY: &str = "site_footer";
 pub const SITE_LANG_KEY: &str = "site_lang";
 /// JSON array of language codes the site offers; counts only while `multilang` is `by_lang`.
 pub const SITE_LANGUAGES_KEY: &str = "site_languages";
-/// `"off"` or ``by_lang`` (`api::Multilang`).
+/// `"off"` or `"by_lang"` (`api::Multilang`).
 pub const MULTILANG_KEY: &str = plumblog_model::api::MULTILANG_SETTING;
 /// Posts per listing page, a JSON integer.
 pub const SITE_PER_PAGE_KEY: &str = "site_per_page";
@@ -765,7 +765,7 @@ mod tests {
         assert!(s.origin.is_none());
     }
 
-    /// Off (no row, "off", or anything but ``by_lang``) lists the main language only and keeps
+    /// Off (no row, "off", or anything but `"by_lang"`) lists the main language only and keeps
     /// the stored list; the same inputs as migration 0021's view (crates/cli/tests/listing).
     #[test]
     fn multilang_off_lists_the_main_language_only() {

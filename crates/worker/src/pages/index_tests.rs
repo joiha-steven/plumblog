@@ -352,6 +352,45 @@ fn a_post_stored_at_an_index_address_stays_reachable() {
 }
 
 #[test]
+fn a_404_under_a_language_suggests_that_languages_posts() {
+    let db = empty();
+    add(&db, post("en", "e1", T0));
+    add(&db, post("vi", "v1", T0));
+    let (status, vi) = get(&db, "/vi/khong-co");
+    assert_eq!(status, 404);
+    assert!(vi.contains("Title v1"), "a vi reader gets vi suggestions");
+    assert!(!vi.contains("Title e1"), "none from another language");
+    let (status, en) = get(&db, "/khong-co");
+    assert_eq!(status, 404);
+    assert!(en.contains("Title e1") && !en.contains("Title v1"));
+}
+
+#[test]
+fn an_archive_address_taken_by_a_post_is_not_listed_as_the_archive() {
+    let db = empty();
+    add(&db, post("en", "e1", T0));
+    add(&db, post("vi", "archive", T0));
+    assert!(get(&db, "/vi/archive").1.contains("Title archive"));
+    let en = get(&db, "/archive").1;
+    assert!(
+        !en.contains("<link rel=\"alternate\" hreflang=\"vi\""),
+        "no alternate at the post's address:\n{en}"
+    );
+    let vi_home = get(&db, "/vi/").1;
+    assert_eq!(
+        vi_home.matches("href=\"/vi/archive\"").count(),
+        1,
+        "only the post's own entry links there, not the footer:\n{vi_home}"
+    );
+    let sitemap = get(&db, "/sitemap.xml").1;
+    assert_eq!(
+        sitemap.matches("blog.test/vi/archive</loc>").count(),
+        1,
+        "the address is listed once, as the post"
+    );
+}
+
+#[test]
 fn language_versions_of_an_index_link_each_other_only_where_they_have_content() {
     let db = empty();
     let t = tag(&db, "t", "T");

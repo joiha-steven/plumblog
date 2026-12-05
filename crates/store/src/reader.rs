@@ -214,12 +214,13 @@ pub struct ReaderIndexPresence {
     pub taken: ReaderSlugsTaken,
 }
 
-/// Whether a published post or page is stored at `/<lang>/tag` (`/<lang>/series`): the page
+/// Whether a published post or page is stored at `/<lang>/tag` (`/<lang>/series`, `/<lang>/archive`): the page
 /// serves it before any index, so a link to the index would show the post.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReaderSlugsTaken {
     pub tag: bool,
     pub series: bool,
+    pub archive: bool,
 }
 
 /// A post related to another by shared tags.

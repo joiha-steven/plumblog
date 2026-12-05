@@ -622,6 +622,7 @@ impl ReaderStore for D1Store {
                     taken: ReaderSlugsTaken {
                         tag: r.int()? == 1,
                         series: r.int()? == 1,
+                        archive: r.int()? == 1,
                     },
                 })
             })
@@ -645,7 +646,15 @@ impl ReaderStore for D1Store {
             let (kind, a, b) = (r.text()?, r.text()?, r.text()?);
             if kind == "p" {
                 let flags: Vec<bool> = b.chars().map(|c| c == '1').collect();
-                let [tags, series, archive, tag_slug_taken, series_slug_taken] = flags[..] else {
+                let [
+                    tags,
+                    series,
+                    archive,
+                    tag_slug_taken,
+                    series_slug_taken,
+                    archive_slug_taken,
+                ] = flags[..]
+                else {
                     return Err(storage("reader_settings", &format!("bad flags {b:?}")));
                 };
                 presence = Some(ReaderIndexPresence {
@@ -656,6 +665,7 @@ impl ReaderStore for D1Store {
                     taken: ReaderSlugsTaken {
                         tag: tag_slug_taken,
                         series: series_slug_taken,
+                        archive: archive_slug_taken,
                     },
                 });
             } else {

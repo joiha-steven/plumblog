@@ -101,6 +101,13 @@ impl IndexPresence {
         self.tags && !(self.taken.tag && self.lang != default_lang)
     }
 
+    /// Whether `/<lang>/archive` lists years: it has posts, and no post is stored at the
+    /// address of a non-default language (the default language's `/archive` is router-owned).
+    #[must_use]
+    pub fn archive_listed(&self, default_lang: &str) -> bool {
+        self.archive && !(self.taken.archive && self.lang != default_lang)
+    }
+
     /// Whether `/<lang>/series` lists series: it has some, and no post is stored there.
     #[must_use]
     pub fn series_listed(&self) -> bool {

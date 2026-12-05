@@ -687,15 +687,17 @@ pub(super) fn author_pages(n: usize) -> String {
     )
 }
 
-/// Whether a published post or page is stored at `/<l.v>/tag` and `/<l.v>/series` (the unique
+/// Whether a published post or page is stored at `/<l.v>/tag`, `/series` and `/archive` (the unique
 /// `posts_lang_slug` index): such a post is served before the index page of that address.
 const SLUG_TAKEN: &str = "\
      EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'tag' \
              AND p.status = 'published'), \
      EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
+             AND p.status = 'published'), \
+     EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'archive' \
              AND p.status = 'published')";
 
-/// Every setting and, as one more row `('p', lang, 'abcde')`, the five index flags of `?` (NULL:
+/// Every setting and, as one more row `('p', lang, 'abcde')`, the six index flags of `?` (NULL:
 /// the default language, `site_lang` when it is valid JSON, else `en`), so the settings read
 /// every page makes also answers the footer links. Settings rows are `('s', key, value_json)`.
 pub(super) fn settings_presence() -> String {
@@ -709,6 +711,8 @@ pub(super) fn settings_presence() -> String {
          CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'tag' \
                       AND p.status = 'published') AS TEXT) || \
          CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
+                      AND p.status = 'published') AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'archive' \
                       AND p.status = 'published') AS TEXT) FROM l",
         one_or_by_lang(&has_tagged_listed("l.v"), &has_tagged("l.v")),
         one_or_by_lang(&has_series_listed("l.v"), &has_series("l.v")),
@@ -1005,9 +1009,6 @@ pub(in crate::d1) mod plans {
         );
     }
 
-    /// Home, tag, series and author pages (each translation group once): the page is one
-    /// ordered range of its covering index on migration 0019's tables, then the page's posts
-    /// by primary key; no TEMP B-TREE (the tag page sorted every tagged post before), no read
     /// Pages in `by_lang` (decision 2026-12-05-by-lang-strict) read the partial indexes of migration
     /// 0025 as one ordered range, covering, no TEMP B-TREE; the count is one counter row. A
     /// year of one language is a range of `posts_listing`, and search drops the group probe.
@@ -1084,6 +1085,9 @@ pub(in crate::d1) mod plans {
         assert!(!all.contains("posts_group_lang"), "no group probe:\n{all}");
     }
 
+    /// Home, tag, series and author pages (each translation group once): the page is one
+    /// ordered range of its covering index on migration 0019's tables, then the page's posts
+    /// by primary key; no TEMP B-TREE (the tag page sorted every tagged post before), no read
     /// of `posts` beyond the page. A language home (`/vi/`) is the same SQL as `/`. The count
     /// is one counter row by primary key.
     #[test]
