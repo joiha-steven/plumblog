@@ -172,8 +172,21 @@ const have = current.settings ?? current.values ?? current;
 // 1. Slugs that already exist (any status, trash included) and are not these posts.
 const existing = new Map(); // "lang/slug" -> { id, title, status }
 // The list is one row per translation group outside the trash: ask by language, so every version shows.
+const seedLangs = new Set(posts.map((p) => p.lang));
+// A live post in a language the seed does not use can still hold a seed slug while multilang is
+// off. The unfiltered list names every version of each live group in `langs`: that is how the
+// site's other languages show up here.
+const siteLangs = new Set(seedLangs);
+for (const status of ["published", "scheduled"]) {
+  for (const row of await pages(`/api/v1/posts?status=${status}`)) {
+    siteLangs.add(row.lang);
+    for (const v of row.langs ?? []) siteLangs.add(v.lang);
+  }
+}
 for (const status of ["published", "draft", "scheduled", "trashed"]) {
-  for (const lang of new Set(posts.map((p) => p.lang))) {
+  for (const lang of siteLangs) {
+    // Outside the seed's languages only live posts matter (the slug rule); skip the rest.
+    if (!seedLangs.has(lang) && status !== "published" && status !== "scheduled") continue;
     for (const p of await pages(`/api/v1/posts?status=${status}&lang=${lang}`)) existing.set(`${p.lang}/${p.slug}`, { id: p.id, title: p.title, status, slug: p.slug, lang: p.lang, kind: p.kind ?? "post", group: p.translation_group });
   }
 }

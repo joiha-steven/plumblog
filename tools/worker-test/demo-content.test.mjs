@@ -71,25 +71,27 @@ test("the importer refuses a --token flag and a plain-http remote site", () => {
   assert.ok(!flag.stdout.includes(token) && !flag.stderr.includes(token));
 });
 
-test("a live post of another language at a seed slug stops the import before any write, naming both", async () => {
+for (const other of ["vi", "it"]) {
+test(`a live ${other} post at a seed slug stops the import before any write, naming both (${other === "it" ? "a language the seed does not use" : "a seed language"})`, async () => {
   // The old demo had a Vietnamese page at /colophon: the server refuses the English one while
   // multilang is off (one slug is one address), so the preflight must say so before it writes.
   const mk = await fetch(`${w.url}/api/v1/posts`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ lang: "vi", slug: "colophon", title: "Colophon cu", markdown: "Cu.", kind: "page", status: "published", published_at: T }),
+    body: JSON.stringify({ lang: other, slug: "colophon", title: "Colophon cu", markdown: "Cu.", kind: "page", status: "published", published_at: T }),
   });
   const made = await mk.text();
   assert.equal(mk.status, 201, made);
   const { id } = JSON.parse(made);
   const r = run();
   assert.equal(r.status, 4, r.stdout + r.stderr);
-  assert.match(r.stderr, /en\/colophon would share \/colophon with vi\/colophon \(post \d+, published\)/);
+  assert.match(r.stderr, new RegExp(`en/colophon would share /colophon with ${other}/colophon \\(post \\d+, published\\)`));
   assert.equal((await all("/api/v1/tags")).length, 0, "nothing was written");
   assert.equal((await all("/api/v1/series")).length, 0);
   const gone = await fetch(`${w.url}/api/v1/posts/${id}/trash`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
   assert.ok(gone.status < 300, await gone.text());
 });
+}
 
 test("without --yes it prints the plan and writes nothing", async () => {
   const r = spawnSync("node", ["scripts/demo-import", "--site", w.url], { encoding: "utf8", env: { ...process.env, PLUMBLOG_TOKEN: token } });
