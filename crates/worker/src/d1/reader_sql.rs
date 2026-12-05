@@ -322,6 +322,17 @@ pub(super) const TRANSLATIONS: &str = "SELECT lang, slug, title FROM posts \
      INDEXED BY posts_group_lang WHERE translation_group = ? AND status = 'published' \
      ORDER BY lang";
 
+/// The published versions of the groups of `n` posts (`?` for each id): each post by primary
+/// key, its group by `posts_group_lang`. Unordered: the caller sorts the few rows.
+pub(super) fn versions(n: usize) -> String {
+    let marks = vec!["?"; n].join(", ");
+    format!(
+        "SELECT p.id, v.lang, v.slug, v.title FROM posts p JOIN posts v INDEXED BY posts_group_lang \
+         ON v.translation_group = p.translation_group AND v.status = 'published' \
+         WHERE p.id IN ({marks})"
+    )
+}
+
 /// Both neighbours: two LIMIT 1 range reads on `posts_listing` (lang, then date).
 pub(super) fn neighbours() -> String {
     let side = |cmp: &str, order: &str, tag: &str| {
@@ -1736,6 +1747,13 @@ pub(in crate::d1) mod plans {
             "translations",
             TRANSLATIONS,
             &["posts_group_lang"],
+            false,
+        );
+        check(
+            &c,
+            "versions",
+            &versions(3),
+            &["posts_group_lang", "SEARCH p USING INTEGER PRIMARY KEY"],
             false,
         );
         check(&c, "neighbours", &neighbours(), &["posts_listing"], false);

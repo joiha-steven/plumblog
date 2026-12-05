@@ -75,7 +75,6 @@ body {
 :where(a):focus-visible { border-radius: var(--r-sm); } /* inline links get a soft box */
 img { max-width: 100%; height: auto; }
 
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only */
 .wrap { max-width: calc(var(--measure) + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
 /* Its text lines up with the text column (.wrap: the column centred, at least a gutter in); the
    box reaches its padding past it, never more than the gutter, so it stays on a phone's screen. */
@@ -83,14 +82,26 @@ img { max-width: 100%; height: auto; }
 .skip:focus { top: .5em; }
 
 /* Metadata: quiet, normal case, tabular digits; items separated by a middle dot. */
-.meta { margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; }
-.meta > * + *::before { content: "\00b7"; margin: 0 .5em; }
+/* The separator hangs in the gap before its item and is clipped at the line's start, so a line
+   that wraps begins with its item (the clip leaves room above and below for focus rings and the 44px tap areas). */
+.meta { --sep: 1.3em; margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; clip-path: inset(-3rem -3px); }
+.meta > * { position: relative; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only; after the meta rule above, which would make it relative */
+.meta.series, .comment .meta { --sep: 0px; }
+.meta > :not(:last-child) { margin-inline-end: var(--sep); }
+.meta > * + *::before { content: "\00b7"; position: absolute; inset-inline-end: 100%; width: var(--sep); text-align: center; }
 /* Inline and box-less in height (border and padding do not grow a line box), so a badge never moves the rows. */
 .lang-badge { padding: 0 var(--s-1); border: 1px solid currentColor; border-radius: var(--r-sm); font-size: var(--t-xs); }
 /* The meta separator is drawn inside each item; a bordered badge would box it, so the badge
    takes a gap instead. */
-.meta > .lang-badge { margin-inline-start: .5em; }
 .meta > .lang-badge::before { content: none; }
+
+/* Language labels: links in the post's meta line, plain codes (a gap apart) in a list row's. */
+.post-head .meta > :not(.byline) { white-space: nowrap; } /* a line breaks at the separators only */
+.lang-in > * + * { margin-inline-start: .6em; }
+.lang-in a { color: inherit; text-decoration: none; position: relative; }
+.lang-in a::after { content: ""; position: absolute; inset: -9px -4px; } /* a bigger tap area, no layout change */
+.meta [aria-current] { color: var(--c-text); font-weight: var(--w-strong); }
 
 /* Site header: one 64px row at every width, ruled off from the page like the footer: the name,
    then search, light/dark and the menu. Menu items, the index pages and the languages live in the
@@ -472,14 +483,12 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .index-list a { display: inline-flex; flex: 1 1 auto; align-items: center; min-width: 0; min-height: var(--tap); overflow-wrap: anywhere; }
 .index-list .count { font-size: var(--t-sm); color: var(--c-text-2); white-space: nowrap; }
 .index-desc { flex: 0 0 100%; margin: 0 0 var(--s-3); font-size: var(--t-sm); color: var(--c-text-2); overflow-wrap: anywhere; }
-/* Footer links are flat nav items (the menu's rows): padded keys, a tint on hover, sunk when
-   pressed; the first one's text, not its key, lines up with the column. */
-.foot-links { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 2px; margin-inline: calc(-1 * var(--s-3)); }
-.foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--s-3); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
-/* Each link owns a slot at least 5.5rem wide with its text at the start: a link's position then
-   depends on no other link's text, so Inter replacing its fallback moves no box (an Arial/Inter
-   width difference of a few px used to push the links left of the last one, issue #317). */
-.foot-links a { min-width: 5.5rem; justify-content: flex-start; }
+/* Footer links: flat nav items, each as wide as its text plus --pad a side, keys touching, so the gap
+   between texts is always 2 x --pad in any language. Mono like the brand line: equal advances mean a
+   font swap moves a word by a fraction of a pixel (#317). The negative margin puts the first text on the
+   column's start edge and, from 640px, the last on its end edge. */
+.foot-links { --pad: .875rem; font: var(--t-xs) var(--mono); letter-spacing: 0; display: flex; flex: 1 0 100%; flex-wrap: wrap; margin-inline: calc(-1 * var(--pad)); }
+.foot-links a, .older a { display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 var(--pad, var(--s-3)); border-radius: var(--r-item); text-decoration: none; transition: background-color var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
 .foot-links a:hover, .older a:hover { color: var(--c-text); background: var(--tint-hover); }
 .foot-links a:active, .older a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .foot-note { order: 3; flex: 1 0 100%; }

@@ -55,6 +55,7 @@ const out = await build({
   stdin: {
     contents: `export { mountTokens } from ${JSON.stringify(src("auth/tokens.ts"))};
       export { mountAccount } from ${JSON.stringify(src("auth/account.ts"))};
+      export { versionLink } from ${JSON.stringify(src("seg.ts"))};
       export { startEarly } from ${JSON.stringify(src("early.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
       export { loadExtra, closePop, followNetwork, offlineBanner } from ${JSON.stringify(src("ui.ts"))};`,
@@ -456,6 +457,43 @@ test("lists started early at boot are read once, not fetched again", async () =>
   assert.equal(box.querySelectorAll(".tok").length, 1);
 });
 
+test("the account page has a language section when the admin speaks several languages, and none for one", async () => {
+  const user = { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "writer" };
+  const draw = async () => {
+    const box = document.createElement("div");
+    document.body.replaceChildren(box);
+    m.mountAccount(box, user, { call: async () => ({ ok: true, value: { passkeys: [], tokens: [] } }) });
+    await settle();
+    return box.querySelector("[aria-labelledby=acct-lang]");
+  };
+  assert.equal(await draw(), null, "one language: nothing to switch");
+  m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
+  try {
+    const sec = await draw();
+    assert.ok(sec, "a writer has it too");
+    assert.equal(sec.querySelector("h2").textContent, en["admin.account.language"]);
+    assert.equal(sec.querySelectorAll(".seg button").length, 2);
+    assert.equal(sec.querySelector(".seg button[aria-pressed=true]").textContent, en["admin.lang.en"]);
+    // Picking the other language sets the cookie and reloads (setLang); picking the current one does nothing.
+    let reloads = 0;
+    const had = Object.getOwnPropertyDescriptor(globalThis, "location");
+    Object.defineProperty(globalThis, "location", { value: { reload: () => reloads++ }, configurable: true, writable: true });
+    try {
+      const [enKey, viKey] = sec.querySelectorAll(".seg button");
+      enKey.click();
+      assert.equal(reloads, 0);
+      viKey.click();
+      assert.equal(reloads, 1);
+      assert.match(document.cookie, /pb_lang=vi/);
+    } finally {
+      if (had) Object.defineProperty(globalThis, "location", had);
+      else delete globalThis.location;
+    }
+  } finally {
+    m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  }
+});
+
 test("the tokens section says a password or login change revokes every token", async () => {
   const { el } = setup();
   await settle();
@@ -572,4 +610,62 @@ test("sessions: a network failure keeps the confirm open with a plain message, a
   await settle();
   assert.equal(toastText(), "Signed out 2 other sessions.");
   assert.equal(calls.filter((c) => c === "POST /api/auth/logout/others").length, 2);
+});
+
+test("the version link names the project and carries the version in its label", () => {
+  const a = m.versionLink();
+  assert.equal(a.getAttribute("aria-label"), en["admin.nav.version"].replace("{version}", "dev"), "the filled text, not the bare key");
+  assert.match(a.getAttribute("aria-label"), /^plumblog dev on GitHub$/);
+  assert.equal(a.textContent, "dev");
+  assert.equal(a.getAttribute("href"), "https://github.com/joiha-steven/plumblog");
+  assert.equal(a.getAttribute("target"), "_blank");
+  assert.equal(a.getAttribute("rel"), "noopener");
+});
+
+// --- Sign-out when the draft store does not load ---
+
+test("sign-out stops with the sign-out message when the drafts chunk cannot load, and signs nobody out", async () => {
+  // The same flow, built with the drafts module failing as a lazy chunk does offline or after a redeploy.
+  const broken = await build({
+    stdin: {
+      contents: `export { signOutFlow } from ${JSON.stringify(src("auth/account.ts"))};
+        export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
+        export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
+      resolveDir: new URL("tools/", root).pathname,
+      loader: "ts",
+    },
+    bundle: true,
+    write: false,
+    format: "esm",
+    logLevel: "silent",
+    nodePaths: [new URL("tools/node_modules", root).pathname],
+    plugins: [
+      {
+        name: "drafts-fail",
+        setup(b) {
+          b.onResolve({ filter: /editor\/drafts$/ }, () => ({ path: "drafts-fail", namespace: "fail" }));
+          b.onLoad({ filter: /.*/, namespace: "fail" }, () => ({ contents: 'throw new Error("chunk load failed");', loader: "js" }));
+        },
+      },
+    ],
+  });
+  const f = await import(`data:text/javascript;base64,${Buffer.from(broken.outputFiles[0].text).toString("base64")}`);
+  await f.loadExtra();
+  f.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
+  document.querySelectorAll(".toast").forEach((e) => e.remove());
+  const calls = [];
+  const errors = [];
+  const oldError = console.error;
+  console.error = (...a) => errors.push(a);
+  try {
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    f.signOutFlow({ anchor, api: { call: async (...a) => (calls.push(a), { ok: true, value: undefined }) }, me: { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "writer" } });
+    await settle();
+  } finally {
+    console.error = oldError;
+  }
+  assert.equal(toastText(), en["admin.account.err_signout"]);
+  assert.deepEqual(calls, [], "the session is not ended while the draft count is unknown");
+  assert.ok(errors.length >= 1, "the failure is logged");
 });

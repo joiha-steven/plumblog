@@ -3,6 +3,7 @@
 // tablet and desktop widths, in the Writer style (the default; the others are drafts). Vietnamese dates are the
 // longest the theme ships ("14 thg 12, 2024"), so the site is Vietnamese.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
@@ -565,3 +566,59 @@ test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1
     await api("PUT", "/themes/spring/options/width", { value: 608 });
   }
 });
+
+// The footer links sit at their natural width with one equal gap between the texts, and the last text ends where
+// the column ends, like the header icons and the older/newer row (#357). Labels differ in length (en, vi), so equal
+// gaps prove the links do not sit in fixed-width cells. Under 640px the links wrap as a start-aligned row on purpose,
+// so only wider screens are pinned. Writer is the only style an owner can pick (book and magazine are drafts, the
+// option refuses them), so the drafts are pinned by their sheets: neither may style the footer, or they would move it.
+test("writer: footer links have equal gaps and the last text ends at the column's right edge from 640px up", async () => {
+  await api("PUT", "/themes/spring/options/style", { value: "writer" });
+  await api("PUT", "/settings/site_languages", { value: ["vi", "en"] });
+  // A tag, a series and a post of each language, so the footer lists Tags, Series, Archive and the feed.
+  const tag = (await api("POST", "/tags", { slug: "footer-tag", name: "Footer tag" })).id;
+  const series = (await api("POST", "/series", { slug: "footer-series", title: "Footer series", description: "" })).id;
+  for (const lang of ["vi", "en"]) {
+    await api("POST", "/posts", { lang, slug: `foot-${lang}`, status: "published", title: `Foot ${lang}`, markdown: "Words.", tags: [tag], series_id: series });
+  }
+  try {
+    const problems = [];
+    for (const path of ["/", "/foot-vi", "/en/", "/en/foot-en"]) {
+      for (const width of [640, 768, 1024, 1440]) {
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        try {
+          await page.goto(`${worker.url}${path}`, { waitUntil: "networkidle" });
+          await page.evaluate(() => document.fonts.ready);
+          const m = await page.evaluate(() => {
+            const foot = document.querySelector(".site-foot");
+            const texts = [...foot.querySelectorAll(".foot-links a")].map((a) => {
+              const range = document.createRange();
+              range.selectNodeContents(a);
+              const r = range.getBoundingClientRect();
+              return [r.left, r.right];
+            });
+            return { column: foot.getBoundingClientRect().right - parseFloat(getComputedStyle(foot).paddingRight), texts };
+          });
+          const at = `${path} ${width}px`;
+          if (m.texts.length < 4) problems.push(`${at}: only ${m.texts.length} footer links`);
+          const gaps = m.texts.slice(1).map((t, k) => t[0] - m.texts[k][1]);
+          if (Math.max(...gaps) - Math.min(...gaps) > 1) problems.push(`${at}: uneven gaps ${gaps.map((g) => g.toFixed(1)).join(", ")}`);
+          const end = m.texts[m.texts.length - 1][1];
+          if (Math.abs(m.column - end) > 1) problems.push(`${at}: the last text ends at ${end}px, the column at ${m.column}px`);
+        } finally {
+          await page.close();
+        }
+      }
+    }
+    assert.deepEqual(problems, []);
+  } finally {
+    await api("PUT", "/settings/site_languages", { value: ["vi"] });
+  }
+});
+
+for (const draft of ["book", "magazine"]) {
+  test(`${draft} (draft): its sheet leaves the footer alone`, () => {
+    const css = readFileSync(new URL(`../../themes/spring/styles/${draft}.css`, import.meta.url), "utf8");
+    assert.doesNotMatch(css, /site-foot|foot-links/);
+  });
+}

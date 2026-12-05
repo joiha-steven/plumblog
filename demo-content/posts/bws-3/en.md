@@ -25,7 +25,7 @@ A cold request is the first one for a page after the cache has forgotten it. It 
 
 ### The warm request
 
-A warm request is answered by a cache node near the visitor. No origin, no file read. This is where the large difference comes from, and it is not clever: the machine that answers is simply closer.
+A warm request is answered by a cache node near the visitor. No origin, no file read. This is where the large difference comes from, and there is nothing clever in it. The machine that answers is closer.
 
 ## The measurements
 

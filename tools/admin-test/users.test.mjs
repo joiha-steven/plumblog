@@ -166,6 +166,16 @@ test("demoting an owner reloads the invites list (the server drops their unused 
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/invites").length, 2);
 });
 
+test("row structure the People CSS depends on: the role picker is a key, the meta is login, state, joined", async () => {
+  const { box } = await ready();
+  const lan = row(box, "lan");
+  assert.ok($(lan, ".usr-act select").classList.contains("key"), "the picker looks like the buttons beside it");
+  const meta = [...$(lan, ".pk-meta").children];
+  assert.equal(meta.length, 3, "three direct items, each a nowrap unit with its own separator");
+  assert.ok(meta[0].classList.contains("usr-login"), "the login item may wrap (a login can be 64 characters)");
+  assert.ok($(lan, ".pk-name .usr-tag"), "the you badge is inside the name line");
+});
+
 test("your own row: role, Disable and Delete are off with a hint saying why, and stay off online", async () => {
   const users = [user(1, "lan", "Lan", "owner"), user(2, "minh", "Minh", "owner")];
   const s = await ready({ users });
