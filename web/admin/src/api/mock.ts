@@ -650,7 +650,10 @@ export function mockApi(params: URLSearchParams): Api {
     // close enough for a mock. The cursor here is just an offset.
     const from = Number(atob(url.searchParams.get("cursor") ?? "MA"));
     const limit = Number(url.searchParams.get("limit") ?? 20);
-    const sorted = [...tags].sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }) || a.id - b.id);
+    const counted = tags.map((tg) => ({ ...tg, posts: store.filter((p) => p.kind === "post" && p.status !== "trashed" && p.tags.includes(tg.id)).length }));
+    // `?sort=posts`: most used first, then by name (the screens' sort keys; the real API gains it with them).
+    const byName = (a: Tag, b: Tag) => a.name.localeCompare(b.name, "vi", { numeric: true }) || a.id - b.id;
+    const sorted = url.searchParams.get("sort") === "posts" ? counted.sort((a, b) => b.posts - a.posts || byName(a, b)) : counted.sort(byName);
     const page = sorted.slice(from, from + limit);
     return { ok: true, value: { tags: page, next_cursor: sorted.length > from + limit ? btoa(String(from + limit)) : null } as T };
   };
@@ -705,7 +708,7 @@ export function mockApi(params: URLSearchParams): Api {
         if (!Number.isInteger(offset) || offset < 0) return fail("input.invalid", 400, { field: "cursor" });
       }
       const limit = q.limit ?? PAGE;
-      const passes = (p: Post) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)) && (q.q === undefined || matches(q.q, p));
+      const passes = (p: Post) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)) && (q.series === undefined || p.series_id === q.series) && (q.q === undefined || matches(q.q, p));
       // As the server: one row per translation group, its version with the smallest id among those that pass and are not trashed, and one row for every trashed version.
       const row = (p: Post) => passes(p) && (p.status === "trashed" || !store.some((x) => x.translation_group === p.translation_group && x.id < p.id && x.status !== "trashed" && passes(x)));
       const all = mode === "empty" ? [] : store.filter(row);

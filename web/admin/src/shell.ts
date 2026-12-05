@@ -46,9 +46,9 @@ export function knownRole(): Role | undefined {
 export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | undefined, signOut?: (anchor: HTMLElement) => void, keep = false, role: Role | undefined = undefined): HTMLElement {
   const as = me?.role ?? role;
   const owner = as !== undefined && PERMISSION_ROLES["settings.manage"].includes(as);
-  const filter = screen === "posts" ? navFilter() : { status: null, tag: null };
+  const filter = screen === "posts" ? navFilter() : { status: null, tag: null, series: null };
   // "Posts" is current on the unfiltered list and in the editor; a filtered list marks its sub-item or tag.
-  const postsHere = (screen === "posts" && filter.status === null && filter.tag === null) || screen === "new" || screen === "edit";
+  const postsHere = (screen === "posts" && filter.status === null && filter.tag === null && filter.series === null) || screen === "new" || screen === "edit";
   // On phones the bar holds five keys: Pages and Settings move into the More sheet (`bar-more`).
   const link = (to: keyof typeof HREF, ic: IconName, label: string, ...extra: HTMLElement[]) =>
     h(
@@ -56,8 +56,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
       {
         href: HREF[to],
         "aria-current": (to === "posts" ? postsHere : screen === to || (to === "settings" && inSettings(screen))) ? "page" : null,
-        // Tags and series: their sub-item is current; on the icon rail, where sub-items are hidden, Posts shows it.
-        class: to === "posts" && (screen === "tags" || screen === "series") ? "in-sub" : to === "pages" || to === "settings" ? "in-more" : null,
+        class: to === "pages" || to === "settings" || to === "tags" || to === "series" ? "in-more" : null,
       },
       icon(ic),
       h("span", { class: "lbl" }, label),
@@ -94,7 +93,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
   // A same-page link: the router leaves it alone, the browser moves focus to the main (tabindex -1).
   const skip = h("a", { class: "skip", href: "#main" }, t("admin.nav.skip"));
   // Phones only (css): the keys the bar has no room for, and the account menu, in one sheet. It is current when the screen is one of its entries.
-  const inMore = screen === "pages" || screen === "account" || inSettings(screen);
+  const inMore = screen === "pages" || screen === "tags" || screen === "series" || screen === "account" || inSettings(screen);
   const moreButton = h(
     "button",
     {
@@ -122,13 +121,14 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
       link("posts", "posts", t("admin.nav.posts"), ...(me ? postsCount() : [])),
       side?.subs ?? null,
       link("pages", "pages", t("admin.nav.pages")),
+      link("tags", "tag", t("admin.nav.tags")),
+      link("series", "series", t("admin.nav.series")),
       // Content first (posts, pages, comments, media), then the site's own screens (Stats sits above Settings).
       as && canModerate(as) ? link("comments", "comments", t("admin.nav.comments"), badge(h("span", { class: "count", "data-pending": "" }))) : null,
       link("media", "media", t("admin.nav.media")),
       link("stats", "stats", t("admin.nav.stats")),
       owner ? link("settings", "settings", t("admin.nav.settings")) : null,
     ),
-    side?.tags ?? null,
     h("div", { class: "spacer" }),
     h("div", { class: "nav foot" }, viewBlog()),
     meButton,
@@ -224,6 +224,8 @@ function meMenu(signOut: (() => void) | undefined, more?: { screen: Screen; owne
     "div",
     {},
     more ? h("a", { class: "menu-item", href: HREF.pages, "aria-current": more.screen === "pages" ? "page" : null }, icon("pages"), t("admin.nav.pages")) : null,
+    more ? h("a", { class: "menu-item", href: HREF.tags, "aria-current": more.screen === "tags" ? "page" : null }, icon("tag"), t("admin.nav.tags")) : null,
+    more ? h("a", { class: "menu-item", href: HREF.series, "aria-current": more.screen === "series" ? "page" : null }, icon("series"), t("admin.nav.series")) : null,
     more?.owner ? h("a", { class: "menu-item", href: HREF.settings, "aria-current": inSettings(more.screen) ? "page" : null }, icon("settings"), t("admin.nav.settings")) : null,
     signOut ? h("a", { class: "menu-item", href: HREF.account, "aria-current": location.pathname === HREF.account ? "page" : null }, icon("user"), t("admin.account.title")) : null,
     viewBlog("menu-item phone"),

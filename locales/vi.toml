@@ -66,18 +66,16 @@ more = "Thêm"
 settings = "Cài đặt"
 account = "Tài khoản và tuỳ chọn"
 me = "Tài khoản"
-# The sidebar's most used tags and its link to every tag.
+# The Tags screen: a top-level sidebar item.
 tags = "Thẻ"
-all_tags = "Tất cả thẻ"
-tags_failed = "Không tải được thẻ."
 # A count that reached its cap: "1,000+" (the number is already formatted).
 at_least = "{n}+"
 # The trash as a place (sidebar item, list filter); a post's status is admin.status.trashed.
 trash = "Thùng rác"
 # A tag as the sidebar and the filter chip name it.
 tag_name = "#{name}"
-# The sidebar line (beside "All tags") and the Posts menu entry that open the series screen.
-manage_series = "Loạt bài"
+# The Series screen: a top-level sidebar item.
+series = "Loạt bài"
 # The link to the public site (sidebar foot, account menu); the second is its accessible name and tooltip.
 view_blog = "Xem blog"
 view_blog_new_tab = "Xem blog (mở trong tab mới)"
@@ -105,8 +103,6 @@ en = "English"
 vi = "Tiếng Việt"
 
 [admin.posts]
-# The menu beside "New post" (where the sidebar is narrow): tags and series.
-more = "Thẻ và loạt bài"
 new = "Viết bài mới"
 untitled = "Chưa có tên"
 empty = "Chưa có bài nào"
@@ -136,6 +132,7 @@ restore_named = "Khôi phục {title}"
 device_kept = "Lưu trên thiết bị này, {when}"
 empty_tag = "Chưa có bài nào gắn thẻ này"
 tag_clear = "Bỏ lọc theo thẻ"
+series_clear = "Hiện bài thuộc mọi loạt bài"
 search = "Tìm bài viết"
 
 [admin.find]
@@ -2111,6 +2108,19 @@ name_invalid = "Tên không được để trống."
 rename_title = "Đổi tên {name}"
 renamed = "Đã đổi tên."
 renamed_moved = "Đã đổi tên. {from} giờ chuyển sang {to}."
+# Sort control above the Tags and Series lists.
+sort = "Sắp xếp theo"
+sort_name = "Tên"
+sort_posts = "Số bài"
+# The main menu block on the Tags screen: the tags the theme shows as the blog's menu.
+menu_title = "Menu chính"
+menu_hint = "Những thẻ giao diện của bạn hiện làm menu chính của blog. Chọn vài thẻ; người đọc thấy chúng ở đầu mọi trang."
+menu_add = "Thêm một thẻ vào menu"
+menu_add_ph = "Gõ để tìm thẻ"
+menu_empty = "Menu chưa có thẻ nào."
+menu_list = "Các thẻ trong menu chính"
+menu_remove = "Bỏ {name} khỏi menu"
+menu_full = "Menu đã đầy ({n} thẻ). Bỏ một thẻ rồi mới thêm được thẻ khác."
 # A count of posts, already formatted.
 posts = "{n} bài"
 posts_unknown = "một số bài (chưa tải được con số)"
@@ -2448,3 +2458,8 @@ more_names = "Các ngôn ngữ khác: {names}"
 restore_taken = "Chưa khôi phục: bài khác đang dùng đường dẫn của bài này. Đổi đường dẫn của bài kia rồi thử lại."
 restore_open = "Mở bài"
 restore_reserved = "Chưa khôi phục: blog đã giữ riêng đường dẫn của bài này nên bài chưa thể quay lại với đường dẫn đó."
+
+[admin.tags]
+# The posts list's tag filter, a type-to-search field in the filter row.
+find = "Lọc theo thẻ"
+find_ph = "Lọc theo thẻ"

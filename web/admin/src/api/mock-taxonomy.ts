@@ -42,7 +42,13 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
   const series: Series[] =
     mode === "empty"
       ? []
-      : (seriesFixtures as Series[]).map((x) => ({ ...x }));
+      : [
+          ...(seriesFixtures as Series[]).map((x) => ({ ...x })),
+          // `?tags=many` also adds series, two with names too long for a row.
+          ...(params.get("tags") === "many"
+            ? Array.from({ length: 9 }, (_, i) => ({ id: 50 + i, slug: `many-${i}`, title: i % 4 === 0 ? `M\u1ed9t lo\u1ea1t b\u00e0i c\u00f3 c\u00e1i t\u00ean r\u1ea5t d\u00e0i s\u1ed1 ${i} \u0111\u1ec3 th\u1eed ch\u1ed7 c\u1eaft ch\u1eef` : `Lo\u1ea1t ${i}`, description: "" }))
+            : []),
+        ];
   for (const [i, p] of posts.entries()) if (series.length && i % 4 === 0) p.series_id = series[i % series.length]?.id ?? null;
   const redirects: Redirect[] =
     mode === "empty" || params.get("redirects") === "0"
@@ -128,7 +134,9 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
     const prefix = kind === "tags" ? "/tag/" : "/series/";
     const uses = (x: number): PostRef[] => posts.filter((p) => (kind === "tags" ? p.tags.includes(x) : p.series_id === x));
     if (method === "GET" && !tx?.[2]) {
-      const sorted = [...series].sort((a, c) => a.title.localeCompare(c.title, "vi") || a.id - c.id);
+      const counted = series.map((x) => ({ ...x, posts: uses(x.id).filter((p) => p.kind === "post" && p.status !== "trashed").length }));
+      const byTitle = (a: Series, c: Series) => a.title.localeCompare(c.title, "vi") || a.id - c.id;
+      const sorted = url.searchParams.get("sort") === "posts" ? counted.sort((a, c) => c.posts - a.posts || byTitle(a, c)) : counted.sort(byTitle);
       const from = Number(url.searchParams.get("cursor") ?? 0);
       const limit = Number(url.searchParams.get("limit") ?? 20);
       return { ok: true, value: { series: sorted.slice(from, from + limit), next_cursor: sorted.length > from + limit ? String(from + limit) : null } as T };

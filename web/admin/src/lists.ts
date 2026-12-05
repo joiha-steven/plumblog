@@ -26,11 +26,12 @@ const STRIP = 3;
 /** Most characters of a search: the API's `MAX_POST_SEARCH`. */
 export const Q_MAX = 100;
 /** The first request a list makes for a filter and search, before any "Load more". */
-const firstQuery = (kind: PostKind, filter: Filter, tag: number | null = null, q = ""): PostListQuery => ({
+const firstQuery = (kind: PostKind, filter: Filter, tag: number | null = null, q = "", series: number | null = null): PostListQuery => ({
   kind,
   limit: PAGE,
   ...(filter === "all" ? {} : { status: filter }),
   ...(tag === null ? {} : { tag }),
+  ...(series === null ? {} : { series }),
   ...(q === "" ? {} : { q }),
 });
 
@@ -42,7 +43,7 @@ let early: { key: string; page: Promise<Result<PostPage>> } | undefined;
  * one round trip less before the rows show (the excerpts are the largest paint on phones).
  */
 export function prefetch(api: Api, kind: PostKind, search: string): void {
-  const q = kind === "post" ? firstQuery(kind, filterOf(search), navFilter(search).tag, searchOf(search)) : firstQuery(kind, "all", null, searchOf(search));
+  const q = kind === "post" ? firstQuery(kind, filterOf(search), navFilter(search).tag, searchOf(search), navFilter(search).series) : firstQuery(kind, "all", null, searchOf(search));
   early = { key: JSON.stringify(q), page: api.posts(q) };
 }
 
@@ -183,6 +184,7 @@ function pager(
   q = "",
   top?: { el: HTMLElement; hold: () => Promise<void> },
   found?: (n: number, more: boolean) => void,
+  series: number | null = null,
 ): HTMLElement {
   const me = Symbol(kind);
   newest.set(kind, me);
@@ -239,7 +241,7 @@ function pager(
     let err: ApiError | undefined;
     let added = 0;
     for (let asked = 0; ; asked++) {
-      const asking = { ...firstQuery(kind, filter, tag, q), ...(cursor === null ? {} : { cursor }) };
+      const asking = { ...firstQuery(kind, filter, tag, q, series), ...(cursor === null ? {} : { cursor }) };
       const r = await ask(api, asking);
       if (stale()) return;
       if (!r.ok) {
@@ -414,9 +416,9 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     trashed: t("admin.nav.trash"),
   };
   let q = "";
-  const emptyFor = (f: Filter, tag: number | null): (() => HTMLElement) => () =>
+  const emptyFor = (f: Filter, tag: number | null, series: number | null = null): (() => HTMLElement) => () =>
     (q !== "" && ui.none(q)) ||
-    (tag !== null
+    (tag !== null || series !== null
       ? empty({ icon: "posts", title: t("admin.list.empty_tag") })
       : f === "all"
         ? empty({ icon: "posts", title: t("admin.posts.empty"), hint: t("admin.posts.empty_hint"), action: o.newPost() })
@@ -429,7 +431,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
               action: o.newPost(),
             }));
   const seg = h("div", { class: "seg", role: "group", "aria-label": t("admin.list.filter") });
-  const filters = h("div", { class: "filters" }, seg);
+  const filters = h("div", { class: "filters rail-only" }, seg);
   /** Counts beside each filter, from the sidebar's data; empty until they arrive. */
   const fillNums = (): void => {
     const c = currentCounts();
@@ -438,12 +440,36 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     // along (a layout shift on a slow load): the row keeps its place but shows once they settle.
     seg.classList.toggle("wait", !countsSettled());
   };
-  const go = (f: Filter, tag: number | null): void => {
+  /** The tag filter, a type-to-search field that sits in the row beneath the status keys; its code loads on first sight. */
+  const tagField = h("div", { class: "tagfind" });
+  const tagRow = h("div", { class: "filters wrap tagrow" }, tagField);
+  const mountTagFind = (): void => {
+    void Promise.all([import("./tags/pick"), loadArea("tags")]).then(([m]) => {
+      const p = m.mountTagPicker(tagField, {
+        api,
+        id: "list-tag",
+        label: t("admin.tags.find"),
+        placeholder: t("admin.tags.find_ph"),
+        clearOnPick: true,
+        offline: () => !navigator.onLine,
+        onChange: (tg) => {
+          p.input.blur();
+          go(filterOf(location.search), tg.id, null);
+        },
+      });
+      p.input.classList.add("input");
+      p.input.setAttribute("aria-label", t("admin.tags.find"));
+    }, (e: unknown) => console.error(`admin list: tag filter failed to load: ${String(e)}`));
+  };
+  mountTagFind();
+  const go = (f: Filter, tag: number | null, series: number | null = navFilter().series): void => {
     const url = new URL(location.href);
     if (f === "all") url.searchParams.delete("status");
     else url.searchParams.set("status", f);
     if (tag === null) url.searchParams.delete("tag");
     else url.searchParams.set("tag", String(tag));
+    if (series === null) url.searchParams.delete("series");
+    else url.searchParams.set("series", String(series));
     const next = url.pathname + url.search;
     // A new history entry, so Back returns to the filter before; the router reads the same
     // address again on popstate and draws the list from it.
@@ -452,19 +478,23 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     syncNav();
   };
   const apply = (f: Filter, tag: number | null): void => {
+    const series = navFilter().series;
     for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === f));
     q = searchOf(location.search);
-    strip.hidden = f !== "all" || tag !== null || q !== "";
-    // Wide screens filter from the sidebar; the row stays there only to show and clear a tag.
-    filters.className = tag === null ? "filters rail-only" : "filters";
-    // The tag last, so its name arriving later moves nothing (no layout shift); the row is
-    // scrolled to its end so the filter in force is in view on a phone, where the row scrolls.
-    filters.replaceChildren(seg, ...(tag === null ? [] : [tagChip(tag, () => go(f, null), () => (filters.scrollLeft = filters.scrollWidth))]));
+    strip.hidden = f !== "all" || tag !== null || series !== null || q !== "";
+    // Wide screens filter by status from the sidebar; the status keys stay only on narrower ones.
+    filters.className = "filters rail-only";
+    // The chips last, so a name arriving later moves nothing (no layout shift).
+    const chips = [
+      ...(tag === null ? [] : [tagChip(tag, () => go(f, null))]),
+      ...(series === null ? [] : [tagChip(series, () => go(f, tag, null), undefined, "series")]),
+    ];
+    tagRow.replaceChildren(tagField, ...chips);
     // A search needs its code first (a page opened on one asks for it at once).
     if (q !== "" && !finder && !broke) return void findCode().then(() => apply(filterOf(location.search), navFilter().tag));
     ui.note(q);
     const shown = q;
-    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, q, strip.hidden ? undefined : { el: strip, hold }, (n, more) => ui.note(shown, n, more)));
+    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag, series), tag, q, strip.hidden ? undefined : { el: strip, hold }, (n, more) => ui.note(shown, n, more), series));
   };
   for (const f of FILTERS) {
     const n = h("span", { class: "n" });
@@ -475,7 +505,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   seg.append(...buttons.values());
   fillNums();
   onNavData(fillNums, () => seg.isConnected, true);
-  root.append(filters, ui.line, body);
+  root.append(filters, tagRow, ui.line, body);
   apply(filterOf(location.search), navFilter().tag);
   return root;
 }
