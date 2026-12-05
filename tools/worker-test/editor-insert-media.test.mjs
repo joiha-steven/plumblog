@@ -204,13 +204,13 @@ test("an empty library says so and still offers Upload new", async () => {
 });
 
 test("a failing list says so, logs its code, and Try again works; offline says so too", async () => {
-  const { context, page, problems, logged } = await open(w, { allow: /picture library did not load|api: GET \/api\/v1\/media|net::ERR_FAILED/ });
+  const { context, page, problems, logged } = await open(w, { allow: /picture library did not load|admin: api error|api: GET \/api\/v1\/media|net::ERR_FAILED/ });
   try {
     await page.route("**/api/v1/media?**", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"internal"}' }));
     await pictureButton(page).click();
     const pop = popover(page);
     const alert = pop.getByRole("alert");
-    await alert.getByText(tx("admin.state.error_hint").replace("{code}", "internal")).waitFor();
+    await alert.getByText(tx("admin.state.error_hint")).waitFor();
     assert.ok(logged.some((l) => l.includes("picture library did not load (internal)")), logged.join("\n"));
     await page.unroute("**/api/v1/media?**");
     await page.route("**/api/v1/media?**", (r) => r.abort());

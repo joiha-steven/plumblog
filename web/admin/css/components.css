@@ -34,6 +34,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== One state system for every control (Braun: each control is a physical key) =====
    rest = raised key; hover = lifts; pressed = sinks; selected = latched down with a lit lamp; focus = ring; disabled = faded.
    Flat things (nav, menu, rows) tint on hover and become a raised key when selected. Every interactive class is listed once. */
+/* Any other link or button (a comment's "Show more", the post it is on, a link in a hint) gets the same ring, never the browser's outline.
+   Before the list below so the keys keep their own state system; a component with its own focus rule wins by specificity. */
+:where(a, button, summary, [tabindex]:not([tabindex="-1"])):focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--r-4); }
 :where(.c, .btn, .ib, .seg button, .nav a, .nav button, .me, .row, .menu-item, .tile, .theme, .subnav a, .linkbtn, .sw, .cb, .rd, .input, .select, .textarea, .covers button, .pot, .chip, .outline-item, .goal) {
   --tc: var(--tint); --ov: transparent; --raise: var(--sh-none); --focus: var(--sh-none);
   position: relative; background-image: linear-gradient(var(--ov), var(--ov)); box-shadow: var(--focus), var(--raise);
@@ -113,7 +116,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .with-unit > .unit { flex: none; font: var(--type-field); color: var(--muted); }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-16); }
 @media (max-width: 767px) { .two { grid-template-columns: minmax(0, 1fr); } }
-.input, .select, .textarea { width: 100%; height: var(--ctl); padding: 0 var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--line-ctl); background-color: var(--well); font: var(--type-field); --raise: var(--sh-well); }
+.input, .select, .textarea { width: 100%; height: var(--ctl); padding: 0 var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--line-field); background-color: var(--well); font: var(--type-field); --raise: var(--sh-well); }
 .input.lg { height: var(--ctl-lg); }
 /* Beside a button in a .btn-row: takes the room left, and wraps below the button when there is less than a thumb-min. */
 .input.fill { flex: 1 1 var(--thumb-min); width: auto; min-width: 0; }
@@ -124,7 +127,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Grows with its text in whole lines (the script sets the height, 3 to 8 lines); scrolls past that. */
 .textarea.grow { min-height: 0; resize: none; overflow-y: hidden; }
 .textarea.grow.is-full { overflow-y: auto; }
-.input:hover, .select:hover, .textarea:hover, .input.is-hover, .select.is-hover { --ov: transparent; border-color: color-mix(in srgb, var(--line-ctl) 60%, var(--text)); }
+.input:hover, .select:hover, .textarea:hover, .input.is-hover, .select.is-hover { --ov: transparent; border-color: color-mix(in srgb, var(--line-field) 60%, var(--text)); }
 /* Date and time: the browser's own control (keyboard, screen readers, phone wheels, the locale's field order),
    in our type. Our calendar mark is drawn by the field itself, so it shows in every engine at the same spot;
    Chrome's picker key sits invisible on top of it (still the click target), Safari opens its picker from the
@@ -151,7 +154,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .sw-hit { display: inline-grid; place-items: center; min-width: var(--ctl); min-height: var(--ctl); cursor: pointer; flex: none; }
 /* A field with a fixed prefix (slug). */
 /* Composite fields draw their edge inside, so the inner input keeps the full control height. */
-.prefix { display: flex; align-items: stretch; height: var(--ctl); border-radius: var(--r-10); background: var(--well); box-shadow: var(--ctl-ring), var(--sh-well); overflow: hidden; }
+.prefix { display: flex; align-items: stretch; height: var(--ctl); border-radius: var(--r-10); background: var(--well); box-shadow: var(--field-ring), var(--sh-well); overflow: hidden; }
 /* The fixed part never shrinks or wraps: the field scrolls instead (Firefox squeezed it onto two lines). */
 /* Its 1 px edge is a ring drawn inside, not a border: the extra --sp-1 puts its text where a bordered field's starts. */
 .prefix span { display: grid; place-items: center; flex: none; padding: 0 0 0 calc(var(--sp-12) + var(--sp-1)); color: var(--faint); font: var(--type-field-mono); white-space: nowrap; }
@@ -159,7 +162,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .prefix:focus-within { box-shadow: var(--signal-ring), var(--focus-ring); background: var(--surface); }
 .tags:focus-within { border-color: var(--signal); box-shadow: var(--focus-ring); }
 /* Tag field: chips inside a well. */
-.tags { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: var(--sp-4); min-height: var(--ctl); border: 1px solid var(--line-ctl); border-radius: var(--r-10); background: var(--well); box-shadow: var(--sh-well); align-items: center; }
+.tags { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: var(--sp-4); min-height: var(--ctl); border: 1px solid var(--line-field); border-radius: var(--r-10); background: var(--well); box-shadow: var(--sh-well); align-items: center; }
 /* Tag names still loading (editor fields.ts): the frame stays, its contents show in one go. */
 .tags.is-pending > * { visibility: hidden; }
 .tags input { border: 0; outline: 0; background: transparent; flex: 1; min-width: var(--thumb-w); height: var(--ctl-chip); padding: 0 var(--sp-4); font: var(--type-field); }
@@ -214,7 +217,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .sw:checked { background-color: var(--signal); border-color: var(--signal-edge); --tc: var(--tint-inv); --raise: var(--sh-on); }
 .sw:checked::after { transform: translateX(var(--knob)); }
 .sw:checked:active::after, .sw:checked.is-press::after { transform: translateX(var(--knob)) scale(var(--squeeze)); }
-.cb, .rd { appearance: none; margin: 0; width: var(--tick); height: var(--tick); flex: none; border: 1px solid var(--line-ctl); background-color: var(--well); --raise: var(--sh-well); cursor: pointer; }
+.cb, .rd { appearance: none; margin: 0; width: var(--tick); height: var(--tick); flex: none; border: 1px solid var(--line-field); background-color: var(--well); --raise: var(--sh-well); cursor: pointer; }
 .cb { border-radius: var(--r-6); }
 .cb:checked { background-color: var(--ink); border-color: var(--ink); background-image: var(--check); background-size: var(--icon); background-position: center; --tc: var(--tint-inv); }
 .rd { border-radius: var(--r-round); }
@@ -442,6 +445,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 }
 @media (max-width: 599px) {
   .rows { padding-inline: 0; gap: 0; }
+  /* Rows run edge to edge here, so an outer ring would be cut by the screen: the ring goes inside. */
+  .rows .row:is(:focus-visible, .is-focus) { box-shadow: var(--focus-in); }
   .row { border-radius: 0; padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px)); }
   .row-act { border-radius: 0; padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); }
   .row-act .row { padding-right: 0; }
@@ -564,6 +569,16 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .confirm, .pubpop, .altpop, .libpop { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); padding: var(--sp-8); width: min(var(--pop-w-lg), calc(100vw - 2 * (var(--gutter) + var(--sp-6) + var(--sp-1)))); }
 .toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--toast-y) + env(safe-area-inset-bottom, 0px)); translate: -50% 0; display: flex; gap: var(--sp-12); align-items: center; max-width: calc(100vw - var(--sp-32)); padding: var(--sp-12) var(--sp-20); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 .toast button, .toast a { color: inherit; font-weight: var(--fw-semibold); background: none; border: 0; text-decoration: underline; padding: 0; }
+.toast .toast-x { display: inline-grid; place-items: center; flex: none; width: var(--icon-xl); height: var(--icon-xl); text-decoration: none; border-radius: var(--r-round); }
+.toast .toast-x svg { width: var(--icon-md); height: var(--icon-md); }
+/* The offline note of a screen that is never redrawn (the editor): docked to the bottom edge. */
+.banner.dock { position: fixed; z-index: var(--z-toast); left: 0; right: 0; bottom: 0; padding-bottom: calc(var(--sp-12) + env(safe-area-inset-bottom, 0px)); }
+/* Skip link: off-screen until the keyboard reaches it, then level with the page's content edge. */
+.skip { position: fixed; z-index: var(--z-toast); top: var(--sp-8); left: calc(var(--side-w) + var(--gutter)); padding: var(--sp-8) var(--sp-16); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); font-weight: var(--fw-semibold); text-decoration: none; translate: 0 -200%; }
+.skip:focus { translate: 0 0; }
+@media (max-width: 1099px) { .skip { left: calc(var(--rail-w) + var(--gutter)); } }
+@media (max-width: 599px) { .skip { left: max(var(--gutter), env(safe-area-inset-left, 0px)); } }
+.main:focus { outline: none; }
 .scrim { position: fixed; inset: 0; z-index: var(--z-scrim); background: var(--scrim); animation: fade var(--dur-2) var(--ease); }
 /* Drawer (post settings): it never moves the text (editor/publish.ts place). It hangs in the editor
    body under the header, like every floating surface inset from the edges and clear of the pane's
