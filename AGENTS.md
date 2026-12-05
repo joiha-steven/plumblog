@@ -9,7 +9,7 @@ you are touching. The owner does not read code: report with evidence (output, sc
 scripts/check                      # the full check: CI runs it, not you; the commit hook runs `scripts/check --fast` (quick rules, fmt, clippy + tests of the touched crates)
 cargo test -p plumblog-<crate>     # fast loop
 scripts/worker-test --only=a.test.mjs  # one Worker test file (names in tools/worker-test/); never the whole suite locally: CI runs it. Real Worker over HTTP (wrangler dev, local D1/R2; tests read state via node:sqlite, wrangler only for migrations); tests in tools/worker-test/
-scripts/admin-test X.test.mjs        # one admin test, with the DOM-assert preload and memory cap; never run `node --test` on them bare (a failed DOM assert ate 12 GB); never the whole dir locally
+scripts/admin-test X.test.mjs        # one admin test, with the DOM-assert preload; never run `node --test` on them bare (a failed DOM assert ate 12 GB); never the whole dir locally
 scripts/perf                       # real CPU budgets as a table; never gates (--strict does, on a quiet machine)
 cargo run -p plumblog-cli -- guide # the `blog` CLI
 ```
