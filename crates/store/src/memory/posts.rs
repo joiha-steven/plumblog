@@ -5,8 +5,8 @@ use plumblog_model::{PostId, Result, RevisionId, UserId};
 use super::post_save::{post_path, stale_version};
 use super::{MemoryStore, invalid, not_found, post_not_found};
 use crate::{
-    Post, PostCounts, PostKind, PostQuery, PostStatus, PostStore, PostSummary, Revision, SavePost,
-    Saved,
+    GroupLang, Post, PostCounts, PostKind, PostQuery, PostStatus, PostStore, PostSummary, Revision,
+    SavePost, Saved,
 };
 
 #[expect(
@@ -78,16 +78,48 @@ impl PostStore for MemoryStore {
         self.read(|s| s.list_posts(query))
     }
 
+    async fn list_group_langs(&self, groups: &[PostId]) -> Result<Vec<GroupLang>> {
+        Ok(self.read(|s| {
+            let mut rows: Vec<GroupLang> = s
+                .posts
+                .values()
+                .filter(|p| groups.contains(&p.translation_group))
+                .map(|p| GroupLang {
+                    group: p.translation_group,
+                    id: p.id,
+                    lang: p.lang.clone(),
+                    status: p.status,
+                })
+                .collect();
+            rows.sort_by(|a, b| (a.group, &a.lang).cmp(&(b.group, &b.lang)));
+            rows
+        }))
+    }
+
     async fn count_posts_by_status(
         &self,
         kind: Option<PostKind>,
         lang: Option<&str>,
+        groups: bool,
     ) -> Result<PostCounts> {
         self.read(|s| {
             let mut counts = PostCounts::default();
             for p in s.posts.values() {
                 if kind.is_none_or(|k| p.kind == k) && lang.is_none_or(|l| p.lang == l) {
-                    counts.add(p.status, 1);
+                    // A group counts once per live status: at its version of the smallest id
+                    // in that status (the list shows it there).
+                    let later = groups
+                        && p.status != PostStatus::Trashed
+                        && s.posts.values().any(|x| {
+                            x.translation_group == p.translation_group
+                                && x.id < p.id
+                                && x.status == p.status
+                                && kind.is_none_or(|k| x.kind == k)
+                                && lang.is_none_or(|l| x.lang == l)
+                        });
+                    if !later {
+                        counts.add(p.status, 1);
+                    }
                 }
             }
             for n in [

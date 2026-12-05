@@ -56,8 +56,8 @@ Don't poll CI: Auto-fix and the main session watch it.
 
 | job | runs | typical |
 |---|---|---|
-| `check shard 1/4` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
-| `check shard 2/4` to `4/4` | each builds and runs a third of the Worker test files, balanced on measured time | ~10 min |
+| `check shard 1/5` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
+| `check shard 2/5` to `5/5` | each builds and runs a quarter of the Worker test files, balanced on measured time | ~10 min |
 | `check` | the required status; passes only if every shard passed | seconds |
 
 - A new push cancels the PR's older run, so only the latest commit's run counts.

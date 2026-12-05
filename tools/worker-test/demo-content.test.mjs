@@ -86,11 +86,15 @@ test("import fills the site exactly, and running it again adds nothing", async (
   assert.match(first.stdout, /created: posts 53, tags 20, series 3, media 24/);
   assert.ok(!first.stdout.includes(token) && !first.stderr.includes(token));
 
-  const posts = [];
-  for (const status of ["published", "draft", "scheduled"]) posts.push(...(await all(`/api/v1/posts?status=${status}`)));
+  // The list is one row per translation group; each row names every version in `langs`.
+  const rows = [];
+  for (const status of ["published", "draft", "scheduled"]) rows.push(...(await all(`/api/v1/posts?status=${status}`)));
+  const byId = new Map();
+  for (const r of rows) for (const l of r.langs) byId.set(l.id, { ...l, translation_group: r.translation_group });
+  const posts = [...byId.values()];
   assert.equal(posts.length, 53);
   assert.equal(posts.filter((p) => p.status === "draft").length, 3);
-  const scheduled = posts.filter((p) => p.status === "scheduled");
+  const scheduled = rows.filter((p) => p.status === "scheduled");
   assert.equal(scheduled.length, 1);
   assert.ok(scheduled[0].published_at > Date.now(), "the scheduled post is in the future");
   assert.equal((await all("/api/v1/tags")).length, 20);
@@ -119,8 +123,8 @@ test("import fills the site exactly, and running it again adds nothing", async (
 });
 
 test("a trashed seed post stops the import before any write, naming its slug", async () => {
-  const posts = await all("/api/v1/posts?status=published");
-  const tour = posts.find((p) => p.slug === "the-feature-tour" && p.lang === "en");
+  const posts = await all("/api/v1/posts?status=published&lang=en");
+  const tour = posts.find((p) => p.slug === "the-feature-tour");
   assert.ok(tour);
   const send = (path) => fetch(`${w.url}${path}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" });
   assert.equal((await send(`/api/v1/posts/${tour.id}/trash`)).status, 200);

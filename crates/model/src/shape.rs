@@ -259,8 +259,30 @@ const FULL: &[Prop] = &[
 /// (`media.missing_sizes`: media the post shows that has no resized copies). Empty when none.
 const NOTICE: &[Prop] = &[p("code", Ty::Code("NOTICE_CODES")), list("ids", Ty::Int)];
 
+/// One row of the list: the group's post plus every version of the group (any status), so the
+/// list can show which languages exist and open one by id.
+const ROW: &[Prop] = &[list("langs", Ty::Shape("post_lang"))];
+
+const POST_LANG: &[Prop] = &[
+    p("id", Ty::Int),
+    p("lang", Ty::Str),
+    p("status", Ty::Code("POST_STATUSES")),
+];
+
+/// `GET /api/v1/posts/{id}` adds every version of the post's group, itself included, any
+/// status, by language.
+const READ: &[Prop] = &[list("translations", Ty::Shape("post_translation"))];
+
+const POST_TRANSLATION: &[Prop] = &[
+    p("id", Ty::Int),
+    p("lang", Ty::Str),
+    p("title", Ty::Str),
+    p("status", Ty::Code("POST_STATUSES")),
+    p("slug", Ty::Str),
+];
+
 const PAGE: &[Prop] = &[
-    list("posts", Ty::Shape("post_summary")),
+    list("posts", Ty::Shape("post_row")),
     nullable("next_cursor", Ty::Str),
     nullable("counts", Ty::Shape("post_counts")),
 ];
@@ -659,6 +681,26 @@ pub const SHAPES: &[Shape] = &[
         name: "post_saved",
         extends: Some("post_summary"),
         props: FULL,
+    },
+    Shape {
+        name: "post_row",
+        extends: Some("post_summary"),
+        props: ROW,
+    },
+    Shape {
+        name: "post_lang",
+        extends: None,
+        props: POST_LANG,
+    },
+    Shape {
+        name: "post_read",
+        extends: Some("post"),
+        props: READ,
+    },
+    Shape {
+        name: "post_translation",
+        extends: None,
+        props: POST_TRANSLATION,
     },
     Shape {
         name: "notice",

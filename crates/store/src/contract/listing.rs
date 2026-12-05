@@ -377,7 +377,7 @@ pub async fn post_counts_by_status<S: Store>(db: &S) -> Check {
     let counts = async |kind, lang| {
         let c = ok(
             "count_posts_by_status",
-            db.count_posts_by_status(kind, lang).await,
+            db.count_posts_by_status(kind, lang, false).await,
         )?;
         Ok::<_, String>((c.draft, c.scheduled, c.published, c.trashed))
     };
@@ -421,4 +421,100 @@ pub async fn post_counts_by_status<S: Store>(db: &S) -> Check {
         (1, 0, 0, 1)
     )?;
     Ok(())
+}
+
+/// The admin list with `groups`: one row per translation group outside the trash (the version
+/// with the smallest id that passes the filters), one per version in it; the counts follow, and
+/// `list_group_langs` names every version of a group.
+pub async fn post_list_groups<S: Store>(db: &S) -> Check {
+    let u = user(db, "alice").await?;
+    let first = save(db, post(u, "en", "a", PostStatus::Published)).await?;
+    let group = ok("get_post", db.get_post(first).await)?.translation_group;
+    let mut vi = post(u, "vi", "a-vi", PostStatus::Published);
+    vi.translation_group = Some(group);
+    let first_vi = save(db, vi).await?;
+    let second = save(db, post(u, "en", "b", PostStatus::Draft)).await?;
+    let mut draft_vi = post(u, "vi", "b-vi", PostStatus::Draft);
+    draft_vi.translation_group = Some(ok("get_post", db.get_post(second).await)?.translation_group);
+    let second_vi = save(db, draft_vi).await?;
+    let solo = save(db, post(u, "vi", "c", PostStatus::Published)).await?;
+
+    let ids = async |mut q: PostQuery| {
+        q.groups = true;
+        let mut got: Vec<i64> = walk(db, q, 10).await?.iter().map(|i| i.0).collect();
+        got.sort_unstable();
+        Ok::<_, String>(got)
+    };
+    let all = |s: Option<PostStatus>| {
+        let mut q = PostQuery::new(PostOrder::UpdatedDesc, 10);
+        q.status = s;
+        q
+    };
+    let want = |v: &[PostId]| {
+        let mut w: Vec<i64> = v.iter().map(|i| i.0).collect();
+        w.sort_unstable();
+        w
+    };
+    eq!(
+        "one row per group, its smallest id",
+        ids(all(None)).await?,
+        want(&[first, second, solo])
+    )?;
+    eq!(
+        "a status filter keeps the group's first version in that status",
+        ids(all(Some(PostStatus::Published))).await?,
+        want(&[first, solo])
+    )?;
+    let mut vi_only = all(None);
+    vi_only.lang = Some("vi".into());
+    eq!(
+        "a language filter lists that language's versions",
+        ids(vi_only).await?,
+        want(&[first_vi, second_vi, solo])
+    )?;
+    let counts = async |groups| {
+        let c = ok(
+            "count_posts_by_status",
+            db.count_posts_by_status(None, None, groups).await,
+        )?;
+        Ok::<_, String>((c.draft, c.scheduled, c.published, c.trashed))
+    };
+    eq!("counts of versions", counts(false).await?, (2, 0, 3, 0))?;
+    eq!("counts of groups", counts(true).await?, (1, 0, 2, 0))?;
+    let langs = ok("list_group_langs", db.list_group_langs(&[group]).await)?;
+    eq!(
+        "every version of the group, by language",
+        langs
+            .iter()
+            .map(|l| (l.id, l.lang.as_str(), l.status))
+            .collect::<Vec<_>>(),
+        vec![
+            (first, "en", PostStatus::Published),
+            (first_vi, "vi", PostStatus::Published)
+        ]
+    )?;
+    eq!(
+        "no groups, no query",
+        ok("list_group_langs", db.list_group_langs(&[]).await)?.len(),
+        0
+    )?;
+
+    // The trash lists and counts versions; a live group stays one row.
+    ok("trash_post", db.trash_post(first, T0 + 1).await)?;
+    ok("trash_post", db.trash_post(first_vi, T0 + 2).await)?;
+    eq!(
+        "trashed versions are their own rows, the group is gone from the live ones",
+        ids(all(None)).await?,
+        want(&[first, first_vi, second, solo])
+    )?;
+    eq!(
+        "the trash lists every version",
+        ids(all(Some(PostStatus::Trashed))).await?,
+        want(&[first, first_vi])
+    )?;
+    eq!(
+        "the trash counts versions",
+        counts(true).await?,
+        (1, 0, 1, 2)
+    )
 }

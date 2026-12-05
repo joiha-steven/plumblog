@@ -55,15 +55,14 @@ refuses anything else (400 `settings.multilang_invalid`).
   besides the main one), `"off"` for any other existing site, and nothing for a new, empty
   database (no row is off). So no existing site changes what it lists.
 - by_lang -> off is refused (409 `settings.multilang_slug_clash`, `clashes`: pairs of post ids,
-  at most 50, and `clash_posts`: id, title, slug and lang of each post in them, one read by primary key) while two posts listed in the main language, or such a post and a published page
-  chosen by the same rule, share a slug: off serves them all at `/<slug>`, so one would be
-  unreachable. One read, linear in the groups and pages. Since 2026-12-02 scheduled posts and
-  pages that will hold their group's slug count too ("Off: writing posts").
-- 2026-12-02 A `site_lang` change while off is refused the same way, for the new main language:
-  it changes which post of each group off serves (group G with en `a` and fr `x`, group H with
-  only en `x`: fine in en, two posts at `/x` in fr). That language's `listing` rows are frozen
-  or missing, so the pairs are chosen from `posts` by the triggers' rule (one read, about 2
-  rows per published post). `tools/worker-test/multilang-main-lang.test.mjs`.
+  at most 50, and `clash_posts`: id, title, slug and lang of each post in them, one read by primary key) while any two live (published or scheduled) posts or pages of different groups share a
+  slug, in any language, or a live post has a router-owned slug: off serves them at `/<slug>` or
+  `/<lang>/<slug>`, so one would be unreachable (rule of "Off: writing posts"; one read of the
+  live posts, linear in them).
+- 2026-12-02 A `site_lang` change while off is refused the same way. (Superseded: it first
+  checked only the new main language's posts, chosen from `posts` by the triggers' rule; since
+  every live version is checked now, the language needs no special read.)
+  `tools/worker-test/multilang-main-lang.test.mjs`.
 - No third "one site, every language mixed" mode: with listings showing each group once it would
   list exactly what off lists, so it would only be a second name for off.
 
@@ -98,8 +97,10 @@ same rules for the admin, API tokens and MCP (one dispatch); by_lang keeps its r
   `input.invalid` at `slug`, since off serves it at `/<slug>` (by_lang refuses those in the main
   language only, and a new post while off is in the main language). Any live post, not only its
   group's holder: a sibling taken down later would make it the holder.
-- Not refused: unpublishing, trashing or restoring, which can make another post of the group
-  the listed one (taking content down must always work); two saves racing to the same slug
+- Restoring from the trash to a live status (published or scheduled) is a save like going live:
+  the same router-owned (400) and clash (409) refusals, the post staying in the trash
+  (2026-12-05-admin-translations-api).
+- Not refused: unpublishing or trashing (taking content down must always work); two saves racing to the same slug
   (no index can hold a derived rule; the check reads, then the save writes, so two concurrent publishes can both pass: issue #304). Both surface as a clash when `multilang` is turned off
   again or `site_lang` changes; until then one of them is unreachable at `/<slug>`.
 - `blog restore` writes D1 rows directly, not through the API: restored data is never refused.
