@@ -592,7 +592,8 @@ test("the settings panel draws a post's tag chips named at first paint: nothing 
         new Promise((done) =>
           requestAnimationFrame(() => {
             const r = document.querySelector(".panel .tags input").getBoundingClientRect();
-            done({ x: r.x, y: r.y, body: document.querySelector(".panel .panel-body").scrollHeight, well: document.querySelector(".panel .tags").getBoundingClientRect().height });
+            // Not the body's total height: the language sections come from a chunk after the fields and grow it once, below what is measured here.
+            done({ x: r.x, y: r.y, well: document.querySelector(".panel .tags").getBoundingClientRect().height });
           }),
         ),
     );
