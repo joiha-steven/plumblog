@@ -11,12 +11,15 @@
 .usr .pk-meta > span { position: relative; padding-inline-start: var(--sp-16); white-space: nowrap; }
 .usr .pk-meta > .usr-login { white-space: normal; overflow-wrap: anywhere; } /* a login can be 64 characters */
 .usr .pk-meta > span::before { content: "\00b7"; position: absolute; inset-inline-start: 0; width: var(--sp-16); text-align: center; }
+.usr-act [data-act="toggle"] { min-width: 7.5rem; } /* the wider of Disable / Enable (en and vi): every row's controls line up in columns */
 .usr-act { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-8); flex: none; }
 .usr-off { color: var(--st-err); }
 .usr-more { justify-self: start; }
 .inv-warn { color: var(--st-err); }
 @media (max-width: 599px) {
-  .usr-act { justify-content: flex-start; flex-basis: 100%; }
+  /* Phones: the role picker takes row 1, Disable/Enable and Delete share row 2 at equal widths. */
+  .usr-act { display: grid; grid-template-columns: 1fr 1fr; flex-basis: 100%; }
+  .usr-act > select { grid-column: 1 / -1; }
   /* Phones stack the meta items in a column (settings.css), so no dot and no clip zone. */
   .usr .pk-meta { margin-inline-start: 0; }
   .usr .pk-meta > span { padding: 0; }
