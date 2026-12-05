@@ -13,8 +13,8 @@ use super::redirects::live_paths_of;
 use super::webhooks::{PostDelivery, queue_stmt};
 
 use super::{
-    D1Store, Row, bound, bump_if, flag, int, invalid, limit, not_found, opt_int, probe_limit,
-    storage, text,
+    D1Store, Failure, Row, SlugProbe, bound, bump_if, changed_concurrently, flag, int, invalid,
+    limit, not_found, opt_int, probe_limit, storage, text,
 };
 
 /// Every `posts` column, in [`read_post`] order, with tag ids as one text column so a post
@@ -576,6 +576,20 @@ impl D1Store {
         now: i64,
         version: Option<i64>,
         deliveries: &[PostDelivery],
+        probe: Option<SlugProbe<'_>>,
+    ) -> Result<()> {
+        self.restore_impl(id, now, version, deliveries, probe).await
+    }
+
+    /// `probe`: the post's address as the API holds it, when it goes back to a live status;
+    /// the write then checks it while multilang is off (see `save_post_impl`).
+    async fn restore_impl(
+        &self,
+        id: PostId,
+        now: i64,
+        version: Option<i64>,
+        deliveries: &[PostDelivery],
+        probe: Option<SlugProbe<'_>>,
     ) -> Result<()> {
         let (at, at_params) = at_version(version);
         let mut params = vec![bound(id.0)];
@@ -615,8 +629,24 @@ impl D1Store {
         )?;
         let mut stmts = vec![bump, take_path, up];
         stmts.extend(queue_stmt(self, deliveries, None)?);
-        let results = self.batch("restore_post", stmts).await?;
-        if Self::changes("restore_post", &results[2])? == 0 {
+        // Back to a live status while off takes the address again: checked in the write.
+        if let Some(probe) = probe {
+            stmts.insert(0, self.slug_free_guard(probe)?);
+        }
+        let first = usize::from(probe.is_some());
+        let results = match self.batch_guarded("restore_post", stmts).await {
+            Ok(r) => r,
+            Err(Failure::Guard) => {
+                if let Some(probe) = probe
+                    && let Some(e) = self.slug_refusal(probe).await?
+                {
+                    return Err(e);
+                }
+                return Err(changed_concurrently("restore_post"));
+            }
+            Err(Failure::Error(e)) => return Err(e),
+        };
+        if Self::changes("restore_post", &results[first + 2])? == 0 {
             return Err(explain_miss_at(self, id, version, "is not trashed").await);
         }
         Ok(())
@@ -656,7 +686,7 @@ pub(super) const DUE_POSTS_SQL: &str = "SELECT id, version, lang, slug, title, p
 
 impl PostStore for D1Store {
     async fn save_post_outcome(&self, post: SavePost) -> Result<Saved> {
-        self.save_post_impl(post, &[]).await
+        self.save_post_impl(post, &[], false).await
     }
 
     // 1 query (post page by id): the post and its tag ids.
@@ -868,7 +898,7 @@ impl PostStore for D1Store {
     }
 
     async fn restore_post(&self, id: PostId, now: i64) -> Result<()> {
-        self.restore_post_queued(id, now, None, &[]).await
+        self.restore_impl(id, now, None, &[], None).await
     }
 
     async fn delete_post(&self, id: PostId) -> Result<()> {

@@ -280,6 +280,23 @@ impl ReaderStore for D1Store {
         self.rows(s).await?.iter_mut().map(read_link).collect()
     }
 
+    // 1 query (none for no posts): each post by key, its group by posts_group_lang.
+    async fn reader_versions(&self, posts: &[PostId]) -> Result<Vec<(PostId, ReaderLink)>> {
+        if posts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let params: Vec<JsValue> = posts.iter().map(|p| bound(p.0)).collect();
+        let s = self.stmt("reader_versions", &sql::versions(posts.len()), &params)?;
+        let mut out = self
+            .rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| Ok((PostId(r.int()?), read_link(r)?)))
+            .collect::<Result<Vec<_>>>()?;
+        out.sort_by(|a, b| (a.0, &a.1.lang).cmp(&(b.0, &b.1.lang)));
+        Ok(out)
+    }
+
     // 1 query: two LIMIT 1 range reads on posts_listing (lang, then date).
     async fn reader_neighbours(&self, post: PostId) -> Result<ReaderNeighbours> {
         let s = self.stmt(

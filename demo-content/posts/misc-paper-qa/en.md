@@ -57,7 +57,7 @@ Not by itself. What makes paper last is the pulp and the chemistry. Acid-free, l
 
 Paper takes up and gives off water from the air. When one side is wet, such as the side with paste or a watercolour wash, that side expands and the sheet curls toward the dry side as it dries. Pasting a sheet and not pressing it overnight is the usual cause of a curled endpaper.
 
-We have a rule: whatever you paste on one side of a board, paste a balancing sheet on the other. That is why the inside of a cover has a pastedown. It is not decoration, it is a counterweight that keeps the board flat as the glue dries.
+We have a rule: whatever you paste on one side of a board, paste a balancing sheet on the other. That is why the inside of a cover has a pastedown. It is there as a counterweight, and it keeps the board flat as the glue dries.
 
 ### Are the expensive papers worth it?
 

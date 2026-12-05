@@ -30,6 +30,24 @@ fn f_user(
     })
 }
 
+/// The page without the language labels of its list rows (theme markup: a hidden name, then the
+/// codes group, in the meta line). Panics on markup it does not know, so a theme change cannot
+/// turn this into a loop or a silent no-op.
+fn unlabelled(html: &str) -> String {
+    let (mut out, mut rest) = (String::new(), html);
+    while let Some(at) = rest.find("<span class=\"vh\">Also in") {
+        let group = rest[at..]
+            .find("class=\"lang-in\"")
+            .expect("a hidden name without its codes");
+        let end = rest[at + group..]
+            .find("</span></span>")
+            .expect("the codes group is not closed");
+        out += &rest[..at];
+        rest = &rest[at + group + end + "</span></span>".len()..];
+    }
+    out + rest
+}
+
 fn get(db: &MemoryStore, path: &str) -> Got {
     get_q(db, path, "")
 }
@@ -280,6 +298,15 @@ fn a_translation_is_read_at_its_prefixed_url() {
     ] {
         assert!(!html.contains(gone), "{gone}");
     }
+    // The post head labels the group's languages: itself plain, the group's own page linked.
+    assert!(
+        html.contains(
+            "<span lang=\"vi\" aria-current=\"true\">VI</span>"
+        ) && html.contains(
+            "<a href=\"/m1\" hreflang=\"en\"><span aria-hidden=\"true\">EN</span><span class=\"vh\" lang=\"en\">English</span></a>"
+        ),
+        "{html}"
+    );
     // Where the group's own post is another language's original, it is linked at the root.
     let (status, html) = get(&db, "/fr/ban-goc-fr");
     assert_eq!(status, 200, "{html}");
@@ -302,7 +329,17 @@ fn a_translation_is_read_at_its_prefixed_url() {
     assert!(html.contains("class=\"prev\" href=\"/ban-goc\""), "{html}");
     assert!(html.contains("class=\"next\" href=\"/m3\""), "{html}");
     let (_, rep) = get(&db, "/m1");
+    // The language labels (in the post's header) link the versions on purpose: only what
+    // follows the header is checked.
     for page in [&html, &rep] {
+        let page = page
+            .split_once("class=\"post-head\"")
+            .and_then(|(_, rest)| rest.split_once("</header>"))
+            .map_or("", |(_, rest)| rest);
+        assert!(
+            page.contains("class=\"pager\""),
+            "the part after the header: {page}"
+        );
         for href in [
             "href=\"/vi/",
             "href=\"/fr/",
@@ -321,8 +358,15 @@ fn a_translation_is_read_at_its_prefixed_url() {
 fn a_legacy_translation_with_a_router_owned_slug_is_not_advertised() {
     let f = site(true);
     let m5 = run(f.db.find_post("en", "m5")).unwrap().unwrap().id;
+    let labels = |db: &MemoryStore| {
+        let all = get(db, "/").1 + &get(db, "/page/2").1 + &get(db, "/page/3").1;
+        all.matches("class=\"lang-in\"").count()
+    };
+    let before = labels(&f.db);
     f.post("vi", "archive", 1520, Some(m5), PostKind::Post);
     let db = f.db;
+    // The row of `m5` gets no label for it either: the post page does not link it.
+    assert_eq!(labels(&db), before, "a label for a version nobody can read");
     let map = get(&db, "/sitemap.xml").1;
     assert!(map.contains("https://blog.test/m1"), "{map}");
     assert!(!map.contains("/vi/archive"), "{map}");
@@ -385,11 +429,12 @@ fn translations_are_linked_whatever_site_languages_lists() {
 }
 
 #[test]
-fn lists_link_the_plain_url_and_carry_no_language_mark() {
+fn lists_link_the_plain_url_and_label_the_translations() {
     let db = site(true).db;
     for path in ["/", "/page/2", "/tag/t", "/series/s", "/author/alice"] {
         let (status, html) = get(&db, path);
         assert_eq!(status, 200, "{path}");
+        // No row is a translation's, no language switcher, no by_lang badge.
         for gone in [
             "/vi/",
             "/fr/",
@@ -401,14 +446,29 @@ fn lists_link_the_plain_url_and_carry_no_language_mark() {
         }
         assert!(!html.contains("m1-vi") && !html.contains("m2-fr"), "{path}");
     }
+    // A row with a translation names its languages in the meta line, as plain text (the row is
+    // one link): the shown version marked, the codes hidden from screen readers, which get the
+    // other languages' names.
+    let all = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
+    assert!(
+        all.contains("<span aria-current=\"true\">EN</span><span>VI</span>")
+            && all.contains("Also in: <span lang=\"vi\">Ti\u{1ebf}ng Vi\u{1ec7}t</span></span>"),
+        "{all}"
+    );
+    assert!(all.contains("<span aria-current=\"true\">EN</span><span>FR</span>"));
+    // The original's row is in vi with its fr translation; a post with none has no labels.
+    assert!(all.contains("<span>FR</span><span aria-current=\"true\">VI</span>"));
+    assert_eq!(all.matches("class=\"lang-in\"").count(), 3);
+    assert!(!all.contains("href=\"/vi/m1-vi\"") && !all.contains("href=\"/fr/"));
     // The original is listed once, at its plain URL, and is its own text's language.
     let home = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
     assert_eq!(home.matches("href=\"/ban-goc\"").count(), 1);
     assert!(home.contains("<h3 class=\"entry-title\" lang=\"vi\">Title ban-goc</h3>"));
     // An original written elsewhere links plain URLs only: no `/vi/` anywhere on its page.
     let original = get(&db, "/ban-goc").1;
+    assert!(!original.contains("href=\"/vi/"), "{original}");
     assert!(
-        !original.contains("href=\"/vi/") && !original.contains("href=\"/fr/"),
+        original.contains("<a href=\"/fr/ban-goc-fr\" hreflang=\"fr\""),
         "{original}"
     );
     // The post page: related posts, series and neighbours link plain URLs too.
@@ -533,8 +593,10 @@ fn translations_leave_no_trace_on_any_listing() {
         ("/vi/nope", ""),
         ("/page/9", ""),
     ];
+    // Translations add only the language labels beside their group's row: cut them out.
     for (path, q) in pages {
         let (a, b) = (get_q(&with, path, q), get_q(&without, path, q));
+        let a = (a.0, unlabelled(&a.1));
         // Both sides answer what the page is meant to: a page that 404s on both would pass.
         let want = if ["/nope", "/vi/nope", "/page/9"].contains(&path) {
             404
@@ -571,8 +633,56 @@ fn by_lang_keeps_prefixed_urls_and_marks() {
     );
     assert!(!home.contains("class=\"lang-badge\""));
     assert!(home.contains("hreflang=\"vi\""));
+    // Labels in by_lang too: the en row of m1 names its two languages, the vi home the same
+    // group the other way round; the post page links the other version at its prefixed URL.
+    assert!(home.contains("<span aria-current=\"true\">EN</span><span>VI</span>"));
+    assert!(
+        get(&db, "/m1")
+            .1
+            .contains("<a href=\"/vi/m1-vi\" hreflang=\"vi\"")
+    );
     let vi_home = get(&db, "/vi/").1 + &get(&db, "/vi/page/2").1 + &get(&db, "/vi/page/3").1;
     assert!(vi_home.contains("href=\"/vi/ban-goc\""));
+    assert!(
+        vi_home.contains("<span>EN</span><span aria-current=\"true\">VI</span>"),
+        "{vi_home}"
+    );
+    // A one-language site shows no label.
+    let one = build(true, false);
+    run(one.db.put_setting("site_languages", "[]", 3)).unwrap();
+    assert!(!get(&one.db, "/").1.contains("class=\"lang-in"));
+}
+
+/// The labels' read (the versions of a page's posts, one statement) happens only on a site that
+/// stores more than one language: with one, a page costs what it cost before the labels.
+#[test]
+fn the_labels_read_only_on_a_multi_language_site() {
+    use super::tests::Fixture;
+    let reads = |stored: &[&str], translated: bool| {
+        let f = Fixture::new(|posts, settings| {
+            settings.stored_languages = stored.iter().map(|l| (*l).to_owned()).collect();
+            for p in posts.iter_mut() {
+                if translated {
+                    p.translations = vec![("vi".to_owned(), "ban-dich".to_owned())];
+                }
+            }
+        });
+        let db = MemoryStore::default();
+        let page = run(render(&f, &Db(&db), &Db(&db), "/", "")).unwrap();
+        assert!(matches!(page, Outcome::Page { .. }));
+        f.reads.get()
+    };
+    let plain = reads(&["en"], false);
+    assert_eq!(
+        reads(&["en"], true),
+        plain,
+        "one stored language: no extra read"
+    );
+    assert_eq!(
+        reads(&["en", "vi"], true),
+        plain + 1,
+        "two: one statement for the page"
+    );
 }
 
 /// Same slug in different groups (the settings clash check refuses turning off then, so only a

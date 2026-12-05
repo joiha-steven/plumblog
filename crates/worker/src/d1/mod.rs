@@ -41,7 +41,7 @@ use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, D1Result};
 
 pub(crate) use frozen_diff::{FrozenDiff, SAVE_ROWS};
-pub(crate) use lang_budget::{DayUsage, LangCounters, SlugProbe};
+pub(crate) use lang_budget::{DayUsage, LangCounters, SlugProbe, slug_clash_error};
 pub(crate) use posts::DuePost;
 pub(crate) use row::Row;
 pub(crate) use webhooks::PostDelivery;
@@ -455,12 +455,19 @@ fn log_rows_written(what: &str, names: &[&str], results: &[D1Result]) {
         .zip(&each)
         .map(|(n, c)| format!("{n}:{c}"))
         .collect();
-    let read: usize = results
-        .iter()
-        .filter_map(|r| r.meta().ok().flatten().and_then(|m| m.rows_read))
-        .sum();
+    // The slug guards (`slug_free`, `slugs_free`) are part of `rows_read` (the language budget
+    // estimates them); `guard_rows_read` is their share.
+    let reads = |only_guards: bool| -> usize {
+        names
+            .iter()
+            .zip(results)
+            .filter(|(n, _)| !only_guards || n.starts_with("slug"))
+            .filter_map(|(_, r)| r.meta().ok().flatten().and_then(|m| m.rows_read))
+            .sum()
+    };
+    let (read, guard_read) = (reads(false), reads(true));
     worker::console_log!(
-        "d1.batch {what} statements={} rows_written={} parts={} rows_read={read}",
+        "d1.batch {what} statements={} rows_written={} parts={} rows_read={read} guard_rows_read={guard_read}",
         results.len(),
         each.iter().sum::<usize>(),
         parts.join(",")

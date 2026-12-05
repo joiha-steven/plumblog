@@ -39,7 +39,10 @@
 .site-nav { margin: 0; }
 .site-name { font-size: 1.15em; }
 .post-head, .intro, .year-label { text-align: center; }
-.post-head .meta { justify-content: center; display: flex; }
+/* Centred rows wrap without a left edge to clip a separator at: it stays inline, as before. */
+.post-head .meta, .feature .meta { justify-content: center; display: flex; flex-wrap: wrap; clip-path: none; }
+.post-head .meta > *, .feature .meta > * { margin-inline-end: 0; }
+.post-head .meta > * + *::before, .feature .meta > * + *::before { position: static; width: auto; margin: 0 .5em; }
 h1 { font-size: clamp(1.9rem, 1.4rem + 2vw, 2.6rem); line-height: 1.18; }
 .standfirst { font-style: italic; font-size: 1.08em; max-width: 30em; margin-inline: auto; }
 .cover { margin-inline: 0 !important; }
@@ -59,7 +62,6 @@ hr::before { content: "*  *  *"; white-space: pre; color: var(--c-text-2); }
 .intro { font-style: italic; margin: 0 auto 3em; }
 .feature img, .thumb { display: none; }
 .feature { padding-bottom: 2.5em; margin-bottom: 2.5em; border-bottom: 1px solid var(--c-rule); text-align: center; }
-.feature .meta { display: flex; justify-content: center; }
 .feature-title { font-size: 1.6em; margin-top: .3em; }
 .feature .excerpt { font-style: italic; }
 .year-label { justify-content: center; margin-bottom: 1.5em; }
