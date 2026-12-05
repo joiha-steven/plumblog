@@ -678,4 +678,45 @@ mod plans {
             );
         }
     }
+
+    /// What one admin search reads on the 2,000-post site of `db()`, in SQLite VM steps (they
+    /// follow D1's rows read, like the reader's tests). Every post has the word `common` in its
+    /// body, every 100th `dalat` in its title. Measured: 1,439 steps for the 20 rare hits, 98,481 for
+    /// 2,000 hits (about 49 per hit: the cost follows the hits, not the posts), 19 for none. Printed
+    /// with `--nocapture`; the bounds sit just above, so a plan that gets dearer fails here.
+    #[test]
+    fn list_search_reads_a_bounded_number_of_rows() {
+        use rusqlite::{params_from_iter, types::Value};
+        let c = db();
+        c.execute_batch(
+            "INSERT INTO posts_fts (rowid, title, body) \
+             SELECT id, CASE WHEN id % 100 = 0 THEN 'dalat ' || id ELSE 'note ' || id END, \
+               'common words of post ' || id FROM posts;",
+        )
+        .unwrap();
+        let sql = format!(
+            "SELECT {SUMMARY_COLS} FROM posts p WHERE {LIST_TEXT} \
+             ORDER BY p.updated_at DESC, p.id DESC LIMIT ?"
+        );
+        let run = |fts: &str, limit: i64| -> (usize, i32) {
+            let mut st = c.prepare(&sql).unwrap();
+            let n = st
+                .query_map(
+                    params_from_iter([Value::Text(fts.into()), Value::Integer(limit)].iter()),
+                    |_| Ok(()),
+                )
+                .unwrap()
+                .count();
+            (n, st.get_status(rusqlite::StatementStatus::VmStep))
+        };
+        for (name, fts, max_steps) in [
+            ("rare word, 20 hits", "\"dalat\"*", 1_600),
+            ("word in every post, one page of 21", "\"common\"*", 110_000),
+            ("no hit", "\"zzz\"*", 100),
+        ] {
+            let (n, steps) = run(fts, 21);
+            println!("{name}: {n} rows listed, {steps} steps");
+            assert!(steps < max_steps, "{name}: {steps} steps");
+        }
+    }
 }

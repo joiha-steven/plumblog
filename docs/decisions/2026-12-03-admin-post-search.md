@@ -20,3 +20,7 @@ The posts list API takes `q`, and the admin's Posts and Pages screens search wit
   asks from two characters (one only on Enter) and the API note says so. An FTS5 `prefix = '2 3'`
   index cut two letters to 27 ms in a drill but grew the index 71% (22.7 to 38.9 MB) and needs a
   migration that rebuilds the reader's index: a separate change with its own migration drill.
+- Rows read, measured on the 2,000-post site of `reader_sql::plans::db()` as SQLite VM steps (which
+  follow D1's rows read; test `list_search_reads_a_bounded_number_of_rows`): 1,439 for a word in 20
+  posts, 98,481 for a word in all 2,000 (one page of 21), 19 for no hit. The cost follows the hits,
+  about 49 steps each, not the size of the site; a word in every post is the worst case.
