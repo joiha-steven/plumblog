@@ -123,6 +123,7 @@ impl Sample {
             image_url: None,
             author: None,
             footer: field(&s, "footer").to_owned(),
+            zone: plumblog_render::Zone::UTC,
             nav: Vec::new(),
             // The footer links are shown, so the check renders them.
             indexes: SiteIndexes {
