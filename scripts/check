@@ -62,6 +62,13 @@ fi
 step "check lock"
 scripts/check-lock-test || fail "check lock tests (above)"
 
+step "no merge conflict markers"
+# A conflict-resolution script that kept going after an error pushed markers once (2026-12-05).
+if markers=$(git grep -nIE '^(<<<<<<<|>>>>>>>)( |$)' -- .); then
+  printf '%s\n' "$markers" | head -20 >&2
+  fail "merge conflict markers left in the files above"
+fi
+
 step "check mode and CI guard"
 scripts/check-mode-test || fail "check mode tests (above)"
 scripts/check-ci-guard || fail "CI no longer runs the full suite (above)"
