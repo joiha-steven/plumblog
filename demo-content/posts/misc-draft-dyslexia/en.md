@@ -34,6 +34,6 @@ We also added a setting that is not live yet, a "plain" reading mode that remove
 
 ## Not done yet
 
-We have not tested with the reader who wrote to us, and we want to before we call anything fixed. Ines plans to ask whether they would try two versions and say which one is better, with no thanks needed if they would rather not.
+We have not tested with the reader who wrote to us, and we want to before we call anything fixed. Leia plans to ask whether they would try two versions and say which one is better, with no thanks needed if they would rather not.
 
 Tired eyes are a related problem and a different one. The same steps help, plus one more, which is to avoid thin strokes at small sizes on a backlit screen, because they shimmer after an hour. We will come back to that one with some actual numbers.

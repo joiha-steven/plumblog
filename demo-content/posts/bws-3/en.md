@@ -1,7 +1,7 @@
 ---
 slug: fast-pages-on-a-free-plan
 title: Fast pages on a free plan
-excerpt: Tomasz measures the workshop site on cold and warm cache, does the arithmetic on the average, and finds out which three numbers he can actually control.
+excerpt: Lando measures the workshop site on cold and warm cache, does the arithmetic on the average, and finds out which three numbers he can actually control.
 tags: [software, performance]
 series: building-the-workshop-site
 series_position: 3
@@ -77,4 +77,4 @@ The mistake that cost me most was a small one. For a week the pages had a `Set-C
 
 The home page on a warm cache answers in 38 ms, on a cold cache in 410 ms, and the average over a fortnight was 68 ms. On a mobile connection the first content shows in about 0.6 seconds.
 
-I am sure there are sites at 20 ms and I am not trying to beat them. We have forty-one pages and a handful of readers a day, and Ines would like to know when the next one is coming. Search is next, and it has to work without a server, which I have strong feelings about.
+I am sure there are sites at 20 ms and I am not trying to beat them. We have forty-one pages and a handful of readers a day, and Leia would like to know when the next one is coming. Search is next, and it has to work without a server, which I have strong feelings about.

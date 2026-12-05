@@ -10,7 +10,7 @@ kind: post
 cover: bookshelf
 comments: true
 ---
-Bài này do một người bạn trong nhóm quen của xưởng viết bằng tiếng Việt. Chị làm kế toán ở Sài Gòn, gặp Ines trong một buổi học ở xưởng khi đi chơi xa, và giờ hai người hay gọi video để cùng may sổ. Chúng tôi để nguyên giọng của chị.
+Bài này do một người bạn trong nhóm quen của xưởng viết bằng tiếng Việt. Chị làm kế toán ở Sài Gòn, gặp Leia trong một buổi học ở xưởng khi đi chơi xa, và giờ hai người hay gọi video để cùng may sổ. Chúng tôi để nguyên giọng của chị.
 
 ## Giá sách nhỏ cạnh cửa sổ
 
@@ -18,13 +18,13 @@ Trên giá có mười một cuốn sổ, một cuốn nằm ngang vì không đ
 
 ![Giá sách nhỏ với mười một cuốn sổ, một cuốn nằm ngang](media:bookshelf "Giá sách của tôi. Cuốn nằm ngang là cuốn bìa nhựa xanh, vì gáy nó đã cong sang một bên.")
 
-Ines bảo cuốn nằm ngang không phải là hỏng. Nó chỉ là một cuốn sách đã quen một tư thế. Nghe câu đó tôi đỡ áy náy hẳn.
+Leia bảo cuốn nằm ngang không phải là hỏng. Nó chỉ là một cuốn sách đã quen một tư thế. Nghe câu đó tôi đỡ áy náy hẳn.
 
 ## Giấy ngả vàng không phải lúc nào cũng xấu
 
 Hồi mới vào nghề kế toán, tôi nghĩ giấy vàng là giấy hỏng. Giờ tôi nghĩ khác. Giấy làm từ bột gỗ có chứa lignin, và lignin bị oxy hóa theo thời gian nên giấy ngả vàng rồi giòn dần. Giấy làm từ bột bông hoặc bột gỗ đã tách lignin thì bền hơn nhiều. Trong mười một cuốn của tôi, ba cuốn ruột đã vàng đậm và mép giấy bắt đầu bở, chính là ba cuốn rẻ nhất.
 
-Điều làm tôi bất ngờ là mùi. Cuốn năm 2004 có mùi hơi ngọt, hơi như vani. Ines giải thích đó là các hợp chất bay ra khi giấy phân hủy chậm. Nghe thì buồn, nhưng tôi vẫn hay mở ra ngửi trước khi đọc.
+Điều làm tôi bất ngờ là mùi. Cuốn năm 2004 có mùi hơi ngọt, hơi như vani. Leia giải thích đó là các hợp chất bay ra khi giấy phân hủy chậm. Nghe thì buồn, nhưng tôi vẫn hay mở ra ngửi trước khi đọc.
 
 Từ đó tôi có mấy thói quen nhỏ:
 
@@ -35,15 +35,15 @@ Từ đó tôi có mấy thói quen nhỏ:
 
 ## Gáy sổ và chuyện một cuốn quen cong
 
-Có lần tôi giơ cuốn sổ bìa xanh trước camera, định nhờ Ines chỉ cách ép phẳng cho nó thẳng lại. Chị xem từng tay giấy qua màn hình, rồi hỏi tôi một câu mà tôi nhớ mãi: cuốn này hay mở ở trang nào? Tôi trả lời là trang giữa, nơi tôi hay viết nhật ký. Chị chỉ cho tôi thấy gáy đã mòn đúng chỗ đó.
+Có lần tôi giơ cuốn sổ bìa xanh trước camera, định nhờ Leia chỉ cách ép phẳng cho nó thẳng lại. Chị xem từng tay giấy qua màn hình, rồi hỏi tôi một câu mà tôi nhớ mãi: cuốn này hay mở ở trang nào? Tôi trả lời là trang giữa, nơi tôi hay viết nhật ký. Chị chỉ cho tôi thấy gáy đã mòn đúng chỗ đó.
 
 Giấy có chiều thớ. Sợi giấy xếp theo một hướng, và giấy gập theo hướng song song với thớ thì mượt, gập ngang thớ thì dễ nứt và cứng tay. Sổ tay tốt có thớ chạy dọc theo gáy. Cuốn bìa xanh của tôi thì không, ruột in thớ ngang, nên nó chống lại việc mở phẳng và cong dần sang một phía qua nhiều năm.
 
-Ép phẳng bằng sức nặng chỉ làm gáy căng thêm và có thể làm bung chỉ. Ines nói cách tốt nhất là để yên, hoặc làm một cái bìa rời bọc ngoài. Tôi chọn cách thứ hai. Cái bìa vải may mất một buổi chiều và một cuộn chỉ bông.
+Ép phẳng bằng sức nặng chỉ làm gáy căng thêm và có thể làm bung chỉ. Leia nói cách tốt nhất là để yên, hoặc làm một cái bìa rời bọc ngoài. Tôi chọn cách thứ hai. Cái bìa vải may mất một buổi chiều và một cuộn chỉ bông.
 
 > Sổ tay không phải đồ vật để giữ nguyên như lúc mới mua. Nó để cho người ta dùng, và dấu vết của việc dùng là một phần của nó.
 >
-> Ines, nói trong lúc xem cuốn sổ bìa xanh qua camera
+> Leia, nói trong lúc xem cuốn sổ bìa xanh qua camera
 
 ## Cách tôi ghi và cất
 
@@ -57,6 +57,6 @@ Có một cuốn tôi mất cả năm mới dám mở lại. Đó là sổ ghi n
 
 ## Việc tôi định làm tiếp
 
-Tôi đang tập may lại gáy cuốn năm 2004. Mấy cuốn sổ dán keo kiểu văn phòng phẩm thường bung từng trang một sau hai mươi năm, và cuốn của tôi đã rụng ba trang. Ines dạy tôi mũi may đơn giản nhất, may các tay giấy vào nhau bằng chỉ lanh, rồi dán một lớp keo mỏng lên gáy. Tôi hỏng lần đầu vì đục lỗ lệch, trang nọ chồng lên trang kia. Lần thứ hai thì ổn, trừ một chỗ chỉ hơi lỏng mà tôi quyết định để nguyên.
+Tôi đang tập may lại gáy cuốn năm 2004. Mấy cuốn sổ dán keo kiểu văn phòng phẩm thường bung từng trang một sau hai mươi năm, và cuốn của tôi đã rụng ba trang. Leia dạy tôi mũi may đơn giản nhất, may các tay giấy vào nhau bằng chỉ lanh, rồi dán một lớp keo mỏng lên gáy. Tôi hỏng lần đầu vì đục lỗ lệch, trang nọ chồng lên trang kia. Lần thứ hai thì ổn, trừ một chỗ chỉ hơi lỏng mà tôi quyết định để nguyên.
 
 Giờ cuốn bìa xanh nằm ngang trên giá, đã thêm sợi chỉ lanh vàng nhạt chạy dọc gáy. Mỗi lần nhìn thấy, tôi nhớ đến tám nghìn đồng ngày ấy.

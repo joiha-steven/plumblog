@@ -11,7 +11,7 @@ comments: true
 ---
 ## A bike that was not mine
 
-In April a neighbour left a steel touring bike in our hallway with a note that said "does not shift, sorry." It was a 1990s frame with a 7-speed rear wheel and the kind of cables that have been replaced by someone who loved it but did not own a cable cutter. I told Ines I would have it fixed by the weekend. That was fourteen weeks ago, and I am still not entirely sure it is finished.
+In April a neighbour left a steel touring bike in our hallway with a note that said "does not shift, sorry." It was a 1990s frame with a 7-speed rear wheel and the kind of cables that have been replaced by someone who loved it but did not own a cable cutter. I told Leia I would have it fixed by the weekend. That was fourteen weeks ago, and I am still not entirely sure it is finished.
 
 I want to write about what happened in between, because it changed how I think about reading. I know that is an odd claim from a person who fixes bikes badly. Bear with me.
 
@@ -31,11 +31,11 @@ Once I started looking I could not stop. The teeth on the middle rear sprocket w
 
 > Every worn object is a diary kept by accident.
 
-I wrote that on a bit of cardboard and then felt silly and put it under the toolbox, where it still is. But I mean it. Ines does the same thing with a book that comes in for repair. She opens it and the book falls open to the page it was read the most, and the spine says where hands held it.[^1] She does not need to be told what the owner liked.
+I wrote that on a bit of cardboard and then felt silly and put it under the toolbox, where it still is. But I mean it. Leia does the same thing with a book that comes in for repair. She opens it and the book falls open to the page it was read the most, and the spine says where hands held it.[^1] She does not need to be told what the owner liked.
 
 ## The slow part
 
-The part nobody tells you about repair is how little of it is repair. The chain took twenty minutes. The rest was cleaning, in the unglamorous sense of removing eleven years of grit with a toothbrush and a tin of degreaser. I did it at the kitchen table, which Ines has now banned for a month.
+The part nobody tells you about repair is how little of it is repair. The chain took twenty minutes. The rest was cleaning, in the unglamorous sense of removing eleven years of grit with a toothbrush and a tin of degreaser. I did it at the kitchen table, which Leia has now banned for a month.
 
 Cleaning is also a kind of reading, it turns out. You find the cracked cable housing, the bolt that someone cross-threaded, the sticker that says the bike was bought at a shop that closed in 2004. You read it by touching it, which is how a bookbinder reads most things anyway.
 
@@ -47,5 +47,5 @@ Yes, by the way. A new cable, a clean derailleur hanger and a chain that measure
 
 I returned it on a Saturday. The neighbour looked at the bike and then at me and asked what had been wrong with it. I said everything, a little at a time, and that I had kept the old chain in case they wanted to see the shark fins.
 
-[^1]: The spine of a well-read paperback develops a lean, a slight diagonal where the pages were pushed open with the same thumb. Ines says she can tell a left-hander from a right-hander by it.
+[^1]: The spine of a well-read paperback develops a lean, a slight diagonal where the pages were pushed open with the same thumb. Leia says she can tell a left-hander from a right-hander by it.
 [^2]: A 7-speed freewheel is not a part you find in every shop now, and I paid more for the cassette than for everything else on the bike combined. I did not tell the neighbour that.

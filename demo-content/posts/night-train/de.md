@@ -1,7 +1,7 @@
 ---
 slug: notizen-aus-einem-nachtzug
 title: Notizen aus einem Nachtzug
-excerpt: Ines ist mit dem Schlafwagen in den Norden gefahren, um eine Rolle Buchleinen abzuholen, und hat stundenweise aufgeschrieben, was das Fenster ihr gezeigt hat.
+excerpt: Leia ist mit dem Schlafwagen in den Norden gefahren, um eine Rolle Buchleinen abzuholen, und hat stundenweise aufgeschrieben, was das Fenster ihr gezeigt hat.
 tags: [travel, essay]
 status: published
 published_at: 2025-09-30T07:00:00Z
@@ -10,7 +10,7 @@ kind: post
 cover: night-train-window
 comments: true
 ---
-Hier schreibt Ines. Tomasz meint, ein Text über eine Zugfahrt gehöre in ein Tagebuch und nicht in den Werkstattblog. Vermutlich hat er recht. Aber die Reise war dienstlich, die Notizen stehen im Werkstattheft, und abgetippt habe ich sie auch schon. Also.
+Hier schreibt Leia. Lando meint, ein Text über eine Zugfahrt gehöre in ein Tagebuch und nicht in den Werkstattblog. Vermutlich hat er recht. Aber die Reise war dienstlich, die Notizen stehen im Werkstattheft, und abgetippt habe ich sie auch schon. Also.
 
 Der Anlass war auf dem Papier ziemlich unspektakulär. Eine kleine Weberei im Norden hatte Buchleinen mit 120 g/m² in einem Graugrün, das wir seit zwei Jahren nur in Rollen zu 50 Metern bekommen. Der Inhaber war bereit, uns 12 Meter abzuschneiden, wenn jemand sie persönlich holt. Mit dem Flugzeug wäre das ein Nachmittag gewesen. Ich habe den Schlafwagen genommen, vor allem weil ich wissen wollte, wie lang eine Nacht ist, wenn man nicht im eigenen Bett liegt.
 
@@ -58,7 +58,7 @@ Das erste Grau. Es stieg in zwei dünnen Bändern hinter den Hügeln auf, und ==
 
 Die Hügel vor meinem Fenster lagen in drei Schichten, jede heller als die davor. Jetzt verstehe ich, warum die Illustration oben die erleuchteten Häuser klein und tief gesetzt hat: Aus einem fahrenden Zug ist ein Haus ein Schimmer, der zwei Sekunden dauert und danach der Vergangenheit gehört.[^1]
 
-[^1]: Tomasz wirft ein, der Zug sei etwa 140 km/h gefahren. Ein Haus, das zwei Sekunden lang sichtbar bleibt, wäre dann im Blickfeld gut 70 Meter breit. Ich habe ihm gesagt, genau solche Bemerkungen gehören in ein Tagebuch.
+[^1]: Lando wirft ein, der Zug sei etwa 140 km/h gefahren. Ein Haus, das zwei Sekunden lang sichtbar bleibt, wäre dann im Blickfeld gut 70 Meter breit. Ich habe ihm gesagt, genau solche Bemerkungen gehören in ein Tagebuch.
 
 ## 07:10
 
@@ -74,6 +74,6 @@ Zurück ging es am Tag, in einem gewöhnlichen Zug mit Sitzen, und darüber verl
 
 Mitgebracht habe ich von der Nacht nicht den Stoff, sondern das Heft. Elf Seiten stehen jetzt darin, in der hässlichen Handschrift, die nur entsteht, wenn ein Stift sich auf etwas Bewegtem bewegt. Ich lese sie am Schreibtisch noch einmal durch. Als Text sind sie nichts wert. Als Aufzeichnung darüber, wie eine Nacht vergeht, Minute für Minute, sind sie besser als jedes Foto, das ich hätte machen können, denn ich habe nicht versucht, sie gut zu machen.
 
-Tomasz hat gefragt, wohin die nächste Reise geht. Ich habe gesagt: Donnerstag, zum Schreibwarenladen an der Ecke, zu Fuß, mit Einkaufszettel. Er fand, das klinge eher nach uns.
+Lando hat gefragt, wohin die nächste Reise geht. Ich habe gesagt: Donnerstag, zum Schreibwarenladen an der Ecke, zu Fuß, mit Einkaufszettel. Er fand, das klinge eher nach uns.
 
 Das Tuch liegt jetzt im Regal am Fenster, noch im Packpapier, mit der Schnur, die ich nicht durchgeschnitten habe. Morgen mache ich sie auf.

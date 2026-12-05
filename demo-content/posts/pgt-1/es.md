@@ -15,7 +15,7 @@ comments: true
 
 Todo libro cosido que tengas en casa está hecho de cuadernillos. Un cuadernillo es una o varias hojas dobladas por la mitad y metidas unas dentro de otras, de modo que el doblez queda en el lomo y las páginas se abren como un folleto pequeño. Apila una docena, cóselos por los dobleces y tendrás lo que en encuadernación se llama el cuerpo del libro. La cubierta viene después y importa menos de lo que la gente cree.
 
-Toma cuatro hojas A4 y dobla cada una por la mitad. Ya tienes un cuadernillo de cuatro hojas dobladas: ocho folios y dieciséis páginas, cada una del tamaño A5. Es un tamaño estupendo para una libreta y fue el del primer libro que hizo Ines, en una habitación alquilada encima de una panadería, con un cuchillo de mesa en lugar de plegadera.
+Toma cuatro hojas A4 y dobla cada una por la mitad. Ya tienes un cuadernillo de cuatro hojas dobladas: ocho folios y dieciséis páginas, cada una del tamaño A5. Es un tamaño estupendo para una libreta y fue el del primer libro que hizo Leia, en una habitación alquilada encima de una panadería, con un cuchillo de mesa en lugar de plegadera.
 
 Ese libro salió mal. El cuchillo no fue la causa principal. La causa principal fue el papel, y de eso hablamos en la segunda mitad. Primero, el doblado.
 
@@ -48,7 +48,7 @@ La fibra se encuentra sin herramientas. Sujeta una hoja por los dos bordes corto
 
 ![Dibujo de cerca de fibras de papel con una flecha que indica la dirección de la fibra a lo largo del borde largo de la hoja](media:paper-grain "La fibra del papel. La flecha marca la dirección en la que se acuestan la mayoría de las fibras. El doblez va paralelo a ella.")
 
-La mayoría del papel A4 que hemos comprado tiene la fibra a lo largo del borde largo, de modo que doblarlo por la mitad, borde corto contra borde corto, va contra la fibra. Lo descubrimos por el camino caro. Nuestros primeros cuarenta libros tenían pliegues agrietados, bloques ondulados y una ligera inclinación lateral que Tomasz calificó de "arquitectónica". Comprueba una hoja de tu propio paquete, porque cambia según el proveedor. Si la fibra corre por el borde largo, acepta el compromiso en un libro de prácticas o compra papel de "fibra corta", una etiqueta normal en papel de dibujo y casi nunca impresa en el envoltorio de un paquete de folios.
+La mayoría del papel A4 que hemos comprado tiene la fibra a lo largo del borde largo, de modo que doblarlo por la mitad, borde corto contra borde corto, va contra la fibra. Lo descubrimos por el camino caro. Nuestros primeros cuarenta libros tenían pliegues agrietados, bloques ondulados y una ligera inclinación lateral que Lando calificó de "arquitectónica". Comprueba una hoja de tu propio paquete, porque cambia según el proveedor. Si la fibra corre por el borde largo, acepta el compromiso en un libro de prácticas o compra papel de "fibra corta", una etiqueta normal en papel de dibujo y casi nunca impresa en el envoltorio de un paquete de folios.
 
 ## Los errores que más papel nos costaron
 
@@ -60,7 +60,7 @@ El segundo fue marcar todo el montón de una vez. Una plegadera que presiona cua
 
 El tercero fue la impaciencia. Un cuadernillo debe reposar una hora bajo una tabla plana y un par de libros antes de coserlo. Nos saltamos este paso casi un año. Cuando dejamos de saltarlo, los cuerpos dejaron de abrirse en abanico como una mano de cartas.
 
-El cuarto fue doblar en la mesa de la cocina con una taza de té al alcance. Un cuadernillo tiene un cerco marrón en la página 7 y sigue en el montón porque Tomasz dice que le da procedencia.
+El cuarto fue doblar en la mesa de la cocina con una taza de té al alcance. Un cuadernillo tiene un cerco marrón en la página 7 y sigue en el montón porque Lando dice que le da procedencia.
 
 ## Marcar las estaciones de cosido
 
@@ -72,4 +72,4 @@ Haz la primera plantilla en una tira de cartulina, marca las estaciones una sola
 
 Dobla un cuadernillo. No cosas nada todavía. Míralo, flexiónalo, ábrelo por el centro. Luego toma una hoja más, dóblala contra la fibra a propósito, encájala en un cuadernillo de repuesto y compara los dos. Es un experimento de quince minutos y enseña más que cualquier diagrama.
 
-Ines todavía guarda el primer cuadernillo que dobló, con su pliegue agrietado, en un cajón junto a la plegadera que reemplazó al cuchillo. El cuchillo volvió a la cocina, donde se usa para la mantequilla.
+Leia todavía guarda el primer cuadernillo que dobló, con su pliegue agrietado, en un cajón junto a la plegadera que reemplazó al cuchillo. El cuchillo volvió a la cocina, donde se usa para la mantequilla.
