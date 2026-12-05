@@ -1,7 +1,7 @@
 //! Outgoing webhooks on the Worker: `WebCrypto`, `fetch`, the `WEBHOOK_KEY` secret, and the
 //! jobs that queue and send deliveries (logic in `plumblog_webhook`).
 
-mod crypto;
+pub(crate) mod crypto;
 mod http;
 #[cfg(feature = "contract-tests")]
 pub mod test_routes;

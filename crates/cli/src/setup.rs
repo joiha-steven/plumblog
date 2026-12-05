@@ -10,7 +10,9 @@ use crate::state::{self, D1State, FailedMigration, R2State, SiteState, StateErro
 use crate::text::{Code, Text};
 use crate::{excerpt_auto, listing, tag_keys, taxon_counts};
 use plumblog_i18n::{Key, key};
-use plumblog_store::{ORIGIN_KEY, SITE_ID_KEY, SITE_LANG_KEY, TURNSTILE_SITE_KEY};
+use plumblog_store::{
+    LIMIT_KEY_EPOCH_KEY, ORIGIN_KEY, SITE_ID_KEY, SITE_LANG_KEY, TURNSTILE_SITE_KEY,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -30,6 +32,11 @@ const SITE_ID_BYTES: usize = 16;
 /// `WEBHOOK_KEY`: base64 of this many random bytes (`plumblog_webhook::KEY_LEN`).
 const WEBHOOK_KEY_BYTES: usize = 32;
 pub const WEBHOOK_KEY: &str = "WEBHOOK_KEY";
+/// `LIMIT_KEY`: 64 hex characters (32 random bytes), the master of the limiter keys the Worker
+/// derives (`crates/worker/src/limit_key.rs`). Not in D1, so the limiter rows name no address.
+pub const LIMIT_KEY: &str = "LIMIT_KEY";
+/// How long after a rotation the Worker still reads the previous epoch (`CARRY_MS` there).
+const LIMIT_KEY_CARRY_MS: i64 = 20 * 60 * 1000;
 pub const TURNSTILE_SECRET: &str = "TURNSTILE_SECRET";
 /// Cloudflare's "script not found" (wrangler: `WORKER_NOT_FOUND_ERR_CODE`).
 const SCRIPT_NOT_FOUND: i64 = 10007;
@@ -79,6 +86,8 @@ pub struct Options {
     pub change_origin: bool,
     /// Forgets a recorded failed migration (after restoring by hand) so migrations run again.
     pub clear_failed_migration: bool,
+    /// Moves the limiter keys to the next epoch (see [`rotate_limit_key`]).
+    pub rotate_limit_key: bool,
 }
 
 /// Everything a run needs besides the API.
@@ -188,6 +197,19 @@ pub fn new_webhook_key() -> Result<String, getrandom::Error> {
     let mut b = [0u8; WEBHOOK_KEY_BYTES];
     getrandom::getrandom(&mut b)?;
     Ok(base64_std(&b))
+}
+
+/// A new `LIMIT_KEY` value: 64 lowercase hex characters.
+///
+/// # Errors
+/// The OS random source failed.
+pub fn new_limit_key() -> Result<String, getrandom::Error> {
+    let mut b = [0u8; 32];
+    getrandom::getrandom(&mut b)?;
+    Ok(b.iter().fold(String::with_capacity(64), |mut s, x| {
+        let _ = write!(s, "{x:02x}");
+        s
+    }))
 }
 
 /// A new setup code: 20 letters and digits in groups of 5 (100 random bits).
@@ -533,6 +555,16 @@ pub fn run(
         secret_line(&mut run, WEBHOOK_KEY, true);
     }
 
+    // 6b. LIMIT_KEY: created once; a site set up before gets it from the next `blog setup`
+    // (until then the Worker derives the same kind of key from WEBHOOK_KEY).
+    if secrets.iter().any(|s| s == LIMIT_KEY) {
+        secret_line(&mut run, LIMIT_KEY, false);
+    } else {
+        let value = run.random(new_limit_key())?;
+        put_secret(&mut run, &name, LIMIT_KEY, &value)?;
+        secret_line(&mut run, LIMIT_KEY, true);
+    }
+
     // 7. Turnstile.
     if opts.turnstile == Turnstile::On {
         turnstile(&mut run, &name, &host, &secrets)?;
@@ -547,6 +579,9 @@ pub fn run(
 
     // 9. Settings, then 10. the setup code.
     write_settings(&mut run, &database, &origin)?;
+    if opts.rotate_limit_key {
+        rotate_limit_key(&mut run, &database)?;
+    }
     setup_code(&mut run, &database, &origin)?;
 
     // 11.
@@ -1415,6 +1450,36 @@ fn write_settings(run: &mut Run, db: &Database, origin: &str) -> Result<(), Fail
         )
     };
     run.line(key!("cli.setup.settings"), &[("status", s)]);
+    Ok(())
+}
+
+/// `--rotate-limit-key`: the limiter keys move to the next epoch (the `limit_key_epoch` setting
+/// goes up by one). The Worker derives each epoch's key from `LIMIT_KEY`, and for 20 minutes
+/// after the bump it also reads the previous one and moves every limiter row it touches to the
+/// new key, so live counts survive and a locked address is not freed. A second rotation inside
+/// those 20 minutes drops the counts of the epoch before last: it is said, not refused.
+fn rotate_limit_key(run: &mut Run, db: &Database) -> Result<(), Failure> {
+    let now = run.cx.now_ms;
+    let stored = d1::settings(db, &[LIMIT_KEY_EPOCH_KEY]).map_err(|e| run.api(&e))?;
+    let (epoch, at) = stored
+        .first()
+        .and_then(|(_, v)| serde_json::from_str::<Value>(v).ok())
+        .map_or((0, 0), |v| {
+            (
+                v["epoch"].as_u64().unwrap_or(0),
+                v["at"].as_i64().unwrap_or(0),
+            )
+        });
+    if epoch > 0 && now - at < LIMIT_KEY_CARRY_MS {
+        run.line(key!("cli.setup.limit_key_rotated_soon"), &[]);
+    }
+    let next = epoch + 1;
+    let value = json!({"epoch": next, "at": now}).to_string();
+    d1::put_setting(db, LIMIT_KEY_EPOCH_KEY, &value, now).map_err(|e| run.api(&e))?;
+    run.line(
+        key!("cli.setup.limit_key_rotated"),
+        &[("epoch", next.to_string())],
+    );
     Ok(())
 }
 

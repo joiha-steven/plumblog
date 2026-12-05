@@ -166,6 +166,7 @@ fn fresh_setup_creates_everything_with_the_expected_requests() {
             "PUT /accounts/acc1/workers/scripts/plumblog",
             "POST /accounts/acc1/workers/scripts/plumblog/subdomain",
             "PUT /accounts/acc1/workers/scripts/plumblog/secrets",
+            "PUT /accounts/acc1/workers/scripts/plumblog/secrets",
             "POST /accounts/acc1/challenges/widgets",
             "PUT /accounts/acc1/workers/scripts/plumblog/secrets",
         ]
@@ -227,6 +228,7 @@ fn fresh_setup_creates_everything_with_the_expected_requests() {
         "R2 bucket plumblog-media: created",
         "Worker plumblog: created",
         "Worker secret WEBHOOK_KEY: set",
+        "Worker secret LIMIT_KEY: set",
         "Turnstile widget plumblog-plumblog: created",
         "blog deploy",
     ] {
@@ -289,6 +291,16 @@ fn fresh_setup_writes_what_the_worker_reads_and_keeps_secrets_out_of_files() {
         plumblog_webhook::SealKey::parse(Some(&key)).is_ok(),
         "{key}"
     );
+    // LIMIT_KEY: 64 hex characters, the master of the limiter keys; never the same as WEBHOOK_KEY.
+    let limit = secret(&fake, "LIMIT_KEY").unwrap();
+    assert!(
+        limit.len() == 64
+            && limit
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        "{limit}"
+    );
+    assert_ne!(limit, key);
     let tsecret = fake.state().widgets[0].secret.clone();
     assert_eq!(secret(&fake, "TURNSTILE_SECRET").unwrap(), tsecret);
     assert!(fake.state().scripts["plumblog"].workers_dev);
@@ -324,6 +336,7 @@ fn rerun_is_a_noop_and_users_get_no_code() {
     ok(&run(&fake, &dir, &Options::default()));
     add_owner(&fake);
     let key = secret(&fake, "WEBHOOK_KEY");
+    let limit = secret(&fake, "LIMIT_KEY");
     let hash = setting(&fake, "setup_code_hash");
     let state_before = std::fs::read_to_string(state::path(&dir.0)).unwrap();
     let n = fake.requests().len();
@@ -333,6 +346,11 @@ fn rerun_is_a_noop_and_users_get_no_code() {
     let again = &fake.requests()[n..];
     assert_eq!(changes(again), Vec::<String>::new());
     assert_eq!(secret(&fake, "WEBHOOK_KEY"), key);
+    assert_eq!(
+        secret(&fake, "LIMIT_KEY"),
+        limit,
+        "never rotated by a rerun"
+    );
     assert_eq!(setting(&fake, "setup_code_hash"), hash);
     assert!(code_in(&r.out).is_none(), "{}", r.out);
     assert!(
@@ -345,6 +363,7 @@ fn rerun_is_a_noop_and_users_get_no_code() {
         "D1 database plumblog: already there",
         "Worker plumblog: already there",
         "Worker secret WEBHOOK_KEY: already set",
+        "Worker secret LIMIT_KEY: already set",
         "Worker secret TURNSTILE_SECRET: already set",
         "Site settings: unchanged",
         "up to date",
@@ -1378,4 +1397,62 @@ fn a_rerun_on_a_site_with_users_does_not_set_the_site_language() {
         &Text::new("vi"),
     ));
     assert_eq!(setting(&fake, "site_lang"), None);
+}
+
+#[test]
+fn a_site_set_up_before_gets_its_limit_key_from_the_next_setup() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    ok(&run(&fake, &dir, &Options::default()));
+    // As a site set up before LIMIT_KEY existed.
+    fake.state()
+        .scripts
+        .get_mut("plumblog")
+        .unwrap()
+        .secrets
+        .remove("LIMIT_KEY");
+    let key = secret(&fake, "WEBHOOK_KEY");
+    let r = run(&fake, &dir, &Options::default());
+    ok(&r);
+    assert!(r.out.contains("Worker secret LIMIT_KEY: set"), "{}", r.out);
+    assert_eq!(secret(&fake, "LIMIT_KEY").unwrap().len(), 64);
+    assert_eq!(
+        secret(&fake, "WEBHOOK_KEY"),
+        key,
+        "WEBHOOK_KEY is untouched"
+    );
+}
+
+#[test]
+fn rotating_the_limit_key_moves_the_epoch_and_never_touches_the_secret() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    ok(&run(&fake, &dir, &Options::default()));
+    let limit = secret(&fake, "LIMIT_KEY");
+    assert_eq!(setting(&fake, "limit_key_epoch"), None, "epoch 0 is absent");
+    let rotate = Options {
+        rotate_limit_key: true,
+        ..Options::default()
+    };
+    let r = run(&fake, &dir, &rotate);
+    ok(&r);
+    assert!(r.out.contains("now epoch 1"), "{}", r.out);
+    let epoch: Value = serde_json::from_str(&setting(&fake, "limit_key_epoch").unwrap()).unwrap();
+    assert_eq!(
+        (epoch["epoch"].as_u64(), epoch["at"].as_i64()),
+        (Some(1), Some(NOW))
+    );
+    // Again within 20 minutes: epoch 2, and it says what that costs.
+    let r = run(&fake, &dir, &rotate);
+    ok(&r);
+    assert!(
+        r.out.contains("now epoch 2") && r.out.contains("Rotated again"),
+        "{}",
+        r.out
+    );
+    assert_eq!(
+        secret(&fake, "LIMIT_KEY"),
+        limit,
+        "the secret is never rotated here"
+    );
 }
