@@ -7,7 +7,7 @@ import type { Api, ApiError, Result } from "./api/client";
 import type { PostKind, PostListQuery, PostPage, PostStatus, PostSummary } from "./api/model.gen";
 import { h } from "./dom";
 import { icon } from "./icons";
-import { type DraftEntry, listDrafts } from "./editor/drafts";
+import type { DraftEntry } from "./editor/drafts";
 import { lang, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
@@ -359,6 +359,9 @@ export interface PostsOptions {
 /** How long a drawn posts list waits for the kept-drafts read; a local read takes tens of ms, this only guards a stuck store. */
 const LOCAL_WAIT_MS = 1000;
 
+/** The drafts module is the editor's: fetched here, beside the list's data, not shipped in the shell. */
+const readKeptDrafts = (user: number): Promise<DraftEntry[]> => import("./editor/drafts").then((m) => m.listDrafts(user));
+
 /** Posts, with the status filter and the strip of drafts kept on this device. */
 export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const root = h("div");
@@ -366,7 +369,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   // place of the loading rows, so nothing on screen is pushed. Only a read slower than the list's data
   // plus LOCAL_WAIT_MS (counted from the data, so a slow network cannot use it up) fills it late.
   const strip = h("section", { class: "device" });
-  const read = deviceStrip(o.user, o.drafts ?? listDrafts);
+  const read = deviceStrip(o.user, o.drafts ?? readKeptDrafts);
   // Too late for the first rows: drawn when it comes.
   let late = false;
   void read.then((kids) => late && strip.replaceChildren(...kids));

@@ -7,7 +7,6 @@
 
 import { type Api, type ApiError, type Me, type Result, fail } from "../api/client";
 import { getOnce } from "../early";
-import { clearDrafts } from "../editor/drafts";
 import { ITERATIONS, stretch } from "./stretch";
 import { assertion, attestation, createOptions, getOptions, supported } from "./webauthn";
 
@@ -178,7 +177,7 @@ export function redeemReset(api: Api, f: { code: string; login: string; password
 export function signOut(api: Api, user: number): Promise<Result<void>> {
   return guard("sign-out", async () => {
     const r = await api.call<void>("POST", "/api/auth/logout");
-    if (r.ok) await clearDrafts(user);
+    if (r.ok) await import("../editor/drafts").then((m) => m.clearDrafts(user));
     return r;
   });
 }

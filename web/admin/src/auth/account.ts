@@ -6,7 +6,6 @@
 
 import type { Api, Me } from "../api/client";
 import { h } from "../dom";
-import { countDrafts } from "../editor/drafts";
 import { t } from "../i18n";
 import { icon } from "../icons";
 import { closePop, empty, failed, loadingRows, openPop, toast } from "../ui";
@@ -35,7 +34,7 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
     return false;
   };
   void (async () => {
-    const n = await countDrafts(o.me.id);
+    const n = await import("../editor/drafts").then((m) => m.countDrafts(o.me.id));
     if (n === 0) {
       await finish();
       return;

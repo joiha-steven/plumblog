@@ -45,7 +45,10 @@ cd "$(dirname "$0")/.."
 # 25493 -> 25621 by the language UI (#346): +128 over main (25490), two lines in lists.ts: the one that loads the list's
 # chips after the rows (chunk and text; a load failure is logged), and the refused-address branch of Restore in the trash
 # (same chunk, on failure; falls back to the generic line). The panel, the chips and their text are lazy. #342 wins this back.
-SHELL_JS_BUDGET=25621
+# 25621 -> 23643 by the shell diet (#342): shell 23623 against 25618 on main (-1995), +20 for CI. The editor's draft store
+# (editor/drafts.ts, 5.7 KB raw) was in the shell through three static imports (the posts list's device strip, sign-out's
+# draft count and clear); all three now import() it, so it loads beside the list's data and only on sign-out.
+SHELL_JS_BUDGET=23643
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -278,7 +281,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 181671 -> 182541 by the language UI (#346, decision 2026-12-05-admin-language-and-translations-ui): measured 182538
 # against main 181668 (+870: shell +128, css +507, editor +235). The panel's Language and Translations sections, the shared
 # helpers and their text are a chunk and a text area loaded when the panel first opens, so they are not in this total.
-EDITOR_LOAD_BUDGET=182541
+# 182541 -> 182565 by the shell diet (#342): measured 182562 against 182538 on main (+24: one more chunk's wrapper), +3 for CI.
+EDITOR_LOAD_BUDGET=182565
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
