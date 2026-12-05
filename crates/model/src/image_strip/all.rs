@@ -363,14 +363,30 @@ const IMAGE_KINDS: &[&[u8; 4]] = &[b"av01", b"grid", b"iovl", b"iden", b"tmap"];
 
 const PROPS_CUT: &str = "avif: the item properties are cut off";
 
-/// Flag in `used` (one per property, by 1-based index into `ipco`) every property an `ipma`
-/// box associates with an item. The walk reads each byte of the box once and is charged to
-/// the walk budget; an index with no property is ignored.
-fn associated(
+/// Property types needed to decode and display an image: size, bit depth, codec configuration,
+/// colour (ICC allowed, as for the other formats), rotation, mirror, crop, pixel aspect, HDR
+/// light levels and mastering display, auxiliary type (alpha, gain map), AV1 layer selection.
+const PROP_KEEP: &[&[u8; 4]] = &[
+    b"ispe", b"pixi", b"av1C", b"colr", b"irot", b"imir", b"clap", b"pasp", b"clli", b"mdcv",
+    b"auxC", b"a1lx", b"a1op", b"lsel",
+];
+
+/// One association of an `ipma` box: where its index field is, its width (1 or 2 bytes),
+/// whether it is essential, and the property index (1-based into `ipco`, 0 for none).
+struct Association {
+    at: usize,
+    width: usize,
+    essential: bool,
+    index: usize,
+}
+
+/// Call `f` for every association of an `ipma` box. Each byte of the box is read once and the
+/// walk is charged to the walk budget.
+fn associations(
     b: &[u8],
     ipma: Boxy,
-    used: &mut [bool],
     work: &mut Budget,
+    visit: &mut dyn FnMut(Association) -> Result<(), Unreadable>,
 ) -> Result<(), Unreadable> {
     let cut = Unreadable(PROPS_CUT);
     work.scanned(ipma.2 - ipma.1)
@@ -378,7 +394,11 @@ fn associated(
     // Reads stop at the box's end.
     let b = &b[..ipma.2];
     let ver = *b.get(ipma.1).ok_or(cut)?;
-    let wide = be(b, ipma.1 + 1, 3).ok_or(cut)? & 1 == 1;
+    let width = if be(b, ipma.1 + 1, 3).ok_or(cut)? & 1 == 1 {
+        2
+    } else {
+        1
+    };
     let n = be(b, ipma.1 + 4, 4).ok_or(cut)?;
     if n > ITEMS {
         return Err(Unreadable("avif: too many item property entries"));
@@ -389,25 +409,24 @@ fn associated(
         let k = *b.get(at).ok_or(cut)?;
         at += 1;
         for _ in 0..k {
-            let index = if wide {
-                at += 2;
-                be(b, at - 2, 2).ok_or(cut)? & 0x7FFF
-            } else {
-                at += 1;
-                be(b, at - 1, 1).ok_or(cut)? & 0x7F
-            };
-            if let Some(u) = used.get_mut(index) {
-                *u = true;
-            }
+            let value = be(b, at, width).ok_or(cut)?;
+            let top = if width == 2 { 0x8000 } else { 0x80 };
+            visit(Association {
+                at,
+                width,
+                essential: value & top != 0,
+                index: value & (top - 1),
+            })?;
+            at += width;
         }
     }
     Ok(())
 }
 
-/// `iprp`: `ipco` and `ipma` stay, anything else becomes `free`. A property no item uses
-/// becomes a zeroed `free` of its length whatever its type (indexes do not move); a used one
-/// stays (colour, rotation, mirror, crop, size, codec configuration), unless it is `udta` or
-/// `uuid`, which no valid file associates: refused.
+/// `iprp`: `ipco` and `ipma` stay, anything else becomes `free`. A property becomes a zeroed
+/// `free` of its length (indexes do not move) unless an item uses it and its type is in
+/// [`PROP_KEEP`]. Associations to a dropped property get index 0 (no property), keeping their
+/// size; one marked essential means the image cannot be drawn without it: refused.
 fn properties(b: &[u8], out: &mut [u8], iprp: Boxy, work: &mut Budget) -> Result<(), Unreadable> {
     let kids = boxes(b, iprp.1, iprp.2)?;
     free_others(out, &kids, iprp.1, &[b"ipco", b"ipma"], work);
@@ -418,17 +437,40 @@ fn properties(b: &[u8], out: &mut [u8], iprp: Boxy, work: &mut Budget) -> Result
         _ => return Err(Unreadable("avif: more than one property container")),
     };
     let props = boxes(b, ipco.1, ipco.2)?;
+    let ipmas: Vec<Boxy> = kids.iter().copied().filter(|k| &k.0 == b"ipma").collect();
     let mut used = vec![false; props.len() + 1];
-    for ipma in kids.iter().filter(|k| &k.0 == b"ipma") {
-        associated(b, *ipma, &mut used, work)?;
+    for &ipma in &ipmas {
+        associations(b, ipma, work, &mut |a| {
+            if let Some(u) = used.get_mut(a.index) {
+                *u = true;
+            }
+            Ok(())
+        })?;
     }
+    // Index 0 is no property; every other one is dropped unless used and needed to draw.
+    let mut dropped = vec![false; props.len() + 1];
     for ((n, p), start) in props.iter().enumerate().zip(starts(ipco.1, &props)) {
-        if !used[n + 1] {
+        if !used[n + 1] || !PROP_KEEP.contains(&&p.0) {
             to_free(out, start, *p, work);
-        } else if matches!(&p.0, b"udta" | b"uuid") {
-            return Err(Unreadable("avif: an item uses a user-data property"));
+            dropped[n + 1] = true;
         }
     }
+    let mut changed = false;
+    for &ipma in &ipmas {
+        associations(b, ipma, work, &mut |a| {
+            if !dropped.get(a.index).copied().unwrap_or(false) {
+                return Ok(());
+            }
+            if a.essential {
+                return Err(Unreadable(
+                    "avif: an image needs a property that is dropped",
+                ));
+            }
+            changed |= blank(&mut out[a.at..a.at + a.width], 0);
+            Ok(())
+        })?;
+    }
+    work.changed |= changed;
     Ok(())
 }
 
@@ -458,13 +500,13 @@ fn item_list(b: &[u8], out: &mut [u8], iinf: Boxy, work: &mut Budget) -> Result<
 }
 
 /// `iref`: each reference box keeps its from-id, count and to-ids; bytes after them are
-/// zeroed. Returns `(from, to)` for every reference.
+/// zeroed. Returns `(kind, from, to)` for every reference.
 fn references(
     b: &[u8],
     out: &mut [u8],
     iref: Boxy,
     work: &mut Budget,
-) -> Result<Vec<(usize, usize)>, Unreadable> {
+) -> Result<Vec<([u8; 4], usize, usize)>, Unreadable> {
     let cut = Unreadable("avif: an item reference is cut off");
     let width = if *b.get(iref.1).ok_or(cut)? == 0 {
         2
@@ -473,14 +515,14 @@ fn references(
     };
     let first = add(iref.1, 4).ok_or(cut)?;
     let mut all = Vec::new();
-    for (_, s, e) in boxes(b, first, iref.2)? {
+    for (kind, s, e) in boxes(b, first, iref.2)? {
         // Reads stop at the reference box's end.
         let r = &b[..e];
         let from = be(r, s, width).ok_or(cut)?;
         let n = be(r, s + width, 2).ok_or(cut)?;
         let mut at = s + width + 2;
         for _ in 0..n {
-            all.push((from, be(r, at, width).ok_or(cut)?));
+            all.push((kind, from, be(r, at, width).ok_or(cut)?));
             at += width;
         }
         work.changed |= blank(&mut out[at..e], 0);
@@ -575,15 +617,173 @@ pub(super) fn avif(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
         .collect();
     images.sort_unstable();
     let image = |id: usize| images.binary_search(&id).is_ok();
-    for kid in &kids {
+    let refs = meta_children(b, &mut out, &kids, &image, work)?;
+    let every: Vec<&Item> = items.iter().collect();
+    let idat = find(b"idat");
+    let (table, count, mut pos) = Locator::read(b, iloc, idat.map(|x| x.1))?;
+    let mut regions: Vec<(usize, usize)> = top
+        .iter()
+        .filter(|x| &x.0 == b"mdat")
+        .map(|x| (x.1, x.2))
+        .collect();
+    regions.extend(idat.map(|x| (x.1, x.2)));
+    let inside = |at: usize, len: usize| regions.iter().any(|&(s, e)| at >= s && at + len <= e);
+    let mut kept = Vec::new();
+    let mut exifs = Vec::new();
+    let mut derived = Vec::new();
+    // Every item's extents, with whether the item is an image, for the overlap check.
+    let mut extents = Vec::new();
+    let mut extents_left = EXTENTS;
+    for _ in 0..count {
+        let (id, ranges, next) = table.item(pos, &every, &mut extents_left)?;
+        pos = next;
+        extents.extend(ranges.iter().map(|&(at, len)| (at, len, image(id))));
+        if !image(id) {
+            // Bytes in `mdat` or `idat` that no image covers are zeroed below; elsewhere now.
+            for &(at, len) in &ranges {
+                if !inside(at, len) {
+                    fill(&mut out, (at, len), 0, work, true)?;
+                }
+            }
+            if items.iter().any(|i| i.id == id && &i.kind == b"Exif") {
+                exifs.push(ranges);
+            }
+            continue;
+        }
+        let kind = items.iter().find(|i| i.id == id).map(|i| i.kind);
+        if kind == Some(*b"iden") && !ranges.is_empty() {
+            // A derived image is its source with properties applied: it has no data.
+            return Err(Unreadable("avif: a derived image with data"));
+        }
+        for &(at, len) in &ranges {
+            // Length 0 means "to the end" in ISO BMFF; no encoder writes it for an image.
+            if len == 0 || !inside(at, len) {
+                return Err(Unreadable("avif: image data outside the media data"));
+            }
+            kept.push((at, len));
+        }
+        if let Some(k @ (b"grid" | b"iovl")) = kind.as_ref() {
+            let inputs = refs.iter().filter(|r| &r.0 == b"dimg" && r.1 == id).count();
+            derived.push((*k, inputs, ranges));
+        }
+    }
+    no_overlap(&mut extents)?;
+    // Bytes after the last entry the table holds.
+    if pos > iloc.2 {
+        return Err(Unreadable("avif: the item locations run past their box"));
+    }
+    work.changed |= blank(&mut out[pos..iloc.2], 0);
+    for region in regions {
+        zero_gaps(&mut out, region, &kept, work);
+    }
+    for ranges in exifs {
+        empty_exif(&mut out, &ranges, work)?;
+    }
+    for (kind, inputs, ranges) in derived {
+        trim_derived(&mut out, kind, inputs, &ranges, work)?;
+    }
+    Ok(out)
+}
+
+/// Blank the `hdlr` name: it is often the writing program's name. The bytes stay (zero, so the
+/// name is empty and still NUL-terminated) and the box keeps its length.
+fn handler_name(out: &mut [u8], hdlr: Boxy, work: &mut Budget) -> Result<(), Unreadable> {
+    // Version and flags, pre_defined, handler type, three reserved words: then the name.
+    let from = add(hdlr.1, 24)
+        .filter(|&f| f <= hdlr.2)
+        .ok_or(Unreadable("avif: a handler box is cut off"))?;
+    work.changed |= blank(&mut out[from..hdlr.2], 0);
+    Ok(())
+}
+
+/// Refuse a file where an image item's bytes overlap another item's (or its own other
+/// extent): kept image bytes must not double as metadata. Sorted by start, an extent overlaps
+/// an earlier one exactly when it starts before the furthest end seen so far.
+fn no_overlap(extents: &mut [(usize, usize, bool)]) -> Result<(), Unreadable> {
+    extents.sort_unstable();
+    let (mut end_any, mut end_image) = (0, 0);
+    for &(at, len, image) in extents.iter() {
+        if len > 0 && ((image && at < end_any) || (!image && at < end_image)) {
+            return Err(Unreadable(
+                "avif: an image item's data overlaps another item",
+            ));
+        }
+        // Extents were checked to lie within the file, so this does not wrap.
+        let end = at + len;
+        end_any = end_any.max(end);
+        if image {
+            end_image = end_image.max(end);
+        }
+    }
+    Ok(())
+}
+
+/// Zero the bytes of a `grid` or `iovl` item past its structure. `grid`: version, flags, rows,
+/// columns, output width and height (16 or 32 bits by flag 1). `iovl`: version, flags, four
+/// 16-bit fill values, output width and height, then a horizontal and vertical offset for each
+/// of its `inputs` (`dimg` references), 16 or 32 bits by flag 1.
+fn trim_derived(
+    out: &mut [u8],
+    kind: [u8; 4],
+    inputs: usize,
+    ranges: &[(usize, usize)],
+    work: &mut Budget,
+) -> Result<(), Unreadable> {
+    let cut = Unreadable("avif: a grid or overlay item is cut off");
+    let total = ranges
+        .iter()
+        .map(|r| r.1)
+        .fold(0usize, usize::saturating_add);
+    // The flags byte is the item's second byte.
+    let mut flags = None;
+    let mut skip = 1;
+    for &(at, len) in ranges {
+        if skip < len {
+            flags = Some(out[at + skip]);
+            break;
+        }
+        skip -= len;
+    }
+    let width = if flags.ok_or(cut)? & 1 == 1 { 4 } else { 2 };
+    let size = if &kind == b"grid" {
+        Some(4 + 2 * width)
+    } else {
+        inputs
+            .checked_mul(2 * width)
+            .and_then(|n| add(n, 10 + 2 * width))
+    };
+    let size = size.filter(|&n| n <= total).ok_or(cut)?;
+    // Zero from logical offset `size` to the end, across the extents.
+    let mut offset = 0;
+    for &(at, len) in ranges {
+        let from = size.saturating_sub(offset).min(len);
+        work.changed |= blank(&mut out[at + from..at + len], 0);
+        offset += len;
+    }
+    Ok(())
+}
+
+/// The children of `meta` other than the item tables: handler name, properties, data
+/// references, item references (an image must not need a dropped item) and the primary item
+/// (it must be an image). Returns the item references.
+fn meta_children(
+    b: &[u8],
+    out: &mut [u8],
+    kids: &[Boxy],
+    image: &dyn Fn(usize) -> bool,
+    work: &mut Budget,
+) -> Result<Vec<([u8; 4], usize, usize)>, Unreadable> {
+    let mut refs = Vec::new();
+    for kid in kids {
         match &kid.0 {
-            b"iprp" => properties(b, &mut out, *kid, work)?,
-            b"dinf" => data_references(b, &mut out, *kid, work)?,
+            b"hdlr" => handler_name(out, *kid, work)?,
+            b"iprp" => properties(b, out, *kid, work)?,
+            b"dinf" => data_references(b, out, *kid, work)?,
             b"iref" => {
                 // A reference from an image to an item that is dropped (or missing) would leave
                 // the image unable to draw.
-                let refs = references(b, &mut out, *kid, work)?;
-                if refs.iter().any(|&(from, to)| image(from) && !image(to)) {
+                refs = references(b, out, *kid, work)?;
+                if refs.iter().any(|&(_, from, to)| image(from) && !image(to)) {
                     return Err(Unreadable("avif: an image needs an item that is dropped"));
                 }
             }
@@ -598,54 +798,7 @@ pub(super) fn avif(b: &[u8], work: &mut Budget) -> Result<Vec<u8>, Unreadable> {
             _ => {}
         }
     }
-    let every: Vec<&Item> = items.iter().collect();
-    let idat = find(b"idat");
-    let (table, count, mut pos) = Locator::read(b, iloc, idat.map(|x| x.1))?;
-    let mut regions: Vec<(usize, usize)> = top
-        .iter()
-        .filter(|x| &x.0 == b"mdat")
-        .map(|x| (x.1, x.2))
-        .collect();
-    regions.extend(idat.map(|x| (x.1, x.2)));
-    let inside = |at: usize, len: usize| regions.iter().any(|&(s, e)| at >= s && at + len <= e);
-    let mut kept = Vec::new();
-    let mut exifs = Vec::new();
-    let mut extents_left = EXTENTS;
-    for _ in 0..count {
-        let (id, ranges, next) = table.item(pos, &every, &mut extents_left)?;
-        pos = next;
-        if !image(id) {
-            // Bytes in `mdat` or `idat` that no image covers are zeroed below; elsewhere now.
-            for &(at, len) in &ranges {
-                if !inside(at, len) {
-                    fill(&mut out, (at, len), 0, work, true)?;
-                }
-            }
-            if items.iter().any(|i| i.id == id && &i.kind == b"Exif") {
-                exifs.push(ranges);
-            }
-            continue;
-        }
-        for (at, len) in ranges {
-            // Length 0 means "to the end" in ISO BMFF; no encoder writes it for an image.
-            if len == 0 || !inside(at, len) {
-                return Err(Unreadable("avif: image data outside the media data"));
-            }
-            kept.push((at, len));
-        }
-    }
-    // Bytes after the last entry the table holds.
-    if pos > iloc.2 {
-        return Err(Unreadable("avif: the item locations run past their box"));
-    }
-    work.changed |= blank(&mut out[pos..iloc.2], 0);
-    for region in regions {
-        zero_gaps(&mut out, region, &kept, work);
-    }
-    for ranges in exifs {
-        empty_exif(&mut out, &ranges, work)?;
-    }
-    Ok(out)
+    Ok(refs)
 }
 
 /// An EXIF item's payload that holds nothing: header offset 0, then a big-endian TIFF whose
@@ -1466,6 +1619,11 @@ mod tests {
         iinf: Vec<Vec<u8>>,
         /// The `ipma` body, instead of item 1's one association.
         ipma: Vec<u8>,
+        /// Item 1's type instead of `av01`, and its data instead of [`PIXELS`].
+        kind1: Option<[u8; 4]>,
+        data1: Vec<u8>,
+        /// The `hdlr` box's name.
+        hdlr_name: Vec<u8>,
     }
 
     /// A JPEG thumbnail with a camera's EXIF (Make, orientation, GPS).
@@ -1488,7 +1646,11 @@ mod tests {
         let exif = [&[0u8, 0, 0, 0][..], &tiff(false, Some(6))].concat();
         let jpeg = if x.jpeg { thumbnail() } else { Vec::new() };
         let ftyp = bx(*b"ftyp", b"avif\0\0\0\0avifmif1");
-        let hdlr = bx(*b"hdlr", &[&[0u8; 8][..], b"pict", &[0; 13]].concat());
+        let hdlr = bx(
+            *b"hdlr",
+            &[&[0u8; 8][..], b"pict", &[0; 12], &x.hdlr_name, b"\0"].concat(),
+        );
+        let pixels: &[u8] = if x.data1.is_empty() { PIXELS } else { &x.data1 };
         let pitm = bx(*b"pitm", &[0, 0, 0, 0, 0, x.pitm.max(1)]);
         let infe = |id: u8, kind: &[u8; 4], name: &[u8]| {
             bx(
@@ -1498,7 +1660,7 @@ mod tests {
         };
         let n = if x.jpeg { 3 } else { 2 };
         let mut list = vec![0, 0, 0, 0, 0, n];
-        list.extend(infe(1, b"av01", &x.name));
+        list.extend(infe(1, &x.kind1.unwrap_or(*b"av01"), &x.name));
         list.extend(infe(2, b"Exif", b""));
         if x.jpeg {
             list.extend(infe(3, b"jpeg", b""));
@@ -1523,7 +1685,7 @@ mod tests {
             let v1 = x.method != 0;
             let mut l = vec![u8::from(v1), 0, 0, 0, 0x44, 0, 0, n];
             let jp = ex + u32::try_from(exif.len()).unwrap();
-            let mut entries = vec![(1, px, PIXELS.len(), x.method), (2, ex, exif.len(), 0)];
+            let mut entries = vec![(1, px, pixels.len(), x.method), (2, ex, exif.len(), 0)];
             if x.jpeg {
                 entries.push((3, jp, jpeg.len(), 0));
             }
@@ -1559,14 +1721,147 @@ mod tests {
         } else {
             u32::try_from(head).unwrap()
         };
-        let ex = u32::try_from(head + PIXELS.len() + x.gap.len()).unwrap();
+        let ex = u32::try_from(head + pixels.len() + x.gap.len()).unwrap();
         [
             ftyp,
             meta(px, ex),
             x.top.concat(),
-            bx(*b"mdat", &[PIXELS, &x.gap, &exif, &jpeg].concat()),
+            bx(*b"mdat", &[pixels, &x.gap, &exif, &jpeg].concat()),
         ]
         .concat()
+    }
+
+    #[test]
+    fn avif_used_properties_not_needed_to_draw_are_dropped() {
+        // `udes` (user description), `itai` (capture time), an unknown type with text: all
+        // used by the image, none needed to draw it. Narrow and wide associations.
+        let props = vec![
+            bx(*b"udes", b"\0\0\0\0en\0Jane's photo\0Taken by Jane\0tags\0"),
+            bx(*b"itai", b"\0\0\0\0\x00\x00\x01\x8b\xcf\xe5\x68\x00\x01"),
+            bx(*b"xyzw", b"Jane's camera"),
+        ];
+        for wide in [false, true] {
+            let mut ipma = vec![0, 0, 0, u8::from(wide), 0, 0, 0, 1, 0, 1, 4];
+            let mut want = ipma.clone();
+            for index in 1..=4u8 {
+                if wide {
+                    ipma.extend([0, index]);
+                    want.extend(if index == 1 { [0, 1] } else { [0, 0] });
+                } else {
+                    ipma.push(index);
+                    want.push(u8::from(index == 1));
+                }
+            }
+            let file = avif_of(&Extra {
+                ipco: props.clone(),
+                ipma,
+                ..Extra::default()
+            });
+            let out = all("image/avif", &file).unwrap().unwrap();
+            assert_eq!(out.len(), file.len(), "{wide}");
+            assert!(clean(&out), "{wide}: no name, description or camera left");
+            for kind in [&b"udes"[..], b"itai", b"xyzw"] {
+                assert!(!has(&out, kind), "{wide}: {kind:?}");
+            }
+            assert!(
+                has(&out, &bx(*b"ipma", &want)),
+                "{wide}: associations set to 0"
+            );
+            assert!(has(&out, b"ispe"), "{wide}: the size stays");
+            assert!(has(&out, PIXELS), "{wide}: av01 bytes identical");
+            assert_eq!(all("image/avif", &out), Ok(None), "{wide}");
+        }
+        // The same unknown property marked essential: the image cannot be drawn without it.
+        let essential = avif_of(&Extra {
+            ipco: vec![bx(*b"xyzw", b"Jane's camera")],
+            ipma: vec![0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 2, 0x81, 0x82],
+            ..Extra::default()
+        });
+        let r = all("image/avif", &essential);
+        assert!(
+            matches!(r, Err(Unreadable(w)) if w.contains("needs a property")),
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn avif_derived_items_keep_only_their_structure() {
+        let trailing = |kind: [u8; 4], data: &[u8], keep: usize, iref: Vec<Vec<u8>>| {
+            let data1 = [data, b"Jane"].concat();
+            let file = avif_of(&Extra {
+                kind1: Some(kind),
+                data1: data1.clone(),
+                iref,
+                ..Extra::default()
+            });
+            let at = file.windows(data1.len()).position(|w| w == data1).unwrap();
+            let out = all("image/avif", &file).unwrap().unwrap();
+            assert_eq!(
+                &out[at..at + keep],
+                &data1[..keep],
+                "{kind:?}: structure kept"
+            );
+            assert!(
+                out[at + keep..at + data1.len()].iter().all(|&b| b == 0),
+                "{kind:?}: trailing bytes zeroed"
+            );
+            assert_eq!(all("image/avif", &out), Ok(None), "{kind:?}");
+        };
+        // grid: 16-bit and 32-bit output sizes.
+        trailing(*b"grid", &[0, 0, 0, 0, 0, 1, 0, 1], 8, vec![]);
+        trailing(*b"grid", &[0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1], 12, vec![]);
+        // iovl: fill colours, size, and one input's offsets (one `dimg` reference).
+        let iovl = [&[0u8, 0][..], &[0; 8], &[0, 1, 0, 1], &[0, 0, 0, 0]].concat();
+        trailing(*b"iovl", &iovl, 18, vec![reference(*b"dimg", 1, &[1])]);
+        let refused = |x: &Extra, why: &str| {
+            let r = all("image/avif", &avif_of(x));
+            assert!(
+                matches!(r, Err(Unreadable(w)) if w.contains(why)),
+                "{why}: {r:?}"
+            );
+        };
+        refused(
+            &Extra {
+                kind1: Some(*b"grid"),
+                data1: vec![0, 0, 0],
+                ..Extra::default()
+            },
+            "cut off",
+        );
+        refused(
+            &Extra {
+                kind1: Some(*b"iden"),
+                ..Extra::default()
+            },
+            "derived image with data",
+        );
+        // The EXIF item stored over the pixels.
+        let mut overlap = avif_of(&Extra::default());
+        let at = overlap.windows(4).position(|w| w == b"iloc").unwrap() + 4;
+        let px: [u8; 4] = overlap[at + 14..at + 18].try_into().unwrap();
+        overlap[at + 28..at + 32].copy_from_slice(&px);
+        let r = all("image/avif", &overlap);
+        assert!(
+            matches!(r, Err(Unreadable(w)) if w.contains("overlap")),
+            "{r:?}"
+        );
+    }
+
+    #[test]
+    fn avif_handler_name_is_blanked() {
+        let file = avif_of(&Extra {
+            hdlr_name: b"Jane's encoder 1.0".to_vec(),
+            ..Extra::default()
+        });
+        let out = all("image/avif", &file).unwrap().unwrap();
+        assert_eq!(out.len(), file.len());
+        let at = out.windows(4).position(|w| w == b"hdlr").unwrap() - 4;
+        let n = u32::from_be_bytes(out[at..at + 4].try_into().unwrap()) as usize;
+        assert_eq!(n, 8 + 24 + 18 + 1, "the box keeps its length");
+        assert_eq!(&out[at + 16..at + 20], b"pict");
+        assert!(out[at + 32..at + n].iter().all(|&b| b == 0), "name blank");
+        assert!(clean(&out));
+        assert_eq!(all("image/avif", &out), Ok(None));
     }
 
     #[test]
@@ -1793,13 +2088,13 @@ mod tests {
         refused(&[&still[..ftyp_len], &still[meta_end..]].concat(), "meta");
         refused(&still[ftyp_len..], "ftyp");
         refused(&[&still[..meta_end], &still[ftyp_len..]].concat(), "meta");
-        // A user-data property an item uses; an item stored by item offset (method 2).
+        // A user-data property an item needs (essential); an item stored by item offset (method 2).
         let used = Extra {
             ipco: vec![bx(*b"udta", b"Jane")],
             prop: 2,
             ..Extra::default()
         };
-        refused(&avif_of(&used), "user-data");
+        refused(&avif_of(&used), "needs a property");
         let by_item = Extra {
             method: 2,
             ..Extra::default()
@@ -2063,6 +2358,31 @@ mod tests {
                 avif_of(&Extra {
                     method: 1,
                     meta: vec![bx(*b"idat", b"AV1PIXELS!")],
+                    ..Extra::default()
+                }),
+            ),
+            (
+                "image/avif",
+                avif_of(&Extra {
+                    ipco: vec![bx(*b"udes", b"\0\0\0\0en\0Jane\0"), bx(*b"xyzw", b"x")],
+                    ipma: vec![0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 3, 0, 1, 0, 2, 0x80, 3],
+                    hdlr_name: b"Jane".to_vec(),
+                    ..Extra::default()
+                }),
+            ),
+            (
+                "image/avif",
+                avif_of(&Extra {
+                    kind1: Some(*b"iovl"),
+                    data1: [
+                        &[0u8, 1][..],
+                        &[0; 8],
+                        &[0, 0, 0, 1, 0, 0, 0, 1],
+                        &[0; 8],
+                        b"Jane",
+                    ]
+                    .concat(),
+                    iref: vec![reference(*b"dimg", 1, &[1])],
                     ..Extra::default()
                 }),
             ),

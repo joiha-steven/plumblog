@@ -74,18 +74,24 @@ Details found while building it:
   keep-list at every level, nothing moving (iloc offsets are absolute). Top level keeps `ftyp`, one
   `meta`, `mdat`; any other box (`uuid` XMP, `udta`, `free` with leftovers) becomes a zeroed `free` of
   the same length. In `meta` only `hdlr`, `pitm`, `iloc`, `iinf`, `iref`, `iprp`, `idat`, `dinf` stay;
-  in `ipco` only properties `ipma` uses; non-`infe` boxes in `iinf` become `free`; item names and
-  content types in `infe`, bytes past the parsed fields of `iloc`, `iref` and `infe`, and `url `/`urn `
-  location strings in `dref` are zeroed. Item data is kept only for image items (`av01`, `grid`, `iovl`,
-  `iden`, `tmap`); every other item's data (a `jpeg` or `hvc1` thumbnail with its own EXIF, `uri `,
+  in `ipco` only properties that draw the image (`ispe`, `pixi`, `av1C`, `colr`, `irot`, `imir`, `clap`,
+  `pasp`, `clli`, `mdcv`, `auxC`, `a1lx`, `a1op`, `lsel`), and only when `ipma` uses them; any other
+  property (`udes` description, `itai` times, vendor boxes) becomes a zeroed `free` and its `ipma`
+  associations point at index 0 with the essential bit cleared; an image that marks a dropped property
+  essential is refused. Non-`infe` boxes in `iinf` become `free`; the `hdlr` name (often the encoder),
+  item names and content types in `infe`, bytes past the parsed fields of `iloc`, `iref` and `infe`, and
+  `url `/`urn ` location strings in `dref` are zeroed. Item data is kept only for image items (`av01`,
+  `grid`, `iovl`, `iden`, `tmap`), and for `grid` and `iovl` only their parsed structure (bytes after it
+  are zeroed); `tmap` keeps its declared extent unparsed. Every other item's data (a `jpeg` or `hvc1` thumbnail with its own EXIF, `uri `,
   vendor items, XMP) and every `mdat`/`idat` byte no image item uses is zeroed. An Exif item is
   overwritten with an empty but valid Exif (offset 0, a TIFF with an empty IFD0, then zeros): libavif
   refuses a whole file whose Exif payload is all zeros ("Invalid Exif payload"), which the worker test
   showed. Refused (400, reason in the log): an animated AVIF (`moov`: track creation times, `udta`
   GPS), no `meta`, two `ipco`s, a primary item or an image whose reference points at a dropped item,
-  item data outside `mdat`/`idat`, construction method 2, an Exif item too short to empty. So an
-  animated AVIF cannot be uploaded while the mode is on. Left: the encoder name in `hdlr`, the ICC in
-  `colr`. Still AVIFs from `avifenc` pass and decode to the same pixels (avifdec, Y4M compared). The
+  item data outside `mdat`/`idat`, construction method 2, an Exif item too short to empty, an `iden`
+  item with data, a cut-off `grid` or `iovl`, an image item whose data overlaps another item's. So an
+  animated AVIF cannot be uploaded while the mode is on. The one exception to the keep-list: the ICC in
+  `colr` stays, as in the other formats. Still AVIFs from `avifenc` pass and decode to the same pixels (avifdec, Y4M compared). The
   `ipma` walk is charged to the work budget with a flag per property, so a crafted table costs
   milliseconds (4096 entries x 255 associations: 0.7 ms release).
 - A switch-on whose sweep fails answers the error with the switch already saved; saving it again re-runs
