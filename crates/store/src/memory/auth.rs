@@ -79,11 +79,20 @@ impl SessionStore for MemoryStore {
         })
     }
 
-    async fn delete_expired_sessions(&self, now: i64) -> Result<u64> {
+    async fn delete_expired_sessions(&self, now: i64, limit: u32) -> Result<u64> {
         self.write(|s| {
-            let before = s.sessions.len();
-            s.sessions.retain(|_, x| x.expires_at > now);
-            Ok(count(before - s.sessions.len()))
+            let mut doomed: Vec<(i64, i64)> = s
+                .sessions
+                .iter()
+                .filter(|(_, x)| x.expires_at <= now)
+                .map(|(k, x)| (x.expires_at, *k))
+                .collect();
+            doomed.sort_unstable();
+            doomed.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            for (_, k) in &doomed {
+                s.sessions.remove(k);
+            }
+            Ok(count(doomed.len()))
         })
     }
 }

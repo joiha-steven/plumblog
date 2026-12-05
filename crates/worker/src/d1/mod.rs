@@ -28,6 +28,8 @@ pub mod selftest;
 mod settings;
 mod signin;
 mod taxonomy;
+#[cfg(test)]
+mod upkeep_tests;
 mod users;
 mod webhooks;
 
@@ -40,7 +42,9 @@ use worker::{D1Database, D1PreparedStatement, D1Result};
 
 pub(crate) use frozen_diff::{FrozenDiff, SAVE_ROWS};
 pub(crate) use lang_budget::{DayUsage, LangCounters, SlugProbe};
+pub(crate) use posts::DuePost;
 pub(crate) use row::Row;
+pub(crate) use webhooks::PostDelivery;
 
 /// D1 allows at most this many bound parameters per statement.
 const MAX_PARAMS: usize = 100;

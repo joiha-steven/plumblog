@@ -44,8 +44,8 @@ pub mod comment {
     };
 }
 pub use log::{
-    Counted, DayCap, LogEntry, LogQuery, LogStore, RETENTION_JOB, WriteSlot, day_cap_of,
-    kinds_at_least, retention_job,
+    Counted, DayCap, LogEntry, LogQuery, LogStore, RETENTION_JOB, SESSIONS_JOB, SESSIONS_PER_RUN,
+    WriteSlot, day_cap_of, kinds_at_least, retention_job, sessions_job,
 };
 pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
 pub use posts::{

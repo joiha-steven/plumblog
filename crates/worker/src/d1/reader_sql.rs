@@ -824,7 +824,7 @@ pub(super) fn users_by_id() -> String {
 }
 
 #[cfg(test)]
-pub(super) mod plans {
+pub(in crate::d1) mod plans {
     use super::*;
     use plumblog_model::{SeriesId, TagId};
     use rusqlite::{Connection, params_from_iter, types::Value};
@@ -851,6 +851,7 @@ pub(super) mod plans {
             include_str!("../../../../migrations/0021_multilang.sql"),
             include_str!("../../../../migrations/0022_multilang_dirty.sql"),
             include_str!("../../../../migrations/0023_post_word_goal.sql"),
+            include_str!("../../../../migrations/0024_posts_scheduled.sql"),
             include_str!("../../../../migrations/0025_listing_native.sql"),
         ] {
             c.execute_batch(sql).unwrap();
