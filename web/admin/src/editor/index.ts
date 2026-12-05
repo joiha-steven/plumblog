@@ -30,6 +30,7 @@ import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen
 import { draftFields, draftText, startState } from "./start";
 import { tidyChanges } from "./tidy";
 import { type Fields, MAX_GOAL, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fieldsOf, sameText, textOf } from "./meta";
+import { activeZone, atMs, loadSiteZone, localValue } from "../zone-clock";
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
@@ -228,6 +229,13 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   let multi = true;
   void o.site?.then((s) => {
     if (s) multi = s.multilang;
+  });
+  // The site's zone (zone.ts reads it once, the post list may have): times shown before it arrives keep their instant.
+  const zoneBefore = activeZone();
+  void loadSiteZone(o.api).then(() => {
+    const was = pub.at ? atMs(pub.at, zoneBefore) : Number.NaN;
+    if (!Number.isNaN(was)) pub.at = localValue(was);
+    ui.draw?.();
   });
   const start = fromLocal ? local : undefined;
   let title = start?.title ?? post?.title ?? "";

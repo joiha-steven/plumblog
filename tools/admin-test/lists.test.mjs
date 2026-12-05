@@ -29,6 +29,8 @@ const fakeApi = (pages) => {
   const queries = [];
   return {
     queries,
+    // The site's zone is read once (zone.ts): none stored here, so dates use the browser's.
+    call: async () => ({ ok: true, value: { settings: {} } }),
     posts: async (q) => {
       queries.push(q);
       const n = queries.length - 1;

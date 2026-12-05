@@ -27,6 +27,7 @@ import type { SiteInfo } from "../langs";
 import { langSections } from "./lang";
 import { type Pub, created, fromPost, label, localValue } from "./pub";
 import { type Sync, accept, slugify } from "./sync";
+import { activeZone, atMs, hasSiteZone, lostZone, zoneCity, zoneLabel } from "../zone-clock";
 
 /** What the panel keeps between redraws. */
 export interface PubUi {
@@ -119,8 +120,10 @@ export function slugPlan(pub: Pub, title: string): SlugPlan {
 }
 
 export { localValue };
-const atMs = (v: string): number => (v ? new Date(v).getTime() : Number.NaN);
-const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(ms);
+/** A time as the writer reads it, in the zone in use. */
+const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short", timeZone: activeZone() }).format(ms);
+/** The same with the zone named, so a writer abroad is never unsure which clock a time is on. */
+const whenIn = (ms: number): string => `${when(ms)}, ${zoneLabel(ms)}`;
 
 /** Why the chosen time cannot be sent, or undefined. */
 export const timeError = (p: Pub): string | undefined =>
@@ -293,7 +296,7 @@ export function publishClick(host: PubHost, anchor: HTMLElement): void {
         "dl",
         { class: "kv" },
         row(t("admin.editor.pub.address"), address(host, host.lang, plan.slug)),
-        row(t("admin.editor.pub.when"), pub.later ? when(atMs(pub.at)) : t("admin.editor.pub.now")),
+        row(t("admin.editor.pub.when"), pub.later ? whenIn(atMs(pub.at)) : t("admin.editor.pub.now")),
         row(t("admin.editor.pub.length"), t("admin.editor.words", { count: words, minutes: num(Math.max(1, Math.round(words / 220))) })),
       ),
       h("div", { class: "btn-row end" }, cancelBtn(), yes),
@@ -325,7 +328,7 @@ async function publish(host: PubHost, plan: SlugPlan): Promise<void> {
   });
   if (!p) return;
   adopt(host, p);
-  if (p.status === "scheduled") toast(t("admin.editor.pub.scheduled_toast", { when: when(p.published_at ?? 0) }), 5000);
+  if (p.status === "scheduled") toast(t("admin.editor.pub.scheduled_toast", { when: whenIn(p.published_at ?? 0) }), 5000);
   else toast(t("admin.editor.pub.published_toast"), 6000, { text: t("admin.editor.pub.view_post"), href: address(host, p.lang, p.slug) });
 }
 
@@ -568,9 +571,20 @@ function draw(host: PubHost): void {
     oninput: () => {
       pub.at = at.value;
       timeNote.textContent = "";
+      paintZone();
     },
   });
   at.hidden = !pub.later;
+  // The clock the time is on, with its offset at the chosen time (daylight time moves it).
+  const zoneNote = h("p", { class: "hint", "data-zone": "" });
+  const paintZone = (): void => {
+    const ms = atMs(pub.at);
+    const zone = zoneLabel(Number.isNaN(ms) ? Date.now() : ms);
+    const lost = lostZone();
+    zoneNote.textContent = lost ? t("admin.editor.pub.zone_lost", { zone: zoneCity(lost), here: zone }) : hasSiteZone() ? t("admin.editor.pub.zone_site", { zone }) : t("admin.editor.pub.zone_browser", { zone });
+  };
+  paintZone();
+  zoneNote.hidden = !pub.later;
   const timeNote = h("p", { class: "err", role: "alert" });
   const pick = (later: boolean) => () => {
     pub.later = later;
@@ -579,6 +593,8 @@ function draw(host: PubHost): void {
       at.value = pub.at;
     }
     at.hidden = !later;
+    zoneNote.hidden = !later;
+    paintZone();
     host.relabel();
   };
   const button = (later: boolean) => label({ ...pub, later });
@@ -622,6 +638,7 @@ function draw(host: PubHost): void {
         h("div", { class: "cap" }, t("admin.editor.pub.publishing")),
         h("div", { class: "opt-wrap" }, radio(false, t("admin.editor.pub.when_now", { button: button(false) })), radio(true, t("admin.editor.pub.when_later"))),
         at,
+        zoneNote,
         timeNote,
       ),
       pub.id === undefined || host.trashed()

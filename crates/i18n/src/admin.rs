@@ -32,6 +32,7 @@ mod build {
         ("admin.editor.", "editor"),
         ("admin.tags.", "tags"),
         ("admin.syslog.", "syslog"),
+        ("admin.stats.", "stats"),
         ("admin.webhooks.", "webhooks"),
         ("admin.media.", "media"),
         ("admin.users.", "users"),
@@ -52,6 +53,7 @@ mod build {
     pub const ADMIN_AREAS: &[&str] = &[
         "editor",
         "syslog",
+        "stats",
         "webhooks",
         "media",
         "users",

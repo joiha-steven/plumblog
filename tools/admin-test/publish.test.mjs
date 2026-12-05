@@ -41,6 +41,7 @@ const out = await build({
       export { startSync } from ${JSON.stringify(src("editor/sync.ts"))};
       export { startState } from ${JSON.stringify(src("editor/start.ts"))};
       export { fieldSections, loadNames, newFieldsUi } from ${JSON.stringify(src("editor/fields.ts"))};
+      export { setSiteZone, atMs, localValue as zoneLocalValue } from ${JSON.stringify(src("zone-clock.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
@@ -914,4 +915,40 @@ test("the panel keeps focus in a field when its languages load returns nothing n
   slug.focus();
   await quiet(80);
   assert.ok(document.activeElement === slug && document.querySelector("[data-slug]") === slug, "same field, still focused");
+});
+
+// The schedule picker names the clock its time is on: the blog's, the device's, or says the browser lacks the blog's.
+test("the picker names the zone: blog time, device time, or a zone this browser lacks", () => {
+  const line = (zone) => {
+    const warn = console.warn;
+    console.warn = () => undefined;
+    try {
+      m.setSiteZone(zone);
+    } finally {
+      console.warn = warn;
+    }
+    const e = setup(fakeApi(), post(7));
+    e.pub.later = true;
+    e.pub.at = m.localValue(Date.now() + 86_400_000);
+    m.openPanel(e.host);
+    return document.querySelector("[data-zone]").textContent;
+  };
+  assert.match(line("Asia/Ho_Chi_Minh"), /^Ho Chi Minh \(UTC\+7\), blog time$/);
+  assert.match(line(undefined), /, your device's time$/);
+  const lost = line("Mars/Base");
+  assert.match(lost, /does not know the time zone Base/);
+  assert.match(lost, /your device's time/);
+  m.setSiteZone(undefined);
+});
+
+test("a scheduled time is read in the blog's zone and the confirmation names it", () => {
+  m.setSiteZone("Asia/Ho_Chi_Minh");
+  const e = setup(fakeApi(), post(7));
+  e.pub.later = true;
+  e.pub.at = "2099-12-31T14:05";
+  m.publishClick(e.host, e.anchor);
+  const text = popup().textContent;
+  assert.match(text, /Ho Chi Minh \(UTC\+7\)/);
+  assert.equal(m.atMs("2099-12-31T14:05"), Date.UTC(2099, 11, 31, 7, 5));
+  m.setSiteZone(undefined);
 });

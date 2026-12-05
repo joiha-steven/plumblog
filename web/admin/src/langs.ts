@@ -76,12 +76,11 @@ function chip(x: LangRef, own: boolean): HTMLElement {
 }
 
 /**
- * The language chips beside a row: each one links to that version's editor and carries its status
+ * Fills `box` (a row's language chips; the list loads this file only after its rows are drawn): each one links to that version's editor and carries its status
  * as a dot (named for screen readers). Past four, "+N" opens the rest; on a phone it is past two.
  */
-export function langChips(p: PostSummary & { langs?: LangRef[] }): HTMLElement {
+export function fillChips(box: HTMLElement, p: PostSummary & { langs?: LangRef[] }): void {
   const all = langsOf(p);
-  const box = h("div", { class: "row-lc", role: "group", "aria-label": t("admin.list.lang_group") });
   // No matchMedia in a bare DOM (tests): the wide form.
   const phone = typeof matchMedia === "function" ? matchMedia("(max-width: 599px)") : undefined;
   const draw = (): void => {
@@ -102,5 +101,4 @@ export function langChips(p: PostSummary & { langs?: LangRef[] }): HTMLElement {
   };
   draw();
   phone?.addEventListener("change", draw);
-  return box;
 }

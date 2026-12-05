@@ -407,3 +407,21 @@ test("a day older than the rollup's back-fill is unrecorded, not pending; a dele
   assert.deepEqual(r.pending_days, [day(-7), day(-6), day(-5), day(-4), day(-2), day(-1)]);
   assert.deepEqual([r.posts[0].id, r.posts[0].title], [987654, null]);
 });
+
+test("the days before the range that have no numbers are named too, so a change against them can say it is not like with like", async () => {
+  const day = await fresh(44);
+  done(day(-2), { v: 1, views: 4 });
+  done(day(-5), { v: 1, views: 4 });
+  // Range -3..-1: the days before are -6..-4; only -5 has a row. All three are inside the back-fill window.
+  const r = await ok(await stats(`?from=${day(-3)}&to=${day(-1)}`));
+  assert.deepEqual([r.prev_from, r.prev_to], [day(-6), day(-4)]);
+  assert.deepEqual(r.prev_pending_days, [day(-6), day(-4)]);
+  assert.deepEqual(r.prev_unrecorded_days, []);
+  // A longer range reaches past the back-fill: the old days are unrecorded, not pending.
+  const long = await ok(await stats(`?from=${day(-10)}&to=${day(-1)}`));
+  assert.deepEqual(long.prev_unrecorded_days, Array.from({ length: 10 }, (_, i) => day(-20 + i)));
+  assert.deepEqual(long.prev_pending_days, []);
+  // The same on a post's report.
+  const post = await ok(await get(`/api/v1/stats/posts/${postId("stats-beta")}?from=${day(-3)}&to=${day(-1)}`), "stats_post_report");
+  assert.deepEqual(post.prev_pending_days, [day(-6), day(-4)]);
+});
