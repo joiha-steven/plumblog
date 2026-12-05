@@ -130,7 +130,7 @@ async function open(worker, who, path = "/admin/media", { width = 1440, height =
   // The upload part loads after the first paint (it is not counted in the page's LCP): an upload test starts
   // once its button is there. A user without media.upload never gets one, so there is nothing to wait for;
   // for one who may upload, a missing button is a failure.
-  if (allow === UP) await page.locator(".up-add").waitFor({ timeout: 20_000 });
+  if (allow === UP.allow) await page.locator(".up-add").waitFor({ timeout: 20_000 });
   return { context, page, problems, logged };
 }
 
