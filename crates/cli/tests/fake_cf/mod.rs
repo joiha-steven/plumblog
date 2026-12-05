@@ -589,7 +589,7 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
         Some(Failure::Drop) => return false,
         Some(Failure::DropAfter) => {
             let _ = route(&mut st, req);
-            return true;
+            return false;
         }
         Some(Failure::Malformed) => (200, "<html>not json".to_string()),
         Some(Failure::Status(s)) => (s, err(s, 10013, "injected failure").1.to_string()),

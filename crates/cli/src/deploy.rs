@@ -2053,6 +2053,52 @@ fn restore_db(run: &mut Run, site: &Site, bookmark: &str, clear: bool) -> Result
 mod tests {
     use super::*;
 
+    /// Separate calls (smoke, theme fetch, each restore upload) share one pool, so many
+    /// calls make few sockets (#383: a socket per call ran Windows out of ports).
+    #[test]
+    fn plain_agent_calls_reuse_one_connection() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&accepted);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                count.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(&stream);
+                    loop {
+                        let mut line = String::new();
+                        // Skip the request head, then answer; ends when the client closes.
+                        loop {
+                            line.clear();
+                            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                                return;
+                            }
+                            if line == "\r\n" {
+                                break;
+                            }
+                        }
+                        let _ = (&stream).write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok",
+                        );
+                    }
+                });
+            }
+        });
+        for _ in 0..30 {
+            let mut resp = plain_agent(true, Duration::from_secs(10), 3)
+                .get(&url)
+                .call()
+                .unwrap();
+            assert_eq!(resp.body_mut().read_to_string().unwrap(), "ok");
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    }
+
     fn refusal(kind: ApiErrorKind, status: u16, message: &str) -> ApiError {
         ApiError {
             kind,
