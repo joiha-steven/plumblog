@@ -33,6 +33,9 @@ previous = "Previous"
 next = "Next"
 copy_code = "Copy"
 copied = "Copied"
+# Names a code block or table that is wider than the column, once it takes keyboard focus to scroll.
+scroll_code = "Code, scrolls sideways"
+scroll_table = "Table, scrolls sideways"
 # {n} is filled in by the sidenote script, per note.
 show_note = "Show note {n}"
 # reader: author

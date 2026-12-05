@@ -7,7 +7,10 @@
 {#- Never empty: search engines and Lighthouse fail a page with no description. #}
 {%- set description = page.description or t("site.description_fallback", site=site.title) %}
 <meta name="description" content="{{ description }}">
+{#- A missing page has no canonical URL: naming the address that failed would claim it exists. #}
+{%- if page.kind != "404" %}
 <link rel="canonical" href="{{ page.canonical }}">
+{%- endif %}
 <link rel="icon" href="{{ site.icon_url }}">
 {%- if site.touch_icon_url %}
 <link rel="apple-touch-icon" href="{{ site.touch_icon_url }}">
@@ -72,7 +75,11 @@
 {#- Plugin slots: named empty points where enabled plugins add their partials. #}
 {{ slot("head") }}
 </head>
-<body>
+{#- A list page drawn as cards (option list_layout) is framed wider from its first paint: a selector
+    on the list itself (:has) would hold only once the parser reached it, so a page painted
+    earlier widened under the reader. Pages and empty homes print no cards. #}
+{%- set cards = theme.options.list_layout != "list" and (page.kind in ["tag", "author", "series", "archive"] or (page.kind == "home" and posts)) %}
+<body{% if cards %} class="has-cards"{% endif %}>
 <a class="skip" href="#main_content">{{ t("nav.skip_to_content") }}</a>
 {{ slot("body_start") }}
 <header class="wrap site-head">
