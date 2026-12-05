@@ -17,6 +17,7 @@ use plumblog_model::api::{
 };
 
 use crate::api::limit::{COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS, OPTIONS_PER_WINDOW};
+use crate::comments::{CHECKS_PER_WINDOW, CHECKS_WINDOW_MS};
 
 /// What limits a write. Each is described once, under the table ([`describe`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,9 +225,12 @@ fn describe(g: Guard) -> String {
         Guard::Comment => format!(
             "Turnstile, then a D1 count of {COMMENTS_PER_WINDOW} per address per {} minutes \
              (only attempts with a valid token count), size caps; a malformed token is refused before any \
-             D1 read or fetch, but a well-shaped garbage token still costs one siteverify fetch \
-             (#236)",
-            COMMENTS_WINDOW_MS / 60_000
+             D1 read or fetch; a well-shaped garbage token costs one siteverify fetch (#236), at most \
+             {CHECKS_PER_WINDOW} per address (IPv4 /32, IPv6 /64) per {} minutes per isolate \
+             (`comments::CHECKS_PER_WINDOW`, counted in memory so a flood still writes no row), then \
+             `comments.rate_limited` before the call",
+            COMMENTS_WINDOW_MS / 60_000,
+            CHECKS_WINDOW_MS / 60_000
         ),
         Guard::SessionOnly => "a signed-in session deletes its own rows; no count, so signing \
                                out always works, and a repeat deletes nothing"

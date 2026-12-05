@@ -367,12 +367,20 @@ pub async fn sessions<S: Store>(db: &S) -> Check {
         None,
     )?;
     eq!(
-        "delete_expired_sessions at 2000 (expires_at <= now)",
+        "delete_expired_sessions at 2000, limit 1: the one that expired first",
         ok(
             "delete_expired_sessions",
-            db.delete_expired_sessions(2000).await,
+            db.delete_expired_sessions(2000, 1).await,
         )?,
-        2,
+        1,
+    )?;
+    eq!(
+        "delete_expired_sessions at 2000 (expires_at <= now): the rest",
+        ok(
+            "delete_expired_sessions",
+            db.delete_expired_sessions(2000, 100).await,
+        )?,
+        1,
     )?;
     that(
         "unexpired session survives",

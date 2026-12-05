@@ -93,13 +93,46 @@ async function create(path, events = "post.published", params = {}) {
 }
 
 let postId;
+// An owner token for the write routes (the API, which MCP and the admin go through too).
+const OWNER = `plb_${randomBytes(32).toString("base64url")}`;
 before(async () => {
   worker = await startWorker();
   recv = await startReceiver();
   const seeded = await post("/__seed");
   assert.equal(seeded.status, 200, seeded.body);
   postId = sql("SELECT id FROM posts WHERE status = 'published' ORDER BY id LIMIT 1")[0].id;
+  const sha = createHash("sha256").update(OWNER).digest("hex");
+  sql(
+    "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) " +
+      `SELECT id, 'webhooks-test', '${sha}', 'owner', 0, NULL, NULL FROM users WHERE role = 'owner' ORDER BY id LIMIT 1`,
+  );
 });
+
+async function api(method, path, body) {
+  const res = await fetch(`${worker.url}/api/v1${path}`, {
+    method,
+    headers: { authorization: `Bearer ${OWNER}`, origin: worker.url, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const raw = await res.text();
+  assert.ok(res.status < 300, `${method} ${path}: ${res.status} ${raw}`);
+  return raw ? JSON.parse(raw) : null;
+}
+
+/** The `d1.batch` lines the Worker logged while `fn` ran: `{ what, parts }`. */
+async function batchesOf(fn) {
+  const start = worker.log().length;
+  await fn();
+  const find = () => [...worker.log().slice(start).matchAll(/d1\.batch (\S+) statements=\d+ rows_written=\d+ parts=(\S+)/g)];
+  // wrangler forwards the Worker's log a moment after the answer.
+  for (let i = 0; i < 50 && find().length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 300));
+  return find().map((m) => ({ what: m[1], parts: m[2] }));
+}
+
+/** Queued rows of `event`, payloads parsed. */
+const queuedOf = (event) =>
+  sql(`SELECT webhook_id, event, payload FROM webhook_deliveries WHERE event = '${event}' ORDER BY id`).map((r) => ({ ...r, payload: JSON.parse(r.payload) }));
 after(async () => {
   await recv?.close();
   await worker?.stop();
@@ -306,4 +339,176 @@ test("cron publish_due: a scheduled post that is due sends post.published", asyn
   assert.equal(body.data.url, "https://blog.test/due-now");
   assert.equal(status, "published");
   assert.ok(job.some((j) => j.detail.startsWith("posts.publish_due\npublished\t1")));
+});
+
+test("cron publish_due queues post.published in the publish batch itself, never in a second write", async () => {
+  await create("/ok");
+  await create("/ok");
+  const now = Date.now();
+  sql(
+    "INSERT INTO posts (kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) " +
+      `SELECT 'post', 0, 'en', 'due-atomic', 'scheduled', ${now - 1000}, id, 'Due atomic', 'x', '<p>x</p>', ${now}, ${now} FROM users ORDER BY id LIMIT 1; ` +
+      "UPDATE posts SET translation_group = id WHERE slug = 'due-atomic';",
+  );
+  const id = sql("SELECT id FROM posts WHERE slug = 'due-atomic'")[0].id;
+  const batches = await batchesOf(() => cron(worker));
+  const publish = batches.filter((b) => b.what === "publish_due");
+  console.log("cron batches:", JSON.stringify(batches));
+  assert.equal(publish.length, 1, "one publish batch");
+  // The post's update, then its rows right after it (counts are rows written, indexes and
+  // triggers included): one transaction.
+  assert.match(publish[0].parts, /publish_due:[1-9]\d*,queue_deliveries:[1-9]\d*$/, "the post and its rows, in one batch");
+  assert.ok(!batches.some((b) => b.what === "add_deliveries"), "no separate enqueue write a kill could split off");
+  const rows = queuedOf("post.published").filter((r) => r.payload.data.post_id === id);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].payload.data.url, "https://blog.test/due-atomic");
+  sql(`DELETE FROM posts WHERE id = ${id}`);
+});
+
+test("cron publish_due logs the rows D1 inserted, and warns when fewer than were built (a webhook deleted meanwhile)", async () => {
+  await create("/ok");
+  await create("/ok");
+  const now = Date.now();
+  sql(
+    "INSERT INTO posts (kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) " +
+      `SELECT 'post', 0, 'en', 'due-gap', 'scheduled', ${now - 1000}, id, 'Due gap', 'x', '<p>x</p>', ${now}, ${now} FROM users ORDER BY id LIMIT 1; ` +
+      "UPDATE posts SET translation_group = id WHERE slug = 'due-gap';",
+  );
+  const id = sql("SELECT id FROM posts WHERE slug = 'due-gap'")[0].id;
+  // The publish update removes one webhook before the queue statement runs (what a delete
+  // between the cron's read and its batch does): that statement inserts for the other only.
+  sql(
+    "CREATE TRIGGER gap_drop AFTER UPDATE OF status ON posts WHEN NEW.slug = 'due-gap' BEGIN " +
+      "DELETE FROM webhooks WHERE id = (SELECT min(id) FROM webhooks); END;",
+  );
+  try {
+    await cron(worker);
+    assert.equal(queuedOf("post.published").filter((r) => r.payload.data.post_id === id).length, 1, "one row inserted, for the webhook that was left");
+    const log = worker.log();
+    assert.match(log, /job\.run \S*publish_due\S* published=1 deliveries=1 skipped=0/, "deliveries= counts the inserted rows");
+    assert.match(log, /queue gap: built 2 deliveries, inserted 1/, "the gap is logged as an error");
+  } finally {
+    sql(`DROP TRIGGER IF EXISTS gap_drop; DELETE FROM posts WHERE id = ${id};`);
+  }
+});
+
+test("API writes queue their webhook in the write's own batch: create, update, unpublish, trash, restore", async () => {
+  await create("/ok", "post.published,post.updated,post.deleted");
+  const seen = [];
+  const step = async (name, fn) => {
+    const before = sql("SELECT count(*) AS n FROM webhook_deliveries")[0].n;
+    const batches = await batchesOf(fn);
+    const rows = sql(`SELECT event, payload FROM webhook_deliveries ORDER BY id LIMIT -1 OFFSET ${before}`).map((r) => ({ event: r.event, data: JSON.parse(r.payload).data }));
+    const carried = batches.filter((b) => /queue_deliveries:[1-9]/.test(b.parts)).map((b) => b.what);
+    seen.push({ name, events: rows.map((r) => r.event), batches: carried });
+    return rows;
+  };
+  // A draft: nothing.
+  let made;
+  let rows = await step("create draft", async () => {
+    made = await api("POST", "/posts", { title: "Hook draft", slug: "hook-draft", markdown: "Draft." });
+  });
+  assert.deepEqual(rows, []);
+  const id = made.post?.id ?? made.id;
+  const version = () => sql(`SELECT version FROM posts WHERE id = ${id}`)[0].version;
+  // Draft -> published: post.published with the real id and URL.
+  rows = await step("publish", () => api("PATCH", `/posts/${id}`, { expected_version: version(), status: "published", published_at: Date.now() - 1000 }));
+  assert.deepEqual(rows.map((r) => [r.event, r.data.post_id, r.data.url]), [["post.published", id, "https://blog.test/hook-draft"]]);
+  // A visible edit: post.updated; a slug change carries previous_url.
+  rows = await step("rename", () => api("PATCH", `/posts/${id}`, { expected_version: version(), slug: "hook-live" }));
+  assert.deepEqual(rows.map((r) => [r.event, r.data.url, r.data.previous_url]), [["post.updated", "https://blog.test/hook-live", "https://blog.test/hook-draft"]]);
+  // A save that changes nothing a receiver sees: nothing.
+  rows = await step("no-op save", () => api("PATCH", `/posts/${id}`, { expected_version: version(), pinned: true }));
+  assert.deepEqual(rows, []);
+  // Trash a live post: post.deleted; restore: post.published again.
+  rows = await step("trash", () => api("POST", `/posts/${id}/trash`));
+  assert.deepEqual(rows.map((r) => [r.event, r.data.post_id]), [["post.deleted", id]]);
+  rows = await step("restore", () => api("POST", `/posts/${id}/restore`));
+  assert.deepEqual(rows.map((r) => r.event), ["post.published"]);
+  // Unpublish: post.deleted. Delete from the trash after that: nothing more (it left published already).
+  rows = await step("unpublish", () => api("PATCH", `/posts/${id}`, { expected_version: version(), status: "draft", published_at: null }));
+  assert.deepEqual(rows.map((r) => r.event), ["post.deleted"]);
+  await step("trash draft", () => api("POST", `/posts/${id}/trash`));
+  rows = await step("delete", () => api("DELETE", `/posts/${id}`));
+  assert.deepEqual(rows, []);
+  // Created straight as published: the payload gets the new id inside the insert's batch.
+  rows = await step("create published", async () => {
+    made = await api("POST", "/posts", { title: "Hook new", slug: "hook-new", markdown: "New.", status: "published" });
+  });
+  const newId = made.post?.id ?? made.id;
+  assert.deepEqual(rows.map((r) => [r.event, r.data.post_id, r.data.slug]), [["post.published", newId, "hook-new"]]);
+  console.log("events per write:", JSON.stringify(seen));
+  for (const s of seen) {
+    if (s.events.length) assert.deepEqual(s.batches, [s.name.startsWith("trash") ? "trash_post" : s.name === "restore" ? "restore_post" : "save_post"], `${s.name}: queued in the write's own batch`);
+  }
+  // The cron run sends them, signed.
+  await cron(worker);
+  await until("deliveries sent", () => sql("SELECT count(*) AS n FROM webhook_deliveries WHERE next_at_ms IS NOT NULL")[0].n === 0);
+  sql(`DELETE FROM posts WHERE id = ${newId}`);
+});
+
+test("a replayed update or create (lost answer, sent again) queues no second event", async () => {
+  await create("/ok", "post.published,post.updated,post.deleted");
+  const count = () => sql("SELECT count(*) AS n FROM webhook_deliveries")[0].n;
+  // A create sent twice with its client_id: the second answers with the first's post.
+  const body = { title: "Replay me", slug: "replay-me", markdown: "Once.", status: "published", client_id: "replay-create-1" };
+  const made = await api("POST", "/posts", body);
+  const id = made.post?.id ?? made.id;
+  assert.equal(count(), 1, "the create queued its post.published");
+  const again = await api("POST", "/posts", body);
+  assert.equal(again.post?.id ?? again.id, id, "the replay answers with the same post");
+  assert.equal(count(), 1, "a replayed create queues nothing");
+  // An update sent twice from the same version: the second finds the post already equal.
+  const v = sql(`SELECT version FROM posts WHERE id = ${id}`)[0].version;
+  const edit = { expected_version: v, title: "Replay me, edited" };
+  await api("PATCH", `/posts/${id}`, edit);
+  assert.deepEqual(sql("SELECT event FROM webhook_deliveries ORDER BY id").map((r) => r.event), ["post.published", "post.updated"]);
+  await api("PATCH", `/posts/${id}`, edit);
+  assert.equal(count(), 2, "a replayed update queues nothing");
+  sql(`DELETE FROM posts WHERE id = ${id}`);
+});
+
+test("a trash that misses on a conflict queues nothing; its retry (permission checked again) queues one post.deleted", async () => {
+  await create("/ok", "post.published,post.updated,post.deleted");
+  // A writer, with a token, owning a published post.
+  const now = Date.now();
+  const writer = `plb_${randomBytes(32).toString("base64url")}`;
+  const sha = createHash("sha256").update(writer).digest("hex");
+  sql(
+    "INSERT INTO users (login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) " +
+      `VALUES ('race-writer', 'race-writer', 'Race Writer', 'writer', NULL, NULL, ${now}, ${now}); ` +
+      "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) " +
+      `SELECT id, 'race', '${sha}', 'writer', 0, NULL, NULL FROM users WHERE login = 'race-writer'; ` +
+      "INSERT INTO posts (kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) " +
+      `SELECT 'post', 0, 'en', 'race-post', 'published', ${now - 1000}, id, 'Race', 'x', '<p>x</p>', ${now}, ${now} FROM users WHERE login = 'race-writer'; ` +
+      "UPDATE posts SET translation_group = id WHERE slug = 'race-post';",
+  );
+  const id = sql("SELECT id FROM posts WHERE slug = 'race-post'")[0].id;
+  const owner = sql("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1")[0].id;
+  // The race, made certain: the trash batch's first statement (the content-version bump, run
+  // because the post is live) gives the post to the owner and moves its version, so the
+  // trash itself misses and the handler reads the post again.
+  sql(
+    "CREATE TRIGGER race_reassign AFTER UPDATE OF content_version ON site " +
+      `WHEN (SELECT author_id FROM posts WHERE id = ${id}) <> ${owner} BEGIN ` +
+      `UPDATE posts SET author_id = ${owner}, version = version + 1 WHERE id = ${id}; END;`,
+  );
+  try {
+    const res = await fetch(`${worker.url}/api/v1/posts/${id}/trash`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${writer}`, origin: worker.url },
+    });
+    const text = await res.text();
+    const row = sql(`SELECT status, author_id, version FROM posts WHERE id = ${id}`)[0];
+    assert.equal(row.author_id, owner, "the race happened: the post now belongs to the owner");
+    assert.equal(row.version, 3, "1, moved by the race to 2, trashed by the retry to 3");
+    // Writers hold post.delete_any (Permission::roles), so the re-check lets this one through.
+    assert.equal(res.status, 200, text);
+    assert.equal(row.status, "trashed");
+    // The missed first try ran its queue statement too: changes() = 0 kept it from inserting.
+    const queued = sql("SELECT event, payload FROM webhook_deliveries ORDER BY id");
+    assert.deepEqual(queued.map((r) => [r.event, JSON.parse(r.payload).data.post_id]), [["post.deleted", id]], "one webhook, one row: the retry's");
+  } finally {
+    sql(`DROP TRIGGER IF EXISTS race_reassign; DELETE FROM posts WHERE id = ${id}; DELETE FROM api_tokens WHERE name = 'race'; DELETE FROM users WHERE login = 'race-writer';`);
+  }
 });

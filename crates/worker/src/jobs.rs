@@ -1,15 +1,16 @@
 //! Scheduled jobs. One cron trigger, every 10 minutes (the free plan allows few triggers),
 //! dispatched here by the scheduled time: every run publishes due posts and sends due
 //! webhook deliveries, then pre-renders reader pages into R2 and deletes retired ones
-//! (`pages::prerender`); the run scheduled 03:10-03:19 UTC also prunes the system log and old
-//! deliveries and deletes old visitor salts, and the runs of 00:20-01:29 roll up finished
-//! stats days (`stats::rollup`). Each job stands alone: one failing never skips the others. The JS entry's
-//! cron gate (`js/entry.mjs`, `due`) runs this only when one of these has work: a change to
-//! when a job has work must change the gate too (tools/worker-test/crongate.test.mjs).
+//! (`pages::prerender`); the run scheduled 03:10-03:19 UTC also prunes the system log, old
+//! deliveries and expired sessions and deletes old visitor salts, and the runs of 00:20-01:29
+//! roll up finished stats days (`stats::rollup`). Each job stands alone: one failing never
+//! skips the others. The JS entry's cron gate (`js/entry.mjs`, `due`) runs this only when one
+//! of these has work: a change to when a job has work must change the gate too
+//! (tools/worker-test/crongate.test.mjs).
 
-use plumblog_store::{RETENTION_JOB, retention_job};
+use plumblog_store::{RETENTION_JOB, SESSIONS_JOB, retention_job, sessions_job};
 use plumblog_syslog::{Retention, Scope, request_id};
-use plumblog_webhook::{DELIVERY_JOB, PRUNE_JOB, prune_job};
+use plumblog_webhook::{DELIVERY_JOB, PRUNE_JOB, prune_job, prune_passes};
 use worker::{Env, console_error, console_log, js_sys};
 
 use crate::d1::D1Store;
@@ -66,20 +67,8 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     crate::subrequests::lap(PUBLISH_JOB, published);
     let mut used = gate + published;
     if daily {
-        let now = worker::Date::now().as_millis();
-        let report = |m: &str| console_error!("{m}");
-        match retention_job(&store, &scope, Retention::default(), now, report).await {
-            Ok(deleted) => console_log!("{prefix} job.run {RETENTION_JOB} deleted={deleted}"),
-            Err(e) => console_error!("{prefix} job.run {RETENTION_JOB} failed: {e}"),
-        }
-        crate::subrequests::lap(RETENTION_JOB, webhooks::RETENTION_USED);
-        let now = i64::try_from(now).unwrap_or(i64::MAX);
-        match prune_job(&store, &scope, now, report).await {
-            Ok(deleted) => console_log!("{prefix} job.run {PRUNE_JOB} deleted={deleted}"),
-            Err(e) => console_error!("{prefix} job.run {PRUNE_JOB} failed: {e}"),
-        }
-        crate::subrequests::lap(PRUNE_JOB, webhooks::PRUNE_USED);
-        used += webhooks::DAILY_JOBS;
+        used += daily_jobs(&store, &scope).await;
+        // After the daily upkeep, in what it left: salts live in R2, apart from D1's tables.
         let salts = rollup::salt_cleanup(env, &scope, rollup::left(used)).await;
         crate::subrequests::lap(SALT_JOB, salts);
         used += salts;
@@ -121,6 +110,46 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     );
     #[cfg(not(feature = "contract-tests"))]
     let _ = pages;
+}
+
+/// The daily upkeep: system log retention, delivery prune, expired sessions. Each repeats
+/// its bounded delete while there is a backlog, within its share of the run's subrequests
+/// (`webhooks::DAILY_JOBS`), and returns what it used, so deliveries get the rest. Returns
+/// the subrequests used.
+async fn daily_jobs(store: &D1Store, scope: &Scope) -> u32 {
+    let prefix = scope.log_prefix();
+    let report = |m: &str| console_error!("{m}");
+    let now = worker::Date::now().as_millis();
+    let retention = Retention::default();
+    let used_retention = match retention_job(store, scope, retention, now, report).await {
+        Ok(deleted) => {
+            console_log!("{prefix} job.run {RETENTION_JOB} deleted={deleted}");
+            retention.passes_for(deleted) + 1
+        }
+        Err(e) => {
+            console_error!("{prefix} job.run {RETENTION_JOB} failed: {e}");
+            webhooks::RETENTION_USED
+        }
+    };
+    crate::subrequests::lap(RETENTION_JOB, used_retention);
+    let now_i = i64::try_from(now).unwrap_or(i64::MAX);
+    let used_prune = match prune_job(store, scope, now_i, report).await {
+        Ok(deleted) => {
+            console_log!("{prefix} job.run {PRUNE_JOB} deleted={deleted}");
+            prune_passes(deleted) + 1
+        }
+        Err(e) => {
+            console_error!("{prefix} job.run {PRUNE_JOB} failed: {e}");
+            webhooks::PRUNE_USED
+        }
+    };
+    crate::subrequests::lap(PRUNE_JOB, used_prune);
+    match sessions_job(store, scope, now, report).await {
+        Ok(deleted) => console_log!("{prefix} job.run {SESSIONS_JOB} deleted={deleted}"),
+        Err(e) => console_error!("{prefix} job.run {SESSIONS_JOB} failed: {e}"),
+    }
+    crate::subrequests::lap(SESSIONS_JOB, webhooks::SESSIONS_USED);
+    used_retention + used_prune + webhooks::SESSIONS_USED
 }
 
 #[cfg(test)]
