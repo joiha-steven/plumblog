@@ -84,6 +84,7 @@
   --col-status: 96px; --col-date: 150px; --col-lang: 72px;
   --col-level: 112px; --col-meta: 176px; --log-key: 128px;
   --theme-min: 150px; --theme-h: 88px;
+  --st-card-min: 148px; --st-col-min: 340px; --st-num-w: 80px; --st-chart-h: 96px; --st-track-h: 8px; --st-bar-max: 24px;
   --bar-h: 60px; --bar-item: 52px; --bar-gap: 12px; --bar-max: 440px;
   --toast-y: 20px; --kb: 0px;
   --blur: 22px; --blur-sm: 12px; --blur-xs: 8px; --glass-sat: 1.8;
@@ -126,7 +127,7 @@
 @media (max-width: 599px) {
   :root { --gutter: var(--sp-16); --head-h: 52px; --stack: var(--sp-16); --toast-y: calc(var(--bar-h) + var(--bar-gap) * 2); }
 }
-/* Very narrow phones: the bottom bar sits closer to the edges so five items keep room. */
+/* Phones up to 359 px: the bottom bar sits closer to the edges. Measured with 5 keys, 12 px keeps >= 6 px from the selected highlight to the next label from 340 px up; 8 px keeps 6.7 px at 320 (vi). */
 @media (max-width: 359px) { :root { --bar-gap: var(--sp-8); } }
 
 /* ---------- Color themes ---------- */

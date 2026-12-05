@@ -590,7 +590,7 @@ const STATS_LIVE: &[Prop] = &[p("visitors_5m", Ty::Int)];
 /// `live`: only when `to` is today and the stats are connected. `approximate`: Analytics Engine
 /// sampled some day or the live count. `estimate`: today is in the range (its visitors are an
 /// estimate). `pending_days`: finished days the nightly run will still add; `unrecorded_days`:
-/// older ones it never will. A post row's `title` is null once the post is deleted. `error`:
+/// older ones it never will; `prev_pending_days` and `prev_unrecorded_days` are the same two for the days before the range (`prev_from`..`prev_to`). A post row's `title` is null once the post is deleted. `error`:
 /// `stats.token_rejected`, `stats.sql_failed` (Analytics Engine) or `stats.store_failed` (D1,
 /// cache) when the live part failed.
 const STATS_REPORT: &[Prop] = &[
@@ -610,6 +610,8 @@ const STATS_REPORT: &[Prop] = &[
     p("estimate", Ty::Bool),
     list("pending_days", Ty::Str),
     list("unrecorded_days", Ty::Str),
+    list("prev_pending_days", Ty::Str),
+    list("prev_unrecorded_days", Ty::Str),
     nullable("error", Ty::Str),
 ];
 const STATS_POST_REF: &[Prop] = &[p("id", Ty::Int), p("title", Ty::Str)];
@@ -632,6 +634,8 @@ const STATS_POST_REPORT: &[Prop] = &[
     p("estimate", Ty::Bool),
     list("pending_days", Ty::Str),
     list("unrecorded_days", Ty::Str),
+    list("prev_pending_days", Ty::Str),
+    list("prev_unrecorded_days", Ty::Str),
     nullable("error", Ty::Str),
 ];
 

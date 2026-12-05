@@ -57,6 +57,10 @@ pub struct Head {
     pub pending: Vec<String>,
     /// Past days with no row that the rollup no longer looks back to: never recorded.
     pub unrecorded: Vec<String>,
+    /// The same two lists for the days before the range, so a change against them can say it
+    /// compares a period with lost or unsummarised days.
+    pub prev_pending: Vec<String>,
+    pub prev_unrecorded: Vec<String>,
     /// `stats.token_rejected`, `stats.sql_failed` or `stats.store_failed`: the live part failed.
     pub error: Option<&'static str>,
 }
@@ -423,9 +427,9 @@ fn head(
         }
     };
     let live_sampled = g.live.values().flatten().any(|r| r.kind == "sampled");
-    let (pending, unrecorded) = merge::missing_days(range.days(), today, |d| {
-        g.rolled.contains(&d) || g.live.contains_key(&d)
-    });
+    let has = |d: Day| g.rolled.contains(&d) || g.live.contains_key(&d);
+    let (pending, unrecorded) = merge::missing_days(range.days(), today, has);
+    let (prev_pending, prev_unrecorded) = merge::missing_days(prev.days(), today, has);
     let names = |v: Vec<Day>| v.into_iter().map(|d| d.to_string()).collect();
     Head {
         plugin_on: g.plugin_on,
@@ -439,6 +443,8 @@ fn head(
         estimate: g.live.contains_key(&today),
         pending: names(pending),
         unrecorded: names(unrecorded),
+        prev_pending: names(prev_pending),
+        prev_unrecorded: names(prev_unrecorded),
         error: g.error,
     }
 }
