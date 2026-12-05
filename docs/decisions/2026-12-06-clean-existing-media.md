@@ -2,8 +2,8 @@
 
 Decided 2026-12-06 for anonymity mode (2026-12-05-anonymity-mode.md): an item uploaded while the mode
 was off keeps its metadata and the file name it had on the owner's device, in R2 and in every URL that
-names it. This adds the Worker side of cleaning one item; the CLI, the admin screen and a sweep of
-revisions of posts that no longer use an item are later parts.
+names it. This adds the Worker side of cleaning one item; the CLI and the admin screen are later
+parts.
 
 ## Shape
 
@@ -48,25 +48,60 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   what makes a race safe; the age only keeps a run's copies while that run is plausibly still going (a
   commit takes seconds). Trash deletes only keys listed in `media_trash` that no row has as its
   original. Neither can reach a live original.
+- Answers and budgets: stage answers `{clean, key, bytes, sha256, stem}` (`clean: true`, nothing
+  copied, when every key is already of one `media-clean/` stem and nothing is left to strip); the
+  original picks the stem, a size sends it. Trash deletes up to 100 keys a call (`more` says call
+  again). Discard and trash each make one R2 `delete_multiple`. Commit costs at most 33 subrequests of its own
+  (3 reads, 9 HEADs before and 9 after the batch, the batch, the log entry, 9 deletes, one D1
+  delete), about 37 with the principal and the write counter; discard about 36.
 
 ## Where a media path can be stored, and what commit does with it
 
-Rewritten (old file name -> new, for the original and every size, inside `/media/<id>/`):
-`posts.markdown` and `posts.html` of posts in `post_media` for the item (their `version` moves, so an
-open editor's next save is the usual conflict), `revisions.markdown` of those posts, `posts_fts.body` of
-those posts, `settings` `site_icon` and `site_image`, `extension_options.value_json` (any row).
+Every store is matched by its text holding `/media/<id>/`, not by `post_media`: that table lists only
+images a post shows, so a post that merely links the file (a Markdown link, an absolute
+`https://<site>/media/<id>/<name>`, a raw `<a href>`) would keep a name that 404s. Each old file name
+(original and every size) is replaced as the path `/media/<id>/<name>`, longest first, so an absolute
+URL is rewritten too and another item's `/media/<other id>/` never is. The undo runs the same
+statements with the pairs swapped, so it selects the same rows.
+
+Rewritten, in the commit's guarded batch (and its undo):
+
+- `posts.markdown`, `posts.html`, `posts.excerpt` of any post whose text holds the path; its `version`
+  moves only when a name actually changed, so an open editor's next save is the usual conflict.
+- `revisions.markdown`, every revision (also of posts that no longer use the item).
+- `posts_fts.body` (the search text; an absolute URL typed in a post is in it).
+- `comments.body` and `comments.body_html`.
+- `users.bio`, `series.description`.
+- `webhook_deliveries.payload` of deliveries still to be sent (`next_at_ms IS NOT NULL`, read through
+  the `webhook_deliveries_due` index). A retry then signs different bytes under the same `webhook-id`
+  (`msg_id`): a receiver that deduplicates by id and compares bodies sees a changed body. Finished
+  deliveries are history and keep the old name.
+- `settings` `site_icon` and `site_image`, `extension_options.value_json` (any row).
 
 Checked and not rewritten: `posts.cover_media_id` (an id; the reader builds the URL from the row);
-`posts.excerpt` and `toc_json` (text and headings, no image); `users.bio`, `series.description`,
-`comments.body`/`body_html`, `redirects.to_path` and `webhooks.url` (typed by people; a pasted media URL
-there keeps the old name and 404s); other `settings` rows (`site_icon`/`site_image` are the only ones
-the reader treats as media); `listing`, `tag_listing`, counts and `system_log` (no paths).
+`posts.toc_json` (heading text and anchors); `redirects.to_path` and `webhooks.url` (a redirect to a
+media file or a webhook URL naming one would keep the old name and 404); other `settings` rows
+(`site_icon`/`site_image` are the only ones the reader treats as media); `listing`, `tag_listing` and
+counts (ids, no paths); `system_log` (history, not rewritten: anonymity mode deletes entries older
+than 7 days, so one naming an old path is gone within a week).
+
+## Cost of the rewrite
+
+The text match cannot use an index, so each commit reads every row of `posts`, `revisions`,
+`posts_fts`, `comments`, `users`, `series` and `extension_options` (EXPLAIN QUERY PLAN: SCAN for each;
+`settings` by key, webhooks by index). `commit_at_scale` (ignored test, in-memory SQLite on the build
+machine, two revisions, one search row and one comment per post; six posts name the item, three only
+by link): 25 / 81 / 133 ms at 1.7k / 8.5k / 15k posts with 0.5 KB bodies, 157 / 738 / 1,296 ms with
+6 KB bodies. D1 bills rows read: one commit at 15k posts reads about 75,000 rows (15k posts, 30k
+revisions, 15k search rows, about 15k comments, a few hundred more), the undo as much again. The Free
+plan's 5 million rows a day then allows about 65 cleans a day; a site with 15k posts and 1,000 images
+needs about 15 days of Free quota (at 1.7k posts about 8,500 rows a clean, 1,000 images in about two
+days). Paid plans include 25 billion rows a month, so there it is time, not money.
 
 ## Limits, said plainly
 
 - Copies already cached by browsers, CDNs, feed readers or web archives cannot be recalled; the old
   URLs answer 404 from the commit on (they were served `immutable` for a year).
-- Revisions of a post that no longer uses the item keep the old name (a later part sweeps them).
 - An editor's local unsaved copy may hold the old name; its save is refused as stale (version moved),
   but a copy pasted back by hand would point at a 404.
 - Staged copies of an interrupted run stay in R2 until discarded; a stage whose answer was lost leaves a

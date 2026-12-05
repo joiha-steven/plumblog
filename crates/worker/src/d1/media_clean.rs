@@ -75,20 +75,33 @@ fn path_params(id: i64, names: &[(String, String)]) -> Vec<Param> {
 type Sql = (&'static str, String, Vec<Param>);
 
 /// The statements that rewrite `names` (from -> to) wherever item `id` is named, each guarded
-/// by [`GUARD`]: posts that use the item (text, and the version, so an open editor's next save
-/// gets the usual conflict instead of writing the old name back), their revisions and search
-/// text, `site_icon`/`site_image`, and extension options.
+/// by [`GUARD`]. Rows are picked by their text holding `/media/<id>/`, never by `post_media`:
+/// that lists only images, and a post that merely links the file (a Markdown link, an absolute
+/// URL, a raw `<a href>`) would keep a name that 404s. A post's version moves with its text, so
+/// an open editor's next save gets the usual conflict instead of writing the old name back.
+/// Revisions and search text are matched on their own text (a post that dropped the item can
+/// still have revisions naming it); webhook payloads only while still to be sent.
 fn rewrites(id: i64, run: &str, names: &[(String, String)]) -> Vec<Sql> {
     let pairs = names.len();
-    let mut head = vec![Param::Int(id), Param::Text(run.to_owned())];
-    head.extend(path_params(id, names));
+    let mut p = vec![Param::Int(id), Param::Text(run.to_owned())];
+    p.extend(path_params(id, names));
     let own = 3 + 2 * pairs;
-    let mut p = head.clone();
     p.push(Param::Text(format!("/media/{id}/")));
-    let uses = "(SELECT post_id FROM post_media WHERE media_id = ?1)";
-    let (md, html) = (rewrite("markdown", pairs, 3), rewrite("html", pairs, 3));
-    let body = rewrite("body", pairs, 3);
-    let value = rewrite("value_json", pairs, 3);
+    let r = |col: &str| rewrite(col, pairs, 3);
+    let has = |col: &str| format!("instr({col}, ?{own}) > 0");
+    // One column of one table, rewritten where it holds the path.
+    let single = |name: &'static str, table: &str, col: &str, extra: &str| {
+        (
+            name,
+            format!(
+                "UPDATE {table} SET {col} = {} WHERE {}{extra} AND {GUARD}",
+                r(col),
+                has(col)
+            ),
+            p.clone(),
+        )
+    };
+    let (md, html, ex) = (r("markdown"), r("html"), r("excerpt"));
     let mut s = p.clone();
     s.extend([
         Param::Text(SITE_ICON_KEY.to_owned()),
@@ -98,45 +111,50 @@ fn rewrites(id: i64, run: &str, names: &[(String, String)]) -> Vec<Sql> {
         (
             "media_clean_posts",
             format!(
-                "UPDATE posts SET markdown = {md}, html = {html}, version = version + 1 \
-                 WHERE id IN {uses} AND ({md} <> markdown OR {html} <> html) AND {GUARD}"
-            ),
-            head,
-        ),
-        (
-            "media_clean_revisions",
-            format!(
-                "UPDATE revisions SET markdown = {md} WHERE post_id IN {uses} \
-                 AND instr(markdown, ?{own}) > 0 AND {GUARD}"
+                "UPDATE posts SET markdown = {md}, html = {html}, excerpt = {ex}, \
+                 version = version + 1 WHERE ({} OR {} OR {}) \
+                 AND ({md} <> markdown OR {html} <> html OR {ex} <> excerpt) AND {GUARD}",
+                has("markdown"),
+                has("html"),
+                has("excerpt")
             ),
             p.clone(),
         ),
+        single("media_clean_revisions", "revisions", "markdown", ""),
+        single("media_clean_search", "posts_fts", "body", ""),
         (
-            "media_clean_search",
+            "media_clean_comments",
             format!(
-                "UPDATE posts_fts SET body = {body} WHERE rowid IN {uses} \
-                 AND instr(body, ?{own}) > 0 AND {GUARD}"
+                "UPDATE comments SET body = {}, body_html = {} WHERE ({} OR {}) AND {GUARD}",
+                r("body"),
+                r("body_html"),
+                has("body"),
+                has("body_html")
             ),
             p.clone(),
+        ),
+        single("media_clean_bios", "users", "bio", ""),
+        single("media_clean_series", "series", "description", ""),
+        // Finished deliveries are history; a pending one would send the old, dead URL. The hint
+        // keeps the read to pending rows, not the kept history.
+        single(
+            "media_clean_webhooks",
+            "webhook_deliveries INDEXED BY webhook_deliveries_due",
+            "payload",
+            " AND next_at_ms IS NOT NULL",
         ),
         (
             "media_clean_settings",
             format!(
-                "UPDATE settings SET value_json = {value} WHERE key IN (?{}, ?{}) \
-                 AND instr(value_json, ?{own}) > 0 AND {GUARD}",
+                "UPDATE settings SET value_json = {} WHERE key IN (?{}, ?{}) AND {} AND {GUARD}",
+                r("value_json"),
                 own + 1,
-                own + 2
+                own + 2,
+                has("value_json")
             ),
             s,
         ),
-        (
-            "media_clean_options",
-            format!(
-                "UPDATE extension_options SET value_json = {value} \
-                 WHERE instr(value_json, ?{own}) > 0 AND {GUARD}"
-            ),
-            p,
-        ),
+        single("media_clean_options", "extension_options", "value_json", ""),
     ]
 }
 
@@ -478,16 +496,106 @@ mod tests {
 
     /// Everything a commit may touch, as one string.
     fn snapshot(c: &Connection) -> String {
+        format!(
+            "{} {}",
+            texts(c),
+            one(c, "SELECT group_concat(version) FROM posts")
+        )
+    }
+
+    /// [`snapshot`] without post versions.
+    fn texts(c: &Connection) -> String {
         one(
             c,
-            "SELECT (SELECT group_concat(markdown || html || version) FROM posts) || \
+            "SELECT (SELECT group_concat(markdown || html || excerpt) FROM posts) || \
              (SELECT group_concat(markdown) FROM revisions) || \
+             coalesce((SELECT group_concat(body || coalesce(body_html, '-')) FROM comments), '-') || \
+             (SELECT group_concat(bio) FROM users) || \
+             coalesce((SELECT group_concat(description) FROM series), '-') || \
+             coalesce((SELECT group_concat(payload) FROM webhook_deliveries), '-') || \
              (SELECT group_concat(value_json) FROM settings) || \
              (SELECT group_concat(value_json) FROM extension_options) || \
              coalesce((SELECT group_concat(key) FROM media_trash), '-') || \
              (SELECT group_concat(body) FROM posts_fts) || \
              (SELECT group_concat(r2_key || bytes || variants_json || coalesce(sha256, '-')) FROM media)",
         )
+    }
+
+    /// Places that name item 7 without a `post_media` row: a post that only links it (relative
+    /// and absolute), an excerpt, a revision of a post that no longer uses it, comments, a bio,
+    /// a series, webhook payloads; and a post naming only an unrelated file under `/media/7/`.
+    fn stores(c: &Connection) {
+        c.execute_batch(
+            "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, excerpt, created_at, updated_at) VALUES \
+               (3, 'post', 3, 'en', 'c', 'published', 1, 1, 't', '[o](/media/7/heron.jpg) https://blog.example/media/7/heron-480-aa.avif', '<a href=\"https://blog.example/media/7/heron.jpg\">o</a>', '', 0, 0), \
+               (4, 'post', 4, 'en', 'd', 'published', 1, 1, 't', 'none', 'none', 'see /media/7/heron.jpg', 0, 0), \
+               (5, 'post', 5, 'en', 'e', 'published', 1, 1, 't', '/media/7/unrelated.png', 'x', '', 0, 0); \
+             INSERT INTO revisions (post_id, title, markdown, created_at) VALUES (5, 't', 'was ![x](/media/7/heron-480-aa.avif)', 0); \
+             INSERT INTO posts_fts (rowid, title, body) VALUES (3, 't', 'o https://blog.example/media/7/heron.jpg'); \
+             INSERT INTO comments (id, post_id, author_name, body, body_html, status, created_at) VALUES \
+               (1, 3, 'a', 'see /media/7/heron.jpg', NULL, 'approved', 0), \
+               (2, 3, 'b', 'x', '<a href=\"/media/7/heron-480-aa.avif\">x</a>', 'approved', 0), \
+               (3, 3, 'c', '/media/70/heron.jpg', NULL, 'approved', 0); \
+             UPDATE users SET bio = 'me /media/7/heron.jpg' WHERE id = 1; \
+             INSERT INTO series (id, slug, title, description) VALUES (1, 's', 'S', '![b](/media/7/heron.jpg)'); \
+             INSERT INTO webhooks (id, url, events, secret, created_at) VALUES (1, 'https://h.example', 'post.published', 'k', 0); \
+             INSERT INTO webhook_deliveries (id, webhook_id, msg_id, event, payload, next_at_ms, created_at_ms) VALUES \
+               (1, 1, 'm1', 'post.published', '{\"md\":\"/media/7/heron.jpg\"}', 9, 0), \
+               (2, 1, 'm2', 'post.published', '{\"md\":\"/media/7/heron.jpg\"}', NULL, 0);",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rows_are_picked_by_their_text_not_by_post_media() {
+        let c = db();
+        stores(&c);
+        let (names, trash) = (names(), trash());
+        run(&c, commit_sql(&commit("r1", &names, &trash)));
+        let q = |sql: &str| one(&c, sql);
+        assert_eq!(
+            q("SELECT markdown || ' | ' || html || ' | ' || version FROM posts WHERE id = 3"),
+            "[o](/media/7/0123456789abcdef.jpg) https://blog.example/media/7/0123456789abcdef-480-bb.avif \
+             | <a href=\"https://blog.example/media/7/0123456789abcdef.jpg\">o</a> | 2",
+            "a link-only post, relative and absolute"
+        );
+        assert_eq!(
+            q("SELECT excerpt || ' | ' || version FROM posts WHERE id = 4"),
+            "see /media/7/0123456789abcdef.jpg | 2",
+            "an excerpt alone selects the post and moves its version"
+        );
+        assert_eq!(
+            q("SELECT markdown || ' | ' || version FROM posts WHERE id = 5"),
+            "/media/7/unrelated.png | 1",
+            "no old name: the version stays"
+        );
+        assert_eq!(
+            q("SELECT markdown FROM revisions WHERE post_id = 5"),
+            "was ![x](/media/7/0123456789abcdef-480-bb.avif)",
+            "a revision of a post that no longer uses the item"
+        );
+        assert_eq!(
+            q("SELECT body FROM posts_fts WHERE rowid = 3"),
+            "o https://blog.example/media/7/0123456789abcdef.jpg"
+        );
+        assert_eq!(
+            q("SELECT group_concat(body || ':' || coalesce(body_html, '-'), ' | ') FROM comments"),
+            "see /media/7/0123456789abcdef.jpg:- \
+             | x:<a href=\"/media/7/0123456789abcdef-480-bb.avif\">x</a> | /media/70/heron.jpg:-"
+        );
+        assert_eq!(
+            q("SELECT bio FROM users WHERE id = 1"),
+            "me /media/7/0123456789abcdef.jpg"
+        );
+        assert_eq!(
+            q("SELECT description FROM series"),
+            "![b](/media/7/0123456789abcdef.jpg)"
+        );
+        assert_eq!(
+            q("SELECT group_concat(payload, ' | ') FROM webhook_deliveries"),
+            "{\"md\":\"/media/7/0123456789abcdef.jpg\"} | {\"md\":\"/media/7/heron.jpg\"}",
+            "only the delivery still to be sent"
+        );
     }
 
     #[test]
@@ -534,10 +642,10 @@ mod tests {
             one(&c, "SELECT CAST(version AS TEXT) FROM posts WHERE id = 1"),
             "2"
         );
-        // Not in post_media: untouched (its save would have listed the item).
+        // Not in post_media (it only names the file as text): still rewritten.
         assert_eq!(
             one(&c, "SELECT markdown FROM posts WHERE id = 2"),
-            "/media/7/heron.jpg"
+            "/media/7/0123456789abcdef.jpg"
         );
         assert_eq!(
             one(&c, "SELECT markdown FROM revisions"),
@@ -598,11 +706,12 @@ mod tests {
     #[test]
     fn an_undo_puts_everything_back() {
         let c = db();
-        let before = snapshot(&c);
+        stores(&c);
+        let before = texts(&c);
         let (names, trash) = (names(), trash());
         let cm = commit("r1", &names, &trash);
         run(&c, commit_sql(&cm));
-        assert_ne!(snapshot(&c), before);
+        assert_ne!(texts(&c), before);
         // Another run's undo does nothing.
         assert!(
             run(&c, undo_sql(&commit("r2", &names, &trash)))
@@ -611,8 +720,7 @@ mod tests {
         );
         assert_eq!(*run(&c, undo_sql(&cm)).last().unwrap(), 1);
         // Same text everywhere; post versions moved twice (each a change an editor must see).
-        let after = snapshot(&c);
-        assert_eq!(after.replace('3', "1"), before.replace('3', "1"));
+        assert_eq!(texts(&c), before);
         assert_eq!(
             one(&c, "SELECT CAST(version AS TEXT) FROM posts WHERE id = 1"),
             "3"
@@ -713,16 +821,22 @@ mod tests {
         );
     }
 
-    /// migration-drill step 4: the commit batch at 1.7k, 8.5k and 15k posts (each with two
-    /// revisions), the item used by three posts. Prints the time and every statement's plan.
+    /// migration-drill step 4: the commit batch at 1.7k, 8.5k and 15k posts, each with two
+    /// revisions, its search row and one comment; the item shown by three posts (listed in
+    /// `post_media`) and only linked by three more (not listed). `PLUMBLOG_BODY_REPEAT` sets the
+    /// body length (12 bytes a repeat, default 40). Prints the time and every statement's plan.
     #[test]
     #[ignore = "measurement"]
     fn commit_at_scale() {
+        let repeat: usize = std::env::var("PLUMBLOG_BODY_REPEAT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(40);
         for n in [1_700_i64, 8_500, 15_000] {
             let c = db();
             c.execute_batch("BEGIN").unwrap();
             for i in 100..100 + n {
-                let md = format!("Post {i} body text {}", "lorem ipsum ".repeat(40));
+                let md = format!("Post {i} body text {}", "lorem ipsum ".repeat(repeat));
                 c.execute(
                     "INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) \
                      VALUES (?1, 'post', ?1, 'en', 's' || ?1, 'published', 1, 1, 't', ?2, ?2, 0, 0)",
@@ -732,14 +846,24 @@ mod tests {
                 for _ in 0..2 {
                     c.execute("INSERT INTO revisions (post_id, title, markdown, created_at) VALUES (?1, 't', ?2, 0)", rusqlite::params![i, md]).unwrap();
                 }
+                c.execute(
+                    "INSERT INTO posts_fts (rowid, title, body) VALUES (?1, 't', ?2)",
+                    rusqlite::params![i, md],
+                )
+                .unwrap();
+                c.execute("INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) VALUES (?1, 'a', 'nice post', '<p>nice post</p>', 'approved', 0)", [i]).unwrap();
             }
             for i in [100, 200, 300] {
-                c.execute("UPDATE posts SET markdown = markdown || ' ![x](/media/7/heron.jpg)' WHERE id = ?1", [i]).unwrap();
+                c.execute("UPDATE posts SET markdown = markdown || ' ![x](/media/7/heron.jpg)', html = html || '<img src=\"/media/7/heron.jpg\">' WHERE id = ?1", [i]).unwrap();
                 c.execute(
                     "INSERT INTO post_media (post_id, media_id) VALUES (?1, 7)",
                     [i],
                 )
                 .unwrap();
+            }
+            // Only linked: no post_media row, still rewritten.
+            for i in [400, 500, 600] {
+                c.execute("UPDATE posts SET markdown = markdown || ' [o](https://blog.example/media/7/heron.jpg)', html = html || '<a href=\"https://blog.example/media/7/heron.jpg\">o</a>' WHERE id = ?1", [i]).unwrap();
             }
             c.execute_batch("COMMIT; ANALYZE").unwrap();
             let (names, trash) = (names(), trash());

@@ -439,7 +439,7 @@ async fn undo_if_gone(
 }
 
 /// `POST /api/v1/media/{id}/clean/commit`. Cost: 3 D1 reads, one HEAD per part before the batch and one
-/// after (at most 9 each), one D1 batch of 8 statements, the log entry, one R2 delete per old
+/// after (at most 9 each), one D1 batch of 12 statements, the log entry, one R2 delete per old
 /// object (at most 9) and one D1 delete: at most 33 subrequests of its own, about 37 with the
 /// principal and the write counter (the Free plan allows 50).
 pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
