@@ -2,11 +2,11 @@ use std::collections::HashMap;
 
 use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
 use plumblog_store::{
-    ChallengePurpose, ChallengeStore, LoginLimitStore, MAX_FAILURE_KEYS, NewSession, NewUser,
-    OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY,
-    OWNER_RESET_KEYS, OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, ProfileUpdate, Proof,
-    Recorded, SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore,
-    setup_hash_json,
+    ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, LoginLimitStore, MAX_FAILURE_KEYS,
+    NewSession, NewUser, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY,
+    OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS, OWNER_RESET_SINCE_MARGIN_MS,
+    OWNER_RESET_USER_KEY, ProfileUpdate, Proof, Recorded, SETUP_CODE_EXPIRES_KEY,
+    SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore, setup_hash_json,
 };
 use worker::wasm_bindgen::JsValue;
 
@@ -258,31 +258,59 @@ impl ChallengeStore for D1Store {
     }
 }
 
-impl SetupStore for D1Store {
-    async fn ensure_site_id(&self, value_json: &str, now: i64) -> Result<String> {
-        // Insert-or-ignore then read, in one transaction, so a racing first visitor's id wins
-        // for both.
+impl D1Store {
+    /// Insert-or-ignore then read, in one transaction, so a racing first writer's value wins
+    /// for both.
+    async fn ensure_setting(
+        &self,
+        what: &'static str,
+        key: &str,
+        value_json: &str,
+        now: i64,
+    ) -> Result<String> {
         let insert = self.stmt(
-            "ensure_site_id",
+            what,
             "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) \
              ON CONFLICT (key) DO NOTHING",
-            &[text(SITE_ID_KEY), text(value_json), int(now)?],
+            &[text(key), text(value_json), int(now)?],
         )?;
         let read = self.stmt(
-            "ensure_site_id_read",
+            "ensure_setting_read",
             "SELECT value_json AS v FROM settings WHERE key = ?",
-            &[text(SITE_ID_KEY)],
+            &[text(key)],
         )?;
-        let results = self.batch("ensure_site_id", vec![insert, read]).await?;
+        let results = self.batch(what, vec![insert, read]).await?;
         let rows: Vec<HashMap<String, String>> = results
             .get(1)
-            .ok_or_else(|| storage("ensure_site_id", "batch returned no read result"))?
+            .ok_or_else(|| storage(what, "batch returned no read result"))?
             .results()
-            .map_err(|e| storage("ensure_site_id", &format!("{e}")))?;
+            .map_err(|e| storage(what, &format!("{e}")))?;
         rows.into_iter()
             .next()
             .and_then(|mut r| r.remove("v"))
-            .ok_or_else(|| storage("ensure_site_id", "site_id missing after insert"))
+            .ok_or_else(|| storage(what, &format!("{key} missing after insert")))
+    }
+}
+
+impl SetupStore for D1Store {
+    async fn ensure_site_id(&self, value_json: &str, now: i64) -> Result<String> {
+        self.ensure_setting("ensure_site_id", SITE_ID_KEY, value_json, now)
+            .await
+    }
+
+    async fn ensure_device_key(&self, value_json: &str, now: i64) -> Result<String> {
+        self.ensure_setting("ensure_device_key", DEVICE_KEY_KEY, value_json, now)
+            .await
+    }
+
+    async fn forget_device_key(&self) -> Result<bool> {
+        let s = self.stmt(
+            "forget_device_key",
+            "DELETE FROM settings WHERE key = ?",
+            &[text(DEVICE_KEY_KEY)],
+        )?;
+        let r = self.exec(s).await?;
+        Ok(Self::changes("forget_device_key", &r)? > 0)
     }
 
     async fn put_setup_code(&self, code_hash: &str, expires_at: i64, now: i64) -> Result<()> {

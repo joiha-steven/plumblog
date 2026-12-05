@@ -9,7 +9,7 @@ use plumblog_store::{ApiToken, NewToken, TokenStore};
 use plumblog_syslog::EventKind;
 
 use super::body::{Fields, Out, object};
-use super::{Ctx, Principal, Reply, fields};
+use super::{Ctx, Principal, Reply, fields, passkey};
 
 pub const COLLECTION: &str = "/api/auth/tokens";
 /// `DELETE` target: `/api/auth/tokens/<id>`.
@@ -48,12 +48,16 @@ fn expires_at(value: Option<&str>, now: i64) -> Result<Option<i64>> {
     Ok(Some(at))
 }
 
-/// `POST /api/auth/tokens` `{name, scope, expires_at?}`: 201 with the token, shown once.
-/// The scope cannot exceed the caller's role (a writer cannot create an owner token).
+/// `POST /api/auth/tokens` `{name, scope, expires_at?}` plus re-authentication (the current
+/// password or a passkey assertion, as for adding a passkey): 201 with the token, shown once.
+/// A stolen session cookie alone cannot mint a token. The scope cannot exceed the caller's role
+/// (a writer cannot create an owner token).
 pub async fn create(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let user = p.session_user()?;
     p.require(Permission::CreateOwnToken)?;
-    let f = Fields::parse(body, &["name", "scope", "expires_at"])?;
+    let mut allowed = vec!["name", "scope", "expires_at"];
+    allowed.extend_from_slice(passkey::REAUTH_FIELDS);
+    let f = Fields::parse(body, &allowed)?;
     let name = f.req("name")?;
     fields::token_name(name)?;
     let scope_text = f.req("scope")?;
@@ -66,6 +70,8 @@ pub async fn create(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
             format!("{:?} cannot create a {scope:?} token", user.role),
         ));
     }
+    // After the shape checks, so a typo costs no counted attempt.
+    passkey::reauthenticate(ctx, user, &f, "token create").await?;
     let (secret, hash) = api_token::new_token(&ctx.crypto).await?;
     let new = NewToken {
         user_id: user.id,

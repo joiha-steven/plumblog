@@ -137,8 +137,9 @@ pub trait UserStore {
     /// A password change, and with `profile` a login change (the browser's stretch salt
     /// holds the login, so the two must land together or the user is locked out). In one
     /// atomic write: sets `password_hash = hash`, writes `profile` if given (bumping the
-    /// content version), deletes every session of the user and creates `session` (the
-    /// caller's rotated one). Returns the new session id. `hash = None` is a passkey-only
+    /// content version), deletes every session of the user, revokes every API token of the
+    /// user not yet revoked (`revoked_at = now`) and creates `session` (the caller's rotated
+    /// one). Returns the new session id. `hash = None` is a passkey-only
     /// account's login change: the account must have no password at the time of the write
     /// (else `Conflict`: a password stretched with the old login would stop working), and
     /// keeps none. `UserNotFound`; `Conflict` on a login or slug held by another user, or a

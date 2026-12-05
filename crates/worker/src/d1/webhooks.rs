@@ -5,7 +5,80 @@ use plumblog_store::{
 };
 use worker::wasm_bindgen::JsValue;
 
-use super::{D1Store, Row, bound, flag, int, limit, not_found, opt_int, opt_text, text};
+use super::{D1Store, Row, Stmt, bound, flag, int, limit, not_found, opt_int, opt_text, text};
+
+/// A delivery queued in the same batch as the post write that causes it, so the change and
+/// its event commit together or not at all (a Worker killed between two batches would
+/// otherwise lose the event, or send one for a change that never landed).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PostDelivery {
+    /// The post the event is about; `None`: the post this batch inserts, whose id the
+    /// payload gets from the insert.
+    pub post: Option<plumblog_model::PostId>,
+    pub row: NewDelivery,
+}
+
+/// The statement that queues `rows` inside a post write's batch. It must come right after
+/// the statement that writes the post: it queues only when that statement changed exactly one
+/// row (`changes() = 1`, the write landed), so a write that matched nothing (the post moved
+/// on since it was read) queues nothing, even when another write left the post looking the
+/// same. One statement whatever the count: the rows travel as one JSON parameter. A webhook
+/// deleted since its rows were built gets none (instead of failing the FK, which would undo
+/// the post write too). `new_post`: SQL for the id of the post this batch inserts, with its
+/// parameters, for rows with `post: None`. `None` when there is nothing to queue.
+pub(super) fn queue_stmt(
+    store: &D1Store,
+    rows: &[PostDelivery],
+    new_post: Option<(&str, &[JsValue])>,
+) -> Result<Option<Stmt>> {
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let (id_sql, id_params) = new_post.unwrap_or(("NULL", &[]));
+    let mut params = id_params.to_vec();
+    params.push(text(&queue_json(rows)));
+    store
+        .stmt("queue_deliveries", &queue_sql(id_sql), &params)
+        .map(Some)
+}
+
+/// The one JSON parameter of [`queue_sql`]: `[{w, m, e, b, t, new}]`.
+pub(super) fn queue_json(rows: &[PostDelivery]) -> String {
+    let items: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|d| {
+            serde_json::json!({
+                "w": d.row.webhook_id,
+                "m": d.row.msg_id,
+                "e": d.row.event,
+                "b": d.row.payload,
+                "t": d.row.created_at_ms,
+                "new": d.post.is_none(),
+            })
+        })
+        .collect();
+    serde_json::Value::Array(items).to_string()
+}
+
+/// [`queue_stmt`]'s SQL: `id_sql`'s parameters, then [`queue_json`]. A row about the
+/// inserted post (`new`) has the placeholder `post_id` the caller built it with, set here
+/// once the id exists; other payloads are stored byte for byte. `changes()` is read before
+/// this statement changes anything: it is still the count of the statement before it.
+pub(super) fn queue_sql(id_sql: &str) -> String {
+    format!(
+        "INSERT INTO webhook_deliveries \
+         (webhook_id, msg_id, event, payload, attempts, next_at_ms, created_at_ms) \
+         SELECT json_extract(j.value, '$.w'), json_extract(j.value, '$.m'), \
+         json_extract(j.value, '$.e'), \
+         CASE WHEN json_extract(j.value, '$.new') \
+         THEN json_set(json_extract(j.value, '$.b'), '$.data.post_id', {id_sql}) \
+         ELSE json_extract(j.value, '$.b') END, \
+         0, json_extract(j.value, '$.t'), json_extract(j.value, '$.t') \
+         FROM json_each(?) j \
+         WHERE changes() = 1 \
+         AND EXISTS (SELECT 1 FROM webhooks WHERE id = json_extract(j.value, '$.w'))"
+    )
+}
 
 const WEBHOOK_COLUMNS: &str = "id, url, events, secret, enabled, created_at";
 
@@ -155,6 +228,14 @@ pub(super) fn last_delivery_sql() -> String {
         .to_owned()
 }
 
+/// The prune's delete. `INDEXED BY`: with no ANALYZE (D1 has none) the planner reads
+/// `next_at_ms IS NULL` as an equality on `webhook_deliveries_due` and sorts every finished
+/// row in a temp B-tree to find the oldest; the partial `webhook_deliveries_finished`
+/// index holds exactly those rows in `(created_at_ms, id)` order, so it walks `n` entries.
+pub(super) const PRUNE_SQL: &str = "DELETE FROM webhook_deliveries WHERE id IN (SELECT id \
+     FROM webhook_deliveries INDEXED BY webhook_deliveries_finished \
+     WHERE next_at_ms IS NULL AND created_at_ms < ? ORDER BY created_at_ms, id LIMIT ?)";
+
 const DELIVERY_COLUMNS: &str = "id, webhook_id, msg_id, event, payload, attempts, next_at_ms, \
      last_status, last_error, created_at_ms";
 
@@ -279,8 +360,7 @@ impl DeliveryStore for D1Store {
     async fn prune_deliveries(&self, created_before_ms: i64, n: u32) -> Result<u64> {
         let s = self.stmt(
             "prune_deliveries",
-            "DELETE FROM webhook_deliveries WHERE id IN (SELECT id FROM webhook_deliveries \
-             WHERE next_at_ms IS NULL AND created_at_ms < ? ORDER BY created_at_ms, id LIMIT ?)",
+            PRUNE_SQL,
             &[bound(created_before_ms), JsValue::from(n)],
         )?;
         let r = self.exec(s).await?;

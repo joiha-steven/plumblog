@@ -322,10 +322,11 @@ test("worst-case runs make no more subrequests than they budget, and budget at m
 
 const published = (w, name) => Number(w.query(`SELECT count(*) AS n FROM posts WHERE slug LIKE '${name}-%' AND status = 'published'`)[0].n);
 
-test("more due posts than the cap: the cap (14) is published, the rest next run; calls per post are measured, not assumed", async () => {
-  // webhooks::PUBLISH_PER_RUN and PER_PUBLISHED.
+test("more due posts than the cap: the cap (14) is published, the rest next run; calls do not grow with the posts (measured)", async () => {
+  // webhooks::PUBLISH_PER_RUN and PUBLISH_FIXED: the due read, the webhook list, the URL
+  // settings, one batch (publish and queue) and the job.run entry, however many posts.
   const CAP = 14;
-  const PER_PUBLISHED = 3;
+  const PUBLISH_FIXED = 5;
   const recv = await receiver();
   try {
     await withWorker({ sample: true }, async (w) => {
@@ -345,9 +346,8 @@ test("more due posts than the cap: the cap (14) is published, the rest next run;
         assert.ok(r.budgeted <= 50, `budgeted ${r.budgeted}`);
       }
       assert.equal(pub.length, 2);
-      // Same fixed calls in both runs, so the difference is the posts': 14 against 2.
-      const perPost = (pub[0].counted - pub[1].counted) / (CAP - 2);
-      assert.equal(perPost, PER_PUBLISHED, "calls per published post");
+      // 14 posts and 2 posts cost the same calls: nothing is read or written per post.
+      assert.deepEqual(pub.map((p) => p.counted), [PUBLISH_FIXED, PUBLISH_FIXED], "calls per run, not per post");
       for (const p of pub) assert.equal(p.counted, p.budgeted, "the publish job counts exactly what it calls");
     });
   } finally {

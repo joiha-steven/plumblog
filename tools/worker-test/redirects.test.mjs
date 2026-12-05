@@ -155,7 +155,7 @@ test("rows written in the old spelling still work, and paths are stored as reque
   await redirect("/b\u00e0i", "/target");
   assert.equal((await answer("/2019/05/slash")).to, "/target");
   assert.equal((await answer("/b%C3%A0i")).to, "/target");
-  const rows = (await api("GET", "/redirects")).json.redirects.map((x) => x.from);
+  const rows = (await api("GET", "/redirects?limit=100")).json.redirects.map((x) => x.from);
   assert.ok(rows.includes("/2019/05/slash") && rows.includes("/b%C3%A0i"), rows.join());
 });
 

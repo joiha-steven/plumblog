@@ -947,3 +947,47 @@ fn prune_job_drops_old_finished_rows_and_logs_the_count() {
     assert_eq!(field(&jobs[1], "deleted"), Some("1"));
     assert_eq!(jobs[1].subject_text(), crate::PRUNE_JOB);
 }
+
+#[test]
+fn prune_job_repeats_full_deletes_up_to_its_passes() {
+    use plumblog_store::{DeliveryStore, NewDelivery};
+    let (db, cr) = (MemoryStore::default(), FakeCrypto::default());
+    let id = create(&db, &cr, &[WebhookEvent::PostPublished]).id;
+    let n = crate::PRUNE_PER_RUN * crate::PRUNE_PASSES + 500;
+    let rows: Vec<NewDelivery> = (0..n)
+        .map(|i| NewDelivery {
+            webhook_id: id,
+            msg_id: format!("msg_{i}"),
+            event: "post.published".into(),
+            payload: "{}".into(),
+            created_at_ms: i64::from(i),
+        })
+        .collect();
+    let ids = run(db.add_deliveries(&rows)).unwrap();
+    // Finished: delivered long ago.
+    let mut claimed = 0;
+    loop {
+        let got = run(db.claim_deliveries(i64::from(n), i64::from(n) + 1, n)).unwrap();
+        if got.is_empty() {
+            break;
+        }
+        claimed += got.len();
+    }
+    assert_eq!(claimed, ids.len());
+    let done = plumblog_store::AttemptResult {
+        next_at_ms: None,
+        last_status: Some(200),
+        last_error: None,
+    };
+    for d in &ids {
+        run(db.finish_attempt(*d, 1, &done)).unwrap();
+    }
+    let at = crate::KEEP_MS + i64::from(n) + 1;
+    let first = run(prune_job(&db, &scope(), at, |m| panic!("{m}"))).unwrap();
+    assert_eq!(first, u64::from(crate::PRUNE_PER_RUN * crate::PRUNE_PASSES));
+    assert_eq!(crate::prune_passes(first), crate::PRUNE_PASSES);
+    let second = run(prune_job(&db, &scope(), at, |m| panic!("{m}"))).unwrap();
+    assert_eq!(second, 500);
+    assert_eq!(crate::prune_passes(second), 1);
+    assert_eq!(deliveries(&db, id), []);
+}

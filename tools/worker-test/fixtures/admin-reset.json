@@ -21,6 +21,12 @@
     },
     {
       "params": [
+        "device_key"
+      ],
+      "sql": "DELETE FROM settings WHERE key = ?"
+    },
+    {
+      "params": [
         "$user"
       ],
       "sql": "DELETE FROM invites WHERE created_by = ? AND used_at IS NULL"
@@ -94,6 +100,12 @@
         "$user"
       ],
       "sql": "DELETE FROM sessions WHERE user_id = ?"
+    },
+    {
+      "params": [
+        "device_key"
+      ],
+      "sql": "DELETE FROM settings WHERE key = ?"
     },
     {
       "params": [

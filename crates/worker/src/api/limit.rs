@@ -3,12 +3,13 @@
 
 use std::fmt::Write as _;
 
-use plumblog_auth::Crypto;
 use plumblog_auth::base64url;
 use plumblog_auth::ratelimit::{self, Decision, Failures, LOCK_AFTER, TURNSTILE_AFTER, WINDOW_MS};
+use plumblog_auth::{Crypto, device};
 use plumblog_model::{Error, ErrorCode, Result, UserId};
 use plumblog_store::{
-    ChallengePurpose, ChallengeStore, LoginLimitStore, SettingsStore, TURNSTILE_SITE_KEY,
+    ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, LoginLimitStore, SettingsStore, SetupStore,
+    TURNSTILE_SITE_KEY,
 };
 use plumblog_syslog::EventKind;
 use worker::wasm_bindgen::JsValue;
@@ -35,13 +36,25 @@ async fn hash_key(ctx: &Ctx, text: &str) -> Result<String> {
 }
 
 impl Keys {
-    /// Password sign-in and re-checks: the login and the address.
+    /// Password sign-in: the login and the address.
     ///
     /// # Errors
     ///
     /// Crypto errors pass through.
     pub async fn new(ctx: &Ctx, login: &str) -> Result<Self> {
         Self::build(ctx, Some(ratelimit::login_key(login))).await
+    }
+
+    /// Re-authentication of a signed-in user (current password or passkey): the user and the
+    /// address. Its own subject, never the login's or a credential's, so failed anonymous
+    /// sign-ins against the login cannot lock its owner out of changing a password or adding a
+    /// passkey, and a stolen session that guesses stays limited per user.
+    ///
+    /// # Errors
+    ///
+    /// Crypto errors pass through.
+    pub async fn reauth(ctx: &Ctx, user: UserId) -> Result<Self> {
+        Self::build(ctx, Some(format!("reauth:{}", user.0))).await
     }
 
     /// Passkey sign-in: the credential id the browser named, and the address.
@@ -309,6 +322,9 @@ async fn global(
     token: Option<&str>,
     gated: Option<&str>,
 ) -> Result<bool> {
+    if known_device(ctx).await {
+        return Ok(false);
+    }
     let cap = global_cap(ctx);
     if let Some(n) = ctx
         .store
@@ -358,6 +374,84 @@ async fn global(
     }
     gate.passed = true;
     Ok(false)
+}
+
+/// The known-device key, decoded; `None` while no browser has signed in yet.
+async fn stored_device_key(ctx: &Ctx) -> Result<Option<Vec<u8>>> {
+    let Some(v) = ctx.store.get_setting(DEVICE_KEY_KEY).await? else {
+        return Ok(None);
+    };
+    decode_device_key(&v).map(Some)
+}
+
+fn decode_device_key(json: &str) -> Result<Vec<u8>> {
+    json_string(json)
+        .and_then(|s| base64url::decode(&s))
+        .filter(|k| k.len() == device::KEY_BYTES)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::Internal,
+                format!(
+                    "setting {DEVICE_KEY_KEY} is not base64url of {} bytes",
+                    device::KEY_BYTES
+                ),
+            )
+        })
+}
+
+/// Whether this request carries a valid known-device cookie: such a browser signed in here
+/// before and is not counted by the site-wide cap (docs/decisions/
+/// 2026-12-03-auth-hardening.md). Costs one settings read, and only for a request
+/// that sent the cookie. A failed read is logged and the browser counted like any other.
+async fn known_device(ctx: &Ctx) -> bool {
+    let Some(value) = ctx.device.as_deref() else {
+        return false;
+    };
+    match stored_device_key(ctx).await {
+        Ok(Some(key)) => {
+            let ok = device::verify(&key, value, ctx.now);
+            if !ok {
+                worker::console_warn!(
+                    "[{}] known-device cookie refused (expired, or another key)",
+                    ctx.request_id.as_str()
+                );
+            }
+            ok
+        }
+        Ok(None) => false,
+        Err(e) => {
+            worker::console_error!(
+                "[{}] known-device check failed, counted as unknown: {e}",
+                ctx.request_id.as_str()
+            );
+            false
+        }
+    }
+}
+
+/// The `Set-Cookie` of a fresh known-device cookie, for a successful sign-in. The site's key is
+/// made on the first one. A failure is logged and the sign-in goes on without the cookie: it
+/// only spares the browser the site-wide cap later.
+pub async fn device_cookie(ctx: &Ctx) -> Option<String> {
+    let key = async {
+        if let Some(k) = stored_device_key(ctx).await? {
+            return Ok(k);
+        }
+        let mut fresh = [0u8; device::KEY_BYTES];
+        ctx.crypto.random_bytes(&mut fresh)?;
+        let json = format!("\"{}\"", base64url::encode(&fresh));
+        decode_device_key(&ctx.store.ensure_device_key(&json, ctx.now).await?)
+    };
+    match key.await {
+        Ok(k) => Some(device::set_cookie(&device::value(&k, ctx.now))),
+        Err(e) => {
+            worker::console_error!(
+                "[{}] known-device cookie not issued: {e}",
+                ctx.request_id.as_str()
+            );
+            None
+        }
+    }
 }
 
 /// Refuses an address already locked in this window, from one read and no write. Runs before

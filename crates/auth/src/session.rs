@@ -11,6 +11,9 @@ pub const COOKIE_NAME: &str = "__Host-plumblog_session";
 pub const TOKEN_BYTES: usize = 32;
 /// 30 days.
 pub const LIFETIME_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// 90 days: no renewal carries a session past this long after its sign-in, so a stolen cookie
+/// that is kept in use still ends.
+pub const MAX_AGE_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 
 /// A syntactically valid session token (base64url of 32 bytes). `Debug` never prints it.
 #[derive(Clone, PartialEq, Eq)]
@@ -59,17 +62,27 @@ pub async fn hash_token(crypto: &impl Crypto, token: &SessionToken) -> Result<St
     Ok(base64url::hex(&crypto.sha256(token.0.as_bytes()).await?))
 }
 
-/// Expiry of a session created or renewed at `now`.
+/// Expiry of a session created at `now`.
 #[must_use]
 pub fn expires_at(now: i64) -> i64 {
     now.saturating_add(LIFETIME_MS)
 }
 
-/// Renew (one write) only once less than half the lifetime remains, so an active user costs
-/// about one write per 15 days, not one per request. An expired session is never renewed.
+/// Expiry of a session created at `created_at` and renewed at `now`: a full lifetime, but never
+/// past [`MAX_AGE_MS`] after its sign-in.
 #[must_use]
-pub fn needs_renewal(expires_at: i64, now: i64) -> bool {
-    now < expires_at && expires_at.saturating_sub(now) < LIFETIME_MS / 2
+pub fn renewed_expiry(created_at: i64, now: i64) -> i64 {
+    expires_at(now).min(created_at.saturating_add(MAX_AGE_MS))
+}
+
+/// Renew (one write) only once less than half the lifetime remains, so an active user costs
+/// about one write per 15 days, not one per request. An expired session is never renewed, nor
+/// one the renewal would not extend (at its absolute cap).
+#[must_use]
+pub fn needs_renewal(created_at: i64, expires_at: i64, now: i64) -> bool {
+    now < expires_at
+        && expires_at.saturating_sub(now) < LIFETIME_MS / 2
+        && renewed_expiry(created_at, now) > expires_at
 }
 
 /// `Set-Cookie` value carrying `token` until `expires_at`. `Max-Age` is the whole seconds left,
@@ -112,8 +125,8 @@ pub fn token_from_cookie_header(header: &str) -> Option<SessionToken> {
 #[cfg(test)]
 mod tests {
     use super::{
-        LIFETIME_MS, SessionToken, clear_cookie, expires_at, hash_token, needs_renewal, new_token,
-        set_cookie, token_from_cookie_header,
+        LIFETIME_MS, MAX_AGE_MS, SessionToken, clear_cookie, expires_at, hash_token, needs_renewal,
+        new_token, renewed_expiry, set_cookie, token_from_cookie_header,
     };
     use crate::base64url::{encode, hex};
     use crate::testutil::{FakeCrypto, block_on, sha256};
@@ -143,14 +156,40 @@ mod tests {
         let now = 1_700_000_000_000;
         let exp = expires_at(now);
         assert_eq!(exp - now, 30 * 86_400_000);
-        assert!(!needs_renewal(exp, now));
-        assert!(!needs_renewal(exp, now + LIFETIME_MS / 2)); // exactly half left
-        assert!(needs_renewal(exp, now + LIFETIME_MS / 2 + 1));
-        assert!(needs_renewal(exp, exp - 1));
-        assert!(!needs_renewal(exp, exp)); // expired
-        assert!(!needs_renewal(exp, exp + 1));
+        assert!(!needs_renewal(now, exp, now));
+        assert!(!needs_renewal(now, exp, now + LIFETIME_MS / 2)); // exactly half left
+        assert!(needs_renewal(now, exp, now + LIFETIME_MS / 2 + 1));
+        assert!(needs_renewal(now, exp, exp - 1));
+        assert!(!needs_renewal(now, exp, exp)); // expired
+        assert!(!needs_renewal(now, exp, exp + 1));
         assert_eq!(expires_at(i64::MAX), i64::MAX);
-        assert!(!needs_renewal(i64::MIN, i64::MAX));
+        assert!(!needs_renewal(i64::MIN, i64::MIN, i64::MAX));
+    }
+
+    #[test]
+    fn renewal_never_passes_ninety_days_from_sign_in() {
+        let signed_in = 1_700_000_000_000;
+        let cap = signed_in + MAX_AGE_MS;
+        assert_eq!(MAX_AGE_MS, 90 * 86_400_000);
+        // Early on, a renewal gives a full lifetime.
+        let at = signed_in + 20 * 86_400_000;
+        assert_eq!(renewed_expiry(signed_in, at), at + LIFETIME_MS);
+        // Near the cap, only up to it.
+        let late = cap - 10 * 86_400_000;
+        assert_eq!(renewed_expiry(signed_in, late), cap);
+        assert!(needs_renewal(signed_in, late + 1, late));
+        // At the cap, renewing would not extend it: no write, and the session ends there.
+        assert!(!needs_renewal(signed_in, cap, cap - 1));
+        assert!(!needs_renewal(signed_in, cap, late));
+        // A user active every day stays signed in at most 90 days.
+        let (mut exp, mut now) = (expires_at(signed_in), signed_in);
+        while now < exp {
+            if needs_renewal(signed_in, exp, now) {
+                exp = renewed_expiry(signed_in, now);
+            }
+            now += 86_400_000;
+        }
+        assert_eq!(exp, cap);
     }
 
     #[test]

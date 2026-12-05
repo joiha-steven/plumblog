@@ -26,10 +26,11 @@
       "owner_reset_keep_tokens",
       "setup_code_hash",
       "setup_code_expires_at",
+      "device_key",
       "site_icon_png_180",
       "site_icon_png_192",
       "site_icon_png_512"
     ],
-    "sql": "DELETE FROM settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "sql": "DELETE FROM settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   }
 ]
