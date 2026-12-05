@@ -62,7 +62,7 @@ the owner and do not approve.
 
 A markup or class change: grep the whole repo (crates, tools/worker-test, tools/admin-test,
 guides) for the old markup and class names, and run only the affected test files first.
-Run the full `scripts/check` once, at commit, not to discover pinned strings one by one.
+Commit (the hook runs the quick check) and let CI run the full suite, not to discover pinned strings one by one.
 
 ## After a redesign lands
 

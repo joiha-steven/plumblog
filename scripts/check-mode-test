@@ -22,10 +22,13 @@ mode() { printf '%s\n' "$@" | check_mode_of; }
 [ "$(mode .github/workflows/check.yml)" = code ] || fail "a workflow is not docs"
 [ "$(printf '' | check_mode_of)" = code ] || fail "an empty set is not code"
 
-sel=$(printf '%s\n' tools/worker-test/comments.test.mjs crates/worker/src/comments.rs docs/a.md | check_worker_tests_for)
-[ "$sel" = comments.test.mjs ] || fail "worker test selection gave: $sel"
-sel=$(printf '%s\n' crates/worker/src/admin/lib.rs | check_worker_tests_for)
-[ -z "$sel" ] || fail "an unrelated file selected tests: $sel"
+crates() { printf '%s\n' "$@" | check_crates_for | paste -sd, -; }
+[ "$(crates crates/i18n/src/lib.rs)" = plumblog-i18n ] || fail "host crate selection gave: $(crates crates/i18n/src/lib.rs)"
+[ "$(crates crates/worker/src/comments.rs)" = plumblog-worker ] || fail "worker crate selection"
+[ "$(crates crates/worker/src/a.rs crates/i18n/src/b.rs crates/worker/js/c.mjs)" = plumblog-i18n,plumblog-worker ] || fail "several crates selection"
+[ "$(crates crates/cli/src/main.rs)" = plumblog-cli ] || fail "cli: package name, not a bin name"
+[ -z "$(crates docs/a.md scripts/check Cargo.toml locales/en.toml crates/guides_embed.rs tools/worker-test/a.test.mjs)" ] || fail "paths outside a crate selected one"
+[ -z "$(crates crates/nonexistent/src/a.rs)" ] || fail "a missing crate dir selected a package"
 
 # --fast must fail loudly in CI, before it takes the lock or runs anything.
 rc=0
