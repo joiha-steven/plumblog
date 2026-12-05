@@ -9,6 +9,7 @@
 .usr .pk-main { overflow: clip; }
 .usr .pk-meta { margin-inline-start: calc(-1 * var(--sp-16)); column-gap: 0; }
 .usr .pk-meta > span { position: relative; padding-inline-start: var(--sp-16); white-space: nowrap; }
+.usr .pk-meta > .usr-login { white-space: normal; overflow-wrap: anywhere; } /* a login can be 64 characters */
 .usr .pk-meta > span::before { content: "\00b7"; position: absolute; inset-inline-start: 0; width: var(--sp-16); text-align: center; }
 .usr-act { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-8); flex: none; }
 .usr-off { color: var(--st-err); }
