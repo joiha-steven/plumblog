@@ -1,6 +1,6 @@
 /** History routing under /admin/; the Worker answers every admin path with the same shell. */
 
-export type Screen = "posts" | "tags" | "series" | "pages" | "media" | "comments" | "settings" | "syslog" | "account" | "new" | "edit" | "missing" | AuthScreen;
+export type Screen = "posts" | "tags" | "series" | "pages" | "media" | "comments" | "stats" | "settings" | "syslog" | "account" | "new" | "edit" | "missing" | AuthScreen;
 
 /** The signed-out pages: a full page load each (their CSP differs), never client-side routing. */
 export type AuthScreen = "signin" | "setup" | "invite" | "reset";
@@ -13,6 +13,7 @@ export const HREF = {
   pages: "/admin/pages",
   media: "/admin/media",
   comments: "/admin/comments",
+  stats: "/admin/stats",
   settings: "/admin/settings",
   syslog: "/admin/settings/log",
   account: "/admin/account",
@@ -26,11 +27,14 @@ export const inSettings = (s: Screen): boolean => SETTINGS_SCREENS.includes(s);
 /** Sections drawn by the settings screen itself, at /admin/settings/<id> ("general" is /admin/settings). */
 export const SETTINGS_SECTIONS: readonly string[] = ["users", "appearance", "plugins", "webhooks", "redirects"];
 
+/** One post's stats page, under the site's. */
+export const statsPostHref = (id: number): string => `${HREF.stats}/posts/${id}`;
+
 export const editHref = (id: number): string => `/admin/posts/${id}`;
 
 export interface Route {
   screen: Screen;
-  /** The post id on `edit`. */
+  /** The post id on `edit`, and on `stats` for one post's page. */
   id?: number;
   /** The settings section on `settings`; absent is General. */
   section?: string;
@@ -45,6 +49,8 @@ export function current(): Route {
   if (auth) return { screen: auth[1] as AuthScreen };
   const edit = /^\/admin\/posts\/(\d{1,15})$/.exec(path);
   if (edit) return { screen: "edit", id: Number(edit[1]) };
+  const stat = /^\/admin\/stats\/posts\/(\d{1,15})$/.exec(path);
+  if (stat) return { screen: "stats", id: Number(stat[1]) };
   const sec = /^\/admin\/settings\/([a-z]+)$/.exec(path);
   if (sec?.[1] && SETTINGS_SECTIONS.includes(sec[1])) return { screen: "settings", section: sec[1] };
   const hit = Object.entries(HREF).find(([, href]) => href === path);

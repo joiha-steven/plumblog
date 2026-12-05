@@ -42,6 +42,7 @@
  * like the server (kind post, not trashed, at most 8, `more` when the site has others): `?tags=none` (no tags),
  * `many` (60 more, some with long names), `error` (the top list fails); `?counts=cap` puts published at the cap.
  * Webhooks (`/api/v1/webhooks`): mock-webhooks.ts, its own chunk (flags in its header).
+ * Stats (`/api/v1/stats`): mock-stats.ts, its own chunk (`?stats=off|unconnected|empty|approx|gaps|loading|error|offline`).
  *
  * Posts live in memory, from fixtures/posts.json, and reset on page load; the long post (id 1)
  * keeps its body in post-1.txt, so its `markdown` in the JSON is empty and is filled in here.
@@ -245,6 +246,11 @@ function logMatches(e: LogEntry, q: LogQuery): boolean {
   return true;
 }
 
+/** A few of the Worker's zones, as `GET /api/v1/timezones` lists them (the real list is generated, about 400). */
+const ZONES = ["Africa/Cairo", "America/Chicago", "America/Los_Angeles", "America/New_York", "America/Sao_Paulo", "Asia/Bangkok", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney", "Europe/London", "Europe/Paris", "Pacific/Auckland", "UTC"];
+
+const ZONE_ALIASES: Record<string, string> = { "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata", "US/Pacific": "America/Los_Angeles" };
+
 /** The mock's settings; reset by a page load, like the rest of the mock. */
 let settings: Record<string, unknown> | undefined;
 
@@ -259,12 +265,15 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
   if (mode === "offline") return fail("network", 0);
   settings ??= mode === "empty" ? {} : structuredClone(settingsFixture);
   if (params.get("settings") === "off" && settings["multilang"] === "by_lang") settings["multilang"] = "off";
+  // `?settings=zone`: the site has a time zone (none otherwise, as a new site).
+  if (params.get("settings") === "zone") settings["site_timezone"] ??= "Asia/Ho_Chi_Minh";
   if (method === "GET" && key === undefined) return { ok: true, value: { settings: structuredClone(settings) } as T };
   if (key === undefined) return fail("api.not_found", 404);
   if (params.get("role") === "writer") return fail("auth.forbidden", 403);
   if (method === "PUT") {
     if (body?.["value"] === undefined) return fail("input.invalid", 400, { field: "value" });
     if (params.get("settings") === "invalid" && key === "site_per_page") return fail("input.invalid", 400, { field: "value" });
+    if (key === "site_timezone" && !ZONES.includes(String(body["value"]))) return fail("input.invalid", 400, { field: "value" });
     if (key === "multilang" && body["value"] !== "off" && body["value"] !== "by_lang") return fail("settings.multilang_invalid", 400, { field: "value" });
     const flag = params.get("settings");
     if (flag === "clash" && ((key === "multilang" && body["value"] === "off") || (key === "site_lang" && settings["multilang"] !== "by_lang"))) return fail("settings.multilang_slug_clash", 409, { clashes: [[1, 2], [3, 4]], clash_posts: [clashPost(1, "M\u1ed9t ng\u00e0y \u1edf \u0110\u00e0 L\u1ea1t", "da-lat", "vi"), clashPost(2, "A day in Da Lat", "da-lat", "en"), clashPost(3, "C\u00e0 ph\u00ea s\u00e1ng", "ca-phe", "vi"), clashPost(4, "Morning coffee", "ca-phe", "vi")] });
@@ -572,6 +581,7 @@ export function mockApi(params: URLSearchParams): Api {
   let webhooks: Promise<Awaited<typeof import("./mock-webhooks")>["webhooksMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
   // Its own chunk: the mock is part of the dev shell, which has a size budget too.
   let moderation: Promise<Awaited<typeof import("./mock-comments")>["commentsMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
+  let stats: Promise<Awaited<typeof import("./mock-stats")>["statsMock"] extends (p: URLSearchParams) => infer R ? R : never> | undefined;
   const down = <T>(): Result<T> | undefined => {
     if (mode === "error") return fail("internal", 500);
     if (mode === "offline") return fail("network", 0);
@@ -756,6 +766,12 @@ export function mockApi(params: URLSearchParams): Api {
         const sizes = [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null }));
         return { ok: true, value: { hash: "0".repeat(64), sizes } as T };
       }
+      if (path.split("?")[0] === "/api/v1/timezones") {
+        // `?resolve=` names the canonical zone of an alias, as the Worker does.
+        const asked = new URLSearchParams(path.split("?")[1] ?? "").get("resolve") ?? "";
+        const resolved = ZONES.includes(asked) ? asked : (ZONE_ALIASES[asked] ?? null);
+        return { ok: true, value: { timezones: ZONES, resolved } as T };
+      }
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);
       if (method === "GET" && path === "/api/v1/media/usage") return usageCall<T>(params);
@@ -765,6 +781,11 @@ export function mockApi(params: URLSearchParams): Api {
         webhooks ??= import("./mock-webhooks").then((m) => m.webhooksMock(params));
         const wm = await (await webhooks)<T>(method, path, body);
         if (wm) return wm;
+      }
+      if (path.startsWith("/api/v1/stats")) {
+        stats ??= import("./mock-stats").then((m) => m.statsMock(params));
+        const sm = await (await stats)<T>(method, path, body);
+        if (sm) return sm;
       }
       if (path.startsWith("/api/v1/comments/")) {
         moderation ??= import("./mock-comments").then((m) => m.commentsMock(params));

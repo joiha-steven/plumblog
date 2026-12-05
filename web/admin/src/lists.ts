@@ -72,8 +72,11 @@ const lower = (s: PostStatus): string =>
   // i18n: admin.list.lc.draft admin.list.lc.scheduled admin.list.lc.published admin.list.lc.trashed
   t(`admin.list.lc.${s}`);
 
+/** The site's time zone for dates, once zone.ts (its own small chunk) has read it; none: this browser's. */
+let zone: string | undefined;
+
 const date = (ms: number, time = false): string =>
-  new Intl.DateTimeFormat(lang(), time ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" }).format(ms);
+  new Intl.DateTimeFormat(lang(), { dateStyle: "medium", ...(time && { timeStyle: "short" as const }), timeZone: zone }).format(ms);
 
 /** "5 minutes ago" in the page language; a month or more ago reads as the date. */
 export function ago(ms: number, now = Date.now()): string {
@@ -87,27 +90,18 @@ export function ago(ms: number, now = Date.now()): string {
   return date(ms);
 }
 
-/** The date column: a draft shows when it was last edited, the rest the date that matters. */
-function whenOf(p: PostSummary): string {
-  switch (p.status) {
-    case "draft":
-      return t("admin.list.edited", { when: ago(p.updated_at) });
-    case "scheduled":
-      return date(p.published_at ?? p.updated_at, true);
-    case "published":
-      return date(p.published_at ?? p.updated_at);
-    case "trashed":
-      return date(p.updated_at);
-  }
-}
+/** The time a row's date column shows and whether with the clock; none for a draft, which shows its age. */
+const stamp = (p: PostSummary): [number, boolean] | undefined => (p.status === "draft" ? undefined : [p.status === "trashed" ? p.updated_at : (p.published_at ?? p.updated_at), p.status === "scheduled"]);
 
 /** Title / status / date / language, aligned so the eye can run down each column. */
 function row(p: PostSummary): HTMLElement {
+  // The date cell remembers its time, so it can be written again in the site's zone when that arrives late.
+  const s = stamp(p);
   return h(
     "a",
     { class: "row", href: editHref(p.id) },
     h("div", { class: "row-main" }, h("span", { class: "row-title", lang: p.lang }, p.title || t("admin.posts.untitled")), p.excerpt ? h("span", { class: "row-ex", lang: p.lang }, p.excerpt) : null),
-    h("div", { class: "row-meta" }, h("span", {}, h("span", { class: `st ${p.status}` }, statusName(p.status))), h("span", { class: "row-date" }, whenOf(p))),
+    h("div", { class: "row-meta" }, h("span", {}, h("span", { class: `st ${p.status}` }, statusName(p.status))), h("span", { class: "row-date", ...(s && { "data-at": String(s[0]), "data-time": s[1] ? "1" : "" }) }, s ? date(...s) : t("admin.list.edited", { when: ago(p.updated_at) }))),
     h("div", { class: "row-lang" }, h("span", { class: "lang" }, p.lang)),
   );
 }
@@ -373,6 +367,14 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
       if (kids) strip.replaceChildren(...kids);
       else late = true;
     });
+  // Dates read in the site's zone: nothing waits for it, and dates already drawn are redrawn when it arrives.
+  void import("./zone")
+    .then(async (m) => {
+      await m.loadSiteZone(api);
+      zone = m.siteZone();
+      for (const el of root.querySelectorAll<HTMLElement>(".row-date[data-at]")) el.textContent = date(Number(el.dataset["at"]), el.dataset["time"] === "1");
+    })
+    .catch(() => undefined);
   const body = h("div");
   const buttons = new Map<Filter, HTMLButtonElement>();
   const nums = new Map<Filter, HTMLElement>();
