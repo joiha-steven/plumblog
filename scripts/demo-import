@@ -98,6 +98,15 @@ for (const p of posts) {
   if (seen.has(k)) bad(`${p.file}: duplicate ${k}`);
   seen.add(k);
 }
+// The server's rule while multilang is off (POST_SLUG_CLASH): a live post or page owns its slug
+// for the whole site, in any language; only a group's own versions of one kind may share it.
+{
+  const liveSeed = posts.filter((p) => p.meta.status !== "draft");
+  for (const p of liveSeed) {
+    const o = liveSeed.find((q) => q.meta.slug === p.meta.slug && q !== p && (q.group !== p.group || (q.meta.kind || "post") !== (p.meta.kind || "post")));
+    if (o && p.file < o.file) bad(`${p.file} and ${o.file}: same slug ${p.meta.slug} in different groups or kinds (a slug is one address for the whole site while multilang is off)`);
+  }
+}
 for (const m of media) if (!existsSync(join(root, "media", m.file))) bad(`media.json: missing file ${m.file}`);
 
 const count = (f) => posts.filter(f).length;
@@ -163,9 +172,22 @@ const have = current.settings ?? current.values ?? current;
 // 1. Slugs that already exist (any status, trash included) and are not these posts.
 const existing = new Map(); // "lang/slug" -> { id, title, status }
 // The list is one row per translation group outside the trash: ask by language, so every version shows.
+const seedLangs = new Set(posts.map((p) => p.lang));
+// A live post in a language the seed does not use can still hold a seed slug while multilang is
+// off. The unfiltered list names every version of each live group in `langs`: that is how the
+// site's other languages show up here.
+const siteLangs = new Set(seedLangs);
+for (const status of ["published", "scheduled"]) {
+  for (const row of await pages(`/api/v1/posts?status=${status}`)) {
+    siteLangs.add(row.lang);
+    for (const v of row.langs ?? []) siteLangs.add(v.lang);
+  }
+}
 for (const status of ["published", "draft", "scheduled", "trashed"]) {
-  for (const lang of new Set(posts.map((p) => p.lang))) {
-    for (const p of await pages(`/api/v1/posts?status=${status}&lang=${lang}`)) existing.set(`${p.lang}/${p.slug}`, { id: p.id, title: p.title, status });
+  for (const lang of siteLangs) {
+    // Outside the seed's languages only live posts matter (the slug rule); skip the rest.
+    if (!seedLangs.has(lang) && status !== "published" && status !== "scheduled") continue;
+    for (const p of await pages(`/api/v1/posts?status=${status}&lang=${lang}`)) existing.set(`${p.lang}/${p.slug}`, { id: p.id, title: p.title, status, slug: p.slug, lang: p.lang, kind: p.kind ?? "post", group: p.translation_group });
   }
 }
 const clashes = [];
@@ -173,8 +195,30 @@ for (const p of posts) {
   const e = existing.get(`${p.lang}/${p.meta.slug}`);
   if (e && (e.title !== p.meta.title || e.status === "trashed")) clashes.push(`${p.lang}/${p.meta.slug} (${e.status}: "${e.title}")`);
 }
+// 1b. While multilang is off a slug is one address for the whole site: a live post or page of
+//     another group (or kind) in any language holds it (the server answers 409 at `slug`). Refuse
+//     before any write, naming both. The seed's own earlier versions are not clashes.
+{
+  const multilangAfter = flag("no-settings") ? have.multilang : (settings.multilang ?? have.multilang);
+  if (multilangAfter !== "by_lang") {
+    const seedOf = new Map(); // existing id -> seed post it already is
+    for (const q of posts) {
+      const e = existing.get(`${q.lang}/${q.meta.slug}`);
+      if (e && e.title === q.meta.title) seedOf.set(e.id, q);
+    }
+    const holders = [...existing.values()].filter((e) => e.status === "published" || e.status === "scheduled");
+    for (const p of posts.filter((x) => x.meta.status !== "draft" && !existing.has(`${x.lang}/${x.meta.slug}`))) {
+      const kind = p.meta.kind || "post";
+      for (const e of holders.filter((h) => h.slug === p.meta.slug)) {
+        const same = seedOf.get(e.id);
+        if (same && same.group === p.group && (same.meta.kind || "post") === kind) continue;
+        clashes.push(`${p.lang}/${p.meta.slug} would share /${p.meta.slug} with ${e.lang}/${e.slug} (post ${e.id}, ${e.status}): multilang is off, so a live slug is one address for the whole site`);
+      }
+    }
+  }
+}
 if (clashes.length) {
-  console.error(`\nThese slugs already exist on the site (trash included; the unique (lang, slug) index counts trashed posts):\n` + clashes.map((c) => "  " + c).join("\n"));
+  console.error(`\nThese slugs cannot be used (a trashed post still holds its lang and slug; while multilang is off a live post of another group holds its slug in every language):\n` + clashes.map((c) => "  " + c).join("\n"));
   console.error("Rename or permanently delete those posts (after a backup), then run again.");
   process.exit(4);
 }
