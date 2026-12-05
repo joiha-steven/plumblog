@@ -58,15 +58,20 @@ export function current(): Route {
 }
 
 let listener: (() => void) | undefined;
+const here = (): string => location.pathname + location.search;
+/** The route last drawn: a popstate that only changed the #hash (the skip link, Back from it) draws nothing. */
+let at = "";
 
 export function start(onChange: () => void): void {
   listener = onChange;
-  addEventListener("popstate", onChange);
+  at = here();
+  addEventListener("popstate", () => here() !== at && go(here()));
   document.addEventListener("click", follow);
 }
 
 export function go(path: string): void {
-  if (path !== location.pathname + location.search) history.pushState(null, "", path);
+  if (path !== here()) history.pushState(null, "", path);
+  at = here();
   listener?.();
 }
 
@@ -75,6 +80,7 @@ function follow(e: MouseEvent): void {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const a = (e.target as Element | null)?.closest("a");
   if (!a || a.target || a.hasAttribute("download")) return;
+  if (a.getAttribute("href")?.startsWith("#")) return;
   const url = new URL(a.href);
   if (url.origin !== location.origin || !url.pathname.startsWith("/admin/")) return;
   e.preventDefault();

@@ -12,10 +12,10 @@ import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
-import { reveal, shell } from "./shell";
+import { knownRole, rememberRole, reveal, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
-import { chunkFailed, closePop, failed, followNetwork, loadingRows, offlineBanner, toast } from "./ui";
+import { chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
 
 const boot = readBoot();
 initI18n(boot, await loadText(boot.lang));
@@ -139,16 +139,19 @@ function render(): void {
   closePop();
   const route = current();
   const name = route.screen;
+  setTitle(route, boot.site);
   // The early post answer serves only the edit route it was asked for.
   if (earlyPost.at?.[0] !== (name === "edit" ? route.id : 0)) delete earlyPost.at;
   if ((name === "new" || name === "edit") && me?.ok) {
+    offlineDock(forceOffline || !navigator.onLine);
     editor(route);
     return;
   }
   draws++;
+  offlineDock(false);
   // Only a route change keeps the page on screen: on the first load nothing is there to keep, and
   // holding back the first page's title would only make its first paint (LCP) later.
-  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated);
+  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated, me && !me.ok ? knownRole() : undefined);
   if (forceOffline || !navigator.onLine) main.append(offlineBanner());
   if (me === undefined) main.append(loadingRows());
   else if (!me.ok) main.append(failed(me.error, () => void load()));
@@ -177,11 +180,13 @@ async function load(): Promise<void> {
     await toSignIn();
     return;
   }
+  if (me.ok) rememberRole(me.value.role);
   render();
 }
 
 /** Sign-in, setup, invite and owner reset load their own chunk and never ask `me()` first. */
 async function signedOut(kind: "signin" | "setup" | "invite" | "reset"): Promise<void> {
+  rememberRole(null);
   try {
     const [{ mountAuth }] = await Promise.all([import("./auth/screens"), loadArea("auth")]);
     mountAuth({ root, api, kind, site: boot.site, query: params });
@@ -197,6 +202,8 @@ if (isAuth(first)) {
   void signedOut(first);
 } else {
   session.expired = () => void toSignIn();
+  // The toast and popover part, once the first screen has had its paint (it is not in the first load): in memory before any toast can be needed.
+  addEventListener("load", () => setTimeout(() => void loadExtra(), 1500), { once: true });
   start(() => {
     navigated = true;
     render();

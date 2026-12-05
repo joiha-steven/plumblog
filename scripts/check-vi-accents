@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// Vietnamese UI text uses one tone-mark placement, run by scripts/check on every vi locale file.
+// Why: the files mixed "xoá" and "xóa", "tuỳ" and "tùy" (the same word spelled two ways on one screen).
+// The rule: in a syllable ending in oa, oe or uy the mark sits on the second vowel ("xoá", "khoẻ", "tuỳ"),
+// the form most of the text already used. "qu" + y is not this case ("quý" is right either way).
+const { readFileSync, readdirSync, existsSync } = require("node:fs");
+const { join } = require("node:path");
+
+const root = join(__dirname, "..");
+const files = [join(root, "locales/vi.toml")];
+for (const dir of ["plugins", "themes"]) {
+  for (const name of readdirSync(join(root, dir))) {
+    const f = join(root, dir, name, "locales/vi.toml");
+    if (existsSync(f)) files.push(f);
+  }
+}
+
+const MARKED = { "ò": "ò", "ó": "ó", "ỏ": "ỏ", "õ": "õ", "ọ": "ọ", "ù": "ù", "ú": "ú", "ủ": "ủ", "ũ": "ũ", "ụ": "ụ" };
+// The other placement: mark on the first vowel of a final oa / oe / uy (not after q), at a syllable's end.
+const WRONG = /(?<![qQ])([òóỏõọÒÓỎÕỌ][aeAE]|[ùúủũụÙÚỦŨỤ][yY])(?![\p{L}])/gu;
+const fix = (m) => {
+  const [v, w] = [...m];
+  const mark = MARKED[v.toLowerCase()].slice(1);
+  const base = v.normalize("NFD")[0];
+  return base + (w + mark).normalize("NFC");
+};
+
+let bad = 0;
+for (const f of files) {
+  readFileSync(f, "utf8")
+    .split("\n")
+    .forEach((line, i) => {
+      for (const m of line.normalize("NFC").matchAll(WRONG)) {
+        console.log(`  ${f.slice(root.length + 1)}:${i + 1}: "${m[0]}" should be "${fix(m[0])}"`);
+        bad++;
+      }
+    });
+}
+process.exit(bad ? 1 : 0);

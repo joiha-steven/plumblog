@@ -25,10 +25,17 @@ cd "$(dirname "$0")/.."
 # Raised to 23808 by the admin shell polish (2026-12-03): local 23536, +429 over main: the page
 # swap that keeps the old page until the new one has its data (shell.ts `reveal`), and
 # the View blog link with its icon and two core keys. The mark moved to CSS to pay for part of it.
+# Raised to 24320 by the admin a11y pass (2026-12-03): local 24317, +509 over main. The toast
+# (hold on hover and focus, close and action buttons) and the popover's Tab and focus-out handling
+# live in their own chunk (ui-extra.ts, 938 B), fetched once the first screen has painted; what stays
+# is the one polite live region, the skip link, the tab title per screen (core keys), the last known
+# role's nav, the header kept when the account check fails, and the editor's docked offline banner.
 # Raised to 24320 by the Stats screen: local 24054, +518 over main: the nav entry and its icon, the route (with a
 # post id), the lazy frame (stats/load.ts), and the phone bar's More key with its sheet entries (shell.ts); the screen
 # itself is a chunk. CI measures ~20 above a local build, so the margin is a fix, not a feature.
-SHELL_JS_BUDGET=24320
+# Raised to 24700 by adding the two above (#327 Stats and #333 a11y), each approved on its own: the union
+# measured 24681 locally (main 23808), the two deltas overlapping a little. A ceiling: nothing raises it again.
+SHELL_JS_BUDGET=24700
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
@@ -246,7 +253,11 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # part has its own line above, but the editor shares chunks with the shell, so no single line
 # bounded the total; it grew ~0.5-1 KB with each editor PR (decision 2026-12-02-editor-load-budget).
 # 172452 bytes measured when set (largest language, after tables): the margin is for editor PRs C and D.
-EDITOR_LOAD_BUDGET=179200
+# 179200 -> 179770: #327 (Stats) and #335 (site time zone) each fit alone, together main measured
+# 179745 (editor chunks +1276, css +891). +25 B CI margin. Winning bytes back: issue #342.
+# 179770 -> 180471 by the admin a11y pass (#333): its own measured delta over that main is +701 (shell +501,
+# the focus ring and field edges in css +202); the shell ceiling stays 24700.
+EDITOR_LOAD_BUDGET=180471
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
