@@ -187,3 +187,21 @@ test("a GPS IFD of 65535 entries pointing at 1 MB each is refused cleanly", asyn
   assert.equal(r.status, 400, JSON.stringify(r.json));
   await stillAnswers();
 });
+
+test("a zero-length VP8X chunk (the case that indexed past the end) is refused cleanly", async () => {
+  const webp = Buffer.concat([fixture("photo.webp"), Buffer.from("VP8X\0\0\0\0", "latin1")]);
+  webp.writeUInt32LE(webp.length - 8, 4);
+  const r = await upload("vp8x.webp", "image/webp", webp);
+  assert.equal(r.status, 400, JSON.stringify(r.json));
+  await stillAnswers();
+});
+
+test("a phone photo with a video trailer is accepted and stored without the trailer", async () => {
+  const trailer = Buffer.concat([Buffer.alloc(24), Buffer.from("ftypmp42\\0\\0\\0\\0\\xa9xyz+21.0278+105.8342/ SEFHeader", "latin1")]);
+  const body = Buffer.concat([fixture("photo.jpg"), trailer]);
+  const r = await upload("motion.jpg", "image/jpeg", body);
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const out = await stored(r.json.id);
+  assert.equal(out.length, fixture("photo.jpg").length, "the trailer is cut");
+  assert.ok(!out.includes("SEFHeader") && !out.includes("+105.8342") && !hasGps(out));
+});

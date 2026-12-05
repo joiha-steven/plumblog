@@ -146,8 +146,10 @@ impl Tiff<'_> {
     }
 
     fn zero(&mut self, at: usize, len: usize, work: &mut Budget) -> Result<(), TiffErr> {
+        // The range first: a broken count or offset is a block to drop, not work to refuse.
+        let range = get_mut(self.b, at, len).ok_or(TiffErr::Bad)?;
         work.spend(len)?;
-        get_mut(self.b, at, len).ok_or(TiffErr::Bad)?.fill(0);
+        range.fill(0);
         Ok(())
     }
 }
@@ -245,31 +247,38 @@ fn exif(
 
 const JPEG_BIG: &str = "jpeg: EXIF holds more entries or data than a photo does";
 
-/// In place, so the file keeps its length and every offset in it (a Multi-Picture or Ultra
-/// HDR file points into itself): an EXIF block that cannot be walked, an XMP packet with
-/// location and extended XMP are zeroed inside their segment. Every image in the file is
-/// walked: scans of a progressive JPEG are crossed marker by marker, and a second image after
-/// the first one's end (a gain map, a preview) is walked the same way.
+/// Images in a JPEG file after the first one that are kept (a gain map, a preview), at most.
+const EMBEDDED_IMAGES: usize = 32;
+
+/// The first image's segments, and any image after it, are walked: scans of a progressive JPEG
+/// are crossed marker by marker. EXIF that cannot be walked, XMP with location and extended XMP
+/// are zeroed inside their segment, so no offset moves (a Multi-Picture or Ultra HDR file
+/// points into itself, so later images stay where they are and the padding between them is
+/// zeroed). Whatever follows the last image that walks (a motion-photo video, a Samsung SEF
+/// block, padding) is cut: a blog needs none of it, and a video trailer can carry location of
+/// its own. A bare `FFD8FF` inside such data that does not walk as an image is that data.
 fn jpeg(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
     let mut out = b.to_vec();
-    let mut i = 0;
-    loop {
-        if get(&out, i, 2) != Some(&[0xFF, 0xD8]) {
-            return Err(Unreadable("jpeg: not a JPEG where an image should start"));
-        }
-        i = jpeg_image(&mut out, i + 2, work)?;
-        if i == out.len() {
-            return Ok(Some(out));
-        }
-        if get(&out, i, 2) != Some(&[0xFF, 0xD8]) {
-            // A trailer that is not an image: it must not hold metadata blocks.
-            let rest = &out[i..];
-            if has(rest, b"Exif\0\0") || has(rest, b"ns.adobe.com/xap") {
-                return Err(Unreadable("jpeg: metadata after the end of the image"));
-            }
-            return Ok(Some(out));
+    if get(&out, 0, 2) != Some(&[0xFF, 0xD8]) {
+        return Err(Unreadable("jpeg: not a JPEG where an image should start"));
+    }
+    let mut end = jpeg_image(&mut out, 2, work)?;
+    let mut at = end;
+    for _ in 0..EMBEDDED_IMAGES {
+        let Some(found) = out[at..].windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]) else {
+            break;
+        };
+        let start = at + found;
+        if let Ok(done) = jpeg_image(&mut out, start + 2, work) {
+            out[end..start].fill(0);
+            end = done;
+            at = done;
+        } else {
+            at = start + 1;
         }
     }
+    out.truncate(end);
+    Ok(Some(out))
 }
 
 /// Whether `at` starts a marker inside scan data: `0xFF` and then not a stuffed zero or restart.
@@ -424,6 +433,11 @@ fn webp(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
         let whole = &b[i..end];
         match &head[..4] {
             b"VP8X" => {
+                // Ten bytes: flags, 3 reserved, canvas width and height. A shorter one has no
+                // flags byte to clear, and one past the first is not a header.
+                if len < 10 || flags_at.is_some() {
+                    return Err(Unreadable("webp: a VP8X chunk is not a valid header"));
+                }
                 flags_at = Some(out.len() + 8);
                 out.extend(whole);
             }
@@ -687,6 +701,20 @@ fn fill(
     Ok(())
 }
 
+/// Whether the item's extents, read as one, carry a location (a keyword may be split across
+/// two extents). Reading them costs the work budget as writing would.
+fn joined(out: &[u8], ranges: &[(usize, usize)], work: &mut Budget) -> Result<bool, Unreadable> {
+    let mut all = Vec::new();
+    for &(at, len) in ranges {
+        work.spend(len)
+            .map_err(|_| Unreadable("avif: too much metadata"))?;
+        all.extend(
+            get(out, at, len).ok_or(Unreadable("avif: an item runs past the end of the file"))?,
+        );
+    }
+    Ok(has_location(&all))
+}
+
 /// One `Exif` or XMP item, scrubbed in place at its extents.
 fn scrub_item(
     item: &Item,
@@ -713,10 +741,7 @@ fn scrub_item(
         for &r in ranges {
             fill(out, r, 0, work)?;
         }
-    } else if ranges
-        .iter()
-        .any(|&(a, n)| get(out, a, n).is_some_and(has_location))
-    {
+    } else if joined(out, ranges, work)? {
         for &r in ranges {
             fill(out, r, b' ', work)?;
         }
@@ -726,7 +751,7 @@ fn scrub_item(
 
 #[cfg(test)]
 mod tests {
-    use super::{Unreadable, crc32, has_location, strip_location};
+    use super::{Unreadable, crc32, has, has_location, strip_location};
 
     const JPG: &[u8] = include_bytes!("../../../tools/worker-test/fixtures/gps/photo.jpg");
     const PNG: &[u8] = include_bytes!("../../../tools/worker-test/fixtures/gps/photo.png");
@@ -851,10 +876,62 @@ mod tests {
             !has_location(&out) && out.len() == two.len(),
             "XMP in a second image"
         );
-        // Metadata hidden in a trailer that is not an image is refused, not skipped.
-        let mut trailer = jpeg_of(&[1], &[]);
-        trailer.extend(&xmp_body());
-        assert!(strip_location("image/jpeg", &trailer).is_err());
+    }
+
+    #[test]
+    fn trailers_are_cut_and_padding_between_images_is_zeroed() {
+        let image = jpeg_of(&[1], &[]);
+        // A Samsung-style block, a motion-photo video with its own location text, padding:
+        // accepted, and everything after the image is gone.
+        let mut sef = image.clone();
+        sef.extend(b"\0\0\0\x14ftypmp42\0\0\0\0\xA9xyz+21.0278+105.8342/ SEFHeader Exif\0\0 \xFF\xD8\xFF\xFF\xFF");
+        assert_eq!(strip_location("image/jpeg", &sef).unwrap().unwrap(), image);
+        let mut padded = image.clone();
+        padded.extend([0u8; 40]);
+        assert_eq!(
+            strip_location("image/jpeg", &padded).unwrap().unwrap(),
+            image
+        );
+        // A Multi-Picture file: a second image after padding stays at its offset, scrubbed;
+        // the video after it is cut.
+        let x = app1(&xmp_body());
+        let mut mpf = image.clone();
+        mpf.extend([7u8; 16]);
+        let second = mpf.len();
+        mpf.extend(jpeg_of(&[2], &[&x]));
+        let images = mpf.len();
+        mpf.extend(b"\0\0\0\x14ftypmp42 \xA9xyz+21.0+105.8");
+        let out = strip_location("image/jpeg", &mpf).unwrap().unwrap();
+        assert_eq!(out.len(), images, "the video is cut");
+        assert!(
+            out[image.len()..second].iter().all(|&b| b == 0),
+            "padding zeroed"
+        );
+        assert_eq!(
+            &out[second..second + 2],
+            [0xFF, 0xD8],
+            "the second image stays put"
+        );
+        assert!(!has_location(&out));
+    }
+
+    #[test]
+    fn a_webp_vp8x_chunk_must_hold_its_ten_bytes() {
+        for len in [0usize, 3, 9] {
+            let mut webp = b"RIFF\0\0\0\0WEBPVP8X".to_vec();
+            webp.extend(u32::try_from(len).unwrap().to_le_bytes());
+            webp.extend(vec![0u8; len]);
+            let r = strip_location("image/webp", &webp);
+            assert!(
+                matches!(r, Err(Unreadable(why)) if why.contains("VP8X")),
+                "{len}: {r:?}"
+            );
+        }
+        // The same chunk at the end of a real file, and a second header.
+        for extra in [&b"VP8X\0\0\0\0"[..], b"VP8X\x0a\0\0\0\0\0\0\0\0\0\0\0\0\0"] {
+            let webp = [WEBP, extra].concat();
+            assert!(strip_location("image/webp", &webp).is_err());
+        }
     }
 
     fn chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
@@ -884,7 +961,7 @@ mod tests {
 
     /// An AVIF with one version 0 `infe` item of type `application/rdf+xml` (XMP), as old
     /// writers make them, stored after the boxes.
-    fn avif_v0_xmp(xmp: &[u8]) -> Vec<u8> {
+    fn avif_v0_xmp(xmp: &[u8], split: Option<usize>) -> Vec<u8> {
         let boxed = |kind: &[u8; 4], body: &[u8]| {
             let mut b = u32::try_from(body.len() + 8)
                 .unwrap()
@@ -903,9 +980,28 @@ mod tests {
         let ftyp = boxed(b"ftyp", b"avif\0\0\0\0avif");
         // iloc: version 0, offset and length 4 bytes, one item, one extent.
         let iloc = |offset: u32| {
-            let mut l = vec![0, 0, 0, 0, 0x44, 0, 0, 1, 0, 1, 0, 0, 0, 1];
-            l.extend(offset.to_be_bytes());
-            l.extend(u32::try_from(xmp.len()).unwrap().to_be_bytes());
+            let n = xmp.len();
+            let first = split.unwrap_or(n);
+            let mut l = vec![
+                0,
+                0,
+                0,
+                0,
+                0x44,
+                0,
+                0,
+                1,
+                0,
+                1,
+                0,
+                0,
+                0,
+                if split.is_some() { 2 } else { 1 },
+            ];
+            for (off, len) in [(0, first)].into_iter().chain(split.map(|f| (f, n - f))) {
+                l.extend((offset + u32::try_from(off).unwrap()).to_be_bytes());
+                l.extend(u32::try_from(len).unwrap().to_be_bytes());
+            }
             boxed(b"iloc", &l)
         };
         let meta = |offset: u32| {
@@ -923,10 +1019,16 @@ mod tests {
 
     #[test]
     fn avif_items_of_old_entry_versions_are_walked() {
-        let file = avif_v0_xmp(b"<x exif:GPSLatitude=\"21,2N\"/>");
+        let file = avif_v0_xmp(b"<x exif:GPSLatitude=\"21,2N\"/>", None);
         let out = strip_location("image/avif", &file).unwrap().unwrap();
         assert!(!has_location(&out) && out.len() == file.len());
-        let clean = avif_v0_xmp(b"<x dc:title=\"pho\"/>");
+        // A keyword cut in two by an extent boundary ("GP" | "S") is still found.
+        let text = b"<x exif:GPSLatitude=\"21,2N\"/>";
+        let cut = text.windows(3).position(|w| w == b"GPS").unwrap() + 2;
+        let split = avif_v0_xmp(text, Some(cut));
+        let out = strip_location("image/avif", &split).unwrap().unwrap();
+        assert!(!has_location(&out) && !has(&out, b"GPS"));
+        let clean = avif_v0_xmp(b"<x dc:title=\"pho\"/>", None);
         assert_eq!(strip_location("image/avif", &clean), Ok(None));
     }
 
@@ -1009,6 +1111,28 @@ mod tests {
             avif.truncate(at + cut);
             let _ = strip_location("image/avif", &avif);
         }
+    }
+
+    #[test]
+    fn a_corrupt_gps_value_count_drops_the_block_instead_of_refusing_the_photo() {
+        // One GPS entry whose count says 16 million rationals: points outside the block.
+        let mut tiff = b"MM\0\x2a\0\0\0\x08".to_vec();
+        tiff.extend([
+            0, 1, 0x88, 0x25, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0x1A, 0, 0, 0, 0,
+        ]);
+        tiff.resize(0x1A, 0);
+        tiff.extend([
+            0, 1, 0, 2, 0, 5, 0, 0xFF, 0xFF, 0xFF, 0, 0, 1, 0, 0, 0, 0, 0,
+        ]);
+        let mut chunk = b"EXIF".to_vec();
+        chunk.extend(u32::try_from(tiff.len()).unwrap().to_le_bytes());
+        chunk.extend(&tiff);
+        let webp = [WEBP, &chunk].concat();
+        let out = strip_location("image/webp", &webp).unwrap().unwrap();
+        assert!(
+            !has(&out[WEBP.len()..], b"MM\0\x2a"),
+            "the broken block is dropped"
+        );
     }
 
     #[test]
