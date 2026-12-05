@@ -265,9 +265,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
 /* The build version under the logo: quiet meta text that links to the project. Hidden on the phone bar, which has no logo. */
 .ver { display: block; font: var(--type-meta); color: var(--faint); text-decoration: none; }
-.side .ver { margin: calc(var(--sp-8) * -1) var(--sp-12) var(--sp-8); }
+.side .ver { margin: calc(var(--sp-8) * -1) var(--sp-12) var(--sp-8) calc(var(--sp-12) + var(--mark-size) + var(--sp-8)); } /* under the site name, not under the mark */
 /* On the sign-in screens it belongs to the logo above it: closer than the card's other rows, with a full-height tap area (the text is 16px tall; the margins give the room back). */
-.auth-brand .ver { display: inline-flex; align-items: center; min-height: var(--ctl-lg); min-width: var(--ctl-lg); justify-self: start; margin-block: calc((var(--sp-16) - var(--ctl-lg)) / 2 - var(--sp-8)) calc((var(--sp-16) - var(--ctl-lg)) / 2); }
+.auth-brand .ver { display: inline-flex; align-items: center; min-height: var(--ctl-lg); min-width: var(--ctl-lg); justify-self: start; margin: calc((var(--sp-16) - var(--ctl-lg)) / 2 - var(--sp-8)) 0 calc((var(--sp-16) - var(--ctl-lg)) / 2) calc(var(--mark-size) + var(--sp-12)); }
 .ver:hover { color: var(--text); text-decoration: underline; }
 .mark { position: relative; width: var(--mark-size); height: var(--mark-size); flex: none; }
 .mark::before, .mark::after { content: ""; position: absolute; inset: 0; background-color: var(--brand-plum); -webkit-mask: var(--mark-fruit) center / contain no-repeat; mask: var(--mark-fruit) center / contain no-repeat; }
