@@ -111,8 +111,9 @@ if printf '%s\n' "$changed" | grep -q '^web/admin/'; then
   scripts/tools-install > /dev/null || fail "installing tools/ packages"
   tools/node_modules/.bin/tsc -p web/admin/tsconfig.json || fail "type errors in web/admin/src (above)"
   tools/node_modules/.bin/tsc -p web/admin/tsconfig.sw.json || fail "type errors in web/admin/src/sw.ts (above)"
-  NODE_PATH="$PWD/tools/node_modules" node --test tools/admin-test/locale-areas.test.mjs \
-    || fail "admin text areas (run: node --test tools/admin-test/locale-areas.test.mjs)"
+  # ESM ignores NODE_PATH: run from tools/ so `import "esbuild"` resolves to tools/node_modules.
+  (cd tools && node --test admin-test/locale-areas.test.mjs) \
+    || fail "admin text areas (run: cd tools && node --test admin-test/locale-areas.test.mjs)"
 fi
 fi
 fi
