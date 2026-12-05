@@ -247,6 +247,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # part has its own line above, but the editor shares chunks with the shell, so no single line
 # bounded the total; it grew ~0.5-1 KB with each editor PR (decision 2026-12-02-editor-load-budget).
 # 172452 bytes measured when set (largest language, after tables): the margin is for editor PRs C and D.
+# 179200 -> 179770: #327 (Stats) and #335 (site time zone) each fit alone, together main measured
+# 179745 (editor chunks +1276, css +891). +25 B CI margin. Winning bytes back: issue #342.
 # Raised to 181400 by the language UI (decision 2026-12-05-admin-language-and-translations-ui): local 180866,
 # +2153 over main (178713): the panel's Language and Translations sections and the shared language helpers
 # (+1000 in the editor and its chunks), their text in two languages (+441), the stylesheet (+476), and the
