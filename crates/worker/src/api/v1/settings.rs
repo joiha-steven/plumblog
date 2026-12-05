@@ -5,6 +5,7 @@
 //! Values are JSON, stored as re-serialised from the strict parse.
 
 use plumblog_auth::base64url;
+use plumblog_model::plan;
 use plumblog_model::site_image::site_image_ok;
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
 use plumblog_render::PluginMeta;
@@ -208,6 +209,8 @@ fn writable_key(key: &str) -> Result<()> {
     if is_internal_setting(key)
         || key == SITE_ID_KEY
         || key == LAST_BACKUP_KEY
+        // What `blog setup`/`blog deploy` read from Cloudflare: only they may say it.
+        || key == plan::PLAN_DETECTED_SETTING
         || api::ICON_PNG_SETTINGS.contains(&key)
     {
         return Err(invalid("key", "not writable"));
@@ -277,7 +280,21 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             return Err(invalid("value", "a /media/... path or an https URL"));
         }
     }
+    if key == plan::PLAN_SETTING {
+        let word = json_string(&value)
+            .and_then(|w| plan::Plan::parse(&w))
+            .ok_or_else(|| invalid("value", "\"free\" or \"paid\""))?;
+        // The account said it is free: it cannot spend more than the free plan allows.
+        let detected = ctx.store.get_setting(plan::PLAN_DETECTED_SETTING).await?;
+        if word == plan::Plan::Paid && detected.as_deref() == Some("\"free\"") {
+            return Err(invalid(
+                "value",
+                "your Cloudflare account was detected as free, so the site cannot be set to paid",
+            ));
+        }
+    }
     if let Some(decl) = api::INT_SETTINGS.iter().find(|d| d.key == key) {
+        let decl = decl.for_plan(ctx.plan().await);
         let n = value
             .trim()
             .parse::<i64>()

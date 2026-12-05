@@ -10,11 +10,12 @@
 
 use std::fmt::Write as _;
 
-use plumblog_auth::ratelimit::{GLOBAL_CAP, LOCK_AFTER, TURNSTILE_AFTER, WINDOW_MS};
+use plumblog_auth::ratelimit::{LOCK_AFTER, TURNSTILE_AFTER, WINDOW_MS};
 use plumblog_model::api::{
-    self, Access, DEFAULT_UPLOAD_DAILY_BYTES, DEFAULT_WRITE_DAILY_ROWS, Method,
-    UPLOAD_DAILY_BYTES_SETTING, WRITE_DAILY_ROWS_SETTING, WRITE_LIMIT, WRITE_ROWS_ESTIMATE,
+    self, Access, Method, UPLOAD_DAILY_BYTES_SETTING, WRITE_DAILY_ROWS_SETTING,
+    WRITE_LIMIT_BINDING, WRITE_ROWS_ESTIMATE,
 };
+use plumblog_model::plan::{FREE, PAID};
 
 use crate::api::limit::{COMMENTS_PER_WINDOW, COMMENTS_WINDOW_MS, OPTIONS_PER_WINDOW};
 use crate::comments::{CHECKS_PER_WINDOW, CHECKS_WINDOW_MS};
@@ -180,20 +181,31 @@ fn label(g: Guard) -> &'static str {
 
 fn describe(g: Guard) -> String {
     let min = WINDOW_MS / 60_000;
+    // What the plan decides, free then paid, from the limits table.
+    let (free_cap, paid_cap) = (FREE.global_cap, PAID.global_cap);
+    let global_cap = format!("{free_cap} on the free plan, {paid_cap} on paid");
     match g {
         Guard::WriteCounter => format!(
             "the `{}` binding, then a D1 count per user (all its tokens; a \
              non-owner's sessions too): {} per {} s, and the rows its writes wrote today under the setting \
-             `{WRITE_DAILY_ROWS_SETTING}` (default {DEFAULT_WRITE_DAILY_ROWS}; each write \
+             `{WRITE_DAILY_ROWS_SETTING}` (default {} on the free plan, {} on paid; each write \
              reserves {WRITE_ROWS_ESTIMATE} first); the owner's browser session has its own \
              minute row (`write:user:<id>:session`) and no day cap, so a token can't block the \
              owner's saves. Anonymous: 401 before any count",
-            WRITE_LIMIT.binding, WRITE_LIMIT.limit, WRITE_LIMIT.period
+            WRITE_LIMIT_BINDING,
+            format_args!(
+                "{} on the free plan, {} on paid",
+                FREE.write_rate.limit, PAID.write_rate.limit
+            ),
+            FREE.write_rate.period,
+            FREE.write_daily_rows,
+            PAID.write_daily_rows
         ),
         Guard::Upload => format!(
             "the write counter, checked before the body is read, then the daily byte cap \
-             `{UPLOAD_DAILY_BYTES_SETTING}` (default {} GiB) before R2",
-            DEFAULT_UPLOAD_DAILY_BYTES >> 30
+             `{UPLOAD_DAILY_BYTES_SETTING}` (default {} GiB on the free plan, {} on paid) before R2",
+            FREE.upload_daily_bytes >> 30,
+            PAID.upload_daily_bytes >> 30
         ),
         Guard::Mcp => "tool calls that write dispatch through `/api/v1`, so the write counter \
                        (and the upload cap) apply; reads and protocol messages write nothing"
@@ -201,17 +213,17 @@ fn describe(g: Guard) -> String {
         Guard::SignIn => format!(
             "D1 `login_failures` counters per login or code and per address in a {min}-minute \
              window, counted before the secret is checked: Turnstile after {TURNSTILE_AFTER} \
-             failures, locked at {LOCK_AFTER}; site-wide cap of {GLOBAL_CAP} anonymous attempts \
+             failures, locked at {LOCK_AFTER}; site-wide cap of {global_cap} anonymous attempts \
              a window, past it each needs Turnstile (a browser with a valid known-device \
              cookie is not counted there)"
         ),
         Guard::PasskeyOptions => format!(
             "each call writes a challenge row: {OPTIONS_PER_WINDOW} per address per \
-             {min}-minute window, inside the site-wide cap of {GLOBAL_CAP}"
+             {min}-minute window, inside the site-wide cap of {global_cap}"
         ),
         Guard::PasskeySignIn => format!(
             "D1 counters per address and per credential, as sign-in, inside the site-wide cap \
-             of {GLOBAL_CAP}"
+             of {global_cap}"
         ),
         Guard::Reauth => format!(
             "the current password (or, for passkeys, one of the user's own passkeys) is \

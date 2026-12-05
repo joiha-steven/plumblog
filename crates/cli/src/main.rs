@@ -74,7 +74,7 @@ fn api_reference() -> String {
             o,
             "body: {}, limit {} bytes\nanswer: {} {}",
             r.body.as_str(),
-            r.max_body,
+            r.documented_max_body(),
             r.status,
             r.response
         );
@@ -104,6 +104,8 @@ fn api_reference() -> String {
         }
         if r.id == RouteId::SettingPut {
             for s in INT_SETTINGS {
+                // The free plan's range and default, which every site shares.
+                let s = s.for_plan(plumblog_model::plan::Plan::Free);
                 let _ = writeln!(
                     o,
                     "checked key `{}`: integer {}..={}, default {} while unset",
@@ -1331,7 +1333,7 @@ mod tests {
         assert_eq!(
             text.matches(
                 "session only (API tokens get 403) for keys: origin, anonymity, \
-                 turnstile_site_key, upload_daily_bytes, write_daily_rows\n"
+                 turnstile_site_key, upload_daily_bytes, write_daily_rows, cloudflare_plan\n"
             )
             .count(),
             2

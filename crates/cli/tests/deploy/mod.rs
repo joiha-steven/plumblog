@@ -273,7 +273,7 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
         json!({"type": "version_metadata", "name": "CF_VERSION_METADATA"}),
         json!({"type": "plain_text", "name": "PLUMBLOG_SITE_ID", "text": marker}),
     ];
-    for l in plumblog_model::api::RATE_LIMITS {
+    for l in plumblog_model::api::RateLimit::all(plumblog_model::plan::Plan::Free) {
         want.push(json!({"type": "ratelimit", "name": l.binding,
             "namespace_id": deploy::ratelimit_namespace(marker, l.binding),
             "simple": {"limit": l.limit, "period": l.period}}));
@@ -368,6 +368,7 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             "GET /user/tokens/verify".to_string(),
             "GET /accounts".into(),
             "GET /accounts/acc1/d1/database/db-1/time_travel/bookmark".into(),
+            "GET /accounts/acc1/subscriptions".into(),
             // The serving version's pushed theme, if any (none here).
             format!("GET {w}/deployments"),
             format!("GET {w}/versions/{P}"),
@@ -2084,4 +2085,27 @@ fn a_deploy_keeps_the_limit_key_the_worker_reads() {
         !version.body.contains(&before),
         "the secret never travels in an upload"
     );
+}
+
+/// A paid account's version declares the paid plan's rate limits, from the limits table.
+#[test]
+fn a_paid_account_deploys_with_the_paid_rate_limits() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.state().subscriptions.push(json!({
+        "state": "Paid",
+        "rate_plan": {"id": "workers_paid", "public_name": "Workers Paid"}
+    }));
+    ok(&deploy(&fake, &dir, &bundle));
+    let meta = metadata(&fake, V2);
+    let paid = plumblog_model::plan::Plan::Paid.limits();
+    let list = meta["bindings"].as_array().unwrap();
+    let write = list.iter().find(|b| b["name"] == "WRITE_LIMIT").unwrap();
+    assert_eq!(write["simple"]["limit"], paid.write_rate.limit);
+    let search = list.iter().find(|b| b["name"] == "SEARCH_LIMIT").unwrap();
+    assert_eq!(search["simple"]["limit"], paid.search_rate.limit);
+    let stored = fake.sql(
+        "db-1",
+        "SELECT value_json FROM settings WHERE key = 'cloudflare_plan'",
+    );
+    assert_eq!(stored[0]["value_json"], "\"paid\"");
 }

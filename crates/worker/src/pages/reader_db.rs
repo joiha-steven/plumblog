@@ -136,6 +136,7 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
         });
     Settings {
         anonymous,
+        plan: plumblog_model::plan::Plan::from_value_json(raw(plumblog_model::plan::PLAN_SETTING)),
         title: text(SITE_TITLE_KEY)
             .filter(|t| !t.trim().is_empty())
             .unwrap_or_else(|| core_text(&lang, keys::SITE_TITLE_FALLBACK)),

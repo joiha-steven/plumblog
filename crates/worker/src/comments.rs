@@ -253,6 +253,7 @@ fn context(env: &Env, req: &Request, request_id: RequestId) -> Option<Ctx> {
         request_origin: String::new(),
         device: None,
         write_day: std::cell::RefCell::default(),
+        plan: std::cell::Cell::default(),
     })
 }
 

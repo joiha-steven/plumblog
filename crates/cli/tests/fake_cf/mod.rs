@@ -166,6 +166,9 @@ pub struct State {
     pub bookmarks: Vec<String>,
     /// The account's workers.dev subdomain.
     pub subdomain: Option<String>,
+    /// The account's subscriptions (`GET .../subscriptions`): `{state, rate_plan: {id,
+    /// public_name}}`. Empty is a free account; add a paid Workers entry for a paid one.
+    pub subscriptions: Vec<Value>,
     pub scripts: HashMap<String, Script>,
     /// Zones: `{id, name, account: {id}}`.
     pub zones: Vec<Value>,
@@ -694,6 +697,10 @@ fn route(st: &mut State, req: &Recorded) -> (u16, Value) {
         (_, ["accounts", a, ..]) if !can_see(a) => {
             err(403, 9109, "Unauthorized to access requested resource")
         }
+        (_, ["accounts", _, "subscriptions"]) if !need("Account | Billing | Read") => {
+            err(403, 10000, "Authentication error")
+        }
+        ("GET", ["accounts", _, "subscriptions"]) => ok(&json!(st.subscriptions)),
         (_, ["accounts", _, "d1", ..]) => route_d1(st, req, &segs, &need),
         (_, ["accounts", _, "r2", ..]) => route_r2(st, req, &segs, &need),
         (_, ["accounts", _, "analytics_engine", "sql"]) => analytics_sql(st, req, &need),

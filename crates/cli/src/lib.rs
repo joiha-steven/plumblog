@@ -13,6 +13,7 @@ pub mod listing;
 mod lock;
 mod markers;
 pub mod migrations;
+pub(crate) mod plan;
 pub mod release;
 pub mod restore;
 pub mod setup;
