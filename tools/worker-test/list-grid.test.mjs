@@ -65,6 +65,8 @@ after(async () => {
   await worker?.stop();
 });
 
+const FONT_DELAY_MS = 500;
+
 /** The page's cards, rows and frame at `width`, with layout shift and image requests. */
 async function look(path, width) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", ...(width < 768 ? { isMobile: true, hasTouch: true } : {}) });
@@ -76,6 +78,11 @@ async function look(path, width) {
   ctx.on("request", (r) => { if (r.url().includes("/media/")) media.push(r.url()); });
   const page = await ctx.newPage();
   try {
+    // A cold first load with the fonts held back past the first paint, as a slow first visit
+    // gets them (issue #317): a face that swapped in late moved the right-aligned footer links
+    // (Inter's "RSS" is 4px narrower than its fallback's), so the shift is measured here, and
+    // so are the image requests (a warm cache may fire none, hiding a wrongly eager cover).
+    await page.route(/\.woff2$/, async (r) => { await new Promise((ok) => setTimeout(ok, FONT_DELAY_MS)); await r.continue(); });
     await page.goto(worker.url + path, { waitUntil: "networkidle" });
     await page.evaluate(() => document.fonts.ready);
     const m = await page.evaluate(() => {
@@ -157,6 +164,27 @@ test("grids at 1, 2, 5 and 7 posts: columns by room, equal rows, dates in line, 
     }
   }
   assert.deepEqual(problems, []);
+});
+
+// The frame follows a class the template prints on body, not :has(.posts.cards): a first paint
+// before the parser reached the list (a slow CPU, a long head) drew the narrow text column
+// and then widened it under the reader (a shift of 0.03 at 768, seen while chasing #317).
+test("a grid page is framed at 75rem before its list arrives", async () => {
+  while (n < 2) await add();
+  await option("list_layout", "grid-large");
+  const html = await (await fetch(`${worker.url}/`)).text();
+  const cut = html.indexOf('<ol class="posts cards');
+  assert.ok(cut > 0, "the home has cards");
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.route(`${worker.url}/`, (r) => r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: html.slice(0, cut) }));
+    await page.goto(`${worker.url}/`);
+    const widths = await page.evaluate(() => ["main", ".site-head"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().width)));
+    assert.deepEqual(widths, [1264, 1264]);
+  } finally {
+    await ctx.close();
+  }
 });
 
 test("a grid frames every page at 75rem; a post keeps its text column, a page 2 and an empty search work", async () => {

@@ -2,7 +2,7 @@
 // Run through scripts/worker-test: it installs the pinned tools, builds the wasm once
 // (node --test runs files in parallel processes) and sets WORKER_TEST_RUN_DIR.
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -389,6 +389,22 @@ function configWithout(names) {
   return kept.join("\n").replaceAll('"../', `"${ROOT}/`);
 }
 
+// The master of the limiter keys every test Worker gets (the real one is the LIMIT_KEY secret).
+export const TEST_LIMIT_KEY = "7e".repeat(32);
+
+/**
+ * The limiter key the Worker makes of `text` (crates/worker/src/limit_key.rs): HMAC-SHA-256
+ * under the key derived from the master and the epoch. `master` is the LIMIT_KEY bytes; a site
+ * without one derives it from WEBHOOK_KEY (pass `{ webhookKey }`).
+ */
+export function limitKey(text, { epoch = 0, master = Buffer.from(TEST_LIMIT_KEY, "hex"), webhookKey = null } = {}) {
+  const hmac = (key, data) => createHmac("sha256", key).update(data).digest();
+  const root = webhookKey === null ? master : hmac(webhookKey.trim(), "plumblog limit key v1");
+  const n = Buffer.alloc(8);
+  n.writeBigUInt64BE(BigInt(epoch));
+  return hmac(hmac(root, Buffer.concat([Buffer.from("plumblog limit epoch "), n])), text).toString("hex");
+}
+
 export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null, main = join(OUT, "entry.mjs"), unbind = [] } = {}) {
   // `main`: a test-only module wrapping the build's entry.mjs (stats.test.mjs fakes bindings there).
   // `unbind`: binding names to leave out, as a deploy without them (e.g. ["STATS"]).
@@ -431,7 +447,8 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
       "--show-interactive-dev-session=false", "--log-level", "log",
       // Serves /__scheduled so tests can fire the cron trigger.
       "--test-scheduled",
-      ...Object.entries({ ...vars, PLUMBLOG_TEST_INSTANCE: token }).flatMap(([k, v]) => ["--var", `${k}:${v}`])],
+      // A var set to null is left out: a site without that secret.
+      ...Object.entries({ LIMIT_KEY: TEST_LIMIT_KEY, ...vars, PLUMBLOG_TEST_INSTANCE: token }).filter(([, v]) => v !== null).flatMap(([k, v]) => ["--var", `${k}:${v}`])],
     { cwd: ROOT, env: ENV, detached: true, stdio: ["ignore", "pipe", "pipe"] },
   );
   // A suite that fails (or a hook that throws before stop() is reachable) must not keep node

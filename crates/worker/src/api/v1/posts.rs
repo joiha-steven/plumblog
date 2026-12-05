@@ -2,7 +2,7 @@
 //! restore and delete. Markdown is rendered here on save; the store keeps the result.
 
 use plumblog_auth::base64url;
-use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT};
+use plumblog_model::api::{DEFAULT_LIMIT, MAX_LIMIT, MAX_POST_SEARCH};
 use plumblog_model::sizes;
 use plumblog_model::{
     Error, ErrorCode, MediaId, Permission, PostId, Result, SeriesId, TagId, UserId,
@@ -502,7 +502,7 @@ fn decode_cursor(order: PostOrder, text: &str) -> Result<PostCursor> {
 /// `counts` (posts per status, each stopping at `cap`, for the admin's sidebar and filter
 /// pills) is sent on the first page only
 /// (no `cursor`), `null` after. It follows `kind` and `lang` like the list, and nothing
-/// else: `status`, `tag`, `series` and `author` do not narrow it, because the pills show
+/// else: `status`, `tag`, `series`, `author` and `q` do not narrow it, because the pills show
 /// every status. It needs no filter of its own: the list already shows every status to any
 /// caller this route admits.
 pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
@@ -531,6 +531,13 @@ pub async fn list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     q.tag = positive("tag", input.int("tag"))?.map(TagId);
     q.series = positive("series", input.int("series"))?.map(SeriesId);
     q.author = positive("author", input.int("author"))?.map(UserId);
+    if let Some(t) = input.str("q") {
+        let t = t.trim();
+        if !(1..=MAX_POST_SEARCH).contains(&t.chars().count()) {
+            return Err(invalid("q", "1-100 characters"));
+        }
+        q.text = Some(t.to_owned());
+    }
     q.after = input
         .str("cursor")
         .map(|c| decode_cursor(order, c))

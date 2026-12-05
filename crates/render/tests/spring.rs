@@ -418,13 +418,15 @@ fn width_sets_the_images_sizes_and_the_default_keeps_the_themes() {
         }],
     });
     let theme_sizes = "(min-width: 42rem) 38rem, calc(100vw - 2rem)";
-    for (value, sizes) in [
-        (
-            Some(900),
-            "(min-width: calc(900px + 4rem)) 900px, calc(100vw - 2rem)",
-        ),
-        (Some(608), theme_sizes),
-        (None, theme_sizes),
+    let wide = "(min-width: calc(900px + 4rem)) 900px, calc(100vw - 2rem)";
+    // The cover hangs 4rem past each side of the column from 60rem (or column + 12rem), so it
+    // asks for the column + 8rem there (736px at the default 608px column and 16px text).
+    let theme_cover = format!("(min-width: 60rem) calc(608px + 8rem), {theme_sizes}");
+    let wide_cover = format!("(min-width: calc(900px + 12rem)) calc(900px + 8rem), {wide}");
+    for (value, sizes, cover_sizes) in [
+        (Some(900), wide, wide_cover.as_str()),
+        (Some(608), theme_sizes, theme_cover.as_str()),
+        (None, theme_sizes, theme_cover.as_str()),
     ] {
         let theme = match value {
             Some(px) => load_width(serde_json::json!(px)),
@@ -459,8 +461,16 @@ fn width_sets_the_images_sizes_and_the_default_keeps_the_themes() {
             .find(|s| s.contains("srcset=\"/media/9/"))
             .unwrap_or_else(|| panic!("{value:?}: no cover source"));
         assert!(
-            cover.split('>').next().unwrap().contains(&want),
+            cover
+                .split('>')
+                .next()
+                .unwrap()
+                .contains(&format!("sizes=\"{cover_sizes}\"")),
             "{value:?}: cover: {cover}"
+        );
+        assert!(
+            html.contains(&format!("imagesizes=\"{cover_sizes}\"")),
+            "{value:?}: cover preload"
         );
     }
 }
@@ -1384,4 +1394,132 @@ fn the_date_shown_is_the_site_zones_and_the_zone_itself_is_never_shown() {
     }
     // The structured data keeps the UTC instant, whatever the zone: the same bytes either way.
     assert!(hcm.contains("2026-06-10T18:30:00Z") && utc.contains("2026-06-10T18:30:00Z"));
+}
+
+#[test]
+fn standfirst_only_for_a_written_excerpt() {
+    // Automatic: the excerpt is the first paragraph, shown right below; no standfirst.
+    let mut p = post("auto", "Auto", 1_772_668_800, false);
+    let html = render_post(&p);
+    assert!(
+        !html.contains("class=\"standfirst\""),
+        "auto excerpt: {html}"
+    );
+    // It still describes the page.
+    assert!(html.contains(
+        "<meta name=\"description\" content=\"Some words here and there for the excerpt\">"
+    ));
+    p.excerpt = Some("What the owner wrote.".into());
+    let html = render_post(&p);
+    assert!(html.contains("<p class=\"standfirst\">What the owner wrote.</p>"));
+    assert!(html.contains("<meta name=\"description\" content=\"What the owner wrote.\">"));
+}
+
+#[test]
+fn home_has_one_h1_and_pinned_rows_are_h2_and_only_home_says_pinned() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("first", "First", 1_772_668_800, false);
+    let b = post("second", "Second", 1_740_000_000, true);
+    let posts = [&a, &b];
+    let home = theme
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Home {
+                posts: &posts,
+                older_url: None,
+                newer_url: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(home.matches("<h1").count(), 1, "{home}");
+    assert!(home.contains("<h1 class=\"vh\">Plum Notes</h1>"));
+    // Pinned rows lead the page under the h1: h2, like the year headings after them.
+    assert!(
+        home.contains("<h2 class=\"entry-title\">Second</h2>"),
+        "{home}"
+    );
+    assert!(home.contains("<section class=\"year\" aria-labelledby=\"y_2026\">\n<h2 class=\"year-label\" id=\"y_2026\">"));
+    assert!(home.contains("class=\"pin\""));
+    // Elsewhere a pinned post is just a post.
+    let series = Link {
+        name: "S".into(),
+        url: "/series/s".into(),
+    };
+    for body in [
+        Body::NotFound { recent: &posts },
+        Body::Series {
+            series: &series,
+            description: "",
+            posts: &posts,
+            prev_url: None,
+            next_url: None,
+        },
+    ] {
+        let html = theme.render(&site(), &page("en"), &body).unwrap();
+        assert!(!html.contains("class=\"pin\""), "{html}");
+    }
+}
+
+#[test]
+fn a_list_preloads_the_fonts_of_the_languages_it_shows_and_dates_rows_in_its_own() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let en = post("en", "English", 1_772_668_800, false);
+    let mut vi = post("vi", "Ti\u{1ebf}ng Vi\u{1ec7}t", 1_772_668_800, false);
+    vi.lang = "vi".into();
+    let only_en = [&en];
+    let both = [&en, &vi];
+    let home = |posts: &[&Post]| {
+        theme
+            .render(
+                &site(),
+                &page("en"),
+                &Body::Home {
+                    posts,
+                    older_url: None,
+                    newer_url: None,
+                },
+            )
+            .unwrap()
+    };
+    assert!(
+        !home(&only_en).contains("inter-vietnamese.woff2\" as=\"font\""),
+        "an English list needs no Vietnamese faces"
+    );
+    let html = home(&both);
+    for face in [
+        "inter-vietnamese",
+        "inter-display-vietnamese",
+        "mono-vietnamese",
+    ] {
+        assert_eq!(
+            html.matches(&format!("{face}.woff2\" as=\"font\"")).count(),
+            1,
+            "{face}"
+        );
+    }
+    // The Vietnamese original's date sits in the English page's meta line: English format.
+    assert_eq!(html.matches("Mar 5, 2026").count(), 2, "{html}");
+}
+
+#[test]
+fn a_missing_page_names_no_canonical_url() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let a = post("first", "First", 1_772_668_800, false);
+    let html = theme
+        .render(&site(), &page("en"), &Body::NotFound { recent: &[&a] })
+        .unwrap();
+    assert!(!html.contains("rel=\"canonical\""), "{html}");
+    let home = theme
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Home {
+                posts: &[&a],
+                older_url: None,
+                newer_url: None,
+            },
+        )
+        .unwrap();
+    assert!(home.contains("<link rel=\"canonical\" href=\"https://example.com/\">"));
 }

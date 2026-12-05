@@ -95,12 +95,16 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
 export function screen(name: Screen, me: Me, api: Api, section?: string, id?: number): Child[] {
   switch (name) {
     case "posts":
-      return [head(t("admin.nav.posts"), postsMenu(), newPost(true)), postsList(api, { user: me.id, newPost: () => newPost(false) })];
+    case "pages": {
+      // The search field is the header's rightmost control; the list fills it.
+      const find = h("div", { class: "find q" });
+      return name === "posts"
+        ? [head(t("admin.nav.posts"), postsMenu(), newPost(true), find), postsList(api, { user: me.id, find, newPost: () => newPost(false) })]
+        : [head(t("admin.nav.pages"), find), pagesList(api, find)];
+    }
     case "tags":
     case "series":
       return [head(name === "tags" ? t("admin.nav.tags") : t("admin.nav.manage_series")), taxonomyBox(name, api)];
-    case "pages":
-      return [head(t("admin.nav.pages")), pagesList(api)];
     case "media":
       return [head(t("admin.nav.media")), mediaBox(me, api)];
     case "comments":
