@@ -135,8 +135,8 @@ test("View blog opens the public site in a new tab and says so", () => {
 test("the version under the logo links to the project, in a new tab, with its own accessible name", () => {
   const app = frame();
   m.shell(app, "posts", "Site", undefined, undefined, true);
-  const a = app.querySelector(".side > .ver");
-  assert.equal(a.previousElementSibling.className, "site", "right under the logo");
+  const a = app.querySelector(".side .site .site-id .ver");
+  assert.equal(a.previousElementSibling.tagName, "SPAN", "right under the site name");
   assert.equal(a.getAttribute("href"), "https://github.com/joiha-steven/plumblog");
   assert.equal(a.getAttribute("target"), "_blank");
   assert.equal(a.getAttribute("rel"), "noopener");

@@ -354,8 +354,7 @@ export function mountAuth(o: AuthOptions): void {
           h(
             "div",
             { class: "auth-brand" },
-            h("div", { class: "auth-id" }, h("div", { class: "mark" }), h("span", {}, o.site)),
-            versionLink(),
+            h("div", { class: "auth-id" }, h("div", { class: "mark" }), h("div", { class: "site-id" }, h("span", {}, o.site), versionLink())),
             h("div", { class: "auth-titles" }, h("h1", {}, title), h("p", { class: "auth-sub" }, sub)),
           ),
           form,

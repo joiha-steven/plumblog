@@ -83,7 +83,7 @@ test("picking the other language sets the cookie and reloads; the current one do
 for (const kind of ["signin", "setup", "invite", "reset"]) {
   test(`${kind}: the version link sits right under the logo`, () => {
     const root = mount(kind, { lang: "en", langs: ["en"] });
-    const a = root.querySelector(".auth-id + .ver");
+    const a = root.querySelector(".auth-id .site-id > span + .ver");
     assert.ok(a, "the link follows the logo");
     assert.equal(a.getAttribute("href"), "https://github.com/joiha-steven/plumblog");
     assert.equal(a.getAttribute("rel"), "noopener");

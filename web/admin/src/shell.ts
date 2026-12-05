@@ -115,8 +115,7 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
   const nav = h(
     "nav",
     { class: "side", "aria-label": t("admin.nav.main") },
-    h("div", { class: "site" }, h("div", { class: "mark" }), h("span", {}, site)),
-    versionLink(),
+    h("div", { class: "site" }, h("div", { class: "mark" }), h("div", { class: "site-id" }, h("span", {}, site), versionLink())),
     h(
       "div",
       { class: "nav" },
