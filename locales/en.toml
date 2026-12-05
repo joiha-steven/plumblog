@@ -116,10 +116,6 @@ empty_hint = "What you write shows up here."
 empty = "No pages yet"
 empty_hint = "Pages are for things that stay put, like About or Contact."
 search = "Search pages"
-no_match = "No pages match \u201c{q}\u201d"
-matches = { one = "{count} page matches \u201c{q}\u201d", other = "{count} pages match \u201c{q}\u201d" }
-# More pages remain past the ones shown ("Load more").
-matches_more = "{count}+ pages match \u201c{q}\u201d"
 
 [admin.list]
 filter = "Filter by status"
@@ -141,13 +137,17 @@ device_kept = "Kept on this device, {when}"
 empty_tag = "No posts with this tag"
 tag_clear = "Show posts with any tag"
 search = "Search posts"
-search_clear = "Clear search"
-no_match = "No posts match \u201c{q}\u201d"
-no_match_hint = "Search looks at the start of each word in titles and text. Try fewer or shorter words."
-# Under the header while a search is on, announced to screen readers.
-matches = { one = "{count} post matches \u201c{q}\u201d", other = "{count} posts match \u201c{q}\u201d" }
-# More posts remain past the ones shown ("Load more").
-matches_more = "{count}+ posts match \u201c{q}\u201d"
+
+[admin.find]
+# What a search in the Posts and Pages lists says; loaded with the search code (list-search.ts).
+clear = "Clear search"
+list_no_match = "No posts match \u201c{q}\u201d"
+list_no_match_hint = "Search looks at the start of each word in titles and text. Try fewer or shorter words."
+list_matches = { one = "{count} post matches \u201c{q}\u201d", other = "{count} posts match \u201c{q}\u201d" }
+list_matches_more = "{count}+ posts match \u201c{q}\u201d"
+pages_no_match = "No pages match \u201c{q}\u201d"
+pages_matches = { one = "{count} page matches \u201c{q}\u201d", other = "{count} pages match \u201c{q}\u201d" }
+pages_matches_more = "{count}+ pages match \u201c{q}\u201d"
 
 [admin.list.lc]
 # The status inside a sentence ("No {status} posts yet").

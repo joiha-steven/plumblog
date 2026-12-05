@@ -12,8 +12,17 @@ for (const k of ["document", "location", "history", "Node", "HTMLElement"]) {
 }
 
 const root = new URL("../../", import.meta.url);
-const out = await build({ entryPoints: [new URL("web/admin/src/lists.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
+const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
+const out = await build({
+  stdin: { contents: `export * from ${JSON.stringify(src("lists.ts"))}; export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`, resolveDir: root.pathname },
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+});
 const lists = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+// The search code's text area loads through a stand-in reader: keys show as themselves.
+lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: {}, fallback: {} }, async () => ({ messages: {}, fallback: {} }));
 const drafts = await import(new URL("web/admin/src/editor/drafts.ts", root).href);
 
 const wait = async () => {
@@ -348,9 +357,12 @@ test("?tag= narrows the list, shows a chip at the end of the row, and its remove
 // Search: the header field, kept in ?q=, sent as `q` with the other filters.
 const field = () => document.getElementById("list-q");
 const clearKey = () => document.querySelector(".q-box .ib");
-const type = (text) => {
+// Typing wakes the field first (its code loads on first focus), then sets the text.
+const type = async (text, o = {}) => {
+  field().dispatchEvent(new win.FocusEvent("focusin", { bubbles: true }));
+  await wait();
   field().value = text;
-  field().dispatchEvent(new win.Event("input"));
+  field().dispatchEvent(new win.InputEvent("input", { isComposing: o.composing ?? false }));
 };
 const debounce = () => new Promise((r) => setTimeout(r, 350));
 
@@ -360,7 +372,7 @@ test("?q= on load fills the field, asks with q and the status filter, and hides 
   const el = mount(api, { url: "/admin/?status=draft&q=%20plum%20jam%20", drafts: async () => kept });
   await wait();
   assert.equal(field().value, "plum jam", "trimmed");
-  assert.equal(document.querySelector("label.sr[for=list-q]").textContent, "admin.list.search", "a label for screen readers");
+  assert.equal(field().getAttribute("aria-label"), "admin.list.search", "a label for screen readers");
   assert.deepEqual(api.queries[0], { kind: "post", limit: 20, status: "draft", q: "plum jam" });
   assert.ok(!el.querySelector(".device:not([hidden])") && !el.textContent.includes("admin.list.device_title"), "no kept drafts while searching");
   assert.equal(clearKey().hidden, false);
@@ -372,10 +384,13 @@ test("typing asks once it pauses and keeps the text in the URL without a new his
   mount(api, { url: "/admin/?status=published" });
   await wait();
   const depth = history.length;
+  assert.equal(clearKey(), null, "the clear key comes with the search code");
+  field().dispatchEvent(new win.FocusEvent("focusin", { bubbles: true }));
+  await wait();
   assert.equal(clearKey().hidden, true, "no clear key while empty");
-  type("p");
-  type("pl");
-  type(" plum ");
+  await type("p");
+  await type("pl");
+  await type(" plum ");
   assert.equal(api.queries.length, 1, "nothing asked while typing");
   await debounce();
   await wait();
@@ -405,10 +420,10 @@ test("no match shows its own empty state; Clear empties the field, the URL and t
   const api = fakeApi((q) => page(q.q ? [] : [post(1)]));
   const el = mount(api, { url: "/admin/?q=walrus" });
   await wait();
-  assert.ok(el.textContent.includes("admin.list.no_match"), "says nothing matched");
+  assert.ok(el.textContent.includes("admin.find.list_no_match"), "says nothing matched");
   assert.ok(!el.textContent.includes("admin.posts.empty"), "not the empty-blog state");
   const depth = history.length;
-  button(el, "admin.list.search_clear").click();
+  button(el, "admin.find.clear").click();
   await wait();
   assert.equal(location.search, "", "q left the URL");
   assert.equal(history.length, depth + 1, "Clear is a step Back can undo");
@@ -460,8 +475,8 @@ test("pages search: ?q= asks kind=page with q, and no match says pages", async (
   document.body.replaceChildren(find, lists.pagesList(api, find));
   await wait();
   assert.deepEqual(api.queries[0], { kind: "page", limit: 20, q: "about" });
-  assert.ok(document.body.textContent.includes("admin.pages.no_match"));
-  type("contact");
+  assert.ok(document.body.textContent.includes("admin.find.pages_no_match"));
+  await type("contact");
   await debounce();
   await wait();
   assert.equal(location.pathname + location.search, "/admin/pages?q=contact");
@@ -499,27 +514,86 @@ test("typing searches from three characters; one or two are searched on Enter on
   const api = fakeApi(() => page([post(1)]));
   mount(api);
   await wait();
-  type("p");
+  await type("p");
   await debounce();
   await wait();
   assert.equal(api.queries.length, 1, "one letter is not sent while typing");
   assert.equal(location.search, "");
-  type("\u0111\u00e0");
+  await type("\u0111\u00e0");
   await debounce();
   await wait();
   assert.equal(api.queries.length, 1, "two accented letters neither");
   field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
   await wait();
   assert.equal(api.queries.at(-1).q, "\u0111\u00e0", "Enter sends them");
-  type("\u0111\u00e0 l");
+  await type("\u0111\u00e0 l");
   await debounce();
   await wait();
   assert.equal(api.queries.at(-1).q, "\u0111\u00e0 l", "three characters are sent while typing");
-  type("");
+  await type("");
   await debounce();
   await wait();
   assert.equal(api.queries.at(-1).q, undefined, "emptying the field shows the whole list");
   assert.equal(location.search, "");
+});
+
+test("typing back under three characters shows the whole list again, as clearing does", async () => {
+  const api = fakeApi((q) => page(q.q ? [post(7)] : [post(1), post(2)]));
+  const el = mount(api);
+  await wait();
+  await type("abc");
+  await debounce();
+  await wait();
+  assert.equal(api.queries.at(-1).q, "abc");
+  assert.deepEqual(titles(el), ["Post 7"]);
+  assert.equal(location.search, "?q=abc");
+  await type("ab");
+  await debounce();
+  await wait();
+  assert.equal(api.queries.at(-1).q, undefined, "the list is not left on abc while the box says ab");
+  assert.deepEqual(titles(el), ["Post 1", "Post 2"]);
+  assert.equal(location.search, "");
+  assert.equal(field().value, "ab", "the box keeps what was typed");
+  field().dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+  await wait();
+  assert.equal(api.queries.at(-1).q, "ab", "Enter still searches two letters");
+});
+
+test("nothing is asked mid-composition; the composition's end asks once", async () => {
+  const api = fakeApi(() => page([post(1)]));
+  mount(api);
+  await wait();
+  await type("\u306b\u307b\u3093", { composing: true });
+  await debounce();
+  await wait();
+  assert.equal(api.queries.length, 1, "half-chosen text is not sent");
+  await type("\u65e5\u672c\u8a9e", { composing: true });
+  await debounce();
+  await wait();
+  assert.equal(api.queries.length, 1, "still composing");
+  field().dispatchEvent(new win.Event("compositionend"));
+  await debounce();
+  await wait();
+  assert.equal(api.queries.length, 2);
+  assert.equal(api.queries.at(-1).q, "\u65e5\u672c\u8a9e", "the chosen text is sent");
+});
+
+test("the search code is not loaded until the field is used", async () => {
+  const api = fakeApi(() => page([post(1)]));
+  mount(api);
+  await wait();
+  assert.ok(field(), "the box is there");
+  field().value = "plum";
+  field().dispatchEvent(new win.InputEvent("input"));
+  await debounce();
+  await wait();
+  assert.equal(api.queries.length, 1, "no listener before the first focus");
+  field().focus();
+  field().dispatchEvent(new win.FocusEvent("focusin", { bubbles: true }));
+  await wait();
+  await debounce();
+  await wait();
+  assert.equal(api.queries.at(-1).q, "plum", "text typed while the code loaded is searched once it is here");
 });
 
 test("a superseded search's late answer or error never draws over the newer one", async () => {
@@ -533,7 +607,7 @@ test("a superseded search's late answer or error never draws over the newer one"
   };
   const el = mount(api, { url: "/admin/?q=old" });
   await wait();
-  type("new");
+  await type("new");
   await debounce();
   await wait();
   assert.deepEqual(api.queries.map((q) => q.q), ["old", "new"]);
@@ -545,10 +619,10 @@ test("a superseded search's late answer or error never draws over the newer one"
   assert.deepEqual(titles(el), ["Post 2"], "the old search's error is dropped");
   assert.ok(!el.textContent.includes("admin.state.network_title"));
   // A late success of an older search is dropped too.
-  type("newer");
+  await type("newer");
   await debounce();
   await wait();
-  type("newest");
+  await type("newest");
   await debounce();
   await wait();
   gates[3]({ ok: true, value: page([post(4)]) });
@@ -566,18 +640,18 @@ test("a search says how many posts match in a polite live region; none is only h
   assert.equal(line.getAttribute("role"), "status");
   assert.equal(line.getAttribute("aria-live"), "polite");
   assert.equal(line.hidden, false);
-  assert.equal(line.textContent, "admin.list.matches", "the plural message, two rows");
+  assert.equal(line.textContent, "admin.find.list_matches", "the plural message, two rows");
   assert.ok(!line.classList.contains("sr"));
-  type("many");
+  await type("many");
   await debounce();
   await wait();
-  assert.equal(line.textContent, "admin.list.matches_more", "more remain past Load more");
-  type("walrus");
+  assert.equal(line.textContent, "admin.find.list_matches_more", "more remain past Load more");
+  await type("walrus");
   await debounce();
   await wait();
-  assert.equal(line.textContent, "admin.list.no_match", "heard");
+  assert.equal(line.textContent, "admin.find.list_no_match", "heard");
   assert.ok(line.classList.contains("sr"), "not shown twice beside the empty state");
-  type("");
+  await type("");
   await debounce();
   await wait();
   assert.equal(line.hidden, true, "no line without a search");
@@ -597,9 +671,9 @@ test("phones: a search key opens the field across the header; Escape closes it a
     await wait();
     const key = document.querySelector(".q-toggle");
     assert.equal(key.getAttribute("aria-label"), "admin.list.search");
-    assert.equal(key.getAttribute("aria-expanded"), "false");
     assert.ok(!head.classList.contains("q-open"));
     key.click();
+    await wait();
     assert.ok(head.classList.contains("q-open"));
     assert.equal(key.getAttribute("aria-expanded"), "true");
     assert.equal(document.activeElement, field());

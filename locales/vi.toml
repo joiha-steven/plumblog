@@ -101,9 +101,6 @@ empty_hint = "Bài bạn viết sẽ hiện ở đây."
 empty = "Chưa có trang nào"
 empty_hint = "Trang dành cho nội dung ít thay đổi, như Giới thiệu hay Liên hệ."
 search = "Tìm trang"
-no_match = "Không có trang nào khớp \u201c{q}\u201d"
-matches = { other = "{count} trang khớp \u201c{q}\u201d" }
-matches_more = "Hơn {count} trang khớp \u201c{q}\u201d"
 
 [admin.list]
 filter = "Lọc theo trạng thái"
@@ -125,11 +122,17 @@ device_kept = "Lưu trên thiết bị này, {when}"
 empty_tag = "Chưa có bài nào gắn thẻ này"
 tag_clear = "Bỏ lọc theo thẻ"
 search = "Tìm bài viết"
-search_clear = "Xoá tìm kiếm"
-no_match = "Không có bài nào khớp \u201c{q}\u201d"
-no_match_hint = "Tìm theo đầu mỗi từ trong tiêu đề và nội dung. Thử bớt từ hoặc gõ ngắn hơn."
-matches = { other = "{count} bài khớp \u201c{q}\u201d" }
-matches_more = "Hơn {count} bài khớp \u201c{q}\u201d"
+
+[admin.find]
+# What a search in the Posts and Pages lists says; loaded with the search code (list-search.ts).
+clear = "Xoá tìm kiếm"
+list_no_match = "Không có bài nào khớp \u201c{q}\u201d"
+list_no_match_hint = "Tìm theo đầu mỗi từ trong tiêu đề và nội dung. Thử bớt từ hoặc gõ ngắn hơn."
+list_matches = { other = "{count} bài khớp \u201c{q}\u201d" }
+list_matches_more = "Hơn {count} bài khớp \u201c{q}\u201d"
+pages_no_match = "Không có trang nào khớp \u201c{q}\u201d"
+pages_matches = { other = "{count} trang khớp \u201c{q}\u201d" }
+pages_matches_more = "Hơn {count} trang khớp \u201c{q}\u201d"
 
 [admin.list.lc]
 # The status inside a sentence ("Chưa có bài {status} nào").

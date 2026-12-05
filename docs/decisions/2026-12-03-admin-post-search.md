@@ -20,10 +20,11 @@ The posts list API takes `q`, and the admin's Posts and Pages screens search wit
   asks from three characters (one or two only on Enter, which covers Vietnamese's many two-letter words) and the API note says so. An FTS5 `prefix = '2 3'`
   index cut two letters to 27 ms in a drill but grew the index 71% (22.7 to 38.9 MB) and needs a
   migration that rebuilds the reader's index: a separate change with its own migration drill.
-- Rows read, measured on 15,000 posts (14,700 published) as SQLite VM steps, which follow D1's rows
-  read (test `list_search_reads_a_bounded_number_of_rows`): a word in 150 posts 7,075 (7,376 with
-  `status=published`, 7,677 with kind and status); a word in every post 660,475 (671,616 with
-  `status`), about 45 per hit; no hit 14. The listing starts from the FTS hits (`posts_fts CROSS JOIN
+- Rows read, measured on 15,000 posts (14,700 published, kind `post`) as SQLite VM steps, which follow
+  D1's rows read (test `list_search_reads_a_bounded_number_of_rows`, SQL built by `listing_shape`): a
+  word in 150 posts 7,376 (7,677 with `status=published`); a word in every post 688,836 (701,537 with
+  `status`), about 46 per hit; no hit 14. The listing starts from the FTS hits (`posts_fts CROSS JOIN
   posts p`, as the reader's search does), because with a status filter and no ANALYZE statistics
   (D1 has none) SQLite walked `posts_admin` over every post of that status: 132,715 steps for the
-  150-hit word. Cost follows the hits, not the posts or the filters.
+  150-hit word. Cost follows the hits, not the posts or the filters. The plan test builds 13 queries
+  (every filter, both orders, cursors) with `listing_shape` and asserts no scan of `posts`.

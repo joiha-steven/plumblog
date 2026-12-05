@@ -47,6 +47,7 @@ const LOADS = {
   "syslog/screen.ts": ["syslog", "settings"],
   "comments/screen.ts": ["comments"],
   "taxonomy/index.ts": ["taxonomy", "tags"],
+  "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field
   "redirects/index.ts": ["settings", "redirects"],
   "encode/index.ts": [],
   "api/retry.ts": [], // the wait before a rate-limited write's one retry: no text

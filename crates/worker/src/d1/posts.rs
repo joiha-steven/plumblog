@@ -189,38 +189,64 @@ const LIST_TEXT: &str = "posts_fts MATCH ?";
 /// that status, which D1 (no ANALYZE) would choose: 132,715 steps per keystroke on 15,000 posts.
 const LIST_FROM_TEXT: &str = "posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid";
 
+/// A listing parameter before it becomes a JS value (which only exists in the Worker), so the
+/// SQL a query makes can be checked natively.
+enum Bind {
+    Text(String),
+    Int(i64),
+    Flag(bool),
+    Bound(i64),
+    Probe(u32),
+}
+
+/// `listing_shape` for D1: the same SQL with its parameters as JS values.
+fn listing_sql(q: &PostQuery) -> Result<(&'static str, String, Vec<JsValue>)> {
+    let (from, tail, binds) = listing_shape(q)?;
+    let params = binds
+        .into_iter()
+        .map(|b| match b {
+            Bind::Text(s) => Ok(text(&s)),
+            Bind::Int(n) => int(n),
+            Bind::Flag(f) => Ok(flag(f)),
+            Bind::Bound(n) => Ok(bound(n)),
+            Bind::Probe(n) => Ok(probe_limit(n)),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok((from, tail, params))
+}
+
 /// `WHERE`, `ORDER BY` and parameters of a listing. Only fixed fragments go into the SQL;
 /// every value is a parameter.
-fn listing_sql(q: &PostQuery) -> Result<(&'static str, String, Vec<JsValue>)> {
+fn listing_shape(q: &PostQuery) -> Result<(&'static str, String, Vec<Bind>)> {
     let mut wh: Vec<&str> = Vec::new();
-    let mut params: Vec<JsValue> = Vec::new();
+    let mut params: Vec<Bind> = Vec::new();
     if let Some(k) = q.kind {
         wh.push("p.kind = ?");
-        params.push(text(k.as_str()));
+        params.push(Bind::Text(k.as_str().into()));
     }
     if let Some(s) = q.status {
         wh.push("p.status = ?");
-        params.push(text(s.as_str()));
+        params.push(Bind::Text(s.as_str().into()));
     }
     if let Some(l) = &q.lang {
         wh.push("p.lang = ?");
-        params.push(text(l));
+        params.push(Bind::Text(l.clone()));
     }
     if let Some(a) = q.author {
         wh.push("p.author_id = ?");
-        params.push(int(a.0)?);
+        params.push(Bind::Int(a.0));
     }
     if let Some(t) = q.tag {
         wh.push("EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = p.id AND pt.tag_id = ?)");
-        params.push(int(t.0)?);
+        params.push(Bind::Int(t.0));
     }
     if let Some(x) = q.series {
         wh.push("p.series_id = ?");
-        params.push(int(x.0)?);
+        params.push(Bind::Int(x.0));
     }
     if let Some(b) = q.pinned {
         wh.push("p.pinned = ?");
-        params.push(flag(b));
+        params.push(Bind::Flag(b));
     }
     if let Some(t) = &q.text {
         // User text never reaches MATCH raw: to_fts_query keeps only quoted word prefixes.
@@ -228,7 +254,7 @@ fn listing_sql(q: &PostQuery) -> Result<(&'static str, String, Vec<JsValue>)> {
         let fts = search::to_fts_query(t)
             .ok_or_else(|| invalid("search text without a word reached the listing SQL"))?;
         wh.push(LIST_TEXT);
-        params.push(text(&fts));
+        params.push(Bind::Text(fts));
     }
     let order = match q.order {
         PostOrder::PublishedDesc => {
@@ -243,22 +269,22 @@ fn listing_sql(q: &PostQuery) -> Result<(&'static str, String, Vec<JsValue>)> {
         match (q.order, key) {
             (PostOrder::PublishedDesc, Some(k)) => {
                 wh.push("(p.published_at, p.id) < (?, ?)");
-                params.extend([bound(k), bound(id.0)]);
+                params.extend([Bind::Bound(k), Bind::Bound(id.0)]);
             }
             (PostOrder::UpdatedDesc, Some(k)) => {
                 wh.push("(p.updated_at, p.id) < (?, ?)");
-                params.extend([bound(k), bound(id.0)]);
+                params.extend([Bind::Bound(k), Bind::Bound(id.0)]);
             }
             (PostOrder::SeriesAsc, Some(k)) => {
                 wh.push(
                     "(p.series_position IS NULL OR p.series_position > ? \
                      OR (p.series_position = ? AND p.id > ?))",
                 );
-                params.extend([bound(k), bound(k), bound(id.0)]);
+                params.extend([Bind::Bound(k), Bind::Bound(k), Bind::Bound(id.0)]);
             }
             (PostOrder::SeriesAsc, None) => {
                 wh.push("(p.series_position IS NULL AND p.id > ?)");
-                params.push(bound(id.0));
+                params.push(Bind::Bound(id.0));
             }
             (order, None) => {
                 return Err(invalid(format!(
@@ -273,7 +299,7 @@ fn listing_sql(q: &PostQuery) -> Result<(&'static str, String, Vec<JsValue>)> {
     } else {
         format!("WHERE {}", wh.join(" AND "))
     };
-    params.push(probe_limit(q.limit));
+    params.push(Bind::Probe(q.limit));
     let from = if q.text.is_some() {
         LIST_FROM_TEXT
     } else {
@@ -852,63 +878,134 @@ impl PostStore for D1Store {
 #[cfg(test)]
 mod plans {
     use super::super::reader_sql::plans::{db, plan};
-    use super::{LIST_FROM_TEXT, LIST_TEXT, SUMMARY_COLS};
+    use super::{Bind, SUMMARY_COLS, listing_shape};
+    use plumblog_model::{PostId, SeriesId, TagId, UserId};
+    use plumblog_store::{PostCursor, PostKind, PostOrder, PostQuery, PostStatus};
+    use rusqlite::{Connection, params_from_iter, types::Value};
 
-    /// The admin list with `q`, as `listing_sql` builds it with and without the other filters
-    /// and a cursor: SQLite reads the FTS hits and reaches posts only through an index, never a
-    /// scan of `posts` (on a 15k-post site a scan reads every row per keystroke).
+    /// Queries the admin and the API can send with search text: every filter, both orders, a
+    /// cursor, built by `listing_shape` itself (the SQL D1 runs).
+    fn searches() -> Vec<(&'static str, PostQuery)> {
+        let base = |order| {
+            let mut q = PostQuery::new(order, 21);
+            q.text = Some("dalat".into());
+            q
+        };
+        let with = |f: &dyn Fn(&mut PostQuery)| {
+            let mut q = base(PostOrder::UpdatedDesc);
+            f(&mut q);
+            q
+        };
+        vec![
+            ("text only", base(PostOrder::UpdatedDesc)),
+            ("kind", with(&|q| q.kind = Some(PostKind::Post))),
+            (
+                "kind and status",
+                with(&|q| {
+                    q.kind = Some(PostKind::Post);
+                    q.status = Some(PostStatus::Published);
+                }),
+            ),
+            (
+                "status and author",
+                with(&|q| {
+                    q.status = Some(PostStatus::Draft);
+                    q.author = Some(UserId(1));
+                }),
+            ),
+            ("tag", with(&|q| q.tag = Some(TagId(1)))),
+            ("series", with(&|q| q.series = Some(SeriesId(1)))),
+            ("lang", with(&|q| q.lang = Some("vi".into()))),
+            ("pinned", with(&|q| q.pinned = Some(true))),
+            ("order published", base(PostOrder::PublishedDesc)),
+            ("order published, kind, status, tag", {
+                let mut q = base(PostOrder::PublishedDesc);
+                q.kind = Some(PostKind::Post);
+                q.status = Some(PostStatus::Published);
+                q.tag = Some(TagId(1));
+                q
+            }),
+            ("order series", base(PostOrder::SeriesAsc)),
+            (
+                "cursor, updated",
+                with(&|q| {
+                    q.kind = Some(PostKind::Post);
+                    q.after = Some(PostCursor {
+                        key: Some(5),
+                        id: PostId(5),
+                    });
+                }),
+            ),
+            ("cursor, published", {
+                let mut q = base(PostOrder::PublishedDesc);
+                q.after = Some(PostCursor {
+                    key: Some(5),
+                    id: PostId(5),
+                });
+                q
+            }),
+        ]
+    }
+
+    fn sql_of(q: &PostQuery) -> (String, Vec<Value>) {
+        let (from, tail, binds) = listing_shape(q).unwrap();
+        let args = binds
+            .into_iter()
+            .map(|b| match b {
+                Bind::Text(s) => Value::Text(s),
+                Bind::Int(n) | Bind::Bound(n) => Value::Integer(n),
+                Bind::Flag(f) => Value::Integer(i64::from(f)),
+                Bind::Probe(n) => Value::Integer(i64::from(n)),
+            })
+            .collect();
+        (format!("SELECT {SUMMARY_COLS} FROM {from} {tail}"), args)
+    }
+
+    /// Every search the listing can make starts from the FTS hits and reaches each post by
+    /// primary key: whatever filters it carries, SQLite never walks `posts` or `posts_admin`
+    /// (on a 15k-post site that is every post of a status per keystroke).
     #[test]
     fn list_search_never_scans_posts() {
         let c = db();
-        for wh in [
-            "",
-            "p.kind = ? AND ",
-            "p.kind = ? AND p.status = ? AND ",
-            "p.status = ? AND p.author_id = ? AND ",
-            "p.kind = ? AND (p.updated_at, p.id) < (?, ?) AND ",
-        ] {
-            let sql = format!(
-                "SELECT {SUMMARY_COLS} FROM {LIST_FROM_TEXT} WHERE {wh}{LIST_TEXT} \
-                 ORDER BY p.updated_at DESC, p.id DESC LIMIT ?"
-            );
+        for (name, q) in searches() {
+            let (sql, _) = sql_of(&q);
             let lines = plan(&c, &sql);
             let all = lines.join("\n");
-            println!("{wh}:\n{all}");
+            println!("{name}:\n{all}");
             assert!(
                 lines
                     .iter()
                     .any(|l| l == "SCAN posts_fts VIRTUAL TABLE INDEX 0:M2"),
-                "{wh}: MATCH reads the index:\n{all}"
+                "{name}: MATCH reads the index:\n{all}"
             );
-            // Always from the hits, then each post by primary key: whatever else filters.
             assert!(
                 lines
                     .iter()
                     .any(|l| l == "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)"),
-                "{wh}: posts by primary key from the hits:\n{all}"
+                "{name}: posts by primary key from the hits:\n{all}"
             );
             assert!(
                 !lines.iter().any(|l| l.contains("posts_admin")),
-                "{wh}: never walks posts_admin:\n{all}"
+                "{name}: never walks posts_admin:\n{all}"
             );
             assert!(
                 !lines
                     .iter()
                     .any(|l| l == "SCAN p" || l.starts_with("SCAN p ")),
-                "{wh}: no scan of posts:\n{all}"
+                "{name}: no scan of posts:\n{all}"
             );
         }
     }
 
-    /// What one admin search reads on a 15,000-post site (14,700 published), in SQLite VM steps
-    /// (they follow D1's rows read, like the reader's tests). Every post has the word `common`
-    /// in its body, every 100th (id 1, 101, ...) `dalat` in its title. Printed with `--nocapture`; the bounds sit
-    /// just above the measured values (7,075 to 7,677 for 150 hits; 660,475 and 671,616 for 14,700
-    /// to 15,000 hits, about 45 per hit; 14 for none). Cost follows the hits, not the posts or the
-    /// filters: a status filter used to walk `posts_admin` instead (132,715 for a 150-hit word).
+    /// A search on a 15,000-post site (14,700 published), in SQLite VM steps (they follow D1's
+    /// rows read, like the reader's tests), through `listing_shape`. Every post has the word
+    /// `common` in its body, every 100th (id 1, 101, ...) `dalat` in its title. Measured, kind
+    /// `post`: 7,376 and 7,677 (with `status`) for the 150-hit word, 688,836 and 701,537 for the
+    /// 14,700+ hits of the common one (about 46 per hit), 14 for none. The bounds sit just above, so a
+    /// plan that gets dearer fails here. Cost follows the hits, not the posts or the filters: a
+    /// status filter used to walk `posts_admin` instead (132,715 for the 150-hit word).
     #[test]
     fn list_search_reads_a_bounded_number_of_rows() {
-        use rusqlite::{params_from_iter, types::Value};
         let c = db();
         c.execute_batch(
             "WITH RECURSIVE n(i) AS (SELECT 2001 UNION ALL SELECT i + 1 FROM n WHERE i < 15000) \
@@ -921,13 +1018,8 @@ mod plans {
                'common words of post ' || id FROM posts;",
         )
         .unwrap();
-        let run = |wh: &str, extra: &[&str], fts: &str| -> (usize, i32) {
-            let sql = format!(
-                "SELECT {SUMMARY_COLS} FROM {LIST_FROM_TEXT} WHERE {wh}{LIST_TEXT} \
-                 ORDER BY p.updated_at DESC, p.id DESC LIMIT ?"
-            );
-            let mut args: Vec<Value> = extra.iter().map(|e| Value::Text((*e).into())).collect();
-            args.extend([Value::Text(fts.into()), Value::Integer(21)]);
+        let run = |c: &Connection, q: &PostQuery| -> (usize, i32) {
+            let (sql, args) = sql_of(q);
             let mut st = c.prepare(&sql).unwrap();
             let n = st
                 .query_map(params_from_iter(args.iter()), |_| Ok(()))
@@ -935,39 +1027,33 @@ mod plans {
                 .count();
             (n, st.get_status(rusqlite::StatementStatus::VmStep))
         };
-        for (name, wh, extra, fts, max_steps) in [
-            ("rare word, 150 hits", "", &[][..], "\"dalat\"*", 7_500),
+        let q_of = |text: &str, status: Option<PostStatus>| {
+            let mut q = PostQuery::new(PostOrder::UpdatedDesc, 21);
+            q.text = Some(text.into());
+            q.kind = Some(PostKind::Post);
+            q.status = status;
+            q
+        };
+        for (name, q, max_steps) in [
+            ("rare word", q_of("dalat", None), 7_500),
             (
-                "rare word, published only",
-                "p.status = ? AND ",
-                &["published"][..],
-                "\"dalat\"*",
+                "rare word, published",
+                q_of("dalat", Some(PostStatus::Published)),
                 7_800,
             ),
+            ("common word", q_of("common", None), 700_000),
             (
-                "rare word, post kind and published",
-                "p.kind = ? AND p.status = ? AND ",
-                &["post", "published"][..],
-                "\"dalat\"*",
-                8_000,
-            ),
-            ("word in every post", "", &[][..], "\"common\"*", 680_000),
-            (
-                "word in every post, published only",
-                "p.status = ? AND ",
-                &["published"][..],
-                "\"common\"*",
-                690_000,
+                "common word, published",
+                q_of("common", Some(PostStatus::Published)),
+                710_000,
             ),
             (
-                "no hit, published only",
-                "p.status = ? AND ",
-                &["published"][..],
-                "\"zzz\"*",
+                "no hit, published",
+                q_of("zzz", Some(PostStatus::Published)),
                 100,
             ),
         ] {
-            let (n, steps) = run(wh, extra, fts);
+            let (n, steps) = run(&c, &q);
             println!("{name}: {n} rows listed, {steps} steps");
             assert!(steps < max_steps, "{name}: {steps} steps");
         }

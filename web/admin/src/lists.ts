@@ -8,7 +8,7 @@ import type { PostKind, PostListQuery, PostPage, PostStatus, PostSummary } from 
 import { h } from "./dom";
 import { icon } from "./icons";
 import { type DraftEntry, listDrafts } from "./editor/drafts";
-import { lang, t } from "./i18n";
+import { lang, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
 import { countOf, countsSettled, currentCounts, liveCount, missCounts, navFilter, onNavData, syncNav, tagChip, takeCounts } from "./sidenav";
 import { empty, failed, limitText, loadingRows, toast } from "./ui";
@@ -25,16 +25,6 @@ const MAX_EXTRA = 5;
 const STRIP = 3;
 /** Most characters of a search: the API's `MAX_POST_SEARCH`. */
 export const Q_MAX = 100;
-/** Typing waits this long before it asks again. */
-const DEBOUNCE_MS = 300;
-/** Typing asks only from this many characters: one or two letters expand to every word they
- * start (near a second at 15k posts), so they are searched on Enter only (Vietnamese has many
- * two-letter words). */
-const MIN_TYPED = 3;
-/** Below this width the header shows a search key that opens the field across it (the CSS
- * breakpoint of `.q-toggle`). */
-const NARROW = "(max-width: 599px)";
-
 /** The first request a list makes for a filter and search, before any "Load more". */
 const firstQuery = (kind: PostKind, filter: Filter, tag: number | null = null, q = ""): PostListQuery => ({
   kind,
@@ -266,122 +256,68 @@ function pager(
   return box;
 }
 
-/**
- * The search field in the header slot `find` (the rightmost control). Typing asks again once it
- * pauses (from MIN_TYPED characters) and keeps the text in `?q=` (same history entry; Enter or
- * Clear adds one, as the system log does); `/` anywhere outside a field focuses it. Keys never act
- * during IME composition (Telex): Enter and Esc there belong to the input method. On phones a
- * search key stands in for the field and opens it across the header; Esc or Clear closes it again
- * and focus returns to the key. `run` draws the list for the new text.
- */
-function searchField(find: HTMLElement, label: string, run: (q: string) => void): { clear: () => void } {
-  let q = searchOf(location.search);
-  const input = h("input", { class: "input", id: "list-q", type: "search", placeholder: label, maxlength: String(Q_MAX), autocomplete: "off", enterkeyhint: "search", value: q });
-  const wipe = h("button", { class: "ib", type: "button", "aria-label": t("admin.list.search_clear"), hidden: q === "" }, icon("close"));
-  const field = h("div", { class: "field q-field", id: "list-q-field" }, h("label", { class: "sr", for: "list-q" }, label), h("div", { class: "q-box" }, input, wipe));
-  const key = h("button", { class: "ib q-toggle", type: "button", "aria-label": label, "aria-controls": "list-q-field", "aria-expanded": "false" }, icon("search"));
-  const narrow = (): boolean => typeof matchMedia === "function" && matchMedia(NARROW).matches;
-  const open = (on: boolean): void => {
-    find.closest(".head")?.classList.toggle("q-open", on);
-    key.setAttribute("aria-expanded", String(on));
-  };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const commit = (how: "push" | "replace"): void => {
-    clearTimeout(timer);
-    if (!input.isConnected) return; // the screen is gone (a timer fired late)
-    wipe.hidden = input.value === "";
-    const next = input.value.trim().slice(0, Q_MAX);
-    if (next === q) return;
-    q = next;
-    const url = new URL(location.href);
-    if (q === "") url.searchParams.delete("q");
-    else url.searchParams.set("q", q);
-    const path = url.pathname + url.search;
-    // The router reads the same address on popstate and draws the list from it.
-    if (path !== location.pathname + location.search) {
-      if (how === "push") history.pushState(null, "", path);
-      else history.replaceState(null, "", path);
-    }
-    run(q);
-  };
-  const clear = (): void => {
-    input.value = "";
-    commit("push");
-    if (narrow()) {
-      open(false);
-      key.focus();
-    } else input.focus();
-  };
-  input.addEventListener("input", () => {
-    wipe.hidden = input.value === "";
-    clearTimeout(timer);
-    const typed = [...input.value.trim()].length;
-    if (typed === 0 || typed >= MIN_TYPED) timer = setTimeout(() => commit("replace"), DEBOUNCE_MS);
-  });
-  input.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Enter") {
-      e.preventDefault();
-      commit("push");
-    } else if (e.key === "Escape" && (input.value !== "" || narrow())) {
-      e.preventDefault();
-      clear();
-    }
-  });
-  wipe.addEventListener("click", clear);
-  key.addEventListener("click", () => {
-    open(true);
-    input.focus();
-  });
-  const slash = (e: KeyboardEvent): void => {
-    if (!input.isConnected) return document.removeEventListener("keydown", slash);
-    if (e.key !== "/" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-    if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
-    e.preventDefault();
-    open(true);
-    input.focus();
-    input.select();
-  };
-  document.addEventListener("keydown", slash);
-  find.replaceChildren(key, field);
-  // A search in the address opens the field (the screen puts `find` in its header first).
-  open(q !== "");
-  return { clear };
-}
-
-/**
- * The line under the header while a search is on: how many rows match, in a polite live region so
- * a screen reader hears each new result. With none it is only heard: the empty state shows it.
- */
-function matchLine(kind: PostKind): { el: HTMLElement; set: (q: string, n?: number, more?: boolean) => void } {
-  const el = h("p", { class: "q-count", role: "status", "aria-live": "polite", hidden: true });
-  const page = kind === "page";
-  const say = (q: string, n: number, more: boolean): string =>
-    n === 0
-      ? page
-        ? t("admin.pages.no_match", { q })
-        : t("admin.list.no_match", { q })
-      : more
-        ? page
-          ? t("admin.pages.matches_more", { count: n, q })
-          : t("admin.list.matches_more", { count: n, q })
-        : page
-          ? t("admin.pages.matches", { count: n, q })
-          : t("admin.list.matches", { count: n, q });
-  return {
-    el,
-    // No count yet (a new search is loading): the line empties rather than show the old number.
-    set: (q, n, more = false) => {
-      el.hidden = q === "";
-      el.classList.toggle("sr", n === 0);
-      el.textContent = q === "" || n === undefined ? "" : say(q, n, more);
+/** The search code, once loaded: the field's behaviour and the texts of a search (list-search.ts). */
+type Finder = typeof import("./list-search");
+let finder: Finder | undefined;
+let finding: Promise<Finder | undefined> | undefined;
+let broke = false;
+/** Loads it with its text. A failure is logged and forgotten (the next use asks again); the lists
+ * then still answer a search, only without its count and no-match text. */
+const findCode = (): Promise<Finder | undefined> =>
+  (finding ??= Promise.all([import("./list-search"), loadArea("find")]).then(
+    ([m]) => (finder = m),
+    (e: unknown) => {
+      finding = undefined;
+      broke = true;
+      console.error("admin: the search code failed to load", e);
+      return undefined;
     },
+  ));
+
+/**
+ * The search field in the header slot `find` (the rightmost control) and the line under the
+ * header that says how many rows match. Only the box is drawn here: its behaviour loads from
+ * list-search.ts when the field is first focused, the phone key or `/` is pressed, or a search is
+ * in the address (the lists are the admin's first screen, so the shell stays small). `run` draws
+ * the list for the address.
+ */
+function searchUi(kind: PostKind, find: HTMLElement, label: string, run: () => void) {
+  const q = searchOf(location.search);
+  const input = h("input", { class: "input", id: "list-q", type: "search", "aria-label": label, placeholder: label, value: q });
+  const key = h("button", { class: "ib q-toggle", type: "button", "aria-label": label }, icon("search"));
+  find.replaceChildren(key, h("div", { class: "field q-field q-box", id: "list-q-field" }, input));
+  const line = h("p", { class: "q-count", role: "status", "aria-live": "polite", hidden: true });
+  let clear = (): void => undefined;
+  let want = false;
+  let woke = false;
+  const wake = (): void => {
+    if (woke) return;
+    woke = true;
+    void findCode().then((m) => (m ? (clear = m.wire({ find, input, key, max: Q_MAX }, run, want)) : (woke = false)));
+  };
+  find.addEventListener("focusin", wake);
+  key.addEventListener("click", () => {
+    want = true;
+    wake();
+  });
+  // The first key anywhere may be `/`, which focuses the field once its code is here.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      want ||= e.key === "/";
+      if (input.isConnected) wake();
+    },
+    { once: true },
+  );
+  if (q !== "") wake();
+  return {
+    line,
+    /** The match line for `q`: none for no search, the count once known. */
+    note: (q: string, n?: number, more?: boolean): void => finder?.note(line, kind, q, n, more),
+    /** The empty state of a search, once the code is here (a search in force always has it). */
+    none: (q: string): HTMLElement | undefined => finder?.noMatch(kind, q, clear),
   };
 }
-
-/** The empty state of a search: nothing matched, and a way back to the whole list. */
-const noMatch = (title: string, clear: () => void): HTMLElement =>
-  empty({ icon: "posts", title, hint: t("admin.list.no_match_hint"), action: h("button", { class: "btn", type: "button", onclick: clear }, t("admin.list.search_clear")) });
 
 /** Where a kept draft opens: its post, or the editor with the draft id that finds it again. */
 const draftHref = (d: DraftEntry): string => (d.post !== undefined ? editHref(d.post) : `${HREF.new}?draft=${d.newId ?? ""}`);
@@ -448,11 +384,9 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     trashed: t("admin.nav.trash"),
   };
   let q = "";
-  const line = matchLine("post");
   const emptyFor = (f: Filter, tag: number | null): (() => HTMLElement) => () =>
-    q !== ""
-      ? noMatch(t("admin.list.no_match", { q }), search.clear)
-      : tag !== null
+    (q !== "" && ui.none(q)) ||
+    (tag !== null
       ? empty({ icon: "posts", title: t("admin.list.empty_tag") })
       : f === "all"
         ? empty({ icon: "posts", title: t("admin.posts.empty"), hint: t("admin.posts.empty_hint"), action: o.newPost() })
@@ -463,7 +397,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
               title: t("admin.list.empty_status", { status: lower(f) }),
               hint: f === "scheduled" ? t("admin.list.empty_scheduled_hint") : t("admin.list.empty_hint"),
               action: o.newPost(),
-            });
+            }));
   const seg = h("div", { class: "seg", role: "group", "aria-label": t("admin.list.filter") });
   const filters = h("div", { class: "filters" }, seg);
   /** Counts beside each filter, from the sidebar's data; empty until they arrive. */
@@ -496,35 +430,37 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     // The tag last, so its name arriving later moves nothing (no layout shift); the row is
     // scrolled to its end so the filter in force is in view on a phone, where the row scrolls.
     filters.replaceChildren(seg, ...(tag === null ? [] : [tagChip(tag, () => go(f, null), () => (filters.scrollLeft = filters.scrollWidth))]));
-    line.set(q);
+    // A search needs its code first (a page opened on one asks for it at once).
+    if (q !== "" && !finder && !broke) return void findCode().then(() => apply(filterOf(location.search), navFilter().tag));
+    ui.note(q);
     const shown = q;
-    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, q, strip.hidden ? undefined : { el: strip, hold }, (n, more) => line.set(shown, n, more)));
+    body.replaceChildren(pager(api, "post", f, emptyFor(f, tag), tag, q, strip.hidden ? undefined : { el: strip, hold }, (n, more) => ui.note(shown, n, more)));
   };
   for (const f of FILTERS) {
     const n = h("span", { class: "n" });
     nums.set(f, n);
     buttons.set(f, h("button", { type: "button", "aria-pressed": "false", onclick: () => go(f, navFilter().tag) }, names[f], h("span", { class: "sr" }, " "), n));
   }
-  const search = searchField(o.find, t("admin.list.search"), () => apply(filterOf(location.search), navFilter().tag));
+  const ui = searchUi("post", o.find, t("admin.list.search"), () => apply(filterOf(location.search), navFilter().tag));
   seg.append(...buttons.values());
   fillNums();
   onNavData(fillNums, () => seg.isConnected, true);
-  root.append(filters, line.el, body);
+  root.append(filters, ui.line, body);
   apply(filterOf(location.search), navFilter().tag);
   return root;
 }
 
 /** Pages: the same list and search, no filter, no "New page" until the editor can make one. */
 export function pagesList(api: Api, find: HTMLElement): HTMLElement {
-  const line = matchLine("page");
   const list = h("div");
-  const box = h("div", {}, line.el, list);
-  const draw = (q: string): void => {
-    const none = (): HTMLElement => (q !== "" ? noMatch(t("admin.pages.no_match", { q }), search.clear) : empty({ icon: "pages", title: t("admin.pages.empty"), hint: t("admin.pages.empty_hint") }));
-    line.set(q);
-    list.replaceChildren(pager(api, "page", "all", none, null, q, undefined, (n, more) => line.set(q, n, more)));
+  const draw = (): void => {
+    const q = searchOf(location.search);
+    if (q !== "" && !finder && !broke) return void findCode().then(draw);
+    ui.note(q);
+    const none = (): HTMLElement => (q !== "" && ui.none(q)) || empty({ icon: "pages", title: t("admin.pages.empty"), hint: t("admin.pages.empty_hint") });
+    list.replaceChildren(pager(api, "page", "all", none, null, q, undefined, (n, more) => ui.note(q, n, more)));
   };
-  const search = searchField(find, t("admin.pages.search"), draw);
-  draw(searchOf(location.search));
-  return box;
+  const ui = searchUi("page", find, t("admin.pages.search"), draw);
+  draw();
+  return h("div", {}, ui.line, list);
 }
