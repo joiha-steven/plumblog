@@ -162,8 +162,8 @@ test("turning off is refused while a live post or page, in any language, has a r
   w.exec("UPDATE posts SET slug = 'c1-vi' WHERE id = 9001; UPDATE posts SET slug = 'c3-fr' WHERE id = 9002");
   const before = tables();
   const add = (id, kind, status, lang) =>
-    w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
-      VALUES (${id}, '${kind}', ${id}, '${lang}', 'tag', '${status}', ${T}, 1, 'Tag', 'x', '<p>x</p>', ${T}, ${T})`);
+    w.exec(`INSERT INTO posts (id, kind, translation_group, lang, slug, status, trashed_from, published_at, author_id, title, markdown, html, created_at, updated_at)
+      VALUES (${id}, '${kind}', ${id}, '${lang}', 'tag', '${status}', ${status === "trashed" ? "'published'" : "NULL"}, ${T}, 1, 'Tag', 'x', '<p>x</p>', ${T}, ${T})`);
   // by_lang allows vi `tag` at /vi/tag; off would serve it at /tag, where the router answers.
   for (const [id, kind, status, lang] of [[9003, "post", "published", "vi"], [9004, "post", "scheduled", "fr"], [9005, "page", "published", "fr"], [9006, "post", "published", "en"]]) {
     add(id, kind, status, lang);
@@ -183,6 +183,13 @@ test("turning off is refused while a live post or page, in any language, has a r
   r = await call("PUT", "multilang", "by_lang");
   assert.equal(r.status, 204, r.raw);
   w.exec("DELETE FROM posts WHERE id = 9007");
+  // A trashed post is no live holder either.
+  add(9008, "post", "trashed", "vi");
+  r = await call("PUT", "multilang", "off");
+  assert.equal(r.status, 204, r.raw);
+  r = await call("PUT", "multilang", "by_lang");
+  assert.equal(r.status, 204, r.raw);
+  w.exec("DELETE FROM posts WHERE id = 9008");
   assert.deepEqual(tables(), before);
 });
 

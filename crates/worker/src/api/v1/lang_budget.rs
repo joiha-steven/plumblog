@@ -5,8 +5,9 @@
 //! before the save, the rows it would write are estimated from the listing counters (small
 //! reads, never the posts; a frozen language listed again also by one read of its diff,
 //! `d1::frozen_diff`), and a change that does not fit is refused with nothing written.
-//! Turning `multilang` off is also refused while two posts listed in the main language share
-//! a slug (off serves them all at `/<slug>`).
+//! Turning `multilang` off (or changing `site_lang` while off) is also refused while two live
+//! posts or pages of different groups share a slug, in any language, or a live post has a
+//! router-owned one (off serves every version at `/<slug>` or `/<lang>/<slug>`).
 
 use plumblog_model::{Error, ErrorCode, Result, api};
 use plumblog_store::LogStore;
@@ -391,7 +392,7 @@ pub async fn check(ctx: &Ctx, p: &Principal, key: &str, value: Option<&str>) -> 
         .filter(|(k, _)| k != api::WRITE_DAILY_ROWS_SETTING)
         .cloned()
         .collect();
-    if slug_check(&langs, key, value).is_some() {
+    if slug_check(&langs, key, value) {
         read += refuse_slugs_off_cannot_serve(ctx).await?;
     }
     let ch = change(&langs, key, value);
@@ -594,25 +595,19 @@ pub fn turns_off(stored: &[(String, String)], key: &str, value: Option<&str>) ->
         && parse_settings(&after_save(stored, key, value)).multilang == Multilang::Off
 }
 
-/// The main language whose posts off will serve at `/<slug>`, when the save changes them:
-/// turning off (the main language's `listing` rows, `false`), or a new main language while
-/// off (`site_lang` set or deleted; its rows are frozen or missing, so chosen from `posts`,
-/// `true`). `None` when the slugs off serves stay the same.
+/// Whether the save changes which posts off serves at `/<slug>`: turning off, or a new main
+/// language while off (`site_lang` set or deleted). Then every live post is checked (any
+/// language), so the language itself is not needed.
 #[must_use]
-pub fn slug_check(
-    stored: &[(String, String)],
-    key: &str,
-    value: Option<&str>,
-) -> Option<(String, bool)> {
+pub fn slug_check(stored: &[(String, String)], key: &str, value: Option<&str>) -> bool {
     let before = parse_settings(stored);
     if turns_off(stored, key, value) {
-        return Some((before.lang, false));
+        return true;
     }
     let after = parse_settings(&after_save(stored, key, value));
-    (before.multilang == Multilang::Off
+    before.multilang == Multilang::Off
         && after.multilang == Multilang::Off
-        && after.lang != before.lang)
-        .then_some((after.lang, true))
+        && after.lang != before.lang
 }
 
 /// Off serves a post at `/<slug>` as soon as the others of its group are taken down: refuses
@@ -1054,11 +1049,8 @@ mod tests {
         assert!(!turns_off(&on, "site_languages", None));
         assert!(!turns_off(&[], "multilang", Some(r#""off""#)));
         assert!(!turns_off(&[], "multilang", None));
-        assert_eq!(
-            slug_check(&on, "multilang", Some(r#""off""#)),
-            Some(("en".to_owned(), false))
-        );
-        assert_eq!(slug_check(&on, "site_lang", Some(r#""fr""#)), None, "on");
+        assert!(slug_check(&on, "multilang", Some(r#""off""#)));
+        assert!(!slug_check(&on, "site_lang", Some(r#""fr""#)), "on");
     }
 
     /// While off, a new main language changes which post of each group is served: checked,
@@ -1070,20 +1062,14 @@ mod tests {
             ("site_languages", r#"["en","fr"]"#),
             ("multilang", r#""off""#),
         ]);
-        assert_eq!(
-            slug_check(&off, "site_lang", Some(r#""fr""#)),
-            Some(("fr".to_owned(), true))
-        );
-        assert_eq!(slug_check(&off, "site_lang", Some(r#""en""#)), None);
-        assert_eq!(slug_check(&off, "site_languages", None), None);
-        assert_eq!(slug_check(&off, "multilang", Some(r#""off""#)), None);
-        assert_eq!(slug_check(&off, "multilang", Some(r#""by_lang""#)), None);
+        assert!(slug_check(&off, "site_lang", Some(r#""fr""#)));
+        assert!(!slug_check(&off, "site_lang", Some(r#""en""#)));
+        assert!(!slug_check(&off, "site_languages", None));
+        assert!(!slug_check(&off, "multilang", Some(r#""off""#)));
+        assert!(!slug_check(&off, "multilang", Some(r#""by_lang""#)));
         // Deleting `site_lang` makes en the main language again.
         let off_fr = after_save(&off, "site_lang", Some(r#""fr""#));
-        assert_eq!(
-            slug_check(&off_fr, "site_lang", None),
-            Some(("en".to_owned(), true))
-        );
+        assert!(slug_check(&off_fr, "site_lang", None));
     }
 
     /// The 2,000-post fixture of tools/worker-test/listing-cost.test.mjs (1,000 groups, every

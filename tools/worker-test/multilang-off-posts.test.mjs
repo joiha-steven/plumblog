@@ -135,6 +135,14 @@ describe("multilang off", () => {
     let r = await api("POST", "/posts/9500/restore");
     assert.equal(r.status, 400, r.raw);
     assert.deepEqual(r.json, { error: "input.invalid", field: "slug" });
+    assert.equal(w.query("SELECT status FROM posts WHERE id = 9500")[0].status, "trashed", "refused: still in the trash");
+    // A draft restores onto a taken slug: it is no live holder.
+    const d = await create({ slug: "rs", lang: "fr" });
+    assert.equal(d.status, 201, d.raw);
+    assert.equal((await api("POST", `/posts/${d.json.id}/trash`)).status, 200);
+    r = await api("POST", `/posts/${d.json.id}/restore`);
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.json.status, "draft");
     // Once the other is out of the way, the restore works; a draft restores anywhere.
     assert.equal((await api("POST", `/posts/${b.json.id}/trash`)).status, 200);
     r = await api("POST", `/posts/${a.json.id}/restore`);

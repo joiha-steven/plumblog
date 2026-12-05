@@ -1333,12 +1333,13 @@ const MOVE_TRIES: u32 = 3;
 /// `POST /api/v1/posts/<id>/trash` and `.../restore`: the post afterwards.
 pub async fn trash(ctx: &Ctx, p: &Principal, input: &Input, to_trash: bool) -> Result<Reply> {
     let mut post = owned_or_any(ctx, p, input).await?;
-    if !to_trash {
-        check_restore(ctx, &post).await?;
-    }
     // The move is made from the version read, with the event built from it; a post changed
     // in between is read again (it may have been published or unpublished meanwhile).
     for attempt in 1..=MOVE_TRIES {
+        // Each read is checked: a post read again may have been trashed from another status.
+        if !to_trash {
+            check_restore(ctx, &post).await?;
+        }
         let after = if to_trash {
             PostStatus::Trashed
         } else {

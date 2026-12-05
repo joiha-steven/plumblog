@@ -427,9 +427,10 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .any(|l| l.starts_with("SCAN p USING") || l.starts_with("SEARCH p USING")),
+                .any(|l| l.starts_with("SEARCH p USING INDEX posts_listing (status=? AND kind=?)")),
             "{all}"
         );
+        assert!(!lines.iter().any(|l| l.starts_with("SCAN p")), "{all}");
         assert!(
             lines
                 .iter()
