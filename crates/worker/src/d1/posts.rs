@@ -608,4 +608,23 @@ impl PostStore for D1Store {
         let s = self.stmt("search", &super::reader_sql::search(), &params)?;
         self.rows(s).await?.iter_mut().map(read_summary).collect()
     }
+
+    // 1 query (by_lang search), 0 for a query without words.
+    async fn search_native(
+        &self,
+        lang: &str,
+        query: &str,
+        limit_n: u32,
+    ) -> Result<Vec<PostSummary>> {
+        let Some(fts) = search::to_fts_query(query) else {
+            return Ok(Vec::new());
+        };
+        let params = [text(&fts), text(lang), limit(limit_n)];
+        let s = self.stmt(
+            "search_native",
+            &super::reader_sql::search_native(),
+            &params,
+        )?;
+        self.rows(s).await?.iter_mut().map(read_summary).collect()
+    }
 }

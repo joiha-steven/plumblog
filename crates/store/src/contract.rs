@@ -13,6 +13,7 @@ mod kit;
 mod library;
 mod listing;
 mod moves;
+mod native;
 mod posts;
 mod reader;
 mod reps;
@@ -173,6 +174,7 @@ cases! {
     reps::reader_lists_the_representatives,
     reps::reader_archive_neighbours_related_reps,
     reps::reader_taxa_of_representatives,
+    native::reader_native_listings_hold_only_the_pages_language,
     find::search_vietnamese,
     find::search_scope_and_order,
     find::search_hostile_input,

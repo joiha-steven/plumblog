@@ -115,8 +115,8 @@ fn the_tag_index_lists_a_languages_tags_alphabetically_with_counts() {
     add(&db, tagged("vi", "v1", T0, &[da_lat, an_uong, zebra]));
     add(&db, tagged("vi", "v2", T0 + 1, &[da_lat]));
 
-    // Each post is its own translation group: a count is the tag page's own total, so it
-    // includes the other language's posts the page lists as fallbacks (zebra: e1, e2 and v1).
+    // A count is the tag page's own total: only posts written in the page's language (zebra:
+    // e1 and e2; v1 is vi).
     let (status, en) = get(&db, "/tag");
     assert_eq!(status, 200);
     assert!(en.starts_with("<!doctype html>\n<html lang=\"en\""));
@@ -125,7 +125,7 @@ fn the_tag_index_lists_a_languages_tags_alphabetically_with_counts() {
         rows(&en),
         [
             row("/tag/an", "an", "1 post"),
-            row("/tag/zebra", "Zebra", "3 posts")
+            row("/tag/zebra", "Zebra", "2 posts")
         ]
     );
     assert!(
@@ -143,7 +143,7 @@ fn the_tag_index_lists_a_languages_tags_alphabetically_with_counts() {
         [
             row("/vi/tag/an-uong", "\u{103}n u\u{1ED1}ng", "1 b\u{E0}i"),
             row("/vi/tag/da-lat", "\u{110}\u{E0} L\u{1EA1}t", "2 b\u{E0}i"),
-            row("/vi/tag/zebra", "Zebra", "3 b\u{E0}i"),
+            row("/vi/tag/zebra", "Zebra", "1 b\u{E0}i"),
         ]
     );
     assert!(!vi.contains(">an</a>"));
@@ -194,8 +194,8 @@ fn the_series_index_has_descriptions_counts_and_one_language_each() {
         rows(&en),
         [
             row("/series/wide", long, "1 post"),
-            // e1, e2, and v2 as a fallback.
-            row("/series/journey", "Rust Journey", "3 posts"),
+            // e1 and e2 (v2 is vi).
+            row("/series/journey", "Rust Journey", "2 posts"),
             row("/series/zeta", "zeta &lt;b&gt;", "1 post"),
         ]
     );
@@ -217,14 +217,14 @@ fn the_series_index_has_descriptions_counts_and_one_language_each() {
                 "\u{110}\u{1B0}\u{1EDD}ng \u{111}i",
                 "1 b\u{E0}i"
             ),
-            row("/vi/series/journey", "Rust Journey", "3 b\u{E0}i"),
+            row("/vi/series/journey", "Rust Journey", "1 b\u{E0}i"),
         ]
     );
     assert!(vi.contains("M\u{1ED9}t \u{111}o\u{1EA1}n \u{111}\u{1B0}\u{1EDD}ng d\u{E0}i"));
 }
 
 #[test]
-fn the_archive_index_lists_every_year_newest_first_across_languages() {
+fn the_archive_index_lists_a_languages_years_newest_first() {
     let db = empty();
     add(&db, post("en", "e1", T0));
     add(&db, post("en", "e2", T0 + 1));
@@ -251,14 +251,28 @@ fn the_archive_index_lists_every_year_newest_first_across_languages() {
     assert_eq!(
         rows(&html),
         [
-            row("/archive/2030", "2030", "3 posts"),
+            row("/archive/2030", "2030", "2 posts"),
             row("/archive/2025", "2025", "1 post")
         ]
     );
-    // Years are not per language (the year pages list every language), so there is no
-    // `/<lang>/archive` and no hreflang on the index.
-    assert_eq!(get(&db, "/vi/archive").0, 404);
-    assert!(!html.contains("<link rel=\"alternate\" hreflang"));
+    // By_lang: each language has its own archive of its own posts (no English archive for a
+    // Vietnamese reader), with hreflang between the archives that exist.
+    assert!(html.contains("hreflang=\"vi\" href=\"https://blog.test/vi/archive\""));
+    assert!(html.contains("hreflang=\"x-default\" href=\"https://blog.test/archive\""));
+    let (status, vi) = get(&db, "/vi/archive");
+    assert_eq!(status, 200);
+    assert!(vi.contains("<html lang=\"vi\""));
+    assert_eq!(rows(&vi), [row("/vi/archive/2030", "2030", "1 b\u{e0}i")]);
+    // A language with no post of its own has no archive: a 404, never an English one.
+    run(plumblog_store::SettingsStore::put_setting(
+        &db,
+        "site_languages",
+        "[\"en\",\"vi\",\"fr\"]",
+        9,
+    ))
+    .unwrap();
+    assert_eq!(get(&db, "/fr/archive").0, 404);
+    assert_eq!(get(&db, "/en/archive"), (301, "/archive".to_owned()));
 }
 
 #[test]
@@ -426,12 +440,12 @@ fn footer_links_appear_only_for_the_indexes_the_page_language_has() {
         ]
     );
 
-    // A vi post with no tag: the vi footer has no tag link (it would be a 404), and the
-    // archive is shared.
+    // A vi post with no tag: the vi footer has no tag link (it would be a 404), and links the
+    // vi archive.
     add(&db, post("vi", "v1", T0));
     assert_eq!(
         footer(&get(&db, "/vi/").1),
-        [link("/archive", "L\u{1B0}u tr\u{1EEF}")]
+        [link("/vi/archive", "L\u{1B0}u tr\u{1EEF}")]
     );
     let vt = tag(&db, "vt", "VT");
     add(&db, tagged("vi", "v2", T0 + 1, &[vt]));
@@ -439,7 +453,7 @@ fn footer_links_appear_only_for_the_indexes_the_page_language_has() {
         footer(&get(&db, "/vi/").1),
         [
             link("/vi/tag", "Th\u{1EBB}"),
-            link("/archive", "L\u{1B0}u tr\u{1EEF}")
+            link("/vi/archive", "L\u{1B0}u tr\u{1EEF}")
         ]
     );
     assert_eq!(get(&db, "/vi/tag").0, 200);
@@ -474,7 +488,8 @@ fn the_sitemap_lists_each_non_empty_index() {
         );
     }
     assert!(!map.contains("<loc>https://blog.test/vi/series</loc>"));
-    assert!(!map.contains("<loc>https://blog.test/vi/archive</loc>"));
+    assert!(map.contains("<loc>https://blog.test/vi/archive</loc>"));
+    assert!(map.contains("<loc>https://blog.test/vi/archive/2030</loc>"));
     let tags = &map[map.find("<loc>https://blog.test/tag</loc>").unwrap()..];
     let tags = &tags[..tags.find("</url>").unwrap()];
     assert!(tags.contains("hreflang=\"vi\" href=\"https://blog.test/vi/tag\""));
@@ -638,7 +653,7 @@ fn a_post_stored_at_an_index_address_is_neither_linked_nor_in_the_sitemap() {
     );
     assert_eq!(
         footer(&get(&db, "/vi/v1").1),
-        [link("/archive", "L\u{1B0}u tr\u{1EEF}")]
+        [link("/vi/archive", "L\u{1B0}u tr\u{1EEF}")]
     );
     // ...and no sitemap entry at a `<loc>` that is a post (its own entry is the post's).
     let map = get(&db, "/sitemap.xml").1;

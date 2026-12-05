@@ -77,7 +77,7 @@ function seed(base) {
 }
 
 /** The same writes, on a fresh post and fresh tags; returns `{ name: rows_written }`. */
-async function writes(base) {
+async function writes(base, languages = true) {
   seed(base);
   const tags = [1, 2, 3, 4, 5, 6].map((i) => base + i);
   const out = {};
@@ -104,6 +104,9 @@ async function writes(base) {
      INSERT INTO post_tags SELECT id, ${base + 91} FROM posts WHERE id > ${base} AND id <= ${base} + 2000 AND id % 5 = 0;`,
   );
   await run("tag merge, 2,000 posts", () => ok("POST", `/tags/${base + 90}/merge`, { into: base + 91 }));
+  // The language changes spend the day's D1 budget (the guard refuses a third round): the
+  // measurement of 0025's indexes alone leaves them out.
+  if (!languages) return out;
   await run("languages 3 -> 2", () => ok("PUT", "/settings/site_languages", { value: ["en", "vi"] }, 204));
   await run("languages 2 -> 3", () => ok("PUT", "/settings/site_languages", { value: ["en", "vi", "fr"] }, 204));
   await run("settings save, languages unchanged", () => ok("PUT", "/settings/site_languages", { value: ["en", "vi", "fr"] }, 204));
@@ -112,13 +115,17 @@ async function writes(base) {
 
 test("migration 0019 adds no D1 write to a save that changes no listing", { timeout: 600_000 }, async () => {
   const withListing = await writes(100_000);
+  // Migration 0025's six partial indexes (strict by_lang pages): the same writes without them.
+  const names25 = ["listing_home_native", "listing_author_native", "listing_series_native", "tag_listing_native", "listing_counts_tag_native", "listing_counts_series_native"];
+  d1Exec(w.state, names25.map((n) => `DROP INDEX ${n};`).join("\n"));
+  const without25 = await writes(300_000, false);
   const names = d1Query(w.state, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'listing\\_%' ESCAPE '\\'").map((r) => r.name);
   // 0019's 16 (0021/0022 recreate some under the same names) and 0022's 6 capture triggers.
   assert.equal(names.length, 22);
   d1Exec(w.state, names.map((n) => `DROP TRIGGER ${n};`).join("\n"));
   const without = await writes(200_000);
-  console.log(`${"write (D1 rows_written, 2,000 posts, 3 languages)".padEnd(58)} ${"no 0019".padStart(8)} ${"0019".padStart(8)}`);
-  for (const k of Object.keys(withListing)) console.log(`${k.padEnd(58)} ${String(without[k]).padStart(8)} ${String(withListing[k]).padStart(8)}`);
+  console.log(`${"write (D1 rows_written, 2,000 posts, 3 languages)".padEnd(58)} ${"no 0019".padStart(8)} ${"0019".padStart(8)} ${"+0025".padStart(8)}`);
+  for (const k of Object.keys(withListing)) console.log(`${k.padEnd(58)} ${String(without[k]).padStart(8)} ${String(without25[k] ?? "-").padStart(8)} ${String(withListing[k]).padStart(8)}`);
   for (const k of ["draft autosave (title, body)", "re-save, nothing changed", "title and body edit", "settings save, languages unchanged", "create a draft, 5 tags + series"]) {
     assert.equal(withListing[k], without[k], k);
   }
@@ -130,8 +137,19 @@ test("migration 0019 adds no D1 write to a save that changes no listing", { time
   // PM bound for one post: languages x (1 + tags) listing rows plus a counter per row and key,
   // each billed with its index entries (listing: 3 indexes, tag rows and tag/series counters: 1).
   for (const [k, tagsOf] of [["publish it (5 tags + series, own group: 3 languages)", 5], ["trash", 5], ["re-save with one tag swapped", 1]]) {
-    const extra = withListing[k] - without[k];
+    const extra = without25[k] - without[k];
     const bound = 3 * (4 + 2 * tagsOf) + 3 * (1 + 1 + 2 + 2 * tagsOf);
     assert.ok(extra <= bound, `${k}: +${extra} > ${bound}`);
+    // 0025: an entry in each native index for the one row written in the post's own language
+    // (home, author, series), and per tag one for its tag row and two for its counter row (an
+    // update of an indexed row is a delete and an insert). Measured: publish +18, trash +7,
+    // one tag swapped +3.
+    const native = withListing[k] - without25[k];
+    const nativeBound = 3 + 3 * tagsOf + 2;
+    assert.ok(native <= nativeBound, `${k}: 0025 adds ${native} > ${nativeBound}`);
+  }
+  // Saves that change no listing stay free with the indexes too.
+  for (const k of ["draft autosave (title, body)", "re-save, nothing changed", "title and body edit", "settings save, languages unchanged", "create a draft, 5 tags + series"]) {
+    assert.equal(withListing[k], without25[k], `${k}: 0025 adds nothing`);
   }
 });

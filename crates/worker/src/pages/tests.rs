@@ -173,6 +173,10 @@ impl ReaderSource for Fixture {
     async fn year_counts(&self, reps: Option<&str>) -> Result<Vec<YearCount>> {
         self.posts.year_counts(reps).await
     }
+    async fn year_counts_native(&self, lang: &str) -> Result<Vec<YearCount>> {
+        self.reads.set(self.reads.get() + 1);
+        self.posts.year_counts_native(lang).await
+    }
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
         self.posts.index_presence(langs).await
     }
@@ -380,7 +384,7 @@ fn routes_parse_to_one_canonical_url() {
             lang: None
         }
     );
-    assert_eq!(parse("/archive"), Route::ArchiveIndex);
+    assert_eq!(parse("/archive"), Route::ArchiveIndex { lang: None });
     assert_eq!(parse("/tag/"), Route::Redirect("/tag".into()));
     assert_eq!(parse("/vi/series/"), Route::Redirect("/vi/series".into()));
     assert_eq!(
@@ -390,12 +394,26 @@ fn routes_parse_to_one_canonical_url() {
             lang: Some("vi".into())
         }
     );
-    // The archive is not per language; `/<lang>/archive` is an ordinary post path.
+    // The archive is per language while `multilang` is by_lang (`/<lang>/archive`).
     assert_eq!(
         parse("/vi/archive"),
-        Route::Post {
+        Route::ArchiveIndex {
+            lang: Some("vi".into())
+        }
+    );
+    assert_eq!(
+        parse("/vi/archive/2026/page/2"),
+        Route::Archive {
             lang: Some("vi".into()),
-            slug: "archive".into()
+            year: 2026,
+            page: 2
+        }
+    );
+    assert_eq!(
+        parse("/vi/archive/2026/page/1"),
+        Route::ArchiveFirstPage {
+            lang: Some("vi".into()),
+            year: 2026
         }
     );
     assert_eq!(parse("/archive/"), Route::Redirect("/archive".into()));
@@ -422,6 +440,7 @@ fn routes_parse_to_one_canonical_url() {
     assert_eq!(
         parse("/archive/2026"),
         Route::Archive {
+            lang: None,
             year: 2026,
             page: 1
         }
@@ -429,6 +448,7 @@ fn routes_parse_to_one_canonical_url() {
     assert_eq!(
         parse("/archive/2026/page/2"),
         Route::Archive {
+            lang: None,
             year: 2026,
             page: 2
         }

@@ -97,9 +97,9 @@ test("the tag index is alphabetical per language, accents folded, with counts", 
     rows(en.body),
     [
       ["/tag/an", "an", "1 post"],
-      ["/tag/zebra", "Zebra", "3 posts"],
+      ["/tag/zebra", "Zebra", "2 posts"],
     ],
-    "a draft and a page do not count; zebra's page lists e1, e2 and v1 (its own group's fallback)",
+    "a draft and a page do not count; zebra counts e1 and e2 (v1 is vi): by_lang is strict",
   );
   const vi = await text("/vi/tag");
   assert.equal(vi.status, 200, vi.body);
@@ -108,7 +108,7 @@ test("the tag index is alphabetical per language, accents folded, with counts", 
   assert.deepEqual(rows(vi.body), [
     ["/vi/tag/an-uong", "\u0103n u\u1ED1ng", "1 b\u00E0i"],
     ["/vi/tag/da-lat", "\u0110\u00E0 L\u1EA1t", "2 b\u00E0i"],
-    ["/vi/tag/zebra", "Zebra", "3 b\u00E0i"],
+    ["/vi/tag/zebra", "Zebra", "1 b\u00E0i"],
   ]);
   for (const html of [en.body, vi.body]) {
     assert.match(html, /hreflang="en" href="https:\/\/blog\.test\/tag"/);
@@ -132,15 +132,21 @@ test("the series index shows descriptions and counts, one language at a time", a
   assert.match(vi.body, /hreflang="en" href="https:\/\/blog\.test\/series"/, "both languages have a series index");
 });
 
-test("the archive index lists every year, newest first, across languages", async () => {
+test("the archive index lists a language's years, newest first, with its own posts only", async () => {
   const r = await text("/archive");
   assert.equal(r.status, 200, r.body);
   const found = rows(r.body);
   const years = found.map((x) => Number(x[1]));
   assert.deepEqual(years, [...years].sort((a, b) => b - a), "newest first");
-  assert.equal(found.reduce((n, x) => n + Number(x[2].split(" ")[0]), 0), 5, "every published post of every language");
+  assert.equal(found.reduce((n, x) => n + Number(x[2].split(" ")[0]), 0), 3, "the 3 en posts");
   assert.ok(found.every((x) => x[0] === `/archive/${x[1]}`));
-  assert.equal((await text("/vi/archive")).status, 404, "archives are not per language");
+  const vi = await text("/vi/archive");
+  assert.equal(vi.status, 200, vi.body);
+  const viRows = rows(vi.body);
+  assert.equal(viRows.reduce((n, x) => n + Number(x[2].split(" ")[0]), 0), 2, "the 2 vi posts");
+  assert.ok(viRows.every((x) => x[0] === `/vi/archive/${x[1]}`));
+  assert.match(r.body, /hreflang="vi" href="https:\/\/blog\.test\/vi\/archive"/);
+  assert.match(vi.body, /hreflang="x-default" href="https:\/\/blog\.test\/archive"/);
 });
 
 test("one URL per page, unlisted languages and wrong input", async () => {
@@ -169,7 +175,7 @@ test("the footer links to an index only where it has something to list", async (
   assert.deepEqual(footer((await text("/vi/")).body), [
     ["/vi/tag", "Th\u1EBB"],
     ["/vi/series", "Lo\u1EA1t b\u00E0i"],
-    ["/archive", "L\u01B0u tr\u1EEF"],
+    ["/vi/archive", "L\u01B0u tr\u1EEF"],
   ]);
   assert.deepEqual(footer((await text("/e1")).body), footer((await text("/")).body), "on post pages too");
 });
@@ -179,7 +185,7 @@ test("the sitemap lists each non-empty index with its language versions", async 
   for (const loc of ["/tag", "/vi/tag", "/series", "/vi/series", "/archive"]) {
     assert.ok(map.includes(`<loc>https://blog.test${loc}</loc>`), loc);
   }
-  assert.ok(!map.includes("<loc>https://blog.test/vi/archive</loc>"));
+  assert.ok(map.includes("<loc>https://blog.test/vi/archive</loc>"));
   const tags = map.slice(map.indexOf("<loc>https://blog.test/tag</loc>"));
   assert.match(tags.slice(0, tags.indexOf("</url>")), /hreflang="vi" href="https:\/\/blog\.test\/vi\/tag"/);
 });
@@ -227,7 +233,7 @@ test("related posts: most shared tags first, then newest; own language only; non
 test("a post stored at an index address wins: no footer link, no second sitemap entry", async () => {
   await create({ lang: "vi", slug: "tag", title: "Legacy tag post" });
   assert.match((await text("/vi/tag")).body, /Legacy tag post/);
-  assert.deepEqual(footer((await text("/vi/")).body).map((l) => l[0]), ["/vi/series", "/archive"]);
+  assert.deepEqual(footer((await text("/vi/")).body).map((l) => l[0]), ["/vi/series", "/vi/archive"]);
   assert.deepEqual(footer((await text("/")).body).map((l) => l[0]), ["/tag", "/series", "/archive"], "the default language is unaffected");
   const map = (await text("/sitemap.xml")).body;
   assert.equal(map.split("<loc>https://blog.test/vi/tag</loc>").length - 1, 1, "the post only");

@@ -131,4 +131,13 @@ impl<S: PostStore> SearchSource for Db<'_, S> {
     ) -> Result<Vec<PostSummary>, String> {
         self.0.search(lang, query, limit).await.map_err(err)
     }
+
+    async fn search_native(
+        &self,
+        lang: &str,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<PostSummary>, String> {
+        self.0.search_native(lang, query, limit).await.map_err(err)
+    }
 }

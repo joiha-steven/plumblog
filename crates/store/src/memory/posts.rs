@@ -243,4 +243,8 @@ impl PostStore for MemoryStore {
     async fn search(&self, lang: &str, query: &str, limit: u32) -> Result<Vec<PostSummary>> {
         Ok(self.read(|s| s.search(lang, query, limit)))
     }
+
+    async fn search_native(&self, lang: &str, query: &str, limit: u32) -> Result<Vec<PostSummary>> {
+        Ok(self.read(|s| s.search_native(lang, query, limit)))
+    }
 }

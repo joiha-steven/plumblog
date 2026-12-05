@@ -37,7 +37,7 @@ pub const SITE_FOOTER_KEY: &str = "site_footer";
 pub const SITE_LANG_KEY: &str = "site_lang";
 /// JSON array of language codes the site offers; counts only while `multilang` is `by_lang`.
 pub const SITE_LANGUAGES_KEY: &str = "site_languages";
-/// `"off"` or `"by_lang"` (`api::Multilang`).
+/// `"off"` or ``by_lang`` (`api::Multilang`).
 pub const MULTILANG_KEY: &str = plumblog_model::api::MULTILANG_SETTING;
 /// Posts per listing page, a JSON integer.
 pub const SITE_PER_PAGE_KEY: &str = "site_per_page";
@@ -497,10 +497,14 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             Filter::Tag(t, l) => ReaderFilter::Tag(t.id, l),
             Filter::Series(s, l) => ReaderFilter::Series(s.id, l),
             Filter::Author(a, l) => ReaderFilter::Author(a.id, l),
-            Filter::Year(y) => ReaderFilter::Year(y),
             Filter::Lang(l) => ReaderFilter::Lang(l),
             Filter::Reps(l) => ReaderFilter::Reps(l),
             Filter::YearReps(y, l) => ReaderFilter::YearReps(y, l),
+            Filter::NativeHome(l) => ReaderFilter::NativeHome(l),
+            Filter::NativeTag(t, l) => ReaderFilter::NativeTag(t.id, l),
+            Filter::NativeSeries(s, l) => ReaderFilter::NativeSeries(s.id, l),
+            Filter::NativeAuthor(a, l) => ReaderFilter::NativeAuthor(a.id, l),
+            Filter::NativeYear(y, l) => ReaderFilter::NativeYear(y, l),
         };
         let page = self.0.reader_posts(f, clamp(offset), clamp(limit)).await?;
         Ok(Slice {
@@ -685,6 +689,20 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             .collect())
     }
 
+    // 1 query.
+    async fn year_counts_native(&self, lang: &str) -> Result<Vec<YearCount>> {
+        Ok(self
+            .0
+            .reader_year_counts_native(lang)
+            .await?
+            .into_iter()
+            .map(|y| YearCount {
+                year: y.year,
+                count: usize::try_from(y.count).unwrap_or(usize::MAX),
+            })
+            .collect())
+    }
+
     // 1 query (0 for none).
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {
         Ok(self
@@ -747,7 +765,7 @@ mod tests {
         assert!(s.origin.is_none());
     }
 
-    /// Off (no row, "off", or anything but `"by_lang"`) lists the main language only and keeps
+    /// Off (no row, "off", or anything but ``by_lang``) lists the main language only and keeps
     /// the stored list; the same inputs as migration 0021's view (crates/cli/tests/listing).
     #[test]
     fn multilang_off_lists_the_main_language_only() {

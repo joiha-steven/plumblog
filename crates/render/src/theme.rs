@@ -724,8 +724,9 @@ impl Theme {
     }
 
     /// `page.languages`: every site language, each linking to this page's version in it, else
-    /// (a post) the original with a notice, else that language's home. Empty when the site has
-    /// one language or the page's own is not one of them.
+    /// that language's home; a post page lists only the languages the post has (no link in
+    /// place of a missing translation). Empty when the site has one language or the page's own
+    /// is not one of them.
     fn language_links(
         &self,
         site: &Site,
@@ -753,8 +754,10 @@ impl Theme {
             }
             _ => {}
         }
+        let only_versions = matches!(body, Body::Post { .. });
         site.languages
             .iter()
+            .filter(|l| !only_versions || versions.iter().any(|a| a.lang == l.lang))
             .map(|l| LanguageLink {
                 lang: l.lang.clone(),
                 name: self.language_name(lang, &l.lang),

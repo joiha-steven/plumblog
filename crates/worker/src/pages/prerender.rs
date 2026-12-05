@@ -64,14 +64,15 @@ const LIST_COST: u32 = 4;
 const PAGE_BASE: u32 = 4;
 /// D1 reads by route (`reader_db.rs`, `db.rs`): home 2 (count, rows); post 5 (post with its
 /// author, media, translations, neighbours, related posts for a tagged post) plus comments up
-/// to 4 (site switch, comments, Turnstile key 2); feed 2 (rows, settings date); sitemap 5
-/// (posts, tag, series and author pages, years; its index pages come off those rows;
-/// `tests::sitemap_reads_match_the_budget`). The settings read of [`PAGE_BASE`] also answers
+/// to 4 (site switch, comments, Turnstile key 2); feed 2 (rows, settings date); sitemap 6
+/// (posts, tag, series and author pages, then the years: one read per site language while
+/// `multilang` is `by_lang`, counted for the two languages of the test site; its index pages come
+/// off those rows; `tests::sitemap_reads_match_the_budget`). The settings read of [`PAGE_BASE`] also answers
 /// the footer links, so they cost nothing more.
 const HOME_READS: u32 = 2;
 const POST_READS: u32 = 9;
 const FEED_READS: u32 = 2;
-pub(super) const SITEMAP_READS: u32 = 5;
+pub(super) const SITEMAP_READS: u32 = 6;
 
 /// Subrequests left in this run.
 struct Budget(u32);

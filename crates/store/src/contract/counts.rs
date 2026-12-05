@@ -1,9 +1,9 @@
 //! The per-language tag and series counts of `/tag` and `/series`, and the footer flags, after
 //! every kind of write (issue #207). D1 keeps them in counter tables updated by triggers; the
 //! memory store recounts. Either way each answer must equal a recount from the tag's (series')
-//! own listing in that language, which never reads a counter: listed when a post written in
-//! the language has it (its page is no 404: `in_lang > 0`), with the listing's total, which
-//! counts the other languages' fallbacks too.
+//! own `by_lang` listing in that language, which never reads a counter: listed when a post written
+//! in the language has it (its page is no 404), with the number of such posts (the strict
+//! listings of decision 2026-12-05-by-lang-strict have no fallback rows).
 
 use plumblog_model::{PostId, SeriesId, TagId, UserId};
 
@@ -28,22 +28,22 @@ async fn shown<S: Store>(db: &S) -> Got<Vec<String>> {
     Ok(out)
 }
 
-/// The same, recounted from each tag's and series' listing: shown when the listing has an
-/// entry written in the language, with its total.
+/// The same, recounted from each tag's and series' strict listing: shown when it has a post,
+/// with its total.
 async fn recount<S: Store>(db: &S) -> Got<Vec<String>> {
     let mut out = Vec::new();
     for lang in LANGS {
         for t in ok("list tags", db.list_tags().await)? {
-            let f = ReaderFilter::Tag(t.id, lang);
+            let f = ReaderFilter::NativeTag(t.id, lang);
             let page = ok("tag listing", db.reader_posts(f, 0, 1).await)?;
-            if page.in_lang > 0 {
+            if page.total > 0 {
                 out.push(format!("{lang} t {} {} {}", t.slug, t.name, page.total));
             }
         }
         for s in ok("list series", db.list_series().await)? {
-            let f = ReaderFilter::Series(s.id, lang);
+            let f = ReaderFilter::NativeSeries(s.id, lang);
             let page = ok("series listing", db.reader_posts(f, 0, 1).await)?;
-            if page.in_lang > 0 {
+            if page.total > 0 {
                 out.push(format!("{lang} s {} {} {}", s.slug, s.title, page.total));
             }
         }
@@ -267,15 +267,15 @@ pub async fn reader_counts_follow_taxonomy_writes<S: Store>(db: &S) -> Check {
         save(db, p).await?;
     }
     let start = [
-        "en s s S 3",
-        "en t a A 3",
-        "en t b B 3",
-        "vi s s S 3",
-        "vi t a A 3",
-        "vi t b B 3",
+        "en s s S 1",
+        "en t a A 1",
+        "en t b B 1",
+        "vi s s S 2",
+        "vi t a A 2",
+        "vi t b B 2",
     ];
-    // Each post is its own group, so each language's tag and series pages list all three
-    // (one or two as fallbacks): the index shows 3 in both.
+    // Each post is its own group, and the index counts the posts written in each language:
+    // two vi posts and one en post.
     agree(db, "start", &start).await?;
     let mut a = ok("get tag", db.get_tag(x.tag_a).await)?;
     a.name = "Alpha".into();
@@ -285,12 +285,12 @@ pub async fn reader_counts_follow_taxonomy_writes<S: Store>(db: &S) -> Check {
     s.title = "Sigma".into();
     ok("rename series", db.update_series(&s, T0).await)?;
     let renamed = [
-        "en s s Sigma 3",
-        "en t alpha Alpha 3",
-        "en t b B 3",
-        "vi s s Sigma 3",
-        "vi t alpha Alpha 3",
-        "vi t b B 3",
+        "en s s Sigma 1",
+        "en t alpha Alpha 1",
+        "en t b B 1",
+        "vi s s Sigma 2",
+        "vi t alpha Alpha 2",
+        "vi t b B 2",
     ];
     agree(db, "rename", &renamed).await?;
     ok("delete tag", db.delete_tag(x.tag_a).await)?;
@@ -298,18 +298,18 @@ pub async fn reader_counts_follow_taxonomy_writes<S: Store>(db: &S) -> Check {
         db,
         "delete tag",
         &[
-            "en s s Sigma 3",
-            "en t b B 3",
-            "vi s s Sigma 3",
-            "vi t b B 3",
+            "en s s Sigma 1",
+            "en t b B 1",
+            "vi s s Sigma 2",
+            "vi t b B 2",
         ],
     )
     .await?;
     ok("delete series", db.delete_series(x.series_s).await)?;
-    agree(db, "delete series", &["en t b B 3", "vi t b B 3"]).await?;
+    agree(db, "delete series", &["en t b B 1", "vi t b B 2"]).await?;
     // A new tag of the same slug starts from nothing.
     ok("tag a again", db.ensure_tag("a", "A").await)?;
-    agree(db, "recreated tag", &["en t b B 3", "vi t b B 3"]).await
+    agree(db, "recreated tag", &["en t b B 1", "vi t b B 2"]).await
 }
 
 /// The footer flags are exact: a tag or series on one old post behind many newer posts

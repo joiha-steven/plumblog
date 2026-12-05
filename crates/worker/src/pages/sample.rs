@@ -239,16 +239,21 @@ impl ReaderSource for SampleSource {
 
     async fn posts(&self, filter: Filter<'_>, offset: usize, limit: usize) -> Result<Slice> {
         let matching: Vec<&StoredPost> = match filter {
-            Filter::Home(l) => self.posts.iter().filter(|p| p.lang == l).collect(),
+            Filter::Home(l) | Filter::NativeHome(l) => {
+                self.posts.iter().filter(|p| p.lang == l).collect()
+            }
             // Lists other than home are by date only; pinning is a home page feature.
-            Filter::Tag(t, l) => self
+            Filter::Tag(t, l) | Filter::NativeTag(t, l) => self
                 .by_date()
                 .into_iter()
                 .filter(|p| p.lang == l && p.tags.iter().any(|x| x.slug == t.slug))
                 .collect(),
             // The samples have no series.
-            Filter::Series(..) | Filter::Author(..) => Vec::new(),
-            Filter::Year(y) | Filter::YearReps(y, _) => self
+            Filter::Series(..)
+            | Filter::Author(..)
+            | Filter::NativeSeries(..)
+            | Filter::NativeAuthor(..) => Vec::new(),
+            Filter::YearReps(y, _) | Filter::NativeYear(y, _) => self
                 .by_date()
                 .into_iter()
                 .filter(|p| year_of(p.published_at) == y)
@@ -453,6 +458,10 @@ impl ReaderSource for SampleSource {
             out.push(YearCount { year: y, count });
         }
         Ok(out)
+    }
+
+    async fn year_counts_native(&self, _lang: &str) -> Result<Vec<YearCount>> {
+        self.year_counts(None).await
     }
 
     async fn index_presence(&self, langs: &[String]) -> Result<Vec<IndexPresence>> {

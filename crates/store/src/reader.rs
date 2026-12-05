@@ -63,6 +63,16 @@ pub enum ReaderFilter<'a> {
     /// does for the whole site: the archive of a site in one language. The total is the count
     /// of those.
     YearReps(i32, &'a str),
+    /// The strict listings of `multilang` = `by_lang` (decision 2026-12-05-by-lang-strict):
+    /// only posts written in the language, no fallback rows, each at its own URL. Same order
+    /// as the grouped filter of the same name; `total` and `in_lang` are both the count of
+    /// posts written in the language, and 0 makes a tag, series or author page a 404.
+    NativeHome(&'a str),
+    NativeTag(TagId, &'a str),
+    NativeSeries(SeriesId, &'a str),
+    NativeAuthor(UserId, &'a str),
+    /// Calendar year in UTC, posts written in the language: the `by_lang` archive.
+    NativeYear(i32, &'a str),
 }
 
 /// The most tags of a post that [`ReaderStore::reader_related`] looks at (the post's first
@@ -192,7 +202,9 @@ pub struct ReaderYearCount {
     pub count: u64,
 }
 
-/// Which index pages have content for one language (`archive` is not per language).
+/// Which index pages have content for one language. `archive`: the language has a listed post
+/// of its own (`by_lang` has one archive per language; `reader_settings` while `multilang` is off
+/// answers for the site's single archive: any listed post).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderIndexPresence {
     pub lang: String,
@@ -379,6 +391,18 @@ pub trait ReaderStore {
     /// As [`ReaderStore::reader_year_counts`], counting only the representatives for `main`.
     /// 1 query.
     async fn reader_year_counts_reps(&self, main: &str) -> Result<Vec<ReaderYearCount>>;
+    /// As [`ReaderStore::reader_year_counts`] for the posts written in `lang`: the `by_lang`
+    /// archive of one language. 1 query.
+    async fn reader_year_counts_native(&self, lang: &str) -> Result<Vec<ReaderYearCount>>;
+    /// The years of [`ReaderStore::reader_year_counts_native`], newest first.
+    async fn reader_years_native(&self, lang: &str) -> Result<Vec<i32>> {
+        Ok(self
+            .reader_year_counts_native(lang)
+            .await?
+            .into_iter()
+            .map(|y| y.year)
+            .collect())
+    }
     /// For each of `langs` (in the order given): whether it has a published post with a tag,
     /// one in a series (exact, however old the post), and whether the site has any published
     /// post at all. 1 query; none for an empty list.

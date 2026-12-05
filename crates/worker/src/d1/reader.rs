@@ -80,10 +80,18 @@ fn listing(filter: ReaderFilter<'_>) -> Result<Option<(String, Vec<JsValue>)>> {
             let (from, to) = year_bounds(y).ok_or_else(|| storage("reader_posts", "year"))?;
             vec![int(from)?, int(to)?, text(l), text(l)]
         }
+        ReaderFilter::NativeYear(y, l) => {
+            let (from, to) = year_bounds(y).ok_or_else(|| storage("reader_posts", "year"))?;
+            vec![text(l), int(from)?, int(to)?]
+        }
         ReaderFilter::Home(_)
         | ReaderFilter::Tag(..)
         | ReaderFilter::Series(..)
-        | ReaderFilter::Author(..) => return Err(storage("reader_posts", "grouped filter")),
+        | ReaderFilter::Author(..)
+        | ReaderFilter::NativeHome(_)
+        | ReaderFilter::NativeTag(..)
+        | ReaderFilter::NativeSeries(..)
+        | ReaderFilter::NativeAuthor(..) => return Err(storage("reader_posts", "grouped filter")),
     };
     Ok(Some((from, params)))
 }
@@ -91,15 +99,30 @@ fn listing(filter: ReaderFilter<'_>) -> Result<Option<(String, Vec<JsValue>)>> {
 /// The language and key (0 for a home) of a listing that shows each group once.
 fn grouped_key(filter: ReaderFilter<'_>) -> Option<(&str, i64)> {
     match filter {
-        ReaderFilter::Home(l) => Some((l, 0)),
+        ReaderFilter::Home(l) | ReaderFilter::NativeHome(l) => Some((l, 0)),
         ReaderFilter::Tag(TagId(k), l)
         | ReaderFilter::Series(SeriesId(k), l)
-        | ReaderFilter::Author(UserId(k), l) => Some((l, k)),
+        | ReaderFilter::Author(UserId(k), l)
+        | ReaderFilter::NativeTag(TagId(k), l)
+        | ReaderFilter::NativeSeries(SeriesId(k), l)
+        | ReaderFilter::NativeAuthor(UserId(k), l) => Some((l, k)),
         ReaderFilter::Lang(_)
         | ReaderFilter::Year(_)
+        | ReaderFilter::NativeYear(..)
         | ReaderFilter::Reps(_)
         | ReaderFilter::YearReps(..) => None,
     }
+}
+
+/// The `by_lang` filters: counted by the counter row's `native` column.
+fn is_native(filter: ReaderFilter<'_>) -> bool {
+    matches!(
+        filter,
+        ReaderFilter::NativeHome(_)
+            | ReaderFilter::NativeTag(..)
+            | ReaderFilter::NativeSeries(..)
+            | ReaderFilter::NativeAuthor(..)
+    )
 }
 
 impl ReaderStore for D1Store {
@@ -127,11 +150,15 @@ impl ReaderStore for D1Store {
         } else if let (Some(g), Some((lang, key))) = (sql::grouped(filter), grouped_key(filter)) {
             let count = self.stmt(
                 "reader_count",
-                sql::GROUPED_COUNT,
+                if is_native(filter) {
+                    sql::NATIVE_COUNT
+                } else {
+                    sql::GROUPED_COUNT
+                },
                 &[text(g.kind), text(lang), bound(key)],
             )?;
             // A home's range is the language alone.
-            let params = if matches!(filter, ReaderFilter::Home(_)) {
+            let params = if matches!(filter, ReaderFilter::Home(_) | ReaderFilter::NativeHome(_)) {
                 vec![text(lang)]
             } else {
                 vec![text(lang), bound(key)]
@@ -551,6 +578,17 @@ impl ReaderStore for D1Store {
             .await
     }
 
+    // 1 query: the posts written in `lang`, grouped by year (a range of posts_listing).
+    async fn reader_year_counts_native(&self, lang: &str) -> Result<Vec<ReaderYearCount>> {
+        self.year_counts_in(
+            "reader_year_counts_native",
+            &sql::year_counts_native(),
+            vec![text(lang)],
+            Vec::new(),
+        )
+        .await
+    }
+
     // 1 query: as reader_years_reps, grouped by year.
     async fn reader_year_counts_reps(&self, main: &str) -> Result<Vec<ReaderYearCount>> {
         self.year_counts(
@@ -697,12 +735,26 @@ impl D1Store {
         query: &str,
         main: Option<&str>,
     ) -> Result<Vec<ReaderYearCount>> {
+        let mut tail = Vec::new();
+        if let Some(m) = main {
+            tail.extend([text(m), text(m)]);
+        }
+        self.year_counts_in(name, query, Vec::new(), tail).await
+    }
+
+    /// Runs a year count over every year; `lead` binds before the range, `tail` after it.
+    async fn year_counts_in(
+        &self,
+        name: &'static str,
+        query: &str,
+        lead: Vec<JsValue>,
+        tail: Vec<JsValue>,
+    ) -> Result<Vec<ReaderYearCount>> {
         let (from, _) = year_bounds(1).ok_or_else(|| storage(name, "year 1"))?;
         let (_, to) = year_bounds(9999).ok_or_else(|| storage(name, "year 9999"))?;
-        let mut params = vec![int(from)?, int(to)?];
-        if let Some(m) = main {
-            params.extend([text(m), text(m)]);
-        }
+        let mut params = lead;
+        params.extend([int(from)?, int(to)?]);
+        params.extend(tail);
         let s = self.stmt(name, query, &params)?;
         self.rows(s)
             .await?
