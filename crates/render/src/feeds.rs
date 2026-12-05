@@ -20,6 +20,8 @@ pub struct FeedMeta<'a> {
     /// Unix time the site last changed: the feed date when there are no posts yet. `None`
     /// when the site has no time of its own: the feed then states no date (never 1970).
     pub updated: Option<i64>,
+    /// Anonymity mode: every date is cut to the start of its UTC day ([`day_only`]).
+    pub day_only: bool,
 }
 
 /// One `<url>` of the sitemap. `alternates` lists every language version, this one included
@@ -59,7 +61,7 @@ pub fn atom(m: &FeedMeta<'_>, posts: &[&Post]) -> String {
     let _ = writeln!(o, "<id>{}</id>", x(&abs(m.origin, m.atom_path)));
     // Atom asks for it; a site with no post and no settings has no real time to give.
     if let Some(t) = newest(m, posts) {
-        let _ = writeln!(o, "<updated>{}</updated>", rfc3339(t));
+        let _ = writeln!(o, "<updated>{}</updated>", rfc3339(m.stamp(t)));
     }
     // Atom requires an author on the feed or on every entry.
     let _ = writeln!(
@@ -78,8 +80,12 @@ pub fn atom(m: &FeedMeta<'_>, posts: &[&Post]) -> String {
             x(&url)
         );
         let _ = writeln!(o, "<id>{}</id>", x(&url));
-        let _ = writeln!(o, "<published>{}</published>", rfc3339(p.published_at));
-        let _ = writeln!(o, "<updated>{}</updated>", rfc3339(p.published_at));
+        let _ = writeln!(
+            o,
+            "<published>{}</published>",
+            rfc3339(m.stamp(p.published_at))
+        );
+        let _ = writeln!(o, "<updated>{}</updated>", rfc3339(m.stamp(p.published_at)));
         let summary = excerpt(p);
         if !summary.is_empty() {
             let _ = writeln!(o, "<summary type=\"text\">{}</summary>", x(summary));
@@ -115,7 +121,7 @@ pub fn rss(m: &FeedMeta<'_>, posts: &[&Post]) -> String {
     let _ = writeln!(o, "<description>{}</description>", x(description));
     let _ = writeln!(o, "<language>{}</language>", x(m.lang));
     if let Some(t) = newest(m, posts) {
-        let _ = writeln!(o, "<lastBuildDate>{}</lastBuildDate>", rfc822(t));
+        let _ = writeln!(o, "<lastBuildDate>{}</lastBuildDate>", rfc822(m.stamp(t)));
     }
     let _ = writeln!(
         o,
@@ -129,7 +135,7 @@ pub fn rss(m: &FeedMeta<'_>, posts: &[&Post]) -> String {
         let _ = writeln!(o, "<title>{}</title>", x(&p.title));
         let _ = writeln!(o, "<link>{}</link>", x(&url));
         let _ = writeln!(o, "<guid isPermaLink=\"true\">{}</guid>", x(&url));
-        let _ = writeln!(o, "<pubDate>{}</pubDate>", rfc822(p.published_at));
+        let _ = writeln!(o, "<pubDate>{}</pubDate>", rfc822(m.stamp(p.published_at)));
         let _ = writeln!(o, "<description>{}</description>", x(excerpt(p)));
         let _ = writeln!(
             o,
@@ -165,7 +171,10 @@ pub fn json_feed(m: &FeedMeta<'_>, posts: &[&Post]) -> String {
                     "image",
                     p.cover.as_ref().map(|c| J::s(abs(m.origin, &c.src))),
                 ),
-                ("date_published", Some(J::s(rfc3339(p.published_at)))),
+                (
+                    "date_published",
+                    Some(J::s(rfc3339(m.stamp(p.published_at)))),
+                ),
                 ("language", Some(J::s(p.lang.clone()))),
                 (
                     "tags",
@@ -348,6 +357,25 @@ fn xml_char(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{FFFD}' | '\u{10000}'..)
 }
 
+/// `unix` cut to the start of its UTC day when `day_only` (anonymity mode: a public date
+/// says which day, never at what time the owner was at work), else unchanged.
+#[must_use]
+pub const fn day_only(unix: i64, day_only: bool) -> i64 {
+    if day_only {
+        unix - unix.rem_euclid(86_400)
+    } else {
+        unix
+    }
+}
+
+impl FeedMeta<'_> {
+    /// A post or feed date as this feed states it ([`day_only`]).
+    #[must_use]
+    pub const fn stamp(&self, unix: i64) -> i64 {
+        day_only(unix, self.day_only)
+    }
+}
+
 /// `2026-10-02T12:00:00Z` (Atom, JSON Feed, sitemap, JSON-LD).
 #[must_use]
 pub fn rfc3339(unix: i64) -> String {
@@ -383,7 +411,7 @@ pub fn rfc822(unix: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{FeedMeta, absolutize, atom, rfc822, rfc3339, rss, x};
+    use super::{FeedMeta, absolutize, atom, day_only, rfc822, rfc3339, rss, x};
 
     #[test]
     fn an_empty_feed_is_dated_by_the_site_not_1970() {
@@ -398,6 +426,7 @@ mod tests {
             json_path: "/feed.json",
             author: None,
             updated: Some(1_790_942_400),
+            day_only: false,
         };
         let a = atom(&m, &[]);
         assert!(a.contains("<updated>2026-10-02T12:00:00Z</updated>"), "{a}");
@@ -407,6 +436,38 @@ mod tests {
             "{r}"
         );
         assert!(!a.contains("1970") && !r.contains("1970"));
+    }
+
+    /// Anonymity mode: every feed date is the start of its UTC day.
+    #[test]
+    fn day_only_cuts_to_the_utc_day() {
+        let m = FeedMeta {
+            title: "T",
+            description: "",
+            lang: "en",
+            origin: "https://b.test",
+            home_path: "/",
+            atom_path: "/feed.xml",
+            rss_path: "/rss.xml",
+            json_path: "/feed.json",
+            author: None,
+            updated: Some(1_790_942_400 + 3_661),
+            day_only: true,
+        };
+        let a = atom(&m, &[]);
+        assert!(a.contains("<updated>2026-10-02T00:00:00Z</updated>"), "{a}");
+        let r = rss(&m, &[]);
+        assert!(
+            r.contains("<lastBuildDate>Fri, 02 Oct 2026 00:00:00 +0000</lastBuildDate>"),
+            "{r}"
+        );
+        assert_eq!(
+            day_only(1_790_942_400 + 3_661, false),
+            1_790_942_400 + 3_661
+        );
+        assert_eq!(day_only(1_790_942_400 + 43_199, true), 1_790_899_200);
+        // Before 1970 the cut still goes down to the day's start.
+        assert_eq!(day_only(-1, true), -86_400);
     }
 
     #[test]

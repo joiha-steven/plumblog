@@ -9,12 +9,13 @@
 
 use plumblog_auth::{Crypto, base64url};
 use plumblog_model::api::{
-    DEFAULT_LIMIT, DEFAULT_UPLOAD_DAILY_BYTES, INT_SETTINGS, MAX_LIMIT, MAX_MEDIA_BODY,
-    MEDIA_MIMES, UPLOAD_DAILY_BYTES_SETTING,
+    ANONYMITY_SETTING, DEFAULT_LIMIT, DEFAULT_UPLOAD_DAILY_BYTES, INT_SETTINGS, MAX_LIMIT,
+    MAX_MEDIA_BODY, MEDIA_MIMES, UPLOAD_DAILY_BYTES_SETTING,
 };
+use plumblog_model::image_strip::Mode;
 use plumblog_model::sizes::{self, Stored};
 use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result, image};
-use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia, SettingsStore};
+use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia, SettingsStore, anonymity};
 use worker::js_sys::Reflect;
 use worker::wasm_bindgen::JsValue;
 use worker::{Bucket, HttpMetadata};
@@ -643,7 +644,15 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
     if VARIANT_TYPES.iter().any(|(t, _)| *t == want) && image::sniff(&body) != Some(want) {
         return Err(invalid("mime", "the bytes are not this type"));
     }
-    let (body, sha, _) = clean(ctx, input.str("mime").unwrap_or_default(), body, Some(sha)).await?;
+    let mode = strip_mode(ctx).await?;
+    let (body, sha, _) = clean(
+        ctx,
+        mode,
+        input.str("mime").unwrap_or_default(),
+        body,
+        Some(sha),
+    )
+    .await?;
     let sha = sha.ok_or_else(|| invalid("sha256", "64 lowercase hex characters"))?;
     let NewVariant {
         mime,
@@ -766,13 +775,17 @@ async fn answer(ctx: &Ctx, m: &Media, status: u16) -> Result<Reply> {
 /// a variant key never carry a hash their object does not have, and a retry of the same photo
 /// is found by it. An image that cannot be proven free of location is refused, and the log
 /// says why (format and reason, never content).
+///
+/// While anonymity mode is on, every metadata block goes, not only location
+/// ([`strip_mode`]).
 async fn clean(
     ctx: &Ctx,
+    mode: Mode,
     mime: &str,
     body: Vec<u8>,
     sha256: Option<(String, Vec<u8>)>,
 ) -> Result<(Vec<u8>, Option<(String, Vec<u8>)>, bool)> {
-    let stripped = match plumblog_model::image_strip::strip(mime, &body) {
+    let stripped = match plumblog_model::image_strip::strip_with(mime, &body, mode) {
         Ok(s) => s,
         Err(plumblog_model::image_strip::Unreadable(why)) => {
             worker::console_warn!(
@@ -793,6 +806,36 @@ async fn clean(
     }
     let sum = ctx.crypto.sha256(&cleaned).await?;
     Ok((cleaned, Some((base64url::hex(&sum), sum.to_vec())), true))
+}
+
+/// What an upload loses: location, or with anonymity mode on every metadata block
+/// (docs/decisions/2026-12-05-anonymity-mode.md). One settings read per upload.
+pub(crate) async fn strip_mode(ctx: &Ctx) -> Result<Mode> {
+    let on = ctx.store.get_setting(ANONYMITY_SETTING).await?;
+    Ok(if anonymity::is_on(on.as_deref()) {
+        Mode::All
+    } else {
+        Mode::Location
+    })
+}
+
+/// The file name an upload is stored under: as sent, or with anonymity mode on random, so
+/// neither the R2 key nor the public URL keeps the name the file had on the owner's device.
+fn stored_name(ctx: &Ctx, mode: Mode, name: String, mime: &str) -> Result<String> {
+    if mode == Mode::Location {
+        return Ok(name);
+    }
+    let mut r = [0u8; 8];
+    ctx.crypto.random_bytes(&mut r)?;
+    let ext = match mime {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/avif" => "avif",
+        "image/gif" => "gif",
+        _ => "img",
+    };
+    Ok(format!("{}.{ext}", base64url::hex(&r)))
 }
 
 /// `POST /api/v1/media`: the body is the original image; `mime` must be what its magic bytes
@@ -831,7 +874,9 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     {
         return existing(ctx, &m).await;
     }
-    let (body, sha256, scrubbed) = clean(ctx, mime, body, sha256).await?;
+    let mode = strip_mode(ctx).await?;
+    let (body, sha256, scrubbed) = clean(ctx, mode, mime, body, sha256).await?;
+    let name = stored_name(ctx, mode, name, mime)?;
     // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
     if scrubbed
         && let Some((hex, _)) = &sha256

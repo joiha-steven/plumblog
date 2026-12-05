@@ -11,6 +11,7 @@
 //! - Page sizes (`limit`) are capped at [`MAX_PAGE`], one more for post, media and log lists (the
 //!   probe row, see [`probe_len`]); a limit of 0 returns nothing.
 
+pub mod anonymity;
 mod auth;
 mod comments;
 #[cfg(any(test, feature = "contract"))]
@@ -87,7 +88,8 @@ pub const MAX_PAGE: u32 = 100;
 
 /// Everything the Worker needs from storage, as one bound.
 pub trait Store:
-    SiteStore
+    anonymity::AnonymityStore
+    + SiteStore
     + UserStore
     + SessionStore
     + PasskeyStore
@@ -111,7 +113,8 @@ pub trait Store:
 }
 
 impl<T> Store for T where
-    T: SiteStore
+    T: anonymity::AnonymityStore
+        + SiteStore
         + UserStore
         + SessionStore
         + PasskeyStore

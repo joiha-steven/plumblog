@@ -27,6 +27,13 @@ impl SettingsStore for MemoryStore {
 
     async fn put_setting(&self, key: &str, value_json: &str, now: i64) -> Result<()> {
         self.write(|s| {
+            // Migration 0027's trigger: no time zone while anonymity mode is on.
+            if key == crate::anonymity::ZONE_SETTING && s.anonymous() {
+                return Err(plumblog_model::Error::new(
+                    plumblog_model::ErrorCode::AnonymityOn,
+                    "site_timezone: anonymity mode is on",
+                ));
+            }
             s.settings
                 .insert(key.to_owned(), (value_json.to_owned(), now));
             s.bump();

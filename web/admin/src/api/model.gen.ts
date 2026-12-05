@@ -56,6 +56,7 @@ export const ERROR_CODES = [
   "settings.languages_over_d1",
   "settings.languages_over_save",
   "settings.multilang_invalid",
+  "settings.anonymity_on",
   "settings.multilang_slug_clash",
   "post.multilang_off",
 ] as const;

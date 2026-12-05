@@ -8,12 +8,12 @@ use plumblog_auth::base64url;
 use plumblog_model::site_image::site_image_ok;
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
 use plumblog_render::PluginMeta;
-use plumblog_store::comment;
 use plumblog_store::{
     LAST_BACKUP_KEY, ORIGIN_KEY, OptionOwner, PluginState, RedirectStore, SITE_ID_KEY,
     SettingsStore, default_lang, is_internal_setting, normalize_from, other_spelling,
     public_settings,
 };
+use plumblog_store::{anonymity, comment};
 use plumblog_syslog::EventKind;
 
 use super::{Input, Principal, changed, stored_json};
@@ -250,7 +250,14 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     writable_key(key)?;
     session_only(p, key)?;
     let mut value = input.json("value").unwrap_or_default();
+    // Anything but a JSON bool would read as off (`anonymity::is_on`): refuse it, so a typo
+    // never leaves the owner believing the mode is on.
+    if key == api::ANONYMITY_SETTING && value != "true" && value != "false" {
+        return Err(invalid("value", "true or false"));
+    }
     if key == plumblog_model::zone::SETTING {
+        // While anonymity mode is on the write itself is refused (migration 0027's trigger):
+        // the site runs on UTC, as a stored zone says where the owner lives.
         // An alias is stored as its canonical name, so the table is the only list there is.
         // A value never reaches the system log (it records the key), nor a webhook.
         let zone = json_string(&value)
@@ -299,8 +306,33 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     }
     // Last check before the write: a language change that does not fit today writes nothing.
     super::lang_budget::check(ctx, p, key, Some(&value)).await?;
-    ctx.store.put_setting(key, &value, ctx.now).await?;
+    ctx.store
+        .put_setting(key, &value, ctx.now)
+        .await
+        .map_err(|e| {
+            if e.code == ErrorCode::AnonymityOn {
+                Error::new(
+                    ErrorCode::AnonymityOn,
+                    "site_timezone: anonymity mode is on, so the site runs on UTC; turn the mode off first",
+                )
+                .at("value")
+            } else {
+                e
+            }
+        })?;
     changed(ctx, p, "setting.put", key).await;
+    if key == api::ANONYMITY_SETTING && value == "true" {
+        // Turning on clears what was stored while off. The switch is already saved; a failed
+        // sweep is reported (the daily run repeats it), never undone.
+        let now_ms = u64::try_from(ctx.now).unwrap_or(0);
+        anonymity::sweep(&ctx.store, now_ms).await.map_err(|e| {
+            worker::console_error!(
+                "[{}] anonymity sweep after switching on failed: {e}",
+                ctx.request_id.as_str()
+            );
+            e
+        })?;
+    }
     Ok(Reply::empty())
 }
 

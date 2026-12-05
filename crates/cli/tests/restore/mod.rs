@@ -956,22 +956,30 @@ fn credentials_revoked_after_the_backup_stay_revoked() {
 
 #[test]
 fn an_old_backup_gets_its_credentials_reset_after_the_migrations() {
-    let mut old = migrations::bundled();
-    let last = old.pop().unwrap();
-    let (fake, dir, bundle) = set_up(&old);
+    // The backup predates 0026 and every later migration, so the restore runs 0026 (which
+    // forgets the old limiter rows) whatever came after it.
+    let all = migrations::bundled();
+    let cut = all
+        .iter()
+        .position(|m| m.name.starts_with("0026_"))
+        .unwrap();
+    let (old, newer) = all.split_at(cut);
+    let (fake, dir, bundle) = set_up(old);
     add_credentials(&fake);
     save_backup(&fake, &dir);
-    write_migrations(&bundle, &migrations::bundled());
-    fake.exec(DB, &last.sql);
-    fake.exec(
-        DB,
-        &format!("INSERT INTO d1_migrations (name) VALUES ('{}')", last.name),
-    );
+    write_migrations(&bundle, &all);
+    for m in newer {
+        fake.exec(DB, &m.sql);
+        fake.exec(
+            DB,
+            &format!("INSERT INTO d1_migrations (name) VALUES ('{}')", m.name),
+        );
+    }
     let r = restore_with(&fake, &dir, &opts(&bundle, true));
     ok(&r);
     assert_credentials_reset(&fake, 0);
     let out = &r.out;
-    let migrated = out.find(&last.name).expect("migration line");
+    let migrated = out.find(&newer[0].name).expect("migration line");
     let reset = out.find("sign in again").expect("reset line");
     assert!(migrated < reset, "{out}");
 }
