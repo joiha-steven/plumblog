@@ -362,10 +362,13 @@ impl D1Store {
              AND tag_id NOT IN (SELECT value FROM json_each(?))",
             &[bound(id.0), text(&tag_list(p))],
         )?);
+        // Only the images the save drops, like the tags: an autosave that keeps the post's
+        // images would otherwise delete and write every link again (2 rows each).
         stmts.push(self.stmt(
             "save_post_unmedia",
-            "DELETE FROM post_media WHERE post_id = ?",
-            &[bound(id.0)],
+            "DELETE FROM post_media WHERE post_id = ? \
+             AND media_id NOT IN (SELECT value FROM json_each(?))",
+            &[bound(id.0), text(&media_list(p))],
         )?);
         stmts.push(self.stmt(
             "save_post_unindex",
@@ -415,14 +418,14 @@ impl D1Store {
         }
         if !p.media_ids.is_empty() {
             // Same shape as the tags; an unknown id fails the media FK (InvalidInput).
-            let list: Vec<String> = p.media_ids.iter().map(|m| m.0.to_string()).collect();
             let mut params = id_params.to_vec();
-            params.push(text(&format!("[{}]", list.join(","))));
+            params.push(text(&media_list(p)));
             stmts.push(self.stmt(
                 "save_post_media",
                 &format!(
                     "INSERT INTO post_media (post_id, media_id) \
-                     SELECT DISTINCT {id_sql}, value FROM json_each(?)"
+                     SELECT DISTINCT {id_sql}, value FROM json_each(?) WHERE true \
+                     ON CONFLICT (post_id, media_id) DO NOTHING"
                 ),
                 &params,
             )?);
@@ -504,5 +507,11 @@ pub(super) fn prune_revisions_sql(id_sql: &str) -> String {
 /// post with many tags stays under D1's parameter limit.
 fn tag_list(p: &SavePost) -> String {
     let list: Vec<String> = p.tag_ids.iter().map(|t| t.0.to_string()).collect();
+    format!("[{}]", list.join(","))
+}
+
+/// The post's media ids as a JSON array, like [`tag_list`].
+fn media_list(p: &SavePost) -> String {
+    let list: Vec<String> = p.media_ids.iter().map(|m| m.0.to_string()).collect();
     format!("[{}]", list.join(","))
 }

@@ -143,7 +143,7 @@ export function reauthForm(o: FormOptions): HTMLFormElement {
       },
     },
     ...o.lead,
-    h("div", { class: "reauth" }, label, h("div", { class: "reauth-seg" }, h("div", { class: "seg", role: "group", "aria-labelledby": `${o.id}-who` }, ...choices)), pw.el, note),
+    h("div", { class: "reauth" }, label, h("div", { class: "reauth-seg" }, h("div", { class: "seg stack", role: "group", "aria-labelledby": `${o.id}-who` }, ...choices)), pw.el, note),
     alert,
     h("div", { class: "btn-row end" }, cancel, submit),
   );
