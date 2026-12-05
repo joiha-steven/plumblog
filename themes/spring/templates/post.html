@@ -1,4 +1,11 @@
 {% extends "base.html" %}
+{#- The cover hangs 4rem past each side of the column from 60rem, or from column + 12rem when the
+    owner widened it (style.css, styles/width.css): from there it is the column + 8rem wide. In rem
+    like the CSS, so a larger default font size still asks for the right image; the column itself
+    is the `width` option in px. One macro for the preload and the img. #}
+{%- macro cover_sizes_for(w, sizes) -%}
+(min-width: {{ "60rem" if w + 192 <= 960 else "calc(" ~ w ~ "px + 12rem)" }}) calc({{ w }}px + 8rem), {{ sizes }}
+{%- endmacro %}
 {% block title %}{{ t("post.page_title", title=post.title, site=site.title) }}{% endblock %}
 {%- block head %}
 {%- if post.lang != page.lang and site.mark_languages %}
@@ -17,10 +24,7 @@
 {%- endblock %}
 {%- block preload %}
 {%- if post.cover %}
-{#- The cover hangs 4rem past each side of the column from 60rem, or from column + 12rem when the
-    owner widened it (style.css, styles/width.css): from there it is the column + 8rem wide. #}
-{%- set w = theme.options.width %}
-{%- set cover_sizes = "(min-width: " ~ (w + 192 if w + 192 > 960 else 960) ~ "px) " ~ (w + 128) ~ "px, " ~ theme.image_sizes %}
+{%- set cover_sizes = cover_sizes_for(theme.options.width, theme.image_sizes) %}
 {#- The cover is the largest thing on screen; fetch it before the fonts, not after layout. #}
 {%- if post.cover.sources %}
 <link rel="preload" as="image" type="{{ post.cover.sources[0].mime }}" imagesrcset="{{ post.cover.sources[0].srcset }}" imagesizes="{{ cover_sizes }}" fetchpriority="high">
@@ -37,8 +41,7 @@
   {%- if post.lang != page.lang and site.mark_languages %}
   <p class="untranslated" role="note" lang="{{ page.lang }}">{{ t("switcher.not_translated", language=page.language_name) }}</p>
   {%- endif %}
-  {%- set w = theme.options.width %}
-  {%- set cover_sizes = "(min-width: " ~ (w + 192 if w + 192 > 960 else 960) ~ "px) " ~ (w + 128) ~ "px, " ~ theme.image_sizes %}
+  {%- set cover_sizes = cover_sizes_for(theme.options.width, theme.image_sizes) %}
   <header class="post-head">
     <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>
     {%- if post.author %}<span class="byline"{{ ui | safe }}>{{ t("post.by") }} {% if post.author.url %}<a href="{{ post.author.url }}" rel="author" dir="auto">{{ post.author.name }}</a>{% else %}<span dir="auto">{{ post.author.name }}</span>{% endif %}</span>{% endif %}</p>

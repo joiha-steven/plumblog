@@ -419,9 +419,9 @@ fn width_sets_the_images_sizes_and_the_default_keeps_the_themes() {
     let theme_sizes = "(min-width: 42rem) 38rem, calc(100vw - 2rem)";
     let wide = "(min-width: calc(900px + 4rem)) 900px, calc(100vw - 2rem)";
     // The cover hangs 4rem past each side of the column from 60rem (or column + 12rem), so it
-    // asks for the column + 8rem there: 736px is 46rem at the default 608px column.
-    let theme_cover = format!("(min-width: 960px) 736px, {theme_sizes}");
-    let wide_cover = format!("(min-width: 1092px) 1028px, {wide}");
+    // asks for the column + 8rem there (736px at the default 608px column and 16px text).
+    let theme_cover = format!("(min-width: 60rem) calc(608px + 8rem), {theme_sizes}");
+    let wide_cover = format!("(min-width: calc(900px + 12rem)) calc(900px + 8rem), {wide}");
     for (value, sizes, cover_sizes) in [
         (Some(900), wide, wide_cover.as_str()),
         (Some(608), theme_sizes, theme_cover.as_str()),
