@@ -11,7 +11,7 @@ plumblog runs your whole blog on Cloudflare, in your own account. There's no oth
 - **$0 to run.** It fits Cloudflare's free plan, and one command, `blog setup`, creates every piece.
 - **Fast by default.** Lighthouse gives the demo 100 on desktop and 98 to 100 on mobile, with no layout shift.
 - **Let an AI run it.** It can deploy, write, publish, and build themes and plugins, over MCP, the `blog` command or the API.
-- **Stay anonymous.** An anonymity mode is coming in 0.1.x. GPS data is already stripped from every upload, and sign-in limits store keyed hashes, not IP addresses.
+- **Stay anonymous.** One switch in Settings turns on anonymity mode: no sign-in history, the log kept for 7 days, every date in UTC and shown as a day only, and uploaded images stripped of their metadata and renamed. Images uploaded before you switch it on keep their data until a cleanup command lands in 0.1.x. GPS data is always stripped, and sign-in limits store keyed hashes, not IP addresses.
 - **Keep your data.** It sits in your own account. `blog backup` copies it to your computer, posts export as Markdown, and the code is AGPL-3.0.
 
 **Live demo:** https://demo-plumblog.stevensdesk.com, a made-up workshop blog in English with some posts in Japanese, Vietnamese, Portuguese and Chinese. plumblog is still an alpha, so expect rough edges and keep backups.
@@ -57,8 +57,9 @@ To change plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECT
 - Posts in several languages, linked to each other for search engines
 - One theme, `spring`, light and dark, that you can copy and change
 - Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks, cookieless stats
+- Anonymity mode, one switch in Settings (owner only): no sign-in history, a 7-day log, UTC dates shown as a day, images stripped and renamed on upload
 - Backup and restore (database and images), export, and deploys that roll back by themselves if the new version fails
-- **Not yet:** ready-made downloads (until 0.1.0 is published you build from source, below), a second bundled theme, and a one-click installer (you need a terminal)
+- **Not yet:** ready-made downloads (until 0.1.0 is published you build from source, below), a second bundled theme, a cleanup of images uploaded before you switch anonymity mode on, and a one-click installer (you need a terminal)
 
 ## Install
 

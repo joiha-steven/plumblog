@@ -31,11 +31,15 @@ What is in it:
 - Privacy that is always on: location data (GPS) is removed from every uploaded image, and the
   sign-in limiter stores keyed hashes (HMAC) instead of IP addresses.
 - `blog update` downloads a signed release and checks it before it replaces anything.
+- Anonymity mode, one switch in Settings for the owner: no sign-in history is kept, the log keeps 7 days,
+  the site runs in UTC and shows dates as a day only, and uploaded images lose their metadata and get
+  a random name. Switching it on clears what the site already holds of these. Images uploaded before
+  you switch it on keep their data until a cleanup command lands in 0.1.x.
 
 Known missing or limited:
 
-- Anonymity mode (no time zone, nothing stored that points at the owner or the readers) is
-  still being built. It is planned for 0.1.x.
+- Cleaning up images uploaded before you switch anonymity mode on. They keep their metadata until
+  a cleanup command lands in 0.1.x.
 - Only one bundled theme. There is no import button: an AI follows `blog guide import` to move a
   WordPress, Ghost, Hugo, Jekyll or Zola blog.
 - Daily caps keep the free plan from running out (issue #197). One user's API tokens
