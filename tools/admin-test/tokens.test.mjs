@@ -1,5 +1,5 @@
 // The API tokens section of the account page (web/admin/src/auth/tokens.ts) in happy-dom with a
-// fake Api: list, create (body, secret shown once), scope limits, revoke, errors, offline.
+// fake Api: list, create (re-auth fields, body, secret shown once), scope limits, revoke, errors, offline.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -31,6 +31,9 @@ Object.defineProperty(globalThis, "navigator", {
   writable: true,
 });
 
+// The real stretch is 600k PBKDF2 rounds; a constant keeps these tests fast (stretch.ts has its own tests).
+Object.defineProperty(globalThis.crypto.subtle, "deriveBits", { value: async () => new Uint8Array(32).fill(7).buffer, configurable: true });
+
 document.documentElement.lang = "en";
 const en = {};
 {
@@ -40,6 +43,9 @@ const en = {};
     if (s) section = s[1];
     const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
     if (kv) en[`${section}.${kv[1]}`] = kv[2].replace(/\\"/g, '"');
+    // A plural: `key = { one = "...", other = "..." }`.
+    const pl = /^(\w+) = \{ (.+) \}$/.exec(line);
+    if (pl) for (const x of pl[2].matchAll(/(\w+) = "((?:[^"\\]|\\.)*)"/g)) en[`${section}.${pl[1]}.${x[1]}`] = x[2];
   }
 }
 
@@ -76,6 +82,7 @@ function setup({ role = "owner", tokens = [T(1, "CI", "writer"), T(2, "Old", "re
     calls.push({ method, path, body });
     const custom = routes[`${method} ${path}`];
     if (custom) return custom(body);
+    if (path === "/api/auth/params") return { ok: true, value: { site_id: "S", stretch_iterations: 600000, turnstile_site_key: null } };
     if (method === "GET") return { ok: true, value: { tokens: rows } };
     if (method === "POST") {
       const made = T(9, body.name, body.scope, { expires_at: body.expires_at ? Number(body.expires_at) : null });
@@ -94,7 +101,13 @@ const type = (input, v) => {
   input.value = v;
   input.dispatchEvent(new win.Event("input", { bubbles: true }));
 };
-const submit = (form) => form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+const submitBare = (form) => form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+/** Submits the form after confirming with a password, like a writer would. */
+const submit = (form) => {
+  const pw = $(form, "input[type=password]");
+  if (pw && !pw.value) type(pw, "hunter2");
+  submitBare(form);
+};
 const openForm = async (el) => {
   await settle();
   $(el, ".tok-add button").click();
@@ -149,7 +162,8 @@ test("create sends the trimmed name, the scope and the expiry as a decimal ms st
   await settle();
   const post = calls.find((c) => c.method === "POST");
   assert.equal(post.path, "/api/auth/tokens");
-  assert.deepEqual(Object.keys(post.body).sort(), ["expires_at", "name", "scope"]);
+  assert.deepEqual(Object.keys(post.body).sort(), ["current_password", "expires_at", "name", "scope"]);
+  assert.ok(post.body.current_password && post.body.current_password !== "hunter2", "the stretch goes out, never the password");
   assert.equal(post.body.name, "Agent");
   assert.equal(post.body.scope, "read");
   assert.match(post.body.expires_at, /^\d+$/);
@@ -163,6 +177,46 @@ test("never expires leaves expires_at out", async () => {
   submit(form);
   await settle();
   assert.equal("expires_at" in calls.find((c) => c.method === "POST").body, false);
+});
+
+test("create asks to confirm it's you: password or passkey, and no request without a password", async () => {
+  const { el, calls } = setup();
+  const form = await openForm(el);
+  assert.ok($(form, "input[type=password]"));
+  assert.deepEqual([...form.querySelectorAll(".reauth .seg button")].map((b) => b.textContent), [en["admin.account.confirm_password"], en["admin.account.confirm_passkey"]]);
+  type($(form, "input[type=text]"), "Agent");
+  submitBare(form);
+  await settle();
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0);
+  assert.equal($(form, "input[type=password]").getAttribute("aria-invalid"), "true");
+  assert.equal($(form, "[role=alert]").textContent, en["admin.account.err_password_empty"]);
+});
+
+test("create: a wrong password says so, marks the field and keeps the form and the name", async () => {
+  const { el } = setup({ routes: { "POST /api/auth/tokens": async () => ({ ok: false, error: { code: "auth.invalid_credentials", status: 401 } }) } });
+  const form = await openForm(el);
+  type($(form, "input[type=text]"), "Agent");
+  submit(form);
+  await settle();
+  assert.equal($(form, "[role=alert]").textContent, en["admin.account.err_wrong_password"]);
+  assert.equal($(form, "input[type=password]").getAttribute("aria-invalid"), "true");
+  assert.equal($(form, "input[type=text]").value, "Agent");
+  assert.equal($(el, "input[readonly]"), null);
+});
+
+test("create: reauth_required, locked and turnstile_required use the passkey forms' messages", async () => {
+  for (const [code, key] of [
+    ["auth.reauth_required", "admin.account.err_reauth"],
+    ["auth.locked", "admin.auth.err_locked"],
+    ["auth.turnstile_required", "admin.auth.err_locked"],
+  ]) {
+    const { el } = setup({ routes: { "POST /api/auth/tokens": async () => ({ ok: false, error: { code, status: 403 } }) } });
+    const form = await openForm(el);
+    type($(form, "input[type=text]"), "Agent");
+    submit(form);
+    await settle();
+    assert.equal($(form, "[role=alert]").textContent, en[key], code);
+  }
 });
 
 test("the secret shows once, copies, and is gone after a re-render; the token joins the list", async () => {
@@ -215,10 +269,10 @@ test("an empty or 65-character name is named inline and nothing is sent", async 
 test("a writer can pick read or writer, never owner; an owner can pick all three", async () => {
   const w = setup({ role: "writer" });
   const wf = await openForm(w.el);
-  assert.deepEqual([...wf.querySelectorAll(".seg button")].map((b) => b.textContent), ["Read", "Writer"]);
+  assert.deepEqual([...$(wf, ".field .seg").querySelectorAll("button")].map((b) => b.textContent), ["Read", "Writer"]);
   const o = setup({ role: "owner" });
   const of = await openForm(o.el);
-  assert.deepEqual([...of.querySelectorAll(".seg button")].map((b) => b.textContent), ["Read", "Writer", "Owner"]);
+  assert.deepEqual([...$(of, ".field .seg").querySelectorAll("button")].map((b) => b.textContent), ["Read", "Writer", "Owner"]);
 });
 
 test("create: the button is disabled while busy, and a refusal is said in plain words", async () => {
@@ -229,6 +283,7 @@ test("create: the button is disabled while busy, and a refusal is said in plain 
   const form = await openForm(el);
   type($(form, "input[type=text]"), "Agent");
   submit(form);
+  await settle();
   assert.equal($(form, "button[type=submit]").disabled, true);
   release();
   await settle();
@@ -397,4 +452,122 @@ test("lists started early at boot are read once, not fetched again", async () =>
   await settle();
   assert.equal(gets, 2, "the account page used the early answers");
   assert.equal(box.querySelectorAll(".tok").length, 1);
+});
+
+test("the tokens section says a password or login change revokes every token", async () => {
+  const { el } = setup();
+  await settle();
+  assert.ok(el.textContent.includes(en["admin.tokens.password_hint"]));
+});
+
+// --- Sessions: sign out the other sessions ---
+
+/** The account page over a fake Api; `others` answers `POST /api/auth/logout/others`. */
+async function account(others, role = "owner") {
+  const calls = [];
+  const call = async (method, path) => {
+    calls.push(`${method} ${path}`);
+    if (path === "/api/auth/passkey") return { ok: true, value: { passkeys: [] } };
+    if (path === "/api/auth/tokens") return { ok: true, value: { tokens: [] } };
+    if (path === "/api/auth/logout/others") return others();
+    return { ok: false, error: { code: "network", status: 0 } };
+  };
+  const box = document.createElement("div");
+  document.body.replaceChildren(box);
+  m.mountAccount(box, { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role }, { call });
+  await settle();
+  const btn = [...box.querySelectorAll("button")].find((b) => b.textContent === en["admin.account.sessions_signout"]);
+  return { box, btn, calls };
+}
+const confirmEl = () => document.querySelector(".confirm.inline");
+const confirmBtn = () => document.querySelector(".confirm.inline button.danger");
+const toastText = () => document.querySelector(".toast")?.textContent;
+
+test("sessions: the section sits between passkeys and tokens, and nothing is sent before the confirm", async () => {
+  const { box, btn, calls } = await account(async () => ({ ok: true, value: { ended: 2 } }));
+  const heads = [...box.querySelectorAll("h2")].map((h) => h.textContent);
+  assert.deepEqual(heads, [en["admin.account.you"], en["admin.account.passkeys"], en["admin.account.sessions"], en["admin.tokens.title"]]);
+  btn.click();
+  assert.ok(confirmBtn(), "a confirm opens");
+  assert.ok(confirmEl().textContent.includes(en["admin.account.sessions_title"]));
+  assert.ok(box.querySelector("section[aria-labelledby=acct-sessions]").contains(confirmEl()), "the confirm is inside the Sessions section, not a popover");
+  assert.equal(document.querySelector(".pop"), null);
+  assert.equal(btn.parentElement.hidden, true, "it replaces the button row");
+  assert.ok(!calls.includes("POST /api/auth/logout/others"));
+});
+
+test("sessions: Cancel and Escape write nothing, restore the button and give focus back", async () => {
+  for (const how of ["cancel", "escape"]) {
+    const { btn, calls } = await account(async () => ({ ok: true, value: { ended: 2 } }));
+    btn.click();
+    const cancel = [...confirmEl().querySelectorAll("button")].find((b) => b.textContent === en["admin.common.cancel"]);
+    assert.equal(document.activeElement, cancel, "focus moves into the confirm");
+    if (how === "cancel") cancel.click();
+    else confirmEl().dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    assert.equal(confirmEl(), null, how);
+    assert.equal(btn.parentElement.hidden, false, how);
+    assert.equal(document.activeElement, btn, `${how}: focus is back on the button`);
+    assert.ok(!calls.includes("POST /api/auth/logout/others"), how);
+  }
+});
+
+test("sessions: only an owner's confirm says it also forgets every known device", async () => {
+  for (const [role, says] of [["owner", true], ["writer", false]]) {
+    const { btn } = await account(async () => ({ ok: true, value: { ended: 0 } }), role);
+    btn.click();
+    assert.equal(confirmEl().textContent.includes(en["admin.account.sessions_owner_hint"]), says, role);
+  }
+});
+
+test("sessions: confirming posts, then a toast counts the sessions ended (plural-aware)", async () => {
+  for (const [ended, text] of [
+    [3, "Signed out 3 other sessions."],
+    [1, "Signed out 1 other session."],
+  ]) {
+    const { btn, calls } = await account(async () => ({ ok: true, value: { ended } }));
+    btn.click();
+    confirmBtn().click();
+    await settle();
+    assert.equal(calls.filter((c) => c === "POST /api/auth/logout/others").length, 1);
+    assert.equal(toastText(), text);
+    assert.equal(confirmEl(), null, "the confirm closes");
+    assert.equal(btn.parentElement.hidden, false);
+  }
+});
+
+test("sessions: none to end says so", async () => {
+  const { btn } = await account(async () => ({ ok: true, value: { ended: 0 } }));
+  btn.click();
+  confirmBtn().click();
+  await settle();
+  assert.equal(toastText(), en["admin.account.sessions_toast_none"]);
+});
+
+test("sessions: busy disables the buttons and a second click sends nothing more", async () => {
+  let release;
+  const { btn, calls } = await account(() => new Promise((r) => (release = () => r({ ok: true, value: { ended: 1 } }))));
+  btn.click();
+  const go = confirmBtn();
+  go.click();
+  assert.equal(go.disabled, true);
+  go.click();
+  release();
+  await settle();
+  assert.equal(calls.filter((c) => c === "POST /api/auth/logout/others").length, 1);
+  assert.equal(confirmEl(), null);
+});
+
+test("sessions: a network failure keeps the confirm open with a plain message, and can be retried", async () => {
+  let fail = true;
+  const { btn, calls } = await account(async () => (fail ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { ended: 2 } }));
+  btn.click();
+  confirmBtn().click();
+  await settle();
+  assert.equal(confirmEl().querySelector(".auth-alert").textContent, en["admin.auth.err_network"]);
+  assert.equal(confirmBtn().disabled, false);
+  fail = false;
+  confirmBtn().click();
+  await settle();
+  assert.equal(toastText(), "Signed out 2 other sessions.");
+  assert.equal(calls.filter((c) => c === "POST /api/auth/logout/others").length, 2);
 });
