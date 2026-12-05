@@ -51,7 +51,7 @@ const all = async (path) => {
   do {
     const r = await get(`${path}${path.includes("?") ? "&" : "?"}limit=100${cursor ? `&cursor=${cursor}` : ""}`);
     assert.equal(r.status, 200, JSON.stringify(r.json));
-    out.push(...(r.json.items ?? r.json.tags ?? r.json.series ?? r.json.media));
+    out.push(...(r.json.posts ?? r.json.tags ?? r.json.series ?? r.json.media ?? r.json.items));
     cursor = r.json.next_cursor ?? null;
   } while (cursor);
   return out;
@@ -104,16 +104,18 @@ test("import fills the site exactly, and running it again adds nothing", async (
   const multi = [...byGroup.values()].filter((l) => l.length > 1).map((l) => l.sort().join());
   assert.deepEqual(multi.sort(), Object.values(GROUPS).map((l) => l.join()).sort());
 
+  const second = run();
+  assert.equal(second.status, 0, second.stdout + second.stderr);
+  assert.match(second.stdout, /created: posts 0, tags 0, series 0, media 0/);
+
+  // Last: turn multilang off like the demo (the importer refuses to run once it is off while
+  // this build still has the off-mode language rule, which is the preflight working).
   const off = await fetch(`${w.url}/api/v1/settings/multilang`, {
     method: "PUT",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({ value: "off" }),
   });
   assert.equal(off.status, 204, await off.text());
-
-  const second = run();
-  assert.equal(second.status, 0, second.stdout + second.stderr);
-  assert.match(second.stdout, /created: posts 0, tags 0, series 0, media 0/);
 });
 
 test("a trashed seed post stops the import before any write, naming its slug", async () => {

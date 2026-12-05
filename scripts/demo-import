@@ -186,7 +186,7 @@ const restricts = /post\.multilang_off/.test(refText);
 const multilangNow = have.multilang;
 if (restricts && nonSite > 0 && multilangNow !== "by_lang") {
   console.error("\nThis build refuses a language other than the site's while multilang is off (409 post.multilang_off),");
-  console.error(`and the seed has ${nonSite} such posts. Nothing was changed. Deploy the build without that rule first.`);
+  console.error(`and the seed has ${nonSite} such posts (multilang now ${JSON.stringify(multilangNow)}). Nothing was changed. Deploy the build without that rule first.`);
   process.exit(5);
 }
 
