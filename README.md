@@ -1,78 +1,66 @@
 # plumblog
 
-A blog that runs on your own Cloudflare account, on the free plan. Posts live in Cloudflare's
-database (D1), images in its storage (R2), and the site itself is one Worker written in Rust.
-You can write in the browser, or let an AI agent run the blog for you through the `blog`
-command and the API.
+![status: alpha](https://img.shields.io/badge/status-alpha-orange) ![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
-**Live demo:** https://demo-plumblog.stevensdesk.com
+I have run several WordPress blogs for more than ten years. Over that time I spent more evenings on servers than on writing: hosting to pay for and patch, a plugin update that broke the theme, a PHP update that broke the plugin, and the quiet worry that tonight is the night someone gets in. I got tired of it, so I built plumblog.
 
-## What works today
+plumblog is a blog that runs on your own Cloudflare account, on the free plan, with no server for you to look after.
 
-- Writing in the browser: posts and pages in Markdown, with a toolbar, drafts, scheduled
-  posts, tags, series, and drag-and-drop images (resized for you).
-- Sign-in with a password or a passkey; inviting other people as writers or owners.
-- Posts in several languages, linked to each other for search engines. With the language setting on, a reader picks a language and sees only the posts written in it (lists, tags, search and the archive); a post that is not translated yet simply is not there, and its page offers no link to the other languages. With it off, the site is in one language and shows every post once.
-- One theme, `spring`, with light and dark modes; you can copy it and make your own.
-- Search, RSS/Atom/JSON feeds, redirects for old links, a system log in the admin.
-- Reader comments (Turnstile check), moderated in the admin; one Settings switch turns them off.
-- Webhooks: the admin (Settings > Webhooks) creates them and shows each signing secret once.
-- An HTTP API and an MCP server, so an AI client can read and write the blog.
-- Backups of the database and the images to your computer, and restoring the database.
-- Plugins (Settings > Plugins): your own CSS, HTML or scripts (they run for every visitor, you included), cookieless statistics (visitors, views, how far people read; `blog stats connect`, checked on the demo), a reading-progress bar, back-to-top, and a mark on outside links.
+**If you want an AI to run it**, it can do the whole job: deploy the site, write and publish posts, make themes and plugins. It works through an MCP server, the `blog` command and the HTTP API, and the [guides](guides/) are written for it to read.
 
-## What doesn't work yet
+**If you want to stay anonymous**, an anonymity mode is being built and comes in 0.1.x. Two things are always on already: location data (GPS) is removed from every image you upload, and the sign-in limiter stores keyed hashes (HMAC) instead of your visitors' IP addresses.
 
-- **No release is published.** You build plumblog from this repo (steps below).
-- Limits on Cloudflare's free plan (issue #197): its per-minute limiter does nothing there, so each user's writes, all of their API tokens together (and a writer's own sessions), are capped in the database at 300 a minute and 25 000 rows a day (a post save is about 40; a quarter of the free allowance; a big import takes days; a new token does not reset it); uploads stop at about 2 GB a day. Not capped: your own signed-in owner session per day (it has its own 300 a minute, apart from your tokens, so an agent at the limit never blocks your saves) and visitor searches (answered from cache when repeated). Four or more busy users together can still use up the day's writes, and the site then saves nothing until 00:00 UTC: revoke a token you think has leaked.
+**If you want to own your data**, it all sits in your own account. `blog backup` copies the database and the images to your computer, the export guide turns every post into a plain Markdown file, and the code is AGPL-3.0, so it stays open.
 
-## Deploy your own
+**Live demo:** https://demo-plumblog.stevensdesk.com (Vietnamese and English posts)
 
-You need a Cloudflare account (free plan is enough), and on your computer:
-[Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer, and git.
+<img src="docs/images/reader-post.webp" alt="A post on the demo site" width="49%"> <img src="docs/images/admin-posts.webp" alt="The admin post list, with sample data" width="49%">
 
-1. Get the code and build the `blog` command:
-   ```sh
-   git clone https://github.com/joiha-steven/plumblog.git
-   cd plumblog
-   cargo install --path crates/cli --locked
-   ```
-2. Create a Cloudflare API token. This prints exactly which permissions to pick:
-   ```sh
-   blog guide token
-   ```
-   Copy `.env.example` to `.env` and put the token (and your account id) in it. Git ignores
-   `.env`. Then check it:
-   ```sh
-   blog setup --check-token
-   ```
-3. Create the blog on Cloudflare (database, image storage, Worker, secrets, spam check). Add
-   `--domain blog.example.com` to use your own domain. It prints the site address and a
-   one-time setup code.
-   ```sh
-   blog setup
-   ```
-4. Build and put the site online. The first build takes a few minutes.
-   ```sh
-   blog deploy --build
-   ```
-5. Open `<your site>/admin/setup`, enter the setup code, and create your account.
+This is an alpha. The demo runs on it, but expect rough edges, and keep backups.
 
-Run every `blog` command in this folder. Its records (`site.local.toml`) and database backups
-(`backups/`) are ignored by git; your posts never live in the repo.
+| | Works today |
+|---|---|
+| yes | Write in the browser: Markdown, drafts, scheduled posts, tags, series, drag-and-drop images (resized for you) |
+| yes | Sign in with a password or a passkey, invite other writers |
+| yes | Posts in several languages, linked to each other for search engines |
+| yes | One theme, `spring`, light and dark, that you can copy and change |
+| yes | Search, RSS/Atom/JSON feeds, comments with a spam check, webhooks, cookieless stats |
+| yes | HTTP API, MCP server, `blog` command |
+| yes | Backup, database restore, export, and deploys that roll back by themselves if the new version fails |
+| **not yet** | Anonymity mode (coming in 0.1.x) |
+| **not yet** | Ready-made downloads: until 0.1.0 is published you build from source, below |
+| **not yet** | A second bundled theme, or a one-click installer (you need a terminal) |
 
-To update later: `git pull`, `cargo install --path crates/cli --locked`, `blog deploy --build`.
-Every deploy backs up first and goes back to the previous version by itself if the new one
-fails its check.
+On the free plan one user can write about 25,000 database rows a day (one post save is about 40) and upload about 2 GB. That is plenty for a personal blog and slow for a big import. Details: [guides/site.md](guides/site.md#settings) and issue [#197](https://github.com/joiha-steven/plumblog/issues/197).
 
-## Next
+## Install
 
-- `blog guide` lists the guides; `blog guide <topic>` prints one (setup, write, theme,
-  backup, import, export, connect an AI client over MCP, ...). They are written for an AI
-  agent, so you can hand them to yours.
-- `blog --help` lists every command.
-- To change plumblog itself, start with `AGENTS.md` and `docs/ARCHITECTURE.md`. The one check
-  is `scripts/check` (it also needs `jq`).
+You need a Cloudflare account (free is enough), [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 22 or newer, and git.
+
+```sh
+git clone https://github.com/joiha-steven/plumblog.git && cd plumblog
+cargo install --path crates/cli --locked   # builds the `blog` command
+blog guide token                           # says which Cloudflare API token to make
+cp .env.example .env                       # put the token and your account id in .env
+blog setup --check-token
+blog setup                                 # database, image storage, Worker (add --domain blog.example.com for your own domain)
+blog deploy --build                        # the first build takes a few minutes
+```
+
+`blog setup` prints your site address and a one-time code. Open `<your site>/admin/setup`, enter the code and create your account.
+
+Run every `blog` command in this folder. Your site records and backups stay here and are ignored by git, and your posts never live in the repo. To update: `git pull`, `cargo install --path crates/cli --locked`, `blog deploy --build`. Every deploy backs up first.
+
+## Coming from WordPress?
+
+There is no import button yet. Give your AI the import guide (`blog guide import`): it reads the WordPress export file, uploads the images, turns the HTML into Markdown, keeps your slugs and adds redirects for old links. plumblog has tags and no categories, so your categories become tags. Ghost, Hugo, Jekyll and Zola work the same way.
+
+## Links
+
+- `blog guide` lists every guide (setup, writing, themes, plugins, backup, import, export, connecting an AI over MCP). `blog --help` lists every command.
+- [CHANGELOG.md](CHANGELOG.md) says what changed in each release.
+- To work on plumblog itself, start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The one check is `scripts/check` (it also needs `jq`).
+- Bugs and ideas: [issues](https://github.com/joiha-steven/plumblog/issues).
 
 ## License
 
