@@ -119,12 +119,10 @@ export function loadingRows(n = 5): HTMLElement {
 
 /**
  * A network change. The account page holds what a redraw would lose (an API token shown once), so
- * there only the offline banner (the main's first child) follows; any other screen redraws. The
- * editor holds the writer's text and saves it on this device, so a signed-in editor only gets
- * the docked banner.
+ * there only the offline banner (the main's first child) follows; any other screen redraws. The editor
+ * is redrawn too: that is how a post created while the network was down opens as saved.
  */
-export function followNetwork(main: HTMLElement | null, screen: string, offline: boolean, render: () => void, signedIn = main !== null): void {
-  if ((screen === "edit" || screen === "new") && signedIn) return offlineDock(offline);
+export function followNetwork(main: HTMLElement | null, screen: string, offline: boolean, render: () => void): void {
   if (screen !== "account" || !main) return render();
   const banner = main.firstElementChild?.classList.contains("banner") ? main.firstElementChild : null;
   if (offline && !banner) main.prepend(offlineBanner());

@@ -207,7 +207,7 @@ if (isAuth(first)) {
   });
   const network = (): void => {
     const signedIn = me?.ok === true;
-    followNetwork(signedIn ? document.getElementById("main") : null, current().screen, forceOffline || !navigator.onLine, render, signedIn);
+    followNetwork(signedIn ? document.getElementById("main") : null, current().screen, forceOffline || !navigator.onLine, render);
   };
   addEventListener("online", network);
   addEventListener("offline", network);

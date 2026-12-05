@@ -223,23 +223,17 @@ test("the role is remembered between visits, and only a real role is read back",
   assert.equal(m.knownRole(), undefined);
 });
 
-test("network change in the editor keeps it: only the docked offline banner follows", () => {
+test("the editor's offline banner is docked once, and a network change still redraws the editor", () => {
   fresh();
+  m.offlineDock(true);
+  m.offlineDock(true);
+  assert.equal(document.querySelectorAll(".banner.dock").length, 1, "never twice");
+  m.offlineDock(false);
+  assert.equal(document.querySelectorAll(".banner.dock").length, 0);
+  // The redraw is what reopens a post that was created while the network was down (editor-sync test).
   let renders = 0;
-  const render = () => renders++;
-  for (const screen of ["edit", "new"]) {
-    m.followNetwork(null, screen, true, render, true);
-    assert.equal(document.querySelectorAll(".banner.dock").length, 1);
-    m.followNetwork(null, screen, true, render, true);
-    assert.equal(document.querySelectorAll(".banner.dock").length, 1, "never twice");
-    m.followNetwork(null, screen, false, render, true);
-    assert.equal(document.querySelectorAll(".banner.dock").length, 0);
-  }
-  assert.equal(renders, 0);
-  m.followNetwork(null, "edit", true, render, false);
-  assert.equal(renders, 1, "an editor that is not signed in is redrawn as before");
-  m.followNetwork(document.createElement("main"), "posts", true, render, true);
-  assert.equal(renders, 2, "other screens are redrawn");
+  for (const screen of ["edit", "new", "posts"]) m.followNetwork(null, screen, true, () => renders++, true);
+  assert.equal(renders, 3);
 });
 
 test("skip link: the first focusable element, and it focuses the page title without a route change", () => {
