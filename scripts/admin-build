@@ -30,7 +30,12 @@ cd "$(dirname "$0")/.."
 # live in their own chunk (ui-extra.ts, 938 B), fetched once the first screen has painted; what stays
 # is the one polite live region, the skip link, the tab title per screen (core keys), the last known
 # role's nav, the header kept when the account check fails, and the editor's docked offline banner.
-SHELL_JS_BUDGET=24320
+# Raised to 24320 by the Stats screen: local 24054, +518 over main: the nav entry and its icon, the route (with a
+# post id), the lazy frame (stats/load.ts), and the phone bar's More key with its sheet entries (shell.ts); the screen
+# itself is a chunk. CI measures ~20 above a local build, so the margin is a fix, not a feature.
+# Raised to 24700 by adding the two above (#327 Stats and #333 a11y), each approved on its own: the union
+# measured 24681 locally (main 23808), the two deltas overlapping a little. A ceiling: nothing raises it again.
+SHELL_JS_BUDGET=24700
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
@@ -248,7 +253,7 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # part has its own line above, but the editor shares chunks with the shell, so no single line
 # bounded the total; it grew ~0.5-1 KB with each editor PR (decision 2026-12-02-editor-load-budget).
 # 172452 bytes measured when set (largest language, after tables): the margin is for editor PRs C and D.
-EDITOR_LOAD_BUDGET=179200
+EDITOR_LOAD_BUDGET=179220 # +20 with the shell budget above: the union measured 179215
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

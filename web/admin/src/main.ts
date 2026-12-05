@@ -156,7 +156,7 @@ function render(): void {
   if (me === undefined) main.append(loadingRows());
   else if (!me.ok) main.append(...pageFailed(screenName(route), me.error, () => void load()));
   else {
-    main.append(...screen(name, me.value, api, route.section).filter((c): c is HTMLElement => c instanceof HTMLElement));
+    main.append(...screen(name, me.value, api, route.section, route.id).filter((c): c is HTMLElement => c instanceof HTMLElement));
     if (canModerate(me.value.role) && name !== "comments") void refreshPending(api);
   }
   // Focus moves once the page is on screen (a hidden title cannot take it), and only from where the
