@@ -1,7 +1,7 @@
 ---
 slug: des-sauvegardes-que-vous-avez-vraiment-restaurees
 title: Des sauvegardes que vous avez vraiment restaurées
-excerpt: Tomasz décrit la routine de sauvegarde du site de l'atelier et la seule règle qui compte. Une sauvegarde n'existe qu'après avoir été restaurée par quelqu'un.
+excerpt: Lando décrit la routine de sauvegarde du site de l'atelier et la seule règle qui compte. Une sauvegarde n'existe qu'après avoir été restaurée par quelqu'un.
 tags: [software, backups, tools]
 series: building-the-workshop-site
 series_position: 6
@@ -72,4 +72,4 @@ En un an, il a trouvé trois choses, ce qui est plus que je n'attendais. La rest
 
 Aucun de ces problèmes n'aurait paru dans un message affirmant que tout va bien. Ils sont apparus parce qu'une personne a décompressé l'archive et essayé d'y lire une page, sur une machine à qui personne n'avait dit à quoi s'attendre.
 
-Je garde un exemplaire imprimé de la liste dans l'atelier, pincé sur l'étagère au-dessus des colles. Ines prétend que c'est le seul de mes documents qu'elle ait jamais lu jusqu'au bout. Elle dit que c'est parce qu'il est court et qu'il a des cases à cocher.
+Je garde un exemplaire imprimé de la liste dans l'atelier, pincé sur l'étagère au-dessus des colles. Leia prétend que c'est le seul de mes documents qu'elle ait jamais lu jusqu'au bout. Elle dit que c'est parce qu'il est court et qu'il a des cases à cocher.

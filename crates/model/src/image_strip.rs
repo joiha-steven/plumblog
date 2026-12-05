@@ -1,19 +1,36 @@
-//! Location metadata out of an uploaded original, so a stored or served image never says
-//! where it was taken (docs/ARCHITECTURE.md, Privacy). Header walking only, no decoding.
+//! Metadata out of an uploaded original, so a stored or served image never says where it was
+//! taken (docs/ARCHITECTURE.md, Privacy) or, in [`Mode::All`], who took it with what. Header
+//! walking only, no decoding. Two modes:
 //!
-//! Removed: the EXIF GPS IFD (its entries and the values they point to are zeroed in place, so
-//! no offset in the file moves), and XMP packets that carry location fields. Everything else
-//! stays byte for byte: orientation, colour profile, the pixels. Nothing here is kept on
-//! trust: a block that cannot be walked is dropped (zeroed where offsets must not move), and a
-//! file whose container cannot be walked, or that asks for more work than any real photo
-//! does, is refused with the reason ([`Unreadable`]).
+//! [`Mode::Location`] (the default, [`strip`]) removes the EXIF GPS IFD (its entries and the
+//! values they point to are zeroed in place, so no offset in the file moves), and XMP packets
+//! that carry location fields. Everything else stays byte for byte: orientation, colour
+//! profile, the pixels. Not covered, on purpose: `MakerNotes` and IPTC text blocks, which no
+//! common camera or phone fills with coordinates; a thumbnail image embedded inside EXIF.
+//!
+//! [`Mode::All`] (for the anonymity mode, `image_strip/all.rs`) is an allowlist: only what is
+//! needed to draw the picture is kept (pixels, colour profile, animation), every other block
+//! is dropped, known or not. A JPEG keeps its first image only (no gain map, preview or video);
+//! a JFIF thumbnail goes. In JPEG, PNG and (extended, VP8X) WebP the EXIF orientation survives
+//! as one new minimal big-endian EXIF block holding nothing else. An AVIF is scrubbed in place
+//! (item locations are absolute offsets): `ftyp`, `meta` and `mdat` stay, every other box
+//! becomes a zeroed `free` of its length, every byte of `mdat` no image item covers is zeroed
+//! (an `Exif` item keeps an empty TIFF, which libavif needs); its orientation lives in
+//! `irot`/`imir`; an animated AVIF is
+//! refused. A GIF loses comments and application blocks other than the loop count. Offsets
+//! may move: JPEG, PNG, WebP and GIF are rebuilt. Kept as drawing data: ICC profiles, which may
+//! name the profile's maker or a device model.
+//!
+//! In both modes nothing is kept on trust: a block that cannot be walked is dropped (zeroed
+//! where offsets must not move), and a file whose container cannot be walked, or that asks for
+//! more work than any real photo does, is refused with the reason ([`Unreadable`]). A file
+//! with nothing to remove is returned as `None` and stays byte for byte.
 //!
 //! Every length read from the file goes through [`get`], [`get_mut`] or [`be`], which use
 //! checked arithmetic: the Worker is 32-bit wasm without overflow checks, so `i + len` on a
 //! 4 GiB `len` would wrap. Work is bounded by [`Budget`] and by caps on boxes, entries and items.
-//!
-//! Not covered, on purpose: `MakerNotes` and IPTC text blocks, which no common camera or phone
-//! fills with coordinates; a thumbnail image embedded inside EXIF.
+
+mod all;
 
 /// The file cannot be proven free of location, so it is refused. The text names the format and
 /// the reason for the log; it never holds file content.
@@ -126,22 +143,44 @@ pub fn strip_location(mime: &str, b: &[u8]) -> Result<Option<Vec<u8>>, Unreadabl
     strip(mime, b).map(|s| s.bytes)
 }
 
+/// What to remove from an upload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Location only: GPS and location XMP; everything else stays byte for byte.
+    Location,
+    /// Everything not needed to draw the picture (the anonymity mode).
+    All,
+}
+
 /// [`strip_location`] with the note of what was cut silently.
 ///
 /// # Errors
 /// [`Unreadable`] when the file cannot be proven free of location.
 pub fn strip(mime: &str, b: &[u8]) -> Result<Stripped, Unreadable> {
+    strip_with(mime, b, Mode::Location)
+}
+
+/// The upload with what `mode` removes taken out; `bytes` is `None` when nothing changed.
+///
+/// # Errors
+/// [`Unreadable`] when the file cannot be walked, so it cannot be proven clean.
+pub fn strip_with(mime: &str, b: &[u8], mode: Mode) -> Result<Stripped, Unreadable> {
     let mut work = Budget {
         write: WORK,
         walk: b.len().saturating_mul(2),
         note: None,
         changed: false,
     };
-    let out = match mime {
-        "image/jpeg" => jpeg(b, &mut work),
-        "image/png" => png(b, &mut work),
-        "image/webp" => webp(b, &mut work),
-        "image/avif" => avif(b, &mut work),
+    let out = match (mode, mime) {
+        (Mode::Location, "image/jpeg") => jpeg(b, &mut work),
+        (Mode::Location, "image/png") => png(b, &mut work),
+        (Mode::Location, "image/webp") => webp(b, &mut work),
+        (Mode::Location, "image/avif") => avif(b, &mut work),
+        (Mode::All, "image/avif") => all::avif(b, &mut work).map(Some),
+        (Mode::All, "image/jpeg") => all::jpeg(b, &mut work).map(Some),
+        (Mode::All, "image/png") => all::png(b, &mut work).map(Some),
+        (Mode::All, "image/webp") => all::webp(b, &mut work).map(Some),
+        (Mode::All, "image/gif") => all::gif(b, &mut work).map(Some),
         _ => {
             return Ok(Stripped {
                 bytes: None,
@@ -149,8 +188,14 @@ pub fn strip(mime: &str, b: &[u8]) -> Result<Stripped, Unreadable> {
             });
         }
     }?;
+    let mut bytes = out.filter(|_| work.changed);
+    if mode == Mode::All {
+        // A dropped block may be written back as it was (the minimal orientation EXIF), so a
+        // clean file is only known clean by its bytes; lengths differ in every other case.
+        bytes = bytes.filter(|o| o.as_slice() != b);
+    }
     Ok(Stripped {
-        bytes: out.filter(|_| work.changed),
+        bytes,
         note: work.note,
     })
 }
@@ -695,39 +740,7 @@ fn avif(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
     if wanted.is_empty() {
         return Ok(None);
     }
-    let cut = Unreadable("avif: the item locations are cut off");
-    let ver = usize::from(*b.get(iloc.1).ok_or(cut)?);
-    if ver > 2 {
-        return Err(Unreadable(
-            "avif: an item location table of an unknown version",
-        ));
-    }
-    let sz = be(b, iloc.1 + 4, 2).ok_or(cut)?;
-    let sizes = [
-        sz >> 12,
-        (sz >> 8) & 15,
-        (sz >> 4) & 15,
-        if ver == 0 { 0 } else { sz & 15 },
-    ];
-    if sizes.iter().any(|n| ![0, 4, 8].contains(n)) {
-        return Err(Unreadable(
-            "avif: an item location field has an invalid size",
-        ));
-    }
-    let table = Locator {
-        b,
-        ver,
-        sizes,
-        idat: find(b"idat").map(|x| x.1),
-    };
-    let (count, mut pos) = if ver < 2 {
-        (be(b, iloc.1 + 6, 2).ok_or(cut)?, iloc.1 + 8)
-    } else {
-        (be(b, iloc.1 + 6, 4).ok_or(cut)?, iloc.1 + 10)
-    };
-    if count > ITEMS {
-        return Err(Unreadable("avif: too many item locations"));
-    }
+    let (table, count, mut pos) = Locator::read(b, iloc, find(b"idat").map(|x| x.1))?;
     let mut out = b.to_vec();
     let mut extents_left = EXTENTS;
     for _ in 0..count {
@@ -741,7 +754,48 @@ fn avif(b: &[u8], work: &mut Budget) -> Result<Option<Vec<u8>>, Unreadable> {
     Ok(Some(out))
 }
 
-impl Locator<'_> {
+impl<'a> Locator<'a> {
+    /// The `iloc` box's header: the table, how many entries it has and where the first starts.
+    fn read(
+        b: &'a [u8],
+        iloc: Boxy,
+        idat: Option<usize>,
+    ) -> Result<(Self, usize, usize), Unreadable> {
+        let cut = Unreadable("avif: the item locations are cut off");
+        let ver = usize::from(*b.get(iloc.1).ok_or(cut)?);
+        if ver > 2 {
+            return Err(Unreadable(
+                "avif: an item location table of an unknown version",
+            ));
+        }
+        let sz = be(b, iloc.1 + 4, 2).ok_or(cut)?;
+        let sizes = [
+            sz >> 12,
+            (sz >> 8) & 15,
+            (sz >> 4) & 15,
+            if ver == 0 { 0 } else { sz & 15 },
+        ];
+        if sizes.iter().any(|n| ![0, 4, 8].contains(n)) {
+            return Err(Unreadable(
+                "avif: an item location field has an invalid size",
+            ));
+        }
+        let (count, pos) = if ver < 2 {
+            (be(b, iloc.1 + 6, 2).ok_or(cut)?, iloc.1 + 8)
+        } else {
+            (be(b, iloc.1 + 6, 4).ok_or(cut)?, iloc.1 + 10)
+        };
+        if count > ITEMS {
+            return Err(Unreadable("avif: too many item locations"));
+        }
+        let table = Locator {
+            b,
+            ver,
+            sizes,
+            idat,
+        };
+        Ok((table, count, pos))
+    }
     /// One `iloc` entry at `pos`: its id, the file ranges of its extents (only for an item in
     /// `wanted`; reading the others only walks past them) and where the next entry starts.
     fn item(

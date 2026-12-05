@@ -13,7 +13,7 @@ comments: true
 ---
 ## The shelf
 
-Above the desk in our workshop there is a shelf that visitors take for a display of finished work. It holds eleven books of different sizes, one lying down because it is too fat to stand. They look decent from the door. From arm's length, each one has a flaw, and every flaw has a story. Ines put the shelf up two years ago and said it would hold the books we were not allowed to throw away.
+Above the desk in our workshop there is a shelf that visitors take for a display of finished work. It holds eleven books of different sizes, one lying down because it is too fat to stand. They look decent from the door. From arm's length, each one has a flaw, and every flaw has a story. Leia put the shelf up two years ago and said it would hold the books we were not allowed to throw away.
 
 ![Flat drawing of a shelf with eleven books of different sizes, one lying down](media:bookshelf "The shelf, with the fat one lying down. Eleven books, eleven mistakes.")
 
@@ -21,7 +21,7 @@ Above the desk in our workshop there is a shelf that visitors take for a display
 
 ![Flat drawing of a wooden desk with a bone folder, a thread spool, a laptop and a cup](media:workshop-desk "The desk below the shelf. The cup is the cause of one of the books.")
 
-Tomasz, who writes software for a living and is used to deleting his mistakes, asked why we keep ours. The answer is that a book cannot be deleted, so it has to be dealt with. A bad commit can be reverted in a second. A bad spine has to be looked at every time you reach for the book next to it.
+Lando, who writes software for a living and is used to deleting his mistakes, asked why we keep ours. The answer is that a book cannot be deleted, so it has to be dealt with. A bad commit can be reverted in a second. A bad spine has to be looked at every time you reach for the book next to it.
 
 ## Book one: the one that will not close
 
@@ -35,7 +35,7 @@ Next to it stands a small folio on a soft cream paper. It was our first attempt 
 
 > I can see which sheet it is from the other side of the room. I cannot see the other forty.
 >
-> Ines, on the one signature
+> Leia, on the one signature
 
 It took us far longer than it should have to check every sheet before folding, and the check now takes ten seconds. The folio stays because it is the only book where the grain is visible without a test.
 
@@ -63,13 +63,13 @@ We keep it because it taught us what actual use does to a book, which is more th
 
 At the right end of the shelf stands a book with no flaw at all. It is perfectly square, the cloth is smooth, the corners are tidy, and the pages open flat. We made it for a customer who never collected it. It sits at the end of the shelf among the other ten as a reminder that we can do it. It is also a little boring.
 
-Ines says boring is what happens when you stop learning from the mistake. Tomasz says boring is what you ship. They have this conversation roughly once a month and nobody wins.[^3]
+Leia says boring is what happens when you stop learning from the mistake. Lando says boring is what you ship. They have this conversation roughly once a month and nobody wins.[^3]
 
 ## The one we almost threw out
 
-There was one more candidate for the shelf, a hardcover on pale green cloth that we bound in the autumn of the first year. The spine lining was fine, the grain was right, and the case fitted. The mistake was the title, which Ines had stamped by hand, one letter at a time, and which ran downhill from left to right until the last letter sat 4 mm lower than the first.
+There was one more candidate for the shelf, a hardcover on pale green cloth that we bound in the autumn of the first year. The spine lining was fine, the grain was right, and the case fitted. The mistake was the title, which Leia had stamped by hand, one letter at a time, and which ran downhill from left to right until the last letter sat 4 mm lower than the first.
 
-We argued about it for a week. Tomasz said nobody would ever notice. Ines said she would notice every time she opened the drawer. In the end the book went to a friend who writes crime novels and says the slope suits it. It is the only mistake we gave away, and we think about it more than the ones we kept.
+We argued about it for a week. Lando said nobody would ever notice. Leia said she would notice every time she opened the drawer. In the end the book went to a friend who writes crime novels and says the slope suits it. It is the only mistake we gave away, and we think about it more than the ones we kept.
 
 ## What we do with the shelf
 
@@ -79,6 +79,6 @@ We also give the shelf a job. When a new binding is stuck, when the thread tangl
 
 It turns out the answer is about 1 mm of play at each station. Past that, the signatures begin to slide. We do not know yet whether to keep the notebook. For now it is on the desk, under the cup, and =={pink}the cup is already leaving a ring==.
 
-[^1]: The two places are a sticky note on the thread drawer and the inside of the workshop door. A third note appeared on the back of Tomasz's monitor, and he swears he did not put it there.
+[^1]: The two places are a sticky note on the thread drawer and the inside of the workshop door. A third note appeared on the back of Lando's monitor, and he swears he did not put it there.
 [^2]: See the second post in this series, which is also about the order in which we learnt things, and which has a table.
 [^3]: A conversation that has never once been about the book. It is always about the person who left the lid off the paste.

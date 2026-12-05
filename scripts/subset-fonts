@@ -78,7 +78,7 @@ BUILDS = [
 # prose; close enough for Vietnamese, which is mostly the same Latin letters).
 SAMPLE = "the quick brown fox jumps over the lazy dog etaoin shrdlu cmfwyp vbgkjqxz THE QUICK BROWN FOX "
 FALLBACKS = [  # (local() names, file to measure on this machine)
-    (["Arial", "ArialMT"], "/System/Library/Fonts/Supplemental/Arial.ttf"),
+    (["Arial", "Liberation Sans"], "/System/Library/Fonts/Supplemental/Arial.ttf"),
 ]
 
 
@@ -214,10 +214,12 @@ def write_css(faces, inter):
         desc = -hhea.descent / upm / size_adjust
         gap = hhea.lineGap / upm / size_adjust
         src = ",".join(f'local("{n}")' for n in names)
+        # Trailing zeros are dropped: the reader inlines this CSS under a hard byte cap.
+        pct = lambda v: f"{v * 100:.2f}".rstrip("0").rstrip(".") + "%"
         lines.append(
-            "@font-face{font-family:Inter-fallback;src:%s;size-adjust:%.2f%%;"
-            "ascent-override:%.2f%%;descent-override:%.2f%%;line-gap-override:%.2f%%}"
-            % (src, size_adjust * 100, asc * 100, desc * 100, gap * 100)
+            "@font-face{font-family:Inter-fallback;src:%s;size-adjust:%s;"
+            "ascent-override:%s;descent-override:%s;line-gap-override:%s}"
+            % (src, pct(size_adjust), pct(asc), pct(desc), pct(gap))
         )
     css = OUT / "faces.css"
     css.write_text("\n".join(lines) + "\n")

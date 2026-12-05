@@ -52,6 +52,7 @@ fn site(langs: &[&str]) -> Site {
         author: None,
         footer: String::new(),
         zone: plumblog_render::Zone::UTC,
+        day_only: false,
         nav: vec![],
         indexes: plumblog_render::SiteIndexes::default(),
         languages: if langs.len() < 2 {

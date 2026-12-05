@@ -15,7 +15,7 @@ comments: true
 
 Every sewn book you own is made of signatures. A signature is one or more sheets folded in half and nested inside each other, so that the fold becomes the spine edge and the pages open like a small booklet. Stack a dozen of these signatures, sew them together along the folds, and you have what binders call a text block. The cover comes later and matters less than people think.
 
-Take four sheets of A4 and fold each one in half. You now have a signature of four folded sheets, which is eight leaves and sixteen pages, each page the size of A5. That is a perfectly good size for a notebook, and it is the size of the very first book Ines made, in a rented room above a bakery, with a butter knife standing in for a bone folder.
+Take four sheets of A4 and fold each one in half. You now have a signature of four folded sheets, which is eight leaves and sixteen pages, each page the size of A5. That is a perfectly good size for a notebook, and it is the size of the very first book Leia made, in a rented room above a bakery, with a butter knife standing in for a bone folder.
 
 The book was bad. The butter knife was not the main reason. The main reason was the paper, and we will get to that in the second half. First the folding.
 
@@ -50,7 +50,7 @@ Another test is to wet the corner of a scrap. The wet side expands across the gr
 
 ![Close drawing of paper fibres with an arrow showing the grain running along the long edge of the sheet](media:paper-grain "Paper grain. The arrow shows the direction most fibres lie in. The fold goes parallel to it.")
 
-Most A4 printer paper we have bought has its grain along the long edge, which means folding it in half, short edge to short edge, goes against the grain. We found this out the expensive way. Our first forty books had cracked folds, wavy page blocks and a slight sideways lean that Tomasz described as "architectural". Check a sheet from your own ream, because suppliers vary. If the grain runs along the long edge, either accept the compromise for a practice book, or buy paper sold as "grain short", a normal label on art paper that is almost never printed on a ream wrapper. Cut from a larger sheet, grain short gives you A4 sheets whose fold goes with the fibres.
+Most A4 printer paper we have bought has its grain along the long edge, which means folding it in half, short edge to short edge, goes against the grain. We found this out the expensive way. Our first forty books had cracked folds, wavy page blocks and a slight sideways lean that Lando described as "architectural". Check a sheet from your own ream, because suppliers vary. If the grain runs along the long edge, either accept the compromise for a practice book, or buy paper sold as "grain short", a normal label on art paper that is almost never printed on a ream wrapper. Cut from a larger sheet, grain short gives you A4 sheets whose fold goes with the fibres.
 
 ## The mistakes that cost us most paper
 
@@ -62,7 +62,7 @@ The second was creasing the whole stack at once. A bone folder pressing through 
 
 The third was impatience. A signature should rest under a flat board and a couple of books for an hour before you sew it. We skipped this for about a year. When we stopped skipping it, the page blocks stopped fanning open like a hand of cards.
 
-The fourth was folding at the kitchen table with a mug of tea within reach. One signature has a brown ring on page 7, and it is still in the pile because Tomasz says it adds provenance.
+The fourth was folding at the kitchen table with a mug of tea within reach. One signature has a brown ring on page 7, and it is still in the pile because Lando says it adds provenance.
 
 ## Marking the sewing stations
 
@@ -74,4 +74,4 @@ Make your first template on a strip of card, mark the stations on it once, and t
 
 Fold one signature. Do not sew anything yet. Look at it, flex it, open it at the middle. Then take one more sheet and fold it against the grain on purpose, nest it into a spare signature, and compare the two. It is a fifteen minute experiment and it teaches more than any diagram.
 
-Ines still keeps the first signature she ever folded, with its cracked crease, in a drawer next to the bone folder that replaced the butter knife. The knife went back to the kitchen, where it is used for butter.
+Leia still keeps the first signature she ever folded, with its cracked crease, in a drawer next to the bone folder that replaced the butter knife. The knife went back to the kitchen, where it is used for butter.

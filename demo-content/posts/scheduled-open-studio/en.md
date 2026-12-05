@@ -10,7 +10,7 @@ kind: post
 cover: workshop-desk
 comments: true
 ---
-Ines here, with Tomasz reading over my shoulder and objecting to the word "open". Last winter we left the door unlocked for a few Saturdays and about forty people came through, which was more than the room is built for and fewer than the kettle was ready for. This year we have written it down in advance.
+Leia here, with Lando reading over my shoulder and objecting to the word "open". Last winter we left the door unlocked for a few Saturdays and about forty people came through, which was more than the room is built for and fewer than the kettle was ready for. This year we have written it down in advance.
 
 The room is small. Please do not expect a tour, a talk or a shop. Expect two people at a long desk doing their usual work, with a few extra chairs and the radiator on.
 
@@ -32,11 +32,11 @@ Each session is drop-in, and you can stay for ten minutes or for the whole three
 
 Nothing is required. If you have a book that needs mending, bring it in a bag so the loose pages stay together, and tell us before you open it on the desk. If you are bringing a child, bring a pencil as well, because the scrap paper tray is the best thing in the room for a six-year-old.
 
-We will supply bone folders, needles, thread and paste, and two aprons. We will not supply patience for sticky fingers near the cloth, which Ines has priced at about 11 euros a metre and will not hear a bad word against.
+We will supply bone folders, needles, thread and paste, and two aprons. We will not supply patience for sticky fingers near the cloth, which Leia has priced at about 11 euros a metre and will not hear a bad word against.
 
 ## What we would rather you did not touch
 
-The press on the left side of the desk is switched off during the whole event. The guillotine in the corner is always off, and has a cover on it, and that cover stays on. The cutting mat in the middle belongs to whoever is using it. The green notebook next to the lamp is Tomasz's, and he says it contains nothing interesting, which is why he would like it left alone.
+The press on the left side of the desk is switched off during the whole event. The guillotine in the corner is always off, and has a cover on it, and that cover stays on. The cutting mat in the middle belongs to whoever is using it. The green notebook next to the lamp is Lando's, and he says it contains nothing interesting, which is why he would like it left alone.
 
 ## Practical notes
 

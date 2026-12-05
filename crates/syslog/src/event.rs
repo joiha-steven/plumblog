@@ -115,6 +115,21 @@ impl EventKind {
             Self::Error => Severity::Error,
         }
     }
+
+    /// Kinds anonymity mode never stores (docs/decisions/2026-12-05-anonymity-mode.md): each
+    /// dates a visit by the owner or a writer. Sign-out dates a session as well as a sign-in.
+    pub const SIGN_IN: [Self; 4] = [
+        Self::SignIn,
+        Self::SignInFailed,
+        Self::SignInLocked,
+        Self::SignOut,
+    ];
+
+    /// Whether anonymity mode drops this kind.
+    #[must_use]
+    pub fn is_sign_in(self) -> bool {
+        Self::SIGN_IN.contains(&self)
+    }
 }
 
 /// Longest stored subject or field value, in characters: keeps one row small and stops a

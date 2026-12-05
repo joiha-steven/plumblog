@@ -47,7 +47,7 @@ GSM is grams per square metre. A sheet of 100 gsm cut to one square metre weighs
 | 200 to 300 gsm | Covers of stitched booklets, folders |
 | 2 mm board (about 1300 gsm and up) | Cover boards |
 
-These are our habits, not rules. Ines uses 100 gsm for most notebook pages and will go to 120 if the owner is a fountain pen person, because heavier paper tends to show less show-through.
+These are our habits, not rules. Leia uses 100 gsm for most notebook pages and will go to 120 if the owner is a fountain pen person, because heavier paper tends to show less show-through.
 
 #### Does a heavier sheet last longer?
 
@@ -77,8 +77,8 @@ The trouble starts later. Printer paper takes paste badly, it curls when it gets
 
 #### How many sheets go into one signature?
 
-With 100 gsm paper, four folded sheets nested together make a signature of 16 pages. Ines goes up to five when the paper is thin and down to three when it is heavy, because the spine of a thick signature swells and the fold pushes outward at the centre. If the book has a pile of signatures that all look swollen, reduce the sheets per fold and sew more of them.
+With 100 gsm paper, four folded sheets nested together make a signature of 16 pages. Leia goes up to five when the paper is thin and down to three when it is heavy, because the spine of a thick signature swells and the fold pushes outward at the centre. If the book has a pile of signatures that all look swollen, reduce the sheets per fold and sew more of them.
 
 ### One last test
 
-When you buy a new paper, do the fold test on a corner before it goes in the drawer. Then write the result on the back of the sheet. Ines has a stack of old offcuts in a tin with arrows drawn on them in pencil, and the arrows are the first thing she checks. The oldest one has been in there since before the workshop had a name.
+When you buy a new paper, do the fold test on a corner before it goes in the drawer. Then write the result on the back of the sheet. Leia has a stack of old offcuts in a tin with arrows drawn on them in pencil, and the arrows are the first thing she checks. The oldest one has been in there since before the workshop had a name.

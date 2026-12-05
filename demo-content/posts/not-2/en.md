@@ -48,7 +48,7 @@ We cover the alignment question properly in a later note. For now, just notice w
 
 ## The language line
 
-One row we always search for is the line of accented letters. Ines binds a lot of books for people who write in more than one language, and a face without a good ž, ő or ñ is a face we cannot use for title pages. Some sheets show a pangram in English only and hide the fact that the accents were added later by a different hand and sit a little too high or too far to the left.
+One row we always search for is the line of accented letters. Leia binds a lot of books for people who write in more than one language, and a face without a good ž, ő or ñ is a face we cannot use for title pages. Some sheets show a pangram in English only and hide the fact that the accents were added later by a different hand and sit a little too high or too far to the left.
 
 Test it yourself. Type the name of a person you know with a complicated name and look at it at 14pt. If the diacritic crowds the letter above it or the line spacing has to be raised to make room, you will feel it in every paragraph with such a letter.
 

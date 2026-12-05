@@ -23,7 +23,11 @@
  * fails only its list; delete answers 403 for another's picture to a writer and 409 with the posts while in use).
  * Settings (`/api/v1/settings`): a map kept in memory from fixtures/settings.json (`?mock=empty`: every key
  * absent, so the defaults show). Writes need the owner (`?role=writer` gets 403 `auth.forbidden`);
- * `?settings=off` starts with `multilang` off;
+ * `?settings=off` starts with `multilang` off; `?settings=anon` starts with `anonymity` on (the sweep already run);
+ * `anonymity` (owner only, true/false): switching on sweeps (deletes `site_timezone`, clears passkey names and last-used times)
+ * and, while on, writing `site_timezone` fails with 409 `settings.anonymity_on`;
+ * `?settings=anon_late` turns it on just before a zone write (another tab did), `anon_fail` loses the switch's save (network),
+ * `anon_unfinished` saves it and then answers 500 (the clearing failed), `anon_unknown` loses the save and the read after it;
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
  * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`.
@@ -85,7 +89,13 @@ interface Key {
 }
 /** The mock's passkeys; reset by a page load, like the rest of the mock. */
 let keys: Key[] | undefined;
-const keyList = (params: URLSearchParams): Key[] =>
+const keyList = (params: URLSearchParams): Key[] => {
+  const list = rawKeys(params);
+  // `?settings=anon`: the passkeys are already swept, whichever call comes first.
+  if (params.get("settings") === "anon" && !anonSeen) sweep(params);
+  return list;
+};
+const rawKeys = (params: URLSearchParams): Key[] =>
   (keys ??=
     params.get("passkeys") === "0"
       ? []
@@ -198,7 +208,8 @@ async function auth<T>(params: URLSearchParams, method: Method, path: string, bo
   }
   if (path === "/api/auth/passkey/register/verify") {
     const list = keyList(params);
-    const key = { id: Math.max(0, ...list.map((k) => k.id)) + 1, name: String(body?.["name"] ?? ""), created_at: Date.now(), last_used_at: null };
+    // Anonymity mode stores no name (the mock keeps `settings` in this same file).
+    const key = { id: Math.max(0, ...list.map((k) => k.id)) + 1, name: settings?.["anonymity"] === true ? "" : String(body?.["name"] ?? ""), created_at: Date.now(), last_used_at: null };
     list.push(key);
     return done({ passkey: key });
   }
@@ -257,6 +268,23 @@ let settings: Record<string, unknown> | undefined;
 /** A post as a refused change names it (mock data, not UI text). */
 const clashPost = (id: number, title: string, slug: string, lang: string) => ({ id, title, slug, lang });
 
+let anonSeen = false;
+let anonStart = false;
+// `?settings=anon_unknown`: the read right after a lost switch save is lost too.
+let loseNextRead = false;
+/** What switching anonymity on deletes right now, as the server's sweep does. */
+function sweep(params: URLSearchParams): void {
+  anonSeen = true;
+  if (settings) {
+    settings["anonymity"] = true;
+    delete settings["site_timezone"];
+  }
+  for (const k of keyList(params)) {
+    k.name = "";
+    k.last_used_at = null;
+  }
+}
+
 async function settingsCall<T>(params: URLSearchParams, method: Method, key: string | undefined, body: Body): Promise<Result<T>> {
   const mode = params.get("mock");
   if (mode === "loading") await new Promise(() => undefined);
@@ -269,19 +297,49 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
   if (params.get("blog") === "many") settings["site_languages"] = ["vi", "en", "fr", "de", "ja", "pt-br", "zh-hant", "es"];
   // `?settings=zone`: the site has a time zone (none otherwise, as a new site).
   if (params.get("settings") === "zone") settings["site_timezone"] ??= "Asia/Ho_Chi_Minh";
-  if (method === "GET" && key === undefined) return { ok: true, value: { settings: structuredClone(settings) } as T };
+  if (params.get("settings") === "anon" && !anonStart) {
+    anonStart = true;
+    settings["anonymity"] = true;
+    delete settings["site_timezone"];
+  }
+  if (method === "GET" && key === undefined) {
+    if (loseNextRead) {
+      loseNextRead = false;
+      return fail("network", 0);
+    }
+    return { ok: true, value: { settings: structuredClone(settings) } as T };
+  }
   if (key === undefined) return fail("api.not_found", 404);
   if (params.get("role") === "writer") return fail("auth.forbidden", 403);
   if (method === "PUT") {
     if (body?.["value"] === undefined) return fail("input.invalid", 400, { field: "value" });
     if (params.get("settings") === "invalid" && key === "site_per_page") return fail("input.invalid", 400, { field: "value" });
+    if (key === "anonymity" && typeof body["value"] !== "boolean") return fail("input.invalid", 400, { field: "value" });
+    // `anon_late`: another tab turned the mode on after this page loaded, so a zone save meets the 409.
+    if (params.get("settings") === "anon_late" && key === "site_timezone") settings["anonymity"] = true;
+    // `anon_fail`: the switch's save is lost on the way, as offline.
+    if (params.get("settings") === "anon_fail" && key === "anonymity") return fail("network", 0);
+    if (params.get("settings") === "anon_unknown" && key === "anonymity") {
+      loseNextRead = true;
+      return fail("network", 0);
+    }
+    // `anon_unfinished`: the server saves the switch, then its clearing fails (500), as a timed-out sweep would.
+    if (params.get("settings") === "anon_unfinished" && key === "anonymity" && body["value"] === true) {
+      settings[key] = true;
+      sweep(params);
+      return fail("internal", 500);
+    }
+    if (key === "site_timezone" && settings["anonymity"] === true) return fail("settings.anonymity_on", 409);
     if (key === "site_timezone" && !ZONES.includes(String(body["value"]))) return fail("input.invalid", 400, { field: "value" });
     if (key === "multilang" && body["value"] !== "off" && body["value"] !== "by_lang") return fail("settings.multilang_invalid", 400, { field: "value" });
     const flag = params.get("settings");
     if (flag === "clash" && ((key === "multilang" && body["value"] === "off") || (key === "site_lang" && settings["multilang"] !== "by_lang"))) return fail("settings.multilang_slug_clash", 409, { clashes: [[1, 2], [3, 4]], clash_posts: [clashPost(1, "M\u1ed9t ng\u00e0y \u1edf \u0110\u00e0 L\u1ea1t", "da-lat", "vi"), clashPost(2, "A day in Da Lat", "da-lat", "en"), clashPost(3, "C\u00e0 ph\u00ea s\u00e1ng", "ca-phe", "vi"), clashPost(4, "Morning coffee", "ca-phe", "vi")] });
     if (flag === "over_save" && key === "multilang") return fail("settings.languages_over_save", 429, { estimated_reads: 2400000, limit_reads: 2000000, estimated_rows: 30000, limit_rows: 40000 });
     settings[key] = body["value"];
-  } else if (method === "DELETE") delete settings[key];
+    if (key === "anonymity" && body["value"] === true) sweep(params);
+  } else if (method === "DELETE") {
+    delete settings[key];
+  }
   else return fail("api.not_found", 404);
   return { ok: true, value: undefined as T };
 }

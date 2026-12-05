@@ -13,7 +13,7 @@ comments: true
 ---
 ## The glue that was too good
 
-The first glue Ines bought was a bottle of white craft glue, and it held everything. That was the problem. She glued a spine lining crooked, noticed within ten seconds, and found that the paper tore before the glue let go. A bad decision made in a minute became a permanent one.
+The first glue Leia bought was a bottle of white craft glue, and it held everything. That was the problem. She glued a spine lining crooked, noticed within ten seconds, and found that the paper tore before the glue let go. A bad decision made in a minute became a permanent one.
 
 Since then we have kept four glues on the bench and stopped thinking of glue as a thing that sticks. It is a decision about time and about regret. How long can I fiddle with this sheet before it grabs? And in thirty years, when a conservator opens this book, can they take it apart without destroying it? Every glue answers those two questions differently.
 
@@ -56,7 +56,7 @@ Hide glue is made from animal collagen, sold as dry pearls or granules. You soak
 
 It grips almost immediately as it cools and gels, which gives it the shortest open time of the four. It is brittle when dry, and for a long time binders treated that as a flaw. It is also a virtue, because a book with a hide glue spine can be taken apart with warmth and moisture and the glue will let go cleanly. For traditional work that rounds and backs a spine, a good hide glue does a job PVA cannot do.
 
-You also have to enjoy the smell. Ines does. Tomasz opens a window.
+You also have to enjoy the smell. Leia does. Lando opens a window.
 
 ## Methylcellulose: the polite one
 
@@ -73,4 +73,4 @@ For a notebook that will be used and lost, we use PVA on the spine and nothing e
 
 We keep ==a small bottle of water and a damp cloth within reach== whatever we choose. A glue decision is easier to survive if the correction is within reach.
 
-Ines wrote a label for each jar and Tomasz objected on the grounds that a label is a form of documentation. She wrote the labels anyway. The paste jar says "three days", in her handwriting, and underneath, in his, "two and a half".
+Leia wrote a label for each jar and Lando objected on the grounds that a label is a form of documentation. She wrote the labels anyway. The paste jar says "three days", in her handwriting, and underneath, in his, "two and a half".

@@ -51,8 +51,11 @@ pub const MAX_POST_SEARCH: usize = 100;
 /// Turnstile site key guards sign-in: a leaked owner token must not be able to turn it off.
 /// The daily upload cap joins them: a leaked owner token must not lift it and fill R2; so
 /// does the daily write budget: a leaked token must not lift it and spend D1's day.
+/// The anonymity switch joins them: a leaked owner token must not turn it off and start
+/// collecting again.
 pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     "origin",
+    ANONYMITY_SETTING,
     "turnstile_site_key",
     UPLOAD_DAILY_BYTES_SETTING,
     WRITE_DAILY_ROWS_SETTING,
@@ -123,6 +126,14 @@ pub const WRITE_ROWS_ESTIMATE: i64 = 40;
 /// row (a new site): the whole site is in `site_lang` and `site_languages` is only kept, so
 /// turning `by_lang` back on restores it. Migration 0021 reads it the same way.
 pub const MULTILANG_SETTING: &str = "multilang";
+
+/// Setting: anonymity mode (docs/decisions/2026-12-05-anonymity-mode.md), JSON `true` or
+/// `false`; no row is off. While on, the store keeps no sign-in log entries, passkey names or
+/// last-used times, revoked tokens, used invites or time zone; the log keeps
+/// [`ANONYMITY_LOG_DAYS`]; public dates carry the day only; uploads lose every metadata block.
+pub const ANONYMITY_SETTING: &str = "anonymity";
+/// Days of system log kept while anonymity mode is on (90 otherwise).
+pub const ANONYMITY_LOG_DAYS: u32 = 7;
 
 /// The two values of [`MULTILANG_SETTING`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

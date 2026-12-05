@@ -145,10 +145,11 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> Resu
     if !png_complete(&body) {
         return Err(invalid("body", "not a complete PNG"));
     }
-    // No checksum on this put, so removing location changes nothing else.
-    let body = match plumblog_model::image_strip::strip_location(PNG, &body) {
-        Ok(Some(clean)) => clean,
-        Ok(None) => body,
+    // No checksum on this put, so removing location (every metadata block while anonymity
+    // mode is on) changes nothing else.
+    let mode = super::media::strip_mode(ctx).await?;
+    let body = match plumblog_model::image_strip::strip_with(PNG, &body, mode) {
+        Ok(s) => s.bytes.unwrap_or(body),
         Err(plumblog_model::image_strip::Unreadable(why)) => {
             worker::console_warn!(
                 "[{}] site icon refused (image/png): {why}",

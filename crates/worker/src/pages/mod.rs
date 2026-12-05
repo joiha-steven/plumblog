@@ -55,7 +55,8 @@ pub enum Outcome {
         cacheable: bool,
     },
     /// A deterministic redirect (the default language's prefixed URL to its root, a page-1
-    /// URL...): the same until the content version changes, so the edge keeps it.
+    /// URL...): the same until the content version changes. The edge keeps it only when the
+    /// target renders a page, so random URLs of these shapes cannot fill the cache.
     Redirect(String),
     /// A redirect an owner or a rename stored in `redirects`. Not kept by the edge, and the
     /// browser may keep it for an hour only: a post may later take the old address back.
@@ -66,7 +67,7 @@ pub enum Outcome {
 }
 
 /// `Cache-Control` of a redirect answer: the versioned page policy for a deterministic 301
-/// (browsers revalidate, the edge keeps it until the content version moves), an hour for a
+/// (browsers revalidate; the edge keeps it only if the target exists, see `serve`), an hour for a
 /// stored row's 301 and the favicon's 302.
 fn redirect_cache_control(short: bool) -> &'static str {
     if short {
@@ -115,8 +116,37 @@ fn redirect_answer(
         stored || temporary,
     )?;
     resp.headers_mut().set("x-plumblog-cache", lookup.label())?;
+    // Whether to keep it also needs the target to exist: see `serve`, which checks that.
     let keep = !stored && url.query().is_none() && matches!(lookup, cache::Lookup::Miss);
     Ok((resp, keep))
+}
+
+/// Whether the edge may keep this redirect. One decided from the URL's shape (`/post/`,
+/// `/tag/<any>/page/1`) is kept only when its target renders a page, once per real URL: a random
+/// URL's target is a 404, so it never adds an entry. The check is a render, paid on the miss
+/// only (a hit costs none).
+async fn target_kept<S: ExtSource + SearchSource>(
+    src: &impl ReaderSource,
+    db: &S,
+    outcome: &Outcome,
+) -> bool {
+    match outcome {
+        Outcome::Redirect(to) => target_renders(src, db, to).await,
+        _ => true,
+    }
+}
+
+/// Whether `to`, a redirect target, answers a 200 page (a post, a tag that exists, a real page
+/// number). Any failure counts as no: the redirect is then answered but not kept.
+async fn target_renders<S: ExtSource + SearchSource>(
+    src: &impl ReaderSource,
+    db: &S,
+    to: &str,
+) -> bool {
+    matches!(
+        render_or_default(src, db, to, "").await,
+        Ok((Outcome::Page { status: 200, .. }, _))
+    )
 }
 
 /// A redirect to `to` on this site (`Response::redirect` has immutable headers, so build it).
@@ -317,7 +347,7 @@ pub async fn serve(req: &Request, env: &Env, ctx: &Context) -> Result<Response> 
             };
             // The one edge-cache path of redirects, the favicon's too: kept under the
             // versioned page key, so entry.mjs answers repeats without wasm.
-            if keep {
+            if keep && target_kept(src, &db, &outcome).await {
                 cache::put_later(ctx, env, key, resp.cloned()?, None);
             }
             Ok(resp)
@@ -2550,6 +2580,7 @@ fn site(s: &Settings, lang: &str) -> Site {
         touch_icon_url: None,
         footer: s.footer.clone(),
         zone: s.zone,
+        day_only: s.anonymous,
         nav: Vec::new(),
         indexes: SiteIndexes::default(),
         languages: if s.languages.len() < 2 {

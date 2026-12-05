@@ -1,7 +1,7 @@
 ---
 slug: a-letterpress-afternoon
 title: A letterpress afternoon
-excerpt: Tomasz spent one Saturday at a small print shop setting 28 words by hand. He came back with ink under his nails and a new respect for the letter e.
+excerpt: Lando spent one Saturday at a small print shop setting 28 words by hand. He came back with ink under his nails and a new respect for the letter e.
 tags: [letterpress, workshop]
 status: published
 published_at: 2026-04-18T09:00:00Z
@@ -10,7 +10,7 @@ kind: post
 cover: letterpress-tray
 comments: true
 ---
-Tomasz writing. Ines has been telling me for years that I would like setting type by hand, and I have been telling her for years that I already know what it is: a very slow text editor. Last Saturday I lost the argument at a print shop two tram stops away, where a retired typesetter lets people rent his Saturdays at a price that has not changed since I was a student.
+Lando writing. Leia has been telling me for years that I would like setting type by hand, and I have been telling her for years that I already know what it is: a very slow text editor. Last Saturday I lost the argument at a print shop two tram stops away, where a retired typesetter lets people rent his Saturdays at a price that has not changed since I was a student.
 
 I was given a card with 28 words on it, a composing stick, and a type case. I was told it would take about forty minutes. It took until the tea had gone cold twice.
 
@@ -62,6 +62,6 @@ My first print was awful. The ink was too heavy and the e had filled up into a s
 
 The thing I did not expect was the physical memory of a word. A word set by hand is a small object. It has a weight, and if you drop it, it makes a noise. I have been writing for most of my working life in a tool where a word costs nothing and a paragraph can be deleted with one keystroke. On Saturday I was careful with the letter e for the first time in decades.
 
-I came home with ink under three fingernails, which Ines noticed before I had put down my bag. She said nothing about it, just handed me the nail brush, with the smile I have learned to read as *I told you so*.
+I came home with ink under three fingernails, which Leia noticed before I had put down my bag. She said nothing about it, just handed me the nail brush, with the smile I have learned to read as *I told you so*.
 
 The card with the 28 words is pinned above my desk now. I read it every morning before I open the laptop.
