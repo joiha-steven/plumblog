@@ -447,7 +447,7 @@ pub async fn dispatch(
         RouteId::SettingDelete => settings::delete(ctx, p, &input).await,
         RouteId::SiteIcons => icons::status(ctx, p).await,
         RouteId::SiteIconPut => icons::put(ctx, p, &input, body).await,
-        RouteId::TimezoneList => settings::timezones(),
+        RouteId::TimezoneList => settings::timezones(&input),
         RouteId::ThemeList => settings::themes(ctx, &input).await,
         RouteId::ThemeDeclarations => settings::declarations(ctx, p, theme, &input).await,
         RouteId::ThemeOptions => settings::options(ctx, p, theme, &input).await,

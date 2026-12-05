@@ -7,7 +7,7 @@
 
 import { setSiteZone, siteZone } from "./zone";
 
-export { loadSiteZone, setSiteZone } from "./zone";
+export { loadSiteZone, lostZone, setSiteZone } from "./zone";
 
 /** This browser's zone, "UTC" when it will not say. */
 export const browserZone = (): string => {
@@ -72,5 +72,11 @@ export const offsetText = (ms: number, zone = activeZone()): string => {
   return `UTC${mins < 0 ? "-" : "+"}${Math.floor(a / 60)}${a % 60 ? `:${String(a % 60).padStart(2, "0")}` : ""}`;
 };
 
-/** The zone in use named at the instant `ms`: "Asia/Ho_Chi_Minh, UTC+7". */
-export const zoneLabel = (ms: number): string => `${activeZone()}, ${offsetText(ms)}`;
+/** The place part of an IANA name as people say it: "Asia/Ho_Chi_Minh" is "Ho Chi Minh". */
+export const zoneCity = (id: string): string => (id.split("/").pop() ?? id).replaceAll("_", " ");
+
+/** A zone as people read it, with its offset at `ms`: "Ho Chi Minh (UTC+7)". */
+export const zoneNice = (id: string, ms = Date.now()): string => `${zoneCity(id)} (${offsetText(ms, id)})`;
+
+/** The zone in use named at the instant `ms`: "Ho Chi Minh (UTC+7)". */
+export const zoneLabel = (ms: number): string => zoneNice(activeZone(), ms);

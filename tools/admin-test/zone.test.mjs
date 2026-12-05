@@ -17,9 +17,11 @@ test("without a site zone the browser's is used, and a name this browser lacks c
   assert.equal(Z.activeZone(), Z.browserZone());
   Z.setSiteZone("Mars/Base");
   assert.equal(Z.hasSiteZone(), false);
+  assert.equal(Z.lostZone(), "Mars/Base", "a zone this browser lacks is remembered, so the picker can say so");
   Z.setSiteZone(7);
   assert.equal(Z.hasSiteZone(), false);
   Z.setSiteZone("Asia/Ho_Chi_Minh");
+  assert.equal(Z.lostZone(), undefined);
   assert.equal(Z.hasSiteZone(), true);
   assert.equal(Z.activeZone(), "Asia/Ho_Chi_Minh");
 });
@@ -29,7 +31,8 @@ test("a picked time is the site zone's, and reads back the same", () => {
   assert.equal(Z.atMs("2026-12-31T14:05"), utc(2026, 12, 31, 7, 5));
   assert.equal(Z.localValue(utc(2026, 12, 31, 7, 5)), "2026-12-31T14:05");
   assert.equal(Z.localValue(utc(2026, 12, 31, 20, 0)), "2027-01-01T03:00");
-  assert.equal(Z.zoneLabel(utc(2026, 12, 31, 7, 5)), "Asia/Ho_Chi_Minh, UTC+7");
+  assert.equal(Z.zoneLabel(utc(2026, 12, 31, 7, 5)), "Ho Chi Minh (UTC+7)");
+  assert.equal(Z.zoneNice("America/Argentina/Buenos_Aires", utc(2026, 7, 1)), "Buenos Aires (UTC-3)");
   assert.ok(Number.isNaN(Z.atMs("")));
   assert.ok(Number.isNaN(Z.atMs("2026-12-31")));
 });

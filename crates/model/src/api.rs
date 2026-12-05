@@ -683,6 +683,8 @@ const fn user_admin(
 const OWNER: &[Field] = &[path_name("name")];
 /// `lang`: the language of descriptions (`vi`, `vi-VN`); English when absent or unknown.
 const LIST_LANG: &[Field] = &[query("lang", Type::Str)];
+/// `GET /api/v1/timezones?resolve=<name>`: also answer the canonical name of one zone or alias.
+const TZ_RESOLVE: &[Field] = &[query("resolve", Type::Str)];
 /// `lang`: the language of labels and help (`vi`, `vi-VN`); English when absent or unknown.
 const DECLARATIONS: &[Field] = &[path_name("name"), query("lang", Type::Str)];
 const OWNER_VALUE: &[Field] = &[
@@ -1295,7 +1297,7 @@ pub const ROUTES: &[Route] = &[
         Method::Get,
         "/api/v1/timezones",
         Access::Read,
-        &[],
+        TZ_RESOLVE,
         200,
         "timezone_list",
     ),

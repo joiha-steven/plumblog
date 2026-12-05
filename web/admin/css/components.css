@@ -91,6 +91,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* Optical edge alignment: the icon, not the key, lines up with the gutter. */
 .ib.flush-start { margin-inline-start: calc((var(--icon) - var(--ctl)) / 2); }
 .linkbtn.flush-start { margin-inline-start: calc(-1 * var(--sp-8)); }
+/* Under a hint, its text lines up with the hint's own. */
+.tzhint .linkbtn { padding-inline: 0; }
 
 /* ===== Fields: wells recessed into the surface ===== */
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); align-content: start; }

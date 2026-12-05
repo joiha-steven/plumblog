@@ -25,7 +25,7 @@ import { fieldSaveError, slugTakenLink } from "./fields-logic";
 import { type Fields, NO_FIELDS, type Text, fieldsInput, sameText, textOf } from "./meta";
 import { type Pub, created, fromPost, label, localValue } from "./pub";
 import { type Sync, accept, slugify } from "./sync";
-import { activeZone, atMs, hasSiteZone, zoneLabel } from "../zone-clock";
+import { activeZone, atMs, hasSiteZone, lostZone, zoneCity, zoneLabel } from "../zone-clock";
 
 /** What the panel keeps between redraws. */
 export interface PubUi {
@@ -118,7 +118,7 @@ export { localValue };
 /** A time as the writer reads it, in the zone in use. */
 const when = (ms: number): string => new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short", timeZone: activeZone() }).format(ms);
 /** The same with the zone named, so a writer abroad is never unsure which clock a time is on. */
-const whenIn = (ms: number): string => `${when(ms)} (${zoneLabel(ms)})`;
+const whenIn = (ms: number): string => `${when(ms)}, ${zoneLabel(ms)}`;
 
 /** Why the chosen time cannot be sent, or undefined. */
 export const timeError = (p: Pub): string | undefined =>
@@ -575,7 +575,8 @@ function draw(host: PubHost): void {
   const paintZone = (): void => {
     const ms = atMs(pub.at);
     const zone = zoneLabel(Number.isNaN(ms) ? Date.now() : ms);
-    zoneNote.textContent = hasSiteZone() ? t("admin.editor.pub.zone_site", { zone }) : t("admin.editor.pub.zone_browser", { zone });
+    const lost = lostZone();
+    zoneNote.textContent = lost ? t("admin.editor.pub.zone_lost", { zone: zoneCity(lost), here: zone }) : hasSiteZone() ? t("admin.editor.pub.zone_site", { zone }) : t("admin.editor.pub.zone_browser", { zone });
   };
   paintZone();
   zoneNote.hidden = !pub.later;

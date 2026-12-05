@@ -63,6 +63,11 @@ test("the zone list is served and the setting takes only names from it", async (
   assert.ok(names.includes("Asia/Ho_Chi_Minh") && names.includes("UTC") && names.length > 300);
   assert.deepEqual(names, [...names].sort());
   assert.ok(!names.includes("Asia/Saigon"), "an alias is accepted, not offered");
+  // `?resolve=` names the canonical zone of an alias (what a browser that reports an old name is offered).
+  assert.equal((await api("GET", "/api/v1/timezones?resolve=Asia%2FSaigon")).json.resolved, "Asia/Ho_Chi_Minh");
+  assert.equal((await api("GET", "/api/v1/timezones?resolve=Asia%2FHo_Chi_Minh")).json.resolved, "Asia/Ho_Chi_Minh");
+  assert.equal((await api("GET", "/api/v1/timezones?resolve=Mars%2FBase")).json.resolved, null);
+  assert.equal(list.json.resolved, null);
   for (const bad of ["Mars/Base", "", 7, null, "Asia/Ho_Chi_Minh\n"]) {
     const r = await put(bad);
     assert.equal(r.status, 400, JSON.stringify(bad));

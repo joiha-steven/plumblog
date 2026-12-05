@@ -391,6 +391,47 @@ pub async fn reader_years_in_a_zone<S: Store>(db: &S) -> Check {
     )
 }
 
+/// The years the list covers are the zone's own 1..=9999: the last ms of year 9999 there counts
+/// and the next ms is no year, for a zone ahead of UTC and one behind it.
+pub async fn reader_years_range_ends_in_a_zone<S: Store>(db: &S) -> Check {
+    let hcm = Zone::parse("Asia/Ho_Chi_Minh").ok_or("zone")?;
+    let ny = Zone::parse("America/New_York").ok_or("zone")?;
+    let u = user(db, "alice").await?;
+    let end = |z| year_bounds_in(9999, z).map(|b| b.1).ok_or("bounds");
+    for (slug, at_ms) in [
+        ("h-in", end(hcm)? - 1),
+        ("h-out", end(hcm)?),
+        ("n-in", end(ny)? - 1),
+        ("n-out", end(ny)?),
+    ] {
+        save(db, at(u, "en", slug, at_ms)).await?;
+    }
+    let counts =
+        |y: Vec<crate::ReaderYearCount>| y.iter().map(|c| (c.year, c.count)).collect::<Vec<_>>();
+    // Ahead of UTC: only the first post is still in 9999 (the second is January 1, 10000 there).
+    eq!(
+        "years in HCM",
+        ok("reader_years", db.reader_years(hcm).await)?,
+        vec![9999]
+    )?;
+    eq!(
+        "counts in HCM",
+        counts(ok("counts", db.reader_year_counts(hcm).await)?),
+        vec![(9999, 1)]
+    )?;
+    // Behind UTC: the first three are in 9999, the last is January 1, 10000.
+    eq!(
+        "years in New York",
+        ok("reader_years", db.reader_years(ny).await)?,
+        vec![9999]
+    )?;
+    eq!(
+        "counts in New York",
+        counts(ok("counts", db.reader_year_counts(ny).await)?),
+        vec![(9999, 3)]
+    )
+}
+
 /// Translations list published versions only.
 pub async fn reader_translations_published_only<S: Store>(db: &S) -> Check {
     let u = user(db, "alice").await?;

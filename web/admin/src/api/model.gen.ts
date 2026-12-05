@@ -506,6 +506,7 @@ export interface Conflict {
 }
 export interface TimezoneList {
   timezones: string[];
+  resolved: string | null;
 }
 export interface ThemeList {
   themes: ThemeInfo[];
@@ -987,6 +988,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "timezone_list": {
     "timezones": "string[]",
+    "resolved": "string|null",
   },
   "theme_list": {
     "themes": "shape:theme_info[]",

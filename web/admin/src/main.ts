@@ -78,16 +78,14 @@ function askPost(id: number | undefined): void {
  * editor back), or when the frame throws, the editor chunk opens alone.
  */
 /** The site's main language and whether it has a page per language, or undefined when settings cannot be read (the editor then uses the admin's own language and the by-language addresses). */
-async function siteLang(a: Api): Promise<{ lang: string; multilang: boolean; zone?: string } | undefined> {
+async function siteLang(a: Api): Promise<{ lang: string; multilang: boolean } | undefined> {
   const r = await a.call<{ settings: Record<string, unknown> }>("GET", "/api/v1/settings");
   if (!r.ok) console.warn(`admin: settings unread: ${r.error.code} (${r.error.status})`);
   if (!r.ok) return undefined;
   const s = r.value.settings ?? {};
   const v = s["site_lang"];
   // No site_lang row: the Worker's own default. No multilang row: off, as the Worker reads it.
-  const zone = s["site_timezone"];
-  // No site_timezone row: the site is UTC for readers, and the admin uses this browser's zone (zone.ts).
-  return { lang: typeof v === "string" ? v : "en", multilang: s["multilang"] === "by_lang", ...(typeof zone === "string" && { zone }) };
+  return { lang: typeof v === "string" ? v : "en", multilang: s["multilang"] === "by_lang" };
 }
 
 function editor(route: Route): void {

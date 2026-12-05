@@ -230,6 +230,8 @@ function logMatches(e: LogEntry, q: LogQuery): boolean {
 /** A few of the Worker's zones, as `GET /api/v1/timezones` lists them (the real list is generated, about 400). */
 const ZONES = ["Africa/Cairo", "America/Chicago", "America/Los_Angeles", "America/New_York", "America/Sao_Paulo", "Asia/Bangkok", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney", "Europe/London", "Europe/Paris", "Pacific/Auckland", "UTC"];
 
+const ZONE_ALIASES: Record<string, string> = { "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata", "US/Pacific": "America/Los_Angeles" };
+
 /** The mock's settings; reset by a page load, like the rest of the mock. */
 let settings: Record<string, unknown> | undefined;
 
@@ -743,7 +745,12 @@ export function mockApi(params: URLSearchParams): Api {
         const sizes = [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null }));
         return { ok: true, value: { hash: "0".repeat(64), sizes } as T };
       }
-      if (path === "/api/v1/timezones") return { ok: true, value: { timezones: ZONES } as T };
+      if (path.split("?")[0] === "/api/v1/timezones") {
+        // `?resolve=` names the canonical zone of an alias, as the Worker does.
+        const asked = new URLSearchParams(path.split("?")[1] ?? "").get("resolve") ?? "";
+        const resolved = ZONES.includes(asked) ? asked : (ZONE_ALIASES[asked] ?? null);
+        return { ok: true, value: { timezones: ZONES, resolved } as T };
+      }
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);
       if (method === "GET" && path === "/api/v1/media/usage") return usageCall<T>(params);

@@ -7,7 +7,7 @@ use plumblog_store::{
     Media, READER_MAX_OFFSET, READER_SITEMAP_MAX, RELATED_TAGS, ReaderAuthor, ReaderCover,
     ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage, ReaderPost,
     ReaderRelated, ReaderRow, ReaderSeries, ReaderSitemapRow, ReaderSlugsTaken, ReaderStore,
-    ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds, year_bounds_in,
+    ReaderTag, ReaderTaxonCount, ReaderTaxonPage, ReaderYearCount, year_bounds_in,
 };
 use worker::js_sys::{Array, JSON};
 use worker::wasm_bindgen::{JsCast, JsValue};
@@ -307,11 +307,12 @@ impl ReaderStore for D1Store {
 
     // 1 query: a covering scan of posts_by_date. '%Y' of ms / 1000.0 plus the zone's offset at
     // New Year is the local year; with UTC it agrees with plumblog_store::year_of at the Jan 1
-    // edges (contract case). Posts outside
-    // years 1..=9999 are left out (strftime answers NULL there), as ReaderFilter::Year does.
+    // edges (contract case). The range is the zone's own years 1..=9999, so a post outside them is
+    // left out (strftime answers NULL there), as ReaderFilter::Year does.
     async fn reader_years(&self, zone: Zone) -> Result<Vec<i32>> {
-        let (from, _) = year_bounds(1).ok_or_else(|| storage("reader_years", "year 1"))?;
-        let (_, to) = year_bounds(9999).ok_or_else(|| storage("reader_years", "year 9999"))?;
+        let (from, _) = year_bounds_in(1, zone).ok_or_else(|| storage("reader_years", "year 1"))?;
+        let (_, to) =
+            year_bounds_in(9999, zone).ok_or_else(|| storage("reader_years", "year 9999"))?;
         let s = self.stmt(
             "reader_years",
             &sql::years(zone.year_offset()),
@@ -330,8 +331,10 @@ impl ReaderStore for D1Store {
     // 1 query: an ordered walk of posts_by_date that probes the group of every row in another
     // language (see reader_years).
     async fn reader_years_reps(&self, main: &str, zone: Zone) -> Result<Vec<i32>> {
-        let (from, _) = year_bounds(1).ok_or_else(|| storage("reader_years_reps", "year 1"))?;
-        let (_, to) = year_bounds(9999).ok_or_else(|| storage("reader_years_reps", "year 9999"))?;
+        let (from, _) =
+            year_bounds_in(1, zone).ok_or_else(|| storage("reader_years_reps", "year 1"))?;
+        let (_, to) =
+            year_bounds_in(9999, zone).ok_or_else(|| storage("reader_years_reps", "year 9999"))?;
         let s = self.stmt(
             "reader_years_reps",
             &sql::years_reps(zone.year_offset()),
@@ -559,6 +562,7 @@ impl ReaderStore for D1Store {
             "reader_year_counts",
             &sql::year_counts(zone.year_offset()),
             None,
+            zone,
         )
         .await
     }
@@ -573,6 +577,7 @@ impl ReaderStore for D1Store {
             "reader_year_counts_reps",
             &sql::year_counts_reps(zone.year_offset()),
             Some(main),
+            zone,
         )
         .await
     }
@@ -712,9 +717,10 @@ impl D1Store {
         name: &'static str,
         query: &str,
         main: Option<&str>,
+        zone: Zone,
     ) -> Result<Vec<ReaderYearCount>> {
-        let (from, _) = year_bounds(1).ok_or_else(|| storage(name, "year 1"))?;
-        let (_, to) = year_bounds(9999).ok_or_else(|| storage(name, "year 9999"))?;
+        let (from, _) = year_bounds_in(1, zone).ok_or_else(|| storage(name, "year 1"))?;
+        let (_, to) = year_bounds_in(9999, zone).ok_or_else(|| storage(name, "year 9999"))?;
         let mut params = vec![int(from)?, int(to)?];
         if let Some(m) = main {
             params.extend([text(m), text(m)]);

@@ -7,17 +7,24 @@
 import type { Api } from "./api/client";
 
 let site: string | undefined;
+let lost: string | undefined;
 let read: Promise<void> | undefined;
 
 /** The site's zone, undefined while it has none or this browser does not know the name. */
 export const siteZone = (): string | undefined => site;
 
+/** The site's zone when this browser's Intl does not know it: times then fall back to the device's. */
+export const lostZone = (): string | undefined => lost;
+
 export const setSiteZone = (z: unknown): void => {
+  lost = undefined;
   try {
     if (typeof z === "string" && z) new Intl.DateTimeFormat("en", { timeZone: z });
     site = typeof z === "string" && z ? z : undefined;
   } catch {
     site = undefined;
+    lost = String(z);
+    console.warn(`admin: this browser does not know the site's time zone ${lost}; times use the device's zone`);
   }
 };
 

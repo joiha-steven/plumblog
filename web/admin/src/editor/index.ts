@@ -29,7 +29,7 @@ import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen
 import { draftFields, draftText, startState } from "./start";
 import { tidyChanges } from "./tidy";
 import { type Fields, MAX_GOAL, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fieldsOf, sameText, textOf } from "./meta";
-import { atMs, localValue, setSiteZone } from "../zone-clock";
+import { activeZone, atMs, loadSiteZone, localValue } from "../zone-clock";
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
@@ -49,7 +49,7 @@ export interface EditorOptions {
   /** The admin's language: the fallback when the site's own is not known. */
   lang: string;
   /** The site's main language (a new post's language) and whether it has a page per language, read once; undefined when it could not be. */
-  site?: Promise<{ lang: string; multilang: boolean; zone?: string } | undefined> | undefined;
+  site?: Promise<{ lang: string; multilang: boolean } | undefined> | undefined;
   /** The page's CSP nonce (boot data), for CodeMirror's `<style>` element. */
   nonce: string;
   /** The `media.upload` permission: without it the picture popover offers the library only. */
@@ -226,11 +226,12 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   // By-language addresses until the site's setting is known (the old behaviour); a new post waited for it already.
   let multi = true;
   void o.site?.then((s) => {
-    if (!s) return;
-    multi = s.multilang;
-    // The site's zone arrived after the first paint: a time already shown stays the same instant.
-    const was = pub.at ? atMs(pub.at) : Number.NaN;
-    setSiteZone(s.zone);
+    if (s) multi = s.multilang;
+  });
+  // The site's zone (zone.ts reads it once, the post list may have): times shown before it arrives keep their instant.
+  const zoneBefore = activeZone();
+  void loadSiteZone(o.api).then(() => {
+    const was = pub.at ? atMs(pub.at, zoneBefore) : Number.NaN;
     if (!Number.isNaN(was)) pub.at = localValue(was);
     ui.draw?.();
   });

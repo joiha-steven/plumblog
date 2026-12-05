@@ -230,13 +230,21 @@ fn session_only(p: &Principal, key: &str) -> Result<()> {
 /// `GET /api/v1/timezones`: the names `site_timezone` accepts, sorted (the generated table in
 /// `plumblog_model::zone`).
 #[allow(clippy::unnecessary_wraps)] // the dispatcher's shape
-pub fn timezones() -> Result<Reply> {
+pub fn timezones(input: &Input) -> Result<Reply> {
     let items: Vec<String> = plumblog_model::zone::names()
         .map(|n| format!("{n:?}"))
         .collect();
+    // The admin asks what the browser's name is called here: browsers report old aliases.
+    let resolved = input
+        .str("resolve")
+        .and_then(plumblog_model::zone::Zone::parse)
+        .map_or_else(|| "null".to_owned(), |z| format!("{:?}", z.name()));
     Ok(Reply::json(
         200,
-        format!("{{\"timezones\":[{}]}}", items.join(",")),
+        format!(
+            "{{\"timezones\":[{}],\"resolved\":{resolved}}}",
+            items.join(",")
+        ),
     ))
 }
 
