@@ -14,8 +14,9 @@
 //! a JFIF thumbnail goes. In JPEG, PNG and (extended, VP8X) WebP the EXIF orientation survives
 //! as one new minimal big-endian EXIF block holding nothing else. An AVIF is scrubbed in place
 //! (item locations are absolute offsets): `ftyp`, `meta` and `mdat` stay, every other box
-//! becomes a zeroed `free` of its length, `Exif` and `mime` items and every byte of `mdat` no
-//! image item covers are zeroed; its orientation lives in `irot`/`imir`; an animated AVIF is
+//! becomes a zeroed `free` of its length, every byte of `mdat` no image item covers is zeroed
+//! (an `Exif` item keeps an empty TIFF, which libavif needs); its orientation lives in
+//! `irot`/`imir`; an animated AVIF is
 //! refused. A GIF loses comments and application blocks other than the loop count. Offsets
 //! may move: JPEG, PNG, WebP and GIF are rebuilt. Kept as drawing data: ICC profiles, which may
 //! name the profile's maker or a device model.
