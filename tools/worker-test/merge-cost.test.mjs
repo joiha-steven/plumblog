@@ -85,12 +85,14 @@ async function mergeCost(src, into) {
 // (2 per language: the row and its `tag_listing_page` entry, `merge_tags_listing`), or is deleted
 // when the post has both (1 per language). Before 0019 it was 528 and 10,408 (per-row triggers
 // alone, without the merge's set move, 35,208); before the counters (#247) 366 and 7,206.
+// Migration 0025 (strict by_lang pages) adds one `tag_listing_native` entry to each tag row moved
+// or deleted in the post's own language (1 per post here): 976 and 19,216 now, +82 and +1,602.
 // Bounds are measured + ~5%. Real D1 bills a deleted row once too, index entries aside (PR #247's
 // drill).
 const CASES = [
   { n: 0, max: 5 },
-  { n: 100, max: 940 },
-  { n: 2000, max: 18500 },
+  { n: 100, max: 1030 },
+  { n: 2000, max: 20200 },
 ];
 
 for (const [k, { n, max }] of CASES.entries()) {

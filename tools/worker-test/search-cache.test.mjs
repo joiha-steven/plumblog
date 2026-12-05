@@ -167,13 +167,12 @@ describe("search cache", () => {
     assert.equal((await read(w, "/vi/search?q=%20")).res.headers.get(MARK), "js");
   });
 
-  // Each group once: first-post has a vi version (which does not say "tools"), so vi never
-  // gets it; why-small-tools has none and stands for its group at its own URL.
-  test("a language gets another language's post only for a group it has no version of", async () => {
+  // Strict by_lang: a language finds only posts written in it, so vi never gets why-small-tools.
+  test("a language finds only posts written in it", async () => {
     const en = await hit(w, url("/search", "tools"));
     const vi = await hit(w, url("/vi/search", "tools"));
     assert.ok(hits(en.body).includes("/why-small-tools"));
-    assert.deepEqual(hits(vi.body), ["/why-small-tools"]);
+    assert.deepEqual(hits(vi.body), []);
     const viCu = await hit(w, url("/vi/search", "cong cu"));
     assert.deepEqual(hits(viCu.body), ["/vi/bai-viet-dau-tien"]);
     const enCu = await hit(w, url("/search", "cong cu"));

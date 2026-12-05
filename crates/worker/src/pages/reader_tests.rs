@@ -74,11 +74,9 @@ fn languages_live_under_their_own_prefix() {
     assert_eq!(status, 200);
     assert!(vi.contains("<html lang=\"vi\""));
     assert!(vi.contains("hreflang=\"en\" href=\"https://blog.test/first-post\""));
-    // The original under the prefix of a language that has its translation: one URL, redirect.
-    assert_eq!(
-        get(&db, "/vi/first-post"),
-        (301, "/vi/bai-viet-dau-tien".to_owned())
-    );
+    // The original under another language's prefix is a 404, translated or not: no
+    // not-translated page and no redirect (decision 2026-12-05-by-lang-strict).
+    assert_eq!(get(&db, "/vi/first-post").0, 404);
     assert_eq!(get(&db, "/fr/first-post").0, 404);
 }
 
@@ -420,28 +418,22 @@ fn a_language_home_lists_its_language_with_paging_and_alternates() {
     assert!(p1.contains("hreflang=\"vi\" href=\"https://blog.test/vi/\""));
     assert!(p1.contains("hreflang=\"x-default\" href=\"https://blog.test/\""));
 
-    // 15 groups: 7 with a vi post, 8 en-only ones listed by their en post at its own URL.
+    // 7 vi posts (strict by_lang: en-only groups are not listed on the vi home): two pages.
     let (status, p2) = get(&db, "/vi/page/2");
     assert_eq!(status, 200);
     assert!(p2.contains("href=\"/vi/vi-0\""), "the oldest added vi post");
     assert!(
-        p2.contains("href=\"/reading-on-screens\""),
-        "an en-only group"
+        !p2.contains("href=\"/reading-on-screens\""),
+        "an en-only group is not listed in vi"
     );
     assert!(!p2.contains("rel=\"alternate\" hreflang"), "only page 1");
     assert!(p2.contains("<link rel=\"canonical\" href=\"https://blog.test/vi/page/2\">"));
     assert!(p2.contains("href=\"/vi/\" rel=\"prev\""));
-    let (status, p3) = get(&db, "/vi/page/3");
-    assert_eq!(status, 200);
     assert!(
-        p3.contains("href=\"/vi/bai-viet-dau-tien\""),
+        p2.contains("href=\"/vi/bai-viet-dau-tien\""),
         "the oldest vi post"
     );
-    assert!(
-        !p3.contains("href=\"/first-post\""),
-        "its group is listed once, in vi"
-    );
-    assert_eq!(get(&db, "/vi/page/4").0, 404);
+    assert_eq!(get(&db, "/vi/page/3").0, 404);
     assert_eq!(get(&db, "/vi/page/1"), (301, "/vi/".to_owned()));
     assert_eq!(get(&db, "/vi/page/1001").0, 404, "past the offset cap");
     assert_eq!(get(&db, "/vi/page/0").0, 404);
@@ -478,17 +470,16 @@ fn only_a_site_language_has_a_home() {
 }
 
 #[test]
-fn a_configured_language_with_no_posts_lists_the_originals() {
+fn a_configured_language_with_no_posts_has_an_empty_home() {
     let db = seeded();
     run(db.put_setting("site_languages", "[\"en\",\"vi\",\"de\"]", 1)).unwrap();
     run(db.put_setting("multilang", "\"by_lang\"", 1)).unwrap();
     let (status, html) = get(&db, "/de/");
     assert_eq!(status, 200);
     assert!(html.contains("<html lang=\"de\""));
-    // Each of the 9 groups by its original, at its own URL: two pages of 5.
-    assert!(html.contains("href=\"/why-small-tools\""), "{html}");
-    assert_eq!(get(&db, "/de/page/2").0, 200);
-    assert_eq!(get(&db, "/de/page/3").0, 404);
+    // Strict by_lang: no original stands in for a missing translation, so the home is empty.
+    assert!(!html.contains("href=\"/why-small-tools\""), "{html}");
+    assert_eq!(get(&db, "/de/page/2").0, 404);
     let sitemap = get(&db, "/sitemap.xml").1;
     assert!(
         !sitemap.contains("blog.test/de/"),

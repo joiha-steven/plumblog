@@ -512,10 +512,14 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             Filter::Tag(t, l) => ReaderFilter::Tag(t.id, l),
             Filter::Series(s, l) => ReaderFilter::Series(s.id, l),
             Filter::Author(a, l) => ReaderFilter::Author(a.id, l),
-            Filter::Year(y, zone) => ReaderFilter::Year(y, zone),
             Filter::Lang(l) => ReaderFilter::Lang(l),
             Filter::Reps(l) => ReaderFilter::Reps(l),
             Filter::YearReps(y, l, zone) => ReaderFilter::YearReps(y, l, zone),
+            Filter::NativeHome(l) => ReaderFilter::NativeHome(l),
+            Filter::NativeTag(t, l) => ReaderFilter::NativeTag(t.id, l),
+            Filter::NativeSeries(s, l) => ReaderFilter::NativeSeries(s.id, l),
+            Filter::NativeAuthor(a, l) => ReaderFilter::NativeAuthor(a.id, l),
+            Filter::NativeYear(y, l, zone) => ReaderFilter::NativeYear(y, l, zone),
         };
         let page = self.0.reader_posts(f, clamp(offset), clamp(limit)).await?;
         Ok(Slice {
@@ -692,6 +696,20 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore> ReaderSourc
             None => self.0.reader_year_counts(zone).await?,
         };
         Ok(counts
+            .into_iter()
+            .map(|y| YearCount {
+                year: y.year,
+                count: usize::try_from(y.count).unwrap_or(usize::MAX),
+            })
+            .collect())
+    }
+
+    // 1 query.
+    async fn year_counts_native(&self, lang: &str, zone: Zone) -> Result<Vec<YearCount>> {
+        Ok(self
+            .0
+            .reader_year_counts_native(lang, zone)
+            .await?
             .into_iter()
             .map(|y| YearCount {
                 year: y.year,

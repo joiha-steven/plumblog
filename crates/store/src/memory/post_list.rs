@@ -75,6 +75,24 @@ impl State {
             .collect())
     }
 
+    pub(super) fn search_native(&self, lang: &str, query: &str, limit: u32) -> Vec<PostSummary> {
+        let mut rows: Vec<&Post> = self
+            .posts
+            .values()
+            .filter(|p| p.status == PostStatus::Published && p.lang == lang)
+            .filter(|p| {
+                self.fts
+                    .get(&p.id)
+                    .is_some_and(|(title, body)| search::matches(query, title, body))
+            })
+            .collect();
+        rows.sort_by_key(|p| Reverse((p.published_at, p.id)));
+        rows.into_iter()
+            .take(page_len(limit))
+            .map(PostSummary::from)
+            .collect()
+    }
+
     pub(super) fn search(&self, lang: &str, query: &str, limit: u32) -> Vec<PostSummary> {
         let published = self
             .posts

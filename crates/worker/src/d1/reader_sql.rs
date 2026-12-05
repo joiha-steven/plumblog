@@ -53,10 +53,22 @@ pub(super) fn listing_from(filter: ReaderFilter<'_>) -> Option<String> {
                 represents("p", "'post'")
             )
         }
+        // Binds the language, then the range: `posts_listing` (status, kind, lang, date).
+        ReaderFilter::NativeYear(y, _, zone) => {
+            year_bounds_in(y, zone)?;
+            format!(
+                "posts p INDEXED BY posts_listing WHERE {LISTED} AND p.lang = ? \
+                 AND p.published_at >= ? AND p.published_at < ?"
+            )
+        }
         ReaderFilter::Home(_)
         | ReaderFilter::Tag(..)
         | ReaderFilter::Series(..)
-        | ReaderFilter::Author(..) => return None,
+        | ReaderFilter::Author(..)
+        | ReaderFilter::NativeHome(_)
+        | ReaderFilter::NativeTag(..)
+        | ReaderFilter::NativeSeries(..)
+        | ReaderFilter::NativeAuthor(..) => return None,
     })
 }
 
@@ -123,8 +135,50 @@ pub(super) fn grouped(filter: ReaderFilter<'_>) -> Option<Grouped> {
                 "k.series_position, k.published_at, k.post_id",
             ],
         ),
+        // By_lang: the same pages over the partial indexes of migration 0025, which hold
+        // only the rows written in the language (`native = 1`).
+        ReaderFilter::NativeHome(_) => (
+            "home",
+            "l.post_id, l.pinned, l.published_at",
+            "listing l INDEXED BY listing_home_native WHERE l.lang = ? AND l.native = 1",
+            [
+                "l.pinned DESC, l.published_at DESC, l.post_id DESC",
+                "k.pinned DESC, k.published_at DESC, k.post_id DESC",
+            ],
+        ),
+        ReaderFilter::NativeTag(..) => (
+            "tag",
+            "l.post_id, l.published_at",
+            "tag_listing l INDEXED BY tag_listing_native WHERE l.lang = ? AND l.tag_id = ? \
+             AND l.native = 1",
+            [
+                "l.published_at DESC, l.post_id DESC",
+                "k.published_at DESC, k.post_id DESC",
+            ],
+        ),
+        ReaderFilter::NativeAuthor(..) => (
+            "author",
+            "l.post_id, l.published_at",
+            "listing l INDEXED BY listing_author_native WHERE l.lang = ? AND l.author_id = ? \
+             AND l.native = 1",
+            [
+                "l.published_at DESC, l.post_id DESC",
+                "k.published_at DESC, k.post_id DESC",
+            ],
+        ),
+        ReaderFilter::NativeSeries(..) => (
+            "series",
+            "l.post_id, l.series_position, l.published_at",
+            "listing l INDEXED BY listing_series_native WHERE l.lang = ? AND l.series_id = ? \
+             AND l.native = 1 AND l.series_id IS NOT NULL",
+            [
+                "l.series_position, l.published_at, l.post_id",
+                "k.series_position, k.published_at, k.post_id",
+            ],
+        ),
         ReaderFilter::Lang(_)
         | ReaderFilter::Year(..)
+        | ReaderFilter::NativeYear(..)
         | ReaderFilter::Reps(_)
         | ReaderFilter::YearReps(..) => return None,
     };
@@ -146,6 +200,11 @@ pub(super) fn grouped(filter: ReaderFilter<'_>) -> Option<Grouped> {
 /// language and the key (0 for a home).
 pub(super) const GROUPED_COUNT: &str =
     "SELECT entries, native FROM listing_counts WHERE kind = ? AND lang = ? AND key_id = ?";
+
+/// [`GROUPED_COUNT`] for the `by_lang` listings: the entries written in the language, twice (the
+/// second column is the 404 test, as above), so both read the same one counter row.
+pub(super) const NATIVE_COUNT: &str =
+    "SELECT native, native FROM listing_counts WHERE kind = ? AND lang = ? AND key_id = ?";
 
 /// The count of a listing of rows: a covering index (`posts_home`, `posts_by_date`).
 pub(super) fn count(from: &str) -> String {
@@ -412,6 +471,16 @@ pub(super) fn search() -> String {
     )
 }
 
+/// [`search`] for `by_lang`: only posts and pages written in the language, so no group probe.
+/// Binds the query, the language, then the limit.
+pub(super) fn search_native() -> String {
+    format!(
+        "SELECT {SUMMARY_COLS} FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid \
+         WHERE posts_fts MATCH ? AND p.status = 'published' AND p.lang = ? \
+         ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
+    )
+}
+
 /// How many times [`search`] binds the language.
 pub(super) const SEARCH_LANG_BINDS: usize = 2;
 
@@ -506,15 +575,15 @@ pub(super) fn series_langs(n: usize) -> String {
     )
 }
 
-/// Tags of one language's `/tag` page, with counts: the language's tag counter rows of
-/// migration 0019 (`listing_counts_tag`, which holds only rows with `native > 0`, i.e. a tag
-/// page that is no 404: a post written in the language has the tag) in index order, most
-/// entries first, then the older tag, each joined to its tag by primary key. The count is the
-/// tag page's own total, fallbacks included. Reads at most `LIMIT` rows of each.
+/// Tags of one language's `/tag` page (`by_lang`), with counts: the language's tag counter rows
+/// (`listing_counts_tag_native`, migration 0025, which holds only rows with `native > 0`, i.e.
+/// a tag page that is no 404) in index order, most posts written in the language first, then
+/// the older tag, each joined to its tag by primary key. The count is the tag page's own total.
+/// Reads at most `LIMIT` rows of each.
 pub(super) fn tag_counts() -> String {
-    "SELECT t.slug, t.name, c.entries FROM listing_counts c INDEXED BY listing_counts_tag \
+    "SELECT t.slug, t.name, c.native FROM listing_counts c INDEXED BY listing_counts_tag_native \
      CROSS JOIN tags t ON t.id = c.key_id WHERE c.kind = 'tag' AND c.native > 0 AND c.lang = ? \
-     ORDER BY c.entries DESC, c.key_id LIMIT ?"
+     ORDER BY c.native DESC, c.key_id LIMIT ?"
         .to_owned()
 }
 
@@ -538,13 +607,13 @@ pub(super) fn series_counts_reps() -> String {
         .to_owned()
 }
 
-/// As [`tag_counts`] for series (`listing_counts_series`), joined through the `series`
+/// As [`tag_counts`] for series (`listing_counts_series_native`), joined through the `series`
 /// primary key.
 pub(super) fn series_counts() -> String {
-    "SELECT s.slug, s.title, s.description, c.entries FROM listing_counts c \
-     INDEXED BY listing_counts_series CROSS JOIN series s ON s.id = c.key_id \
+    "SELECT s.slug, s.title, s.description, c.native FROM listing_counts c \
+     INDEXED BY listing_counts_series_native CROSS JOIN series s ON s.id = c.key_id \
      WHERE c.kind = 'series' AND c.native > 0 AND c.lang = ? \
-     ORDER BY c.entries DESC, c.key_id LIMIT ?"
+     ORDER BY c.native DESC, c.key_id LIMIT ?"
         .to_owned()
 }
 
@@ -568,13 +637,24 @@ pub(super) fn year_counts_reps(offset: i32) -> String {
     )
 }
 
+/// [`year_counts`] for the posts written in one language (the `by_lang` archive): a range of
+/// `posts_listing` (status, kind, lang, date), read from the index alone. Binds the language,
+/// then the range.
+pub(super) fn year_counts_native(offset: i32) -> String {
+    format!(
+        "SELECT CAST(strftime('%Y', p.published_at / 1000.0 + {offset}, 'unixepoch') AS INTEGER) AS y, \
+         COUNT(*) FROM posts p INDEXED BY posts_listing WHERE {LISTED} AND p.lang = ? \
+         AND p.published_at >= ? AND p.published_at < ? GROUP BY y ORDER BY y DESC"
+    )
+}
+
 /// Per language of `n`: does it have a tagged post, a post in a series, and is there any
 /// published post at all. Each is an `EXISTS` that stops at its first row; the first two are
 /// one probe of the counter index each.
 pub(super) fn index_presence(n: usize) -> String {
     format!(
-        "SELECT l.v, {}, {}, EXISTS (SELECT 1 FROM posts p WHERE {LISTED}), {SLUG_TAKEN} \
-         FROM ({}) l ORDER BY l.o",
+        "SELECT l.v, {}, {}, EXISTS (SELECT 1 FROM posts p WHERE {LISTED} AND p.lang = l.v), \
+         {SLUG_TAKEN} FROM ({}) l ORDER BY l.o",
         has_tagged("l.v"),
         has_series("l.v"),
         lang_values(n)
@@ -607,15 +687,17 @@ pub(super) fn author_pages(n: usize) -> String {
     )
 }
 
-/// Whether a published post or page is stored at `/<l.v>/tag` and `/<l.v>/series` (the unique
+/// Whether a published post or page is stored at `/<l.v>/tag`, `/series` and `/archive` (the unique
 /// `posts_lang_slug` index): such a post is served before the index page of that address.
 const SLUG_TAKEN: &str = "\
      EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'tag' \
              AND p.status = 'published'), \
      EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
+             AND p.status = 'published'), \
+     EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'archive' \
              AND p.status = 'published')";
 
-/// Every setting and, as one more row `('p', lang, 'abcde')`, the five index flags of `?` (NULL:
+/// Every setting and, as one more row `('p', lang, 'abcde')`, the six index flags of `?` (NULL:
 /// the default language, `site_lang` when it is valid JSON, else `en`), so the settings read
 /// every page makes also answers the footer links. Settings rows are `('s', key, value_json)`.
 pub(super) fn settings_presence() -> String {
@@ -625,13 +707,19 @@ pub(super) fn settings_presence() -> String {
          SELECT 's', key, value_json FROM settings \
          UNION ALL SELECT 'p', l.v, \
          CAST({} AS TEXT) || CAST({} AS TEXT) || \
-         CAST(EXISTS (SELECT 1 FROM posts p WHERE {LISTED}) AS TEXT) || \
+         CAST({} AS TEXT) || \
          CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'tag' \
                       AND p.status = 'published') AS TEXT) || \
          CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'series' \
+                      AND p.status = 'published') AS TEXT) || \
+         CAST(EXISTS (SELECT 1 FROM posts p WHERE p.lang = l.v AND p.slug = 'archive' \
                       AND p.status = 'published') AS TEXT) FROM l",
         one_or_by_lang(&has_tagged_listed("l.v"), &has_tagged("l.v")),
-        one_or_by_lang(&has_series_listed("l.v"), &has_series("l.v"))
+        one_or_by_lang(&has_series_listed("l.v"), &has_series("l.v")),
+        one_or_by_lang(
+            &format!("EXISTS (SELECT 1 FROM posts p WHERE {LISTED})"),
+            &format!("EXISTS (SELECT 1 FROM posts p WHERE {LISTED} AND p.lang = l.v)")
+        )
     )
 }
 
@@ -770,6 +858,7 @@ pub(in crate::d1) mod plans {
             include_str!("../../../../migrations/0022_multilang_dirty.sql"),
             include_str!("../../../../migrations/0023_post_word_goal.sql"),
             include_str!("../../../../migrations/0024_posts_scheduled.sql"),
+            include_str!("../../../../migrations/0025_listing_native.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }
@@ -920,6 +1009,82 @@ pub(in crate::d1) mod plans {
                 .contains("UNIQUE constraint failed"),
             "one author, one key"
         );
+    }
+
+    /// Pages in `by_lang` (decision 2026-12-05-by-lang-strict) read the partial indexes of migration
+    /// 0025 as one ordered range, covering, no TEMP B-TREE; the count is one counter row. A
+    /// year of one language is a range of `posts_listing`, and search drops the group probe.
+    /// Reading the full `lang` index instead (dropping `native = 1` and the partial index) makes
+    /// the page filter `native` row by row, and this test fails: it names the partial index.
+    #[test]
+    fn native_listings_read_one_ordered_index_range() {
+        let c = db();
+        for (name, f, index) in [
+            (
+                "native home",
+                ReaderFilter::NativeHome("en"),
+                "SEARCH l USING COVERING INDEX listing_home_native (lang=?)",
+            ),
+            (
+                "native tag",
+                ReaderFilter::NativeTag(TagId(1), "en"),
+                "SEARCH l USING COVERING INDEX tag_listing_native (lang=? AND tag_id=?)",
+            ),
+            (
+                "native series",
+                ReaderFilter::NativeSeries(SeriesId(1), "en"),
+                "SEARCH l USING COVERING INDEX listing_series_native (lang=? AND series_id=?)",
+            ),
+            (
+                "native author",
+                ReaderFilter::NativeAuthor(plumblog_model::UserId(1), "en"),
+                "SEARCH l USING COVERING INDEX listing_author_native (lang=? AND author_id=?)",
+            ),
+        ] {
+            let sql = grouped(f).unwrap().rows;
+            println!("{name}:\n{}", plan(&c, &sql).join("\n"));
+            check(
+                &c,
+                name,
+                &sql,
+                &[
+                    index,
+                    "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)",
+                    "SEARCH m USING INTEGER PRIMARY KEY (rowid=?)",
+                ],
+                false,
+            );
+        }
+        check(
+            &c,
+            "native count",
+            NATIVE_COUNT,
+            &["SEARCH listing_counts USING PRIMARY KEY (kind=? AND lang=? AND key_id=?)"],
+            false,
+        );
+        let year = listing_from(ReaderFilter::NativeYear(2026, "en", Zone::UTC)).unwrap();
+        check(
+            &c,
+            "native year rows",
+            &rows(&year),
+            &[
+                "posts_listing",
+                "SEARCH m USING INTEGER PRIMARY KEY (rowid=?)",
+            ],
+            false,
+        );
+        check(
+            &c,
+            "native year counts",
+            &year_counts_native(0),
+            &[
+                "COVERING INDEX posts_listing (status=? AND kind=? AND lang=? AND published_at>? AND published_at<?)",
+            ],
+            true,
+        );
+        // Search: FTS first, each hit by primary key, no group probe on `posts`.
+        let all = plan(&c, &search_native()).join("\n");
+        assert!(!all.contains("posts_group_lang"), "no group probe:\n{all}");
     }
 
     /// Home, tag, series and author pages (each translation group once): the page is one
@@ -1259,7 +1424,7 @@ pub(in crate::d1) mod plans {
             "tag counts",
             &tag_counts(),
             &[
-                "SEARCH c USING COVERING INDEX listing_counts_tag (lang=?)",
+                "SEARCH c USING COVERING INDEX listing_counts_tag_native (lang=? AND native>?)",
                 "SEARCH t USING INTEGER PRIMARY KEY",
             ],
             false,
@@ -1269,7 +1434,7 @@ pub(in crate::d1) mod plans {
             "series counts",
             &series_counts(),
             &[
-                "SEARCH c USING COVERING INDEX listing_counts_series (lang=?)",
+                "SEARCH c USING COVERING INDEX listing_counts_series_native (lang=? AND native>?)",
                 "SEARCH s USING INTEGER PRIMARY KEY",
             ],
             false,
@@ -1972,11 +2137,15 @@ pub(in crate::d1) mod plans {
     fn listing_page(c: &Connection, f: ReaderFilter<'_>, offset: i64) -> (i64, Vec<i64>, i32, i32) {
         let text = |s: &str| Value::Text(s.into());
         let (lang, key) = match f {
-            ReaderFilter::Home(l) => (l, None),
+            ReaderFilter::Home(l) | ReaderFilter::NativeHome(l) => (l, None),
             ReaderFilter::Tag(TagId(k), l)
             | ReaderFilter::Series(SeriesId(k), l)
-            | ReaderFilter::Author(plumblog_model::UserId(k), l) => (l, Some(k)),
+            | ReaderFilter::Author(plumblog_model::UserId(k), l)
+            | ReaderFilter::NativeTag(TagId(k), l)
+            | ReaderFilter::NativeSeries(SeriesId(k), l)
+            | ReaderFilter::NativeAuthor(plumblog_model::UserId(k), l) => (l, Some(k)),
             ReaderFilter::Lang(_)
+            | ReaderFilter::NativeYear(..)
             | ReaderFilter::Year(..)
             | ReaderFilter::Reps(_)
             | ReaderFilter::YearReps(..) => {
