@@ -3,8 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# --fast (the pre-commit hook): a docs-only change skips the code steps, a code change runs only
-# the Worker tests it touches. No flag: the full suite, which CI and humans run.
+# --fast (the pre-commit hook): text and path rules always; on a code change also fmt, locale keys
+# when locales changed, and clippy + tests of only the crates touched (docs/decisions/2026-12-05-light-local-check.md).
+# No flag: the full suite, which CI runs.
 # shellcheck source=scripts/check-mode
 source scripts/check-mode
 fast=false
@@ -36,7 +37,7 @@ fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }
 
 mode=full
-worker_tests=""
+crates=""
 locales_touched=true
 if $fast; then
   echo "check: fast mode (full suite runs in CI)"
@@ -46,8 +47,9 @@ if $fast; then
     echo "check: skipped (docs-only change): cargo fmt, clippy and tests, wasm build, admin build, Worker and node tests; text and path rules still run"
     printf '%s\n' "$changed" | grep -q '^locales/' || locales_touched=false
   else
-    worker_tests=$(printf '%s\n' "$changed" | check_worker_tests_for) || fail "selecting Worker tests"
-    echo "check: code change: Worker tests limited to ${worker_tests:-none selected (the full set runs in CI)}"
+    crates=$(printf '%s\n' "$changed" | check_crates_for) || fail "selecting crates"
+    printf '%s\n' "$changed" | grep -Eq '^(locales/|(themes|plugins)/[^/]+/locales/)' || locales_touched=false
+    echo "check: skipped in fast mode (CI runs it): release perf tests, worker wasm build and size budgets, dependency graph, admin build and tests, node tests, Worker tests; cargo steps limited to: ${crates:-no crate touched}"
   fi
 fi
 
@@ -74,6 +76,7 @@ if [ "$mode" != docs ]; then
 step "fmt"
 cargo fmt --all --check || fail "rustfmt: run 'cargo fmt --all'"
 
+if [ "$mode" = full ]; then
 step "clippy (host: every crate but worker)"
 cargo clippy -q --workspace --exclude plumblog-worker --all-targets -- -D warnings \
   || fail "clippy found warnings in host crates"
@@ -86,6 +89,22 @@ cargo clippy -q -p plumblog-worker --target wasm32-unknown-unknown --all-targets
 
 step "test (all crates)"
 cargo test -q --workspace || fail "tests failed"
+else
+# Fast mode: only the crates whose files changed; the Worker's tests run in CI.
+for c in $crates; do
+  if [ "$c" = plumblog-worker ]; then
+    step "clippy (wasm: worker)"
+    cargo clippy -q -p plumblog-worker --target wasm32-unknown-unknown --all-targets -- -D warnings \
+      || fail "clippy found warnings in worker"
+    cargo clippy -q -p plumblog-worker --target wasm32-unknown-unknown --all-targets --features contract-tests -- -D warnings \
+      || fail "clippy found warnings in worker (--features contract-tests)"
+  else
+    step "clippy and tests: $c"
+    cargo clippy -q -p "$c" --all-targets -- -D warnings || fail "clippy found warnings in $c"
+    cargo test -q -p "$c" || fail "tests failed in $c"
+  fi
+done
+fi
 fi
 
 # --- locale keys (issue #5) ---
@@ -97,7 +116,7 @@ cargo test -q -p plumblog-i18n --test locale_keys \
 fi
 # --- end locale keys ---
 
-if [ "$mode" != docs ]; then
+if [ "$mode" = full ]; then
 
 # --- markdown CPU budget (issue #4; gates on scaling, not wall time: issue #57) ---
 step "markdown render and strict JSON parse: linear scaling (release; budgets: scripts/perf)"
@@ -222,13 +241,7 @@ scripts/admin-build || fail "admin build (run scripts/admin-build for details)"
 
 # Own block: the real Worker over HTTP under local wrangler (about 5 s warm). Needs Node.
 step "worker integration (wrangler dev, local D1/R2)"
-if ! $fast; then
-  scripts/worker-test --admin-prebuilt || fail "worker integration tests (run scripts/worker-test for details)"
-elif [ -n "$worker_tests" ]; then
-  scripts/worker-test --admin-prebuilt --only="$(printf '%s' "$worker_tests" | paste -sd, -)" || fail "worker integration tests (run scripts/worker-test for details)"
-else
-  echo "check: skipped: no Worker test file touched by this change"
-fi
+scripts/worker-test --admin-prebuilt || fail "worker integration tests (run scripts/worker-test for details)"
 step "admin script tests (node)"
 node --test "tools/admin-test/*.test.mjs" || fail "admin script tests (run: node --test 'tools/admin-test/*.test.mjs')"
 step "theme script tests (node)"
