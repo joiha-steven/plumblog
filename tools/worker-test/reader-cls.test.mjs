@@ -101,5 +101,12 @@ test("cold load shifts nothing: home (list and grid), post, tag, at 375, 768 and
     }
   }
   console.table(rows);
-  assert.deepEqual(rows.filter((r) => r.cls > 0), [], "layout shift on a cold load");
+  // The one tolerance (owner-approved): a post page whose fonts arrive late. The preloaded faces
+  // swap in over a metric-matched fallback that is right on average, not per word, so a text
+  // node that follows an inline element moves with that element's width: here the "." after
+  // the link in "More text, with a link." (measured 0.00028 on CI at 375, fonts 2000 ms late).
+  // No layout can pin it. Everything else, and every post with fonts on time, stays exactly 0.
+  const LATE_POST = 0.001;
+  const over = rows.filter((r) => r.cls > (r.name === "post" && r.delay > 0 ? LATE_POST : 0));
+  assert.deepEqual(over, [], "layout shift on a cold load");
 });
