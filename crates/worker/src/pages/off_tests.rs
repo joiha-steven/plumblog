@@ -101,7 +101,7 @@ impl Fixture {
             word_count: 5,
             reading_minutes: 1,
             pinned: slug == "m3",
-            comments_enabled: matches!(slug, "m4" | "ban-goc"),
+            comments_enabled: matches!(slug, "m4" | "ban-goc" | "ban-goc-fr"),
             cover_media_id: None,
             series_id: tagged.then_some(series),
             series_position: tagged.then_some(at),
@@ -198,7 +198,18 @@ fn build(translations: bool, bare: bool) -> Fixture {
         f.post("vi", "m1-vi", 1110, Some(ids[0]), post);
         f.post("fr", "m2-fr", 1210, Some(ids[1]), post);
         f.post("vi", "about-vi", 1060, Some(about), PostKind::Page);
-        f.post("fr", "ban-goc-fr", 1260, Some(origin), post);
+        let fr = f.post("fr", "ban-goc-fr", 1260, Some(origin), post);
+        // A comment on a translation (as the API or an import can leave): never shown.
+        run(f.db.add_comment(NewComment {
+            post_id: fr,
+            parent_id: None,
+            author_name: "Reader".into(),
+            body: "Hidden".into(),
+            body_html: Some("<p>Hidden</p>\n".into()),
+            status: CommentStatus::Approved,
+            created_at: 1_500_000,
+        }))
+        .unwrap();
     }
     f
 }
@@ -284,11 +295,46 @@ fn a_translation_is_read_at_its_prefixed_url() {
         "{html}"
     );
     assert!(html.contains("<link rel=\"canonical\" href=\"https://blog.test/fr/ban-goc-fr\">"));
-    // Neighbours and related posts link the URLs the site serves (no translation's root URL).
+    // Comments live on the group's own page: the translation shows neither the form nor the
+    // thread, though it takes comments and has an approved one.
     assert!(
-        !html.contains("href=\"/vi/m1-vi\"") || html.contains("m1-vi"),
+        !html.contains("Hidden") && !html.contains("class=\"comments"),
         "{html}"
     );
+    let own = get(&db, "/ban-goc").1;
+    assert!(own.contains("<p>Nice</p>") && !own.contains("Hidden"));
+    // Neighbours and related posts link the URLs the site serves: the plain URL of each group's
+    // own post, never a translation's.
+    // `ban-goc-fr` (1260) sits after its group's own post `ban-goc` (1250), before `m3`.
+    assert!(html.contains("class=\"prev\" href=\"/ban-goc\""), "{html}");
+    assert!(html.contains("class=\"next\" href=\"/m3\""), "{html}");
+    let (_, rep) = get(&db, "/m1");
+    for page in [&html, &rep] {
+        for href in [
+            "href=\"/vi/",
+            "href=\"/fr/",
+            "href=\"/m1-vi\"",
+            "href=\"/m2-fr\"",
+            "href=\"/ban-goc-fr\"",
+        ] {
+            assert!(!page.contains(href), "{href}: {page}");
+        }
+    }
+}
+
+/// A translation whose slug is router-owned (saved before the rule existed) has no page at
+/// `/<lang>/<slug>`: the sitemap and the group's hreflang leave it out.
+#[test]
+fn a_legacy_translation_with_a_router_owned_slug_is_not_advertised() {
+    let f = site(true);
+    let m5 = run(f.db.find_post("en", "m5")).unwrap().unwrap().id;
+    f.post("vi", "archive", 1520, Some(m5), PostKind::Post);
+    let db = f.db;
+    let map = get(&db, "/sitemap.xml").1;
+    assert!(map.contains("https://blog.test/m1"), "{map}");
+    assert!(!map.contains("/vi/archive"), "{map}");
+    let page = get(&db, "/m5").1;
+    assert!(!page.contains("/vi/archive"), "{page}");
 }
 
 #[test]
@@ -440,6 +486,7 @@ fn translations_leave_no_trace_on_any_listing() {
         ("/tag/solo-tag", ""),
         ("/series/solo-series", ""),
         ("/author/bob", ""),
+        ("/m4", ""),
         ("/archive", ""),
         ("/archive/1970", ""),
         ("/archive/1970/page/2", ""),

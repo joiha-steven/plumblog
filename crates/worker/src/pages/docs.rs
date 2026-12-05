@@ -296,15 +296,25 @@ impl<S: ReaderSource> Pages<'_, S> {
     #[expect(clippy::too_many_lines, reason = "one list of every sitemap URL kind")]
     pub(super) async fn sitemap(&self, s: &Settings) -> std::result::Result<String, String> {
         // One read for every post (a dedicated query, not the listing's 100-row pages).
-        let posts = self.src.sitemap_posts(SITEMAP_LIMIT).await.map_err(err)?;
+        let mut posts = self.src.sitemap_posts(SITEMAP_LIMIT).await.map_err(err)?;
         let more = posts.len() >= SITEMAP_LIMIT;
         // Off: each group's own post is at `/<slug>`, every other version at `/<lang>/<slug>`.
         let reps = if s.one_language() {
-            group_reps(&posts, &s.lang)
+            let reps = group_reps(&posts, &s.lang, more);
+            // A group whose own post was cut by the limit is left out: its translations would
+            // be listed without the page they point back to.
+            posts.retain(|p| reps.contains_key(&(p.group, p.is_page)));
+            // A translation saved before its slug was router-owned (`archive`, `tag`, ...)
+            // cannot be read at `/<lang>/<slug>`: it is no sitemap URL and no hreflang.
+            posts.retain(|p| {
+                reps.get(&(p.group, p.is_page)) == Some(&p.id)
+                    || !routes::RESERVED.contains(&p.slug.as_str())
+            });
+            reps
         } else {
             HashMap::new()
         };
-        let is_rep = |p: &SitemapPost| reps.get(&p.group) == Some(&p.id);
+        let is_rep = |p: &SitemapPost| reps.get(&(p.group, p.is_page)) == Some(&p.id);
         let url = |p: &SitemapPost| {
             if s.one_language() && is_rep(p) {
                 routes::post(&p.slug)
@@ -538,18 +548,23 @@ fn sitemap_alternates(
         .collect()
 }
 
-/// The id of each group's own post while `multilang` is off: its `main` version, else the
-/// smallest id (the order every off listing and `/<slug>` lookup use).
-fn group_reps(posts: &[SitemapPost], main: &str) -> HashMap<i64, i64> {
-    let mut reps: HashMap<i64, (bool, i64)> = HashMap::new();
+/// The id of each group's own post while `multilang` is off, keyed by (group, is page): its
+/// `main` version, else the smallest id (the order every off listing and `/<slug>` lookup
+/// use). When the list was cut (`cut`), a group with no `main` version is left out: its own
+/// post may be among the posts that were not read.
+fn group_reps(posts: &[SitemapPost], main: &str, cut: bool) -> HashMap<(i64, bool), i64> {
+    let mut reps: HashMap<(i64, bool), (bool, i64)> = HashMap::new();
     for p in posts {
         let key = (p.lang != main, p.id);
-        let best = reps.entry(p.group).or_insert((key.0, p.id));
-        if key < (best.0, best.1) {
-            *best = (key.0, p.id);
+        let best = reps.entry((p.group, p.is_page)).or_insert(key);
+        if key < *best {
+            *best = key;
         }
     }
-    reps.into_iter().map(|(g, (_, id))| (g, id)).collect()
+    reps.into_iter()
+        .filter(|(_, (away, _))| !(cut && *away))
+        .map(|(g, (_, id))| (g, id))
+        .collect()
 }
 
 /// At most `limit` URLs; anything left out (including posts past the query limit, `more`) is
@@ -567,7 +582,7 @@ fn capped(mut urls: Vec<SitemapUrl>, more: bool, limit: usize) -> Vec<SitemapUrl
 
 #[cfg(test)]
 mod tests {
-    use super::{SitemapPost, SitemapUrl, capped, sitemap_alternates};
+    use super::{SitemapPost, SitemapUrl, capped, group_reps, sitemap_alternates};
 
     fn row(lang: &str, slug: &str, group: i64) -> SitemapPost {
         SitemapPost {
@@ -578,6 +593,38 @@ mod tests {
             group,
             is_page: false,
         }
+    }
+
+    fn version(id: i64, lang: &str, group: i64, is_page: bool) -> SitemapPost {
+        SitemapPost {
+            id,
+            is_page,
+            ..row(lang, "s", group)
+        }
+    }
+
+    #[test]
+    fn group_reps_prefer_the_main_language_then_the_smallest_id_per_kind() {
+        let posts = [
+            version(5, "vi", 1, false),
+            version(7, "en", 1, false),
+            version(3, "vi", 2, false),
+            version(4, "fr", 2, false),
+            // A page that shares a group number with a post is its own group.
+            version(2, "vi", 1, true),
+        ];
+        let reps = group_reps(&posts, "en", false);
+        assert_eq!(reps[&(1, false)], 7);
+        assert_eq!(reps[&(2, false)], 3);
+        assert_eq!(reps[&(1, true)], 2);
+    }
+
+    #[test]
+    fn a_cut_list_drops_the_groups_whose_own_post_may_be_missing() {
+        let posts = [version(5, "vi", 1, false), version(7, "en", 2, false)];
+        let reps = group_reps(&posts, "en", true);
+        assert!(!reps.contains_key(&(1, false)), "the rep may have been cut");
+        assert_eq!(reps[&(2, false)], 7);
     }
 
     #[test]

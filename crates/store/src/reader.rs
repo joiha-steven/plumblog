@@ -378,9 +378,6 @@ pub trait ReaderStore {
     /// As [`ReaderStore::reader_feed`] for the representatives for `main` ([`ReaderFilter::Reps`]):
     /// the newest groups once each, with bodies. 1 query.
     async fn reader_feed_reps(&self, main: &str, limit: u32) -> Result<Vec<ReaderPost>>;
-    /// As [`ReaderStore::reader_sitemap`], keeping only the posts and pages that represent
-    /// their group for `main`. 1 query.
-    async fn reader_sitemap_reps(&self, main: &str, limit: u32) -> Result<Vec<ReaderSitemapRow>>;
     /// The `langs` that have at least one published post (kind `post`), in the order given:
     /// one `EXISTS` per language in a single statement, each stopping at its first row.
     /// 1 query; none for an empty list.

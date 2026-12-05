@@ -76,20 +76,26 @@ async function sync(api: Api): Promise<IconsFailure | undefined> {
       console.error("icons: GET /api/v1/site/icons: not a size entry", s);
       return { code: "bad_response" };
     }
-    if (s.fresh) continue;
-    let png: Blob;
-    try {
-      png = await draw(s);
-    } catch (e) {
-      const cross = e instanceof DrawError && e.crossOrigin;
-      console.error(`icons: drawing size=${s.size} src=${s.src} failed${cross ? " (another origin)" : ""}`, e);
-      return cross ? { cross: true } : { code: "draw" };
-    }
-    const r = await api.putBlob(`/api/v1/site/icons/${s.size}?hash=${hash}`, png);
-    if (!r.ok) {
-      console.error(`icons: upload size=${s.size} src=${s.src} failed: ${r.error.code} (${r.error.status}) field=${r.error.field ?? ""}`);
-      return { code: r.error.code, err: r.error };
-    }
+  }
+  // Each stale size is drawn and uploaded at once, side by side: one after another they were a
+  // chain of up to six requests. The first failure in size order is the one reported.
+  const results = await Promise.all((sizes as IconSize[]).filter((s) => !s.fresh).map((s) => upload(api, s, hash)));
+  return results.find((r) => r !== undefined);
+}
+
+async function upload(api: Api, s: IconSize, hash: string): Promise<IconsFailure | undefined> {
+  let png: Blob;
+  try {
+    png = await draw(s);
+  } catch (e) {
+    const cross = e instanceof DrawError && e.crossOrigin;
+    console.error(`icons: drawing size=${s.size} src=${s.src} failed${cross ? " (another origin)" : ""}`, e);
+    return cross ? { cross: true } : { code: "draw" };
+  }
+  const r = await api.putBlob(`/api/v1/site/icons/${s.size}?hash=${hash}`, png);
+  if (!r.ok) {
+    console.error(`icons: upload size=${s.size} src=${s.src} failed: ${r.error.code} (${r.error.status}) field=${r.error.field ?? ""}`);
+    return { code: r.error.code, err: r.error };
   }
   return undefined;
 }

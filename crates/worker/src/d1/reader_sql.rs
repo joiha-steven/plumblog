@@ -443,21 +443,6 @@ pub(super) fn feed_reps() -> String {
     )
 }
 
-/// [`sitemap`] keeping the representatives for the main language of each kind. Binds the
-/// language twice and the limit, once per arm.
-pub(super) fn sitemap_reps() -> String {
-    let arm = |kind: &str| {
-        format!(
-            "SELECT * FROM (SELECT p.lang, p.slug, p.updated_at, p.translation_group, \
-             p.published_at, p.id, p.kind = 'page' \
-             FROM posts p INDEXED BY posts_by_date WHERE p.status = 'published' \
-             AND p.kind = '{kind}' AND {} ORDER BY p.published_at DESC, p.id DESC LIMIT ?)",
-            represents("p", &format!("'{kind}'"))
-        )
-    };
-    format!("{} UNION ALL {}", arm("post"), arm("page"))
-}
-
 /// Reader search: FTS5 `MATCH` first, then each hit's post by its integer primary key, kept
 /// when it represents its group in the bound language (the rule on `ReaderFilter`, over
 /// published posts and pages, so not migration 0019's `listing`, which ranks posts only). A
@@ -1577,13 +1562,6 @@ pub(in crate::d1) mod plans {
             &["posts_by_date", "posts_group_lang"],
             false,
         );
-        check(
-            &c,
-            "sitemap_reps",
-            &sitemap_reps(),
-            &["posts_by_date", "posts_group_lang"],
-            false,
-        );
         let reps = listing_from(ReaderFilter::Reps("en")).unwrap();
         check(
             &c,
@@ -1655,19 +1633,6 @@ pub(in crate::d1) mod plans {
             .filter(|i| i % 2 == 1 && i % 50 != 0 && i % 10 != 0)
             .count();
         assert_eq!(feed, en_posts, "one row per group, in en");
-        let map = count(
-            &sitemap_reps(),
-            &[
-                en(),
-                en(),
-                Value::Integer(5000),
-                en(),
-                en(),
-                Value::Integer(5000),
-            ],
-        );
-        let en_pages = (1..=2000).filter(|i| i % 2 == 1 && i % 50 == 0).count();
-        assert_eq!(map, en_posts + en_pages);
         // The archive counts each group once too: the year counts add up to the same posts.
         let (from, to) = (Value::Integer(i64::MIN), Value::Integer(i64::MAX));
         let mut st = c.prepare(&year_counts_reps(0)).unwrap();

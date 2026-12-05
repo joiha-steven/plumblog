@@ -19,6 +19,8 @@ export interface UsersOptions {
   me: number;
   /** Read at each use: a page that goes offline keeps its list but cannot change anything. */
   offline: () => boolean;
+  /** The page header: "Invite someone" sits there, where every screen keeps its main create action. */
+  head: HTMLElement;
 }
 
 const DAY = 86_400_000;
@@ -59,16 +61,18 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   const list = h("div", {});
   const tail = h("div", { class: "btn-row" });
   const invList = h("div", {});
-  const linkBox = h("div", {});
+  const linkBox = h("div", { class: "usr-link" });
   const addBox = h("div", { class: "usr-add" });
   const heading = h("h2", { id: "usr-h", tabindex: "-1" }, t("admin.users.title"));
-  const addBtn = h("button", { class: "btn", type: "button", "aria-expanded": "false", onclick: () => openAdd() }, icon("plus"), t("admin.users.inv_add"));
+  // The label folds away on phones like "New post"'s, so the name is on the button too.
+  const addBtn = h("button", { class: "btn primary", type: "button", "aria-expanded": "false", "aria-label": t("admin.users.inv_add"), onclick: () => openAdd() }, icon("plus"), h("span", { class: "new-label" }, t("admin.users.inv_add")));
 
   /** Everything that writes follows `busy` and the network; one place, so a new button cannot forget. */
   function sync(): void {
     const off = o.offline();
     note.hidden = !off;
-    for (const b of box.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(".usr select, .usr [data-act], .inv [data-act], .usr-add > button, .usr-add button[type=submit], .usr-more")) b.disabled = off || busy;
+    for (const b of box.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(".usr select, .usr [data-act], .inv [data-act], .usr-add button[type=submit], .usr-more")) b.disabled = off || busy || b.hasAttribute("data-self");
+    addBtn.disabled = off || busy;
   }
 
   function fail(e: ApiError, what: "user" | "invite" | "create"): void {
@@ -136,9 +140,14 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   function personRow(u: User): HTMLElement {
     const nameId = `usr-name-${u.id}`;
     const disabled = u.disabled_at !== null;
+    // Your own row is read only: demoting, disabling or deleting yourself locks you out (or fails on
+    // your posts), so another owner does it. The server refuses it for the last owner either way.
+    const self = u.id === o.me;
+    const selfId = `usr-self-${u.id}`;
+    const lock = self ? { "data-self": "", disabled: true } : {};
     const select = h(
       "select",
-      { class: "select fit", "aria-label": t("admin.users.role_of", { name: u.display_name }), "data-focus": "select" },
+      { class: "select fit", "aria-label": t("admin.users.role_of", { name: u.display_name }), "data-focus": "select", ...lock, ...(self ? { "aria-describedby": selfId } : {}) },
       ...ROLES.map((r) => h("option", { value: r, selected: r === u.role }, roleName(r))),
     );
     select.value = u.role;
@@ -146,17 +155,16 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
       const to = select.value as Role;
       // The control shows the stored role until the server has agreed.
       select.value = u.role;
-      if (to === u.role) return;
-      if (u.id === o.me && to !== "owner") {
-        askThen(select, { title: t("admin.users.demote_title"), hint: t("admin.users.demote_hint"), submit: t("admin.users.demote_submit"), busy: t("admin.users.demote_busy") }, () => changeRole(u, to));
-      } else void changeRole(u, to).then((r) => r !== undefined && fail(r, "user"));
+      if (to === u.role || self) return;
+      void changeRole(u, to).then((r) => r !== undefined && fail(r, "user"));
     });
-    const toggle = h("button", { class: "btn", type: "button", "data-act": "toggle", "aria-describedby": nameId }, disabled ? t("admin.users.enable") : t("admin.users.disable"));
+    const described = self ? `${nameId} ${selfId}` : nameId;
+    const toggle = h("button", { class: "btn", type: "button", "data-act": "toggle", "aria-describedby": described, ...lock }, disabled ? t("admin.users.enable") : t("admin.users.disable"));
     toggle.addEventListener("click", () => {
       if (disabled) void setDisabled(u, false).then((r) => r !== undefined && fail(r, "user"));
       else askThen(toggle, { title: t("admin.users.disable_title", { name: u.display_name }), hint: t("admin.users.disable_hint"), submit: t("admin.users.disable_submit"), busy: t("admin.users.disable_busy") }, () => setDisabled(u, true));
     });
-    const del = h("button", { class: "btn danger", type: "button", "data-act": "delete", "aria-describedby": nameId }, t("admin.users.delete"));
+    const del = h("button", { class: "btn danger", type: "button", "data-act": "delete", "aria-describedby": described, ...lock }, t("admin.users.delete"));
     del.addEventListener("click", () =>
       askThen(del, { title: t("admin.users.delete_title", { name: u.display_name }), hint: t("admin.users.delete_hint"), submit: t("admin.users.delete_submit"), busy: t("admin.users.delete_busy") }, () => remove(u)),
     );
@@ -174,6 +182,7 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
           h("span", { class: disabled ? "usr-off" : "" }, disabled ? t("admin.users.state_disabled") : t("admin.users.state_active")),
           h("span", {}, t("admin.users.joined", { date: dateOf(u.created_at) })),
         ),
+        self ? h("span", { class: "hint usr-self", id: selfId }, t("admin.users.self_hint")) : null,
       ),
       h("div", { class: "usr-act" }, select, toggle, del),
     );
@@ -301,13 +310,15 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   }
 
   function closeAdd(): void {
-    addBox.replaceChildren(addBtn);
+    addBox.replaceChildren();
     addBtn.setAttribute("aria-expanded", "false");
     addBtn.focus();
     sync();
   }
 
   function openAdd(): void {
+    // Already open: the header button takes you back to it.
+    if (addBox.firstElementChild) return addBox.querySelector<HTMLElement>(".seg button")?.focus();
     linkBox.replaceChildren();
     let role: Role = "writer";
     let expiry: Expiry = "7";
@@ -360,7 +371,6 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
     addBtn.setAttribute("aria-expanded", "true");
     addBox.replaceChildren(form);
     sync();
-    addBtn.disabled = false;
     roles.querySelector("button")?.focus();
   }
 
@@ -399,9 +409,10 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
     input.select();
   }
 
-  addBox.append(addBtn);
-  const peopleSection = h("section", { class: "sec", "aria-labelledby": "usr-h" }, heading, h("p", { class: "hint" }, t("admin.users.intro")), note, alert, list, tail);
-  const inviteSection = h("section", { class: "sec", "aria-labelledby": "inv-h" }, h("h2", { id: "inv-h" }, t("admin.users.inv_title")), h("p", { class: "hint" }, t("admin.users.inv_intro")), linkBox, invList, addBox);
+  o.head.append(addBtn);
+  // The invite form and the link it makes open under the heading, next to the button that asked.
+  const peopleSection = h("section", { class: "sec", "aria-labelledby": "usr-h" }, heading, h("p", { class: "hint" }, t("admin.users.intro")), note, alert, addBox, linkBox, list, tail);
+  const inviteSection = h("section", { class: "sec", "aria-labelledby": "inv-h" }, h("h2", { id: "inv-h" }, t("admin.users.inv_title")), h("p", { class: "hint" }, t("admin.users.inv_intro")), invList);
   box.replaceChildren(peopleSection);
 
   // The shell redraws other screens on a network change, which drops this one: stop listening then.

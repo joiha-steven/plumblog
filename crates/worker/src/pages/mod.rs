@@ -1473,10 +1473,11 @@ impl<S: ReaderSource> Pages<'_, S> {
         // One language: the page is the group's representative, in the site's language chrome
         // (an original written elsewhere keeps the `lang` of its own text).
         if s.one_language() && lang == s.lang {
-            // The group's other versions only where the site has more than one language: a
-            // translation lives at `/<lang>/<slug>`, linked as hreflang from here.
-            let versions = s.stored_languages.len() > 1;
-            let Some(n) = self.src.post_rep(lang, slug, versions).await.map_err(err)? else {
+            // The group's other versions are read whatever `site_languages` holds: posts can
+            // carry languages the setting does not list. A translation lives at
+            // `/<lang>/<slug>`, linked as hreflang from here (1 indexed query, one row for a
+            // post with no translation).
+            let Some(n) = self.src.post_rep(lang, slug, true).await.map_err(err)? else {
                 return Ok(None);
             };
             return self.post_page(n, lang, ext, None).await;

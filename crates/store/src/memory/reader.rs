@@ -515,28 +515,6 @@ impl ReaderStore for MemoryStore {
         }))
     }
 
-    async fn reader_sitemap_reps(&self, main: &str, limit: u32) -> Result<Vec<ReaderSitemapRow>> {
-        Ok(self.read(|s| {
-            let mut rows: Vec<&Post> = s
-                .posts
-                .values()
-                .filter(|p| p.status == PostStatus::Published && s.represents(p, main))
-                .collect();
-            rows.sort_by_key(|p| Reverse(date_key(p)));
-            rows.into_iter()
-                .take(usize::try_from(limit.min(READER_SITEMAP_MAX)).unwrap_or(0))
-                .map(|p| ReaderSitemapRow {
-                    id: p.id,
-                    lang: p.lang.clone(),
-                    slug: p.slug.clone(),
-                    updated_at: p.updated_at,
-                    translation_group: p.translation_group,
-                    is_page: p.kind == PostKind::Page,
-                })
-                .collect()
-        }))
-    }
-
     async fn reader_langs_with_posts(&self, langs: &[String]) -> Result<Vec<String>> {
         Ok(self.read(|s| {
             langs

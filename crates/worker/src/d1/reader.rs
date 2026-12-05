@@ -448,25 +448,6 @@ impl ReaderStore for D1Store {
         self.sitemap_rows(s, n).await
     }
 
-    // 1 query: as `reader_sitemap`, each arm keeping the representatives (a group probe for the
-    // rows in other languages).
-    async fn reader_sitemap_reps(&self, main: &str, limit_n: u32) -> Result<Vec<ReaderSitemapRow>> {
-        let n = limit_n.min(READER_SITEMAP_MAX);
-        let s = self.stmt(
-            "reader_sitemap_reps",
-            &sql::sitemap_reps(),
-            &[
-                text(main),
-                text(main),
-                JsValue::from(n),
-                text(main),
-                text(main),
-                JsValue::from(n),
-            ],
-        )?;
-        self.sitemap_rows(s, n).await
-    }
-
     // 1 query (none for an empty list): an EXISTS on post_tags_tag per tag and language.
     async fn reader_tag_pages(&self, langs: &[String]) -> Result<Vec<ReaderTaxonPage>> {
         self.taxon_pages("reader_tag_pages", sql::tag_pages(langs.len()), langs)
