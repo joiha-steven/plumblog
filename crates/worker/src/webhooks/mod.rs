@@ -177,15 +177,25 @@ pub async fn publish_job(store: &D1Store, scope: &Scope) -> u32 {
     };
     // due_posts, list webhooks, the settings when read, the batch, the job.run entry.
     let used = PUBLISH_FIXED - u32::from(!read_urls);
-    let ids = match store.publish_posts(now, &due, &rows).await {
-        Ok(ids) => ids,
+    let (ids, inserted) = match store.publish_posts(now, &due, &rows).await {
+        Ok(r) => r,
         Err(e) => return fail(e, PUBLISH_FIXED - 1).await,
     };
     let published: Vec<i64> = ids.iter().map(|id| id.0).collect();
-    let queued = rows
-        .iter()
-        .filter(|d| d.post.is_some_and(|p| published.contains(&p.0)))
-        .count();
+    // Rows built for the posts that were published, against the rows D1 says it inserted:
+    // they differ only when a webhook was deleted between the read and the batch.
+    let built = u64::try_from(
+        rows.iter()
+            .filter(|d| d.post.is_some_and(|p| published.contains(&p.0)))
+            .count(),
+    )
+    .unwrap_or(u64::MAX);
+    let queued = inserted;
+    if built != inserted {
+        console_error!(
+            "{prefix} job.run {PUBLISH_JOB} queue gap: built {built} deliveries, inserted {inserted}"
+        );
+    }
     console_log!(
         "{prefix} job.run {PUBLISH_JOB} published={} deliveries={queued} skipped={}",
         ids.len(),
@@ -196,6 +206,11 @@ pub async fn publish_job(store: &D1Store, scope: &Scope) -> u32 {
         .subject(PUBLISH_JOB)
         .field("published", &ids.len().to_string())
         .field("deliveries", &queued.to_string());
+    let event = if built == inserted {
+        event
+    } else {
+        event.field("deliveries_built", &built.to_string())
+    };
     plumblog_syslog::record(store, event, report).await;
     used
 }

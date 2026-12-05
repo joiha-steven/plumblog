@@ -365,6 +365,33 @@ test("cron publish_due queues post.published in the publish batch itself, never 
   sql(`DELETE FROM posts WHERE id = ${id}`);
 });
 
+test("cron publish_due logs the rows D1 inserted, and warns when fewer than were built (a webhook deleted meanwhile)", async () => {
+  await create("/ok");
+  await create("/ok");
+  const now = Date.now();
+  sql(
+    "INSERT INTO posts (kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) " +
+      `SELECT 'post', 0, 'en', 'due-gap', 'scheduled', ${now - 1000}, id, 'Due gap', 'x', '<p>x</p>', ${now}, ${now} FROM users ORDER BY id LIMIT 1; ` +
+      "UPDATE posts SET translation_group = id WHERE slug = 'due-gap';",
+  );
+  const id = sql("SELECT id FROM posts WHERE slug = 'due-gap'")[0].id;
+  // The publish update removes one webhook before the queue statement runs (what a delete
+  // between the cron's read and its batch does): that statement inserts for the other only.
+  sql(
+    "CREATE TRIGGER gap_drop AFTER UPDATE OF status ON posts WHEN NEW.slug = 'due-gap' BEGIN " +
+      "DELETE FROM webhooks WHERE id = (SELECT min(id) FROM webhooks); END;",
+  );
+  try {
+    await cron(worker);
+    assert.equal(queuedOf("post.published").filter((r) => r.payload.data.post_id === id).length, 1, "one row inserted, for the webhook that was left");
+    const log = worker.log();
+    assert.match(log, /job\.run \S*publish_due\S* published=1 deliveries=1 skipped=0/, "deliveries= counts the inserted rows");
+    assert.match(log, /queue gap: built 2 deliveries, inserted 1/, "the gap is logged as an error");
+  } finally {
+    sql(`DROP TRIGGER IF EXISTS gap_drop; DELETE FROM posts WHERE id = ${id};`);
+  }
+});
+
 test("API writes queue their webhook in the write's own batch: create, update, unpublish, trash, restore", async () => {
   await create("/ok", "post.published,post.updated,post.deleted");
   const seen = [];

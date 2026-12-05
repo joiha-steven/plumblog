@@ -372,7 +372,9 @@ impl D1Store {
     /// its rows are queued right after it only if it changed (a post edited or unscheduled
     /// since the read is left for the next run, with none of its rows). Deletes the redirects
     /// away from each published post's path and bumps once if any. Returns the ids
-    /// published, ascending. 1 batch, none when `due` is empty.
+    /// published, ascending, and how many delivery rows the batch inserted (D1's own
+    /// `meta.changes` of the queue statements: fewer than were built when a webhook was
+    /// deleted meanwhile). 1 batch, none when `due` is empty.
     ///
     /// # Errors
     ///
@@ -382,9 +384,9 @@ impl D1Store {
         now: i64,
         due: &[DuePost],
         deliveries: &[PostDelivery],
-    ) -> Result<Vec<PostId>> {
+    ) -> Result<(Vec<PostId>, u64)> {
         if due.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), 0));
         }
         let picked = picked_json(due);
         let p = || [text(&picked), bound(now)];
@@ -395,6 +397,7 @@ impl D1Store {
             bump_if(self, &cond, &p())?,
         ];
         let mut updates = Vec::with_capacity(due.len());
+        let mut queues = Vec::new();
         for d in due {
             updates.push(stmts.len());
             stmts.push(self.stmt(
@@ -407,7 +410,10 @@ impl D1Store {
                 .filter(|r| r.post == Some(d.id))
                 .cloned()
                 .collect();
-            stmts.extend(queue_stmt(self, &rows, None)?);
+            if let Some(q) = queue_stmt(self, &rows, None)? {
+                queues.push(stmts.len());
+                stmts.push(q);
+            }
         }
         let results = self.batch("publish_due", stmts).await?;
         let mut ids = Vec::new();
@@ -416,8 +422,12 @@ impl D1Store {
                 ids.push(d.id);
             }
         }
+        let mut inserted = 0;
+        for at in queues {
+            inserted += Self::changes("queue_deliveries", &results[at])?;
+        }
         ids.sort_unstable();
-        Ok(ids)
+        Ok((ids, inserted))
     }
 
     /// `trash_post` with `deliveries` (its `post.deleted`, when it was published) in the same
@@ -760,7 +770,7 @@ impl PostStore for D1Store {
     // 1 query and 1 batch ([`D1Store::due_posts`], [`D1Store::publish_posts`]).
     async fn publish_due(&self, now: i64, limit_n: u32) -> Result<Vec<PostId>> {
         let due = self.due_posts(now, limit_n).await?;
-        self.publish_posts(now, &due, &[]).await
+        Ok(self.publish_posts(now, &due, &[]).await?.0)
     }
 
     // 1 query.

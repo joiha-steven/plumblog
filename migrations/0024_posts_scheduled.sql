@@ -8,7 +8,7 @@
 -- `status` leads although every entry has the same one: with no ANALYZE (D1 has none) the
 -- planner picks an index for the terms it can seek, and `(status, published_at)` seeks both,
 -- where `(published_at)` alone loses to `posts_by_date`; so neither query needs a hint
--- (crates/worker/src/d1/plan_tests.rs pins both plans).
+-- (crates/worker/src/d1/upkeep_tests.rs pins both plans).
 --
 -- Existing rows: none written; building the index reads `posts` once (the scheduled ones go
 -- in). Re-running: wrangler and `blog` record applied files and never run one twice; by hand,
