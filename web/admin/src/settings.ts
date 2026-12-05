@@ -404,7 +404,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     tz.dispatchEvent(new Event("change"));
     tz.focus();
   });
-  const tzNote = h("p", { class: "hint" }, t("admin.settings.timezone_unset_note", { zone: here }), " ", useBtn);
+  const tzNote = h("p", { class: "hint act" }, h("span", {}, t("admin.settings.timezone_unset_note", { zone: here })), useBtn);
   const showTzNote = (): void => {
     tzNote.hidden = tz.value !== "" || base.site_timezone !== "";
   };

@@ -227,6 +227,9 @@ function logMatches(e: LogEntry, q: LogQuery): boolean {
   return true;
 }
 
+/** A few of the Worker's zones, as `GET /api/v1/timezones` lists them (the real list is generated, about 400). */
+const ZONES = ["Africa/Cairo", "America/Chicago", "America/Los_Angeles", "America/New_York", "America/Sao_Paulo", "Asia/Bangkok", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney", "Europe/London", "Europe/Paris", "Pacific/Auckland", "UTC"];
+
 /** The mock's settings; reset by a page load, like the rest of the mock. */
 let settings: Record<string, unknown> | undefined;
 
@@ -241,12 +244,15 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
   if (mode === "offline") return fail("network", 0);
   settings ??= mode === "empty" ? {} : structuredClone(settingsFixture);
   if (params.get("settings") === "off" && settings["multilang"] === "by_lang") settings["multilang"] = "off";
+  // `?settings=zone`: the site has a time zone (none otherwise, as a new site).
+  if (params.get("settings") === "zone") settings["site_timezone"] ??= "Asia/Ho_Chi_Minh";
   if (method === "GET" && key === undefined) return { ok: true, value: { settings: structuredClone(settings) } as T };
   if (key === undefined) return fail("api.not_found", 404);
   if (params.get("role") === "writer") return fail("auth.forbidden", 403);
   if (method === "PUT") {
     if (body?.["value"] === undefined) return fail("input.invalid", 400, { field: "value" });
     if (params.get("settings") === "invalid" && key === "site_per_page") return fail("input.invalid", 400, { field: "value" });
+    if (key === "site_timezone" && !ZONES.includes(String(body["value"]))) return fail("input.invalid", 400, { field: "value" });
     if (key === "multilang" && body["value"] !== "off" && body["value"] !== "by_lang") return fail("settings.multilang_invalid", 400, { field: "value" });
     const flag = params.get("settings");
     if (flag === "clash" && ((key === "multilang" && body["value"] === "off") || (key === "site_lang" && settings["multilang"] !== "by_lang"))) return fail("settings.multilang_slug_clash", 409, { clashes: [[1, 2], [3, 4]], clash_posts: [clashPost(1, "M\u1ed9t ng\u00e0y \u1edf \u0110\u00e0 L\u1ea1t", "da-lat", "vi"), clashPost(2, "A day in Da Lat", "da-lat", "en"), clashPost(3, "C\u00e0 ph\u00ea s\u00e1ng", "ca-phe", "vi"), clashPost(4, "Morning coffee", "ca-phe", "vi")] });
@@ -737,6 +743,7 @@ export function mockApi(params: URLSearchParams): Api {
         const sizes = [180, 192, 512].map((size) => ({ size, fresh: true, src: "/icon.svg", plate: null }));
         return { ok: true, value: { hash: "0".repeat(64), sizes } as T };
       }
+      if (path === "/api/v1/timezones") return { ok: true, value: { timezones: ZONES } as T };
       const sm = /^\/api\/v1\/settings(?:\/([a-z0-9_-]+))?$/.exec(path);
       if (sm) return settingsCall<T>(params, method, sm[1], body);
       if (method === "GET" && path === "/api/v1/media/usage") return usageCall<T>(params);
