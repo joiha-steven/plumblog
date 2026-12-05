@@ -170,6 +170,10 @@ ko = "한국어"
 zh = "中文"
 ru = "Русский"
 
+# the languages a post is written in: label of the group of links
+[lang_labels]
+label = "Languages"
+
 # short label of a post in another language, in listings
 [lang_short]
 en = "EN"

@@ -219,7 +219,7 @@ fn home_pages_and_404_suggestions_show_the_default_language_only() {
     for path in ["/", "/page/2", "/nope"] {
         let (_, html) = get(&db, path);
         assert!(
-            !html.contains("bai-viet-dau-tien"),
+            !html.contains("class=\"entry\" href=\"/vi/bai-viet-dau-tien"),
             "{path} lists a vi post"
         );
         assert!(html.contains("href=\"/"), "{path}");

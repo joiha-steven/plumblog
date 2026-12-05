@@ -1390,8 +1390,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         };
         let default = &self.settings.lang;
         let slice = self
-            .src
-            .posts(
+            .list(
                 if self.settings.one_language() {
                     Filter::Home(lang)
                 } else {
@@ -1499,6 +1498,21 @@ impl<S: ReaderSource> Pages<'_, S> {
             Some(body) => Ok(doc(format.content_type(), body)),
             None => self.missing(path).await,
         }
+    }
+
+    /// [`ReaderSource::posts`] plus the language labels' versions: one more query, only on a site
+    /// that stores more than one language.
+    async fn list(
+        &self,
+        filter: Filter<'_>,
+        offset: usize,
+        limit: usize,
+    ) -> std::result::Result<source::Slice, plumblog_model::Error> {
+        let mut slice = self.src.posts(filter, offset, limit).await?;
+        if self.settings.stored_languages.len() > 1 {
+            self.src.versions(&mut slice.posts).await?;
+        }
+        Ok(slice)
     }
 
     /// While off, `/<lang>/<slug>`: the group's own post goes to its one URL, the root; a
@@ -1815,8 +1829,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             return Ok(None);
         };
         let slice = self
-            .src
-            .posts(
+            .list(
                 if self.settings.one_language() {
                     Filter::Tag(&tag, lang)
                 } else {
@@ -1936,8 +1949,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             return Ok(None);
         };
         let slice = self
-            .src
-            .posts(
+            .list(
                 if self.settings.one_language() {
                     Filter::Author(&author, lang)
                 } else {
@@ -1995,8 +2007,7 @@ impl<S: ReaderSource> Pages<'_, S> {
             return Ok(None);
         };
         let slice = self
-            .src
-            .posts(
+            .list(
                 if self.settings.one_language() {
                     Filter::Series(&series, lang)
                 } else {
@@ -2075,11 +2086,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         } else {
             Filter::NativeYear(year, lang, self.settings.zone)
         };
-        let slice = self
-            .src
-            .posts(filter, offset, self.per)
-            .await
-            .map_err(err)?;
+        let slice = self.list(filter, offset, self.per).await.map_err(err)?;
         if slice.posts.is_empty() {
             return Ok(None);
         }
@@ -2404,8 +2411,7 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// The 404 page in `lang`, suggesting that language's own newest posts (`by_lang`).
     async fn not_found(&self, lang: &str) -> std::result::Result<String, String> {
         let recent = self
-            .src
-            .posts(
+            .list(
                 if self.settings.one_language() {
                     Filter::Home(&self.settings.lang)
                 } else {

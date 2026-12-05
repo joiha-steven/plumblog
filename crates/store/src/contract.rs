@@ -164,6 +164,7 @@ cases! {
     reader::reader_years_in_a_zone,
     reader::reader_years_range_ends_in_a_zone,
     reader::reader_translations_published_only,
+    reader::reader_versions_of_a_page_of_posts,
     reader::reader_neighbours_by_date,
     reader::reader_feed_and_sitemap,
     reader::reader_indexes_and_related,

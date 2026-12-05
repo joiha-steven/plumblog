@@ -269,6 +269,13 @@ fn a_translation_is_read_at_its_prefixed_url() {
     ] {
         assert!(!html.contains(gone), "{gone}");
     }
+    // The post head labels the group's languages: itself plain, the group's own page linked.
+    assert!(
+        html.contains(
+            "<span lang=\"vi\" title=\"Ti\u{1ebf}ng Vi\u{1ec7}t\" aria-current=\"true\">VI</span>"
+        ) && html.contains("<a href=\"/m1\" lang=\"en\" hreflang=\"en\" title=\"English\">EN</a>"),
+        "{html}"
+    );
     // Where the group's own post is another language's original, it is linked at the root.
     let (status, html) = get(&db, "/fr/ban-goc-fr");
     assert_eq!(status, 200, "{html}");
@@ -285,30 +292,45 @@ fn a_translation_is_read_at_its_prefixed_url() {
 }
 
 #[test]
-fn lists_link_the_plain_url_and_carry_no_language_mark() {
+fn lists_link_the_plain_url_and_label_the_translations() {
     let db = site(true).db;
     for path in ["/", "/page/2", "/tag/t", "/series/s", "/author/alice"] {
         let (status, html) = get(&db, path);
         assert_eq!(status, 200, "{path}");
+        // No row is a translation's, no language switcher, no by_lang badge.
         for gone in [
-            "/vi/",
-            "/fr/",
+            "class=\"entry\" href=\"/vi/",
+            "class=\"entry\" href=\"/fr/",
+            "class=\"entry\" href=\"/m1-vi",
             "class=\"lang-badge\"",
-            "hreflang",
             "class=\"langs\"",
         ] {
             assert!(!html.contains(gone), "{path}: {gone}");
         }
-        assert!(!html.contains("m1-vi") && !html.contains("m2-fr"), "{path}");
     }
+    // A row with a translation carries labels beside its link: the shown version plain, the
+    // other a link to `/<lang>/<slug>` (the row's own link is the group's plain URL).
+    let all = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
+    assert!(
+        all.contains("<span lang=\"en\" title=\"English\" aria-current=\"true\">EN</span>")
+            && all.contains(
+                "<a href=\"/vi/m1-vi\" lang=\"vi\" hreflang=\"vi\" title=\"Ti\u{1ebf}ng Vi\u{1ec7}t\">VI</a>"
+            ),
+        "{all}"
+    );
+    assert!(all.contains("href=\"/fr/m2-fr\""), "{all}");
+    // The original's row is in vi with its fr translation; a post with none has no labels.
+    assert!(all.contains("href=\"/fr/ban-goc-fr\""), "{all}");
+    assert_eq!(all.matches("class=\"lang-labels\"").count(), 3);
     // The original is listed once, at its plain URL, and is its own text's language.
     let home = get(&db, "/").1 + &get(&db, "/page/2").1 + &get(&db, "/page/3").1;
     assert_eq!(home.matches("href=\"/ban-goc\"").count(), 1);
     assert!(home.contains("<h3 class=\"entry-title\" lang=\"vi\">Title ban-goc</h3>"));
     // An original written elsewhere links plain URLs only: no `/vi/` anywhere on its page.
     let original = get(&db, "/ban-goc").1;
+    assert!(!original.contains("href=\"/vi/"), "{original}");
     assert!(
-        !original.contains("href=\"/vi/") && !original.contains("href=\"/fr/"),
+        original.contains("<a href=\"/fr/ban-goc-fr\" lang=\"fr\""),
         "{original}"
     );
     // The post page: related posts, series and neighbours link plain URLs too.
@@ -432,8 +454,19 @@ fn translations_leave_no_trace_on_any_listing() {
         ("/vi/nope", ""),
         ("/page/9", ""),
     ];
+    // Translations add only the language labels beside their group's row: cut them out.
+    let unlabelled = |html: String| {
+        let mut out = String::new();
+        let mut rest = html.as_str();
+        while let Some(i) = rest.find("<p class=\"lang-labels\"") {
+            out += &rest[..i];
+            rest = &rest[i + rest[i..].find("</p>").map_or(0, |j| j + 4)..];
+        }
+        out + rest
+    };
     for (path, q) in pages {
         let (a, b) = (get_q(&with, path, q), get_q(&without, path, q));
+        let a = (a.0, unlabelled(a.1));
         // Both sides answer what the page is meant to: a page that 404s on both would pass.
         let want = if ["/nope", "/vi/nope", "/page/9"].contains(&path) {
             404
@@ -470,8 +503,19 @@ fn by_lang_keeps_prefixed_urls_and_marks() {
     );
     assert!(!home.contains("class=\"lang-badge\""));
     assert!(home.contains("hreflang=\"vi\""));
+    // Labels in by_lang too: the en row of m1 links its vi version at the prefixed URL, and the
+    // vi home labels the same group the other way (`/m1` is the en version).
+    assert!(home.contains("<a href=\"/vi/m1-vi\" lang=\"vi\" hreflang=\"vi\""));
     let vi_home = get(&db, "/vi/").1 + &get(&db, "/vi/page/2").1 + &get(&db, "/vi/page/3").1;
     assert!(vi_home.contains("href=\"/vi/ban-goc\""));
+    assert!(
+        vi_home.contains("<a href=\"/m1\" lang=\"en\" hreflang=\"en\""),
+        "{vi_home}"
+    );
+    // A one-language site pays no query and shows no label.
+    let one = build(true, false);
+    run(one.db.put_setting("site_languages", "[]", 3)).unwrap();
+    assert!(!get(&one.db, "/").1.contains("class=\"lang-labels\""));
 }
 
 /// Same slug in different groups (the settings clash check refuses turning off then, so only a
@@ -522,8 +566,7 @@ fn the_archive_lists_the_representatives() {
     ] {
         let (status, html) = get(&db, path);
         assert_eq!(status, 200, "{path}");
-        assert!(!html.contains("/vi/") && !html.contains("/fr/"), "{path}");
-        for gone in ["m1-vi", "m5-vi", "m2-fr", "ban-goc-fr"] {
+        for gone in ["class=\"entry\" href=\"/vi/", "class=\"entry\" href=\"/fr/"] {
             assert!(!html.contains(gone), "{path}: {gone}");
         }
         seen += &html;

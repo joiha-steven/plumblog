@@ -2,6 +2,19 @@
     Imported without context, so the caller passes `n` (the row's place on the page, from 1; 0
     for a list that never loads eagerly), `images` (theme option list_images), the heading
     `level` that follows its page outline and the `layout` (theme option list_layout). #}
+{#- The languages a post is written in, as links (the one shown, no link): `VI | EN`. A sibling of
+    the row's link, never inside it: a link holds no link. Empty for a post with one language.
+    `class` is the layout's hook. #}
+{%- macro lang_labels(versions, class="lang-labels") %}
+{%- if versions %}
+{#- i18n: lang_labels.label -#}
+<p class="{{ class }}" role="group" aria-label="{{ t("lang_labels.label") }}">
+  {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.ru #}
+  {%- for v in versions %}{% set short = t("lang_short." ~ v.lang) %}{% set text = v.lang | upper if short == "lang_short." ~ v.lang else short %}
+  {%- if v.current %}<span lang="{{ v.lang }}" title="{{ v.name }}" aria-current="true">{{ text }}</span>{% else %}<a href="{{ v.url }}" lang="{{ v.lang }}" hreflang="{{ v.lang }}" title="{{ v.name }}">{{ text }}</a>{% endif %}
+  {%- endfor %}</p>
+{%- endif %}
+{%- endmacro %}
 {%- macro entry(post, n, images, level=3, layout="list") %}
 {%- set grid = layout != "list" %}
 {#- Eager: the first row, which is one post in the list and the first row of cards in a grid. #}
@@ -46,5 +59,6 @@
       {%- if post.pinned and page.kind == "home" %}<span class="pin">{{ t("home.pinned") }}</span>{% endif %}
       <span class="read">{{ t("post.reading_time", minutes=post.reading_minutes) }}</span></p>
   </a>
+  {{- lang_labels(post.versions, "lang-labels") }}
 </li>
 {%- endmacro %}
