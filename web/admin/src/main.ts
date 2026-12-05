@@ -12,7 +12,7 @@ import { initI18n, loadArea, t } from "./i18n";
 import { prefetch } from "./lists";
 import { type Route, current, isAuth, start } from "./router";
 import { screen } from "./screens";
-import { knownRole, pageTitle, rememberRole, reveal, screenName, shell } from "./shell";
+import { forgetRole, knownRole, pageTitle, rememberRole, reveal, screenName, shell } from "./shell";
 import { watch } from "./sidenav";
 import { applyTheme, storedTheme } from "./theme";
 import { chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, pageFailed, toast } from "./ui";
@@ -35,6 +35,7 @@ const root = document.getElementById("app") ?? document.body.appendChild(h("div"
  * device first: leaving drops its pending local save.
  */
 async function toSignIn(): Promise<void> {
+  forgetRole();
   await flushLocal();
   location.assign(`/admin/signin?next=${encodeURIComponent(location.pathname + location.search)}`);
 }
@@ -151,7 +152,7 @@ function render(): void {
   offlineDock(false);
   // Only a route change keeps the page on screen: on the first load nothing is there to keep, and
   // holding back the first page's title would only make its first paint (LCP) later.
-  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated, knownRole());
+  const main = shell(root, name, boot.site, me?.ok ? me.value : undefined, signOut, navigated, me && !me.ok ? knownRole() : undefined);
   if (forceOffline || !navigator.onLine) main.append(offlineBanner());
   if (me === undefined) main.append(loadingRows());
   else if (!me.ok) main.append(...pageFailed(screenName(route), me.error, () => void load()));
@@ -186,6 +187,7 @@ async function load(): Promise<void> {
 
 /** Sign-in, setup, invite and owner reset load their own chunk and never ask `me()` first. */
 async function signedOut(kind: "signin" | "setup" | "invite" | "reset"): Promise<void> {
+  forgetRole();
   try {
     const [{ mountAuth }] = await Promise.all([import("./auth/screens"), loadArea("auth")]);
     mountAuth({ root, api, kind, site: boot.site, query: params });

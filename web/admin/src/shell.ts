@@ -28,6 +28,16 @@ export function rememberRole(role: Role): void {
   }
 }
 
+/** Dropped on sign-out and whenever the sign-in page loads: the next person at this browser must never see this one's nav. */
+export function forgetRole(): void {
+  try {
+    localStorage.removeItem(ROLE_KEY);
+  } catch {
+    // Storage blocked: nothing was kept.
+  }
+}
+
+/** Used only after the account check failed (never while it is loading), so a stale value cannot flash another person's nav. */
 export function knownRole(): Role | undefined {
   try {
     const r = localStorage.getItem(ROLE_KEY);
