@@ -376,6 +376,9 @@ const ROWS: &[&str] = &[
 
 const MI_NORMAL: &str = "<mi mathvariant=\"normal\">";
 
+/// How pulldown-latex writes TeX's `{,}`.
+const BRACED_COMMA: &str = "<mrow><mo>,</mo></mrow>";
+
 /// Fewer elements, same rendering (issue #160). pulldown-latex writes one
 /// `<mi mathvariant="normal">` per upright letter (`\mathrm{PbCO_3}`: four `mi` and an
 /// `msub`) and wraps a `\mathrm{...}` formula in an `<mrow>` that `<math>` already is.
@@ -383,6 +386,10 @@ const MI_NORMAL: &str = "<mi mathvariant=\"normal\">";
 ///   one character is upright by default in `MathML` Core, as pulldown-latex's own
 ///   `<mi>sin</mi>` relies on. Digits (`mn`), other variants and single letters stay.
 /// - An `<mrow>` without attributes that is the only child of `<math>` is dropped.
+/// - `{,}` (TeX's spacing-free comma, the decimal comma in `0{,}5`) arrives as
+///   `<mrow><mo>,</mo></mrow>`, which browsers space like a separator ("0, 5"). Between two
+///   `<mn>` it joins them into one number, as `1,5` without braces already is; elsewhere it
+///   becomes an `<mo>` with no spacing.
 ///
 /// Takes `sanitize` output: every `<` there starts a tag, since text is escaped.
 pub fn compact(safe: &str) -> String {
@@ -397,6 +404,27 @@ pub fn compact(safe: &str) -> String {
             out.push_str(&letters);
             out.push_str("</mi>");
             rest = &rest[len..];
+            continue;
+        }
+        if parents.last().is_some_and(|p| ROWS.contains(p))
+            && let Some(after) = rest.strip_prefix(BRACED_COMMA)
+        {
+            // Only plain `<mn>` on both sides: a number with its own `mathvariant` (bold...)
+            // must not lend it to, or take it from, the other half.
+            let plain_before = out.ends_with("</mn>")
+                && out
+                    .rfind("<mn")
+                    .is_some_and(|i| out[i..].starts_with("<mn>"));
+            if plain_before && let Some(next) = after.strip_prefix("<mn>") {
+                // Reopen the number before: its `</mn>` already left `parents`.
+                out.truncate(out.len() - "</mn>".len());
+                out.push(',');
+                parents.push("mn");
+                rest = next;
+            } else {
+                out.push_str("<mo lspace=\"0\" rspace=\"0\">,</mo>");
+                rest = after;
+            }
             continue;
         }
         if !rest.starts_with('<') {
@@ -544,6 +572,44 @@ mod tests {
     }
 
     /// A `<` without a `>` used to loop forever; it must return the input unchanged.
+    #[test]
+    fn braced_comma_has_no_operator_spacing() {
+        // Between digits it joins one number, like `1,5` already is.
+        assert_eq!(
+            compact("<math><mn>0</mn><mrow><mo>,</mo></mrow><mn>5</mn><mi>%</mi></math>"),
+            "<math><mn>0,5</mn><mi>%</mi></math>"
+        );
+        assert_eq!(
+            compact(
+                "<math><mn>1</mn><mrow><mo>,</mo></mrow><mn>2</mn><mrow><mo>,</mo></mrow><mn>3</mn></math>"
+            ),
+            "<math><mn>1,2,3</mn></math>"
+        );
+        // Elsewhere it stays an operator, without the separator's space.
+        assert_eq!(
+            compact("<math><mi>a</mi><mrow><mo>,</mo></mrow><mi>b</mi></math>"),
+            "<math><mi>a</mi><mo lspace=\"0\" rspace=\"0\">,</mo><mi>b</mi></math>"
+        );
+        // A number with its own variant is never merged with a plain one.
+        assert_eq!(
+            compact(
+                "<math><mn mathvariant=\"bold\">1</mn><mrow><mo>,</mo></mrow><mn>5</mn></math>"
+            ),
+            "<math><mn mathvariant=\"bold\">1</mn><mo lspace=\"0\" rspace=\"0\">,</mo><mn>5</mn></math>"
+        );
+        assert_eq!(
+            compact(
+                "<math><mn>1</mn><mrow><mo>,</mo></mrow><mn mathvariant=\"bold\">5</mn></math>"
+            ),
+            "<math><mn>1</mn><mo lspace=\"0\" rspace=\"0\">,</mo><mn mathvariant=\"bold\">5</mn></math>"
+        );
+        // A plain comma keeps its spacing; scripts count children, so they are left alone.
+        let plain = "<math><mi>x</mi><mo>,</mo><mi>y</mi></math>";
+        assert_eq!(compact(plain), plain);
+        let script = "<math><msub><mn>0</mn><mrow><mo>,</mo></mrow></msub></math>";
+        assert_eq!(compact(script), script);
+    }
+
     #[test]
     fn an_unclosed_tag_is_left_as_is() {
         let (tx, rx) = std::sync::mpsc::channel();

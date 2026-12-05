@@ -9,6 +9,7 @@
 
 use crate::d1::D1Store;
 use crate::keys;
+use crate::mark::plum_icon;
 use crate::pages::core_text;
 use crate::pages::source::{ADMIN_PRELOAD, CORE_LOCALES, ReaderSource};
 use plumblog_i18n::{Catalog, Key};
@@ -77,11 +78,6 @@ fn nonce() -> std::result::Result<String, String> {
 /// Browser chrome color behind the installed app, matching `--bg` in web/admin/css/tokens.css.
 const BG_LIGHT: &str = "#f3f2ef";
 const BG_DARK: &str = "#1a1918";
-/// The icon's plate: always dark, so the admin is told apart from the reader site's icon.
-const PLATE: &str = "#1a1918";
-/// Braun signal orange (`--signal`, dark theme), the admin's one accent.
-/// Kept equal to tokens.css by scripts/check-admin-contrast.
-const SIGNAL: &str = "#e4885a";
 
 pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     let path = req.path();
@@ -118,7 +114,7 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
     if is_file(&path)
         && !matches!(
             path.as_str(),
-            "/admin/manifest.webmanifest" | "/admin/icon.svg"
+            "/admin/manifest.webmanifest" | "/admin/icon.svg" | "/admin/icon-maskable.svg"
         )
     {
         let h = Headers::new();
@@ -142,7 +138,8 @@ pub async fn serve(req: &Request, env: &Env) -> Result<Response> {
             manifest(&lang, &site.title),
             "application/manifest+json; charset=utf-8",
         ),
-        "/admin/icon.svg" => (icon(&site.title), "image/svg+xml; charset=utf-8"),
+        "/admin/icon.svg" => (plum_icon(false, &nonce), "image/svg+xml; charset=utf-8"),
+        "/admin/icon-maskable.svg" => (plum_icon(true, &nonce), "image/svg+xml; charset=utf-8"),
         _ => (
             shell(&lang, &site.title, &nonce, ADMIN_PRELOAD, uses_faces(&path)),
             "text/html; charset=utf-8",
@@ -322,16 +319,11 @@ fn manifest(lang: &str, site: &str) -> String {
         "{{\"name\":{name},\"short_name\":{name},\"lang\":{lang},\"start_url\":\"/admin/\",\
 \"scope\":\"/admin/\",\"display\":\"standalone\",\"background_color\":\"{BG_DARK}\",\
 \"theme_color\":\"{BG_DARK}\",\"icons\":[{{\"src\":\"/admin/icon.svg\",\"sizes\":\"any\",\
-\"type\":\"image/svg+xml\",\"purpose\":\"any maskable\"}}]}}",
+\"type\":\"image/svg+xml\",\"purpose\":\"any\"}},{{\"src\":\"/admin/icon-maskable.svg\",\
+\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"maskable\"}}]}}",
         name = quote(&name),
         lang = quote(lang),
     )
-}
-
-/// The default mark until a site icon can be uploaded: the site's first letter on a signal
-/// disc, on a dark plate. The disc stays inside the maskable safe zone (80%).
-fn icon(site: &str) -> String {
-    crate::mark::svg(site, PLATE, SIGNAL, PLATE)
 }
 
 /// A JSON string literal.
@@ -343,9 +335,7 @@ use crate::mark::escape;
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        boot_json, csp, icon, is_auth_page, is_file, manifest, pick_lang, shell, uses_faces,
-    };
+    use super::{boot_json, csp, is_auth_page, is_file, manifest, pick_lang, shell, uses_faces};
 
     #[test]
     fn files_are_told_apart_from_client_routes() {
@@ -519,8 +509,7 @@ mod tests {
         let m = manifest("en", "Plum \"Notes\"");
         assert!(m.contains("\"scope\":\"/admin/\""));
         assert!(m.contains("Plum \\\"Notes\\\""), "{m}");
-        assert!(icon("plum").contains(">P</text>"));
-        assert!(icon("<").contains(">&lt;</text>"));
-        assert!(icon("").contains("></text>"));
+        assert!(m.contains("\"src\":\"/admin/icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\""), "{m}");
+        assert!(m.contains("\"src\":\"/admin/icon-maskable.svg\""), "{m}");
     }
 }

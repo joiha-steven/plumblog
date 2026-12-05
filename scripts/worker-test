@@ -13,7 +13,7 @@ fail() { echo "worker-test: FAIL: $1" >&2; exit 1; }
 # tools/wrangler.dev.toml names) for --serve.
 serve=false
 admin_prebuilt=false
-# --only a.test.mjs,b.test.mjs: run just those files (scripts/check --fast); CI never passes it.
+# --only=a.test.mjs,b.test.mjs: run just those files (the local loop when fixing one test); CI never passes it.
 only=""
 for a in "$@"; do
   case "$a" in

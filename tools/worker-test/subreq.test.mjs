@@ -132,6 +132,9 @@ test("the whole daily slot with everything at once: every job and the run hold t
       oldRows(w, hook, LOG_PER_RUN * LOG_PASSES + 300, PRUNE_PER_RUN * PRUNE_PASSES + 200);
       expiredSessions(w, SESSIONS_PER_RUN + 50);
       duePosts(w, posts, "slot-due");
+      // Old visitor salts: the salt cleanup runs after the daily upkeep, in what it left.
+      const day = (ago) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+      seed(w, [1, 2, 3].map((ago) => `stats/salt/${day(ago)}`));
       await cron(w, DAILY);
       await cron(w, NORMAL);
       for (const n of [1, 2]) {
@@ -146,11 +149,13 @@ test("the whole daily slot with everything at once: every job and the run hold t
         "sessions.retention": assertWithinBudget(jobRuns(w, "sessions.retention"), "sessions.retention"),
         "webhook_deliveries.send": assertWithinBudget(jobRuns(w, "webhook_deliveries.send"), "webhook_deliveries.send"),
         "pages.prerender": assertWithinBudget(jobRuns(w, "pages.prerender"), "pages.prerender"),
+        "stats.salt_cleanup": assertWithinBudget(jobRuns(w, "stats.salt_cleanup"), "stats.salt_cleanup"),
       };
+      assert.match(w.log(), /stats\.salt_cleanup deleted=2 left=1/, "the salt cleanup ran in the daily run, after the upkeep");
       for (const [job, runs] of Object.entries(perJob)) {
         console.log(job, JSON.stringify(runs));
         // The daily jobs run once, in the 03:12 run.
-        assert.equal(runs.length, job.endsWith(".retention") ? 1 : 2, `${job}: one count per run it ran in`);
+        assert.equal(runs.length, job.endsWith(".retention") || job === "stats.salt_cleanup" ? 1 : 2, `${job}: one count per run it ran in`);
         for (const r of runs) assert.ok(r.counted <= r.budgeted, `${job}: counted ${r.counted} > budgeted ${r.budgeted}`);
       }
       for (const p of perJob["posts.publish_due"]) assert.equal(p.counted, p.budgeted, "the publish job counts exactly what it calls");

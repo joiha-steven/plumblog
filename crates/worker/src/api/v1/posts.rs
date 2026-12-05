@@ -1286,7 +1286,8 @@ pub async fn trash(ctx: &Ctx, p: &Principal, input: &Input, to_trash: bool) -> R
         match moved {
             Ok(()) => break,
             Err(e) if e.code == ErrorCode::Conflict && attempt < MOVE_TRIES => {
-                post = ctx.store.get_post(post.id).await?;
+                // Checked again: the post may have been given to another author meanwhile.
+                post = owned_or_any(ctx, p, input).await?;
             }
             Err(e) => return Err(e),
         }
