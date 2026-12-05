@@ -12,9 +12,9 @@ plumblog is a blog that runs on your own Cloudflare account, on the free plan. T
 
 **If you want to own your data**, it already lives in your own account. `blog backup` copies the database and images to your computer, the export guide turns each post into a plain Markdown file, and the code is AGPL-3.0, so it stays open.
 
-**Live demo:** https://demo-plumblog.stevensdesk.com (Vietnamese and English posts)
+**Live demo:** https://demo-plumblog.stevensdesk.com. It's a made-up workshop blog in English, with some posts in Japanese, Vietnamese, Portuguese and Chinese.
 
-<img src="docs/images/reader-post.webp" alt="A post on the demo site" width="49%"> <img src="docs/images/admin-posts.webp" alt="The admin post list, with sample data" width="49%">
+<img src="docs/images/reader-home.webp" alt="The demo's front page, with language labels on a translated post" width="49%"> <img src="docs/images/admin-posts.webp" alt="The demo's post list in the admin, each post with its languages" width="49%">
 
 It's an alpha. The demo runs on it, but you'll hit rough edges, so keep backups.
 
