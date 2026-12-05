@@ -1,7 +1,7 @@
 ---
 slug: notes-from-a-night-train
 title: Notes from a night train
-excerpt: Ines took the sleeper north to pick up a roll of book cloth and wrote down what the window showed her, hour by hour, in a notebook with a bad pen.
+excerpt: Leia took the sleeper north to pick up a roll of book cloth and wrote down what the window showed her, hour by hour, in a notebook with a bad pen.
 tags: [travel, essay]
 status: published
 published_at: 2025-09-30T07:00:00Z
@@ -10,7 +10,7 @@ kind: post
 cover: night-train-window
 comments: true
 ---
-Ines here. Tomasz says a post about a train ride belongs in a diary and not on the workshop blog. He is probably right, but the trip was for work, I wrote the notes in the workshop notebook, and I have already typed them up. So.
+Leia here. Lando says a post about a train ride belongs in a diary and not on the workshop blog. He is probably right, but the trip was for work, I wrote the notes in the workshop notebook, and I have already typed them up. So.
 
 The errand was dull on paper. A small mill in the north had a roll of 120 gsm book cloth in a grey-green that we have been unable to buy in less than 50 metre rolls for two years. The owner agreed to cut us 12 metres if one of us came to collect it. Flying would have taken an afternoon. I chose the sleeper, mostly because I wanted to see how long a night is when you are not in bed.
 
@@ -58,7 +58,7 @@ The first grey. It came up behind the hills in two thin bands, and =={pink}the w
 
 The hills in my window were arranged in three layers, each lighter than the one in front. I understand why the person who drew the illustration at the top of this post put the lit houses low and small: from a moving train a house is a glow that lasts two seconds and then belongs to the past.[^1]
 
-[^1]: Tomasz points out that the speed of the train was maybe 140 km/h, which means a house that is visible for two seconds is something over 70 metres wide in the arc of view. I told him that this is exactly the sort of remark that belongs in a diary.
+[^1]: Lando points out that the speed of the train was maybe 140 km/h, which means a house that is visible for two seconds is something over 70 metres wide in the arc of view. I told him that this is exactly the sort of remark that belongs in a diary.
 
 ## 07:10
 
@@ -74,6 +74,6 @@ The return was by day, on an ordinary train with seats, and I will skip it. It w
 
 What I took away from the night was not the cloth. It was the notebook, which now has 11 pages written in the ugly handwriting that only appears when a pen is moving on a moving thing. I have been reading them back at my desk. They are no good as writing. As a record of how a night passes, minute by minute, they are better than any photograph I could have taken, because I was not trying to make them good.
 
-Tomasz asked what the next trip is. I said Thursday, to the stationer on the corner, on foot, with a list. He said that sounded more like us.
+Lando asked what the next trip is. I said Thursday, to the stationer on the corner, on foot, with a list. He said that sounded more like us.
 
 The cloth is on the shelf by the window now, still in its brown paper, with the string I did not cut. I untie it tomorrow.

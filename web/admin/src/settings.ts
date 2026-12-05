@@ -150,7 +150,7 @@ function icons(api: Api, status: HTMLElement, beside?: (msg: string | undefined)
 
 // --- General ---
 
-const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "upload_daily_bytes"] as const;
+const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "site_comments", "anonymity", "upload_daily_bytes"] as const;
 type Key = (typeof KEYS)[number];
 type Values = Record<Key, string>;
 
@@ -182,6 +182,8 @@ function toText(stored: Record<string, unknown>): Values {
     site_timezone: str("site_timezone"),
     // On unless stored as `false`, as the Worker reads it.
     site_comments: stored["site_comments"] === false ? "false" : "true",
+    // Off unless stored as `true`; only the owner's switch writes it.
+    anonymity: stored["anonymity"] === true ? "true" : "false",
     upload_daily_bytes: capText(stored["upload_daily_bytes"]),
   };
 }
@@ -232,8 +234,10 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
       (e: unknown) => ({ e }),
     );
     // The one list of zones the Worker accepts: a zone it lacks can never be picked and refused.
-    const zones = api.call<{ timezones: string[]; resolved: string | null }>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(browserZone())}`);
-    void Promise.all([getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings"), parts, zones]).then(([r, p, z]) => {
+    // The browser's zone is not sent with it: anonymity mode must not hand it to the server.
+    type Zones = { timezones: string[]; resolved: string | null };
+    const zones = api.call<Zones>("GET", "/api/v1/timezones");
+    void Promise.all([getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings"), parts, zones]).then(async ([r, p, z]) => {
       if (!r.ok) {
         content.replaceChildren(failed(r.error, load));
         return;
@@ -242,7 +246,15 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
         content.replaceChildren(chunkFailed("settings images", p.e, load, offline));
         return;
       }
-      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), z.ok && Array.isArray(z.value?.timezones) ? { names: z.value.timezones, here: typeof z.value.resolved === "string" && z.value.timezones.includes(z.value.resolved) ? z.value.resolved : undefined } : { names: [], here: undefined }));
+      const names = z.ok && Array.isArray(z.value?.timezones) ? z.value.timezones : [];
+      const mine = browserZone();
+      let here = names.includes(mine) ? mine : undefined;
+      // An alias ("Asia/Saigon") needs the Worker to name its zone: asked only while the mode is off.
+      if (!here && names.length > 0 && r.value.settings?.["anonymity"] !== true) {
+        const a = await api.call<Zones>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(mine)}`);
+        if (a.ok && typeof a.value?.resolved === "string" && names.includes(a.value.resolved)) here = a.value.resolved;
+      }
+      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), { names, here }));
     });
   };
   load();
@@ -259,6 +271,8 @@ function explain(e: ApiError, image = false, key?: Key): string {
       return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
       return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
+    case "settings.anonymity_on":
+      return t("admin.settings.err_anonymity_on");
     case "settings.multilang_invalid":
       return t("admin.settings.err_multilang_invalid");
     case "settings.multilang_slug_clash":
@@ -417,8 +431,15 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     });
     tzNote.append(useBtn);
   }
+  // Anonymity mode (saved value): the site is on UTC, the zone cannot be set, and this admin uses the browser's own.
+  const anonOn = (): boolean => base.anonymity === "true";
+  // A switch-on whose answer and re-read were both lost: the mode may be on, so the zone stays locked until a reload tells.
+  let anonUnknown = false;
+  const tzAnon = h("p", { class: "hint" }, t("admin.settings.timezone_anon_hint"));
   const showTzNote = (): void => {
-    tzNote.hidden = tz.value !== "" || base.site_timezone !== "";
+    tzNote.hidden = anonOn() || anonUnknown || tz.value !== "" || base.site_timezone !== "";
+    tzAnon.hidden = !anonOn();
+    tz.disabled = !canEdit || anonOn() || anonUnknown;
   };
   tz.addEventListener("change", showTzNote);
   const per = h("input", { class: "input", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
@@ -501,6 +522,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const comments = commentsSw.box;
   const commentsField = commentsSw.field;
 
+  // Anonymity mode: its own block after Language. Not a pending edit like the others: flipping it asks at once, the
+  // switch keeps the saved mode meanwhile, and only "Turn on" / "Turn off" saves it, alone (askAnon below).
+  const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), "true", "false", () => askAnon());
+
   // Multiple languages: off lists every post once in the main language; on, each language has its own pages.
   const hintFor = (): string => cur.multilang === BY_LANG ? t("admin.settings.multilang_on_hint") : t("admin.settings.multilang_off_hint");
   const multi = toggle("multilang", t("admin.settings.multilang"), hintFor(), BY_LANG, OFF, () => showOthers());
@@ -553,9 +578,13 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     save.disabled = saving || offline() || !canEdit || dirty().length === 0;
     comments.disabled = saving || offline() || !canEdit;
     multi.box.disabled = comments.disabled;
+    anon.box.disabled = comments.disabled;
     for (const r of rows) r.cb.disabled = comments.disabled;
     for (const b of [icon.choose, social.choose]) if (b) b.disabled = saving || offline();
+    for (const b of askButtons) b.disabled = saving;
   };
+  // The open question's buttons: nothing to press while a save runs.
+  let askButtons: HTMLButtonElement[] = [];
 
   const form = h(
     "form",
@@ -570,7 +599,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { ...(icon.choose && { beside: icon.choose }), below: icon.below }),
       field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { ...(social.choose && { beside: social.choose }), below: social.below }),
       field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per),
-      field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { below: tzNote }),
+      field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { below: h("div", {}, tzAnon, tzNote) }),
       commentsField,
       capField,
     ),
@@ -582,6 +611,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       multi.field,
       others,
     ),
+    h("section", { class: "sec", "aria-labelledby": "set-privacy" }, h("h3", { class: "grp", id: "set-privacy" }, t("admin.settings.section_privacy")), anon.field),
     h("div", { class: "sec" }, saveRow),
   );
   showOthers();
@@ -593,7 +623,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (saving || offline()) return;
+    // An open question is answered first: Enter in a field must not start a second save beside it.
+    if (saving || offline() || asking) return;
     void submit();
   });
 
@@ -605,10 +636,10 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const closeAsk = (refocus = true): void => {
     if (asking) closePop(refocus);
   };
-  const confirmOff = (): void => {
+  const confirmOff = (q = { title: t("admin.settings.multilang_off_title"), text: t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }), yes: t("admin.settings.multilang_off_yes") }): void => {
     // Enter in a field submits again while the question is open (no input event withdraws it): one question at a time.
     if (asking) return;
-    const go = h("button", { class: "btn primary", type: "button" }, t("admin.settings.multilang_off_yes"));
+    const go = h("button", { class: "btn primary", type: "button" }, q.yes);
     go.addEventListener("click", () => {
       closeAsk(false);
       void submit(true);
@@ -619,15 +650,81 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       h(
         "div",
         { class: "confirm" },
-        h("div", { class: "confirm-q" }, h("strong", {}, t("admin.settings.multilang_off_title")), h("p", { class: "hint" }, t("admin.settings.multilang_off_text", { lang: langName(cur.site_lang) }))),
+        h("div", { class: "confirm-q" }, h("strong", {}, q.title), h("p", { class: "hint" }, q.text)),
         h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
       ),
-      t("admin.settings.multilang_off_title"),
+      q.title,
       { onClose: () => (asking = false) },
     );
   };
-  // The question is about the form as it was: any further edit withdraws it.
-  for (const ev of ["input", "change"]) form.addEventListener(ev, () => closeAsk(false));
+  // The question is about the form as it was: any further edit withdraws it (the anonymity switch opens its own).
+  for (const ev of ["input", "change"]) form.addEventListener(ev, (e) => e.target !== anon.box && closeAsk(false));
+
+  /** The anonymity switch was flipped: put it back to the saved mode and ask; nothing is pending until the answer. */
+  const askAnon = (): void => {
+    const want = anon.box.checked;
+    anon.box.checked = base.anonymity === "true";
+    cur.anonymity = base.anonymity;
+    closeAsk(false);
+    const q = want
+      ? { title: t("admin.settings.anonymity_title"), text: t("admin.settings.anonymity_text"), yes: t("admin.settings.anonymity_yes") }
+      : { title: t("admin.settings.anonymity_off_title"), text: t("admin.settings.anonymity_off_text"), yes: t("admin.settings.anonymity_off_yes") };
+    // Turning on deletes for good: the danger style, as for removing a passkey.
+    const go = h("button", { class: want ? "btn danger" : "btn primary", type: "button" }, q.yes);
+    go.addEventListener("click", () => {
+      if (saving) return;
+      closeAsk(false);
+      void saveAnon(want);
+    });
+    const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
+    askButtons = [cancel, go];
+    asking = true;
+    openPop(
+      save,
+      h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, q.title), h("p", { class: "hint" }, q.text)), h("div", { class: "btn-row end" }, cancel, go)),
+      q.title,
+      {
+        onClose: () => {
+          asking = false;
+          askButtons = [];
+        },
+      },
+    );
+    refresh();
+  };
+
+  /** Saves the anonymity switch alone; other unsaved edits stay as they are. */
+  const saveAnon = async (want: boolean): Promise<void> => {
+    saving = true;
+    status.className = "hint";
+    status.textContent = t("admin.settings.saving");
+    refresh();
+    const r = await api.call<undefined>("PUT", "/api/v1/settings/anonymity", { value: want }, true);
+    let on = r.ok ? want : base.anonymity === "true";
+    let unknown = false;
+    // The server saves the switch before it clears the old data, so a failed or lost answer may still mean on: ask it.
+    if (!r.ok && want && (r.error.status === 0 || r.error.status >= 500)) {
+      const again = await api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings");
+      if (again.ok && again.value.settings?.["anonymity"] === true) on = true;
+      unknown = !again.ok;
+    }
+    anonUnknown ||= unknown;
+    saving = false;
+    cur.anonymity = base.anonymity = on ? "true" : "false";
+    anon.box.checked = on;
+    if (on) {
+      // The server deleted the zone: the field is empty and locked, and this admin follows the browser's zone.
+      cur.site_timezone = base.site_timezone = "";
+      tz.value = "";
+      setSiteZone("");
+    }
+    showTzNote();
+    setError("anonymity", r.ok ? undefined : unknown ? t("admin.settings.err_anonymity_unknown") : want && on ? t("admin.settings.err_anonymity_unfinished") : explain(r.error, false, "anonymity"));
+    status.className = "hint";
+    status.textContent = r.ok && dirty().length === 0 ? t("admin.settings.saved") : "";
+    refresh();
+    if (!r.ok) anon.box.focus();
+  };
 
   const submit = async (confirmed = false): Promise<void> => {
     const todo = dirty();
@@ -683,7 +780,15 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       } else {
         setError(key, explain(r.error, key === "site_icon" || key === "site_image", key), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
         firstBad ??= key;
-        // Nothing changed on the server: the switch shows the saved mode again, not the refused one.
+        // Another session switched the mode on: the server has no zone and refuses one, so the form shows that state.
+        if (key === "site_timezone" && r.error.code === "settings.anonymity_on") {
+          cur.anonymity = base.anonymity = "true";
+          anon.box.checked = true;
+          cur.site_timezone = base.site_timezone = "";
+          tz.value = "";
+          setSiteZone("");
+          showTzNote();
+        }
         if (key === "multilang") {
           cur.multilang = base.multilang;
           multi.box.checked = base.multilang === BY_LANG;

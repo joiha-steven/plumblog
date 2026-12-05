@@ -1,7 +1,7 @@
 ---
 slug: a-small-build-script
 title: A build script that fits on two screens
-excerpt: Tomasz walks through the small Rust program that turns our Markdown files into pages, and the afternoon it deleted the wrong folder.
+excerpt: Lando walks through the small Rust program that turns our Markdown files into pages, and the afternoon it deleted the wrong folder.
 tags: [software, rust]
 series: building-the-workshop-site
 series_position: 2
@@ -16,7 +16,7 @@ comments: true
 
 The job is small enough to say in one breath. Read every `.md` file in a folder, split off the header at the top, turn the rest into HTML, wrap it in a page template, and write the result to an output folder. Then copy the photographs across. That is the entire product.
 
-I wrote it in Rust, and I know how that sounds. A grumpy person who dislikes complexity picks a language with a borrow checker. My reason is dull: I wanted one binary that I could copy to Ines's laptop and run without installing anything. It starts, it builds forty-one pages in about 90 milliseconds, and it exits. Nothing is left running.
+I wrote it in Rust, and I know how that sounds. A grumpy person who dislikes complexity picks a language with a borrow checker. My reason is dull: I wanted one binary that I could copy to Leia's laptop and run without installing anything. It starts, it builds forty-one pages in about 90 milliseconds, and it exits. Nothing is left running.
 
 ![A diagram with boxes and arrows from a markdown file to a rendered page to a cache](media:build-pipeline "The whole pipeline: a Markdown file becomes a page once, at build time, and the cache only has to hand it out.")
 
@@ -58,7 +58,7 @@ fn parse(source: &str) -> Result<Post, String> {
 }
 ```
 
-The error messages are written for Ines, not for me. When she forgets to close a header, the script tells her the header is never closed and names the file. Earlier I had an `unwrap()` there, and on the first mistake she got a screen of Rust that said nothing about her post. I changed it the same evening.
+The error messages are written for Leia, not for me. When she forgets to close a header, the script tells her the header is never closed and names the file. Earlier I had an `unwrap()` there, and on the first mistake she got a screen of Rust that said nothing about her post. I changed it the same evening.
 
 > [!NOTE]
 > The `render` function is not ours. It is a Markdown library with a few options switched on, and I would not write that part again if you paid me. Tables, footnotes and strikethrough are all one line of configuration each.
@@ -82,7 +82,7 @@ One thing I learned the hard way here: the title goes into the page unescaped in
 
 ## The afternoon it deleted the wrong folder
 
-The first version cleaned the output folder before each build, so that a post we had deleted would not linger as a stale page. Sensible. The folder it cleaned came from a command-line argument, and one afternoon I ran the script from the wrong directory with a relative path. It cleaned a folder of Ines's photograph drafts.
+The first version cleaned the output folder before each build, so that a post we had deleted would not linger as a stale page. Sensible. The folder it cleaned came from a command-line argument, and one afternoon I ran the script from the wrong directory with a relative path. It cleaned a folder of Leia's photograph drafts.
 
 I had a backup of the drafts, taken that morning, which is the only reason this post has a calm tone. The fix was small, and it is the part of the script I am proudest of:
 
@@ -109,7 +109,7 @@ The script now writes an empty marker file into the output folder and refuses to
 
 ## Copying the photographs
 
-Photographs are copied as they are. I resisted the urge to resize them in the build, because image resizing is where small scripts go to become large ones. Ines exports two sizes from her photo software and names them `-small` and `-large`, and the template picks between them. It is manual and it works.
+Photographs are copied as they are. I resisted the urge to resize them in the build, because image resizing is where small scripts go to become large ones. Leia exports two sizes from her photo software and names them `-small` and `-large`, and the template picks between them. It is manual and it works.
 
 ## What it does not do
 
