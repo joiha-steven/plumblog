@@ -34,7 +34,16 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
     return false;
   };
   void (async () => {
-    const n = await import("../editor/drafts").then((m) => m.countDrafts(o.me.id));
+    // The draft store is a lazy chunk: offline or after a redeploy it may not load. Then the count is unknown, and signing out
+    // would delete drafts nobody was asked about, so it stops here with the same message as a failed sign-out.
+    let n: number;
+    try {
+      n = await import("../editor/drafts").then((m) => m.countDrafts(o.me.id));
+    } catch (e) {
+      console.error("admin: counting the drafts kept on this device failed", e);
+      toast(t("admin.account.err_signout"), 5000);
+      return;
+    }
     if (n === 0) {
       await finish();
       return;

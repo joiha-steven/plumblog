@@ -176,8 +176,10 @@ export function redeemReset(api: Api, f: { code: string; login: string; password
  */
 export function signOut(api: Api, user: number): Promise<Result<void>> {
   return guard("sign-out", async () => {
+    // Loaded before the session ends: a failed load must not leave a signed-out user whose drafts stay behind.
+    const drafts = await import("../editor/drafts");
     const r = await api.call<void>("POST", "/api/auth/logout");
-    if (r.ok) await import("../editor/drafts").then((m) => m.clearDrafts(user));
+    if (r.ok) await drafts.clearDrafts(user);
     return r;
   });
 }
