@@ -285,7 +285,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182541 -> 182565 by the shell diet (#342): measured 182562 against 182538 on main (+24: one more chunk's wrapper), +3 for CI.
 # 182565 -> 182569 by anonymity mode: measured 182566 against 182562 on main (+4: the error code
 # `settings.anonymity_on` in the shell's generated ERROR_CODES list), +3 for CI.
-EDITOR_LOAD_BUDGET=182569
+# 182569 -> 182716 after merging the People row (#350): its css +145 is in this total too but only
+# CSS_BUDGET was raised; measured 182713 (+147 over 182566), +3 for CI.
+EDITOR_LOAD_BUDGET=182716
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
