@@ -35,12 +35,20 @@ function jpeg(w, h) {
   const app0 = Buffer.from([0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
   return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof, Buffer.from([0xff, 0xd9])]);
 }
-/** PNG signature and IHDR: an original that carries no orientation. */
-const png = (w, h) => Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR", "latin1"), u32(w), u32(h), Buffer.from([8, 2, 0, 0, 0])]);
+/** A whole PNG (signature, IHDR, one empty IDAT, IEND): the scrub reads it chunk by chunk. */
+const pngChunk = (kind, data) => Buffer.concat([u32(data.length), Buffer.from(kind), data, Buffer.alloc(4)]);
+const png = (w, h) =>
+  Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+    pngChunk("IHDR", Buffer.concat([u32(w), u32(h), Buffer.from([8, 2, 0, 0, 0])])),
+    pngChunk("IDAT", Buffer.alloc(0)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
 /** An extended WebP header (`VP8X`): the canvas size only. */
 function webp(w, h) {
   const b = Buffer.alloc(30);
   b.write("RIFF", 0);
+  b.writeUInt32LE(22, 4);
   b.write("WEBPVP8X", 8);
   b.writeUInt32LE(10, 16);
   b.writeUIntLE(w - 1, 24, 3);

@@ -638,6 +638,11 @@ pub async fn add_variant(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>)
     let m = owned(ctx, p, MediaId(input.id())).await?;
     // Before the checks, so the size entry records the bytes that are stored.
     let sha = sha256_field(input.str("sha256").unwrap_or_default())?;
+    // The wrong-type answer comes before the scrub, which reads the bytes as the declared type.
+    let want = input.str("mime").unwrap_or_default();
+    if VARIANT_TYPES.iter().any(|(t, _)| *t == want) && image::sniff(&body) != Some(want) {
+        return Err(invalid("mime", "the bytes are not this type"));
+    }
     let (body, sha, _) = clean(ctx, input.str("mime").unwrap_or_default(), body, Some(sha)).await?;
     let sha = sha.ok_or_else(|| invalid("sha256", "64 lowercase hex characters"))?;
     let NewVariant {
