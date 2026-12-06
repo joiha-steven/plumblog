@@ -567,6 +567,55 @@ fn a_rerun_after_a_cut_during_trash_finishes_trash_and_discard() {
     assert_eq!(tokens(&fake).len(), minted, "no token minted");
 }
 
+/// A finished site: every row names its cleaned copy under `media-clean/`, and R2 holds exactly
+/// those. Nothing is spare: a re-run finds nothing, mints no token and never sends a live key to
+/// discard (on a real site every row was skipped once, so every live copy looked spare).
+#[test]
+fn a_finished_site_has_nothing_spare() {
+    const LIVE: &str = "media-clean/AAAAAAAAAAAAAAAAAAAAAA/0123456789abcdef.jpg";
+    const LIVE_SIZE: &str = "media-clean/AAAAAAAAAAAAAAAAAAAAAA/0123456789abcdef-480-0a1b2c3d.webp";
+    let (fake, dir, site) = site_with(1, 1);
+    let variants = serde_json::json!([{"key": LIVE_SIZE, "width": 480, "height": 480, "bytes": 4, "mime": "image/webp"}]);
+    fake.exec(
+        DB,
+        &format!(
+            "UPDATE media SET stripped = 1, r2_key = '{LIVE}', variants_json = '{variants}' WHERE id = 1"
+        ),
+    );
+    put_object(&fake, LIVE, "0123456789", None);
+    put_object(&fake, LIVE_SIZE, "0123", None);
+    let r = go(&fake, &dir, &site, true);
+    let s = ok(&r);
+    assert_eq!((s.cleaned, s.left), (0, 0));
+    assert!(r.out.contains("Nothing to clean"), "{}", r.out);
+    assert!(tokens(&fake).is_empty(), "no token minted");
+    assert!(
+        routes(&site, RouteId::MediaCleanDiscard).is_empty(),
+        "no live key sent to discard"
+    );
+}
+
+/// A row whose sizes cannot be read still keeps its own copy (and every size sharing its stem)
+/// out of discard: when in doubt, a key is in use.
+#[test]
+fn an_unreadable_row_still_keeps_its_copies() {
+    const LIVE: &str = "media-clean/AAAAAAAAAAAAAAAAAAAAAA/0123456789abcdef.jpg";
+    const LIVE_SIZE: &str = "media-clean/AAAAAAAAAAAAAAAAAAAAAA/0123456789abcdef-480-0a1b2c3d.webp";
+    let (fake, dir, site) = site_with(1, 0);
+    fake.exec(
+        DB,
+        &format!("UPDATE media SET stripped = 1, r2_key = '{LIVE}', variants_json = 'not json' WHERE id = 1"),
+    );
+    put_object(&fake, LIVE, "0123456789", None);
+    put_object(&fake, LIVE_SIZE, "0123", None);
+    put_object(&fake, ORPHAN, "left by a run", None);
+    let r = go(&fake, &dir, &site, true);
+    ok(&r);
+    let discards = routes(&site, RouteId::MediaCleanDiscard);
+    assert_eq!(discards.len(), 1, "{}", r.out);
+    assert_eq!(discards[0].body["keys"], serde_json::json!([ORPHAN]));
+}
+
 /// Only spare copies are left (an interrupted run's, in R2, named by no row): a re-run
 /// discards them.
 #[test]

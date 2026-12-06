@@ -592,23 +592,51 @@ fn spare_keys(run: &mut Run, site: &Site, db: &Database, own: &[String]) -> Vec<
             );
         }
     }
-    // Keys and stems rows name now: never sent (the site checks again before deleting).
-    let used = db
-        .rows(
-            "SELECT r2_key, variants_json FROM media WHERE r2_key LIKE 'media-clean/%'",
-            &[],
-        )
-        .unwrap_or_default();
-    let mut used_keys = BTreeSet::new();
-    for row in &used {
-        if let Ok(ks) = row_keys(row) {
-            used_keys.extend(ks.into_iter().map(|k| k.key));
+    // Keys and stems rows name now: never sent (the site checks again before deleting). If they
+    // cannot be read, nothing is sent: a live copy wrongly sent would only be saved by the site.
+    let used = match db.rows(
+        "SELECT r2_key, variants_json FROM media WHERE r2_key LIKE 'media-clean/%'",
+        &[],
+    ) {
+        Ok(rows) => rows,
+        Err(e) => {
+            let error = e.message(run.cx.text);
+            run.line(
+                key!("cli.media_clean.discard_rows_failed"),
+                &[("error", error)],
+            );
+            return Vec::new();
         }
-    }
+    };
+    let used_keys: BTreeSet<String> = used.iter().flat_map(named_keys).collect();
     let used_stems: BTreeSet<&str> = used_keys.iter().filter_map(|k| stem(k)).collect();
     keys.into_iter()
         .filter(|k| !used_keys.contains(k) && stem(k).is_none_or(|s| !used_stems.contains(s)))
         .collect()
+}
+
+/// Every key a media row names: `r2_key`, then each size's `key`. Needs no sizes in bytes (unlike
+/// [`row_keys`], which a backup uses), and keeps `r2_key` when the sizes cannot be read: its stem
+/// still covers them.
+fn named_keys(row: &serde_json::Map<String, Value>) -> Vec<String> {
+    let mut keys: Vec<String> = row
+        .get("r2_key")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .into_iter()
+        .collect();
+    let variants = row
+        .get("variants_json")
+        .and_then(Value::as_str)
+        .and_then(|j| serde_json::from_str::<Value>(j).ok());
+    if let Some(Value::Array(vs)) = variants {
+        keys.extend(
+            vs.iter()
+                .filter_map(|v| v.get("key").and_then(Value::as_str))
+                .map(str::to_string),
+        );
+    }
+    keys
 }
 
 /// Sends the spare copies ([`spare_keys`]) to discard. The site deletes only those at least
