@@ -16,13 +16,13 @@ Screenshots: shared notes folder, `mobile-audit/` (not in the repo).
 
 | # | Finding | How sure |
 |---|---|---|
-| A | On an iPhone with the keyboard open, the editor's format toolbar is not visible and the editor header has scrolled off the top: about four lines of text are left to write in. The code already tries to lift the toolbar with `visualViewport` (`editor/index.ts`, `--kb`), so on Safari that path does not work. | Seen in the simulator |
+| A | First reported as the editor toolbar vanishing with the keyboard open on iPhone. Re-measured on the Duo with on-screen numbers (innerHeight 552, visualViewport 270 high, offset 29, `--kb` 253): the toolbar is visible and the existing `visualViewport` code is right. What remains is Safari's own address pill and form-assist bar drawn over the lower edge of the toolbar, and a 29 pt page pan; neither is reported to the page. Issue #405 stays open only as a check on a real iPhone. | Measured; the first report was a transient frame |
 | B | In the posts list at about 466 pt (Duo closed, also a plain phone), the date text runs into the first language chip. | Seen in the simulator |
 | C | 27 `:hover` rules in `web/admin/css` and none is behind `@media (hover: hover)`. On iOS a tap leaves the hover look stuck until the next tap elsewhere. | Code read; not yet seen |
 | D | No horizontal overflow at 375, 600; the editor, posts, media and settings screens lay out cleanly; the `?` help buttons and nav meet the 44 px rule. Duo open (951 pt) gets the desktop rail layout and looks right. | Measured |
 | E | Safari still throws `RangeError` for the time zone `CST6CDT` (probe on 27.2), so the #403 guard in `zone.ts` is still needed. The admin's own tests run in Node/Chromium, so a Safari-only failure cannot be caught before a user hits it. | Measured |
 
-Bugs A to C are filed as GitHub issues (see the PR description for the numbers).
+Items A to C were filed as GitHub issues (A turned out not to be a code bug, see the row) (see the PR description for the numbers).
 
 ## How the iPhone Duo looks to a web page (measured, Safari 27.2)
 
@@ -81,7 +81,7 @@ Impact is for a blog owner on a phone. Cost: S under a day, M a few days, L a we
 
 | P | Item | Impact | Cost | iOS | Android | Touches |
 |---|---|---|---|---|---|---|
-| 1 | Fix A: toolbar and header with the keyboard open on iOS | High: writing on iPhone is the main job | S-M | needed | works today (verify) | core admin (editor) |
+| 1 | Check A on a real iPhone (toolbar vs Safari's floating bar); no code change until it is shown to fail | Medium | S | verify | works today | core admin (editor) |
 | 1 | Fix B: date vs language chips in the list row | Medium | S | needed | n/a | core admin (CSS) |
 | 1 | Fix C: gate hover styles with `(hover: hover)` | Medium | S | needed | small | core admin (CSS) |
 | 1 | Run the admin's UI tests in a WebKit engine (Playwright WebKit on the CI runner) and add a live-resize check 466 to 951 to 466 | High: Safari has never been tested; this finds the next CST6CDT before users do | M | yes | n/a | tools, CI |
