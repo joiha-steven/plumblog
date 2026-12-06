@@ -63,6 +63,7 @@ export const ERROR_CODES = [
   "media.clean_conflict",
   "media.clean_missing",
   "media.clean_too_many",
+  "demo.read_only",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

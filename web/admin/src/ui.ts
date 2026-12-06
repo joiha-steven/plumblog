@@ -39,12 +39,13 @@ export function errorHint(e: ApiError): string {
 }
 
 /**
- * A daily limit's message with its reset time (reader's time zone), or undefined for any other
+ * The demo site's refusal sentence, or a daily limit's message with its reset time (reader's time zone), or undefined for any other
  * error; screens put it after their own field and network branches. D1's quota on every screen;
  * the per-user write day (`api.daily_write_limit`) only where a screen passes its own wording
  * (`writeDay`, so its key stays in that screen's area, not the shell's).
  */
 export function limitText(e: ApiError, writeDay?: (time: string) => string): string | undefined {
+  if (e.code === "demo.read_only") return t("admin.state.demo_refused");
   if (e.resets_at === undefined) return undefined;
   const time = new Date(e.resets_at).toLocaleTimeString(lang(), { hour: "numeric", minute: "2-digit" });
   if (e.code === "store.daily_limit") return t("admin.state.daily_limit", { time });

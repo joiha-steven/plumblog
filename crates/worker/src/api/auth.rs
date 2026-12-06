@@ -16,7 +16,7 @@ use plumblog_syslog::EventKind;
 
 use super::body::{Fields, Out, json_string, object, quote};
 use super::limit::{self, Keys};
-use super::{Ctx, Principal, Reply, fields, passkey};
+use super::{Ctx, Principal, Reply, demo, fields, passkey};
 
 /// Random bytes in a new site id (base64url, 22 characters).
 const SITE_ID_BYTES: usize = 16;
@@ -182,11 +182,24 @@ async fn password_matches(
     }
 }
 
-fn new_user(f: &Fields, now: i64, hash: String) -> Result<NewUser> {
+/// The login `demo` belongs to the demo site (`demo::LOGIN`): nobody may take it or rename to it
+/// (a demo-named writer reads as an owner while `DEMO_MODE` is on). The one way in is an invite
+/// accepted while the flag is on, issued by an owner who means it (`allow_demo_account`).
+fn reserved_login(ctx: &Ctx, login: &str, allow_demo_account: bool) -> Result<()> {
+    if login.eq_ignore_ascii_case(demo::LOGIN) && !(allow_demo_account && demo::enabled(&ctx.env)) {
+        return Err(
+            Error::new(ErrorCode::InvalidInput, "login: reserved for the demo site").at("login"),
+        );
+    }
+    Ok(())
+}
+
+fn new_user(ctx: &Ctx, f: &Fields, now: i64, hash: String, allow_demo: bool) -> Result<NewUser> {
     let login = f.req("login")?;
     let slug = f.req("slug")?;
     let display_name = f.req("display_name")?;
     fields::login(login)?;
+    reserved_login(ctx, login, allow_demo)?;
     fields::slug(slug)?;
     fields::display_name(display_name)?;
     Ok(NewUser {
@@ -224,7 +237,7 @@ pub async fn setup(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let f = Fields::parse(body, NEW_ACCOUNT_FIELDS)?;
     let stretched = password::parse_stretched(f.req("password")?)?;
     let hash = code_hash(ctx, f.req("code")?).await?;
-    let user = new_user(&f, ctx.now, String::new())?;
+    let user = new_user(ctx, &f, ctx.now, String::new(), false)?;
     let keys = Keys::address(ctx).await?;
     let attempt = limit::check(ctx, &keys, f.opt("turnstile_token")?).await?;
     // The store compares with SQL `=`; compare in constant time here first, as its docs ask.
@@ -274,6 +287,7 @@ pub async fn redeem_reset(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply
     let hash = code_hash(ctx, f.req("code")?).await?;
     let login = f.req("login")?;
     fields::login(login)?;
+    reserved_login(ctx, login, false)?;
     let keys = Keys::address(ctx).await?;
     let attempt = limit::check(ctx, &keys, f.opt("turnstile_token")?).await?;
     let stored = ctx.store.get_setting(OWNER_RESET_HASH_KEY).await?;
@@ -380,10 +394,20 @@ pub async fn accept_invite(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Repl
     let f = Fields::parse(body, NEW_ACCOUNT_FIELDS)?;
     let stretched = password::parse_stretched(f.req("password")?)?;
     let hash = code_hash(ctx, f.req("code")?).await?;
-    new_user(&f, ctx.now, String::new())?;
+    // `demo` is takeable only on a writer invite (an owner invite would make a real owner of that
+    // name, whose login the sign-in page then prints next to the published password).
+    let allow_demo = f.req("login")?.eq_ignore_ascii_case(demo::LOGIN)
+        && ctx.store.invite_role(&hash, ctx.now).await? == Some(Role::Writer);
+    new_user(ctx, &f, ctx.now, String::new(), allow_demo)?;
     let keys = Keys::address(ctx).await?;
     let attempt = limit::check(ctx, &keys, f.opt("turnstile_token")?).await?;
-    let user = new_user(&f, ctx.now, hash_password(&ctx.crypto, &stretched).await?)?;
+    let user = new_user(
+        ctx,
+        &f,
+        ctx.now,
+        hash_password(&ctx.crypto, &stretched).await?,
+        allow_demo,
+    )?;
     let id = match ctx.store.accept_invite(&hash, user, ctx.now).await {
         // Also an invite whose creator was since demoted or disabled: counted like a wrong
         // code on purpose, so the answer never tells a guesser which codes once existed.
@@ -410,9 +434,22 @@ pub async fn login(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let f = Fields::parse(body, &["login", "password", "turnstile_token"])?;
     let login = f.req("login")?;
     let stretched = password::parse_stretched(f.req("password")?)?;
-    let keys = Keys::new(ctx, login).await?;
+    // The demo login's password is published, so a login-keyed lock would let one visitor
+    // lock the shared account for everyone: it is counted per address only (a success gives
+    // its attempt back, so visitors behind one address still sign in).
+    let demo_on = demo::enabled(&ctx.env);
+    let keys = if demo_on && login.eq_ignore_ascii_case(demo::LOGIN) {
+        Keys::address(ctx).await?
+    } else {
+        Keys::new(ctx, login).await?
+    };
     let attempt = limit::check(ctx, &keys, f.opt("turnstile_token")?).await?;
-    let user = ctx.store.find_user_by_login(login).await?;
+    // The flag is off: the demo account does not exist, so its published password signs in nothing.
+    let user = ctx
+        .store
+        .find_user_by_login(login)
+        .await?
+        .filter(|u| demo_on || !demo::is_login(u));
     let matched = password_matches(ctx, user.as_ref(), &stretched).await?;
     let user = match user {
         Some(u) if matched && u.disabled_at.is_none() => u,
@@ -442,7 +479,9 @@ pub async fn login(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
             user.id.0
         );
     }
-    sign_in(ctx, p, &user, proof, 200, "password").await
+    // The answer shows the role this account acts with, as `/api/auth/me` will.
+    let (shown, _) = demo::elevate(demo_on, user.clone());
+    sign_in(ctx, p, &shown, proof, 200, "password").await
 }
 
 /// The proof for the session of a password sign-in whose `stretched` value just verified
@@ -631,6 +670,9 @@ pub async fn update_me(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         bio: pick("bio", &user.bio)?,
     };
     fields::login(&profile.login)?;
+    if profile.login != user.login {
+        reserved_login(ctx, &profile.login, false)?;
+    }
     // An unchanged slug is not re-checked: one stored under the old rule (`a--b`) must not
     // block a name or password change.
     if profile.slug != user.slug {

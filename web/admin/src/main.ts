@@ -202,6 +202,12 @@ if (isAuth(first)) {
   void signedOut(first);
 } else {
   session.expired = () => void toSignIn();
+  let demoAt = 0;
+  // The demo site refuses every write (`demo.read_only`): one toast, however many calls were refused together.
+  session.demo = () => {
+    if (Date.now() - demoAt > 4000) toast(t("admin.state.demo_refused"), 5000);
+    demoAt = Date.now();
+  };
   // The toast and popover part, once the first screen has had its paint (it is not in the first load): in memory before any toast can be needed.
   setTimeout(() => void loadExtra(), 1500);
   start(() => {
