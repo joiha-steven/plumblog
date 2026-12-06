@@ -6,8 +6,8 @@ use super::source::{
     SitemapPost, Slice, StoredPost, Tag, TaxonPage, YearCount,
 };
 use super::{Outcome, render};
-use plumblog_model::Result;
 use plumblog_model::zone::Zone;
+use plumblog_model::{Result, TagId};
 use plumblog_store::RedirectHit;
 use plumblog_store::memory::MemoryStore;
 use std::pin::pin;
@@ -63,6 +63,8 @@ pub(super) struct Fixture {
     /// Store reads the page made, `settings` and its date excluded: those are counted by the
     /// prerender's per-page base, the rest by its per-route constant.
     pub(super) reads: std::cell::Cell<u32>,
+    /// Main menu reads (`menu_tags`), counted apart: only a page that prints the menu asks.
+    pub(super) menu_reads: std::cell::Cell<u32>,
 }
 
 impl Fixture {
@@ -82,11 +84,21 @@ impl Fixture {
             posts,
             settings,
             reads: std::cell::Cell::new(0),
+            menu_reads: std::cell::Cell::new(0),
         }
     }
 }
 
 impl ReaderSource for Fixture {
+    fn menu_tags(
+        &self,
+        _lang: &str,
+        _ids: &[TagId],
+        _reps: bool,
+    ) -> impl Future<Output = Result<Vec<Tag>>> {
+        self.menu_reads.set(self.menu_reads.get() + 1);
+        std::future::ready(Ok(Vec::new()))
+    }
     async fn settings_updated(&self) -> Result<Option<i64>> {
         self.posts.settings_updated().await
     }

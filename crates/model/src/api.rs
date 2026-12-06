@@ -171,6 +171,12 @@ pub const ANONYMITY_SETTING: &str = "anonymity";
 /// Days of system log kept while anonymity mode is on (90 otherwise).
 pub const ANONYMITY_LOG_DAYS: u32 = 7;
 
+/// Setting: the reader's main menu (docs/decisions/2026-12-07-menu-tags.md), a JSON array of
+/// distinct positive tag ids in menu order, at most [`MAX_MENU_TAGS`]; `[]` or no row is no menu.
+pub const SITE_MENU_TAGS_SETTING: &str = "site_menu_tags";
+/// Most tags the main menu holds.
+pub const MAX_MENU_TAGS: usize = 6;
+
 /// The two values of [`MULTILANG_SETTING`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Multilang {

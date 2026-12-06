@@ -1449,6 +1449,20 @@ customize = "Tuỳ chỉnh mẫu đang dùng"
 theme_unloaded = "Không tải được"
 active = "Đang dùng"
 by = "bởi {author}"
+# The main menu: the tags the reader theme shows at the top of every page (Settings > Appearance).
+menu_title = "Menu chính"
+menu_hint = "Các thẻ giao diện hiện ở đầu mọi trang, theo đúng thứ tự này. Chọn tối đa {n} thẻ."
+menu_list = "Các thẻ trong menu chính"
+menu_empty = "Menu chưa có thẻ nào. Thêm một thẻ ở bên dưới."
+menu_add = "Thêm thẻ vào menu"
+menu_add_ph = "Gõ để tìm thẻ"
+menu_full = "Menu đã đầy ({n} thẻ). Bỏ bớt một thẻ để thêm thẻ khác."
+menu_remove = "Bỏ {name} khỏi menu"
+menu_up = "Đưa {name} lên"
+menu_down = "Đưa {name} xuống"
+menu_moved = "{name} đã chuyển sang vị trí {pos} trên {total}."
+menu_gone = { other = "{count} thẻ không còn tồn tại đã bị bỏ khỏi danh sách này. Bấm Lưu để menu không còn giữ chúng." }
+menu_save = "Lưu menu"
 
 [admin.status]
 draft = "Bản nháp"

@@ -1491,6 +1491,20 @@ customize = "Customize the active theme"
 theme_unloaded = "Did not load"
 active = "Active"
 by = "by {author}"
+# The main menu: the tags the reader theme shows at the top of every page (Settings > Appearance).
+menu_title = "Main menu"
+menu_hint = "The tags your theme shows at the top of every page, in this order. Pick up to {n}."
+menu_list = "Tags in the main menu"
+menu_empty = "No tags in the menu yet. Add one below."
+menu_add = "Add a tag to the menu"
+menu_add_ph = "Type to find a tag"
+menu_full = "The menu is full ({n} tags). Remove one to add another."
+menu_remove = "Remove {name} from the menu"
+menu_up = "Move {name} up"
+menu_down = "Move {name} down"
+menu_moved = "{name} moved to position {pos} of {total}."
+menu_gone = { one = "{count} tag that no longer exists was removed from this list. Save to leave it out of the menu.", other = "{count} tags that no longer exist were removed from this list. Save to leave them out of the menu." }
+menu_save = "Save menu"
 
 [admin.status]
 draft = "Draft"

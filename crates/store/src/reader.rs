@@ -389,6 +389,16 @@ pub trait ReaderStore {
     /// `limit` with most entries, then the older tag; the page sorts them by name. 1 query,
     /// reading at most `limit` counter rows (D1: migration 0019's `listing_counts`).
     async fn reader_tag_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
+    /// The tags among `ids` whose `/tag/<slug>` page in `lang` is no 404: a post written in
+    /// `lang` (`reps`, a site in one language: any entry of the language's listing, as
+    /// [`ReaderStore::reader_tag_counts_reps`]); a deleted id is absent. Unordered, each with
+    /// its id. 1 query reading one counter row per id by primary key (none for no ids).
+    async fn reader_menu_tags(
+        &self,
+        lang: &str,
+        ids: &[TagId],
+        reps: bool,
+    ) -> Result<Vec<(TagId, ReaderTag)>>;
     /// As [`ReaderStore::reader_tag_counts`] for series (`name` is the title).
     async fn reader_series_counts(&self, lang: &str, limit: u32) -> Result<Vec<ReaderTaxonCount>>;
     /// The tag, series and author pages of a site in one language (`multilang` off): every one

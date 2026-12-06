@@ -73,6 +73,8 @@ impl<S: super::source::ReaderSource> Pages<'_, S> {
         found.truncate(RESULT_LIMIT);
         let posts: Vec<Post> = found.iter().map(|s| to_render(s, self.settings)).collect();
         let refs: Vec<&Post> = posts.iter().collect();
+        // The header menu is read here, by the pages that print it only.
+        self.ensure_menu().await;
         self.render_in(
             lang,
             &Body::Search {

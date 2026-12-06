@@ -50,6 +50,7 @@ const LOADS = {
   "options/form.ts": ["settings", "options"],
   "options/extra.ts": ["settings", "options"],
   "options/code.ts": ["settings", "options"],
+  "options/menu.ts": ["settings", "options"],
   "syslog/screen.ts": ["syslog", "settings"],
   "stats/detail.ts": ["stats"],
   "stats/screen.ts": ["stats"],
