@@ -50,8 +50,6 @@ mod build {
         ("admin.redirects.", "redirects"),
         // The Posts and Pages search, loaded when the search field is first used.
         ("admin.find.", "find"),
-        // The demo site's refusal toast, loaded when a write is first refused.
-        ("admin.demo.", "demo"),
     ];
 
     /// The area files, each written for every language (empty ones too: an import never 404s).
@@ -72,7 +70,6 @@ mod build {
         "redirects",
         "tags",
         "find",
-        "demo",
     ];
 
     /// Keys under an area prefix that the shell itself shows (before, or without, loading the

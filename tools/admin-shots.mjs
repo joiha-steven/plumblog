@@ -1249,7 +1249,7 @@ const STATES = [
   ],
   [
     "demo-editor-refused",
-    "/admin/posts/4?demo=1",
+    "/admin/posts/1?demo=1",
     EDITOR,
     async (page) => {
       await page.click(EDITOR);
