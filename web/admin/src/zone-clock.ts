@@ -27,14 +27,31 @@ export const activeZone = (): string => siteZone() ?? browserZone();
 const MIN = 60_000;
 const DAY = 86_400_000;
 
-const formats = new Map<string, Intl.DateTimeFormat>();
-const wall = (zone: string): Intl.DateTimeFormat => {
+const formats = new Map<string, Intl.DateTimeFormat | null>();
+const build = (timeZone: string): Intl.DateTimeFormat => new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+/** The formatter for `zone`, null when this browser cannot format it (Safari lacks legacy names like CST6CDT). */
+const formatter = (zone: string): Intl.DateTimeFormat | null => {
   let f = formats.get(zone);
-  if (!f) {
-    f = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  if (f === undefined) {
+    try {
+      f = build(zone);
+    } catch {
+      f = null;
+    }
     formats.set(zone, f);
   }
   return f;
+};
+const warned = new Set<string>();
+/** Never throws: a zone this browser cannot format counts as UTC, with one warning naming it. */
+const wall = (zone: string): Intl.DateTimeFormat => {
+  const f = formatter(zone);
+  if (f) return f;
+  if (!warned.has(zone)) {
+    warned.add(zone);
+    console.warn(`admin: this browser cannot format the time zone ${zone}; using UTC`);
+  }
+  return formatter("UTC") ?? build("UTC");
 };
 
 /** The zone's wall clock at `ms`, as ms since the epoch read as UTC. */
@@ -75,8 +92,8 @@ export const offsetText = (ms: number, zone = activeZone()): string => {
 /** The place part of an IANA name as people say it: "Asia/Ho_Chi_Minh" is "Ho Chi Minh". */
 export const zoneCity = (id: string): string => (id.split("/").pop() ?? id).replaceAll("_", " ");
 
-/** A zone as people read it, with its offset at `ms`: "Ho Chi Minh (UTC+7)". */
-export const zoneNice = (id: string, ms = Date.now()): string => `${zoneCity(id)} (${offsetText(ms, id)})`;
+/** A zone as people read it, with its offset at `ms`: "Ho Chi Minh (UTC+7)"; the city alone when this browser cannot format the zone. */
+export const zoneNice = (id: string, ms = Date.now()): string => (formatter(id) ? `${zoneCity(id)} (${offsetText(ms, id)})` : zoneCity(id));
 
 /** The zone in use named at the instant `ms`: "Ho Chi Minh (UTC+7)". */
 export const zoneLabel = (ms: number): string => zoneNice(activeZone(), ms);

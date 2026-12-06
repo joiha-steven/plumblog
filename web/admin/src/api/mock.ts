@@ -1,7 +1,7 @@
 /**
  * The same interface as client.ts over web/admin/fixtures, for building screens before their
  * API exists (`scripts/admin-dev`). Query flags force each state for review and screenshots:
- * `?mock=loading|error|offline|empty`, `?role=writer`. The auth endpoints answer from
+ * `?mock=loading|error|offline|empty`, `?role=writer`, `?demo=1` (every write is refused as on the demo site). The auth endpoints answer from
  * `?auth=`: `out` (signed out), `wrong|locked|turnstile|origin|setup_invalid|reset_expired|reset_taken|invite_invalid|
  * offline|cancelled` force that failure (`turnstile_hold`: like `turnstile`, then a call with a
  * token never answers, to hold the busy state for a screenshot); otherwise a call succeeds after a short wait.
@@ -674,6 +674,8 @@ export function mockApi(params: URLSearchParams): Api {
     if (mode === "offline") return fail("network", 0);
     return undefined;
   };
+  // The demo site (`?demo=1`): every write answers as the Worker's central check does.
+  const refusal = <T>(): Result<T> | undefined => (params.get("demo") === "1" ? fail("demo.read_only", 403) : undefined);
   const settle = async () => {
     if (mode === "loading") await new Promise(() => undefined);
     await new Promise((r) => setTimeout(r, 150));
@@ -762,7 +764,7 @@ export function mockApi(params: URLSearchParams): Api {
     async createPost(input: PostCreateInput) {
       await settle();
       if (params.get("create") === "slow") await new Promise(() => undefined);
-      const bad = down<Post>();
+      const bad = down<Post>() ?? refusal<Post>();
       if (bad) return bad;
       // As the server: without `lang` the post is in the site's main language (en here).
       const lang = input.lang ?? "en";
@@ -813,7 +815,7 @@ export function mockApi(params: URLSearchParams): Api {
     },
     async updatePost(id, input: PostUpdateInput) {
       await settle();
-      const bad = down<Post>();
+      const bad = down<Post>() ?? refusal<Post>();
       if (bad) return bad;
       const p = store.find((x) => x.id === id);
       if (!p) return fail("post.not_found", 404);
@@ -860,6 +862,10 @@ export function mockApi(params: URLSearchParams): Api {
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",
     async call<T>(method: Method, path: string, body?: Body): Promise<Result<T>> {
+      if (method !== "GET") {
+        const no = refusal<T>();
+        if (no) return no;
+      }
       if (/^\/api\/v1\/(tags|series|redirects)/.test(path)) {
         taxonomy ??= (await import("./mock-taxonomy")).taxonomyMock(params, tags, store);
         const xm = await taxonomy<T>(method, path, body);
