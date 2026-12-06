@@ -480,7 +480,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   onNavData(fillNums, () => seg.isConnected, true);
   root.append(filters, ui.line, body);
   // First-run checklist: its own chunk, fetched only while the owner has not hidden it.
-  if (o.owner && !readSaved(o.user).hidden) void Promise.all([import("./onboarding"), loadArea("onboarding")]).then(([m]) => root.prepend(m.onboarding(api, { user: o.user, newPost: o.newPost, nav: { counts: currentCounts, onData: onNavData } }))).catch((e: unknown) => console.error("admin list: the first-run checklist did not load", e));
+  if (o.owner && !readSaved(o.user).hidden) void Promise.all([import("./onboarding"), loadArea("onboarding")]).then(([m]) => root.prepend(m.onboarding(api, { user: o.user, newPost: o.newPost, nav: { counts: currentCounts, onData: onNavData }, afterHide: () => seg.querySelector<HTMLElement>("button")?.focus() }))).catch((e: unknown) => console.error("admin list: the first-run checklist did not load", e));
   apply(filterOf(location.search), navFilter().tag);
   return root;
 }

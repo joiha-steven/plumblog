@@ -49,6 +49,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
   for (let i = 0; i < 6; i++) await tick();
 };
+let hidden = 0;
 const COUNTS = (posts) => ({ draft: posts, scheduled: 0, published: 0, trashed: 0, cap: 1000 });
 
 /** A new owner's site by default: no title, no language chosen, no post. */
@@ -56,7 +57,7 @@ async function mount({ settings = {}, posts = 0, forbidden = false, user = 1 } =
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.takeCounts(COUNTS(posts));
   const api = { call: async () => (forbidden ? { ok: false, error: { code: "auth.forbidden", status: 403 } } : { ok: true, value: { settings } }) };
-  const card = m.onboarding(api, { user, newPost: () => Object.assign(document.createElement("button"), { textContent: "New post", className: "newpost" }), nav: { counts: m.currentCounts, onData: m.onNavData } });
+  const card = m.onboarding(api, { user, newPost: () => Object.assign(document.createElement("button"), { textContent: "New post", className: "newpost" }), nav: { counts: m.currentCounts, onData: m.onNavData }, afterHide: () => hidden++ });
   document.body.replaceChildren(card);
   await settle();
   return card;
@@ -65,7 +66,7 @@ const titles = (card) => [...card.querySelectorAll(".onb-step strong")].map((e) 
 
 test("a new owner sees all six steps open, with where each one goes", async () => {
   localStorage.clear();
-  const card = await mount();
+  const card = await mount({ settings: { site_lang: "" } });
   assert.equal(card.hidden, false);
   assert.deepEqual(titles(card), ["Name your site", "Pick your language", "Write your first post", "Use your own domain", "Connect an AI", "Back up your blog"]);
   assert.equal(card.querySelector(".onb-head .hint").textContent, "0 of 6 done");
@@ -125,7 +126,7 @@ test("a settings read that throws leaves the list hidden and logs, it does not b
   const logged = [];
   console.error = (...a) => logged.push(a);
   try {
-    const card = m.onboarding({ call: async () => Promise.reject(new Error("boom")) }, { user: 1, newPost: () => document.createElement("button"), nav: { counts: m.currentCounts, onData: m.onNavData } });
+    const card = m.onboarding({ call: async () => Promise.reject(new Error("boom")) }, { user: 1, newPost: () => document.createElement("button"), nav: { counts: m.currentCounts, onData: m.onNavData }, afterHide: () => hidden++ });
     document.body.replaceChildren(card);
     await settle();
     assert.equal(card.hidden, true);
@@ -142,4 +143,61 @@ test("a finished site (title, language, a post) still shows the rest until dismi
   assert.deepEqual(titles(card).length, 6, "three done, three open");
   for (let i = 0; i < 3; i++) card.querySelector(".onb-act button.ib").click();
   assert.equal(card.hidden, true);
+});
+
+const fk = () => document.activeElement?.dataset?.fk;
+const skipBtn = (card, step) => card.querySelector(`[data-fk="skip:${step}"]`);
+
+test("a site with no language row counts as having chosen one: Settings shows the default as in use", async () => {
+  localStorage.clear();
+  const card = await mount({ settings: { site_title: "Tea" } });
+  assert.ok([...card.querySelectorAll(".onb-step.done strong")].some((e) => e.firstChild.textContent === "Pick your language"));
+});
+
+test("skipping a step moves focus to the next step's dismiss button, and to the title after the last", async () => {
+  localStorage.clear();
+  const card = await mount({ settings: { site_lang: "" } });
+  skipBtn(card, "site").focus();
+  skipBtn(card, "site").click();
+  assert.equal(fk(), "skip:lang");
+  for (const step of ["lang", "post", "domain", "mcp"]) skipBtn(card, step).click();
+  skipBtn(card, "backup").focus();
+  // Backup is the last open step: focus goes to the title; all dismissed hides the card and hands focus on.
+  const before = hidden;
+  skipBtn(card, "backup").click();
+  assert.equal(card.hidden, true);
+  assert.equal(hidden, before + 1, "the list is told to take focus");
+});
+
+test("a repaint keeps focus on the same control", async () => {
+  localStorage.clear();
+  const card = await mount({ settings: { site_lang: "" } });
+  skipBtn(card, "domain").focus();
+  m.takeCounts(COUNTS(1)); // the sidebar data lands: the card redraws
+  await settle();
+  assert.equal(fk(), "skip:domain");
+  assert.ok(document.activeElement.isConnected);
+});
+
+test("dismissing the last open step stores the list as hidden, so the chunk is not loaded again", async () => {
+  localStorage.clear();
+  const card = await mount({ settings: { site_lang: "" } });
+  while (!card.hidden) card.querySelector(".onb-act button.ib").click();
+  assert.equal(JSON.parse(localStorage.getItem("pb.onboarding.1")).hidden, true);
+});
+
+test("Hide this list hands focus back to the list", async () => {
+  localStorage.clear();
+  const card = await mount();
+  const before = hidden;
+  card.querySelector("[data-fk=hide]").click();
+  assert.equal(hidden, before + 1);
+});
+
+test("skipping the last step in the list, with earlier ones still open, puts focus on the title", async () => {
+  localStorage.clear();
+  const card = await mount({ settings: { site_lang: "" } });
+  skipBtn(card, "backup").focus();
+  skipBtn(card, "backup").click();
+  assert.equal(fk(), "title");
 });

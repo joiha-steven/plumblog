@@ -21,7 +21,7 @@ const rich = (text: string): (HTMLElement | string)[] => text.split("`").map((p,
  * here, so they stay until the owner dismisses them. Each step can be dismissed, and the list goes
  * away once every step is done or dismissed, or when the owner hides it.
  */
-export function onboarding(api: Api, o: { user: number; newPost: () => HTMLElement; nav: { counts: typeof currentCounts; onData: typeof onNavData } }): HTMLElement {
+export function onboarding(api: Api, o: { user: number; newPost: () => HTMLElement; nav: { counts: typeof currentCounts; onData: typeof onNavData }; afterHide: () => void }): HTMLElement {
   const root = h("section", { class: "onb", "aria-labelledby": "onb-h" });
   root.hidden = true;
   let saved = readSaved(o.user);
@@ -29,7 +29,17 @@ export function onboarding(api: Api, o: { user: number; newPost: () => HTMLEleme
   let lang = false;
   let known = false;
 
-  const paint = (): void => {
+  /** The control that has focus, named so the rebuilt card can give it back. */
+  const focusKey = (): string | null => {
+    const a = document.activeElement;
+    return a && root.contains(a) ? (a as HTMLElement).dataset["fk"] ?? null : null;
+  };
+  const refocus = (key: string | null): void => {
+    if (key === null) return;
+    root.querySelector<HTMLElement>(`[data-fk="${key}"]`)?.focus();
+  };
+
+  const paint = (focus: string | null = focusKey()): void => {
     if (!known || saved.hidden) {
       root.hidden = true;
       return;
@@ -47,6 +57,9 @@ export function onboarding(api: Api, o: { user: number; newPost: () => HTMLEleme
     ];
     const open = rows.filter((r) => !done[r.step] && !saved.skipped.includes(r.step));
     if (open.length === 0) {
+      // Everything is done or dismissed: stop for good, so Posts no longer loads this chunk or reads settings for it.
+      saved = { ...saved, hidden: true };
+      writeSaved(o.user, saved);
       root.hidden = true;
       return;
     }
@@ -69,7 +82,7 @@ export function onboarding(api: Api, o: { user: number; newPost: () => HTMLEleme
                   "div",
                   { class: "onb-act" },
                   r.act,
-                  h("button", { class: "ib sm", type: "button", "aria-label": t("admin.onboarding.skip_step", { step: r.title }), title: t("admin.onboarding.skip"), onclick: () => skip(r.step) }, icon("close")),
+                  h("button", { class: "ib sm", type: "button", "aria-label": t("admin.onboarding.skip_step", { step: r.title }), title: t("admin.onboarding.skip"), onclick: () => skip(r.step), "data-fk": `skip:${r.step}` }, icon("close")),
                 ),
           );
         }),
@@ -78,27 +91,34 @@ export function onboarding(api: Api, o: { user: number; newPost: () => HTMLEleme
       h(
         "div",
         { class: "onb-head" },
-        h("h2", { id: "onb-h" }, t("admin.onboarding.title")),
+        h("h2", { id: "onb-h", tabindex: "-1", "data-fk": "title" }, t("admin.onboarding.title")),
         h("span", { class: "hint" }, t("admin.onboarding.count", { done: String(finished), total: String(rows.length) })),
-        h("button", { class: "linkbtn", type: "button", onclick: hide }, t("admin.onboarding.hide")),
+        h("button", { class: "linkbtn", type: "button", onclick: hide, "data-fk": "hide" }, t("admin.onboarding.hide")),
       ),
       h("p", { class: "hint" }, t("admin.onboarding.intro")),
       list,
     );
     root.hidden = false;
+    refocus(focus);
   };
 
   const link = (href: string, text: string): HTMLElement => h("a", { class: "btn", href }, text);
   const guide = (name: string, text: string): HTMLElement => h("a", { class: "btn", href: `${GUIDES}${name}.md`, target: "_blank", rel: "noopener" }, text);
   const skip = (step: Step): void => {
+    // Focus moves to the next step's dismiss button, else the title: the button it was on is gone.
+    const next = root.querySelectorAll<HTMLElement>(".onb-act button.ib");
+    const at = [...next].findIndex((b) => b.dataset["fk"] === `skip:${step}`);
+    const after = next[at + 1]?.dataset["fk"] ?? "title";
     saved = { ...saved, skipped: [...new Set([...saved.skipped, step])] };
     writeSaved(o.user, saved);
-    paint();
+    paint(after);
+    if (root.hidden) o.afterHide();
   };
   const hide = (): void => {
     saved = { ...saved, hidden: true };
     writeSaved(o.user, saved);
     paint();
+    o.afterHide();
   };
 
   void getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings").then((r) => {
@@ -106,11 +126,12 @@ export function onboarding(api: Api, o: { user: number; newPost: () => HTMLEleme
     if (!r.ok) return;
     const s = r.value.settings ?? {};
     site = typeof s["site_title"] === "string" && s["site_title"].trim() !== "";
-    lang = typeof s["site_lang"] === "string" && s["site_lang"] !== "";
+    // No row means the default language is in use (Settings shows it chosen), so the step is done.
+    lang = s["site_lang"] !== "";
     known = true;
     paint();
   }).catch((e: unknown) => console.error("admin: reading settings for the first-run checklist failed", e));
   // The post count arrives with the list; the step turns done when it does.
-  o.nav.onData(paint, () => root.isConnected, true);
+  o.nav.onData(() => paint(), () => root.isConnected, true);
   return root;
 }
