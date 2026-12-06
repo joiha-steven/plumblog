@@ -10,6 +10,7 @@ scripts/check                      # the full check: CI runs it, not you; the co
 cargo test -p plumblog-<crate>     # fast loop
 scripts/worker-test --only=a.test.mjs  # one Worker test file (names in tools/worker-test/); never the whole suite locally: CI runs it. Real Worker over HTTP (wrangler dev, local D1/R2; tests read state via node:sqlite, wrangler only for migrations); tests in tools/worker-test/
 scripts/admin-test X.test.mjs        # one admin test, with the DOM-assert preload; never run `node --test` on them bare (a failed DOM assert ate 12 GB); never the whole dir locally
+scripts/webkit-smoke               # the admin in WebKit (Safari's engine): its own CI job, part of the required `check`; WebKit installed once with `npx playwright-core install webkit` in tools/
 scripts/perf                       # real CPU budgets as a table; never gates (--strict does, on a quiet machine)
 cargo run -p plumblog-cli -- guide # the `blog` CLI
 ```
@@ -22,8 +23,7 @@ Never bypass or weaken `scripts/check`. If a rule is wrong, change it in the sam
 - No reader layout in code: page structure belongs to theme templates.
 - Core stays minimal. A feature that is not essential to a working blog belongs in a theme or plugin.
 - New dependency: only in the workspace `Cargo.toml`, with a `# why` comment that beats writing the code.
-- Decisions go in `docs/ARCHITECTURE.md` (the section) plus one new file `docs/decisions/YYYY-MM-DD-<slug>.md`
-  (one file per decision, so parallel PRs never conflict on a shared log); progress in `docs/worklog.md`, written once a day by the PM, never in a feature PR (every PR appending to it caused merge conflicts and re-runs of the full check); no other notes, plans or reports as files.
+- Decisions go in `docs/ARCHITECTURE.md` (the section) plus one new file `docs/decisions/YYYY-MM-DD-<slug>.md` (one file per decision, so parallel PRs never conflict on a shared log); progress in `docs/worklog.md`, written once a day by the PM, never in a feature PR (every PR appending to it caused merge conflicts and re-runs of the full check); no other notes, plans or reports as files.
 - Parallel sessions share this machine: kill only processes you started (never `pkill workerd`/`wrangler`), never `git stash`, run one full check at a time, delete your `target/` when idle.
 - Small, scoped changes: no renames or refactors outside the task. Generate references from code; never hand-write them. Errors are never silent: a plain message for the user, enough in the log for the next agent.
 - A workflow done 3+ times becomes a skill: `.claude/skills/<name>/SKILL.md`, English, <= 120 lines. Update an existing skill instead of adding a near-duplicate.

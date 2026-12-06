@@ -52,13 +52,14 @@ Don't poll CI: Auto-fix and the main session watch it.
 
 ## 4. CI: what "check" means
 
-`.github/workflows/check.yml` runs four jobs:
+`.github/workflows/check.yml` runs these jobs:
 
 | job | runs | typical |
 |---|---|---|
 | `check shard 1/5` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
 | `check shard 2/5` to `5/5` | each builds and runs a quarter of the Worker test files, balanced on measured time | ~10 min |
-| `check` | the required status; passes only if every shard passed | seconds |
+| `admin in WebKit` | `scripts/webkit-smoke`: the admin in Safari's engine | minutes |
+| `check` | the required status; passes only if every shard and the WebKit job passed | seconds |
 
 - A new push cancels the PR's older run, so only the latest commit's run counts.
 - Logs: `gh run view <run-id> --job <job-id> --log`.
