@@ -424,7 +424,12 @@ pub async fn login(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         Keys::new(ctx, login).await?
     };
     let attempt = limit::check(ctx, &keys, f.opt("turnstile_token")?).await?;
-    let user = ctx.store.find_user_by_login(login).await?;
+    // The flag is off: the demo account does not exist, so its published password signs in nothing.
+    let user = ctx
+        .store
+        .find_user_by_login(login)
+        .await?
+        .filter(|u| demo_on || !demo::is_login(u));
     let matched = password_matches(ctx, user.as_ref(), &stretched).await?;
     let user = match user {
         Some(u) if matched && u.disabled_at.is_none() => u,

@@ -55,11 +55,19 @@ pub fn published_password(env: &Env) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// Whether `user` is the demo account: the writer whose login is [`LOGIN`]. Reserved in both
+/// modes: with the flag off no session or sign-in works for it, and with it on or off no API
+/// token of it does (`principal.rs`), so the published password opens nothing but the demo.
+#[must_use]
+pub fn is_login(user: &User) -> bool {
+    user.role == Role::Writer && user.login.eq_ignore_ascii_case(LOGIN)
+}
+
 /// The user as this request sees them, and whether it is the demo role: with the flag on, the
 /// writer `demo` reads as an owner; every other user is untouched.
 #[must_use]
 pub fn elevate(on: bool, mut user: User) -> (User, bool) {
-    let demo = on && user.role == Role::Writer && user.login.eq_ignore_ascii_case(LOGIN);
+    let demo = on && is_login(&user);
     if demo {
         user.role = Role::Owner;
     }
@@ -128,8 +136,8 @@ fn rewrite(body: &str, f: impl FnOnce(&mut serde_json::Value)) -> Option<String>
 
 /// A demo answer to a read of `path` with its secrets replaced by samples. Only the routes
 /// that can hold one are rewritten: site settings (any key named like a secret), webhooks
-/// (the URL is the secret of a chat webhook) and plugin options (a plugin keeps its keys
-/// there, under any name, so every text value reads as a sample). A body that does not parse
+/// (the URL is the secret of a chat webhook) and plugin and theme options (the same table; a plugin keeps its keys
+/// there, under any name, so every text value of plugin and theme options reads as a sample). A body that does not parse
 /// is dropped, never passed on.
 #[must_use]
 pub fn scrub(demo: bool, method: &Method, path: &str, mut reply: Reply) -> Reply {
@@ -164,7 +172,9 @@ pub fn scrub(demo: bool, method: &Method, path: &str, mut reply: Reply) -> Reply
                 }
             }
         }))
-    } else if path.starts_with("/api/v1/plugins/") && path.ends_with("/options") {
+    } else if (path.starts_with("/api/v1/plugins/") || path.starts_with("/api/v1/themes/"))
+        && path.ends_with("/options")
+    {
         Some(rewrite(body, |v| {
             if let Some(o) = v.get_mut("options") {
                 sample_all(o);
@@ -277,6 +287,9 @@ mod tests {
             created_at: 0,
             updated_at: 0,
         };
+        assert!(is_login(&user("Demo", Role::Writer)));
+        assert!(!is_login(&user("demo", Role::Owner)));
+        assert!(!is_login(&user("anna", Role::Writer)));
         assert!(elevate(true, user("demo", Role::Writer)).1);
         assert_eq!(
             elevate(true, user("Demo", Role::Writer)).0.role,

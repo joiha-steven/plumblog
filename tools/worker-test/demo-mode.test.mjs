@@ -1,7 +1,7 @@
 // Demo mode (docs/decisions/2026-12-06-demo-mode.md): with DEMO_MODE on, the writer `demo` reads
 // the whole admin as an owner and is refused on every write; no real secret reaches it; one
-// visitor's wrong passwords cannot lock the shared account. Without the flag the same account
-// is a plain writer.
+// visitor's wrong passwords cannot lock the shared account. Without the flag the account does not
+// exist (no sign-in, no session), and its API tokens are refused in both modes.
 import assert from "node:assert/strict";
 import { createHash, pbkdf2, pbkdf2Sync, randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
@@ -31,7 +31,9 @@ const CANARY = {
   hook: "https://hooks.canary-example.net/CANARY-HOOK-PATH",
   hookSecret: "whsec_CANARY_HOOK_SECRET",
   option: "CANARY-PLUGIN-OPTION",
+  themeOption: "CANARY-THEME-OPTION",
 };
+const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
 const SESSIONS = { owner: randomBytes(32).toString("base64url"), demo: randomBytes(32).toString("base64url") };
 
 let on; // DEMO_MODE=1
@@ -55,7 +57,10 @@ async function seed(w, withFlag) {
     INSERT INTO webhooks (id, url, events, secret, enabled, created_at) VALUES
       (1, ${sq(CANARY.hook)}, 'post.published', ${sq(CANARY.hookSecret)}, 1, ${T});
     INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES
-      ('plugin', 'custom-html', 'head_html', ${sq(JSON.stringify(CANARY.option))}, ${T});`);
+      ('plugin', 'custom-html', 'head_html', ${sq(JSON.stringify(CANARY.option))}, ${T}),
+      ('theme', 'spring', 'canary_key', ${sq(JSON.stringify(CANARY.themeOption))}, ${T});
+    INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
+      (51, 202, 'demo-token', ${sq(sha256hex(TOKEN))}, 'writer', ${T}, NULL, NULL);`);
   void withFlag;
 }
 
@@ -152,13 +157,37 @@ describe("the demo role", () => {
     assert.deepEqual(counts(on), before, "a refused write changed a table");
   });
 
-  test("without the flag the same account is only a writer", async () => {
-    const log = await call(off, "GET", "/api/v1/log", { as: "demo" });
-    assert.equal(log.status, 403, "no owner reads");
-    const write = await call(off, "POST", "/api/v1/tags", { as: "demo", body: { name: "t" } });
-    assert.notEqual(write.json?.error, "demo.read_only");
+  test("without the flag the demo account does not exist: its password and its session open nothing", async () => {
     const login = await call(off, "POST", "/api/auth/login", { body: { login: "demo", password: await stretch("demo", PHRASE) } });
-    assert.equal(login.json.user.role, "writer");
+    assert.equal(login.status, 401, login.text);
+    assert.equal(login.json.error, "auth.invalid_credentials");
+    assert.equal(login.cookies.find((c) => c.startsWith(`${COOKIE}=`)), undefined, "no session was made");
+    for (const path of ["/api/v1/me", "/api/v1/posts", "/api/v1/log"]) {
+      const r = await call(off, "GET", path, { as: "demo" });
+      assert.equal(r.status, 401, `${path} with a demo session: ${r.status}`);
+    }
+    const write = await call(off, "POST", "/api/v1/tags", { as: "demo", body: { name: "t" } });
+    assert.equal(write.status, 401);
+    // Another writer on the same site is untouched by the rule.
+    const wendy = await call(off, "POST", "/api/auth/login", { body: { login: "wendy", password: await stretch("wendy", "wendy pass") } });
+    assert.equal(wendy.status, 200, wendy.text);
+  });
+
+  test("a token of the demo account is refused on /api/v1 and /mcp, flag on or off", async () => {
+    for (const [name, w] of [["on", on], ["off", off]]) {
+      const headers = { origin: w.url, authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
+      for (const [method, path] of [["GET", "/api/v1/posts"], ["POST", "/api/v1/tags"], ["GET", "/api/v1/me"]]) {
+        const res = await fetch(w.url + path, { method, headers, body: method === "POST" ? JSON.stringify({ name: "x" }) : undefined });
+        const text = await res.text();
+        assert.equal(res.status, 403, `${name} ${method} ${path}: ${text}`);
+        assert.equal(JSON.parse(text).error, "demo.read_only");
+      }
+      const { origin: _o, ...bare } = headers; // /mcp refuses a foreign Origin before it reads the token
+      const mcp = await fetch(w.url + "/mcp", { method: "POST", headers: bare, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+      const text = await mcp.text();
+      assert.ok(mcp.status >= 400, `${name} /mcp: ${mcp.status}`);
+      assert.ok(text.includes("demo.read_only"), `${name} /mcp: ${text}`);
+    }
   });
 
   test("a demo session can still sign out", async () => {
@@ -189,7 +218,7 @@ describe("secrets", () => {
       const res = await call(w, "GET", fill(r.path) + (r.path.includes("{") ? "" : "?limit=100"), { as: who });
       bodies.push([r.path, res.text]);
     }
-    for (const p of ["/api/v1/webhooks", "/api/v1/plugins/custom-html/options", "/api/v1/settings", "/api/auth/tokens", "/api/auth/me"]) {
+    for (const p of ["/api/v1/webhooks", "/api/v1/plugins/custom-html/options", "/api/v1/themes/spring/options", "/api/v1/settings", "/api/auth/tokens", "/api/auth/me"]) {
       bodies.push([p, (await call(w, "GET", p, { as: who })).text]);
     }
     return bodies;
@@ -212,6 +241,7 @@ describe("secrets", () => {
     assert.match(by["/api/v1/webhooks"], /https:\/\/example\.com\/hooks\/sample/);
     assert.match(by["/api/v1/settings"], /1x00000000000000000000AA/);
     assert.match(by["/api/v1/plugins/custom-html/options"], /sample-value/);
+    assert.match(by["/api/v1/themes/spring/options"], /sample-value/);
   });
 });
 
