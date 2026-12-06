@@ -301,6 +301,8 @@ spam = "Bình luận bạn đánh dấu là spam được giữ ở đây cho t�
 trashed = "Bình luận bạn chuyển vào thùng rác được giữ ở đây cho tới khi bạn xoá."
 
 [admin.state]
+# The one answer to any write on the demo site (DEMO_MODE): a toast, and the text of the failed form.
+demo_refused = "Đây là trang demo. Mọi thay đổi ở đây đều không được lưu."
 loading = "Đang tải"
 retry = "Thử lại"
 error_title = "Có lỗi xảy ra"
@@ -2313,6 +2315,7 @@ media_anonymity_off = "Làm sạch một ảnh bị từ chối: chế độ ẩ
 media_clean_conflict = "Làm sạch một ảnh bị từ chối: một lần làm sạch khác xong trước, hoặc ảnh đã đổi"
 media_clean_missing = "Đã dừng xoá tệp cũ của một ảnh: một tệp ảnh đang dùng bị thiếu, nên không xoá gì"
 media_clean_too_many = "Làm sạch ảnh bị từ chối: một yêu cầu nêu quá nhiều tệp, nên không đổi gì"
+demo_read_only = "Một thay đổi bị từ chối: đây là trang demo, không có gì được lưu"
 
 [admin.langs]
 language = "Ngôn ngữ"

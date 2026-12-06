@@ -317,6 +317,8 @@ spam = "Comments you mark as spam are kept here until you delete them."
 trashed = "Comments you move to the trash are kept here until you delete them."
 
 [admin.state]
+# The one answer to any write on the demo site (DEMO_MODE): a toast, and the text of the failed form.
+demo_refused = "This is a demo site. Nothing you change here is saved."
 loading = "Loading"
 retry = "Try again"
 error_title = "Something went wrong"
@@ -2348,6 +2350,7 @@ media_anonymity_off = "Cleaning an image was refused: anonymity mode is off"
 media_clean_conflict = "Cleaning an image was refused: another clean finished first or the image changed"
 media_clean_missing = "Deleting an image's old files was stopped: a file the image uses now is missing, so nothing was deleted"
 media_clean_too_many = "Cleaning images was refused: one request named too many files, so nothing was changed"
+demo_read_only = "A change was refused: this is a demo site, nothing is saved"
 
 [admin.langs]
 language = "Language"

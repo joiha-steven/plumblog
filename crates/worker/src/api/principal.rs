@@ -20,6 +20,9 @@ pub enum Principal {
     Session {
         user: User,
         token_hash: String,
+        /// The demo role (`super::demo`): `user` reads as an owner; every write is refused
+        /// in the router before a route runs.
+        demo: bool,
     },
     /// `Authorization: Bearer plb_...`. Acts with `scope` capped by the user's current role.
     Token {
@@ -31,6 +34,12 @@ pub enum Principal {
 }
 
 impl Principal {
+    /// True for the demo role.
+    #[must_use]
+    pub fn is_demo(&self) -> bool {
+        matches!(self, Self::Session { demo: true, .. })
+    }
+
     /// The signed-in user. A media-clean token is refused here, so every route that needs a
     /// caller refuses it unless it asks [`Self::media_clean_user`] instead.
     ///
@@ -270,6 +279,14 @@ async fn from_api_token(ctx: &Ctx, value: &str) -> Result<Principal> {
     if user.disabled_at.is_some() {
         return Err(unauthenticated("API token user disabled"));
     }
+    // The demo account holds no token: one made while the flag was off must not write on
+    // /api/v1 or /mcp, now or after the flag comes back (docs/decisions/2026-12-06-demo-mode.md).
+    if super::demo::is_login(&user) {
+        return Err(Error::new(
+            ErrorCode::DemoReadOnly,
+            "demo account: API tokens are refused",
+        ));
+    }
     Ok(Principal::Token {
         user,
         token_id: found.id,
@@ -317,10 +334,22 @@ async fn from_token(
             }
         }
     }
+    let on = super::demo::enabled(&ctx.env);
+    // The flag is off: the demo account does not exist, whatever session it holds.
+    if !on && super::demo::is_login(&user) {
+        return Ok((
+            Principal::Anonymous {
+                stale_hash: Some(hash),
+            },
+            Some(session::clear_cookie()),
+        ));
+    }
+    let (user, demo) = super::demo::elevate(on, user);
     Ok((
         Principal::Session {
             user,
             token_hash: hash,
+            demo,
         },
         cookie,
     ))

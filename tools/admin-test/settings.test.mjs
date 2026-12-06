@@ -77,7 +77,7 @@ const PLANS = {
 const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_bytes: Math.round(1.6 * GIB), resets_at: Date.UTC(2026, 10, 30) };
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
-async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, fail = {}, hold = false, role = "owner", icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, zoneNames = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many area loads fail first (a text file gone after a deploy, or offline).
@@ -106,7 +106,7 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
       if (path.startsWith("/api/v1/timezones")) {
         zoneReads.push(path);
         const asked = decodeURIComponent(path.split("resolve=")[1] ?? "");
-        const names = ["America/New_York", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "UTC"];
+        const names = zoneNames ?? ["America/New_York", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "UTC"];
         return { ok: true, value: { timezones: names, resolved: names.includes(asked) ? asked : ({ "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata" }[asked] ?? null) } };
       }
       // `clean`: the count of older images still holding hidden data; "fail" loses the read; "throw" rejects it.
@@ -242,6 +242,38 @@ test("a failed load offers a retry", async () => {
   await tick();
   await tick();
   assert.equal(s.$("#set-site_title").value, "S\u1ed5 tay c\u1ee7a Lan");
+});
+
+/** Safari: `Intl.DateTimeFormat` throws RangeError for legacy zones such as CST6CDT. */
+const withoutZones = async (bad, f) => {
+  const Real = Intl.DateTimeFormat;
+  Intl.DateTimeFormat = new Proxy(Real, {
+    construct(target, args, nt) {
+      if (bad.includes(args[1]?.timeZone)) throw new RangeError(`invalid time zone: ${args[1].timeZone}`);
+      return Reflect.construct(target, args, nt);
+    },
+  });
+  try {
+    await f();
+  } finally {
+    Intl.DateTimeFormat = Real;
+  }
+};
+
+test("a zone this browser cannot format is listed by its city, without an offset, and the form still renders", async () => {
+  await withoutZones(["CST6CDT"], async () => {
+    const s = await mount({ zoneNames: ["America/New_York", "CST6CDT", "UTC"] });
+    assert.ok(s.$("#set-site_title"), "the General form rendered");
+    const labels = [...s.$("#set-site_timezone").querySelectorAll("option")].map((o) => o.textContent);
+    assert.ok(labels.includes("CST6CDT \u00b7 CST6CDT"), `no offset on the unsupported zone: ${JSON.stringify(labels)}`);
+    assert.ok(labels.some((l) => /^New York \(UTC[-+]/.test(l)), "supported zones keep their offset");
+  });
+});
+
+test("a throw while the General form is built shows the failure screen, not the skeleton", async () => {
+  const s = await mount({ zoneNames: [null] });
+  assert.ok(s.$("[role=alert]"), "failure UI shown");
+  assert.equal(s.$("#set-site_title"), null);
 });
 
 test("going offline and back while open switches Save and the message", async () => {
