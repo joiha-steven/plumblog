@@ -126,6 +126,11 @@ impl MediaStore for MemoryStore {
                 .media
                 .values()
                 .filter(|m| !query.missing_alt_only || m.alt.is_empty())
+                .filter(|m| {
+                    query
+                        .kinds
+                        .is_none_or(|k| k.contains(plumblog_model::media_types::kind_of(&m.mime)))
+                })
                 .filter(|m| !query.unused_only || s.media_usage(m.id).is_empty())
                 .filter(|m| query.before.is_none_or(|b| (m.created_at, m.id) < b))
                 .collect();

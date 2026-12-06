@@ -2,7 +2,7 @@
 
 import type { MediaListQuery } from "../api/client";
 
-export const FILTERS = ["all", "missing_alt", "unused"] as const;
+export const FILTERS = ["all", "pictures", "files", "missing_alt", "unused"] as const;
 export type Filter = (typeof FILTERS)[number];
 
 /** Items asked per request; the grid is wide, so a page fills a few rows. */
@@ -17,7 +17,13 @@ export function filterOf(search: string): Filter {
 /** The request for one page of a filter; `cursor` is the previous page's `next_cursor`. */
 export function queryFor(filter: Filter, cursor: string | null): MediaListQuery {
   const q: MediaListQuery = { limit: PAGE };
-  if (filter !== "all") q[filter] = true;
+  if (filter === "pictures") q.kind = "picture";
+  else if (filter === "files") q.kind = "file,video";
+  else if (filter === "missing_alt") {
+    // A file has no picture to describe in the way the lamp means; only pictures and video are asked.
+    q.missing_alt = true;
+    q.kind = "picture,video";
+  } else if (filter !== "all") q[filter] = true;
   if (cursor !== null) q.cursor = cursor;
   return q;
 }

@@ -61,6 +61,8 @@ pub struct MediaQuery {
     pub missing_alt_only: bool,
     /// Only items no post uses, in its body or as cover (see `MediaStore::media_usage`).
     pub unused_only: bool,
+    /// Only these kinds (`None`: all). The D1 store walks the `(kind, created_at, id)` index.
+    pub kinds: Option<plumblog_model::media_types::KindSet>,
     /// Capped at [`crate::MAX_PAGE`] + 1: a page plus the probe row for "is there more".
     pub limit: u32,
 }

@@ -169,7 +169,11 @@ impl MediaStore for D1Store {
                 "SELECT {MEDIA_COLS} FROM media \
                  WHERE (?1 = 0 OR alt = '') AND (?2 IS NULL OR (created_at, id) < (?2, ?3)) \
                  AND (?5 = 0 OR NOT ({IN_USE})) \
-                 ORDER BY created_at DESC, id DESC LIMIT ?4"
+                 AND {} \
+                 ORDER BY created_at DESC, id DESC LIMIT ?4",
+                // A literal built from the fixed kind names, so the planner can use the index.
+                q.kinds
+                    .map_or_else(|| "1".to_owned(), plumblog_model::media_types::KindSet::sql)
             ),
             &[
                 flag(q.missing_alt_only),

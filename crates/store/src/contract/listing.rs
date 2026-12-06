@@ -323,6 +323,7 @@ pub async fn probe_row_past_max_page<S: Store>(db: &S) -> Check {
         before,
         missing_alt_only: false,
         unused_only: false,
+        kinds: None,
         limit,
     };
     let rows = ok("list_media", db.list_media(m(None, probe)).await)?;
@@ -356,6 +357,7 @@ pub async fn limits_cap_at_max_page<S: Store>(db: &S) -> Check {
             before: None,
             missing_alt_only: false,
             unused_only: false,
+            kinds: None,
             limit: 1000,
         })
         .await,

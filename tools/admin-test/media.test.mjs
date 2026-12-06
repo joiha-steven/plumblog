@@ -8,18 +8,23 @@ const root = new URL("../../", import.meta.url);
 const out = await build({ entryPoints: [new URL("web/admin/src/media/logic.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
-const item = (id, uploaded_by = 1) => ({ id, src: `/media/${id}/p.png`, mime: "image/png", bytes: 1, width: 1, height: 1, alt: "", uploaded_by, created_at: id });
+const item = (id, uploaded_by = 1) => ({ id, src: `/media/${id}/p.png`, mime: "image/png", bytes: 1, kind: "picture", width: 1, height: 1, alt: "", uploaded_by, created_at: id });
 
 test("the filter comes from ?show=, anything else is All", () => {
   assert.equal(m.filterOf(""), "all");
   assert.equal(m.filterOf("?show=missing_alt"), "missing_alt");
   assert.equal(m.filterOf("?show=unused&x=1"), "unused");
+  assert.equal(m.filterOf("?show=pictures"), "pictures");
+  assert.equal(m.filterOf("?show=files"), "files");
   assert.equal(m.filterOf("?show=trashed"), "all");
 });
 
 test("a page request carries the filter flag, the limit and the cursor only when there is one", () => {
   assert.deepEqual(m.queryFor("all", null), { limit: m.PAGE });
-  assert.deepEqual(m.queryFor("missing_alt", null), { limit: m.PAGE, missing_alt: true });
+  // A file has no picture to describe in the lamp's sense: only pictures and video are asked.
+  assert.deepEqual(m.queryFor("missing_alt", null), { limit: m.PAGE, missing_alt: true, kind: "picture,video" });
+  assert.deepEqual(m.queryFor("pictures", null), { limit: m.PAGE, kind: "picture" });
+  assert.deepEqual(m.queryFor("files", "c"), { limit: m.PAGE, kind: "file,video", cursor: "c" });
   assert.deepEqual(m.queryFor("unused", "abc"), { limit: m.PAGE, unused: true, cursor: "abc" });
   assert.ok(m.PAGE <= 100, "the API caps a page at 100");
 });
@@ -46,6 +51,16 @@ test("names and types read plainly", () => {
   assert.equal(m.kindOf("image/avif"), "AVIF");
   assert.equal(m.kindOf("image/svg+xml"), "SVG");
   assert.equal(m.dimensions({ width: 1200, height: 800 }), "1200\u00d7800");
+  // A file or video has no pixel size; the sentinel 1 x 1 never gets this far.
+  assert.equal(m.dimensions({ width: null, height: null }), "");
+  assert.equal(m.kindOf("application/pdf"), "PDF");
+  assert.equal(m.kindOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), "DOCX");
+  assert.equal(m.kindOf("video/mp4"), "MP4");
+  assert.equal(m.iconOf("application/pdf"), "document");
+  assert.equal(m.iconOf("application/zip"), "archive");
+  assert.equal(m.iconOf("video/webm"), "video");
+  assert.equal(m.isPicture({ kind: "picture" }), true);
+  assert.equal(m.isPicture({ kind: "file" }), false);
 });
 
 test("sizes use 1024 steps and the page language", () => {

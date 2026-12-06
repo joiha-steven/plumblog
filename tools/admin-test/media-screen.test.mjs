@@ -61,7 +61,7 @@ const limit = (error = { resets_at: resets }) => ({ ok: false, error: { code: "s
 const limitLine = en["admin.state.daily_limit"].replace("{time}", time);
 const init = () => m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en });
 const me = { id: 1, role: "owner" };
-const pic = (id) => ({ id, src: `/media/${id}/p${id}.png`, mime: "image/png", bytes: 1, width: 1000, height: 700, alt: "", uploaded_by: 1, created_at: id, variants: [] });
+const pic = (id) => ({ id, src: `/media/${id}/p${id}.png`, mime: "image/png", bytes: 1, kind: "picture", width: 1000, height: 700, alt: "", uploaded_by: 1, created_at: id, variants: [] });
 
 test("where it is used: D1's daily limit says when it resets, not that it could not load", async () => {
   init();

@@ -11,14 +11,19 @@ const out = await build({ entryPoints: [new URL("web/admin/src/media/logic.ts", 
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
 const full = (...widths) => widths.flatMap((width) => ["image/avif", "image/webp"].map((mime) => ({ mime, width })));
-const pic = (id, uploaded_by, variants, width = 1000, height = 700) => ({ id, uploaded_by, width, height, ...(variants ? { variants } : {}) });
+const pic = (id, uploaded_by, variants, width = 1000, height = 700) => ({ id, uploaded_by, kind: "picture", width, height, ...(variants ? { variants } : {}) });
 const writer = { id: 2, role: "writer" };
 const owner = { id: 1, role: "owner" };
 
 test("a picture lacks sizes when none are stored, or its set is left part-way", () => {
-  const lacks = (variants, width = 1000, height = 700) => m.lacksSizes({ variants, width, height });
+  const lacks = (variants, width = 1000, height = 700) => m.lacksSizes({ kind: "picture", variants, width, height });
   assert.equal(lacks([]), true);
-  assert.equal(m.lacksSizes({ width: 1000, height: 700 }), true, "an absent list counts as none");
+  assert.equal(m.lacksSizes({ kind: "picture", width: 1000, height: 700 }), true, "an absent list counts as none");
+  // A file or video holds no pixels (null) and never lacks sizes: not a tiny picture to be sized.
+  for (const kind of ["file", "video"]) {
+    assert.equal(m.lacksSizes({ kind, width: null, height: null, variants: [] }), false, kind);
+    assert.equal(m.lacksSizes({ kind, width: 1, height: 1 }), false, `${kind} even at 1 x 1`);
+  }
   assert.equal(lacks(full(480, 960)), false, "1000 px wide: 480 and 960, each in AVIF and WebP (under 10% past 960, no own width)");
   assert.equal(lacks(full(480)), true, "a stop after the first width");
   assert.equal(lacks(full(480, 960).slice(0, 3)), true, "the WebP 960 is missing");
@@ -102,6 +107,6 @@ test("the widths equal the Rust ones", () => {
 for (const c of shared.cases) {
   test(`shared case: ${c.name}`, () => {
     assert.deepEqual(pickWidths(c.width), c.expected_widths);
-    assert.equal(m.lacksSizes({ width: c.width, height: c.height, variants: c.variants }), c.lacks);
+    assert.equal(m.lacksSizes({ kind: "picture", width: c.width, height: c.height, variants: c.variants }), c.lacks);
   });
 }

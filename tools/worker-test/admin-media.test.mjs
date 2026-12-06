@@ -180,7 +180,7 @@ test("the filters narrow the grid, ask the API for it and live in the address", 
     await filter(tx("admin.media.all")).click();
     await page.waitForFunction(() => document.querySelectorAll(".tile").length === 4);
     assert.equal(new URL(page.url()).searchParams.get("show"), null);
-    assert.deepEqual(asked, ["limit=24&missing_alt=true", "limit=24&unused=true", "limit=24"]);
+    assert.deepEqual(asked, ["limit=24&missing_alt=true&kind=picture%2Cvideo", "limit=24&unused=true", "limit=24"]);
     // A reload on a filtered address opens that filter.
     await page.goto(at(w, "/admin/media?show=unused"));
     await page.waitForFunction(() => document.querySelectorAll(".tile").length === 3);
@@ -663,7 +663,9 @@ test("the picker uploads a PNG with its sha256: a row, an R2 object, and the new
     await page.locator(".media .empty").waitFor();
     const sent = posts3(page);
     const input = page.locator(".up-add input[type=file]");
-    assert.equal(await input.getAttribute("accept"), "image/avif,image/webp,image/jpeg,image/png,image/gif");
+    // Every type the library takes, each with its extension (a browser filters on either).
+    const accept = (await input.getAttribute("accept")).split(",");
+    for (const t of ["image/png", ".png", "application/pdf", ".pdf", "video/mp4", ".mp4", ".psd", ".svg"]) assert.ok(accept.includes(t), `accept lists ${t}`);
     assert.equal(await input.getAttribute("multiple"), "");
     const a = pngFile("pick-a.png", 12, 8, [200, 40, 40]);
     await input.setInputFiles(a);
@@ -798,15 +800,15 @@ test("a type the library does not take and a file over 20 MiB are refused in the
     await tilesAre(page, 4);
     const sent = posts3(page);
     await page.locator(".up-add input[type=file]").setInputFiles([
-      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") },
-      { name: "icon.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") },
+      { name: "setup.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("MZ") },
+      { name: "page.html", mimeType: "text/html", buffer: Buffer.from("<html></html>") },
       { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(20 * 1024 * 1024 + 1) },
     ]);
     await page.locator(".up-row.is-err").nth(2).waitFor();
     assert.deepEqual(await page.locator(".up-row.is-err .up-msg").allInnerTexts(), [
-      fill(tx("admin.media.up_type"), { name: "notes.txt" }),
-      fill(tx("admin.media.up_type"), { name: "icon.svg" }),
-      fill(tx("admin.media.up_size"), { name: "huge.png" }),
+      fill(tx("admin.media.up_type"), { name: "setup.exe" }),
+      fill(tx("admin.media.up_type"), { name: "page.html" }),
+      fill(tx("admin.media.up_size"), { name: "huge.png", max: 20 }),
     ]);
     // Rows are not live regions (a long batch would talk over the writer); the tray's summary is, and it counts the failures.
     assert.equal(await page.locator(".up-row [role=alert], .up-row [role=status]").count(), 0);
@@ -893,7 +895,7 @@ test("a server 400 names the field, a 413 and a lost connection each have their 
     await dismiss();
     await send(pngFile("big.png", 6, 6, [3, 2, 1]));
     await msg().waitFor();
-    assert.equal(await msg().innerText(), fill(tx("admin.media.up_size"), { name: "big.png" }));
+    assert.equal(await msg().innerText(), fill(tx("admin.media.up_size"), { name: "big.png", max: 20 }));
     // No network.
     await page.unroute("**/api/v1/media?**");
     await page.route("**/api/v1/media?**", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));

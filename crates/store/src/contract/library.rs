@@ -15,6 +15,7 @@ fn page(before: Option<(i64, MediaId)>, missing_alt_only: bool, limit: u32) -> M
         before,
         missing_alt_only,
         unused_only: false,
+        kinds: None,
         limit,
     }
 }
@@ -623,9 +624,66 @@ pub async fn media_paging<S: Store>(db: &S) -> Check {
     )
 }
 
+/// `list_media` with `kinds`: only those kinds, newest first, paging by the same keyset, and
+/// combined with the other filters.
+pub async fn media_kind_filter<S: Store>(db: &S) -> Check {
+    use plumblog_model::media_types::KindSet;
+    let mut ids = Vec::new();
+    for (i, (mime, at)) in [
+        ("image/png", 100),
+        ("application/pdf", 200),
+        ("video/mp4", 300),
+        ("image/webp", 400),
+        ("application/zip", 500),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut m = media(&format!("k{i}.bin"), at);
+        mime.clone_into(&mut m.mime);
+        ids.push(ok("create_media", db.create_media(m).await)?);
+    }
+    let of = |kinds: &str| MediaQuery {
+        kinds: KindSet::parse(kinds),
+        ..page(None, false, 10)
+    };
+    let list = |q| async move {
+        Ok::<_, String>(
+            ok("list_media", db.list_media(q).await)?
+                .iter()
+                .map(|m| m.id)
+                .collect::<Vec<_>>(),
+        )
+    };
+    eq!("pictures", list(of("picture")).await?, vec![ids[3], ids[0]])?;
+    eq!(
+        "files and videos",
+        list(of("file,video")).await?,
+        vec![ids[4], ids[2], ids[1]]
+    )?;
+    eq!("videos", list(of("video")).await?, vec![ids[2]])?;
+    eq!("every kind", list(of("picture,file,video")).await?.len(), 5)?;
+    let paged = MediaQuery {
+        before: Some((500, ids[4])),
+        limit: 1,
+        ..of("file,video")
+    };
+    eq!("a keyset page of files", list(paged).await?, vec![ids[2]])?;
+    let described = MediaQuery {
+        missing_alt_only: true,
+        ..of("picture")
+    };
+    eq!("combined with a filter", list(described).await?.len(), 2)?;
+    that(
+        "an unknown kind does not parse",
+        KindSet::parse("pdf").is_none() && KindSet::parse("file,file").is_none(),
+    )
+}
+
 fn unused(limit: u32) -> MediaQuery {
     MediaQuery {
         unused_only: true,
+        kinds: None,
         ..page(None, false, limit)
     }
 }

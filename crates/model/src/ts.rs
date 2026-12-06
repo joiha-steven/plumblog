@@ -7,6 +7,38 @@ use crate::shape::{CODE_LISTS, Prop, SHAPES, Ty, all_props, code_list};
 use crate::{ErrorCode, Permission, Role};
 use std::fmt::Write;
 
+/// The media types the library accepts (`media_types::TYPES`), so the browser checks a file the
+/// way the server will: the extension to type table, the kind, the tile icon and the cap.
+fn media_types(out: &mut String) {
+    out.push_str("\n/** What the media library accepts (`media_types::TYPES`). `cap` is below the upload cap, in bytes. */\n");
+    out.push_str("export const MEDIA_TYPES: readonly { mime: string; ext: string; kind: \"picture\" | \"file\" | \"video\"; icon: string; cap: number | null; anonymous_ok: boolean }[] = [\n");
+    for t in crate::media_types::TYPES {
+        let cap = t.cap.map_or_else(|| "null".to_owned(), |c| c.to_string());
+        let _ = writeln!(
+            out,
+            "  {{ mime: {}, ext: {}, kind: {}, icon: {}, cap: {cap}, anonymous_ok: {} }},",
+            lit(t.mime),
+            lit(t.ext),
+            lit(t.kind.as_str()),
+            lit(t.icon),
+            t.anonymous_ok
+        );
+    }
+    out.push_str("];\n");
+}
+
+/// `web/admin/src/api/media-types.gen.ts`: its own file, so the shell that every page loads does
+/// not carry the table (only the media code imports it).
+#[must_use]
+pub fn admin_media_types() -> String {
+    let mut out = String::from(
+        "// Generated from crates/model by crates/model/tests/ts.rs. Do not edit;\n\
+         // run `BLESS=1 cargo test -p plumblog-model --test ts` after changing the Rust types.\n",
+    );
+    media_types(&mut out);
+    out
+}
+
 /// The generated file, header included.
 #[must_use]
 pub fn admin_types() -> String {

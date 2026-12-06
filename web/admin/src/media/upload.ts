@@ -12,7 +12,7 @@ import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { limitText, toast } from "../ui";
 import type { Tray, TrayRow } from "../tray";
-import { Pool, UPLOAD_PARALLEL, UPLOAD_TYPES, faultOf, quotaMessage, refuseFile, sha256Of, sizesNote } from "./logic";
+import { mediaAccept, Pool, mimeOf, UPLOAD_PARALLEL, faultOf, quotaMessage, refuseMedia, sha256Of, sizesNote } from "./logic";
 
 export interface UploadHost {
   api: Api;
@@ -46,7 +46,7 @@ export function mountUpload(host: UploadHost): Uploader {
   /** Files that are sending or waiting and not cancelled: what "other work" means to the screen. */
   let live = 0;
 
-  const input = h("input", { type: "file", multiple: true, accept: UPLOAD_TYPES.join(","), class: "sr", tabindex: -1, "aria-hidden": "true" });
+  const input = h("input", { type: "file", multiple: true, accept: mediaAccept(), class: "sr", tabindex: -1, "aria-hidden": "true" });
   input.addEventListener("change", () => {
     add([...(input.files ?? [])]);
     // The same file can be picked again.
@@ -66,10 +66,14 @@ export function mountUpload(host: UploadHost): Uploader {
       return t("admin.media.up_failed", { name });
     };
     switch (fault) {
+      case "type_refused":
+        return t("admin.media.up_type_refused", { name });
+      case "anonymity":
+        return t("admin.media.up_anonymity", { name });
       case "unreadable":
         return t("admin.media.up_unreadable", { name });
       case "too_big":
-        return t("admin.media.up_size", { name });
+        return t("admin.media.up_size", { name, max: "20" });
       case "offline":
         return t("admin.media.up_offline", { name });
       case "outdated":
@@ -154,7 +158,9 @@ export function mountUpload(host: UploadHost): Uploader {
       toast(t("admin.media.up_added", { name: file.name }));
       // The picture is usable now. The sizes go on after the pool slot is free, so the next
       // file's original is not held back by encoding (the encoder queues its own work).
-      void sizes(file, item, row, ctl);
+      // Only a picture has sizes; a file or video is done once it is stored.
+      if (item.kind === "picture") void sizes(file, item, row, ctl);
+      else row.done();
     }
   }
 
@@ -207,12 +213,15 @@ export function mountUpload(host: UploadHost): Uploader {
     row.note("note", text);
   }
 
+  /** The cap in the words of "too big": 5 for text, else 20 (MB). */
+  const sizeMax = (file: File): string => (mimeOf(file)?.startsWith("text/") ? "5" : "20");
+
   /** Checks each file, then queues it; a refused one says why and nothing is sent. */
   function add(files: File[]): void {
     for (const file of files) {
       const row = host.tray.add();
-      const no = refuseFile(file);
-      if (no) row.fail(no === "type" ? t("admin.media.up_type", { name: file.name }) : t("admin.media.up_size", { name: file.name }));
+      const no = refuseMedia(file);
+      if (no) row.fail(no === "type" ? t("admin.media.up_type", { name: file.name }) : t("admin.media.up_size", { name: file.name, max: sizeMax(file) }));
       else send(file, row);
     }
   }

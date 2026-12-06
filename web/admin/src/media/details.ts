@@ -10,7 +10,7 @@ import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
 import { closePop, limitText, openPop, toast } from "../ui";
-import { type Filter, canDelete, dimensions, formatBytes, kindOf, nameOf, sizedSrc } from "./logic";
+import { type Filter, canDelete, dimensions, formatBytes, isPicture, kindOf, nameOf, sizedSrc } from "./logic";
 import { lamp, metaOf } from "./shared";
 
 /** What the screen lends to its details; live state goes through functions, since the screen reassigns it. */
@@ -44,17 +44,7 @@ export function card(ctx: Ctx, m: MediaItem): HTMLElement {
   const close = h("button", { type: "button", class: "ib", "aria-label": t("admin.media.close"), title: t("admin.media.close"), onclick: () => ctx.deselect(true) }, icon("close"));
   // Drawn at its natural size (never upscaled), so its box is empty until it loads: shown only then,
   // at its final size, it appears instead of growing in place (a layout shift, #258).
-  const pic = h("img", { src: sizedSrc(m, DETAIL_PX), width: m.width, height: m.height, alt: "" });
-  const shown = (): void => pic.classList.add("ld");
-  pic.addEventListener("load", shown);
-  pic.addEventListener("error", shown);
-  if (pic.complete) shown();
-  const stage = h(
-    "button",
-    { type: "button", class: "stage", "aria-label": t("admin.media.view", { name }), onclick: () => viewer(ctx, m, stage) },
-    pic,
-    h("span", { class: "stage-ico ib glass" }, icon("eye")),
-  );
+  const stage = m.kind === "picture" ? pictureStage(ctx, m, name) : fileStage(m, name);
   // One chip row is kept from the start, so the posts arriving below "Loading" do not push the delete key down.
   const usage = h("dd", { class: "usage" }, t("admin.state.loading"));
   const facts = h(
@@ -64,8 +54,7 @@ export function card(ctx: Ctx, m: MediaItem): HTMLElement {
     h("dd", {}, formatBytes(m.bytes, lang())),
     h("dt", {}, t("admin.media.type")),
     h("dd", {}, kindOf(m.mime)),
-    h("dt", {}, t("admin.media.dimensions")),
-    h("dd", {}, dimensions(m)),
+    ...(isPicture(m) ? [h("dt", {}, t("admin.media.dimensions")), h("dd", {}, dimensions(m))] : []),
     h("dt", {}, t("admin.media.uploaded")),
     h("dd", {}, when(m.created_at)),
     h("dt", {}, t("admin.media.used_in")),
@@ -81,6 +70,34 @@ export function card(ctx: Ctx, m: MediaItem): HTMLElement {
     facts,
     deleteBlock(ctx, m),
   );
+}
+
+/** A picture, drawn at its natural size; the button opens the full-screen viewer. */
+function pictureStage(ctx: Ctx, m: MediaItem, name: string): HTMLElement {
+  const pic = h("img", { src: sizedSrc(m, DETAIL_PX), width: m.width ?? 4, height: m.height ?? 3, alt: "" });
+  const shown = (): void => pic.classList.add("ld");
+  pic.addEventListener("load", shown);
+  pic.addEventListener("error", shown);
+  if (pic.complete) shown();
+  const stage = h(
+    "button",
+    { type: "button", class: "stage", "aria-label": t("admin.media.view", { name }), onclick: () => viewer(ctx, m, stage) },
+    pic,
+    h("span", { class: "stage-ico ib glass" }, icon("eye")),
+  );
+  return stage;
+}
+
+/**
+ * A file or video: its type in the tile's own shape, a player for a video (loaded only when played, so
+ * opening the card costs nothing), and a Download link. The file itself is always served as a download.
+ */
+function fileStage(m: MediaItem, name: string): HTMLElement {
+  const show =
+    m.kind === "video"
+      ? h("video", { class: "stage-video", controls: true, preload: "none", src: m.src, "aria-label": name })
+      : h("span", { class: "tile-file" }, icon("posts"), h("b", {}, kindOf(m.mime)));
+  return h("div", { class: "stage-file" }, h("div", { class: "tile-img" }, show), h("a", { class: "btn", href: m.src, download: name }, t("admin.media.download")));
 }
 
 /** Where the picture is used comes with the single item, not the list. */
@@ -147,7 +164,7 @@ function altForm(ctx: Ctx, m: MediaItem): HTMLElement {
     { class: "field" },
     h("label", { for: id }, t("admin.media.alt")),
     input,
-    h("span", { class: "hint", id: `${id}-hint` }, t("admin.media.alt_hint")),
+    h("span", { class: "hint", id: `${id}-hint` }, m.kind === "picture" ? t("admin.media.alt_hint") : t("admin.media.alt_hint_file")),
     msg,
     h("div", { class: "btn-row" }, save),
   );
@@ -225,7 +242,8 @@ function gone(ctx: Ctx, m: MediaItem): void {
 
 /** The full-screen dark viewer; Esc closes it, the arrows step through the loaded pictures. */
 export function viewer(ctx: Ctx, start: MediaItem, from: HTMLElement): void {
-  const items = (): MediaItem[] => ctx.items();
+  // Pictures only: a file or video has no picture to show full screen.
+  const items = (): MediaItem[] => ctx.items().filter(isPicture);
   let at = Math.max(0, items().findIndex((x) => x.id === start.id));
   const cur = (): MediaItem => items()[at] ?? start;
   const name = h("b");
@@ -245,7 +263,7 @@ export function viewer(ctx: Ctx, start: MediaItem, from: HTMLElement): void {
     const m = cur();
     name.textContent = nameOf(m.src);
     meta.textContent = metaOf(m);
-    fig.replaceChildren(h("img", { src: m.src, width: m.width, height: m.height, alt: m.alt }), m.alt === "" ? lamp("lb-na") : h("figcaption", {}, m.alt));
+    fig.replaceChildren(h("img", { src: m.src, width: m.width ?? 4, height: m.height ?? 3, alt: m.alt }), m.alt === "" ? lamp("lb-na") : h("figcaption", {}, m.alt));
     prev.disabled = at === 0;
     next.disabled = at === items().length - 1;
   };
