@@ -163,7 +163,9 @@ test("on: an upload loses every metadata block and its name", async () => {
   const name = json.src.split("/").pop();
   assert.match(name, /^[0-9a-f]{16}\.jpg$/, "random name");
   const key = w.query(`SELECT r2_key FROM media WHERE id = ${json.id}`)[0].r2_key;
-  assert.doesNotMatch(key, /img|olga|holiday/i);
+  // The folder is random base64url and may spell anything ("IMg" once failed this); the name is what
+  // must not carry the upload's own name.
+  assert.doesNotMatch(key.split("/").pop(), /img|olga|holiday/i);
   const stored = Buffer.from(await (await fetch(`${w.url}/api/v1/media/${json.id}/original`, { headers: { origin: w.url, cookie: `__Host-plumblog_session=${SESSION}` } })).arrayBuffer());
   for (const tell of ["Fixture", "http://ns.adobe.com", "GPS"]) assert.ok(!stored.includes(Buffer.from(tell)), `${tell} left`);
   // Only the minimal orientation block may remain: one IFD0 entry.
