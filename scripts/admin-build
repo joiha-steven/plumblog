@@ -313,7 +313,10 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182882 -> 183123 by the "?" help (#391): measured 183120 against 182879 on main (+241: the icon, the help module and css above), +3 for CI.
 # 183123 -> 182988 by the demo site's refusal toast (#393): CI measured 182985 with it, +3 for CI. Lower than the line above
 # because that one left room that main's later changes did not use; the total is still set from a measurement.
-EDITOR_LOAD_BUDGET=182988
+# 182988 -> 183099 by the Safari time zone fix (zone-clock.ts cannot throw, settings.ts catches a failed General load):
+# a local build reads 183360 against 183249 on main (+111). This machine's baseline is already over the budget, so the
+# delta is added to the CI-set value (which already has its +3); CI to confirm. Shell: -1, unchanged.
+EDITOR_LOAD_BUDGET=183099
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
