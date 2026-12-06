@@ -117,7 +117,7 @@ for (const [kind, k] of Object.entries(KINDS)) {
     await settle();
     const rows = [...box.querySelectorAll("a.row")];
     assert.deepEqual(rows.map((a) => a.getAttribute("href")), [1, 2, 3].map((id) => `/admin/?${k.param}=${id}`));
-    assert.deepEqual(rows.map((a) => a.querySelector(".row-meta").textContent), ["1 post", "12 posts", "0 posts"]);
+    assert.deepEqual(rows.map((a) => a.querySelector(".row-meta").textContent), ["1 published", "12 published", "0 published"]);
     assert.deepEqual(rowTitles(box), [k.title("Alpha"), k.title("Beta"), k.title("Gamma")]);
     assert.equal(box.querySelector(".seg").getAttribute("aria-label"), en["admin.taxa.sort"], "the sort keys are named");
   });
@@ -141,6 +141,32 @@ for (const [kind, k] of Object.entries(KINDS)) {
     assert.equal(api.calls.at(-1).path.includes("sort=posts"), false, "Name asks without sort");
   });
 
+  test(`${kind}: an answer that is no longer the latest request is dropped (sort switched, Load more in flight)`, async () => {
+    // The first name page has a next page; its Load more answer is held back while the sort changes.
+    let release;
+    const held = new Promise((r) => (release = r));
+    const api = fakeApi({
+      [url]: async (path) => {
+        if (sortOf(path) === "posts") return page([k.item(9, "Zed", 5)]);
+        if (path.includes("cursor=")) {
+          await held;
+          return page([k.item(3, "Late", 1)]);
+        }
+        return ok({ [kind]: [k.item(1, "Alpha", 1)], next_cursor: "c1" });
+      },
+    });
+    const box = mountScreen(kind, api);
+    await settle();
+    box.querySelector(".more button").click(); // Load more (name order) goes out and waits
+    await settle();
+    sortButton(box, en["admin.taxa.sort_posts"]).click();
+    await settle();
+    assert.deepEqual(rowTitles(box), [k.title("Zed")]);
+    release();
+    await settle();
+    assert.deepEqual(rowTitles(box), [k.title("Zed")], "the late name page did not land on the posts order");
+  });
+
   test(`${kind}: no ${kind} says so and shows no sort keys`, async () => {
     const box = mountScreen(kind, fakeApi({ [url]: page([]) }));
     await settle();
@@ -161,7 +187,7 @@ for (const [kind, k] of Object.entries(KINDS)) {
     alert.querySelector("button").click();
     await settle();
     assert.equal(box.querySelector("[role=alert]"), null);
-    assert.equal(box.querySelector("a.row .row-meta").textContent, "3 posts");
+    assert.equal(box.querySelector("a.row .row-meta").textContent, "3 published");
   });
 
   test(`${kind}: a failed sort by posts keeps its message and Try again repeats the sorted read`, async () => {
@@ -323,7 +349,7 @@ test("a tag and a series together show two chips; removing one keeps the other",
   assert.deepEqual(chips(el).map((c) => c.querySelector("span").textContent), ["Brewing"]);
 });
 
-test("picking a tag drops a series filter: one narrowing at a time", async () => {
+test("picking a tag keeps the series filter: the API narrows by both", async () => {
   const api = listApi();
   const el = mountList(api, "/admin/?series=5");
   await settle();
@@ -331,8 +357,10 @@ test("picking a tag drops a series filter: one narrowing at a time", async () =>
   await settle();
   document.querySelector("[role=option]").click();
   await settle();
-  assert.equal(location.search, "?tag=7");
-  assert.deepEqual(chips(el).map((c) => c.querySelector("span").textContent), ["#Tea"]);
+  assert.equal(location.search, "?series=5&tag=7");
+  assert.deepEqual(chips(el).map((c) => c.querySelector("span").textContent), ["#Tea", "Brewing"]);
+  assert.equal(api.queries.at(-1).tag, 7);
+  assert.equal(api.queries.at(-1).series, 5);
 });
 
 test("a chip whose read fails shows no chip, and the list still loads and can be filtered", async () => {

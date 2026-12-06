@@ -134,7 +134,7 @@ export function taxonomyMock(params: URLSearchParams, tags: Tag[], posts: PostRe
     const prefix = kind === "tags" ? "/tag/" : "/series/";
     const uses = (x: number): PostRef[] => posts.filter((p) => (kind === "tags" ? p.tags.includes(x) : p.series_id === x));
     if (method === "GET" && !tx?.[2]) {
-      const counted = series.map((x) => ({ ...x, posts: uses(x.id).filter((p) => p.kind === "post" && p.status !== "trashed").length }));
+      const counted = series.map((x) => ({ ...x, posts: uses(x.id).filter((p) => p.kind === "post" && p.status === "published").length }));
       const byTitle = (a: Series, c: Series) => a.title.localeCompare(c.title, "vi") || a.id - c.id;
       const sorted = url.searchParams.get("sort") === "posts" ? counted.sort((a, c) => c.posts - a.posts || byTitle(a, c)) : counted.sort(byTitle);
       const from = Number(url.searchParams.get("cursor") ?? 0);

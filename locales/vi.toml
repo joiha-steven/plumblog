@@ -2114,7 +2114,7 @@ sort_name = "Tên"
 sort_posts = "Số bài"
 # The main menu block on the Tags screen: the tags the theme shows as the blog's menu.
 # A count of posts, with its plural form (the row's count on the Tags and Series screens).
-posts_count = { other = "{count} bài" }
+posts_count = { other = "{count} bài đã đăng" }
 # A count of posts, already formatted.
 posts = "{n} bài"
 posts_unknown = "một số bài (chưa tải được con số)"

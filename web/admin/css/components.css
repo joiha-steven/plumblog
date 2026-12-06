@@ -429,7 +429,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .filters > .seg { flex: none; max-width: none; }
 /* The tag filter: its own row (the listbox opens under it, so no scrolling row), the field then the filter chips. */
 .tagrow { align-items: center; }
-.tagfind { flex: 1 1 var(--thumb-min); max-width: var(--pop-w-lg); min-width: 0; }
+.tagfind { flex: 1 1 var(--thumb-min); max-width: var(--pop-w-lg); min-width: 0; min-height: var(--ctl); }
 /* The tag icon sits inside the field's start edge; the text clears it. */
 .tagfind > .i { position: absolute; z-index: var(--z-sticky-in); top: 50%; left: var(--sp-12); width: var(--icon-md); height: var(--icon-md); margin-top: calc(var(--icon-md) / -2); color: var(--muted); pointer-events: none; }
 .input.with-icon { padding-left: calc(var(--sp-12) + var(--icon-md) + var(--sp-8)); }
@@ -493,14 +493,14 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .row-main { grid-area: main; }
   .row-meta { grid-area: meta; display: flex; align-items: center; gap: var(--sp-12); min-width: 0; }
   .row-grp .row-lc { align-self: end; margin-bottom: calc(var(--sp-12) - (var(--ctl) - var(--pill)) / 2); }
-  /* The chips float over the row's end, so the status and date keep clear of them: room for each pill, and a date that does not fit
+  /* The chips float over the row's end, so the status and date keep clear of them: room for each pill (a dotted five-letter code such as pt-br is wider than the key), and a date that does not fit
      drops under the status instead of running beneath the chips (#406). */
   .row-grp { --lc-n: 1; }
   .row-grp:has(.row-lc > :nth-child(2)) { --lc-n: 2; }
   .row-grp:has(.row-lc > :nth-child(3)) { --lc-n: 3; }
   .row-grp:has(.row-lc > :nth-child(4)) { --lc-n: 4; }
   .row-grp:has(.row-lc > :nth-child(5)) { --lc-n: 5; }
-  .row-grp .row-meta { flex-wrap: wrap; row-gap: var(--sp-4); padding-right: calc(var(--lc-n) * (var(--ctl) + var(--sp-6))); }
+  .row-grp .row-meta { flex-wrap: wrap; row-gap: var(--sp-4); padding-right: calc(var(--lc-n) * (var(--ctl) + var(--sp-24))); }
   /* A trashed row has Restore beside it, so its chips get a line of their own under the status and date. */
   .row-act .row { padding-bottom: calc(var(--sp-12) + var(--ctl)); }
   .row-act .row-lc { justify-self: start; margin-left: var(--sp-12); }

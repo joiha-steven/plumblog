@@ -2158,7 +2158,7 @@ sort_name = "Name"
 sort_posts = "Posts"
 # The main menu block on the Tags screen: the tags the theme shows as the blog's menu.
 # A count of posts, with its plural form (the row's count on the Tags and Series screens).
-posts_count = { one = "{count} post", other = "{count} posts" }
+posts_count = { one = "{count} published", other = "{count} published" }
 # A count of posts, already formatted.
 posts = "{n} posts"
 posts_unknown = "some posts (the count did not load)"

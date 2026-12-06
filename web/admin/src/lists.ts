@@ -455,7 +455,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
         offline: () => !navigator.onLine,
         onChange: (tg) => {
           p.input.blur();
-          go(filterOf(location.search), tg.id, null);
+          go(filterOf(location.search), tg.id);
         },
       });
       p.input.classList.add("input", "with-icon");

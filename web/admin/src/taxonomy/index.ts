@@ -75,6 +75,8 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
   let items: Taxon[] = [];
   let cursor: string | null = null;
   let busy = false;
+  /** The newest list request: an answer that is not its answer (the sort changed, or Load more raced it) is dropped. */
+  let latest = 0;
 
   const page = async (after: string | null) => {
     type Page = Record<Kind, Raw[]> & { next_cursor: string | null };
@@ -97,7 +99,9 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
   const load = async (append: boolean): Promise<void> => {
     if (!append) host.replaceChildren(loadingRows());
     else tail.replaceChildren(h("span", { class: "hint", role: "status" }, t("admin.list.loading_more")));
+    const mine = ++latest;
     const r = await page(append ? cursor : null);
+    if (mine !== latest) return;
     // A cursor handed out before a deploy changed the order is refused for good: start over.
     if (!r.ok && append && r.error.code === "input.invalid" && r.error.field === "cursor") {
       console.warn(`admin ${k}: list cursor refused; reloading from the first page`);
@@ -127,7 +131,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     ]);
     const main = [
       h("div", { class: "row-main" }, h("span", { class: "row-title" }, shown(k, x)), h("span", { class: "row-ex tx-path" }, pathOf(k, x.slug))),
-      // The count column: filled only when the list carries counts (#207), so nothing here reads per row today.
+      // Published posts (the counters of #207); the row itself opens the list in every status.
       h("div", { class: "row-meta" }, h("span", { class: "row-date" }, x.posts === undefined ? "" : t("admin.taxa.posts_count", { count: x.posts }))),
     ];
     const link = h("a", { class: "row duo tx", href: `${HREF.posts}?${k === "tags" ? "tag" : "series"}=${x.id}` }, ...main);
