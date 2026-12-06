@@ -56,16 +56,21 @@ test("names and types read plainly", () => {
   assert.equal(m.kindOf("application/pdf"), "PDF");
   assert.equal(m.kindOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), "DOCX");
   assert.equal(m.kindOf("video/mp4"), "MP4");
-  assert.equal(m.iconOf("application/pdf"), "document");
+  assert.equal(m.iconOf("application/pdf"), "posts");
   assert.equal(m.iconOf("application/zip"), "archive");
+  assert.equal(m.iconOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), "sheet");
+  assert.equal(m.iconOf("text/csv"), "pages");
   assert.equal(m.iconOf("video/webm"), "video");
   assert.equal(m.isPicture({ kind: "picture" }), true);
   assert.equal(m.isPicture({ kind: "file" }), false);
 });
 
 test("sizes use 1024 steps and the page language", () => {
-  assert.equal(m.formatBytes(0, "en"), "0\u00a0byte");
-  assert.equal(m.formatBytes(512, "en"), "512\u00a0byte");
+  // Bytes are spelled out and agree with their number (the short form reads "509 byte").
+  assert.equal(m.formatBytes(0, "en"), "0\u00a0bytes");
+  assert.equal(m.formatBytes(1, "en"), "1\u00a0byte");
+  assert.equal(m.formatBytes(509, "en"), "509\u00a0bytes");
+  assert.equal(m.formatBytes(509, "vi"), "509\u00a0byte");
   assert.equal(m.formatBytes(1536, "en"), "1.5\u00a0kB");
   assert.equal(m.formatBytes(24_100, "en"), "23.5\u00a0kB");
   assert.equal(m.formatBytes(5 * 1024 * 1024, "en"), "5\u00a0MB");

@@ -38,6 +38,10 @@ test("the library takes the types the server takes: by the type, else by the ext
   assert.equal(m.refuseMedia(f("a.mp4", "video/mp4", 20 * 1024 * 1024)), null);
   assert.equal(m.refuseMedia(f("a.mp4", "video/mp4", 20 * 1024 * 1024 + 1)), "size");
   // The picker offers every extension, so a file the browser types oddly can still be chosen.
+  // The caps shown in the "too big" message come from the same table the check does.
+  assert.equal(m.capMb("text/csv"), "5");
+  assert.equal(m.capMb("application/pdf"), "20");
+  assert.equal(m.uploadMaxMb(), "20");
   for (const ext of [".pdf", ".7z", ".rar", ".psd", ".docx", ".mp4", ".webm"]) assert.ok(m.mediaAccept().split(",").includes(ext), ext);
   // The editor's cover and paste uploads stay pictures only.
   assert.equal(m.refuseFile({ type: "application/pdf", size: 1 }), "type");

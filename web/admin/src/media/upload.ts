@@ -12,7 +12,7 @@ import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { limitText, toast } from "../ui";
 import type { Tray, TrayRow } from "../tray";
-import { mediaAccept, Pool, mimeOf, UPLOAD_PARALLEL, faultOf, quotaMessage, refuseMedia, sha256Of, sizesNote } from "./logic";
+import { capMb, uploadMaxMb, mediaAccept, Pool, mimeOf, UPLOAD_PARALLEL, faultOf, quotaMessage, refuseMedia, sha256Of, sizesNote } from "./logic";
 
 export interface UploadHost {
   api: Api;
@@ -73,7 +73,7 @@ export function mountUpload(host: UploadHost): Uploader {
       case "unreadable":
         return t("admin.media.up_unreadable", { name });
       case "too_big":
-        return t("admin.media.up_size", { name, max: "20" });
+        return t("admin.media.up_size", { name, max: uploadMaxMb() });
       case "offline":
         return t("admin.media.up_offline", { name });
       case "outdated":
@@ -213,15 +213,12 @@ export function mountUpload(host: UploadHost): Uploader {
     row.note("note", text);
   }
 
-  /** The cap in the words of "too big": 5 for text, else 20 (MB). */
-  const sizeMax = (file: File): string => (mimeOf(file)?.startsWith("text/") ? "5" : "20");
-
   /** Checks each file, then queues it; a refused one says why and nothing is sent. */
   function add(files: File[]): void {
     for (const file of files) {
       const row = host.tray.add();
       const no = refuseMedia(file);
-      if (no) row.fail(no === "type" ? t("admin.media.up_type", { name: file.name }) : t("admin.media.up_size", { name: file.name, max: sizeMax(file) }));
+      if (no) row.fail(no === "type" ? t("admin.media.up_type", { name: file.name }) : t("admin.media.up_size", { name: file.name, max: capMb(mimeOf(file)) }));
       else send(file, row);
     }
   }

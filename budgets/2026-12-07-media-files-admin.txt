@@ -1,4 +1,4 @@
-# why: the media library now shows, filters, uploads and plays files and videos (kind tiles, details, upload pre-checks), plus their strings and icon styles
-shell 20
-editor-load 950
-css 70
+# why: the media library now shows, filters, uploads and plays files and videos (type tiles with their own icons, details, upload pre-checks from the generated table and caps), plus their strings and styles
+shell 115
+editor-load 1225
+css 120

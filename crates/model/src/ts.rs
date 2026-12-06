@@ -73,6 +73,11 @@ pub fn admin_types() -> String {
         let _ = writeln!(out, "  {}: [{}],", lit(p.as_str()), roles.join(", "));
     }
     out.push_str("};\n");
+    let _ = writeln!(
+        out,
+        "\n/** The largest body the media library takes, in bytes (`plan::FREE.media_body_max`, the lowest plan). */\nexport const MEDIA_UPLOAD_MAX_BYTES = {};",
+        crate::plan::FREE.media_body_max
+    );
     for l in CODE_LISTS {
         codes(&mut out, l.ty, l.constant, l.values.iter().copied());
     }

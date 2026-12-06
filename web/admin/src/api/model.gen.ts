@@ -109,6 +109,9 @@ export const PERMISSION_ROLES: Readonly<Record<Permission, readonly Role[]>> = {
   "syslog.view": ["owner"],
 };
 
+/** The largest body the media library takes, in bytes (`plan::FREE.media_body_max`, the lowest plan). */
+export const MEDIA_UPLOAD_MAX_BYTES = 20971520;
+
 export const POST_STATUSES = [
   "draft",
   "scheduled",

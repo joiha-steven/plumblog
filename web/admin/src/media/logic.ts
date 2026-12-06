@@ -2,7 +2,7 @@
 
 import type { MediaItem, MediaPage } from "../api/client";
 import type { Role } from "../api/model.gen";
-import { PERMISSION_ROLES } from "../api/model.gen";
+import { MEDIA_UPLOAD_MAX_BYTES, PERMISSION_ROLES } from "../api/model.gen";
 import { pickWidths } from "../encode/plan";
 import { clock, resetPhrase, unitText } from "../units";
 
@@ -63,7 +63,8 @@ export function formatBytes(bytes: number, locale: string): string {
     n /= 1024;
     i++;
   }
-  return unitText(n, units[i] ?? "byte", locale, { maximumFractionDigits: i === 0 ? 0 : 1 });
+  // Bytes spelled out ("1 byte", "509 bytes"): the short form has no plural in English.
+  return unitText(n, units[i] ?? "byte", locale, { maximumFractionDigits: i === 0 ? 0 : 1, ...(i === 0 ? { unitDisplay: "long" } : {}) });
 }
 
 /** `1200x800` with the multiplication sign (\u00d7); empty for a file or video, which has none. */
@@ -73,7 +74,7 @@ export const dimensions = (m: Pick<MediaItem, "width" | "height">): string => (m
 
 /** The picture types, for the editor's cover and paste uploads; the library takes every type of `MEDIA_TYPES`. */
 export const UPLOAD_TYPES = ["image/avif", "image/webp", "image/jpeg", "image/png", "image/gif"] as const;
-export const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
+export const UPLOAD_MAX_BYTES = MEDIA_UPLOAD_MAX_BYTES;
 /** Files in flight at once; the rest wait their turn. */
 export const UPLOAD_PARALLEL = 2;
 

@@ -3,7 +3,7 @@
 // details offer Download or a player, and the picker uploads a PDF.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { quietRoutes, startWorker } from "./harness.mjs";
@@ -15,7 +15,8 @@ const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const OWNER = randomBytes(32).toString("base64url");
 const PDF = Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(2000)]);
-const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(4), Buffer.from("isomiso2"), randomBytes(4000)]);
+// A real one-second video (1.6 kB), so the browser draws its player the way a writer sees it.
+const MP4 = readFileSync(new URL("./fixtures/clip.mp4", import.meta.url));
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 // A folder: also save screenshots there (evidence); unset in CI.
 const SHOTS = process.env.MEDIA_FILES_SHOTS;
@@ -90,7 +91,7 @@ test("a PDF and a video are type tiles, and the filters split them from pictures
   }
 });
 
-test("a PDF's details offer Download, and a video's show a player that loads nothing until played", async () => {
+test("a PDF's details offer Download, and a video's show a player that reads only its header", async () => {
   const { context, page, problems } = await open(1440);
   try {
     await page.goto(at("/admin/media?show=files"));
@@ -107,7 +108,7 @@ test("a PDF's details offer Download, and a video's show a player that loads not
     await page.locator(".tile", { hasText: "clip" }).click();
     const video = page.locator(".inspector video");
     await video.waitFor();
-    assert.equal(await video.getAttribute("preload"), "none");
+    assert.equal(await video.getAttribute("preload"), "metadata");
     assert.equal(await page.locator(".inspector video").getAttribute("controls"), "");
     assert.deepEqual(problems, []);
   } finally {
@@ -140,6 +141,8 @@ test("the picker uploads a PDF: a file tile at the top and a row of kind file; a
 
 if (SHOTS)
   test("screenshots", async () => {
+    // Each shot is taken once "Used in" has loaded, never while it still says "Loading".
+    const settled = (page) => page.waitForFunction(() => !/Loading/.test(document.querySelector(".inspector")?.innerText ?? "Loading"));
     for (const width of [375, 768, 1440])
       for (const scheme of ["light", "dark"]) {
         const { context, page } = await open(width, { scheme });
@@ -148,15 +151,17 @@ if (SHOTS)
           await page.locator(".media .tile").first().waitFor();
           await page.waitForTimeout(400);
           await page.screenshot({ path: `${SHOTS}/library-${width}-${scheme}.png` });
-          if (width >= 768) {
-            await page.locator(".tile", { hasText: "Guide" }).click();
-            await page.locator(".inspector a[download]").waitFor();
-            await page.screenshot({ path: `${SHOTS}/details-pdf-${width}-${scheme}.png` });
-            // At 768 px the details cover the grid, so the video opens from a fresh load.
+          for (const [kind, name, ready] of [["pdf", "Guide", ".inspector a[download]"], ["video", "clip", ".inspector video"]]) {
+            // At 768 px and below the details cover the grid, so each opens from a fresh load.
             await page.goto(at("/admin/media"));
-            await page.locator(".tile", { hasText: "clip" }).click();
-            await page.locator(".inspector video").waitFor();
-            await page.screenshot({ path: `${SHOTS}/details-video-${width}-${scheme}.png` });
+            await page.locator(".tile", { hasText: name }).click();
+            await page.locator(ready).waitFor();
+            await settled(page);
+            // The player draws a spinner until it has read the header; shoot it ready, as a writer sees it after a moment.
+            if (kind === "video") await page.waitForFunction(() => document.querySelector(".inspector video")?.readyState >= 3);
+            if (kind === "video") await page.waitForTimeout(1500);
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: `${SHOTS}/details-${kind}-${width}-${scheme}.png` });
           }
         } finally {
           await context.close();

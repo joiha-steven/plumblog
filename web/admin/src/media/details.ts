@@ -10,7 +10,7 @@ import { icon } from "../icons";
 import { lang, t } from "../i18n";
 import { editHref } from "../router";
 import { closePop, limitText, openPop, toast } from "../ui";
-import { type Filter, canDelete, dimensions, formatBytes, isPicture, kindOf, nameOf, sizedSrc } from "./logic";
+import { type Filter, canDelete, dimensions, formatBytes, iconOf, isPicture, kindOf, nameOf, sizedSrc } from "./logic";
 import { lamp, metaOf } from "./shared";
 
 /** What the screen lends to its details; live state goes through functions, since the screen reassigns it. */
@@ -95,8 +95,8 @@ function pictureStage(ctx: Ctx, m: MediaItem, name: string): HTMLElement {
 function fileStage(m: MediaItem, name: string): HTMLElement {
   const show =
     m.kind === "video"
-      ? h("video", { class: "stage-video", controls: true, preload: "none", src: m.src, "aria-label": name })
-      : h("span", { class: "tile-file" }, icon("posts"), h("b", {}, kindOf(m.mime)));
+      ? h("video", { class: "stage-video", controls: true, preload: "metadata", src: m.src, "aria-label": name })
+      : h("span", { class: "tile-file" }, icon(iconOf(m.mime)), h("b", {}, kindOf(m.mime)));
   return h("div", { class: "stage-file" }, h("div", { class: "tile-img" }, show), h("a", { class: "btn", href: m.src, download: name }, t("admin.media.download")));
 }
 
