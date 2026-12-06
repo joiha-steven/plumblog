@@ -175,7 +175,7 @@ export interface Api {
   /** 403 `auth.forbidden` unless the caller uploaded it or is the owner; 409 `store.conflict` with `posts` while in use. */
   deleteMedia(id: number): Promise<Result<undefined>>;
   /** Stores a picture; `progress` follows the upload. `sha256` (lowercase hex of the file's bytes) makes a repeat of the same file answer with the stored item. */
-  upload(file: File, progress: Progress, signal?: AbortSignal, sha256?: string): Promise<Result<Media>>;
+  upload(file: File, progress: Progress, signal?: AbortSignal, sha256?: string, scrubbed?: boolean): Promise<Result<Media>>;
   /**
    * Stores one size of a picture (`POST /api/v1/media/{id}/variants`). 201 added, 200 the same bytes were there;
    * 409 `store.conflict` with `field` `width` (that slot holds other bytes) or `variants` (the list is full);
@@ -417,7 +417,7 @@ export function httpApi(ms = REQUEST_MS): Api {
     mediaItem: (id) => getJson<MediaItem>(`/api/v1/media/${id}`),
     setMediaAlt: (id, alt) => request<MediaItem>("PATCH", `/api/v1/media/${id}`, { alt }, false, ms),
     deleteMedia: (id) => request<undefined>("DELETE", `/api/v1/media/${id}`, undefined, true, ms),
-    upload: (file, progress, signal, sha256) => media().then((m) => m.upload(file, progress, signal, sha256), lost(signal)),
+    upload: (file, progress, signal, sha256, scrubbed) => media().then((m) => m.upload(file, progress, signal, sha256, scrubbed), lost(signal)),
     addVariant: (id, v, signal) => media().then((m) => m.addVariant(id, v, signal, ms), lost(signal)),
     original: (id, signal) => media().then((m) => m.original(id, signal, ms), lost(signal)),
   };

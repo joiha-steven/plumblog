@@ -69,6 +69,7 @@
   "media-gps.test.mjs": 21.9,
   "media-missing-sizes.test.mjs": 14.8,
   "media-picture.test.mjs": 13.4,
+  "media-scrubbed.test.mjs": 20,
   "media-serve.test.mjs": 23.9,
   "media-usage.test.mjs": 13,
   "media-variants.test.mjs": 18.7,

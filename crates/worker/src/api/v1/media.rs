@@ -883,6 +883,114 @@ async fn reusable_match(
 /// the server stripped is answered (see the dedupe checks below).
 pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> Result<Reply> {
     let user = p.require(Permission::UploadMedia)?;
+    let f = upload_fields(input)?;
+    if image::sniff(&body) != Some(f.mime) {
+        return Err(invalid("mime", "the bytes are not this type"));
+    }
+    if !image::size_matches(f.mime, &body, f.width, f.height) {
+        return Err(invalid("width", "not the size in the image header"));
+    }
+    let mode = strip_mode(ctx).await?;
+    if let Some(m) = reusable_match(ctx, user.id, mode, f.sha256.as_ref()).await? {
+        return existing(ctx, &m).await;
+    }
+    let (body, sha256, scrubbed) = clean(ctx, mode, f.mime, body, f.sha256.clone()).await?;
+    let name = stored_name(ctx, mode, f.name.clone(), f.mime)?;
+    // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
+    if scrubbed && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
+        return existing(ctx, &m).await;
+    }
+    let bytes = i64::try_from(body.len()).unwrap_or(i64::MAX);
+    store(
+        ctx,
+        p,
+        user.id,
+        &f,
+        name,
+        mode,
+        sha256,
+        Payload::Bytes(body),
+        bytes,
+    )
+    .await
+}
+
+/// `POST /api/v1/media?scrubbed=true`: the browser already removed the location (the admin's
+/// copy of `image_strip`, decision 2026-12-07-upload-stream), so the body goes to R2 as a
+/// stream and the Worker never reads it: reading costs ~1.4 ms CPU per MB, over the free
+/// plan's 10 ms for any photo above ~5 MB. The Worker can no longer see the bytes, so it
+/// does not check them: the declared type and size are taken as sent, and R2 checks `sha256`.
+/// A client that lies here leaks only its own uploader's metadata, which the owner accepted.
+///
+/// Only a signed-in browser session may say it (never a token, MCP or `blog`, which keep the
+/// full path), and never while anonymity mode is on, which needs the whole-file rebuild.
+///
+/// # Errors
+/// `Forbidden` for a token, `Conflict` on `scrubbed` while anonymity is on (the client sends
+/// the file again without the flag), `InvalidInput` without a `sha256`.
+pub async fn upload_scrubbed(
+    ctx: &Ctx,
+    p: &Principal,
+    input: &Input,
+    stream: worker::web_sys::ReadableStream,
+    len: usize,
+) -> Result<Reply> {
+    let user = p.require(Permission::UploadMedia)?;
+    if !matches!(p, Principal::Session { .. }) {
+        return Err(Error::new(
+            ErrorCode::Forbidden,
+            "scrubbed: only the admin in a browser may send a body it has scrubbed",
+        )
+        .at("scrubbed"));
+    }
+    let mode = strip_mode(ctx).await?;
+    if mode == Mode::All {
+        return Err(Error::new(
+            ErrorCode::Conflict,
+            "scrubbed: anonymity mode is on, so the server scrubs the whole file; send it without the flag",
+        )
+        .at("scrubbed"));
+    }
+    let f = upload_fields(input)?;
+    if f.sha256.is_none() {
+        return Err(invalid("sha256", "required with scrubbed"));
+    }
+    if let Some(m) = reusable_match(ctx, user.id, mode, f.sha256.as_ref()).await? {
+        return existing(ctx, &m).await;
+    }
+    let name = stored_name(ctx, mode, f.name.clone(), f.mime)?;
+    worker::console_log!(
+        "[{}] media upload: {} bytes streamed to R2, scrubbed in the browser",
+        ctx.request_id.as_str(),
+        len
+    );
+    let bytes = i64::try_from(len).unwrap_or(i64::MAX);
+    let sha256 = f.sha256.clone();
+    store(
+        ctx,
+        p,
+        user.id,
+        &f,
+        name,
+        mode,
+        sha256,
+        Payload::Stream(stream),
+        bytes,
+    )
+    .await
+}
+
+/// What an upload's query says, checked.
+struct UploadFields<'a> {
+    mime: &'a str,
+    width: i64,
+    height: i64,
+    alt: &'a str,
+    name: String,
+    sha256: Option<(String, Vec<u8>)>,
+}
+
+fn upload_fields(input: &Input) -> Result<UploadFields<'_>> {
     let mime = input.str("mime").unwrap_or_default();
     if !MEDIA_MIMES.contains(&mime) {
         return Err(invalid("mime", "not an accepted image type"));
@@ -898,30 +1006,50 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     alt(alt_text)?;
     let name = key_name(input.str("name").unwrap_or_default())?;
     let sha256 = input.str("sha256").map(sha256_field).transpose()?;
-    if image::sniff(&body) != Some(mime) {
-        return Err(invalid("mime", "the bytes are not this type"));
-    }
-    if !image::size_matches(mime, &body, width, height) {
-        return Err(invalid("width", "not the size in the image header"));
-    }
-    let mode = strip_mode(ctx).await?;
-    if let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
-        return existing(ctx, &m).await;
-    }
-    let (body, sha256, scrubbed) = clean(ctx, mode, mime, body, sha256).await?;
-    let name = stored_name(ctx, mode, name, mime)?;
-    // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
-    if scrubbed && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
-        return existing(ctx, &m).await;
-    }
+    Ok(UploadFields {
+        mime,
+        width,
+        height,
+        alt: alt_text,
+        name,
+        sha256,
+    })
+}
+
+/// What goes to R2: the bytes the Worker holds, or the request body itself.
+enum Payload {
+    Bytes(Vec<u8>),
+    Stream(worker::web_sys::ReadableStream),
+}
+
+/// Reserves the day's bytes, puts the object, then the row (deleting the object if the row
+/// fails), as every upload does.
+#[allow(clippy::too_many_arguments)]
+async fn store(
+    ctx: &Ctx,
+    p: &Principal,
+    user: plumblog_model::UserId,
+    f: &UploadFields<'_>,
+    name: String,
+    mode: Mode,
+    sha256: Option<(String, Vec<u8>)>,
+    payload: Payload,
+    bytes: i64,
+) -> Result<Reply> {
+    let mime = f.mime;
+    let (width, height) = (f.width, f.height);
+    let alt_text = f.alt;
     // 128 random bits: R2 keys are never listed publicly, but must not be guessable from ids.
     let mut random = [0u8; 16];
     ctx.crypto.random_bytes(&mut random)?;
     let key = format!("media/{}/{name}", base64url::encode(&random));
-    let bytes = i64::try_from(body.len()).unwrap_or(i64::MAX);
     let r2 = bucket(ctx)?;
     let day = reserve(ctx, p, bytes).await?;
-    let mut put = r2.put(key.clone(), body).http_metadata(HttpMetadata {
+    let data = match payload {
+        Payload::Bytes(b) => worker::Data::Bytes(b),
+        Payload::Stream(s) => worker::Data::ReadableStream(s),
+    };
+    let mut put = r2.put(key.clone(), data).http_metadata(HttpMetadata {
         content_type: Some(mime.to_owned()),
         ..HttpMetadata::default()
     });
@@ -946,7 +1074,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         height,
         alt: alt_text.to_owned(),
         variants_json: "[]".to_owned(),
-        uploaded_by: Some(user.id),
+        uploaded_by: Some(user),
         created_at: ctx.now,
         sha256: sha256.map(|(hex, _)| hex),
         // Mode::All handles every upload type (`every_upload_type_is_stripped_whole`), so the

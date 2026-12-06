@@ -10,6 +10,7 @@ import type { Api, ApiError, MediaItem } from "../api/client";
 import { h } from "../dom";
 import { icon } from "../icons";
 import { lang, t } from "../i18n";
+import { scrub } from "../scrub/index";
 import { limitText, toast } from "../ui";
 import type { Tray, TrayRow } from "../tray";
 import { Pool, UPLOAD_PARALLEL, UPLOAD_TYPES, faultOf, quotaMessage, refuseFile, sha256Of, sizesNote } from "./logic";
@@ -43,6 +44,8 @@ const pct = (n: number): string => String(Math.round(n * 100));
 
 export function mountUpload(host: UploadHost): Uploader {
   const pool = new Pool(UPLOAD_PARALLEL);
+  /** Set once the server refuses a scrubbed body (anonymity mode on): later files go the old way at once. */
+  let scrubOff = false;
   /** Files that are sending or waiting and not cancelled: what "other work" means to the screen. */
   let live = 0;
 
@@ -111,20 +114,40 @@ export function mountUpload(host: UploadHost): Uploader {
         end();
       }
     });
+    /** Scrubs (when asked to) and hashes the bytes that will be sent, then sends them. */
+    async function attempt(original: File, scrubIt: boolean): Promise<Awaited<ReturnType<UploadHost["api"]["upload"]>>> {
+      let body = original;
+      let scrubbed = false;
+      if (scrubIt) {
+        const s = await scrub(original, ctl.signal).catch(() => ({ kind: "server" as const }));
+        if (s.kind === "ok") [body, scrubbed] = [s.file, true];
+      }
+      let sha: string | undefined;
+      try {
+        sha = await sha256Of(body);
+      } catch (e) {
+        // Without the hash the file still goes; only the repeat check is lost.
+        console.error(`admin media: hashing ${original.name} failed`, e);
+      }
+      if (sha === undefined) console.error(`admin media: ${original.name} is sent without a sha256 (no hash from this browser); a repeat will not be recognised`);
+      // A scrubbed body needs its hash (R2 checks it): without one it goes the old way.
+      if (scrubbed && sha === undefined) [body, scrubbed] = [original, false];
+      if (ctl.signal.aborted) return { ok: false, error: { code: "cancelled", status: 0 } };
+      progress(0);
+      return host.api.upload(body, progress, ctl.signal, sha, scrubbed);
+    }
+
     async function run(): Promise<void> {
       if (ctl.signal.aborted) return;
       row.progress({ status: t("admin.media.up_preparing") });
-      let sha: string | undefined;
-      try {
-        sha = await sha256Of(file);
-      } catch (e) {
-        // Without the hash the file still goes; only the repeat check is lost.
-        console.error(`admin media: hashing ${file.name} failed`, e);
+      // Location comes off here, so the Worker can store the body unread (decision 2026-12-07-upload-stream);
+      // where this cannot (no worker, an unreadable file, anonymity mode on) the old path sends the original.
+      let r = await attempt(file, !scrubOff);
+      if (!r.ok && r.error.field === "scrubbed" && (r.error.status === 409 || r.error.status === 403)) {
+        // Anonymity mode is on (or the session may not): the server scrubs everything itself.
+        scrubOff = true;
+        r = await attempt(file, false);
       }
-      if (sha === undefined) console.error(`admin media: ${file.name} is sent without a sha256 (no hash from this browser); a repeat will not be recognised`);
-      if (ctl.signal.aborted) return;
-      progress(0);
-      const r = await host.api.upload(file, progress, ctl.signal, sha);
       if (ctl.signal.aborted || (!r.ok && r.error.code === "cancelled")) return row.remove();
       if (!r.ok) {
         if (r.error.code === "auth.unauthenticated") return row.remove();

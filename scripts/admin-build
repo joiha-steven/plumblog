@@ -139,6 +139,18 @@ cp web/admin/src/encode/notices.txt "$enc/license-libavif-libaom.txt" || fail "c
   --outdir="$enc" --entry-names='worker-[hash]' --metafile="$encmeta" || fail "esbuild: image encoder worker"
 worker_name=$(cd "$enc" && ls worker-*.js)
 [ "$(echo "$worker_name" | wc -w | tr -d ' ')" = 1 ] || fail "expected one encoder worker file, got: $worker_name"
+# The browser's copy of the location scrub (crates/strip-wasm: the Worker's own `image_strip` as a tiny wasm
+# module) and its worker, in the same folder and for the same reasons: hashed names, fetched on the first
+# upload only, never precached (decision 2026-12-07-upload-stream).
+cargo build -q -p plumblog-strip-wasm --release --target wasm32-unknown-unknown || fail "cargo build plumblog-strip-wasm (above)"
+scrub_src=target/wasm32-unknown-unknown/release/plumblog_strip_wasm.wasm
+[ -s "$scrub_src" ] || fail "no $scrub_src"
+scrub_wasm="scrub-$(shasum -a 256 "$scrub_src" | cut -c1-12).wasm"
+cp "$scrub_src" "$enc/$scrub_wasm"
+"$bin/esbuild" web/admin/src/scrub/worker.ts "${common[@]}" --format=esm \
+  --outdir="$enc" --entry-names='scrub-worker-[hash]' || fail "esbuild: scrub worker"
+scrub_worker=$(cd "$enc" && ls scrub-worker-*.js)
+[ "$(echo "$scrub_worker" | wc -w | tr -d ' ')" = 1 ] || fail "expected one scrub worker file, got: $scrub_worker"
 # UI text, one module per language from locales/*.toml (crates/i18n `admin`): part of the
 # admin, not the Worker, so it never counts against the wasm budget. Built before the admin
 # script: each area file gets a content hash in its name, and the script embeds the map of
@@ -151,6 +163,7 @@ area_hashes=$(node tools/admin-areas.mjs "$out/i18n") || fail "hashing the UI te
 "$bin/esbuild" web/admin/src/main.ts "${common[@]}" --format=esm --splitting \
   --outdir="$out" --entry-names=app --chunk-names='chunks/[name]-[hash]' --define:MOCK="$mock" --define:APP_VERSION="\"v$app_version\"" \
   --define:AREA_HASHES="$area_hashes" --define:ENCODER_WORKER_URL="\"/admin/encode/$worker_name\"" --define:ENCODER_WASM_URL="\"/admin/encode/$wasm_name\"" \
+  --define:SCRUB_WORKER_URL="\"/admin/encode/$scrub_worker\"" --define:SCRUB_WASM_URL="\"/admin/encode/$scrub_wasm\"" \
   --metafile="$meta" || fail "esbuild: admin script"
 "$bin/esbuild" web/admin/src/app.css "${common[@]}" --outfile="$out/app.css" \
   || fail "esbuild: admin stylesheet"
@@ -386,8 +399,8 @@ load_size=$((shell_size + editor_size + css_size + editor_text))
 echo "admin-build: editor load (shell $shell_size + editor $editor_size in $(echo $editor_files | wc -w | tr -d ' ') files + css $css_size + text $editor_text) gzip = $load_size bytes (budget $EDITOR_LOAD_BUDGET_TXT)"
 [ "$load_size" -le "$EDITOR_LOAD_BUDGET" ] || over+="editor load $load_size > $EDITOR_LOAD_BUDGET; "
 check_size "$out/app.css" "$CSS_BUDGET" "css" "$CSS_BUDGET_TXT"
-encoder_size=$(($(gz "$enc/$worker_name") + $(gz "$enc/$wasm_name")))
-echo "admin-build: encoder ($worker_name + $wasm_name) gzip = $encoder_size bytes (budget $ENCODER_BUDGET_TXT)"
+encoder_size=$(($(gz "$enc/$worker_name") + $(gz "$enc/$wasm_name") + $(gz "$enc/$scrub_worker") + $(gz "$enc/$scrub_wasm")))
+echo "admin-build: encoder ($worker_name + $wasm_name + $scrub_worker + $scrub_wasm) gzip = $encoder_size bytes (budget $ENCODER_BUDGET_TXT)"
 [ "$encoder_size" -le "$ENCODER_BUDGET" ] || over+="encoder $encoder_size > $ENCODER_BUDGET; "
 # What the encoder worker bundles (its glue and the codec) must not be in the admin script
 # bundle: nothing in the shell or in any chunk may carry it, only the worker file does.
