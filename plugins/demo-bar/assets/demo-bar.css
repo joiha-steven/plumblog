@@ -1,8 +1,9 @@
-/* In the flow above the header, so it shifts nothing after paint. Wraps on a phone. */
-.demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2, .5rem) var(--s-4, 1rem); padding: var(--s-2, .5rem) var(--s-4, 1rem); background: var(--c-surface, Canvas); color: var(--c-text, CanvasText); border-block-end: 1px solid var(--c-border, currentColor); font-size: .875rem; line-height: 1.4; }
+/* Above the header, in the flow. One line at every width (it scrolls sideways when even that is too
+   narrow); the inner box has the header's width and gutter, so "Demo" sits over the site name. */
+.demo-bar { background: var(--c-surface, Canvas); color: var(--c-text, CanvasText); border-block-end: 1px solid var(--c-border, currentColor); font-size: .8125rem; }
+.demo-bar-in { display: flex; align-items: center; gap: 1rem; max-width: calc(max(var(--list-max, 0px), var(--measure, 0px)) + 2 * var(--gutter, 1rem)); margin-inline: auto; padding: .5rem var(--gutter, 1rem); overflow-x: auto; scrollbar-width: none; white-space: nowrap; box-sizing: border-box; }
+.has-cards .demo-bar-in { max-width: calc(var(--list-max, 0px) + 2 * var(--gutter, 1rem)); }
+.demo-bar a { flex: none; color: inherit; display: inline-flex; justify-content: center; }
 .demo-bar-tag { font-weight: 600; }
-.demo-bar a { display: inline-flex; align-items: center; color: inherit; text-decoration: underline; text-underline-offset: .2em; }
-.demo-bar a:hover { color: var(--c-accent, inherit); }
-.demo-bar a:focus-visible { outline: 2px solid var(--c-accent, currentColor); outline-offset: 2px; }
-@media (pointer: coarse) { .demo-bar a { min-height: var(--tap, 44px); } }
+@media (pointer: coarse) { .demo-bar-in { gap: .25rem; padding-block: 0; } .demo-bar a { min-width: var(--tap, 44px); min-height: var(--tap, 44px); align-items: center; } }
 @media print { .demo-bar { display: none; } }

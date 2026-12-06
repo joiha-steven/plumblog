@@ -367,9 +367,19 @@ export function mountAuth(o: AuthOptions): void {
   if (signin) {
     void params(api).then((p) => {
       if (p.ok && p.value.setup_required === true) location.replace("/admin/setup");
-      // Below the form, so nothing above it moves when the hint arrives.
-      const { demo_login: login, demo_password: password } = p.ok ? p.value : {};
-      if (login && password) form.after(h("p", { class: "hint demo-hint" }, t("admin.auth.demo_hint", { login, password })));
+      // A demo site publishes its sign-in: a quiet notice above the fields, the two values as code, and a button that fills them in.
+      const { demo_login: demoLogin, demo_password: demoPassword } = p.ok ? p.value : {};
+      if (!demoLogin || !demoPassword) return;
+      const parts = t("admin.auth.demo_hint", { login: "\u0001", password: "\u0002" }).split(/([\u0001\u0002])/);
+      const text = parts.map((x) => (x === "\u0001" ? h("code", {}, demoLogin) : x === "\u0002" ? h("code", {}, demoPassword) : x));
+      const fill = h("button", { class: "btn", type: "button", onclick: () => {
+        for (const [f, v] of [[login, demoLogin], [password, demoPassword]] as const) {
+          f.input.value = v;
+          f.input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        submit.focus();
+      } }, t("admin.auth.demo_fill"));
+      form.prepend(h("div", { class: "auth-notice", role: "note" }, h("p", { class: "grow" }, ...text), fill));
     });
   }
 }

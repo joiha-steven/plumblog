@@ -1320,7 +1320,7 @@ const STATES = [
   ],
   ["trashed", "/admin/posts/5", EDITOR, async (page) => void (await page.waitForSelector(".banner [data-act=restore]"))],
   ["signin", "/admin/signin"],
-  ["signin-demo", "/admin/signin?demo=1", ".demo-hint"],
+  ["signin-demo", "/admin/signin?demo=1", ".auth-notice"],
   ["signin-wrong", "/admin/signin?auth=wrong", null, submitWith(SIGN)],
   ["signin-locked", "/admin/signin?auth=locked", null, submitWith(SIGN)],
   [
