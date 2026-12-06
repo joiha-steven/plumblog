@@ -917,17 +917,22 @@ pub async fn discard(ctx: &Ctx, input: &Input) -> Result<Reply> {
     ))
 }
 
-/// `GET /api/v1/media/clean/status`. Cost: one settings read and one D1 query, which reads
-/// `media`, `media_trash` and every table a commit scans (about one commit's rows read).
-pub async fn status(ctx: &Ctx) -> Result<Reply> {
+/// `GET /api/v1/media/clean/status`. Cost: one settings read and one D1 query over `media` and
+/// `media_trash`; with `cost=true` it also reads every table a commit scans (about one commit's
+/// rows read), so a settings screen asks without it.
+pub async fn status(ctx: &Ctx, input: &Input) -> Result<Reply> {
     require_on(ctx).await?;
-    let s = ctx.store.media_clean_status().await?;
+    let cost = input.bool("cost").unwrap_or(false);
+    let s = ctx.store.media_clean_status(cost).await?;
     Ok(Reply::json(
         200,
         object(&[
             ("left", Out::Int(s.left)),
             ("objects_left", Out::Int(s.objects_left)),
-            ("rows_per_batch", Out::Int(s.rows_per_batch)),
+            (
+                "rows_per_batch",
+                s.rows_per_batch.map_or(Out::Null, Out::Int),
+            ),
             ("trash_queued", Out::Int(s.trash_queued)),
         ]),
     ))

@@ -630,7 +630,7 @@ const MEDIA_CLEAN_COMMIT_NOTE: &str = "Commits one or more staged items in one t
 
 const MEDIA_CLEAN_DISCARD_NOTE: &str = "Deletes staged copies no item uses: every key must start with `media-clean/` (else 400, nothing deleted); a key an item uses, or whose stem an item uses, is kept and listed in `in_use`, a copy younger than five minutes in `young` (send it again later); at most 30 keys. Send only the keys of your own run, after its commit answered: never those of a commit still running";
 
-const MEDIA_CLEAN_STATUS_NOTE: &str = "What is left to clean, for an estimate and to resume: `left` items whose file is not yet a cleaned copy, `objects_left` their files (originals plus variants), `rows_per_batch` the D1 rows one commit reads (every row of posts, revisions, search text, comments, users, series and extension options; a few more per item), `trash_queued` old keys waiting for the trash route. Each count reads its whole table, so this call reads about as many rows as one commit: call it once per run";
+const MEDIA_CLEAN_STATUS_NOTE: &str = "What is left to clean, for an estimate and to resume: `left` items whose file is not yet a cleaned copy, `objects_left` their files (originals plus variants), `trash_queued` old keys waiting for the trash route. Cheap by default (one pass over the media table and the trash queue), `rows_per_batch` null. With `cost=true` it also gives `rows_per_batch`, the D1 rows one commit reads (every row of posts, revisions, search text, comments, users, series and extension options; a few more per item); each of those counts reads its whole table, so that call reads about as many rows as one commit: ask once per run";
 const MEDIA_CLEAN_TRASH_NOTE: &str = "Deletes old objects commits queued, a few items per call; `more` says whether to call again. Keys queued less than 2 minutes ago are kept and listed in `young`: call again after that. It first checks every file those items use now exists: one missing deletes nothing (409 `media.clean_missing`). A key any item still uses is never deleted";
 
 const WRITE: Access = Access::Require(Permission::WritePost);
@@ -1218,7 +1218,7 @@ pub const ROUTES: &[Route] = &[
             Method::Get,
             "/api/v1/media/clean/status",
             SETTINGS,
-            &[],
+            &[query("cost", Type::Bool)],
             200,
             "media_clean_status",
         )

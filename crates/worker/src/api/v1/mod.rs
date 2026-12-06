@@ -428,7 +428,7 @@ pub async fn dispatch(
         RouteId::MediaCleanCommit => media_clean::commit(ctx, p, &input).await,
         RouteId::MediaCleanDiscard => media_clean::discard(ctx, &input).await,
         RouteId::MediaCleanTrash => media_clean::trash(ctx).await,
-        RouteId::MediaCleanStatus => media_clean::status(ctx).await,
+        RouteId::MediaCleanStatus => media_clean::status(ctx, &input).await,
         RouteId::CommentList => export::comments(ctx, &input).await,
         RouteId::CommentQueue => comments::queue(ctx, &input).await,
         RouteId::CommentCounts => comments::counts(ctx).await,

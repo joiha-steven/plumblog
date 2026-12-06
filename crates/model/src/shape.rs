@@ -397,7 +397,7 @@ const MEDIA_CLEAN_TRASH: &[Prop] = &[
 const MEDIA_CLEAN_STATUS: &[Prop] = &[
     p("left", Ty::Int),
     p("objects_left", Ty::Int),
-    p("rows_per_batch", Ty::Int),
+    nullable("rows_per_batch", Ty::Int),
     p("trash_queued", Ty::Int),
 ];
 

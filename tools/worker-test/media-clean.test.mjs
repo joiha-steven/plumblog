@@ -914,7 +914,7 @@ test("trash keeps keys queued less than two minutes ago and lists them as young"
 });
 
 /** What the status route should answer, counted here row by row. */
-function expectedStatus() {
+function expectedStatus(cost = true) {
   const left = w.query("SELECT r2_key, variants_json FROM media").filter((r) => !r.r2_key.startsWith("media-clean/"));
   const count = (t) => w.query(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
   // The tables every commit scans in full (decision 2026-12-06-clean-existing-media.md, Cost of the rewrite).
@@ -922,7 +922,7 @@ function expectedStatus() {
   return {
     left: left.length,
     objects_left: left.reduce((n, r) => n + 1 + JSON.parse(r.variants_json).length, 0),
-    rows_per_batch: scanned.reduce((n, t) => n + count(t), 0),
+    rows_per_batch: cost ? scanned.reduce((n, t) => n + count(t), 0) : null,
     trash_queued: count("media_trash"),
   };
 }
@@ -930,13 +930,17 @@ function expectedStatus() {
 test("status counts items left, their files, the rows a commit reads and the queued trash", async () => {
   reset();
   const it = await oldItem();
-  const s0 = await call("GET", "/api/v1/media/clean/status");
+  const cheap = await call("GET", "/api/v1/media/clean/status");
+  assert.equal(cheap.status, 200, cheap.text);
+  assert.deepEqual(cheap.json, expectedStatus(false), "without cost=true the row counts are skipped");
+  assert.equal(cheap.json.rows_per_batch, null);
+  const s0 = await call("GET", "/api/v1/media/clean/status?cost=true");
   assert.equal(s0.status, 200, s0.text);
   assert.deepEqual(s0.json, expectedStatus());
   assert.ok(s0.json.left >= 1 && s0.json.rows_per_batch > 0, s0.text);
   const r = await commit(it.id, await stageAll(it.id));
   assert.equal(r.status, 200, r.text);
-  const s1 = await call("GET", "/api/v1/media/clean/status");
+  const s1 = await call("GET", "/api/v1/media/clean/status?cost=true");
   assert.deepEqual(s1.json, expectedStatus());
   assert.equal(s1.json.left, s0.json.left - 1, "the cleaned item is no longer left");
   assert.equal(s1.json.objects_left, s0.json.objects_left - 2, "its original and its one size");
