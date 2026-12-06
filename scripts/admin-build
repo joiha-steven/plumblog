@@ -59,7 +59,8 @@ cd "$(dirname "$0")/.."
 # `session.demo` hook for `demo.read_only`, main.ts sets it to a throttled toast, `limitText` answers the same sentence to
 # every screen that falls back on it, the new code in the generated ERROR_CODES list, and the sentence in core text), +3 for
 # CI. A local build reads about 8 bytes less than CI.
-SHELL_JS_BUDGET=23848
+# 23848 -> 23655 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 23652 with it, +3 for CI.
+SHELL_JS_BUDGET=23655
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -72,7 +73,8 @@ CHUNK_JS_BUDGET=$((110 * 1024))
 # 21338 -> 21445 by the Cloudflare plan block (#389): css 21442 against 21335 on main (+107: the table of what each plan changes, one rule each for
 # its cells, first and last column, caption and the chosen column, the hint link style and the no-wrap code), +3 for CI.
 # 21445 -> 21550 by the shared "?" help (#391): css 21547 against 21442 on #389 (+105: the label row, the help panel and its link, the toggle label, the button's touch area and icon size).
-CSS_BUDGET=21550
+# 21550 -> 21542 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 21539 with it, +3 for CI.
+CSS_BUDGET=21542
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so
 # it gets its own line well under the chunk budget (it loads before anything else when signed out).
 AUTH_JS_BUDGET=$((12 * 1024))
@@ -186,7 +188,10 @@ for d in "$out"/i18n/*/; do
   printf '/admin/i18n/%s/*\n  Cache-Control: public, max-age=31536000, immutable\n' "$(basename "$d")" >> "$out/_headers"
 done
 
-gz() { gzip -9 -c "$1" | wc -c | tr -d ' '; }
+# Gzip size as Python's zlib makes it (level 9, no name or time): the same bytes on every machine
+# with stock zlib (#400). `gzip -9` is not: GNU gzip (CI) and macOS gzip differ, so caps set from
+# CI failed on a Mac. Node's zlib is Chromium's fork and differs from both, so it is not used.
+gz() { python3 -c 'import gzip, sys; print(len(gzip.compress(open(sys.argv[1], "rb").read(), 9, mtime=0)))' "$1"; }
 over=""
 check_size() { # file budget label
   local size; size=$(gz "$1")
@@ -275,7 +280,8 @@ echo "admin-build: auth ($(echo $auth_files | wc -w | tr -d ' ') files) gzip = $
 # The editor frame (web/admin/src/editor/frame.ts) paints the post before the editor chunk: it must
 # fit the first round trip (one TCP window less headers) and import nothing outside the shell, or a
 # second round trip comes back (docs/decisions/2026-11-30-editor-frame.md).
-FRAME_JS_BUDGET=4130
+# 4130 -> 3795 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 3792 with it, +3 for CI.
+FRAME_JS_BUDGET=3795
 frame_file=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n"));
   const f = Object.keys(m).filter((k) => /web\/admin\/src\/editor\/frame\.ts$/.test(m[k].entryPoint ?? ""));
@@ -316,7 +322,8 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182988 -> 183099 by the Safari time zone fix (zone-clock.ts cannot throw, settings.ts catches a failed General load):
 # a local build reads 183360 against 183249 on main (+111). This machine's baseline is already over the budget, so the
 # delta is added to the CI-set value (which already has its +3); CI to confirm. Shell: -1, unchanged.
-EDITOR_LOAD_BUDGET=183099
+# 183099 -> 182888 by the gzip measure change (#400): Python zlib instead of `gzip -9`; measured 182885 with it, +3 for CI.
+EDITOR_LOAD_BUDGET=182888
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));
