@@ -135,7 +135,7 @@ img { max-width: 100%; height: auto; }
    moves nothing (the search panel's recipe). Rows are flat items in the shared state system:
    hover tints, pressed sinks, where you are is a raised key outlined on all four edges. */
 .menu > summary { list-style: none; }
-.menu > summary::-webkit-details-marker { display: none; }
+.menu > summary::-webkit-details-marker, .menu-sub > summary::-webkit-details-marker { display: none; }
 .menu .i-close, .menu[open] .i-menu { display: none; }
 .menu:not([open]) .menu-panel { display: none; } /* Chrome keeps boxes for closed details content; nothing takes room or focus while closed */
 .menu[open] .i-close { display: block; }
@@ -145,17 +145,13 @@ img { max-width: 100%; height: auto; }
 @keyframes appear { from { opacity: 0; } }
 .menu-panel { position: absolute; z-index: 10; top: calc(100% + var(--s-2)); right: var(--gutter); width: min(17rem, calc(100% - 2 * var(--gutter))); padding: 6px; border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-bg); box-shadow: var(--pop); font-size: var(--t-sm); animation: rise 180ms ease-out, appear 100ms linear; }
 .menu-panel > * + * { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--c-rule); }
-.menu-panel nav { gap: 2px; }
-.menu-panel nav { display: grid; }
-.menu-panel a, .menu-panel .langs > span, .menu-sub > summary { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-item); color: var(--c-text); font-weight: 500; text-decoration: none; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; }
+.menu-panel nav { display: grid; gap: 2px; }
+.menu-panel a, .menu-panel .langs > span, .menu-sub > summary { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); padding: 0 var(--s-3); border-radius: var(--r-item); color: var(--c-text); font-weight: 500; text-decoration: none; transition: background-color var(--dur-state) ease-out, box-shadow var(--dur-state) ease-out, transform var(--dur-state) ease-out; overflow-wrap: anywhere; }
 .menu-panel a:hover, .menu-sub > summary:hover { color: var(--c-text); background: var(--tint-hover); }
 .menu-panel a:active, .menu-sub > summary:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }
 .menu-panel [aria-current] { color: var(--c-text); background: var(--key); box-shadow: var(--selected); }
-/* Owner-named tags: a long unbroken name wraps inside the panel instead of pushing it wider */
-.site-nav a { overflow-wrap: anywhere; }
 /* Languages: a submenu row that shows the current language and opens in place. */
 .menu-sub > summary { list-style: none; cursor: pointer; }
-.menu-sub > summary::-webkit-details-marker { display: none; }
 .menu-now { margin-left: auto; color: var(--c-text-2); }
 .menu-sub > summary::after { content: ""; flex: none; width: .45em; height: .45em; margin: 0 .15em 0 0; border: solid var(--c-text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--dur-state) ease-out; }
 .menu-sub[open] > summary::after { transform: rotate(45deg); }
