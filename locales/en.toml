@@ -2479,6 +2479,8 @@ media_anonymity_off = "Cleaning an image was refused: anonymity mode is off"
 media_clean_conflict = "Cleaning an image was refused: another clean finished first or the image changed"
 media_clean_missing = "Deleting an image's old files was stopped: a file the image uses now is missing, so nothing was deleted"
 media_clean_too_many = "Cleaning images was refused: one request named too many files, so nothing was changed"
+media_type_refused = "Cleaning a file was refused: a PDF, Office file or video cannot be cleaned"
+media_anonymity_files = "An upload was refused: anonymity mode is on, and this file type can carry a name or location that cannot be removed"
 demo_read_only = "A change was refused: this is a demo site, nothing is saved"
 
 [admin.langs]
