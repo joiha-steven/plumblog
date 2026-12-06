@@ -168,6 +168,9 @@ pub struct Settings {
     /// The inputs hash each uploaded PNG icon was drawn from, in `ICON_PNG_SIZES` order; a size
     /// is served and linked only while its hash is the current one (`docs::icon_inputs_hash`).
     pub icon_png: [Option<String>; 3],
+    /// The main menu's tag ids in the owner's order (`api::SITE_MENU_TAGS_SETTING`); empty for
+    /// no menu or a bad value.
+    pub menu_tags: Vec<plumblog_model::TagId>,
 }
 
 impl Settings {
@@ -319,6 +322,12 @@ pub trait ReaderSource {
     /// Newest `limit` published posts and pages, for the sitemap.
     async fn sitemap_posts(&self, limit: usize) -> Result<Vec<SitemapPost>>;
     async fn tag(&self, slug: &str) -> Result<Option<Tag>>;
+    /// The tags among `ids` whose page in `lang` exists (a deleted or empty tag is left out),
+    /// in the order of `ids`: the main menu. `reps`: a site in one language. 1 query; asked
+    /// only while the menu is set. The default has none, for sources without a store.
+    async fn menu_tags(&self, _lang: &str, _ids: &[TagId], _reps: bool) -> Result<Vec<Tag>> {
+        Ok(Vec::new())
+    }
     async fn series(&self, slug: &str) -> Result<Option<SeriesInfo>>;
     /// The author with page slug `slug`. 1 query.
     async fn author(&self, slug: &str) -> Result<Option<AuthorInfo>>;

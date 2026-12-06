@@ -110,6 +110,18 @@ pub trait TaxonomyStore {
         after: Option<&TagCursor>,
         limit: u32,
     ) -> Result<(Vec<Tag>, Option<TagCursor>)>;
+    /// [`TaxonomyStore::tags_page`] with each tag's post count (see [`TaxonomyStore::tag_posts`]
+    /// for what it counts). Still 1 query.
+    async fn tags_page_counted(
+        &self,
+        after: Option<&TagCursor>,
+        limit: u32,
+    ) -> Result<(Vec<(Tag, i64)>, Option<TagCursor>)>;
+    /// Tags most used first, then `(sort_key, id)`, from row `offset` (an offset cursor: the
+    /// order moves with the counters), at most `limit` (capped at [`crate::MAX_PAGE`]); the
+    /// flag tells whether more follow. 1 query reading every tag and its counter rows
+    /// (tags x languages), never posts.
+    async fn tags_by_posts(&self, offset: u32, limit: u32) -> Result<(Vec<(Tag, i64)>, bool)>;
     /// Sets a tag's stored `sort_key` as given, as a Worker older than migration 0015 leaves
     /// it (`""`). Only for tests; never call it from a request.
     /// Exists only in test builds (feature `test-seed`); a store that does not override it refuses.
@@ -158,6 +170,16 @@ pub trait TaxonomyStore {
     async fn get_series(&self, id: SeriesId) -> Result<Series>;
     /// As [`TaxonomyStore::tags_page`], for series.
     async fn series_page(&self, after: Option<&str>, limit: u32) -> Result<(Vec<Series>, bool)>;
+    /// [`TaxonomyStore::series_page`] with each series' post count: the published listed
+    /// posts (kind `post`) summed over languages, as readers see them (the counter table of
+    /// migration 0016; no row is 0). Still 1 query.
+    async fn series_page_counted(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<(Vec<(Series, i64)>, bool)>;
+    /// As [`TaxonomyStore::tags_by_posts`] for series; ties by slug.
+    async fn series_by_posts(&self, offset: u32, limit: u32) -> Result<(Vec<(Series, i64)>, bool)>;
     /// `NotFound`. Its posts get `series_id` and `series_position` = `None` and their
     /// `version` + 1 (an editor holding the old version must reload); bumps the content
     /// version if any of them is published.

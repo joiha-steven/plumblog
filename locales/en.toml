@@ -82,18 +82,16 @@ settings = "Settings"
 account = "Account and options"
 # Under the account icon in the phone bar.
 me = "Account"
-# The sidebar's most used tags and its link to every tag.
+# The Tags screen: a top-level sidebar item.
 tags = "Tags"
-all_tags = "All tags"
-tags_failed = "Tags could not load."
 # A count that reached its cap: "1,000+" (the number is already formatted).
 at_least = "{n}+"
 # The trash as a place (sidebar item, list filter); a post's status is admin.status.trashed.
 trash = "Trash"
 # A tag as the sidebar and the filter chip name it.
 tag_name = "#{name}"
-# The sidebar line (beside "All tags") and the Posts menu entry that open the series screen.
-manage_series = "Series"
+# The Series screen: a top-level sidebar item.
+series = "Series"
 # The link to the public site (sidebar foot, account menu); the second is its accessible name and tooltip.
 view_blog = "View blog"
 view_blog_new_tab = "View blog (opens in a new tab)"
@@ -123,8 +121,6 @@ en = "English"
 vi = "Tiếng Việt"
 
 [admin.posts]
-# The menu beside "New post" (where the sidebar is narrow): tags and series.
-more = "Tags and series"
 new = "New post"
 untitled = "Untitled"
 empty = "No posts yet"
@@ -154,6 +150,7 @@ restore_named = "Restore {title}"
 device_kept = "Kept on this device, {when}"
 empty_tag = "No posts with this tag"
 tag_clear = "Show posts with any tag"
+series_clear = "Show posts from any series"
 search = "Search posts"
 
 [admin.onboarding]
@@ -1494,6 +1491,20 @@ customize = "Customize the active theme"
 theme_unloaded = "Did not load"
 active = "Active"
 by = "by {author}"
+# The main menu: the tags the reader theme shows at the top of every page (Settings > Appearance).
+menu_title = "Main menu"
+menu_hint = "The tags your theme shows at the top of every page, in this order. Pick up to {n}."
+menu_list = "Tags in the main menu"
+menu_empty = "No tags in the menu yet. Add one below."
+menu_add = "Add a tag to the menu"
+menu_add_ph = "Type to find a tag"
+menu_full = "The menu is full ({n} tags). Remove one to add another."
+menu_remove = "Remove {name} from the menu"
+menu_up = "Move {name} up"
+menu_down = "Move {name} down"
+menu_moved = "{name} moved to position {pos} of {total}."
+menu_gone = { one = "{count} tag that no longer exists was removed from this list. Save to leave it out of the menu.", other = "{count} tags that no longer exist were removed from this list. Save to leave them out of the menu." }
+menu_save = "Save menu"
 
 [admin.status]
 draft = "Draft"
@@ -2179,6 +2190,13 @@ name_invalid = "The name cannot be empty."
 rename_title = "Rename {name}"
 renamed = "Renamed."
 renamed_moved = "Renamed. {from} now redirects to {to}."
+# Sort control above the Tags and Series lists.
+sort = "Sort by"
+sort_name = "Name"
+sort_posts = "Posts"
+# The main menu block on the Tags screen: the tags the theme shows as the blog's menu.
+# A count of posts, with its plural form (the row's count on the Tags and Series screens).
+posts_count = { one = "{count} published", other = "{count} published" }
 # A count of posts, already formatted.
 posts = "{n} posts"
 posts_unknown = "some posts (the count did not load)"
@@ -2516,3 +2534,8 @@ more_names = "Other languages: {names}"
 restore_taken = "Not restored: another post uses this post's link now. Change the other post's link, then try again."
 restore_open = "Open it"
 restore_reserved = "Not restored: the blog keeps this post's link for itself now, so it cannot come back with it."
+
+[admin.tags]
+# The posts list's tag filter, a type-to-search field in the filter row.
+find = "Filter by tag"
+find_ph = "Filter by tag"

@@ -21,6 +21,7 @@ with the defaults. A malformed value falls back to its default.
 | `site_lang` | language code (`en`, `pt-br`) | `en` |
 | `site_languages` | array of language codes | `[site_lang]` |
 | `multilang` | `"by_lang"`: each language of `site_languages` has its own lists; `"off"`: the whole site is in `site_lang`: each group is listed once at `/<slug>` (its `site_lang` post, else its original, whatever its language) and `/<lang>/...` redirects (301) to the same path without the prefix; the list is kept for later | `"off"` (sites from before it: `"by_lang"` when they used two languages) |
+| `site_menu_tags` | array of up to 6 distinct tag ids (positive integers), in menu order; `[]` clears it; anything else is refused with `input.invalid`. The reader's main menu: each tag links to its page, shown in the page's language, and left out while it has no published post there (or is deleted) | `[]`: no menu |
 | `site_per_page` | integer 1-50 | 10 |
 | `site_timezone` | IANA zone name (`Asia/Ho_Chi_Minh`; an alias is stored canonical; `GET /api/v1/timezones` lists them): the day readers see and where archive years start, and the admin's scheduling clock. Feeds, sitemap, JSON-LD and API times stay UTC; no page names the zone | none: UTC |
 | `site_icon` | `/media/...` path of an uploaded image, or an https URL (no spaces, quotes, `..` or `%` in a site path, at most 2048 bytes; `PUT` refuses anything else with `input.invalid`; also a field in Settings > General): the site icon and installed-app icon | a generated mark: the title's first letter on the theme accent |

@@ -141,13 +141,13 @@ test("Load more appends; a refused stale cursor reloads from the first page", as
   assert.equal(box2.querySelector("[role=alert]"), null);
 });
 
-test("a tag row opens the posts list filtered by it; a series row is not a link", async () => {
+test("a tag row opens the posts list filtered by it; a series row does the same by series", async () => {
   const box = mount("tags", fakeApi({ "GET /api/v1/tags": ok({ tags: [TAGS[0]], next_cursor: null }) }));
   await settle();
   assert.equal(box.querySelector("a.row").getAttribute("href"), "/admin/?tag=1");
   const sbox = mount("series", fakeApi({ "GET /api/v1/series": ok({ series: [{ id: 4, slug: "s", title: "S", description: "" }], next_cursor: null }) }));
   await settle();
-  assert.equal(sbox.querySelector("a.row"), null);
+  assert.equal(sbox.querySelector("a.row").getAttribute("href"), "/admin/?series=4");
 });
 
 test("rename to an address another tag has: the message sits under the address, nothing changes", async () => {

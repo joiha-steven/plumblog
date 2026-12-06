@@ -11,6 +11,7 @@ import { num, t } from "../i18n";
 import { HREF } from "../router";
 import { type Item, picker } from "./pick";
 import { mountTagPicker } from "../tags/pick";
+import { seg } from "../seg";
 import { getOnce, taxaFirst } from "../early";
 import { closePop, empty, errorHint, failed, loadingRows, openPop, rowMenu, toast } from "../ui";
 
@@ -60,30 +61,47 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
   const base = `/api/v1/${k}`;
   const rows = h("div", { class: "rows" });
   const tail = h("div", { class: "more" });
+  /** Sort by name (the server's order) or by post count, most first. */
+  let sort: "name" | "posts" = "name";
+  /** Above the list: the sort keys; the list below is redrawn alone. */
+  const sortKeys = seg(t("admin.taxa.sort"), ["name", "posts"] as const, sort, (v) => (v === "name" ? t("admin.taxa.sort_name") : t("admin.taxa.sort_posts")), (v) => {
+    sort = v;
+    void load(false);
+  });
+  const bar = h("div", { class: "filters" }, sortKeys);
+  const top = h("div", { class: "taxa-top" }, bar);
+  const host = h("div");
+  box.replaceChildren(top, host);
   let items: Taxon[] = [];
   let cursor: string | null = null;
   let busy = false;
+  /** The newest list request: an answer that is not its answer (the sort changed, or Load more raced it) is dropped. */
+  let latest = 0;
 
   const page = async (after: string | null) => {
     type Page = Record<Kind, Raw[]> & { next_cursor: string | null };
     // The first page may already be on its way (started at boot, early.ts).
-    if (!after) return getOnce<Page>(api, taxaFirst(k));
-    return api.call<Page>("GET", `${base}?${new URLSearchParams({ limit: String(PAGE), cursor: after })}`);
+    if (!after && sort === "name") return getOnce<Page>(api, taxaFirst(k));
+    return api.call<Page>("GET", `${base}?${new URLSearchParams({ limit: String(PAGE), ...(after ? { cursor: after } : {}), ...(sort === "name" ? {} : { sort }) })}`);
   };
 
   const draw = (): void => {
     if (!items.length) {
-      box.replaceChildren(empty({ icon: "posts", title: per(k, "empty"), hint: per(k, "empty_hint"), full: true }));
+      top.hidden = true;
+      host.replaceChildren(empty({ icon: "posts", title: per(k, "empty"), hint: per(k, "empty_hint"), full: true }));
       return;
     }
+    top.hidden = false;
     rows.replaceChildren(...items.map(row));
-    box.replaceChildren(rows, tail);
+    host.replaceChildren(rows, tail);
   };
 
   const load = async (append: boolean): Promise<void> => {
-    if (!append) box.replaceChildren(loadingRows());
+    if (!append) host.replaceChildren(loadingRows());
     else tail.replaceChildren(h("span", { class: "hint", role: "status" }, t("admin.list.loading_more")));
+    const mine = ++latest;
     const r = await page(append ? cursor : null);
+    if (mine !== latest) return;
     // A cursor handed out before a deploy changed the order is refused for good: start over.
     if (!r.ok && append && r.error.code === "input.invalid" && r.error.field === "cursor") {
       console.warn(`admin ${k}: list cursor refused; reloading from the first page`);
@@ -91,7 +109,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     }
     if (!r.ok) {
       console.error(`admin ${k}: list failed: ${r.error.code} (${r.error.status})`);
-      if (!append) return void box.replaceChildren(failed(r.error, () => void load(false)));
+      if (!append) return void host.replaceChildren(failed(r.error, () => void load(false)));
       tail.replaceChildren(failed(r.error, () => void load(true)));
       return;
     }
@@ -103,7 +121,7 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     if (append) rows.children[first]?.querySelector<HTMLElement>("a, button")?.focus();
   };
 
-  /** Name and address; a tag's row opens the posts list filtered by it. */
+  /** Name and address; a row opens the posts list filtered by it. */
   function row(x: Taxon): HTMLElement {
     const label = t("admin.taxa.actions", { name: shown(k, x) });
     const more = rowMenu(label, [
@@ -113,10 +131,10 @@ export function mountTaxonomy(box: HTMLElement, k: Kind, api: Api): void {
     ]);
     const main = [
       h("div", { class: "row-main" }, h("span", { class: "row-title" }, shown(k, x)), h("span", { class: "row-ex tx-path" }, pathOf(k, x.slug))),
-      // The count column: filled only when the list carries counts (#207), so nothing here reads per row today.
-      h("div", { class: "row-meta" }, h("span", { class: "row-date" }, x.posts === undefined ? "" : t("admin.taxa.posts", { n: num(x.posts) }))),
+      // Published posts (the counters of #207); the row itself opens the list in every status.
+      h("div", { class: "row-meta" }, h("span", { class: "row-date" }, x.posts === undefined ? "" : t("admin.taxa.posts_count", { count: x.posts }))),
     ];
-    const link = k === "tags" ? h("a", { class: "row", href: `${HREF.posts}?tag=${x.id}` }, ...main) : h("div", { class: "row still" }, ...main);
+    const link = h("a", { class: "row duo tx", href: `${HREF.posts}?${k === "tags" ? "tag" : "series"}=${x.id}` }, ...main);
     return h("div", { class: "row-act", "data-id": String(x.id) }, link, more);
   }
 

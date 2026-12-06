@@ -554,6 +554,38 @@ impl ReaderStore for D1Store {
         )
         .await
     }
+    // 1 query (none for no ids): one counter row per id by primary key.
+    async fn reader_menu_tags(
+        &self,
+        lang: &str,
+        ids: &[TagId],
+        reps: bool,
+    ) -> Result<Vec<(TagId, ReaderTag)>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut params = vec![text(lang)];
+        params.extend(ids.iter().map(|id| bound(id.0)));
+        let s = self.stmt(
+            "reader_menu_tags",
+            &sql::menu_tags(ids.len(), reps),
+            &params,
+        )?;
+        self.rows(s)
+            .await?
+            .iter_mut()
+            .map(|r| {
+                Ok((
+                    TagId(r.int()?),
+                    ReaderTag {
+                        slug: r.text()?,
+                        name: r.text()?,
+                    },
+                ))
+            })
+            .collect()
+    }
+
     // 1 query: the language's counter rows on listing_counts_tag, at most n, tags by primary key.
     async fn reader_tag_counts(&self, lang: &str, n: u32) -> Result<Vec<ReaderTaxonCount>> {
         let s = self.stmt(

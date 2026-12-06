@@ -149,12 +149,66 @@ async fn series(ctx: &Ctx, id: i64) -> Result<Series> {
     ctx.store.get_series(SeriesId(id)).await
 }
 
+/// `sort` of a list: by name (the default; cursors as before) or by `posts` (offset cursor).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    Name,
+    Posts,
+}
+
+fn sort_arg(input: &Input) -> Result<Sort> {
+    match input.str("sort") {
+        None | Some("name") => Ok(Sort::Name),
+        Some("posts") => Ok(Sort::Posts),
+        Some(_) => Err(invalid("sort", "name or posts")),
+    }
+}
+
+/// The cursor of a `sort=posts` page: `o:<n>`, the rows already returned, base64url like every
+/// cursor. Counters move between pages, so an offset is all a page can promise.
+fn offset_cursor(c: Option<&str>) -> Result<u32> {
+    let Some(c) = c else { return Ok(0) };
+    let n = c.strip_prefix("o:").ok_or_else(bad_cursor)?;
+    let canonical =
+        !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && (n == "0" || !n.starts_with('0'));
+    n.parse::<u32>()
+        .ok()
+        .filter(|_| canonical)
+        .ok_or_else(bad_cursor)
+}
+
+fn next_offset(offset: u32, rows: usize, more: bool) -> Option<String> {
+    let taken = u32::try_from(rows).unwrap_or(u32::MAX);
+    more.then(|| format!("o:{}", offset.saturating_add(taken)))
+}
+
+/// A list row: the item's fields plus `posts`, the published listed posts using it summed over
+/// languages (what readers see; drafts, scheduled and trashed posts are not counted).
+fn with_posts(item: &str, posts: i64) -> String {
+    let body = item.strip_suffix('}').unwrap_or(item);
+    format!("{body},\"posts\":{posts}}}")
+}
+
+/// `GET /api/v1/tags?sort=name|posts`: each row carries `posts`. One query per page.
 pub async fn tag_list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let (limit, after) = page_args(input)?;
-    let after = after.as_deref().map(tag_cursor).transpose()?;
-    let (rows, next) = ctx.store.tags_page(after.as_ref(), limit).await?;
-    let items: Vec<String> = rows.iter().map(tag_json).collect();
-    let next = next.as_ref().map(encode_tag_cursor);
+    let (rows, next) = match sort_arg(input)? {
+        Sort::Name => {
+            let after = after.as_deref().map(tag_cursor).transpose()?;
+            let (rows, next) = ctx.store.tags_page_counted(after.as_ref(), limit).await?;
+            (rows, next.as_ref().map(encode_tag_cursor))
+        }
+        Sort::Posts => {
+            let offset = offset_cursor(after.as_deref())?;
+            let (rows, more) = ctx.store.tags_by_posts(offset, limit).await?;
+            let next = next_offset(offset, rows.len(), more);
+            (rows, next)
+        }
+    };
+    let items: Vec<String> = rows
+        .iter()
+        .map(|(t, n)| with_posts(&tag_json(t), *n))
+        .collect();
     Ok(Reply::json(200, list_json("tags", &items, next.as_deref())))
 }
 
@@ -272,13 +326,35 @@ pub async fn tag_delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     Ok(Reply::empty())
 }
 
+/// `GET /api/v1/series?sort=name|posts`: each row carries `posts`; the default order is by
+/// slug, as before. One query per page.
 pub async fn series_list(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let (limit, after) = page_args(input)?;
-    let after = after.map(slug_cursor).transpose()?;
-    let (rows, more) = ctx.store.series_page(after.as_deref(), limit).await?;
-    let items: Vec<String> = rows.iter().map(series_json).collect();
-    let last = rows.last().filter(|_| more).map(|s| s.slug.as_str());
-    Ok(Reply::json(200, list_json("series", &items, last)))
+    let (rows, next) = match sort_arg(input)? {
+        Sort::Name => {
+            let after = after.map(slug_cursor).transpose()?;
+            let (rows, more) = ctx
+                .store
+                .series_page_counted(after.as_deref(), limit)
+                .await?;
+            let last = rows.last().filter(|_| more).map(|(s, _)| s.slug.clone());
+            (rows, last)
+        }
+        Sort::Posts => {
+            let offset = offset_cursor(after.as_deref())?;
+            let (rows, more) = ctx.store.series_by_posts(offset, limit).await?;
+            let next = next_offset(offset, rows.len(), more);
+            (rows, next)
+        }
+    };
+    let items: Vec<String> = rows
+        .iter()
+        .map(|(s, n)| with_posts(&series_json(s), *n))
+        .collect();
+    Ok(Reply::json(
+        200,
+        list_json("series", &items, next.as_deref()),
+    ))
 }
 
 pub async fn series_get(ctx: &Ctx, input: &Input) -> Result<Reply> {

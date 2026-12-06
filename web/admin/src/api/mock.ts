@@ -32,6 +32,7 @@
  * `?plan=free|paid|unknown|override` sets the Cloudflare plan the account was detected on (and the site's choice): `free`
  * (detected free, Paid cannot be chosen), `paid`, `unknown` (nothing detected, the default), `override` (detected paid, the
  * owner chose free); a save of `paid` on a free account fails with 400 `input.invalid` as the Worker answers;
+ * `?menu=empty|gone|full|long|fail` shapes the main menu (`site_menu_tags`, Appearance): none, an id with no tag, six tags, six with long names, a save that fails (500);
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
  * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`;
@@ -304,6 +305,11 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
   if (mode === "error") return fail("internal", 500);
   if (mode === "offline") return fail("network", 0);
   settings ??= mode === "empty" ? {} : structuredClone(settingsFixture);
+  // The main menu (Appearance): `?menu=empty` none, `gone` one id with no tag, `full` six, `long` six with very long names (with `?tags=many`), else three (a new page load resets it).
+  if (settings["site_menu_tags"] === undefined && mode !== "empty") {
+    const menu = params.get("menu");
+    settings["site_menu_tags"] = menu === "empty" ? [] : menu === "gone" ? [1, 9999, 4] : menu === "full" ? [1, 2, 3, 4, 5, 6] : menu === "long" ? [100, 107, 114, 1, 4, 6] : [1, 4, 6];
+  }
   if (params.get("settings") === "off" && settings["multilang"] === "by_lang") settings["multilang"] = "off";
   // `?blog=many`: eight blog languages, to see the add buttons and the panel with a long list.
   if (params.get("blog") === "many") settings["site_languages"] = ["vi", "en", "fr", "de", "ja", "pt-br", "zh-hant", "es"];
@@ -358,6 +364,12 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     if (flag === "off_over_d1" && key === "multilang" && body["value"] === "off") return fail("settings.languages_over_d1", 429, { estimated_rows: 14000, limit_rows: 100000, left_rows: 4000, resets_at: (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000 });
     if (flag === "off_over_d1_never" && key === "multilang" && body["value"] === "off") return fail("settings.languages_over_d1", 429, { estimated_rows: 120000, limit_rows: 100000, left_rows: 100000 });
     if (flag === "over_save" && key === "multilang") return fail("settings.languages_over_save", 429, { estimated_reads: 2400000, limit_reads: 2000000, estimated_rows: 30000, limit_rows: 40000 });
+    // The Worker's rule: distinct positive tag ids, at most six.
+    if (key === "site_menu_tags") {
+      const v = body["value"];
+      if (!Array.isArray(v) || v.length > 6 || new Set(v).size !== v.length || !v.every((x) => typeof x === "number" && Number.isInteger(x) && x > 0)) return fail("input.invalid", 400, { field: "value" });
+      if (params.get("menu") === "fail") return fail("internal", 500);
+    }
     settings[key] = body["value"];
     if (key === "anonymity" && body["value"] === true) sweep(params);
   } else if (method === "DELETE") {
@@ -623,7 +635,7 @@ export function mockApi(params: URLSearchParams): Api {
     if (url.pathname === "/api/v1/tags/top") {
       if (tagMode === "error") return fail("internal", 500);
       const used = tags
-        .map((tg) => ({ ...tg, posts: store.filter((p) => p.kind === "post" && p.status !== "trashed" && p.tags.includes(tg.id)).length, capped: false }))
+        .map((tg) => ({ ...tg, posts: store.filter((p) => p.kind === "post" && p.status === "published" && p.tags.includes(tg.id)).length, capped: false }))
         .filter((u) => u.posts > 0)
         .sort((a, b) => b.posts - a.posts || a.name.localeCompare(b.name) || a.id - b.id)
         .slice(0, 8);
@@ -650,7 +662,10 @@ export function mockApi(params: URLSearchParams): Api {
     // close enough for a mock. The cursor here is just an offset.
     const from = Number(atob(url.searchParams.get("cursor") ?? "MA"));
     const limit = Number(url.searchParams.get("limit") ?? 20);
-    const sorted = [...tags].sort((a, b) => a.name.localeCompare(b.name, "vi", { numeric: true }) || a.id - b.id);
+    const counted = tags.map((tg) => ({ ...tg, posts: store.filter((p) => p.kind === "post" && p.status !== "trashed" && p.tags.includes(tg.id)).length }));
+    // `?sort=posts`: most used first, then by name (the screens' sort keys; the real API gains it with them).
+    const byName = (a: Tag, b: Tag) => a.name.localeCompare(b.name, "vi", { numeric: true }) || a.id - b.id;
+    const sorted = url.searchParams.get("sort") === "posts" ? counted.sort((a, b) => b.posts - a.posts || byName(a, b)) : counted.sort(byName);
     const page = sorted.slice(from, from + limit);
     return { ok: true, value: { tags: page, next_cursor: sorted.length > from + limit ? btoa(String(from + limit)) : null } as T };
   };
@@ -705,7 +720,7 @@ export function mockApi(params: URLSearchParams): Api {
         if (!Number.isInteger(offset) || offset < 0) return fail("input.invalid", 400, { field: "cursor" });
       }
       const limit = q.limit ?? PAGE;
-      const passes = (p: Post) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)) && (q.q === undefined || matches(q.q, p));
+      const passes = (p: Post) => (q.kind === undefined || p.kind === q.kind) && (q.status === undefined || p.status === q.status) && (q.lang === undefined || p.lang === q.lang) && (q.tag === undefined || p.tags.includes(q.tag)) && (q.series === undefined || p.series_id === q.series) && (q.q === undefined || matches(q.q, p));
       // As the server: one row per translation group, its version with the smallest id among those that pass and are not trashed, and one row for every trashed version.
       const row = (p: Post) => passes(p) && (p.status === "trashed" || !store.some((x) => x.translation_group === p.translation_group && x.id < p.id && x.status !== "trashed" && passes(x)));
       const all = mode === "empty" ? [] : store.filter(row);

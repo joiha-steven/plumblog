@@ -752,7 +752,7 @@ pub async fn reader_indexes_and_related<S: Store>(db: &S) -> Check {
         db.ensure_tag("t1", "\u{110}\u{E0} L\u{1EA1}t").await,
     )?;
     let t2 = ok("tag t2", db.ensure_tag("t2", "\u{103}n u\u{1ED1}ng").await)?;
-    ok("tag t3", db.ensure_tag("t3", "Unused").await)?;
+    let t3 = ok("tag t3", db.ensure_tag("t3", "Unused").await)?;
     let sr = ok(
         "series",
         db.create_series(crate::NewSeries {
@@ -809,7 +809,53 @@ pub async fn reader_indexes_and_related<S: Store>(db: &S) -> Check {
         Vec::<String>::new()
     )?;
 
-    index_counts(db, u).await
+    index_counts(db, u).await?;
+    menu_tags(db, [t1, t2, t3]).await
+}
+
+/// The main menu's tags over the posts of the case above: only tags whose page in the language
+/// exists, each with its id, a missing id absent.
+async fn menu_tags<S: Store>(db: &S, [t1, t2, t3]: [TagId; 3]) -> Check {
+    let names = |v: Vec<(TagId, crate::ReaderTag)>| {
+        let mut v: Vec<_> = v.into_iter().map(|(id, t)| (id.0, t.slug)).collect();
+        v.sort();
+        v
+    };
+    let want = |ids: &[(TagId, &str)]| {
+        let mut v: Vec<_> = ids.iter().map(|(id, s)| (id.0, (*s).to_owned())).collect();
+        v.sort();
+        v
+    };
+    let ids = [t3, TagId(9_999), t2, t1];
+    eq!(
+        "menu tags in vi: unused and missing tags absent",
+        names(ok(
+            "menu tags",
+            db.reader_menu_tags("vi", &ids, false).await
+        )?),
+        want(&[(t1, "t1"), (t2, "t2")])
+    )?;
+    eq!(
+        "menu tags in vi for a site in one language",
+        names(ok(
+            "menu tags",
+            db.reader_menu_tags("vi", &ids, true).await
+        )?),
+        want(&[(t1, "t1"), (t2, "t2")])
+    )?;
+    eq!(
+        "menu tags in a language with no post",
+        names(ok(
+            "menu tags",
+            db.reader_menu_tags("fr", &ids, false).await
+        )?),
+        Vec::<(i64, String)>::new()
+    )?;
+    eq!(
+        "menu tags of no ids",
+        ok("menu tags", db.reader_menu_tags("vi", &[], false).await)?.len(),
+        0
+    )
 }
 
 /// The per-language counts, years and presence over the posts of the case above.
