@@ -5,5 +5,5 @@
 .has-cards .demo-bar-in { max-width: calc(var(--list-max, 0px) + 2 * var(--gutter, 1rem)); }
 .demo-bar a { flex: none; color: inherit; display: inline-flex; justify-content: center; }
 .demo-bar-tag { font-weight: 600; }
-@media (pointer: coarse) { .demo-bar-in { gap: .25rem; padding-block: 0; } .demo-bar a { min-width: var(--tap, 44px); min-height: var(--tap, 44px); align-items: center; } }
+@media (pointer: coarse) { .demo-bar-in { gap: .625rem; padding: 0 var(--gutter, 1rem); } .demo-bar a { min-width: var(--tap, 44px); min-height: var(--tap, 44px); align-items: center; } }
 @media print { .demo-bar { display: none; } }
