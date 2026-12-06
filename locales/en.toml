@@ -627,6 +627,63 @@ show_post_head = "Post {id} \"{title}\", {from} to {to}: {views} views, {visitor
 show_day_row = "  {day}: {views} views, {visitors} visitors"
 show_depth = "Read through (of {measured} views measured): 25% {p25}, 50% {p50}, 75% {p75}, 100% {p100}."
 
+[cli.media]
+about = "Media tools"
+clean_about = "Strip metadata and device file names from images uploaded before anonymity mode was on: shows what it will cost, backs everything up, then cleans in batches. Safe to stop and run again"
+yes_help = "Go ahead after the estimate (without it, blog shows the estimate and stops)"
+login_help = "The owner the run's one-hour token belongs to (needed when the site has several owners)"
+login_value = "LOGIN"
+
+[cli.media_clean]
+nothing = "Nothing to clean: every image is already stripped."
+finish_earlier = "Finishing an earlier run: {old} and {spare} to delete."
+old_files = { one = "{n} old file", other = "{n} old files" }
+spare_copies = { one = "{n} spare copy", other = "{n} spare copies" }
+estimate_items = { one = "{n} image left to clean: {files}, {size}.", other = "{n} images left to clean: {files}, {size}." }
+files = { one = "{n} file", other = "{n} files" }
+estimate_batches = { one = "{n} batch, at most {max_items} images and {max_files} files.", other = "{n} batches, each at most {max_items} images and {max_files} files." }
+estimate_rows = "About {per_batch} database rows read per batch, {rows} for the batches."
+estimate_reads = "With the backup ({backup}), this estimate ({estimate}) and deleting the old files ({finish}): about {total} rows read in all."
+estimate_free = { one = "On the Free plan ({free} rows read a day), that fits in {n} day.", other = "On the Free plan ({free} rows read a day), that takes {n} days." }
+estimate_paid = "Paid plans include 25 billion rows read a month: there it costs time, not money."
+estimate_upload = { one = "Cleaned copies count against the upload cap of {cap} a day: this fits in {n} day.", other = "Cleaned copies count against the upload cap of {cap} a day: this needs {n} days." }
+estimate_days = "Each day the run stops at the limit; run it again the next day and it picks up where it stopped."
+estimate_backup = "Before anything changes, everything is backed up to {dir}/."
+backup_checked = { one = "Backup checked: the {n} file this run touches is in {path}.", other = "Backup checked: all {n} files this run touches are in {path}." }
+batch_done = "Batch {b} of {total} done. Left: {left}."
+already_clean = "Image {id} is already clean; skipped."
+gone = "Image {id} was deleted during the run; skipped."
+conflict = "Image {id} skipped: another clean got there first, or the image changed. A re-run picks it up."
+rate_wait = "The site asked blog to slow down; waiting {secs} s."
+trash_wait = "Waiting {secs} s for the old files to turn 2 minutes old. Ctrl-C is safe: run this again to finish."
+trash_failed = { one = "{n} old file could not be deleted; a re-run tries again.", other = "{n} old files could not be deleted; a re-run tries again." }
+trash_left = "Some old files are still too new to delete; run this again in a few minutes."
+trash_done = { one = "Deleted {n} old file.", other = "Deleted {n} old files." }
+discard_list_failed = "Could not list spare copies in R2 ({error}); only this run's are removed."
+discard_rows_failed = "Could not read which copies are in use ({error}); no spare copy is removed this time."
+discard_done = "Spare copies: {deleted} deleted, {young} kept for now."
+discard_young = "Copies less than 5 minutes old are kept; a later run removes them."
+done = "Done. Cleaned: {cleaned}. Already clean: {already}. Skipped: {skipped}."
+done_retry = "Run blog media clean again to retry the skipped images."
+mismatch_missing = "{key} is not in the backup"
+mismatch_size = "{key} is {backup} in the backup but {database} in the database"
+limit_upload = "today's upload cap"
+limit_d1 = "D1's daily row limit"
+limit_write = "the site's daily write limit"
+midnight_utc = "midnight UTC"
+
+[cli.number]
+# Thousands separator and decimal mark of numbers the CLI prints.
+group = ","
+decimal = "."
+
+[cli.size]
+bytes = { one = "{n} byte", other = "{n} bytes" }
+kb = "{n}\u00a0KB"
+mb = "{n}\u00a0MB"
+gb = "{n}\u00a0GB"
+tb = "{n}\u00a0TB"
+
 [cli.restore]
 about = "Replace the whole database with a .sql backup (from blog backup or blog deploy), even one older than 7 days, or with --media put the backup's media files back"
 file_help = "The .sql backup file"
@@ -841,6 +898,12 @@ token_not_found = "Nothing was changed. There is no API token {id}: see blog tok
 token_unconfirmed = "Nothing was changed. If that is what you want, run the same command again with --yes."
 token_not_shown = "Token {id} was created, but blog could not print it ({error}), so nobody has it. Revoke it with `blog token revoke {id} --yes`, then run blog token create again with the output going somewhere you can read."
 media_clean_revoke_failed = "Could not revoke this run's token {id} ({error}). It stops working by itself within the hour; to stop it now, run: {command}"
+media_clean_anonymity_off = "blog media clean works only while anonymity mode is on, and it is off. Nothing was changed. Turn it on in the admin (Settings), then run this again."
+media_clean_unconfirmed = "Nothing was changed. To go ahead, run blog media clean --yes."
+media_clean_row_invalid = "Media row {id}: {reason}. Nothing was changed. Fix that row or delete the item, then run blog media clean again."
+media_clean_backup_mismatch = "Stopped before changing anything: the backup in {path} does not match what this run would clean ({found} of {total} files match): {list}. Run blog media clean again to take a fresh backup."
+media_clean_stopped = "Stopped at {limit}. Cleaned: {done}; left: {left}. Run blog media clean again after the daily reset; it picks up where it stopped."
+media_clean_stopped_at = "Stopped at {limit}. Cleaned: {done}; left: {left}. It resets at {at}; run blog media clean again then and it picks up where it stopped."
 site_api = "The site did not give the answer blog needed: {detail}."
 restore_unconfirmed = "Nothing was changed. Restoring {path} replaces the whole database, as listed above, and cancels running queries. If that is what you want, run the same command again with --yes."
 restore_unreadable = "Cannot read {path}: {reason}. Nothing was changed."

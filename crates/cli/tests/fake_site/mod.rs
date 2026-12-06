@@ -22,6 +22,8 @@ use std::thread;
 pub struct SiteRequest {
     pub method: String,
     pub path: String,
+    /// The query string, without `?`.
+    pub query: String,
     /// The route the model's table matched, if any.
     pub route: Option<RouteId>,
     /// SHA-256 hex of the bearer token, if one was sent.
@@ -54,6 +56,9 @@ pub struct Item {
     pub clean: bool,
 }
 
+/// Runs after each answer with the request and its status (tests mirror a commit into D1).
+pub type OnAnswer = Box<dyn FnMut(&SiteRequest, u16) + Send>;
+
 #[derive(Default)]
 pub struct SiteState {
     pub requests: Vec<SiteRequest>,
@@ -67,6 +72,9 @@ pub struct SiteState {
     pub young: bool,
     /// Answers that broke the model's shapes or codes.
     pub violations: Vec<String>,
+    /// `rows_per_batch` of a `cost=true` status (default 1000).
+    pub rows_per_batch: Option<i64>,
+    pub on_answer: Option<OnAnswer>,
     stems: u64,
 }
 
@@ -96,6 +104,11 @@ impl FakeSite {
 
     pub fn state(&self) -> MutexGuard<'_, SiteState> {
         self.state.lock().unwrap()
+    }
+
+    /// The state itself, for a hook that runs on the fake's thread.
+    pub fn shared(&self) -> Arc<Mutex<SiteState>> {
+        Arc::clone(&self.state)
     }
 
     pub fn requests(&self) -> Vec<SiteRequest> {
@@ -202,8 +215,32 @@ fn answer(
     headers: &[(String, String)],
     body: &str,
 ) -> (u16, Value) {
+    let (status, v) = answer_inner(state, method, target, headers, body);
+    // Called without the lock, so the hook may use the state itself.
+    let (hook, req) = {
+        let mut st = state.lock().unwrap();
+        (st.on_answer.take(), st.requests.last().cloned())
+    };
+    if let (Some(mut hook), Some(req)) = (hook, req) {
+        hook(&req, status);
+        let mut st = state.lock().unwrap();
+        if st.on_answer.is_none() {
+            st.on_answer = Some(hook);
+        }
+    }
+    (status, v)
+}
+
+fn answer_inner(
+    state: &Mutex<SiteState>,
+    method: &str,
+    target: &str,
+    headers: &[(String, String)],
+    body: &str,
+) -> (u16, Value) {
     let mut st = state.lock().unwrap();
-    let path = target.split('?').next().unwrap_or(target).to_string();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let (path, query) = (path.to_string(), query.to_string());
     let token = headers
         .iter()
         .find(|(n, _)| n == "authorization")
@@ -214,6 +251,7 @@ fn answer(
     st.requests.push(SiteRequest {
         method: method.to_string(),
         path: path.clone(),
+        query: query.clone(),
         route: found.as_ref().map(|(r, _)| r.id),
         token_sha256: token.clone(),
         body: parsed.clone(),
@@ -242,7 +280,8 @@ fn answer(
         .iter()
         .find(|(n, _)| *n == "id")
         .and_then(|(_, v)| v.parse::<i64>().ok());
-    let (status, v) = normal(&mut st, route.id, id, &parsed);
+    let cost = query.split('&').any(|kv| kv == "cost=true");
+    let (status, v) = normal(&mut st, route.id, id, &parsed, cost);
     checked(&mut st, Some(route), status, v)
 }
 
@@ -274,14 +313,21 @@ fn injected(what: Inject) -> (u16, Value) {
     }
 }
 
-fn normal(st: &mut SiteState, route: RouteId, id: Option<i64>, parsed: &Value) -> (u16, Value) {
+fn normal(
+    st: &mut SiteState,
+    route: RouteId,
+    id: Option<i64>,
+    parsed: &Value,
+    cost: bool,
+) -> (u16, Value) {
     match route {
         RouteId::MediaCleanStatus => {
             let left: Vec<&Item> = st.items.iter().filter(|i| !i.clean).collect();
             let v = json!({
                 "left": left.len(),
                 "objects_left": left.iter().map(|i| 1 + i.variants).sum::<usize>(),
-                "rows_per_batch": 1000,
+                // As the Worker: counted only when asked.
+                "rows_per_batch": cost.then(|| st.rows_per_batch.unwrap_or(1000)),
                 "trash_queued": st.trash.len(),
             });
             (200, v)

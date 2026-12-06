@@ -17,7 +17,7 @@ use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 
 /// Prefix of every cleaned copy, and the bounds of its range on the `r2_key` index
 /// (`'0'` is the character after `'/'`).
-pub(crate) const CLEAN_PREFIX: &str = "media-clean/";
+pub(crate) const CLEAN_PREFIX: &str = plumblog_model::api::MEDIA_CLEAN_PREFIX;
 const CLEAN_END: &str = "media-clean0";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -403,7 +403,7 @@ pub(crate) const STEMS_IN_USE_SQL: &str = "SELECT DISTINCT s.value AS stem \
 /// second fence: a commit records only keys it moved the row off). The live keys are built once
 /// (one pass over `media`); an invalid `variants_json` fails the whole read, so nothing goes.
 /// `young` marks keys queued after `?2` (ms, as `at`), listed after all the others: the route
-/// keeps them for a later call (`TRASH_MIN_AGE_MS` in the route says why).
+/// keeps them for a later call (`plumblog_model::api::CLEAN_TRASH_MIN_AGE_MS` says why).
 pub(crate) const TRASH_SQL: &str = "WITH live(key) AS (SELECT r2_key FROM media \
      UNION SELECT json_extract(v.value, '$.key') FROM media m, json_each(m.variants_json) v) \
      SELECT t.key AS key, t.media_id AS media_id, m.r2_key AS r2_key, \
