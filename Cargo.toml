@@ -70,6 +70,11 @@ jiff-tzdb = "0.1.10"
 # webpki roots), so no async runtime and no system OpenSSL; far smaller than reqwest. TLS and
 # HTTP/1.1 are not code to own. Default features off: no gzip decoder.
 ureq = { version = "3.5.1", default-features = false, features = ["rustls"] }
+# `blog media clean` revokes its one-hour token on Ctrl-C: a signal (Unix) and console-control
+# (Windows) handler on its own thread. Doing both by hand means owning unsafe signal code on two
+# platforms; ctrlc is the small, widely used crate for exactly this. ~3.4: 3.5 adds objc2 and
+# dispatch2 on macOS for no gain here.
+ctrlc = "~3.4"
 # `blog setup` makes WEBHOOK_KEY, the site id and the setup code from the OS random source;
 # already in the lock through ring, so no new code.
 getrandom = "0.2.17"

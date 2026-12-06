@@ -56,7 +56,9 @@ cd "$(dirname "$0")/.."
 # 1 to 2 bytes each, their names re-hashed by the Settings change), +3 for CI.
 # 23691 -> 23706 by cleaning existing media: measured 23703 against 23688 on main (+15: two codes in the generated
 # ERROR_CODES list, which the syslog screen reads; their texts are in the syslog area), +3 for CI.
-SHELL_JS_BUDGET=23706
+# 23706 -> 23710 by the media_clean token scope: measured 23707 (+1: its scope label in the account
+# page's text), +3 for CI.
+SHELL_JS_BUDGET=23710
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -310,7 +312,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # ERROR_CODES above), +3 for CI.
 # 182900 -> 182995 after merging main into cleaning existing media: measured 182992 on the merged
 # tree (main's per-plan media limits plus this PR's two error codes), +3 for CI.
-EDITOR_LOAD_BUDGET=182995
+# 182995 -> 183012 by the media_clean token scope: measured 183009 (the shell's +1 and the re-hashed
+# chunks), +3 for CI.
+EDITOR_LOAD_BUDGET=183012
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

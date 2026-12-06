@@ -116,7 +116,8 @@ async fn signed_in(req: &Request, env: &Env, crypto: WebCrypto, id: &RequestId) 
     };
     match resolve_read_only(&ctx, req).await {
         Ok(Principal::Anonymous { .. }) => false,
-        Ok(_) => true,
+        // A media-clean token reaches nothing but its routes, this exemption included.
+        Ok(p) => p.user().is_ok(),
         Err(e) if e.code == ErrorCode::Unauthenticated => false,
         Err(e) => {
             worker::console_error!("[{rid}] search limit: resolving the caller: {e}");

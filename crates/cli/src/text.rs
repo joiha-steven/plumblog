@@ -140,6 +140,8 @@ codes! {
     TokenNotFound => "token.not_found",
     TokenUnconfirmed => "token.unconfirmed",
     TokenNotShown => "token.not_shown",
+    MediaCleanRevokeFailed => "media_clean.revoke_failed",
+    SiteApi => "site.api_failed",
     RestoreUnconfirmed => "restore.unconfirmed",
     RestoreUnreadable => "restore.unreadable",
     RestoreNotABackup => "restore.not_a_backup",
