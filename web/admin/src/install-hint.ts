@@ -43,7 +43,7 @@ export const shouldShow = (e: Env): boolean => e.standalone === false && !e.disp
 
 /** iOS's Share icon: a box with an arrow leaving it. */
 function shareGlyph(): SVGSVGElement {
-  const svg = icon("close", "hint-glyph");
+  const svg = icon("close", "install-glyph");
   svg.innerHTML = '<path d="M12 15V4M8 8l4-4 4 4M7 10H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/>';
   return svg;
 }
@@ -61,11 +61,11 @@ export function maybeShow(e: Env = read()): void {
   const [before = "", after = ""] = t("admin.install.steps", { share: mark }).split(mark);
   const card = h(
     "div",
-    { class: "hint", role: "region", "aria-labelledby": "hint-title" },
+    { class: "install-card", role: "region", "aria-labelledby": "install-title" },
     h(
       "div",
-      { class: "hint-body" },
-      h("strong", { id: "hint-title" }, t("admin.install.title")),
+      { class: "install-body" },
+      h("strong", { id: "install-title" }, t("admin.install.title")),
       h("p", {}, before, shareGlyph(), after),
       h("p", {}, t("admin.install.why")),
     ),

@@ -40,7 +40,7 @@ const store = () => {
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
 };
 const env = (o = {}) => ({ standalone: false, displayStandalone: false, userAgent: SAFARI, storage: store(), ...o });
-const cards = () => document.querySelectorAll(".hint");
+const cards = () => document.querySelectorAll(".install-card");
 
 test("iOS Safari in a browser tab shows it", () => {
   assert.equal(hint.shouldShow(env()), true);
@@ -72,18 +72,18 @@ test("it shows once: the second visit is quiet", () => {
 test("the card says what and why, and has the Share glyph in the steps", () => {
   document.body.replaceChildren();
   hint.maybeShow(env());
-  const c = document.querySelector(".hint");
+  const c = document.querySelector(".install-card");
   assert.equal(c.querySelector("strong").textContent, "admin.install.title");
   const ps = [...c.querySelectorAll("p")];
   assert.equal(ps[0].textContent, "beforeafter");
-  assert.ok(ps[0].querySelector("svg.hint-glyph"), "the Share glyph sits between the two halves");
+  assert.ok(ps[0].querySelector("svg.install-glyph"), "the Share glyph sits between the two halves");
   assert.equal(ps[1].textContent, "admin.install.why");
 });
 
 test("one close button, labelled, and it removes the card", () => {
   document.body.replaceChildren();
   hint.maybeShow(env());
-  const buttons = document.querySelectorAll(".hint button");
+  const buttons = document.querySelectorAll(".install-card button");
   assert.equal(buttons.length, 1);
   assert.equal(buttons[0].getAttribute("aria-label"), "admin.state.close");
   buttons[0].click();
