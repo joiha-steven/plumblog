@@ -398,7 +398,11 @@ pub async fn accept_invite(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Repl
     let f = Fields::parse(body, NEW_ACCOUNT_FIELDS)?;
     let stretched = password::parse_stretched(f.req("password")?)?;
     let hash = code_hash(ctx, f.req("code")?).await?;
-    new_user(ctx, &f, ctx.now, String::new(), true)?;
+    // `demo` is takeable only on a writer invite (an owner invite would make a real owner of that
+    // name, whose login the sign-in page then prints next to the published password).
+    let allow_demo = f.req("login")?.eq_ignore_ascii_case(demo::LOGIN)
+        && ctx.store.invite_role(&hash, ctx.now).await? == Some(Role::Writer);
+    new_user(ctx, &f, ctx.now, String::new(), allow_demo)?;
     let keys = Keys::address(ctx).await?;
     let attempt = limit::check(ctx, &keys, f.opt("turnstile_token")?).await?;
     let user = new_user(
@@ -406,7 +410,7 @@ pub async fn accept_invite(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Repl
         &f,
         ctx.now,
         hash_password(&ctx.crypto, &stretched).await?,
-        true,
+        allow_demo,
     )?;
     let id = match ctx.store.accept_invite(&hash, user, ctx.now).await {
         // Also an invite whose creator was since demoted or disabled: counted like a wrong

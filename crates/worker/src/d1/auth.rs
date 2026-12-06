@@ -443,6 +443,23 @@ impl InviteStore for D1Store {
         Ok(())
     }
 
+    async fn invite_role(&self, code_hash: &str, now: i64) -> Result<Option<Role>> {
+        let s = self.stmt(
+            "invite_role",
+            "SELECT role FROM invites WHERE code_hash = ? AND used_at IS NULL AND expires_at > ? \
+             AND EXISTS (SELECT 1 FROM users c WHERE c.id = invites.created_by \
+             AND c.role = 'owner' AND c.disabled_at IS NULL)",
+            &[text(code_hash), bound(now)],
+        )?;
+        let Some(mut r) = self.row(s).await? else {
+            return Ok(None);
+        };
+        let code = r.text()?;
+        Role::parse(&code)
+            .map(Some)
+            .ok_or_else(|| Error::new(ErrorCode::Internal, format!("invites.role {code:?}")))
+    }
+
     async fn accept_invite(&self, code_hash: &str, user: NewUser, now: i64) -> Result<UserId> {
         // One batch. The insert copies the role from the invite and only happens if the
         // invite is usable at that moment; the update repeats the same condition (the insert

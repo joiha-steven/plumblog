@@ -343,6 +343,22 @@ impl InviteStore for MemoryStore {
         })
     }
 
+    async fn invite_role(&self, code_hash: &str, now: i64) -> Result<Option<plumblog_model::Role>> {
+        self.write(|s| {
+            Ok(s.invites
+                .values()
+                .find(|i| {
+                    i.code_hash == code_hash
+                        && i.used_at.is_none()
+                        && i.expires_at > now
+                        && s.users.get(&i.created_by).is_some_and(|u| {
+                            u.role == plumblog_model::Role::Owner && u.disabled_at.is_none()
+                        })
+                })
+                .map(|i| i.role))
+        })
+    }
+
     async fn accept_invite(&self, code_hash: &str, user: NewUser, now: i64) -> Result<UserId> {
         self.write(|s| {
             let (invite_id, role) = s
