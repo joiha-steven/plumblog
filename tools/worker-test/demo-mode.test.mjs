@@ -34,10 +34,12 @@ const CANARY = {
   themeOption: "CANARY-THEME-OPTION",
 };
 const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
-const SESSIONS = { owner: randomBytes(32).toString("base64url"), demo: randomBytes(32).toString("base64url") };
+const SESSIONS = { owner: randomBytes(32).toString("base64url"), demo: randomBytes(32).toString("base64url"), wendy: randomBytes(32).toString("base64url") };
+const INVITE = "demo-invite-code-0123456789";
 
 let on; // DEMO_MODE=1
 let off; // same data, no flag
+let claim; // flag on, no demo account yet, one writer invite
 
 async function seed(w, withFlag) {
   await seedSample(w);
@@ -53,7 +55,8 @@ async function seed(w, withFlag) {
       (203, 'wendy', 'wendy', 'Wendy', 'writer', ${sq(serverHash(await stretch("wendy", "wendy pass")))}, NULL, ${T}, ${T});
     INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
       (${sq(sha256hex(SESSIONS.owner))}, 201, ${T}, ${T + DAY}),
-      (${sq(sha256hex(SESSIONS.demo))}, 202, ${T}, ${T + DAY});
+      (${sq(sha256hex(SESSIONS.demo))}, 202, ${T}, ${T + DAY}),
+      (${sq(sha256hex(SESSIONS.wendy))}, 203, ${T}, ${T + DAY});
     INSERT INTO webhooks (id, url, events, secret, enabled, created_at) VALUES
       (1, ${sq(CANARY.hook)}, 'post.published', ${sq(CANARY.hookSecret)}, 1, ${T});
     INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES
@@ -66,10 +69,18 @@ async function seed(w, withFlag) {
 
 before(async () => {
   [on, off] = await Promise.all([startWorker({ vars: { DEMO_MODE: "1" } }), startWorker()]);
+  claim = await startWorker({ vars: { DEMO_MODE: "1" } });
   await Promise.all([seed(on, true), seed(off, false)]);
+  await seedSample(claim);
+  claim.exec(`INSERT INTO settings (key, value_json, updated_at) VALUES ('site_id', ${sq(JSON.stringify(SITE))}, ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;
+    INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
+      (301, 'cl-owner', 'cl-owner', 'Owner', 'owner', NULL, NULL, ${T}, ${T});
+    INSERT INTO invites (code_hash, role, created_by, created_at, expires_at) VALUES
+      (${sq(sha256hex(INVITE))}, 'writer', 301, ${T}, ${T + DAY}),
+      (${sq(sha256hex(INVITE + "2"))}, 'writer', 301, ${T}, ${T + DAY});`);
 });
 after(async () => {
-  await Promise.all([on?.stop(), off?.stop()]);
+  await Promise.all([on?.stop(), off?.stop(), claim?.stop()]);
 });
 
 async function call(w, method, path, { as, body, ip = "203.0.113.9", raw } = {}) {
@@ -193,6 +204,54 @@ describe("the demo role", () => {
   test("a demo session can still sign out", async () => {
     const out = await call(on, "POST", "/api/auth/logout", { as: "fresh" });
     assert.equal(out.status, 204, out.text);
+  });
+});
+
+describe("the name demo is reserved", () => {
+  const account = async (code, login) => ({
+    code,
+    login,
+    slug: `${login}-x`,
+    display_name: "X",
+    password: await stretch(login, "some pass 123"),
+  });
+
+  test("nobody renames themself to demo, flag on or off", async () => {
+    for (const [name, w] of [["on", on], ["off", off]]) {
+      const r = await call(w, "PATCH", "/api/auth/me", { as: "wendy", body: { login: "Demo" } });
+      assert.equal(r.status, 400, `${name}: ${r.text}`);
+      assert.equal(r.json.field, "login");
+      assert.equal(w.query("SELECT login FROM users WHERE id = 203")[0].login, "wendy");
+    }
+  });
+
+  test("setup and an owner reset refuse it", async () => {
+    const setup = await call(off, "POST", "/api/auth/setup", { body: await account("whatever-code", "demo") });
+    assert.equal(setup.status, 400, setup.text);
+    assert.equal(setup.json.field, "login");
+    const reset = await call(off, "POST", "/api/auth/reset", { body: await account("whatever-code", "demo") });
+    assert.equal(reset.status, 400, reset.text);
+  });
+
+  test("an invite cannot take it while the flag is off", async () => {
+    off.exec(`INSERT INTO invites (code_hash, role, created_by, created_at, expires_at) VALUES (${sq(sha256hex(INVITE))}, 'writer', 201, ${T}, ${T + DAY});`);
+    const r = await call(off, "POST", "/api/auth/invite/accept", { body: await account(INVITE, "demo") });
+    assert.equal(r.status, 400, r.text);
+    assert.equal(r.json.field, "login");
+    assert.equal(off.query("SELECT COUNT(*) AS n FROM invites WHERE used_at IS NOT NULL")[0].n, 0, "the invite is still unused");
+  });
+
+  test("with the flag on an owner's writer invite makes the demo account, and nothing else does", async () => {
+    const r = await call(claim, "POST", "/api/auth/invite/accept", { body: await account(INVITE, "demo") });
+    assert.equal(r.status, 201, r.text);
+    assert.equal(claim.query("SELECT role FROM users WHERE login = 'demo'")[0].role, "writer");
+    const cookie = r.cookies.find((c) => c.startsWith(`${COOKIE}=`)).split(";")[0].slice(COOKIE.length + 1);
+    SESSIONS.claimed = cookie;
+    assert.equal((await call(claim, "GET", "/api/v1/log", { as: "claimed" })).status, 200, "it is the demo role");
+    const w = await call(claim, "POST", "/api/v1/tags", { as: "claimed", body: { name: "t" } });
+    assert.equal(w.json.error, "demo.read_only");
+    const again = await call(claim, "POST", "/api/auth/invite/accept", { body: await account(INVITE + "2", "DEMO") });
+    assert.notEqual(again.status, 201);
   });
 });
 
