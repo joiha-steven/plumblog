@@ -500,6 +500,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
   .row-grp:has(.row-lc > :nth-child(3)) { --lc-n: 3; }
   .row-grp:has(.row-lc > :nth-child(4)) { --lc-n: 4; }
   .row-grp:has(.row-lc > :nth-child(5)) { --lc-n: 5; }
+  .row-grp .row-date { white-space: nowrap; }
   .row-grp .row-meta { flex-wrap: wrap; row-gap: var(--sp-4); padding-right: calc(var(--lc-n) * (var(--ctl) + var(--sp-24))); }
   /* A trashed row has Restore beside it, so its chips get a line of their own under the status and date. */
   .row-act .row { padding-bottom: calc(var(--sp-12) + var(--ctl)); }

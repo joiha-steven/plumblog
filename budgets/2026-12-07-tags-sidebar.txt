@@ -1,4 +1,4 @@
-# why: Tags and Series as sidebar items (tag filter field with icon and reserved height, Tags/Series content column, 24 px chip key, wider chip allowance in grouped rows), net of the removed sidebar tag list; measured against main b69262f6: shell 24051 -> 24064, editor load 183720 -> 183831, css 21893 -> 21986.
-css 93
+# why: Tags and Series as sidebar items (tag filter field with icon and reserved height, Tags/Series content column, 24 px chip key, wider chip allowance and a date that never wraps in grouped rows), net of the removed sidebar tag list; measured against main b69262f6: shell 24051 -> 24064, editor load 183720 -> 183838, css 21893 -> 21993.
+css 100
 shell 13
-editor-load 111
+editor-load 118
