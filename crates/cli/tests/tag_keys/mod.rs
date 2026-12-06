@@ -137,6 +137,28 @@ fn dry_run_ten_thousand_tags_batched_idempotent_and_resumable() {
     assert_eq!(resumed, Ok(c(10_000, 8_500)));
     assert_eq!(batches.iter().map(|b| b.written).sum::<u64>(), 8_500);
     all_keyed(&fake);
+
+    // Six runs and the setup: one socket each at most, never one per request (Windows ran
+    // out of ephemeral ports on a socket per request, #383).
+    let (requests, connections) = (fake.requests().len(), fake.state().connections);
+    println!("{requests} requests over {connections} connections");
+    assert!(requests > 100, "{requests}");
+    assert!(
+        connections <= 12,
+        "{connections} connections for {requests} requests"
+    );
+}
+
+#[test]
+fn one_client_reuses_one_connection_for_many_calls() {
+    let fake = set_up();
+    legacy_tags(&fake, 5_000);
+    let before = fake.state().connections;
+    let (total, batches) = sync(&fake, "reuse");
+    assert_eq!(total, Ok(c(5_000, 5_000)));
+    assert_eq!(batches.len(), 10);
+    let used = fake.state().connections - before;
+    assert_eq!(used, 1, "one run, one connection");
 }
 
 #[test]

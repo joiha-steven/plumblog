@@ -1,7 +1,7 @@
 /**
  * The same interface as client.ts over web/admin/fixtures, for building screens before their
  * API exists (`scripts/admin-dev`). Query flags force each state for review and screenshots:
- * `?mock=loading|error|offline|empty`, `?role=writer`. The auth endpoints answer from
+ * `?mock=loading|error|offline|empty`, `?role=writer`, `?demo=1` (every write is refused as on the demo site). The auth endpoints answer from
  * `?auth=`: `out` (signed out), `wrong|locked|turnstile|origin|setup_invalid|reset_expired|reset_taken|invite_invalid|
  * offline|cancelled` force that failure (`turnstile_hold`: like `turnstile`, then a call with a
  * token never answers, to hold the busy state for a screenshot); otherwise a call succeeds after a short wait.
@@ -28,6 +28,9 @@
  * and, while on, writing `site_timezone` fails with 409 `settings.anonymity_on`;
  * `?settings=anon_late` turns it on just before a zone write (another tab did), `anon_fail` loses the switch's save (network),
  * `anon_unfinished` saves it and then answers 500 (the clearing failed), `anon_unknown` loses the save and the read after it;
+ * `?plan=free|paid|unknown|override` sets the Cloudflare plan the account was detected on (and the site's choice): `free`
+ * (detected free, Paid cannot be chosen), `paid`, `unknown` (nothing detected, the default), `override` (detected paid, the
+ * owner chose free); a save of `paid` on a free account fails with 400 `input.invalid` as the Worker answers;
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
  * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`;
@@ -157,7 +160,7 @@ async function auth<T>(params: URLSearchParams, method: Method, path: string, bo
   const done = (value: unknown = {}): Result<T> => ({ ok: true, value: value as T });
   if (flag === "offline") return fail("network", 0);
   if (path === "/api/auth/params") {
-    return done({ site_id: "mock", stretch_iterations: 600000, turnstile_site_key: TEST_SITE_KEY, setup_required: params.get("setup") === "required" });
+    return done({ site_id: "mock", stretch_iterations: 600000, turnstile_site_key: TEST_SITE_KEY, setup_required: params.get("setup") === "required", ...(params.get("demo") === "1" ? { demo_login: "demo", demo_password: "plum-demo-2026" } : {}) });
   }
   const user = { user: me.user };
   const signedIn = () => {
@@ -264,6 +267,12 @@ const ZONES = ["Africa/Cairo", "America/Chicago", "America/Los_Angeles", "Americ
 
 const ZONE_ALIASES: Record<string, string> = { "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata", "US/Pacific": "America/Los_Angeles" };
 
+/** The numbers the Worker sends beside the settings (`plumblog_model::plan::plans_json`). */
+const PLANS = {
+  free: { d1_daily_rows: 100_000, write_daily_rows: 25_000, upload_daily_bytes: 2 * 2 ** 30, write_per_minute: 300, search_per_minute: 30, prerender_posts: 3 },
+  paid: { d1_daily_rows: 1_600_000, write_daily_rows: 400_000, upload_daily_bytes: 20 * 2 ** 30, write_per_minute: 600, search_per_minute: 60, prerender_posts: 12 },
+};
+let planSeen = false;
 /** The mock's settings; reset by a page load, like the rest of the mock. */
 let settings: Record<string, unknown> | undefined;
 
@@ -304,12 +313,19 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     settings["anonymity"] = true;
     delete settings["site_timezone"];
   }
+  const plan = params.get("plan");
+  if (plan && !planSeen) {
+    planSeen = true;
+    if (plan === "free" || plan === "paid" || plan === "override") settings["cloudflare_plan_detected"] = plan === "free" ? "free" : "paid";
+    settings["cloudflare_plan"] = plan === "paid" ? "paid" : plan === "unknown" ? undefined : "free";
+    if (plan === "unknown") delete settings["cloudflare_plan"];
+  }
   if (method === "GET" && key === undefined) {
     if (loseNextRead) {
       loseNextRead = false;
       return fail("network", 0);
     }
-    return { ok: true, value: { settings: structuredClone(settings) } as T };
+    return { ok: true, value: { settings: structuredClone(settings), plans: PLANS } as T };
   }
   if (key === undefined) return fail("api.not_found", 404);
   if (params.get("role") === "writer") return fail("auth.forbidden", 403);
@@ -317,6 +333,8 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     if (body?.["value"] === undefined) return fail("input.invalid", 400, { field: "value" });
     if (params.get("settings") === "invalid" && key === "site_per_page") return fail("input.invalid", 400, { field: "value" });
     if (key === "anonymity" && typeof body["value"] !== "boolean") return fail("input.invalid", 400, { field: "value" });
+    if (key === "cloudflare_plan" && body["value"] !== "free" && body["value"] !== "paid") return fail("input.invalid", 400, { field: "value" });
+    if (key === "cloudflare_plan" && body["value"] === "paid" && settings["cloudflare_plan_detected"] === "free") return fail("input.invalid", 400, { field: "value" });
     // `anon_late`: another tab turned the mode on after this page loaded, so a zone save meets the 409.
     if (params.get("settings") === "anon_late" && key === "site_timezone") settings["anonymity"] = true;
     // `anon_fail`: the switch's save is lost on the way, as offline.
@@ -659,6 +677,8 @@ export function mockApi(params: URLSearchParams): Api {
     if (mode === "offline") return fail("network", 0);
     return undefined;
   };
+  // The demo site (`?demo=1`): every write answers as the Worker's central check does.
+  const refusal = <T>(): Result<T> | undefined => (params.get("demo") === "1" ? fail("demo.read_only", 403) : undefined);
   const settle = async () => {
     if (mode === "loading") await new Promise(() => undefined);
     await new Promise((r) => setTimeout(r, 150));
@@ -747,7 +767,7 @@ export function mockApi(params: URLSearchParams): Api {
     async createPost(input: PostCreateInput) {
       await settle();
       if (params.get("create") === "slow") await new Promise(() => undefined);
-      const bad = down<Post>();
+      const bad = down<Post>() ?? refusal<Post>();
       if (bad) return bad;
       // As the server: without `lang` the post is in the site's main language (en here).
       const lang = input.lang ?? "en";
@@ -798,7 +818,7 @@ export function mockApi(params: URLSearchParams): Api {
     },
     async updatePost(id, input: PostUpdateInput) {
       await settle();
-      const bad = down<Post>();
+      const bad = down<Post>() ?? refusal<Post>();
       if (bad) return bad;
       const p = store.find((x) => x.id === id);
       if (!p) return fail("post.not_found", 404);
@@ -845,6 +865,10 @@ export function mockApi(params: URLSearchParams): Api {
     // The dev Worker's real renderer (crates/worker/src/contract.rs, test builds only).
     previewUrl: "/__preview",
     async call<T>(method: Method, path: string, body?: Body): Promise<Result<T>> {
+      if (method !== "GET") {
+        const no = refusal<T>();
+        if (no) return no;
+      }
       if (/^\/api\/v1\/(tags|series|redirects)/.test(path)) {
         taxonomy ??= (await import("./mock-taxonomy")).taxonomyMock(params, tags, store);
         const xm = await taxonomy<T>(method, path, body);

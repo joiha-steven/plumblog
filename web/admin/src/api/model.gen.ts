@@ -59,6 +59,7 @@ export const ERROR_CODES = [
   "settings.anonymity_on",
   "settings.multilang_slug_clash",
   "post.multilang_off",
+  "demo.read_only",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

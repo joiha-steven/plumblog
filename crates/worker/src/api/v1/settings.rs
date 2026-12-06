@@ -16,6 +16,7 @@ use plumblog_store::{
 };
 use plumblog_store::{anonymity, comment};
 use plumblog_syslog::EventKind;
+use std::fmt::Write as _;
 
 use super::{Input, Principal, changed, stored_json};
 use crate::api::body::{Out, json_string, object};
@@ -197,7 +198,12 @@ pub async fn redirect_delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<
 /// `GET /api/v1/settings`: every setting but the internal ones.
 pub async fn list(ctx: &Ctx) -> Result<Reply> {
     let rows = public_settings(ctx.store.all_settings().await?);
-    Ok(Reply::json(200, values_json(ctx, "settings", &rows)))
+    // The limits table beside the values, so the admin shows what each plan changes from the
+    // one source (`plumblog_model::plan`).
+    let mut body = values_json(ctx, "settings", &rows);
+    body.pop();
+    let _ = write!(body, ",\"plans\":{}}}", plan::plans_json());
+    Ok(Reply::json(200, body))
 }
 
 /// A key the API may write. Internal keys are refused like a bad name, so the answer says

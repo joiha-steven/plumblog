@@ -6,6 +6,7 @@
 
 mod auth;
 pub(crate) mod body;
+pub(crate) mod demo;
 mod fields;
 pub(crate) mod limit;
 mod mcp;
@@ -198,6 +199,7 @@ fn status(code: ErrorCode) -> u16 {
         | ErrorCode::TurnstileRequired
         | ErrorCode::ReauthRequired
         | ErrorCode::CommentsClosed
+        | ErrorCode::DemoReadOnly
         | ErrorCode::CommentCheckFailed => 403,
         ErrorCode::PostNotFound
         | ErrorCode::UserNotFound
@@ -552,6 +554,8 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
         };
         let (principal, cookie) = principal::resolve(&ctx, &req).await?;
         gate_cookie = cookie;
+        // The demo role reads everything and writes nothing: one check ahead of every route.
+        demo::guard(principal.is_demo(), &method, &path)?;
         if path.starts_with(v1::PREFIX) {
             return v1::settled(&ctx, async {
                 let body = if raw {
@@ -560,7 +564,8 @@ pub async fn handle(mut req: Request, env: &Env) -> worker::Result<Response> {
                     body
                 };
                 let query = query_of(&req)?;
-                v1::dispatch(&ctx, &principal, &method, &path, &query, body).await
+                let reply = v1::dispatch(&ctx, &principal, &method, &path, &query, body).await?;
+                Ok(demo::scrub(principal.is_demo(), &method, &path, reply))
             })
             .await;
         }

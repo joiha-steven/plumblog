@@ -182,6 +182,10 @@ stable_codes! {
         // No longer returned: `lang` is free while `multilang` is off too. The code stays so
         // clients that still list it (the admin's text table) keep working.
         PostMultilangOff => "post.multilang_off",
+        // The demo account (`DEMO_MODE`, docs/decisions/2026-12-06-demo-mode.md) tried to
+        // write: nothing was saved. Answered before any route runs, so the text is one
+        // plain sentence the admin shows as a toast.
+        DemoReadOnly => "demo.read_only",
     }
 }
 
@@ -558,6 +562,7 @@ mod tests {
                     "settings.multilang_slug_clash"
                 ),
                 (ErrorCode::PostMultilangOff, "post.multilang_off"),
+                (ErrorCode::DemoReadOnly, "demo.read_only"),
             ]
         );
     }
