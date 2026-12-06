@@ -25,7 +25,8 @@
 .title-in::placeholder, .cm-placeholder { color: var(--mark) !important; }
 /* Focus mode: chrome fades, only the current line stays bright. */
 .ed.focus .ed-top { opacity: 0; }
-.ed.focus .ed-top:hover, .ed.focus .ed-top:focus-within { opacity: 1; }
+.ed.focus .ed-top:focus-within { opacity: 1; }
+@media (hover: hover) { .ed.focus .ed-top:hover { opacity: 1; } }
 .ed.focus .cm-line, .ed.focus .cm-img { opacity: var(--a-dim); transition: opacity var(--dur-3) var(--ease); }
 .ed.focus .cm-line.cm-cur, .ed.focus .cm-img.cm-cur { opacity: 1; }
 /* CodeMirror glue: transparent, inherits the column's font. */
