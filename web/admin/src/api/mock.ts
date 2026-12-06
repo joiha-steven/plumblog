@@ -260,8 +260,8 @@ function logMatches(e: LogEntry, q: LogQuery): boolean {
   return true;
 }
 
-/** A few of the Worker's zones, as `GET /api/v1/timezones` lists them (the real list is generated, about 400). */
-const ZONES = ["Africa/Cairo", "America/Chicago", "America/Los_Angeles", "America/New_York", "America/Sao_Paulo", "Asia/Bangkok", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney", "Europe/London", "Europe/Paris", "Pacific/Auckland", "UTC"];
+/** A few of the Worker's zones, as `GET /api/v1/timezones` lists them (the real list is generated, about 400; CST6CDT is in it, and Safari cannot format it, so tools/webkit-smoke.mjs needs it here). */
+const ZONES = ["Africa/Cairo", "America/Chicago", "CST6CDT", "America/Los_Angeles", "America/New_York", "America/Sao_Paulo", "Asia/Bangkok", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney", "Europe/London", "Europe/Paris", "Pacific/Auckland", "UTC"];
 
 const ZONE_ALIASES: Record<string, string> = { "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata", "US/Pacific": "America/Los_Angeles" };
 
