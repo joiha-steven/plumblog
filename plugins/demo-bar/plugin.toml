@@ -1,0 +1,5 @@
+name = "demo-bar"
+version = "0.1.0"
+author = "plumblog"
+slots = ["body_start"]
+css = ["assets/demo-bar.css"]

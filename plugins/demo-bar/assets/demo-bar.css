@@ -1,0 +1,8 @@
+/* In the flow above the header, so it shifts nothing after paint. Wraps on a phone. */
+.demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2, .5rem) var(--s-4, 1rem); padding: var(--s-2, .5rem) var(--s-4, 1rem); background: var(--c-surface, Canvas); color: var(--c-text, CanvasText); border-block-end: 1px solid var(--c-border, currentColor); font-size: .875rem; line-height: 1.4; }
+.demo-bar-tag { font-weight: 600; }
+.demo-bar a { display: inline-flex; align-items: center; color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.demo-bar a:hover { color: var(--c-accent, inherit); }
+.demo-bar a:focus-visible { outline: 2px solid var(--c-accent, currentColor); outline-offset: 2px; }
+@media (pointer: coarse) { .demo-bar a { min-height: var(--tap, 44px); } }
+@media print { .demo-bar { display: none; } }

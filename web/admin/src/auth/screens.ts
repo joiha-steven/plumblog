@@ -367,6 +367,9 @@ export function mountAuth(o: AuthOptions): void {
   if (signin) {
     void params(api).then((p) => {
       if (p.ok && p.value.setup_required === true) location.replace("/admin/setup");
+      // Below the form, so nothing above it moves when the hint arrives.
+      const { demo_login: login, demo_password: password } = p.ok ? p.value : {};
+      if (login && password) form.after(h("p", { class: "hint demo-hint" }, t("admin.auth.demo_hint", { login, password })));
     });
   }
 }

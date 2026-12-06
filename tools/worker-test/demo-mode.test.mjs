@@ -60,7 +60,7 @@ async function seed(w, withFlag) {
 }
 
 before(async () => {
-  [on, off] = await Promise.all([startWorker({ vars: { DEMO_MODE: "1" } }), startWorker()]);
+  [on, off] = await Promise.all([startWorker({ vars: { DEMO_MODE: "1", DEMO_PASSWORD: PHRASE } }), startWorker({ vars: { DEMO_PASSWORD: PHRASE } })]);
   await Promise.all([seed(on, true), seed(off, false)]);
 });
 after(async () => {
@@ -164,6 +164,20 @@ describe("the demo role", () => {
   test("a demo session can still sign out", async () => {
     const out = await call(on, "POST", "/api/auth/logout", { as: "fresh" });
     assert.equal(out.status, 204, out.text);
+  });
+});
+
+describe("the published sign-in", () => {
+  test("params carry the demo login and password while the flag and the password are both set", async () => {
+    const r = await call(on, "GET", "/api/auth/params");
+    assert.equal(r.json.demo_login, "demo");
+    assert.equal(r.json.demo_password, PHRASE);
+  });
+
+  test("a password without the flag is never published", async () => {
+    const r = await call(off, "GET", "/api/auth/params");
+    assert.equal("demo_login" in r.json, false);
+    assert.ok(!r.text.includes(PHRASE));
   });
 });
 

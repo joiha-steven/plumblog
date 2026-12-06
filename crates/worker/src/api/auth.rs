@@ -76,18 +76,22 @@ pub async fn params(ctx: &Ctx) -> Result<Reply> {
     // True exactly while setup could create the first owner (no user row), so the sign-in
     // page can point a new owner at /admin/setup. Says nothing else about the accounts.
     let setup_required = ctx.store.setup_open().await?;
-    Ok(Reply::json(
-        200,
-        object(&[
-            ("site_id", Out::Str(site_id)),
-            (
-                "stretch_iterations",
-                Out::Int(i64::from(STRETCH_ITERATIONS)),
-            ),
-            ("turnstile_site_key", turnstile),
-            ("setup_required", Out::Bool(setup_required)),
-        ]),
-    ))
+    let mut fields = vec![
+        ("site_id", Out::Str(site_id)),
+        (
+            "stretch_iterations",
+            Out::Int(i64::from(STRETCH_ITERATIONS)),
+        ),
+        ("turnstile_site_key", turnstile),
+        ("setup_required", Out::Bool(setup_required)),
+    ];
+    // A demo site publishes its sign-in (docs/decisions/2026-12-06-demo-mode.md): only while
+    // `DEMO_MODE` is on and `DEMO_PASSWORD` is set, so the sign-in page can say so.
+    if let Some(password) = demo::published_password(&ctx.env) {
+        fields.push(("demo_login", Out::Str(demo::LOGIN.to_owned())));
+        fields.push(("demo_password", Out::Str(password)));
+    }
+    Ok(Reply::json(200, object(&fields)))
 }
 
 /// `GET /api/auth/me`: the signed-in user and their passkeys (when added and last used).
