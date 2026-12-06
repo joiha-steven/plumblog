@@ -88,7 +88,10 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   async function loadUsers(): Promise<void> {
     list.replaceChildren(loadingRows(3));
     tail.replaceChildren();
-    const r = await getOnce<UserPage>(api, "/api/v1/users");
+    const r = await getOnce<UserPage>(api, "/api/v1/users").catch((e: unknown): Result<UserPage> => {
+      console.error("admin users: the people list threw", e);
+      return { ok: false, error: { code: "network", status: 0 } };
+    });
     if (!r.ok) {
       list.replaceChildren(failed(r.error, () => void loadUsers()));
       return;
@@ -254,6 +257,10 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
       void run().then((e) => {
         closePop(false);
         if (e) fail(e, what);
+      }).catch((e: unknown) => {
+        console.error("admin users: the confirmed action failed", e);
+        closePop(false);
+        fail({ code: "network", status: 0 }, what);
       });
     });
     openPop(anchor, h("div", { class: "confirm" }, h("div", { class: "confirm-q" }, h("strong", {}, q.title), h("p", { class: "hint" }, q.hint)), h("div", { class: "btn-row end" }, cancel, go)), q.title);
