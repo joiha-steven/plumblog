@@ -74,6 +74,8 @@ pub struct SiteState {
     pub violations: Vec<String>,
     /// `rows_per_batch` of a `cost=true` status (default 1000).
     pub rows_per_batch: Option<i64>,
+    /// Commit answers without `d1_rows_*`, as an older Worker sends them.
+    pub omit_d1_rows: bool,
     pub on_answer: Option<OnAnswer>,
     stems: u64,
 }
@@ -464,6 +466,9 @@ fn commit(st: &mut SiteState, body: &Value) -> (u16, Value) {
     st.trash.extend(old.iter().cloned());
     // Fixed numbers per commit (a read and a write per old key), so a test can sum them.
     let (read, written) = (old.len() * 10, old.len() * 2);
+    if st.omit_d1_rows {
+        return (200, json!({ "old_keys_left": old }));
+    }
     (
         200,
         json!({ "old_keys_left": old, "d1_rows_read": read, "d1_rows_written": written }),

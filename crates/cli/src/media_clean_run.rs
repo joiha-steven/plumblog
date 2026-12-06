@@ -773,6 +773,8 @@ fn finish_earlier(
         sum: Summary::default(),
         d1_read: 0,
         d1_written: 0,
+        committed: 0,
+        measured: 0,
         spare,
         last_commit: None,
         stop: None,
@@ -883,19 +885,22 @@ pub fn run(
     run.line(key!("cli.media_clean.backup_checked"), &args);
 
     let p = clean_batches(&mut run, &mut slot, &env, &items, &groups)?;
-    if p.d1_read > 0 || p.d1_written > 0 {
-        // Next to the estimate's rows (`estimate_rows`), for the batches that ran.
-        let batches = usize::try_from(per_batch)
-            .unwrap_or(0)
-            .saturating_mul(groups.len());
-        run.line(
-            key!("cli.media_clean.d1_total"),
-            &[
-                ("read", num(text, usize_of(p.d1_read))),
-                ("written", num(text, usize_of(p.d1_written))),
-                ("estimate", num(text, batches)),
-            ],
-        );
+    if p.measured > 0 {
+        // Next to the estimate's rows (`estimate_rows`), for the batches that were measured.
+        let mut args = vec![
+            ("read", num(text, usize_of(p.d1_read))),
+            ("written", num(text, usize_of(p.d1_written))),
+            ("measured", num(text, p.measured)),
+            ("batches", num(text, p.committed)),
+        ];
+        let line = match usize::try_from(per_batch).unwrap_or(0) {
+            0 => key!("cli.media_clean.d1_total_no_estimate"),
+            n => {
+                args.push(("estimate", num(text, n.saturating_mul(p.measured))));
+                key!("cli.media_clean.d1_total")
+            }
+        };
+        run.line(line, &args);
     }
     // Old files and spare copies, unless D1 or the write budget is spent for the day (those
     // calls would be refused too) or the site failed in another way.
@@ -925,6 +930,15 @@ pub fn run(
     Ok(sum)
 }
 
+/// D1's counts from a commit answer, or `None` when they were not measured: an older Worker
+/// sends no fields, and the answer to a resend of a commit that already landed says 0 and 0
+/// (a real commit always reads rows).
+fn measured_rows(answer: &Value) -> Option<(u64, u64)> {
+    let read = answer.get("d1_rows_read")?.as_u64()?;
+    let written = answer.get("d1_rows_written")?.as_u64()?;
+    (read > 0 || written > 0).then_some((read, written))
+}
+
 fn usize_of(n: u64) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX)
 }
@@ -935,6 +949,9 @@ struct Progress {
     /// D1's own count over every commit of the run, from the commit answers.
     d1_read: u64,
     d1_written: u64,
+    /// Commits that landed, and those among them whose answer carried D1's numbers.
+    committed: usize,
+    measured: usize,
     /// Staged copies no commit took, for the discard.
     spare: Vec<String>,
     last_commit: Option<i64>,
@@ -956,6 +973,8 @@ fn clean_batches(
         sum: Summary::default(),
         d1_read: 0,
         d1_written: 0,
+        committed: 0,
+        measured: 0,
         spare: Vec::new(),
         last_commit: None,
         stop: None,
@@ -993,23 +1012,29 @@ fn clean_batches(
                 api.post("/api/v1/media/clean/commit", Some(&body))
             }) {
                 Ok(answer) => {
-                    let read = answer["d1_rows_read"].as_u64().unwrap_or(0);
-                    let written = answer["d1_rows_written"].as_u64().unwrap_or(0);
-                    p.d1_read = p.d1_read.saturating_add(read);
-                    p.d1_written = p.d1_written.saturating_add(written);
+                    let rows = measured_rows(&answer);
+                    p.committed += 1;
+                    if let Some((read, written)) = rows {
+                        p.measured += 1;
+                        p.d1_read = p.d1_read.saturating_add(read);
+                        p.d1_written = p.d1_written.saturating_add(written);
+                    }
                     p.sum.cleaned += ready.len();
                     p.last_commit = Some((hooks.now_ms)());
                     let left = items.len() - p.sum.cleaned - p.sum.already;
-                    run.line(
-                        key!("cli.media_clean.batch_done"),
-                        &[
-                            ("b", num(run.cx.text, n + 1)),
-                            ("total", num(run.cx.text, groups.len())),
-                            ("left", num(run.cx.text, left)),
-                            ("read", num(run.cx.text, usize_of(read))),
-                            ("written", num(run.cx.text, usize_of(written))),
-                        ],
-                    );
+                    let mut args = vec![
+                        ("b", num(run.cx.text, n + 1)),
+                        ("total", num(run.cx.text, groups.len())),
+                        ("left", num(run.cx.text, left)),
+                    ];
+                    let line = if let Some((read, written)) = rows {
+                        args.push(("read", num(run.cx.text, usize_of(read))));
+                        args.push(("written", num(run.cx.text, usize_of(written))));
+                        key!("cli.media_clean.batch_done")
+                    } else {
+                        key!("cli.media_clean.batch_done_unmeasured")
+                    };
+                    run.line(line, &args);
                     (hooks.after_commit)(&s.revoker);
                     break;
                 }

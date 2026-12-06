@@ -351,7 +351,40 @@ fn each_batch_line_and_the_total_show_the_rows_d1_counted() {
     let has = |s: &str| assert!(r.out.contains(s), "{s}\n{}", r.out);
     has("Batch 1 of 2 done: D1 read 60 rows and wrote 12. Left: 1.");
     has("Batch 2 of 2 done: D1 read 10 rows and wrote 2. Left: 0.");
-    has("D1 counted 70 rows read and 14 rows written for the batches (estimate: about");
+    has("D1 counted 70 rows read and 14 rows written in 2 of 2 batches (estimate for those: about");
+}
+
+#[test]
+fn an_answer_without_d1_rows_is_not_shown_as_zero_and_not_counted() {
+    let (fake, dir, site) = site_with(7, 0);
+    site.state().omit_d1_rows = true;
+    let r = go(&fake, &dir, &site, true);
+    ok(&r);
+    let has = |s: &str| assert!(r.out.contains(s), "{s}\n{}", r.out);
+    has("Batch 1 of 2 done. Left: 1. (This site did not report D1 rows.)");
+    assert!(!r.out.contains("D1 read"), "{}", r.out);
+    assert!(!r.out.contains("D1 counted"), "{}", r.out);
+}
+
+#[test]
+fn the_total_names_the_measured_batches_and_drops_an_estimate_of_zero() {
+    let (fake, dir, site) = site_with(7, 0);
+    let r = go(&fake, &dir, &site, true);
+    ok(&r);
+    // Two batches measured, per batch 1000 estimated rows read.
+    let want = "70 rows read and 14 rows written in 2 of 2 batches (estimate for those: about 2,000 read).";
+    assert!(r.out.contains(want), "{}", r.out);
+
+    let (fake, dir, site) = site_with(7, 0);
+    site.state().rows_per_batch = Some(0);
+    let r = go(&fake, &dir, &site, true);
+    ok(&r);
+    assert!(
+        r.out.contains("14 rows written in 2 of 2 batches."),
+        "{}",
+        r.out
+    );
+    assert!(!r.out.contains("estimate for those"), "{}", r.out);
 }
 
 #[test]
