@@ -177,6 +177,20 @@ fn read_series(r: &mut Row) -> Result<Series> {
     })
 }
 
+impl D1Store {
+    /// Rows of `SERIES_COLS` + count, at most `n` of them; more when one extra came back.
+    async fn counted_series(&self, s: Stmt, n: u32) -> Result<(Vec<(Series, i64)>, bool)> {
+        let mut rows = Vec::new();
+        for r in &mut self.rows(s).await? {
+            let series = read_series(r)?;
+            rows.push((series, r.int()?));
+        }
+        let more = rows.len() > n as usize;
+        rows.truncate(n as usize);
+        Ok((rows, more))
+    }
+}
+
 impl TaxonomyStore for D1Store {
     async fn ensure_tag(&self, slug: &str, name: &str) -> Result<TagId> {
         // One statement: insert, or on a taken slug touch nothing (the no-op update only
@@ -389,6 +403,50 @@ impl TaxonomyStore for D1Store {
         Ok((rows.into_iter().map(|(t, _)| t).collect(), next))
     }
 
+    async fn tags_page_counted(
+        &self,
+        after: Option<&TagCursor>,
+        limit_n: u32,
+    ) -> Result<(Vec<(Tag, i64)>, Option<TagCursor>)> {
+        let n = limit_n.min(MAX_PAGE);
+        let (key, id) = after.map_or(("", 0), |c| (c.sort_key.as_str(), c.id.0));
+        let s = self.stmt(
+            "tags_page_counted",
+            &reader_sql::tags_by_name(&reader_sql::tag_cols_counted(TAG_COLS)),
+            &[text(key), bound(id), text(key), JsValue::from(n + 1)],
+        )?;
+        let mut rows = Vec::new();
+        for r in &mut self.rows(s).await? {
+            let tag = read_tag(r)?;
+            let posts = r.int()?;
+            rows.push((tag, posts, r.text()?));
+        }
+        let more = rows.len() > n as usize;
+        rows.truncate(n as usize);
+        let next = rows.last().filter(|_| more).map(|(t, _, k)| TagCursor {
+            sort_key: k.clone(),
+            id: t.id,
+        });
+        Ok((rows.into_iter().map(|(t, p, _)| (t, p)).collect(), next))
+    }
+
+    async fn tags_by_posts(&self, offset: u32, limit_n: u32) -> Result<(Vec<(Tag, i64)>, bool)> {
+        let n = limit_n.min(MAX_PAGE);
+        let s = self.stmt(
+            "tags_by_posts",
+            &reader_sql::tags_by_posts(TAG_COLS),
+            &[JsValue::from(n + 1), JsValue::from(offset)],
+        )?;
+        let mut rows = Vec::new();
+        for r in &mut self.rows(s).await? {
+            let tag = read_tag(r)?;
+            rows.push((tag, r.int()?));
+        }
+        let more = rows.len() > n as usize;
+        rows.truncate(n as usize);
+        Ok((rows, more))
+    }
+
     #[cfg(any(test, feature = "contract-tests"))]
     async fn put_tag_sort_key_raw(&self, id: TagId, sort_key: &str) -> Result<()> {
         let s = self.stmt(
@@ -563,6 +621,34 @@ impl TaxonomyStore for D1Store {
         let more = rows.len() > n as usize;
         rows.truncate(n as usize);
         Ok((rows, more))
+    }
+
+    async fn series_page_counted(
+        &self,
+        after: Option<&str>,
+        limit_n: u32,
+    ) -> Result<(Vec<(Series, i64)>, bool)> {
+        let n = limit_n.min(MAX_PAGE);
+        let s = self.stmt(
+            "series_page_counted",
+            &reader_sql::taxonomy_page("series", &reader_sql::series_cols_counted(SERIES_COLS)),
+            &[text(after.unwrap_or_default()), JsValue::from(n + 1)],
+        )?;
+        self.counted_series(s, n).await
+    }
+
+    async fn series_by_posts(
+        &self,
+        offset: u32,
+        limit_n: u32,
+    ) -> Result<(Vec<(Series, i64)>, bool)> {
+        let n = limit_n.min(MAX_PAGE);
+        let s = self.stmt(
+            "series_by_posts",
+            &reader_sql::series_by_posts(SERIES_COLS),
+            &[JsValue::from(n + 1), JsValue::from(offset)],
+        )?;
+        self.counted_series(s, n).await
     }
 
     async fn delete_series(&self, id: SeriesId) -> Result<()> {

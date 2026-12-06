@@ -1,7 +1,7 @@
-// The sidebar's counts and tags (web/admin/src/sidenav.ts) with a fake Api in a stand-in DOM:
+// The sidebar's counts (web/admin/src/sidenav.ts) with a fake Api in a stand-in DOM:
 // when it asks the server again (once per burst of writes, never for autosave or a failed
-// write, again when a write lands mid-request), tags Try again, the links to the Tags
-// and Series screens, and a tag filter whose tag does not exist.
+// write, again when a write lands mid-request), that the sidebar never reads the top tags, and
+// a tag or series filter whose target does not exist.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build } from "esbuild";
@@ -11,7 +11,7 @@ const win = new Window({ url: "http://localhost/admin/" });
 for (const k of ["document", "location", "history", "Node", "HTMLElement", "requestAnimationFrame"]) {
   Object.defineProperty(globalThis, k, { value: win[k], configurable: true, writable: true });
 }
-// Wide: the sidebar shows its sub-items and tags.
+// Wide: the sidebar shows its sub-items.
 globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
 globalThis.addEventListener ??= () => {};
 // The popover places itself against the window.
@@ -27,7 +27,6 @@ const load = () => import(`data:text/javascript;base64,${Buffer.from(`${out.outp
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEBOUNCE = 450;
 const counts = (draft) => ({ draft, scheduled: 0, published: 1, trashed: 0, cap: 1000 });
-const top = (tags, more = false) => ({ tags: tags.map(([id, name, posts]) => ({ id, slug: `t${id}`, name, posts, capped: false })), more });
 
 /** An Api recording calls; `answers` maps a call to its result (function or value). */
 function fakeApi(answers = {}) {
@@ -47,16 +46,15 @@ function fakeApi(answers = {}) {
   };
 }
 const okCounts = (draft) => async () => ({ ok: true, value: { posts: [], next_cursor: null, counts: counts(draft) } });
-const okTop = (tags, more) => async () => ({ ok: true, value: top(tags, more) });
 
 function mountSide(m, screen = "pages") {
   document.body.replaceChildren();
-  const { subs, tags } = m.sideNav(screen);
+  const { subs } = m.sideNav(screen);
   const nav = document.createElement("div");
   nav.className = "nav";
   nav.append(document.createElement("a"), subs);
-  document.body.append(nav, tags);
-  return { subs, tags };
+  document.body.append(nav);
+  return { subs };
 }
 const subText = (subs) => [...subs.querySelectorAll("a.sub")].map((a) => a.textContent);
 
@@ -65,14 +63,12 @@ test("a burst of writes refetches once; autosave and failed writes do not", asyn
   let draft = 3;
   const fake = fakeApi({
     posts: async () => okCounts(draft)(),
-    "GET /api/v1/tags/top": okTop([[1, "A", 2]]),
     updatePost: async (_id, input) => (input.title === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: {} }),
   });
   const api = m.watch(fake);
   const { subs } = mountSide(m);
   await sleep(10);
   assert.equal(fake.count("posts"), 1, "one counts request per page load");
-  assert.equal(fake.count("GET /api/v1/tags/top"), 1);
   assert.ok(subText(subs)[0].endsWith("3"));
 
   // Autosave: text only.
@@ -89,7 +85,7 @@ test("a burst of writes refetches once; autosave and failed writes do not", asyn
   await api.call("POST", "/api/v1/posts/1/restore");
   await sleep(DEBOUNCE);
   assert.equal(fake.count("posts"), 2, "one refetch for the burst");
-  assert.equal(fake.count("GET /api/v1/tags/top"), 2);
+  assert.equal(fake.count("GET /api/v1/tags/top"), 0, "the sidebar never reads top tags");
   assert.ok(subText(subs)[0].endsWith("5"));
 });
 
@@ -104,7 +100,6 @@ test("a write that lands while counts are being fetched asks again, and the last
       if (n === 1) await new Promise((r) => (release = r));
       return okCounts(n === 1 ? 1 : 9)();
     },
-    "GET /api/v1/tags/top": okTop([]),
   });
   const api = m.watch(fake);
   const { subs } = mountSide(m);
@@ -118,73 +113,26 @@ test("a write that lands while counts are being fetched asks again, and the last
   assert.ok(subText(subs)[0].endsWith("9"), subText(subs)[0]);
 });
 
-test("tags that fail say so with Try again, which loads them", async () => {
+test("sideNav returns the sub-items only, and never reads the top tags", async () => {
   const m = await load();
-  let fail = true;
-  const fake = fakeApi({
-    posts: okCounts(1),
-    "GET /api/v1/tags/top": async () => (fail ? { ok: false, error: { code: "internal", status: 500 } } : okTop([[1, "Tea", 4]])()),
-  });
+  const fake = fakeApi({ posts: okCounts(1) });
   m.watch(fake);
-  const { subs, tags } = mountSide(m);
+  document.body.replaceChildren();
+  const side = m.sideNav("series");
+  assert.deepEqual(Object.keys(side), ["subs"]);
+  document.body.append(side.subs);
   await sleep(10);
-  assert.ok(subText(subs)[0].endsWith("1"), "counts still show");
-  assert.ok(tags.textContent.includes("admin.nav.tags_failed"));
-  fail = false;
-  tags.querySelector("button").click();
-  await sleep(DEBOUNCE);
-  assert.equal(tags.querySelector(".side-tags a .count").textContent, "4");
-  assert.ok(!tags.textContent.includes("admin.nav.tags_failed"));
+  assert.equal(fake.count("GET /api/v1/tags/top"), 0);
+  assert.deepEqual([...side.subs.querySelectorAll("a.sub")].map((a) => a.getAttribute("href")), ["/admin/?status=draft", "/admin/?status=scheduled", "/admin/?status=published", "/admin/?status=trashed"], "under Posts every state, Trash too, even at 0");
+  assert.equal(side.subs.querySelector("[aria-current]"), null, "no sub-item is current off the posts list");
+  assert.equal(document.querySelector(".side-tags"), null);
 });
 
-test("All tags and Series open their screens, are always there, and mark the one open", async () => {
+test("navFilter reads status, tag and series from the address", async () => {
   const m = await load();
-  // A site with no tags yet: the block still leads to both screens.
-  const fake = fakeApi({ posts: okCounts(1), "GET /api/v1/tags/top": okTop([]) });
-  m.watch(fake);
-  const { subs, tags } = mountSide(m, "series");
-  await sleep(10);
-  const links = [...tags.querySelectorAll(".side-tags a")];
-  assert.deepEqual(
-    links.map((a) => [a.getAttribute("href"), a.textContent, a.getAttribute("aria-current")]),
-    [
-      ["/admin/tags", "admin.nav.all_tags", null],
-      ["/admin/series", "admin.nav.manage_series", "page"],
-    ],
-  );
-  assert.deepEqual([...subs.querySelectorAll("a.sub")].map((a) => a.getAttribute("href")), ["/admin/?status=draft", "/admin/?status=scheduled", "/admin/?status=published", "/admin/?status=trashed"], "under Posts every state, Trash too, even at 0");
-  assert.equal(tags.querySelector("button[aria-haspopup]"), null, "no popover any more");
-});
-
-test("when tags fail to load, the links to the Tags and Series screens stay", async () => {
-  const m = await load();
-  const fake = fakeApi({ posts: okCounts(1), "GET /api/v1/tags/top": { ok: false, error: { code: "internal", status: 500 } } });
-  m.watch(fake);
-  const { tags } = mountSide(m, "tags");
-  await sleep(10);
-  assert.ok(tags.textContent.includes("admin.nav.tags_failed"));
-  assert.deepEqual([...tags.querySelectorAll(".side-tags a")].map((a) => a.getAttribute("href")), ["/admin/tags", "/admin/series"]);
-  assert.equal(tags.querySelector(".side-tags a").getAttribute("aria-current"), "page");
-});
-
-test("a tags read that throws is not left loading: the failure and Try again show", async () => {
-  const m = await load();
-  const quiet = console.error;
-  console.error = () => {};
-  try {
-    const fake = fakeApi({
-      posts: okCounts(1),
-      "GET /api/v1/tags/top": async () => {
-        throw new Error("boom");
-      },
-    });
-    m.watch(fake);
-    const { tags } = mountSide(m);
-    await sleep(10);
-    assert.ok(tags.textContent.includes("admin.nav.tags_failed"));
-  } finally {
-    console.error = quiet;
-  }
+  assert.deepEqual(m.navFilter("?status=draft&tag=3&series=4"), { status: "draft", tag: 3, series: 4 });
+  assert.deepEqual(m.navFilter("?tag=0&series=x"), { status: null, tag: null, series: null });
+  assert.deepEqual(m.navFilter(""), { status: null, tag: null, series: null });
 });
 
 test("a tag chip whose read throws is removed, not left hidden and pending", async () => {
@@ -223,48 +171,58 @@ test("a tag filter whose tag is gone shows no chip", async () => {
   assert.equal(row.querySelector(".tag span").textContent, "admin.nav.tag_name");
 });
 
-test("each sub-item and tag reads as one phrase with its count", async () => {
+test("a series chip reads /series/<id> and shows the title; a missing series shows no chip", async () => {
   const m = await load();
-  const fake = fakeApi({ posts: okCounts(13), "GET /api/v1/tags/top": okTop([[1, "Tea", 4]]) });
+  const fake = fakeApi({ "GET /api/v1/series/5": { ok: true, value: { id: 5, slug: "s", title: "Brewing" } }, "GET /api/v1/series/6": { ok: false, error: { code: "store.not_found", status: 404 } } });
   m.watch(fake);
-  const { subs, tags } = mountSide(m);
+  const row = document.createElement("div");
+  document.body.replaceChildren(row);
+  row.append(m.tagChip(5, () => {}, undefined, "series"), m.tagChip(6, () => {}, undefined, "series"));
+  await sleep(10);
+  assert.equal(fake.count("GET /api/v1/tags/5"), 0);
+  assert.equal(row.querySelectorAll(".tag").length, 1);
+  assert.equal(row.querySelector(".tag span").textContent, "Brewing");
+  assert.equal(row.querySelector(".tag button").getAttribute("aria-label"), "admin.list.series_clear");
+});
+
+test("each sub-item reads as one phrase with its count", async () => {
+  const m = await load();
+  const fake = fakeApi({ posts: okCounts(13) });
+  m.watch(fake);
+  const { subs } = mountSide(m);
   await sleep(10);
   // The label and count are separate boxes; a hidden separator keeps them two words.
   assert.match(subs.querySelector("a.sub").textContent, /^admin\.status\.draft\s+13$/);
-  assert.match(tags.querySelector(".side-tags a").textContent, /^admin\.nav\.tag_name\s+4$/);
 });
 
-test("a tag rename or slug change refreshes the sidebar; merge and delete do too", async () => {
+test("a tag rename, slug change, merge or delete refreshes the counts, and only the counts", async () => {
   const m = await load();
-  let name = "Old";
   let n = 2;
   const fake = fakeApi({
-    posts: okCounts(1),
-    "GET /api/v1/tags/top": async () => ({ ok: true, value: top([[1, name, n]]) }),
+    posts: async () => okCounts(n)(),
     "PATCH /api/v1/tags/1": async () => ({ ok: true, value: {} }),
     "POST /api/v1/tags/1/merge": async () => ({ ok: true, value: {} }),
     "DELETE /api/v1/tags/1": async () => ({ ok: true, value: {} }),
   });
   const api = m.watch(fake);
-  const { tags } = mountSide(m);
+  const { subs } = mountSide(m);
   await sleep(10);
-  assert.equal(fake.count("GET /api/v1/tags/top"), 1);
-  name = "New";
+  assert.equal(fake.count("posts"), 1);
   n = 7;
-  await api.call("PATCH", "/api/v1/tags/1", { name });
+  await api.call("PATCH", "/api/v1/tags/1", { name: "New" });
   await sleep(DEBOUNCE);
-  assert.equal(fake.count("GET /api/v1/tags/top"), 2, "rename refetches");
-  // The test locale shows keys, not names; the count proves the row was redrawn from the new answer.
-  assert.match(tags.querySelector(".side-tags a").textContent, /^admin\.nav\.tag_name\s+7$/, "the sidebar redrew");
+  assert.equal(fake.count("posts"), 2, "rename refetches");
+  assert.ok(subText(subs)[0].endsWith("7"), "the sidebar redrew");
   await api.call("PATCH", "/api/v1/tags/1", { slug: "new" });
   await sleep(DEBOUNCE);
-  assert.equal(fake.count("GET /api/v1/tags/top"), 3, "slug change refetches");
+  assert.equal(fake.count("posts"), 3, "slug change refetches");
   await api.call("POST", "/api/v1/tags/1/merge", { into: 2 });
   await sleep(DEBOUNCE);
-  assert.equal(fake.count("GET /api/v1/tags/top"), 4, "merge refetches");
+  assert.equal(fake.count("posts"), 4, "merge refetches");
   await api.call("DELETE", "/api/v1/tags/1");
   await sleep(DEBOUNCE);
-  assert.equal(fake.count("GET /api/v1/tags/top"), 5, "delete refetches");
+  assert.equal(fake.count("posts"), 5, "delete refetches");
+  assert.equal(fake.count("GET /api/v1/tags/top"), 0);
 });
 
 test("the sub-items are there before the counts and the same elements stay after them, trashed 0 or not", async () => {
@@ -272,7 +230,7 @@ test("the sub-items are there before the counts and the same elements stay after
     const m = await load();
     let release;
     const gate = new Promise((r) => (release = r));
-    const fake = fakeApi({ posts: async () => (await gate, { ok: true, value: { posts: [], next_cursor: null, counts: { ...counts(2), trashed } } }), "GET /api/v1/tags/top": okTop([]) });
+    const fake = fakeApi({ posts: async () => (await gate, { ok: true, value: { posts: [], next_cursor: null, counts: { ...counts(2), trashed } } }) });
     m.watch(fake);
     const { subs } = mountSide(m);
     const before = [...subs.querySelectorAll("a.sub")];

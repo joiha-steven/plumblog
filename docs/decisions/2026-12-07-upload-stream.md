@@ -46,7 +46,9 @@ pays. Hashing is not in the Worker (the client sends the sha256). Only not readi
    a type the module does not know, or bytes that are not the type the file name claims (the type comes from
    the name, and `Mode::Location` calls a GIF clean unread, so a JPEG with GPS named `.gif` would keep its
    location; the module checks `sniff(bytes) == type` first). The server walks it, sniffs it and refuses what
-   it cannot prove clean (400). An empty scrubbed body is refused 400 as well.
+   it cannot prove clean (400). The module also checks the size the browser decoded against the header (turned
+   a quarter only for JPEG and AVIF, as on the server), so a PNG with an EXIF turn still gets the server's 400.
+   An empty scrubbed body is refused 400 as well.
 5. **Accepted trade-off**: a browser that claims `scrubbed=true` over an unscrubbed file is believed (tested and
    documented, `media-scrubbed.test.mjs`). It leaks only that uploader's own photo metadata, and can store
    bytes that are not the declared image type under an image type (media is served with the declared type, `nosniff`
@@ -74,5 +76,5 @@ printed all four `gone:` lines (Worker, D1, R2 bucket, Turnstile widget).
 
 ## Budget
 
-The scrub module and wasm sit in the encoder's folder (about 35 KB gzip together, counted in the encoder budget
-of 1.5 MB, never precached). The shell grows by one upload argument (`budgets/2026-12-07-upload-scrub.txt`).
+The scrub module and wasm sit in their own folder, `/admin/scrub/` (about 35 KB gzip together, counted in the encoder
+budget of 1.5 MB, never precached), so a test or a deploy rule on the encoder's files never touches them. The shell grows by one upload argument (`budgets/2026-12-07-upload-scrub.txt`).

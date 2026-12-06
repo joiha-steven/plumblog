@@ -34,6 +34,14 @@ console.error = (...a) => logged.push(a);
 console.warn = () => undefined;
 globalThis.fetch = async () => new Response(wasm, { headers: { "content-type": "application/wasm" } });
 
+// The browser's decode: every fixture is 64 x 48; a file named turned-* is decoded turned a quarter
+// (a PNG with an EXIF turn), a file named undecodable-* does not decode.
+globalThis.createImageBitmap = async (f) => {
+  if (f.name?.startsWith("undecodable-")) throw new Error("cannot decode");
+  const turned = f.name?.startsWith("turned-");
+  return { width: turned ? 48 : 64, height: turned ? 64 : 48, close() {} };
+};
+
 const workerSelf = { onmessage: null, postMessage: null };
 globalThis.self = workerSelf;
 let workersStarted = 0;
@@ -152,6 +160,16 @@ test("a JPEG with GPS under a wrong type (named .gif) is not scrubbed here: the 
   }
 });
 
+test("a picture whose decoded size the header does not back (a PNG with an EXIF turn) goes the old way, to the server's 400; a JPEG may be turned", async () => {
+  assert.deepEqual(await m.scrub(file(fixture("plain.png"), "turned-a.png", "image/png")), { kind: "server" });
+  const r = await m.scrub(file(fixture("photo.jpg"), "turned-b.jpg", "image/jpeg"));
+  assert.equal(r.kind, "ok", "a JPEG's turn is the declared size's business, as on the server");
+});
+
+test("a picture this browser cannot decode is not scrubbed here", async () => {
+  assert.deepEqual(await m.scrub(file(fixture("photo.jpg"), "undecodable-p.jpg", "image/jpeg")), { kind: "server" });
+});
+
 test("no worker (a browser that cannot start one) is not an error: the old way", async () => {
   failStart = true;
   try {
@@ -244,4 +262,11 @@ test("upload: a JPEG with GPS named .gif is not sent as scrubbed", async () => {
   const [call] = await send([wrong], []);
   assert.equal(call.scrubbed, false, "the server sniffs it and refuses or scrubs it");
   assert.equal(call.f, wrong);
+});
+
+test("upload: a PNG with an EXIF turn is not sent as scrubbed", async () => {
+  const turned = file(fixture("plain.png"), "turned-c.png", "image/png");
+  const [call] = await send([turned], []);
+  assert.equal(call.scrubbed, false);
+  assert.equal(call.f, turned);
 });

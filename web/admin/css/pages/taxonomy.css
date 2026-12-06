@@ -1,2 +1,4 @@
 /* Posts > Tags and Posts > Series: the shared list rows; the address under the name is a path, so mono. */
 .tx-path { font: var(--type-mono); }
+/* Tags and Series live in one content column, the reading measure: the count sits against the "more" key, never mid-screen. */
+.taxa { max-width: calc(var(--measure) + 2 * max(var(--gutter), env(safe-area-inset-left, 0px))); }

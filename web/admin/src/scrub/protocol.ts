@@ -4,6 +4,9 @@ export interface Ask {
   wasmUrl: string;
   /** Index into the module's type list: jpeg, png, webp, avif, gif. */
   mime: number;
+  /** What the browser decoded, as the upload declares it: the module checks the header backs it. */
+  width: number;
+  height: number;
 }
 
 export type Answer =

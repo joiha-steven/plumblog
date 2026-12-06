@@ -7,7 +7,7 @@ interface Exports {
   memory: WebAssembly.Memory;
   pb_alloc(len: number): number;
   pb_free(ptr: number, len: number): void;
-  pb_scrub(ptr: number, len: number, mime: number): number;
+  pb_scrub(ptr: number, len: number, mime: number, width: number, height: number): number;
   pb_out_ptr(): number;
   pb_out_len(): number;
 }
@@ -15,7 +15,7 @@ interface Exports {
 const scope = self as unknown as { onmessage: ((e: MessageEvent<Ask>) => void) | null; postMessage(m: Answer, transfer?: Transferable[]): void };
 let module: Promise<WebAssembly.Module> | undefined;
 
-async function run({ file, wasmUrl, mime }: Ask): Promise<Answer> {
+async function run({ file, wasmUrl, mime, width, height }: Ask): Promise<Answer> {
   module ??= WebAssembly.compileStreaming(fetch(wasmUrl));
   const x = (await WebAssembly.instantiate(await module, {})).exports as unknown as Exports;
   const input = new Uint8Array(await file.arrayBuffer());
@@ -23,7 +23,7 @@ async function run({ file, wasmUrl, mime }: Ask): Promise<Answer> {
   try {
     // Taken after the allocation: it may have grown (and replaced) the memory.
     new Uint8Array(x.memory.buffer, ptr, input.length).set(input);
-    const code = x.pb_scrub(ptr, input.length, mime);
+    const code = x.pb_scrub(ptr, input.length, mime, width, height);
     if (code === 0) return { type: "clean" };
     if (code === 2) return { type: "unreadable" };
     if (code !== 1) return { type: "error", message: `strip answered ${code}` };

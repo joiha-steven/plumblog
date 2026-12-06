@@ -22,9 +22,20 @@ export type Scrubbed =
 export async function scrub(file: File, signal?: AbortSignal): Promise<Scrubbed> {
   const mime = MIMES.indexOf(file.type);
   if (mime < 0 || typeof SCRUB_WORKER_URL === "undefined") return { kind: "server" };
+  // The size the upload will declare (api/media-client.ts decodes the same way): the module checks
+  // the header backs it, as the server does on the old path. A file this browser cannot decode goes
+  // that way silently: the upload says so, in words, and logs it.
+  let width: number, height: number;
+  try {
+    const bmp = await createImageBitmap(file);
+    [width, height] = [bmp.width, bmp.height];
+    bmp.close();
+  } catch {
+    return { kind: "server" };
+  }
   let a: Answer;
   try {
-    a = await ask({ file, wasmUrl: SCRUB_WASM_URL, mime }, signal);
+    a = await ask({ file, wasmUrl: SCRUB_WASM_URL, mime, width, height }, signal);
   } catch (e) {
     console.error(`scrub: ${file.name} was not scrubbed here; the server will do it`, e);
     return { kind: "server" };

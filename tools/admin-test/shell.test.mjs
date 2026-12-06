@@ -230,7 +230,7 @@ test("More opens the sheet with the rest in sidebar order, and Escape closes it 
   const sheet = document.querySelector("#more-sheet");
   assert.ok(sheet, "the sheet exists with the id aria-controls names");
   assert.equal(more.getAttribute("aria-expanded"), "true");
-  assert.deepEqual([...sheet.querySelectorAll("a.menu-item")].map((a) => a.getAttribute("href")), ["/admin/pages", "/admin/settings", "/admin/account", "/"]);
+  assert.deepEqual([...sheet.querySelectorAll("a.menu-item")].map((a) => a.getAttribute("href")), ["/admin/pages", "/admin/tags", "/admin/series", "/admin/settings", "/admin/account", "/"]);
   assert.ok(sheet.contains(document.activeElement), "focus moves into the sheet");
   assert.equal(sheet.querySelectorAll("[aria-current]").length, 0, "nothing current on Posts");
   keydown("Escape");
@@ -246,14 +246,14 @@ test("More opens the sheet with the rest in sidebar order, and Escape closes it 
   assert.equal(document.querySelector("#more-sheet"), null, "a press outside closes it");
 });
 
-test("a writer's sheet has no Settings", () => {
+test("a writer's sheet has Tags and Series but no Settings", () => {
   const app = draw("posts", "writer");
   app.querySelector(".bar-more").click();
-  assert.deepEqual([...document.querySelectorAll("#more-sheet a.menu-item")].map((a) => a.getAttribute("href")), ["/admin/pages", "/admin/account", "/"]);
+  assert.deepEqual([...document.querySelectorAll("#more-sheet a.menu-item")].map((a) => a.getAttribute("href")), ["/admin/pages", "/admin/tags", "/admin/series", "/admin/account", "/"]);
 });
 
 test("More is the current key when the screen is one of its entries, and the entry says so", () => {
-  const cases = [["pages", "/admin/pages"], ["settings", "/admin/settings"], ["syslog", "/admin/settings"], ["account", "/admin/account"]];
+  const cases = [["pages", "/admin/pages"], ["tags", "/admin/tags"], ["series", "/admin/series"], ["settings", "/admin/settings"], ["syslog", "/admin/settings"], ["account", "/admin/account"]];
   for (const [screen, href] of cases) {
     history.replaceState(null, "", screen === "account" ? "/admin/account" : "/admin/");
     const app = draw(screen);
