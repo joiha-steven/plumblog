@@ -1,0 +1,231 @@
+// Demo mode (docs/decisions/2026-12-06-demo-mode.md): with DEMO_MODE on, the writer `demo` reads
+// the whole admin as an owner and is refused on every write; no real secret reaches it; one
+// visitor's wrong passwords cannot lock the shared account. Without the flag the same account
+// is a plain writer.
+import assert from "node:assert/strict";
+import { createHash, pbkdf2, pbkdf2Sync, randomBytes } from "node:crypto";
+import { after, before, describe, test } from "node:test";
+import { promisify } from "node:util";
+
+import { seedSample, startWorker } from "./harness.mjs";
+
+const COOKIE = "__Host-plumblog_session";
+const DAY = 86_400_000;
+const T = Date.now();
+const SITE = "demo-site-id-0001";
+const PHRASE = "open sesame, nothing is saved";
+const sha256hex = (s) => createHash("sha256").update(s).digest("hex");
+const b64u = (buf) => Buffer.from(buf).toString("base64url");
+const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
+const stretch = (login, password) =>
+  promisify(pbkdf2)(password, `plumblog:${SITE}:${login.toLowerCase()}`, 600000, 32, "sha256").then(b64u);
+const serverHash = (stretched) => {
+  const salt = randomBytes(16);
+  return `p1$1000$${b64u(salt)}$${b64u(pbkdf2Sync(Buffer.from(stretched, "base64url"), salt, 1000, 32, "sha256"))}`;
+};
+
+// Real values the demo must never show: each sits where a site keeps a secret.
+const CANARY = {
+  turnstile: "0xCANARY-TURNSTILE-KEY",
+  setting: "CANARY-SETTING-VALUE",
+  hook: "https://hooks.canary-example.net/CANARY-HOOK-PATH",
+  hookSecret: "whsec_CANARY_HOOK_SECRET",
+  option: "CANARY-PLUGIN-OPTION",
+};
+const SESSIONS = { owner: randomBytes(32).toString("base64url"), demo: randomBytes(32).toString("base64url") };
+
+let on; // DEMO_MODE=1
+let off; // same data, no flag
+
+async function seed(w, withFlag) {
+  await seedSample(w);
+  const stretched = await stretch("demo", PHRASE);
+  w.exec(`INSERT INTO settings (key, value_json, updated_at) VALUES
+      ('site_id', ${sq(JSON.stringify(SITE))}, ${T}),
+      ('turnstile_site_key', ${sq(JSON.stringify(CANARY.turnstile))}, ${T}),
+      ('billing_api_key', ${sq(JSON.stringify(CANARY.setting))}, ${T})
+      ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;
+    INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
+      (201, 'dm-owner', 'dm-owner', 'Owner', 'owner', NULL, NULL, ${T}, ${T}),
+      (202, 'demo', 'demo', 'Demo', 'writer', ${sq(serverHash(stretched))}, NULL, ${T}, ${T}),
+      (203, 'wendy', 'wendy', 'Wendy', 'writer', ${sq(serverHash(await stretch("wendy", "wendy pass")))}, NULL, ${T}, ${T});
+    INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
+      (${sq(sha256hex(SESSIONS.owner))}, 201, ${T}, ${T + DAY}),
+      (${sq(sha256hex(SESSIONS.demo))}, 202, ${T}, ${T + DAY});
+    INSERT INTO webhooks (id, url, events, secret, enabled, created_at) VALUES
+      (1, ${sq(CANARY.hook)}, 'post.published', ${sq(CANARY.hookSecret)}, 1, ${T});
+    INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES
+      ('plugin', 'custom-html', 'head_html', ${sq(JSON.stringify(CANARY.option))}, ${T});`);
+  void withFlag;
+}
+
+before(async () => {
+  [on, off] = await Promise.all([startWorker({ vars: { DEMO_MODE: "1" } }), startWorker()]);
+  await Promise.all([seed(on, true), seed(off, false)]);
+});
+after(async () => {
+  await Promise.all([on?.stop(), off?.stop()]);
+});
+
+async function call(w, method, path, { as, body, ip = "203.0.113.9", raw } = {}) {
+  const row = w.query("SELECT value_json FROM settings WHERE key = 'origin'")[0];
+  const headers = { origin: row ? JSON.parse(row.value_json) : w.url, "cf-connecting-ip": ip };
+  if (as) headers.cookie = `${COOKIE}=${SESSIONS[as]}`;
+  let payload;
+  if (raw) {
+    headers["content-type"] = "image/png";
+    payload = raw;
+  } else if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(w.url + path, { method, headers, body: payload });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {}
+  return { status: res.status, text, json, cookies: res.headers.getSetCookie() };
+}
+
+/** Every table's row count: a refused write must leave all of it as it was. */
+function counts(w) {
+  const tables = w.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_fts%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%'");
+  return Object.fromEntries(tables.map(({ name }) => [name, w.query(`SELECT COUNT(*) AS n FROM "${name}"`)[0].n]));
+}
+
+/** A path with its `{name}` segments filled in. */
+const fill = (path) =>
+  path
+    .replace("{key}", "origin")
+    .replace("{name}", "custom-html")
+    .replace("{size}", "180")
+    .replace(/\{[a-z_]+\}/g, "1");
+
+async function routes(w) {
+  const r = await call(w, "GET", "/api/v1/reference", { as: "owner" });
+  assert.equal(r.status, 200);
+  return r.json.routes;
+}
+
+describe("the demo role", () => {
+  test("signs in with the published password as an owner-reading demo account", async () => {
+    const r = await call(on, "POST", "/api/auth/login", { body: { login: "demo", password: await stretch("demo", PHRASE) } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.user.role, "owner", "the answer shows the role it acts with");
+    const cookie = r.cookies.find((c) => c.startsWith(`${COOKIE}=`)).split(";")[0].slice(COOKIE.length + 1);
+    SESSIONS.fresh = cookie;
+    const me = await call(on, "GET", "/api/v1/me", { as: "fresh" });
+    assert.equal(me.status, 200);
+  });
+
+  test("reads everything an owner reads", async () => {
+    for (const path of ["/api/v1/settings", "/api/v1/users", "/api/v1/log", "/api/v1/webhooks", "/api/v1/plugins/custom-html/options", "/api/v1/posts", "/api/v1/media", "/api/auth/tokens"]) {
+      const r = await call(on, "GET", path, { as: "demo" });
+      assert.equal(r.status, 200, `${path}: ${r.status} ${r.text.slice(0, 120)}`);
+    }
+  });
+
+  test("is refused on every write route, and nothing changes", async () => {
+    const list = await routes(on);
+    const writes = list.filter((r) => r.method !== "GET");
+    assert.ok(writes.length > 30, `only ${writes.length} write routes in the reference`);
+    const before = counts(on);
+    for (const r of writes) {
+      const png = r.path.includes("icons") || r.path.includes("media") ? Buffer.from("89504e470d0a1a0a", "hex") : undefined;
+      const res = await call(on, r.method, fill(r.path), { as: "demo", body: png ? undefined : {}, raw: png });
+      assert.equal(res.status, 403, `${r.method} ${r.path}: ${res.status} ${res.text.slice(0, 120)}`);
+      assert.equal(res.json?.error, "demo.read_only", `${r.method} ${r.path}`);
+    }
+    for (const [method, path] of [
+      ["POST", "/api/auth/tokens"],
+      ["POST", "/api/auth/password"],
+      ["PATCH", "/api/auth/me"],
+      ["POST", "/api/auth/logout/others"],
+      ["POST", "/api/auth/passkey/register/options"],
+      ["DELETE", "/api/auth/tokens/1"],
+      ["DELETE", "/api/auth/passkey/1"],
+    ]) {
+      const res = await call(on, method, path, { as: "demo", body: {} });
+      assert.equal(res.json?.error, "demo.read_only", `${method} ${path}: ${res.text.slice(0, 120)}`);
+    }
+    assert.deepEqual(counts(on), before, "a refused write changed a table");
+  });
+
+  test("without the flag the same account is only a writer", async () => {
+    const log = await call(off, "GET", "/api/v1/log", { as: "demo" });
+    assert.equal(log.status, 403, "no owner reads");
+    const write = await call(off, "POST", "/api/v1/tags", { as: "demo", body: { name: "t" } });
+    assert.notEqual(write.json?.error, "demo.read_only");
+    const login = await call(off, "POST", "/api/auth/login", { body: { login: "demo", password: await stretch("demo", PHRASE) } });
+    assert.equal(login.json.user.role, "writer");
+  });
+
+  test("a demo session can still sign out", async () => {
+    const out = await call(on, "POST", "/api/auth/logout", { as: "fresh" });
+    assert.equal(out.status, 204, out.text);
+  });
+});
+
+describe("secrets", () => {
+  /** Every readable route as `who`, text of all answers. */
+  async function everything(w, who) {
+    const bodies = [];
+    for (const r of (await routes(w)).filter((x) => x.method === "GET")) {
+      const res = await call(w, "GET", fill(r.path) + (r.path.includes("{") ? "" : "?limit=100"), { as: who });
+      bodies.push([r.path, res.text]);
+    }
+    for (const p of ["/api/v1/webhooks", "/api/v1/plugins/custom-html/options", "/api/v1/settings", "/api/auth/tokens", "/api/auth/me"]) {
+      bodies.push([p, (await call(w, "GET", p, { as: who })).text]);
+    }
+    return bodies;
+  }
+
+  test("the owner sees the real values, so the canaries are really in the answers", async () => {
+    const text = (await everything(on, "owner")).map(([, b]) => b).join("\n");
+    for (const [k, v] of Object.entries(CANARY)) {
+      if (k === "hookSecret") continue; // never in an answer, for anyone
+      assert.ok(text.includes(v), `${k} is not served to the owner, the test proves nothing`);
+    }
+  });
+
+  test("no real secret appears in any demo answer; samples stand in", async () => {
+    const all = await everything(on, "demo");
+    for (const [path, body] of all) {
+      for (const [k, v] of Object.entries(CANARY)) assert.ok(!body.includes(v), `${k} leaked in ${path}`);
+    }
+    const by = Object.fromEntries(all);
+    assert.match(by["/api/v1/webhooks"], /https:\/\/example\.com\/hooks\/sample/);
+    assert.match(by["/api/v1/settings"], /1x00000000000000000000AA/);
+    assert.match(by["/api/v1/plugins/custom-html/options"], /sample-value/);
+  });
+});
+
+describe("sign-in limiter", () => {
+  const wrong = () => b64u(randomBytes(32));
+  const attempt = (w, ip, login, password) => call(w, "POST", "/api/auth/login", { ip, body: { login, password } });
+
+  test("one visitor's wrong passwords lock only that visitor's address", async () => {
+    const good = await stretch("demo", PHRASE);
+    let last;
+    for (let i = 0; i < 7; i++) last = await attempt(on, "198.51.100.50", "demo", wrong());
+    assert.equal(last.json.error, "auth.locked", "the guesser's own address is locked");
+    const other = await attempt(on, "198.51.100.51", "demo", good);
+    assert.equal(other.status, 200, `another visitor is locked out: ${other.text}`);
+    const sameLogin = await attempt(on, "198.51.100.52", "DEMO", good);
+    assert.equal(sameLogin.status, 200, "case does not matter");
+  });
+
+  test("control: any other login is still locked for everyone by its own failures", async () => {
+    const good = await stretch("wendy", "wendy pass");
+    for (let i = 0; i < 7; i++) await attempt(on, "198.51.100.60", "wendy", wrong());
+    const other = await attempt(on, "198.51.100.61", "wendy", good);
+    assert.equal(other.json.error, "auth.locked");
+  });
+
+  test("without the flag the demo login is locked like any other", async () => {
+    for (let i = 0; i < 7; i++) await attempt(off, "198.51.100.70", "demo", wrong());
+    const other = await attempt(off, "198.51.100.71", "demo", await stretch("demo", PHRASE));
+    assert.equal(other.json.error, "auth.locked");
+  });
+});

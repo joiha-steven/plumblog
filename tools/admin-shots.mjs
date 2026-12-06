@@ -1248,6 +1248,30 @@ const STATES = [
     },
   ],
   [
+    "demo-editor-refused",
+    "/admin/posts/4?demo=1",
+    EDITOR,
+    async (page) => {
+      await page.click(EDITOR);
+      await page.keyboard.press("End");
+      await page.keyboard.type(" Edited on the demo.");
+      // The first autosave is refused: one toast, the text stays.
+      await page.waitForSelector(".toast", { timeout: 15000 });
+      await page.waitForTimeout(600);
+    },
+  ],
+  [
+    "demo-settings-refused",
+    "/admin/settings?demo=1",
+    "#set-site_title",
+    async (page) => {
+      await page.fill("#set-site_title", "Edited on the demo");
+      await page.click("button[type=submit]");
+      await page.waitForSelector(".toast", { timeout: 15000 });
+      await page.waitForTimeout(600);
+    },
+  ],
+  [
     "sync-slow",
     "/admin/posts/new?create=slow",
     EDITOR,
@@ -1493,7 +1517,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "settings-plan-free", "settings-plan-paid", "settings-plan-unknown", "settings-plan-override", "settings-plan-anon-paid", "settings-plan-deploy-line", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish"];
+        const english = ["comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "settings-plan-free", "settings-plan-paid", "settings-plan-unknown", "settings-plan-override", "settings-plan-anon-paid", "settings-plan-deploy-line", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "demo-editor-refused", "demo-settings-refused", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

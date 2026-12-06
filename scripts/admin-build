@@ -54,7 +54,10 @@ cd "$(dirname "$0")/.."
 # 23700 -> 23685 by the reauth switch and font face fix (#376): measured 23682 against 23682 on main (0), +3 for CI.
 # 23685 -> 23691 by the anonymity switch (#378): measured 23688 against 23682 on main (+6: four shared chunks
 # 1 to 2 bytes each, their names re-hashed by the Settings change), +3 for CI.
-SHELL_JS_BUDGET=23691
+# 23691 -> 23774 by the demo site's refusal toast: measured 23771 against 23691 on main (+80: `fail` calls the
+# `session.demo` hook for `demo.read_only`, main.ts sets it to a dynamic import of demo.ts, and the new code in the
+# generated ERROR_CODES list), +3 for CI. The toast and its text (area `demo`) load only when a write is refused.
+SHELL_JS_BUDGET=23774
 CHUNK_JS_BUDGET=$((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -304,7 +307,9 @@ check_size "$frame_file" "$FRAME_JS_BUDGET" "editor frame"
 # 182890 -> 182873 by the reauth switch and font face fix (#376): measured 182870 against 182888 on main (-18), +3 for CI.
 # 182873 -> 182882 by the anonymity switch (#378): measured 182879 against 182870 on main (+9: the
 # re-hashed shell chunks and the editor's chunk shared with Settings), +3 for CI.
-EDITOR_LOAD_BUDGET=182882
+# 182882 -> 182961 by the demo site's refusal toast: measured 183064 against 182988 on main (+76, all of it the shell, see
+# SHELL_JS_BUDGET), +3 for CI.
+EDITOR_LOAD_BUDGET=182961
 editor_files=$(node -e '
   const m = require(process.argv[1]).outputs, shell = new Set(process.argv[2].split("\n")), seen = new Set();
   const todo = Object.keys(m).filter((f) => /web\/admin\/src\/editor\/index\.ts$/.test(m[f].entryPoint ?? ""));

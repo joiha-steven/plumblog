@@ -16,7 +16,7 @@ use plumblog_syslog::EventKind;
 
 use super::body::{Fields, Out, json_string, object, quote};
 use super::limit::{self, Keys};
-use super::{Ctx, Principal, Reply, fields, passkey};
+use super::{Ctx, Principal, Reply, demo, fields, passkey};
 
 /// Random bytes in a new site id (base64url, 22 characters).
 const SITE_ID_BYTES: usize = 16;
@@ -410,7 +410,15 @@ pub async fn login(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let f = Fields::parse(body, &["login", "password", "turnstile_token"])?;
     let login = f.req("login")?;
     let stretched = password::parse_stretched(f.req("password")?)?;
-    let keys = Keys::new(ctx, login).await?;
+    // The demo login's password is published, so a login-keyed lock would let one visitor
+    // lock the shared account for everyone: it is counted per address only (a success gives
+    // its attempt back, so visitors behind one address still sign in).
+    let demo_on = demo::enabled(&ctx.env);
+    let keys = if demo_on && login.eq_ignore_ascii_case(demo::LOGIN) {
+        Keys::address(ctx).await?
+    } else {
+        Keys::new(ctx, login).await?
+    };
     let attempt = limit::check(ctx, &keys, f.opt("turnstile_token")?).await?;
     let user = ctx.store.find_user_by_login(login).await?;
     let matched = password_matches(ctx, user.as_ref(), &stretched).await?;
@@ -442,7 +450,9 @@ pub async fn login(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
             user.id.0
         );
     }
-    sign_in(ctx, p, &user, proof, 200, "password").await
+    // The answer shows the role this account acts with, as `/api/auth/me` will.
+    let (shown, _) = demo::elevate(demo_on, user.clone());
+    sign_in(ctx, p, &shown, proof, 200, "password").await
 }
 
 /// The proof for the session of a password sign-in whose `stretched` value just verified

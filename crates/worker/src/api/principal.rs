@@ -20,6 +20,9 @@ pub enum Principal {
     Session {
         user: User,
         token_hash: String,
+        /// The demo role (`super::demo`): `user` reads as an owner; every write is refused
+        /// in the router before a route runs.
+        demo: bool,
     },
     /// `Authorization: Bearer plb_...`. Acts with `scope` capped by the user's current role.
     Token {
@@ -31,6 +34,12 @@ pub enum Principal {
 }
 
 impl Principal {
+    /// True for the demo role.
+    #[must_use]
+    pub fn is_demo(&self) -> bool {
+        matches!(self, Self::Session { demo: true, .. })
+    }
+
     /// The signed-in user.
     ///
     /// # Errors
@@ -269,10 +278,12 @@ async fn from_token(
             }
         }
     }
+    let (user, demo) = super::demo::elevate(super::demo::enabled(&ctx.env), user);
     Ok((
         Principal::Session {
             user,
             token_hash: hash,
+            demo,
         },
         cookie,
     ))

@@ -6,6 +6,8 @@ into the GitHub release notes (`.claude/skills/release/SKILL.md`).
 
 ## Unreleased
 
+- Demo mode: set the Worker secret `DEMO_MODE` to `1` and the writer `demo` can read the whole admin but never change anything, and sees sample values instead of real secrets.
+
 ## 0.1.0 Alpha
 
 The first release. plumblog runs a real blog on your own Cloudflare account, on the free plan.
