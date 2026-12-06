@@ -26,8 +26,10 @@ Bugs A to C are filed as GitHub issues (see the PR description for the numbers).
 
 ## How the iPhone Duo looks to a web page (measured, Safari 27.2)
 
-- Closed: one 466 x 678 pt screen. Open and half-open (110 degrees): one continuous 951 x 669 pt
-  viewport. Safari adds its own tab strip, so the page gets about 537 pt of height.
+- Closed: one 466 x 678 pt screen. Open and half-open (110 degrees), held sideways: one continuous
+  951 x 669 pt viewport. Open and held upright: 669 x 951 pt (checked on the posts list and the
+  editor with the keyboard open: both lay out cleanly; the editor toolbar stays at the top there,
+  so bug A is a phone-width problem only, not a tablet-width one). Safari adds its own tab strip, so the page gets about 537 pt of height.
 - `(horizontal-viewport-segments: 2)`, `(vertical-viewport-segments: 2)`, `(device-posture: folded)`
   and `window.getWindowSegments` are all absent or false in every posture. The web is told only the
   width, and the width changes when the posture changes.
