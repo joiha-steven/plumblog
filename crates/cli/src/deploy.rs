@@ -21,6 +21,7 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The Workers runtime date every upload uses; tools/wrangler.dev.toml has the same (a test
@@ -351,8 +352,17 @@ pub(crate) enum Purpose {
     Backup,
 }
 
-/// No token, ever: these go to the site and to presigned URLs.
+/// No token, ever: these go to the site and to presigned URLs. One agent per setting for the
+/// whole run, so keep-alive connections are reused: a new socket per call exhausts the
+/// ephemeral ports on Windows (`TIME_WAIT`) on a big site.
 pub(crate) fn plain_agent(local: bool, timeout: Duration, redirects: u32) -> ureq::Agent {
+    type Key = (bool, Duration, u32);
+    static AGENTS: Mutex<Vec<(Key, ureq::Agent)>> = Mutex::new(Vec::new());
+    let key: Key = (local, timeout, redirects);
+    let mut agents = AGENTS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, a)) = agents.iter().find(|(k, _)| *k == key) {
+        return a.clone();
+    }
     let mut config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .max_redirects(redirects)
@@ -362,7 +372,9 @@ pub(crate) fn plain_agent(local: bool, timeout: Duration, redirects: u32) -> ure
     if local {
         config = config.proxy(None);
     }
-    config.build().into()
+    let agent: ureq::Agent = config.build().into();
+    agents.push((key, agent.clone()));
+    agent
 }
 
 /// Assets upload session, then only the buckets Cloudflare asks for, each as multipart of
@@ -2055,6 +2067,52 @@ fn restore_db(run: &mut Run, site: &Site, bookmark: &str, clear: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Separate calls (smoke, theme fetch, each restore upload) share one pool, so many
+    /// calls make few sockets (#383: a socket per call ran Windows out of ports).
+    #[test]
+    fn plain_agent_calls_reuse_one_connection() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&accepted);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                count.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(&stream);
+                    loop {
+                        let mut line = String::new();
+                        // Skip the request head, then answer; ends when the client closes.
+                        loop {
+                            line.clear();
+                            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                                return;
+                            }
+                            if line == "\r\n" {
+                                break;
+                            }
+                        }
+                        let _ = (&stream).write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok",
+                        );
+                    }
+                });
+            }
+        });
+        for _ in 0..30 {
+            let mut resp = plain_agent(true, Duration::from_secs(10), 3)
+                .get(&url)
+                .call()
+                .unwrap();
+            assert_eq!(resp.body_mut().read_to_string().unwrap(), "ok");
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    }
 
     fn refusal(kind: ApiErrorKind, status: u16, message: &str) -> ApiError {
         ApiError {

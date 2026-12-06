@@ -81,7 +81,7 @@ test("the owner creates a webhook, sees its secret once, and deletes it; a write
 
     // Create: an address the send policy allows, one event.
     await o.page.getByRole("button", { name: tx("admin.webhooks.add") }).click();
-    await o.page.getByLabel(tx("admin.webhooks.url")).fill("https://hooks.example.com/blog");
+    await o.page.getByLabel(tx("admin.webhooks.url"), { exact: true }).fill("https://hooks.example.com/blog");
     await o.page.getByLabel(tx("admin.webhooks.event_published")).check();
     await o.page.getByRole("button", { name: tx("admin.webhooks.add_submit") }).click();
     const secret = o.page.locator("input[readonly]");

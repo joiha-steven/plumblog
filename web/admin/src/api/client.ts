@@ -201,8 +201,10 @@ export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
  * `auth.unauthenticated`, so an expired session sends the writer to sign in again instead of
  * failing screen by screen. Auth routes answer 401 as part of their own flow.
  */
-export const session: { expired: () => void; flush: (() => Promise<unknown>) | undefined } = {
+export const session: { expired: () => void; demo: () => void; flush: (() => Promise<unknown>) | undefined } = {
   expired: () => undefined,
+  /** Runs when a write is refused on the demo site (`demo.read_only`): the one toast that says so. */
+  demo: () => undefined,
   /** Set by an open editor: saves its last keys on this device. Run before the page leaves. */
   flush: undefined,
 };
@@ -232,10 +234,10 @@ export async function flushLocal(ms = 2000): Promise<void> {
  */
 export const REQUEST_MS = 20_000;
 
-export const fail = <T>(code: ApiError["code"], status: number, extra: Extra = {}): Result<T> => ({
-  ok: false,
-  error: { code, status, ...extra },
-});
+export const fail = <T>(code: ApiError["code"], status: number, extra: Extra = {}): Result<T> => {
+  if (code === "demo.read_only") session.demo();
+  return { ok: false, error: { code, status, ...extra } };
+};
 
 export const isCode = (c: unknown): c is ErrorCode =>
   typeof c === "string" && (ERROR_CODES as readonly string[]).includes(c);

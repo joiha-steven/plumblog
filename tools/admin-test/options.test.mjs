@@ -260,7 +260,7 @@ test("Appearance: groups are sections with headings, in the declared order; help
   // Options without a group come first, in their own unlabelled section.
   assert.ok(s.$("form section:first-child").querySelector("#app-menu"));
   assert.deepEqual([...secs[1].querySelectorAll("label[for]")].map((x) => x.getAttribute("for")).slice(0, 2), ["app-title", "app-bio"]);
-  assert.match(s.$("#app-style").getAttribute("aria-describedby"), /app-style-hint/);
+  assert.match(s.$("#app-style").getAttribute("aria-describedby"), /app-style-help/);
   assert.match(s.$("#app-style-def").textContent, /Default: C a/);
   assert.match(s.$("#app-size-def").textContent, /Default: 55/);
   assert.match(s.$("#app-dense-def").textContent, /Default: On/);
@@ -1278,4 +1278,14 @@ test("Plugins: the options picker shows each plugin's name, and its id only when
   assert.deepEqual([...s.$(".seg.wrap").querySelectorAll("button")].map((b) => b.textContent), ["News bar", "Thin bar", "quiet"]);
   assert.ok(s.$("[role=group][aria-label='Options of News bar'] #plg-news-heading"), "the form is named by the plugin's name too");
   at("/admin/settings/plugins");
+});
+
+test("help: a declared option's help sits behind a \"?\" instead of showing all the time", async () => {
+  const s = await mount("appearance");
+  const b = s.$("#app-style-help-btn");
+  assert.ok(b, "the style option has a help button");
+  assert.equal(s.$("#app-style-help").hidden, true);
+  assert.equal(s.$("#app-style-hint"), null, "no always-visible copy of the help");
+  b.click();
+  assert.equal(s.$("#app-style-help").hidden, false);
 });

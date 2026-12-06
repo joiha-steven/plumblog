@@ -57,7 +57,16 @@ pub async fn set_role(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     let id = UserId(input.id());
     let role = role(input)?;
     // Read before the write: a change racing this one lands either way, as if ordered.
-    let from = ctx.store.get_user(id).await?.role;
+    let target = ctx.store.get_user(id).await?;
+    let from = target.role;
+    // The demo account's published password must never reach an owner's powers.
+    if target.login.eq_ignore_ascii_case(crate::api::demo::LOGIN) && from != role {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "role: the demo account keeps its role",
+        )
+        .at("role"));
+    }
     if from == role {
         return Ok(Reply::empty());
     }
