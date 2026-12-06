@@ -1,0 +1,101 @@
+// The admin in a real WebKit engine (what Safari runs), against a served admin with the mock API
+// (scripts/admin-dev, or scripts/webkit-smoke which starts one):
+//
+//   node tools/webkit-smoke.mjs http://localhost:8790
+//
+// Why: the admin's own tests run in Node and Chromium, so a Safari-only failure (Safari rejected the
+// time zone CST6CDT, #403) reached a person first. This catches page errors and layout that break
+// only in WebKit, and the layout of a window that changes size while open, which is what the
+// iPhone Duo does when it is opened or folded (docs/decisions/2026-12-06-mobile-and-foldables.md).
+// One small set on purpose: it is a smoke test, not a second copy of the admin tests.
+import { devices, webkit } from "playwright-core";
+
+const base = process.argv[2];
+if (!base) {
+  console.error("usage: node tools/webkit-smoke.mjs BASE_URL");
+  process.exit(2);
+}
+
+const failures = [];
+const check = (ok, what) => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures.push(what);
+};
+
+const browser = await webkit.launch();
+const context = await browser.newContext({ ...devices["iPhone 13"] });
+const page = await context.newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+// The service worker cannot register on every runner; that is not what this test is about.
+page.on("console", (m) => m.type() === "error" && !/service ?worker/i.test(m.text()) && errors.push(`console: ${m.text()}`));
+
+// What the network did, printed only when something fails: a console error such as "Importing a module
+// script failed" names no file, so a failed run must say which request broke and how.
+const net = [];
+page.on("requestfailed", (r) => net.push(`failed ${r.url()} ${r.failure()?.errorText ?? ""}`));
+page.on("response", (r) => r.status() >= 400 && net.push(`${r.status()} ${r.url()}`));
+
+const rows = () => page.locator("a.row").count();
+const state = () =>
+  page.evaluate(() => ({
+    over: document.documentElement.scrollWidth - innerWidth,
+    nav: getComputedStyle(document.querySelector(".side")).position,
+    w: innerWidth,
+  }));
+
+await page.goto(`${base}/admin/`);
+await page.waitForSelector("a.row");
+check((await rows()) >= 3, "posts list draws its rows");
+const phone = await state();
+check(phone.over <= 0, `no sideways scroll at ${phone.w} px`);
+check(phone.nav === "fixed", "bottom navigation at phone width");
+
+// The window changes size while open: phone, then a wide screen, then the phone again.
+const sized = [];
+for (const [w, h] of [[466, 700], [951, 669], [466, 700]]) {
+  await page.setViewportSize({ width: w, height: h });
+  await page.waitForTimeout(400);
+  sized.push(await state());
+}
+check(sized.every((s) => s.over <= 0), "no sideways scroll at 466, 951 and back at 466");
+check(sized[0].nav === "fixed" && sized[1].nav !== "fixed" && sized[2].nav === "fixed", "navigation follows the width live (bar, rail, bar)");
+check((await rows()) >= 3, "the list survives the resize");
+
+await page.setViewportSize({ width: 390, height: 700 });
+await page.goto(`${base}/admin/posts/1`);
+await page.waitForSelector(".cm-content");
+// Let the editor finish loading (its server-sync chunk is fetched after it draws) before leaving:
+// a fetch cut off by the next navigation is a TypeError in the console that says nothing about the
+// admin, and CI's slower runner hit it while the fast Mac did not.
+await page.waitForFunction(() => !document.querySelector('.tools[aria-busy="true"]'));
+await page.waitForLoadState("networkidle");
+const tools = await page.locator(".tools").first().boundingBox();
+check(!!tools && tools.y >= 0 && tools.y + tools.height <= 700 + 1, "editor and its toolbar draw inside the screen");
+
+// Settings builds a formatter for every time zone the Worker lists; Safari threw on CST6CDT and left the
+// form on its skeleton for good (#403). The form must draw, and nothing may throw.
+await page.goto(`${base}/admin/settings`);
+const form = await page
+  .waitForFunction(() => document.querySelectorAll("main input").length >= 3, null, { timeout: 15000 })
+  .then(() => true, () => false);
+check(form, "Settings draws its general form");
+
+const zone = await page.evaluate(() => {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: "CST6CDT" });
+    return "accepted";
+  } catch (e) {
+    return e.name;
+  }
+});
+console.log(`info WebKit and the time zone CST6CDT: ${zone} (the admin must cope either way, #403)`);
+
+if (errors.length) for (const n of net.slice(0, 12)) console.log(`net  ${n}`);
+check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 3).join(" | ")}` : ""}`);
+await browser.close();
+if (failures.length) {
+  console.error(`webkit-smoke: ${failures.length} failed`);
+  process.exit(1);
+}
+console.log("webkit-smoke: ok");
