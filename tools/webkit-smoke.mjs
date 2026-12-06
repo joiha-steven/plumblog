@@ -30,6 +30,12 @@ page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 // The service worker cannot register on every runner; that is not what this test is about.
 page.on("console", (m) => m.type() === "error" && !/service ?worker/i.test(m.text()) && errors.push(`console: ${m.text()}`));
 
+// What the network did, printed only when something fails: a console error such as "Importing a module
+// script failed" names no file, so a failed run must say which request broke and how.
+const net = [];
+page.on("requestfailed", (r) => net.push(`failed ${r.url()} ${r.failure()?.errorText ?? ""}`));
+page.on("response", (r) => r.status() >= 400 && net.push(`${r.status()} ${r.url()}`));
+
 const rows = () => page.locator("a.row").count();
 const state = () =>
   page.evaluate(() => ({
@@ -59,6 +65,11 @@ check((await rows()) >= 3, "the list survives the resize");
 await page.setViewportSize({ width: 390, height: 700 });
 await page.goto(`${base}/admin/posts/1`);
 await page.waitForSelector(".cm-content");
+// Let the editor finish loading (its server-sync chunk is fetched after it draws) before leaving:
+// a fetch cut off by the next navigation is a TypeError in the console that says nothing about the
+// admin, and CI's slower runner hit it while the fast Mac did not.
+await page.waitForFunction(() => !document.querySelector('.tools[aria-busy="true"]'));
+await page.waitForLoadState("networkidle");
 const tools = await page.locator(".tools").first().boundingBox();
 check(!!tools && tools.y >= 0 && tools.y + tools.height <= 700 + 1, "editor and its toolbar draw inside the screen");
 
@@ -80,6 +91,7 @@ const zone = await page.evaluate(() => {
 });
 console.log(`info WebKit and the time zone CST6CDT: ${zone} (the admin must cope either way, #403)`);
 
+if (errors.length) for (const n of net.slice(0, 12)) console.log(`net  ${n}`);
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 3).join(" | ")}` : ""}`);
 await browser.close();
 if (failures.length) {
