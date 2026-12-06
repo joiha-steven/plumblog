@@ -721,6 +721,7 @@ async fn save(ctx: &Ctx, post: SavePost, before: Option<&Post>) -> Result<Saved>
     let (lang_v, slug_v, id) = (post.lang.clone(), post.slug.clone(), post.id);
     let group_v = post.translation_group;
     let refs = (post.series_id, post.cover_media_id, post.tag_ids.clone());
+    cover_is_picture(ctx, &post, before).await?;
     let deliveries = save_deliveries(ctx, &post, before).await?;
     match ctx.store.save_post_queued(post, &deliveries).await {
         Err(e) if e.code == ErrorCode::InvalidInput && e.field.is_none() => {
@@ -753,6 +754,32 @@ async fn save(ctx: &Ctx, post: SavePost, before: Option<&Post>) -> Result<Saved>
             })
         }
         r => r,
+    }
+}
+
+/// A cover has a size and sizes, so only a picture may be one (a file or video row holds 1 x 1).
+/// One read, only when the cover is new or changed; a gone item is left to the save, which names it.
+async fn cover_is_picture(ctx: &Ctx, post: &SavePost, before: Option<&Post>) -> Result<()> {
+    let Some(cover) = post.cover_media_id else {
+        return Ok(());
+    };
+    if before.and_then(|b| b.cover_media_id) == Some(cover) {
+        return Ok(());
+    }
+    match ctx.store.get_media(cover).await {
+        Ok(m)
+            if plumblog_model::media_types::kind_of(&m.mime)
+                != plumblog_model::media_types::Kind::Picture =>
+        {
+            Err(
+                Error::new(ErrorCode::InvalidInput, "cover_media_id: not a picture")
+                    .at("cover_media_id"),
+            )
+        }
+        Ok(_) => Ok(()),
+        // Gone: the save names it. Any other failure (D1 down) is the caller's to see.
+        Err(e) if e.code == ErrorCode::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
 }
 

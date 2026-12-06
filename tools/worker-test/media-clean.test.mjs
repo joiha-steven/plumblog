@@ -1018,7 +1018,7 @@ function assertStatus(json) {
 /** What the status route should answer, counted here row by row. */
 function expectedStatus(cost = true) {
   // Left means the server never marked the row stripped, whatever its key looks like.
-  const left = w.query("SELECT variants_json FROM media WHERE stripped = 0");
+  const left = w.query("SELECT variants_json FROM media WHERE stripped = 0 AND kind = 'picture'");
   const count = (t) => w.query(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
   // The tables every commit scans in full (decision 2026-12-06-clean-existing-media.md, Cost of the rewrite).
   const scanned = ["posts", "revisions", "posts_fts", "comments", "users", "series", "extension_options"];
@@ -1028,6 +1028,7 @@ function expectedStatus(cost = true) {
     objects_left: left.reduce((n, r) => n + 1 + JSON.parse(r.variants_json).length, 0),
     rows_per_batch: cost ? scanned.reduce((n, t) => n + count(t), pending) : null,
     trash_queued: count("media_trash"),
+    files_kept: w.query("SELECT COUNT(*) AS n FROM media WHERE kind <> 'picture'")[0].n,
   };
 }
 

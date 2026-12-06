@@ -247,15 +247,15 @@ describe("export reads", () => {
     await logged(new RegExp(`media 900: R2 object ${key} is missing`));
   });
 
-  test("original: a row whose mime is not an accepted image type is refused and logged", async () => {
+  test("original: a row whose mime is not an accepted media type is refused and logged", async () => {
     // The real object stays in R2; only the row says SVG, as a write around the API would.
-    w.exec(`UPDATE media SET mime = 'image/svg+xml' WHERE id = ${mediaId};`);
+    w.exec(`UPDATE media SET mime = 'text/html' WHERE id = ${mediaId};`);
     try {
       const r = await api(`/api/v1/media/${mediaId}/original`, AS.ownerSession);
       assert.equal(r.status, 500, r.text);
       assert.deepEqual(r.json, { error: "store.failed" });
       assert.equal(r.headers.get("content-type"), "application/json; charset=utf-8");
-      await logged(new RegExp(`media ${mediaId}: stored mime "image/svg\\+xml" is not an accepted image type`));
+      await logged(new RegExp(`media ${mediaId}: stored mime "text/html" is not an accepted media type`));
     } finally {
       w.exec(`UPDATE media SET mime = 'image/png' WHERE id = ${mediaId};`);
     }

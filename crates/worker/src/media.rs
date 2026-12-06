@@ -6,7 +6,8 @@
 //! Nothing here writes to D1 or sets a cookie: the principal is resolved read-only.
 
 use plumblog_auth::json::{self, Value};
-use plumblog_model::api::{MAX_MEDIA_BODY, MEDIA_MIMES};
+use plumblog_model::api::MAX_MEDIA_BODY;
+use plumblog_model::media_types;
 use plumblog_model::{ErrorCode, MediaId};
 use plumblog_store::{Media, MediaStore};
 use plumblog_syslog::request_id;
@@ -328,11 +329,11 @@ async fn answer(
                 name.unwrap_or_default()
             ))
         })?;
-    // Uploads only accept raster types; anything else (SVG, HTML) was written around the API
-    // and must never be served from the site's origin.
-    if !MEDIA_MIMES.contains(&target.mime.as_str()) {
+    // Uploads only accept the types of `media_types::TYPES`; anything else (HTML...) was written
+    // around the API and must never be served from the site's origin.
+    if media_types::find(&target.mime).is_none() {
         return Err(Fail::Broken(format!(
-            "{}: stored mime {:?} is not an accepted image type",
+            "{}: stored mime {:?} is not an accepted media type",
             target.key, target.mime
         )));
     }
@@ -448,6 +449,16 @@ fn set_headers(h: &Headers, target: &Target, obj: &Object, cache: &str, length: 
     h.set("etag", &obj.http_etag())?;
     h.set("cache-control", cache)?;
     h.set("x-content-type-options", "nosniff")?;
+    // Only pictures and video show in the page; every other file is a download, whatever the
+    // browser could render (PDF, SVG, text). Stored names are folded to a-z0-9._-, so the
+    // quoted form needs no escaping.
+    if !media_types::inline(&target.mime) {
+        let name = last_segment(&target.key);
+        h.set(
+            "content-disposition",
+            &format!("attachment; filename=\"{name}\""),
+        )?;
+    }
     // Defence in depth: even if a browser renders the bytes as a document, it runs
     // sandboxed, with no scripts and an opaque origin.
     h.set("content-security-policy", "sandbox")

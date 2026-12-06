@@ -141,7 +141,7 @@ fn read_items(run: &Run, db: &Database) -> Result<Vec<Item>, Failure> {
         // decides what is clean.
         let sql = format!(
             "SELECT id, r2_key, bytes, variants_json FROM media \
-             WHERE stripped = 0 AND id > {after} ORDER BY id LIMIT {PAGE}"
+             WHERE stripped = 0 AND kind = 'picture' AND id > {after} ORDER BY id LIMIT {PAGE}"
         );
         let rows = db.rows(&sql, &[]).map_err(|e| run.api(&e))?;
         for row in &rows {
@@ -711,6 +711,21 @@ fn prepare(run: &mut Run, site: &Site, db: &Database) -> Result<Work, Failure> {
         ));
     }
     let items = read_items(run, db)?;
+    // Files and videos are never cleaned (their author or location cannot be removed): say so.
+    let kept = db
+        .rows(
+            "SELECT COUNT(*) AS n FROM media WHERE kind <> 'picture'",
+            &[],
+        )
+        .map_err(|e| run.api(&e))?
+        .first()
+        .and_then(|r| r.get("n"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if kept > 0 {
+        let kept = usize::try_from(kept).unwrap_or(usize::MAX);
+        run.line(key!("cli.media_clean.files_kept"), &counted(text, kept));
+    }
     if items.is_empty() {
         let queued = db
             .rows("SELECT COUNT(*) AS n FROM media_trash", &[])
