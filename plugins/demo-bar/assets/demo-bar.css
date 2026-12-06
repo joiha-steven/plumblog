@@ -1,12 +1,12 @@
-/* A quiet strip above the header: a badge, a sentence, then the links, on one line (the sentence gives
-   way first). The inner box has the header's width and gutter. --ctl is 36 px with a mouse, 44 on touch. */
+/* One-line strip: badge, sentence (shrinks first), links. Same width and gutter as the header. */
 .demo-bar { border-bottom: 1px solid var(--c-border); font-size: var(--t-xs); color: var(--c-text-2); }
-.demo-bar-in { display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); max-width: calc(max(var(--list-max, 0px), var(--measure)) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); white-space: nowrap; }
+.demo-bar-in { display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); max-width: calc(max(var(--list-max, 0px), var(--measure)) + 2 * var(--gutter)); margin: auto; padding: 0 var(--gutter); white-space: nowrap; }
 .has-cards .demo-bar-in { max-width: calc(var(--list-max) + 2 * var(--gutter)); }
 .demo-bar-tag { padding: 0 var(--s-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--c-accent) 14%, var(--c-bg)); color: var(--c-text); }
 .demo-bar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .demo-bar-links { display: flex; margin-left: auto; }
-.demo-bar a { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ctl); min-height: var(--ctl); padding: 0 var(--s-2); color: var(--c-text); text-decoration: none; }
+.demo-bar a { display: inline-flex; align-items: center; min-width: var(--ctl); min-height: var(--ctl); padding: 0 var(--s-2); color: var(--c-text); text-decoration: none }
 .demo-bar a:hover { text-decoration: underline; }
 .demo-bar-main { font-weight: var(--w-strong); }
 @media (max-width: 560px) { .demo-bar-text { display: none; } }
+.demo-bar-go { margin-left: .25em; }

@@ -1138,7 +1138,7 @@ fn demo_bar_links_the_admin_the_tour_and_github_in_both_languages() {
     let en = home(&on).html;
     assert!(en.contains("<nav class=\"demo-bar\" aria-label=\"Demo site links\">"));
     for link in [
-        "<a class=\"demo-bar-main\" href=\"/admin/\">Admin<span aria-hidden=\"true\"> &rarr;</span></a>",
+        "<a class=\"demo-bar-main\" href=\"/admin/\">Admin<span class=\"demo-bar-go\" aria-hidden=\"true\">&rarr;</span></a>",
         "<a href=\"/the-feature-tour\">Feature tour</a>",
         "https://github.com/joiha-steven/plumblog",
     ] {
