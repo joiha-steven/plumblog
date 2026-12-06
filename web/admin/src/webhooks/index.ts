@@ -432,7 +432,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
     secretBox.replaceChildren();
     alert.textContent = "";
     const urlErr = h("span", { class: "err", id: "wh-url-err", hidden: true });
-    const url = h("input", { class: "input mono", type: "url", id: "wh-new-url", autocomplete: "off", inputmode: "url", placeholder: t("admin.webhooks.url_placeholder"), "aria-describedby": "wh-new-url-hint" });
+    const url = h("input", { class: "input mono", type: "url", id: "wh-new-url", autocomplete: "off", inputmode: "url", placeholder: t("admin.webhooks.url_placeholder"), "aria-describedby": "wh-new-url-hint wh-new-url-help" });
     const evErr = h("span", { class: "err", id: "wh-ev-err", hidden: true });
     const chosen = new Set<WebhookEvent>();
     const boxes = EVENTS.map((e) => {
@@ -454,7 +454,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
       el.hidden = false;
       if (which === "url") {
         url.setAttribute("aria-invalid", "true");
-        url.setAttribute("aria-describedby", "wh-new-url-hint wh-url-err");
+        url.setAttribute("aria-describedby", "wh-new-url-hint wh-new-url-help wh-url-err");
         url.focus();
       } else boxes[0]?.querySelector("input")?.focus();
     };
@@ -465,7 +465,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
       evErr.hidden = true;
       msg.textContent = "";
       url.removeAttribute("aria-invalid");
-      url.setAttribute("aria-describedby", "wh-new-url-hint");
+      url.setAttribute("aria-describedby", "wh-new-url-hint wh-new-url-help");
       const address = cleanUrl(url.value);
       if (address === "") return setErr("url", t("admin.webhooks.err_url_empty"));
       const events = pickEvents(chosen);
@@ -513,7 +513,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
         },
       },
       h("div", { class: "field" }, labelRow(h("label", { for: "wh-new-url" }, t("admin.webhooks.url")), urlHelp.btn), url, h("span", { class: "hint", id: "wh-new-url-hint" }, t("admin.webhooks.url_hint")), urlHelp.panel, urlErr),
-      h("div", { class: "field", role: "group", "aria-labelledby": "wh-ev-l" }, labelRow(h("div", { class: "label", id: "wh-ev-l" }, t("admin.webhooks.events")), evHelp.btn), ...boxes, evHelp.panel, evErr),
+      h("div", { class: "field", role: "group", "aria-labelledby": "wh-ev-l", "aria-describedby": "wh-ev-help" }, labelRow(h("div", { class: "label", id: "wh-ev-l" }, t("admin.webhooks.events")), evHelp.btn), ...boxes, evHelp.panel, evErr),
       msg,
       h("div", { class: "btn-row end" }, cancel, submit),
     );

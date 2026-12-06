@@ -100,7 +100,7 @@ export function mountRedirects(box: HTMLElement, api: Api, o: RedirectsOptions):
     const field = (id: string, label: string, value: string, hint: string, helpText: string) => {
       const help = helpPair(id, label, { text: helpText });
       // A textarea that grows with its text: a long imported path shows in full, also on touch (no hover there).
-      const input = h("textarea", { class: "textarea line mono", id, rows: 1, autocomplete: "off", spellcheck: false, placeholder: "/", "aria-describedby": `${id}-hint` });
+      const input = h("textarea", { class: "textarea line mono", id, rows: 1, autocomplete: "off", spellcheck: false, placeholder: "/", "aria-describedby": `${id}-hint ${id}-help` });
       input.value = value;
       // One line of text: Enter saves instead of starting a new line.
       input.addEventListener("keydown", (e) => {

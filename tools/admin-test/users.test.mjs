@@ -2,6 +2,7 @@
 // list, role/disable/delete with confirms, the server's refusals in plain words, invites (create,
 // link shown once, revoke), offline and paging.
 import assert from "node:assert/strict";
+import { helpProblems } from "./help-check.mjs";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
@@ -448,11 +449,11 @@ test("Settings lists People for an owner at /admin/settings/users and draws it",
   assert.ok(btn(head, T("inv_add")), "Invite someone is in the page header");
 });
 
-test("help: the invite form's role and expiry each have a \"?\"", async () => {
+test("help: the invite form's role and expiry are described and say more than a hint would", async () => {
   const s = await ready();
   btn(s.head, T("inv_add")).click();
   const form = $(s.box, "form");
-  const gaps = [...form.querySelectorAll("input, select, textarea")].filter((c) => c.type !== "hidden" && !c.closest(".field")?.querySelector("button.help-btn"));
-  assert.deepEqual(gaps.map((c) => c.id || c.name), []);
+  assert.deepEqual(helpProblems(form), []);
   assert.equal(form.querySelectorAll("button.help-btn").length, 2);
+  assert.equal($(form, "#inv-exp").getAttribute("aria-describedby"), "inv-exp-help");
 });

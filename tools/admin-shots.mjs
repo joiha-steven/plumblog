@@ -450,7 +450,6 @@ const STATES = [
   ["settings-help-general", "/admin/settings", "#set-site_title-help-btn", openHelp("#set-site_title-help-btn")],
   ["settings-help-language", "/admin/settings", "#set-multilang-help-btn", openHelp("#set-multilang-help-btn")],
   ["settings-help-cloudflare", "/admin/settings?plan=free", "#set-cloudflare_plan-help-btn", openHelp("#set-cloudflare_plan-help-btn")],
-  ["settings-help-privacy", "/admin/settings", "#set-anonymity-help-btn", openHelp("#set-anonymity-help-btn")],
   ["settings-empty", "/admin/settings?mock=empty", "#set-site_title"],
   ["settings-loading", "/admin/settings?mock=loading"],
   ["settings-error", "/admin/settings?mock=error", "main [role=alert]"],
@@ -512,7 +511,7 @@ const STATES = [
     "/admin/settings/users",
     ".inv",
     async (page) => {
-      await page.locator(".usr-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.locator(".usr-add .seg button").nth(1).click();
       await page.locator("#inv-h").scrollIntoViewIfNeeded();
       await page.locator(".usr-add").scrollIntoViewIfNeeded();
@@ -523,7 +522,7 @@ const STATES = [
     "/admin/settings/users",
     ".inv",
     async (page) => {
-      await page.locator(".usr-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.locator(".usr-add button[type=submit]").click();
       await page.waitForSelector("input[readonly]");
       await page.locator("#inv-h").scrollIntoViewIfNeeded();
@@ -587,7 +586,7 @@ const STATES = [
     "/admin/settings/redirects",
     ROWS,
     async (page) => {
-      await page.locator(".rd-add > button").click();
+      await page.evaluate(() => document.querySelector(".rd-add button[aria-expanded], button.btn[aria-expanded]").click());
       await page.fill("#rd-from", "/tag/cooking");
       await page.fill("#rd-to", "/tag/food");
       await page.locator(".rd-add button[type=submit]").click();
@@ -659,7 +658,7 @@ const STATES = [
     "/admin/settings/webhooks",
     ".item",
     async (page) => {
-      await page.locator(".wh-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.locator(".wh-add").scrollIntoViewIfNeeded();
     },
   ],
@@ -668,7 +667,7 @@ const STATES = [
     "/admin/settings/webhooks",
     ".item",
     async (page) => {
-      await page.locator(".wh-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.fill("#wh-new-url", "https://hooks.example.com/new");
       await (await centred(page.locator(".wh-add input.cb").first())).check();
       await (await centred(page.locator(".wh-add button[type=submit]"))).click();
@@ -680,7 +679,7 @@ const STATES = [
     "/admin/settings/webhooks",
     ".item",
     async (page) => {
-      await page.locator(".wh-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.fill("#wh-new-url", "http://insecure.example.com");
       await (await centred(page.locator(".wh-add button[type=submit]"))).click();
       await page.waitForSelector("#wh-ev-err:not([hidden])");
@@ -698,7 +697,7 @@ const STATES = [
     `/admin/settings/webhooks?webhooks=${flag}`,
     ".item",
     async (page) => {
-      await page.locator(".wh-add > button").click();
+      await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
       await page.fill("#wh-new-url", "https://hooks.example.com/new");
       await (await centred(page.locator(".wh-add input.cb").first())).check();
       await (await centred(page.locator(".wh-add button[type=submit]"))).click();
@@ -1530,7 +1529,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const lang of ["vi", "en"]) {
         // English once per width and theme, on the busiest screens, to catch longer text.
-        const english = ["settings-help-general", "settings-help-language", "settings-help-cloudflare", "settings-help-privacy", "users-help", "webhooks-help", "redirects-help", "appearance-help", "plugins-help", "comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "settings-plan-free", "settings-plan-paid", "settings-plan-unknown", "settings-plan-override", "settings-plan-anon-paid", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish"];
+        const english = ["settings-help-general", "settings-help-language", "settings-help-cloudflare", "users-help", "webhooks-help", "redirects-help", "appearance-help", "plugins-help", "comments", "comments-open", "comments-many", "comments-trash", "comments-delete-confirm", "comments-empty", "syslog", "syslog-detail", "syslog-filtered", "syslog-writer", "posts", "posts-strip", "posts-tag", "posts-tags-many", "pages", "media", "media-details", "media-in-use", "media-upload-progress", "media-upload-drop", "media-upload-exists", "media-upload-error", "media-daily-quota", "media-sizes-progress", "media-sizes-fallback", "media-sizes-partial", "no-permission", "settings", "settings-saved", "settings-comments-off", "settings-field-error", "settings-offline", "settings-upload-limit", "settings-plan-free", "settings-plan-paid", "settings-plan-unknown", "settings-plan-override", "settings-plan-anon-paid", "users", "users-offline", "users-confirm-delete", "users-last-owner", "users-invites", "users-invite-created", "webhooks", "webhooks-empty", "webhooks-error", "webhooks-writer", "webhooks-offline", "webhooks-form", "webhooks-created", "webhooks-field-errors", "webhooks-key-invalid", "webhooks-limit", "webhooks-confirm-delete", "webhooks-gone", "editor", "slash", "keys-sheet", "heading-menu", "jump", "find", "table", "lists", "focus", "signin-wrong", "setup-short", "reset-taken", "account", "account-wrong-password", "signout-confirm", "trashed", "confirm-trash", "unpublished-changes", "publish-confirm-later", "sync-slow", "account-tokens", "account-tokens-secret", "account-tokens-writer", "themes", "themes-list-error", "appearance", "appearance-error", "appearance-bare", "appearance-saved", "appearance-field-error", "appearance-offline", "appearance-unavailable", "plugins", "plugins-options", "plugins-options-empty", "plugins-error", "plugins-empty", "plugin-tab", "plugin-custom-html", "plugin-custom-css", "webhooks-long-error", "webhooks-port", "webhooks-port-confirm", "webhooks-port-done", "settings-multilang-off", "redirects-delete-confirm", "users-invite-revoke-confirm", "tags-delete-confirm", "tags-merge", "tags-rename-taken", "webhooks-rotate-confirm", "account-remove-confirm", "account-tokens-revoke", "media-delete-confirm", "confirm-unpublish"];
         const states = STATES.filter(([s, , , , fits]) => (lang === "vi" || english.includes(s)) && (!fits || fits(w)) && (!only || only.includes(s)));
         const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, deviceScaleFactor: 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: theme });
         await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);

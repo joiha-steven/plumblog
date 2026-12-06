@@ -1,4 +1,5 @@
 import { h } from "./dom";
+import { icon } from "./icons";
 import { t } from "./i18n";
 
 /** Where the guides live: the repo's `guides/` folder on GitHub (the Worker serves no docs pages). */
@@ -17,7 +18,7 @@ export interface Help {
  */
 export function helpPair(id: string, label: string, help: Help): { btn: HTMLButtonElement; panel: HTMLElement } {
   const panelId = `${id}-help`;
-  const btn = h("button", { class: "ib sm help-btn", type: "button", id: `${id}-help-btn`, "aria-expanded": "false", "aria-controls": panelId, "aria-label": t("admin.settings.help_for", { label }) }, "?");
+  const btn = h("button", { class: "ib sm help-btn", type: "button", id: `${id}-help-btn`, "aria-expanded": "false", "aria-controls": panelId, "aria-label": t("admin.settings.help_for", { label }) }, icon("help"));
   const more = help.guide ? h("a", { href: `${GUIDES}${help.guide}.md`, target: "_blank", rel: "noopener" }, t("admin.settings.help_more")) : null;
   const panel = h("div", { class: "help-panel", id: panelId, hidden: true }, h("p", {}, help.text), more);
   const set = (open: boolean): void => {
