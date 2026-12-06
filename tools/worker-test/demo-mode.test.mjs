@@ -77,7 +77,8 @@ before(async () => {
       (301, 'cl-owner', 'cl-owner', 'Owner', 'owner', NULL, NULL, ${T}, ${T});
     INSERT INTO invites (code_hash, role, created_by, created_at, expires_at) VALUES
       (${sq(sha256hex(INVITE))}, 'writer', 301, ${T}, ${T + DAY}),
-      (${sq(sha256hex(INVITE + "2"))}, 'writer', 301, ${T}, ${T + DAY});`);
+      (${sq(sha256hex(INVITE + "2"))}, 'writer', 301, ${T}, ${T + DAY}),
+      (${sq(sha256hex(INVITE + "owner"))}, 'owner', 301, ${T}, ${T + DAY});`);
 });
 after(async () => {
   await Promise.all([on?.stop(), off?.stop(), claim?.stop()]);
@@ -239,6 +240,23 @@ describe("the name demo is reserved", () => {
     assert.equal(r.status, 400, r.text);
     assert.equal(r.json.field, "login");
     assert.equal(off.query("SELECT COUNT(*) AS n FROM invites WHERE used_at IS NOT NULL")[0].n, 0, "the invite is still unused");
+  });
+
+  test("an owner invite cannot take it either, flag on", async () => {
+    const r = await call(claim, "POST", "/api/auth/invite/accept", { body: await account(INVITE + "owner", "demo") });
+    assert.equal(r.status, 400, r.text);
+    assert.equal(r.json.field, "login");
+    assert.equal(claim.query("SELECT COUNT(*) AS n FROM users WHERE lower(login) = 'demo'")[0].n, 0);
+  });
+
+  test("the demo account cannot be promoted to owner", async () => {
+    const r = await call(on, "PUT", "/api/v1/users/202/role", { as: "owner", body: { role: "owner" } });
+    assert.equal(r.status, 400, r.text);
+    assert.equal(r.json.field, "role");
+    assert.equal(on.query("SELECT role FROM users WHERE id = 202")[0].role, "writer");
+    // Anyone else can still be promoted by an owner.
+    const other = await call(on, "PUT", "/api/v1/users/203/role", { as: "owner", body: { role: "owner" } });
+    assert.equal(other.status, 200, other.text);
   });
 
   test("with the flag on an owner's writer invite makes the demo account, and nothing else does", async () => {
