@@ -34,7 +34,42 @@ export function setPending(n: number, c: number): void {
   pending = n;
   cap = c;
   paint();
+  syncAppBadge(n);
 }
+
+interface BadgeEnv {
+  nav: Partial<Pick<Navigator, "setAppBadge" | "clearAppBadge">>;
+  /** `(display-mode: standalone)`: the installed app on Android and desktop. */
+  displayStandalone: boolean;
+  /** `navigator.standalone`: true when launched from the iOS Home Screen. */
+  standalone: unknown;
+}
+
+const badgeEnv = (): BadgeEnv => ({
+  nav: navigator,
+  // No matchMedia (the test DOM, very old engines): not installed, so no badge.
+  displayStandalone: typeof matchMedia === "function" && matchMedia("(display-mode: standalone)").matches,
+  standalone: (navigator as { standalone?: unknown }).standalone,
+});
+
+/**
+ * The installed app's icon shows the pending count; a browser tab has no icon to badge, so it is left alone.
+ * A browser without the API, or one that refuses (iOS asks for notification permission first), is no error:
+ * the badge is a hint, the nav count is the state.
+ */
+export function syncAppBadge(n: number, env?: BadgeEnv): void {
+  try {
+    const e = env ?? badgeEnv();
+    if (!e.displayStandalone && e.standalone !== true) return;
+    const done = n > 0 ? e.nav.setAppBadge?.(n) : (e.nav.clearAppBadge?.() ?? e.nav.setAppBadge?.(0));
+    done?.catch(() => {});
+  } catch {
+    // The badge is a hint; whatever the browser did, the count on screen is the state and must still draw.
+  }
+}
+
+/** The count is no longer this person's to see (signed out): take it off the icon. */
+export const clearAppBadge = (e?: BadgeEnv): void => syncAppBadge(0, e);
 
 /** Asks for the count unless it is fresh; a failure leaves the last number (the badge is a hint, not a state). */
 export async function refreshPending(api: Api, force = false): Promise<void> {

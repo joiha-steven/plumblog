@@ -133,6 +133,14 @@ test("an expired token says so", async () => {
   assert.match($(el, ".tok").textContent, /Expired/);
 });
 
+test("the one-hour token `blog media clean` mints is named for what it is, never Owner", async () => {
+  const { el } = setup({ tokens: [T(1, "blog media clean", "media_clean", { expires_at: Date.now() + DAY / 24 })] });
+  await settle();
+  const scope = $(el, ".tok-scope").textContent;
+  assert.equal(scope, en["admin.tokens.scope_media_clean"]);
+  assert.notEqual(scope, en["admin.tokens.scope_owner"]);
+});
+
 test("no tokens: the empty state", async () => {
   const { el } = setup({ tokens: [] });
   await settle();

@@ -8,8 +8,19 @@ use super::{
     not_found, opt_int, opt_text, probe_limit, storage, text,
 };
 
-pub(super) const MEDIA_COLS: &str =
-    "id, r2_key, mime, bytes, width, height, alt, variants_json, uploaded_by, created_at, sha256";
+pub(super) const MEDIA_COLS: &str = "id, r2_key, mime, bytes, width, height, alt, variants_json, uploaded_by, created_at, \
+     sha256, stripped";
+
+/// `find_media_by_sha256`'s filter: ?1 uploader, ?2 hash, ?3 the least `stripped` taken.
+const FIND_BY_SHA256: &str =
+    "WHERE uploaded_by = ?1 AND sha256 = ?2 AND stripped >= ?3 ORDER BY stripped DESC LIMIT 1";
+
+/// `replace_media_variants`: ?1 id, ?2 the sizes read, ?3 the new ones. A row losing its mark
+/// drops its hash: it may share it with a twin stored while anonymity mode was off, and the
+/// unique `(uploaded_by, sha256, stripped)` index would refuse the update.
+const REPLACE_VARIANTS_SQL: &str = "UPDATE media SET variants_json = ?3, stripped = 0, \
+     sha256 = CASE WHEN stripped = 1 THEN NULL ELSE sha256 END \
+     WHERE id = ?1 AND variants_json = ?2";
 
 pub(super) fn read_media(r: &mut Row) -> Result<Media> {
     Ok(Media {
@@ -24,6 +35,7 @@ pub(super) fn read_media(r: &mut Row) -> Result<Media> {
         uploaded_by: r.opt_int()?.map(UserId),
         created_at: r.int()?,
         sha256: r.opt_text()?,
+        stripped: r.int()? != 0,
     })
 }
 
@@ -76,7 +88,7 @@ impl MediaStore for D1Store {
         let s = self.stmt(
             "create_media",
             "INSERT INTO media (r2_key, mime, bytes, width, height, alt, variants_json, \
-             uploaded_by, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             uploaded_by, created_at, sha256, stripped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             &[
                 text(&media.r2_key),
                 text(&media.mime),
@@ -88,18 +100,25 @@ impl MediaStore for D1Store {
                 opt_int(media.uploaded_by.map(|u| u.0))?,
                 int(media.created_at)?,
                 opt_text(media.sha256.as_deref()),
+                flag(media.stripped),
             ],
         )?;
         let r = self.exec(s).await.map_err(sha256_conflict)?;
         Self::last_row_id("create_media", &r).map(MediaId)
     }
 
-    // 1 query, on media_uploader_sha256.
-    async fn find_media_by_sha256(&self, uploader: UserId, sha256: &str) -> Result<Option<Media>> {
+    // 1 query, a SEARCH on media_uploader_sha256 (uploaded_by, sha256, stripped), which also
+    // gives the order: `stripped >= 1` keeps only stripped rows, `>= 0` takes either.
+    async fn find_media_by_sha256(
+        &self,
+        uploader: UserId,
+        sha256: &str,
+        stripped_only: bool,
+    ) -> Result<Option<Media>> {
         let s = self.stmt(
             "find_media_by_sha256",
-            &format!("SELECT {MEDIA_COLS} FROM media WHERE uploaded_by = ? AND sha256 = ?"),
-            &[bound(uploader.0), text(sha256)],
+            &format!("SELECT {MEDIA_COLS} FROM media {FIND_BY_SHA256}"),
+            &[bound(uploader.0), text(sha256), flag(stripped_only)],
         )?;
         match self.row(s).await? {
             Some(mut r) => read_media(&mut r).map(Some),
@@ -222,7 +241,7 @@ impl MediaStore for D1Store {
         )?;
         let s = self.stmt(
             "replace_media_variants",
-            "UPDATE media SET variants_json = ?3 WHERE id = ?1 AND variants_json = ?2",
+            REPLACE_VARIANTS_SQL,
             &[bound(id.0), text(expected), text(new)],
         )?;
         let results = self.batch("replace_media_variants", vec![bump, s]).await?;
@@ -277,7 +296,7 @@ impl MediaStore for D1Store {
 }
 
 /// SQL true while a published post uses media `?1` in its body or as cover.
-const ON_PUBLISHED: &str = "EXISTS (SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id \
+pub(super) const ON_PUBLISHED: &str = "EXISTS (SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id \
      WHERE pm.media_id = ?1 AND p.status = 'published') \
      OR EXISTS (SELECT 1 FROM posts WHERE cover_media_id = ?1 AND status = 'published')";
 
@@ -305,5 +324,123 @@ fn sha256_conflict(e: Error) -> Error {
         e.at("sha256")
     } else {
         e
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FIND_BY_SHA256, MEDIA_COLS, REPLACE_VARIANTS_SQL};
+    use rusqlite::Connection;
+
+    fn db() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations");
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "sql"))
+            .collect();
+        files.sort();
+        for f in files {
+            c.execute_batch(&std::fs::read_to_string(&f).unwrap())
+                .unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+        }
+        c.execute_batch(
+            "INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) \
+             VALUES (1, 'u', 'u', 'U', 'owner', 0, 0);",
+        )
+        .unwrap();
+        c
+    }
+
+    fn insert(c: &Connection, key: &str, stripped: bool) -> rusqlite::Result<usize> {
+        c.execute(
+            "INSERT INTO media (r2_key, mime, bytes, width, height, uploaded_by, created_at, \
+             sha256, stripped) VALUES (?1, 'image/jpeg', 1, 1, 1, 1, 0, 'h', ?2)",
+            (key, stripped),
+        )
+    }
+
+    fn find(c: &Connection, stripped_only: bool) -> Option<String> {
+        c.query_row(
+            &format!("SELECT r2_key FROM media {FIND_BY_SHA256}"),
+            (1, "h", stripped_only),
+            |r| r.get(0),
+        )
+        .ok()
+    }
+
+    /// One row per (uploader, sha256, stripped): a stripped copy may share the hash of a row
+    /// stored while anonymity mode was off; a second copy of either is refused.
+    #[test]
+    fn an_uploader_holds_one_row_per_hash_and_stripped_mark() {
+        let c = db();
+        insert(&c, "off", false).unwrap();
+        assert_eq!(
+            find(&c, true),
+            None,
+            "an unstripped row never answers mode on"
+        );
+        assert_eq!(find(&c, false).as_deref(), Some("off"));
+        insert(&c, "on", true).unwrap();
+        assert_eq!(find(&c, true).as_deref(), Some("on"));
+        assert_eq!(
+            find(&c, false).as_deref(),
+            Some("on"),
+            "the stripped copy first"
+        );
+        for (key, stripped) in [("off2", false), ("on2", true)] {
+            let e = insert(&c, key, stripped).unwrap_err().to_string();
+            assert!(e.contains("media.sha256"), "{key}: {e}");
+        }
+    }
+
+    /// The lookup is a SEARCH on the unique index, its order included (no temp B-tree).
+    #[test]
+    fn the_hash_lookup_searches_the_unique_index() {
+        let c = db();
+        let plan: Vec<String> = c
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN SELECT {MEDIA_COLS} FROM media {FIND_BY_SHA256}"
+            ))
+            .unwrap()
+            .query_map((1, "h", 1), |r| r.get(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            plan,
+            ["SEARCH media USING INDEX media_uploader_sha256 \
+                 (uploaded_by=? AND sha256=? AND stripped>?)"],
+        );
+    }
+
+    /// A stripped copy that gets a size not stripped whole loses its mark and its hash, so it
+    /// cannot collide with its twin stored while off; an unmarked row keeps its hash.
+    #[test]
+    fn a_size_that_clears_the_mark_clears_the_hash() {
+        let c = db();
+        insert(&c, "off", false).unwrap();
+        insert(&c, "on", true).unwrap();
+        for id in [1, 2] {
+            assert_eq!(
+                c.execute(REPLACE_VARIANTS_SQL, (id, "[]", "[1]")).unwrap(),
+                1
+            );
+        }
+        let rows: Vec<(String, Option<String>, bool)> = c
+            .prepare("SELECT r2_key, sha256, stripped FROM media ORDER BY id")
+            .unwrap()
+            .query_map((), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("off".to_owned(), Some("h".to_owned()), false),
+                ("on".to_owned(), None, false)
+            ]
+        );
     }
 }

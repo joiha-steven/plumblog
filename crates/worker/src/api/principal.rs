@@ -40,17 +40,65 @@ impl Principal {
         matches!(self, Self::Session { demo: true, .. })
     }
 
-    /// The signed-in user.
+    /// The signed-in user. A media-clean token is refused here, so every route that needs a
+    /// caller refuses it unless it asks [`Self::media_clean_user`] instead.
     ///
     /// # Errors
     ///
-    /// `Unauthenticated` for anonymous requests.
+    /// `Unauthenticated` for anonymous requests, `Forbidden` for a media-clean token.
     pub fn user(&self) -> Result<&User> {
         match self {
+            Self::Token {
+                scope: TokenScope::MediaClean,
+                name,
+                ..
+            } => Err(Error::new(
+                ErrorCode::Forbidden,
+                format!(
+                    "API token {name:?}: media_clean scope reaches only the media clean routes"
+                ),
+            )),
             Self::Session { user, .. } | Self::Token { user, .. } => Ok(user),
             Self::Anonymous { .. } => {
                 Err(Error::new(ErrorCode::Unauthenticated, "no valid session"))
             }
+        }
+    }
+
+    /// Whoever is signed in, a media-clean token included: what a write is counted against
+    /// and logged as, never an access check.
+    pub(crate) fn caller(&self) -> Option<&User> {
+        match self {
+            Self::Session { user, .. } | Self::Token { user, .. } => Some(user),
+            Self::Anonymous { .. } => None,
+        }
+    }
+
+    /// The caller of a media-clean route ([`plumblog_model::api::MEDIA_CLEAN_ROUTES`]): a
+    /// session or token holding `settings.manage`, or a media-clean token of a user who is an
+    /// owner right now (a demoted owner's token stops working, as an owner token would).
+    ///
+    /// # Errors
+    ///
+    /// `Unauthenticated` for anonymous requests, `Forbidden` otherwise.
+    pub fn media_clean_user(&self) -> Result<&User> {
+        match self {
+            Self::Token {
+                user,
+                scope: TokenScope::MediaClean,
+                name,
+                ..
+            } => {
+                if user.role.can(Permission::ManageSettings) {
+                    Ok(user)
+                } else {
+                    Err(Error::new(
+                        ErrorCode::Forbidden,
+                        format!("API token {name:?}: media_clean scope of a {:?}", user.role),
+                    ))
+                }
+            }
+            _ => self.require(Permission::ManageSettings),
         }
     }
 
@@ -101,7 +149,7 @@ impl Principal {
     /// `token`, and for a token `client` = its name and id (names need not be unique; its own
     /// field, as "token <name>" in one value would be redacted as a secret).
     pub fn event(&self, ctx: &Ctx, kind: EventKind) -> Event {
-        let actor = self.user().ok().map(|u| u.id);
+        let actor = self.caller().map(|u| u.id);
         let e = ctx.event(kind, actor);
         match self {
             Self::Token { name, token_id, .. } => e

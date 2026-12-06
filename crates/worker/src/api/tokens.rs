@@ -61,7 +61,9 @@ pub async fn create(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let name = f.req("name")?;
     fields::token_name(name)?;
     let scope_text = f.req("scope")?;
+    // The media-clean scope is not one a person picks: only `blog media clean` mints it.
     let scope = TokenScope::parse(scope_text)
+        .filter(|s| s.grantable())
         .ok_or_else(|| invalid(format!("scope: unknown {scope_text:?}")))?;
     let expires_at = expires_at(f.opt("expires_at")?, ctx.now)?;
     if scope > TokenScope::from(user.role) {

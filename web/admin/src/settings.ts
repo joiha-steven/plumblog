@@ -5,7 +5,7 @@
  */
 
 import { type Api, type ApiError, waitSecs } from "./api/client";
-import { PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "./api/model.gen";
+import { type MediaCleanStatus, PERMISSION_ROLES, type Permission, type Role, type UploadUsage } from "./api/model.gen";
 import { h } from "./dom";
 import { lang, langs, loadArea, t } from "./i18n";
 import { HREF, editHref } from "./router";
@@ -618,6 +618,41 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   // switch keeps the saved mode meanwhile, and only "Turn on" / "Turn off" saves it, alone (askAnon below).
   const anon = toggle("anonymity", t("admin.settings.anonymity"), t("admin.settings.anonymity_hint"), undefined, "true", "false", () => askAnon());
 
+  // Under the switch, while it is on: images uploaded before the mode still hold their hidden data until `blog media clean`
+  // runs. Read without `cost`: the cheap form of the status route. A failed read shows nothing and never blocks the switch.
+  const anonClean = h("span", { class: "hint", id: "set-anonymity-clean" });
+  anonClean.hidden = true;
+  anon.hint.after(anonClean);
+  let cleanRead = 0;
+  // The switch is described by the count line only while it shows; `hintId` is what `setError` keeps.
+  const describeClean = (shown: boolean): void => {
+    const f = fields.anonymity;
+    f.hintId = shown ? "set-anonymity-hint set-anonymity-clean" : "set-anonymity-hint";
+    f.input.setAttribute("aria-describedby", f.err.hidden ? f.hintId : `${f.hintId} ${f.err.id}`);
+  };
+  const paintClean = async (): Promise<void> => {
+    const mine = ++cleanRead;
+    anonClean.hidden = true;
+    describeClean(false);
+    if (!anonOn() || !canEdit) return;
+    let left = 0;
+    try {
+      const r = await api.call<MediaCleanStatus>("GET", "/api/v1/media/clean/status");
+      if (!r.ok) {
+        console.error(`settings: GET /api/v1/media/clean/status failed: ${r.error.code} (${r.error.status})`);
+        return;
+      }
+      left = r.value.left;
+    } catch (e) {
+      console.error("settings: GET /api/v1/media/clean/status threw", e);
+      return;
+    }
+    if (mine !== cleanRead || !anonOn() || !(left > 0)) return;
+    anonClean.replaceChildren(...rich(t("admin.settings.anonymity_clean", { count: left })));
+    anonClean.hidden = false;
+    describeClean(true);
+  };
+
   // Multiple languages: off lists every post once in the main language; on, each language has its own pages.
   const hintFor = (): string => cur.multilang === BY_LANG ? t("admin.settings.multilang_on_hint") : t("admin.settings.multilang_off_hint");
   const multi = toggle("multilang", t("admin.settings.multilang"), hintFor(), { text: t("admin.settings.help_multilang"), guide: "translate" }, BY_LANG, OFF, () => showOthers());
@@ -711,6 +746,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   );
   showOthers();
   showTzNote();
+  void paintClean();
   idle();
   // A value stored before the rule existed (an old dump) is named at once, so the owner sees why
   // the site ignores it; Save still works for every other field.
@@ -815,6 +851,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       setSiteZone("");
     }
     showTzNote();
+    void paintClean();
     setError("anonymity", r.ok ? undefined : unknown ? t("admin.settings.err_anonymity_unknown") : want && on ? t("admin.settings.err_anonymity_unfinished") : explain(r.error, false, "anonymity"));
     status.className = "hint";
     status.textContent = r.ok && dirty().length === 0 ? t("admin.settings.saved") : "";

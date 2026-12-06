@@ -491,6 +491,7 @@ mod tests {
             uploaded_by: None,
             created_at: 0,
             sha256: None,
+            stripped: false,
         }
     }
 

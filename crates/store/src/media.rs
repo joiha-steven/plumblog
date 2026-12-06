@@ -21,6 +21,9 @@ pub struct Media {
     /// Lowercase hex SHA-256 of the original, when the upload sent one; `None` is never
     /// matched by [`MediaStore::find_media_by_sha256`].
     pub sha256: Option<String>,
+    /// Every file the row names was stripped of all metadata by the server (anonymity mode's
+    /// `image_strip::Mode::All`). Only the server sets it, never guessed from a file name.
+    pub stripped: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +42,8 @@ pub struct NewMedia {
     pub created_at: i64,
     /// Unique per uploader (see [`MediaStore::create_media`]).
     pub sha256: Option<String>,
+    /// See [`Media::stripped`]: true only for an upload stripped with anonymity mode on.
+    pub stripped: bool,
 }
 
 /// Most ids [`MediaStore::media_by_ids`] reads in its one query (D1 binds at most 100 values).
@@ -62,12 +67,20 @@ pub struct MediaQuery {
 #[allow(async_fn_in_trait)]
 pub trait MediaStore {
     /// `Conflict` on a duplicate `r2_key`; `Conflict` on field `sha256` when the uploader
-    /// already has an item with that `sha256` (two identical uploads at once: the loser reads
+    /// already has an item with that `sha256` and `stripped` (two identical uploads at once: the loser reads
     /// the winner with [`Self::find_media_by_sha256`]); `InvalidInput` on bad sizes or a
     /// missing uploader.
     async fn create_media(&self, media: NewMedia) -> Result<MediaId>;
-    /// The uploader's item whose `sha256` is this, if any. 1 query.
-    async fn find_media_by_sha256(&self, uploader: UserId, sha256: &str) -> Result<Option<Media>>;
+    /// The uploader's item whose `sha256` is this, if any; with `stripped_only` only one marked
+    /// [`Media::stripped`], else either, a stripped one first. An uploader holds at most one
+    /// item per (`sha256`, `stripped`): a copy stripped under anonymity mode may share the hash
+    /// of one stored before it. 1 query.
+    async fn find_media_by_sha256(
+        &self,
+        uploader: UserId,
+        sha256: &str,
+        stripped_only: bool,
+    ) -> Result<Option<Media>>;
     /// `NotFound`.
     async fn get_media(&self, id: MediaId) -> Result<Media>;
     /// The item when a reader can see it: a `published` post or page uses it in its body
@@ -88,7 +101,9 @@ pub trait MediaStore {
     /// read: R2 and D1 share no transaction, so two sizes added at once each read, append and
     /// swap, and the loser re-reads instead of dropping the winner's size. `NotFound`;
     /// `Conflict` when the row changed since. Bumps the content version only when a
-    /// published post uses the item (sizes are in reader `srcset`s).
+    /// published post uses the item (sizes are in reader `srcset`s). Clears
+    /// [`Media::stripped`]: nothing here says the new size was stripped. A row that loses the
+    /// mark loses its `sha256` too, so it never collides with an unstripped twin.
     async fn replace_media_variants(&self, id: MediaId, expected: &str, new: &str) -> Result<()>;
     /// `NotFound`. `Conflict` while any post uses it (see `media_usage`); the detail lists
     /// those post ids and nothing is deleted. Never bumps the content version: unused media

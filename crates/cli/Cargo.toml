@@ -33,6 +33,8 @@ plumblog-store.workspace = true
 plumblog-model.workspace = true
 plumblog-syslog.workspace = true
 getrandom.workspace = true
+# `blog media clean` revokes its token on Ctrl-C.
+ctrlc.workspace = true
 # Writing site.local.toml needs the serializer, which the Worker's crates do not.
 toml = { workspace = true, features = ["display", "serde"] }
 # Release signatures and archives (`blog update`, `blog deploy` downloads, `blog-release`).

@@ -25,6 +25,7 @@ import { fieldSaveError, slugTakenLink } from "./fields-logic";
 import { type Fields, NO_FIELDS, type Text, fieldsInput, sameText, textOf } from "./meta";
 import type { SiteInfo } from "../langs";
 import { type Pub, created, fromPost, label, localValue } from "./pub";
+import { absolute, shareAction } from "./share";
 import { type Sync, accept, slugify } from "./sync";
 import { activeZone, atMs, hasSiteZone, lostZone, zoneCity, zoneLabel } from "../zone-clock";
 
@@ -350,7 +351,11 @@ async function publish(host: PubHost, plan: SlugPlan): Promise<void> {
   if (!p) return;
   adopt(host, p);
   if (p.status === "scheduled") toast(t("admin.editor.pub.scheduled_toast", { when: whenIn(p.published_at ?? 0) }), 5000);
-  else toast(t("admin.editor.pub.published_toast"), 6000, { text: t("admin.editor.pub.view_post"), href: address(host, p.lang, p.slug) });
+  else {
+    const path = address(host, p.lang, p.slug);
+    const action = shareAction(absolute(path), p.title);
+    toast(t("admin.editor.pub.published_toast"), { link: { text: t("admin.editor.pub.view_post"), href: path }, ...(action && { action }) });
+  }
 }
 
 async function unpublish(host: PubHost): Promise<void> {

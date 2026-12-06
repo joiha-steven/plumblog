@@ -167,6 +167,48 @@ test("when tags fail to load, the links to the Tags and Series screens stay", as
   assert.equal(tags.querySelector(".side-tags a").getAttribute("aria-current"), "page");
 });
 
+test("a tags read that throws is not left loading: the failure and Try again show", async () => {
+  const m = await load();
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const fake = fakeApi({
+      posts: okCounts(1),
+      "GET /api/v1/tags/top": async () => {
+        throw new Error("boom");
+      },
+    });
+    m.watch(fake);
+    const { tags } = mountSide(m);
+    await sleep(10);
+    assert.ok(tags.textContent.includes("admin.nav.tags_failed"));
+  } finally {
+    console.error = quiet;
+  }
+});
+
+test("a tag chip whose read throws is removed, not left hidden and pending", async () => {
+  const m = await load();
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    m.watch(
+      fakeApi({
+        "GET /api/v1/tags/7": async () => {
+          throw new Error("boom");
+        },
+      }),
+    );
+    const row = document.createElement("div");
+    document.body.replaceChildren(row);
+    row.append(m.tagChip(7, () => {}));
+    await sleep(10);
+    assert.equal(row.querySelectorAll(".tag").length, 0);
+  } finally {
+    console.error = quiet;
+  }
+});
+
 test("a tag filter whose tag is gone shows no chip", async () => {
   const m = await load();
   const fake = fakeApi({ "GET /api/v1/tags/7": { ok: false, error: { code: "store.not_found", status: 404 } }, "GET /api/v1/tags/8": { ok: true, value: { id: 8, slug: "t", name: "Tea" } } });

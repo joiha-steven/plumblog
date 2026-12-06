@@ -22,9 +22,9 @@ blog deploy --bundle <dir>
    Order: token; a Time Travel bookmark and, if migrations are pending or with `--export`, a SQL
    dump in `backups/` (query API: the site stays up, reads count against D1's daily limit);
    migrations; static files; new Worker version; switch; cron; check `/healthz` and `/` for up
-   to 60 s, else the previous version returns (`deploy.smoke_failed`). Steps go under `deploys`
-   in `site.local.toml`. The OS holds `.blog-deploy.lock` during a run and frees it if killed:
-   never delete it, unless on a network drive (it may ignore the lock: one machine per folder).
+   to 60 s, else the previous version returns (`deploy.smoke_failed`). Anonymity mode on: Logs and
+   Logpush off, workers.dev too once the domain serves (failed: `deploy.anonymity_incomplete`, rerun).
+   Steps: `deploys` in `site.local.toml`. Keep `.blog-deploy.lock` (the OS frees it; network drive: one machine).
 4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and
    create their account. The code works once, for 24 hours; `blog setup` again prints a new
    one while no owner exists. Never store or log the code.
