@@ -24,7 +24,7 @@ blog backup
 ```
 
 `--no-media` copies only the database; `--out <dir>` picks another folder than `backups/`.
-Media copying resumes: `backups/media/manifest.json` lists each file's size and SHA-256, and a
+Media is fetched up to 6 files at a time and copying resumes: `backups/media/manifest.json` lists each file's size and SHA-256, and a
 re-run fetches only what is missing or changed. Each file is checked against the size the
 database records, and against R2's checksum when it is a plain MD5. A file that fails is not
 saved; the run goes on and ends with exit code 1 (`backup.incomplete`) and a list: run it
