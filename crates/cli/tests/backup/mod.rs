@@ -566,3 +566,117 @@ fn an_unreadable_media_row_is_told_in_the_owners_language() {
     );
     assert!(out.contains(&reason), "{out}");
 }
+
+const GET_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
+
+fn many_files(fake: &Fake, n: i64) {
+    for i in 0..n {
+        media(
+            fake,
+            i + 1,
+            &format!("media/p{i:02}.png"),
+            &format!("body{i}"),
+            &[],
+        );
+    }
+}
+
+#[test]
+fn thirty_files_download_in_parallel() {
+    let (fake, dir) = set_up();
+    many_files(&fake, 30);
+    fake.state().object_delay = GET_DELAY;
+    let serial = GET_DELAY * 30;
+    let t = std::time::Instant::now();
+    let r = backup(&fake, &dir);
+    let took = t.elapsed();
+    ok(&r);
+    eprintln!("30 files, {GET_DELAY:?} per GET: {took:?} (serial would be {serial:?})");
+    assert_eq!(object_gets(&fake).len(), 30);
+    assert!(
+        took < serial / 2,
+        "{took:?} is not under half of {serial:?}"
+    );
+    assert_eq!(manifest(&dir)["objects"].as_object().unwrap().len(), 30);
+    for i in 0..30 {
+        let body = std::fs::read_to_string(media_file(&dir, &format!("media/p{i:02}.png")));
+        assert_eq!(body.unwrap(), format!("body{i}"));
+    }
+}
+
+#[test]
+fn a_token_error_mid_run_starts_no_further_gets() {
+    let (fake, dir) = set_up();
+    many_files(&fake, 60);
+    fake.state().object_delay = GET_DELAY;
+    fake.fail_on("/objects/media/p02.png", Failure::Status(401));
+    let r = backup(&fake, &dir);
+    assert!(r.result.is_err(), "{}", r.out);
+    let gets = object_gets(&fake).len();
+    // Six were already in flight when the error came back; a few more may have slipped in.
+    assert!(gets <= 12, "{gets} GETs after a token error");
+    // Everything before the failing file was fetched and written; nothing after it.
+    for i in 0..2 {
+        assert!(
+            media_file(&dir, &format!("media/p{i:02}.png")).exists(),
+            "p{i:02}"
+        );
+    }
+    assert!(!media_file(&dir, "media/p02.png").exists());
+    assert!(!media_file(&dir, "media/p03.png").exists());
+    assert_eq!(manifest(&dir)["objects"].as_object().unwrap().len(), 2);
+    assert!(!r.out.contains("backup.object_missing"), "{}", r.out);
+}
+
+#[test]
+fn tallies_stay_exact_with_ok_missing_and_failed_files() {
+    let (fake, dir) = set_up();
+    let (mut good, mut gone, mut bad) = (0, 0, 0);
+    for i in 0..30_i64 {
+        let key = format!("media/p{i:02}.png");
+        match i % 3 {
+            0 => {
+                media(&fake, i + 1, &key, "ok!", &[]);
+                good += 1;
+            }
+            1 => {
+                row(&fake, i + 1, &key, 3, &[]);
+                gone += 1;
+            }
+            _ => {
+                row(&fake, i + 1, &key, 3, &[]);
+                put_object(&fake, &key, "wrong size", None);
+                bad += 1;
+            }
+        }
+    }
+    fake.state().object_delay = std::time::Duration::from_millis(20);
+    let r = backup(&fake, &dir);
+    assert_eq!(code(&r), Code::BackupIncomplete, "{}", r.out);
+    let m = load(&dir).last_backup.unwrap().media.unwrap();
+    assert_eq!((m.objects, m.missing, m.failed), (good, gone, bad));
+    assert_eq!(object_gets(&fake).len(), 30);
+    // Output keeps row order whatever order the GETs finished in.
+    let shown: Vec<usize> = (0..30)
+        .filter(|i| i % 3 != 0)
+        .filter_map(|i| r.out.find(&format!("media/p{i:02}.png")))
+        .collect();
+    assert_eq!(shown.len(), 20, "{}", r.out);
+    assert!(shown.windows(2).all(|w| w[0] < w[1]), "{}", r.out);
+}
+
+#[test]
+fn an_object_far_bigger_than_d1_says_is_refused_without_a_file() {
+    let (fake, dir) = set_up();
+    row(&fake, 1, "media/big.png", 3, &[]);
+    put_object(&fake, "media/big.png", &"x".repeat(4096), None);
+    let r = backup(&fake, &dir);
+    assert_eq!(code(&r), Code::BackupIncomplete, "{}", r.out);
+    assert!(!media_file(&dir, "media/big.png").exists());
+    assert_eq!(
+        object_gets(&fake).len(),
+        1,
+        "an oversized body is not retried"
+    );
+    assert_eq!(load(&dir).last_backup.unwrap().media.unwrap().failed, 1);
+}

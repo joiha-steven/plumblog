@@ -873,6 +873,8 @@ impl Client {
         {
             Ok(b) if b.len() > cap && status == 200 => ObjectAttempt::TooBig,
             Ok(b) => ObjectAttempt::Reply(status, b, etag),
+            // Past the cap: a retry would only read the same too-big body again.
+            Err(ureq::Error::BodyExceedsLimit(_)) if status == 200 => ObjectAttempt::TooBig,
             Err(e) => ObjectAttempt::Failed(format!("reading the reply: {e}")),
         }
     }

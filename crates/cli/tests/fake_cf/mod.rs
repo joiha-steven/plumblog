@@ -155,6 +155,8 @@ pub struct State {
     pub d1: Vec<Value>,
     /// R2 bucket names; listed with a cursor, as R2 does.
     pub r2: Vec<String>,
+    /// Every object `GET` answers only after this long (a slow R2 REST API).
+    pub object_delay: std::time::Duration,
     /// `<bucket>/<key>` -> object, read with `GET .../r2/buckets/<bucket>/objects/<key>`.
     pub objects: HashMap<String, Object>,
     /// R2 stores something other than what a `PUT` sent (a write damaged on the way).
@@ -642,7 +644,10 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
         }
     };
     st.reply_bytes.push((n, body.len()));
+    let slow_get = req.method == "GET" && req.path.contains("/objects/");
+    let delay = st.object_delay.mul_f32(f32::from(u8::from(slow_get)));
     drop(st);
+    thread::sleep(delay);
     write_reply_with(stream, status, &body, &extra);
     true
 }
