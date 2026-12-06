@@ -391,6 +391,7 @@ const MEDIA_CLEAN_TRASH: &[Prop] = &[
     list("deleted", Ty::Str),
     list("failed", Ty::Str),
     p("more", Ty::Bool),
+    list("young", Ty::Str),
 ];
 
 /// A webhook as `GET /api/v1/webhooks` answers it: never its signing secret.

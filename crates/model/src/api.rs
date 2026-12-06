@@ -629,7 +629,7 @@ const MEDIA_CLEAN_COMMIT_NOTE: &str = "Commits one or more staged items in one t
 
 const MEDIA_CLEAN_DISCARD_NOTE: &str = "Deletes staged copies no item uses: every key must start with `media-clean/` (else 400, nothing deleted); a key an item uses, or whose stem an item uses, is kept and listed in `in_use`, a copy younger than five minutes in `young` (send it again later); at most 30 keys. Send only the keys of your own run, after its commit answered: never those of a commit still running";
 
-const MEDIA_CLEAN_TRASH_NOTE: &str = "Deletes old objects commits queued, a few items per call; `more` says whether to call again. It first checks every file those items use now exists: one missing deletes nothing (409 `media.clean_missing`). A key any item still uses is never deleted";
+const MEDIA_CLEAN_TRASH_NOTE: &str = "Deletes old objects commits queued, a few items per call; `more` says whether to call again. Keys queued less than 2 minutes ago are kept and listed in `young`: call again after that. It first checks every file those items use now exists: one missing deletes nothing (409 `media.clean_missing`). A key any item still uses is never deleted";
 
 const WRITE: Access = Access::Require(Permission::WritePost);
 const PUBLISH_OR_ANY: &[Permission] = &[Permission::PublishPost, Permission::EditAnyPost];

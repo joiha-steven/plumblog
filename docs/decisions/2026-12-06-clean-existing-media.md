@@ -59,6 +59,16 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   named after the old original into the cleaned row, bringing the real name back.
 - The order keeps every post showing an image: before the batch every reference names the old objects,
   which exist; after it the new ones, which were HEADed first; the old objects go only after.
+- Trash waits two minutes. Without it a discard and a commit could lose both files: a discard
+  HEADs the new copies (old enough, no row names them yet) and reads the references, the commit's
+  batch lands, trash HEADs the item's files (the new copies, still there), the discard deletes the
+  new copies, trash deletes the old ones. The commit's own HEADs after its batch catch the discard
+  and undo the commit, but only while the commit runs. So trash takes only keys queued at least
+  `TRASH_MIN_AGE_MS` (2 minutes, `media_trash.at` is ms) ago, longer than a commit or discard
+  request can live (a D1 query stops at 30 s, the rest is a few dozen subrequests): by then the
+  discard's delete has landed and the commit has looked again, and trash finds the missing file
+  and keeps the old one. Younger keys stay and are listed in the answer's `young`; `more` still
+  means "call again now", so a client does not spin on keys it must wait for.
 - Trash never deletes a file in use. It reads queued keys by item with each item's current `r2_key`
   and `variants_json`, and HEADs every key those items use now (whole items while the HEADs fit 36);
   one missing deletes nothing: 409 `media.clean_missing`, the item and key in the log, since the old
@@ -77,7 +87,7 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   original; `clean: true`, nothing copied, when every key is already of one `media-clean/` stem and
   nothing is left to strip); the original picks the stem, a size sends it. Commit takes each item's
   original as `{key, bytes, etag}` and each size as `{index, key, bytes, sha256}`. Trash deletes up to
-  100 keys a call (`more` says call again). Discard and trash each make one R2 `delete_multiple`.
+  100 keys a call (`more` says call again; `young` lists keys to retry after two minutes). Discard and trash each make one R2 `delete_multiple`.
 - The commit's size is counted in files, not items, because each file costs two HEADs and the Free
   plan allows 50 subrequests a request: 18 files (`MAX_CLEAN_COMMIT_OBJECTS` in
   crates/model/src/api.rs) are 36 HEADs; with 3 reads (the mode, the rows, the keys in use), the
@@ -94,7 +104,17 @@ Every store is matched by its text holding `/media/<id>/`, not by `post_media`: 
 images a post shows, so a post that merely links the file (a Markdown link, an absolute
 `https://<site>/media/<id>/<name>`, a raw `<a href>`) would keep a name that 404s. Each old file name
 (original and every size) is replaced as the path `/media/<id>/<name>`, longest first, so an absolute
-URL is rewritten too and another item's `/media/<other id>/` never is. A batch has one statement per
+URL is rewritten too and another item's `/media/<other id>/` never is.
+
+Longest first only orders old paths among themselves. The REPLACEs are chained, so an old path
+inside a new one is rewritten again: an item named `1` (all hex, no extension, possible through the
+API) whose new stem starts with `1` would get `/media/7/1f3a...-640-<sha>.webp` turned into
+`/media/7/1f3a....jpgf3a...-640-<sha>.webp`, a broken link (and the undo has the mirror case, a new
+path inside an old one). So the stage of an original rolls its stem again while an old name of the
+item starts it or starts with it (at most 8 tries, then 500 and nothing written; one in 16 for a
+one-character name), and the commit, where the pairs are built, refuses any batch in which an old
+path is inside a new one or a new one inside an old one: 400 `input.invalid` on `stem`, `media_id`
+set, before any HEAD, nothing changed (`path_clash` in crates/worker/src/d1/media_clean.rs). A batch has one statement per
 store: its WHERE ORs the `/media/<id>/` of every item (behind one search for `/media/` when there are
 several, so a text naming no media costs one search), its SET chains REPLACE over every item's pairs.
 The undo runs the same statements with the pairs swapped, so it selects the same rows.
@@ -158,7 +178,8 @@ client that grew the batch while commits stayed quick would add a failure mode f
 - Staged copies of an interrupted run stay in R2 until discarded; a stage whose answer was lost leaves a
   copy whose key the client never learned (only an R2 listing finds it).
 - A loser's copies can be discarded only five minutes after they were staged (send them again then).
-- `media_trash` rows hold old keys (real file names) until deleted, normally within the same request.
+- `media_trash` rows hold old keys (real file names) until deleted, at least two minutes after the
+  commit (a client calls trash again once `young` is not empty).
 - No SHA-256 of an original in the Worker: on the build machine a 20 MiB JPEG took 81 ms in pure Rust
   against the Free plan's 10 ms CPU. Only sizes (small) are hashed. `scripts/perf`
   (`clean_stage_perf_largest_original`) now times the strip alone: about 2 ms natively for 20 MiB.

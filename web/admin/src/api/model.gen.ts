@@ -371,6 +371,7 @@ export interface MediaCleanTrash {
   deleted: string[];
   failed: string[];
   more: boolean;
+  young: string[];
 }
 export interface Webhook {
   id: number;
@@ -936,6 +937,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "deleted": "string[]",
     "failed": "string[]",
     "more": "boolean",
+    "young": "string[]",
   },
   "webhook": {
     "id": "integer",

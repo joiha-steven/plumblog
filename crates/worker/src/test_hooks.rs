@@ -2,8 +2,8 @@
 //! there, so a test can run another request in between or check what a failure leaves.
 //! Compiled in only with the cargo feature `contract-tests`, and active only with
 //! `PLUMBLOG_CONTRACT_TESTS=wipe-db` plus `PLUMBLOG_TEST_PAUSES`; otherwise both are no-ops.
-//! The tables `test_pause (point, holder, released)` and `test_fail (point)` are made by the
-//! test itself (tools/worker-test/plugin-marker.test.mjs, media-clean.test.mjs).
+//! The tables `test_pause (point, holder, released)`, `test_fail (point)` and
+//! `test_stem (stem, tries)` are made by the test itself (tools/worker-test/plugin-marker.test.mjs, media-clean.test.mjs).
 
 #[cfg(feature = "contract-tests")]
 use plumblog_model::Error;
@@ -11,19 +11,22 @@ use plumblog_model::{ErrorCode, Result};
 
 use crate::api::Ctx;
 
-/// Whether `sql` (bound to `point` and this request's id) returns a row; a missing test table
-/// returns none.
+/// The database, only while the hooks are unlocked.
 #[cfg(feature = "contract-tests")]
-async fn test_row(ctx: &Ctx, sql: &str, point: &str) -> bool {
+fn test_db(ctx: &Ctx) -> Option<worker::D1Database> {
     let env = &ctx.env;
     let unlocked = env
         .var("PLUMBLOG_CONTRACT_TESTS")
         .is_ok_and(|v| v.to_string() == "wipe-db")
         && env.var("PLUMBLOG_TEST_PAUSES").is_ok();
-    let Ok(db) = env.d1("DB") else { return false };
-    if !unlocked {
-        return false;
-    }
+    if unlocked { env.d1("DB").ok() } else { None }
+}
+
+/// Whether `sql` (bound to `point` and this request's id) returns a row; a missing test table
+/// returns none.
+#[cfg(feature = "contract-tests")]
+async fn test_row(ctx: &Ctx, sql: &str, point: &str) -> bool {
+    let Some(db) = test_db(ctx) else { return false };
     match db
         .prepare(sql)
         .bind(&[point.into(), ctx.request_id.as_str().into()])
@@ -66,6 +69,24 @@ pub(crate) async fn fail_at(ctx: &Ctx, point: &str, code: ErrorCode) -> Result<(
         ));
     }
     Ok(())
+}
+
+/// The stem a clean's stage uses on try `attempt` (from 0) instead of a random one, while the
+/// test's table `test_stem (stem, tries)` holds a row with `tries > attempt`: so a test can
+/// make a stem clash with the item's old name and see the stage roll another.
+#[cfg(feature = "contract-tests")]
+pub(crate) async fn stem(ctx: &Ctx, attempt: u32) -> Option<String> {
+    let db = test_db(ctx)?;
+    let q = db
+        .prepare("SELECT stem FROM test_stem WHERE tries > ?1")
+        .bind(&[f64::from(attempt).into()])
+        .ok()?;
+    q.first::<String>(Some("stem")).await.ok().flatten()
+}
+
+#[cfg(not(feature = "contract-tests"))]
+pub(crate) fn stem(_: &Ctx, _: u32) -> std::future::Ready<Option<String>> {
+    std::future::ready(None)
 }
 
 #[cfg(not(feature = "contract-tests"))]

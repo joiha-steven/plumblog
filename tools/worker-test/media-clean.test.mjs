@@ -60,7 +60,9 @@ const call = async (method, path, { body, auth = who, raw, query, on = w } = {})
 };
 const setAnon = async (value) => assert.equal((await call("PUT", "/api/v1/settings/anonymity", { body: { value } })).status, 204);
 const reset = () =>
-  w.exec("CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY, holder TEXT, released INTEGER NOT NULL DEFAULT 0); DELETE FROM test_pause; CREATE TABLE IF NOT EXISTS test_fail (point TEXT PRIMARY KEY); DELETE FROM test_fail;");
+  w.exec(
+    "CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY, holder TEXT, released INTEGER NOT NULL DEFAULT 0); DELETE FROM test_pause; CREATE TABLE IF NOT EXISTS test_fail (point TEXT PRIMARY KEY); DELETE FROM test_fail; CREATE TABLE IF NOT EXISTS test_stem (stem TEXT NOT NULL, tries INTEGER NOT NULL); DELETE FROM test_stem;",
+  );
 const row = (id) => w.query(`SELECT r2_key, variants_json, sha256 FROM media WHERE id = ${id}`)[0];
 const keysOf = (id) => {
   const r = row(id);
@@ -130,7 +132,16 @@ const partsOf = (body) => [body.original.key, ...body.variants.map((v) => v.key)
 const commitAll = (items) => call("POST", "/api/v1/media/clean/commit", { body: { items } });
 /** Commits one item: a batch of one. */
 const commit = (id, body) => commitAll([{ id, ...body }]);
-const trash = () => call("POST", "/api/v1/media/clean/trash");
+// Trash keeps keys queued less than this ago (TRASH_MIN_AGE_MS in api/v1/media_clean.rs).
+const TRASH_AGE_MS = 2 * 60 * 1000;
+/** Ages every queued key past that window, as if the client called a few minutes later. */
+const ageTrash = () => w.exec(`UPDATE media_trash SET at = at - ${TRASH_AGE_MS + 1}`);
+/** The trash route as a client calls it once the window has passed. */
+const trash = () => {
+  ageTrash();
+  return trashNow();
+};
+const trashNow = () => call("POST", "/api/v1/media/clean/trash");
 /** Hides an R2 object as if it were lost (HEAD answers none); `back()` restores it. */
 const lose = (key) => {
   renameR2(w, key, `lost/${key}`);
@@ -461,12 +472,12 @@ test("a failure after the batch: posts show the new copies; the trash route fini
   await everythingRenders([it.slug]);
   const t = await trash();
   assert.equal(t.status, 200, t.text);
-  assert.deepEqual(t.json, { deleted: [...old].sort(), failed: [], more: false });
+  assert.deepEqual(t.json, { deleted: [...old].sort(), failed: [], more: false, young: [] });
   for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted`);
   await assertClean(it.id);
   await everythingRenders([it.slug]);
   // Nothing is deleted twice: the table is empty, a second call does nothing.
-  assert.deepEqual((await trash()).json, { deleted: [], failed: [], more: false });
+  assert.deepEqual((await trash()).json, { deleted: [], failed: [], more: false, young: [] });
 });
 
 test("trash deletes nothing while a file the item uses now is missing", async () => {
@@ -499,7 +510,7 @@ test("trash never deletes a key an item uses, as its original or as a size", asy
   try {
     const t = await trash();
     assert.equal(t.status, 200, t.text);
-    assert.deepEqual(t.json, { deleted: [], failed: [], more: false });
+    assert.deepEqual(t.json, { deleted: [], failed: [], more: false, young: [] });
     assert.ok(r2Keys().includes(size) && r2Keys().includes(orig), "both kept");
     await everythingRenders([it.slug]);
   } finally {
@@ -806,4 +817,97 @@ test("a batch sent again after a lost answer is 200 and lists nothing", async ()
   assert.deepEqual(trashKeys(), old.flat().sort(), "queued once, by the first send");
   for (const it of items) await assertClean(it.id);
   await everythingRenders(items.map((it) => it.slug));
+});
+
+/** Item `it` renamed to `1` (all hex, no extension: possible through the API), posts too. */
+function nameItOne(it) {
+  const [key] = keysOf(it.id);
+  const to = key.split("/").slice(0, -1).concat("1").join("/");
+  renameR2(w, key, to);
+  const [from, one] = [`/media/${it.id}/${it.name}`, `/media/${it.id}/1`];
+  w.exec(`UPDATE media SET r2_key = '${to}' WHERE id = ${it.id};
+    UPDATE posts SET markdown = REPLACE(markdown, '${from}', '${one}'), html = REPLACE(html, '${from}', '${one}') WHERE id = ${it.post};
+    UPDATE site SET content_version = content_version + 1 WHERE id = 1;`);
+  assert.equal(keysOf(it.id)[0], to);
+}
+// Starts with the old name `1`: as the new original's name, `/media/<id>/1` would be cut out of
+// every new path again by the commit's chained REPLACE.
+const CLASH = "1f3a5c7e9b0d2f4a";
+
+test("stage rolls a new stem when the old name `1` is the start of it, and the item cleans", async () => {
+  reset();
+  const it = await oldItem();
+  nameItOne(it);
+  await everythingRenders([it.slug]);
+  w.exec(`INSERT INTO test_stem (stem, tries) VALUES ('${CLASH}', 1)`);
+  const body = await stageAll(it.id);
+  reset();
+  assert.notEqual(body.stem, CLASH, "the clashing stem was rolled again");
+  assert.ok(!body.stem.startsWith("1"), `a stem that starts with the old name: ${body.stem}`);
+  const r = await commit(it.id, body);
+  assert.equal(r.status, 200, r.text);
+  await assertClean(it.id);
+  await everythingRenders([it.slug]);
+  const md = w.query(`SELECT markdown FROM posts WHERE id = ${it.post}`)[0].markdown;
+  assert.equal(md, `![Trip](/media/${it.id}/${keysOf(it.id)[0].split("/").pop()})\n`);
+});
+
+test("stage gives up after 8 clashing stems and writes nothing", async () => {
+  reset();
+  const it = await oldItem();
+  nameItOne(it);
+  const before = r2Keys();
+  w.exec(`INSERT INTO test_stem (stem, tries) VALUES ('${CLASH}', 8)`);
+  const r = await call("POST", `/api/v1/media/${it.id}/clean/stage`, { body: { part: "original" } });
+  reset();
+  assert.equal(r.status, 500, r.text);
+  assert.deepEqual(r2Keys(), before, "nothing written");
+  assert.ok(w.log().includes(`media ${it.id}: 8 random stems all clashed`), "the log says why");
+  await everythingRenders([it.slug]);
+});
+
+test("commit refuses a body whose stem starts with the old name `1`; nothing changes", async () => {
+  reset();
+  const it = await oldItem();
+  nameItOne(it);
+  const body = await stageAll(it.id);
+  // The same copies under a clashing stem, as a hand-made body would name them.
+  const swap = (k) => k.replace(`/${body.stem}`, `/${CLASH}`);
+  const bad = { ...body, stem: CLASH, original: { ...body.original, key: swap(body.original.key) }, variants: body.variants.map((v) => ({ ...v, key: swap(v.key) })) };
+  // Real copies at those keys (same bytes, etag and hash), so only the stem check can refuse.
+  for (const k of partsOf(body)) renameR2(w, k, swap(k));
+  const snapshot = () => JSON.stringify([row(it.id), w.query(`SELECT markdown, html, version FROM posts WHERE id = ${it.post}`), trashKeys()]);
+  const s0 = snapshot();
+  const r = await commit(it.id, bad);
+  for (const k of partsOf(body)) renameR2(w, swap(k), k);
+  assert.equal(r.status, 400, r.text);
+  assert.equal(r.json.error, "input.invalid");
+  assert.equal(r.json.field, "stem");
+  assert.equal(r.json.media_id, it.id);
+  assert.equal(snapshot(), s0, "nothing changed");
+  await everythingRenders([it.slug]);
+  assert.equal((await commit(it.id, body)).status, 200, "the body as staged still commits");
+  await assertClean(it.id);
+});
+
+test("trash keeps keys queued less than two minutes ago and lists them as young", async () => {
+  reset();
+  const it = await oldItem();
+  const old = keysOf(it.id);
+  const r = await commit(it.id, await stageAll(it.id));
+  assert.equal(r.status, 200, r.text);
+  const fresh = await trashNow();
+  assert.equal(fresh.status, 200, fresh.text);
+  assert.deepEqual(fresh.json, { deleted: [], failed: [], more: false, young: [...old].sort() });
+  for (const k of old) assert.ok(r2Keys().includes(k), `${k} kept while young`);
+  assert.deepEqual(trashKeys(), [...old].sort(), "the trash rows stay");
+  // Just inside the window: still kept.
+  w.exec(`UPDATE media_trash SET at = at - ${TRASH_AGE_MS - 5_000}`);
+  assert.deepEqual((await trashNow()).json.young, [...old].sort());
+  ageTrash();
+  const aged = await trashNow();
+  assert.deepEqual(aged.json, { deleted: [...old].sort(), failed: [], more: false, young: [] });
+  for (const k of old) assert.ok(!r2Keys().includes(k), `${k} deleted once old enough`);
+  await assertClean(it.id);
+  await everythingRenders([it.slug]);
 });

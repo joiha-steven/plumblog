@@ -24,7 +24,7 @@ use super::media::{bucket, ext_of, invalid, random_stem, release, reserve, sha25
 use super::{Input, Principal, changed};
 use crate::api::body::{Out, object, quote};
 use crate::api::{Ctx, Reply};
-use crate::d1::media_clean::{CLEAN_PREFIX, Commit, Item, json_list};
+use crate::d1::media_clean::{CLEAN_PREFIX, Commit, Item, json_list, path_clash};
 use crate::d1::not_found;
 use crate::media::{Variant, last_segment, variants};
 use crate::test_hooks::{fail_at, pause};
@@ -43,6 +43,15 @@ const DISCARD_MIN_AGE_MS: u64 = 5 * 60 * 1000;
 /// HEADs one trash call may make before deleting: the current files of the items it deletes
 /// old keys of. 36 keep it near 42 subrequests with the principal, under the Free plan's 50.
 const MAX_TRASH_HEADS: usize = 36;
+/// Trash keeps old keys queued less than this ago (ms, the unit of `media_trash.at`). A discard
+/// that read the references before a commit's batch may delete that commit's new copies after
+/// it; the commit's own HEADs after the batch catch that and undo it, but only while it still
+/// runs. Trash HEADs the current files and then deletes the old ones, so if it ran inside that
+/// window both could go. Waiting longer than a commit or discard request can live (a D1 query
+/// stops at 30 s; each has a few dozen subrequests more) means the discard's delete has landed
+/// and the commit has looked again before trash looks, so trash sees a missing file and keeps
+/// the old one.
+const TRASH_MIN_AGE_MS: i64 = 2 * 60 * 1000;
 
 /// A cleaned key: `media-clean/<22 base64url>/<16 hex>.<ext>`, or for a size
 /// `media-clean/<22 base64url>/<16 hex>-<width>-<64 hex>.<ext>`.
@@ -166,6 +175,47 @@ fn part_of(input: &Input, count: usize) -> Result<Part> {
     }
 }
 
+/// Tries [`new_stem`] makes before it gives up. A clash needs an old name that is all hex and
+/// the start of the stem (or that starts with it): one in 16 for a one-character name, so 8
+/// tries all clashing is about 2^-32 for any real item.
+const STEM_TRIES: u32 = 8;
+
+/// Whether `stem` would put an old file name of the item inside one of its new names, or a new
+/// name inside an old one (`path_clash`, which the commit refuses): a new name is the stem and
+/// then `.` or `-`, and old names are compared whole, so this is the safe side of that test.
+fn stem_clashes(m: &Media, sizes: &[Variant], stem: &str) -> bool {
+    std::iter::once(m.r2_key.as_str())
+        .chain(sizes.iter().map(|v| v.key.as_str()))
+        .map(last_segment)
+        .any(|old| stem.starts_with(old) || old.starts_with(stem))
+}
+
+/// A random stem for the item's original, rolled again while it clashes with an old name
+/// (an item named `1` through the API would otherwise get a broken link one time in 16).
+async fn new_stem(ctx: &Ctx, m: &Media, sizes: &[Variant]) -> Result<String> {
+    for attempt in 0..STEM_TRIES {
+        let stem = match crate::test_hooks::stem(ctx, attempt).await {
+            Some(s) => s,
+            None => random_stem(ctx)?,
+        };
+        if !stem_clashes(m, sizes, &stem) {
+            return Ok(stem);
+        }
+    }
+    worker::console_error!(
+        "[{}] media {}: {STEM_TRIES} random stems all clashed with an old file name",
+        ctx.request_id.as_str(),
+        m.id.0
+    );
+    Err(Error::new(
+        ErrorCode::Internal,
+        format!(
+            "media {}: no stem found that keeps the old file names apart from the new ones",
+            m.id.0
+        ),
+    ))
+}
+
 /// `POST /api/v1/media/{id}/clean/stage`: one part, stripped of every metadata block, put at a
 /// new key (a size with R2's SHA-256 check). Cost: 2 D1 reads, 1 R2 get, 1 R2 put, one strip
 /// pass, and for a size one SHA-256 of the copy (never of the original).
@@ -175,7 +225,12 @@ pub async fn stage(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let sizes = sizes_of(&m)?;
     let part = part_of(input, sizes.len())?;
     let (src, mime, stem, width) = match part {
-        Part::Original => (m.r2_key.clone(), m.mime.clone(), random_stem(ctx)?, None),
+        Part::Original => (
+            m.r2_key.clone(),
+            m.mime.clone(),
+            new_stem(ctx, &m, &sizes).await?,
+            None,
+        ),
         Part::Size(i) => {
             let stem = input.str("stem").filter(|s| is_stem(s)).ok_or_else(|| {
                 invalid("stem", "the 16 hex characters staging the original gave")
@@ -697,6 +752,16 @@ pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
                 .map(|s| (pl.m.id.0, s.key.clone()))
         })
         .collect();
+    let items: Vec<Item> = plans.iter().map(item_of).collect();
+    // Checked before any subrequest: such a batch would rewrite a link twice (stage re-rolls a
+    // stem that would clash, so only a hand-made body gets here).
+    if let Some(id) = path_clash(&items) {
+        return Err(of_item(id)(invalid(
+            "stem",
+            "an old file name of the item is part of a new one (or the other way round): stage \
+             the original again for a new stem",
+        )));
+    }
     let keys: Vec<String> = new_keys.iter().map(|(_, k)| k.clone()).collect();
     if let Some(used) = ctx.store.media_keys_in_use(&keys).await?.first() {
         let id = new_keys
@@ -713,7 +778,6 @@ pub async fn commit(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     }
     pause(ctx, "clean:before_batch").await;
     fail_at(ctx, "clean:before_batch", ErrorCode::Storage).await?;
-    let items: Vec<Item> = plans.iter().map(item_of).collect();
     let mut nonce = [0u8; 16];
     ctx.crypto.random_bytes(&mut nonce)?;
     let run = base64url::hex(&nonce);
@@ -888,11 +952,18 @@ fn live_keys(id: i64, r2_key: &str, variants_json: &str) -> Result<Vec<String>> 
 /// Before deleting anything it HEADs every key each of those items uses now; one missing (a
 /// commit whose copies went and whose undo did not run yet, or any other loss) deletes nothing:
 /// 409 `media.clean_missing`, logged with the item and the key, since the old file may be the
-/// only copy left. Cost: 2 D1 reads, at most 36 HEADs, one R2 `delete_multiple`, one D1 delete.
+/// only copy left. Keys queued less than [`TRASH_MIN_AGE_MS`] ago are kept and listed as
+/// `young`. Cost: 2 D1 reads, at most 36 HEADs, one R2 `delete_multiple`, one D1 delete.
 pub async fn trash(ctx: &Ctx) -> Result<Reply> {
     require_on(ctx).await?;
     let limit = i64::try_from(MAX_KEYS).unwrap_or(100);
-    let rows = ctx.store.media_trash(limit + 1).await?;
+    let all = ctx
+        .store
+        .media_trash(limit + 1, ctx.now - TRASH_MIN_AGE_MS)
+        .await?;
+    // Young rows come last, so the ones to delete now are the first.
+    let (young, rows): (Vec<_>, Vec<_>) = all.into_iter().partition(|r| r.young);
+    let young: Vec<String> = young.into_iter().map(|r| r.key).collect();
     let mut more = rows.len() > MAX_KEYS;
     // Whole items only, in order, while their HEADs fit the budget (the first always fits:
     // an original and at most 8 sizes).
@@ -946,6 +1017,7 @@ pub async fn trash(ctx: &Ctx) -> Result<Reply> {
             ("deleted", keys_json(&deleted)),
             ("failed", keys_json(&failed_keys)),
             ("more", Out::Bool(more)),
+            ("young", keys_json(&young)),
         ]),
     ))
 }
@@ -972,6 +1044,37 @@ mod tests {
             created_at: 0,
             sha256: None,
         }
+    }
+
+    #[test]
+    fn a_stem_clashes_with_an_old_name_it_starts_with_or_that_starts_it() {
+        let size = |key: &str| Variant {
+            key: key.into(),
+            width: 480,
+            height: 360,
+            bytes: Some(1),
+            mime: "image/webp".into(),
+            sha256: String::new(),
+        };
+        let m = media("media/r/1", "[]");
+        let sizes = [size("media/r/ab-480.webp")];
+        assert!(stem_clashes(&m, &sizes, "1f3a5c7e9b0d2f4a"), "the original");
+        assert!(stem_clashes(
+            &m,
+            &[size("media/r/1f3a")],
+            "1f3a5c7e9b0d2f4a"
+        ));
+        assert!(stem_clashes(
+            &media("media/r/1f3a5c7e9b0d2f4a.jpg", "[]"),
+            &[],
+            "1f3a5c7e9b0d2f4a"
+        ));
+        assert!(!stem_clashes(&m, &sizes, "f13a5c7e9b0d2f4a"));
+        assert!(!stem_clashes(
+            &media("media/r/heron.jpg", "[]"),
+            &sizes,
+            "abcdef0123456789"
+        ));
     }
 
     #[test]

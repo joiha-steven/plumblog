@@ -102,6 +102,32 @@ fn path_params(items: &[Item], back: bool) -> Vec<Param> {
         .collect()
 }
 
+/// The id of an item whose rewrite would break a link: some old `/media/<id>/<name>` inside a
+/// new path, or a new path inside an old one. The REPLACEs are chained, so a later pair would
+/// match inside a path an earlier one wrote (old name `1`, new `1f3a...-640-<sha>.webp`), or in
+/// the undo the other way round; longest-first only orders old paths among themselves. A path
+/// starts with its item's `/media/<id>/` and a name has no `/`, so only paths of one item can
+/// hold each other: the item named is the one at fault.
+pub(crate) fn path_clash(items: &[Item]) -> Option<i64> {
+    let all: Vec<(i64, String, String)> = items
+        .iter()
+        .flat_map(|it| {
+            it.names.iter().map(move |(o, n)| {
+                (
+                    it.id,
+                    format!("/media/{}/{o}", it.id),
+                    format!("/media/{}/{n}", it.id),
+                )
+            })
+        })
+        .collect();
+    all.iter().find_map(|(id, _, new)| {
+        all.iter()
+            .any(|(_, old, _)| new.contains(old.as_str()) || old.contains(new.as_str()))
+            .then_some(*id)
+    })
+}
+
 type Sql = (&'static str, String, Vec<Param>);
 
 /// `?1`..`?3` of [`GUARD`].
@@ -363,13 +389,15 @@ pub(crate) const STEMS_IN_USE_SQL: &str = "SELECT DISTINCT s.value AS stem \
 /// it deletes anything. A key any row names, as its original or as a size, is never listed (a
 /// second fence: a commit records only keys it moved the row off). The live keys are built once
 /// (one pass over `media`); an invalid `variants_json` fails the whole read, so nothing goes.
+/// `young` marks keys queued after `?2` (ms, as `at`), listed after all the others: the route
+/// keeps them for a later call (`TRASH_MIN_AGE_MS` in the route says why).
 pub(crate) const TRASH_SQL: &str = "WITH live(key) AS (SELECT r2_key FROM media \
      UNION SELECT json_extract(v.value, '$.key') FROM media m, json_each(m.variants_json) v) \
      SELECT t.key AS key, t.media_id AS media_id, m.r2_key AS r2_key, \
-     m.variants_json AS variants_json \
+     m.variants_json AS variants_json, t.at > ?2 AS young \
      FROM media_trash t LEFT JOIN media m ON m.id = t.media_id \
      WHERE t.key NOT IN (SELECT key FROM live WHERE key IS NOT NULL) \
-     ORDER BY t.media_id, t.key LIMIT ?1";
+     ORDER BY young, t.media_id, t.key LIMIT ?1";
 
 /// One row of [`TRASH_SQL`].
 pub(crate) struct TrashRow {
@@ -377,6 +405,8 @@ pub(crate) struct TrashRow {
     pub media_id: i64,
     /// The item's current `r2_key` and `variants_json`; `None` when the item was deleted.
     pub live: Option<(String, String)>,
+    /// Queued too recently to delete yet.
+    pub young: bool,
 }
 
 pub(crate) const UNTRASH_SQL: &str =
@@ -496,18 +526,20 @@ impl D1Store {
     }
 
     /// See [`TRASH_SQL`].
-    pub(crate) async fn media_trash(&self, limit: i64) -> Result<Vec<TrashRow>> {
-        let s = self.stmt("media_trash", TRASH_SQL, &[int(limit)?])?;
+    pub(crate) async fn media_trash(&self, limit: i64, young_after: i64) -> Result<Vec<TrashRow>> {
+        let s = self.stmt("media_trash", TRASH_SQL, &[int(limit)?, int(young_after)?])?;
         let mut out = Vec::new();
         for mut r in self.rows(s).await? {
             let key = r.text()?;
             let media_id = r.int()?;
             let r2_key = r.opt_text()?;
             let variants_json = r.opt_text()?;
+            let young = r.int()? != 0;
             out.push(TrashRow {
                 key,
                 media_id,
                 live: r2_key.zip(variants_json),
+                young,
             });
         }
         Ok(out)
@@ -871,6 +903,45 @@ mod tests {
         );
     }
 
+    /// An old name that is the start of the new stem (`1`, possible through the API): the
+    /// chained REPLACE rewrites `/media/7/1` again inside the size's new path, so the commit
+    /// must refuse such a batch before it runs.
+    #[test]
+    fn an_old_path_inside_a_new_path_breaks_links_so_it_is_refused() {
+        let c = db();
+        let size_new = "1f3a5c7e9b0d2f4a-480-bb.avif";
+        c.execute_batch(
+            "UPDATE media SET r2_key = 'media/r/1' WHERE id = 7; \
+             UPDATE posts SET markdown = '![x](/media/7/1) /media/7/heron-480-aa.avif' WHERE id = 1;",
+        )
+        .unwrap();
+        let mut it = heron();
+        it.old_key = "media/r/1".into();
+        it.new_key = "media-clean/n/1f3a5c7e9b0d2f4a.jpg".into();
+        it.variants_json = format!("[{{\"key\":\"media-clean/n/{size_new}\"}}]");
+        it.names = vec![
+            ("1".into(), "1f3a5c7e9b0d2f4a.jpg".into()),
+            ("heron-480-aa.avif".into(), size_new.into()),
+        ];
+        let items = [it];
+        assert_eq!(path_clash(&items), Some(7), "the commit refuses this batch");
+        assert_eq!(path_clash(&[heron(), other()]), None, "no false alarm");
+        // Why: run anyway, the size's link is rewritten twice and points nowhere.
+        run(&c, commit_sql(&commit("r1", &items)));
+        assert_eq!(
+            one(&c, "SELECT markdown FROM posts WHERE id = 1"),
+            "![x](/media/7/1f3a5c7e9b0d2f4a.jpg) \
+             /media/7/1f3a5c7e9b0d2f4a.jpgf3a5c7e9b0d2f4a-480-bb.avif"
+        );
+        // The undo direction: a new path inside an old one.
+        let mut back = heron();
+        back.names = vec![(
+            "0123456789abcdef.jpg.old".into(),
+            "0123456789abcdef.jpg".into(),
+        )];
+        assert_eq!(path_clash(&[back]), Some(7));
+    }
+
     /// The loser of two commits changes nothing, even when both sent the same body (the row's
     /// new state is then the same, but its run is the winner's).
     #[test]
@@ -1104,7 +1175,9 @@ mod tests {
         .unwrap();
         let list = |c: &Connection| -> rusqlite::Result<Vec<Got>> {
             c.prepare(TRASH_SQL)?
-                .query_map([10], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .query_map([10, 5], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
                 .collect()
         };
         let heron = Some("media/r/heron.jpg".to_owned());
@@ -1133,6 +1206,32 @@ mod tests {
         )
         .unwrap();
         assert!(list(&c).is_err());
+    }
+
+    #[test]
+    fn trash_lists_young_keys_last_and_marks_them() {
+        let c = db();
+        c.execute_batch(
+            "INSERT INTO media_trash (key, media_id, at) VALUES \
+             ('media/a/new.jpg', 1, 900), ('media/b/old.jpg', 9, 100), ('media/c/edge.jpg', 5, 500)",
+        )
+        .unwrap();
+        let got: Vec<(String, bool)> = c
+            .prepare(TRASH_SQL)
+            .unwrap()
+            .query_map([10, 500], |r| Ok((r.get(0)?, r.get(4)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            got,
+            vec![
+                ("media/c/edge.jpg".into(), false),
+                ("media/b/old.jpg".into(), false),
+                ("media/a/new.jpg".into(), true),
+            ],
+            "queued after the cutoff: young, after every key old enough"
+        );
     }
 
     #[test]
