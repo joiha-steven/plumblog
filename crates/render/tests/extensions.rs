@@ -1138,13 +1138,13 @@ fn demo_bar_links_the_admin_the_tour_and_github_in_both_languages() {
     let en = home(&on).html;
     assert!(en.contains("<nav class=\"demo-bar\" aria-label=\"Demo site links\">"));
     for link in [
-        "<a href=\"/admin/\">Admin</a>",
+        "<a class=\"demo-bar-main\" href=\"/admin/\">Admin<span aria-hidden=\"true\"> &rarr;</span></a>",
         "<a href=\"/the-feature-tour\">Feature tour</a>",
         "https://github.com/joiha-steven/plumblog",
     ] {
         assert!(en.contains(link), "{link}");
     }
-    assert!(post_html(&on, "vi").contains("Tham quan t\u{ed}nh n\u{103}ng"));
+    assert!(post_html(&on, "vi").contains("Tham quan</a>"));
     assert_zero_when_off("demo-bar");
 }
 

@@ -5,6 +5,7 @@ description = "A thin bar at the top of a public demo site with links to the adm
 [demo_bar]
 nav = "Demo site links"
 tag = "Demo"
+text = "You're looking at a live plumblog demo"
 admin = "Admin"
 tour = "Feature tour"
 github = "GitHub"

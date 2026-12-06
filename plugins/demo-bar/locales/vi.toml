@@ -5,6 +5,7 @@ description = "Một thanh mỏng ở đầu trang demo công khai, có liên k�
 [demo_bar]
 nav = "Liên kết của trang demo"
 tag = "Demo"
+text = "Bản demo trực tiếp của plumblog"
 admin = "Quản trị"
-tour = "Tham quan tính năng"
+tour = "Tham quan"
 github = "GitHub"
