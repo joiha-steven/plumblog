@@ -33,7 +33,9 @@
  * owner chose free); a save of `paid` on a free account fails with 400 `input.invalid` as the Worker answers;
  * `?settings=invalid` makes writing `site_per_page` fail with 400 `input.invalid`, as a refused value would;
  * `?settings=clash` makes turning `multilang` off (or changing `site_lang` while off) fail with 409
- * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`.
+ * `settings.multilang_slug_clash`, `over_save` makes writing `multilang` fail with 429 `settings.languages_over_save`;
+ * `?settings=off_over_d1` makes turning `multilang` off fail with 429 `settings.languages_over_d1` with a time to retry
+ * (the next 00:00 UTC), `off_over_d1_never` the same for a flip bigger than a whole free day (no time).
  * Appearance and Plugins (`/api/v1/themes`, `/api/v1/plugins`, fixtures/theme-declarations.json and plugins.json): option
  * values and plugin states are kept in memory; declarations answer in `?lang=` (English and Vietnamese fixtures).
  * `?mock=empty` leaves no plugins and every option at its default. `?options=` forces `invalid` (writing `excerpt_words`
@@ -158,7 +160,7 @@ async function auth<T>(params: URLSearchParams, method: Method, path: string, bo
   const done = (value: unknown = {}): Result<T> => ({ ok: true, value: value as T });
   if (flag === "offline") return fail("network", 0);
   if (path === "/api/auth/params") {
-    return done({ site_id: "mock", stretch_iterations: 600000, turnstile_site_key: TEST_SITE_KEY, setup_required: params.get("setup") === "required" });
+    return done({ site_id: "mock", stretch_iterations: 600000, turnstile_site_key: TEST_SITE_KEY, setup_required: params.get("setup") === "required", ...(params.get("demo") === "1" ? { demo_login: "demo", demo_password: "plum-demo-2026" } : {}) });
   }
   const user = { user: me.user };
   const signedIn = () => {
@@ -260,8 +262,8 @@ function logMatches(e: LogEntry, q: LogQuery): boolean {
   return true;
 }
 
-/** A few of the Worker's zones, as `GET /api/v1/timezones` lists them (the real list is generated, about 400). */
-const ZONES = ["Africa/Cairo", "America/Chicago", "America/Los_Angeles", "America/New_York", "America/Sao_Paulo", "Asia/Bangkok", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney", "Europe/London", "Europe/Paris", "Pacific/Auckland", "UTC"];
+/** A few of the Worker's zones, as `GET /api/v1/timezones` lists them (the real list is generated, about 400; CST6CDT is in it, and Safari cannot format it, so tools/webkit-smoke.mjs needs it here). */
+const ZONES = ["Africa/Cairo", "America/Chicago", "CST6CDT", "America/Los_Angeles", "America/New_York", "America/Sao_Paulo", "Asia/Bangkok", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "Asia/Tokyo", "Australia/Sydney", "Europe/London", "Europe/Paris", "Pacific/Auckland", "UTC"];
 
 const ZONE_ALIASES: Record<string, string> = { "Asia/Saigon": "Asia/Ho_Chi_Minh", "Asia/Calcutta": "Asia/Kolkata", "US/Pacific": "America/Los_Angeles" };
 
@@ -352,6 +354,8 @@ async function settingsCall<T>(params: URLSearchParams, method: Method, key: str
     if (key === "multilang" && body["value"] !== "off" && body["value"] !== "by_lang") return fail("settings.multilang_invalid", 400, { field: "value" });
     const flag = params.get("settings");
     if (flag === "clash" && ((key === "multilang" && body["value"] === "off") || (key === "site_lang" && settings["multilang"] !== "by_lang"))) return fail("settings.multilang_slug_clash", 409, { clashes: [[1, 2], [3, 4]], clash_posts: [clashPost(1, "M\u1ed9t ng\u00e0y \u1edf \u0110\u00e0 L\u1ea1t", "da-lat", "vi"), clashPost(2, "A day in Da Lat", "da-lat", "en"), clashPost(3, "C\u00e0 ph\u00ea s\u00e1ng", "ca-phe", "vi"), clashPost(4, "Morning coffee", "ca-phe", "vi")] });
+    if (flag === "off_over_d1" && key === "multilang" && body["value"] === "off") return fail("settings.languages_over_d1", 429, { estimated_rows: 14000, limit_rows: 100000, left_rows: 4000, resets_at: (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000 });
+    if (flag === "off_over_d1_never" && key === "multilang" && body["value"] === "off") return fail("settings.languages_over_d1", 429, { estimated_rows: 120000, limit_rows: 100000, left_rows: 100000 });
     if (flag === "over_save" && key === "multilang") return fail("settings.languages_over_save", 429, { estimated_reads: 2400000, limit_reads: 2000000, estimated_rows: 30000, limit_rows: 40000 });
     settings[key] = body["value"];
     if (key === "anonymity" && body["value"] === true) sweep(params);

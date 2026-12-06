@@ -870,6 +870,7 @@ pub(in crate::d1) mod plans {
             include_str!("../../../../migrations/0023_post_word_goal.sql"),
             include_str!("../../../../migrations/0024_posts_scheduled.sql"),
             include_str!("../../../../migrations/0025_listing_native.sql"),
+            include_str!("../../../../migrations/0028_listing_no_fallback.sql"),
         ] {
             c.execute_batch(sql).unwrap();
         }

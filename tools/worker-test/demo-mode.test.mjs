@@ -68,7 +68,7 @@ async function seed(w, withFlag) {
 }
 
 before(async () => {
-  [on, off] = await Promise.all([startWorker({ vars: { DEMO_MODE: "1" } }), startWorker()]);
+  [on, off] = await Promise.all([startWorker({ vars: { DEMO_MODE: "1", DEMO_PASSWORD: PHRASE } }), startWorker({ vars: { DEMO_PASSWORD: PHRASE } })]);
   claim = await startWorker({ vars: { DEMO_MODE: "1" } });
   await Promise.all([seed(on, true), seed(off, false)]);
   await seedSample(claim);
@@ -208,6 +208,20 @@ describe("the demo role", () => {
   });
 });
 
+describe("the published sign-in", () => {
+  test("params carry the demo login and password while the flag and the password are both set", async () => {
+    const r = await call(on, "GET", "/api/auth/params");
+    assert.equal(r.json.demo_login, "demo");
+    assert.equal(r.json.demo_password, PHRASE);
+  });
+
+  test("a password without the flag is never published", async () => {
+    const r = await call(off, "GET", "/api/auth/params");
+    assert.equal("demo_login" in r.json, false);
+    assert.ok(!r.text.includes(PHRASE));
+  });
+});
+
 describe("the name demo is reserved", () => {
   const account = async (code, login) => ({
     code,
@@ -270,6 +284,24 @@ describe("the name demo is reserved", () => {
     assert.equal(w.json.error, "demo.read_only");
     const again = await call(claim, "POST", "/api/auth/invite/accept", { body: await account(INVITE + "2", "DEMO") });
     assert.notEqual(again.status, 201);
+  });
+});
+
+describe("the demo bar", () => {
+  test("shows only while DEMO_MODE is set, even with the plugin switched on", async () => {
+    for (const w of [on, off]) w.exec(`INSERT INTO plugins (id, enabled, disabled_reason, updated_at) VALUES ('demo-bar', 1, NULL, ${T}) ON CONFLICT (id) DO UPDATE SET enabled = 1;`);
+    const shown = await (await fetch(on.url + "/")).text();
+    assert.ok(shown.includes('class="demo-bar"'), "flag on: the bar is there");
+    const hidden = await (await fetch(off.url + "/")).text();
+    assert.ok(!hidden.includes("demo-bar"), "flag off: no bar and no stylesheet");
+    const zero = await startWorker({ vars: { DEMO_MODE: "0" } });
+    try {
+      await seedSample(zero);
+      zero.exec(`INSERT INTO plugins (id, enabled, disabled_reason, updated_at) VALUES ('demo-bar', 1, NULL, ${T}) ON CONFLICT (id) DO UPDATE SET enabled = 1;`);
+      assert.ok(!(await (await fetch(zero.url + "/")).text()).includes("demo-bar"), "DEMO_MODE=0: off, no bar");
+    } finally {
+      await zero.stop();
+    }
   });
 });
 

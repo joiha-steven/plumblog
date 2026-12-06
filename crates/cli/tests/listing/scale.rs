@@ -1,6 +1,7 @@
-//! Migrations 0019, 0021 and 0022 at size: wall time, SQLite VM steps and rows written of
+//! Migrations 0019, 0021, 0022 and 0028 at size: wall time, SQLite VM steps and rows written of
 //! applying 0019, of re-running it on a migrated database, of adding a site language, of one
-//! publish, then of applying 0021 and 0022 and flipping multilang off and back on, then off
+//! publish, then of applying 0021 and 0022, then 0028 on that `by_lang` site (it deletes the
+//! fallback rows) and its re-run, and flipping multilang off and back on, then off
 //! and on again after N edits while off (N = 0, 10, 150 and 1,500: titles, tags, new posts,
 //! deleted posts; three frozen languages), on real SQLite without ANALYZE (like D1). Next to
 //! each flip, the Worker's budget estimate (`frozen_diff`, `crates/worker/src/api/v1/
@@ -18,7 +19,9 @@
 //! `LISTING_SCALE_N=1700,8500` picks the sizes; `LISTING_0019=<file>` times another version of
 //! the migration (e.g. `git show <rev>:migrations/0019_listing.sql`).
 
-use super::frozen_diff::{DIFF_SQL, DIRTY_DIFF_SQL, FrozenDiff, SAVE_ROWS};
+use super::frozen_diff::{
+    DIFF_SQL, DIRTY_DIFF_SQL, FALLBACK_SQL, Fallbacks, FrozenDiff, SAVE_ROWS,
+};
 use super::plan::statements;
 use super::rule::{db_until, migration_sql};
 use rusqlite::{Connection, StatementStatus};
@@ -125,6 +128,59 @@ fn edits(n: usize, from: usize, new: usize) -> String {
 }
 
 /// Languages frozen now: turning off writes the save and a mark for each.
+/// The fallback rows turning off will build in en, counted as the Worker's guard counts them
+/// (migration 0028), and its estimate: rows written and read.
+fn fallback_build(conn: &Connection) -> (i64, i64) {
+    let f = conn
+        .query_row(FALLBACK_SQL, rusqlite::params!["en", 0], |r| {
+            Ok(Fallbacks {
+                rows: r.get(0)?,
+                in_series: r.get(1)?,
+                tag_rows: r.get(2)?,
+                tags_indexed: r.get(3)?,
+            })
+        })
+        .unwrap();
+    let posts: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM posts WHERE status = 'published' AND kind = 'post'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    (f.build_rows(), f.build_reads(posts))
+}
+
+/// What turning on deletes in en, from its counters as the guard reads them (0028): rows
+/// written and read; nothing when en's fallbacks are not marked.
+fn fallback_purge(conn: &Connection) -> (i64, i64) {
+    conn.query_row(
+        "SELECT SUM(CASE WHEN kind = 'home' THEN entries END), \
+           SUM(CASE WHEN kind = 'home' THEN entries - native ELSE 0 END), \
+           SUM(CASE WHEN kind = 'series' THEN entries - native ELSE 0 END), \
+           SUM(CASE WHEN kind = 'tag' THEN entries - native ELSE 0 END), \
+           SUM(CASE WHEN kind = 'tag' AND native > 0 THEN entries - native ELSE 0 END), \
+           'en' IN (SELECT lang FROM listing_fallbacks) \
+         FROM listing_counts WHERE lang = 'en'",
+        [],
+        |r| {
+            let f = Fallbacks {
+                rows: r.get(1)?,
+                in_series: r.get(2)?,
+                tag_rows: r.get(3)?,
+                tags_indexed: r.get(4)?,
+            };
+            let marked: bool = r.get(5)?;
+            Ok(if marked {
+                (f.purge_rows(), f.purge_reads(r.get(0)?))
+            } else {
+                (0, 0)
+            })
+        },
+    )
+    .unwrap()
+}
+
 fn frozen(conn: &Connection) -> i64 {
     conn.query_row("SELECT COUNT(*) FROM listing_frozen", [], |r| r.get(0))
         .unwrap()
@@ -181,7 +237,8 @@ fn guard(conn: &Connection) -> (u128, i64, [i64; 4]) {
         let d = if skip {
             FrozenDiff::default()
         } else {
-            st.query_row([lang], |r| {
+            // The flip it estimates turns multilang on (`by_lang` after the save: ?2 = 1).
+            st.query_row(rusqlite::params![lang, 1], |r| {
                 let mut c = [0i64; 10];
                 for (i, v) in c.iter_mut().enumerate() {
                     *v = r.get(i)?;
@@ -210,10 +267,12 @@ fn guard(conn: &Connection) -> (u128, i64, [i64; 4]) {
         bound += FrozenDiff::bound_rows((stored, tags), wanted);
         bound_reads += FrozenDiff::bound_reads(posts, (stored, tags), wanted);
     }
+    // Each plus en's fallback rows deleted (0028).
+    let (pw, pr) = fallback_purge(conn);
     (
         t.elapsed().as_millis(),
         steps,
-        [bound, bound_reads, rows, reads],
+        [bound + pw, bound_reads + pr, rows + pw, reads + pr],
     )
 }
 
@@ -241,6 +300,7 @@ fn listing_migration_at_size() {
     .map(migration_sql)
     .concat();
     let m22 = migration_sql("0022_multilang_dirty.sql");
+    let m28 = migration_sql("0028_listing_no_fallback.sql");
     for n in sizes {
         let conn = db_until(Some("0019_listing.sql"));
         seed(&conn, n);
@@ -251,14 +311,20 @@ fn listing_migration_at_size() {
             ("publish", PUBLISH),
             ("migrate 0021+0022", later.as_str()),
             ("re-run 0022", m22.as_str()),
+            ("migrate 0028", m28.as_str()),
+            ("re-run 0028", m28.as_str()),
             ("multilang off", MULTILANG_OFF),
             ("multilang on", MULTILANG_ON),
         ] {
+            let fb = (step == "multilang off").then(|| fallback_build(&conn));
             let (ms, steps, written, worst, what) = timed(&conn, run);
-            // Turning off writes the save, a mark and a run row per language it freezes, and
-            // the run's start.
-            let est = if step == "multilang off" {
-                format!("{:>9} {:>9}", SAVE_ROWS + 2 * frozen(&conn) + 1, "")
+            // Off: the save, a mark and run per frozen language, the run's start, en's fallbacks.
+            let est = if let Some(fb) = fb {
+                format!(
+                    "{:>9} {:>9}",
+                    SAVE_ROWS + 2 * frozen(&conn) + 1 + fb.0,
+                    fb.1
+                )
             } else {
                 format!("{:>9} {:>9}", "", "")
             };
@@ -277,8 +343,9 @@ fn listing_migration_at_size() {
         .into_iter()
         .enumerate()
         {
+            let fb = fallback_build(&conn);
             let (ms, steps, written, ..) = timed(&conn, MULTILANG_OFF);
-            let est = SAVE_ROWS + 2 * frozen(&conn) + 1;
+            let est = SAVE_ROWS + 2 * frozen(&conn) + 1 + fb.0;
             println!(
                 "{n:>7} {:<22} {ms:>9} {steps:>13} {written:>9} {est:>9}",
                 "multilang off"
@@ -357,7 +424,10 @@ fn one_write(kind: &str, id: i64) -> (String, String) {
 /// capture triggers (dropped and made again by re-running 0022), VM steps, rows written and
 /// rows added to the dirty set.
 fn writes(conn: &Connection, n: usize) {
-    let m22 = migration_sql("0022_multilang_dirty.sql");
+    // 0022 puts the capture triggers back, and its settings bodies; 0028 then its own.
+    let restore = ["0022_multilang_dirty.sql", "0028_listing_no_fallback.sql"]
+        .map(migration_sql)
+        .concat();
     let drop: String = CAPTURE.map(|t| format!("DROP TRIGGER {t};")).concat();
     let mut last = 0i64;
     let mut next = || -> i64 {
@@ -398,7 +468,7 @@ fn writes(conn: &Connection, n: usize) {
                     size(conn) - set
                 );
             }
-            conn.execute_batch(&m22).unwrap();
+            conn.execute_batch(&restore).unwrap();
         }
     }
     // Leave it on: nothing frozen.

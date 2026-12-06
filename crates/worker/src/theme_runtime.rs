@@ -309,8 +309,14 @@ fn has_binding(name: &str) -> bool {
     }
     ENV.with(|e| {
         e.borrow().as_ref().is_none_or(|env| {
-            worker::js_sys::Reflect::get(env, &name.into())
-                .is_ok_and(|v| !v.is_undefined() && !v.is_null())
+            worker::js_sys::Reflect::get(env, &name.into()).is_ok_and(|v| {
+                // `DEMO_MODE` counts only as "1", the value the server's own check reads
+                // (`api::demo::enabled`): "0" is off here too.
+                if name == "DEMO_MODE" {
+                    return v.as_string().is_some_and(|s| s.trim() == "1");
+                }
+                !v.is_undefined() && !v.is_null()
+            })
         })
     })
 }
