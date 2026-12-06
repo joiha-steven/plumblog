@@ -13,7 +13,8 @@
 use plumblog_auth::json::Value;
 use plumblog_auth::{Crypto, base64url};
 use plumblog_model::api::{
-    ANONYMITY_SETTING, MAX_CLEAN_COMMIT_ITEMS, MAX_CLEAN_COMMIT_OBJECTS, MAX_MEDIA_BODY,
+    ANONYMITY_SETTING, CLEAN_DISCARD_MIN_AGE_MS, CLEAN_TRASH_MIN_AGE_MS, MAX_CLEAN_COMMIT_ITEMS,
+    MAX_CLEAN_COMMIT_OBJECTS, MAX_CLEAN_DISCARD_KEYS, MAX_MEDIA_BODY,
 };
 use plumblog_model::image_strip::{self, Mode};
 use plumblog_model::{Error, ErrorCode, MediaId, Result};
@@ -32,26 +33,9 @@ use crate::test_hooks::{fail_at, pause};
 /// Trash keys one call deletes: one R2 `delete_multiple` (one subrequest), so the bound is
 /// D1's parameter size, not the subrequest limit.
 const MAX_KEYS: usize = 100;
-/// Keys one discard may name: each costs a HEAD (its upload time), so 30 keep the request
-/// near 36 subrequests with the principal, under the Free plan's 50.
-const MAX_DISCARD: usize = 30;
-/// A discard keeps copies younger than this. A commit sees its copies before its batch and
-/// again after it (undoing itself when one went), so a discard racing it cannot break the
-/// item; this only keeps a run's copies safe while that run is plausibly still going (a
-/// commit takes seconds; five minutes leaves room for a slow client between its stages).
-const DISCARD_MIN_AGE_MS: u64 = 5 * 60 * 1000;
 /// HEADs one trash call may make before deleting: the current files of the items it deletes
 /// old keys of. 36 keep it near 42 subrequests with the principal, under the Free plan's 50.
 const MAX_TRASH_HEADS: usize = 36;
-/// Trash keeps old keys queued less than this ago (ms, the unit of `media_trash.at`). A discard
-/// that read the references before a commit's batch may delete that commit's new copies after
-/// it; the commit's own HEADs after the batch catch that and undo it, but only while it still
-/// runs. Trash HEADs the current files and then deletes the old ones, so if it ran inside that
-/// window both could go. Waiting longer than a commit or discard request can live (a D1 query
-/// stops at 30 s; each has a few dozen subrequests more) means the discard's delete has landed
-/// and the commit has looked again before trash looks, so trash sees a missing file and keeps
-/// the old one.
-const TRASH_MIN_AGE_MS: i64 = 2 * 60 * 1000;
 
 /// A cleaned key: `media-clean/<22 base64url>/<16 hex>.<ext>`, or for a size
 /// `media-clean/<22 base64url>/<16 hex>-<width>-<64 hex>.<ext>`.
@@ -832,8 +816,11 @@ fn keys_of(input: &Input) -> Result<Vec<String>> {
     let keys = input
         .strs("keys")
         .ok_or_else(|| invalid("keys", "an array of strings"))?;
-    if keys.len() > MAX_DISCARD {
-        return Err(invalid("keys", "at most 30"));
+    if keys.len() > MAX_CLEAN_DISCARD_KEYS {
+        return Err(invalid(
+            "keys",
+            &format!("at most {MAX_CLEAN_DISCARD_KEYS}"),
+        ));
     }
     if keys.iter().any(|k| parse_key(k).is_none()) {
         return Err(invalid("keys", "only staged copies under media-clean/"));
@@ -855,10 +842,10 @@ fn discard_min_age(ctx: &Ctx) -> u64 {
         return ms;
     }
     let _ = ctx;
-    DISCARD_MIN_AGE_MS
+    CLEAN_DISCARD_MIN_AGE_MS
 }
 
-/// `POST /api/v1/media/clean/discard`. Cost: 3 D1 reads, one HEAD per key (at most 30), one R2
+/// `POST /api/v1/media/clean/discard`. Cost: 3 D1 reads, one HEAD per key (at most [`MAX_CLEAN_DISCARD_KEYS`]), one R2
 /// `delete_multiple`.
 pub async fn discard(ctx: &Ctx, input: &Input) -> Result<Reply> {
     require_on(ctx).await?;
@@ -964,14 +951,14 @@ fn live_keys(id: i64, r2_key: &str, variants_json: &str) -> Result<Vec<String>> 
 /// Before deleting anything it HEADs every key each of those items uses now; one missing (a
 /// commit whose copies went and whose undo did not run yet, or any other loss) deletes nothing:
 /// 409 `media.clean_missing`, logged with the item and the key, since the old file may be the
-/// only copy left. Keys queued less than [`TRASH_MIN_AGE_MS`] ago are kept and listed as
+/// only copy left. Keys queued less than [`CLEAN_TRASH_MIN_AGE_MS`] ago are kept and listed as
 /// `young`. Cost: 2 D1 reads, at most 36 HEADs, one R2 `delete_multiple`, one D1 delete.
 pub async fn trash(ctx: &Ctx) -> Result<Reply> {
     require_on(ctx).await?;
     let limit = i64::try_from(MAX_KEYS).unwrap_or(100);
     let all = ctx
         .store
-        .media_trash(limit + 1, ctx.now - TRASH_MIN_AGE_MS)
+        .media_trash(limit + 1, ctx.now - CLEAN_TRASH_MIN_AGE_MS)
         .await?;
     // Young rows come last, so the ones to delete now are the first.
     let (young, rows): (Vec<_>, Vec<_>) = all.into_iter().partition(|r| r.young);

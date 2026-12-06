@@ -30,6 +30,23 @@ pub const MAX_CLEAN_COMMIT_ITEMS: usize = 6;
 /// Where cleaned copies of media live, and stay (R2 cannot rename): the Worker writes under it,
 /// `blog media clean` lists it for leftover copies to discard.
 pub const MEDIA_CLEAN_PREFIX: &str = "media-clean/";
+/// Keys one media clean discard may name: the Worker HEADs each (its upload time), so 30 keep
+/// the request near 36 subrequests with the principal, under the Free plan's 50.
+pub const MAX_CLEAN_DISCARD_KEYS: usize = 30;
+/// A media clean discard keeps copies younger than this (ms). A commit sees its copies before
+/// its batch and again after it (undoing itself when one went), so a discard racing it cannot
+/// break the item; this only keeps a run's copies safe while that run is plausibly still going
+/// (a commit takes seconds; five minutes leaves room for a slow client between its stages).
+pub const CLEAN_DISCARD_MIN_AGE_MS: u64 = 5 * 60 * 1000;
+/// The media clean trash keeps old keys queued less than this ago (ms, the unit of
+/// `media_trash.at`). A discard that read the references before a commit's batch may delete
+/// that commit's new copies after it; the commit's own HEADs after the batch catch that and undo
+/// it, but only while it still runs. Trash HEADs the current files and then deletes the old
+/// ones, so if it ran inside that window both could go. Waiting longer than a commit or discard
+/// request can live (a D1 query stops at 30 s; each has a few dozen subrequests more) means the
+/// discard's delete has landed and the commit has looked again before trash looks, so trash sees
+/// a missing file and keeps the old one.
+pub const CLEAN_TRASH_MIN_AGE_MS: i64 = 2 * 60 * 1000;
 /// Request body cap for one size of an item (`POST /api/v1/media/{id}/variants`): an AVIF or
 /// WebP of at most 2400 px wide, or the original's width, stays far under it. The largest any
 /// plan takes; narrowed to the site's plan like [`MAX_MEDIA_BODY`].
@@ -643,7 +660,7 @@ const MEDIA_CLEAN_STAGE_NOTE: &str = "Only while anonymity mode is on (409 `medi
 
 const MEDIA_CLEAN_COMMIT_NOTE: &str = "Commits one or more staged items in one transaction: `items` is a list of {id, stem, `original` {key, bytes, etag}, `variants` (one entry per variant {index, key, bytes, sha256}, in order)}. Each item points at its staged copies and its old file names are rewritten in posts, their revisions and search text, comments, bios, series, pending webhook payloads, `site_icon`, `site_image` and extension options; posts' versions move, so an open editor gets the usual conflict. At most 6 items and 18 files (originals plus variants, over all items) a call, else 413 `media.clean_too_many` (`limit_items`, `items`, `limit_objects`, `objects`), nothing changed: an item with 8 variants is 9 files, so 2 such items fit. All or nothing: when any item fails (bad body, a staged copy missing, another clean committed first: 409 `media.clean_conflict`), nothing in the call changes and the error's `media_id` names that item. Deletes nothing: `old_keys_left` lists the old objects it queued; call `POST /api/v1/media/clean/trash` after. The same call sent again after it landed answers 200; items already on their copies are skipped and list nothing";
 
-const MEDIA_CLEAN_DISCARD_NOTE: &str = "Deletes staged copies no item uses: every key must start with `media-clean/` (else 400, nothing deleted); a key an item uses, or whose stem an item uses, is kept and listed in `in_use`, a copy younger than five minutes in `young` (send it again later); at most 30 keys. Send only the keys of your own run, after its commit answered: never those of a commit still running";
+const MEDIA_CLEAN_DISCARD_NOTE: &str = "Deletes staged copies no item uses: every key must start with `media-clean/` (else 400, nothing deleted); a key an item uses, or whose stem an item uses, is kept and listed in `in_use`, a copy younger than 5 minutes in `young` (send it again later); at most 30 keys. Send only the keys of your own run, after its commit answered: never those of a commit still running";
 
 const MEDIA_CLEAN_STATUS_NOTE: &str = "What is left to clean, for an estimate and to resume: `left` items the server has not marked stripped (an upload made while the mode is on and a committed clean mark an item; a size added while the mode is off clears the mark; the file name never counts), `objects_left` their files (originals plus variants), `trash_queued` old keys waiting for the trash route. Cheap by default (one pass over the media table and the trash queue), `rows_per_batch` null. With `cost=true` it also gives `rows_per_batch`, the D1 rows one commit reads (every row of posts, revisions, search text, comments, users, series and extension options; a few more per item); each of those counts reads its whole table, so that call reads about as many rows as one commit: ask once per run";
 const MEDIA_CLEAN_TRASH_NOTE: &str = "Deletes old objects commits queued, a few items per call; `more` says whether to call again. Keys queued less than 2 minutes ago are kept and listed in `young`: call again after that. It first checks every file those items use now exists: one missing deletes nothing (409 `media.clean_missing`). A key any item still uses is never deleted";
@@ -1818,6 +1835,26 @@ mod tests {
             super::MAX_CLEAN_COMMIT_OBJECTS
         );
         assert!(super::MEDIA_CLEAN_COMMIT_NOTE.contains(&limit), "{limit}");
+    }
+
+    /// The discard and trash notes state the limits the Worker enforces.
+    #[test]
+    fn clean_discard_and_trash_notes_state_their_limits() {
+        let discard = [
+            format!(
+                "younger than {} minutes",
+                super::CLEAN_DISCARD_MIN_AGE_MS / 60_000
+            ),
+            format!("at most {} keys", super::MAX_CLEAN_DISCARD_KEYS),
+        ];
+        for want in &discard {
+            assert!(super::MEDIA_CLEAN_DISCARD_NOTE.contains(want), "{want}");
+        }
+        let trash = format!(
+            "queued less than {} minutes ago",
+            super::CLEAN_TRASH_MIN_AGE_MS / 60_000
+        );
+        assert!(super::MEDIA_CLEAN_TRASH_NOTE.contains(&trash), "{trash}");
     }
 
     #[test]

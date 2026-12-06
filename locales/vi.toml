@@ -609,10 +609,14 @@ login_value = "LOGIN"
 
 [cli.media_clean]
 nothing = "Không còn gì để làm sạch: mọi ảnh đều đã được xoá siêu dữ liệu."
+finish_earlier = "Hoàn tất lần chạy trước: còn {old} và {spare} cần xoá."
+old_files = { other = "{n} tệp cũ" }
+spare_copies = { other = "{n} bản sao thừa" }
 estimate_items = { other = "Còn {n} ảnh cần làm sạch: {files}, {size}." }
 files = { other = "{n} tệp" }
 estimate_batches = { other = "{n} đợt, mỗi đợt tối đa {max_items} ảnh và {max_files} tệp." }
-estimate_rows = "Mỗi đợt đọc khoảng {per_batch} dòng cơ sở dữ liệu, tổng cộng {rows} dòng."
+estimate_rows = "Mỗi đợt đọc khoảng {per_batch} dòng cơ sở dữ liệu, các đợt cộng lại {rows} dòng."
+estimate_reads = "Tính cả bản sao lưu ({backup}), lần ước tính này ({estimate}) và việc xoá tệp cũ ({finish}): tổng cộng khoảng {total} dòng đọc."
 estimate_free = { other = "Trên gói Free ({free} dòng đọc mỗi ngày), việc này mất {n} ngày." }
 estimate_paid = "Gói trả phí có sẵn 25 tỷ dòng đọc mỗi tháng: ở đó chỉ tốn thời gian, không tốn tiền."
 estimate_upload = { other = "Bản đã làm sạch tính vào hạn mức tải lên {cap} mỗi ngày: việc này cần {n} ngày." }

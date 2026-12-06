@@ -456,7 +456,9 @@ async fn insert_row<S: MediaStore, F: Future<Output = ()>>(
     if e.code == ErrorCode::Conflict
         && e.field.as_deref() == Some("sha256")
         && let (Some(uploader), Some(hex)) = (new.uploaded_by, new.sha256.as_deref())
-        && let Some(winner) = store.find_media_by_sha256(uploader, hex).await?
+        && let Some(winner) = store
+            .find_media_by_sha256(uploader, hex, new.stripped)
+            .await?
     {
         return Ok(Inserted::Winner(winner));
     }
@@ -852,45 +854,22 @@ pub(super) fn ext_of(mime: &str) -> &'static str {
     }
 }
 
-/// Whether a row with the upload's hash may answer it. While anonymity mode is on only a row the
-/// server stripped may: one stored while it was off keeps its real name and metadata.
-fn reusable(mode: Mode, m: &Media) -> bool {
-    mode == Mode::Location || m.stripped
-}
-
-/// The caller's row with hash `sha256` when it may answer the upload. `twin` is set when a row
-/// has the hash but may not answer: the new row is then stored without `sha256`, so the unique
-/// (uploader, sha256) index cannot hand that row back.
+/// The caller's row with hash `sha256` that may answer the upload. While anonymity mode is on
+/// only a row the server stripped may: one stored while it was off keeps its real name and
+/// metadata. Such a row and its stripped copy may share the hash (bytes with nothing to strip);
+/// the unique index includes `stripped`, so both are stored with it and a retry finds its own.
 async fn reusable_match(
     ctx: &Ctx,
     uploader: UserId,
     mode: Mode,
     sha256: Option<&(String, Vec<u8>)>,
-    twin: &mut bool,
 ) -> Result<Option<Media>> {
-    *twin = false;
     let Some((hex, _)) = sha256 else {
         return Ok(None);
     };
-    let Some(m) = ctx.store.find_media_by_sha256(uploader, hex).await? else {
-        return Ok(None);
-    };
-    if reusable(mode, &m) {
-        return Ok(Some(m));
-    }
-    *twin = true;
-    Ok(None)
-}
-
-/// An identical upload made with the mode off won the insert race: never answered while on.
-fn unstripped_winner(m: &Media) -> Error {
-    Error::new(
-        ErrorCode::Conflict,
-        format!(
-            "media {} holds these bytes unstripped; retry the upload",
-            m.id.0
-        ),
-    )
+    ctx.store
+        .find_media_by_sha256(uploader, hex, mode == Mode::All)
+        .await
 }
 
 /// `POST /api/v1/media`: the body is the original image; `mime` must be what its magic bytes
@@ -926,16 +905,13 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         return Err(invalid("width", "not the size in the image header"));
     }
     let mode = strip_mode(ctx).await?;
-    let mut twin = false;
-    if let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref(), &mut twin).await? {
+    if let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
     let (body, sha256, scrubbed) = clean(ctx, mode, mime, body, sha256).await?;
     let name = stored_name(ctx, mode, name, mime)?;
     // A scrubbed body has a hash of its own: a retry of the same photo is found by it.
-    if scrubbed
-        && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref(), &mut twin).await?
-    {
+    if scrubbed && let Some(m) = reusable_match(ctx, user.id, mode, sha256.as_ref()).await? {
         return existing(ctx, &m).await;
     }
     // 128 random bits: R2 keys are never listed publicly, but must not be guessable from ids.
@@ -972,7 +948,7 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
         variants_json: "[]".to_owned(),
         uploaded_by: Some(user.id),
         created_at: ctx.now,
-        sha256: sha256.filter(|_| !twin).map(|(hex, _)| hex),
+        sha256: sha256.map(|(hex, _)| hex),
         // Mode::All handles every upload type (`every_upload_type_is_stripped_whole`), so the
         // stored body is proven free of all metadata; the mark rides the insert itself.
         stripped: mode == Mode::All,
@@ -987,10 +963,8 @@ pub async fn upload(ctx: &Ctx, p: &Principal, input: &Input, body: Vec<u8>) -> R
     };
     let id = match insert_row(&ctx.store, &new, removed).await? {
         Inserted::New(id) => id,
-        Inserted::Winner(m) if reusable(mode, &m) => return existing(ctx, &m).await,
-        // The same bytes landed at the same moment from a request made with the mode off; a
-        // retry finds that row, skips it as a twin and stores a stripped copy.
-        Inserted::Winner(m) => return Err(unstripped_winner(&m)),
+        // Only a row with the same `stripped` collides, and the winner is looked up by it.
+        Inserted::Winner(m) => return existing(ctx, &m).await,
     };
     changed(ctx, p, "media.upload", &id.0.to_string()).await;
     let m = Media {

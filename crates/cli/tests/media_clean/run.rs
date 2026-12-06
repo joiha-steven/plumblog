@@ -73,8 +73,11 @@ fn site_with(n: i64, sizes: usize) -> (Fake, super::TempDir, FakeSite) {
     (fake, dir, site)
 }
 
+/// Mirrors the fake site into D1 as the Worker writes it: a commit marks its rows stripped, and
+/// `media_trash` holds the fake's trash queue after every answer.
 fn mirror_commits(fake: &Fake, site: &FakeSite) {
     let cf = fake.handle();
+    let st = site.shared();
     site.state().on_answer = Some(Box::new(move |r: &SiteRequest, status| {
         if r.route == Some(RouteId::MediaCleanCommit) && status == 200 {
             for it in r.body["items"].as_array().unwrap() {
@@ -84,6 +87,14 @@ fn mirror_commits(fake: &Fake, site: &FakeSite) {
                     &format!("UPDATE media SET stripped = 1 WHERE id = {id}"),
                 );
             }
+        }
+        let trash = st.lock().unwrap_or_else(|_| unreachable!()).trash.clone();
+        cf.exec(DB, "DELETE FROM media_trash");
+        for k in trash {
+            cf.exec(
+                DB,
+                &format!("INSERT INTO media_trash (key, media_id, at) VALUES ('{k}', 0, 1)"),
+            );
         }
     }));
 }
@@ -238,7 +249,7 @@ fn the_estimate_gives_the_numbers_and_waits_for_yes() {
     for want in [
         "3 images left to clean: 27 files, 126 bytes.",
         "2 batches, each at most 6 images and 18 files.",
-        "About 3,000,000 database rows read per batch, 6,000,000 in all.",
+        "About 3,000,000 database rows read per batch, 6,000,000 for the batches.",
         "On the Free plan (5,000,000 rows read a day), that takes 2 days.",
         "Paid plans include 25 billion rows read a month",
         "upload cap of 2\u{a0}GB a day: this fits in 1 day.",
@@ -469,6 +480,155 @@ fn the_d1_daily_limit_stops_with_the_reset_time() {
         e.message
     );
     assert!(all_revoked(&fake));
+}
+
+/// The last batch committed, then the run was cut during the trash wait (a Ctrl-C there, or
+/// the young-wait limit). Nothing is left to clean, but the old files and spare copies are: a
+/// re-run deletes them.
+#[test]
+fn a_rerun_after_a_cut_during_trash_finishes_trash_and_discard() {
+    let (fake, dir, site) = site_with(2, 0);
+    put_object(&fake, ORPHAN, "left by a run", None);
+    site.state().young = true;
+    let clock = Clock::new();
+    let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let sleep = |_: Duration| panic!("Ctrl-C during the trash wait");
+        let now = || clock.now.get();
+        let hooks = Hooks {
+            sleep: &sleep,
+            now_ms: &now,
+            ..Hooks::real()
+        };
+        run_hooks(&fake, &dir, &opts(&site, true), &hooks)
+    }));
+    assert!(first.is_err(), "the first run was cut short");
+    assert_eq!(commits(&site), vec![vec![1, 2]]);
+    assert_eq!(
+        site.state().trash.len(),
+        2,
+        "the old originals wait in trash"
+    );
+    assert!(all_revoked(&fake));
+    site.state().young = false;
+
+    // Without --yes: the finish is announced, nothing is deleted.
+    let before = site.requests().len();
+    let later = Clock::new();
+    later.now.set(NOW + 60_000);
+    let r = go_with(&fake, &dir, &site, false, &later, &|_| {});
+    assert!(
+        r.out.contains("Finishing an earlier run: 2 old files"),
+        "{}",
+        r.out
+    );
+    let e = r.result.expect_err("no --yes");
+    assert_eq!(e.code, Code::MediaCleanUnconfirmed);
+    assert_eq!(site.requests().len(), before, "no call to the site");
+    assert_eq!(site.state().trash.len(), 2);
+
+    let backups = std::fs::read_dir(dir.0.join("backups")).unwrap().count();
+    let later = Clock::new();
+    later.now.set(NOW + 120_000);
+    let r = go_with(&fake, &dir, &site, true, &later, &|_| {});
+    let s = ok(&r);
+    assert_eq!((s.cleaned, s.left), (0, 0));
+    assert!(
+        r.out.contains("Finishing an earlier run: 2 old files"),
+        "{}",
+        r.out
+    );
+    assert!(
+        site.state().trash.is_empty(),
+        "old files deleted:\n{}",
+        r.out
+    );
+    let again: Vec<SiteRequest> = site.requests()[before..].to_vec();
+    assert!(
+        again
+            .iter()
+            .all(|q| q.route != Some(RouteId::MediaCleanStage)),
+        "nothing staged"
+    );
+    let last = again.last().unwrap();
+    assert_eq!(last.route, Some(RouteId::MediaCleanDiscard));
+    assert_eq!(last.body["keys"], serde_json::json!([ORPHAN]));
+    assert_eq!(
+        std::fs::read_dir(dir.0.join("backups")).unwrap().count(),
+        backups,
+        "no new backup for a finish"
+    );
+    assert!(all_revoked(&fake));
+
+    // Now there is nothing at all (the Worker's discard deleted the copy from R2): no token.
+    let minted = tokens(&fake).len();
+    fake.state().objects.retain(|k, _| !k.ends_with(ORPHAN));
+    let r = go(&fake, &dir, &site, true);
+    assert!(r.out.contains("Nothing to clean"), "{}", r.out);
+    assert_eq!(tokens(&fake).len(), minted, "no token minted");
+}
+
+/// Only spare copies are left (an interrupted run's, in R2, named by no row): a re-run
+/// discards them.
+#[test]
+fn a_rerun_with_only_spare_copies_left_discards_them() {
+    let (fake, dir, site) = site_with(1, 0);
+    fake.exec(DB, "UPDATE media SET stripped = 1");
+    put_object(&fake, ORPHAN, "left by a run", None);
+    let r = go(&fake, &dir, &site, true);
+    ok(&r);
+    assert!(
+        r.out
+            .contains("Finishing an earlier run: 0 old files and 1 spare copy"),
+        "{}",
+        r.out
+    );
+    let discards = routes(&site, RouteId::MediaCleanDiscard);
+    assert_eq!(discards.len(), 1);
+    assert_eq!(discards[0].body["keys"], serde_json::json!([ORPHAN]));
+    assert!(all_revoked(&fake));
+}
+
+/// The days on the Free plan count every read of the run, not only the batches': the
+/// backup reads every row of every table it dumps.
+#[test]
+fn the_estimate_counts_the_backup_reads() {
+    let total_of = |extra: usize| {
+        let (fake, dir, site) = site_with(1, 0);
+        for i in 0..extra {
+            fake.exec(
+                DB,
+                &format!(
+                    "INSERT INTO settings (key, value_json, updated_at) VALUES ('x{i}', '1', 1)"
+                ),
+            );
+        }
+        let r = go(&fake, &dir, &site, false);
+        let line = r
+            .out
+            .lines()
+            .find(|l| l.contains("rows read in all"))
+            .unwrap_or_else(|| panic!("no total in:\n{}", r.out))
+            .to_string();
+        let nums: Vec<u64> = line
+            .split(|c: char| !c.is_ascii_digit() && c != ',')
+            .filter_map(|w| w.replace(',', "").parse().ok())
+            .collect();
+        (nums, line)
+    };
+    let (a, line_a) = total_of(0);
+    let (b, line_b) = total_of(500);
+    // "With the backup (B), this estimate (E) and deleting the old files (F): about T rows
+    // read in all." 500 more rows: the backup reads them once, counting them for
+    // the estimate once more.
+    assert_eq!(a.len(), 4, "{line_a}");
+    assert_eq!(b[0], a[0] + 500, "backup:\n{line_a}\n{line_b}");
+    assert_eq!(b[1], a[1] + 500, "estimate:\n{line_a}\n{line_b}");
+    assert_eq!(b[3], a[3] + 1000, "total:\n{line_a}\n{line_b}");
+    assert_eq!(
+        a[3],
+        a.iter().take(3).sum::<u64>() + 1000,
+        "batches: 1 x 1,000"
+    );
 }
 
 #[test]

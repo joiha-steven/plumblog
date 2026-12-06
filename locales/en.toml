@@ -627,10 +627,14 @@ login_value = "LOGIN"
 
 [cli.media_clean]
 nothing = "Nothing to clean: every image is already stripped."
+finish_earlier = "Finishing an earlier run: {old} and {spare} to delete."
+old_files = { one = "{n} old file", other = "{n} old files" }
+spare_copies = { one = "{n} spare copy", other = "{n} spare copies" }
 estimate_items = { one = "{n} image left to clean: {files}, {size}.", other = "{n} images left to clean: {files}, {size}." }
 files = { one = "{n} file", other = "{n} files" }
 estimate_batches = { one = "{n} batch, at most {max_items} images and {max_files} files.", other = "{n} batches, each at most {max_items} images and {max_files} files." }
-estimate_rows = "About {per_batch} database rows read per batch, {rows} in all."
+estimate_rows = "About {per_batch} database rows read per batch, {rows} for the batches."
+estimate_reads = "With the backup ({backup}), this estimate ({estimate}) and deleting the old files ({finish}): about {total} rows read in all."
 estimate_free = { one = "On the Free plan ({free} rows read a day), that fits in {n} day.", other = "On the Free plan ({free} rows read a day), that takes {n} days." }
 estimate_paid = "Paid plans include 25 billion rows read a month: there it costs time, not money."
 estimate_upload = { one = "Cleaned copies count against the upload cap of {cap} a day: this fits in {n} day.", other = "Cleaned copies count against the upload cap of {cap} a day: this needs {n} days." }

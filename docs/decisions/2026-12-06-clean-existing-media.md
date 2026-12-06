@@ -31,7 +31,7 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   own stem), that no item uses the keys, and HEADs each copy (size must match, and a size's stored
   SHA-256 or the original's etag; no re-hash). The row's `sha256` becomes NULL: upload dedupe
   (`find_media_by_sha256`, its only reader) matches a known hash only, and NULLs never collide in
-  the unique `(uploaded_by, sha256)` index, so a re-upload of the old photo is a new item. Then one
+  the unique `(uploaded_by, sha256, stripped)` index, so a re-upload of the old photo is a new item. Then one
   D1 batch for all items: one row update per item, each guarded by its old key and old
   `variants_json`, each writing the same random per-commit value into `media.clean_run`. If any of
   them changed nothing (its race lost, even to a commit with the same body, which is why the guard
@@ -69,9 +69,15 @@ Four owner routes (`settings.manage`), each 409 `media.anonymity_off` unless the
   already made under the mode included; those are cleaned again, a redundant copy and no harm.
   Stage and the status read use it (see "Already clean" below). Upload dedupe uses it too: while
   the mode is on, a `sha256` match answers only a row with `stripped = 1`; a row stored while off
-  (real name, camera EXIF) is skipped and the upload is stripped into a new row, stored without
-  `sha256` when its stripped bytes still have the old row's hash (the unique `(uploaded_by,
-  sha256)` index would hand the old row back), so such a copy is not deduped.
+  (real name, camera EXIF) is skipped and the upload is stripped into a new row. Bytes with
+  nothing to strip keep their hash, so that copy and the row stored while off share (uploader,
+  `sha256`): 0029 rebuilds the unique index as `(uploaded_by, sha256, stripped)`, so both keep
+  their real hash and a retry while on dedupes to the stripped copy (one row, one object). Before,
+  the copy was stored without `sha256` and every retry made another row and object. While off, a
+  match answers either row, a stripped one first (it holds less). A row that loses the mark (a size
+  added while off) drops its `sha256` in the same update, so it never collides with its twin; such
+  an item is no longer deduped. The insert race keeps its rule: only a row with the same `stripped`
+  collides, the loser looks the winner up by it and answers it, or 409 if it is gone.
 - The order keeps every post showing an image: before the batch every reference names the old objects,
   which exist; after it the new ones, which were HEADed first; the old objects go only after.
 - Trash waits two minutes. Without it a discard and a commit could lose both files: a discard
@@ -266,12 +272,23 @@ state, so a run cut short (Ctrl-C, a lost connection, a daily limit) is finished
 
 1. Refused (`media_clean.anonymity_off`, nothing minted) unless the `anonymity` setting is on.
 2. Reads what is left from D1: media rows with `stripped = 0` (the server sets it, on uploads stripped
-   in the mode and on a commit), with their sizes. None left: says so and exits 0 with no token and
-   no backup.
+   in the mode and on a commit), with their sizes. None left: it still looks for what a run cut
+   during its trash left, from D1 (`COUNT(*)` of `media_trash`) and R2 (`media-clean/` keys no row
+   names), so no token is needed to look. Nothing there either: says so and exits 0 with no token
+   and no backup. Otherwise it says "Finishing an earlier run: N old files and M spare copies to
+   delete", stops there without `--yes`, and with it runs only steps 6 and 7. No estimate and no
+   backup for that: trash deletes only old keys no row names, which the cut run's backup holds (it
+   checked them before its first stage), and a new backup copies only files rows name, so it would
+   hold none of them; discard deletes only copies no row uses.
 3. Estimate, from one `?cost=true` status call (its token is revoked right after, as the backup may
    take long): images and files left, batches (greedy in id order within both caps, 6 items and 18
-   files), D1 rows read (batches times `rows_per_batch`), days of the Free plan's 5,000,000 reads a day
-   (rounded up; Paid includes 25 billion a month, so there it is time, not money), and days of the
+   files), D1 rows read by the batches (batches times `rows_per_batch`), then every other read of the
+   run in one total with its breakdown: the backup (the dump reads every row of each table it writes,
+   then the media pass reads `media` again), this estimate (one `COUNT(*)` per table, each reading
+   its table; the `cost=true` call, about one batch; the read of what is left, one pass over
+   `media`) and deleting the old files (each trash call, about 36 old keys, reads `media` twice and
+   the queue; the discard reads `media` once). Days of the Free plan's 5,000,000 reads a day come
+   from that total (rounded up; Paid includes 25 billion a month, so there it is time, not money), and days of the
    daily upload cap the copies take (the `upload_daily_bytes` setting, else the plan's default).
    Without `--yes` it stops there (`media_clean.unconfirmed`), as every other confirming command does.
 4. `blog backup`'s own code (under the same lock), then its `manifest.json` must hold every file the
